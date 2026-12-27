@@ -12,12 +12,14 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -58,7 +60,7 @@ class ArrowTypeExtensionData {
   static irs::containers::NodeHashMap<
     idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
   GetExtensionTypes(ClientContext& context,
-                    const std::vector<LogicalType>& duckdb_types);
+                    std::span<const LogicalType> duckdb_types);
   LogicalType GetDuckDBType() const;
 
  private:
@@ -94,7 +96,7 @@ class ArrowType {
 
   template<typename T>
   const T& GetTypeInfo() const {
-    return type_info->Cast<T>();
+    return downCast<T>(*type_info);
   }
   void ThrowIfInvalid() const;
 

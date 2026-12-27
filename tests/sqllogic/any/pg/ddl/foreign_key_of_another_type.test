@@ -1,0 +1,56 @@
+# A foreign key may have another type than the key it references, as long as the two
+# compare.
+
+statement ok
+CREATE TABLE fat_big (id BIGINT PRIMARY KEY);
+
+statement ok
+CREATE TABLE fat_small (id INT REFERENCES fat_big (id));
+
+statement ok
+INSERT INTO fat_big VALUES (1), (2);
+
+statement ok
+INSERT INTO fat_small VALUES (1);
+
+statement error
+INSERT INTO fat_small VALUES (3);
+----
+db error: ERROR: insert or update on table "fat_small" violates foreign key constraint "fat_small_id_fkey"
+DETAIL: Key (id)=(3) is not present in table "fat_big".
+
+
+statement error
+DELETE FROM fat_big WHERE id = 1;
+----
+db error: ERROR: update or delete on table "fat_big" violates foreign key constraint "fat_small_id_fkey" on table "fat_small"
+DETAIL: Key (id)=(1) is still referenced from table "fat_small".
+
+
+statement ok
+DELETE FROM fat_big WHERE id = 2;
+
+statement ok
+CREATE TABLE fat_wide (n NUMERIC(12, 2) PRIMARY KEY);
+
+statement ok
+CREATE TABLE fat_narrow (n NUMERIC(10, 1) REFERENCES fat_wide (n));
+
+statement ok
+INSERT INTO fat_wide VALUES (1.5), (1.25);
+
+statement ok
+INSERT INTO fat_narrow VALUES (1.5);
+
+statement error
+INSERT INTO fat_narrow VALUES (1.2);
+----
+db error: ERROR: insert or update on table "fat_narrow" violates foreign key constraint "fat_narrow_n_fkey"
+DETAIL: Key (n)=(1.2) is not present in table "fat_wide".
+
+
+query
+SELECT s.id, b.id AS referenced FROM fat_small s JOIN fat_big b USING (id);
+----
+id	referenced
+1	1

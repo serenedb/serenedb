@@ -12,6 +12,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/type_visitor.hpp"
@@ -573,7 +574,7 @@ void VariantShreddingStats::Update(const Vector& input, idx_t count) {
 static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                         const VariantNestedData& nested_data,
                         VariantNormalizerState& state,
-                        const std::vector<uint32_t>& child_indices) {
+                        std::span<const uint32_t> child_indices) {
   D_ASSERT(child_indices.size() <= nested_data.child_count);
   //! First iterate through all fields to populate the map of key -> field
   std::map<std::string, idx_t> sorted_fields;

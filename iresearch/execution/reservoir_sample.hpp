@@ -12,6 +12,7 @@
 #pragma once
 
 #include <queue>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
@@ -129,22 +130,9 @@ class BlockingSample {
   idx_t GetPriorityQueueSize();
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE && TARGET::TYPE != SampleType::BLOCKING_SAMPLE) {
-      throw InternalException(
-        "Failed to cast sample to type - sample type mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE && TARGET::TYPE != SampleType::BLOCKING_SAMPLE) {
-      throw InternalException(
-        "Failed to cast sample to type - sample type mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == SampleType::BLOCKING_SAMPLE || type == T::TYPE;
   }
 };
 
@@ -227,7 +215,7 @@ class ReservoirSample : public BlockingSample {
   // "Random" mode or in "reservoir" mode. This function creates a new sample
   // chunk to copy the old sample chunk into
   std::unique_ptr<DataChunk> CreateNewSampleChunk(
-    const std::vector<LogicalType>& types) const;
+    std::span<const LogicalType> types) const;
 
   // Get a vector where each index is a random int in the range 0, size.
   // This is used to shuffle selection vector indexes

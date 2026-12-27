@@ -34,6 +34,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/secret/secret.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -102,7 +103,7 @@ constexpr std::tuple kSecretColumns{
 
 ListedRows<ListedSecret> ListSecrets(ClientContext& context,
                                      TableFunctionInitInput& input) {
-  const auto display = input.bind_data->Cast<SecretsBindData>().display;
+  const auto display = downCast<SecretsBindData>(*input.bind_data).display;
   std::vector<ListedSecret> rows;
   const auto add = [&](std::string_view, const catalog::ObjectPtr& secret) {
     rows.push_back({secret.get(), display});
@@ -136,7 +137,7 @@ constexpr std::tuple kWhichSecretColumns{
 
 ListedRows<catalog::ObjectPtr> ListWhichSecret(ClientContext& context,
                                                TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<WhichSecretBindData>();
+  const auto& data = downCast<WhichSecretBindData>(*input.bind_data);
   std::vector<catalog::ObjectPtr> rows;
   if (auto secret = catalog::FindSecret(&context, catalog::SecretsOf::Session,
                                         data.type, data.path)) {
@@ -273,15 +274,13 @@ std::unique_ptr<FunctionData> BindSettings(ClientContext&,
 }
 
 struct ListedSetting {
-  std::string_view name;
   Value value;
   const ConfigurationOption* option = nullptr;
   SettingScope scope = SettingScope::GLOBAL;
-  std::vector<std::string_view> aliases;
 };
 
 constexpr std::tuple kSettingColumns{
-  Col{"name", &ListedSetting::name},
+  Col{"name", [](const auto& row) { return row.option->name; }},
   Col{"value",
       [](ClientContext& context, const auto& row) {
         return Settings::FormatDisplayValue(context, row.value);
@@ -292,7 +291,6 @@ constexpr std::tuple kSettingColumns{
       [](const auto& row) { return row.option->type.ToString(); }},
   Col{"scope",
       [](const auto& row) { return magic_enum::enum_name(row.scope); }},
-  Col{"aliases", &ListedSetting::aliases},
   Col{"typed_value",
       [](ClientContext& context, const auto& row) {
         return row.value.CastAs(context, LogicalType::VARIANT());
@@ -303,7 +301,7 @@ constexpr std::tuple kSettingColumns{
 ListedRows<ListedSetting> ListSettings(ClientContext& context,
                                        TableFunctionInitInput& input) {
   static const auto kNames = RuntimeConfig::GetOptionNames();
-  const auto& data = input.bind_data->Cast<SettingsBindData>();
+  const auto& data = downCast<SettingsBindData>(*input.bind_data);
   const auto& role = catalog::RunRole(context, input.scope);
   std::vector<ListedSetting> rows;
   for (const std::string_view name : kNames) {
@@ -314,22 +312,15 @@ ListedRows<ListedSetting> ListSettings(ClientContext& context,
       continue;
     }
     auto& row = rows.emplace_back(ListedSetting{
-      .name = name,
       .value = Value{option.type},
       .option = &option,
       .scope = option.scope == SettingScopeTarget::LOCAL_ONLY
                  ? SettingScope::LOCAL
                  : SettingScope::GLOBAL,
-      .aliases = {},
     });
     if (const auto found =
           Settings::Read(context, input.scope, option, row.value)) {
       row.scope = found.GetScope();
-    }
-    for (const auto& [alias, setting] : RuntimeConfig::GetAliases()) {
-      if (setting == name) {
-        row.aliases.push_back(alias);
-      }
     }
   }
   return rows;

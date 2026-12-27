@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: every thread keeps one copy of few groups with long keys, however often they repeat
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE numbers AS SELECT i FROM range(491520) r(i)
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json'
+
+statement ok
+SET tracked_metrics = ['system.total_memory_allocated']
+
+query
+SELECT count(*), min(c), max(c), max(length(k))
+FROM (SELECT repeat(md5((i % 15000)::VARCHAR), 128) AS k, count(*) AS c FROM numbers GROUP BY k) q
+----
+15000	32	33	4096
+
+statement ok
+PRAGMA disable_profiling
+
+query
+SELECT system.total_memory_allocated < 4 * 15000 * 4096 * 2 FROM '${__TEST_DIR__}/profiling_output.json'
+----
+true

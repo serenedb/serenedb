@@ -12,6 +12,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <map>
+#include <span>
 #include <utility>
 
 #include "iresearch/common/atomic.hpp"
@@ -22,6 +23,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/table/system_functions.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -39,12 +41,12 @@ struct TestVectorTypesData : public GlobalTableFunctionState {
 };
 
 struct TestVectorInfo {
-  TestVectorInfo(const std::vector<LogicalType>& types,
+  TestVectorInfo(std::span<const LogicalType> types,
                  const std::map<LogicalTypeId, TestType>& test_type_map,
                  std::vector<std::unique_ptr<DataChunk>>& entries)
     : types(types), test_type_map(test_type_map), entries(entries) {}
 
-  const std::vector<LogicalType>& types;
+  std::span<const LogicalType> types;
   const std::map<LogicalTypeId, TestType>& test_type_map;
   std::vector<std::unique_ptr<DataChunk>>& entries;
 };
@@ -321,7 +323,7 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(
 
 std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<TestVectorBindData>();
+  auto& bind_data = downCast<TestVectorBindData>(*input.bind_data);
 
   auto result = std::make_unique<TestVectorTypesData>();
 
@@ -352,7 +354,7 @@ std::unique_ptr<GlobalTableFunctionState> TestVectorTypesInit(
 
 void TestVectorTypesFunction(ClientContext& context, TableFunctionInput& data_p,
                              DataChunk& output) {
-  auto& data = data_p.global_state->Cast<TestVectorTypesData>();
+  auto& data = downCast<TestVectorTypesData>(*data_p.global_state);
   if (data.offset >= data.entries.size()) {
     // finished returning values
     return;
@@ -364,7 +366,7 @@ void TestVectorTypesFunction(ClientContext& context, TableFunctionInput& data_p,
 static double TestVectorTypesProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  auto& data = global_state->Cast<TestVectorTypesData>();
+  auto& data = downCast<TestVectorTypesData>(*global_state);
   if (data.entries.empty()) {
     return 100.0;
   }

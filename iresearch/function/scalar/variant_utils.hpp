@@ -28,7 +28,7 @@ struct VariantPathBindData : public FunctionData {
  public:
   explicit VariantPathBindData();
   explicit VariantPathBindData(const std::string& input_path);
-  explicit VariantPathBindData(const std::vector<std::string>& input_paths);
+  explicit VariantPathBindData(std::span<const std::string> input_paths);
   VariantPathBindData(const VariantPathBindData& other) = default;
 
  public:
@@ -173,9 +173,9 @@ struct VariantUtils {
   static void FinalizeVariantKeys(Vector& variant,
                                   OrderedOwningStringMap<uint32_t>& dictionary,
                                   SelectionVector& sel, idx_t sel_size);
-  static void VariantExtract(
-    const Vector& input, const std::vector<VariantPathComponent>& components,
-    Vector& result, idx_t count);
+  static void VariantExtract(const Vector& input,
+                             std::span<const VariantPathComponent> components,
+                             Vector& result, idx_t count);
   static void UnshredVariantData(Vector& input, Vector& output, idx_t count);
   //! Returns the type of a shredded vector that is shredded on "type"
   static LogicalType ShreddedType(const LogicalType& type);

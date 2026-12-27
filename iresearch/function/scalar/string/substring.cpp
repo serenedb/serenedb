@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -362,7 +363,7 @@ struct SubstringStatsParameters {
 };
 
 void PropagateStrictFunctionValidity(
-  BaseStatistics& result, const std::vector<BaseStatistics>& child_stats) {
+  BaseStatistics& result, std::span<const BaseStatistics> child_stats) {
   D_ASSERT(!child_stats.empty());
   result.CopyValidity(child_stats[0]);
   for (idx_t child_idx = 1; child_idx < child_stats.size(); child_idx++) {
@@ -401,7 +402,7 @@ bool TryGetConstantInt64(const Expression& expression, int64_t& result) {
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& value = expression.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
   if (value.IsNull()) {
     return false;
   }

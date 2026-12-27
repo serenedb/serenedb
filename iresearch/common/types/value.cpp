@@ -261,12 +261,8 @@ Value Value::MinimumValue(const LogicalType& type) {
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       return Value::TIMESTAMPTZNS(
         timestamp_tz_ns_t(timestamp_tz_ns_t::ninfinity().value + 1));
-    case LogicalTypeId::INTERVAL: {
-      const auto min_months = std::numeric_limits<int32_t>::min();
-      const auto min_days = std::numeric_limits<int32_t>::min();
-      const auto min_micros = std::numeric_limits<int64_t>::min();
-      return Value::INTERVAL(min_months, min_days, min_micros);
-    }
+    case LogicalTypeId::INTERVAL:
+      return Value::INTERVAL(NumericLimits<interval_t>::Minimum());
     case LogicalTypeId::FLOAT:
       return Value::FLOAT(NumericLimits<float>::Minimum());
     case LogicalTypeId::DOUBLE:
@@ -373,12 +369,8 @@ Value Value::MaximumValue(const LogicalType& type) {
       // "24:00:00-1559" from the PG docs but actually "24:00:00-15:59:59".
       return Value::TIMETZ(
         dtime_tz_t(dtime_t(Interval::MICROS_PER_DAY), dtime_tz_t::MIN_OFFSET));
-    case LogicalTypeId::INTERVAL: {
-      const auto max_months = std::numeric_limits<int32_t>::max();
-      const auto max_days = std::numeric_limits<int32_t>::max();
-      const auto max_micros = std::numeric_limits<int64_t>::max();
-      return Value::INTERVAL(max_months, max_days, max_micros);
-    }
+    case LogicalTypeId::INTERVAL:
+      return Value::INTERVAL(NumericLimits<interval_t>::Maximum());
     case LogicalTypeId::FLOAT:
       return Value::FLOAT(NumericLimits<float>::Maximum());
     case LogicalTypeId::DOUBLE:
@@ -737,7 +729,7 @@ Value Value::TIMESTAMP(date_t date, dtime_t time) {
 
 Value Value::STRUCT(const LogicalType& type, std::vector<Value> struct_values) {
   Value result;
-  auto child_types = StructType::GetChildTypes(type);
+  auto& child_types = StructType::GetChildTypes(type);
   for (size_t i = 0; i < struct_values.size(); i++) {
     if (struct_values[i].type() != child_types[i].second) {
       struct_values[i] = struct_values[i].DefaultCastAs(child_types[i].second);
@@ -827,14 +819,10 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
   result.is_null = false;
   value_set_t unique_keys;
 
+  const auto& struct_type = ListType::GetChildType(result.type_);
   for (idx_t i = 0; i < keys.size(); i++) {
-    child_list_t<LogicalType> struct_types;
     std::vector<Value> new_children;
-    struct_types.reserve(2);
     new_children.reserve(2);
-
-    struct_types.emplace_back(std::make_pair("key", key_type));
-    struct_types.emplace_back(std::make_pair("value", value_type));
 
     auto& key = keys[i];
     if (key.type() != key_type) {
@@ -844,7 +832,6 @@ Value Value::MAP(const LogicalType& key_type, const LogicalType& value_type,
 
     new_children.push_back(std::move(key));
     new_children.push_back(std::move(values[i]));
-    auto struct_type = LogicalType::STRUCT(std::move(struct_types));
     values[i] = Value::STRUCT(struct_type, std::move(new_children));
   }
 
@@ -1840,9 +1827,7 @@ std::string Value::NestedToSQLString(
     }
     case LogicalTypeId::LIST:
     case LogicalTypeId::ARRAY: {
-      auto& children = type.id() == LogicalTypeId::LIST
-                         ? ListValue::GetChildren(value)
-                         : ArrayValue::GetChildren(value);
+      auto& children = ListOrArrayChildren(value);
       return absl::StrCat(
         "[",
         absl::StrJoin(children, ", ",
@@ -2001,6 +1986,12 @@ const std::vector<Value>& ArrayValue::GetChildren(const Value& value) {
   return value.value_info_->Get<NestedValueInfo>().GetValues();
 }
 
+const std::vector<Value>& ListOrArrayChildren(const Value& value) {
+  return value.type().id() == LogicalTypeId::ARRAY
+           ? ArrayValue::GetChildren(value)
+           : ListValue::GetChildren(value);
+}
+
 const Value& UnionValue::GetValue(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::UNION);
   auto& children = StructValue::GetChildren(value);
@@ -2011,7 +2002,7 @@ const Value& UnionValue::GetValue(const Value& value) {
 
 union_tag_t UnionValue::GetTag(const Value& value) {
   D_ASSERT(value.type().id() == LogicalTypeId::UNION);
-  auto children = StructValue::GetChildren(value);
+  auto& children = StructValue::GetChildren(value);
   auto tag = children[0].GetValueUnsafe<union_tag_t>();
   D_ASSERT(tag < children.size() - 1);
   return tag;
@@ -2188,7 +2179,7 @@ static bool SerializeTypeMatches(const LogicalType& expected_type,
 }
 
 void Value::SerializeChildren(Serializer& serializer,
-                              const std::vector<Value>& children,
+                              std::span<const Value> children,
                               const LogicalType& parent_type) {
   serializer.WriteObject(102, "value", [&](Serializer& child_serializer) {
     child_serializer.WriteList(

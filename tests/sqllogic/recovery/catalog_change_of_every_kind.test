@@ -1,0 +1,531 @@
+control substitution on
+
+
+statement ok
+RESET sdb_faults;
+
+
+connection holder
+statement ok
+SELECT pg_backup_start('cwk');
+
+
+system ok
+rm -rf $__TEST_DIR__/cwk_copy && mkdir -p $__TEST_DIR__/cwk_copy && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/cwk_copy/
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+statement ok
+CREATE SERVER cwk_server FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/cwk_copy', database '${__DATABASE__}');
+
+
+statement ok
+COMMENT ON SERVER cwk_server IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE SCHEMA cwk;
+
+
+statement ok
+CREATE ROLE cwk_a;
+
+
+statement ok
+CREATE ROLE cwk_b;
+
+
+loop i 0 40
+
+statement ok
+CREATE ROLE cwk_r${i};
+
+endloop
+
+
+statement ok
+COMMENT ON ROLE cwk_a IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+GRANT cwk_a TO cwk_b;
+
+
+statement ok
+ALTER ROLE cwk_a SET search_path = cwk_path_0, cwk_path_1, cwk_path_2, cwk_path_3, cwk_path_4, cwk_path_5, cwk_path_6, cwk_path_7, cwk_path_8, cwk_path_9, cwk_path_10, cwk_path_11, cwk_path_12, cwk_path_13, cwk_path_14, cwk_path_15, cwk_path_16, cwk_path_17, cwk_path_18, cwk_path_19, cwk_path_20, cwk_path_21, cwk_path_22, cwk_path_23, cwk_path_24, cwk_path_25, cwk_path_26, cwk_path_27, cwk_path_28, cwk_path_29, cwk_path_30, cwk_path_31, cwk_path_32, cwk_path_33, cwk_path_34, cwk_path_35, cwk_path_36, cwk_path_37, cwk_path_38, cwk_path_39, cwk_path_40, cwk_path_41, cwk_path_42, cwk_path_43, cwk_path_44, cwk_path_45, cwk_path_46, cwk_path_47, cwk_path_48, cwk_path_49;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA cwk GRANT SELECT ON TABLES TO cwk_r0, cwk_r1, cwk_r2, cwk_r3, cwk_r4, cwk_r5, cwk_r6, cwk_r7, cwk_r8, cwk_r9, cwk_r10, cwk_r11, cwk_r12, cwk_r13, cwk_r14, cwk_r15, cwk_r16, cwk_r17, cwk_r18, cwk_r19, cwk_r20, cwk_r21, cwk_r22, cwk_r23, cwk_r24, cwk_r25, cwk_r26, cwk_r27, cwk_r28, cwk_r29, cwk_r30, cwk_r31, cwk_r32, cwk_r33, cwk_r34, cwk_r35, cwk_r36, cwk_r37, cwk_r38, cwk_r39;
+
+
+statement ok
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO cwk_r0, cwk_r1, cwk_r2, cwk_r3, cwk_r4, cwk_r5, cwk_r6, cwk_r7, cwk_r8, cwk_r9, cwk_r10, cwk_r11, cwk_r12, cwk_r13, cwk_r14, cwk_r15, cwk_r16, cwk_r17, cwk_r18, cwk_r19, cwk_r20, cwk_r21, cwk_r22, cwk_r23, cwk_r24, cwk_r25, cwk_r26, cwk_r27, cwk_r28, cwk_r29, cwk_r30, cwk_r31, cwk_r32, cwk_r33, cwk_r34, cwk_r35, cwk_r36, cwk_r37, cwk_r38, cwk_r39;
+
+
+system ok
+mkdir -p $__TEST_DIR__/cwk_space
+
+
+statement ok
+CREATE TABLESPACE cwk_space LOCATION '${__TEST_DIR__}/cwk_space';
+
+
+statement ok
+COMMENT ON TABLESPACE cwk_space IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE PERSISTENT SECRET cwk_secret (TYPE s3, KEY_ID 'k', SECRET 's', REGION 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+
+
+statement ok
+CREATE DATABASE cwk_db;
+
+
+statement ok
+COMMENT ON DATABASE cwk_db IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+SELECT pg_replication_origin_create('cwk_origin');
+
+
+statement ok
+COMMENT ON SCHEMA cwk IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE SUBSCRIPTION cwk_sub CONNECTION 'host=127.0.0.1 port=1 user=x password=y dbname=z' PUBLICATION p WITH (connect = false, slot_name = NONE);
+
+
+statement ok
+COMMENT ON SUBSCRIPTION cwk_sub IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE TABLE cwk.t (a INT, b TEXT);
+
+
+statement ok
+COMMENT ON TABLE cwk.t IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE TABLE cwk.log (what TEXT);
+
+
+statement ok
+CREATE VIEW cwk.v AS SELECT a, 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' AS b FROM cwk.t;
+
+
+statement ok
+CREATE SEQUENCE cwk.s;
+
+
+statement ok
+COMMENT ON SEQUENCE cwk.s IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE TYPE cwk.e AS ENUM ('a', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee', 'fffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff', 'ggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg', 'hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh', 'iiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiii', 'jjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjjj', 'kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk');
+
+
+statement ok
+CREATE DOMAIN cwk.d AS TEXT CONSTRAINT d_not CHECK (VALUE <> 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+
+
+statement ok
+CREATE FUNCTION cwk.f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1 /* xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx */';
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY cwk.dict AS split_text(case := 'upper');
+
+
+statement ok
+COMMENT ON TEXT SEARCH DICTIONARY cwk.dict IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE JOB cwk.j EVERY INTERVAL '01:00:00' SUSPENDED AS SELECT 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE INDEX i ON cwk.t (b);
+
+
+statement ok
+COMMENT ON INDEX cwk.i IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
+CREATE TRIGGER trg AFTER INSERT ON cwk.t INSERT INTO cwk.log VALUES ('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+
+
+statement ok
+CREATE TEMP TABLE cwk_sizes (step INT, what TEXT, bytes BIGINT);
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 0, 'start', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER ROLE cwk_a CREATEDB;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 1, 'role', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT cwk_a TO cwk_b WITH ADMIN OPTION;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 2, 'membership of a role', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER ROLE cwk_a SET statement_timeout = 5000;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 3, 'settings of a role', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA cwk GRANT SELECT ON TABLES TO cwk_b;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 4, 'default privileges', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO cwk_b;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 5, 'rights on a foreign-data wrapper', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLESPACE cwk_space OWNER TO cwk_a;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 6, 'tablespace', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET cwk_secret (TYPE s3, KEY_ID 'k2', SECRET 's', REGION 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 7, 'secret', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER DATABASE cwk_db CONNECTION LIMIT 7;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 8, 'database', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER cwk_server TO cwk_b;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 9, 'server', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT USAGE ON SCHEMA cwk TO cwk_b;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 10, 'schema', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER SUBSCRIPTION cwk_sub ADD PUBLICATION q WITH (refresh = false);
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 11, 'subscription', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwk.t ADD COLUMN c INT;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 12, 'table', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER VIEW cwk.v SET (security_invoker = true);
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 13, 'view', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER SEQUENCE cwk.s OWNED BY cwk.t.a;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 14, 'sequence', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TYPE cwk.e RENAME TO e2;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 15, 'enum type', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER DOMAIN cwk.d SET DEFAULT 'a';
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 16, 'domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER DOMAIN cwk.d RENAME CONSTRAINT d_not TO d_never;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 17, 'check of a domain', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER FUNCTION cwk.f(INT) RENAME TO f2;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 18, 'function', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TEXT SEARCH DICTIONARY cwk.dict RENAME TO dict2;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 19, 'text search dictionary', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER JOB cwk.j RENAME TO j2;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 20, 'job', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER INDEX cwk.i RENAME TO i2;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 21, 'index', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwk.t DISABLE TRIGGER trg;
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 22, 'trigger', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+query
+SELECT what, bytes - lag(bytes) OVER (ORDER BY step) < 200 AS is_small FROM cwk_sizes ORDER BY step OFFSET 1;
+----
+what	is_small
+role	t
+membership of a role	t
+settings of a role	t
+default privileges	t
+rights on a foreign-data wrapper	t
+tablespace	t
+secret	t
+database	t
+server	t
+schema	t
+subscription	t
+table	t
+view	t
+sequence	t
+enum type	t
+domain	t
+check of a domain	t
+function	t
+text search dictionary	t
+job	t
+index	t
+trigger	t
+
+
+statement ok
+CREATE VIEW cwk_state AS
+SELECT 'role' AS kind, rolname AS name, concat_ws('|', rolcreatedb, length(shobj_description(oid, 'pg_authid'))) AS state FROM pg_roles WHERE rolname IN ('cwk_a', 'cwk_b')
+UNION ALL
+SELECT 'membership', pg_get_userbyid(member), admin_option::text FROM pg_auth_members WHERE pg_get_userbyid(roleid) = 'cwk_a'
+UNION ALL
+SELECT 'settings', pg_get_userbyid(setrole), concat_ws('|', length(setconfig::text) > 600, setconfig::text LIKE '%statement_timeout=5000%') FROM pg_db_role_setting WHERE pg_get_userbyid(setrole) = 'cwk_a'
+UNION ALL
+SELECT 'default privileges', defaclobjtype::text, len(defaclacl)::text FROM pg_default_acl a JOIN pg_namespace n ON n.oid = a.defaclnamespace WHERE n.nspname = 'cwk'
+UNION ALL
+SELECT 'wrapper', fdwname, concat_ws('|', len(fdwacl), fdwacl::text LIKE '%cwk_b=U%') FROM pg_foreign_data_wrapper WHERE fdwname = 'postgres_fdw'
+UNION ALL
+SELECT 'tablespace', spcname, concat_ws('|', pg_get_userbyid(spcowner), length(shobj_description(oid, 'pg_tablespace'))) FROM pg_tablespace WHERE spcname = 'cwk_space'
+UNION ALL
+SELECT 'secret', name, concat_ws('|', length(secret_string) > 600, secret_string LIKE '%k2%') FROM sdb_secrets() WHERE name = 'cwk_secret'
+UNION ALL
+SELECT 'database', datname, concat_ws('|', datconnlimit, length(shobj_description(oid, 'pg_database'))) FROM pg_database WHERE datname = 'cwk_db'
+UNION ALL
+SELECT 'server', srvname, concat_ws('|', srvacl::text, length(obj_description(oid, 'pg_foreign_server'))) FROM pg_foreign_server WHERE srvname = 'cwk_server'
+UNION ALL
+SELECT 'origin', roname, '' FROM pg_replication_origin WHERE roname = 'cwk_origin'
+UNION ALL
+SELECT 'schema', nspname, concat_ws('|', nspacl::text, length(obj_description(oid, 'pg_namespace'))) FROM pg_namespace WHERE nspname = 'cwk'
+UNION ALL
+SELECT 'subscription', subname, concat_ws('|', subpublications::text, length(obj_description(oid, 'pg_subscription'))) FROM pg_subscription WHERE subname = 'cwk_sub'
+UNION ALL
+SELECT 'relation', c.relname, concat_ws('|', c.relkind, c.reloptions::text, length(obj_description(c.oid, 'pg_class')), CASE c.relkind WHEN 'v' THEN length(pg_get_viewdef(c.oid)) > 600 END) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'cwk'
+UNION ALL
+SELECT 'column', a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a WHERE a.attrelid = 'cwk.t'::regclass AND a.attnum > 0
+UNION ALL
+SELECT 'sequence', d.objid::regclass::text, d.refobjsubid::text FROM pg_depend d WHERE d.objid = 'cwk.s'::regclass AND d.refobjid = 'cwk.t'::regclass
+UNION ALL
+SELECT 'type', t.typname, concat_ws('|', t.typtype, t.typdefault, (SELECT count(*) FROM pg_enum e WHERE e.enumtypid = t.oid)) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'cwk' AND t.typtype IN ('e', 'd')
+UNION ALL
+SELECT 'check', conname, (length(pg_get_constraintdef(o.oid)) > 600)::text FROM pg_constraint o JOIN pg_namespace n ON n.oid = o.connamespace WHERE n.nspname = 'cwk'
+UNION ALL
+SELECT 'function', p.proname, (length(p.prosrc) > 600)::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'cwk'
+UNION ALL
+SELECT 'dictionary', d.dictname, concat_ws('|', d.dictinitoption, length(obj_description(d.oid, 'pg_ts_dict'))) FROM pg_ts_dict d JOIN pg_namespace n ON n.oid = d.dictnamespace WHERE n.nspname = 'cwk'
+UNION ALL
+SELECT 'job', job_name, concat_ws('|', schedule, suspended, length(body) > 600) FROM sdb_jobs() WHERE schema_name = 'cwk'
+UNION ALL
+SELECT 'trigger', tgname, concat_ws('|', tgenabled, length(pg_get_triggerdef(oid)) > 600) FROM pg_trigger WHERE tgrelid = 'cwk.t'::regclass;
+
+
+query
+SELECT * FROM cwk_state ORDER BY kind, name;
+----
+kind	name	state
+check	d_never	true
+column	a	integer
+column	b	text
+column	c	integer
+database	cwk_db	7|600
+default privileges	r	41
+dictionary	dict2	600
+function	f2	true
+job	j2	EVERY INTERVAL '01:00:00'|true|true
+membership	cwk_b	true
+origin	cwk_origin	(empty)
+relation	i2	i|600
+relation	log	r
+relation	s	S|600
+relation	t	r|600
+relation	v	v|['security_invoker=true']|true
+role	cwk_a	true|600
+role	cwk_b	false
+schema	cwk	['postgres=UC/postgres', 'cwk_b=U/postgres']|600
+secret	cwk_secret	true|true
+sequence	cwk.s	1
+server	cwk_server	['postgres=U/postgres', 'cwk_b=U/postgres']|600
+settings	cwk_a	true|true
+subscription	cwk_sub	[p, q]|600
+tablespace	cwk_space	cwk_a|600
+trigger	trg	D|true
+type	d	d|'a'|0
+type	e2	e|8
+wrapper	postgres_fdw	42|true
+
+
+statement ok
+CREATE TABLE cwk_before AS SELECT * FROM cwk_state;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+
+connection after_crash
+query
+SELECT count(*) FROM (FROM cwk_state EXCEPT ALL FROM cwk_before);
+----
+count
+0
+
+
+connection after_crash
+query
+SELECT count(*) FROM (FROM cwk_before EXCEPT ALL FROM cwk_state);
+----
+count
+0
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+
+connection after_snapshot
+query
+SELECT count(*) FROM (FROM cwk_state EXCEPT ALL FROM cwk_before);
+----
+count
+0
+
+
+connection after_snapshot
+query
+SELECT count(*) FROM (FROM cwk_before EXCEPT ALL FROM cwk_state);
+----
+count
+0

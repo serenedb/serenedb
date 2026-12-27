@@ -20,6 +20,7 @@
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
        modifier_idx++) {
     auto& modifier = *modifiers[modifier_idx];
     if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
-      auto& order_modifier = modifier.Cast<OrderModifier>();
+      auto& order_modifier = downCast<OrderModifier>(modifier);
       if (ordered || limited) {
         result = absl::StrCat("(", result, ")");
       }
@@ -96,7 +97,7 @@ std::string QueryNode::WithResultModifiers(std::string result) const {
         &result, " ORDER BY ",
         absl::StrJoin(order_modifier.orders, ", ", ToStringFormatter()));
     } else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
-      auto& limit_modifier = modifier.Cast<LimitModifier>();
+      auto& limit_modifier = downCast<LimitModifier>(modifier);
       if (limited) {
         result = absl::StrCat("(", result, ")");
         ordered = false;

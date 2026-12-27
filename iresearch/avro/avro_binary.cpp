@@ -22,15 +22,13 @@
 
 #include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
+#include <zlib.h>
+
+#include <limits>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/byte_cursor.hpp"
-
-#define ZLIB_CONST
-#include <zlib.h>
-
-#include <limits>
 
 namespace duckdb {
 namespace {
@@ -167,7 +165,7 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
   return true;
 }
 
-void AvroWriteHeader(const std::vector<AvroMetadataEntry>& metadata,
+void AvroWriteHeader(std::span<const AvroMetadataEntry> metadata,
                      const char* sync, std::string& out) {
   out.append(AVRO_MAGIC, AVRO_MAGIC_SIZE);
   if (!metadata.empty()) {

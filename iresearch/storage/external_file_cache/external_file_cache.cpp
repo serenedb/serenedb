@@ -106,8 +106,8 @@ BlockRange BlocksOf(const ExternalFileCacheBlocks& blocks, idx_t file_size,
 
 //! Narrows [pins] of the blocks that hold [offset, end) of a file to those
 //! bytes
-void NarrowPins(const ExternalFileCacheBlocks& blocks,
-                std::vector<FilePin>& pins, idx_t offset, idx_t end) {
+void NarrowPins(const ExternalFileCacheBlocks& blocks, std::span<FilePin> pins,
+                idx_t offset, idx_t end) {
   if (pins.empty()) {
     return;
   }
@@ -249,8 +249,8 @@ InputFile::InputFile(std::unique_ptr<MemoryMappedFile> mapping_p)
   if (length != 0) {
     data = mapping->GetData(0, length);
     if (paged) {
-      residency.Reset((length + PageResidency::PAGE_SIZE - 1) /
-                      PageResidency::PAGE_SIZE);
+      residency.Reset((length + PageResidency::kPageSize - 1) /
+                      PageResidency::kPageSize);
     }
   }
 }
@@ -347,7 +347,7 @@ idx_t InputFile::Hint(std::span<FileRange> ranges,
       const auto from = ranges[i].offset;
       auto to = from + ranges[i].size;
       for (i++; i < ranges.size() &&
-                ranges[i].offset <= to + PageResidency::PAGE_SIZE;
+                ranges[i].offset <= to + PageResidency::kPageSize;
            i++) {
         D_ASSERT(ranges[i].offset >= from);
         to = std::max(to, ranges[i].offset + ranges[i].size);
@@ -437,10 +437,10 @@ void InputFile::MarkWarm(idx_t offset, idx_t nr_bytes) const noexcept {
     return;
   }
   const auto last =
-    (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+    (std::min(offset + nr_bytes, length) - 1) / PageResidency::kPageSize;
   const auto epoch = PageResidency::Epoch();
   if (residency.Valid(epoch) || residency.Adopt(epoch)) {
-    residency.Set(offset / PageResidency::PAGE_SIZE, last);
+    residency.Set(offset / PageResidency::kPageSize, last);
   }
 }
 
@@ -936,7 +936,7 @@ BlockMemory& ExternalFileCache::MemoryOf(const InputFile& file,
                                      ? DestroyBufferUpon::EVICTION
                                      : DestroyBufferUpon::KEEP_COPY;
   auto handle = buffer_manager.RegisterUnloadedMemory(
-    size, destroy_buffer_upon,
+    MemoryTag::EXTERNAL_FILE_CACHE, size, destroy_buffer_upon,
     destroy_buffer_upon == DestroyBufferUpon::KEEP_COPY
       ? CopyNameOf(file.path, file.Info().validation, file.BlockSize(), block)
       : BlockCopyName());
@@ -1091,7 +1091,7 @@ FilePin ExternalFileCache::PinCopy(InputFile& file, idx_t offset, idx_t size) {
     auto entry = blocks.copies.find(offset);
     if (entry == blocks.copies.end()) {
       auto created = buffer_manager.RegisterUnloadedMemory(
-        size, DestroyBufferUpon::EVICTION);
+        MemoryTag::EXTERNAL_FILE_CACHE, size, DestroyBufferUpon::EVICTION);
       entry =
         blocks.copies
           .emplace(offset,
@@ -1118,8 +1118,8 @@ FilePin ExternalFileCache::PinCopy(InputFile& file, idx_t offset, idx_t size) {
       read(load.buffer->GetDataMutable());
       if (file.ReuseForbidden()) {
         // a response that brought the bytes forbade keeping them
-        auto unshared =
-          buffer_manager.RegisterUnloadedMemory(size, DestroyBufferUpon::UNPIN);
+        auto unshared = buffer_manager.RegisterUnloadedMemory(
+          MemoryTag::EXTERNAL_FILE_CACHE, size, DestroyBufferUpon::UNPIN);
         return FilePin(
           buffer_manager.CompleteLoad(unshared->GetMemory(), std::move(load)),
           size);
@@ -1200,7 +1200,8 @@ void ExternalFileCache::Fetch(InputFile& file, idx_t first_block,
       std::shared_ptr<BlockHandle> unshared;
       if (!shareable) {
         unshared = buffer_manager.RegisterUnloadedMemory(
-          claimed[i]->GetMemoryUsage(), DestroyBufferUpon::UNPIN);
+          MemoryTag::EXTERNAL_FILE_CACHE, claimed[i]->GetMemoryUsage(),
+          DestroyBufferUpon::UNPIN);
       }
       auto buffer = buffer_manager.CompleteLoad(
         unshared ? unshared->GetMemory() : *claimed[i], std::move(*loads[i]));
@@ -1460,9 +1461,8 @@ struct ConcurrentFetch {
 }  // namespace
 
 void ExternalFileCache::FetchConcurrently(InputFile& file,
-                                          std::vector<RunPlan>& plans,
-                                          idx_t first,
-                                          std::vector<FilePin>& pins) {
+                                          std::span<RunPlan> plans, idx_t first,
+                                          std::span<FilePin> pins) {
   const auto piece_blocks = PieceBlocks(file);
   idx_t pieces = 0;
   for (auto& plan : plans) {

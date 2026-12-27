@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/literal_finder.h"
 #include "re2/segment_plan.h"
 
@@ -134,7 +137,7 @@ struct LikeMatcher : public FunctionData {
   }
 
   static std::shared_ptr<LikeMatcher> CreateSegments(
-    const std::vector<std::string>& literals, bool anchored_start,
+    std::span<const std::string> literals, bool anchored_start,
     bool anchored_end) {
     std::vector<LikeSegment> segments;
     for (auto& literal : literals) {
@@ -154,7 +157,7 @@ struct LikeMatcher : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<LikeMatcher>();
+    auto& other = downCast<LikeMatcher>(other_p);
     return like_pattern == other.like_pattern &&
            has_escape == other.has_escape && escape == other.escape;
   }

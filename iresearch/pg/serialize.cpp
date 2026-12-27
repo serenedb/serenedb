@@ -49,6 +49,7 @@
 #include <iresearch/pg/wire.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -291,7 +292,9 @@ struct DecimalBinCore {
   static Bound Bind(SerializationContext&, const RUVF& vdata) {
     return {
       duckdb::UnifiedVectorFormat::GetDataUnsafe<PhysicalType>(vdata.unified),
-      vdata.logical_type.GetTypeInfo().Cast<duckdb::DecimalTypeInfo>().scale};
+      irs::utils::downCast<duckdb::DecimalTypeInfo>(
+        vdata.logical_type.GetTypeInfo())
+        .scale};
   }
 };
 
@@ -414,7 +417,8 @@ T InfinityToWire(T value, Finite finite) {
 
 template<typename T>
 [[gnu::cold]] T OutOfRangeToWire(T value, std::string_view type) {
-  return InfinityToWire(value, [&](T) -> T {
+  constexpr T kMinusInfinity = -std::numeric_limits<T>::max();
+  return InfinityToWire(std::max(value, kMinusInfinity), [&](T) -> T {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG(type, " out of range"));
   });
@@ -904,6 +908,21 @@ constexpr bool kListValued<VectorArrayCore<Core, ElementOID>> = true;
 template<>
 constexpr bool kListValued<MultirangeBinCore> = true;
 
+inline constexpr uint32_t kUnknownSize = std::numeric_limits<uint32_t>::max();
+
+void SetDimension(uint8_t* dimension, duckdb::idx_t size) {
+  const auto known = absl::big_endian::Load32(dimension);
+  if (known == kUnknownSize) {
+    absl::big_endian::Store32(dimension, static_cast<uint32_t>(size));
+    absl::big_endian::Store32(dimension + 4, 1);
+  } else if (known != size) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot represent a ragged array in the binary format; inner "
+              "dimensions must all have the same length"));
+  }
+}
+
 template<typename Core>
 IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   if constexpr (kListValued<Core>) {
@@ -916,29 +935,20 @@ IRS_FORCE_INLINE bool IsDimensionOf(const duckdb::LogicalType& type) {
   }
 }
 
-const duckdb::LogicalType& ChildOf(const duckdb::LogicalType& type) {
-  return type.id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayType::GetChildType(type)
-           : duckdb::ListType::GetChildType(type);
-}
-
 template<typename Core>
 void FlattenArray(SerializationContext& context, const RUVF& vdata,
                   duckdb::idx_t source_row, uint64_t& leaf_oid, bool& has_null,
                   uint8_t* dim_sizes_data, int32_t depth) {
   auto [array_size, array_offset] = GetSliceResolved(vdata, source_row);
-  absl::big_endian::Store32(dim_sizes_data + depth * 8,
-                            static_cast<int32_t>(array_size));
-  absl::big_endian::Store32(dim_sizes_data + depth * 8 + 4, 1);
+  SetDimension(dim_sizes_data + depth * 8, array_size);
   auto& child_vdata = vdata.children[0];
   if (array_size == 0) {
     const auto* leaf = &child_vdata.logical_type;
     int32_t deeper = depth + 1;
     while (IsDimensionOf<Core>(*leaf)) {
-      absl::big_endian::Store32(dim_sizes_data + deeper * 8, 0);
-      absl::big_endian::Store32(dim_sizes_data + deeper * 8 + 4, 1);
+      SetDimension(dim_sizes_data + deeper * 8, 0);
       ++deeper;
-      leaf = &ChildOf(*leaf);
+      leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     leaf_oid = Type2Oid(*leaf);
     return;
@@ -950,22 +960,12 @@ void FlattenArray(SerializationContext& context, const RUVF& vdata,
     return;
   }
   // A PG multi-dimensional array is rectangular and has no NULL sub-arrays.
-  duckdb::idx_t sub_size = 0;
   for (duckdb::idx_t i = 0; i < array_size; ++i) {
     const auto child_row = child_vdata.unified.sel->get_index(array_offset + i);
     if (!child_vdata.unified.validity.RowIsValid(child_row)) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("cannot represent a NULL sub-array in a binary "
                               "multi-dimensional array; use the text format"));
-    }
-    const auto cur_size = GetSliceResolved(child_vdata, child_row).size;
-    if (i == 0) {
-      sub_size = cur_size;
-    } else if (cur_size != sub_size) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("cannot represent a ragged array in the binary format; inner "
-                "dimensions must all have the same length"));
     }
     FlattenArray<Core>(context, child_vdata, child_row, leaf_oid, has_null,
                        dim_sizes_data, depth + 1);
@@ -981,7 +981,7 @@ struct MultiDimArrayCore {
     int32_t ndim = 0;
     while (IsDimensionOf<Core>(*t)) {
       ++ndim;
-      t = &ChildOf(*t);
+      t = &duckdb::ListOrArrayChildType(*t);
       leaf = RemoteChild(leaf, 0);
     }
     if (GetSliceResolved(vdata, row).size == 0) {
@@ -1002,6 +1002,7 @@ struct MultiDimArrayCore {
     // 12-byte top header (ndim, flags, elemtype) followed by ndim*8 bytes of
     // {dim_size, lbound} pairs, then element bytes.
     auto* prefix_data = context.writer->Alloc(12 + ndim * 8);
+    std::memset(prefix_data + 12, 0xFF, ndim * 8);
     uint64_t leaf_oid = ElementOID;
     bool has_null = false;
     const auto* remote = std::exchange(context.remote, leaf);
@@ -2075,16 +2076,17 @@ class TextBuilder {
                                         std::move(null_text), array_size);
     }
     if (IsMultirange(type)) {
-      auto child = Range(ChildOf(type), level, null_element);
+      auto child =
+        Range(duckdb::ListOrArrayChildType(type), level, null_element);
       return std::make_unique<ListNode>(std::move(child), level, "{", "}", ",",
                                         std::move(null_text), array_size);
     }
-    const auto* leaf = &ChildOf(type);
+    const auto* leaf = &duckdb::ListOrArrayChildType(type);
     while (IsArrayDimension(*leaf)) {
-      leaf = &ChildOf(*leaf);
+      leaf = &duckdb::ListOrArrayChildType(*leaf);
     }
     const char separator = ArrayDelimiter(*leaf);
-    const auto& child_type = ChildOf(type);
+    const auto& child_type = duckdb::ListOrArrayChildType(type);
     auto child = IsArrayDimension(child_type)
                    ? Inline(child_type, level, null_element)
                    : Element(child_type, level, TextQuoting::Array, separator,
@@ -2285,6 +2287,36 @@ void FillContext(duckdb::ClientContext& client, SerializationContext& context) {
   FillContext(client, context, ReadOutputSettings(client));
 }
 
+void RenderText(SerializationContext& context, const duckdb::DataChunk& input,
+                duckdb::DataChunk& output) {
+  const auto rows = input.size();
+  const auto columns = input.ColumnCount();
+  const std::vector formats(columns, VarFormat::Text);
+  ChunkSerializer serializer{input.GetTypes(), formats, context};
+  duckdb::message::Buffer buffer{4 << 10, 1 << 20};
+  serializer.Write(buffer, context, input, 0, rows, {});
+  std::string bytes;
+  for (const auto piece : buffer.Written()) {
+    bytes.append(reinterpret_cast<const char*>(piece.data()), piece.size());
+  }
+  const auto* at = bytes.data();
+  for (duckdb::idx_t row = 0; row != rows; ++row) {
+    for (duckdb::idx_t column = 0; column != columns; ++column) {
+      const auto size = static_cast<int32_t>(absl::big_endian::Load32(at));
+      at += sizeof(int32_t);
+      auto& text = output.data[column];
+      if (size < 0) {
+        duckdb::FlatVector::SetNull(text, row, true);
+        continue;
+      }
+      duckdb::FlatVector::GetDataMutable<duckdb::string_t>(text)[row] =
+        duckdb::StringVector::AddString(text, at, static_cast<size_t>(size));
+      at += size;
+    }
+  }
+  output.SetChildCardinality(rows);
+}
+
 void SetCopyText(SerializationContext& context, char delim,
                  std::string null_str) {
   context.copy_escaping =
@@ -2343,7 +2375,7 @@ SerializationFunction GetSerialization(const duckdb::LogicalType& type,
     const auto* element_type = &type;
     size_t dims = 0;
     while (IsArrayDimension(*element_type)) {
-      element_type = &ChildOf(*element_type);
+      element_type = &duckdb::ListOrArrayChildType(*element_type);
       ++dims;
     }
     return GetArraySerialization(*element_type, dims > 1

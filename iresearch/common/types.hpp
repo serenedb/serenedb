@@ -16,6 +16,7 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "catalog/oid.hpp"
@@ -349,17 +350,6 @@ struct LogicalTypeInfo {
   virtual std::unique_ptr<LogicalTypeInfo> Copy() const;
   void CopyBaseInfo(LogicalTypeInfo& target) const;
 
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
  protected:
   virtual bool EqualsInternal(const LogicalTypeInfo* other_p) const;
 };
@@ -425,6 +415,9 @@ struct LogicalType {
   }
 
   bool operator==(const LogicalType& rhs) const;
+  bool IsSame(const LogicalType& other) const noexcept {
+    return &GetTypeInfo() == &other.GetTypeInfo();
+  }
   //! Logical type equality including collations in this type and its children.
   bool EqualsIncludingCollation(const LogicalType& rhs) const;
 
@@ -696,7 +689,8 @@ struct StructType {
   static bool IsUnnamed(const LogicalType& type);
   //! Whether all (and at least one) of the children are unnamed -
   //! LogicalType::STRUCT turns these into a TUPLE
-  static bool AllUnnamed(const child_list_t<LogicalType>& children);
+  static bool AllUnnamed(
+    std::span<const std::pair<Identifier, LogicalType>> children);
   //! Whether the type is backed by StructTypeInfo and laid out as a struct
   //! (STRUCT or TUPLE)
   static bool IsStruct(const LogicalType& type);
@@ -740,6 +734,9 @@ struct ArrayType {
   static LogicalType ConvertToList(const LogicalType& type);
   static LogicalType ConvertDimensionsToList(const LogicalType& type);
 };
+
+//! The child type of a LIST or ARRAY
+const LogicalType& ListOrArrayChildType(const LogicalType& type);
 
 struct AnyType {
   static LogicalType GetTargetType(const LogicalType& type);

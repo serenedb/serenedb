@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -79,7 +80,8 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(
   if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  auto& length_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& length_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (length_value.IsNull()) {
     return nullptr;
   }
@@ -94,9 +96,18 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(
     /*character_count=*/NumericCast<idx_t>(length));
 }
 
+static std::unique_ptr<FunctionData> LeftBind(BindScalarFunctionInput& input) {
+  const auto count = input.TryGetConstant(1);
+  if (count && !count->IsNull() &&
+      count->GetValue<int64_t>() <= std::numeric_limits<uint32_t>::max()) {
+    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  }
+  return nullptr;
+}
+
 ScalarFunction LeftFun::GetFunction() {
   ScalarFunction function({}, LogicalType::VARCHAR,
-                          LeftFunction<LeftRightUnicode>, /*bind=*/nullptr,
+                          LeftFunction<LeftRightUnicode>, LeftBind,
                           LeftPropagateStats);
   function.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
@@ -153,8 +164,6 @@ ScalarFunction RightFun::GetFunction() {
   function.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("count", LogicalType::BIGINT);
-  // throws if the resulting substring is out of the supported range
-  function.SetFallible();
   return function;
 }
 

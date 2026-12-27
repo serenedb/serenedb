@@ -165,5 +165,54 @@ FROM pg_attrdef WHERE adrelid = 'fop1.sees_all'::regclass;
 qualified
 t
 
+# Only a function that can take the call hides one of a later schema.
+statement ok
+CREATE FUNCTION fop1.by_default(a int, b int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 both'$$;
+
+statement ok
+CREATE FUNCTION fop1.by_default(a date) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 date'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_default(a int, b int DEFAULT 0) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 default'$$;
+
+statement ok
+CREATE FUNCTION fop1.by_name(a int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 a'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_name(b int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 b'$$;
+
+statement ok
+SET search_path = fop1, fop2;
+
+query
+SELECT by_default(1) AS one, by_default(1, 2) AS two, by_name(b => 1) AS b,
+       by_name(a => 1) AS a, by_name(1) AS any;
+----
+one	two	b	a	any
+fop2 default	fop1 both	fop2 b	fop1 a	fop1 a
+
+statement ok
+RESET search_path;
+
+# The names of arguments don't change which function is called.
+statement ok
+CREATE FUNCTION public.to_hex(value smallint) RETURNS text LANGUAGE sql
+AS $$SELECT 'own'$$;
+
+query
+SELECT to_hex(1::smallint) AS by_place, to_hex(value => 1::smallint) AS by_name,
+       to_hex(255) AS builtin;
+----
+by_place	by_name	builtin
+own	own	ff
+
+statement ok
+DROP FUNCTION public.to_hex(smallint);
+
 statement ok
 DROP SCHEMA fop1, fop2 CASCADE;

@@ -133,7 +133,7 @@ upper	i
 
 query
 SELECT
-  (SELECT format_type(proargtypes[1], NULL) FROM pg_proc WHERE proname = 'upper' AND prorettype = 'text'::regtype)
+  (SELECT format_type(proargtypes[0], NULL) FROM pg_proc WHERE proname = 'upper' AND prorettype = 'text'::regtype)
     AS upper_arg1,
   (SELECT count(*) FROM pg_proc WHERE pronargs > 0
      AND NOT EXISTS (SELECT 1 FROM unnest(proargtypes) t WHERE t <> 705))

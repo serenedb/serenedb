@@ -113,6 +113,9 @@ struct Aggregation {
     kMissing,
     kFilter,
     kFilters,
+    kRange,
+    kExtendedStats,
+    kPercentiles,
   };
   enum class Buckets {
     kKeyed,
@@ -133,6 +136,11 @@ struct Aggregation {
     bool regexp = false;
     std::string operand;  // SQL: a regular expression or a list of values
   };
+  struct Range {
+    std::string key;  // empty = made of the ends
+    std::optional<double> from;
+    std::optional<double> to;
+  };
   std::string name;
   Kind kind;
   std::string type;  // as the request names it
@@ -150,6 +158,9 @@ struct Aggregation {
   std::vector<Bucket> filters;
   std::optional<std::string> other;  // the key of the bucket for the rest
   Buckets buckets = Buckets::kKeyed;
+  std::vector<Range> ranges;
+  std::vector<double> percents;
+  double sigma = 2;               // of extended_stats
   std::vector<Aggregation> aggs;  // inside each of its buckets
 };
 

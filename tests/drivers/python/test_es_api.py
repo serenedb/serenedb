@@ -7704,10 +7704,12 @@ def test_histogram(conn, sales):
         "0.0": {"key": 0.0, "doc_count": 8}, "5.0": {"key": 5.0, "doc_count": 8}}}
     gaps = _aggregate(conn, sales[0], _under(
         {"histogram": {"field": "n", "interval": 1}}, i={"terms": {"field": "shop"}},
-        s={"stats": {"field": "f"}}, v={"value_count": {"field": "f"}}, t={"sum": {"field": "f"}}), {"terms": {"n": [1, 3]}})
+        s={"stats": {"field": "f"}}, v={"value_count": {"field": "f"}}, t={"sum": {"field": "f"}},
+        p={"percentiles": {"field": "f", "percents": [50]}}), {"terms": {"n": [1, 3]}})
     assert gaps["buckets"][1] == {
         "key": 2.0, "doc_count": 0, "v": {"value": 0}, "t": {"value": 0.0},
         "s": {"count": 0, "min": None, "max": None, "avg": None, "sum": 0.0},
+        "p": {"values": {"50.0": None}},
         "i": {"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []}}
     assert _keys(gaps, "i")[2] == (3, 1, [("a", 1)])
     inside = _aggregate(conn, sales[0], _under({"terms": {"field": "shop"}}, i={
@@ -7716,6 +7718,53 @@ def test_histogram(conn, sales):
     status, body = _search(conn, sales[0], {"aggs": {"a": {"histogram": {
         "field": "n", "interval": 1, "extended_bounds": {"max": 1e300}}}}})
     assert status == 400 and body["error"]["type"] == "too_many_buckets_exception", body
+
+
+def test_range_aggregations(conn, sales):
+    ranges = {"field": "n", "ranges": [{"from": 6}, {"to": 3}, {"from": 2, "to": 7, "key": "mid"}]}
+    agg = _aggregate(conn, sales[0], _under({"range": ranges}, i={"terms": {"field": "shop", "size": 1}}))
+    assert [{k: v for k, v in b.items() if k != "i"} for b in agg["buckets"]] == [
+        {"key": "*-3.0", "to": 3.0, "doc_count": 2}, {"key": "mid", "from": 2.0, "to": 7.0, "doc_count": 5},
+        {"key": "6.0-*", "from": 6.0, "doc_count": 3}]
+    assert [_keys(b["i"]) for b in agg["buckets"]] == [[("a", 2)], [("a", 2)], [("c", 1)]]
+    keyed = _aggregate(conn, "drv_sales", {"range": {"field": "f", "keyed": True, "ranges": [{"to": 1}, {}]}})
+    assert keyed == {"buckets": {"*-1.0": {"to": 1.0, "doc_count": 6}, "*-*": {"doc_count": 16}}}
+
+    dates = {"field": "d", "ranges": [{"to": "2026-02-01||/M"}, {"from": "2026-03-02"}]}
+    assert _aggregate(conn, sales[0], {"date_range": dates | {"format": "yyyy-MM-dd||yyyy"}}) == {"buckets": [
+        {"key": "*-2026-02-01", "to": 1769904000000.0, "to_as_string": "2026-02-01", "doc_count": 3},
+        {"key": "2026-03-02-*", "from": 1772409600000.0, "from_as_string": "2026-03-02", "doc_count": 3}]}
+    zoned = _aggregate(conn, sales[0], {"date_range": dates | {"time_zone": "+11:00", "missing": "2026-01-01"}})
+    assert [b["doc_count"] for b in zoned["buckets"]] == [4, 3]
+    assert zoned["buckets"][1]["key"] == "2026-03-02T00:00:00.000+11:00-*"
+
+
+def test_extended_stats(conn, sales):
+    agg = _aggregate(conn, sales[0], {"extended_stats": {"field": "n", "sigma": 1}})
+    deviation, sampling = math.sqrt(5.25), math.sqrt(6)
+    assert (agg["count"], agg["sum"], agg["sum_of_squares"], agg["variance"]) == (8, 36, 204, 5.25)
+    assert (agg["variance_sampling"], agg["std_deviation_sampling"]) == (6, sampling)
+    assert agg["std_deviation_bounds"] == {
+        "upper": 4.5 + deviation, "lower": 4.5 - deviation, "upper_population": 4.5 + deviation,
+        "lower_population": 4.5 - deviation, "upper_sampling": 4.5 + sampling, "lower_sampling": 4.5 - sampling}
+    one = _aggregate(conn, sales[0], {"extended_stats": {"field": "n"}}, {"term": {"n": 1}})
+    assert (one["variance"], one["variance_sampling"], one["std_deviation_bounds"]["upper_sampling"]) == (
+        0, "NaN", "NaN")
+    none = _aggregate(conn, sales[0], {"extended_stats": {"field": "n"}}, {"term": {"n": 99}})
+    assert (none["count"], none["sum"], none["sum_of_squares"], none["std_deviation"]) == (0, 0, None, None)
+
+
+def test_percentiles(conn, sales):
+    by = lambda index=sales[0], field="n", **params: _aggregate(
+        conn, index, {"percentiles": {"field": field} | params})["values"]
+    assert list(by()) == ["1.0", "5.0", "25.0", "50.0", "75.0", "95.0", "99.0"]
+    assert by(percents=[100, 50, 0, 99.9]) == {"0.0": 1.0, "50.0": 4.5, "99.9": 7.993, "100.0": 8.0}
+    assert by("drv_sales", percents=50, keyed=False, tdigest={"compression": 200}) == [{"key": 50.0, "value": 4.5}]
+    assert by(field="d", percents=[0]) == {
+        "0.0": 1767607200000.0, "0.0_as_string": "2026-01-05T10:00:00.000Z"}
+    shops = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "shop"}}, p={"percentiles": {"field": "n", "percents": [50]}}))["buckets"]
+    assert [b["p"]["values"]["50.0"] for b in shops] == [2, 4.5, 6, 7]
 
 
 @pytest.mark.parametrize("agg, reason", [
@@ -7745,7 +7794,19 @@ def test_histogram(conn, sales):
     ({"histogram": {"field": "n", "interval": -1}}, "[interval] must be >0"),
     ({"histogram": {"field": "n", "interval": 1, "extended_bounds": {"min": 2, "max": 1}}}, "cannot be greater"),
     ({"histogram": {"field": "shop", "interval": 1}}, "of type [keyword] is not supported"),
-    ({"histogram": {"field": "d", "interval": 1}}, "not supported yet")])
+    ({"histogram": {"field": "d", "interval": 1}}, "not supported yet"),
+    ({"range": {"field": "n", "ranges": []}}, "No [ranges] specified for the [a] aggregation"),
+    ({"range": {"field": "n", "ranges": [{"from": "x"}]}}, "x"),
+    ({"range": {"field": "n", "ranges": [{"gte": 1}]}}, "[gte]"),
+    ({"date_range": {"field": "d", "ranges": [{"from": "x"}]}}, "failed to parse date field [x]"),
+    ({"date_range": {"field": "n", "ranges": [{"from": 1}]}}, "not supported yet"),
+    ({"extended_stats": {"field": "n", "sigma": -1}}, "Found [-1.0] in [a]"),
+    ({"extended_stats": {"field": "d"}}, "not supported yet"),
+    ({"percentiles": {"field": "n", "percents": []}}, "[percents] must not be empty: [a]"),
+    ({"percentiles": {"field": "n", "percents": [101]}}, "got [101.0]: [a]"),
+    ({"percentiles": {"field": "n", "percents": [5, 5]}}, "specified twice"),
+    ({"percentiles": {"field": "n", "hdr": {}}}, "[hdr]"),
+    ({"percentiles": {"field": "shop"}}, "of type [keyword] is not supported")])
 def test_aggregation_parameters_refuse(conn, sales, agg, reason):
     inner = {"m": {"min": {"field": "n"}}, "s": {"stats": {"field": "n"}}, "t": {"terms": {"field": "tag"}}}
     status, body = _search(conn, sales[0], {"aggs": {

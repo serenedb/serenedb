@@ -26,6 +26,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <absl/time/time.h>
 
@@ -69,10 +70,8 @@ constexpr std::string_view kOtherAggregations[] = {
   "composite",
   "cumulative_cardinality",
   "cumulative_sum",
-  "date_range",
   "derivative",
   "diversified_sampler",
-  "extended_stats",
   "extended_stats_bucket",
   "frequent_item_sets",
   "geo_bounds",
@@ -97,10 +96,8 @@ constexpr std::string_view kOtherAggregations[] = {
   "normalize",
   "parent",
   "percentile_ranks",
-  "percentiles",
   "percentiles_bucket",
   "random_sampler",
-  "range",
   "rare_terms",
   "rate",
   "reset_tracking",
@@ -284,6 +281,11 @@ bool ReadTermsParam(std::string_view key, JsonValue value, const Field& field,
   return true;
 }
 
+void ReadKeyed(JsonValue value, Aggregation& agg) {
+  agg.buckets = Bool(value, "keyed") ? Aggregation::Buckets::kKeyed
+                                     : Aggregation::Buckets::kListed;
+}
+
 double Number(JsonValue value, std::string_view what) {
   const auto text = Text(value, what);
   double number = 0;
@@ -294,15 +296,26 @@ double Number(JsonValue value, std::string_view what) {
   return number;
 }
 
+int64_t ToMillis(double value) {
+  constexpr double kMost = 9.2e18;
+  return static_cast<int64_t>(std::clamp(value, -kMost, kMost));
+}
+
 // Of a date in milliseconds.
 double ReadBound(JsonValue value, const Field& field, const Histogram& of,
                  std::string_view what) {
   if (field.kind == FieldKind::Unmapped) {
     return 0;
   }
-  if (field.kind != FieldKind::Date ||
-      Type(value, what) == simdjson::ondemand::json_type::number) {
+  if (field.kind != FieldKind::Date) {
     return Number(value, what);
+  }
+  if (Type(value, what) == simdjson::ondemand::json_type::number) {
+    const auto millis = std::trunc(Number(value, what));
+    if (!connector::EsDateFromEpochMs(ToMillis(millis))) {
+      Fail(absl::StrCat("[", what, "] is out of the range of dates"));
+    }
+    return millis;
   }
   const auto text = String(value, what);
   if (text.starts_with("now")) {
@@ -335,12 +348,12 @@ bool ReadHistogramParam(std::string_view key, JsonValue value,
       Fail(absl::StrCat("[interval] must be >0 for histogram aggregation [",
                         agg.name, "]"));
     }
+  } else if (by_date && key == "offset") {
+    histogram.shift = ReadDateOffset(value);
   } else if (key == "offset") {
-    by_date ? void(histogram.shift = ReadDateOffset(value))
-            : void(histogram.offset = Number(value, key));
+    histogram.offset = Number(value, key);
   } else if (key == "keyed") {
-    agg.buckets = Bool(value, key) ? Aggregation::Buckets::kKeyed
-                                   : Aggregation::Buckets::kListed;
+    ReadKeyed(value, agg);
   } else if (key == "order") {
     agg.order = ReadOrder(value);
   } else if (key == "min_doc_count") {
@@ -371,6 +384,78 @@ bool ReadHistogramParam(std::string_view key, JsonValue value,
   return true;
 }
 
+void ReadRanges(JsonValue value, const Field& field, Aggregation& agg) {
+  ForEachOrOnly(value, "ranges", [&](JsonValue each) {
+    auto& range = agg.ranges.emplace_back();
+    for (auto entry : Object(each, "ranges")) {
+      const auto key = Key(entry);
+      auto end = Value(entry);
+      if (key == "key") {
+        range.key = Text(end, key);
+      } else if (key != "from" && key != "to") {
+        Fail(absl::StrCat("Unknown key [", key, "] in the [ranges] of [",
+                          agg.name, "]"),
+             "parsing_exception");
+      } else if (Type(end, key) != simdjson::ondemand::json_type::null) {
+        (key == "from" ? range.from : range.to) =
+          ReadBound(end, field, agg.histogram, key);
+      }
+    }
+  });
+  static constexpr double kInfinity = std::numeric_limits<double>::infinity();
+  absl::c_stable_sort(agg.ranges, [](const auto& lhs, const auto& rhs) {
+    const auto ends = [&](const Aggregation::Range& range) {
+      return std::pair{range.from.value_or(-kInfinity),
+                       range.to.value_or(kInfinity)};
+    };
+    return ends(lhs) < ends(rhs);
+  });
+}
+
+bool ReadRangeParam(std::string_view key, JsonValue value, const Field& field,
+                    Aggregation& agg) {
+  if (key == "ranges") {
+    ReadRanges(value, field, agg);
+  } else if (key == "keyed") {
+    ReadKeyed(value, agg);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool ReadPercentilesParam(std::string_view key, JsonValue value,
+                          Aggregation& agg) {
+  if (key == "percents") {
+    agg.percents.clear();
+    ForEachOrOnly(value, key, [&](JsonValue each) {
+      const auto percent = Number(each, key);
+      if (percent < 0 || percent > 100) {
+        Fail(absl::StrCat("percent must be in [0,100], got [",
+                          connector::EsDoubleText(percent), "]: [", agg.name,
+                          "]"));
+      }
+      if (absl::c_linear_search(agg.percents, percent)) {
+        Fail(absl::StrCat("percent [", connector::EsDoubleText(percent),
+                          "] has been specified twice: [", agg.name, "]"));
+      }
+      agg.percents.push_back(percent);
+    });
+    if (agg.percents.empty()) {
+      Fail(absl::StrCat("[percents] must not be empty: [", agg.name, "]"));
+    }
+    absl::c_sort(agg.percents);
+  } else if (key == "keyed") {
+    ReadKeyed(value, agg);
+  } else if (key == "tdigest") {
+    // How exact an estimate is, and these are no estimates.
+    Object(value, key);
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool ReadParam(std::string_view key, JsonValue value, const Field& field,
                Aggregation& agg) {
   switch (agg.kind) {
@@ -379,9 +464,24 @@ bool ReadParam(std::string_view key, JsonValue value, const Field& field,
     case Aggregation::Kind::kHistogram:
     case Aggregation::Kind::kDateHistogram:
       return ReadHistogramParam(key, value, field, agg);
+    case Aggregation::Kind::kRange:
+      return ReadRangeParam(key, value, field, agg);
+    case Aggregation::Kind::kPercentiles:
+      return ReadPercentilesParam(key, value, agg);
     case Aggregation::Kind::kCardinality:
       // How exact an estimate is; ours is the same for all numbers of values.
       return key == "precision_threshold" && Int(value, key) >= 0;
+    case Aggregation::Kind::kExtendedStats:
+      if (key != "sigma") {
+        return false;
+      }
+      agg.sigma = Number(value, key);
+      if (agg.sigma < 0) {
+        Fail(absl::StrCat("[sigma] must be greater than or equal to 0. Found [",
+                          connector::EsDoubleText(agg.sigma), "] in [",
+                          agg.name, "]"));
+      }
+      return true;
     default:
       return false;
   }
@@ -429,6 +529,7 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   // The other parameters are read by the type of the field.
   std::string format;
   const bool by_date = agg.kind == Aggregation::Kind::kDateHistogram;
+  const bool has_zone = by_date || agg.type == "date_range";
   const bool is_histogram =
     by_date || agg.kind == Aggregation::Kind::kHistogram;
   for (auto param : params) {
@@ -437,7 +538,7 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
       agg.field = String(Value(param), key);
     } else if (key == "format") {
       format = String(Value(param), key);
-    } else if (by_date && key == "time_zone") {
+    } else if (has_zone && key == "time_zone") {
       agg.histogram.zone = ReadZone(Value(param));
     } else if (by_date && key == "extended_bounds") {
       agg.min_count = 0;
@@ -465,13 +566,17 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   if (is_histogram) {
     agg.buckets = Aggregation::Buckets::kListed;
     agg.min_count = by_date ? agg.min_count : 0;
+  } else if (agg.kind == Aggregation::Kind::kRange) {
+    agg.buckets = Aggregation::Buckets::kListed;
+  } else if (agg.kind == Aggregation::Kind::kPercentiles) {
+    agg.percents = {1, 5, 25, 50, 75, 95, 99};
   }
   if (params.reset().error() != simdjson::SUCCESS) {
     Fail("malformed query");
   }
   for (auto param : params) {
     const auto key = Key(param);
-    if (key == "field" || key == "format" || (by_date && key == "time_zone")) {
+    if (key == "field" || key == "format" || (has_zone && key == "time_zone")) {
       continue;
     }
     if (key == "missing" && !counts_missing) {
@@ -485,6 +590,10 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   }
   if (is_histogram) {
     CheckHistogram(agg, field);
+  }
+  if (agg.kind == Aggregation::Kind::kRange && agg.ranges.empty()) {
+    Fail(absl::StrCat("No [ranges] specified for the [", agg.name,
+                      "] aggregation"));
   }
   if (agg.kind == Aggregation::Kind::kTerms && agg.order.empty()) {
     agg.order.emplace_back("_count", true);
@@ -511,6 +620,10 @@ Aggregation::Kind ReadAggregationKind(std::string_view type) {
     {"missing", kMissing},
     {"filter", kFilter},
     {"filters", kFilters},
+    {"range", kRange},
+    {"date_range", kRange},
+    {"extended_stats", kExtendedStats},
+    {"percentiles", kPercentiles},
   };
   const auto found = absl::c_find_if(
     kKinds, [&](const Named& each) { return each.name == type; });
@@ -534,11 +647,6 @@ bool HasKeys(const Aggregation& agg) {
   return agg.kind == Aggregation::Kind::kTerms ||
          agg.kind == Aggregation::Kind::kDateHistogram ||
          agg.kind == Aggregation::Kind::kHistogram;
-}
-
-int64_t ToMillis(double value) {
-  constexpr double kMost = 9.2e18;
-  return static_cast<int64_t>(std::clamp(value, -kMost, kMost));
 }
 
 void AppendMetricDate(sdb::utils::JsonBuilder& sb,
@@ -589,9 +697,27 @@ std::string MetricSql(Aggregation::Kind kind, std::string_view column,
                           "::DOUBLE, 0)");
     case Aggregation::Kind::kValueCount:
       return call("count", column);
+    case Aggregation::Kind::kExtendedStats:
+      return absl::StrCat(
+        "coalesce(",
+        call("sum", absl::StrCat(column, "::DOUBLE * ", column, "::DOUBLE")),
+        "::DOUBLE, 0)");
     default:
       return call("approx_count_distinct", column);
   }
+}
+
+// One text of all of them: they share the memory for the values.
+std::string PercentilesSql(std::string_view column, std::string_view type,
+                           std::span<const double> percents,
+                           std::string_view filter) {
+  const auto shares =
+    absl::StrJoin(percents, ", ", [](std::string* out, double percent) {
+      absl::StrAppend(out, connector::EsShortText(percent / 100), "::DOUBLE");
+    });
+  const auto call = absl::StrCat("quantile_cont(", NumberOf(column, type),
+                                 "::DOUBLE, [", shares, "])");
+  return absl::StrCat("array_to_string(", Filtered(call, filter), ", ',')");
 }
 
 constexpr size_t kNone = std::numeric_limits<size_t>::max();
@@ -671,8 +797,9 @@ std::vector<std::string> KeyTests(const Level& level) {
   return tests;
 }
 
-constexpr std::string_view kStatsNames[] = {"count", "min", "max", "avg",
-                                            "sum"};
+// The last one is of extended_stats.
+constexpr std::string_view kStatsNames[] = {"count", "min", "max",
+                                            "avg",   "sum", "sum_of_squares"};
 
 struct OrderValue {
   size_t aggregate;
@@ -717,13 +844,18 @@ OrderValue FindOrderValue(const Slot::Bucket& bucket, std::string_view path) {
       rest.remove_prefix(end + 1);
       continue;
     }
-    if (agg.kind == Aggregation::Kind::kStats) {
-      const auto found = absl::c_find(kStatsNames, part);
-      if (found == std::end(kStatsNames)) {
+    if (agg.kind == Aggregation::Kind::kPercentiles) {
+      fail("Percentiles are not supported here yet");
+    }
+    if (agg.kind == Aggregation::Kind::kStats ||
+        agg.kind == Aggregation::Kind::kExtendedStats) {
+      const auto names = std::span{kStatsNames}.first(slot->values.size());
+      const auto found = absl::c_find(names, part);
+      if (found == names.end()) {
         fail("Missing or unknown value key [", part,
              "] of the multi-value metric aggregation [", name, "]");
       }
-      return {slot->values[found - std::begin(kStatsNames)], part == "max"};
+      return {slot->values[found - names.begin()], part == "max"};
     }
     const std::string_view only = is_metric ? "value" : "doc_count";
     if (!part.empty() && part != only) {
@@ -919,16 +1051,26 @@ class Statement {
       slot.format.emplace(agg.format);
     }
     const auto input = AddField(nodes, agg, common);
+    if (agg.kind == Aggregation::Kind::kRange) {
+      AddRanges(nodes, level, filter, Input(input), slot);
+      return slot;
+    }
+    if (agg.kind == Aggregation::Kind::kPercentiles) {
+      slot.values.push_back(AddAggregate(
+        level, PercentilesSql(Input(input), slot.type, agg.percents, filter)));
+      return slot;
+    }
     if (HasKeys(agg)) {
       AddLevel(nodes, level, filter, input, slot);
       return slot;
     }
     using enum Aggregation::Kind;
-    static constexpr Aggregation::Kind kOfStats[] = {kValueCount, kMin, kMax,
-                                                     kAvg, kSum};
-    const auto kinds = agg.kind == kStats
-                         ? std::span<const Aggregation::Kind>{kOfStats}
-                         : std::span{&agg.kind, 1};
+    static constexpr Aggregation::Kind kOfStats[] = {
+      kValueCount, kMin, kMax, kAvg, kSum, kExtendedStats};
+    const auto all = std::span{kOfStats};
+    const auto kinds = agg.kind == kExtendedStats ? all
+                       : agg.kind == kStats       ? all.first(all.size() - 1)
+                                                  : std::span{&agg.kind, 1};
     for (const auto kind : kinds) {
       slot.values.push_back(
         AddAggregate(level, MetricSql(kind, Input(input), slot.type, filter)));
@@ -964,13 +1106,39 @@ class Statement {
       OrderSql(*slot.agg, slot.buckets.front(), Input(key));
   }
 
+  Slot::Bucket AddBucketIf(const Nodes& nodes, size_t level,
+                           std::string_view filter,
+                           std::string_view condition) {
+    return AddBucket(
+      nodes, level,
+      absl::StrCat(filter, filter.empty() ? "" : " AND ", condition));
+  }
+
+  void AddRanges(const Nodes& nodes, size_t level, std::string_view filter,
+                 std::string_view input, Slot& slot) {
+    const auto literal = [&](double end) {
+      return slot.format
+               ? absl::StrCat("make_timestamp_ms(", static_cast<int64_t>(end),
+                              ")")
+               : absl::StrCat(connector::EsShortText(end), "::DOUBLE");
+    };
+    for (const auto& [_, from, to] : slot.agg->ranges) {
+      auto condition = absl::StrCat(input, " IS NOT NULL");
+      if (from) {
+        absl::StrAppend(&condition, " AND ", input, " >= ", literal(*from));
+      }
+      if (to) {
+        absl::StrAppend(&condition, " AND ", input, " < ", literal(*to));
+      }
+      slot.buckets.push_back(AddBucketIf(nodes, level, filter, condition));
+    }
+  }
+
   void AddFilters(const Nodes& nodes, size_t level, std::string_view filter,
                   Slot& slot) {
     const auto& agg = *nodes.front();
     const auto add = [&](std::string_view condition) {
-      slot.buckets.push_back(AddBucket(
-        nodes, level,
-        absl::StrCat(filter, filter.empty() ? "" : " AND ", condition)));
+      slot.buckets.push_back(AddBucketIf(nodes, level, filter, condition));
     };
     if (agg.kind == Aggregation::Kind::kMissing) {
       add(Input(AddInput(nodes, [](const SearchTarget&, const auto& each) {
@@ -1201,7 +1369,14 @@ class AnswerWriter {
         AppendFilters(slot, row);
         break;
       case Aggregation::Kind::kStats:
+      case Aggregation::Kind::kExtendedStats:
         AppendStats(slot, row);
+        break;
+      case Aggregation::Kind::kRange:
+        AppendRanges(slot, row);
+        break;
+      case Aggregation::Kind::kPercentiles:
+        AppendPercentiles(slot, row);
         break;
       default:
         AppendMetric(slot, row);
@@ -1234,13 +1409,21 @@ class AnswerWriter {
     return value;
   }
 
-  std::string_view Text(std::string_view name, size_t row) {
+  const ColumnTexts& Texts(std::string_view name) {
     const auto column = _names.at(name);
     auto& texts = _texts[column];
     if (!texts) {
       texts.emplace(_result, column, CellText::kEsJson);
     }
-    return texts->IsNull(row) ? "null" : (*texts)[row];
+    return *texts;
+  }
+
+  bool IsNull(std::string_view name, size_t row) {
+    return Texts(name).IsNull(row);
+  }
+
+  std::string_view Text(std::string_view name, size_t row) {
+    return IsNull(name, row) ? "null" : Texts(name)[row];
   }
 
   int64_t Whole(std::string_view name, size_t row) {
@@ -1392,7 +1575,7 @@ class AnswerWriter {
       if (slot.format) {
         _sb.Append(static_cast<int64_t>(start));
       } else {
-        _sb.Append(start);
+        AppendNumber(start);
       }
       _sb.Comma();
       AppendBucket(slot.buckets.front(), place.row);
@@ -1459,28 +1642,177 @@ class AnswerWriter {
 
   void AppendStats(const Slot& slot, size_t row) {
     const auto text = [&](size_t i) {
-      static constexpr std::string_view kEmpty[] = {"0", "null", "null", "null",
-                                                    "0.0"};
+      static constexpr std::string_view kEmpty[] = {"0",    "null", "null",
+                                                    "null", "0.0",  "0.0"};
       return row == kNone ? kEmpty[i] : Text(Aggregate(slot.values[i]), row);
     };
     CheckSum(slot, text(4));
     _sb.StartObject();
-    for (size_t i = 0; i < std::size(kStatsNames); ++i) {
+    for (size_t i = 0; i < slot.values.size(); ++i) {
       if (i > 0) {
         _sb.Comma();
       }
       _sb.AppendQuoted(kStatsNames[i]);
       _sb.Colon();
-      _sb.AppendRaw(text(i));
+      const bool empty = i > 4 && text(0) == "0";
+      _sb.AppendRaw(empty ? "null" : text(i));
+    }
+    if (slot.agg->kind == Aggregation::Kind::kExtendedStats) {
+      AppendDeviation(*slot.agg, AsNumber(text(0)), AsNumber(text(4)),
+                      AsNumber(text(5)));
+      _sb.EndObject();
+      return;
     }
     const bool labeled = IsLabeled(slot) && text(0) != "0";
-    for (size_t i = 1; labeled && i < std::size(kStatsNames); ++i) {
+    for (size_t i = 1; labeled && i < slot.values.size(); ++i) {
       _sb.Comma();
       _sb.AppendQuoted(absl::StrCat(kStatsNames[i], "_as_string"));
       _sb.Colon();
       AppendLabel(slot, text(i), false);
     }
     _sb.EndObject();
+  }
+
+  void AppendNumber(double value) {
+    if (std::isfinite(value)) {
+      _sb.AppendRaw(connector::EsDoubleText(value));
+    } else {
+      _sb.AppendQuoted(connector::EsDoubleText(value));
+    }
+  }
+
+  // What extended_stats has after the sums.
+  void AppendDeviation(const Aggregation& agg, double count, double sum,
+                       double squares) {
+    const auto append = [&](std::string_view name, double value) {
+      _sb.AppendQuoted(name);
+      _sb.Colon();
+      count == 0 ? _sb.AppendRaw("null") : AppendNumber(value);
+    };
+    const auto spread = std::max(squares - sum * sum / count, 0.0);
+    const auto population = spread / count;
+    const auto sampling = count == 1 ? std::nan("") : spread / (count - 1);
+    for (const auto& [name, of] :
+         {std::pair{"variance", +[](double value) { return value; }},
+          std::pair{"std_deviation",
+                    +[](double value) { return std::sqrt(value); }}}) {
+      _sb.Comma();
+      append(name, of(population));
+      _sb.Comma();
+      append(absl::StrCat(name, "_population"), of(population));
+      _sb.Comma();
+      append(absl::StrCat(name, "_sampling"), of(sampling));
+    }
+    const auto average = sum / count;
+    _sb.AppendRaw(R"(,"std_deviation_bounds":{)");
+    for (const auto& [suffix, variance] :
+         {std::pair{"", population}, std::pair{"_population", population},
+          std::pair{"_sampling", sampling}}) {
+      const auto width = agg.sigma * std::sqrt(variance);
+      if (*suffix != '\0') {
+        _sb.Comma();
+      }
+      append(absl::StrCat("upper", suffix), average + width);
+      _sb.Comma();
+      append(absl::StrCat("lower", suffix), average - width);
+    }
+    _sb.EndObject();
+  }
+
+  void AppendRanges(const Slot& slot, size_t row) {
+    const auto& agg = *slot.agg;
+    const bool keyed = agg.buckets == Aggregation::Buckets::kKeyed;
+    const auto text = [&](double end) {
+      if (!slot.format) {
+        return connector::EsDoubleText(end);
+      }
+      const auto ms = static_cast<int64_t>(end);
+      return slot.format->Write(duckdb::Timestamp::FromEpochMs(ms),
+                                agg.histogram.OffsetAt(ms));
+    };
+    const auto append_end = [&](std::string_view name,
+                                const std::optional<double>& end) {
+      if (!end) {
+        return;
+      }
+      _sb.AppendQuoted(name);
+      _sb.Colon();
+      AppendNumber(*end);
+      _sb.Comma();
+      if (IsLabeled(slot)) {
+        _sb.AppendQuoted(absl::StrCat(name, "_as_string"));
+        _sb.Colon();
+        slot.format ? _sb.AppendQuoted(text(*end)) : AppendNumber(*end);
+        _sb.Comma();
+      }
+    };
+    _sb.AppendRaw(keyed ? R"({"buckets":{)" : R"({"buckets":[)");
+    for (size_t i = 0; i < agg.ranges.size(); ++i) {
+      const auto& [name, from, to] = agg.ranges[i];
+      const auto key = !name.empty() ? name
+                                     : absl::StrCat(from ? text(*from) : "*",
+                                                    "-", to ? text(*to) : "*");
+      if (i > 0) {
+        _sb.Comma();
+      }
+      if (keyed) {
+        _sb.AppendQuoted(key);
+        _sb.AppendRaw(":{");
+      } else {
+        _sb.AppendRaw(R"({"key":)");
+        _sb.AppendQuoted(key);
+        _sb.Comma();
+      }
+      append_end("from", from);
+      append_end("to", to);
+      AppendBucket(slot.buckets[i], row);
+    }
+    _sb.AppendRaw(keyed ? "}}" : "]}");
+  }
+
+  // A text is quoted like in JSON.
+  static std::vector<std::string_view> SplitText(std::string_view quoted) {
+    return absl::StrSplit(quoted.substr(1, quoted.size() - 2), ',');
+  }
+
+  void AppendPercentiles(const Slot& slot, size_t row) {
+    const auto& agg = *slot.agg;
+    const bool keyed = agg.buckets == Aggregation::Buckets::kKeyed;
+    const std::vector<std::string_view> values =
+      row == kNone || IsNull(Aggregate(slot.values.front()), row)
+        ? std::vector<std::string_view>{}
+        : SplitText(Text(Aggregate(slot.values.front()), row));
+    _sb.AppendRaw(keyed ? R"({"values":{)" : R"({"values":[)");
+    for (size_t i = 0; i < agg.percents.size(); ++i) {
+      if (i > 0) {
+        _sb.Comma();
+      }
+      const auto name = connector::EsDoubleText(agg.percents[i]);
+      if (keyed) {
+        _sb.AppendQuoted(name);
+        _sb.Colon();
+      } else {
+        _sb.AppendRaw(R"({"key":)");
+        _sb.AppendRaw(name);
+        _sb.AppendRaw(R"(,"value":)");
+      }
+      if (values.empty()) {
+        _sb.AppendRaw("null");
+      } else {
+        AppendNumber(AsNumber(values[i]));
+        if (IsLabeled(slot)) {
+          _sb.Comma();
+          _sb.AppendQuoted(keyed ? absl::StrCat(name, "_as_string")
+                                 : "value_as_string");
+          _sb.Colon();
+          AppendLabel(slot, values[i], true);
+        }
+      }
+      if (!keyed) {
+        _sb.EndObject();
+      }
+    }
+    _sb.AppendRaw(keyed ? "}}" : "]}");
   }
 
   void AppendMetric(const Slot& slot, size_t row) {
@@ -1574,7 +1906,8 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
          "parsing_exception");
   }
   if (!agg.aggs.empty() && agg.filters.empty() && !HasKeys(agg) &&
-      agg.kind != Aggregation::Kind::kMissing) {
+      agg.kind != Aggregation::Kind::kMissing &&
+      agg.kind != Aggregation::Kind::kRange) {
     Fail(absl::StrCat("Aggregator [", name, "] of type [", agg.type,
                       "] cannot accept sub-aggregations"));
   }
@@ -1594,6 +1927,17 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
        agg.kind != Aggregation::Kind::kCardinality)) {
     Fail(absl::StrCat("Field [", agg.field, "] of type [", field.type,
                       "] is not supported for aggregation [", agg.type, "]"));
+  }
+  const auto needed = agg.type == "date_range" ? FieldKind::Date
+                      : agg.kind == Aggregation::Kind::kRange ||
+                          agg.kind == Aggregation::Kind::kExtendedStats
+                        ? FieldKind::Number
+                        : field.kind;
+  if ((field.kind != needed && field.kind != FieldKind::Unmapped) ||
+      (field.type == "unsigned_long" &&
+       agg.kind == Aggregation::Kind::kExtendedStats)) {
+    Fail(absl::StrCat("[", agg.type, "] on the field [", agg.field,
+                      "] of type [", field.type, "] is not supported yet"));
   }
   if (agg.kind == Aggregation::Kind::kDateHistogram) {
     if (field.kind == FieldKind::Number) {

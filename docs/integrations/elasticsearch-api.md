@@ -1072,7 +1072,11 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `terms` | `field`, `size` (10 by default), `order`, `min_doc_count`, `include`, `exclude`, `missing`, `format` of a date | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest. A date is a `key` in epoch milliseconds and a boolean `1` or `0`, both with a `key_as_string` |
 | `date_histogram` | a `date` or `date_nanos` `field`, `calendar_interval` or `fixed_interval`, `time_zone`, `offset`, `min_doc_count`, `extended_bounds`, `format`, `keyed`, `order`, `missing` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `histogram` | a numeric `field`, `interval`, `offset`, `min_doc_count`, `extended_bounds`, `keyed`, `order`, `missing` | `buckets` with the lower end as `key` |
+| `range` | a numeric `field`, `ranges` with `from`, `to` and `key`; `keyed`, `missing` | `buckets` in the order of their ends. `from` is inside its range and `to` is not |
+| `date_range` | a `date` or `date_nanos` `field`, the same parameters, `format`, `time_zone` | the same, also with `from_as_string` and `to_as_string` |
 | `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
+| `extended_stats` | a numeric `field`, `sigma` (2 by default), `missing` | what `stats` has, `sum_of_squares`, the variance, the standard deviation and its bounds |
+| `percentiles` | a numeric, `date` or `boolean` `field`, `percents`, `keyed`, `missing` | `values`, exact ones, between two documents by linear interpolation |
 | `stats` | the same `field` | `count`, `min`, `max`, `avg` and `sum`, for dates and booleans also `min_as_string` and so on |
 | `filter` | a query | `doc_count`, the number of documents that match it as well |
 | `filters` | `filters`, an object or an array of queries; `other_bucket`, `other_bucket_key`, `keyed` | `buckets` with the `doc_count` of each query, and of the documents that match none |
@@ -1082,13 +1086,14 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `calendar_interval` is one of `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1s`, `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday. `fixed_interval` is a number of `ms`, `s`, `m`, `h` or `d`, like `90m`.
 - `date_histogram` leaves out buckets without documents, unless it has a `"min_doc_count": 0` or `extended_bounds`. Elasticsearch leaves them out only with a `min_doc_count` above 0. `histogram` is as in Elasticsearch. Buckets without documents can only be in the order of `_key`.
-- `order` is by `_count`, `_key`, or an aggregation inside the buckets, like `{"views": "desc"}`, `{"numbers.max": "desc"}` for `stats`, and `{"drafts>views": "desc"}` for one inside a `filter` or `missing`. A list like `[{"_count": "desc"}, {"_key": "desc"}]` orders by several. Equal buckets are in the order of their keys.
+- `order` is by `_count`, `_key`, or an aggregation inside the buckets, like `{"views": "desc"}`, `{"numbers.max": "desc"}` for `stats` and `extended_stats`, and `{"drafts>views": "desc"}` for one inside a `filter` or `missing`. A list like `[{"_count": "desc"}, {"_key": "desc"}]` orders by several. Equal buckets are in the order of their keys.
 - `include` and `exclude` are lists of values, or for a `keyword` field a [regular expression](https://www.elastic.co/docs/reference/query-languages/query-dsl/regexp-syntax) that a whole key matches.
 - `missing` is the value of documents without one. The metrics take it too, except on a field that no index maps.
-- Not supported: `min_doc_count` of 0 and partitions in `terms`, `hard_bounds`, `format` of numbers, and `now` in `extended_bounds`.
+- `percentiles` keeps the values of all documents in memory until it is done, so it needs 8 bytes or more for each. `tdigest` is accepted and has no effect.
+- Not supported: `min_doc_count` of 0 and partitions in `terms`, an `order` by percentiles, variance or deviation, `hard_bounds`, `format` of numbers, `hdr`, and `now` in `extended_bounds` and `ranges`.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
-- `terms`, `histogram`, `date_histogram`, `filter`, `filters` and `missing` take `aggs` of their own, which cover the documents of each bucket. See [Aggregations inside buckets](#aggregations-inside-buckets).
-- Other aggregation types and parameters fail with `400`, for example `range`, `percentiles`, `top_hits`, `composite`, `global`, `script` and `meta`.
+- `terms`, `histogram`, `date_histogram`, `range`, `date_range`, `filter`, `filters` and `missing` take `aggs` of their own, which cover the documents of each bucket. See [Aggregations inside buckets](#aggregations-inside-buckets).
+- Other aggregation types and parameters fail with `400`, for example `top_hits`, `composite`, `global`, `script` and `meta`.
 - An aggregation that answers with more than 65536 buckets fails with `400 too_many_buckets_exception`.
 - A `date_nanos` is aggregated by the millisecond.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
@@ -1124,7 +1129,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `size`, the order and `sum_other_doc_count` of a `terms` hold for each bucket around it.
 - An aggregation and everything inside it read the documents once. Their memory grows with the number of different combinations of keys, also of those that `size` leaves out of the answer.
-- At most 63 `terms`, `histogram` and `date_histogram` can be in one aggregation, and `filters` inside each other can have at most 1000 counts and metrics in all their buckets.
+- At most 63 `terms`, `histogram` and `date_histogram` can be in one aggregation, and `filters` and ranges inside each other can have at most 1000 counts and metrics in all their buckets.
 
 ### Scroll
 

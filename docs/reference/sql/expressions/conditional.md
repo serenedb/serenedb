@@ -153,11 +153,11 @@ When the condition is `NULL`, the result is `b`.
 
 <SqlLogicTest id="reference/sql/expressions/conditional/switch_map" />
 
-Keys and results must be constants: numbers, text or booleans. All keys need the same type, and so do all results. A column in the map is an error:
+Keys and results must be constants, such as `1`, `'done'`, `true` or `DATE '2024-03-05'`, and a result can be `NULL`. A column in the map is an error:
 
 <SqlLogicTest id="reference/sql/expressions/conditional/switch_map_error" />
 
-Use `CASE` when a result comes from a column, and for other types such as dates. The default can be a column that has the type of the results.
+Use `CASE` when a result comes from a column or an expression. The default can be a column that has the type of the results.
 
 ## TRY
 

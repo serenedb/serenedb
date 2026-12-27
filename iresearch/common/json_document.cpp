@@ -74,8 +74,7 @@ double JSONNode::GetNumber() const {
       double result;
       [[maybe_unused]] const auto parsed =
         TextParse::Float<TextForm::Json>(str, size, str + size, '.', result);
-      SDB_ASSERT(parsed.failure == TextFailure::NONE ||
-                 parsed.failure == TextFailure::RANGE);
+      SDB_ASSERT(parsed.Ok());
       return result;
     }
     default:

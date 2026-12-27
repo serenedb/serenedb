@@ -110,7 +110,8 @@ void SetExactBounds(duckdb::BaseStatistics& stats, const ChunkView& chunk) {
 duckdb::BaseStatistics FlatChunkStatistics(const duckdb::LogicalType& type,
                                            const WriteChunk& chunk) {
   auto stats = ChunkStatistics(type, chunk.data, chunk.count);
-  if (duckdb::BaseStatistics::CanHaveSum(type)) {
+  if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS &&
+      duckdb::BaseStatistics::CanHaveSum(type)) {
     duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
       if constexpr (duckdb::SUMMABLE<T>) {
         stats.SetSum(duckdb::SumOfValues(

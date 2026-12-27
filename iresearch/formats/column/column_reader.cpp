@@ -37,6 +37,7 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/statistics/array_stats.hpp>
@@ -1064,12 +1065,15 @@ duckdb::idx_t ColumnReader::FilterBlock(
     (!filter_state.can_throw || function.filters_only_selected) &&
     (self_valid || (null_check == NullCheckKind::None &&
                     ValiditySpanAllValid(s, anchor, span)));
-  if (codec_filter) {
+  const auto filter_codec = [&] {
     if (!self_valid) {
       ResetAllValid(result, span);
     }
     function.filter(seg, s.st, span, result, sel, approved, filter,
                     filter_state);
+  };
+  if (codec_filter && duckdb::ExpressionExecutor::Evaluate(
+                        filter_state.speculative, filter_codec)) {
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&

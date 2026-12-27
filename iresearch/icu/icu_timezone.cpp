@@ -12,6 +12,7 @@
 #include "catalog/transaction.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/common/operator/coarsen_timestamp.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
@@ -458,8 +459,14 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
               return std::nullopt;
             }
           }
-          HandleCastError::AssignError(
-            "Could not convert Timestamp to higher precision.", parameters);
+          if constexpr (DST::PRECISION < SRC::PRECISION) {
+            HandleCastError::AssignError(
+              CoarsenTimestamp::kOutOfRange, parameters,
+              HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+          } else {
+            HandleCastError::AssignError(
+              "Could not convert Timestamp to higher precision.", parameters);
+          }
           all_converted = false;
           return std::nullopt;
         }

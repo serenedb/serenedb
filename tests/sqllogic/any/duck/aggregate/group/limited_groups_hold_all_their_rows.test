@@ -1,0 +1,35 @@
+control substitution on
+
+# description: The groups that a LIMIT without an ORDER BY returns hold all their rows, in whichever order the rows come
+
+foreach key i%1900 hash(i)%1900 i//500 hash(i)%100000
+
+foreach name 'key~number~'||(${key}) (${key})::BIGINT*1000003
+
+statement ok
+CREATE OR REPLACE TABLE rows_of_groups AS SELECT ${name} AS k, i FROM range(1000000) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE whole AS SELECT k, count(*) AS c, sum(i) AS s FROM rows_of_groups GROUP BY k;
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 10 1100 1500 3000
+
+query
+SELECT (count(*) = least(${limit}, (SELECT count(*) FROM whole)))::INT AS all_groups, count(*) FILTER (WHERE found.c <> whole.c OR found.s <> whole.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(i) AS s FROM rows_of_groups GROUP BY k LIMIT ${limit}) found JOIN whole USING (k);
+----
+all_groups	incomplete
+1	0
+
+endloop
+
+endloop
+
+endloop
+
+endloop

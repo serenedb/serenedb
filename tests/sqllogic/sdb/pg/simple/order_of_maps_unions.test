@@ -1,0 +1,168 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE placed AS
+SELECT n, MAP {1: d} AS span_map, MAP {d: 1} AS span_key, union_value(v := d) AS span_union, [MAP {1: {'d': d}}] AS span_nested,
+       MAP {1: t} AS time_map, MAP {t: 1} AS time_key, union_value(v := t) AS time_union,
+       MAP {1: s} AS text_map, MAP {s: 1} AS text_key, union_value(v := s) AS text_union
+FROM (VALUES (3, INTERVAL '26 hours', '12:00:00-01'::TIMETZ, 'c' COLLATE nocase), (1, INTERVAL '1 day', '12:30:00+01'::TIMETZ, 'a' COLLATE nocase),
+             (2, INTERVAL '25 hours', '12:00:00+00'::TIMETZ, 'B' COLLATE nocase)) v(n, d, t, s);
+
+
+foreach column span_map span_key span_union span_nested time_map time_key time_union text_map text_key text_union
+
+
+query
+SELECT n FROM placed ORDER BY ${column};
+----
+n
+1
+2
+3
+
+
+query
+SELECT n FROM placed ORDER BY ${column} DESC LIMIT 2;
+----
+n
+3
+2
+
+
+query
+SELECT f, n FROM (
+  SELECT 'greatest' AS f, greatest(a.${column}, b.${column})::VARCHAR AS found FROM placed a, placed b WHERE a.n = 1 AND b.n = 2
+  UNION ALL SELECT 'least', least(a.${column}, b.${column})::VARCHAR FROM placed a, placed b WHERE a.n = 1 AND b.n = 2
+  UNION ALL SELECT 'list_min', list_min(list(${column}))::VARCHAR FROM placed
+  UNION ALL SELECT 'list_sort', list_sort(list(${column}))[1]::VARCHAR FROM placed
+  UNION ALL SELECT 'max', max(${column})::VARCHAR FROM placed
+  UNION ALL SELECT 'max of 2', max(${column}, 2)[2]::VARCHAR FROM placed
+  UNION ALL SELECT 'max over', max(${column}) OVER ()::VARCHAR FROM placed WHERE n < 3
+  UNION ALL SELECT 'median', median(${column})::VARCHAR FROM placed
+  UNION ALL SELECT 'min', min(${column})::VARCHAR FROM placed
+  UNION ALL SELECT 'min of 2', min(${column}, 2)[2]::VARCHAR FROM placed
+  UNION ALL SELECT 'min over', min(${column}) OVER ()::VARCHAR FROM placed WHERE n < 3
+  UNION ALL SELECT 'quantile_disc', quantile_disc(${column}, 0.5)::VARCHAR FROM placed
+  UNION ALL SELECT 'quantile_disc over', quantile_disc(${column}, 0.5) OVER ()::VARCHAR FROM placed
+) answers JOIN placed ON ${column}::VARCHAR = found GROUP BY ALL ORDER BY ALL;
+----
+f	n
+greatest	2
+least	1
+list_min	1
+list_sort	1
+max	3
+max of 2	2
+max over	2
+median	2
+min	1
+min of 2	2
+min over	1
+quantile_disc	2
+quantile_disc over	2
+
+
+query
+SELECT arg_min(n, ${column}) AS first, arg_max(n, ${column}, 2)::VARCHAR AS last_two,
+       (SELECT string_agg(n || ':' || place, ' ' ORDER BY n) FROM (SELECT n, rank() OVER (ORDER BY ${column}) AS place FROM placed) ranked) AS places,
+       (SELECT count(*) FROM placed a JOIN placed b ON a.${column} < b.${column}) AS pairs,
+       (SELECT bool_and(a.${column} < b.${column}) FROM placed a, placed b WHERE a.n < b.n) AS ordered
+FROM placed;
+----
+first	last_two	places	pairs	ordered
+1	[3, 2]	1:1 2:2 3:3	3	t
+
+
+endloop
+
+
+statement ok
+CREATE TABLE spelled AS
+SELECT n, d AS span, [d] AS span_list, MAP {1: d} AS span_map, MAP {d: 1} AS span_key, union_value(v := d) AS span_union,
+       s AS text, [s] AS text_list, MAP {1: s} AS text_map, MAP {s: 1} AS text_key, union_value(v := s) AS text_union
+FROM (VALUES (1, INTERVAL '1 day', 'x' COLLATE nocase), (2, INTERVAL '24 hours', 'X' COLLATE nocase), (3, INTERVAL '1 day', 'x' COLLATE nocase),
+             (4, INTERVAL '24 hours', 'X' COLLATE nocase), (5, INTERVAL '5 hours', 'y' COLLATE nocase), (6, INTERVAL '5 hours', 'y' COLLATE nocase),
+             (7, INTERVAL '5 hours', 'y' COLLATE nocase)) v(n, d, s);
+
+
+foreach column span span_list span_map span_key span_union text text_list text_map text_key text_union
+
+
+query
+SELECT count(*) AS rows_of_top_value FROM spelled WHERE n < 5 AND md5(${column}::VARCHAR) = (SELECT md5(approx_top_k(${column}, 1)[1]::VARCHAR) FROM spelled);
+----
+rows_of_top_value
+2
+
+
+query
+SELECT count(*) AS rows_of_top_value FROM spelled
+WHERE n < 5 AND md5(${column}::VARCHAR) = (SELECT md5(finalize(combine_aggr(state))[1]::VARCHAR) FROM (SELECT n % 2, approx_top_k(${column}, 1) EXPORT_STATE AS state FROM spelled GROUP BY ALL) states);
+----
+rows_of_top_value
+2
+
+
+endloop
+
+
+foreach column text_map text_key text_union
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM spelled) q) AS different, (SELECT max(size) FROM (SELECT count(*) AS size FROM spelled GROUP BY ${column}) q) AS largest_group,
+       (SELECT max(size) FROM (SELECT count(*) OVER (PARTITION BY ${column}) AS size FROM spelled) q) AS largest_partition,
+       (SELECT count(*) FROM spelled a JOIN spelled b ON a.${column} = b.${column}) AS pairs,
+       (SELECT count(*) FROM spelled WHERE ${column} IN (SELECT ${column} FROM spelled WHERE n = 2)) AS found,
+       list_contains((SELECT list(${column}) FROM spelled WHERE n = 1), (SELECT ${column} FROM spelled WHERE n = 2)) AS contained,
+       list_position((SELECT list(${column} ORDER BY n DESC) FROM spelled), (SELECT ${column} FROM spelled WHERE n = 2)) AS position;
+----
+different	largest_group	largest_partition	pairs	found	contained	position
+2	4	4	25	4	t	4
+
+
+endloop
+
+
+statement ok
+CREATE TABLE holes AS
+SELECT * FROM (VALUES (6, NULL, NULL), (5, MAP {2: INTERVAL '-1 day'}, 'late'::UNION(num INTEGER, span INTERVAL, tag VARCHAR)), (4, MAP {1: NULL}, union_value(span := NULL::INTERVAL)),
+                      (3, MAP {1: INTERVAL '25 hours'}, INTERVAL '25 hours'::UNION(num INTEGER, span INTERVAL, tag VARCHAR)),
+                      (2, MAP {1: INTERVAL '1 day'}, INTERVAL '1 day'::UNION(num INTEGER, span INTERVAL, tag VARCHAR)),
+                      (1, MAP {}, 5::UNION(num INTEGER, span INTERVAL, tag VARCHAR))) v(n, m, u);
+
+
+foreach column m u
+
+
+query
+SELECT string_agg(n::VARCHAR, ' ' ORDER BY ${column} NULLS LAST) AS last, string_agg(n::VARCHAR, ' ' ORDER BY ${column} NULLS FIRST) AS first, count(${column}) AS valid FROM holes;
+----
+last	first	valid
+1 2 3 4 5 6	6 1 2 3 4 5	5
+
+
+query
+SELECT n FROM holes ORDER BY ${column} NULLS LAST;
+----
+n
+1
+2
+3
+4
+5
+6
+
+
+query
+SELECT (SELECT n FROM holes WHERE ${column}::VARCHAR = (SELECT min(${column})::VARCHAR FROM holes WHERE n IN (2, 3, 6))) AS least,
+       (SELECT n FROM holes WHERE ${column}::VARCHAR = (SELECT max(${column})::VARCHAR FROM holes WHERE n IN (2, 3, 6))) AS greatest,
+       (SELECT min(${column}) FROM holes WHERE n = 6) IS NULL AS none, (SELECT count(DISTINCT ${column}) FROM holes) AS different,
+       (SELECT len(approx_top_k(${column}, 10)) FROM holes) AS counted;
+----
+least	greatest	none	different	counted
+2	3	t	5	5
+
+
+endloop

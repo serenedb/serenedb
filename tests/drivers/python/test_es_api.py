@@ -8778,6 +8778,28 @@ def test_aggregations_read_only_indices_with_the_field(plan_of, sales):
     assert (_scans(plan), answer) == (1, {"value": 4}), plan
 
 
+def test_aggregations_on_a_field_that_no_index_has(conn, sales):
+    nope, empty = {"field": "nope"}, {
+        "doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []}
+    for index, count in ((sales[0], 8), ("drv_sales", 16)):
+        for agg, answer in (
+                ({"terms": nope}, empty), ({"terms": nope | {"include": "a.*"}}, empty),
+                ({"terms": nope | {"missing": "x"}}, empty | {"buckets": [{"key": "x", "doc_count": count}]}),
+                ({"terms": nope | {"missing": 7}}, empty | {"buckets": [{"key": "7", "doc_count": count}]}),
+                ({"date_histogram": nope | {"calendar_interval": "day"}}, {"buckets": []}),
+                ({"histogram": nope | {"interval": 5}}, {"buckets": []}),
+                ({"max": nope}, {"value": None}), ({"value_count": nope}, {"value": 0}),
+                ({"value_count": nope | {"missing": "x"}}, {"value": count}),
+                ({"avg": nope | {"missing": 3}}, {"value": 3.0})):
+            assert _aggregate(conn, index, agg) == answer, agg
+        inside = _aggregate(conn, index, _under({"terms": {"field": "ok"}}, i={"terms": nope}, m={"min": nope}))
+        assert all((b["i"], b["m"]) == (empty, {"value": None}) for b in inside["buckets"])
+        for agg in ({"range": nope | {"ranges": [{"to": 5}]}}, {"avg": nope | {"missing": "x"}},
+                    {"histogram": nope | {"interval": 5, "extended_bounds": {"min": 0, "max": 9}}}):
+            status, body = _request(conn, "POST", f"/{index}/_search", {"aggs": {"x": agg}})
+            assert (status, "no index has the field" in body["error"]["reason"]) == (400, True), body
+
+
 @pytest.mark.parametrize("kind", ["date", "date_nanos"])
 def test_date_histogram_over_indices_groups_by_position(conn, plan_of, fresh_indices, kind):
     names = [fresh_indices(x) for x in ("days_a", "days_b")]
@@ -9454,9 +9476,12 @@ def test_no_query_reaches_a_disabled_object(conn, client, fresh_indices, name):
                 assert status == 400, (clause, endpoint, answer)
         status, answer = _request(conn, "PUT", f"/{index}/_alias/drv_unreachable", {"filter": clause})
         assert status == 400, (clause, answer)
-    for body in ({"sort": [name]}, {"aggs": {"a": {"value_count": {"field": name}}}},
-                 {"highlight": {"fields": {name: {}}}}):
+    for body in ({"sort": [name]}, {"highlight": {"fields": {name: {}}}}):
         assert _search(conn, index, body)[0] == 400, body
+    # An aggregation knows no patterns, only a field of that name.
+    counts = {"aggs": {"a": {"value_count": {"field": name}}}}
+    status, answer = _search(conn, index, counts)
+    assert status == 400 if "*" not in name else answer["aggregations"]["a"]["value"] == 0, answer
     for url in (f"_search?q=fox&df={name}", f"_count?q=fox&df={name}"):
         assert _request(conn, "GET", f"/{index}/{url}")[0] == 400, url
     assert _request(conn, "GET", f"/{index}/_count?q=t:fox")[1]["count"] == 1

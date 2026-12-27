@@ -506,12 +506,19 @@ void CheckHistogram(Aggregation& agg, const Field& field) {
   }
 }
 
+// Those that take a field without a mapping for a keyword.
+bool IsOfAnyValue(Aggregation::Kind kind) {
+  return kind == Aggregation::Kind::kTerms ||
+         kind == Aggregation::Kind::kValueCount ||
+         kind == Aggregation::Kind::kCardinality;
+}
+
 // Of a field as SQL.
 std::string AggregatedColumn(const Aggregation& agg, const Field& field) {
-  if (field.kind == FieldKind::Unmapped &&
-      (agg.kind == Aggregation::Kind::kMissing ||
-       agg.kind == Aggregation::Kind::kStats)) {
-    return "NULL::DOUBLE";
+  if (field.kind == FieldKind::Unmapped) {
+    return IsOfAnyValue(agg.kind)                          ? "NULL::VARCHAR"
+           : agg.kind == Aggregation::Kind::kDateHistogram ? "NULL::TIMESTAMP"
+                                                           : "NULL::DOUBLE";
   }
   // Elasticsearch aggregates them by the millisecond.
   return IsNanos(field) ? absl::StrCat("make_timestamp_ms(epoch_ns(", field.sql,
@@ -561,6 +568,9 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   }
   agg.format = field.format;
   agg.column = AggregatedColumn(agg, field);
+  if (field.kind == FieldKind::Unmapped && IsOfAnyValue(agg.kind)) {
+    field.kind = FieldKind::Keyword;
+  }
   if (is_histogram) {
     agg.buckets = Aggregation::Buckets::kListed;
     agg.min_count = by_date ? agg.min_count : 0;
@@ -999,11 +1009,10 @@ class Statement {
                         : common.cast;
     const auto select = [&](const SearchTarget& target,
                             const Aggregation& agg) -> std::string {
-      const bool absent = several && TypeIn(target, agg.field).empty();
-      const auto column = !absent               ? Cast(agg.column, cast)
-                          : !common.type.empty() ? "NULL"
-                          : by_date              ? "NULL::TIMESTAMP"
-                                                 : "NULL::DOUBLE";
+      const auto column =
+        !common.type.empty() && TypeIn(target, agg.field).empty()
+          ? "NULL"
+          : Cast(agg.column, cast);
       const auto value = typed.missing.empty()
                            ? column
                            : absl::StrCat("coalesce(", column, ", ",
@@ -1059,6 +1068,13 @@ class Statement {
       return slot;
     }
     const auto common = FindColumn(_all, agg.field);
+    // They were read without a type.
+    if (common.type.empty() && (!agg.ranges.empty() || agg.histogram.least ||
+                                agg.histogram.most || agg.missing == "NULL")) {
+      Fail(absl::StrCat("[", agg.type, "] with these parameters on the field [",
+                        agg.field,
+                        "] is not supported yet, as no index has the field"));
+    }
     slot.type = AggregatedType(common.type);
     if (slot.type == "date") {
       slot.format.emplace(agg.format);

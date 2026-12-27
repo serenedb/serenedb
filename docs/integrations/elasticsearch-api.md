@@ -1263,7 +1263,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - An aggregation that answers with more than 65536 buckets fails with `400 too_many_buckets_exception`.
 - A `date_nanos` is aggregated by the millisecond.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
-- An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`, except `missing`, which counts every document, and `stats`, which finds none.
+- An aggregation on a field that is not in the mapping finds no values, and `missing` counts every document. If no index has the field, `range`, `date_range` and `extended_bounds` fail with `400`, and so does a `missing` parameter that isn't a number, except in `terms`, `value_count` and `cardinality`.
 
 #### Aggregations inside buckets
 
@@ -1416,7 +1416,7 @@ Errors use the Elasticsearch envelope:
 | 400 | `invalid_alias_name_exception` | an alias name outside the naming rules, or the name of an index |
 | 400 | `x_content_parse_exception` | a malformed alias request |
 | 400 | `resource_already_exists_exception` | the index already exists |
-| 400 | `query_shard_exception` | a sort or aggregation on a field that is not in the mapping; text in a query that is no number or boolean where the field is one |
+| 400 | `query_shard_exception` | a sort on a field that is not in the mapping; text in a query that is no number or boolean where the field is one |
 | 403 | `security_exception` | the role lacks a [privilege](#privileges) the request needs |
 | 404 | `index_not_found_exception` | the index does not exist, or it is not an alias and the write has `require_alias` |
 | 404 | `aliases_not_found_exception` | an alias to remove does not exist |

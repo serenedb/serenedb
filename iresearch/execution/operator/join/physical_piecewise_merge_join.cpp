@@ -11,18 +11,24 @@
 
 #include "iresearch/execution/operator/join/physical_piecewise_merge_join.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <array>
 #include <numeric>
+#include <optional>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/types/row/block_iterator.hpp"
+#include "iresearch/common/sorting/key_vectors.hpp"
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/join/outer_join_marker.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/event.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 
 namespace duckdb {
 
@@ -83,6 +89,26 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
+struct FirstKey {
+  explicit FirstKey(const BoundOrderByNode& order)
+    : modifiers(order.type, order.null_order),
+      is_encoded(irs::IsEncodedKey(order.expression->GetReturnType())),
+      type(is_encoded ? LogicalType(LogicalType::BLOB)
+                      : order.expression->GetReturnType()),
+      key_modifiers(is_encoded ? OrderModifiers(OrderType::ASCENDING,
+                                                OrderByNullType::NULLS_FIRST)
+                               : modifiers),
+      range(irs::KeyRange::Of(type, key_modifiers)) {
+    range.has_null = false;
+  }
+
+  const OrderModifiers modifiers;
+  const bool is_encoded;
+  const LogicalType type;
+  const OrderModifiers key_modifiers;
+  irs::KeyRange range;
+};
+
 class MergeJoinLocalState;
 
 class MergeJoinGlobalState : public GlobalSinkState {
@@ -93,11 +119,11 @@ class MergeJoinGlobalState : public GlobalSinkState {
   MergeJoinGlobalState(ClientContext& client,
                        const PhysicalPiecewiseMergeJoin& op)
     : op(op) {
-    const auto& rhs_types = op.children[1].get().GetTypes();
+    const auto& rhs = op.children[1].get();
     std::vector<BoundOrderByNode> rhs_order;
     rhs_order.emplace_back(op.rhs_orders[0].Copy());
-    table =
-      std::make_unique<GlobalSortedTable>(client, rhs_order, rhs_types, op);
+    table = std::make_unique<GlobalSortedTable>(
+      client, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
     ResetState(client);
   }
 
@@ -196,7 +222,8 @@ SinkResultType PhysicalPiecewiseMergeJoin::Sink(
   gstate.Sink(context, chunk, lstate);
 
   if (filter_pushdown && !gstate.skip_filter_pushdown) {
-    filter_pushdown->Sink(lstate.table.keys, *lstate.local_filter_state);
+    filter_pushdown->Sink(lstate.table.join_keys.keys,
+                          *lstate.local_filter_state);
   }
 
   return SinkResultType::NEED_MORE_INPUT;
@@ -230,7 +257,8 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
     filter_pushdown->Finalize(client, *gstate.global_filter_state, *this);
   }
 
-  gstate.table->Finalize(client, input.interrupt_state);
+  const FirstKey first_key(rhs_orders[0]);
+  gstate.table->Finalize(client, {&first_key.range, 1});
 
   if (PropagatesBuildSide(join_type)) {
     // for FULL/RIGHT OUTER JOIN, initialize found_match to false for every
@@ -240,7 +268,6 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
 
   if (gstate.table->Count() == 0 && EmptyResultIfRHSIsEmpty()) {
     // Empty input!
-    gstate.table->MaterializeEmpty(client);
     return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
   }
 
@@ -253,31 +280,36 @@ SinkFinalizeType PhysicalPiecewiseMergeJoin::Finalize(
 //===--------------------------------------------------------------------===//
 // Operator
 //===--------------------------------------------------------------------===//
+static bool MergeJoinStrictComparison(ExpressionType comparison) {
+  return comparison == ExpressionType::COMPARE_LESSTHAN ||
+         comparison == ExpressionType::COMPARE_GREATERTHAN;
+}
+
 class PiecewiseMergeJoinState : public CachingOperatorState {
  public:
-  using LocalSortedTable = PhysicalRangeJoin::LocalSortedTable;
-  using GlobalSortedTable = PhysicalRangeJoin::GlobalSortedTable;
+  using WordRow = irs::ordering::WordRow;
 
   PiecewiseMergeJoinState(ClientContext& client,
                           const PhysicalPiecewiseMergeJoin& op)
-    : client(client),
-      allocator(Allocator::Get(client)),
-      op(op),
+    : op(op),
+      table(*downCast<MergeJoinGlobalState>(*op.sink_state).table),
+      strict(MergeJoinStrictComparison(op.conditions[0].GetComparisonType())),
       left_outer(IsLeftOuterJoin(op.join_type)),
-      left_position(0),
-      first_fetch(true),
-      finished(true),
-      right_position(0),
-      right_chunk_index(0),
+      lhs_keys(client, op, 0U),
+      first_key(op.lhs_orders[0]),
+      lhs_sort_keys({&first_key.type, 1}, {&first_key.key_modifiers, 1},
+                    {&first_key.range, 1}),
       rhs_executor(client),
       pred_executor(client) {
     left_outer.Initialize(STANDARD_VECTOR_SIZE);
-    lhs_payload.Initialize(client, op.children[0].get().GetTypes());
-
-    // Sort on the first column
-    lhs_order.emplace_back(op.lhs_orders[0].Copy());
-    lhs_global_table = std::make_unique<GlobalSortedTable>(
-      client, lhs_order, op.children[0].get().GetTypes(), op);
+    lhs_payload.InitializeEmpty(op.children[0].get().GetTypes());
+    lhs_primary.Initialize(client,
+                           std::array{lhs_keys.keys.data[0].GetType(),
+                                      LogicalType(LogicalType::BLOB)},
+                           {true, first_key.is_encoded});
+    lhs_order.Initialize(STANDARD_VECTOR_SIZE);
+    left_sel.Initialize(STANDARD_VECTOR_SIZE);
+    right_sel.Initialize(STANDARD_VECTOR_SIZE);
 
     // Set up shared data for multiple predicates
     sel.Initialize(STANDARD_VECTOR_SIZE);
@@ -289,42 +321,37 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
     rhs_keys.Initialize(client, condition_types);
     rhs_input.Initialize(client, op.children[1].get().GetTypes());
 
-    auto& gsink = downCast<MergeJoinGlobalState>(*op.sink_state);
-    InitializeRightScanState(gsink);
-
     if (op.predicate) {
       pred_executor.AddExpression(*op.predicate);
       pred_matches.Initialize();
     }
   }
 
-  ClientContext& client;
-  Allocator& allocator;
   const PhysicalPiecewiseMergeJoin& op;
+  const PhysicalRangeJoin::GlobalSortedTable& table;
+  const bool strict;
 
   // Block sorting
   DataChunk lhs_payload;
   OuterJoinMarker left_outer;
-  std::vector<BoundOrderByNode> lhs_order;
-  std::unique_ptr<GlobalSortedTable> lhs_global_table;
-  std::unique_ptr<LocalSortedTable> lhs_local_table;
-  TupleDataScanState lhs_scan;
-
-  // Simple scans
-  idx_t left_position;
+  PhysicalRangeJoin::JoinKeys lhs_keys;
+  const FirstKey first_key;
+  irs::KeyVectors lhs_sort_keys;
+  DataChunk lhs_primary;
+  SelectionVector lhs_order;
+  std::array<WordRow, STANDARD_VECTOR_SIZE> lhs_rows;
+  idx_t lhs_not_null = 0;
 
   // Complex scans
-  bool first_fetch;
-  bool finished;
-  SortKeyType sort_key_type;
-  std::unique_ptr<ExternalBlockIteratorState> lhs_iterator;
-  std::unique_ptr<ExternalBlockIteratorState> rhs_iterator;
-  idx_t right_position;
-  idx_t right_chunk_index;
-  idx_t right_base;
-  idx_t prev_left_index;
-  TupleDataChunkState rhs_chunk_state;
-  std::unique_ptr<SortedRunScanState> rhs_scan_state;
+  bool first_fetch = true;
+  bool finished = true;
+  std::optional<PhysicalRangeJoin::SortedTableReader> rhs;
+  idx_t left_position = 0;
+  idx_t left_matches = 0;
+  idx_t right_position = 0;
+  SelectionVector left_sel;
+  SelectionVector right_sel;
+  std::vector<idx_t> right_rows;
 
   // Secondary predicate shared data
   SelectionVector sel;
@@ -343,63 +370,109 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
     ResetCachingState();
     left_outer.Reset();
     lhs_payload.Reset();
-    lhs_scan.Reset();
-    left_position = 0;
     first_fetch = true;
     finished = true;
-    lhs_iterator.reset();
-    rhs_iterator.reset();
-    right_position = 0;
-    right_chunk_index = 0;
-    right_base = 0;
-    prev_left_index = 0;
-    rhs_chunk_state.ResetForScan();
+    rhs.reset();
     rhs_keys.Reset();
     rhs_input.Reset();
-    lhs_global_table->ResetForReuse(client);
   }
 
-  void InitializeRightScanState(MergeJoinGlobalState& gsink) {
-    auto& rhs_table = *gsink.table;
-    rhs_iterator = rhs_table.CreateIteratorState();
-    rhs_chunk_state.ResetForScan();
-    rhs_table.InitializePayloadState(rhs_chunk_state);
-    if (!rhs_scan_state) {
-      rhs_scan_state = rhs_table.CreateScanState(client);
+  idx_t RightNotNull() const { return table.count - table.has_null; }
+
+  bool Matches(const WordRow& left, const WordRow& right) const {
+    if (left.word != right.word) {
+      return left.word < right.word;
     }
-    // Since we have now materialized the payload, the keys will not have
-    // payloads?
-    sort_key_type = rhs_table.GetSortKeyType();
+    const auto left_keys = lhs_sort_keys.KeyRows();
+    const auto right_keys = table.sorted->KeyRows();
+    return strict ? left_keys.Less(left, right_keys, right, 0)
+                  : !right_keys.Less(right, left_keys, left, 0);
   }
 
-  void ResolveJoinKeys(ExecutionContext& context, DataChunk& input) {
-    // sort by join key
-    lhs_global_table->ResetForReuse(context.client);
-    if (!lhs_local_table) {
-      lhs_local_table =
-        std::make_unique<LocalSortedTable>(context, *lhs_global_table, 0U);
-    } else {
-      lhs_local_table->ResetForReuse(context);
+  void LoadInput(DataChunk& input) {
+    const auto count = input.size();
+    lhs_primary.Reset();
+    auto& primary = lhs_primary.data[0];
+    lhs_not_null = count - lhs_keys.Compute(input, primary);
+
+    UnifiedVectorFormat format;
+    primary.ToUnifiedFormat(format);
+    idx_t valid = 0;
+    idx_t without_key = lhs_not_null;
+    for (idx_t i = 0; i < count; ++i) {
+      if (format.validity.RowIsValid(format.sel->get_index(i))) {
+        lhs_rows[valid++].row = i;
+      } else {
+        lhs_order.set_index(without_key++, i);
+      }
     }
-    lhs_local_table->Sink(context, input);
-    lhs_global_table->Combine(context, *lhs_local_table);
+    D_ASSERT(valid == lhs_not_null);
 
-    InterruptState interrupt;
-    lhs_global_table->Finalize(context.client, interrupt);
-    lhs_global_table->Materialize(context, interrupt);
+    if (first_key.is_encoded) {
+      CreateSortKeyHelpers::CreateSortKey(primary, count, first_key.modifiers,
+                                          lhs_primary.data[1]);
+    }
+    lhs_sort_keys.Set(0, lhs_primary.data[first_key.is_encoded]);
+    lhs_sort_keys.SortKeys().Load(lhs_rows.data(), lhs_not_null, 0);
+  }
 
-    // Scan the sorted payload (minus the primary sort column)
-    auto& lhs_table = *lhs_global_table;
-    auto& lhs_payload_data = *lhs_table.sorted->payload_data;
-    lhs_payload_data.InitializeScan(lhs_scan);
-    lhs_payload_data.Scan(lhs_scan, lhs_payload);
+  void SortInput(DataChunk& input) {
+    LoadInput(input);
+    const auto keys = lhs_sort_keys.SortKeys();
+    irs::ordering::RadixSortInPlace(std::span{lhs_rows}.first(lhs_not_null),
+                                    keys);
+    keys.Load(lhs_rows.data(), lhs_not_null, 0);
+    for (idx_t i = 0; i < lhs_not_null; ++i) {
+      lhs_order.set_index(i, lhs_rows[i].row);
+    }
 
-    // Recompute the sorted keys from the sorted input
-    auto& lhs_keys = lhs_local_table->keys;
-    lhs_keys.Reset();
-    lhs_local_table->executor.Execute(lhs_payload, lhs_keys);
+    lhs_payload.Reset();
+    lhs_payload.Slice(input, lhs_order, input.size());
+    lhs_keys.keys.Slice(lhs_order, input.size());
+  }
 
-    lhs_iterator = lhs_table.CreateIteratorState();
+  void StartMatching() {
+    if (!rhs) {
+      rhs.emplace(table);
+    }
+    left_position = 0;
+    left_matches = 0;
+    right_position = RightNotNull();
+    if (lhs_not_null) {
+      right_position = rhs->rows.RowsBefore(
+        0, right_position,
+        [&](const WordRow& right) { return !Matches(lhs_rows[0], right); });
+    }
+  }
+
+  idx_t NextMatches() {
+    rhs->rows.Forget();
+    right_rows.clear();
+    const auto right_count = RightNotNull();
+    idx_t count = 0;
+    while (count < STANDARD_VECTOR_SIZE && right_position < right_count) {
+      if (left_position == 0) {
+        const auto& right = rhs->rows.At(right_position);
+        while (left_matches < lhs_not_null &&
+               Matches(lhs_rows[left_matches], right)) {
+          ++left_matches;
+        }
+      }
+      const auto added = std::min<idx_t>(left_matches - left_position,
+                                         STANDARD_VECTOR_SIZE - count);
+      for (idx_t i = 0; i < added; ++i) {
+        left_sel.set_index(count + i, left_position + i);
+        right_sel.set_index(count + i, right_rows.size());
+      }
+      right_rows.push_back(right_position);
+      count += added;
+      left_position += added;
+      if (left_position == left_matches) {
+        left_position = 0;
+        ++right_position;
+      }
+    }
+    return count;
   }
 };
 
@@ -408,280 +481,40 @@ std::unique_ptr<OperatorState> PhysicalPiecewiseMergeJoin::GetOperatorState(
   return std::make_unique<PiecewiseMergeJoinState>(context.client, *this);
 }
 
-static inline idx_t SortedChunkNotNull(const idx_t chunk_idx, const idx_t count,
-                                       const idx_t has_null) {
-  const auto chunk_begin = chunk_idx * STANDARD_VECTOR_SIZE;
-  const auto chunk_end = std::min(chunk_begin + STANDARD_VECTOR_SIZE, count);
-  const auto not_null = count - has_null;
-  return std::min(chunk_end, std::max(chunk_begin, not_null)) - chunk_begin;
-}
-
-static bool MergeJoinStrictComparison(ExpressionType comparison) {
-  switch (comparison) {
-    case ExpressionType::COMPARE_LESSTHAN:
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return true;
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return false;
-    default:
-      throw InternalException("Unimplemented comparison type for merge join!");
-  }
-}
-
-// Compare using </<=
-template<typename T>
-static bool MergeJoinBefore(const T& lhs, const T& rhs, const bool strict) {
-  const bool less_than = lhs < rhs;
-  if (!less_than && !strict) {
-    return !(rhs < lhs);
-  }
-  return less_than;
-}
-
-template<SortKeyType SORT_KEY_TYPE>
-static idx_t TemplatedMergeJoinSimpleBlocks(PiecewiseMergeJoinState& lstate,
-                                            MergeJoinGlobalState& gstate,
-                                            bool* found_match,
-                                            const bool strict) {
-  using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-  using BLOCK_ITERATOR = block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
-
-  // We only need the keys because we are extracting the row numbers
-  auto& lhs_table = *lstate.lhs_global_table;
-  D_ASSERT(SORT_KEY_TYPE == lhs_table.GetSortKeyType());
-  auto& lhs_iterator = *lstate.lhs_iterator;
-  const auto lhs_not_null = lhs_table.count - lhs_table.has_null;
-
-  auto& rhs_table = *gstate.table;
-  auto& rhs_iterator = *lstate.rhs_iterator;
-  const auto rhs_not_null = rhs_table.count - rhs_table.has_null;
-
-  idx_t l_entry_idx = 0;
-  BLOCK_ITERATOR lhs_itr(lhs_iterator);
-  BLOCK_ITERATOR rhs_itr(rhs_iterator);
-  for (idx_t r_idx = 0; r_idx < rhs_not_null; r_idx += STANDARD_VECTOR_SIZE) {
-    // Repin the RHS to release memory
-    // This is safe because we only return the LHS values
-    // Note we only do this for the RHS because the LHS is only one chunk.
-    rhs_table.Repin(rhs_iterator);
-
-    // we only care about the BIGGEST value in the RHS
-    // because we want to figure out if the LHS values are less than [or equal]
-    // to ANY value
-    const auto r_entry_idx =
-      std::min<idx_t>(r_idx + STANDARD_VECTOR_SIZE, rhs_not_null) - 1;
-
-    // now we start from the current lpos value and check if we found a new
-    // value that is [<= OR <] the max RHS value
-    while (true) {
-      // Note that both subscripts here are table indices, not chunk indices.
-      if (MergeJoinBefore(lhs_itr[l_entry_idx], rhs_itr[r_entry_idx], strict)) {
-        // found a match for lpos, set it in the found_match vector
-        found_match[l_entry_idx] = true;
-        l_entry_idx++;
-        if (l_entry_idx >= lhs_not_null) {
-          // early out: we exhausted the entire LHS and they all match
-          return 0;
-        }
-      } else {
-        // we found no match: any subsequent value from the LHS we scan now will
-        // be bigger and thus also not match. Move to the next RHS chunk
-        break;
-      }
-    }
-  }
-  return 0;
-}
-
-static idx_t MergeJoinSimpleBlocks(PiecewiseMergeJoinState& lstate,
-                                   MergeJoinGlobalState& gstate, bool* match,
-                                   const ExpressionType comparison) {
-  const auto strict = MergeJoinStrictComparison(comparison);
-
-  switch (lstate.sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                            \
-  case SortKeyType::SORT_KEY_TYPE:                                     \
-    return TemplatedMergeJoinSimpleBlocks<SortKeyType::SORT_KEY_TYPE>( \
-      lstate, gstate, match, strict);
-    DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-    default:
-      throw NotImplementedException(
-        "MergeJoinSimpleBlocks for %s",
-        magic_enum::enum_name(lstate.sort_key_type));
-  }
-}
-
 void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   OperatorState& state_p) const {
   auto& state = downCast<PiecewiseMergeJoinState>(state_p);
   auto& gstate = downCast<MergeJoinGlobalState>(*sink_state);
 
-  state.ResolveJoinKeys(context, input);
-  if (!state.rhs_iterator) {
-    state.InitializeRightScanState(gstate);
+  D_ASSERT(conditions.size() == 1);
+  state.LoadInput(input);
+  bool found_match[STANDARD_VECTOR_SIZE] = {};
+  if (const auto rhs_not_null = state.RightNotNull()) {
+    if (!state.rhs) {
+      state.rhs.emplace(*gstate.table);
+    }
+    const auto last = state.rhs->rows.At(rhs_not_null - 1);
+    for (const auto& left :
+         std::span{state.lhs_rows}.first(state.lhs_not_null)) {
+      found_match[left.row] = state.Matches(left, last);
+    }
   }
-  auto& lhs_table = *state.lhs_global_table;
-  auto& lhs_keys = state.lhs_local_table->keys;
-
-  // perform the actual join
-  bool found_match[STANDARD_VECTOR_SIZE];
-  memset(found_match, 0, sizeof(found_match));
-  MergeJoinSimpleBlocks(state, gstate, found_match,
-                        conditions[0].GetComparisonType());
-
-  // use the sorted payload
-  const auto lhs_not_null = lhs_table.count - lhs_table.has_null;
-  auto& payload = state.lhs_payload;
 
   // now construct the result based on the join result
   switch (join_type) {
-    case JoinType::MARK: {
-      // The only part of the join keys that is actually used is the validity
-      // mask. Since the payload is sorted, we can just set the tail end of the
-      // validity masks to invalid.
-      for (auto& key : lhs_keys.data) {
-        key.Flatten();
-        auto& mask = FlatVector::ValidityMutable(key);
-        if (mask.CannotHaveNull()) {
-          continue;
-        }
-        mask.SetAllValid(lhs_not_null);
-        for (idx_t i = lhs_not_null; i < lhs_table.count; ++i) {
-          mask.SetInvalid(i);
-        }
-      }
-      // So we make a set of keys that have the validity mask set for the
+    case JoinType::MARK:
       PhysicalJoin::ConstructMarkJoinResult(
-        lhs_keys, payload, chunk, found_match, gstate.table->has_null);
+        state.lhs_keys.keys, input, chunk, found_match, gstate.table->has_null);
       break;
-    }
     case JoinType::SEMI:
-      PhysicalJoin::ConstructSemiJoinResult(payload, chunk, found_match);
+      PhysicalJoin::ConstructSemiJoinResult(input, chunk, found_match);
       break;
     case JoinType::ANTI:
-      PhysicalJoin::ConstructAntiJoinResult(payload, chunk, found_match);
+      PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
       throw NotImplementedException("Unimplemented join type for merge join");
-  }
-}
-
-struct ChunkMergeInfo {
-  //! The iteration state
-  ExternalBlockIteratorState& state;
-  //! The block being scanned
-  const idx_t block_idx;
-  //! The number of not-NULL values in the chunk (they are at the end)
-  const idx_t not_null;
-  //! The current offset in the chunk
-  idx_t& entry_idx;
-  //! The left chunk offsets that match
-  SelectionVector lhs;
-  //! The right table offsets that match
-  std::vector<idx_t> rhs;
-
-  ChunkMergeInfo(ExternalBlockIteratorState& state, idx_t block_idx,
-                 idx_t& entry_idx, idx_t not_null)
-    : state(state),
-      block_idx(block_idx),
-      not_null(not_null),
-      entry_idx(entry_idx),
-      lhs(STANDARD_VECTOR_SIZE) {}
-
-  idx_t GetIndex() const { return state.GetIndex(block_idx, entry_idx); }
-};
-
-template<SortKeyType SORT_KEY_TYPE>
-static idx_t TemplatedMergeJoinComplexBlocks(ChunkMergeInfo& l,
-                                             ChunkMergeInfo& r,
-                                             const bool strict,
-                                             idx_t& prev_left_index) {
-  using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-  using BLOCK_ITERATOR = block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
-
-  idx_t result_count = 0;
-  r.rhs.resize(0);
-  if (r.entry_idx >= r.not_null) {
-    return result_count;
-  }
-
-  auto* const lhs_sel = l.lhs.data();
-  while (true) {
-    // Phase 1: bulk-emit known matches (l.entry_idx < prev_left_index already
-    // matched current r)
-    if (l.entry_idx < prev_left_index) {
-      const idx_t batch = std::min(prev_left_index - l.entry_idx,
-                                   STANDARD_VECTOR_SIZE - result_count);
-      std::iota(lhs_sel + result_count, lhs_sel + result_count + batch,
-                NumericCast<sel_t>(l.entry_idx));
-      r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
-      result_count += batch;
-      l.entry_idx += batch;
-      if (result_count == STANDARD_VECTOR_SIZE) {
-        break;
-      }
-    }
-
-    // Phase 2: binary search for the new boundary on the left side
-    if (l.entry_idx < l.not_null) {
-      const BLOCK_ITERATOR search_begin(l.state, l.entry_idx);
-      const BLOCK_ITERATOR search_end(l.state, l.not_null);
-
-      const auto& r_val =
-        r.state.template GetValueAtIndex<SORT_KEY>(r.block_idx, r.entry_idx);
-      const auto new_boundary_itr = std::lower_bound(
-        search_begin, search_end, r_val,
-        [strict](const SORT_KEY& lhs_val, const SORT_KEY& rhs_val) {
-          return MergeJoinBefore(lhs_val, rhs_val, strict);
-        });
-
-      const auto new_boundary =
-        l.entry_idx + NumericCast<idx_t>(new_boundary_itr - search_begin);
-      if (new_boundary > l.entry_idx) {
-        const idx_t batch = std::min(new_boundary - l.entry_idx,
-                                     STANDARD_VECTOR_SIZE - result_count);
-        std::iota(lhs_sel + result_count, lhs_sel + result_count + batch,
-                  sel_t(l.entry_idx));
-        r.rhs.resize(r.rhs.size() + batch, r.entry_idx);
-        result_count += batch;
-        l.entry_idx += batch;
-        if (result_count == STANDARD_VECTOR_SIZE) {
-          prev_left_index = new_boundary;
-          break;
-        }
-      }
-    }
-
-    prev_left_index = l.entry_idx;
-    r.entry_idx++;
-    if (r.entry_idx >= r.not_null) {
-      break;
-    }
-    l.entry_idx = 0;
-  }
-
-  return result_count;
-}
-
-static idx_t MergeJoinComplexBlocks(const SortKeyType& sort_key_type,
-                                    ChunkMergeInfo& l, ChunkMergeInfo& r,
-                                    const ExpressionType comparison,
-                                    idx_t& prev_left_index) {
-  const auto strict = MergeJoinStrictComparison(comparison);
-
-  switch (sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                             \
-  case SortKeyType::SORT_KEY_TYPE:                                      \
-    return TemplatedMergeJoinComplexBlocks<SortKeyType::SORT_KEY_TYPE>( \
-      l, r, strict, prev_left_index);
-    DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-    default:
-      throw NotImplementedException("MergeJoinSimpleBlocks for %s",
-                                    magic_enum::enum_name(sort_key_type));
   }
 }
 
@@ -695,15 +528,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
 
   do {
     if (state.first_fetch) {
-      state.ResolveJoinKeys(context, input);
-      state.InitializeRightScanState(gstate);
+      state.SortInput(input);
       state.lhs_payload.Verify();
-
-      state.right_chunk_index = 0;
-      state.right_base = 0;
-      state.left_position = 0;
-      state.prev_left_index = 0;
-      state.right_position = 0;
+      state.StartMatching();
       state.first_fetch = false;
       state.finished = false;
     }
@@ -719,51 +546,19 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
       return OperatorResultType::NEED_MORE_INPUT;
     }
 
-    auto& lhs_table = *state.lhs_global_table;
-    const auto lhs_not_null = lhs_table.count - lhs_table.has_null;
-    ChunkMergeInfo left_info(*state.lhs_iterator, 0, state.left_position,
-                             lhs_not_null);
-
-    auto& rhs_table = *gstate.table;
-    auto& rhs_iterator = *state.rhs_iterator;
-    const auto rhs_not_null = SortedChunkNotNull(
-      state.right_chunk_index, rhs_table.count, rhs_table.has_null);
-    ChunkMergeInfo right_info(rhs_iterator, state.right_chunk_index,
-                              state.right_position, rhs_not_null);
-
-    // Repin so we don't hang on to data after we have scanned it
-    // Note we only do this for the RHS because the LHS is only one chunk.
-    rhs_table.Repin(rhs_iterator);
-
-    idx_t result_count = MergeJoinComplexBlocks(
-      state.sort_key_type, left_info, right_info,
-      conditions[0].GetComparisonType(), state.prev_left_index);
+    const auto& left_sel = state.left_sel;
+    const auto& right_sel = state.right_sel;
+    const auto& right_rows = state.right_rows;
+    idx_t result_count = state.NextMatches();
     if (result_count == 0) {
-      // exhausted this chunk on the right side
-      // move to the next right chunk
-      state.left_position = 0;
-      state.right_position = 0;
-      state.right_base += STANDARD_VECTOR_SIZE;
-      state.right_chunk_index++;
-      if (state.right_chunk_index >= rhs_table.BlockCount()) {
-        state.finished = true;
-      }
+      state.finished = true;
     } else {
       // found matches: extract them
-      SliceSortedPayload(state.rhs_input, rhs_table, rhs_iterator,
-                         state.rhs_chunk_state, right_info.block_idx,
-                         right_info.rhs, *state.rhs_scan_state);
+      state.rhs->Gather(0, right_rows, state.rhs_input);
 
       chunk.Reset();
-      for (idx_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
-        if (col_idx < left_cols) {
-          chunk.data[col_idx].Slice(state.lhs_payload.data[col_idx],
-                                    left_info.lhs, result_count);
-        } else {
-          chunk.data[col_idx].Reference(
-            state.rhs_input.data[col_idx - left_cols]);
-        }
-      }
+      chunk.Slice(state.lhs_payload, left_sel, result_count);
+      chunk.Slice(state.rhs_input, right_sel, result_count, left_cols);
 
       auto sel = FlatVector::IncrementalSelectionVector();
       if (tail_cols) {
@@ -775,11 +570,12 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
 
         auto tail_count = result_count;
         for (size_t cmp_idx = 1; cmp_idx < conditions.size(); ++cmp_idx) {
-          Vector left(Vector::Ref(state.lhs_local_table->keys.data[cmp_idx]));
-          left.Slice(left_info.lhs, result_count);
+          Vector left(Vector::Ref(state.lhs_keys.keys.data[cmp_idx]));
+          left.Slice(left_sel, result_count);
 
           auto& right = state.rhs_keys.data[cmp_idx];
           state.rhs_executor.ExecuteExpression(cmp_idx, right);
+          right.Slice(right_sel, result_count);
 
           if (tail_count < result_count) {
             left.Slice(*sel, tail_count);
@@ -817,15 +613,14 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ResolveComplexJoin(
       // found matches: mark the found matches if required
       if (state.left_outer.Enabled()) {
         for (idx_t i = 0; i < result_count; i++) {
-          state.left_outer.SetMatch(left_info.lhs[sel->get_index(i)]);
+          state.left_outer.SetMatch(left_sel.get_index(sel->get_index(i)));
         }
       }
       if (gstate.table->found_match) {
-        // Absolute position of the block + start position inside that block
         for (idx_t i = 0; i < result_count; i++) {
           StoreRacy(
-            gstate.table->found_match[state.right_base +
-                                      right_info.rhs[sel->get_index(i)]],
+            gstate.table
+              ->found_match[right_rows[right_sel.get_index(sel->get_index(i))]],
             true);
         }
       }
@@ -874,55 +669,41 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
 //===--------------------------------------------------------------------===//
 class PiecewiseJoinGlobalScanState : public GlobalSourceState {
  public:
-  explicit PiecewiseJoinGlobalScanState(TupleDataCollection& payload)
-    : payload(payload), right_outer_position(0) {
-    payload.InitializeScan(parallel_scan);
-  }
+  explicit PiecewiseJoinGlobalScanState(
+    const PhysicalRangeJoin::GlobalSortedTable& table)
+    : table(table) {}
 
-  idx_t Scan(TupleDataLocalScanState& local_scan, DataChunk& chunk) {
-    absl::MutexLock guard(lock);
-    const auto result = right_outer_position;
-    payload.Scan(parallel_scan, local_scan, chunk);
-    right_outer_position += chunk.size();
-    return result;
-  }
-
-  TupleDataCollection& payload;
+  const PhysicalRangeJoin::GlobalSortedTable& table;
+  std::atomic<idx_t> next_block{0};
   std::atomic<idx_t> rows_scanned{0};
 
  public:
-  idx_t MaxThreads() override { return payload.ChunkCount(); }
-
- private:
-  absl::Mutex lock;
-  TupleDataParallelScanState parallel_scan;
-  idx_t right_outer_position;
+  idx_t MaxThreads() override { return table.BlockCount(); }
 };
 
 class PiecewiseJoinLocalScanState : public LocalSourceState {
  public:
-  explicit PiecewiseJoinLocalScanState(PiecewiseJoinGlobalScanState& gstate)
-    : rsel(STANDARD_VECTOR_SIZE) {
-    gstate.payload.InitializeScan(scanner);
-    gstate.payload.InitializeChunk(rhs_chunk);
+  PiecewiseJoinLocalScanState(ClientContext& client,
+                              const PhysicalRangeJoin::GlobalSortedTable& table)
+    : rhs(table) {
+    rhs_chunk.Initialize(client, table.payload_types);
   }
 
-  TupleDataLocalScanState scanner;
+  PhysicalRangeJoin::SortedTableReader rhs;
+  std::vector<idx_t> unmatched;
   DataChunk rhs_chunk;
-  SelectionVector rsel;
 };
 
 std::unique_ptr<GlobalSourceState>
 PhysicalPiecewiseMergeJoin::GetGlobalSourceState(ClientContext& context) const {
   auto& gsink = downCast<MergeJoinGlobalState>(*sink_state);
-  return std::make_unique<PiecewiseJoinGlobalScanState>(
-    *gsink.table->sorted->payload_data);
+  return std::make_unique<PiecewiseJoinGlobalScanState>(*gsink.table);
 }
 
 ProgressData PhysicalPiecewiseMergeJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<PiecewiseJoinGlobalScanState>(gstate);
-  const auto total = state.payload.Count();
+  const auto total = state.table.Count();
   if (total == 0) {
     return ProgressData{1.0, 1.0, false};
   }
@@ -933,7 +714,7 @@ std::unique_ptr<LocalSourceState>
 PhysicalPiecewiseMergeJoin::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
   return std::make_unique<PiecewiseJoinLocalScanState>(
-    downCast<PiecewiseJoinGlobalScanState>(gstate));
+    context.client, downCast<PiecewiseJoinGlobalScanState>(gstate).table);
 }
 
 SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
@@ -955,47 +736,44 @@ SourceResultType PhysicalPiecewiseMergeJoin::GetDataInternal(
   const auto found_match = gsink.table->found_match.get();
 
   auto& lsource = downCast<PiecewiseJoinLocalScanState>(source.local_state);
+  auto& table = *gsink.table;
   auto& rhs_chunk = lsource.rhs_chunk;
-  auto& rsel = lsource.rsel;
-  for (;;) {
-    // Read the next sorted chunk
-    rhs_chunk.Reset();
-    const auto rhs_pos = gsource.Scan(lsource.scanner, rhs_chunk);
-
-    const auto count = rhs_chunk.size();
-    if (count == 0) {
-      return result.size() == 0 ? SourceResultType::FINISHED
-                                : SourceResultType::HAVE_MORE_OUTPUT;
+  auto& unmatched = lsource.unmatched;
+  while (result.size() == 0) {
+    const auto block = gsource.next_block++;
+    if (block >= table.BlockCount()) {
+      return SourceResultType::FINISHED;
     }
 
-    idx_t result_count = 0;
     // figure out which tuples didn't find a match in the RHS
+    unmatched.clear();
+    const auto begin = table.BlockStart(block);
+    const auto count = table.BlockSize(block);
     for (idx_t i = 0; i < count; i++) {
-      if (!found_match[rhs_pos + i]) {
-        rsel.set_index(result_count++, i);
+      if (!found_match[begin + i]) {
+        unmatched.push_back(i);
       }
     }
 
-    if (result_count > 0) {
+    if (!unmatched.empty()) {
       // if there were any tuples that didn't find a match, output them
+      lsource.rhs.rows.Forget();
+      lsource.rhs.Gather(begin, unmatched, rhs_chunk);
       const idx_t left_column_count = children[0].get().GetTypes().size();
       for (idx_t col_idx = 0; col_idx < left_column_count; ++col_idx) {
-        ConstantVector::SetNull(result.data[col_idx], count_t(result_count));
+        ConstantVector::SetNull(result.data[col_idx],
+                                count_t(unmatched.size()));
       }
       const idx_t right_column_count = children[1].get().GetTypes().size();
       for (idx_t col_idx = 0; col_idx < right_column_count; ++col_idx) {
-        result.data[left_column_count + col_idx].Slice(rhs_chunk.data[col_idx],
-                                                       rsel, result_count);
+        result.data[left_column_count + col_idx].Reference(
+          rhs_chunk.data[col_idx]);
       }
     }
     gsource.rows_scanned.fetch_add(count, std::memory_order_relaxed);
-    if (result_count > 0) {
-      break;
-    }
   }
 
-  return result.size() == 0 ? SourceResultType::FINISHED
-                            : SourceResultType::HAVE_MORE_OUTPUT;
+  return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
 }  // namespace duckdb

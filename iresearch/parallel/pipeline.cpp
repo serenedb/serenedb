@@ -152,6 +152,12 @@ void Pipeline::ScheduleSequentialTask(std::shared_ptr<Event>& event) {
   event->SetTasks(std::move(tasks));
 }
 
+bool Pipeline::ReadsInOrder() const {
+  return source->SourceOrder() == OrderPreservationType::FIXED_ORDER &&
+         sink->ResultDependsOnOrder() &&
+         !sink->RequiredPartitionInfo().RequiresBatchIndex();
+}
+
 bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
   // check if the sink, source and all intermediate operators support
   // parallelism
@@ -165,7 +171,8 @@ bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
   if (!source_state) {
     return false;
   }
-  max_threads = source_state->MaxThreads();
+  max_threads = ReadsInOrder() ? source_state->MaxThreadsInOrder()
+                               : source_state->MaxThreads();
 
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();

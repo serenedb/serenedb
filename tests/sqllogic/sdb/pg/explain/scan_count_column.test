@@ -124,6 +124,33 @@ PROJECTION (est=2500) Projections: CAST(#0 AS INTEGER), #1
           IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
 
 
+statement ok
+SET disabled_optimizers = 'distinct_aggregate_rewrite';
+
+
+query
+EXPLAIN (FORMAT compact) SELECT host, count(DISTINCT msg) FROM scc GROUP BY host;
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(DISTINCT msg)
+  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(DISTINCT #1)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
+
+
+query
+SELECT host, count(DISTINCT msg) AS c FROM scc GROUP BY host ORDER BY host;
+----
+host	c
+0	2287
+1	2287
+2	2286
+
+
+statement ok
+RESET disabled_optimizers;
+
+
 query
 EXPLAIN (FORMAT compact) SELECT msg, count(msg) FROM scc GROUP BY msg;
 ----

@@ -19,7 +19,7 @@ CREATE TABLE sbw (
 ) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384);
 
 
-# Bodies are missing in rows 9000 .. 9899, some are empty from row 20000 on and some missing from row 30000 on. The long ones begin 40 and 200 rows before the end of a window. One tag in a hundred is long.
+# Bodies are missing in rows 9000 .. 9899, some are empty from row 20000 on and some missing from row 30000 on. The long ones begin 40 and 200 rows before the end of a window. One tag in a hundred is long, and one is missing where few rows of a window are read.
 statement ok
 INSERT INTO sbw
 SELECT i, i // 512, 'the long name of part ' || (i // 1500), 'chapter ' || lpad((i // 5000)::TEXT, 4, '0'),
@@ -28,7 +28,7 @@ SELECT i, i // 512, 'the long name of part ' || (i // 1500), 'chapter ' || lpad(
             WHEN i BETWEEN 10200 AND 12999 OR i BETWEEN 14136 AND 17999 THEN left(noise, 320 + i % 100)
             ELSE left(noise, 130 + i % 100) END,
        right(noise, 200 + i % 60),
-       left(noise, CASE WHEN i % 100 = 50 THEN 440 ELSE 200 + i // 300 + i % 3 END),
+       CASE WHEN i <> 10215 THEN left(noise, CASE WHEN i % 100 = 50 THEN 440 ELSE 200 + i // 300 + i % 3 END) END,
        CASE WHEN i // 900 % 5 = 3 AND i % 30 = 0 THEN NULL WHEN i // 600 % 4 < 2 AND i % 20 = 0 THEN '' ELSE substr(noise, 100, 180 + i % 2) END,
        CASE WHEN i // 5000 % 3 = 1 AND i % 700 = 3 THEN NULL ELSE i % 997 END
 FROM (SELECT i, (SELECT string_agg(md5((i * 16 + k)::TEXT), '') FROM range(14) r(k)) AS noise FROM range(24000) t(i)) ORDER BY i;
@@ -201,14 +201,14 @@ query
 SELECT * FROM sbw_all;
 ----
 s	lo	hi	t	t1	t2	b	w	n1	n2
-9409100	200	259	11092377	200	440	8350347	7180000	0	996
+9409100	200	259	11092143	200	440	8350347	7180000	0	996
 
 
 query
 SELECT * FROM sbw_long ORDER BY part LIMIT 3;
 ----
 part	s	lo	hi	t	b	i1	i2
-19	8780	234	236	9399	13580	10200	10239
+19	8780	234	236	9165	13580	10200	10239
 20	117616	234	440	121800	189136	10240	10751
 21	117440	235	440	122472	189280	10752	11263
 
@@ -340,7 +340,7 @@ query
 SELECT s, t, b, w FROM sbw_all;
 ----
 s	t	b	w
-8520159	10180721	7310221	6503476
+8520159	10180487	7310221	6503476
 
 
 statement ok
@@ -400,3 +400,94 @@ DROP INDEX sbw_idx;
 
 statement ok
 DROP TABLE sbw CASCADE;
+
+
+# The blocks of the BIGINT columns end one row before a window does, so the first row of the second block is read together with the end of the first. The turn changes inside the second block of texts and goes back to the first one inside the third.
+statement ok
+CREATE TABLE sbe (id BIGINT USING COMPRESSION uncompressed, late BIGINT USING COMPRESSION uncompressed, part BIGINT USING COMPRESSION uncompressed, gap BIGINT USING COMPRESSION uncompressed, turn INTEGER, body TEXT USING COMPRESSION lz4) WITH (compaction_interval = 0, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbe SELECT i, (i = 5 OR i >= 32767)::BIGINT, CASE WHEN i < 32767 THEN i % 5 WHEN i % 4 <> 0 THEN 4 ELSE 7 END, CASE WHEN i <> 32767 THEN i END, CASE WHEN i BETWEEN 1000 AND 2047 THEN 2 ELSE 1 END, left(md5(i::TEXT) || md5((i + 1)::TEXT), 40 + (i * 7 % 24)::INTEGER) FROM range(65534) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbe;
+
+
+query
+SELECT column_name, (list(start ORDER BY start))[1:4] AS starts FROM pragma_storage_info('sbe') WHERE column_name IN ('body', 'gap', 'id', 'late', 'part') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	starts
+body	{0,936,1872,2808}
+gap	{0,32767}
+id	{0,32767}
+late	{0,32767}
+part	{0,32767}
+
+
+query
+SELECT turn, sum(octet_length(body)) AS s, sum(octet_length(reverse(body))) AS read, count(*) AS c FROM sbe GROUP BY turn ORDER BY turn;
+----
+turn	s	read	c
+1	3321025	3321025	64486
+2	53972	53972	1048
+
+
+query
+SELECT turn, sum(octet_length(body)) AS s, count(*) AS c FROM sbe GROUP BY turn ORDER BY turn;
+----
+turn	s	c
+1	3321025	64486
+2	53972	1048
+
+
+# A block of texts that lies in two blocks of ids lies in two groups, although each of those blocks lies in one.
+query
+SELECT id // 32767 AS half, sum(octet_length(reverse(body))) AS read, count(*) AS c FROM sbe GROUP BY half ORDER BY half;
+----
+half	read	c
+0	1687495	32767
+1	1687502	32767
+
+
+query
+SELECT id // 32767 AS half, sum(octet_length(body)) AS s, count(*) AS c FROM sbe GROUP BY half ORDER BY half;
+----
+half	s	c
+0	1687495	32767
+1	1687502	32767
+
+
+# One row of the second block is read alone, and it is the missing one.
+query
+SELECT sum(gap | 0) AS read, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE late > 0;
+----
+read	turn	c
+1610465288	1	32768
+
+
+query
+SELECT sum(gap) AS s, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE late > 0;
+----
+s	turn	c
+1610465288	1	32768
+
+
+# No row holds a 5, so the division never fails.
+query
+SELECT sum(part | 0) AS read, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE CASE WHEN 10 / (part - 5) <> 0 THEN part ELSE part + 1 END > 3;
+----
+read	turn	c
+181856	2	39320
+
+
+query
+SELECT sum(part) AS s, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE CASE WHEN 10 / (part - 5) <> 0 THEN part ELSE part + 1 END > 3;
+----
+s	turn	c
+181856	2	39320
+
+
+statement ok
+DROP TABLE sbe;

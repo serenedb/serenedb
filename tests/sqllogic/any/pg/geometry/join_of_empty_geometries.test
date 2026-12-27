@@ -1,0 +1,114 @@
+# Two empty geometries are equal, also when a join looks for them.
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE jeg_left (id INTEGER, geom geometry);
+
+
+statement ok
+INSERT INTO jeg_left VALUES
+  (1, 'POLYGON EMPTY'), (2, 'POINT EMPTY'), (3, 'LINESTRING EMPTY'), (4, 'MULTIPOINT EMPTY'),
+  (5, 'POINT(1 1)'), (6, 'LINESTRING(0 0, 2 2)'), (7, 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'), (8, 'MULTIPOINT(1 1, 2 2)'), (9, NULL);
+
+
+statement ok
+CREATE TABLE jeg_right (id INTEGER, geom geometry);
+
+
+statement ok
+INSERT INTO jeg_right VALUES (10, 'POINT EMPTY'), (20, 'POINT(1 1)'), (30, 'LINESTRING(2 2, 0 0)'), (40, 'POLYGON EMPTY'), (50, NULL), (60, 'POINT(9 9)');
+
+
+query
+SELECT l.id AS left_id, r.id AS right_id
+FROM jeg_left l JOIN jeg_right r ON ST_Equals(l.geom, r.geom)
+ORDER BY 1, 2;
+----
+left_id	right_id
+1	10
+1	40
+2	10
+2	40
+3	10
+3	40
+4	10
+4	40
+5	20
+6	30
+
+
+query
+SELECT l.id AS left_id, r.id AS right_id
+FROM jeg_left l LEFT JOIN jeg_right r ON ST_Equals(l.geom, r.geom)
+WHERE l.id IN (4, 5, 7, 9)
+ORDER BY 1, 2;
+----
+left_id	right_id
+4	10
+4	40
+5	20
+7	NULL
+9	NULL
+
+
+query
+SELECT l.id AS left_id, r.id AS right_id
+FROM jeg_left l RIGHT JOIN jeg_right r ON ST_Equals(l.geom, r.geom)
+WHERE r.id >= 30
+ORDER BY 2, 1;
+----
+left_id	right_id
+6	30
+1	40
+2	40
+3	40
+4	40
+NULL	50
+NULL	60
+
+
+query
+SELECT (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_Equals(l.geom, r.geom)) AS equals,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_Intersects(l.geom, r.geom)) AS intersects,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_Contains(l.geom, r.geom)) AS contains,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_Within(l.geom, r.geom)) AS within,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_Covers(l.geom, r.geom)) AS covers,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_CoveredBy(l.geom, r.geom)) AS covered_by,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_ContainsProperly(l.geom, r.geom)) AS contains_properly,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON ST_DWithin(l.geom, r.geom, 1)) AS within_one,
+       (SELECT count(*) FROM jeg_left l JOIN jeg_left r ON l.geom && r.geom) AS boxes;
+----
+equals	intersects	contains	within	covers	covered_by	contains_properly	within_one	boxes
+20	16	10	10	10	10	6	16	16
+
+
+statement ok
+CREATE TABLE jeg_many (id INTEGER, geom geometry);
+
+
+statement ok
+INSERT INTO jeg_many
+SELECT i, CASE WHEN i <= 150000 THEN 'POLYGON EMPTY'::geometry ELSE ST_Point(i, i) END
+FROM generate_series(1, 300000) AS t(i);
+
+
+query
+SELECT r.id, count(*) AS pairs, min(m.id) AS first_id, max(m.id) AS last_id
+FROM jeg_many m JOIN (VALUES (1, 'POINT EMPTY'::geometry), (2, 'POINT(200000 200000)'::geometry), (3, NULL)) AS r(id, geom) ON ST_Equals(m.geom, r.geom)
+GROUP BY 1
+ORDER BY 1;
+----
+id	pairs	first_id	last_id
+1	150000	1	150000
+2	1	200000	200000
+
+
+query
+SELECT count(*) AS pairs
+FROM jeg_many m JOIN (VALUES ('POINT(200000 200000)'::geometry), (NULL)) AS r(geom) ON ST_Equals(r.geom, m.geom);
+----
+pairs
+1

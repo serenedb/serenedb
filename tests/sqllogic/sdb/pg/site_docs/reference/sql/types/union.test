@@ -234,8 +234,23 @@ statement error
 SELECT value::UNION(percent_off INTEGER)
 FROM discounts;
 ----
-db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union when casting from source column value
 
+
+# DOCS_TEST: union_to_union_try
+
+# DOCS_TEST_BODY
+
+query
+SELECT code, TRY_CAST(value AS UNION(percent_off INTEGER)) AS value
+FROM discounts
+ORDER BY code;
+----
+code	value
+SPRING	NULL
+SUMMER	NULL
+VIP	NULL
+WELCOME	NULL
 
 # DOCS_TEST_END
 
@@ -477,7 +492,7 @@ statement error
 ALTER TABLE discounts
 ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2));
 ----
-db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2), gift VARCHAR) can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). The member "gift" is not present in target union
+db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2), gift VARCHAR) can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). The member "gift" is not present in target union when casting from source column value
 
 
 statement ok

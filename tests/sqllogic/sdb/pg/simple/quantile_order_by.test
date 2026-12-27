@@ -1,0 +1,12 @@
+# DESC turns a quantile around only when it orders the values the quantile is of.
+statement ok
+CREATE TABLE qob AS SELECT i AS x, i * 100 AS y FROM range(1, 5) t(i);
+
+
+query
+SELECT quantile_cont(x, 0.25 ORDER BY y DESC) AS by_other, quantile_cont(x, 0.25 ORDER BY x DESC) AS by_input,
+       quantile_disc(x, 0.25 ORDER BY y DESC) AS disc_by_other, percentile_cont(0.25) WITHIN GROUP (ORDER BY x DESC) AS within_group
+FROM qob;
+----
+by_other	by_input	disc_by_other	within_group
+1.75	3.25	1	3.25

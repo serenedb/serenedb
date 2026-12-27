@@ -34,6 +34,7 @@
 #include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
 #include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -127,7 +128,7 @@ void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
                                     ColumnWriterState* parent, Vector& vector,
                                     idx_t count,
                                     bool vector_can_span_multiple_pages) {
-  auto& state = state_p.Cast<PrimitiveColumnWriterState>();
+  auto& state = downCast<PrimitiveColumnWriterState>(state_p);
   auto& col_chunk = state.row_group.columns[state.col_idx];
 
   idx_t vcount =
@@ -190,7 +191,7 @@ duckdb_parquet::Encoding::type PrimitiveColumnWriter::GetEncoding(
 }
 
 void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<PrimitiveColumnWriterState>();
+  auto& state = downCast<PrimitiveColumnWriterState>(state_p);
 
   // set up the page write info
   state.stats_state = InitializeStatsState();
@@ -351,7 +352,7 @@ idx_t PrimitiveColumnWriter::GetRowSize(
 
 void PrimitiveColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
                                   idx_t count) {
-  auto& state = state_p.Cast<PrimitiveColumnWriterState>();
+  auto& state = downCast<PrimitiveColumnWriterState>(state_p);
 
   idx_t remaining = count;
   idx_t offset = 0;
@@ -521,7 +522,7 @@ void PrimitiveColumnWriter::SetParquetStatistics(
 }
 
 void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<PrimitiveColumnWriterState>();
+  auto& state = downCast<PrimitiveColumnWriterState>(state_p);
 
   // Flush the last page and materialize any dictionary page before the
   // row-group flush path.
@@ -545,7 +546,7 @@ void PrimitiveColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
 }
 
 void PrimitiveColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<PrimitiveColumnWriterState>();
+  auto& state = downCast<PrimitiveColumnWriterState>(state_p);
   auto& column_chunk = state.row_group.columns[state.col_idx];
 
   auto start_offset = writer.GetTotalWritten();

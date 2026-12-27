@@ -24,6 +24,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -93,7 +94,7 @@ struct ReservoirQuantileBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ReservoirQuantileBindData>();
+    auto& other = downCast<ReservoirQuantileBindData>(other_p);
     return quantiles == other.quantiles && sample_size == other.sample_size &&
            decimal_type == other.decimal_type;
   }
@@ -101,7 +102,7 @@ struct ReservoirQuantileBindData : public FunctionData {
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
-    auto& bind_data = bind_data_p->Cast<ReservoirQuantileBindData>();
+    auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_p);
     serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
     serializer.WriteProperty(101, "sample_size", bind_data.sample_size);
     serializer.WriteProperty(102, "decimal_type", bind_data.decimal_type);
@@ -136,7 +137,7 @@ struct ReservoirQuantileOperation {
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
     auto& bind_data =
-      unary_input.input.bind_data->template Cast<ReservoirQuantileBindData>();
+      downCast<ReservoirQuantileBindData>(*unary_input.input.bind_data);
     if (state.pos == 0) {
       state.Resize(bind_data.sample_size);
     }
@@ -189,7 +190,7 @@ struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
     D_ASSERT(state.v);
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
-      finalize_data.input.bind_data->template Cast<ReservoirQuantileBindData>();
+      downCast<ReservoirQuantileBindData>(*finalize_data.input.bind_data);
     auto v_t = state.v;
     D_ASSERT(bind_data.quantiles.size() == 1);
     auto offset = (idx_t)((double)(state.pos - 1) * bind_data.quantiles[0]);
@@ -256,7 +257,7 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
 
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
-      finalize_data.input.bind_data->template Cast<ReservoirQuantileBindData>();
+      downCast<ReservoirQuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);
@@ -456,7 +457,7 @@ static void SetDecimalImplementation(BoundAggregateFunction& function,
 static std::unique_ptr<FunctionData> DeserializeReservoirQuantileDecimal(
   Deserializer& deserializer, BoundAggregateFunction& function) {
   auto result = ReservoirQuantileBindData::Deserialize(deserializer, function);
-  auto& bind_data = result->Cast<ReservoirQuantileBindData>();
+  auto& bind_data = downCast<ReservoirQuantileBindData>(*result);
   auto& return_type = deserializer.Get<const LogicalType&>();
   bool is_list = function.GetReturnType().id() == LogicalTypeId::LIST ||
                  return_type.id() == LogicalTypeId::LIST;
@@ -482,7 +483,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
   bool is_list = arguments[1]->GetReturnType().id() == LogicalTypeId::LIST;
 
   auto bind_data_ptr = BindReservoirQuantile(input);
-  auto& bind_data = bind_data_ptr->Cast<ReservoirQuantileBindData>();
+  auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);
   bind_data.decimal_type = decimal_type;
 
   SetDecimalImplementation(function, decimal_type, is_list);

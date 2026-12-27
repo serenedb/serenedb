@@ -16,6 +16,7 @@
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ BindResult QualifyBinder::BindColumnRef(
 
   // Keep the original column reference's string to return a meaningful error
   // message.
-  auto expr_string = expr_ptr->Cast<ColumnRefExpression>().ToString();
+  auto expr_string = downCast<ColumnRefExpression>(*expr_ptr).ToString();
 
   // Try to bind as an alias.
   BindResult alias_result;
@@ -54,7 +55,7 @@ BindResult QualifyBinder::BindColumnRef(
 }
 
 bool QualifyBinder::ClaimsAlias(ColumnRefExpression& colref) {
-  return column_alias_binder.DoesColumnAliasExist(colref);
+  return column_alias_binder.DoesColumnAliasExist(binder, colref);
 }
 
 }  // namespace duckdb

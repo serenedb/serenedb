@@ -43,6 +43,7 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
@@ -96,7 +97,7 @@ struct FetchedState final : duckdb::LocalTableFunctionState {
 };
 
 const RemoteScanData& DataOf(const duckdb::FunctionData& data) {
-  return data.Cast<RemoteScanData>();
+  return irs::utils::downCast<RemoteScanData>(data);
 }
 
 const Object& ServerOf(duckdb::ClientContext& context,
@@ -165,7 +166,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitScan(
 std::unique_ptr<duckdb::LocalTableFunctionState> InitReader(
   duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global) {
-  auto& state = global->Cast<ScanState>();
+  auto& state = irs::utils::downCast<ScanState>(*global);
   auto reader = std::make_unique<ReaderState>();
   const auto next = state.next.fetch_add(1, std::memory_order_relaxed);
   if (next < state.readers.size()) {
@@ -176,11 +177,11 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitReader(
 
 void Scan(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
           duckdb::DataChunk& output) {
-  auto& reader = input.local_state->Cast<ReaderState>();
+  auto& reader = irs::utils::downCast<ReaderState>(*input.local_state);
   if (!reader.rows) {
     return;
   }
-  auto& state = input.global_state->Cast<ScanState>();
+  auto& state = irs::utils::downCast<ScanState>(*input.global_state);
   const auto& data = DataOf(*input.bind_data);
   const absl::Cleanup changed = [&] {
     if (data.query && data.query->plain) {
@@ -201,7 +202,7 @@ void Scan(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
 duckdb::OperatorPartitionData BatchOf(
   duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<ReaderState>().batch};
+    irs::utils::downCast<ReaderState>(*input.local_state).batch};
 }
 
 std::unique_ptr<duckdb::NodeStatistics> RowsOf(
@@ -221,8 +222,8 @@ double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
   if (!rows || *rows == 0) {
     return -1;
   }
-  const auto read =
-    global->Cast<ScanState>().rows.load(std::memory_order_relaxed);
+  const auto read = irs::utils::downCast<ScanState>(*global).rows.load(
+    std::memory_order_relaxed);
   return std::min(
     100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
 }
@@ -334,7 +335,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitFetched(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global) {
   auto state = std::make_unique<FetchedState>();
-  const auto& types = global->Cast<FetchState>().types;
+  const auto& types = irs::utils::downCast<FetchState>(*global).types;
   state->found.Initialize(context.client, types);
   state->more.Initialize(context.client, types);
   return state;
@@ -344,8 +345,8 @@ duckdb::OperatorResultType Fetch(duckdb::ExecutionContext& context,
                                  duckdb::TableFunctionInput& input,
                                  duckdb::DataChunk& row_ids,
                                  duckdb::DataChunk& output) {
-  const auto& state = input.global_state->Cast<FetchState>();
-  auto& fetched = input.local_state->Cast<FetchedState>();
+  const auto& state = irs::utils::downCast<FetchState>(*input.global_state);
+  auto& fetched = irs::utils::downCast<FetchedState>(*input.local_state);
   auto& client = context.client;
   auto call = CallOf(client, ServerOf(client, *state.data));
   const auto rows =
@@ -521,7 +522,7 @@ std::unique_ptr<duckdb::FunctionData> BindScan(
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
   RequireArguments(input);
-  const auto& info = input.info->Cast<RemoteFunctionInfo>();
+  const auto& info = irs::utils::downCast<RemoteFunctionInfo>(*input.info);
   auto server = UnnamedServer(context, info.kind,
                               duckdb::StringValue::Get(input.inputs[0]), true);
   const RemotePath path{duckdb::StringValue::Get(input.inputs[1]),
@@ -538,7 +539,7 @@ std::unique_ptr<duckdb::FunctionData> BindQuery(
   std::vector<duckdb::LogicalType>& types,
   std::vector<duckdb::Identifier>& names) {
   RequireArguments(input);
-  const auto& info = input.info->Cast<RemoteFunctionInfo>();
+  const auto& info = irs::utils::downCast<RemoteFunctionInfo>(*input.info);
   const std::string_view name = duckdb::StringValue::Get(input.inputs[0]);
   auto unnamed = NamesNoServer(name)
                    ? UnnamedServer(context, info.kind, name, !info.plain)

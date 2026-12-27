@@ -1,0 +1,45 @@
+# dbgen refuses a TPC-H table one of whose columns is a generated column, stored or not: its values come from the expression.
+
+control substitution on
+
+
+statement ok
+CREATE SCHEMA dgc;
+
+
+foreach storage VIRTUAL STORED
+
+
+statement ok
+CREATE TABLE dgc.region (r_regionkey INTEGER, r_name VARCHAR, r_comment VARCHAR GENERATED ALWAYS AS (upper(r_name)) ${storage});
+
+
+statement error
+CALL dbgen(sf=0.01, schema='dgc');
+----
+db error: ERROR: TPC-H table "region" has an incompatible schema: column "r_comment" is a generated column
+
+
+statement ok
+DROP TABLE dgc.region;
+
+
+statement ok
+CREATE TABLE dgc.region (r_regionkey INTEGER, r_name VARCHAR, r_comment VARCHAR, extra VARCHAR GENERATED ALWAYS AS (upper(r_name)) ${storage});
+
+
+statement error
+CALL dbgen(sf=0.01, schema='dgc');
+----
+db error: ERROR: TPC-H table "region" has an incompatible schema: expected 3 columns but found 4
+
+
+statement ok
+DROP TABLE dgc.region;
+
+
+endloop
+
+
+statement ok
+DROP SCHEMA dgc CASCADE;

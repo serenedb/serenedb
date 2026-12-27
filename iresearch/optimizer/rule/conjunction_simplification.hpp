@@ -16,17 +16,28 @@
 namespace duckdb {
 
 // The Conjunction Simplification rule rewrites conjunctions with a constant
-class ConjunctionSimplificationRule : public Rule {
+class ConjunctionSimplificationRule final : public Rule {
  public:
-  explicit ConjunctionSimplificationRule(ExpressionRewriter& rewriter);
+  constexpr ConjunctionSimplificationRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
 
-  std::unique_ptr<Expression> RemoveExpression(BoundConjunctionExpression& conj,
-                                               const Expression& expr);
+  static std::unique_ptr<Expression> RemoveExpression(
+    BoundConjunctionExpression& conj, const Expression& expr);
+
+ private:
+  static constexpr ExpressionPattern kPart[] = {
+    {.is = ExpressionPattern::Is::Foldable},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_CONJUNCTION),
+    .children = kPart,
+    .match = ExpressionPattern::Children::SomeInAnyOrder,
+  };
 };
 
 }  // namespace duckdb

@@ -37,3 +37,16 @@ SELECT DISTINCT round(col0 / 42) FROM t1 GROUP BY col0 ORDER BY 1
 ----
 1
 2
+
+statement ok
+CREATE TABLE bucket_nulls(ts TIMESTAMP, v INTEGER);
+
+statement ok
+INSERT INTO bucket_nulls VALUES ('2024-01-15 01:10:00', 1), ('2024-01-15 02:20:00', 2), (NULL, 3), (NULL, 5);
+
+query
+SELECT date_trunc('hour', ts)::TIME, count(*), median(v) FROM bucket_nulls GROUP BY 1 ORDER BY 1 NULLS LAST
+----
+01:00:00	1	1
+02:00:00	1	2
+NULL	2	4

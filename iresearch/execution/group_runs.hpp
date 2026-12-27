@@ -33,6 +33,10 @@ namespace duckdb {
 
 class GroupRuns {
  public:
+  static bool Supports(PhysicalType type);
+  static std::optional<idx_t> Mark(DataChunk& groups, idx_t most,
+                                   validity_t starts[]);
+
   std::optional<idx_t> Find(DataChunk& groups, idx_t most);
   const sel_t* Starts() const { return _starts.data(); }
   DataChunk& Groups(DataChunk& groups, idx_t runs);

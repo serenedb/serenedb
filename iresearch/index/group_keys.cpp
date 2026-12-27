@@ -26,7 +26,7 @@
 #include <iresearch/common/page_residency.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/value.hpp>
-#include <iresearch/execution/aggregate_hashtable.hpp>
+#include <iresearch/execution/group_runs.hpp>
 #include <iresearch/optimizer/statistics_propagator.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
@@ -102,7 +102,7 @@ GroupKeys::GroupKeys(const SegmentView& segment, const SummaryScope& scope,
     _blocks(scope.keys.size()) {
   for (const auto& key : scope.keys) {
     _columns.push_back(segment.Column(key.field));
-    _comparable &= duckdb::IsRunKey(key.type.InternalType());
+    _comparable &= duckdb::GroupRuns::Supports(key.type.InternalType());
   }
 }
 
@@ -344,7 +344,7 @@ const GroupKeys::Window& GroupKeys::ReadAround(uint64_t row) {
   auto& window = _windows[begin];
   window.begin = begin;
   window.end = begin + count;
-  if (duckdb::MarkRunStarts(keys, window.starts.data()) == count) {
+  if (!duckdb::GroupRuns::Mark(keys, count, window.starts.data())) {
     window.starts.fill(~uint64_t{0});
   }
   for (size_t i = 0; i != _columns.size(); ++i) {

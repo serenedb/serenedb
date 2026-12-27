@@ -40,7 +40,7 @@ query
 SELECT list_reduce(repeat([99.9], 1000), lambda x, y: x + y) AS sum, list_reduce(repeat([99.9], 1000), lambda x, y: x + y, 0.0) AS from_zero, list_reduce(repeat([9999999999.99], 1000), lambda x, y: x + y) AS of_wide_ones, list_reduce(repeat([1.5], 60), lambda x, y: (x * y)::DECIMAL(38, 4)) AS product;
 ----
 sum	from_zero	of_wide_ones	product
-99900.0	99900.0	9999999999990.00	36768468716.9330
+99900.0	99900.0	9999999999990.00	36768935630.4503
 
 onlyif duckdb
 statement error

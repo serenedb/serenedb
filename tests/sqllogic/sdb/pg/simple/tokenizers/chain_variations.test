@@ -422,6 +422,18 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY feat_identity_offset AS (lambda x: x) WITH (frequency, position, offset);
 
 statement ok
+CREATE TEXT SEARCH DICTIONARY feat_upper_offset AS upper() WITH (frequency, position, offset);
+
+query
+SELECT ts_offsets('feat_upper_offset', 'red', ts_tokenize('RED', 'keyword')) AS offsets;
+----
+offsets
+{0,3}
+
+statement error Unsupported index features
+CREATE TEXT SEARCH DICTIONARY feat_bad AS string_split(' ') WITH (frequency, position, offset);
+
+statement ok
 CREATE TEXT SEARCH DICTIONARY feat_union AS [split_text_csv(','), lower()] WITH (frequency, position, norm);
 
 statement error Unsupported index features

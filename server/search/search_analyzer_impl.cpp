@@ -118,11 +118,6 @@ void Features::Validate(std::string_view type) const {
     if (type == irs::analysis::SparseNGramTokenizer::type_name()) {
       return irs::IndexFeatures::Freq | irs::IndexFeatures::Norm;
     }
-    if (type == irs::analysis::SqlTokenizer::type_name()) {
-      // Expression results carry no source offsets.
-      return irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
-             irs::IndexFeatures::Norm;
-    }
     return irs::IndexFeatures::Freq | irs::IndexFeatures::Pos |
            irs::IndexFeatures::Norm | irs::IndexFeatures::Offs;
   }();

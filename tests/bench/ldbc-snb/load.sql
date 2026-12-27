@@ -81,3 +81,23 @@ ORDER BY PersonId, UniversityId;
 
 INSERT INTO Person_workAt_Company
 SELECT creationDate, PersonId, CompanyId, workFrom FROM read_parquet({{Person_workAt_Company}}) ORDER BY PersonId, CompanyId;
+
+INSERT INTO Person_interacts_Person
+WITH reply AS (
+    SELECT least(m.CreatorPersonId, c.CreatorPersonId) AS a, greatest(m.CreatorPersonId, c.CreatorPersonId) AS b, count(*) AS replies
+    FROM Message AS m
+    JOIN Message AS c ON c.ParentMessageId = m.MessageId
+    GROUP BY a, b
+)
+SELECT k.Person1Id, k.Person2Id, greatest(round(40 - sqrt(r.replies)), 1)
+FROM Person_knows_Person AS k
+JOIN reply AS r ON r.a = least(k.Person1Id, k.Person2Id) AND r.b = greatest(k.Person1Id, k.Person2Id)
+ORDER BY k.Person1Id, k.Person2Id;
+
+INSERT INTO Person_studiedWith_Person
+SELECT k.Person1Id, k.Person2Id, min(abs(a.classYear - b.classYear)) + 1
+FROM Person_knows_Person AS k
+JOIN Person_studyAt_University AS a ON a.PersonId = k.Person1Id
+JOIN Person_studyAt_University AS b ON b.PersonId = k.Person2Id AND b.UniversityId = a.UniversityId
+GROUP BY k.Person1Id, k.Person2Id
+ORDER BY k.Person1Id, k.Person2Id;

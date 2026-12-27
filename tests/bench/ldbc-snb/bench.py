@@ -41,6 +41,35 @@ SELECT Person1Id AS a, Person2Id AS b FROM 'Person_knows_Person.parquet'
 UNION ALL
 SELECT Person2Id, Person1Id FROM 'Person_knows_Person.parquet';
 CREATE TABLE start AS SELECT a AS id FROM knows GROUP BY a ORDER BY count(*) DESC, a LIMIT 1;
+CREATE TABLE reached AS
+WITH RECURSIVE step(id, hops) AS (
+    SELECT id, 0 FROM start
+    UNION
+    SELECT k.b, s.hops + 1 FROM step AS s JOIN knows AS k ON k.a = s.id WHERE s.hops < 6
+)
+SELECT id, min(hops) AS hops FROM step GROUP BY id;
+CREATE TABLE reply AS
+SELECT DISTINCT c.CreatorPersonId AS a, coalesce(p.CreatorPersonId, r.CreatorPersonId) AS b
+FROM 'Comment.parquet' AS c
+LEFT JOIN 'Post.parquet' AS p ON p.id = c.ParentPostId
+LEFT JOIN 'Comment.parquet' AS r ON r.id = c.ParentCommentId;
+CREATE TABLE crowded AS
+SELECT LocationCityId AS id, row_number() OVER (ORDER BY count(*) DESC, LocationCityId) AS place
+FROM 'Person.parquet'
+GROUP BY LocationCityId;
+CREATE TABLE classmate AS
+SELECT DISTINCT k.a, k.b
+FROM knows AS k
+JOIN 'Person_studyAt_University.parquet' AS s ON s.PersonId = k.a
+JOIN 'Person_studyAt_University.parquet' AS t ON t.PersonId = k.b AND t.UniversityId = s.UniversityId;
+CREATE TABLE student AS SELECT a AS id FROM classmate GROUP BY a ORDER BY count(*) DESC, a LIMIT 1;
+CREATE TABLE fellow AS
+WITH RECURSIVE near(id) AS (
+    SELECT id FROM student
+    UNION
+    SELECT c.b FROM near AS n JOIN classmate AS c ON c.a = n.id
+)
+SELECT id FROM near;
 SELECT
     (SELECT id FROM start) AS person_id,
     (SELECT c.ParentPostId
@@ -64,7 +93,25 @@ SELECT
      WHERE near.id <> (SELECT id FROM start)
      GROUP BY p.firstName
      ORDER BY count(*) DESC, p.firstName
-     LIMIT 1) AS first_name
+     LIMIT 1) AS first_name,
+    (SELECT r.id
+     FROM reached AS r
+     WHERE EXISTS (SELECT 1 FROM knows AS k JOIN reply AS x ON x.a = k.a AND x.b = k.b WHERE k.a = r.id)
+     ORDER BY r.hops DESC, r.id
+     LIMIT 1) AS far_person_id,
+    (SELECT id FROM crowded WHERE place = 1) AS city1_id,
+    (SELECT id FROM crowded WHERE place = 2) AS city2_id,
+    (SELECT id FROM student) AS student_id,
+    (SELECT o.name
+     FROM fellow AS f
+     JOIN 'Person_workAt_Company.parquet' AS w ON w.PersonId = f.id
+     JOIN 'Organisation.parquet' AS o ON o.id = w.CompanyId
+     WHERE o.id NOT IN (SELECT CompanyId
+                        FROM 'Person_workAt_Company.parquet'
+                        WHERE PersonId = (SELECT id FROM student))
+     GROUP BY o.id, o.name
+     ORDER BY count(*) DESC, o.id
+     LIMIT 1) AS company
 """
 
 

@@ -14,6 +14,8 @@ VACUUM (FLUSH_TABLE) Person_likes_Message;
 VACUUM (FLUSH_TABLE) Message_hasTag_Tag;
 VACUUM (FLUSH_TABLE) Person_studyAt_University;
 VACUUM (FLUSH_TABLE) Person_workAt_Company;
+VACUUM (FLUSH_TABLE) Person_interacts_Person;
+VACUUM (FLUSH_TABLE) Person_studiedWith_Person;
 SET sdb_compact_target_segments = 8;
 VACUUM (COMPACT_TABLE) Message;
 VACUUM (COMPACT_TABLE) Person_knows_Person;

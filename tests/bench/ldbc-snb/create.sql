@@ -68,6 +68,26 @@ WITH (compaction_interval = 0);
 CREATE TABLE Person_workAt_Company (creationDate TIMESTAMPTZ, PersonId BIGINT, CompanyId BIGINT, workFrom INTEGER)
 WITH (compaction_interval = 0);
 
+CREATE TABLE Person_interacts_Person (Person1Id BIGINT, Person2Id BIGINT, weight DOUBLE)
+WITH (compaction_interval = 0);
+
+CREATE TABLE Person_studiedWith_Person (Person1Id BIGINT, Person2Id BIGINT, weight DOUBLE)
+WITH (compaction_interval = 0);
+
+CREATE VIEW Person_trusts_Person AS
+WITH reply AS (
+    SELECT least(m.CreatorPersonId, c.CreatorPersonId) AS a, greatest(m.CreatorPersonId, c.CreatorPersonId) AS b,
+           sum(CASE WHEN m.ParentMessageId IS NULL THEN 1 ELSE 0.5 END) AS score
+    FROM Forum AS f
+    JOIN Message AS m ON m.ContainerForumId = f.id
+    JOIN Message AS c ON c.ParentMessageId = m.MessageId
+    WHERE f.creationDate BETWEEN TIMESTAMPTZ '2011-01-01 00:00:00+00' AND TIMESTAMPTZ '2012-01-01 00:00:00+00'
+    GROUP BY a, b
+)
+SELECT k.Person1Id, k.Person2Id, 1 / (1 + coalesce(r.score, 0)::DOUBLE) AS weight
+FROM Person_knows_Person AS k
+LEFT JOIN reply AS r ON r.a = least(k.Person1Id, k.Person2Id) AND r.b = greatest(k.Person1Id, k.Person2Id);
+
 CREATE PROPERTY GRAPH snb
     VERTEX TABLES (
         Person LABEL Person,
@@ -85,6 +105,18 @@ CREATE PROPERTY GRAPH snb
             SOURCE KEY (Person1Id) REFERENCES Person (id)
             DESTINATION KEY (Person2Id) REFERENCES Person (id)
             LABEL knows,
+        Person_interacts_Person AS interacts KEY (Person1Id, Person2Id)
+            SOURCE KEY (Person1Id) REFERENCES Person (id)
+            DESTINATION KEY (Person2Id) REFERENCES Person (id)
+            LABEL interacts,
+        Person_studiedWith_Person AS studiedWith KEY (Person1Id, Person2Id)
+            SOURCE KEY (Person1Id) REFERENCES Person (id)
+            DESTINATION KEY (Person2Id) REFERENCES Person (id)
+            LABEL studiedWith,
+        Person_trusts_Person AS trusts KEY (Person1Id, Person2Id)
+            SOURCE KEY (Person1Id) REFERENCES Person (id)
+            DESTINATION KEY (Person2Id) REFERENCES Person (id)
+            LABEL trusts,
         Forum_hasMember_Person AS hasMember KEY (ForumId, PersonId)
             SOURCE KEY (ForumId) REFERENCES Forum (id)
             DESTINATION KEY (PersonId) REFERENCES Person (id)

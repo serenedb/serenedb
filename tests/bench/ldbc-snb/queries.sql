@@ -5,6 +5,17 @@ FROM GRAPH_TABLE (snb
     COLUMNS (p.firstName, p.lastName, p.birthday, p.locationIP, p.browserUsed, c.id AS cityId, p.gender, p.creationDate)
 );
 
+-- IS2 recent_messages
+SELECT messageId, coalesce(imageFile, content) AS messageContent, creationDate, postId, authorId, firstName, lastName
+FROM GRAPH_TABLE (snb
+    MATCH (p:Person WHERE p.id = {{person_id}})<-[:hasCreator]-(m:Message),
+          TRAIL (m)-[:replyOf]->{0,}(r:Message WHERE r.ParentMessageId IS NULL)-[:hasCreator]->(a:Person)
+    COLUMNS (m.MessageId AS messageId, m.imageFile, m.content, m.creationDate, r.MessageId AS postId, a.id AS authorId,
+             a.firstName, a.lastName)
+)
+ORDER BY creationDate DESC, messageId DESC
+LIMIT 10;
+
 -- IS3 friends
 SELECT friendId, firstName, lastName, since
 FROM GRAPH_TABLE (snb
@@ -25,6 +36,14 @@ SELECT id, firstName, lastName
 FROM GRAPH_TABLE (snb
     MATCH (m:Message WHERE m.MessageId = {{message_id}})-[:hasCreator]->(p:Person)
     COLUMNS (p.id, p.firstName, p.lastName)
+);
+
+-- IS6 forum_of_message
+SELECT forumId, title, moderatorId, firstName, lastName
+FROM GRAPH_TABLE (snb
+    MATCH TRAIL (m:Message WHERE m.MessageId = {{message_id}})
+          -[:replyOf]->{0,}(r:Message WHERE r.ParentMessageId IS NULL)<-[:containerOf]-(f:Forum)-[:hasModerator]->(p:Person)
+    COLUMNS (f.id AS forumId, f.title, p.id AS moderatorId, p.firstName, p.lastName)
 );
 
 -- IS7 message_replies
@@ -338,6 +357,62 @@ FROM GRAPH_TABLE (snb
 WHERE personId IN (SELECT id FROM friend)
 ORDER BY workFrom, personId, companyName DESC
 LIMIT 10;
+
+-- IC12 expert_search
+SELECT id, firstName, lastName, array_agg(DISTINCT tagName ORDER BY tagName) AS tagNames,
+       count(DISTINCT commentId) AS replyCount
+FROM GRAPH_TABLE (snb
+    MATCH TRAIL (s:Person WHERE s.id = {{person_id}})-[:knows]->(f:Person)<-[:hasCreator]-(c:Message)
+          -[:replyOf]->(p:Message WHERE p.ParentMessageId IS NULL)-[:hasTag]->(t:Tag)
+          -[:hasType]->(:TagClass)-[:isSubclassOf]->{0,}(tc:TagClass WHERE tc.name = 'Athlete')
+    COLUMNS (f.id, f.firstName, f.lastName, t.name AS tagName, c.MessageId AS commentId)
+)
+GROUP BY id, firstName, lastName
+ORDER BY replyCount DESC, id
+LIMIT 20;
+
+-- IC13 single_shortest_path
+SELECT coalesce(max(hops), -1) AS shortestPathLength
+FROM GRAPH_TABLE (snb
+    MATCH p = ANY SHORTEST (a:Person WHERE a.id = {{person_id}})-[:knows]->{0,}(b:Person WHERE b.id = {{far_person_id}})
+    COLUMNS (path_length(p) AS hops)
+);
+
+-- IC14 trusted_connection_paths
+WITH step AS (
+    SELECT persons, a, b
+    FROM GRAPH_TABLE (snb
+        MATCH ALL SHORTEST (s:Person WHERE s.id = {{person_id}})(()-[:knows]->(v:Person)){0,}
+              (t:Person WHERE t.id = {{far_person_id}})
+        ONE ROW PER STEP (x, k, y)
+        COLUMNS (ARRAY[s.id] || array_agg(v.id) AS persons, least(x.id, y.id) AS a, greatest(x.id, y.id) AS b)
+    )
+),
+score AS (
+    SELECT a, b, sum(CASE WHEN toPost THEN 1 ELSE 0.5 END) AS score
+    FROM (
+        SELECT least(creatorId, replierId) AS a, greatest(creatorId, replierId) AS b, toPost
+        FROM GRAPH_TABLE (snb
+            MATCH (p:Person)<-[:hasCreator]-(m:Message)<-[:replyOf]-(:Message)-[:hasCreator]->(q:Person)
+            COLUMNS (p.id AS creatorId, q.id AS replierId, m.ParentMessageId IS NULL AS toPost)
+        )
+    ) AS reply
+    WHERE (a, b) IN (SELECT a, b FROM step)
+    GROUP BY a, b
+)
+SELECT persons AS personIdsInPath, coalesce(sum(c.score), 0) AS pathWeight
+FROM step AS s
+LEFT JOIN score AS c ON c.a = s.a AND c.b = s.b
+GROUP BY persons
+ORDER BY pathWeight DESC, personIdsInPath;
+
+-- IC14v2 cheapest_connection_path
+SELECT cost
+FROM GRAPH_TABLE (snb
+    MATCH p = ANY CHEAPEST (a:Person WHERE a.id = {{person_id}})-[i:interacts COST i.weight]->{0,}
+          (b:Person WHERE b.id = {{far_person_id}})
+    COLUMNS (path_cost(p) AS cost)
+);
 
 -- BI1 posting_summary
 WITH message AS (
@@ -739,6 +814,14 @@ FROM best
 ORDER BY score DESC, person1Id, person2Id
 LIMIT 100;
 
+-- BI15 trusted_connection_paths_in_forums
+SELECT coalesce(max(cost), -1) AS weight
+FROM GRAPH_TABLE (snb
+    MATCH p = ANY CHEAPEST (a:Person WHERE a.id = {{person_id}})-[t:trusts COST t.weight]->{0,}
+          (b:Person WHERE b.id = {{far_person_id}})
+    COLUMNS (path_cost(p) AS cost)
+);
+
 -- BI16 fake_news_detection
 WITH knows AS (
     SELECT * FROM GRAPH_TABLE (snb MATCH (a:Person)-[:knows]->(b:Person) COLUMNS (a.id AS a, b.id AS b))
@@ -829,4 +912,26 @@ WHERE person1Id IN (SELECT personId FROM interested)
   )
 GROUP BY person1Id, person2Id
 ORDER BY mutualFriendCount DESC, person1Id, person2Id
+LIMIT 20;
+
+-- BI19 interaction_path_between_cities
+SELECT person1, person2, cost
+FROM GRAPH_TABLE (snb
+    MATCH (c1:City WHERE c1.id = {{city1_id}})<-[:isLocatedIn]-(a:Person),
+          (c2:City WHERE c2.id = {{city2_id}})<-[:isLocatedIn]-(b:Person),
+          p = ANY CHEAPEST (a)-[i:interacts COST i.weight]->{0,}(b)
+    COLUMNS (a.id AS person1, b.id AS person2, path_cost(p) AS cost)
+)
+QUALIFY cost = min(cost) OVER ()
+ORDER BY person1, person2;
+
+-- BI20 recruitment
+SELECT id, cost
+FROM GRAPH_TABLE (snb
+    MATCH (c:Company WHERE c.name = {{company}})<-[:workAt]-(e:Person WHERE e.id <> {{student_id}}),
+          p = ANY CHEAPEST (e)-[s:studiedWith COST s.weight]->{0,}(q:Person WHERE q.id = {{student_id}})
+    COLUMNS (e.id, path_cost(p) AS cost)
+)
+QUALIFY cost = min(cost) OVER ()
+ORDER BY id
 LIMIT 20;

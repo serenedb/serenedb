@@ -654,11 +654,11 @@ void LoggingStorage::SetGlobal(RuntimeConfig&, const Value& input) {
   Logs().SetLogStorage(StringValue::Get(input));
 }
 
-Value MaxMemorySetting::GetGlobal(const RuntimeConfig&) {
+Value MemoryLimitSetting::GetGlobal(const RuntimeConfig&) {
   return Size(BufferPool::Get().GetMaxMemory());
 }
 
-void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
+void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
     ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
@@ -667,14 +667,14 @@ void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   config.options.maximum_memory = bytes;
 }
 
-Value MaxMemorySetting::GetLocal(const ClientContext& context) {
+Value MemoryLimitSetting::GetLocal(const ClientContext& context) {
   const auto limit = context.memory->budget.Limit();
   return limit == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
                                            : Size(limit);
 }
 
-void MaxMemorySetting::SetLocal(ClientContext& context, const Value& input,
-                                SetScope) {
+void MemoryLimitSetting::SetLocal(ClientContext& context, const Value& input,
+                                  SetScope) {
   constexpr idx_t kMinimum = 64 * 1024;
   const auto bytes =
     ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
@@ -687,7 +687,7 @@ void MaxMemorySetting::SetLocal(ClientContext& context, const Value& input,
   context.memory->budget.SetLimit(bytes);
 }
 
-void MaxMemorySetting::ResetLocal(ClientContext& context, SetScope) {
+void MemoryLimitSetting::ResetLocal(ClientContext& context, SetScope) {
   context.memory->budget.SetLimit(SharedBudget::kUnlimited);
 }
 

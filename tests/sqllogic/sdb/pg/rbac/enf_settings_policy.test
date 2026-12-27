@@ -481,7 +481,6 @@ late_materialization_max_rows
 lock_timeout
 match_recognize_max_states
 max_execution_time
-max_memory
 max_parallel_workers_per_gather
 max_streaming_buffer_size
 memory_limit

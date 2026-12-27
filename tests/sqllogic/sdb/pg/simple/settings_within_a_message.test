@@ -11,6 +11,8 @@ skipif pg-wire-extended
 query
 SELECT 1 / 2; SET integer_division = true; SELECT 1 / 2 AS whole;
 ----
+?column?
+0.5
 whole
 0
 
@@ -19,6 +21,8 @@ skipif pg-wire-extended
 query
 SELECT set_config('integer_division', 'off', false); SELECT 1 / 4 AS quarter;
 ----
+set_config
+off
 quarter
 0.25
 

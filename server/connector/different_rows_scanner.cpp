@@ -44,7 +44,7 @@ using Column = DifferentRowsScanner::Column;
 
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 constexpr uint64_t kMostRowsPerRun = 255;
-constexpr uint64_t kLongestPause = 256 * STANDARD_VECTOR_SIZE;
+constexpr uint64_t kLongestPause = 1024 * STANDARD_VECTOR_SIZE;
 
 struct Instructions {
   static constexpr double kJudgeRow = 4;
@@ -62,7 +62,7 @@ bool TooMany(uint64_t runs, uint64_t rows, double passing) {
   const auto merging = runs * Instructions::kMergeRun;
   const auto reading =
     rows * (Instructions::kJudgeRow + passing * Instructions::kFetchRow);
-  return 2 * runs > rows || merging > reading;
+  return 5 * runs > 2 * rows || merging > reading;
 }
 
 bool TooMany(const FrameRuns& runs, double passing) {
@@ -83,6 +83,18 @@ DifferentRows ReadRuns(Column& column, const FrameRuns& runs, uint64_t begin,
     .scanned = runs.begin + std::min<uint64_t>(*last, stop) - begin,
     .count = count,
   };
+}
+
+uint64_t RowsOfRuns(const FrameRuns& runs, uint64_t begin,
+                    const duckdb::SelectionVector& picked,
+                    duckdb::idx_t count) {
+  const auto first = static_cast<uint32_t>(begin - runs.begin);
+  uint64_t rows = 0;
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    const auto run = picked.get_index(i);
+    rows += runs.ends[run] - (run == 0 ? first : runs.ends[run - 1]);
+  }
+  return rows;
 }
 
 uint64_t ReadNulls(Column& column, irs::ReadContext& ctx, uint64_t begin,
@@ -369,12 +381,16 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   duckdb::SelectionVector passed;
   auto kept = judged;
   irs::FilterSelection(passed, values, *_filter->state, judged, kept);
-  if (nulls != 0 && kept == 1 && passed.get_index(0) == read.count &&
-      stats.CanHaveNoNull()) {
+  const bool nulls_pass =
+    nulls != 0 && kept != 0 && passed.get_index(kept - 1) == read.count;
+  const auto kept_runs = kept - nulls_pass;
+  if (nulls_pass && kept_runs == 0 && stats.CanHaveNoNull()) {
     Pause(begin, _judged_end);
     return false;
   }
-  _passing = static_cast<double>(kept) / judged;
+  const auto rows =
+    RowsOfRuns(runs, begin, passed, kept_runs) + (nulls_pass ? nulls : 0);
+  _passing = std::min(1.0, static_cast<double>(rows) / read.scanned);
   return true;
 }
 
@@ -457,7 +473,7 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
 
 void DifferentRowsScanner::Pause(uint64_t begin, uint64_t end) {
   _resume_at = std::max(end, begin + _pause);
-  _pause = std::min(2 * _pause, kLongestPause);
+  _pause = std::min(4 * _pause, kLongestPause);
   _rows_per_run = 0;
 }
 

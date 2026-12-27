@@ -692,6 +692,8 @@ struct ValueCounter {
   size_t next_entry = 0;
   uint64_t nulls = 0;
   std::unique_ptr<Scan> scan;
+  std::vector<CountedValue*> open;
+  std::vector<duckdb::string_t> texts;
   std::vector<uint32_t> found;
 };
 

@@ -327,11 +327,11 @@ StagePiece FindPiece(const ScanGlobalState& g, ValueCounter& c) {
   }
   if (block->least_added > 1) {
     auto& frequent = *g.top_values->frequent;
-    const auto texts = frequent.CandidateTexts();
-    c.found.resize(texts.size());
+    frequent.ListOpen(c.open, c.texts);
+    c.found.resize(c.open.size());
     OpenBlock(g, c, *block);
-    c.block->FindEntries(texts, c.found.data());
-    frequent.AddFound(*block, c.found);
+    c.block->FindEntries(c.texts, c.found.data());
+    frequent.AddFound(*block, c.open, c.found);
   }
   return StagePiece::Done;
 }

@@ -102,10 +102,6 @@ class FrequentValues {
     return _candidates;
   }
 
-  std::span<const duckdb::string_t> CandidateTexts() const noexcept {
-    return _candidate_texts;
-  }
-
   bool GivesUp() const noexcept {
     return _gives_up.load(std::memory_order_relaxed);
   }
@@ -117,7 +113,10 @@ class FrequentValues {
   bool SetThresholds();
   void ListFrequent(CountedBlock& block, EntryList& entries) const;
   bool FindCandidates();
-  void AddFound(const CountedBlock& block, std::span<const uint32_t> entries);
+  void ListOpen(std::vector<CountedValue*>& open,
+                std::vector<duckdb::string_t>& texts) const;
+  void AddFound(const CountedBlock& block, std::span<CountedValue* const> open,
+                std::span<const uint32_t> entries);
 
  private:
   static constexpr uint64_t kValuesPerChoice = 32;
@@ -151,8 +150,9 @@ class FrequentValues {
   double _left_out = 0;
   std::vector<CountedBlock> _blocks;
   std::vector<CountedValue*> _candidates;
-  std::vector<duckdb::string_t> _candidate_texts;
+  uint64_t _least = 0;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
+  std::atomic_uint64_t _unsearched{0};
   std::atomic_bool _gives_up{false};
 };
 

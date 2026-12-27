@@ -1007,10 +1007,7 @@ struct DictionaryScan final : DictionaryBlock {
     const uint64_t span = entry_at(count - 1) - entry_at(0) + 1;
     if (full || !Sorted(kCodec) || count * kMeanChainWalk > span) {
       EnsureDictionary();
-      result.Dictionary(entries.dictionary, codes, count);
-      return;
-    }
-    if constexpr (kReadsRows) {
+    } else if constexpr (kReadsRows) {
       entries.EnsureRows(count, entry_at);
     } else {
       EnsureEach(count, entry_at);

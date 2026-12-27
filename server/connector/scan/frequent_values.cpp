@@ -246,7 +246,7 @@ bool FrequentValues::SetThresholds() {
       frequent += CountAtLeast(_blocks[i].counts, Threshold(_blocks[i]));
     }
     if (4 * frequent <= sampled) {
-      Reserve(values * frequent / sampled / kMostPerSlot);
+      Reserve(values * frequent / sampled / 2);
       return true;
     }
   }
@@ -268,8 +268,9 @@ bool FrequentValues::FindCandidates() {
     values += block.values;
     left_out += block.least_added - 1;
   }
-  const auto least = LeastToWin();
-  ListCandidates(least - std::min(least, left_out));
+  _unsearched = left_out;
+  _least = LeastToWin();
+  ListCandidates(_least - std::min(_least, left_out));
   if (_gives_up || _candidates.size() * _blocks.size() > values) {
     ListCandidates(0);
     return false;
@@ -277,21 +278,32 @@ bool FrequentValues::FindCandidates() {
   absl::c_sort(_candidates, [](const CountedValue* l, const CountedValue* r) {
     return l->value < r->value;
   });
-  _candidate_texts.reserve(_candidates.size());
-  for (const auto* candidate : _candidates) {
-    _candidate_texts.push_back(candidate->value);
-  }
   return true;
 }
 
-void FrequentValues::AddFound(const CountedBlock& block,
-                              std::span<const uint32_t> entries) {
-  for (size_t i = 0; i != entries.size(); ++i) {
-    const auto count = block.counts[entries[i]];
-    if (entries[i] != 0 && count < block.least_added) {
-      _candidates[i]->count.fetch_add(count, std::memory_order_relaxed);
+void FrequentValues::ListOpen(std::vector<CountedValue*>& open,
+                              std::vector<duckdb::string_t>& texts) const {
+  const auto left = _unsearched.load(std::memory_order_acquire);
+  open.clear();
+  texts.clear();
+  for (auto* candidate : _candidates) {
+    if (candidate->count.load(std::memory_order_relaxed) + left >= _least) {
+      open.push_back(candidate);
+      texts.push_back(candidate->value);
     }
   }
+}
+
+void FrequentValues::AddFound(const CountedBlock& block,
+                              std::span<CountedValue* const> open,
+                              std::span<const uint32_t> entries) {
+  for (size_t i = 0; i != open.size(); ++i) {
+    const auto count = block.counts[entries[i]];
+    if (entries[i] != 0 && count < block.least_added) {
+      open[i]->count.fetch_add(count, std::memory_order_relaxed);
+    }
+  }
+  _unsearched.fetch_sub(block.least_added - 1, std::memory_order_release);
 }
 
 }  // namespace sdb::connector

@@ -952,6 +952,28 @@ statement ok
 DROP TABLE sbx_parts;
 
 
+# Blocks smaller than what is read of the keys at once: that several of them fail together does not make the next look wait longer.
+statement ok
+CREATE TABLE sbx_runs (id INTEGER, run INTEGER, note TEXT) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbx_runs SELECT i, CASE WHEN i < 4096 THEN i // 50 ELSE 100 END, md5(i::TEXT) || md5((i + 1)::TEXT) || md5((i + 2)::TEXT) || md5((i + 3)::TEXT) || md5((i + 4)::TEXT) FROM range(16384) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_runs;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT run, sum(octet_length(note)) FROM sbx_runs GROUP BY run;
+----
+
+
+statement ok
+DROP TABLE sbx_runs;
+
+
 # A look at the keys takes at least a vector, so it is not worth it for blocks that are read in one.
 statement ok
 CREATE TABLE sbx_tiny (id INTEGER, turn INTEGER, note TEXT) WITH (compaction_interval = 0, row_group_size = 2048, block_size = 16384);

@@ -94,9 +94,11 @@ class GroupKeys {
   }
   bool InMemory(uint64_t begin, uint64_t end) const;
   bool OneRun(uint64_t begin, uint64_t end);
+  bool SameEnds(uint64_t begin, uint64_t end);
   void ReadMore();
   KeyScan& Scan();
 
+  const SegmentView& _segment;
   const SummaryScope& _scope;
   SummaryCounts* const _counts;
   const uint64_t _rows_before;

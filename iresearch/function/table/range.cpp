@@ -396,18 +396,15 @@ std::unique_ptr<NodeStatistics> RangeCardinality(
 //===--------------------------------------------------------------------===//
 // Range (timestamp)
 //===--------------------------------------------------------------------===//
-std::optional<idx_t> RangeTableFunction::EstimateRows(int64_t start,
-                                                      int64_t end,
-                                                      interval_t step) {
-  constexpr double LARGEST_ESTIMATE = 1e18;
-  int64_t increment;
-  if (!Interval::TryGetMicro(step, increment) || increment == 0) {
-    return std::nullopt;
+optional_idx RangeTableFunction::EstimateRows(int64_t start, int64_t end,
+                                              interval_t step) {
+  int64_t step_micros;
+  if (!Interval::TryGetMicro(step, step_micros) || step_micros == 0) {
+    return optional_idx();
   }
-  const double steps = (static_cast<double>(end) - static_cast<double>(start)) /
-                       static_cast<double>(increment);
-  return steps < 0 ? 0
-                   : static_cast<idx_t>(std::min(steps, LARGEST_ESTIMATE)) + 1;
+  const auto steps =
+    (hugeint_t(end) - hugeint_t(start)) / hugeint_t(step_micros);
+  return static_cast<idx_t>(std::max(steps, hugeint_t(1)));
 }
 
 struct RangeDateTimeBindData : public TableFunctionData {
@@ -471,7 +468,7 @@ struct RangeDateTimeBindData : public TableFunctionData {
     return std::make_unique<RangeDateTimeBindData>(*this);
   }
 
-  std::optional<idx_t> estimate;
+  optional_idx estimate;
   bool sequenced = false;
   timestamp_t start;
   int64_t step_micros = 0;
@@ -503,8 +500,8 @@ std::unique_ptr<NodeStatistics> RangeDateTimeCardinality(
   if (bind_data.sequenced) {
     return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
   }
-  return bind_data.estimate
-           ? std::make_unique<NodeStatistics>(*bind_data.estimate)
+  return bind_data.estimate.IsValid()
+           ? std::make_unique<NodeStatistics>(bind_data.estimate.GetIndex())
            : nullptr;
 }
 

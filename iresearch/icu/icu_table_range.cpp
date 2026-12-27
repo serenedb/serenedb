@@ -72,7 +72,7 @@ struct ICUTableRange {
     std::string tz_setting;
     std::string cal_setting;
     CalendarPtr calendar;
-    std::optional<idx_t> estimate;
+    optional_idx estimate;
   };
 
   //! Progress of a range used as a source (i.e. with a single input row)
@@ -219,8 +219,8 @@ struct ICUTableRange {
       return nullptr;
     }
     auto& bind_data = downCast<ICURangeBindData>(*bind_data_p);
-    return bind_data.estimate
-             ? std::make_unique<NodeStatistics>(*bind_data.estimate)
+    return bind_data.estimate.IsValid()
+             ? std::make_unique<NodeStatistics>(bind_data.estimate.GetIndex())
              : nullptr;
   }
 

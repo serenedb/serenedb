@@ -55,7 +55,7 @@ bool WhereBinder::TryResolveAliasReference(
 
 bool WhereBinder::ClaimsAlias(ColumnRefExpression& colref) {
   return column_alias_binder &&
-         column_alias_binder->DoesColumnAliasExist(colref);
+         column_alias_binder->DoesColumnAliasExist(binder, colref);
 }
 
 }  // namespace duckdb

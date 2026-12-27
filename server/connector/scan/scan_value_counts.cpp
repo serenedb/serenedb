@@ -438,26 +438,33 @@ void InitTopValues(ScanGlobalState& g, duckdb::ClientContext& context) {
     return;
   }
   uint64_t rows = 0;
-  uint64_t counted = 0;
+  uint64_t plain = 0;
   uint64_t chosen = 0;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
-    rows += g.reader[seg].Docs();
     const auto* column = CountedColumn(g, seg);
-    const auto blocks = column ? column->DataBlocks().size() : 0;
-    for (size_t block = 0; block != blocks; ++block) {
-      if (CountsBlock(*column, block)) {
-        const auto block_rows = column->DataBlocks()[block].tuple_count;
-        counted += block_rows;
-        chosen += FrequentValues::ChosenAtOnce(spec.limit, block_rows);
+    if (!column) {
+      continue;
+    }
+    rows += g.reader[seg].Docs();
+    plain += g.reader[seg].Docs();
+    for (size_t block = 0; block != column->DataBlocks().size(); ++block) {
+      const auto& meta = column->DataBlocks()[block];
+      const bool counted = CountsBlock(*column, block);
+      if (counted) {
+        chosen += FrequentValues::ChosenAtOnce(spec.limit, meta.tuple_count);
+      }
+      if (counted ||
+          meta.codec->type == duckdb::CompressionType::COMPRESSION_CONSTANT) {
+        plain -= meta.tuple_count;
       }
     }
   }
-  const bool many_plain = 8 * (rows - counted) > rows;
+  const bool many_plain = 16 * plain > rows;
   const bool none_chosen = spec.limit != 0 && chosen == 0;
   if (!many_plain && !none_chosen) {
     g.top_values = std::make_unique<TopValues>();
     g.top_values->frequent.emplace(context, spec.limit, spec.minimum, chosen,
-                                   g.workers);
+                                   plain, g.workers);
   }
 }
 

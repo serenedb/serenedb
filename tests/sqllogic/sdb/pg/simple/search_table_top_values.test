@@ -356,6 +356,70 @@ SELECT v, count(*) AS n FROM tv_once WHERE id < 0 GROUP BY v ORDER BY n DESC, v 
 v	n
 
 statement ok
+CREATE TABLE tv_unique (v TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+CREATE TABLE tv_uneven (v TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO tv_unique
+SELECT CASE WHEN i >= 258048 THEN md5(i::VARCHAR) WHEN i % 3 = 0 THEN 'often ' || (i % 21) ELSE 'rare ' || (i * 7919 % 10007) END
+FROM range(262144) t(i);
+
+statement ok
+INSERT INTO tv_uneven
+SELECT CASE WHEN i % 400 = 0 THEN 'often'
+            WHEN i // 4096 % 10 = 0 THEN 'three times ' || (i // 4096) || ' ' || (i % 1366)
+            ELSE 'eight times ' || (i // 4096) || ' ' || (i % 512) END
+FROM range(655360) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_unique;
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_uneven;
+
+statement ok
+RESET threads;
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/tv_unique.json';
+
+query
+SELECT v, count(*) AS n FROM tv_unique GROUP BY v ORDER BY n DESC, v LIMIT 3;
+----
+v	n
+often 0	12288
+often 12	12288
+often 15	12288
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/tv_uneven.json';
+
+query
+SELECT v, count(*) AS n FROM tv_uneven GROUP BY v ORDER BY n DESC, v LIMIT 1;
+----
+v	n
+often	1639
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT parse_filename(filename, true) AS test_table, regexp_extract(content, '"total_intermediate_rows": ([0-9]+)', 1)::BIGINT > 16384 AS passes_on_all
+FROM read_text(['${__TEST_DIR__}/tv_unique.json', '${__TEST_DIR__}/tv_uneven.json']) ORDER BY test_table;
+----
+test_table	passes_on_all
+tv_uneven	t
+tv_unique	f
+
+statement ok
 CREATE TABLE tv_empty (v TEXT);
 
 query

@@ -90,7 +90,8 @@ struct CountedBlock {
 class FrequentValues {
  public:
   FrequentValues(duckdb::ClientContext& context, uint64_t limit,
-                 uint64_t minimum, uint64_t chosen, uint32_t workers);
+                 uint64_t minimum, uint64_t chosen, uint64_t plain,
+                 uint32_t workers);
 
   static uint64_t ChosenAtOnce(uint64_t limit, uint64_t values) noexcept {
     return values / kValuesPerChoice < limit ? 0 : 2 * limit;
@@ -120,7 +121,7 @@ class FrequentValues {
 
  private:
   static constexpr uint64_t kValuesPerChoice = 32;
-  static constexpr uint64_t kValuesPerSlot = 8;
+  static constexpr uint64_t kMostPerSlot = 8;
   static constexpr uint32_t kFewValues = 64;
 
   struct ABSL_CACHELINE_ALIGNED Worker {
@@ -129,14 +130,15 @@ class FrequentValues {
     duckdb::ArenaAllocator arena;
     std::vector<CountedBlock> blocks;
     std::vector<CountedValue*> values;
+    std::vector<CountedValue*> repeated;
   };
 
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
-  void CheckRoom(const Worker& worker) noexcept;
+  void CheckRoom(const Worker& worker, uint64_t added) noexcept;
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   uint32_t Threshold(const CountedBlock& block) const noexcept;
   uint64_t LeastToWin() const;
-  void Reserve(uint64_t values);
+  void Reserve(uint64_t slots);
   void ListCandidates(uint64_t least);
 
   const uint64_t _limit;
@@ -150,6 +152,7 @@ class FrequentValues {
   std::vector<CountedBlock> _blocks;
   std::vector<CountedValue*> _candidates;
   std::vector<duckdb::string_t> _candidate_texts;
+  ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
   std::atomic_bool _gives_up{false};
 };
 

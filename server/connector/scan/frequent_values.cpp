@@ -45,7 +45,7 @@ uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
 
 FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
                                uint64_t minimum, uint64_t chosen,
-                               uint32_t workers)
+                               uint64_t plain, uint32_t workers)
   : _limit{limit},
     _minimum{minimum},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
@@ -55,12 +55,13 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
   for (uint32_t i = 0; i != workers; ++i) {
     _workers.emplace_back(allocator);
   }
-  Reserve(chosen);
+  Reserve(chosen / kMostPerSlot + plain);
 }
 
-void FrequentValues::Reserve(uint64_t values) {
-  const auto slots = std::bit_ceil(
-    std::max<uint64_t>(values / kValuesPerSlot, STANDARD_VECTOR_SIZE));
+void FrequentValues::Reserve(uint64_t slots) {
+  const auto most = _memory->GetReservation() / sizeof(CountedValue);
+  slots = std::bit_ceil(
+    std::max<uint64_t>(std::min(slots, most), STANDARD_VECTOR_SIZE));
   const auto shift = static_cast<uint32_t>(64 - std::countr_zero(slots));
   if (shift >= _shift) {
     return;
@@ -86,7 +87,9 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
   for (;;) {
     for (auto* known = first; known != searched; known = known->next) {
       if (known->hash == hash && known->value == value) {
-        known->count.fetch_add(count, std::memory_order_relaxed);
+        if (known->count.fetch_add(count, std::memory_order_relaxed) == 1) {
+          worker.repeated.push_back(known);
+        }
         return;
       }
     }
@@ -99,13 +102,19 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
     if (slot.compare_exchange_weak(first, added, std::memory_order_release,
                                    std::memory_order_acquire)) {
       worker.values.push_back(added);
+      if (count != 1) {
+        worker.repeated.push_back(added);
+      }
       return;
     }
   }
 }
 
-void FrequentValues::CheckRoom(const Worker& worker) noexcept {
-  if (worker.arena.AllocationSize() > _room) {
+void FrequentValues::CheckRoom(const Worker& worker, uint64_t added) noexcept {
+  const auto values =
+    _values.fetch_add(added, std::memory_order_relaxed) + added;
+  if (values > kMostPerSlot << (64 - _shift) ||
+      worker.arena.AllocationSize() > _room) {
     _gives_up.store(true, std::memory_order_relaxed);
   }
 }
@@ -113,6 +122,7 @@ void FrequentValues::CheckRoom(const Worker& worker) noexcept {
 uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
                              const duckdb::Vector& counts) {
   auto& own = _workers[worker];
+  const auto known = own.values.size();
   const duckdb::VectorIterator<duckdb::string_t> texts{values};
   const duckdb::VectorIterator<int64_t> rows{counts};
   uint64_t nulls = 0;
@@ -124,7 +134,7 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
       nulls += count;
     }
   }
-  CheckRoom(own);
+  CheckRoom(own, own.values.size() - known);
   return nulls;
 }
 
@@ -157,7 +167,7 @@ void FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     .values = values,
     .least_added = least,
   });
-  CheckRoom(own);
+  CheckRoom(own, 0);
 }
 
 uint32_t FrequentValues::LeastChosen(std::span<const uint8_t> counts,
@@ -180,7 +190,7 @@ uint64_t FrequentValues::LeastToWin() const {
   }
   irs::TopKHeap<uint64_t> largest{_limit};
   for (const auto& worker : _workers) {
-    for (const auto* value : worker.values) {
+    for (const auto* value : worker.repeated) {
       const auto count = value->count.load(std::memory_order_relaxed);
       if (!largest.Full() || count > largest.Min()) {
         largest.Push(count);
@@ -197,7 +207,7 @@ uint64_t FrequentValues::LeastToWin() const {
 void FrequentValues::ListCandidates(uint64_t least) {
   _candidates.clear();
   for (const auto& worker : _workers) {
-    for (auto* value : worker.values) {
+    for (auto* value : least > 1 ? worker.repeated : worker.values) {
       if (value->count.load(std::memory_order_relaxed) >= least) {
         _candidates.push_back(value);
       }
@@ -236,7 +246,7 @@ bool FrequentValues::SetThresholds() {
       frequent += CountAtLeast(_blocks[i].counts, Threshold(_blocks[i]));
     }
     if (4 * frequent <= sampled) {
-      Reserve(values * frequent / sampled);
+      Reserve(values * frequent / sampled / kMostPerSlot);
       return true;
     }
   }

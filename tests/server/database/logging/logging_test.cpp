@@ -43,6 +43,7 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -55,6 +56,7 @@ namespace {
 
 using duckdb::Logger;
 using duckdb::LogLevel;
+using irs::utils::downCast;
 
 struct Level {
   LogLevel value;
@@ -212,7 +214,7 @@ std::unique_ptr<duckdb::FunctionData> BindThreadLogger(
 
 void LogFromThread(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk&) {
-  const auto& state = input.local_state->Cast<ThreadLogState>();
+  const auto& state = downCast<ThreadLogState>(*input.local_state);
   DUCKDB_LOG_INTERNAL(state.logger, "duckdb.", LogLevel::LOG_INFO,
                       "thread_logger");
 }

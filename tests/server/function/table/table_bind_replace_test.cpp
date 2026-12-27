@@ -33,6 +33,7 @@
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/tableref/joinref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <string>
 #include <utility>
@@ -52,6 +53,7 @@ using duckdb::TableFunctionBindInput;
 using duckdb::TableFunctionRef;
 using duckdb::TableRef;
 using duckdb::Value;
+using irs::utils::downCast;
 
 struct LeafData final : duckdb::TableFunctionData {
   int64_t depth;
@@ -77,12 +79,12 @@ std::unique_ptr<duckdb::FunctionData> BindLeaf(ClientContext&,
 
 void ReadLeaf(ClientContext&, duckdb::TableFunctionInput& input,
               duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<LeafState>();
+  auto& state = downCast<LeafState>(*input.global_state);
   if (state.emitted) {
     output.SetChildCardinality(0);
     return;
   }
-  const auto& leaf = input.bind_data->Cast<LeafData>();
+  const auto& leaf = downCast<LeafData>(*input.bind_data);
   output.data[0].Append(Value::BIGINT(leaf.depth));
   output.data[1].Append(Value{leaf.name});
   output.SetChildCardinality(1);

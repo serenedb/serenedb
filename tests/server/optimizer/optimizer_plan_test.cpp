@@ -42,6 +42,7 @@
 #include <iresearch/planner/operator/logical_dummy_scan.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -74,6 +75,7 @@ using duckdb::ProjectionIndex;
 using duckdb::RemoveUnusedColumns;
 using duckdb::TableIndex;
 using duckdb::Value;
+using irs::utils::downCast;
 using tests::FindOperator;
 using tests::PlanQuery;
 
@@ -190,7 +192,7 @@ void CheckRecursivePruning(std::string_view sql,
   auto* filter =
     FindOperator(*recursive->children[1], LogicalOperatorType::LOGICAL_FILTER);
   ASSERT_TRUE(filter);
-  auto& filter_ref = filter->Cast<LogicalFilter>();
+  auto& filter_ref = downCast<LogicalFilter>(*filter);
   ASSERT_FALSE(filter_ref.children.empty());
   ASSERT_EQ(filter_ref.children[0]->GetColumnBindings().size(), 3);
   filter_ref.projection_map = std::move(projection_map);
@@ -266,7 +268,7 @@ TEST(BuildProbeSideOptimizerTest, PreservesCorrelatedRecursiveDomainBuildSide) {
   ASSERT_TRUE(plan);
   auto* cte = FindOperator(*plan, LogicalOperatorType::LOGICAL_RECURSIVE_CTE);
   ASSERT_TRUE(cte);
-  ASSERT_EQ(cte->Cast<LogicalCTE>().correlated_columns.size(), 1);
+  ASSERT_EQ(downCast<LogicalCTE>(*cte).correlated_columns.size(), 1);
   plan->ResolveOperatorTypes();
   ASSERT_FALSE(cte->children.empty());
   auto* anchor = cte->children[0].get();

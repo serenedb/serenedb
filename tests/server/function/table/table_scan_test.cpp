@@ -29,6 +29,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/storage/statistics/node_statistics.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -50,6 +51,7 @@ using duckdb::TableFunction;
 using duckdb::TableFunctionBindInput;
 using duckdb::TableFunctionData;
 using duckdb::TableFunctionInput;
+using irs::utils::downCast;
 
 struct PartitionColumns final : TableFunctionData {
   std::vector<column_t> expected;
@@ -81,7 +83,7 @@ void RegisterPartitions(duckdb::BuiltinFunctions& loader) {
   scan.get_partition_info = [](ClientContext&,
                                duckdb::TableFunctionPartitionInput& input) {
     EXPECT_EQ(input.partition_ids,
-              input.bind_data->Cast<PartitionColumns>().expected);
+              downCast<PartitionColumns>(*input.bind_data).expected);
     return duckdb::TablePartitionInfo::SINGLE_VALUE_PARTITIONS;
   };
   loader.AddFunction(std::move(scan));
@@ -140,7 +142,7 @@ struct ProjectedColumns final : GlobalTableFunctionState {
 
 void ReadProjectedColumns(ClientContext&, TableFunctionInput& input,
                           DataChunk& output) {
-  auto& state = input.global_state->Cast<ProjectedColumns>();
+  auto& state = downCast<ProjectedColumns>(*input.global_state);
   const auto count =
     std::min<idx_t>(STANDARD_VECTOR_SIZE, kRows + 1 - state.next);
   ASSERT_EQ(output.ColumnCount(), state.columns.size());

@@ -33,6 +33,7 @@
 #include <iresearch/planner/logical_operator.hpp>
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -53,6 +54,7 @@ using duckdb::ProjectionIndex;
 using duckdb::ReplacementBinding;
 using duckdb::TableIndex;
 using duckdb::Value;
+using irs::utils::downCast;
 
 class ColumnBindingRewriteTest : public ::testing::Test {
  protected:
@@ -165,12 +167,12 @@ TEST_F(ColumnBindingRewriteTest, StopsAtChildOutputBoundaries) {
     graph.Add(a1, _b);
     auto plan = CreateBoundaryPlan(_b.table_index, _a);
     ColumnBindingRewrite::ApplyToChild(plan, 0, {_a, a1}, graph);
-    const auto& filter = plan->Cast<LogicalFilter>();
+    const auto& filter = downCast<LogicalFilter>(*plan);
     ASSERT_EQ(filter.projection_map.size(), 1);
     EXPECT_EQ(filter.projection_map[0], ProjectionIndex{1});
     ASSERT_FALSE(filter.expressions.empty());
     const auto& expression =
-      filter.expressions[0]->Cast<BoundColumnRefExpression>();
+      downCast<BoundColumnRefExpression>(*filter.expressions[0]);
     EXPECT_EQ(expression.Binding(), b1);
     EXPECT_EQ(expression.GetReturnType(), LogicalType::BIGINT);
   }
@@ -179,10 +181,10 @@ TEST_F(ColumnBindingRewriteTest, StopsAtChildOutputBoundaries) {
   downstream_type.Add(second);
   auto plan = CreateBoundaryPlan(_b.table_index, _a);
   ColumnBindingRewrite::ApplyToChild(plan, 0, {_a, a1}, downstream_type);
-  const auto& filter = plan->Cast<LogicalFilter>();
+  const auto& filter = downCast<LogicalFilter>(*plan);
   ASSERT_FALSE(filter.expressions.empty());
   const auto& expression =
-    filter.expressions[0]->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*filter.expressions[0]);
   EXPECT_EQ(expression.Binding(), b1);
   EXPECT_EQ(expression.GetReturnType(), LogicalType::INTEGER);
 }

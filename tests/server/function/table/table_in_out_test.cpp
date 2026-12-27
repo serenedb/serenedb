@@ -50,6 +50,7 @@
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/table_filter_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <string_view>
 #include <utility>
@@ -77,6 +78,7 @@ using duckdb::TableFunctionData;
 using duckdb::TableFunctionInitInput;
 using duckdb::TableFunctionInput;
 using duckdb::Value;
+using irs::utils::downCast;
 
 struct RowSums final : LocalTableFunctionState {
   std::vector<int32_t> sums;
@@ -116,7 +118,7 @@ void EmitSums(RowSums& state, DataChunk& output, idx_t count) {
 OperatorResultType ThrottlingSum(ExecutionContext& context,
                                  TableFunctionInput& data, DataChunk& input,
                                  DataChunk& output) {
-  auto& state = data.local_state->Cast<RowSums>();
+  auto& state = downCast<RowSums>(*data.local_state);
   const auto base = state.sums.size();
   const auto count = input.size();
   state.sums.resize(base + count, 0);
@@ -144,7 +146,7 @@ OperatorResultType ThrottlingSum(ExecutionContext& context,
 
 OperatorFinalizeResultType FlushSum(ExecutionContext&, TableFunctionInput& data,
                                     DataChunk& output) {
-  auto& state = data.local_state->Cast<RowSums>();
+  auto& state = downCast<RowSums>(*data.local_state);
   if (state.next == state.sums.size()) {
     return OperatorFinalizeResultType::FINISHED;
   }
@@ -239,8 +241,8 @@ std::unique_ptr<LocalTableFunctionState> InitFilter(
 OperatorResultType FilterPushdownEcho(ExecutionContext& context,
                                       TableFunctionInput& data,
                                       DataChunk& input, DataChunk& output) {
-  const auto& global = data.global_state->Cast<EchoState>();
-  const auto& local = data.local_state->Cast<FilterState>();
+  const auto& global = downCast<EchoState>(*data.global_state);
+  const auto& local = downCast<FilterState>(*data.local_state);
   DataChunk candidates;
   candidates.InitializeEmpty(global.types);
   for (idx_t i = 0; i < global.columns.size(); ++i) {
@@ -290,8 +292,8 @@ std::unique_ptr<LocalTableFunctionState> InitOrdinality(
 OperatorResultType OrdinalityEcho(ExecutionContext& context,
                                   TableFunctionInput& data, DataChunk& input,
                                   DataChunk& output) {
-  const auto& global = data.global_state->Cast<EchoState>();
-  auto& local = data.local_state->Cast<OrdinalityState>();
+  const auto& global = downCast<EchoState>(*data.global_state);
+  auto& local = downCast<OrdinalityState>(*data.local_state);
   const auto count =
     duckdb::NumericCast<idx_t>(input.GetValue(0, 0).GetValue<int32_t>());
   const auto batch =

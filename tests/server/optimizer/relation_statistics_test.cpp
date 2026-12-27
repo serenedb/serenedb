@@ -57,6 +57,7 @@
 #include <iresearch/planner/operator/logical_filter.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/planner/operator/logical_window.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -104,6 +105,7 @@ using duckdb::RelationStats;
 using duckdb::RelationStatsExtractor;
 using duckdb::TableIndex;
 using duckdb::Value;
+using irs::utils::downCast;
 using tests::FindOperator;
 using tests::PlanQuery;
 
@@ -491,7 +493,7 @@ TEST_F(RelationStatisticsTest, GeneratedScanAndExplainHaveExplicitStatistics) {
   ASSERT_TRUE(chunk_stats);
   ASSERT_TRUE(chunk_stats->MatchesBindings(chunk_get->GetColumnBindings()));
   ASSERT_EQ(chunk_stats->cardinality,
-            chunk_get->Cast<LogicalColumnDataGet>().collection->Count());
+            downCast<LogicalColumnDataGet>(*chunk_get).collection->Count());
   ASSERT_GT(chunk_stats->cardinality, 0);
 
   auto explain_plan = _connection.context->ExtractPlan("EXPLAIN SELECT 42");

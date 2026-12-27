@@ -19,232 +19,108 @@
 namespace duckdb {
 
 //===--------------------------------------------------------------------===//
-// NaturalSortGroup
-//===--------------------------------------------------------------------===//
-class NaturalSortGroup {
- public:
-  explicit NaturalSortGroup(ClientContext& client);
-
-  std::atomic<idx_t> count;
-
-  std::unique_ptr<ColumnDataCollection> columns;
-  std::atomic<idx_t> get_columns;
-};
-
-NaturalSortGroup::NaturalSortGroup(ClientContext& client)
-  : count(0), get_columns(0) {}
-
-//===--------------------------------------------------------------------===//
-// NaturalSortGlobalSinkState
+// Sink
 //===--------------------------------------------------------------------===//
 class NaturalSortGlobalSinkState : public GlobalSinkState {
  public:
-  using HashGroupPtr = std::unique_ptr<NaturalSortGroup>;
-
-  NaturalSortGlobalSinkState(ClientContext& client,
-                             const NaturalSort& natural_sort);
-
-  ProgressData GetSinkProgress(ClientContext& context,
-                               const ProgressData source_progress) const;
-
-  //! System and query state
-  const NaturalSort& natural_sort;
+  idx_t Count() const { return columns ? columns->Count() : 0; }
 
   //! Combined rows
-  mutable absl::Mutex lock;
-  HashGroupPtr hash_group;
-
-  // Threading
-  std::atomic<idx_t> count;
+  absl::Mutex lock;
+  std::unique_ptr<ColumnDataCollection> columns;
 };
 
-NaturalSortGlobalSinkState::NaturalSortGlobalSinkState(
-  ClientContext& client, const NaturalSort& natural_sort)
-  : natural_sort(natural_sort), count(0) {}
-
-ProgressData NaturalSortGlobalSinkState::GetSinkProgress(
-  ClientContext& client, const ProgressData source) const {
-  // there is nothing to sort
-  return source;
-}
-
-SinkFinalizeType NaturalSort::Finalize(
-  ClientContext& client, OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = downCast<NaturalSortGlobalSinkState>(finalize.global_state);
-
-  // Did we get any data?
-  return gsink.count ? SinkFinalizeType::READY
-                     : SinkFinalizeType::NO_OUTPUT_POSSIBLE;
-}
-
-ProgressData NaturalSort::GetSinkProgress(ClientContext& client,
-                                          GlobalSinkState& gstate,
-                                          const ProgressData source) const {
-  auto& gsink = downCast<NaturalSortGlobalSinkState>(gstate);
-  return gsink.GetSinkProgress(client, source);
-}
-
-//===--------------------------------------------------------------------===//
-// NaturalSortLocalSinkState
-//===--------------------------------------------------------------------===//
 class NaturalSortLocalSinkState : public LocalSinkState {
  public:
-  NaturalSortLocalSinkState(ExecutionContext& context,
-                            const NaturalSort& natural_sort);
+  NaturalSortLocalSinkState(ClientContext& client,
+                            const NaturalSort::Types& types)
+    : columns(std::make_unique<ColumnDataCollection>(client, types)) {
+    columns->InitializeAppend(append);
+  }
 
-  //! Global state
-  const NaturalSort& natural_sort;
-
-  //! Merge the state into the global state.
-  void Combine(ExecutionContext& context);
-
-  // OVER() (no sorting)
-  std::unique_ptr<ColumnDataCollection> unsorted;
-  ColumnDataAppendState unsorted_append;
+  std::unique_ptr<ColumnDataCollection> columns;
+  ColumnDataAppendState append;
 };
 
-NaturalSortLocalSinkState::NaturalSortLocalSinkState(
-  ExecutionContext& context, const NaturalSort& natural_sort)
-  : natural_sort(natural_sort) {
-  unsorted = std::make_unique<ColumnDataCollection>(context.client,
-                                                    natural_sort.payload_types);
-  unsorted->InitializeAppend(unsorted_append);
+std::unique_ptr<GlobalSinkState> NaturalSort::GetGlobalSinkState(
+  ClientContext&) const {
+  return std::make_unique<NaturalSortGlobalSinkState>();
 }
 
-SinkResultType NaturalSort::Sink(ExecutionContext& context,
-                                 DataChunk& input_chunk,
-                                 OperatorSinkInput& sink) const {
-  auto& gstate = downCast<NaturalSortGlobalSinkState>(sink.global_state);
-  auto& lstate = downCast<NaturalSortLocalSinkState>(sink.local_state);
-  gstate.count += input_chunk.size();
+std::unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(
+  ExecutionContext& context) const {
+  return std::make_unique<NaturalSortLocalSinkState>(context.client,
+                                                     payload_types);
+}
 
-  lstate.unsorted->Append(lstate.unsorted_append, input_chunk);
+SinkResultType NaturalSort::Sink(ExecutionContext&, DataChunk& input_chunk,
+                                 OperatorSinkInput& sink) const {
+  auto& lstate = downCast<NaturalSortLocalSinkState>(sink.local_state);
+  lstate.columns->Append(lstate.append, input_chunk);
   return SinkResultType::NEED_MORE_INPUT;
 }
 
 SinkCombineResultType NaturalSort::Combine(
-  ExecutionContext& context, OperatorSinkCombineInput& combine) const {
+  ExecutionContext&, OperatorSinkCombineInput& combine) const {
   auto& gstate = downCast<NaturalSortGlobalSinkState>(combine.global_state);
   auto& lstate = downCast<NaturalSortLocalSinkState>(combine.local_state);
 
   // Only one partition, so need a global lock.
   absl::MutexLock glock(gstate.lock);
-  auto& hash_group = gstate.hash_group;
-  if (hash_group) {
-    auto& unsorted = *hash_group->columns;
-    if (lstate.unsorted) {
-      hash_group->count += lstate.unsorted->Count();
-      unsorted.Combine(*lstate.unsorted);
-      lstate.unsorted.reset();
-    }
+  if (gstate.columns) {
+    gstate.columns->Combine(*lstate.columns);
   } else {
-    hash_group = std::make_unique<NaturalSortGroup>(context.client);
-    hash_group->columns = std::move(lstate.unsorted);
-    hash_group->count += hash_group->columns->Count();
+    gstate.columns = std::move(lstate.columns);
   }
   return SinkCombineResultType::FINISHED;
 }
 
+SinkFinalizeType NaturalSort::Finalize(
+  ClientContext&, OperatorSinkFinalizeInput& finalize) const {
+  auto& gsink = downCast<NaturalSortGlobalSinkState>(finalize.global_state);
+
+  // Did we get any data?
+  return gsink.Count() ? SinkFinalizeType::READY
+                       : SinkFinalizeType::NO_OUTPUT_POSSIBLE;
+}
+
 //===--------------------------------------------------------------------===//
-// NaturalSortGlobalSourceState
+// Source
 //===--------------------------------------------------------------------===//
 class NaturalSortGlobalSourceState : public GlobalSourceState {
  public:
-  using ChunkRow = NaturalSort::ChunkRow;
-  using ChunkRows = NaturalSort::ChunkRows;
-
-  NaturalSortGlobalSourceState(ClientContext& client,
-                               NaturalSortGlobalSinkState& gsink);
+  explicit NaturalSortGlobalSourceState(NaturalSortGlobalSinkState& gsink)
+    : gsink(gsink) {
+    // One unsorted group. We have the count and chunks.
+    if (gsink.Count()) {
+      chunk_rows.push_back({gsink.columns->ChunkCount(), gsink.Count()});
+    }
+  }
 
   NaturalSortGlobalSinkState& gsink;
-  ChunkRows chunk_rows;
+  NaturalSort::ChunkRows chunk_rows;
 };
 
-NaturalSortGlobalSourceState::NaturalSortGlobalSourceState(
-  ClientContext& client, NaturalSortGlobalSinkState& gsink)
-  : gsink(gsink) {
-  if (!gsink.count) {
-    return;
-  }
-
-  // One unsorted group. We have the count and chunks.
-  ChunkRow chunk_row;
-
-  auto& hash_group = gsink.hash_group;
-  if (hash_group) {
-    chunk_row.count = hash_group->count;
-    chunk_row.chunks = hash_group->columns->ChunkCount();
-  }
-
-  chunk_rows.emplace_back(chunk_row);
-}
-
-//===--------------------------------------------------------------------===//
-// NaturalSort
-//===--------------------------------------------------------------------===//
 NaturalSort::NaturalSort(const Types& input_types)
   : SortStrategy(input_types) {}
 
-std::unique_ptr<GlobalSinkState> NaturalSort::GetGlobalSinkState(
-  ClientContext& client) const {
-  return std::make_unique<NaturalSortGlobalSinkState>(client, *this);
-}
-
-std::unique_ptr<LocalSinkState> NaturalSort::GetLocalSinkState(
-  ExecutionContext& context) const {
-  return std::make_unique<NaturalSortLocalSinkState>(context, *this);
-}
-
 std::unique_ptr<GlobalSourceState> NaturalSort::GetGlobalSourceState(
-  ClientContext& client, GlobalSinkState& sink) const {
+  ClientContext&, GlobalSinkState& sink) const {
   return std::make_unique<NaturalSortGlobalSourceState>(
-    client, downCast<NaturalSortGlobalSinkState>(sink));
+    downCast<NaturalSortGlobalSinkState>(sink));
 }
 
-std::unique_ptr<LocalSourceState> NaturalSort::GetLocalSourceState(
-  ExecutionContext& context, GlobalSourceState& gstate) const {
-  return std::make_unique<LocalSourceState>();
-}
-
-const NaturalSort::ChunkRows& NaturalSort::GetHashGroups(
+const NaturalSort::ChunkRows& NaturalSort::GetChunkRows(
   GlobalSourceState& gstate) const {
-  auto& gsource = downCast<NaturalSortGlobalSourceState>(gstate);
-  return gsource.chunk_rows;
-}
-
-SourceResultType NaturalSort::MaterializeColumnData(
-  ExecutionContext& execution, idx_t hash_bin,
-  OperatorSourceInput& source) const {
-  D_ASSERT(hash_bin == 0);
-  auto& gsource = downCast<NaturalSortGlobalSourceState>(source.global_state);
-  auto& gsink = gsource.gsink;
-  auto& hash_group = *gsink.hash_group;
-
-  // Hack: Only report finished for the first call
-  return hash_group.get_columns++ ? SourceResultType::HAVE_MORE_OUTPUT
-                                  : SourceResultType::FINISHED;
+  return downCast<NaturalSortGlobalSourceState>(gstate).chunk_rows;
 }
 
 NaturalSort::HashGroupPtr NaturalSort::GetColumnData(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = downCast<NaturalSortGlobalSourceState>(source.global_state);
-  auto& gsink = gsource.gsink;
-  auto& hash_group = *gsink.hash_group;
-
   // OVER()
   D_ASSERT(hash_bin == 0);
-  return std::move(hash_group.columns);
-}
-
-SourceResultType NaturalSort::MaterializeSortedRun(
-  ExecutionContext& context, idx_t hash_bin,
-  OperatorSourceInput& source) const {
-  throw InternalException("NaturalSort does not implement sorted runs.");
-}
-
-NaturalSort::SortedRunPtr NaturalSort::GetSortedRun(
-  ClientContext& client, idx_t hash_bin, OperatorSourceInput& source) const {
-  throw InternalException("NaturalSort does not implement sorted runs.");
+  return std::move(
+    downCast<NaturalSortGlobalSourceState>(source.global_state).gsink.columns);
 }
 
 }  // namespace duckdb

@@ -306,6 +306,7 @@ struct FileHandle {
   //! Starts writing back [location, location + nr_bytes), already written, so a
   //! later Sync waits less
   void HintWriteback(idx_t location, idx_t nr_bytes);
+  void HintRead(idx_t location, idx_t nr_bytes);
   void Truncate(int64_t new_size);
   //! Abandon an incomplete write without publishing any buffered or staged
   //! data.
@@ -525,6 +526,7 @@ class FileSystem {
   //! written; does nothing by default
   virtual void HintWriteback(FileHandle& handle, idx_t location,
                              idx_t nr_bytes);
+  virtual void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes);
   //! Makes the names of the files created, moved or removed in [directory]
   //! durable; a filesystem without directory entries has nothing to sync
   virtual void SyncDirectory(const std::string& directory,

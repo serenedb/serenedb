@@ -102,6 +102,7 @@ statement error
 SELECT id FROM union_idx WHERE body @@ ts_phrase('pudge');
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
 
 
 statement count 3
@@ -205,6 +206,7 @@ query error
 SELECT body, extra FROM i_nopk WHERE body @@ ts_phrase('pudge') ORDER BY body;
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
+HINT: A table on another server needs a primary key, or the index WITH (key_columns = '...').
 
 
 

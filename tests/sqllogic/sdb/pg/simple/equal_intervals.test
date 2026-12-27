@@ -1,0 +1,244 @@
+statement ok
+CREATE TABLE spans (i INTEGER, x INTERVAL);
+
+
+statement ok
+INSERT INTO spans VALUES (1, '1 day'), (2, '25 hours'), (3, '24 hours'), (4, '1 month'), (5, '30 days'), (6, NULL), (7, '31 days'), (8, '720 hours'), (9, '1 month -1 day'), (10, '29 days');
+
+
+query
+SELECT i, count(DISTINCT x) OVER w AS windowed, (SELECT count(DISTINCT s.x) FROM spans s WHERE s.i <= spans.i) AS plain
+FROM spans WINDOW w AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) ORDER BY i;
+----
+i	windowed	plain
+1	1	1
+2	2	2
+3	2	2
+4	3	3
+5	3	3
+6	3	3
+7	4	4
+8	4	4
+9	5	5
+10	5	5
+
+
+query
+SELECT i, count(DISTINCT [x]) OVER w AS lists, count(DISTINCT {'a': x, 'b': [x]}) OVER w AS structs
+FROM spans WHERE x IS NOT NULL WINDOW w AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) ORDER BY i;
+----
+i	lists	structs
+1	1	1
+2	2	2
+3	2	2
+4	3	3
+5	3	3
+7	4	4
+8	4	4
+9	5	5
+10	5	5
+
+
+statement ok
+CREATE TABLE jumps AS SELECT i, CASE i % 3 WHEN 0 THEN INTERVAL '2 days' WHEN 1 THEN INTERVAL '1 month' ELSE INTERVAL '31 days' END AS x FROM range(200) r(i);
+
+
+query
+SELECT count(*) FILTER (WHERE middle IS DISTINCT FROM plain_middle) AS wrong_medians,
+       count(*) FILTER (WHERE half IS DISTINCT FROM plain_half) AS wrong_quantiles, count(middle) AS rows
+FROM (SELECT i, median(x) OVER w AS middle, quantile_disc(x, 0.5) OVER w AS half
+      FROM jumps WINDOW w AS (ORDER BY i ROWS BETWEEN (i % 2) * 50 PRECEDING AND (1 - i % 2) * 50 FOLLOWING)) windowed
+JOIN (SELECT j.i, median(u.x) AS plain_middle, quantile_disc(u.x, 0.5) AS plain_half
+      FROM jumps j JOIN jumps u ON u.i BETWEEN j.i - (j.i % 2) * 50 AND j.i + (1 - j.i % 2) * 50 GROUP BY j.i) plain USING (i);
+----
+wrong_medians	wrong_quantiles	rows
+0	0	200
+
+
+query
+SELECT string_agg(i::VARCHAR, ' ' ORDER BY x, i) AS placed FROM spans;
+----
+placed
+1 3 2 9 10 4 5 8 7 6
+
+
+query
+SELECT i FROM spans ORDER BY x DESC NULLS LAST, i;
+----
+i
+7
+4
+5
+8
+9
+10
+2
+1
+3
+6
+
+
+query
+SELECT string_agg(i::VARCHAR, ' ' ORDER BY [x], i) AS lists, string_agg(i::VARCHAR, ' ' ORDER BY MAP {1: x}, i) AS maps,
+       string_agg(i::VARCHAR, ' ' ORDER BY union_value(d := x), i) AS unions
+FROM spans WHERE x IS NOT NULL;
+----
+lists	maps	unions
+1 3 2 9 10 4 5 8 7	1 3 2 9 10 4 5 8 7	1 3 2 9 10 4 5 8 7
+
+
+query
+SELECT i FROM spans WHERE x IS NOT NULL ORDER BY MAP {1: x}, i LIMIT 4;
+----
+i
+1
+3
+2
+9
+
+
+query
+SELECT count(*) AS different FROM (SELECT DISTINCT x FROM spans) q;
+----
+different
+6
+
+
+query
+SELECT list_sort([INTERVAL '1 day', INTERVAL '25 hours', INTERVAL '24 hours', INTERVAL '-1 day'])::VARCHAR AS sorted;
+----
+sorted
+[-1 days, 1 day, '24:00:00', '25:00:00']
+
+
+query
+SELECT list_sort([MAP {1: INTERVAL '25 hours'}, MAP {1: INTERVAL '1 day'}, MAP {1: INTERVAL '-1 day'}])::VARCHAR AS sorted;
+----
+sorted
+[{1=-1 days}, {1=1 day}, {1='25:00:00'}]
+
+
+query
+SELECT i, count(*) OVER (PARTITION BY MAP {1: x}) AS equal, rank() OVER (ORDER BY MAP {'a': x}) AS place FROM spans WHERE x IS NOT NULL ORDER BY i;
+----
+i	equal	place
+1	2	1
+2	1	3
+3	2	1
+4	3	6
+5	3	6
+7	1	9
+8	3	6
+9	2	4
+10	2	4
+
+
+query
+SELECT n FROM (SELECT MAP {1: x} AS m, count(*) AS n FROM spans WHERE x IS NOT NULL GROUP BY m ORDER BY m LIMIT 3) q ORDER BY m;
+----
+n
+2
+1
+2
+
+
+query
+SELECT n FROM (SELECT MAP {1: x} AS m, count(*) AS n FROM spans WHERE x IS NOT NULL GROUP BY m ORDER BY m DESC LIMIT 2) q ORDER BY m DESC;
+----
+n
+1
+3
+
+
+query
+SELECT count(*) AS pairs FROM spans a JOIN spans b ON MAP {1: a.x} < MAP {1: b.x} WHERE a.x IS NOT NULL AND b.x IS NOT NULL;
+----
+pairs
+31
+
+
+query
+SELECT arg_min(i, MAP {1: x}) AS shortest, arg_max(i, MAP {1: x}) AS longest, arg_max(i, MAP {1: x}, 2)::VARCHAR AS two_longest FROM spans WHERE i IN (1, 2, 4, 7);
+----
+shortest	longest	two_longest
+1	7	[7, 4]
+
+
+query
+SELECT any_value([x])::VARCHAR AS any_list, max([x])::VARCHAR AS largest, arg_min([x], i)::VARCHAR AS first_list FROM spans WHERE i = 3;
+----
+any_list	largest	first_list
+['24:00:00']	['24:00:00']	['24:00:00']
+
+
+query
+SELECT list_contains([[INTERVAL '1 day']], [INTERVAL '24 hours']) AS contains, list_position([[INTERVAL '2 days'], [INTERVAL '1 day']], [INTERVAL '24 hours']) AS position,
+       list_has_any([INTERVAL '1 day'], [INTERVAL '24 hours']) AS has_any, list_has_all([INTERVAL '1 month', INTERVAL '1 day'], [INTERVAL '30 days']) AS has_all,
+       list_intersect([INTERVAL '1 day', INTERVAL '1 hour'], [INTERVAL '24 hours'])::VARCHAR AS common;
+----
+contains	position	has_any	has_all	common
+t	2	t	t	[1 day]
+
+
+query
+SELECT count(*) FILTER (WHERE list_contains((SELECT list(to_hours(h::INTEGER)) FROM range(0, 4800, 24) r(h)), x)) AS found, count(*) AS rows
+FROM (SELECT to_days(d::INTEGER) AS x FROM range(1000) r(d)) days;
+----
+found	rows
+200	1000
+
+
+query
+SELECT width_bucket(INTERVAL '31 days', ARRAY[INTERVAL '1 day', INTERVAL '1 month']) AS above, width_bucket(INTERVAL '24 hours', ARRAY[INTERVAL '1 day', INTERVAL '1 month']) AS inside;
+----
+above	inside
+2	1
+
+
+statement ok
+CREATE TABLE many_spans AS
+SELECT i, i // 1000 AS placed, i * 7919 % 300 AS mixed,
+       MAP {1: CASE i % 3 WHEN 0 THEN to_days((i // 1000)::INTEGER) WHEN 1 THEN to_hours((i // 1000 * 24)::INTEGER)
+                    ELSE to_months((i // 1000 // 30)::INTEGER) + to_days((i // 1000 % 30)::INTEGER) END} AS in_order,
+       MAP {1: CASE i % 3 WHEN 0 THEN to_days((i * 7919 % 300)::INTEGER) WHEN 1 THEN to_hours((i * 7919 % 300 * 24)::INTEGER)
+                    ELSE to_months((i * 7919 % 300 // 30)::INTEGER) + to_days((i * 7919 % 300 % 30)::INTEGER) END} AS shuffled
+FROM range(300000) r(i);
+
+
+query
+SELECT count(*) FILTER (WHERE size <> 1000) AS wrong_sizes, count(*) FILTER (WHERE place <> placed * 1000 + 1) AS wrong_places,
+       count(*) FILTER (WHERE mixed_size <> 1000) AS wrong_mixed_sizes, count(*) FILTER (WHERE mixed_place <> mixed * 1000 + 1) AS wrong_mixed_places
+FROM (SELECT placed, mixed, count(*) OVER (PARTITION BY in_order) AS size, rank() OVER (ORDER BY in_order) AS place,
+             count(*) OVER (PARTITION BY shuffled) AS mixed_size, rank() OVER (ORDER BY shuffled) AS mixed_place FROM many_spans) q;
+----
+wrong_sizes	wrong_places	wrong_mixed_sizes	wrong_mixed_places
+0	0	0	0
+
+
+query
+SELECT count(*) AS rows, max(mixed) AS last, count(DISTINCT mixed) AS spans FROM (SELECT mixed FROM many_spans ORDER BY shuffled LIMIT 20000) q;
+----
+rows	last	spans
+20000	19	20
+
+
+statement ok
+CREATE TABLE unique_spans (x INTERVAL UNIQUE, l INTERVAL[] UNIQUE);
+
+
+statement ok
+INSERT INTO unique_spans VALUES ('1 day', ['1 month']);
+
+
+statement error
+INSERT INTO unique_spans VALUES ('24 hours', ['1 hour']);
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_spans_x_key"
+DETAIL: Key (x)=(24:00:00) already exists.
+
+
+statement error
+INSERT INTO unique_spans VALUES ('1 hour', ['30 days']);
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_spans_l_key"
+DETAIL: Key (l)=([30 days]) already exists.

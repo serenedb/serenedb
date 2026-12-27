@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -200,7 +201,7 @@ struct LeastGreatestCollatedBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    return key->Equals(*other_p.Cast<LeastGreatestCollatedBindData>().key);
+    return key->Equals(*downCast<LeastGreatestCollatedBindData>(other_p).key);
   }
 };
 
@@ -236,7 +237,7 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
 std::unique_ptr<FunctionLocalState> LeastGreatestCollatedInit(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& key = *bind_data->Cast<LeastGreatestCollatedBindData>().key;
+  auto& key = *downCast<LeastGreatestCollatedBindData>(*bind_data).key;
   return std::make_unique<LeastGreatestCollatedState>(
     state, key, expr.GetReturnType(), expr.GetChildren().size());
 }
@@ -266,8 +267,8 @@ struct SortKeyLeastGreatest {
   static constexpr bool IS_STRING = false;
 
   static DataChunk& Prepare(DataChunk& args, ExpressionState& state) {
-    auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                     ->Cast<LeastGreatestSortKeyState>();
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     lstate.sort_keys.Reset();
     lstate.intermediate.Reset();
     for (idx_t c_idx = 0; c_idx < args.ColumnCount(); c_idx++) {
@@ -278,15 +279,15 @@ struct SortKeyLeastGreatest {
   }
 
   static Vector& TargetVector(Vector& result, ExpressionState& state) {
-    auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                     ->Cast<LeastGreatestSortKeyState>();
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     return lstate.intermediate.data[0];
   }
 
   static void FinalizeResult(idx_t rows, bool result_has_value[],
                              Vector& result, ExpressionState& state) {
-    auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                     ->Cast<LeastGreatestSortKeyState>();
+    auto& lstate = downCast<LeastGreatestSortKeyState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     auto result_keys =
       FlatVector::GetData<string_t>(lstate.intermediate.data[0]);
     auto& result_mask = FlatVector::ValidityMutable(result);
@@ -382,8 +383,8 @@ void GatherCollatedWinners(DataChunk& args, LeastGreatestCollatedState& lstate,
 template<typename OP>
 void CollatedLeastGreatestFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<LeastGreatestCollatedState>();
+  auto& lstate = downCast<LeastGreatestCollatedState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   PickCollatedWinners<OP>(args, lstate);
   GatherCollatedWinners(args, lstate, result);
 }

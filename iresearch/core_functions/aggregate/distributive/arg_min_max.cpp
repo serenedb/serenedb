@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -144,7 +145,7 @@ struct ArgMinMaxBase {
                      AggregateInputData& aggregate_input_data) {
     D_ASSERT(aggregate_input_data.bind_data);
     const auto& bind_data =
-      aggregate_input_data.bind_data->Cast<ArgMinMaxFunctionData>();
+      downCast<ArgMinMaxFunctionData>(*aggregate_input_data.bind_data);
 
     if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL) {
       state.arg_is_valid = true;
@@ -168,7 +169,7 @@ struct ArgMinMaxBase {
                         AggregateBinaryInput& binary) {
     D_ASSERT(binary.input.bind_data);
     const auto& bind_data =
-      binary.input.bind_data->Cast<ArgMinMaxFunctionData>();
+      downCast<ArgMinMaxFunctionData>(*binary.input.bind_data);
     if (!state.is_set) {
       if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL &&
           binary.left_mask.RowIsValid(binary.lidx) &&
@@ -200,7 +201,7 @@ struct ArgMinMaxBase {
                       AggregateBinaryInput& binary) {
     D_ASSERT(binary.input.bind_data);
     const auto& bind_data =
-      binary.input.bind_data->Cast<ArgMinMaxFunctionData>();
+      downCast<ArgMinMaxFunctionData>(*binary.input.bind_data);
 
     if (binary.right_mask.RowIsValid(binary.ridx) &&
         (!state.value_is_valid || COMPARATOR::Operation(y_data, state.value))) {
@@ -293,7 +294,7 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
                      idx_t input_count, Vector& state_vector, idx_t count) {
     D_ASSERT(aggregate_input_data.bind_data);
     const auto& bind_data =
-      aggregate_input_data.bind_data->Cast<ArgMinMaxFunctionData>();
+      downCast<ArgMinMaxFunctionData>(*aggregate_input_data.bind_data);
 
     auto& arg = inputs[0];
     UnifiedVectorFormat adata;
@@ -740,7 +741,8 @@ template<typename STATE>
 void ArgMinMaxNUpdate(Vector inputs[], AggregateInputData& aggr_input,
                       idx_t input_count, Vector& state_vector, idx_t count) {
   D_ASSERT(aggr_input.bind_data);
-  const auto& bind_data = aggr_input.bind_data->Cast<ArgMinMaxFunctionData>();
+  const auto& bind_data =
+    downCast<ArgMinMaxFunctionData>(*aggr_input.bind_data);
 
   auto& val_vector = inputs[0];
   auto& arg_vector = inputs[1];

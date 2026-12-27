@@ -144,7 +144,7 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
   if (_changes) {
     return Groups::Several;
   }
-  if (begin >= _read_begin && KeyChanges(begin, end)) {
+  if (KeyChanges(begin, end)) {
     _known_end = end;
     return Groups::Several;
   }

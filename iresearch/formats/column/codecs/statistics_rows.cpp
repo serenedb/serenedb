@@ -112,13 +112,9 @@ bool HoldsBounds(const BaseStatistics& stats, bool lengths) {
            shortest.GetIndex() <
              duckdb::StringStatsData::MAXIMUM_MIN_STRING_LENGTH;
   }
-  const auto& type = stats.GetType();
   switch (stats.GetStatsType()) {
     case duckdb::StatisticsType::NUMERIC_STATS:
-      return NumericStats::HasMinMax(stats) &&
-             (!type.IsTemporal() ||
-              (NumericStats::Min(stats) != duckdb::Value::MaximumValue(type) &&
-               NumericStats::Max(stats) != duckdb::Value::MinimumValue(type)));
+      return NumericStats::HasMinMax(stats);
     case duckdb::StatisticsType::STRING_STATS:
       return StringStats::GetMinType(stats) == EXACT_STATS &&
              StringStats::GetMaxType(stats) == EXACT_STATS;

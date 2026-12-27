@@ -39,6 +39,7 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -346,7 +347,7 @@ void Executor::InitializeInternal(PhysicalOperator& plan) {
 
     // ready recursive cte pipelines too
     for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
+      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
       rec_cte.recursive_meta_pipeline->Ready();
     }
 
@@ -429,7 +430,7 @@ void Executor::CancelTasks() {
   {
     absl::MutexLock elock(executor_lock);
     for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
+      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
       rec_cte.recursive_meta_pipeline.reset();
     }
     finished = std::move(pipelines);
@@ -878,7 +879,7 @@ bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {
     return false;
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   return result_collector.IsStreaming();
 }
 
@@ -912,7 +913,7 @@ bool Executor::ResultCollectorIsBlocked() {
   if (buffer) {
     return buffer->WaitsOnConsumer();
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   // The sink state is published by a pipeline initialize task on a worker,
   // under the operator lock. Read it under the same lock, or readiness is
   // reported before GetResult has a state to fetch from
@@ -927,7 +928,7 @@ bool Executor::ResultCollectorIsBlocked() {
 
 std::unique_ptr<QueryResult> Executor::GetResult() {
   D_ASSERT(HasResultCollector());
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   D_ASSERT(result_collector.sink_state);
   return result_collector.GetResult(*result_collector.sink_state);
 }

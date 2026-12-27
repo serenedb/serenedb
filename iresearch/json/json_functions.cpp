@@ -23,6 +23,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -81,7 +82,7 @@ std::unique_ptr<FunctionData> JSONReadFunctionData::Copy() const {
 }
 
 bool JSONReadFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<JSONReadFunctionData>();
+  auto& other = downCast<JSONReadFunctionData>(other_p);
   return constant == other.constant && path == other.path && len == other.len &&
          path_type == other.path_type;
 }
@@ -127,7 +128,7 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Copy() const {
 }
 
 bool JSONReadManyFunctionData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<JSONReadManyFunctionData>();
+  auto& other = downCast<JSONReadManyFunctionData>(other_p);
   return paths == other.paths && lens == other.lens;
 }
 
@@ -226,8 +227,8 @@ std::unique_ptr<FunctionLocalState> JSONFunctionLocalState::InitCastLocalState(
 
 JSONFunctionLocalState& JSONFunctionLocalState::ResetAndGet(
   ExpressionState& state) {
-  auto& lstate = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<JSONFunctionLocalState>();
+  auto& lstate = downCast<JSONFunctionLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   lstate.arena.Reset();
   lstate.results->Reset();
   return lstate;
@@ -317,7 +318,7 @@ std::vector<TableFunctionSet> JSONFunctions::GetTableFunctions() {
 
 static bool CastVarcharToJSON(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-  auto& lstate = parameters.local_state->Cast<JSONFunctionLocalState>();
+  auto& lstate = downCast<JSONFunctionLocalState>(*parameters.local_state);
 
   bool success = true;
   UnaryExecutor::Execute<string_t, string_t>(
@@ -409,18 +410,15 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
   const string_t& input, Vector& result, JSONFunctionLocalState& lstate,
   CastParameters& parameters, bool& success) {
   const auto current_size = ListVector::GetListSize(result);
-  ListVector::Reserve(result, current_size + VectorStringToList::CountPartsList(
-                                               input, parameters));
   auto& child = ListVector::GetChildMutable(result);
-  const auto elements = FlatVector::GetDataMutable<string_t>(child);
   idx_t end = current_size;
   std::string error_message;
-  if (!VectorStringToList::SplitStringList(input, elements, end, child,
-                                           parameters)) {
+  if (!VectorStringToList::SplitStringList(input, end, child, parameters)) {
     error_message = absl::StrCat("Type VARCHAR with value '", input.AsView(),
                                  "' can't be cast to the destination type ",
                                  result.GetType().ToString());
   }
+  const auto elements = FlatVector::GetData<string_t>(child);
   for (idx_t i = current_size; error_message.empty() && i < end; i++) {
     JSONParseError error;
     if (!FlatVector::IsNull(child, i) &&
@@ -446,9 +444,10 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
 
 static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
                                   CastParameters& parameters) {
-  auto& lstate = parameters.local_state->Cast<JSONFunctionLocalState>();
+  auto& lstate = downCast<JSONFunctionLocalState>(*parameters.local_state);
 
   bool success = true;
+  StringVector::AddHeapReference(ListVector::GetChildMutable(result), source);
   UnaryExecutor::Execute<string_t, list_entry_t>(
     source, result, count,
     [&](const string_t& input) -> std::optional<list_entry_t> {

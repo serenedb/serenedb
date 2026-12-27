@@ -46,6 +46,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -267,7 +268,7 @@ Identifier NameOfTarget(const TableRef& target) {
     return target.alias;
   }
   if (target.type == TableReferenceType::BASE_TABLE) {
-    return target.Cast<BaseTableRef>().Table();
+    return downCast<BaseTableRef>(target).Table();
   }
   return {};
 }

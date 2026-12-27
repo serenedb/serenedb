@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_top_n.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ static bool TryLimitGroups(PhysicalOperator& plan, const LogicalTopN& op) {
       return false;
     }
     const auto source = PhysicalHashAggregate::AggregateColumn(
-      plan, order.expression->Cast<BoundReferenceExpression>().Index());
+      plan, downCast<BoundReferenceExpression>(*order.expression).Index());
     if (!source.column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(
                                       order.expression->GetReturnType())) {
       return false;
@@ -78,7 +79,7 @@ static std::vector<idx_t> RebaseColumns(
        node = *node.get().children[0]) {
     auto& expressions = node.get().expressions;
     for (auto& i : result) {
-      i = expressions[i]->Cast<BoundReferenceExpression>().Index();
+      i = downCast<BoundReferenceExpression>(*expressions[i]).Index();
     }
   }
   return result;

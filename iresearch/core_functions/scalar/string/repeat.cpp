@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -110,7 +111,8 @@ static std::unique_ptr<BaseStatistics> RepeatStringStats(
       !StringStats::HasMaxStringLength(input.child_stats[0])) {
     return nullptr;
   }
-  auto& count_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& count_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (count_value.IsNull()) {
     return nullptr;
   }

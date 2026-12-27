@@ -45,6 +45,7 @@
 #include "iresearch/parser/statement/export_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -168,13 +169,13 @@ class Exporter final {
       return;
     }
     const LogicalType* lost = nullptr;
-    const auto is_lost = [&](const LogicalType& part) {
+    const auto is_lost = [&](const LogicalType& part) -> bool {
       const auto written =
         _format.written_type(part, CopyToType::EXPORT_DATABASE);
       if (written && written->id() == LogicalTypeId::INVALID) {
         lost = &part;
       }
-      return lost != nullptr;
+      return lost;
     };
     for (const auto& column :
          table.As<sdb::catalog::TableDefinition>().columns) {
@@ -293,7 +294,7 @@ void Import(ClientContext& context, std::string_view directory) {
     parser.ParseQuery(ReadScript(context, files, directory, name));
     for (auto& statement : parser.statements) {
       if (statement->type == StatementType::COPY_STATEMENT) {
-        auto& info = *statement->Cast<CopyStatement>().info;
+        auto& info = *downCast<CopyStatement>(*statement).info;
         info.file_path =
           files.JoinPath(directory, files.ExtractName(info.file_path));
       }

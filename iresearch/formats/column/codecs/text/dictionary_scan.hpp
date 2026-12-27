@@ -1136,7 +1136,7 @@ struct Outputs {
     const auto& h = strings.entries.header;
     const uint64_t entries = h.entry_count;
     uint64_t rows = asked.Expected();
-    if (kFromSizes<Leaf, O> && !strings.Ready()) {
+    if (kFromSizes<Leaf, O> && (rows * 2 >= entries || !strings.Ready())) {
       return rows * kGroup >= entries;
     }
     if (O == ColumnOutput::CharLength || !ReadsEncoded(asked)) {

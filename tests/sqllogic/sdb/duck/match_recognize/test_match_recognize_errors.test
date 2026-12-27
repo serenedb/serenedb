@@ -705,6 +705,24 @@ SELECT 1 FROM q MATCH_RECOGNIZE(
 <REGEX>:.*NEXT\(\) steps from a row the match names.*cannot be nested.*
 
 
+statement error
+SELECT s FROM q MATCH_RECOGNIZE(ORDER BY i MEASURES PREV(sum(A.i)) AS s PATTERN (A+) DEFINE A as true)
+----
+<REGEX>:.*An aggregate reads the rows of the match, so it cannot be part of a window function.*
+
+
+statement error
+SELECT s FROM q MATCH_RECOGNIZE(ORDER BY i MEASURES NEXT(A.i + LAST(A.i)) AS s PATTERN (A+) DEFINE A as true)
+----
+<REGEX>:.*Reading a row of the match.*cannot be part of a window function.*
+
+
+statement error
+SELECT s FROM q MATCH_RECOGNIZE(ORDER BY i MEASURES PREV(MATCH_NUMBER()) AS s PATTERN (A+) DEFINE A as true)
+----
+<REGEX>:.*MATCH_NUMBER\(\).*cannot be part of a window function.*
+
+
 # FIRST or LAST inside a step is the nesting the standard does define, so it stays accepted
 query
 SELECT s FROM q MATCH_RECOGNIZE(

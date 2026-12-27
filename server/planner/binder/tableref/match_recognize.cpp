@@ -1302,12 +1302,9 @@ BoundStatement Binder::Bind(MatchRecognizeRef& ref) {
                            input_refs.universal, measure_navigation, names,
                            lambda_parameters);
   }
-  if (!measure_navigation.empty()) {
-    SelectBinder navigation_binder(*define_binder, context, define_node);
-    for (auto& expr : measure_navigation) {
-      auto column = expr->GetAlias().GetIdentifierName();
-      inputs.ProjectAs(navigation_binder.Bind(expr), column);
-    }
+  for (auto& expr : measure_navigation) {
+    auto column = expr->GetAlias().GetIdentifierName();
+    inputs.ProjectAs(condition_binder.Bind(expr), column);
   }
 
   auto match_data = std::make_unique<MatchRecognizeFunctionData>();

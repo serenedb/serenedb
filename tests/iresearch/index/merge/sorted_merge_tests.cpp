@@ -1070,8 +1070,7 @@ TEST_F(SortedMergeTest, AVariableWidthKeyMakesTheSortFootprintVariable) {
        {footprint({{.column = kText}, {.column = kBigint}}),
         footprint({{.column = kBigint}, {.column = kText}})}) {
     EXPECT_TRUE(both.keys.has_text);
-    EXPECT_EQ(text.keys.row_bytes + bigint.keys.row_bytes,
-              both.keys.row_bytes);
+    EXPECT_EQ(text.keys.row_bytes + bigint.keys.row_bytes, both.keys.row_bytes);
     EXPECT_EQ(text.keys.text_bytes + bigint.keys.text_bytes,
               both.keys.text_bytes);
   }

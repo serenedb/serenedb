@@ -849,7 +849,7 @@ struct PartitionedCopyFlushAction {
 struct PartitionedCopyBatchState {
  private:
   void SetValues(std::vector<Value> values_p) {
-    D_ASSERT(!values || *values == values_p);
+    D_ASSERT(!values || VectorOfValuesEquality{}(*values, values_p));
     if (!values) {
       values = std::move(values_p);
     }

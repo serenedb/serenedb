@@ -36,9 +36,11 @@ FAMILIES = (
     (("date_trunc('hour', ts - INTERVAL '1 month')",), (), ("TIMESTAMP '2025-02-28 12:00'",)),
 )
 RANGE_ENDS = (
-    (("date_trunc('month', d)", "date_trunc('month', ts)", "tsns::TIMESTAMP"),
+    (("date_trunc('month', d)", "date_trunc('month', ts)", "tsns::TIMESTAMP",
+      "date_bin(INTERVAL '2 hours', ts, TIMESTAMP '2000-01-01 01:00')"),
      ("=", ">=", ">", "<", "<=", "<>"),
-     ("TIMESTAMP '294247-01-01'", "TIMESTAMP '294247-01-05'", "TIMESTAMP '3000-01-01'", "TIMESTAMP '1000-01-01'")),
+     ("TIMESTAMP '294247-01-01'", "TIMESTAMP '294247-01-05'", "TIMESTAMP '3000-01-01'", "TIMESTAMP '1000-01-01'",
+      "TIMESTAMP '290300-01-01 BC'")),
 )
 SHAPES = (
     ("between day", "date_trunc('day', ts) BETWEEN TIMESTAMP '2025-01-15' AND TIMESTAMP '2025-01-20'"),
@@ -86,6 +88,7 @@ ZONED = (
     ("date_trunc('day', tstz)", "date_trunc('day', {at})"),
     ("date_trunc('hour', tstz)", "date_trunc('hour', {at})"),
     ("date_trunc('week', tstz)", "date_trunc('week', {at})"),
+    ("date_trunc('era', tstz)", "date_trunc('era', {at})"),
     ("tstz::DATE", "({at})::DATE"),
     ("time_bucket(INTERVAL '1 day', tstz, '{zone}')", "time_bucket(INTERVAL '1 day', {at}, '{zone}')"),
     ("time_bucket(INTERVAL '6 hours', tstz)", "time_bucket(INTERVAL '6 hours', {at})"),

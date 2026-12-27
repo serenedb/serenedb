@@ -73,3 +73,24 @@ k
 
 statement ok
 DROP TABLE dtfd
+
+statement ok
+CREATE TABLE dtfi (k INTEGER, i INTERVAL)
+
+statement ok
+INSERT INTO dtfi VALUES (1, '1 month'), (2, '30 days')
+
+query
+SELECT k FROM dtfi WHERE date_trunc('month', i) = INTERVAL '1 month'
+----
+k
+1
+
+query
+SELECT k FROM dtfi WHERE date_trunc('month', i) IS DISTINCT FROM INTERVAL '1 month'
+----
+k
+2
+
+statement ok
+DROP TABLE dtfi

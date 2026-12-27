@@ -229,9 +229,11 @@ void PieceTermReader::Add(bytes_view term, const PostingRecord& record) {
                       .size = static_cast<uint32_t>(term.size()),
                       .record = record});
   _terms.append(term);
+  _docs += record.meta.docs_count;
 }
 
 void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
+  single_valued = _docs == docs;
   _docs = docs;
   _total_term_freq = total_freq;
 }

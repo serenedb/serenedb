@@ -217,6 +217,7 @@ Postings ReadPostings(TermPostings& it, IndexFeatures features) {
 void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   EXPECT_EQ(expected.size(), actual.size());
   EXPECT_EQ(expected.docs_count(), actual.docs_count());
+  EXPECT_EQ(expected.single_valued, actual.single_valued);
   EXPECT_EQ(expected.min(), actual.min());
   EXPECT_EQ(expected.max(), actual.max());
   EXPECT_EQ(expected.meta().index_features, actual.meta().index_features);

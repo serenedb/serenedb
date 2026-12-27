@@ -11,6 +11,8 @@
 
 #include "iresearch/common/types/variant_comparison.hpp"
 
+#include <array>
+#include <bit>
 #include <cmath>
 #include <compare>
 #include <limits>
@@ -40,6 +42,21 @@ constexpr uint64_t MAX_EXACT_DECIMAL =
 
 constexpr data_t DIGITS_FOLLOW = 0xFF;
 
+constexpr int MIN_SCALED_EXPONENT = -6;
+
+constexpr auto FLOAT_SCALES = [] {
+  constexpr int DIGITS = std::numeric_limits<float>::digits - 1;
+  std::array<double, DIGITS - MIN_SCALED_EXPONENT> scales;
+  for (int exponent = MIN_SCALED_EXPONENT; exponent < DIGITS; exponent++) {
+    uint64_t scale = 1;
+    while (scale * 10 < uint64_t(1) << (DIGITS - exponent)) {
+      scale *= 10;
+    }
+    scales[exponent - MIN_SCALED_EXPONENT] = static_cast<double>(scale);
+  }
+  return scales;
+}();
+
 struct SignificantDigits {
   SignificantDigits() = default;
   SignificantDigits(std::string_view text, int64_t last_exponent)
@@ -51,12 +68,6 @@ struct SignificantDigits {
 
   auto operator<=>(const SignificantDigits& other) const = default;
 };
-
-void AppendDouble(uint64_t encoded, std::string& key) {
-  data_t bytes[sizeof(encoded)];
-  Radix::EncodeData<uint64_t>(bytes, encoded);
-  key.append(const_char_ptr_cast(bytes), sizeof(bytes));
-}
 
 void AppendDigits(bool negative, const SignificantDigits& number,
                   std::string& key) {
@@ -98,7 +109,7 @@ IRS_NO_INLINE void AppendLongNumber(double nearest,
   if (negative) {
     order = 0 <=> order;
   }
-  AppendDouble(Radix::EncodeDouble(nearest) - (order < 0), key);
+  VariantAppendFixedKey(Radix::EncodeDouble(nearest) - (order < 0), key);
   if (order != 0) {
     AppendDigits(negative, number, key);
   }
@@ -160,6 +171,19 @@ IRS_NO_INLINE void VisitBignum(bignum_t value, VISIT& visit) {
 
 template<typename VISIT>
 void VisitFloat(float value, VISIT& visit) {
+  constexpr uint32_t FIRST =
+    std::numeric_limits<float>::max_exponent - 1 + MIN_SCALED_EXPONENT;
+  const auto bits = std::bit_cast<uint32_t>(std::abs(value));
+  const auto exponent =
+    (bits >> (std::numeric_limits<float>::digits - 1)) - FIRST;
+  if (exponent < FLOAT_SCALES.size()) {
+    const auto scale = FLOAT_SCALES[exponent];
+    const auto nearest = std::nearbyint(value * scale) / scale;
+    if (static_cast<float>(nearest) == value) {
+      visit(nearest, SignificantDigits());
+      return;
+    }
+  }
   if (!std::isfinite(value)) {
     visit(value, SignificantDigits());
     return;
@@ -307,7 +331,7 @@ void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
   VisitNumber(type_id, node,
               [&](double nearest, const SignificantDigits& number) {
                 if (number.digits.empty()) {
-                  AppendDouble(Radix::EncodeDouble(nearest), key);
+                  VariantAppendFixedKey(nearest, key);
                 } else {
                   AppendLongNumber(nearest, number, key);
                 }

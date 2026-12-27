@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/common/radix.hpp"
 #include "iresearch/common/types/variant.hpp"
 
 namespace duckdb {
@@ -50,6 +51,12 @@ enum class VariantComparisonType : uint8_t {
 };
 
 VariantComparisonType GetVariantComparisonType(VariantLogicalType type);
+template<typename T>
+void VariantAppendFixedKey(T value, std::string& key) {
+  data_t bytes[sizeof(T)];
+  Radix::EncodeData<T>(bytes, value);
+  key.append(const_char_ptr_cast(bytes), sizeof(T));
+}
 void VariantAppendNumberKey(VariantLogicalType type_id, const VariantNode& node,
                             std::string& key);
 bool VariantNumbersEqual(VariantLogicalType left_type, const VariantNode& left,

@@ -87,6 +87,28 @@ CREATE PROPERTY GRAPH plan
 
 
 statement ok
+CREATE TABLE pipes_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE pipes_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO pipes_v VALUES (1), (2), (3), (4), (5), (6);
+
+
+statement ok
+INSERT INTO pipes_e VALUES (1, 1, 2, 16), (2, 1, 3, 13), (3, 2, 4, 12), (4, 3, 2, 4), (5, 4, 3, 9), (6, 3, 5, 14), (7, 5, 4, 7), (8, 4, 6, 20), (9, 5, 6, 4);
+
+
+statement ok
+CREATE PROPERTY GRAPH pipes
+    VERTEX TABLES (pipes_v)
+    EDGE TABLES (pipes_e SOURCE KEY (src) REFERENCES pipes_v (id) DESTINATION KEY (dst) REFERENCES pipes_v (id));
+
+
+statement ok
 CREATE TABLE arbitrage_v (id int PRIMARY KEY);
 
 
@@ -106,6 +128,28 @@ statement ok
 CREATE PROPERTY GRAPH arbitrage
     VERTEX TABLES (arbitrage_v)
     EDGE TABLES (arbitrage_e SOURCE KEY (src) REFERENCES arbitrage_v (id) DESTINATION KEY (dst) REFERENCES arbitrage_v (id));
+
+
+statement ok
+CREATE TABLE towns_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE towns_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO towns_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO towns_e VALUES (1, 1, 2, 3), (2, 1, 3, 4), (3, 1, 4, 6), (4, 1, 5, 5), (5, 2, 3, 5), (6, 2, 4, 7), (7, 2, 5, 4), (8, 3, 4, 3), (9, 3, 5, 6), (10, 4, 5, 4);
+
+
+statement ok
+CREATE PROPERTY GRAPH towns
+    VERTEX TABLES (towns_v)
+    EDGE TABLES (towns_e SOURCE KEY (src) REFERENCES towns_v (id) DESTINATION KEY (dst) REFERENCES towns_v (id));
 
 
 query
@@ -290,6 +334,106 @@ path	position	vertex	edge	distance
 
 
 query
+SELECT * FROM GRAPH_TABLE (longest_path(plan, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	0	NULL	NULL
+2	3	1	1
+3	2	1	2
+4	7	2	3
+5	9	3	5
+6	10	5	7
+7	0	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (longest_path(plan)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	0	NULL	NULL
+2	1	1	1
+3	1	1	2
+4	2	2	3
+5	2	3	5
+6	3	4	6
+7	0	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 1, target := id = 6, weight := weight)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+id	flow
+1	12
+2	11
+3	12
+4	0
+5	0
+6	11
+7	7
+8	19
+9	4
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximum_flow(cliques, source := id = 1, target := id = 8, directed := false)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+id	flow
+1	0
+2	0
+3	0
+4	1
+5	0
+6	0
+7	0
+8	0
+9	0
+10	1
+11	0
+12	0
+13	1
+14	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 1, target := id = 6, weight := weight)
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+id	source_side
+1	t
+2	t
+3	t
+4	f
+5	t
+6	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (minimum_cut(cliques, source := id = 9, target := id = 2, directed := false)
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+id	source_side
+1	f
+2	f
+3	f
+4	f
+5	t
+6	t
+7	t
+8	t
+9	t
+
+
+query
 SELECT * FROM GRAPH_TABLE (minimum_spanning_forest(cliques, weight := weight)
     MATCH ()-[e]->() COLUMNS (e.id, e.in_forest)
 ) ORDER BY id;
@@ -328,6 +472,32 @@ id	in_forest
 
 
 query
+SELECT * FROM GRAPH_TABLE (negative_cycle(arbitrage, weight := weight)
+    MATCH ()-[e]->() COLUMNS (e.id, e.position)
+) ORDER BY id;
+----
+id	position
+1	2
+2	3
+3	1
+4	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (negative_cycle(debts, weight := weight)
+    MATCH ()-[e]->() COLUMNS (e.id, e.position)
+) ORDER BY id;
+----
+id	position
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
 SELECT diameter, radius, round(average_distance, 6) AS average_distance, connected
 FROM distance_measures(mixed);
 ----
@@ -341,6 +511,79 @@ FROM distance_measures(cliques, directed := false);
 ----
 diameter	radius	average_distance	connected
 4	2	2.055556	t
+
+
+query
+SELECT position, (vertex -> 'key' ->> 'id')::int AS vertex, round(distance, 6) AS distance
+FROM traveling_salesman(towns, weight := weight)
+ORDER BY position;
+----
+position	vertex	distance
+0	1	0
+1	2	3
+2	5	7
+3	3	13
+4	4	16
+5	1	22
+
+
+query
+SELECT position, (vertex -> 'key' ->> 'id')::int AS vertex, round(distance, 6) AS distance
+FROM traveling_salesman(towns, source := id = 3, weight := weight)
+ORDER BY position;
+----
+position	vertex	distance
+0	3	0
+1	4	3
+2	1	9
+3	2	12
+4	5	16
+5	3	22
+
+
+query
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(cliques, walks_per_vertex := 2, steps := 4, sources := id IN (1, 9))
+ORDER BY walk, position;
+----
+walk	position	vertex
+1	0	1
+1	1	4
+1	2	2
+1	3	3
+1	4	1
+2	0	1
+2	1	2
+2	2	3
+2	3	1
+2	4	2
+3	0	9
+4	0	9
+
+
+query
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, walks_per_vertex := 1, steps := 3, return_factor := 0.5, in_out_factor := 2, directed := false, seed := 7, weight := weight)
+ORDER BY walk, position;
+----
+walk	position	vertex
+1	0	1
+1	1	2
+1	2	1
+1	3	2
+2	0	2
+2	1	1
+2	2	2
+2	3	1
+3	0	3
+3	1	4
+3	2	2
+3	3	3
+4	0	4
+4	1	2
+4	2	4
+4	3	2
+5	0	5
 
 
 statement error
@@ -376,6 +619,14 @@ db error: ERROR: edge weights must not be -Infinity
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (negative_cycle(plan, weight := CASE WHEN id = 1 THEN '-Infinity' ELSE weight END)
+    MATCH ()-[e]->() COLUMNS (e.id, e.position)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be -Infinity
+
+
+statement error
 SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
 FROM k_shortest_paths(plan, source := id = 1, target := id = 6, k := 0)
 ORDER BY path, position;
@@ -403,5 +654,149 @@ statement error
 SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
 FROM k_shortest_paths(debts, source := id = 1, target := id = 5, k := 1, weight := weight)
 ORDER BY path, position;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 99, target := id = 6)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+db error: ERROR: source must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 1, target := id IN (5, 6))
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+db error: ERROR: target must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 1, target := id = 1)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+db error: ERROR: source and target must be different vertices
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 1, target := id = 6, weight := 'Infinity')
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+db error: ERROR: the flow from source to target has no limit
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (maximum_flow(pipes, source := id = 1, target := id = 6, weight := -weight)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.flow, 6) AS flow)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 99, target := id = 6)
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+db error: ERROR: source must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 1, target := id IN (5, 6))
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+db error: ERROR: target must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 1, target := id = 1)
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+db error: ERROR: source and target must be different vertices
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 1, target := id = 6, weight := 'Infinity')
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+db error: ERROR: the flow from source to target has no limit
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (minimum_cut(pipes, source := id = 1, target := id = 6, weight := -weight)
+    MATCH (v) COLUMNS (v.id, v.source_side)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT position, (vertex -> 'key' ->> 'id')::int AS vertex, round(distance, 6) AS distance
+FROM traveling_salesman(towns, source := id IN (1, 2))
+ORDER BY position;
+----
+db error: ERROR: source must hold for exactly one vertex
+
+
+statement error
+SELECT position, (vertex -> 'key' ->> 'id')::int AS vertex, round(distance, 6) AS distance
+FROM traveling_salesman(towns, weight := -weight)
+ORDER BY position;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT position, (vertex -> 'key' ->> 'id')::int AS vertex, round(distance, 6) AS distance
+FROM traveling_salesman(mixed)
+ORDER BY position;
+----
+db error: ERROR: the graph is not connected
+
+
+statement error
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, walks_per_vertex := 0)
+ORDER BY walk, position;
+----
+db error: ERROR: walks_per_vertex must be at least 1
+
+
+statement error
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, steps := 0)
+ORDER BY walk, position;
+----
+db error: ERROR: steps must be at least 1
+
+
+statement error
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, return_factor := 0)
+ORDER BY walk, position;
+----
+db error: ERROR: return_factor must be more than 0
+
+
+statement error
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, in_out_factor := 0)
+ORDER BY walk, position;
+----
+db error: ERROR: in_out_factor must be more than 0
+
+
+statement error
+SELECT walk, position, (vertex -> 'key' ->> 'id')::int AS vertex
+FROM random_walks(mixed, weight := -weight)
+ORDER BY walk, position;
 ----
 db error: ERROR: edge weights must not be negative

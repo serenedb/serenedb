@@ -50,9 +50,10 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
 "glob"	5
 
 query
-SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 2;
+SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 3;
 ----
 random_graph	5
+random_walks	5
 range	5
 
 query

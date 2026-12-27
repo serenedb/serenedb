@@ -278,6 +278,239 @@ FROM ranked AS r
 CROSS JOIN unnest(r.steps) WITH ORDINALITY AS t(step, i)
 WHERE r.path <= k
 )"},
+  {.name = "longest_path",
+   .kind = GraphFunctionKind::VERTEX,
+   .results = {{.name = "distance", .type = "double"},
+               {.name = "previous_vertex",
+                .type = "vertex",
+                .column = "previous"},
+               {.name = "previous_edge", .type = "edge", .column = "edge"}},
+   .weighted = true,
+   .description = "The longest path that ends at the vertex",
+   .query = R"(
+WITH RECURSIVE
+waiting(v, incoming, distance) USING KEY (v, sum(incoming), max(distance)) AS (
+    SELECT vertex.v, count(e.dst), 0::DOUBLE
+    FROM vertex LEFT JOIN edge AS e ON e.dst = vertex.v
+    GROUP BY vertex.v
+    UNION
+    SELECT e.dst, -1, w.distance + e.weight
+    FROM waiting AS w JOIN edge AS e ON e.src = w.v
+    WHERE w.incoming = 0
+),
+last AS (
+    SELECT e.dst AS v, arg_min(e.src, e.e) AS previous, min(e.e) AS edge
+    FROM edge AS e JOIN waiting AS s ON s.v = e.src JOIN waiting AS d ON d.v = e.dst
+    WHERE d.incoming = 0 AND s.distance + e.weight = d.distance
+    GROUP BY e.dst
+)
+SELECT w.v, CASE WHEN w.incoming = 0 THEN w.distance END AS distance, l.previous, l.edge
+FROM waiting AS w LEFT JOIN last AS l ON l.v = w.v
+)"},
+  {.name = "maximum_flow",
+   .kind = GraphFunctionKind::EDGE,
+   .inputs = {{.name = "source", .kind = GraphInputKind::REQUIRED_CONDITION},
+              {.name = "target", .kind = GraphInputKind::REQUIRED_CONDITION}},
+   .parameters = {{.name = "directed",
+                   .type = "boolean",
+                   .default_value = "true"}},
+   .results = {{.name = "flow", .type = "double"}},
+   .weighted = true,
+   .description =
+     "The flow over the edge in the largest flow between two vertices",
+   .query = R"(
+WITH RECURSIVE
+ends AS MATERIALIZED (
+    SELECT
+        CASE
+            WHEN count(*) FILTER (WHERE source) <> 1 THEN error('source must hold for exactly one vertex')
+            WHEN count(*) FILTER (WHERE target) <> 1 THEN error('target must hold for exactly one vertex')
+            WHEN bool_or(source AND target) THEN error('source and target must be different vertices')
+            WHEN EXISTS (SELECT 1 FROM edge WHERE weight < 0) THEN error('edge weights must not be negative')
+            ELSE true
+        END AS valid,
+        min(v) FILTER (WHERE source) AS source,
+        min(v) FILTER (WHERE target) AS target
+    FROM vertex
+),
+pipe(e, src, dst, capacity, flow) USING KEY (e) AS (
+    SELECT e, src, dst, weight, 0::DOUBLE FROM edge WHERE src <> dst AND weight > 0
+    UNION
+    SELECT * FROM (
+        WITH RECURSIVE
+        known AS MATERIALIZED (SELECT * FROM recurring.pipe),
+        arc AS MATERIALIZED (
+            SELECT e, 1 AS sign, src AS a, dst AS b, capacity - flow AS room
+            FROM known
+            WHERE flow < capacity * (1 - 1e-14)
+            UNION ALL
+            SELECT e, -1, dst, src, CASE WHEN directed THEN flow ELSE capacity + flow END
+            FROM known
+            WHERE CASE WHEN directed THEN flow > 0 ELSE -flow < capacity * (1 - 1e-14) END
+        ),
+        near(v, level, room) USING KEY (v) AS (
+            SELECT target, 0, 'Infinity'::DOUBLE FROM ends WHERE valid
+            UNION
+            SELECT arc.a, min(n.level) + 1, sum(least(arc.room, n.room))
+            FROM near AS n
+            JOIN arc ON arc.b = n.v
+            LEFT JOIN recurring.near AS r ON r.v = arc.a
+            WHERE r.v IS NULL AND NOT EXISTS (SELECT 1 FROM near AS s JOIN ends ON ends.source = s.v)
+            GROUP BY arc.a
+        ),
+        down AS MATERIALIZED (
+            SELECT arc.e, arc.sign, arc.a, arc.b, least(arc.room, w.room) AS room
+            FROM arc
+            JOIN near AS u ON u.v = arc.a
+            JOIN near AS w ON w.v = arc.b AND w.level = u.level - 1
+            CROSS JOIN ends
+            JOIN near AS s ON s.v = ends.source
+            WHERE CASE WHEN s.v = ends.source AND s.room = 'Infinity' THEN error('the flow from source to target has no limit') ELSE true END
+        ),
+        pushed(e, sign, a, b, amount) AS (
+            SELECT e, sign, a, b, room FROM down JOIN ends ON a = source
+            UNION ALL
+            SELECT e, sign, a, b, least(room, have - used)
+            FROM (
+                SELECT
+                    d.e, d.sign, d.a, d.b, d.room, i.amount AS have,
+                    coalesce(sum(d.room) OVER (PARTITION BY d.a ORDER BY d.e, d.sign ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS used
+                FROM (SELECT b AS v, sum(amount) AS amount FROM pushed GROUP BY b) AS i
+                JOIN down AS d ON d.a = i.v
+            ) AS offer
+            WHERE used < have
+        ),
+        kept(e, sign, a, b, amount) AS (
+            SELECT e, sign, a, b, amount FROM pushed JOIN ends ON b = target
+            UNION ALL
+            SELECT e, sign, a, b, least(amount, need - used)
+            FROM (
+                SELECT
+                    p.e, p.sign, p.a, p.b, p.amount, o.amount AS need,
+                    coalesce(sum(p.amount) OVER (PARTITION BY p.b ORDER BY p.e, p.sign ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS used
+                FROM (SELECT a AS v, sum(amount) AS amount FROM kept GROUP BY a) AS o
+                JOIN pushed AS p ON p.b = o.v
+            ) AS supply
+            WHERE used < need
+        )
+        SELECT p.e, p.src, p.dst, p.capacity, p.flow + k.change
+        FROM (SELECT e, sum(sign * amount) AS change FROM kept GROUP BY e) AS k
+        JOIN recurring.pipe AS p ON p.e = k.e
+    ) AS phase
+)
+SELECT edge.e, coalesce(p.flow, 0) AS flow
+FROM edge
+CROSS JOIN ends
+LEFT JOIN pipe AS p ON p.e = edge.e
+WHERE ends.valid
+)"},
+  {.name = "minimum_cut",
+   .kind = GraphFunctionKind::VERTEX,
+   .inputs = {{.name = "source", .kind = GraphInputKind::REQUIRED_CONDITION},
+              {.name = "target", .kind = GraphInputKind::REQUIRED_CONDITION}},
+   .parameters = {{.name = "directed",
+                   .type = "boolean",
+                   .default_value = "true"}},
+   .results = {{.name = "source_side", .type = "boolean"}},
+   .weighted = true,
+   .description = "Whether the vertex is on the side of the source in the "
+                  "cheapest cut between two vertices",
+   .query = R"(
+WITH RECURSIVE
+ends AS MATERIALIZED (
+    SELECT
+        CASE
+            WHEN count(*) FILTER (WHERE source) <> 1 THEN error('source must hold for exactly one vertex')
+            WHEN count(*) FILTER (WHERE target) <> 1 THEN error('target must hold for exactly one vertex')
+            WHEN bool_or(source AND target) THEN error('source and target must be different vertices')
+            WHEN EXISTS (SELECT 1 FROM edge WHERE weight < 0) THEN error('edge weights must not be negative')
+            ELSE true
+        END AS valid,
+        min(v) FILTER (WHERE source) AS source,
+        min(v) FILTER (WHERE target) AS target
+    FROM vertex
+),
+pipe(e, src, dst, capacity, flow) USING KEY (e) AS (
+    SELECT e, src, dst, weight, 0::DOUBLE FROM edge WHERE src <> dst AND weight > 0
+    UNION
+    SELECT * FROM (
+        WITH RECURSIVE
+        known AS MATERIALIZED (SELECT * FROM recurring.pipe),
+        arc AS MATERIALIZED (
+            SELECT e, 1 AS sign, src AS a, dst AS b, capacity - flow AS room
+            FROM known
+            WHERE flow < capacity * (1 - 1e-14)
+            UNION ALL
+            SELECT e, -1, dst, src, CASE WHEN directed THEN flow ELSE capacity + flow END
+            FROM known
+            WHERE CASE WHEN directed THEN flow > 0 ELSE -flow < capacity * (1 - 1e-14) END
+        ),
+        near(v, level, room) USING KEY (v) AS (
+            SELECT target, 0, 'Infinity'::DOUBLE FROM ends WHERE valid
+            UNION
+            SELECT arc.a, min(n.level) + 1, sum(least(arc.room, n.room))
+            FROM near AS n
+            JOIN arc ON arc.b = n.v
+            LEFT JOIN recurring.near AS r ON r.v = arc.a
+            WHERE r.v IS NULL AND NOT EXISTS (SELECT 1 FROM near AS s JOIN ends ON ends.source = s.v)
+            GROUP BY arc.a
+        ),
+        down AS MATERIALIZED (
+            SELECT arc.e, arc.sign, arc.a, arc.b, least(arc.room, w.room) AS room
+            FROM arc
+            JOIN near AS u ON u.v = arc.a
+            JOIN near AS w ON w.v = arc.b AND w.level = u.level - 1
+            CROSS JOIN ends
+            JOIN near AS s ON s.v = ends.source
+            WHERE CASE WHEN s.v = ends.source AND s.room = 'Infinity' THEN error('the flow from source to target has no limit') ELSE true END
+        ),
+        pushed(e, sign, a, b, amount) AS (
+            SELECT e, sign, a, b, room FROM down JOIN ends ON a = source
+            UNION ALL
+            SELECT e, sign, a, b, least(room, have - used)
+            FROM (
+                SELECT
+                    d.e, d.sign, d.a, d.b, d.room, i.amount AS have,
+                    coalesce(sum(d.room) OVER (PARTITION BY d.a ORDER BY d.e, d.sign ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS used
+                FROM (SELECT b AS v, sum(amount) AS amount FROM pushed GROUP BY b) AS i
+                JOIN down AS d ON d.a = i.v
+            ) AS offer
+            WHERE used < have
+        ),
+        kept(e, sign, a, b, amount) AS (
+            SELECT e, sign, a, b, amount FROM pushed JOIN ends ON b = target
+            UNION ALL
+            SELECT e, sign, a, b, least(amount, need - used)
+            FROM (
+                SELECT
+                    p.e, p.sign, p.a, p.b, p.amount, o.amount AS need,
+                    coalesce(sum(p.amount) OVER (PARTITION BY p.b ORDER BY p.e, p.sign ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS used
+                FROM (SELECT a AS v, sum(amount) AS amount FROM kept GROUP BY a) AS o
+                JOIN pushed AS p ON p.b = o.v
+            ) AS supply
+            WHERE used < need
+        )
+        SELECT p.e, p.src, p.dst, p.capacity, p.flow + k.change
+        FROM (SELECT e, sum(sign * amount) AS change FROM kept GROUP BY e) AS k
+        JOIN recurring.pipe AS p ON p.e = k.e
+    ) AS phase
+),
+arc AS MATERIALIZED (
+    SELECT src AS a, dst AS b FROM pipe WHERE flow < capacity * (1 - 1e-14)
+    UNION ALL
+    SELECT dst, src FROM pipe WHERE CASE WHEN directed THEN flow > 0 ELSE -flow < capacity * (1 - 1e-14) END
+),
+open(v) AS (
+    SELECT target FROM ends WHERE valid
+    UNION
+    SELECT arc.a FROM open AS o JOIN arc ON arc.b = o.v
+)
+SELECT vertex.v, o.v IS NULL AS source_side
+FROM vertex
+CROSS JOIN ends
+LEFT JOIN open AS o ON o.v = vertex.v
+WHERE ends.valid
+)"},
   {.name = "minimum_spanning_forest",
    .kind = GraphFunctionKind::EDGE,
    .results = {{.name = "in_forest", .type = "boolean"}},
@@ -314,6 +547,221 @@ contracted(rank, v, other, chosen) USING KEY (rank) AS (
 )
 SELECT r.e, coalesce(c.chosen, false) AS in_forest
 FROM ranked AS r LEFT JOIN contracted AS c ON c.rank = r.rank
+)"},
+  {.name = "negative_cycle",
+   .kind = GraphFunctionKind::EDGE,
+   .results = {{.name = "position", .type = "bigint"}},
+   .weighted = true,
+   .description =
+     "The place of the edge in a cycle whose weights add up to less than 0",
+   .query = R"(
+WITH RECURSIVE
+checked AS (
+    SELECT CASE WHEN min(weight) = '-Infinity' THEN error('edge weights must not be -Infinity') ELSE true END AS valid FROM edge
+),
+found(v, path) USING KEY (v, min(path)) AS (
+    SELECT v, {'distance': 0::DOUBLE, 'edges': 0::BIGINT, 'milestone': NULL::BIGINT}
+    FROM vertex
+    CROSS JOIN checked
+    WHERE checked.valid
+    UNION
+    SELECT
+        edge.dst,
+        {
+            'distance': f.path.distance + edge.weight,
+            'edges': f.path.edges + 1,
+            'milestone': CASE WHEN f.path.edges & (f.path.edges + 1) = 0 THEN edge.dst ELSE f.path.milestone END
+        }
+    FROM found AS f
+    JOIN edge ON edge.src = f.v
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM found AS c
+        WHERE c.path.edges >= (SELECT count(*) FROM vertex) OR (c.path.milestone = c.v AND c.path.edges & (c.path.edges - 1) <> 0)
+    )
+),
+behind AS (
+    SELECT coalesce(min(v) FILTER (WHERE path.milestone = v AND path.edges & (path.edges - 1) <> 0), min(v)) AS v
+    FROM found
+    WHERE path.edges >= (SELECT count(*) FROM vertex) OR (path.milestone = v AND path.edges & (path.edges - 1) <> 0)
+),
+trail(v, path) USING KEY (v, min(path)) AS (
+    SELECT v, {'distance': 0::DOUBLE, 'vertices': [v], 'edges': []::BIGINT[]} FROM behind WHERE v IS NOT NULL
+    UNION
+    SELECT
+        edge.src,
+        {
+            'distance': t.path.distance + edge.weight,
+            'vertices': list_append(t.path.vertices, edge.src),
+            'edges': list_append(t.path.edges, edge.e)
+        }
+    FROM trail AS t
+    JOIN edge ON edge.dst = t.v
+    WHERE NOT EXISTS (SELECT 1 FROM trail AS c WHERE list_position(c.path.vertices, c.v) < len(c.path.vertices))
+),
+cycle AS (
+    SELECT list_reverse(path.edges[list_position(path.vertices, v):]) AS edges
+    FROM trail
+    WHERE list_position(path.vertices, v) < len(path.vertices)
+    ORDER BY v
+    LIMIT 1
+)
+SELECT edge.e, c.position
+FROM edge
+LEFT JOIN (SELECT unnest(edges) AS e, generate_subscripts(edges, 1)::BIGINT AS position FROM cycle) AS c ON c.e = edge.e
+)"},
+  {.name = "random_walks",
+   .kind = GraphFunctionKind::PATH,
+   .inputs = {{.name = "sources", .kind = GraphInputKind::CONDITION}},
+   .parameters =
+     {{.name = "walks_per_vertex", .type = "bigint", .default_value = "10"},
+      {.name = "steps", .type = "bigint", .default_value = "80"},
+      {.name = "return_factor", .type = "double", .default_value = "1.0"},
+      {.name = "in_out_factor", .type = "double", .default_value = "1.0"},
+      {.name = "directed", .type = "boolean", .default_value = "true"},
+      {.name = "seed", .type = "bigint", .default_value = "0"}},
+   .results = {{.name = "walk", .type = "bigint"},
+               {.name = "position", .type = "bigint"},
+               {.name = "vertex", .type = "vertex", .column = "v"}},
+   .weighted = true,
+   .description = "Random walks along the edges, one row per vertex",
+   .query = R"(
+WITH RECURSIVE
+setting AS (
+    SELECT
+        CASE
+            WHEN (walks_per_vertex >= 1) IS NOT TRUE THEN error('walks_per_vertex must be at least 1')
+            WHEN (steps >= 1) IS NOT TRUE THEN error('steps must be at least 1')
+            WHEN (return_factor > 0) IS NOT TRUE THEN error('return_factor must be more than 0')
+            WHEN (in_out_factor > 0) IS NOT TRUE THEN error('in_out_factor must be more than 0')
+            ELSE walks_per_vertex
+        END::BIGINT AS walks,
+        1 / nullif(return_factor::DOUBLE, 0) AS back,
+        1 / nullif(in_out_factor::DOUBLE, 0) AS away,
+        greatest(1, 1 / nullif(in_out_factor::DOUBLE, 0)) AS most
+),
+source AS (
+    SELECT v FROM vertex WHERE coalesce(sources, true)
+),
+link AS (
+    SELECT src, dst, CASE WHEN weight >= 0 THEN weight ELSE error('edge weights must not be negative') END AS weight
+    FROM edge
+    UNION ALL
+    SELECT dst, src, weight FROM edge WHERE NOT directed AND src <> dst
+),
+span AS (
+    SELECT src, dst, stop - share AS start, stop, total, (total + degree - 1) // degree AS width
+    FROM (
+        SELECT
+            src,
+            dst,
+            share,
+            sum(share) OVER (PARTITION BY src ORDER BY dst, share ROWS UNBOUNDED PRECEDING)::BIGINT AS stop,
+            sum(share) OVER (PARTITION BY src)::BIGINT AS total,
+            count(*) OVER (PARTITION BY src) AS degree
+        FROM (
+            SELECT src, dst, greatest(1, weight / max(weight) OVER (PARTITION BY src) * 4294967296)::BIGINT AS share
+            FROM link
+            WHERE weight > 0
+        )
+    )
+),
+leaving AS (
+    SELECT src AS v, any_value(total) AS total, any_value(width) AS width FROM span GROUP BY src
+),
+neighbor AS (
+    SELECT src, dst, min(start) AS start, sum(stop - start)::BIGINT AS share FROM span GROUP BY src, dst
+),
+guide AS (
+    SELECT
+        s.src,
+        s.bucket,
+        s.start,
+        s.stop,
+        struct_pack(v := s.dst, total := l.total, width := l.width, back_start := n.start, back_share := n.share) AS target
+    FROM (
+        SELECT src, dst, start, stop, unnest(generate_series(start // width, (stop - 1) // width)) AS bucket FROM span
+    ) AS s
+    LEFT JOIN leaving AS l ON l.v = s.dst
+    LEFT JOIN neighbor AS n
+        ON (return_factor <> 1 OR in_out_factor <> 1) AND n.src = s.dst AND n.dst = s.src
+),
+walker(walk, key, attempt, position, previous, place, arrived) AS (
+    SELECT
+        s.rank * walks + number,
+        hash(seed::BIGINT, s.v, number),
+        0::BIGINT,
+        0::BIGINT,
+        NULL::BIGINT,
+        struct_pack(v := s.v, total := l.total, width := l.width, back_start := NULL::BIGINT, back_share := NULL::BIGINT),
+        true
+    FROM (SELECT v, row_number() OVER (ORDER BY v) - 1 AS rank FROM source) AS s
+    CROSS JOIN setting
+    CROSS JOIN generate_series(1, (SELECT walks FROM setting)) AS n(number)
+    LEFT JOIN leaving AS l ON l.v = s.v
+    UNION ALL
+    (
+        WITH
+        drawn AS (
+            SELECT
+                walk,
+                key,
+                attempt + 1 AS attempt,
+                position,
+                previous,
+                place,
+                back,
+                away,
+                most,
+                coalesce(place.back_share, 0) AS back_share,
+                place.total - back_share AS onward_share,
+                (hash(hash(key, attempt + 1)) >> 11)::DOUBLE / 9007199254740992
+                    * (back_share * back + onward_share * most) AS draw
+            FROM walker CROSS JOIN setting
+            WHERE position < steps
+        ),
+        picked AS (
+            SELECT
+                *,
+                least(floor((draw - back_share * back) / most)::BIGINT, onward_share - 1) AS onward,
+                CASE
+                    WHEN draw < back_share * back THEN place.back_start + least(floor(draw / back)::BIGINT, back_share - 1)
+                    WHEN onward >= place.back_start THEN onward + back_share
+                    ELSE onward
+                END AS pick
+            FROM drawn
+        ),
+        judged AS (
+            SELECT
+                p.walk,
+                p.key,
+                p.attempt,
+                p.position,
+                p.previous,
+                p.place,
+                g.target,
+                in_out_factor = 1
+                    OR p.previous IS NULL
+                    OR g.target.v = p.previous
+                    OR (hash(hash(p.key, -p.attempt)) >> 11)::DOUBLE / 9007199254740992 * p.most
+                        < CASE WHEN n.src IS NULL THEN p.away ELSE 1 END AS accepted
+            FROM picked AS p
+            JOIN guide AS g
+                ON g.src = p.place.v AND g.bucket = p.pick // p.place.width AND p.pick >= g.start AND p.pick < g.stop
+            LEFT JOIN neighbor AS n ON in_out_factor <> 1 AND n.src = p.previous AND n.dst = g.target.v
+        )
+        SELECT
+            walk,
+            key,
+            attempt,
+            position + accepted::BIGINT,
+            CASE WHEN accepted THEN place.v ELSE previous END,
+            CASE WHEN accepted THEN target ELSE place END,
+            accepted
+        FROM judged
+    )
+)
+SELECT walk, position, place.v AS v FROM walker WHERE arrived
 )"},
   {.name = "shortest_paths",
    .kind = GraphFunctionKind::VERTEX,
@@ -398,6 +846,121 @@ SELECT vertex.v, r.distance, route.previous, route.edge
 FROM vertex
 LEFT JOIN reached AS r ON r.v = vertex.v AND (max_distance IS NULL OR r.distance <= max_distance)
 LEFT JOIN route ON route.v = r.v
+)"},
+  {.name = "traveling_salesman",
+   .kind = GraphFunctionKind::PATH,
+   .inputs = {{.name = "source", .kind = GraphInputKind::CONDITION}},
+   .results = {{.name = "position", .type = "bigint"},
+               {.name = "vertex", .type = "vertex", .column = "v"},
+               {.name = "distance", .type = "double"}},
+   .weighted = true,
+   .description = "A short round trip through all vertices, one row per vertex",
+   .query = R"(
+WITH RECURSIVE
+start AS (
+    SELECT CASE
+        WHEN count(source) > 0 AND count(*) FILTER (WHERE source) <> 1 THEN error('source must hold for exactly one vertex')
+        ELSE coalesce(min(v) FILTER (WHERE source), min(v))
+    END AS v
+    FROM vertex
+),
+ranked AS MATERIALIZED (
+    SELECT src, dst, weight, row_number() OVER (ORDER BY weight, e) AS rank
+    FROM (
+        SELECT e, src, dst, CASE WHEN weight >= 0 THEN weight ELSE error('edge weights must not be negative') END AS weight
+        FROM edge
+        WHERE src <> dst
+    )
+),
+contracted(rank, v, other, chosen) USING KEY (rank) AS (
+    SELECT min(rank), least(src, dst) AS a, greatest(src, dst) AS b, false FROM ranked GROUP BY a, b
+    UNION ALL
+    (
+        WITH RECURSIVE
+        neighbour AS (
+            SELECT v, other, rank FROM contracted WHERE NOT chosen
+            UNION ALL
+            SELECT other, v, rank FROM contracted WHERE NOT chosen
+        ),
+        lightest AS MATERIALIZED (SELECT v, arg_min(other, rank) AS other, min(rank) AS rank FROM neighbour GROUP BY v),
+        root(v, parent) USING KEY (v) AS (
+            SELECT x.v, CASE WHEN x.rank = y.rank AND x.v < y.v THEN x.v ELSE x.other END
+            FROM lightest AS x JOIN lightest AS y ON y.v = x.other
+            UNION
+            SELECT r.v, p.parent FROM root AS r JOIN recurring.root AS p ON p.v = r.parent
+        )
+        SELECT rank, NULL, NULL, true FROM lightest
+        UNION ALL
+        SELECT min(c.rank), least(x.parent, y.parent) AS a, greatest(x.parent, y.parent) AS b, false
+        FROM contracted AS c JOIN root AS x ON x.v = c.v JOIN root AS y ON y.v = c.other
+        WHERE NOT c.chosen
+        GROUP BY a, b
+        HAVING a < b
+    )
+),
+tree AS MATERIALIZED (
+    SELECT r.rank, r.src, r.dst, r.weight FROM ranked AS r JOIN contracted AS c USING (rank) WHERE c.chosen
+),
+arc AS (
+    SELECT 2 * rank AS arc, src, dst, weight FROM tree
+    UNION ALL
+    SELECT 2 * rank + 1, dst, src, weight FROM tree
+),
+turn AS (
+    SELECT
+        arc,
+        coalesce(
+            lead(arc) OVER (PARTITION BY src ORDER BY arc),
+            CASE WHEN src <> (SELECT v FROM start) THEN min(arc) OVER (PARTITION BY src) END
+        ) AS following
+    FROM arc
+),
+whole AS (
+    SELECT CASE
+        WHEN 2 * (SELECT count(*) FROM tree) <> 2 * (SELECT count(*) FROM vertex) - 2 THEN error('the graph is not connected')
+        ELSE 2 * (SELECT count(*) FROM tree)
+    END AS steps
+    FROM start
+    WHERE v IS NOT NULL
+),
+ranking(arc, following, steps) USING KEY (arc) AS (
+    SELECT a.arc, t.following, 1::BIGINT
+    FROM arc AS a JOIN turn AS t ON t.arc = xor(a.arc, 1) CROSS JOIN whole
+    WHERE whole.steps > 0
+    UNION
+    SELECT r.arc, p.following, r.steps + p.steps
+    FROM ranking AS r JOIN recurring.ranking AS p ON p.arc = r.following
+),
+visit AS (
+    SELECT 0 AS place, v, 0::DOUBLE AS weight, true AS stop FROM start CROSS JOIN whole WHERE steps >= 0
+    UNION ALL
+    SELECT w.steps - r.steps + 1, a.dst, a.weight, r.steps > b.steps OR r.steps = 1
+    FROM ranking AS r
+    JOIN ranking AS b ON b.arc = xor(r.arc, 1)
+    JOIN arc AS a ON a.arc = r.arc
+    CROSS JOIN whole AS w
+),
+placed AS (
+    SELECT *, count(*) FILTER (WHERE stop) OVER (ORDER BY place ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS leg
+    FROM visit
+),
+direct AS (
+    SELECT l.leg, r.weight
+    FROM (
+        SELECT leg, max(v) FILTER (WHERE stop) AS v, lag(max(v) FILTER (WHERE stop)) OVER (ORDER BY leg) AS before, sum(weight) AS detour
+        FROM placed
+        GROUP BY leg
+    ) AS l
+    JOIN (
+        SELECT least(src, dst) AS a, greatest(src, dst) AS b, min(weight) AS weight FROM ranked GROUP BY a, b
+    ) AS r ON r.a = least(l.v, l.before) AND r.b = greatest(l.v, l.before) AND r.weight <= l.detour * (1 + 1e-12)
+)
+SELECT
+    row_number() OVER (ORDER BY p.place) - 1 AS position,
+    p.v,
+    sum(coalesce(d.weight, p.weight)) OVER (ORDER BY p.place ROWS UNBOUNDED PRECEDING) AS distance
+FROM placed AS p LEFT JOIN direct AS d USING (leg)
+WHERE p.stop OR d.leg IS NULL
 )"},
 };
 

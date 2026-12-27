@@ -169,4 +169,4 @@ statement error
 SELECT * FROM GRAPH_TABLE (random_graph(towns) MATCH (t) COLUMNS (t.id));
 ----
 db error: ERROR: graph function "random_graph" does not exist
-HINT: Did you mean "personalized_pagerank"?
+HINT: Did you mean "random_walks"?

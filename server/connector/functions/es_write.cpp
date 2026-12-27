@@ -293,23 +293,33 @@ class SqlWriter final : public EsWriter {
       binder->CheckPrivileges();
     } catch (const std::exception& ex) {
       duckdb::ErrorData error{ex};
-      switch (irs::pg::ToSqlError(error).errcode) {
+      const auto code = irs::pg::ToSqlError(error).errcode;
+      switch (code) {
         case ERRCODE_UNDEFINED_TABLE:
         case ERRCODE_UNDEFINED_COLUMN:
-        case ERRCODE_WRONG_OBJECT_TYPE:
-        case ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE:
         case ERRCODE_INVALID_NAME:
         case ERRCODE_INVALID_PARAMETER_VALUE:
         case ERRCODE_INSUFFICIENT_PRIVILEGE:
-          co_return std::make_unique<duckdb::QueryResult>(std::move(error));
+          break;
         default:
-          throw;
+          if (!MayMissEsIndex(code) || IsEsIndex(write.index)) {
+            throw;
+          }
       }
+      co_return std::make_unique<duckdb::QueryResult>(std::move(error));
     }
     binder->GetStatementProperties().parallel_unsafe = true;
     auto result = _context.RunBound(*binder, std::move(bound));
     _context.Transaction().EndStatement(_context);
     co_return result;
+  }
+
+  bool IsEsIndex(std::string_view name) {
+    try {
+      return Resolve(name, false) == name;
+    } catch (const std::exception&) {
+      return false;
+    }
   }
 
   std::string Resolve(std::string_view name, bool require_alias) final {
@@ -392,11 +402,18 @@ int ResultErrcode(duckdb::QueryResult& result) {
            : ERRCODE_SUCCESSFUL_COMPLETION;
 }
 
-bool MissesEsIndex(int errcode) {
-  return errcode == ERRCODE_UNDEFINED_TABLE ||
-         errcode == ERRCODE_UNDEFINED_COLUMN ||
-         errcode == ERRCODE_WRONG_OBJECT_TYPE ||
-         errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE;
+bool MayMissEsIndex(int errcode) {
+  switch (errcode) {
+    case ERRCODE_SUCCESSFUL_COMPLETION:
+    case ERRCODE_UNIQUE_VIOLATION:
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
+    case ERRCODE_OBJECT_IN_USE:
+    case ERRCODE_QUERY_CANCELED:
+    case ERRCODE_ADMIN_SHUTDOWN:
+      return false;
+    default:
+      return true;
+  }
 }
 
 EsWriter::Query EsWriter::Run(EsStatement statement, const EsBulkInput& input) {
@@ -415,7 +432,7 @@ EsWriter::Query EsWriter::Run(EsStatement statement, const EsBulkInput& input) {
   constexpr int kAttempts = 8;
   for (int attempt = 1;; ++attempt) {
     auto result = co_await Execute(statement, aliased ? *aliased : input);
-    if (attempt == kAttempts || !MissesEsIndex(ResultErrcode(*result))) {
+    if (attempt == kAttempts || !MayMissEsIndex(ResultErrcode(*result))) {
       co_return result;
     }
     std::string target;
@@ -674,7 +691,7 @@ void EsWriter::MapFields(std::span<EsWriteItem*> items, const char* limit,
     const duckdb::ErrorData error{ex};
     const auto code = irs::pg::ToSqlError(error).errcode;
     if (_own_transactions && !last && IsEsMappingRace(code) &&
-        AwaitEsConflict(_context, index)) {
+        AwaitEsConflict(_context, index, _wait_left)) {
       AwaitEsCommits();
       for (auto* item : items) {
         _unmapped.Add(*item);

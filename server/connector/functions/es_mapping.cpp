@@ -1778,6 +1778,7 @@ void ChangeEsIndices(
   const EsIndicesOptions& options, bool write_index_only,
   absl::FunctionRef<void(const catalog::RunScope*, std::string_view)> change) {
   constexpr int kAttempts = 64;
+  auto left = kEsConflictWait;
   for (int attempt = 1;; ++attempt) {
     std::vector<std::string> indices;
     context.RunFunctionInTransaction([&] {
@@ -1796,7 +1797,7 @@ void ChangeEsIndices(
       if (attempt == kAttempts ||
           (!IsEsMappingRace(code) && code != ERRCODE_UNDEFINED_TABLE) ||
           !absl::c_all_of(indices, [&](const auto& index) {
-            return AwaitEsConflict(context, index);
+            return AwaitEsConflict(context, index, left);
           })) {
         throw;
       }
@@ -1868,8 +1869,8 @@ void AwaitEsCommits() {
   transactions.AwaitPublished(transactions.LastPlaced());
 }
 
-bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
-  constexpr auto kTimeout = absl::Seconds(10);
+bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index,
+                     absl::Duration& left) {
   std::shared_ptr<catalog::Running> running;
   if (!index.empty()) {
     context.RunFunctionInTransaction([&] {
@@ -1880,9 +1881,14 @@ bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index) {
     });
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
-  if (running &&
-      !irs::utils::downCast<search::Store>(*running).AwaitClaim(kTimeout)) {
-    return false;
+  if (running) {
+    const auto start = absl::Now();
+    const bool free =
+      irs::utils::downCast<search::Store>(*running).AwaitClaim(left);
+    left = std::max(left - (absl::Now() - start), absl::ZeroDuration());
+    if (!free) {
+      return false;
+    }
   }
   AwaitEsCommits();
   return true;

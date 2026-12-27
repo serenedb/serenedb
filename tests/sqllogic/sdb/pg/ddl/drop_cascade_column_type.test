@@ -336,19 +336,8 @@ CREATE TABLE vedernikoff_clickclack_data.jobs (
 );
 
 
-# The build sorts its keys, and duckdb's sort re-resolves each key's type by
-# bare name (decode_sort_key): an enum key only binds with its schema on the
-# search path. Known upstream hole; deliberately not patched in the fork.
-statement ok
-SET search_path = public, vedernikoff_clickclack_types;
-
-
 statement ok
 CREATE INDEX ix_jobs_p ON vedernikoff_clickclack_data.jobs(p);
-
-
-statement ok
-RESET search_path;
 
 
 statement ok

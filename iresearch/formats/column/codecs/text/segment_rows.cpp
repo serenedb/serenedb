@@ -21,7 +21,6 @@
 #include "iresearch/formats/column/codecs/text/segment_rows.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/internal/endian.h>
 
 #include <algorithm>
 #include <cstring>
@@ -31,6 +30,7 @@
 #include <span>
 #include <string_view>
 
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -43,58 +43,6 @@ using duckdb::string_t;
 
 constexpr double kEntriesFirstRatio = 0.5;
 constexpr double kMispredicted = 2.0;
-
-uint64_t PrefixKey(const string_t& value, size_t skip) noexcept {
-  char buf[8] = {};
-  const size_t size = value.GetSize();
-  if (size > skip) {
-    std::memcpy(buf, value.GetData() + skip,
-                std::min<size_t>(size - skip, sizeof buf));
-  }
-  return absl::big_endian::Load64(buf);
-}
-
-void SortByBytes(std::span<SortScratch::Key> order,
-                 std::span<const string_t> entries, size_t skip) {
-  absl::c_sort(
-    order, [](const auto& a, const auto& b) { return a.prefix < b.prefix; });
-  const size_t next = skip + sizeof(uint64_t);
-  for (size_t first = 0; first < order.size();) {
-    auto end = first + 1;
-    while (end < order.size() && order[end].prefix == order[first].prefix) {
-      ++end;
-    }
-    const auto tied = order.subspan(first, end - first);
-    first = end;
-    if (tied.size() == 1) {
-      continue;
-    }
-    const auto longer = absl::c_partition(tied, [&](const auto& key) {
-      return entries[key.entry].GetSize() <= next;
-    });
-    const std::span ended{tied.begin(), longer};
-    absl::c_sort(ended, [&](const auto& a, const auto& b) {
-      return entries[a.entry].GetSize() < entries[b.entry].GetSize();
-    });
-    const std::span rest{longer, tied.end()};
-    if (rest.empty()) {
-      continue;
-    }
-    const auto tail = [&](const SortScratch::Key& key) {
-      const auto& entry = entries[key.entry];
-      return std::string_view{entry.GetData() + next, entry.GetSize() - next};
-    };
-    auto shared = tail(rest.front());
-    for (const auto& key : rest.subspan(1)) {
-      shared = absl::FindLongestCommonPrefix(shared, tail(key));
-    }
-    const auto deeper = next + shared.size();
-    for (auto& key : rest) {
-      key.prefix = PrefixKey(entries[key.entry], deeper);
-    }
-    SortByBytes(rest, entries, deeper);
-  }
-}
 
 uint64_t CodesBytes(uint64_t rows, uint64_t entries, double ratio) noexcept {
   return ratio != 0 ? static_cast<uint64_t>(
@@ -153,23 +101,19 @@ uint64_t DictionaryRows::Estimate() const noexcept {
 
 void SortEntries(std::span<const string_t> entries, SortScratch& scratch) {
   const auto n = static_cast<uint32_t>(entries.size());
-  uint32_t common = entries.empty() ? 0 : entries[0].GetSize();
-  for (uint32_t i = 1; i < n && common != 0; ++i) {
-    common = std::min(common, CommonPrefix(entries[0], entries[i]));
-  }
-  auto& order = scratch.order;
-  order.resize(n);
+  auto* const items = scratch.rows.Start(n);
   for (uint32_t i = 0; i < n; ++i) {
-    order[i] = {PrefixKey(entries[i], common), i};
+    items[i].row = i;
   }
-  SortByBytes(order, entries, common);
+  scratch.order = SortTexts(entries.data(), scratch.rows, n);
+  const auto order = scratch.order;
   auto& remap = scratch.remap;
   auto& sorted = scratch.sorted;
   remap.assign(n + 1, 0);
   sorted.resize(n);
   for (uint32_t pos = 0; pos < n; ++pos) {
-    remap[order[pos].entry + 1] = pos + 1;
-    sorted[pos] = entries[order[pos].entry];
+    remap[order[pos].row + 1] = pos + 1;
+    sorted[pos] = entries[order[pos].row];
   }
 }
 

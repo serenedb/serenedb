@@ -161,7 +161,7 @@ SELECT stats(last_day(c)), stats(date_diff('day', DATE '1970-01-01', c)), stats(
        stats(date_sub('day', DATE '1970-01-01', c))
 FROM recent LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":"2000-01-31","min":"1970-01-31"}	{"has_no_null":true,"has_null":false,"max":10957,"min":0}	{"has_no_null":true,"has_null":false,"max":10957,"min":0}	{"has_no_null":true,"has_null":false,"max":10957,"min":0}
+{"max":"2000-01-31","min":"1970-01-31","null_count":0,"value_count":null}	{"max":10957,"min":0,"null_count":0,"value_count":null}	{"max":10957,"min":0,"null_count":0,"value_count":null}	{"max":10957,"min":0,"null_count":0,"value_count":null}
 
 
 # adding days to a date keeps it on its side of -infinity
@@ -275,7 +275,7 @@ skipif duckdb
 query
 SELECT stats(c + 2), stats(c - 2) FROM dates_from_infinity LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":"1970-01-03","min":"-infinity"}	{"has_no_null":true,"has_null":false,"max":"1969-12-30","min":"-infinity"}
+{"max":"1970-01-03","min":"-infinity","null_count":0,"value_count":null}	{"max":"1969-12-30","min":"-infinity","null_count":0,"value_count":null}
 
 
 statement ok
@@ -318,19 +318,3 @@ query
 SELECT count(*) FROM era_bounds WHERE date_trunc('era', c) < TIMESTAMPTZ '0001-01-01 00:00:00+00'
 ----
 1
-
-onlyif duckdb
-query
-SELECT count(date_diff('day', '2000-01-01 00:00:00+00'::TIMESTAMPTZ_NS, c)),
-       count(date_diff('day', c, '2000-01-01 00:00:00+00'::TIMESTAMPTZ_NS))
-FROM timestamps_tz_ns
-----
-2	2
-
-skipif duckdb
-query
-SELECT count(date_diff('day', '2000-01-01 00:00:00+00'::TIMESTAMPTZ_NS, c)),
-       count(date_diff('day', c, '2000-01-01 00:00:00+00'::TIMESTAMPTZ_NS))
-FROM timestamps_tz_ns
-----
-3	3

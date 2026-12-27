@@ -616,6 +616,9 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
       target_type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
     return true;
   }
+  if (target_type.id() == LogicalTypeId::TIME_TZ) {
+    return true;
+  }
   // A cast only succeeds for every input if the target type can represent every
   // value of the source type, i.e. if the target is the maximum of the two
   // types. Narrowing casts can overflow, and casts between types that have no

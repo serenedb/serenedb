@@ -26,7 +26,7 @@
 #include "iresearch/search/detail/multiterm_collector.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/search/filters/prepare_terms.hpp"
 
 namespace irs {
 
@@ -54,21 +54,12 @@ field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);
-  return PrepareField(segment, ctx,
-                      [&](const TermReader* reader) -> QueryBuilder::ptr {
-                        if (!reader) {
-                          return QueryBuilder::Empty();
-                        }
-                        auto query = std::make_unique<MultiTermQuery>(
-                          segment, ctx.boost * GetBoost(), options().merge);
-                        MultiTermVisitor mtv{ctx, query->State(), *reader};
-                        auto terms = options().source->Iterator(*reader);
-                        SDB_ASSERT(terms);
-                        if (terms->next()) {
-                          VisitTerms(*terms, mtv);
-                        }
-                        return MultiTermQuery::Finish(std::move(query), ctx);
-                      });
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      const auto terms = options().source->Iterator(reader);
+      SDB_ASSERT(terms);
+      return PrepareTerms(segment, sub_ctx, reader, options().merge, *terms);
+    });
 }
 
 PrepareCollector::ptr AutomatonFilter::MakeCollectorImpl(

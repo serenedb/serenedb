@@ -52,6 +52,7 @@
 #include "iresearch/search/queries/prepared_state_visitor.hpp"
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/queries/token_phrase_query.hpp"
+#include "iresearch/utils/acceptor_bounds.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -487,7 +488,7 @@ QueryBuilder::ptr MakeTokenPhraseQuery(
 
 QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                                        const PrepareContext& ctx,
-                                       const TermReader* reader,
+                                       const TermReader& reader,
                                        const ByPhraseOptions& options) {
   const auto phrase_size = options.size();
   auto* collector = ctx.collector
@@ -496,10 +497,10 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   const auto is_ord_empty = !collector || !collector->GetScorer();
 
   PhraseState state;
-  state.reader = reader;
+  state.reader = &reader;
   const ColumnReader* column = nullptr;
-  if (!detail::ResolvePhrase(reader, state.handles)) {
-    if (!field_limits::valid(options.text()) || !reader) {
+  if (!detail::ResolvePhrase(&reader, state.handles)) {
+    if (!field_limits::valid(options.text())) {
       return QueryBuilder::Empty();
     }
     column = segment.Column(options.text());
@@ -508,7 +509,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     }
   }
   if (collector) {
-    collector->Field(ctx.thread).Collect(*reader);
+    collector->Field(ctx.thread).Collect(reader);
   }
 
   const auto counts = CountSlots(options);
@@ -536,7 +537,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
     if (!all_terms_visitors.empty()) {
       auto it = top_terms_visitors.begin();
       for (auto* visitor : all_terms_visitors) {
-        (*visitor)(segment, *reader, *it++);
+        (*visitor)(segment, reader, *it++);
       }
       it = top_terms_visitors.begin();
       for (auto* visitor : all_terms_visitors) {
@@ -559,7 +560,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   state.offsets.emplace_back(0);
 
   PhraseTermVisitor ptv{state, boosted};
-  auto terms = reader->iterator();
+  auto terms = reader.iterator();
 
   bool any_empty = false;
   size_t counter_idx = 0;
@@ -606,7 +607,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
                          .Expanded(ctx.thread, expanded_idx)
                     : nullptr,
                   part_terms.empty() ? nullptr : &part_terms[slot]);
-        expand_visitors[expanded_idx](segment, *reader, ptv);
+        expand_visitors[expanded_idx](segment, reader, ptv);
         ++expanded_idx;
       } break;
     }
@@ -626,7 +627,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   if (column) {
-    return MakeTokenPhraseQuery(segment, ctx, *reader, state, options, *column,
+    return MakeTokenPhraseQuery(segment, ctx, reader, state, options, *column,
                                 std::move(part_terms));
   }
 
@@ -672,16 +673,15 @@ void ByPhraseOptions::CheckWidth() const {
 
 QueryBuilder::ptr ByPhrase::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
-  auto sub_ctx = ctx;
-  sub_ctx.Boost(GetBoost());
   if (IsEmpty(field().id, options())) {
     return QueryBuilder::Empty();
   }
   SDB_ASSERT(options().slop() == 0 || !options().HasIntervals(),
              "slop and intervals are mutually exclusive");
-  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
-    return PhrasePrepareSegment(segment, sub_ctx, reader, options());
-  });
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      return PhrasePrepareSegment(segment, sub_ctx, reader, options());
+    });
 }
 
 bool ByPhrase::Prefetch(const SegmentView& segment, bool wait) const {

@@ -63,9 +63,11 @@ class ClauseReader {
 
   const TermReader* Of(const TermClause& clause) {
     if (!_opened || !SameField(*_opened, clause)) {
+      if (!_opened || _opened->field != clause.field) {
+        _field = ResolveField(_segment, clause.field);
+      }
       _opened = &clause;
-      _reader =
-        _segment.Field(ResolveField(_segment, clause.field), clause.dict);
+      _reader = _segment.Field(_field, clause.dict);
     }
     return _reader;
   }
@@ -82,6 +84,7 @@ class ClauseReader {
  private:
   const SegmentView& _segment;
   const TermClause* _opened = nullptr;
+  field_id _field = field_limits::invalid();
   const TermReader* _reader = nullptr;
 };
 
@@ -225,11 +228,16 @@ void BooleanFilter::Add(TermClause clause, Occur occur) {
   if (occur == Occur::MustNot) {
     clause.scorer = nullptr;
     clause.boost = kNoBoost;
+  }
+  if (terms.empty() || kLess(terms.back(), clause)) {
+    terms.push_back(std::move(clause));
+    return;
+  }
+  if (occur == Occur::MustNot) {
     const auto it = absl::c_lower_bound(terms, clause, kLess);
-    if (it != terms.end() && !kLess(clause, *it)) {
-      return;
+    if (kLess(clause, *it)) {
+      terms.insert(it, std::move(clause));
     }
-    terms.insert(it, std::move(clause));
     return;
   }
   terms.insert(absl::c_upper_bound(terms, clause, kLess), std::move(clause));
@@ -521,6 +529,7 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
       child.rows_to_check = std::min(child.rows_to_check, rows);
     }
   };
+  const auto done = [&] { return !compound && builder.MatchesNothing(); };
   ClauseReader readers{segment};
   const auto lookup = [&](const TermReader& reader,
                           std::span<const TermClause> run, Occur occur,
@@ -567,6 +576,9 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
+      if (done()) {
+        return;
+      }
       advance();
       const auto& front = run.front();
       if (NamesManyFields(front.field)) {
@@ -608,6 +620,9 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
              });
     },
     [&](const Filter& filter, Occur occur) {
+      if (done()) {
+        return;
+      }
       advance();
       child.boost = composite_boost;
       auto query = PrepareFilter(filter, segment, child);

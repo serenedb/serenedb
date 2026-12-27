@@ -283,7 +283,7 @@ class Filter {
 QueryBuilder::ptr PrepareAnyField(
   const SegmentView& segment, const FieldRef& field, DictRef dict,
   const PrepareContext& ctx,
-  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare);
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader&)> prepare);
 
 class PreparedCollector {
  public:
@@ -378,9 +378,16 @@ class FilterWithField : public FilterWithOptions<Options> {
   QueryBuilder::ptr PrepareField(const SegmentView& segment,
                                  const PrepareContext& ctx,
                                  Prepare&& prepare) const {
-    return NamesManyFields(_field)
-             ? PrepareAnyField(segment, _field, _dict, ctx, prepare)
-             : prepare(Reader(segment));
+    auto sub_ctx = ctx;
+    sub_ctx.Boost(this->GetBoost());
+    const auto of = [&](const TermReader& reader) {
+      return prepare(reader, sub_ctx);
+    };
+    if (NamesManyFields(_field)) {
+      return PrepareAnyField(segment, _field, _dict, sub_ctx, of);
+    }
+    const auto* reader = Reader(segment);
+    return reader ? of(*reader) : QueryBuilder::Empty();
   }
 
   bool equals(const Filter& rhs) const noexcept final {

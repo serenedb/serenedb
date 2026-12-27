@@ -20,6 +20,8 @@
 
 #include "iresearch/search/filters/candidates_filter.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/term_budget.hpp"
@@ -30,11 +32,9 @@ namespace irs {
 
 bool HoldsOnly(const SegmentView& segment, const TermReader& present,
                std::span<const DictMember> kinds) {
-  const auto& meta = present.meta();
   uint64_t rows = 0;
-  for (const auto kind : kinds) {
-    if (const auto* list = segment.Field(
-          meta.id, {.layout = meta.dict.layout, .member = kind})) {
+  for (const auto* list : segment.Fields(present.meta().id)) {
+    if (absl::c_linear_search(kinds, list->meta().dict.member)) {
       rows += list->docs_count();
     }
   }

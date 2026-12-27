@@ -80,9 +80,6 @@ Filter::ptr CreateByRegexp(const FieldRef& field, DictRef dict,
                            RegexpSyntax syntax = RegexpSyntax::Perl,
                            score_t boost = kNoBoost, bool bytes = false);
 
-Filter::ptr LowerRegexp(const FieldRef& field, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost);
-
 class ByRegexp final : public FilterWithField<ByRegexpOptions> {
  public:
   ByRegexp() noexcept { SetScorer(&DefaultConstScore()); }

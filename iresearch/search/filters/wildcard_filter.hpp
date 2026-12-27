@@ -90,9 +90,6 @@ Filter::ptr CreateByWildcard(const FieldRef& field, DictRef dict,
                              bytes_view term, score_t boost = kNoBoost,
                              bool bytes = false);
 
-Filter::ptr LowerWildcard(const FieldRef& field, DictRef dict,
-                          const ByWildcardOptions& options, score_t boost);
-
 class ByWildcard final : public FilterWithField<ByWildcardOptions> {
  public:
   ByWildcard() noexcept { SetScorer(&DefaultConstScore()); }

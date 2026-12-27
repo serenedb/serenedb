@@ -31,7 +31,7 @@
 #include "iresearch/search/detail/term_iterator.hpp"
 #include "iresearch/search/filters/all_filter.hpp"
 #include "iresearch/search/filters/filter_visitor.hpp"
-#include "iresearch/search/queries/multiterm_query.hpp"
+#include "iresearch/search/filters/prepare_terms.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -77,29 +77,14 @@ class ByRangeIterator : public SeekFirstTermIterator<ByRangeIterator> {
 
 QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
                                           const PrepareContext& ctx) const {
-  auto sub_ctx = ctx;
-  sub_ctx.boost *= GetBoost();
-  return PrepareField(segment, sub_ctx, [&](const TermReader* reader) {
-    return PrepareSegment(segment, sub_ctx, reader, options());
-  });
-}
-
-QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
-                                          const PrepareContext& ctx,
-                                          const TermReader* reader,
-                                          const options_type& options) {
-  if (IsEmptyRange(options.range) || !reader) {
+  if (IsEmptyRange(options().range)) {
     return QueryBuilder::Empty();
   }
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
-  MultiTermVisitor mtv{ctx, query->State(), *reader};
-  ByRangeIterator terms{*reader, options.range};
-  if (!terms.next()) {
-    return QueryBuilder::Empty();
-  }
-  VisitTerms(terms, mtv);
-  return MultiTermQuery::Finish(std::move(query), ctx);
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      ByRangeIterator terms{reader, options().range};
+      return PrepareTerms(segment, sub_ctx, reader, options().merge, terms);
+    });
 }
 
 PrepareCollector::ptr ByRange::MakeCollectorImpl(const Scorer* scorer,

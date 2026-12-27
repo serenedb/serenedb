@@ -23,6 +23,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <array>
 #include <bit>
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/iterators.hpp>
@@ -1530,6 +1531,53 @@ TEST(boolean_query_estimation, bounds_and_matches) {
   }
 }
 
+TEST(boolean_query_prepare, stops_once_nothing_can_match) {
+  tests::EmptySegment segment{1000};
+  tests::sort::Boost sort;
+
+  const auto absent = [](irs::Occur occur) {
+    return [=](irs::BooleanFilter& root) {
+      AddTerm(root, occur, kFieldName, "absent");
+    };
+  };
+  const auto empty = [](irs::Occur occur) {
+    return [=](irs::BooleanFilter& root) { AddChild<irs::Empty>(root, occur); };
+  };
+  const auto all = [](irs::Occur occur) {
+    return [=](irs::BooleanFilter& root) { AddChild<irs::All>(root, occur); };
+  };
+  const auto check = [&](const auto& add, bool matches,
+                         std::array<bool, irs::kNumOccur> prepared) {
+    for (const bool statistics : {false, true}) {
+      SCOPED_TRACE(statistics);
+      irs::BooleanFilter root;
+      add(root);
+      std::array<const detail::Estimated*, irs::kNumOccur> clauses;
+      for (size_t i = 0; i != irs::kNumOccur; ++i) {
+        auto& clause = AddChild<detail::Estimated>(root, irs::kAllOccur[i]);
+        clause.est = 100;
+        clauses[i] = &clause;
+      }
+      const tests::PreparedFilter prep{root, segment,
+                                       statistics ? &sort : nullptr};
+      EXPECT_EQ(matches, !irs::QueryBuilder::IsEmpty(*prep.Query(0)));
+      for (size_t i = 0; i != irs::kNumOccur; ++i) {
+        EXPECT_EQ(statistics || prepared[i], clauses[i]->evaluated) << i;
+      }
+    }
+  };
+
+  check(absent(irs::Occur::Must), false, {false, false, false});
+  check(empty(irs::Occur::Must), false, {false, false, false});
+  check(all(irs::Occur::MustNot), false, {true, true, false});
+
+  check(all(irs::Occur::Must), true, {true, true, true});
+  check(absent(irs::Occur::Should), true, {true, true, true});
+  check(empty(irs::Occur::Should), true, {true, true, true});
+  check(absent(irs::Occur::MustNot), true, {true, true, true});
+  check(empty(irs::Occur::MustNot), true, {true, true, true});
+}
+
 TEST(boolean_disjunction, next) {
   tests::EmptySegment segment{2048};
 
@@ -2194,6 +2242,31 @@ TEST(BooleanFilter_test, terms_are_sorted) {
   const auto terms = q.Terms(irs::Occur::Must);
   ASSERT_EQ(3, terms.size());
   ASSERT_TRUE(absl::c_is_sorted(terms, irs::TermClauseLess{}));
+}
+
+TEST(BooleanFilter_test, terms_are_sorted_in_any_order_of_adding) {
+  using Terms = std::vector<std::string>;
+  const auto added = [](irs::Occur occur, const Terms& terms) {
+    irs::BooleanFilter q;
+    for (const auto& term : terms) {
+      AddTerm(q, occur, kFieldAbc, term);
+    }
+    Terms kept;
+    for (const auto& clause : q.Terms(occur)) {
+      kept.emplace_back(irs::ViewCast<char>(irs::bytes_view{clause.term}));
+    }
+    return kept;
+  };
+  for (const auto occur :
+       {irs::Occur::Must, irs::Occur::Should, irs::Occur::MustNot}) {
+    EXPECT_EQ((Terms{"a", "b", "c"}), added(occur, {"a", "b", "c"}));
+    EXPECT_EQ((Terms{"a", "b", "c"}), added(occur, {"c", "a", "b"}));
+  }
+  for (const auto occur : {irs::Occur::Must, irs::Occur::Should}) {
+    EXPECT_EQ((Terms{"a", "a", "b", "b"}), added(occur, {"a", "b", "b", "a"}));
+  }
+  EXPECT_EQ((Terms{"a", "b"}),
+            added(irs::Occur::MustNot, {"a", "b", "b", "a"}));
 }
 
 TEST(BooleanFilter_test, valid) {
@@ -3761,6 +3834,21 @@ TEST(OrAcceptorFusion_test, pure_terms_stay_clauses) {
   EXPECT_EQ(1, node.MinShouldMatch());
 }
 
+TEST(OrAcceptorFusion_test, pure_terms_stay_clauses_where_seeks_fuse) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  AddTerm(*root, irs::Occur::Should, kFieldTestField, "apple");
+  AddTerm(*root, irs::Occur::Should, kFieldTestField, "banana");
+  AsDisjunction(*root);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter, {.fuse_seekable_acceptors = true});
+
+  ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), filter->type());
+  EXPECT_EQ(2, irs::utils::downCast<irs::BooleanFilter>(*filter)
+                 .Terms(irs::Occur::Should)
+                 .size());
+}
+
 TEST(OrAcceptorFusion_test, keeps_min_match_or) {
   auto root = std::make_unique<irs::BooleanFilter>();
   AddTerm(*root, irs::Occur::Should, kFieldTestField, "kiwi");
@@ -3976,6 +4064,62 @@ TEST(OrAcceptorFusion_test, fuses_byte_automatons) {
                            "st"));
   EXPECT_TRUE(FusedAccepts(*fused, "chocolate feast"));
   EXPECT_FALSE(FusedAccepts(*fused, "beast"));
+}
+
+TEST(OrAcceptorFusion_test, keeps_the_kind_of_every_pattern) {
+  using Kind = irs::RegexpAcceptor::PartKind;
+
+  auto root = std::make_unique<irs::BooleanFilter>();
+  const auto like = [&](std::string_view pattern, bool bytes) {
+    Append<irs::ByWildcard>(*root, irs::Occur::Should, kFieldTestField, pattern)
+      .mutable_options()
+      ->bytes = bytes;
+  };
+  const auto regexp = [&](std::string_view pattern, irs::RegexpSyntax syntax,
+                          bool bytes) {
+    auto& child = AddChild<irs::ByRegexp>(*root, irs::Occur::Should);
+    *child.mutable_field_id() = kFieldTestField;
+    child.mutable_options()->pattern = irs::bstring{B(pattern)};
+    child.mutable_options()->syntax = syntax;
+    child.mutable_options()->bytes = bytes;
+  };
+  like("a_x", false);
+  like("b_x", true);
+  regexp("c.x", irs::RegexpSyntax::Perl, false);
+  regexp("d.x", irs::RegexpSyntax::Perl, true);
+  regexp("e.x", irs::RegexpSyntax::PosixEre, false);
+  regexp("f.x", irs::RegexpSyntax::PosixEre, true);
+  AsDisjunction(*root);
+
+  irs::Filter::ptr filter = std::move(root);
+  irs::Optimize(filter);
+
+  const auto* fused = FusedOf(filter);
+  ASSERT_NE(nullptr, fused);
+
+  struct Expected {
+    Kind kind;
+    std::string_view pattern;
+    std::string_view any_byte;
+    bool accepted;
+  };
+  const Expected expected[]{
+    {Kind::Wildcard, "a_x", "a\xFFx", false},
+    {Kind::WildcardBytes, "b_x", "b\xFFx", true},
+    {Kind::Perl, "c.x", "c\xFFx", false},
+    {Kind::PerlBytes, "d.x", "d\xFFx", true},
+    {Kind::PosixEre, "e.x", "e\xFFx", false},
+    {Kind::PosixEreBytes, "f.x", "f\xFFx", true},
+  };
+  const auto parts = irs::UnionParts(fused->options().pattern);
+  ASSERT_EQ(std::size(expected), parts.size());
+  for (size_t i = 0; i != parts.size(); ++i) {
+    SCOPED_TRACE(expected[i].pattern);
+    EXPECT_EQ(expected[i].kind, parts[i].kind);
+    EXPECT_EQ(B(expected[i].pattern), parts[i].pattern);
+    EXPECT_TRUE(FusedAccepts(*fused, expected[i].pattern));
+    EXPECT_EQ(expected[i].accepted, FusedAccepts(*fused, expected[i].any_byte));
+  }
 }
 
 TEST(OrAcceptorFusion_test, keeps_unfusable_nested_or) {

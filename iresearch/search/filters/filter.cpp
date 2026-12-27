@@ -56,10 +56,10 @@ PrepareCollector::ptr Filter::MakeCollectorImpl(const Scorer*, StatsArena&,
 QueryBuilder::ptr PrepareAnyField(
   const SegmentView& segment, const FieldRef& field, DictRef dict,
   const PrepareContext& ctx,
-  absl::FunctionRef<QueryBuilder::ptr(const TermReader*)> prepare) {
+  absl::FunctionRef<QueryBuilder::ptr(const TermReader&)> prepare) {
   auto builder = AnyFieldBuilder(segment, ctx);
   VisitReaders(segment, field, dict, [&](const TermReader& reader) {
-    builder.Add(prepare(&reader), Occur::Should);
+    builder.Add(prepare(reader), Occur::Should);
   });
   return builder.Finish();
 }

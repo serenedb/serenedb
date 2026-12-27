@@ -29,7 +29,7 @@
 namespace irs {
 
 struct FieldTarget {
-  FieldRef field;
+  const FieldRef& field;
   DictRef dict;
   score_t boost;
   const Scorer* scorer = nullptr;
@@ -70,13 +70,16 @@ struct FieldTarget {
 
 template<typename Node>
 FieldTarget TargetOf(const Node& node) noexcept {
-  return {
+  FieldTarget target{
     .field = node.field(),
     .dict = node.dict(),
     .boost = node.GetBoost(),
     .scorer = node.GetScorer(),
-    .merge = node.options().merge,
   };
+  if constexpr (requires { node.options().merge; }) {
+    target.merge = node.options().merge;
+  }
+  return target;
 }
 
 }  // namespace irs

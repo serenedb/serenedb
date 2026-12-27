@@ -241,6 +241,27 @@ TEST_P(NGramSimilarityFilterTestCase, boost) {
   }
 }
 
+TEST_P(NGramSimilarityFilterTestCase, single_ngram_keeps_its_boost) {
+  {
+    tests::JsonDocGenerator gen(
+      R"([{ "field": [ "1", "2" ] }, { "field": [ "3" ] }])",
+      &tests::GenericJsonFieldFactory);
+    add_segment(gen);
+  }
+  auto rdr = open_reader();
+  ASSERT_EQ(1, rdr.size());
+
+  auto filter = MakeFilter(kFieldFieldId, {"1"});
+  filter.SetBoost(1.5F);
+  const tests::PreparedFilter prepared{filter, rdr[0]};
+  EXPECT_EQ(1.5F, prepared.Query(0)->Boost());
+
+  const auto optimized = tests::Optimized(std::move(filter));
+  ASSERT_EQ(irs::Type<irs::ByTerm>::id(), optimized->type());
+  const tests::PreparedFilter term{*optimized, rdr[0]};
+  EXPECT_EQ(1.5F, term.Query(0)->Boost());
+}
+
 TEST_P(NGramSimilarityFilterTestCase, scored_one_ngram_present) {
   // The query spells two ngrams and the segment holds one of them: a run of
   // one, which is that term. Scored, so no lowering rule reaches it.

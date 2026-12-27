@@ -20,6 +20,7 @@
 
 #include "iresearch/search/filters/resolve_field.hpp"
 
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -30,23 +31,19 @@ bytes_view NamedPath(const FieldRef& field) noexcept {
                                 : bytes_view{field.path};
 }
 
-template<typename Visitor>
 void VisitFields(const SegmentView& segment, const FieldRef& field,
-                 DictRef dict, Visitor&& visit) {
+                 absl::FunctionRef<void(field_id)> visit) {
   if (!NamesManyFields(field)) {
-    visit(ResolveField(segment, field), dict);
+    visit(ResolveField(segment, field));
     return;
   }
   const auto prefix = NamedPath(field);
   if (prefix.empty()) {
-    visit(field.id, DictRef{.layout = DictLayout::Json, .member = dict.member});
+    visit(field.id);
   }
-  segment.Base().VisitPathFields(
-    field.id, prefix, [&](field_id id, bytes_view path) {
-      visit(id, DictRef{.layout = HasArrayStep(path) ? DictLayout::JsonList
-                                                     : DictLayout::Json,
-                        .member = dict.member});
-    });
+  bstring key;
+  AppendPathKey(key, field.id, prefix);
+  segment.Base().VisitPaths(key, [&](field_id id, bytes_view) { visit(id); });
 }
 
 }  // namespace
@@ -54,9 +51,13 @@ void VisitFields(const SegmentView& segment, const FieldRef& field,
 void VisitReaders(const SegmentView& segment, const FieldRef& field,
                   DictRef dict,
                   absl::FunctionRef<void(const TermReader&)> visit) {
-  VisitFields(segment, field, dict, [&](field_id id, DictRef ref) {
-    if (const auto* reader = segment.Field(id, ref)) {
-      visit(*reader);
+  VisitFields(segment, field, [&](field_id id) {
+    for (const auto* reader : segment.Fields(id)) {
+      const auto ref = reader->meta().dict;
+      if (ref.member == dict.member &&
+          IsJson(ref.layout) == IsJson(dict.layout)) {
+        visit(*reader);
+      }
     }
   });
 }
@@ -73,9 +74,8 @@ bool PrefetchFields(const SegmentView& segment, const FieldRef& field,
     }
   }
   bool fetching = false;
-  VisitFields(segment, field, {}, [&](field_id id, DictRef) {
-    fetching |= base.PrefetchField(id);
-  });
+  VisitFields(segment, field,
+              [&](field_id id) { fetching |= base.PrefetchField(id); });
   return fetching;
 }
 

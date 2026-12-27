@@ -25,6 +25,7 @@
 #include <absl/strings/str_format.h>
 #include <simdjson.h>
 
+#include <chrono>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -35,6 +36,12 @@
 #include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
+
+int64_t TookMs(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+           std::chrono::steady_clock::now() - start)
+    .count();
+}
 
 void AppendError(sdb::utils::JsonBuilder& sb, std::string_view type,
                  std::string_view reason) {
@@ -114,6 +121,15 @@ EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
     default:
       return {HttpStatus::InternalError, "exception", std::move(data.errmsg)};
   }
+}
+
+EsError DescribeWriteError(const duckdb::ErrorData& error,
+                           std::string_view index) {
+  auto failure = DescribeError(error, index);
+  if (failure.type == "mapper_parsing_exception") {
+    failure.type = "document_parsing_exception";
+  }
+  return failure;
 }
 
 void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,

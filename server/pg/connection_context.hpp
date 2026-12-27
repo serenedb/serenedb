@@ -55,6 +55,7 @@ struct ExportRequest;
 namespace sdb::connector {
 
 struct EsBulkInput;
+class EsCopy;
 class CopyOutput;
 
 }  // namespace sdb::connector
@@ -108,7 +109,8 @@ using SideChannel =
   PointerUnion<irs::pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
                otel::ExportRequest<otel::Span>,
                otel::ExportRequest<otel::Metric>, connector::EsBulkInput,
-               replication::ReplBatch, connector::CopyOutput>;
+               replication::ReplBatch, connector::CopyOutput,
+               connector::EsCopy>;
 
 catalog::Login LoginAs(catalog::Oid role, catalog::Oid database);
 catalog::Login EmbeddedLogin();

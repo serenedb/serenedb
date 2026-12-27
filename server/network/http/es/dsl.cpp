@@ -6060,13 +6060,13 @@ std::string ConflictsError(std::string_view conflicts) {
                conflicts, "]");
 }
 
-bool ParseDeleteBody(std::string_view body, std::span<const HttpParam> query,
-                     const FieldTypes& fields, SearchRequest& out,
-                     std::optional<int64_t>& max_docs,
-                     HttpResponseWriter& writer) {
+bool ParseByQueryBody(std::string_view body, std::span<const HttpParam> query,
+                      bool query_required, const FieldTypes& fields,
+                      SearchRequest& out, std::optional<int64_t>& max_docs,
+                      HttpResponseWriter& writer) {
   return Guarded(writer, [&] {
     ReadQuery(body, ReadUrlQuery(query), UnscoredScope(fields, out),
-              std::nullopt, /*required=*/true, out,
+              std::nullopt, query_required, out,
               [&](std::string_view key, JsonValue value) {
                 if (key == "max_docs") {
                   max_docs = Int(value, key);

@@ -92,5 +92,6 @@ void RegisterEsDoc(duckdb::BuiltinFunctions& loader);
 void RegisterEsBulk(duckdb::BuiltinFunctions& loader);
 void RegisterEsActions(duckdb::BuiltinFunctions& loader);
 void RegisterEsUpdate(duckdb::BuiltinFunctions& loader);
+void RegisterEsCopy(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

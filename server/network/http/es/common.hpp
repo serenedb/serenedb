@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -70,6 +72,9 @@ struct EsError {
 };
 
 EsError DescribeError(const duckdb::ErrorData& error, std::string_view index);
+// Of a document that can't be stored.
+EsError DescribeWriteError(const duckdb::ErrorData& error,
+                           std::string_view index);
 
 // Maps a failed es_*() call to the ES error envelope. Rethrows the ErrorData
 // (which preserves the original exception) to recover the typed SqlException
@@ -90,5 +95,7 @@ std::string DoubleSql(double value);
 void AppendDate(sdb::utils::JsonBuilder& sb,
                 const connector::EsDateFormat& format, int64_t ms,
                 bool nanos = false, int64_t offset = 0);
+
+int64_t TookMs(std::chrono::steady_clock::time_point start);
 
 }  // namespace sdb::network::http::es

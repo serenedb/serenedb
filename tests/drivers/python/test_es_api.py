@@ -7721,6 +7721,477 @@ def test_delete_by_query_missing_index(conn):
     assert body["error"]["type"] == "index_not_found_exception"
 
 
+# --- _update_by_query --------------------------------------------------------
+
+
+def _update_by_query(conn, index, body=None, qs="?refresh=true"):
+    return _request(conn, "POST", f"/{index}/_update_by_query{qs}", body)
+
+
+@pytest.fixture()
+def rewritten(conn, fresh_indices):
+    """Four documents with fields that the mapping gets afterwards."""
+    name = fresh_indices("rewritten")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"dynamic": False, "properties": {
+        "title": {"type": "keyword"}, "v": {"type": "dense_vector", "dims": 2}}}})[0] == 200
+    _write(conn, name, [{"title": f"Quick {n}", "year": 2000 + n, "v": [1, n], "o": {"k": "ü"}} for n in range(4)])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "title": {"type": "keyword", "fields": {"words": {"type": "text"}}},
+        "year": {"type": "long"}}})[0] == 200
+    return name
+
+
+def test_update_by_query_picks_up_the_mapping(conn, rewritten):
+    before = [_request(conn, "GET", f"/{rewritten}/_doc/{n}")[1]["_source"] for n in range(4)]
+    words, years = {"match": {"title.words": "quick"}}, {"range": {"year": {"gte": 2000}}}
+    assert _count(conn, rewritten, years) == 0
+    status, body = _update_by_query(conn, rewritten, {"query": {"terms": {"title": ["Quick 1", "Quick 2"]}}})
+    assert status == 200, body
+    assert body.pop("took") >= 0
+    assert body == {
+        "timed_out": False, "total": 2, "updated": 2, "deleted": 0, "batches": 1,
+        "version_conflicts": 0, "noops": 0, "retries": {"bulk": 0, "search": 0},
+        "throttled_millis": 0, "requests_per_second": -1.0,
+        "throttled_until_millis": 0, "failures": []}
+    assert _found(conn, rewritten, years) == "12"
+    status, body = _update_by_query(conn, rewritten)
+    assert (status, body["updated"]) == (200, 4), body
+    assert _count(conn, rewritten, words) == _count(conn, rewritten, years) == 4
+    assert [_request(conn, "GET", f"/{rewritten}/_doc/{n}")[1]["_source"] for n in range(4)] == before
+    status, body = _search(conn, rewritten, {"knn": {"field": "v", "query_vector": [1, 3], "k": 1, "num_candidates": 4}})
+    assert [hit["_id"] for hit in body["hits"]["hits"]] == ["3"], body
+
+
+def test_update_by_query_maps_new_fields(conn, rewritten):
+    assert _request(conn, "PUT", f"/{rewritten}/_mapping", {"dynamic": True})[0] == 200
+    status, body = _update_by_query(conn, rewritten, {"query": {"term": {"title": "Quick 1"}}})
+    assert (status, body["updated"]) == (200, 1), body
+    properties = _request(conn, "GET", f"/{rewritten}/_mapping")[1][rewritten]["mappings"]["properties"]
+    assert "o" in properties, properties
+
+
+def test_update_by_query_limits(conn, rewritten):
+    status, body = _update_by_query(conn, rewritten, {"max_docs": 3}, "?refresh=true&scroll_size=2&conflicts=proceed")
+    assert (status, body["total"], body["updated"], body["batches"]) == (200, 3, 3, 2), body
+    assert _count(conn, rewritten, {"exists": {"field": "year"}}) == 3
+    status, body = _update_by_query(conn, rewritten, None, "?q=title:nothing")
+    assert (status, body["total"], body["updated"], body["batches"]) == (200, 0, 0, 0), body
+
+
+def test_update_by_query_reports_the_document(conn, fresh_indices):
+    name = fresh_indices("unfit")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"dynamic": False}})[0] == 200
+    _write(conn, name, [{"n": 1}, {"n": "one"}, {"n": 3}])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"n": {"type": "long"}}})[0] == 200
+    status, body = _update_by_query(conn, name)
+    assert (status, body["total"], body["updated"]) == (400, 3, 0), body
+    failure, = body["failures"]
+    assert (failure["index"], failure["id"], failure["status"]) == (name, "1", 400)
+    assert failure["cause"]["type"] == "document_parsing_exception", failure
+    assert _count(conn, name, {"exists": {"field": "n"}}) == 0
+
+
+def test_update_by_query_through_an_alias(conn, rewritten):
+    assert _aliases(conn, {"add": {"index": rewritten, "alias": "drv_ubq", "filter": {"term": {"title": "Quick 3"}}}})[0] == 200
+    status, body = _update_by_query(conn, "drv_ubq")
+    assert (status, body["updated"]) == (200, 1), body
+    assert _found(conn, rewritten, {"exists": {"field": "year"}}) == "3"
+
+
+@pytest.mark.parametrize("body, qs, reason", [
+    ({"script": {"source": "ctx._source.n = 1"}}, "", "[script]"),
+    ({"max_docs": 0}, "", "[max_docs] should be"),
+    ({"slice": {"id": 0, "max": 2}}, "", "[slice]"),
+    (None, "?pipeline=p", "[pipeline]"),
+    (None, "?slices=2", "[slices]"),
+    (None, "?wait_for_completion=false", "[wait_for_completion]"),
+])
+def test_update_by_query_refuses(conn, corpus, body, qs, reason):
+    status, answer = _update_by_query(conn, corpus, body, qs)
+    assert status == 400, answer
+    assert reason in answer["error"]["reason"]
+
+
+@contextlib.contextmanager
+def _role(name, *grants):
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"DROP ROLE IF EXISTS {name}")
+        pg.execute(f"CREATE ROLE {name} LOGIN PASSWORD 'drv_es_pw'")
+        pg.execute(f"GRANT USAGE ON SCHEMA es TO {name}")
+        own = http.client.HTTPConnection(HOST, PORT, timeout=600)
+        credentials = base64.b64encode(f"{name}:drv_es_pw".encode()).decode()
+
+        def request(method, path, body=None):
+            own.request(method, path, body=json.dumps(body) if body else None,
+                        headers={"Authorization": f"Basic {credentials}", "Content-Type": "application/json"})
+            response = own.getresponse()
+            return response.status, json.loads(response.read())
+
+        try:
+            for grant in grants:
+                pg.execute(f"GRANT {grant} TO {name}")
+            yield pg, request
+        finally:
+            own.close()
+            pg.execute(f"DROP OWNED BY {name}")
+            pg.execute(f"DROP ROLE {name}")
+
+
+def test_update_by_query_privileges(rewritten):
+    with _role("drv_es_ubq", f'SELECT ON es."{rewritten}"') as (pg, request):
+        status, body = request("POST", f"/{rewritten}/_update_by_query")
+        assert status == 403, body
+        pg.execute(f'GRANT UPDATE ON es."{rewritten}" TO drv_es_ubq')
+        status, body = request("POST", f"/{rewritten}/_update_by_query")
+        assert (status, body["updated"]) == (200, 4), body
+
+
+# --- _reindex ----------------------------------------------------------------
+
+
+def _reindex(conn, source, dest, qs="?refresh=true", **body):
+    source = source if isinstance(source, dict) else {"index": source}
+    dest = dest if isinstance(dest, dict) else {"index": dest}
+    return _request(conn, "POST", f"/_reindex{qs}", {"source": source, "dest": dest, **body})
+
+
+def _documents(conn, index):
+    status, body = _search(conn, index, {"size": 100})
+    assert status == 200, body
+    return {hit["_id"]: hit["_source"] for hit in body["hits"]["hits"]}
+
+
+@pytest.fixture()
+def copied(conn, fresh_indices):
+    """Two sources, where `_id` 2 is in both, and the name of a missing index."""
+    a, b, dest = (fresh_indices(name) for name in ("copy_a", "copy_b", "copy_dest"))
+    _write(conn, a, [{"title": f"a {n}", "n": n, "o": {"x": n, "y": 1}} for n in range(3)])
+    for n in (2, 3):
+        assert _request(conn, "PUT", f"/{b}/_doc/{n}?refresh=true", {"title": f"b {n}", "extra": True})[0] == 201
+    return a, b, dest
+
+
+def test_reindex(conn, copied):
+    a, _, dest = copied
+    status, body = _reindex(conn, a, dest)
+    assert status == 200, body
+    assert body.pop("took") >= 0
+    assert body == {
+        "timed_out": False, "total": 3, "updated": 0, "created": 3, "deleted": 0,
+        "batches": 1, "version_conflicts": 0, "noops": 0,
+        "retries": {"bulk": 0, "search": 0}, "throttled_millis": 0,
+        "requests_per_second": -1.0, "throttled_until_millis": 0, "failures": []}
+    assert _documents(conn, dest) == _documents(conn, a)
+    assert _found(conn, dest, {"match": {"title": "a"}}) == "012"
+    assert _found(conn, dest, {"range": {"n": {"gte": 1}}}) == "12"
+    status, body = _reindex(conn, {"index": a, "size": 1}, dest)
+    assert (status, body["created"], body["updated"], body["batches"]) == (200, 0, 3, 3), body
+
+
+def test_reindex_several_indices(conn, copied):
+    a, b, dest = copied
+    status, body = _reindex(conn, [a, b], dest)
+    assert (status, body["total"], body["created"], body["updated"]) == (200, 5, 4, 1), body
+    assert _documents(conn, dest)["2"] == {"title": "b 2", "extra": True}
+    assert _found(conn, dest, {"term": {"extra": True}}) == "23"
+
+
+def test_reindex_a_part(conn, copied):
+    a, _, dest = copied
+    source = {"index": a, "query": {"range": {"n": {"gte": 1}}}, "_source": ["title", "o.x"]}
+    status, body = _reindex(conn, source, dest, max_docs=1)
+    assert (status, body["total"], body["created"]) == (200, 1, 1), body
+    status, body = _reindex(conn, source, dest)
+    assert (status, body["total"], body["created"], body["updated"]) == (200, 2, 1, 1), body
+    assert _documents(conn, dest) == {str(n): {"title": f"a {n}", "o": {"x": n}} for n in (1, 2)}
+    assert "n" not in _request(conn, "GET", f"/{dest}/_mapping")[1][dest]["mappings"]["properties"]
+    status, body = _reindex(conn, {"index": a, "_source": {"excludes": ["title", "o"]}}, dest)
+    assert status == 200, body
+    assert _documents(conn, dest) == {str(n): {"n": n} for n in range(3)}
+
+
+def test_reindex_changes_types(conn, copied):
+    a, _, dest = copied
+    assert _request(conn, "PUT", f"/{dest}", {"mappings": {"dynamic": False, "properties": {
+        "title": {"type": "keyword", "fields": {"words": {"type": "text"}}}, "n": {"type": "keyword"},
+        "late": {"type": "date"}}}})[0] == 200
+    status, body = _reindex(conn, a, dest)
+    assert (status, body["created"]) == (200, 3), body
+    assert _found(conn, dest, {"term": {"n": "1"}}) == "1"
+    assert _found(conn, dest, {"match": {"title.words": "a"}}) == "012"
+    assert _documents(conn, dest) == _documents(conn, a)
+
+
+def test_reindex_vectors(conn, fresh_indices):
+    source, dest = fresh_indices("vec_a"), fresh_indices("vec_b")
+    mapping = {"mappings": {"properties": {"v": {"type": "dense_vector", "dims": 2}}}}
+    for name in (source, dest):
+        assert _request(conn, "PUT", f"/{name}", mapping)[0] == 200
+    _write(conn, source, [{"v": [1, n], "n": n} for n in range(3)])
+    status, body = _reindex(conn, source, dest)
+    assert (status, body["created"]) == (200, 3), body
+    status, body = _search(conn, dest, {"knn": {"field": "v", "query_vector": [1, 2], "k": 1, "num_candidates": 3},
+                                        "_source": {"exclude_vectors": False}})
+    assert [hit["_source"] for hit in body["hits"]["hits"]] == [{"v": [1, 2], "n": 2}], body
+
+
+def test_reindex_conflicts(conn, copied):
+    a, b, dest = copied
+    create = {"index": dest, "op_type": "create"}
+    assert _reindex(conn, {"index": a, "query": {"term": {"n": 2}}}, create)[1]["created"] == 1
+    status, body = _reindex(conn, a, create)
+    assert (status, body["total"], body["created"], body["version_conflicts"]) == (409, 3, 0, 1), body
+    failure, = body["failures"]
+    assert (failure["index"], failure["id"], failure["status"]) == (dest, "2", 409)
+    assert failure["cause"]["type"] == "version_conflict_engine_exception"
+    assert list(_documents(conn, dest)) == ["2"]
+    status, body = _reindex(conn, [a, b], create, conflicts="proceed")
+    assert (status, body["total"], body["created"], body["version_conflicts"]) == (200, 5, 3, 2), body
+    assert _documents(conn, dest)["2"]["title"] == "a 2"
+
+
+def test_reindex_nothing(conn, copied):
+    a, _, dest = copied
+    for source in ("drv_es_nothing*", {"index": a, "query": {"term": {"n": 77}}}):
+        status, body = _reindex(conn, source, dest)
+        assert (status, body["total"], body["created"], body["batches"]) == (200, 0, 0, 0), body
+        assert _request(conn, "GET", f"/{dest}")[0] == 404
+    status, body = _reindex(conn, "drv_es_missing", dest)
+    assert (status, body["error"]["type"]) == (404, "index_not_found_exception"), body
+
+
+def test_reindex_documents_without_fields(conn, fresh_indices):
+    source, dest = fresh_indices("bare_a"), fresh_indices("bare_b")
+    _write(conn, source, [{}, {"n": None}])
+    status, body = _reindex(conn, source, dest)
+    assert (status, body["created"]) == (200, 2), body
+    assert _documents(conn, dest) == {"0": {}, "1": {"n": None}}
+
+
+def test_reindex_reports_the_document(conn, copied):
+    a, _, dest = copied
+    assert _request(conn, "PUT", f"/{dest}", {"mappings": {"properties": {"title": {"type": "long"}}}})[0] == 200
+    status, body = _reindex(conn, a, dest)
+    assert (status, body["total"], body["created"]) == (400, 3, 0), body
+    failure, = body["failures"]
+    assert (failure["index"], failure["cause"]["type"]) == (dest, "document_parsing_exception"), failure
+    assert _request(conn, "PUT", f"/{dest}/_mapping", {"dynamic": "strict"})[0] == 200
+    status, body = _reindex(conn, {"index": a, "_source": ["n"]}, dest)
+    assert status == 400, body
+    assert body["failures"][0]["cause"]["type"] == "strict_dynamic_mapping_exception", body
+    assert _documents(conn, dest) == {}
+
+
+def test_reindex_aliases(conn, copied):
+    a, b, dest = copied
+    _write(conn, dest, [])
+    assert _request(conn, "PUT", f"/{dest}")[0] == 200
+    assert _aliases(conn, {"add": {"index": a, "alias": "drv_re_part", "filter": {"term": {"n": 1}}}},
+                    {"add": {"index": dest, "alias": "drv_re_dest"}},
+                    {"add": {"indices": [a, b], "alias": "drv_re_both"}})[0] == 200
+    status, body = _reindex(conn, "drv_re_part", "drv_re_dest", "?refresh=true&require_alias=true")
+    assert (status, body["created"]) == (200, 1), body
+    assert list(_documents(conn, dest)) == ["1"]
+    status, body = _reindex(conn, a, dest, "?require_alias=true")
+    assert status == 404 and "[require_alias]" in body["error"]["reason"], body
+    status, body = _reindex(conn, dest, "drv_re_both")
+    assert status == 400 and "no write index" in body["error"]["reason"], body
+    # Into its own source.
+    for source, target in ((a, a), ("drv_es_dynamic_copy_*", a), ("drv_re_part", a), (dest, "drv_re_dest"),
+                           ([b, "drv_re_both"], a)):
+        status, body = _reindex(conn, source, target)
+        assert status == 400, (source, target, body)
+        assert "reindex cannot write into an index its reading from" in body["error"]["reason"], body
+    assert len(_documents(conn, a)) == 3
+
+
+@pytest.mark.parametrize("change, qs, reason", [
+    ({"source": {}}, "", "1: use _all if you really want"),
+    ({"source": {"index": []}}, "", "1: use _all if you really want"),
+    ({"dest": {}}, "", "1: index must be specified;"),
+    ({"source": {}, "dest": {}}, "", "2: index must be specified;"),
+    ({"script": {"source": "ctx.op = 'noop'"}}, "", "[script]"),
+    ({"foo": 1}, "", "[reindex] unknown field [foo]"),
+    ({"size": 1}, "", "[reindex] unknown field [size]"),
+    ({"conflicts": "bad"}, "", "but was [bad]"),
+    ({"max_docs": 0}, "", "[max_docs] should be"),
+    ({"max_docs": 3}, "?max_docs=2", "two different values [2] and [3]"),
+    ({"source": {"index": "x", "remote": {"host": "http://x:9200"}}}, "", "[remote]"),
+    ({"source": {"index": "x", "slice": {"id": 0, "max": 2}}}, "", "[slice]"),
+    ({"source": {"index": "x", "sort": ["n"]}}, "", "[sort]"),
+    ({"source": {"index": "x", "foo": 1}}, "", "in [foo]"),
+    ({"source": {"index": "x", "size": 0}}, "", "[size] cannot be [0]"),
+    ({"source": {"index": "x", "_source": False}}, "", "_source:false is not supported"),
+    ({"dest": {"index": "x", "pipeline": "p"}}, "", "[pipeline]"),
+    ({"dest": {"index": "x", "op_type": "bad"}}, "", "found: [bad]"),
+    ({"dest": {"index": "x", "version_type": "external"}}, "", "[version_type]"),
+    ({"dest": {"index": "x", "routing": "=x"}}, "", "[routing]"),
+    ({"dest": {"index": "x", "routing": "x"}}, "", "routing must be unset"),
+    ({"dest": {"index": "x", "foo": 1}}, "", "[dest] unknown field [foo]"),
+    ({}, "?slices=2", "[slices]"),
+    ({}, "?wait_for_completion=false", "[wait_for_completion]"),
+    ({}, "?conflicts=proceed", "[conflicts]"),
+    ({}, "?refresh=wait_for", "[wait_for]"),
+])
+def test_reindex_refuses(conn, copied, change, qs, reason):
+    a, _, dest = copied
+    status, body = _request(conn, "POST", f"/_reindex{qs}", {"source": {"index": a}, "dest": {"index": dest}, **change})
+    assert status == 400, body
+    assert reason in body["error"]["reason"]
+    assert _request(conn, "GET", f"/{dest}")[0] == 404
+
+
+def test_reindex_without_a_body(conn):
+    status, body = _request(conn, "POST", "/_reindex")
+    assert (status, body["error"]["reason"]) == (400, "request body is required")
+
+
+def test_reindex_quotes_names(conn, copied):
+    a, _, dest = copied
+    for name in ("""x"y""", "x'y", "x') --"):
+        status, body = _reindex(conn, name, dest)
+        assert status == 404, body
+        status, body = _reindex(conn, a, name)
+        assert status in (200, 400), body
+        if status == 200:
+            assert _request(conn, "DELETE", "/" + quote(name, safe=""))[0] == 200
+    name = """o'"x"""
+    _write(conn, a, [{name: "v'\"x"}], status=200)
+    status, body = _reindex(conn, {"index": a, "_source": [name], "query": {"match": {name: "v'"}}}, dest)
+    assert status == 200, body
+
+
+def test_reindex_privileges(conn, copied):
+    a, _, dest = copied
+    body = {"source": {"index": a}, "dest": {"index": dest}}
+    assert _request(conn, "PUT", f"/{dest}", {"mappings": {"properties": {"title": {"type": "long"}}}})[0] == 200
+    with _role("drv_es_reindex") as (pg, request):
+        assert request("POST", "/_reindex", body)[0] in (403, 404)
+        pg.execute(f'GRANT SELECT ON es."{a}" TO drv_es_reindex')
+        # Nothing of the destination's mapping shows.
+        status, answer = request("POST", "/_reindex", body)
+        assert status == 403 and "failures" not in answer, answer
+        pg.execute(f'REVOKE SELECT ON es."{a}" FROM drv_es_reindex')
+        pg.execute(f'GRANT INSERT, UPDATE, SELECT ON es."{dest}" TO drv_es_reindex')
+        status, answer = request("POST", "/_reindex", body)
+        assert status in (403, 404) and "failures" not in answer, answer
+        pg.execute(f'GRANT SELECT ON es."{a}" TO drv_es_reindex')
+        only = {**body, "source": {"index": a, "query": {"term": {"n": 77}}}}
+        status, answer = request("POST", "/_reindex", only)
+        assert (status, answer["total"]) == (200, 0), answer
+        status, answer = request("POST", "/_reindex", {**body, "dest": {"index": "drv_es_denied"}})
+        assert status == 403, answer
+        # An index that the role can't see isn't taken for a missing one.
+        pg.execute(f'REVOKE ALL ON es."{dest}" FROM drv_es_reindex')
+        pg.execute("GRANT CREATE ON SCHEMA es TO drv_es_reindex")
+        status, answer = request("POST", "/_reindex", body)
+        assert (status, answer["error"]["type"]) == (400, "resource_already_exists_exception"), answer
+
+
+def test_reindex_beside_writes(conn, copied):
+    a, _, dest = copied
+    assert _request(conn, "PUT", f"/{dest}")[0] == 200
+
+    def connect():
+        return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+
+    def write(worker):
+        own = connect()
+        for n in range(30):
+            status, body = _request(own, "PUT", f"/{dest}/_doc/{n % 3}", {f"w{worker}": n})
+            assert status in (200, 201), body
+
+    def copy(_):
+        own = connect()
+        for _ in range(8):
+            status, body = _reindex(own, a, dest, "")
+            assert (status, body["total"]) == (200, 3), body
+
+    with ThreadPoolExecutor(4) as pool:
+        for run in [pool.submit(write, n) for n in range(2)] + [pool.submit(copy, n) for n in range(2)]:
+            run.result()
+
+
+@pytest.mark.parametrize("path, body", [
+    ("/{0}/_update_by_query", {}),
+    ("/_reindex", {"source": {"index": "{0}"}, "dest": {"index": "{1}"}}),
+    ("/{0}/_delete_by_query", {"query": {"match_all": {}}}),
+])
+def test_by_query_defaults(conn, copied, path, body):
+    a, _, dest = copied
+    path = path.format(a)
+    body = json.loads(json.dumps(body).replace("{0}", a).replace("{1}", dest))
+    for qs, reason in (("slices=2", "[slices]"), ("slices=0", "[slices]"), ("requests_per_second=500", "[requests_per_second]"),
+                       ("requests_per_second=x", "[requests_per_second]"), ("wait_for_completion=false", "[wait_for_completion]")):
+        status, answer = _request(conn, "POST", f"{path}?{qs}", body)
+        assert status == 400 and reason in answer["error"]["reason"], (qs, answer)
+    for qs in ("slices=1", "slices=auto&requests_per_second=-1&wait_for_completion=true"):
+        status, answer = _request(conn, "POST", f"{path}?{qs}", body)
+        assert status == 200, (qs, answer)
+
+
+def test_by_query_gives_up_beside_a_steady_writer(fresh_indices):
+    names = [fresh_indices(name) for name in ("steady_a", "steady_b", "steady_c", "steady_d")]
+    source, updated, copied, deleted = names
+    count = 100_000
+
+    def connect():
+        return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+
+    def request(method, path, body=None):
+        return _request(connect(), method, path, body)
+
+    for name in names:
+        assert request("PUT", f"/{name}", {"mappings": {"properties": {
+            "k": {"type": "keyword"}, "t": {"type": "text"}, "n": {"type": "long"}}}})[0] == 200
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        text = "repeat('fox ' || i || ' ', 20)"
+        for name in names:
+            pg.execute(f"""INSERT INTO es."{name}" (_id, k, t, n, _source) SELECT i::text, 'k' || i, {text}, i,
+                '{{"k":"k' || i || '","t":"' || {text} || '","n":' || i || '}}' FROM range({count}) r(i)""")
+    stop = threading.Event()
+
+    def write(name):
+        own, n = connect(), 0
+        while not stop.is_set():
+            n += 1
+            status, body = _request(own, "PUT", f"/{name}/_doc/1", {"k": "k1", "t": "fox", "n": n})
+            assert status in (200, 201), body
+
+    with ThreadPoolExecutor(8) as pool:
+        writers = [pool.submit(write, name) for name in (updated, copied, deleted)]
+        try:
+            start = time.monotonic()
+            large = [pool.submit(request, "POST", path, body) for path, body in (
+                (f"/{updated}/_update_by_query?conflicts=proceed", None),
+                ("/_reindex", {"source": {"index": source}, "dest": {"index": copied}}),
+                (f"/{deleted}/_delete_by_query", {"query": {"match": {"t": "fox"}}}))]
+            status, body = request("POST", f"/{updated}/_update_by_query", {"query": {"term": {"k": "k1"}}})
+            assert (status, body["updated"]) == (200, 1), body
+            answers = [run.result() for run in large]
+            assert time.monotonic() - start < 60
+        finally:
+            stop.set()
+        for writer in writers:
+            writer.result()
+    for status, body in answers[:2]:
+        assert (status, body["error"]["type"]) == (409, "version_conflict_engine_exception"), body
+    # A delete can be faster than the writer.
+    assert answers[2][0] in (200, 409), answers[2]
+    left = count if answers[2][0] == 409 else 1
+    for name, documents in ((updated, count), (copied, count), (deleted, left)):
+        assert request("POST", f"/{name}/_refresh")[0] == 200
+        found = request("GET", f"/{name}/_count")[1]["count"]
+        assert found == documents or (name == deleted and found == 0), name
+
+
+def test_document_functions_are_not_for_sql():
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        for call in ("sdb_es_document('1', '{}')", "sdb_es_new_fields('{}')", "sdb_es_filter_source('{}')"):
+            with pytest.raises(psycopg.errors.FeatureNotSupported):
+                pg.execute(f"SELECT {call}")
+
+
 # --- clauses, pages and deletes over subfields, aliases and several indices ---
 
 

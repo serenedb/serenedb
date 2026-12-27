@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+#include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 #include <initializer_list>
@@ -115,22 +117,35 @@ class IndexReader {
   QueryTask Run(std::string_view sql, std::string_view index,
                 bool writes = false);
   QueryTask Run(const DocumentsRead& read);
+  // Executes until there is no conflict with another transaction. The result
+  // can be another error, which Accept() writes.
+  QueryTask Retry(absl::FunctionRef<QueryTask()> execute,
+                  std::string_view index);
+  // Resolves null like Run().
+  std::unique_ptr<duckdb::QueryResult> Accept(
+    std::unique_ptr<duckdb::QueryResult> result, std::string_view index,
+    bool can_restart = true);
+  // For statements that can take long: one that lost to other transactions
+  // three times runs again only for a while from now, then it is a conflict.
+  void LimitReruns() {
+    _reruns_until = absl::Now() + connector::kEsConflictWait;
+  }
   bool TakeRestart();
+  // For conflicts, over the whole request.
+  absl::Duration& WaitLeft() { return _wait_left; }
   // For a document that isn't found: whether the request starts over because
   // its name stands for another index by now.
   bool RestartsIfReplaced(duckdb::idx_t oid);
   connector::EsClock& Clock() { return _clock; }
 
  private:
-  template<typename Execute>
-  QueryTask Retry(Execute execute, std::string_view index);
-
   RequestContext& _ctx;
   HttpResponseWriter& _writer;
   std::string_view _name;
   connector::EsClock _clock;
   int _left = 8;
   absl::Duration _wait_left = connector::kEsConflictWait;
+  absl::Time _reruns_until = absl::InfiniteFuture();
   bool _restarts = false;
 };
 

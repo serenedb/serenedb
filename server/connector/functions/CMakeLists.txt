@@ -8,6 +8,7 @@ target_sources(
         es_actions.cpp
         es_alias.cpp
         es_bulk.cpp
+        es_copy.cpp
         es_doc.cpp
         es_index.cpp
         es_analyzer.cpp

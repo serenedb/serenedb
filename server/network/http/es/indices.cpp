@@ -531,33 +531,49 @@ QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
   co_return co_await ctx.RunPrepared(*prepared.statement, std::move(values));
 }
 
-template<typename Execute>
-QueryTask IndexReader::Retry(Execute execute, std::string_view index) {
+QueryTask IndexReader::Retry(absl::FunctionRef<QueryTask()> execute,
+                             std::string_view index) {
   auto result = co_await execute();
   for (int attempt = 1;
-       RetriesConflict(_ctx, *result, attempt, index, _wait_left); ++attempt) {
+       (attempt < 3 || absl::Now() < _reruns_until) &&
+       RetriesConflict(_ctx, *result, attempt, index, _wait_left);
+       ++attempt) {
     result = co_await execute();
   }
+  co_return result;
+}
+
+std::unique_ptr<duckdb::QueryResult> IndexReader::Accept(
+  std::unique_ptr<duckdb::QueryResult> result, std::string_view index,
+  bool can_restart) {
   if (!result->HasError()) {
-    co_return result;
+    return result;
   }
-  if ((index.empty() || index != _name) && _left != 0 &&
-      connector::ResultErrcode(*result) == ERRCODE_UNDEFINED_TABLE) {
+  const auto code = connector::ResultErrcode(*result);
+  if (can_restart && (index.empty() || index != _name) && _left != 0 &&
+      code == ERRCODE_UNDEFINED_TABLE) {
     _restarts = true;
+  } else if (code == ERRCODE_T_R_SERIALIZATION_FAILURE &&
+             _reruns_until != absl::InfiniteFuture()) {
+    WriteError(_writer, HttpStatus::Conflict,
+               "version_conflict_engine_exception",
+               "version conflict, other requests keep changing the documents");
   } else {
     WriteSqlError(_writer, result->GetErrorObject(), index);
   }
-  co_return nullptr;
+  return nullptr;
 }
 
 QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
                            bool writes) {
-  co_return co_await Retry([&] { return _ctx.RunQuery(sql, writes); }, index);
+  co_return Accept(
+    co_await Retry([&] { return _ctx.RunQuery(sql, writes); }, index), index);
 }
 
 QueryTask IndexReader::Run(const DocumentsRead& read) {
-  co_return co_await Retry([&] { return ReadDocuments(_ctx, read); },
-                           read.index);
+  co_return Accept(
+    co_await Retry([&] { return ReadDocuments(_ctx, read); }, read.index),
+    read.index);
 }
 
 bool IndexReader::TakeRestart() {

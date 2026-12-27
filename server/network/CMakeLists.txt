@@ -17,6 +17,7 @@ target_sources(
         http/result_texts.cpp
         http/es/aggregations.cpp
         http/es/aliases.cpp
+        http/es/by_query.cpp
         http/es/common.cpp
         http/es/condition.cpp
         http/es/dsl.cpp
@@ -28,6 +29,7 @@ target_sources(
         http/es/histogram.cpp
         http/es/indices.cpp
         http/es/parameters.cpp
+        http/es/reindex.cpp
         http/es/settings.cpp
         http/es/source_filter.cpp
         http/mcp/handlers.cpp

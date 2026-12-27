@@ -130,6 +130,7 @@ void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
                                             {duckdb::LogicalType::VARCHAR},
                                             duckdb::LogicalType::DOUBLE,
                                             FailFunction});
+  RegisterEsCopy(loader);
 }
 
 }  // namespace sdb::connector

@@ -345,12 +345,12 @@ struct MgetDoc {
 bool ParseMgetBody(std::string_view body, std::string_view index,
                    std::vector<MgetDoc>& out, HttpResponseWriter& writer);
 
-// Parses a _delete_by_query body: a query, which is required, max_docs and
-// conflicts.
-bool ParseDeleteBody(std::string_view body, std::span<const HttpParam> query,
-                     const FieldTypes& fields, SearchRequest& out,
-                     std::optional<int64_t>& max_docs,
-                     HttpResponseWriter& writer);
+// Parses the body of a _delete_by_query or _update_by_query: a query, max_docs
+// and conflicts.
+bool ParseByQueryBody(std::string_view body, std::span<const HttpParam> query,
+                      bool query_required, const FieldTypes& fields,
+                      SearchRequest& out, std::optional<int64_t>& max_docs,
+                      HttpResponseWriter& writer);
 
 // Empty = valid, else why not.
 std::string ConflictsError(std::string_view conflicts);

@@ -19,6 +19,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/helper.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -46,6 +47,7 @@ VariantColumnWriter::AnalyzeSchemaInit() {
 static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
                                   UnifiedVariantVectorData& variant, idx_t row,
                                   uint32_t values_index) {
+  StackDepth::Check();
   state.total_count++;
   if (!variant.RowIsValid(row)) {
     state.type_map[static_cast<uint8_t>(VariantLogicalType::VARIANT_NULL)]++;
@@ -157,6 +159,7 @@ static void CheckPrimitive(const VariantAnalyzeData& state,
 
 static bool ConstructShreddedType(const VariantAnalyzeData& state,
                                   LogicalType& out) {
+  StackDepth::Check();
   ShredAnalysisState result;
 
   if (state.type_map[0] == state.total_count) {

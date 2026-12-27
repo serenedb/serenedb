@@ -10,6 +10,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <magic_enum/magic_enum.hpp>
+#include <string>
+#include <variant>
+#include <vector>
 
 #include "iresearch/common/radix.hpp"
 #include "iresearch/common/types/bit.hpp"
@@ -129,8 +132,14 @@ void VariantEncodeString(SINK& sink, const string_t& str, bool is_varchar) {
   sink.Write(STRING_DELIMITER);
 }
 
+struct OpenValue {
+  std::variant<VariantArrayIterator, VariantObjectIterator> children;
+  idx_t next = 0;
+};
+
 template<typename SINK>
-void EncodeVariantValue(const VariantNode& it, SINK& sink) {
+bool EncodeVariantNode(const VariantNode& it, SINK& sink,
+                       std::vector<OpenValue>& open) {
   const auto type_id = it.GetTypeId();
   const auto comparison_type = GetVariantComparisonType(type_id);
   // write the type rank - this guarantees values are ordered by type first
@@ -202,28 +211,55 @@ void EncodeVariantValue(const VariantNode& it, SINK& sink) {
       sink.Write(STRING_DELIMITER);
       break;
     }
-    case VariantComparisonType::ARRAY: {
-      for (auto child : it.GetArrayChildren()) {
-        EncodeVariantValue(child, sink);
-      }
-      sink.Write(LIST_DELIMITER);
-      break;
-    }
-    case VariantComparisonType::OBJECT: {
+    case VariantComparisonType::ARRAY:
+      open.push_back({.children = it.GetArrayChildren()});
+      return true;
+    case VariantComparisonType::OBJECT:
       // process the children in string-sorted key order so that objects that
       // only differ in key order compare equal
-      for (auto& entry :
-           it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)) {
-        VariantEncodeString(sink, entry.key, true);
-        EncodeVariantValue(entry.value, sink);
-      }
-      sink.Write(LIST_DELIMITER);
-      break;
-    }
+      open.push_back({.children = it.GetObjectChildren(
+                        VariantIterationOrder::LEXICOGRAPHIC)});
+      return true;
     default:
       throw NotImplementedException(
         "Variant type %s is not supported in variant_comparator",
         magic_enum::enum_name(type_id));
+  }
+  return false;
+}
+
+template<typename SINK>
+bool EncodeChildren(SINK& sink, std::vector<OpenValue>& open) {
+  auto& [children, next] = open.back();
+  if (const auto* elements = std::get_if<VariantArrayIterator>(&children)) {
+    while (next != elements->size()) {
+      if (EncodeVariantNode((*elements)[next++], sink, open)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const auto& entries =
+    std::get<VariantObjectIterator>(children).OrderedEntries();
+  while (next != entries.size()) {
+    const auto& entry = entries[next++];
+    VariantEncodeString(sink, entry.key, true);
+    if (EncodeVariantNode(entry.value, sink, open)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<typename SINK>
+void EncodeVariantValue(const VariantNode& root, SINK& sink,
+                        std::vector<OpenValue>& open) {
+  EncodeVariantNode(root, sink, open);
+  while (!open.empty()) {
+    if (EncodeChildren(sink, open)) {
+      open.pop_back();
+      sink.Write(LIST_DELIMITER);
+    }
   }
 }
 
@@ -243,6 +279,7 @@ void CreateVariantComparator(const Vector& input, idx_t count, Vector& result) {
   //! reused growable buffer - the key is encoded once and then copied into the
   //! result vector
   std::string buffer;
+  std::vector<OpenValue> open;
   for (idx_t r = 0; r < count; r++) {
     auto root = variant[r];
     // a VARIANT is only NULL at the root via a genuine SQL NULL (never a
@@ -258,7 +295,7 @@ void CreateVariantComparator(const Vector& input, idx_t count, Vector& result) {
     // NULL/validity prefix byte is needed in the key.
     buffer.clear();
     VariantComparatorBufferSink sink(buffer);
-    EncodeVariantValue(root, sink);
+    EncodeVariantValue(root, sink, open);
     writer.WriteValue(
       string_t(buffer.data(), NumericCast<uint32_t>(buffer.size())));
   }

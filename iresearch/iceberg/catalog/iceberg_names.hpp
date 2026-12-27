@@ -28,9 +28,9 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/oid.h"
-#include "catalog/relation.h"
-#include "catalog/source.h"
+#include "catalog/oid.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

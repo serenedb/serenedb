@@ -27,15 +27,15 @@
 #include <memory>
 #include <span>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 #include "iresearch/postgres/postgres_transaction.hpp"
 
 namespace sdb::remote {
 
 std::unique_ptr<SqlCursor> ReadInTransaction(PostgresTransaction& transaction,
                                              const SqlRead& read);
-std::unique_ptr<SqlCursor> ReadApart(PostgresPool::Lease connection,
-                                     bool text, const SqlRead& read);
+std::unique_ptr<SqlCursor> ReadApart(PostgresPool::Lease connection, bool text,
+                                     const SqlRead& read);
 std::unique_ptr<catalog::RemoteRows> FetchedRows(
   duckdb::ClientContext& context, const catalog::RemoteObject& object,
   std::span<const uint32_t> columns, size_t keys, irs::pg::Result result);

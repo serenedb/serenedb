@@ -2,7 +2,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "dbgen/dbgen_gunk.hpp"
 #include "tpch_constants.hpp"
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/types/date.hpp"

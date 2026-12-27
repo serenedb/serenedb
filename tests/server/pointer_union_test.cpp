@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <memory>
 
-#include "server/utils/pointer_union.h"
+#include "server/utils/pointer_union.hpp"
 
 using sdb::PointerUnion;
 

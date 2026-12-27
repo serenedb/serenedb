@@ -25,7 +25,7 @@
 
 #include "iresearch/parser/peg/compiled_grammar.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
-#include "pg/sql_utils.h"
+#include "pg/sql_utils.hpp"
 
 namespace duckdb {
 namespace {

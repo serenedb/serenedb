@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_offsets.h"
+#include "connector/functions/ts_offsets.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -48,11 +48,11 @@
 #include <span>
 #include <vector>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
-#include "connector/highlight/highlight_types.h"
-#include "connector/highlight/memory_index.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
+#include "connector/highlight/highlight_types.hpp"
+#include "connector/highlight/memory_index.hpp"
 #include "connector/offsets_collector.hpp"
 #include "connector/offsets_writer.hpp"
 #include "connector/search_filter_builder.hpp"

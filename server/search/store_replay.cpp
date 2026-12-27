@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_replay.h"
+#include "search/store_replay.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,7 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "search/store.h"
+#include "search/store.hpp"
 
 namespace sdb::search {
 namespace {

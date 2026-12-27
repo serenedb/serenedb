@@ -25,8 +25,8 @@
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
-#include "catalog/secret.h"
-#include "catalog/source.h"
+#include "catalog/secret.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/cloud/refresh.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -109,8 +109,8 @@ KeyValueSecretReader::KeyValueSecretReader(FileOpener& opener_p,
                                            std::span<const char* const> types)
   : opener{opener_p} {
   auto* context = opener.TryGetClientContext().get_mutable();
-  const auto whose = context ? context->SecretsFor(path)
-                             : sdb::catalog::SecretsOf::InstanceOnly;
+  const auto whose =
+    context ? context->SecretsFor(path) : sdb::catalog::SecretsOf::InstanceOnly;
   for (const auto* type : types) {
     if (context) {
       auto found = sdb::catalog::FindRemoteKeys(*context, type, path);
@@ -149,10 +149,10 @@ bool KeyValueSecretReader::Renew() {
     return false;
   }
   auto* context = opener.TryGetClientContext().get_mutable();
-  auto renewed =
-    object ? object->RunningAs<sdb::catalog::SecretValues>().Renew(
-               context, *object, *secret)
-           : sdb::catalog::RenewRemoteKeys(*context, server, *secret);
+  auto renewed = object
+                   ? object->RunningAs<sdb::catalog::SecretValues>().Renew(
+                       context, *object, *secret)
+                   : sdb::catalog::RenewRemoteKeys(*context, server, *secret);
   if (!renewed || renewed == secret) {
     return false;
   }

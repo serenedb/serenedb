@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/views/system_views.h"
+#include "pg/catalog/views/system_views.hpp"
 
 namespace sdb::pg {
 

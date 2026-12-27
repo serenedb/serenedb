@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/metrics.h"
+#include "connector/functions/metrics.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>

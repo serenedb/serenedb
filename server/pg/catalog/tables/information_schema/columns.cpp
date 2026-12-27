@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/utils/columns.h"
+#include "pg/catalog/utils/columns.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -28,15 +28,15 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/names.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/functions/pg_catalog/format_type.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "pg/sql_utils.h"
+#include "catalog/names.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/functions/pg_catalog/format_type.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "pg/sql_utils.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

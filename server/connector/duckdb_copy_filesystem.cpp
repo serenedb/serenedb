@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/duckdb_copy_filesystem.h"
+#include "connector/duckdb_copy_filesystem.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -31,9 +31,9 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "network/send_gate.h"
-#include "pg/connection_context.h"
-#include "server/utils/message_buffer.h"
+#include "network/send_gate.hpp"
+#include "pg/connection_context.hpp"
+#include "server/utils/message_buffer.hpp"
 
 namespace sdb::connector {
 namespace {

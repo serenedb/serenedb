@@ -1,122 +1,150 @@
-#include "iresearch/core_functions/scalar/blob_functions.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/formats/utf8_validation.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/match.h>
 
-namespace duckdb {
+#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/core_functions/scalar/blob_functions.hpp"
+#include "iresearch/formats/utf8_validation.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
+namespace duckdb {
 namespace {
 
-void EncodeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	// encode is essentially a nop cast from varchar to blob
-	// we only need to reinterpret the data using the blob type
-	result.Reinterpret(args.data[0]);
+void EncodeFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  // encode is essentially a nop cast from varchar to blob
+  // we only need to reinterpret the data using the blob type
+  result.Reinterpret(args.data[0]);
 }
 
 enum class DecodeErrorBehavior : uint8_t {
-	STRICT = 1,  // raise an error
-	REPLACE = 2, // replace invalid characters with '?'
-	IGNORE = 3   // ignore invalid characters (remove from string)
+  STRICT = 1,   // raise an error
+  REPLACE = 2,  // replace invalid characters with '?'
+  IGNORE = 3,   // ignore invalid characters (remove from string)
 };
 
-DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
-	auto size = specifier_p.GetSize();
-	auto data = specifier_p.GetData();
-	if (absl::EqualsIgnoreCase(std::string_view(data, size), "strict")) {
-		return DecodeErrorBehavior::STRICT;
-	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "replace")) {
-		return DecodeErrorBehavior::REPLACE;
-	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
-		return DecodeErrorBehavior::IGNORE;
-	} else {
-		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.AsView());
-	}
+DecodeErrorBehavior GetDecodeErrorBehavior(const string_t& specifier_p) {
+  auto size = specifier_p.GetSize();
+  auto data = specifier_p.GetData();
+  if (absl::EqualsIgnoreCase(std::string_view(data, size), "strict")) {
+    return DecodeErrorBehavior::STRICT;
+  } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "replace")) {
+    return DecodeErrorBehavior::REPLACE;
+  } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
+    return DecodeErrorBehavior::IGNORE;
+  } else {
+    throw ConversionException(
+      "decode error behavior specifier \"%s\" not recognized",
+      specifier_p.AsView());
+  }
 }
 
 struct UnaryBlobDecodeOperator {
-	template <class INPUT_TYPE, class RESULT_TYPE>
-	static RESULT_TYPE Operation(const INPUT_TYPE &input) {
-		auto input_data = input.GetData();
-		auto input_length = input.GetSize();
-		if (!irs::utf8_utils::IsValid(input_data, input_length)) {
-			throw ConversionException(
-			    "Failure in decode: could not convert blob to UTF8 string, the blob "
-			    "contained invalid UTF8 characters. \n"
-			    "Use try(decode(BLOB)) to return NULL and continue instead of returning an error. "
-			    "Specify decode(BLOB, 'replace') to replace invalid characters with '?'. "
-			    "Specify decode(BLOB, 'ignore') to remove invalid characters when encountered.");
-		}
-		return input;
-	}
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(const INPUT_TYPE& input) {
+    auto input_data = input.GetData();
+    auto input_length = input.GetSize();
+    if (!irs::utf8_utils::IsValid(input_data, input_length)) {
+      throw ConversionException(
+        "Failure in decode: could not convert blob to UTF8 string, the blob "
+        "contained invalid UTF8 characters. \n"
+        "Use try(decode(BLOB)) to return NULL and continue instead of "
+        "returning an error. "
+        "Specify decode(BLOB, 'replace') to replace invalid characters with "
+        "'?'. "
+        "Specify decode(BLOB, 'ignore') to remove invalid characters when "
+        "encountered.");
+    }
+    return input;
+  }
 };
 
-void UnaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	// decode is also a nop cast, but requires verification if the provided string is actually
-	UnaryExecutor::Execute<string_t, string_t, UnaryBlobDecodeOperator>(args.data[0], result);
-	StringVector::AddHeapReference(result, args.data[0]);
+void UnaryDecodeFunction(DataChunk& args, ExpressionState& state,
+                         Vector& result) {
+  // decode is also a nop cast, but requires verification if the provided string
+  // is actually
+  UnaryExecutor::Execute<string_t, string_t, UnaryBlobDecodeOperator>(
+    args.data[0], result);
+  StringVector::AddHeapReference(result, args.data[0]);
 }
 
-void BinaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	// decode is also a nop cast, but requires verification if the provided string is actually
-	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](const string_t &input, const string_t &error_option) {
-		    auto input_data = input.GetData();
-		    auto input_length = input.GetSize();
+void BinaryDecodeFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
+  // decode is also a nop cast, but requires verification if the provided string
+  // is actually
+  BinaryExecutor::Execute<string_t, string_t, string_t>(
+    args.data[0], args.data[1], result,
+    [&](const string_t& input, const string_t& error_option) {
+      auto input_data = input.GetData();
+      auto input_length = input.GetSize();
 
-		    if (irs::utf8_utils::IsValid(input_data, input_length)) {
-			    return input;
-		    }
-		    auto const error_behavior = GetDecodeErrorBehavior(error_option);
+      if (irs::utf8_utils::IsValid(input_data, input_length)) {
+        return input;
+      }
+      const auto error_behavior = GetDecodeErrorBehavior(error_option);
 
-		    switch (error_behavior) {
-		    case DecodeErrorBehavior::REPLACE:
-			    return RepairUtf8(Utf8Validation::REPLACE_UTF8, result, input_data, input_length);
+      switch (error_behavior) {
+        case DecodeErrorBehavior::REPLACE:
+          return RepairUtf8(Utf8Validation::REPLACE_UTF8, result, input_data,
+                            input_length);
 
-		    case DecodeErrorBehavior::IGNORE:
-			    return RepairUtf8(Utf8Validation::IGNORE_UTF8, result, input_data, input_length);
+        case DecodeErrorBehavior::IGNORE:
+          return RepairUtf8(Utf8Validation::IGNORE_UTF8, result, input_data,
+                            input_length);
 
-		    case DecodeErrorBehavior::STRICT:
-			    throw ConversionException(
-			        "Failure in decode: could not convert blob to UTF8 string, the blob "
-			        "contained invalid UTF8 characters. \n"
-			        "Use try(decode(BLOB)) to return NULL and continue instead of returning an error. "
-			        "Specify decode(BLOB, 'replace') to replace invalid characters with '?'. "
-			        "Specify decode(BLOB, 'ignore') to remove invalid characters when encountered.");
+        case DecodeErrorBehavior::STRICT:
+          throw ConversionException(
+            "Failure in decode: could not convert blob to UTF8 string, the "
+            "blob "
+            "contained invalid UTF8 characters. \n"
+            "Use try(decode(BLOB)) to return NULL and continue instead of "
+            "returning an error. "
+            "Specify decode(BLOB, 'replace') to replace invalid characters "
+            "with '?'. "
+            "Specify decode(BLOB, 'ignore') to remove invalid characters when "
+            "encountered.");
 
-		    default:
-			    throw InternalException("Unimplemented decode error behavior");
-		    }
-	    });
-	StringVector::AddHeapReference(result, args.data[0]);
+        default:
+          throw InternalException("Unimplemented decode error behavior");
+      }
+    });
+  StringVector::AddHeapReference(result, args.data[0]);
 }
 
-} // namespace
+}  // namespace
 
 ScalarFunction EncodeFun::GetFunction() {
-	ScalarFunction func({}, LogicalType::BLOB, EncodeFunction);
-	func.GetSignature().AddParameter("string", LogicalType::VARCHAR);
-	return func;
+  ScalarFunction func({}, LogicalType::BLOB, EncodeFunction);
+  func.GetSignature().AddParameter("string", LogicalType::VARCHAR);
+  return func;
 }
 
 ScalarFunctionSet DecodeFun::GetFunctions() {
-	ScalarFunctionSet decode("decode");
+  ScalarFunctionSet decode("decode");
 
-	ScalarFunction unary_function({}, LogicalType::VARCHAR, UnaryDecodeFunction);
-	unary_function.GetSignature().AddParameter("blob", LogicalType::BLOB);
+  ScalarFunction unary_function({}, LogicalType::VARCHAR, UnaryDecodeFunction);
+  unary_function.GetSignature().AddParameter("blob", LogicalType::BLOB);
 
-	ScalarFunction binary_function({}, LogicalType::VARCHAR, BinaryDecodeFunction);
-	binary_function.GetSignature()
-	    .AddParameter("blob", LogicalType::BLOB)
-	    .AddParameter("error_option", LogicalType::VARCHAR);
+  ScalarFunction binary_function({}, LogicalType::VARCHAR,
+                                 BinaryDecodeFunction);
+  binary_function.GetSignature()
+    .AddParameter("blob", LogicalType::BLOB)
+    .AddParameter("error_option", LogicalType::VARCHAR);
 
-	decode.AddFunction(unary_function);
-	decode.AddFunction(binary_function);
-	decode.SetFallible();
+  decode.AddFunction(unary_function);
+  decode.AddFunction(binary_function);
+  decode.SetFallible();
 
-	return decode;
+  return decode;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

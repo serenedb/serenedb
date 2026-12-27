@@ -20,7 +20,7 @@
 
 #include "iresearch/iceberg/common/iceberg_file_writer.hpp"
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 
 namespace duckdb {
 
@@ -39,8 +39,8 @@ IcebergFileWriter::IcebergFileWriter(ClientContext& context,
     _execution{context, _thread, nullptr} {
   CopyFunctionBindInput input{.info = info, .file_extension = info.format};
   _bind_data = _function.copy_to_bind(context, input, names, types);
-  _file = _function.copy_to_initialize_global(context, *_bind_data,
-                                              info.file_path);
+  _file =
+    _function.copy_to_initialize_global(context, *_bind_data, info.file_path);
   _thread_state = _function.copy_to_initialize_local(_execution, *_bind_data);
   _function.copy_to_get_written_statistics(context, *_bind_data, *_file,
                                            _written);

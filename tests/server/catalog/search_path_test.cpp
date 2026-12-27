@@ -24,7 +24,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
 
-#include "catalog/search_path.h"
+#include "catalog/search_path.hpp"
 
 namespace sdb::catalog {
 namespace {

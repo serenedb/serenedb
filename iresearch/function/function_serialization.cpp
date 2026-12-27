@@ -25,7 +25,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_overloads.hpp"

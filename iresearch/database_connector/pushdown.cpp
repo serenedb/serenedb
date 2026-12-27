@@ -39,8 +39,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/remote_scan.h"
-#include "catalog/source.h"
+#include "catalog/remote_scan.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 namespace {

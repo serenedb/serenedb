@@ -27,26 +27,26 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/rights.h"
-#include "catalog/role_option.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/start.h"
-#include "catalog/statement/drop.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
+#include "catalog/names.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/role_option.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/start.hpp"
+#include "catalog/statement/drop.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
 #include "iresearch/common/enums/set_scope.hpp"
 #include "iresearch/parser/statement/attach_statement.hpp"
 #include "iresearch/parser/statement/use_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "pg/catalog/oids.h"
-#include "pg/connection_context.h"
-#include "query/login_settings.h"
+#include "pg/catalog/oids.hpp"
+#include "pg/connection_context.hpp"
+#include "query/login_settings.hpp"
 
 namespace duckdb {
 
@@ -94,9 +94,8 @@ Oid TablespaceOf(Binder& binder, const Identifier& name) {
   Check(binder.View(), binder.CheckAs(), tablespace, AclMode::Create).Require();
   const auto oid = tablespace.header.oid;
   if (oid == static_cast<Oid>(sdb::pg::kPgGlobalTablespace)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("pg_global cannot be used as default tablespace"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("pg_global cannot be used as default tablespace"));
   }
   return oid == static_cast<Oid>(sdb::pg::kPgDefaultTablespace) ? 0 : oid;
 }
@@ -105,20 +104,19 @@ BoundStatement BindConnected(Binder& binder, std::string_view name,
                              NewObject created) {
   const auto oid = created.object.header.oid;
   Writes(binder, oid);
-  return BindRun(
-    binder, name,
-    [created = std::move(created), oid](ClientContext& context) {
-      Change change{context};
-      if (sdb::catalog::IsSession(oid)) {
-        LogStatement(context, kAttach, created.object.header.name);
-      }
-      const auto* server = Create(change, created);
-      const auto made = server ? server->header.oid : 0;
-      std::move(change).Apply();
-      if (made != 0) {
-        ConnectServer(context, *context.View().Find(made));
-      }
-    });
+  return BindRun(binder, name,
+                 [created = std::move(created), oid](ClientContext& context) {
+                   Change change{context};
+                   if (sdb::catalog::IsSession(oid)) {
+                     LogStatement(context, kAttach, created.object.header.name);
+                   }
+                   const auto* server = Create(change, created);
+                   const auto made = server ? server->header.oid : 0;
+                   std::move(change).Apply();
+                   if (made != 0) {
+                     ConnectServer(context, *context.View().Find(made));
+                   }
+                 });
 }
 
 void NoticeHidden(Binder& binder, NewObject& created) {
@@ -177,8 +175,7 @@ void AwaitLeft(ClientContext& context, const Object& place,
 }
 
 BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info) {
-  const bool temporary =
-    binder.context.Session().LoggedIn().database == 0;
+  const bool temporary = binder.context.Session().LoggedIn().database == 0;
   const auto* owner =
     info.owner.empty() ? nullptr : FindRole(binder, info.owner);
   Check(binder.CheckAs(), StatementRule::CreateDatabase).Require();
@@ -200,9 +197,8 @@ BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info) {
   definition->options =
     sdb::catalog::NewDatabaseOptions(binder.context, info.options);
   const Change change{binder.context, binder.GetRunScope().get()};
-  auto created =
-    NewDatabase(change, temporary, std::string{info.name.name}, owner,
-                std::move(definition));
+  auto created = NewDatabase(change, temporary, std::string{info.name.name},
+                             owner, std::move(definition));
   created.on_conflict = info.on_conflict;
   return BindCreate(binder, "CREATE_DATABASE", std::move(created));
 }
@@ -269,8 +265,7 @@ BoundStatement Binder::Bind(AttachStatement& statement) {
   auto created = [&] -> NewObject {
     if (!definition) {
       auto database = std::make_shared<DatabaseDefinition>();
-      database->options =
-        sdb::catalog::NewDatabaseOptions(context, options);
+      database->options = sdb::catalog::NewDatabaseOptions(context, options);
       return NewDatabase(change, true, std::move(name), nullptr,
                          std::move(database));
     }
@@ -331,30 +326,29 @@ BoundStatement Binder::Bind(UseStatement& statement) {
   const auto& lookup = GetLookup();
   const auto& place = lookup.Get(
     NameSet::Places,
-    Asked{.name = QualifiedName{statement.with_schema ? target.place
-                                                      : target.name}});
+    Asked{.name =
+            QualifiedName{statement.with_schema ? target.place : target.name}});
   const bool server = place.header.kind == Kind::Server;
   Check(View(), CheckAs(), place, server ? AclMode::Usage : AclMode::Connect)
     .Require();
   if (statement.with_schema && !server) {
-    lookup.Get(NameSet::Schemas,
-               Asked{.name = target, .use = AclMode::Usage});
+    lookup.Get(NameSet::Schemas, Asked{.name = target, .use = AclMode::Usage});
   }
   auto path = statement.with_schema
                 ? std::make_shared<const sdb::catalog::SearchPath>(
                     sdb::catalog::SearchPath{
                       .entries = {{.schema = std::string{target.name}}}})
                 : nullptr;
-  return BindRun(*this, "USE",
-                 [oid = place.header.oid,
-                  path = std::move(path)](ClientContext& context) {
-                   auto& session = context.Session();
-                   session.Use({
-                     .place = oid,
-                     .path = path ? path : sdb::PathAt(context, oid),
-                   });
-                   session.ReturnAfterCommit(false);
-                 });
+  return BindRun(
+    *this, "USE",
+    [oid = place.header.oid, path = std::move(path)](ClientContext& context) {
+      auto& session = context.Session();
+      session.Use({
+        .place = oid,
+        .path = path ? path : sdb::PathAt(context, oid),
+      });
+      session.ReturnAfterCommit(false);
+    });
 }
 
 }  // namespace duckdb

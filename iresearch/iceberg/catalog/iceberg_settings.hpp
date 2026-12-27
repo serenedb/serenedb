@@ -28,9 +28,9 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/source.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

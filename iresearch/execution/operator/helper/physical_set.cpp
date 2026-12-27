@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 
@@ -38,8 +38,7 @@ SourceResultType PhysicalSet::GetDataInternal(ExecutionContext& context,
   return SourceResultType::FINISHED;
 }
 
-void PhysicalSet::WarnOutsideTransaction(ClientContext& context,
-                                         SetScope scope,
+void PhysicalSet::WarnOutsideTransaction(ClientContext& context, SetScope scope,
                                          std::string_view statement) {
   if (scope == SetScope::LOCAL && !context.Session().InTransactionBlock()) {
     context.WarnUser(

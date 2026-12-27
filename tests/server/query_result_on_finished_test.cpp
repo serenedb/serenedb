@@ -37,7 +37,7 @@
 #include <string_view>
 #include <thread>
 
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 
 namespace sdb {

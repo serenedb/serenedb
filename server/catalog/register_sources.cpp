@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/register_sources.h"
+#include "catalog/register_sources.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -33,11 +33,11 @@
 #include <tuple>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
-#include "catalog/remote_scan.h"
-#include "catalog/secret.h"
-#include "pg/catalog/oids.h"
+#include "catalog/builtin.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/remote_scan.hpp"
+#include "catalog/secret.hpp"
+#include "pg/catalog/oids.hpp"
 
 namespace sdb::catalog {
 namespace {

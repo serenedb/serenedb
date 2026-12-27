@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/definition_io.h"
+#include "catalog/definition_io.hpp"
 
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/parser/parsed_expression.hpp>
@@ -30,9 +30,9 @@
 #include <type_traits>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "search/index_form.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "search/index_form.hpp"
 
 namespace duckdb {
 

@@ -477,3 +477,19 @@ SELECT geometry, name FROM copy_geo ORDER BY name
 01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F	beta
 NULL	delta
 0103000000010000000400000000000000000000000000000000000000000000000000F03F0000000000000000000000000000F03F000000000000F03F00000000000000000000000000000000	gamma
+
+# a prepared statement binds the file again at each execution, so it sees a rewritten file
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/rewritten.json'
+
+statement ok
+PREPARE read_rewritten AS SELECT * FROM read_single_json_file('${__TEST_DIR__}/rewritten.json')
+
+statement ok
+COPY (SELECT 2 AS b, 3 AS c) TO '${__TEST_DIR__}/rewritten.json'
+
+skipif duckdb
+query
+EXECUTE read_rewritten
+----
+2	3

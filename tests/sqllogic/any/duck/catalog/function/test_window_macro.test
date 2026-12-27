@@ -107,8 +107,8 @@ query
 SELECT plain_list(i ORDER BY i DESC) OVER (), my_list(i ORDER BY i ASC) OVER ()
 FROM range(2) t(i);
 ----
-[1, 0]	[1, 0]
-[1, 0]	[1, 0]
+{1,0}	{1,0}
+{1,0}	{1,0}
 
 # The enclosing parameter keeps its type even when the inner macro has the same name and parameter.
 statement ok
@@ -129,7 +129,7 @@ skipif duckdb
 query
 SELECT DISTINCT r FROM outer_scope.collect(1);
 ----
-[0, 1]
+{0,1}
 
 # Fails as window function:
 query

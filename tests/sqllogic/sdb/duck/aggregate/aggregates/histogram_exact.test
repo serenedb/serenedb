@@ -91,14 +91,17 @@ SELECT list_aggregate(map_values(histogram_exact(n, [10, 10, 20])), 'sum') FROM 
 statement error
 SELECT histogram_exact(l, b) FROM (VALUES ([1], [1])) t(l, b)
 ----
-<REGEX>:.*Cannot deduce template type 'T'.*
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
 
 
 # the argument promotes to the wider bins element type, the other values are keyed by the largest DECIMAL(11,1)
+
+
+
 query
 SELECT histogram_exact(1::INTEGER, [0.6])
 ----
-{0.6=0, 9999999999.9=1}
+{"(0.6,0)","(9999999999.9,1)"}
 
 query
 SELECT is_histogram_other_bin(NULL)

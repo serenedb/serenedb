@@ -1064,7 +1064,8 @@ static LogicalType CombineNumericTypes(const LogicalType& left,
   // in this case we need to upcast to make sure the types fit
 
   if (left.id() == LogicalTypeId::BIGINT ||
-      right.id() == LogicalTypeId::UBIGINT) {
+      right.id() == LogicalTypeId::UBIGINT ||
+      right.id() == LogicalTypeId::UHUGEINT) {
     return LogicalType::HUGEINT;
   }
   if (left.id() == LogicalTypeId::INTEGER ||

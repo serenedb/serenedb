@@ -22,6 +22,7 @@
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
+#include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 
@@ -409,6 +410,20 @@ AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
   }
 }
 
+LogicalType CommonBinType(ClientContext& context, const LogicalType& value,
+                          const LogicalType& bins) {
+  if (bins.id() != LogicalTypeId::LIST && bins.id() != LogicalTypeId::ARRAY) {
+    return value;
+  }
+  const auto& bin = ListOrArrayChildType(bins);
+  LogicalType common;
+  const bool holds_both =
+    bin.id() != LogicalTypeId::VARCHAR &&
+    LogicalType::TryGetMaxLogicalType(context, value, bin, common) &&
+    CastRules::ImplicitCast(value, common) >= 0;
+  return holds_both ? common : value;
+}
+
 template<typename HIST>
 std::unique_ptr<FunctionData> HistogramBinBindFunction(
   BindAggregateFunctionInput& input) {
@@ -420,8 +435,9 @@ std::unique_ptr<FunctionData> HistogramBinBindFunction(
     }
   }
 
-  function.ReplaceImplementation(
-    GetHistogramBinFunction<HIST>(function.GetArguments()[0]));
+  function.ReplaceImplementation(GetHistogramBinFunction<HIST>(
+    CommonBinType(input.GetClientContext(), arguments[0]->GetReturnType(),
+                  arguments[1]->GetReturnType())));
   return nullptr;
 }
 
@@ -432,8 +448,8 @@ AggregateFunction HistogramFun::BinnedHistogramFunction() {
                              nullptr, nullptr, nullptr, nullptr, nullptr,
                              HistogramBinBindFunction<HistogramRange>, nullptr);
   function.GetSignature()
-    .AddParameter("arg", LogicalType::TEMPLATE("T"))
-    .AddParameter("bins", LogicalType::LIST(LogicalType::TEMPLATE("T")));
+    .AddParameter("arg", LogicalType::ANY)
+    .AddParameter("bins", LogicalType::LIST(LogicalType::ANY));
   return function;
 }
 
@@ -442,8 +458,8 @@ AggregateFunction HistogramExactFun::GetFunction() {
                              nullptr, nullptr, nullptr, nullptr, nullptr,
                              HistogramBinBindFunction<HistogramExact>, nullptr);
   function.GetSignature()
-    .AddParameter("arg", LogicalType::TEMPLATE("T"))
-    .AddParameter("bins", LogicalType::LIST(LogicalType::TEMPLATE("T")));
+    .AddParameter("arg", LogicalType::ANY)
+    .AddParameter("bins", LogicalType::LIST(LogicalType::ANY));
   return function;
 }
 

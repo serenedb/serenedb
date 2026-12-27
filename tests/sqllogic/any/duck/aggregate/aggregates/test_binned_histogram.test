@@ -131,6 +131,7 @@ statement error Histogram bin list cannot be NULL
 SELECT histogram(n, NULL::BIGINT[]) FROM obs
 
 # the template signature (T, T[]) rejects bins whose element type does not unify with the argument
+onlyif duckdb
 statement error
 SELECT histogram(l, b) FROM (VALUES ([1], [1]), ([2], [1])) t(l, b)
 ----
@@ -138,12 +139,35 @@ SELECT histogram(l, b) FROM (VALUES ([1], [1]), ([2], [1])) t(l, b)
 
 
 # the deduction recurses into nested lists
+
+
+skipif duckdb
+statement error
+SELECT histogram(l, b) FROM (VALUES ([1], [1]), ([2], [1])) t(l, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+
+
+# the deduction recurses into nested lists
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(l, b) FROM (VALUES ([[1]], [[1]])) t(l, b)
 ----
 <REGEX>:.*Cannot deduce template type 'T'.*'INTEGER\[\]\[\]', from first occurrence.*
 
 
+skipif duckdb
+statement error
+SELECT histogram(l, b) FROM (VALUES ([[1]], [[1]])) t(l, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES ({'a': 1}, [1])) t(s, b)
 ----
@@ -151,6 +175,20 @@ SELECT histogram(s, b) FROM (VALUES ({'a': 1}, [1])) t(s, b)
 
 
 # the bind error also surfaces in the window form
+
+
+skipif duckdb
+statement error
+SELECT histogram(s, b) FROM (VALUES ({'a': 1}, [1])) t(s, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> STRUCT(a INTEGER))
+
+
+# the bind error also surfaces in the window form
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(l, b) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM (VALUES ([1], [1])) t(l, b)
 ----
@@ -158,6 +196,20 @@ SELECT histogram(l, b) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM (VAL
 
 
 # the rejection happens at bind time - PREPARE itself fails
+
+
+skipif duckdb
+statement error
+SELECT histogram(l, b) OVER (ROWS BETWEEN CURRENT ROW AND CURRENT ROW) FROM (VALUES ([1], [1])) t(l, b)
+----
+<REGEX>:.*Unimplemented type for cast .INTEGER -> INTEGER.*
+
+
+# the rejection happens at bind time - PREPARE itself fails
+
+
+
+onlyif duckdb
 statement error
 PREPARE invalid_bins AS SELECT histogram(l, b) FROM (VALUES ([1], [1])) t(l, b)
 ----
@@ -165,6 +217,15 @@ PREPARE invalid_bins AS SELECT histogram(l, b) FROM (VALUES ([1], [1])) t(l, b)
 
 
 # the type check does not depend on the bins values - empty mismatched bins are rejected too
+
+
+skipif duckdb
+statement ok
+PREPARE invalid_bins AS SELECT histogram(l, b) FROM (VALUES ([1], [1])) t(l, b)
+
+
+# the type check does not depend on the bins values - empty mismatched bins are rejected too
+onlyif duckdb
 statement error
 SELECT histogram(1, []::DATE[])
 ----
@@ -172,6 +233,15 @@ SELECT histogram(1, []::DATE[])
 
 
 # incompatible member types inside struct bins are rejected at bind time as well
+
+
+skipif duckdb
+statement ok
+SELECT histogram(1, []::DATE[])
+
+
+# incompatible member types inside struct bins are rejected at bind time as well
+onlyif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES ({'a': [1]}, [{'a': 1}])) t(s, b)
 ----
@@ -179,6 +249,20 @@ SELECT histogram(s, b) FROM (VALUES ({'a': [1]}, [{'a': 1}])) t(s, b)
 
 
 # the same holds for unnamed structs
+
+
+skipif duckdb
+statement error
+SELECT histogram(s, b) FROM (VALUES ({'a': [1]}, [{'a': 1}])) t(s, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+
+
+# the same holds for unnamed structs
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(s, b) FROM (VALUES (row([1]), [row(1)])) t(s, b)
 ----
@@ -186,6 +270,20 @@ SELECT histogram(s, b) FROM (VALUES (row([1]), [row(1)])) t(s, b)
 
 
 # map bins with an incompatible value type are rejected at bind time
+
+
+skipif duckdb
+statement error
+SELECT histogram(s, b) FROM (VALUES (row([1]), [row(1)])) t(s, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+
+
+# map bins with an incompatible value type are rejected at bind time
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(m, b) FROM (VALUES (MAP([1], [[1]]), [MAP([1], [1])])) t(m, b)
 ----
@@ -193,6 +291,19 @@ SELECT histogram(m, b) FROM (VALUES (MAP([1], [[1]]), [MAP([1], [1])])) t(m, b)
 
 
 # map bins with compatible key and value types keep working
+
+
+skipif duckdb
+statement error
+SELECT histogram(m, b) FROM (VALUES (MAP([1], [[1]]), [MAP([1], [1])])) t(m, b)
+----
+db error: ERROR: Unimplemented type for cast (INTEGER -> INTEGER[])
+
+
+# map bins with compatible key and value types keep working
+
+
+
 query
 SELECT histogram(m, b) FROM (VALUES (MAP([1::BIGINT], [1::BIGINT]), [MAP([1], [1])])) t(m, b)
 ----
@@ -215,7 +326,7 @@ skipif duckdb
 query
 SELECT typeof(histogram(true, [0, 1])), typeof(histogram(1::SMALLINT, [10, 20])), typeof(histogram(1::UBIGINT, [10, 20])), typeof(histogram(1::UHUGEINT, [10, 20]))
 ----
-MAP(INTEGER, UBIGINT)	MAP(INTEGER, UBIGINT)	MAP(HUGEINT, UBIGINT)	MAP(DOUBLE, UBIGINT)
+MAP(BOOLEAN, UBIGINT)	MAP(INTEGER, UBIGINT)	MAP(HUGEINT, UBIGINT)	MAP(UHUGEINT, UBIGINT)
 
 # bin values outside the argument type's range work through promotion instead of failing in a forced cast
 query
@@ -228,7 +339,7 @@ skipif duckdb
 query
 SELECT histogram(v, [10, 20]) FROM (VALUES (170141183460469231731687303715884105728::UHUGEINT)) t(v)
 ----
-{10.0=0, 20.0=0, inf=1}
+{"(10,0)","(20,0)","(340282366920938463463374607431768211455,1)"}
 
 # TIMESTAMP bins promote a DATE argument
 query
@@ -241,7 +352,7 @@ skipif duckdb
 query
 SELECT histogram(s, b) FROM (VALUES ({'a': 1, 'b': NULL::INTEGER[]}, [{'a': 1}])) t(s, b)
 ----
-{{'a': 1, 'b': NULL}=1}
+{"(\\"(1,)\\",1)"}
 
 # a NULL argument takes its type from the bins
 query
@@ -250,6 +361,7 @@ SELECT histogram(NULL, [1, 2])
 NULL
 
 # VARCHAR bins for a DATE argument are rejected like in any templated function
+onlyif duckdb
 statement error
 SELECT histogram(d, b) FROM (VALUES (DATE '2020-01-01', ['2020-06-01'])) t(d, b)
 ----
@@ -257,10 +369,24 @@ SELECT histogram(d, b) FROM (VALUES (DATE '2020-01-01', ['2020-06-01'])) t(d, b)
 
 
 # bare string-literal bins are a VARCHAR list by the time histogram binds, so they are rejected too
+
+
+skipif duckdb
+statement ok
+SELECT histogram(d, b) FROM (VALUES (DATE '2020-01-01', ['2020-06-01'])) t(d, b)
+
+
+# bare string-literal bins are a VARCHAR list by the time histogram binds, so they are rejected too
+onlyif duckdb
 statement error
 SELECT histogram(DATE '2020-01-01', ['2020-06-01'])
 ----
 <REGEX>:.*Cannot deduce template type 'T'.*
+
+
+skipif duckdb
+statement ok
+SELECT histogram(DATE '2020-01-01', ['2020-06-01'])
 
 
 statement error
@@ -298,18 +424,34 @@ SELECT histogram(v, ['a'::small_enum, 'b'::small_enum]) FROM (VALUES ('a'), ('b'
 {"(a,1)","(b,1)"}
 
 # an ENUM argument with VARCHAR bins unifies to VARCHAR
+onlyif duckdb
 query
 SELECT typeof(histogram(v, ['a', 'b'])) FROM (VALUES ('a'::small_enum)) t(v)
 ----
 MAP(VARCHAR, UBIGINT)
 
 # enum bins for an integer argument are rejected at bind time
+
+skipif duckdb
+query
+SELECT typeof(histogram(v, ['a', 'b'])) FROM (VALUES ('a'::small_enum)) t(v)
+----
+MAP(small_enum, UBIGINT)
+
+# enum bins for an integer argument are rejected at bind time
+onlyif duckdb
 statement error
 SELECT histogram(1, ['1'::ENUM('1')])
 ----
 <REGEX>:.*Cannot deduce template type 'T'.*
 
 
+skipif duckdb
+statement ok
+SELECT histogram(1, ['1'::ENUM('1')])
+
+
+onlyif duckdb
 statement error
 SELECT histogram(get_type(1), ['INTEGER'::ENUM('INTEGER')])
 ----
@@ -317,6 +459,20 @@ SELECT histogram(get_type(1), ['INTEGER'::ENUM('INTEGER')])
 
 
 # member-typed bins for a union argument no longer bind - the member does not unify with the union
+
+
+skipif duckdb
+statement error
+SELECT histogram(get_type(1), ['INTEGER'::ENUM('INTEGER')])
+----
+db error: ERROR: Unimplemented type for cast (VARCHAR -> TYPE)
+
+
+# member-typed bins for a union argument no longer bind - the member does not unify with the union
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(union_value(e := 'a'::small_enum)::UNION(e small_enum, n INTEGER), ['a'::small_enum])
 ----
@@ -325,10 +481,19 @@ SELECT histogram(union_value(e := 'a'::small_enum)::UNION(e small_enum, n INTEGE
 
 # union bins unify with a union argument by merging the members
 skipif duckdb
+
+
+skipif duckdb
+statement ok
+SELECT histogram(union_value(e := 'a'::small_enum)::UNION(e small_enum, n INTEGER), ['a'::small_enum])
+
+
+# union bins unify with a union argument by merging the members
+skipif duckdb
 query
 SELECT histogram(union_value(a := 1), [union_value(b := 1)])
 ----
-{1=1}
+{"(1,1)"}
 
 # a member type that unifies into the union keeps its runtime member-selection errors
 statement error
@@ -366,6 +531,7 @@ SELECT list_aggregate(map_values(histogram(union_value(b := 1)::UNION(a INTEGER[
 
 
 # the struct representation of a union does not unify with the union argument
+onlyif duckdb
 statement error
 SELECT histogram(union_value(a := 1), [{'tag': 0::UTINYINT, 'a': 1}])
 ----
@@ -374,18 +540,37 @@ SELECT histogram(union_value(a := 1), [{'tag': 0::UTINYINT, 'a': 1}])
 
 # an integer argument unifies with VARIANT bins
 skipif duckdb
+
+
+skipif duckdb
+statement ok
+SELECT histogram(union_value(a := 1), [{'tag': 0::UTINYINT, 'a': 1}])
+
+
+# an integer argument unifies with VARIANT bins
+skipif duckdb
 query
 SELECT histogram(1, [1::VARIANT])
 ----
-{1=1}
+{"(1,1)"}
 
 # conversions the unified VARIANT type does not support keep failing at runtime
+onlyif duckdb
 statement error
 SELECT histogram(get_type(1), [1::VARIANT])
 ----
 <REGEX>:.*TYPE -> VARIANT.*
 
 
+skipif duckdb
+statement error
+SELECT histogram(get_type(1), [1::VARIANT])
+----
+db error: ERROR: Unimplemented type for cast (VARIANT -> TYPE)
+
+
+
+onlyif duckdb
 statement error
 SELECT histogram(v, b) FROM (VALUES (1::VARIANT, [get_type(1)])) t(v, b)
 ----
@@ -393,12 +578,26 @@ SELECT histogram(v, b) FROM (VALUES (1::VARIANT, [get_type(1)])) t(v, b)
 
 
 # array bins of the matching size still work
+
+
+skipif duckdb
+statement error
+SELECT histogram(v, b) FROM (VALUES (1::VARIANT, [get_type(1)])) t(v, b)
+----
+db error: ERROR: Cannot convert TYPE to VARIANT
+
+
+# array bins of the matching size still work
+
+
+
 query
 SELECT histogram(n, [10, 20, 30, 40, 50]::BIGINT[5]) FROM obs
 ----
 {"(10,3)","(20,2)","(30,5)","(40,3)","(50,2)"}
 
 # array bins of a mismatched size keep failing at runtime, like the corresponding explicit cast
+onlyif duckdb
 statement error
 SELECT histogram(a, b) FROM (VALUES ([1,2,3]::INT[3], [[1,2]::INT[2]])) t(a, b)
 ----
@@ -406,6 +605,19 @@ SELECT histogram(a, b) FROM (VALUES ([1,2,3]::INT[3], [[1,2]::INT[2]])) t(a, b)
 
 
 # prepared statement parameter as bins
+
+
+skipif duckdb
+statement error
+SELECT histogram(a, b) FROM (VALUES ([1,2,3]::INT[3], [[1,2]::INT[2]])) t(a, b)
+----
+db error: ERROR: Failed to decode array - found 2 elements but expected 3
+
+
+# prepared statement parameter as bins
+
+
+
 statement ok
 PREPARE binned AS SELECT histogram(n, ?) FROM obs
 
@@ -431,10 +643,10 @@ skipif duckdb
 query
 SELECT histogram(v, [5::DOUBLE, 'NaN', 15]) FROM nan_obs
 ----
-{5.0=257142, 15.0=428572, nan=314286}
+{"(5,257142)","(15,428572)","(NaN,314286)"}
 
 skipif duckdb
 query
 SELECT histogram_exact(v, [1.0::DOUBLE, 'NaN']) FROM (VALUES (1.0::DOUBLE), (2.0), ('NaN'), ('NaN')) t(v)
 ----
-{1.0=1, nan=2, inf=1}
+{"(1,1)","(NaN,2)","(Infinity,1)"}

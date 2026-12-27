@@ -39,6 +39,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace {
@@ -253,9 +255,14 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   ClientContext& context, const std::string& function_name,
   const std::vector<LogicalType>& argument_types,
   const std::map<idx_t, Value>& constant_parameters) {
-  auto& functions = sdb::catalog::Builtins::Get()
-                      .Get<sdb::catalog::AggregateDefinition>(function_name)
-                      .functions;
+  const auto* aggregate = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::Aggregate, function_name);
+  if (!aggregate) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                    ERR_MSG("aggregate ", function_name, " does not exist"));
+  }
+  auto& functions =
+    aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
   ErrorData error;
   FunctionBinder function_binder(context);

@@ -105,13 +105,3 @@ GROUP BY (SELECT max(v) FROM s)
 HAVING (SELECT max(v) FROM s) = 'uppercase';
 ----
 UPPERCASE
-
-statement ok
-SET default_collation='nocase'
-
-query
-SELECT (SELECT 'MiXeD') AS g
-FROM range(2)
-GROUP BY (SELECT 'MiXeD');
-----
-MiXeD

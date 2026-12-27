@@ -32,6 +32,8 @@
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/rearrange.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -76,29 +78,17 @@ class MultiTermState {
   template<typename Less>
   void Sort(Less&& less) {
     if (_positions.empty()) {
-      absl::c_sort(_terms, less);
+      ordering::UnstableSort(std::span{_terms}, less);
       return;
     }
     SDB_ASSERT(_positions.size() == _terms.size());
-    ScratchVector<uint32_t> order(_terms.size());
-    absl::c_iota(order, uint32_t{0});
-    absl::c_sort(order, [&](uint32_t l, uint32_t r) {
+    ScratchVector<uint64_t> order(_terms.size());
+    absl::c_iota(order, uint64_t{0});
+    ordering::UnstableSort(std::span{order}, [&](uint64_t l, uint64_t r) {
       return less(_terms[l], _terms[r]);
     });
-    for (uint32_t start = 0; start < order.size(); ++start) {
-      const auto term = _terms[start];
-      const auto positions = _positions[start];
-      auto to = start;
-      for (auto from = order[to]; from != start; from = order[to]) {
-        _terms[to] = _terms[from];
-        _positions[to] = _positions[from];
-        order[to] = to;
-        to = from;
-      }
-      _terms[to] = term;
-      _positions[to] = positions;
-      order[to] = to;
-    }
+    ordering::RearrangeInPlace(std::span{order},
+                               Places{_terms.data(), _positions.data()});
   }
 
   const PostingPositions* PositionsAt(size_t i) const noexcept {
@@ -106,6 +96,26 @@ class MultiTermState {
   }
 
  private:
+  struct Places {
+    struct Item {
+      Entry term;
+      PostingPositions positions;
+    };
+
+    Item Get(size_t at) const { return {terms[at], positions[at]}; }
+    void Set(size_t at, const Item& item) const {
+      terms[at] = item.term;
+      positions[at] = item.positions;
+    }
+    void Prefetch(size_t at) const {
+      __builtin_prefetch(terms + at, 1);
+      __builtin_prefetch(positions + at, 1);
+    }
+
+    Entry* terms;
+    PostingPositions* positions;
+  };
+
   const TermReader* _reader = nullptr;
 
   std::vector<Entry> _terms;

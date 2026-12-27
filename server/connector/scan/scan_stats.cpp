@@ -332,7 +332,7 @@ struct RowGroupPartitions {
   std::vector<RowGroupPartition> parts;
 };
 
-bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
+bool Listed(std::span<const duckdb::idx_t> list, size_t& at,
             duckdb::idx_t partition) {
   while (at != list.size() && list[at] < partition) {
     ++at;
@@ -342,14 +342,17 @@ bool Listed(const std::vector<duckdb::idx_t>& list, size_t& at,
 
 std::shared_ptr<RowGroupPartitions> BuildRowGroupPartitions(
   const ScanBindData& bind, std::span<const irs::SegmentView> reader,
-  std::vector<duckdb::PartitionStatistics>& stats) {
+  size_t step, std::vector<duckdb::PartitionStatistics>& stats) {
   auto holder = std::make_shared<RowGroupPartitions>();
   auto& parts = holder->parts;
-  parts.reserve(RowGroupCount(bind, reader));
+  parts.reserve(RowGroupCount(bind, reader) / step + 1);
+  size_t next = 0;
   ForEachPartition(
     bind, reader,
     [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
-      parts.emplace_back(bind, reader[position.seg], begin, end, live);
+      if (next++ % step == 0) {
+        parts.emplace_back(bind, reader[position.seg], begin, end, live);
+      }
     });
   stats.reserve(parts.size());
   for (auto& part : parts) {
@@ -376,7 +379,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
   }
   const auto& reader = *bind.Read(context).version;
   if (input.row_groups) {
-    BuildRowGroupPartitions(bind, reader.Segments(), result);
+    BuildRowGroupPartitions(bind, reader.Segments(), input.step, result);
     return result;
   }
   auto& stats = result.emplace_back();
@@ -480,6 +483,10 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   if (!input.column_index.HasChildren()) {
     auto stats = ColumnStats(bind, reader, column_index);
     SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
+    if (stats &&
+        (!bind.ReadsEveryRow() || reader.Docs() != reader.LiveDocs())) {
+      stats->ResetAdditiveStatistics();
+    }
     return stats;
   }
   if (column_index >= bind.columns.ids.size()) {
@@ -528,13 +535,16 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     return nullptr;
   }
   const auto& want = input.column_index.GetScanType();
+  std::unique_ptr<duckdb::BaseStatistics> result;
   if (leaf->GetType() == want) {
-    return leaf->ToUnique();
+    result = leaf->ToUnique();
+  } else if (leaf->GetType().IsNumeric() && want.IsNumeric()) {
+    result = duckdb::CastStatistics::TryPropagate(*leaf, leaf->GetType(), want);
   }
-  if (leaf->GetType().IsNumeric() && want.IsNumeric()) {
-    return duckdb::CastStatistics::TryPropagate(*leaf, leaf->GetType(), want);
+  if (result) {
+    result->ResetAdditiveStatistics();
   }
-  return nullptr;
+  return result;
 }
 
 }  // namespace sdb::connector

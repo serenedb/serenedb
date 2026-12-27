@@ -106,6 +106,8 @@ class StatisticsPropagator {
   std::unique_ptr<NodeStatistics> PropagateStatistics(
     LogicalOrder& op, std::unique_ptr<LogicalOperator>& node_ptr);
   std::unique_ptr<NodeStatistics> PropagateStatistics(
+    LogicalTopN& op, std::unique_ptr<LogicalOperator>& node_ptr);
+  std::unique_ptr<NodeStatistics> PropagateStatistics(
     LogicalWindow& op, std::unique_ptr<LogicalOperator>& node_ptr);
 
   std::unique_ptr<NodeStatistics> PropagateChildren(
@@ -240,6 +242,7 @@ class StatisticsPropagator {
   bool filter_bindings_changed = false;
   bool inside_try = false;
   bool statistics_hidden = false;
+  bool whole_columns = false;
 };
 
 }  // namespace duckdb

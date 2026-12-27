@@ -146,7 +146,7 @@ SET GLOBAL http_proxy = '';
 statement error
 SELECT i FROM 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet' ORDER BY i LIMIT 3
 ----
-db error: ERROR: Failed to connect to 127.0.0.1 port 1: <slt:ignore> error for HTTP HEAD to 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet'
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP HEAD to 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet'
 
 
 # S3 errors should throw on

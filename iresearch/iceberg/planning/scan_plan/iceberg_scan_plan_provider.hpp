@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/planning/deletes/iceberg_delete_planner.hpp"
 #include "iresearch/iceberg/planning/iceberg_manifest_read_state.hpp"
 #include "iresearch/iceberg/planning/scan_plan/iceberg_manifest_store.hpp"
@@ -36,10 +38,10 @@ class IcebergScanPlanProvider {
   virtual void LoadManifestList() = 0;
   virtual void StartDataManifestScan(
     const std::vector<bool>& matching_manifests, idx_t filter_count) = 0;
-  virtual void ReadDeleteManifests(const std::vector<idx_t>& manifest_indexes,
+  virtual void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                                    idx_t filter_count) = 0;
   virtual std::vector<IcebergDeleteFileReference> GetDeleteFiles(
-    const std::vector<idx_t>& manifest_indexes) = 0;
+    std::span<const idx_t> manifest_indexes) = 0;
   virtual bool TryGetNextBatch(IcebergDataViewCursor& cursor) = 0;
   virtual void FinishScanTasks() = 0;
   virtual void StartPrefetch() {}
@@ -68,10 +70,10 @@ class ClientSideScanPlanProvider final : public IcebergScanPlanProvider {
   void StartDataManifestScan(const std::vector<bool>& matching_manifests,
                              idx_t filter_count) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
-  void ReadDeleteManifests(const std::vector<idx_t>& manifest_indexes,
+  void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                            idx_t filter_count) override;
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
-    const std::vector<idx_t>& manifest_indexes) override
+    std::span<const idx_t> manifest_indexes) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
   bool TryGetNextBatch(IcebergDataViewCursor& cursor) override
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(store.lock);
@@ -107,10 +109,10 @@ class ServerSideScanPlanProvider final : public IcebergScanPlanProvider {
   void LoadManifestList() override;
   void StartDataManifestScan(const std::vector<bool>& matching_manifests,
                              idx_t filter_count) override;
-  void ReadDeleteManifests(const std::vector<idx_t>& manifest_indexes,
+  void ReadDeleteManifests(std::span<const idx_t> manifest_indexes,
                            idx_t filter_count) override;
   std::vector<IcebergDeleteFileReference> GetDeleteFiles(
-    const std::vector<idx_t>& manifest_indexes) override;
+    std::span<const idx_t> manifest_indexes) override;
   bool TryGetNextBatch(IcebergDataViewCursor& cursor) override;
   void FinishScanTasks() override;
   bool DeleteFileAppliesToDataFile(

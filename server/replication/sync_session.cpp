@@ -54,9 +54,9 @@
 namespace sdb::replication {
 
 void CheckTargetColumns(const catalog::PublishedTable& table,
-                        const std::vector<std::string>& missing,
-                        const std::vector<std::string>& generated) {
-  const auto report = [&](const std::vector<std::string>& columns,
+                        std::span<const std::string> missing,
+                        std::span<const std::string> generated) {
+  const auto report = [&](std::span<const std::string> columns,
                           std::string_view what) {
     if (columns.empty()) {
       return;

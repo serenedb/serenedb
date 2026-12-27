@@ -1,0 +1,71 @@
+setup:
+  - do:
+      indices.create: {index: logs-1, body: {mappings: {properties: {n: {type: integer}, tag: {type: keyword}}}}}
+  - do:
+      indices.create: {index: logs-2, body: {mappings: {properties: {n: {type: integer}, tag: {type: keyword}}}}}
+  - do: {index: {index: logs-1, id: "1", body: {n: 1, tag: a}}}
+  - do: {index: {index: logs-2, id: "2", body: {n: 2, tag: b}}}
+  - do: {indices.refresh: {index: "logs-1,logs-2"}}
+
+"Reads through an alias":
+  - do: {indices.put_alias: {index: logs-1, name: logs}}
+  - match: {acknowledged: true}
+  - do: {search: {index: logs}}
+  - match: {hits.hits.0._index: logs-1}
+  - do: {count: {index: logs}}
+  - match: {count: 1}
+  - do: {get: {index: logs, id: "1"}}
+  - match: {_index: logs-1}
+  - do: {mget: {index: logs, body: {ids: ["1", "2"]}}}
+  - match: {docs.1.found: false}
+  - do: {indices.get_mapping: {index: logs}}
+  - is_true: logs-1.mappings
+  - do: {indices.exists: {index: logs}}
+  - is_true: ""
+
+"Writes through an alias of one index":
+  - do: {indices.put_alias: {index: logs-1, name: logs}}
+  - do: {index: {index: logs, id: "3", refresh: true, body: {n: 3}}}
+  - match: {_index: logs-1}
+  - do: {bulk: {index: logs, refresh: true, body: [{index: {_id: "4"}}, {n: 4}]}}
+  - match: {errors: false}
+  - do: {count: {index: logs-1}}
+  - match: {count: 3}
+
+"An alias of two indices reads both and refuses a write without a write index":
+  - do: {indices.put_alias: {index: "logs-*", name: logs}}
+  - do: {search: {index: logs, body: {sort: [{n: asc}]}}}
+  - match: {hits.total.value: 2}
+  - do: {catch: bad_request, index: {index: logs, id: "3", body: {n: 3}}}
+  - match: {error.type: illegal_argument_exception}
+  - do: {indices.update_aliases: {body: {actions: [{add: {index: logs-2, alias: logs, is_write_index: true}}]}}}
+  - do: {index: {index: logs, id: "3", refresh: true, body: {n: 3}}}
+  - match: {_index: logs-2}
+
+"An alias moves in one request":
+  - do: {indices.put_alias: {index: logs-1, name: current}}
+  - do:
+      indices.update_aliases:
+        body: {actions: [{remove: {index: logs-1, alias: current}}, {add: {index: logs-2, alias: current}}]}
+  - match: {acknowledged: true}
+  - do: {indices.get_alias: {}}
+  - match: {logs-1.aliases: {}}
+  - do: {search: {index: current}}
+  - match: {hits.hits.0._index: logs-2}
+  - do: {indices.delete_alias: {index: logs-2, name: current}}
+  - do: {catch: missing, search: {index: current}}
+  - do: {catch: missing, indices.get_alias: {name: current}}
+
+"A filtered alias":
+  - do: {indices.put_alias: {index: "logs-*", name: only-b, body: {filter: {term: {tag: b}}}}}
+  - do: {search: {index: only-b}}
+  - match: {hits.total.value: 1}
+  - do: {count: {index: only-b}}
+  - match: {count: 1}
+
+"Names an alias cannot have":
+  - do: {catch: missing, indices.put_alias: {index: absent, name: logs}}
+  - do: {catch: bad_request, indices.put_alias: {index: logs-1, name: logs-2}}
+  - do: {indices.put_alias: {index: logs-1, name: logs}}
+  - do: {catch: bad_request, indices.create: {index: logs}}
+  - do: {catch: bad_request, indices.delete: {index: logs}}

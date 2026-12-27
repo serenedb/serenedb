@@ -297,9 +297,9 @@ bool VectorStringToMap::SplitStringMap(const string_t& input, idx_t& child_end,
 
 // ------- STRUCT SPLIT -------
 bool VectorStringToStruct::SplitStruct(
-  const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
+  const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
   string_map_t<idx_t>& child_names, Vector& key_strings,
-  std::vector<std::reference_wrapper<ValidityMask>>& child_masks) {
+  std::span<const std::reference_wrapper<ValidityMask>> child_masks) {
   const char* buf = input.GetData();
   optional_idx named;
   idx_t next_child = 0;

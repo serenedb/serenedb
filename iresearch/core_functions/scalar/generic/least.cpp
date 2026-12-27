@@ -222,7 +222,7 @@ struct LeastGreatestCollatedState : public FunctionLocalState {
   }
 
   ExpressionExecutor executor;
-  OrderModifiers modifiers{OrderType::ASCENDING, OrderByNullType::NULLS_LAST};
+  OrderModifiers modifiers;
   const bool encode_keys;
   DataChunk input;
   DataChunk keys;
@@ -272,8 +272,9 @@ struct SortKeyLeastGreatest {
     lstate.sort_keys.Reset();
     lstate.intermediate.Reset();
     for (idx_t c_idx = 0; c_idx < args.ColumnCount(); c_idx++) {
-      CreateSortKeyHelpers::CreateSortKey(args.data[c_idx], lstate.modifiers,
-                                          lstate.sort_keys.data[c_idx]);
+      CreateSortKeyHelpers::CreateExactSortKey(args.data[c_idx], args.size(),
+                                               lstate.modifiers,
+                                               lstate.sort_keys.data[c_idx]);
     }
     return lstate.sort_keys;
   }
@@ -462,8 +463,7 @@ void LeastGreatestFunction(DataChunk& args, ExpressionState& state,
 
 template<typename LEAST_GREATER_OP, typename T>
 std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(
-  const std::vector<BaseStatistics>& child_stats,
-  const LogicalType& return_type) {
+  std::span<const BaseStatistics> child_stats, const LogicalType& return_type) {
   constexpr bool IS_LEAST = std::is_same_v<LEAST_GREATER_OP, LeastOp>;
 
   struct Bound {

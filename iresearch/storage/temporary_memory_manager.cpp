@@ -51,6 +51,17 @@ void TemporaryMemoryState::SetRemainingSizeAndUpdateReservation(
   temporary_memory_manager.UpdateState(context, *this);
 }
 
+bool TemporaryMemoryState::RaiseReservation(ClientContext& context,
+                                            const idx_t wanted) {
+  const absl::MutexLock guard(temporary_memory_manager.lock);
+  if (reservation < wanted) {
+    temporary_memory_manager.SetRemainingSize(
+      *this, std::max<idx_t>(remaining_size, wanted));
+    temporary_memory_manager.UpdateState(context, *this);
+  }
+  return reservation >= wanted;
+}
+
 void TemporaryMemoryState::SetZero() {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   temporary_memory_manager.SetRemainingSize(*this, 0);
@@ -133,6 +144,12 @@ std::unique_ptr<TemporaryMemoryState> TemporaryMemoryManager::Register(
 
   Verify();
   return result;
+}
+
+idx_t TemporaryMemoryManager::GetMemoryLimit(ClientContext& context) {
+  const absl::MutexLock guard(lock);
+  UpdateConfiguration(context);
+  return memory_limit;
 }
 
 void TemporaryMemoryManager::UpdateState(
@@ -220,8 +237,8 @@ static idx_t ComputeInitialReservation(
 }
 
 static void ComputeDerivatives(
-  const std::vector<std::reference_wrapper<const TemporaryMemoryState>>& states,
-  const std::vector<idx_t>& res, std::vector<double>& der, const idx_t n) {
+  std::span<const std::reference_wrapper<const TemporaryMemoryState>> states,
+  std::span<const idx_t> res, std::span<double> der, const idx_t n) {
   // Cost function takes "throughput" (reservation / size) of each operator as
   // its principal input
   double log_throughput_prod = 0;
@@ -266,9 +283,9 @@ namespace {
 class ReservationCandidates {
  public:
   ReservationCandidates(
-    const std::vector<std::reference_wrapper<const TemporaryMemoryState>>&
+    std::span<const std::reference_wrapper<const TemporaryMemoryState>>
       states_p,
-    std::vector<idx_t>& res_p)
+    std::span<idx_t> res_p)
     : states(states_p),
       res(res_p),
       state_group(states_p.size()),
@@ -361,8 +378,8 @@ class ReservationCandidates {
     materialization_cost += sign * Penalty(i) * (1 - throughput);
   }
 
-  const std::vector<std::reference_wrapper<const TemporaryMemoryState>>& states;
-  std::vector<idx_t>& res;
+  std::span<const std::reference_wrapper<const TemporaryMemoryState>> states;
+  std::span<idx_t> res;
   std::vector<idx_t> state_group;
   std::vector<Group> groups;
   const double count;

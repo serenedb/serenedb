@@ -743,7 +743,7 @@ index ebe8533..0a1189e 100644
 +G928	Value expressions as properties and renaming of properties			YES	
 +G929	Labels and properties: EXCEPT list			NO	
 +G940	Multi-sourced/destined edges			YES	
-+G941	Implicit removal of incomplete edges			YES	
++G941	Implicit removal of incomplete edges			NO	
 +G950	Alter property graph statement: ADD/DROP element table			YES	
 +G960	Alter element table definition: ADD/DROP LABEL			YES	
 +G970	Alter element table definition: ALTER LABEL			YES	

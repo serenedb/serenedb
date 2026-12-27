@@ -607,6 +607,7 @@ ORDER BY ALL;
 id	tagid
 1	10
 2	10
+2	99
 3	11
 
 
@@ -618,6 +619,7 @@ ORDER BY ALL;
 ----
 id	carrier	number
 1	KL	1
+1	XX	9
 2	KL	1
 3	LH	1
 
@@ -652,6 +654,7 @@ ORDER BY ALL;
 id	tagid
 1	10
 2	10
+2	99
 3	11
 
 

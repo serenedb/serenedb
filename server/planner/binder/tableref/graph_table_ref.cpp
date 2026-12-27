@@ -25,7 +25,6 @@
 #include <absl/strings/str_cat.h>
 
 #include <memory>
-#include <span>
 #include <string>
 #include <utility>
 #include <variant>
@@ -47,6 +46,7 @@
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/lambda.hpp"
+#include "server/parser/expression/operator.hpp"
 #include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -113,10 +113,7 @@ class GraphTablePlanner {
 
   void Resolve() {
     Prepare();
-    Walk([&](const std::vector<idx_t>& path) {
-      Outputs outputs(_factors.size());
-      BuildPath(path, outputs);
-    });
+    Walk([&](const std::vector<idx_t>& path) { OutputsOf(path); });
   }
 
   std::vector<Oid> TakeParts() {
@@ -140,12 +137,17 @@ class GraphTablePlanner {
   };
 
   struct ElementOutput {
-    std::string key;
+    Oid read = 0;
     Identifier name;
     std::unique_ptr<ParsedExpression> expression;
   };
 
   using Outputs = std::vector<std::vector<ElementOutput>>;
+
+  struct KeySource {
+    idx_t edge = 0;
+    const GraphEndpoint* endpoint = nullptr;
+  };
 
   struct Orientation {
     bool forward;
@@ -490,15 +492,16 @@ class GraphTablePlanner {
     return Identifier{absl::StrCat(kHiddenColumn, "graph", ++_generated)};
   }
 
-  Identifier Output(std::vector<ElementOutput>& list, std::string key,
+  Identifier Output(std::vector<ElementOutput>& list, Oid read,
                     const ParsedExpression& expression) {
     const auto found = absl::c_find_if(
-      list, [&](const ElementOutput& existing) { return existing.key == key; });
+      list,
+      [&](const ElementOutput& existing) { return existing.read == read; });
     if (found != list.end()) {
       return found->name;
     }
     auto name = Fresh();
-    list.push_back({std::move(key), name, expression.Copy()});
+    list.push_back({read, name, expression.Copy()});
     return name;
   }
 
@@ -570,6 +573,17 @@ class GraphTablePlanner {
       sdb::catalog::NameOfColumn(_tables.View().Get(element.table), column)};
   }
 
+  LogicalType ColumnType(const GraphElement& element, Oid column) const {
+    LogicalType type;
+    sdb::catalog::ForEachColumn(_tables.View().Get(element.table),
+                                [&](const auto& each) {
+                                  if (each.oid == column) {
+                                    type = each.type;
+                                  }
+                                });
+    return type;
+  }
+
   std::unique_ptr<ParsedExpression> PropertyReference(
     idx_t position, const std::vector<idx_t>& path, Outputs& outputs,
     const Identifier& variable, const Identifier& name) {
@@ -599,13 +613,20 @@ class GraphTablePlanner {
                       ERR_MSG("property \"", name, "\" for element variable \"",
                               variable, "\" not found"));
     }
+    if (property->expression->GetExpressionClass() ==
+        ExpressionClass::COLUMN_REF) {
+      const auto& column = downCast<ColumnRefExpression>(*property->expression);
+      if (column.column != 0 && column.fields == 0) {
+        return KeyReference(position, path, outputs, column.column);
+      }
+    }
     auto expression = property->expression->Copy();
     ReplaceColumns(expression, [&](Oid column) {
       return ColumnRefExpression::Resolved(ColumnName(element, column),
                                            factor.table);
     });
-    const auto output = Output(
-      outputs[position], absl::StrCat("p:", graph_property.oid), *expression);
+    const auto output =
+      Output(outputs[position], graph_property.oid, *expression);
     return std::make_unique<ColumnRefExpression>(output, factor.alias);
   }
 
@@ -627,10 +648,16 @@ class GraphTablePlanner {
   std::unique_ptr<ParsedExpression> KeyReference(idx_t position,
                                                  const std::vector<idx_t>& path,
                                                  Outputs& outputs, Oid column) {
+    if (const auto& source = _key_sources[position]; source.endpoint) {
+      const auto& references = source.endpoint->references;
+      const auto found = absl::c_find(references, column);
+      SDB_ASSERT(found != references.end());
+      return KeyReference(source.edge, path, outputs,
+                          source.endpoint->key[found - references.begin()]);
+    }
     const ColumnRefExpression key{
       ColumnName(_elements[path[position]], column)};
-    const auto output =
-      Output(outputs[position], absl::StrCat("k:", column), key);
+    const auto output = Output(outputs[position], column, key);
     return std::make_unique<ColumnRefExpression>(output,
                                                  _factors[position].alias);
   }
@@ -638,15 +665,76 @@ class GraphTablePlanner {
   std::unique_ptr<ParsedExpression> EndpointCondition(
     idx_t edge, const GraphEndpoint& endpoint, idx_t vertex,
     const std::vector<idx_t>& path, Outputs& outputs) {
+    const auto& source = _key_sources[vertex];
+    const bool promised = source.endpoint == &endpoint && source.edge == edge;
     std::vector<std::unique_ptr<ParsedExpression>> conditions;
     conditions.reserve(endpoint.key.size());
     for (size_t i = 0; i != endpoint.key.size(); ++i) {
+      auto key = KeyReference(edge, path, outputs, endpoint.key[i]);
+      if (promised) {
+        conditions.push_back(std::make_unique<OperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, std::move(key)));
+        continue;
+      }
       conditions.push_back(std::make_unique<ComparisonExpression>(
         ExpressionType::COMPARE_EQUAL,
         KeyReference(vertex, path, outputs, endpoint.references[i]),
-        KeyReference(edge, path, outputs, endpoint.key[i])));
+        std::move(key)));
     }
     return ConjunctionExpression::Conjoin(std::move(conditions));
+  }
+
+  const GraphEndpoint* EndpointOf(const std::vector<idx_t>& path, idx_t edge,
+                                  idx_t vertex) const {
+    const auto orientation = Orient(path, edge);
+    if (orientation.forward == orientation.reverse) {
+      return nullptr;
+    }
+    const auto& element = _elements[path[edge]];
+    const bool at_source = _factors[edge].source.GetIndex() == vertex;
+    return at_source == orientation.forward ? &element.source
+                                            : &element.destination;
+  }
+
+  bool HasKeyTypes(const GraphElement& edge, const GraphEndpoint& endpoint,
+                   const GraphElement& vertex) const {
+    return absl::c_equal(
+      endpoint.key, endpoint.references, [&](Oid key, Oid reference) {
+        return ColumnType(edge, key) == ColumnType(vertex, reference);
+      });
+  }
+
+  KeySource KeySourceOf(idx_t vertex, const std::vector<idx_t>& path,
+                        const std::vector<ElementOutput>& needed) const {
+    KeySource chosen;
+    for (idx_t edge = 0; edge < _factors.size(); ++edge) {
+      const auto& factor = _factors[edge];
+      if (!IsEdge(factor.kind) || (factor.source.GetIndex() != vertex &&
+                                   factor.destination.GetIndex() != vertex)) {
+        continue;
+      }
+      const auto* endpoint = EndpointOf(path, edge, vertex);
+      if (!endpoint || !HasKeyTypes(_elements[path[edge]], *endpoint,
+                                    _elements[path[vertex]])) {
+        return {};
+      }
+      if (!chosen.endpoint) {
+        chosen = {.edge = edge, .endpoint = endpoint};
+      }
+    }
+    const bool covered =
+      chosen.endpoint && absl::c_all_of(needed, [&](const auto& output) {
+        return absl::c_linear_search(chosen.endpoint->references, output.read);
+      });
+    return covered ? chosen : KeySource{};
+  }
+
+  void ChooseKeySources(const std::vector<idx_t>& path, const Outputs& needed) {
+    for (idx_t vertex = 0; vertex < _factors.size(); ++vertex) {
+      if (!IsEdge(_factors[vertex].kind)) {
+        _key_sources[vertex] = KeySourceOf(vertex, path, needed[vertex]);
+      }
+    }
   }
 
   std::unique_ptr<TableRef> ElementRef(idx_t position,
@@ -698,12 +786,28 @@ class GraphTablePlanner {
     };
   }
 
+  Outputs OutputsOf(const std::vector<idx_t>& path) {
+    _key_sources.assign(_factors.size(), {});
+    Outputs outputs(_factors.size());
+    BuildPath(path, outputs);
+    return outputs;
+  }
+
   std::unique_ptr<QueryNode> PathQuery(const std::vector<idx_t>& path) {
+    const auto generated = _generated;
+    auto needed = OutputsOf(path);
+    _generated = generated;
+    ChooseKeySources(path, needed);
     Outputs outputs(_factors.size());
     auto node = BuildPath(path, outputs);
     std::unique_ptr<TableRef> from;
     for (idx_t i = 0; i < _factors.size(); ++i) {
-      auto element = ElementRef(i, _elements[path[i]], outputs[i]);
+      const bool skipped = _key_sources[i].endpoint;
+      auto element =
+        ElementRef(i, _elements[path[i]], (skipped ? needed : outputs)[i]);
+      if (skipped) {
+        continue;
+      }
       if (!from) {
         from = std::move(element);
         continue;
@@ -873,6 +977,7 @@ class GraphTablePlanner {
   std::vector<Identifier> _variables;
   std::vector<identifier_set_t> _lambda_parameters;
   std::vector<PathFactor> _factors;
+  std::vector<KeySource> _key_sources;
   std::vector<Identifier> _names;
   std::vector<Oid> _parts;
   bool _has_subquery = false;

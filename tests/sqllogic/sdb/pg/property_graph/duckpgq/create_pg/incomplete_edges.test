@@ -22,11 +22,12 @@ EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id)
                    LABEL knows);
 
 
-query
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:Person)-[k:knows]->(b:Person) COLUMNS (a.id));
 ----
 id
 1
+2
 
 
 statement ok
@@ -152,4 +153,4 @@ query
 SELECT count(*) FROM GRAPH_TABLE (flights MATCH (p:Person)-[b:books]->(f:Flight) COLUMNS (p.id));
 ----
 count
-1
+2

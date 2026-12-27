@@ -23,6 +23,7 @@
 #include "server/function/scalar/generic/common.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/relation_statistics/extractor.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -155,14 +156,23 @@ static bool IsPushdownJoinType(JoinType join_type) {
 }
 
 static bool GetPushdownOperators(LogicalOperator& op, LogicalAggregate*& aggr,
-                                 LogicalComparisonJoin*& join) {
+                                 LogicalComparisonJoin*& join,
+                                 bool grouped = true) {
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
       op.children.size() != 1) {
     return false;
   }
   aggr = &downCast<LogicalAggregate>(op);
-  if (!aggr->grouping_functions.empty() || aggr->groups.empty() ||
+  if (!aggr->grouping_functions.empty() || (grouped && aggr->groups.empty()) ||
       aggr->expressions.empty()) {
+    return false;
+  }
+  if (aggr->groups.empty() &&
+      !absl::c_all_of(aggr->expressions, [](const auto& expression) {
+        return downCast<BoundAggregateExpression>(*expression)
+          .GetChildren()
+          .empty();
+      })) {
     return false;
   }
   auto& child = *op.children[0];
@@ -226,7 +236,19 @@ static idx_t CollectLowerSideGroups(
   return join_key_count;
 }
 
+static optional_idx FindCountSide(const LogicalAggregate& aggr,
+                                  const LogicalComparisonJoin& join) {
+  if (!aggr.groups.empty() || !join.has_estimated_cardinality) {
+    return {};
+  }
+  return join.children[0]->estimated_cardinality >=
+             join.children[1]->estimated_cardinality
+           ? 0
+           : 1;
+}
+
 static bool FindAggregateSide(const LogicalAggregate& aggr,
+                              const LogicalComparisonJoin& join,
                               PartialAggregatePushdownInfo& info) {
   optional_idx aggregate_side;
   for (auto& expr : aggr.expressions) {
@@ -250,6 +272,9 @@ static bool FindAggregateSide(const LogicalAggregate& aggr,
     } else if (aggregate_side.GetIndex() != side) {
       return false;
     }
+  }
+  if (!aggregate_side.IsValid()) {
+    aggregate_side = FindCountSide(aggr, join);
   }
   if (!aggregate_side.IsValid()) {
     return false;
@@ -347,7 +372,7 @@ static bool HasDimensionGroup(const LogicalAggregate& aggr,
       dimension_group_count++;
     }
   }
-  return dimension_group_count > 0;
+  return dimension_group_count > 0 || aggr.groups.empty();
 }
 
 static bool JoinPreservesAggregateSide(
@@ -368,7 +393,7 @@ static bool AnalyzePushdown(LogicalAggregate& aggr, LogicalComparisonJoin& join,
                             PartialAggregatePushdownInfo& info) {
   LogicalJoin::GetTableReferences(*join.children[0], info.side_bindings[0]);
   LogicalJoin::GetTableReferences(*join.children[1], info.side_bindings[1]);
-  if (!FindAggregateSide(aggr, info)) {
+  if (!FindAggregateSide(aggr, join, info)) {
     return false;
   }
   if (!JoinPreservesAggregateSide(join, info)) {
@@ -411,7 +436,8 @@ static void BuildLowerGroupMap(LogicalAggregate& aggr,
 
 static bool PassesLowerGroupHeuristic(
   const LogicalAggregate& aggr, const PartialAggregatePushdownInfo& info) {
-  return info.lower_groups.size() < aggr.groups.size() &&
+  return (aggr.groups.empty() ||
+          info.lower_groups.size() < aggr.groups.size()) &&
          info.lower_groups.size() <=
            info.join_key_count +
              PartialAggregatePushdownHeuristics::MAX_EXTRA_LOWER_GROUPS;
@@ -647,7 +673,36 @@ struct DoubleEagerHeuristics {
     2 * static_cast<idx_t>(STANDARD_VECTOR_SIZE);
   static constexpr idx_t MIN_SMALL_COLLAPSE = 2;
   static constexpr idx_t MIN_LARGE_COLLAPSE = 8;
+
+  static idx_t MinCollapse(idx_t ndv) {
+    return ndv <= MAX_SMALL_GROUP_COUNT ? MIN_SMALL_COLLAPSE
+                                        : MIN_LARGE_COLLAPSE;
+  }
 };
+
+static bool CollapsesByKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  RelationStatsExtractor extractor(context);
+  const auto stats = extractor.Extract(input);
+  if (!stats) {
+    return false;
+  }
+  std::vector<DistinctCount> counts;
+  counts.reserve(keys.size());
+  for (const auto& key : keys) {
+    const auto& count =
+      stats->GetColumnStats(downCast<BoundColumnRefExpression>(*key).Binding())
+        ->distinct_count;
+    if (count.source == DistinctCountSource::CARDINALITY) {
+      return false;
+    }
+    counts.push_back(count);
+  }
+  const auto ndv = RelationStatisticsHelper::EstimateDistinctCardinality(
+    counts, stats->cardinality);
+  return stats->cardinality / DoubleEagerHeuristics::MinCollapse(ndv) >= ndv;
+}
 
 static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
                                idx_t& effective_ndv) {
@@ -666,11 +721,8 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
   ndv = std::min<double>(std::min<double>(c1, c0), ndv);
   effective_ndv = std::max<idx_t>(static_cast<idx_t>(ndv), 1);
   const auto min_collapse =
-    effective_ndv <= DoubleEagerHeuristics::MAX_SMALL_GROUP_COUNT
-      ? DoubleEagerHeuristics::MIN_SMALL_COLLAPSE
-      : DoubleEagerHeuristics::MIN_LARGE_COLLAPSE;
-  return c0 >= static_cast<double>(min_collapse) * ndv &&
-         c1 >= static_cast<double>(min_collapse) * ndv;
+    static_cast<double>(DoubleEagerHeuristics::MinCollapse(effective_ndv));
+  return c0 >= min_collapse * ndv && c1 >= min_collapse * ndv;
 }
 
 static bool DECanRepeatAggregateState(const BoundAggregateExpression& aggr) {
@@ -915,7 +967,7 @@ bool PartialAggregatePushdown::TryDoubleEagerPushdown(
   std::unique_ptr<LogicalOperator>& op) {
   LogicalAggregate* aggr_ptr;
   LogicalComparisonJoin* join_ptr;
-  if (!GetPushdownOperators(*op, aggr_ptr, join_ptr)) {
+  if (!GetPushdownOperators(*op, aggr_ptr, join_ptr, false)) {
     return false;
   }
   auto& aggr = *aggr_ptr;
@@ -951,6 +1003,13 @@ bool PartialAggregatePushdown::TryDoubleEagerPushdown(
   DoubleEagerSide sides[2];
   if (!DEBuildLowerSides(optimizer, aggr, aggregates, side_bindings, join_keys,
                          join_key_types, sides)) {
+    return false;
+  }
+  if (aggr.groups.empty() &&
+      (!CollapsesByKeys(optimizer.context, *join.children[0],
+                        sides[0].groups) ||
+       !CollapsesByKeys(optimizer.context, *join.children[1],
+                        sides[1].groups))) {
     return false;
   }
 
@@ -1272,7 +1331,7 @@ bool PartialAggregatePushdown::TryPushdownAggregate(
   std::unique_ptr<LogicalOperator>& op) {
   LogicalAggregate* aggr;
   LogicalComparisonJoin* join;
-  if (!GetPushdownOperators(*op, aggr, join)) {
+  if (!GetPushdownOperators(*op, aggr, join, false)) {
     return false;
   }
 
@@ -1286,6 +1345,11 @@ bool PartialAggregatePushdown::TryPushdownAggregate(
   info.upper_aggregate_index = optimizer.binder.GenerateTableIndex();
   BuildLowerGroupMap(*aggr, *join, info);
   if (!PassesLowerGroupHeuristic(*aggr, info)) {
+    return false;
+  }
+  if (aggr->groups.empty() &&
+      !CollapsesByKeys(optimizer.context, *join->children[info.aggregate_side],
+                       info.lower_groups)) {
     return false;
   }
 

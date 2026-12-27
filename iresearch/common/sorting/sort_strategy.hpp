@@ -11,25 +11,50 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort.hpp"
+#include "iresearch/execution/expression_executor.hpp"
 
 namespace duckdb {
 
 class ParallelHyperLogLogLocalState;
 
+class SortPayload {
+ public:
+  SortPayload(ClientContext& client, const std::vector<LogicalType>& types,
+              const std::vector<std::unique_ptr<Expression>>& sort_exprs);
+
+  DataChunk& Compute(DataChunk& input);
+  DataChunk& Rows() { return rows; }
+
+ private:
+  ExpressionExecutor executor;
+  DataChunk computed;
+  DataChunk rows;
+};
+
 class SortStrategy {
  public:
   using Types = std::vector<LogicalType>;
   using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-  using SortedRunPtr = std::unique_ptr<SortedRun>;
 
   static std::unique_ptr<SortStrategy> Factory(
     ClientContext& context,
     const std::vector<std::unique_ptr<Expression>>& partition_bys,
     const std::vector<BoundOrderByNode>& order_bys, const Types& payload_types,
     const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats,
-    const OperatorPartitionInfo& partition_info, idx_t estimated_cardinality,
-    bool require_payload = false, bool for_window = false);
+    const OperatorPartitionInfo& partition_info, idx_t estimated_cardinality);
+  static std::unique_ptr<SortStrategy> ForWindow(
+    ClientContext& context,
+    const std::vector<std::unique_ptr<Expression>>& partition_bys,
+    const std::vector<BoundOrderByNode>& order_bys, const Types& payload_types,
+    const std::vector<std::unique_ptr<BaseStatistics>>& partitions_stats,
+    const OperatorPartitionInfo& partition_info, idx_t estimated_cardinality);
+
+  static Types KeyTypes(std::span<const BoundOrderByNode> orders);
+  static std::vector<OrderModifiers> KeyModifiers(
+    std::span<const BoundOrderByNode> orders);
 
   explicit SortStrategy(const Types& input_types);
   virtual ~SortStrategy() = default;
@@ -50,11 +75,12 @@ class SortStrategy {
     ExecutionContext& context, OperatorSinkCombineInput& input) const = 0;
   virtual SinkFinalizeType Finalize(
     ClientContext& client, OperatorSinkFinalizeInput& finalize) const = 0;
-  virtual ProgressData GetSinkProgress(
-    ClientContext& context, GlobalSinkState& gstate,
-    const ProgressData source_progress) const = 0;
   virtual void Synchronize(ClientContext& client, const GlobalSinkState& source,
                            GlobalSinkState& target) const;
+  virtual ProgressData GetSinkProgress(
+    const GlobalSinkState&, const ProgressData& source_progress) const {
+    return source_progress;
+  }
 
  public:
   //===--------------------------------------------------------------------===//
@@ -72,19 +98,20 @@ class SortStrategy {
   virtual void SortColumnData(ExecutionContext& context, hash_t hash_bin,
                               OperatorSinkFinalizeInput& finalize) const;
 
-  virtual SourceResultType MaterializeColumnData(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const = 0;
+  virtual void MaterializeColumnData(ExecutionContext& context, idx_t hash_bin,
+                                     OperatorSourceInput& source) const;
   virtual HashGroupPtr GetColumnData(idx_t hash_bin,
                                      OperatorSourceInput& source) const = 0;
   virtual std::vector<idx_t> GetPartitionBegins(
     idx_t hash_bin, OperatorSourceInput& source) const;
 
-  virtual SourceResultType MaterializeSortedRun(
-    ExecutionContext& context, idx_t hash_bin,
-    OperatorSourceInput& source) const = 0;
-  virtual SortedRunPtr GetSortedRun(ClientContext& client, idx_t hash_bin,
-                                    OperatorSourceInput& source) const = 0;
+  struct SortedGroup {
+    const Sort& sort;
+    GlobalSinkState& sink;
+    idx_t partition_keys;
+  };
+  virtual SortedGroup GetSortedGroup(idx_t hash_bin,
+                                     GlobalSinkState& gstate) const;
 
   // The chunk and row counts of the hash groups.
   struct ChunkRow {
@@ -92,7 +119,7 @@ class SortStrategy {
     idx_t count = 0;
   };
   using ChunkRows = std::vector<ChunkRow>;
-  virtual const ChunkRows& GetHashGroups(
+  virtual const ChunkRows& GetChunkRows(
     GlobalSourceState& global_state) const = 0;
 
   virtual void RegisterHyperLogLog(
@@ -106,6 +133,13 @@ class SortStrategy {
   std::vector<column_t> scan_ids;
   //! Key columns in the sorted output. Needed for prefix computations.
   std::vector<column_t> sort_ids;
+  // Key columns that must be computed
+  std::vector<std::unique_ptr<Expression>> sort_exprs;
+
+ protected:
+  void AddSortColumns(std::vector<BoundOrderByNode>& orders);
+  std::unique_ptr<Sort> CreateSort(
+    ClientContext& client, const std::vector<BoundOrderByNode>& orders) const;
 };
 
 }  // namespace duckdb

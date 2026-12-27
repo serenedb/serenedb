@@ -449,14 +449,14 @@ bool Store::AwaitClaim(absl::Duration timeout) {
 }
 
 void Store::EndClaim(Tick transaction) noexcept {
-  if (IsDropped()) {
-    return;
-  }
   absl::MutexLock lock{&_commit_mutex};
   if (_claimed.transaction != transaction) {
     return;
   }
   _claimed = {};
+  if (IsDropped()) {
+    return;
+  }
   if (auto committed = LockedLayout()->WithoutAdded()) {
     SetLayout(std::move(committed));
   }

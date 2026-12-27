@@ -254,7 +254,8 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
                                field.ignore_above, ")");
   field.term = [&] {
     if (field.indexed && field.kind == FieldKind::Boolean) {
-      return absl::StrCat("(", field.column, "::VARCHAR)");
+      return absl::StrCat(connector::kEsBooleanFunction, "(", field.column,
+                          ")");
     }
     if (field.indexed && field.kind == FieldKind::Keyword &&
         field.ignore_above.empty() && field.column != SqlIdentifier(name)) {
@@ -874,8 +875,13 @@ Clause TermsClause(const Scope& scope, const Field& field, Condition condition,
 
 // An ignored value has to miss. Without an index the column is compared as it
 // is, so that the scan can use the comparison, and the literal gets checked.
+bool ComparesColumn(const Field& field) {
+  return !field.ignore_above.empty() && !field.indexed &&
+         field.normalization.empty();
+}
+
 std::string EqualitySql(const Field& field, const std::string& literal) {
-  if (field.ignore_above.empty() || field.indexed) {
+  if (!ComparesColumn(field)) {
     return absl::StrCat(field.term, " = ", literal);
   }
   return absl::StrCat(field.column, " = ", literal, " AND sdb_es_keyword(",
@@ -1540,7 +1546,7 @@ std::string AnyValue(const Field& field, std::span<const Operand> values) {
     }
   }
   if (!exact.empty()) {
-    const bool checks = !field.ignore_above.empty() && !field.indexed;
+    const bool checks = ComparesColumn(field);
     options.push_back(absl::StrCat(
       checks ? field.column : field.term, " IN (", absl::StrJoin(exact, ", "),
       ")", checks ? absl::StrCat(" AND ", field.term, " IS NOT NULL") : ""));

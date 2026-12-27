@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/time/time.h>
+
 #include <initializer_list>
 #include <iresearch/main/query_result.hpp>
 #include <memory>
@@ -29,6 +31,7 @@
 #include <yaclib/coro/task.hpp>
 
 #include "connector/functions/es_alias.hpp"
+#include "connector/functions/es_mapping.hpp"
 #include "network/http/es/dsl.hpp"
 #include "network/http/handler.hpp"
 #include "network/http/request.hpp"
@@ -47,7 +50,8 @@ QueryTask RunSql(RequestContext& ctx, std::string_view sql,
 // Whether to run a statement again that lost to another transaction, which left
 // nothing of it.
 bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
-                     int attempt, std::string_view index);
+                     int attempt, std::string_view index,
+                     absl::Duration& wait_left);
 
 struct FoundIndex {
   std::string index;
@@ -124,6 +128,7 @@ class IndexReader {
   HttpResponseWriter& _writer;
   std::string_view _name;
   int _left = 8;
+  absl::Duration _wait_left = connector::kEsConflictWait;
   bool _restarts = false;
 };
 

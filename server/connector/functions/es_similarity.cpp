@@ -25,7 +25,6 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/strings/str_split.h>
 
 #include <array>
 #include <cmath>
@@ -39,21 +38,17 @@
 namespace sdb::connector {
 namespace {
 
-// Numbered; "<scorer>\n<similarity>".
+// Followed by the name of the similarity, with its scorer as the value.
 constexpr std::string_view kSimilaritiesTag = "es.similarities.";
 constexpr std::string_view kBoolean = "constant(1)";
-
-[[noreturn]] IRS_NO_INLINE void Refuse(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(reason));
-}
 
 float ReadFloat(search::ScorerParameters& given, std::string_view name,
                 float otherwise) {
   const auto node = given.extract(name);
   float value = otherwise;
   if (node && !absl::SimpleAtof(node.mapped(), &value)) {
-    Refuse(absl::StrCat("Failed to parse float setting [", name,
-                        "] with value [", node.mapped(), "]"));
+    RefuseEsSetting(absl::StrCat("Failed to parse float setting [", name,
+                                 "] with value [", node.mapped(), "]"));
   }
   return value;
 }
@@ -72,8 +67,8 @@ float ReadNonNegative(search::ScorerParameters& given, std::string_view name,
                       float otherwise) {
   const auto value = ReadFloat(given, name, otherwise);
   if (!std::isfinite(value) || value < 0) {
-    Refuse(absl::StrCat("illegal ", name, " value: ", Shown(value),
-                        ", must be a non-negative finite value"));
+    RefuseEsSetting(absl::StrCat("illegal ", name, " value: ", Shown(value),
+                                 ", must be a non-negative finite value"));
   }
   return value;
 }
@@ -82,14 +77,14 @@ std::string Bm25(search::ScorerParameters& given) {
   const auto k1 = ReadNonNegative(given, "k1", 1.2F);
   const auto b = ReadFloat(given, "b", 0.75F);
   if (!(b >= 0 && b <= 1)) {
-    Refuse(
+    RefuseEsSetting(
       absl::StrCat("illegal b value: ", Shown(b), ", must be between 0 and 1"));
   }
   // No analyzer puts two tokens at one position.
   if (const auto node = given.extract("discount_overlaps");
       node && node.mapped() != "true" && node.mapped() != "false") {
-    Refuse(absl::StrCat("Failed to parse value [", node.mapped(),
-                        "] as only [true] or [false] are allowed."));
+    RefuseEsSetting(absl::StrCat("Failed to parse value [", node.mapped(),
+                                 "] as only [true] or [false] are allowed."));
   }
   return absl::StrCat("bm25(", k1, ",", b, ")");
 }
@@ -99,10 +94,10 @@ std::string Dfi(search::ScorerParameters& given) {
   const std::string_view measure = node ? node.mapped() : std::string_view{};
   if (measure != "standardized" && measure != "saturated" &&
       measure != "chisquared") {
-    Refuse(absl::StrCat("Unsupported IndependenceMeasure [",
-                        node ? measure : "null",
-                        "], expected one of [standardized, saturated, "
-                        "chisquared]"));
+    RefuseEsSetting(absl::StrCat("Unsupported IndependenceMeasure [",
+                                 node ? measure : "null",
+                                 "], expected one of [standardized, saturated, "
+                                 "chisquared]"));
   }
   return absl::StrCat("dfi('",
                       measure == "chisquared" ? "chi_squared" : measure, "')");
@@ -115,7 +110,7 @@ std::string LmDirichlet(search::ScorerParameters& given) {
 std::string LmJelinekMercer(search::ScorerParameters& given) {
   const auto lambda = ReadFloat(given, "lambda", 0.1F);
   if (!(lambda > 0 && lambda <= 1)) {
-    Refuse("lambda must be in the range (0 .. 1]");
+    RefuseEsSetting("lambda must be in the range (0 .. 1]");
   }
   return absl::StrCat("lm_jm(", lambda, ")");
 }
@@ -146,24 +141,24 @@ std::string ScorerFor(std::string_view similarity,
                       search::ScorerParameters given) {
   const auto node = given.extract("type");
   if (!node) {
-    Refuse(absl::StrCat("Similarity [", similarity,
-                        "] must have an associated type"));
+    RefuseEsSetting(absl::StrCat("Similarity [", similarity,
+                                 "] must have an associated type"));
   }
   const std::string_view type = node.mapped();
   if (absl::c_linear_search(kOtherTypes, type)) {
-    Refuse(absl::StrCat("similarity [", similarity, "] of type [", type,
-                        "] is not supported yet"));
+    RefuseEsSetting(absl::StrCat("similarity [", similarity, "] of type [",
+                                 type, "] is not supported yet"));
   }
   const auto kind = absl::c_find_if(
     kKinds, [&](const Kind& kind) { return kind.type == type; });
   const auto scorer = kind != kKinds.end() ? std::optional{kind->scorer(given)}
                                            : search::ScorerCall(type, given);
   if (!scorer) {
-    Refuse(absl::StrCat("Unknown Similarity type [", type, "] for [",
-                        similarity, "]"));
+    RefuseEsSetting(absl::StrCat("Unknown Similarity type [", type, "] for [",
+                                 similarity, "]"));
   }
   if (!given.empty()) {
-    Refuse(
+    RefuseEsSetting(
       absl::StrCat("Unknown settings for similarity of type [", type, "]: [",
                    absl::StrJoin(given, ", ",
                                  [](std::string* out, const auto& parameter) {
@@ -185,7 +180,8 @@ std::map<std::string, std::string> ReadEsSimilarities(
     const auto path = std::string_view{it->first}.substr(kPrefix.size());
     const auto dot = path.find('.');
     if (dot == std::string_view::npos) {
-      Refuse(absl::StrCat("malformed setting [index.", it->first, "]"));
+      RefuseEsSetting(
+        absl::StrCat("malformed setting [index.", it->first, "]"));
     }
     given[std::string{path.substr(0, dot)}].emplace(path.substr(dot + 1),
                                                     it->second.text);
@@ -193,8 +189,8 @@ std::map<std::string, std::string> ReadEsSimilarities(
   std::map<std::string, std::string> similarities;
   for (auto& [name, parameters] : given) {
     if (name == "BM25" || name == "boolean") {
-      Refuse(absl::StrCat("illegal value for [index.similarity.", name,
-                          "] cannot redefine built-in similarity"));
+      RefuseEsSetting(absl::StrCat("illegal value for [index.similarity.", name,
+                                   "] cannot redefine built-in similarity"));
     }
     similarities.emplace(name, ScorerFor(name, std::move(parameters)));
   }
@@ -202,23 +198,18 @@ std::map<std::string, std::string> ReadEsSimilarities(
 }
 
 EsSimilarities::EsSimilarities(std::map<std::string, std::string> configured)
-  : _configured{std::make_move_iterator(configured.begin()),
-                std::make_move_iterator(configured.end())} {}
+  : _configured{std::move(configured)} {}
 
 EsSimilarities::EsSimilarities(const catalog::Tags& tags) {
-  for (const auto& [tag, value] : tags) {
-    if (tag.starts_with(kSimilaritiesTag)) {
-      const std::pair<std::string, std::string> parts =
-        absl::StrSplit(value, absl::MaxSplits('\n', 1));
-      _configured.emplace(parts.second, parts.first);
-    }
-  }
+  ForEachEsTag(tags, kSimilaritiesTag,
+               [&](std::string_view name, std::string_view scorer) {
+                 _configured.emplace(name, scorer);
+               });
 }
 
 void EsSimilarities::Store(catalog::Tags& tags) const {
   for (const auto& [name, scorer] : _configured) {
-    tags[absl::StrCat(kSimilaritiesTag, tags.size())] =
-      absl::StrCat(scorer, "\n", name);
+    tags[absl::StrCat(kSimilaritiesTag, name)] = scorer;
   }
 }
 

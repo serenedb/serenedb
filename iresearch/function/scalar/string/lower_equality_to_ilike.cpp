@@ -55,7 +55,7 @@ bool IsLowerCall(const Expression& expr) {
   }
   auto& func = downCast<BoundFunctionExpression>(expr);
   auto& name = func.Function().GetName();
-  return (name == "lower" || name == "lcase") &&
+  return (name == "lower" || name == "lcase" || name == "sdb_es_lower") &&
          func.GetChildren().size() == 1 &&
          IsPlainVarchar(func.GetChildren()[0]->GetReturnType()) &&
          IsPlainVarchar(func.GetReturnType());

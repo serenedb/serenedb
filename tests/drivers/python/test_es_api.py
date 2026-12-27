@@ -8,6 +8,7 @@ wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import datetime
 import json
@@ -1270,6 +1271,23 @@ def test_es9_disabled_object(conn, client, fresh_indices):
                  "the object [z] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_removed_settings_forget_no_field(conn, fresh_indices):
+    name = fresh_indices("settings_fields")
+    assert _request(conn, "PUT", f"/{name}", {
+        "settings": {"max_result_window": 100}, "mappings": {"properties": {
+            "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "n"}, "a": DISABLED}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_settings", {"index.max_result_window": None})[0] == 200
+    for field in "bcde":
+        assert _request(conn, "PUT", f"/{name}/_doc/{field}", {field: {"v": 1}})[0] == 201
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "f": DISABLED, "x": {"type": "alias", "path": "m"}, "y": {"type": "alias", "path": "n"}}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {
+        "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "m"},
+        "y": {"type": "alias", "path": "n"}, **dict.fromkeys("abcdef", DISABLED)}
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"a": 5})[0] == 201
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["a"] == DISABLED
+
+
 def test_es9_underscore_names(client, fresh_indices):
     name = fresh_indices("underscore")
     client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)
@@ -1658,6 +1676,29 @@ def test_es9_concurrent_bulks_add_fields(client, fresh_indices, precreated):
     for batch in range(5):
         assert client.count(index=name, query={"range": {f"b{batch}": {"gte": 0}}})["count"] == 80
     assert len(_fields(client, name)) == 14
+
+
+def test_two_writers_add_one_field(conn, client, fresh_indices):
+    """The field that a transaction adds has its type for the writes that wait for it."""
+    name = fresh_indices("two_types")
+    client.indices.create(index=name)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg, ThreadPoolExecutor(2) as pool:
+        def write(key, document):
+            other = _connect()
+            answer = _request(other, "PUT", f"/{name}/_doc/{key}", document)
+            other.close()
+            return answer
+
+        pg.execute("BEGIN")
+        pg.execute(f"""SELECT * FROM sdb_es_apply_bulk('{name}', '{{"index":{{"_id":"1"}}}}\n{{"f":1}}\n')""")
+        text = pool.submit(write, "2", {"f": "word", "g": 1})
+        number = pool.submit(write, "3", {"f": "7", "h": 1})
+        pg.execute("COMMIT")
+        status, body = text.result(timeout=60)
+        assert (status, body["error"]["type"]) == (400, "document_parsing_exception"), body
+        assert number.result(timeout=60)[0] == 201
+    assert _types(client, name) == {"f": "long", "h": "long"}
+    assert _rows(name, "_id, f") == [("1", 1), ("3", 7)]
 
 
 def test_dynamic_mapping_privileges(conn, client, fresh_indices):
@@ -3806,6 +3847,55 @@ def test_requests_during_an_open_switch(conn, generations, end):
         assert _request(conn, "GET", f"/{old}")[0] == 404
 
 
+CHANGES_INDEX = ("ALTER TABLE es.{} ADD COLUMN added bigint",)
+DROPS_INDEX = ("DROP TABLE es.{}",)
+
+
+@contextlib.contextmanager
+def _held(*statements):
+    with psycopg.connect(**conn_kwargs()) as pg:
+        for statement in statements:
+            pg.execute(statement)
+        yield pg
+
+
+@pytest.mark.parametrize("statements, end, kept", [
+    (DROPS_INDEX, "commit", False), (CHANGES_INDEX + DROPS_INDEX, "commit", False),
+    (CHANGES_INDEX, "commit", True), (CHANGES_INDEX + DROPS_INDEX, "rollback", True)])
+def test_a_wait_ends_with_the_change(conn, fresh_indices, statements, end, kept):
+    """Requests that wait for a transaction go on when it ends, also when it drops the index."""
+    name = fresh_indices("wait_ends")
+    mapping = {"properties": {"t": {"type": "text"}}}
+    for method, path, body, dropped in (
+            ("PUT", "_mapping", {"properties": {"z": {"type": "long"}}}, 404), ("PUT", "_doc/9", {"new": "x"}, 201)):
+        _request(conn, "DELETE", f"/{name}")
+        assert _request(conn, "PUT", f"/{name}", {"mappings": mapping})[0] == 200
+        with _held(*(statement.format(name) for statement in statements)) as pg, \
+                ThreadPoolExecutor(1) as pool:
+            waiting = pool.submit(lambda: _request(_connect(), method, f"/{name}/{path}", body))
+            with pytest.raises(TimeoutError):
+                waiting.result(1)
+            getattr(pg, end)()
+            status, answer = waiting.result(5)
+        assert status == ((200 if path == "_mapping" else 201) if kept else dropped), answer
+
+
+def test_waits_of_a_request_share_their_time(conn, fresh_indices):
+    names = [fresh_indices(f"wait_{x}") for x in "ab"]
+    for name in names:
+        assert _request(conn, "PUT", f"/{name}")[0] == 200
+    held = [_held(*(statement.format(name) for statement in CHANGES_INDEX)) for name in names]
+    with held[0] as first, held[1], ThreadPoolExecutor(1) as pool:
+        start = time.monotonic()
+        waiting = pool.submit(lambda: _request(
+            _connect(), "PUT", f"/{','.join(names)}/_mapping", {"properties": {"z": {"type": "long"}}}))
+        time.sleep(6)
+        first.commit()
+        status, answer = waiting.result()
+        assert (status, answer["error"]["type"]) == (429, "es_rejected_execution_exception"), answer
+        assert 9 < time.monotonic() - start < 14
+
+
 def test_first_indices_of_a_server_at_once(tmp_path):
     with _serened(tmp_path) as server:
         server.start()
@@ -4539,6 +4629,7 @@ def score_index():
     status, body = _bulk(conn, name, payload, refresh=True)
     assert status == 200 and not body["errors"], body
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -4627,6 +4718,7 @@ def rarity_index():
         "filter": {"range": {"n": {"gte": 60}}}}}]})
     assert status == 200, body
     yield name, docs
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -6591,16 +6683,46 @@ def test_normalizers(conn, fresh_indices):
     for i, value in enumerate(("Caf\u00e9", "\u00c4")):
         assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", dict.fromkeys(fields, value))[0] == 201
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        for value, term, ids in (("lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(lower(fold))", "cafe", "0"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "a", "1"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "cafe", ""),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
+        for value, term, ids in (("sdb_es_lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(sdb_es_lower(fold))", "cafe", "0"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "a", "1"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "cafe", ""),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
             found = pg.execute(f"""SELECT _id, bm25(i.tableoid) FROM es."{name}$text" i WHERE ({value} = '{term}')::score('bm25()')""")
             assert "".join(row[0] for row in found.fetchall()) == ids
     _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"low": {"type": "keyword"}}}),
              "Cannot update parameter [normalizer] from [lowercase] to [null]")
     _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"x": {"type": "keyword", "normalizer": "trims"}}}),
              "[normalizer] on field [x] is not supported yet", kind="mapper_parsing_exception")
+
+
+def test_normalizer_with_ignore_above(conn, fresh_indices):
+    name = fresh_indices("normalized_limit")
+    folded = {"type": "keyword", "normalizer": "lowercase"}
+    limited = {**folded, "ignore_above": 5}
+    fields = {"new": limited, "late": folded, "off": {**limited, "index": False}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, name, [dict.fromkeys(fields, value) for value in ("fox", "FoX", "too long", "dog")])
+
+    def check(names):
+        for field in names:
+            for query in ({"term": {field: "FOX"}}, {"terms": {field: ["foX", "TOO LONG"]}}, {"match": {field: "fox"}}):
+                status, answer = _search(conn, name, {"query": query})
+                assert (status, sorted(_hits(answer))) == (200, ["0", "1"]), query
+
+    check(["new", "off"])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"late": limited}})[0] == 200
+    check(fields)
+
+
+def test_read_that_fails(conn, fresh_indices):
+    view = fresh_indices("failing_view")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"""CREATE VIEW es."{view}" AS SELECT '1' AS _id, error('no source today')::VARCHAR AS _source""")
+        try:
+            status, answer = _request(conn, "GET", f"/{view}/_doc/1")
+            assert status != 404 and "no source today" in answer["error"]["reason"], answer
+        finally:
+            pg.execute(f'DROP VIEW es."{view}"')
 
 
 @pytest.mark.parametrize("normalizer, reason", [
@@ -6732,6 +6854,7 @@ def option_index():
             {"index": {"_id": str(key)}}, dict.fromkeys(OPTION_FIELDS, value)))
     assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -9323,6 +9446,7 @@ def _rows(name, columns):
 
 @pytest.mark.parametrize("field, shown, stored", [
     ({"type": "long", "null_value": "7"}, 7, 7), ({"type": "integer", "null_value": 7.0}, 7, 7),
+    ({"type": "integer", "null_value": 2147483647}, 2147483647, 2147483647),
     ({"type": "double", "null_value": 2}, 2.0, 2.0), ({"type": "float", "null_value": 1.5}, 1.5, 1.5),
     ({"type": "boolean", "null_value": "false"}, False, False), ({"type": "keyword", "null_value": 5}, "5", "5"),
     ({"type": "date", "null_value": 5}, "5", datetime.datetime(1970, 1, 1, microsecond=5000)),
@@ -9346,6 +9470,8 @@ def test_null_value(conn, fresh_indices, field, shown, stored):
     ({"type": "long", "null_value": "x"}, 'For input string: "x"'),
     ({"type": "long", "null_value": 7.5}, "Value [7.5] has a decimal part"),
     ({"type": "integer", "null_value": 3000000000}, "Value [3000000000] is out of range for an integer"),
+    ({"type": "date", "format": ""}, "Error parsing [format] on field [f]: No date pattern provided"),
+    ({"type": "float", "null_value": -1e300}, "[float] supports only finite values, but got [-Infinity]"),
     ({"type": "boolean", "null_value": 1}, "Failed to parse value [1] as only [true] or [false] are allowed."),
     ({"type": "date", "null_value": "x"}, "Error parsing [null_value] on field [f]: failed to parse date field [x]"),
     ({"type": "text", "null_value": "x"}, "[null_value : x]"),
@@ -9990,6 +10116,18 @@ def test_read_of_a_malformed_id(conn, fresh_indices):
     for path in ("_doc", "_source"):
         _refused(_request(conn, "GET", f"/{index}/{path}/%FF"), "Invalid unicode")
     assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
+
+
+def test_read_by_id_through_a_view(conn, fresh_indices):
+    index = fresh_indices("read_view")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": 1}])
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f'CREATE VIEW es."{index}_view" AS SELECT * FROM es."{index}"')
+        try:
+            assert _request(conn, "GET", f"/{index}_view/_source/0") == (200, {"n": 1})
+        finally:
+            pg.execute(f'DROP VIEW es."{index}_view"')
 
 
 def test_reads_any_number_of_ids(conn, fresh_indices):

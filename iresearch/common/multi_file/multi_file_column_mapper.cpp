@@ -741,14 +741,14 @@ static ColumnMapResult MapColumnToLocal(
   }
 }
 
-static const LogicalType& DeclaredType(const LogicalType& type,
-                                       const ColumnIndex& index) {
-  if (!index.IsPushdownExtract() || !StructType::IsStruct(type)) {
+static const LogicalType& ExtractedType(const LogicalType& type,
+                                        const ColumnIndex& index) {
+  if (!index.HasChildren() || !StructType::IsStruct(type)) {
     return type;
   }
   const auto& child = index.GetChildIndex(0);
-  return DeclaredType(StructType::GetChildType(type, child.GetPrimaryIndex()),
-                      child);
+  return ExtractedType(StructType::GetChildType(type, child.GetPrimaryIndex()),
+                       child);
 }
 
 static std::unique_ptr<Expression> ConstructMapExpression(
@@ -952,9 +952,12 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
 
     auto column_map = MapColumn(context, global_column, global_id,
                                 local_columns, mapper, local_idx);
+    const auto global_column_type =
+      global_id.HasType() ? global_id.GetScanType() : global_column.type;
     if (!column_map.column_index) {
       // no columns were emitted
-      reader_data.expressions.push_back(std::move(column_map.default_value));
+      reader_data.expressions.push_back(BoundCastExpression::AddCastToType(
+        context, std::move(column_map.default_value), global_column_type));
       continue;
     }
     auto trivial_map =
@@ -962,14 +965,14 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
     auto local_index = std::move(column_map.column_index);
     auto local_id = local_index->GetPrimaryIndex();
     auto& local_type = local_columns[local_id].type;
-    auto global_column_type =
-      global_id.HasType() ? global_id.GetScanType() : global_column.type;
     auto local_column_type =
       local_index->HasType() ? local_index->GetScanType() : local_type;
-    auto expr = ConstructMapExpression(
-      context, local_idx, column_map,
-      DeclaredType(global_column.type, global_id), global_column_type,
-      local_column_type, trivial_map);
+    const auto& declared_type = global_id.IsPushdownExtract()
+                                  ? ExtractedType(global_column.type, global_id)
+                                  : global_column.type;
+    auto expr = ConstructMapExpression(context, local_idx, column_map,
+                                       declared_type, global_column_type,
+                                       local_column_type, trivial_map);
     reader_data.expressions.push_back(std::move(expr));
     auto filter_conversion = trivial_map ? FilterConversionType::COPY_DIRECTLY
                                          : FilterConversionType::CAST_FILTER;

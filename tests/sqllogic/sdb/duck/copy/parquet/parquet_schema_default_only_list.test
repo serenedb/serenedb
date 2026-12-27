@@ -171,7 +171,7 @@ SELECT id, s IS NULL, map_entries(s.m), [map_keys(e) for e in s.lm]::TEXT, map_e
 ----
 1	f	{"(1,2)","(1,2)"}	[[1, 1], NULL, []]	{"(1,2)","(1,2)"}	{"(1,2)","(1,2)"}
 2	t	NULL	NULL	NULL	NULL
-3	f	{}	{}	{}	{}
+3	f	{}	[]	{}	{}
 4	f	NULL	NULL	NULL	{"(1,2)"}
 
 # the list or map itself is missing (98) and takes its own default, and a map with only the value missing

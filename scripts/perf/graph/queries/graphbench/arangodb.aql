@@ -1,0 +1,92 @@
+// Q1 most_followed
+FOR f IN Follows
+    COLLECT person = f._to WITH COUNT INTO numFollowers
+    SORT numFollowers DESC, TO_NUMBER(PARSE_IDENTIFIER(person).key)
+    LIMIT 3
+    LET p = DOCUMENT(person)
+    RETURN [p.id, p.name, numFollowers];
+
+// Q2 city_of_most_followed
+LET top = FIRST(
+    FOR f IN Follows
+        COLLECT person = f._to WITH COUNT INTO numFollowers
+        SORT numFollowers DESC, TO_NUMBER(PARSE_IDENTIFIER(person).key)
+        LIMIT 1
+        RETURN {person, numFollowers}
+)
+LET p = DOCUMENT(top.person)
+FOR city IN 1..1 OUTBOUND p LivesIn
+    RETURN [p.name, top.numFollowers, city.city, city.state, city.country];
+
+// Q3 youngest_cities
+FOR co IN Country
+    FILTER co.country == 'United States'
+    FOR s IN 1..1 INBOUND co StateIn
+        FOR c IN 1..1 INBOUND s CityIn
+            FOR p IN 1..1 INBOUND c LivesIn
+                COLLECT city = c.city AGGREGATE averageAge = AVG(p.age)
+                SORT averageAge, city
+                LIMIT 5
+                RETURN [city, averageAge];
+
+// Q4 persons_by_country
+FOR p IN Person
+    FILTER p.age >= 30 AND p.age <= 40
+    FOR ci IN 1..1 OUTBOUND p LivesIn
+        FOR s IN 1..1 OUTBOUND ci CityIn
+            FOR country IN 1..1 OUTBOUND s StateIn
+                COLLECT countries = country.country WITH COUNT INTO personCounts
+                SORT personCounts DESC, countries
+                LIMIT 3
+                RETURN [countries, personCounts];
+
+// Q5 interest_in_city
+FOR i IN Interest
+    FILTER i.interest == 'Fine Dining'
+    FOR p IN 1..1 INBOUND i HasInterest
+        FILTER p.gender == 'male'
+        FOR c IN 1..1 OUTBOUND p LivesIn
+            FILTER c.city == 'London' AND c.country == 'United Kingdom'
+            COLLECT WITH COUNT INTO numPersons
+            RETURN [numPersons];
+
+// Q6 interest_by_city
+FOR i IN Interest
+    FILTER i.interest == 'Tennis'
+    FOR p IN 1..1 INBOUND i HasInterest
+        FILTER p.gender == 'female'
+        FOR c IN 1..1 OUTBOUND p LivesIn
+            COLLECT city = c.city, country = c.country WITH COUNT INTO numPersons
+            SORT numPersons DESC, city, country
+            LIMIT 5
+            RETURN [numPersons, city, country];
+
+// Q7 interest_by_state
+FOR i IN Interest
+    FILTER i.interest == 'Photography'
+    FOR p IN 1..1 INBOUND i HasInterest
+        FILTER p.age >= 23 AND p.age <= 30
+        FOR c IN 1..1 OUTBOUND p LivesIn
+            FOR s IN 1..1 OUTBOUND c CityIn
+                FILTER s.country == 'United States'
+                COLLECT state = s.state, country = s.country WITH COUNT INTO numPersons
+                SORT numPersons DESC, state
+                LIMIT 1
+                RETURN [numPersons, state, country];
+
+// Q8 two_hop_paths
+FOR f1 IN Follows
+    FOR f2 IN Follows
+        FILTER f2._from == f1._to
+        COLLECT WITH COUNT INTO numPaths
+        RETURN [numPaths];
+
+// Q9 two_hop_paths_by_age
+FOR b IN Person
+    FILTER b.age < 50
+    LET targets = (FOR c IN 1..1 OUTBOUND b Follows FILTER c.age > 25 RETURN 1)
+    FOR f1 IN Follows
+        FILTER f1._to == b._id
+        FOR t IN targets
+            COLLECT WITH COUNT INTO numPaths
+            RETURN [numPaths];

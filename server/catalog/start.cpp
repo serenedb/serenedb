@@ -313,6 +313,24 @@ UniqueId IdOfCopy(const UniqueId& server) {
   return *UniqueId::FromBytes(bytes);
 }
 
+bool MayRestoreOver(duckdb::FileSystem& fs, const CatalogStart& start,
+                    const WalOwner& claimed, const UniqueId& source) {
+  const auto& layout = start.directory;
+  if (claimed.wal.Hex() == start.abandon_wal) {
+    return true;
+  }
+  if (!layout.Remote() &&
+      ResolvedPath(layout.wal)
+        .starts_with(absl::StrCat(ResolvedPath(layout.directory), "/"))) {
+    return true;
+  }
+  if (claimed.server == source) {
+    return false;
+  }
+  const auto begun = Log::ReadHead(fs, layout.SnapshotPath());
+  return begun && begun->identity.server_id == claimed.server;
+}
+
 OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const auto& layout = start.directory;
   const bool remote = layout.Remote();
@@ -333,6 +351,15 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
         *claimed, layout,
         absl::StrCat(restore ? "a backup of the server " : "the server ",
                      server.Hex()));
+    }
+    if (restore && !MayRestoreOver(fs, start, *claimed, server)) {
+      const auto wal_id = claimed->wal.Hex();
+      SDB_FATAL(STARTUP, "the WAL directory '", layout.wal,
+                "' belongs to the server ", claimed->server.Hex(),
+                ", and restoring the backup in '", layout.directory,
+                "' would drop the commits it holds: give --wal_directory a "
+                "directory of its own, or start with --abandon_wal=",
+                wal_id, " and lose those commits");
     }
   }
   opened.wal_id = claimed && !restore ? claimed->wal : UniqueId::New();
@@ -432,7 +459,7 @@ std::vector<StoreListing> ListStores(std::vector<std::string> directories) {
     }
   });
   for (const auto& listing : listings) {
-    irs::ReserveSegmentId(*SegmentIds(), listing.top_segment);
+    irs::ReserveSegmentId(SegmentIds(), listing.top_segment);
   }
   return listings;
 }

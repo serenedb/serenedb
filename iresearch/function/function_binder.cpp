@@ -936,10 +936,19 @@ std::unique_ptr<BoundWindowExpression> BindWindow(
   return window;
 }
 
+bool ReturnsItsArgument(const BoundScalarFunction& function) {
+  const auto* callback = function.GetFunctionCallback()
+                           .target<decltype(&ScalarFunction::NopFunction)>();
+  return callback && *callback == &ScalarFunction::NopFunction;
+}
+
 std::unique_ptr<Expression> BindScalar(
   ClientContext& context, optional_ptr<Binder> binder,
   std::shared_ptr<const ScalarFunction> function, Call call, bool is_operator) {
   auto resolved = Resolve(context, binder, std::move(function), call);
+  if (ReturnsItsArgument(resolved.function)) {
+    return std::move(call.positional.front());
+  }
   auto bound = std::make_unique<BoundFunctionExpression>(
     std::move(resolved.function), std::move(call.positional),
     std::move(resolved.bind_data), is_operator);

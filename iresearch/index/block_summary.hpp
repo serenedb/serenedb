@@ -90,7 +90,7 @@ class Summaries {
  private:
   bool HoldsStatistics(const ColumnReader* column,
                        const duckdb::LogicalType& type) const;
-  bool OneGroupPossible(const KeyAttempts::Column& attempts) const;
+  bool MayHoldOneGroup(bool whole, const KeyAttempts::Column& attempts);
 
   const SegmentView& _segment;
   const SummaryScope& _scope;
@@ -99,7 +99,7 @@ class Summaries {
   KeyAttempts& _attempts;
   SummaryCounts* const _counts;
   const uint64_t _rows_before;
-  GroupKeys::Groups _groups = GroupKeys::Groups::Several;
+  std::optional<GroupKeys::Groups> _groups;
   bool _parts = false;
   std::optional<GroupKeys> _keys;
   std::vector<BlockSummary> _columns;

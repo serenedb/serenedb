@@ -238,30 +238,24 @@ Summaries::Summaries(const SegmentView& segment, const SummaryScope& scope,
     _rows_before{attempts.rows} {
   attempts.rows += segment.Docs();
   attempts.columns.resize(scope.answers.size());
-  if (absl::c_all_of(scope.keys, [&](const auto& key) {
-        return HoldsStatistics(segment.Column(key.field), key.type);
-      })) {
-    _groups = GroupKeys::In(segment, scope);
-    _parts = _groups == GroupKeys::Groups::One ||
-             segment.Docs() > STANDARD_VECTOR_SIZE;
-  }
 }
 
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
                             std::span<const ColFilterSpec> filters) {
-  if (!_parts || projection.answer == Answer::None) {
+  if (projection.answer == Answer::None) {
     return nullptr;
   }
-  auto& attempts = _attempts.columns[projection.output_slot];
   const auto on_column = [&](const ColFilterSpec& filter) {
     return filter.field == projection.column_id;
   };
-  if (column.DataBlocks().size() == 1 &&
-      !(OneGroupPossible(attempts) && absl::c_all_of(filters, on_column))) {
+  const bool whole = column.DataBlocks().size() == 1;
+  if (whole && !absl::c_all_of(filters, on_column)) {
     return nullptr;
   }
-  if (!HoldsStatistics(&column, projection.type)) {
+  auto& attempts = _attempts.columns[projection.output_slot];
+  if (!MayHoldOneGroup(whole, attempts) ||
+      !HoldsStatistics(&column, projection.type)) {
     return nullptr;
   }
   if (!_keys) {
@@ -273,11 +267,19 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
                                 _counts);
 }
 
-bool Summaries::OneGroupPossible(const KeyAttempts::Column& attempts) const {
+bool Summaries::MayHoldOneGroup(bool whole,
+                                const KeyAttempts::Column& attempts) {
   using enum GroupKeys::Groups;
-  return _groups == One ||
-         (_groups == Unknown &&
-          attempts.proofs.next <= _rows_before + _segment.Docs());
+  if (!_groups) {
+    const bool known = absl::c_all_of(_scope.keys, [&](const auto& key) {
+      return HoldsStatistics(_segment.Column(key.field), key.type);
+    });
+    _groups = known ? GroupKeys::In(_segment, _scope) : Several;
+    _parts = known && _segment.Docs() > STANDARD_VECTOR_SIZE;
+  }
+  const bool due = attempts.proofs.next <= _rows_before + _segment.Docs();
+  return *_groups == One ||
+         (_parts && (!whole || (*_groups == Unknown && due)));
 }
 
 void Summaries::FinishBind(ColFilterChain& filters) {

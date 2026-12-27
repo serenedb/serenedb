@@ -196,7 +196,7 @@ GroupKeys::Proof GroupKeys::Prove(uint64_t begin, uint64_t end) const {
   for (const auto* column : _columns) {
     const CoveringBlocks blocks{column, begin, end};
     small &= absl::c_all_of(blocks.Blocks(), [](const auto& block) {
-      return block.byte_size <= duckdb::PageResidency::PAGE_SIZE;
+      return block.byte_size <= duckdb::PageResidency::kPageSize;
     });
     blocks.MergeOthers(stats.emplace_back(blocks.FirstStatistics().Copy()));
   }

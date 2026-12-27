@@ -1,0 +1,113 @@
+statement ok
+CREATE TABLE t AS SELECT i::INTEGER AS n, (i * 7919 % 1000)::HUGEINT * 10000000000000000000 AS h, (i * 31 % 1000)::HUGEINT * 10000000000000000000 AS g,
+    CASE WHEN i % 7 <> 0 THEN (i % 13)::UHUGEINT END AS u, [i % 5, i % 3] AS l, CASE WHEN i % 11 <> 0 THEN [i % 5, CASE WHEN i % 3 <> 0 THEN 1 END] END AS ln,
+    {'a': i % 4, 'b': CASE WHEN i % 3 <> 0 THEN 'x' END} AS s, CASE WHEN i % 13 <> 0 THEN {'a': i % 4, 'b': CASE WHEN i % 5 <> 0 THEN 'x' END} END AS sn,
+    [i % 2, i % 3]::INTEGER[2] AS a, to_days((i % 40)::INTEGER) AS v, to_months((i % 3)::INTEGER) AS w, 'text number ' || (i % 17) AS c
+FROM range(5000) r(i);
+
+
+query
+SELECT count(*) FILTER (WHERE h > g) AS more, count(*) FILTER (WHERE h = g) AS same, count(*) FILTER (WHERE h <= g) AS most, count(*) FILTER (WHERE h > g AND n % 2 = 0) AS both,
+    count(*) FILTER (WHERE h > g OR u = 3) AS either, count(*) FILTER (WHERE NOT (u < 5 OR h < g)) AS neither, count(*) FILTER (WHERE u BETWEEN 3 AND 5) AS between,
+    count(*) FILTER (WHERE u IS DISTINCT FROM 3) AS other, sum(n) FILTER (WHERE u IS NOT DISTINCT FROM NULL) AS missing FROM t;
+----
+more	same	most	both	either	neither	between	other	missing
+2480	40	2520	1240	2645	1321	990	4670	1786785
+
+
+query
+SELECT (SELECT count(*) FROM t WHERE h + g > 9990000000000000000000) AS computed, (SELECT count(*) FROM t WHERE h + 0 > g OR u + 0 IS NULL) AS either,
+    (SELECT count(*) FROM t WHERE (h + 0 > g) IS NOT TRUE) AS untrue, (SELECT count(*) FROM t WHERE h + 0 BETWEEN g AND g + 2000000000000000000000) AS near;
+----
+computed	either	untrue	near
+2620	2841	2520	945
+
+
+query
+SELECT count(*) FILTER (WHERE l = ln) AS same, count(*) FILTER (WHERE l <> ln) AS other, count(*) FILTER (WHERE l > ln) AS more, count(*) FILTER (WHERE l <= ln) AS most,
+    count(*) FILTER (WHERE l IS DISTINCT FROM ln) AS distinct_rows, count(*) FILTER (WHERE l IS NOT DISTINCT FROM ln) AS not_distinct, count(*) FILTER (WHERE l = [1, 1] OR ln IS NULL) AS either,
+    count(*) FILTER (WHERE l = [1, 1] AND n > 100) AS both, count(*) FILTER (WHERE ln IS DISTINCT FROM [2, NULL]) AS not_pair FROM t;
+----
+same	other	more	most	distinct_rows	not_distinct	either	both	not_pair
+1516	3029	1514	3031	3484	1516	759	327	4697
+
+
+query
+SELECT count(*) FILTER (WHERE s = sn) AS same, count(*) FILTER (WHERE s <> sn) AS other, count(*) FILTER (WHERE s < sn) AS less, count(*) FILTER (WHERE s >= sn) AS least,
+    count(*) FILTER (WHERE s IS DISTINCT FROM sn) AS distinct_rows, count(*) FILTER (WHERE s IS NOT DISTINCT FROM sn) AS not_distinct, count(*) FILTER (WHERE s = {'a': 1, 'b': 'x'} OR sn IS NULL) AS either,
+    count(*) FILTER (WHERE a = [1, 2]::INTEGER[2]) AS pair, count(*) FILTER (WHERE a IS DISTINCT FROM [1, 2]::INTEGER[2] AND a > [0, 1]::INTEGER[2]) AS pairs FROM t;
+----
+same	other	less	least	distinct_rows	not_distinct	either	pair	pairs
+2770	1845	615	4000	2230	2770	1155	833	2500
+
+
+query
+SELECT count(*) FILTER (WHERE v = w) AS same, count(*) FILTER (WHERE v > w) AS more, count(*) FILTER (WHERE v <= w OR n < 10) AS most, count(*) FILTER (WHERE v BETWEEN w AND to_days(35)) AS between,
+    count(*) FILTER (WHERE v IS DISTINCT FROM to_months(1)) AS not_month, count(*) FILTER (WHERE NOT (v < w)) AS not_less FROM t;
+----
+same	more	most	between	not_month	not_less
+84	2000	3003	1750	4875	2084
+
+
+query
+SELECT n, l = ln AS same, l IS DISTINCT FROM ln AS other, s < sn AS less, s IS NOT DISTINCT FROM sn AS not_distinct, u > 5 AS u, u IS DISTINCT FROM 5 AS not_5, v >= w AS longer, a = [0, 0]::INTEGER[2] AS zero FROM t WHERE n % 640 < 2 ORDER BY n;
+----
+n	same	other	less	not_distinct	u	not_5	longer	zero
+0	NULL	t	NULL	f	NULL	t	t	t
+1	t	f	f	t	f	t	f	f
+640	t	f	t	f	f	t	f	f
+641	f	t	f	t	f	t	f	f
+1280	f	t	t	f	t	t	f	f
+1281	f	t	f	f	NULL	t	t	f
+1920	f	t	f	t	t	t	t	t
+1921	t	f	f	t	t	t	f	f
+2560	t	f	t	f	t	t	f	f
+2561	f	t	NULL	f	f	t	f	f
+3200	f	t	t	f	f	t	f	f
+3201	NULL	t	f	f	f	t	t	f
+3840	f	t	f	t	f	f	t	t
+3841	t	f	f	t	t	t	f	f
+4480	t	f	t	f	NULL	t	f	f
+4481	f	t	f	t	t	t	f	f
+
+
+query
+SELECT n % 3 AS g, count(*) FILTER (WHERE h > g) AS more, sum(n) FILTER (WHERE l = ln) AS same, max(n) FILTER (WHERE s IS DISTINCT FROM sn) AS last, count(*) FILTER (WHERE u IN (1, 2, 3)) AS few FROM t GROUP BY ALL ORDER BY ALL;
+----
+g	more	same	last	few
+0	820	NULL	4998	330
+1	827	3790453	4990	330
+2	833	NULL	4985	330
+
+
+query
+SELECT count(*) FILTER (WHERE h > ANY (SELECT r * 10000000000000000000::HUGEINT FROM range(500, 900, 100) x(r))) AS any_of, count(*) FILTER (WHERE h < ALL (SELECT r * 10000000000000000000::HUGEINT FROM range(500, 900, 100) x(r))) AS all_of,
+    count(*) FILTER (WHERE u > ANY (SELECT r::UHUGEINT FROM range(8, 11) x(r))) AS wide, count(*) FILTER (WHERE (u <= ALL (SELECT r::UHUGEINT FROM range(8, 11) x(r))) IS NULL) AS unknown FROM t;
+----
+any_of	all_of	wide	unknown
+2495	2500	1316	715
+
+
+query
+SELECT count(*) AS pairs, sum(x.n - z.n) AS apart FROM t AS x JOIN t AS z ON x.n % 100 = z.n % 100 AND x.h > z.h AND x.l IS DISTINCT FROM z.l AND x.u <> z.u;
+----
+pairs	apart
+51084	315500
+
+
+query
+SELECT count(*) AS pairs FROM (FROM t WHERE n < 700) AS x JOIN (FROM t WHERE n < 700) AS z ON x.h > z.g AND x.u < z.u AND x.s IS DISTINCT FROM z.sn;
+----
+pairs
+69832
+
+
+query
+SELECT count(*) FILTER (WHERE editdist3(c, 'text number 3') = 0) AS same, count(*) FILTER (WHERE levenshtein(c, 'text number 3') < 2 OR n < 5) AS near, count(*) FILTER (WHERE jaro_winkler_similarity(c, 'text number 11') > 0.98) AS alike FROM t;
+----
+same	near	alike
+294	3236	589
+
+
+statement ok
+DROP TABLE t;

@@ -336,71 +336,27 @@ struct BloomFilterLocalState : public SelectivityTrackingLocalState {
       return;
     }
     hashes.Initialize(VectorDataInitialization::UNINITIALIZED, count);
-    bloom_sel.Initialize(count);
+    found.Initialize(count);
     capacity = count;
   }
 
   Vector hashes;
-  SelectionVector bloom_sel;
-  SelectionVector result_sel;
+  SelectionVector found;
   idx_t capacity = 0;
 };
 
-static idx_t SelectBloomFilter(Vector& input,
-                               const BloomFilterFunctionData& func_data,
-                               BloomFilterLocalState& state,
-                               SelectionVector& result_sel, idx_t count) {
-  D_ASSERT(func_data.filter);
+static RowMask LookupRows(const Vector& input, const BloomFilter& filter,
+                          BloomFilterLocalState& state, idx_t count) {
   state.Prepare(count);
-  auto& hashes = state.hashes;
-  VectorOperations::Hash(input, hashes, count);
-  auto validity = input.Validity();
-  auto& bloom_sel = validity.CannotHaveNull() ? result_sel : state.bloom_sel;
-  const auto view = func_data.filter->GetReadView();
-  idx_t bloom_count;
-  if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    bloom_count =
-      view.LookupOne(*ConstantVector::GetData<hash_t>(hashes)) ? count : 0;
-    for (idx_t i = 0; i < bloom_count; i++) {
-      bloom_sel.set_index(i, i);
-    }
-  } else {
-    bloom_count = view.LookupHashes(hashes, nullptr, bloom_sel, count);
+  VectorOperations::Hash(input, state.hashes, count);
+  const auto view = filter.GetReadView();
+  if (state.hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    return RowMask(
+      count, view.LookupOne(*ConstantVector::GetData<hash_t>(state.hashes)));
   }
-
-  if (validity.CannotHaveNull()) {
-    return bloom_count;
-  }
-
-  if (func_data.filters_null_values) {
-    idx_t result_count = 0;
-    for (idx_t i = 0; i < bloom_count; i++) {
-      const auto row_idx = bloom_sel.get_index(i);
-      result_sel.set_index(result_count, row_idx);
-      result_count += validity.IsValid(row_idx);
-    }
-    return result_count;
-  }
-
-  idx_t result_count = 0;
-  idx_t bloom_idx = 0;
-  for (idx_t i = 0; i < count; i++) {
-    const auto matched =
-      bloom_idx < bloom_count && bloom_sel.get_index_unsafe(bloom_idx) == i;
-    if (matched) {
-      bloom_idx++;
-    }
-    bool passed;
-    if (!validity.IsValid(i)) {
-      passed = !func_data.filters_null_values;
-    } else {
-      passed = matched;
-    }
-    if (passed) {
-      result_sel.set_index(result_count++, i);
-    }
-  }
-  return result_count;
+  const auto found =
+    view.LookupHashes(state.hashes, nullptr, state.found, count);
+  return RowMask::OfSelection(state.found, found, count);
 }
 
 static std::unique_ptr<FunctionLocalState> BloomFilterInitLocalState(
@@ -414,34 +370,33 @@ static std::unique_ptr<FunctionLocalState> BloomFilterInitLocalState(
                                                  data.selectivity_threshold);
 }
 
-static idx_t BloomFilterSelect(DataChunk& args, ExpressionState& state,
-                               optional_ptr<const SelectionVector> sel,
-                               optional_ptr<SelectionVector> true_sel,
-                               optional_ptr<SelectionVector> false_sel) {
+static RowMask MatchBloomFilter(DataChunk& args, ExpressionState& state) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& func_data = downCast<BloomFilterFunctionData>(*func_expr.BindInfo());
   auto local_state_ptr = ExecuteFunctionState::GetFunctionState(state);
-  auto count = args.size();
+  const auto count = args.size();
   if (!func_data.filter) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
   D_ASSERT(local_state_ptr);
   auto& local_state = downCast<BloomFilterLocalState>(*local_state_ptr);
-  if (func_data.n_vectors_to_check != 0 && !local_state.IsActive()) {
+  const bool is_tracked = func_data.n_vectors_to_check != 0;
+  if (is_tracked && !local_state.IsActive()) {
     local_state.Update(0, 0);
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
 
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local_state.result_sel);
-  auto approved_count = SelectBloomFilter(args.data[0], func_data, local_state,
-                                          result_true_sel, count);
-  approved_count = TranslateSelection(count, sel, result_true_sel,
-                                      approved_count, true_sel, false_sel);
-  if (func_data.n_vectors_to_check != 0) {
-    local_state.Update(approved_count, count);
+  auto rows = LookupRows(args.data[0], *func_data.filter, local_state, count);
+  const auto valid = RowMask::OfValid(args.data[0], count);
+  if (func_data.filters_null_values) {
+    rows &= valid;
+  } else {
+    rows |= ~valid;
   }
-  return approved_count;
+  if (is_tracked) {
+    local_state.Update(rows.Count(), count);
+  }
+  return rows;
 }
 
 template<typename T>
@@ -486,7 +441,7 @@ ScalarFunction BloomFilterScalarFun::GetFunction(
                       TableFilterFunctions::Bind);
   func.GetSignature().GetParameter(0).SetName("col");
   func.SetInitStateCallback(BloomFilterInitLocalState);
-  func.SetSelectCallback(BloomFilterSelect);
+  func.SetMatchCallback(MatchBloomFilter);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   func.SetFilterPruneCallback(BloomFilterScalarFun::FilterPrune);
   func.SetSerializeCallback(TableFilterFunctionSerialize);

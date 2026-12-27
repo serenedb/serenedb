@@ -160,15 +160,16 @@ static idx_t SelectDistinctPayloadRows(const Vector& previous,
                                        idx_t candidate_count,
                                        SelectionVector& changed,
                                        SelectionVector& unchanged) {
+  const auto select = [&](const Vector& left, const Vector& right) {
+    return VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM, left,
+                                   right, candidate_count)
+      .Select(candidates.get(), &changed, &unchanged);
+  };
   if (!candidates) {
-    return VectorOperations::DistinctFrom(
-      previous, current, nullptr, candidate_count, &changed, &unchanged);
+    return select(previous, current);
   }
-  Vector previous_candidates(previous, *candidates, candidate_count);
-  Vector current_candidates(current, *candidates, candidate_count);
-  return VectorOperations::DistinctFrom(previous_candidates, current_candidates,
-                                        candidates.get(), candidate_count,
-                                        &changed, &unchanged);
+  return select(Vector(previous, *candidates, candidate_count),
+                Vector(current, *candidates, candidate_count));
 }
 
 static void CopySelectedAddresses(const Vector& source,
@@ -327,11 +328,12 @@ void RecursiveCTEState::ValidateDeferredUsingKeyCandidateReuse(
 
   for (idx_t payload_idx = 0; payload_idx < op.payload_idx.size();
        payload_idx++) {
-    const auto mismatch_count = VectorOperations::DistinctFrom(
-      delta.updated_aggregate_rows.data[payload_idx],
-      candidates.data[op.payload_idx[payload_idx]], nullptr,
-      delta.deferred_count, &delta.changed_column_groups,
-      &delta.equal_groups_a);
+    const auto mismatch_count =
+      VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM,
+                              delta.updated_aggregate_rows.data[payload_idx],
+                              candidates.data[op.payload_idx[payload_idx]],
+                              delta.deferred_count)
+        .Select(nullptr, &delta.changed_column_groups, &delta.equal_groups_a);
     if (mismatch_count != 0) {
       AppendPreviousUsingKeyDeltaRows(delta.matched_addresses,
                                       delta.deferred_count);
@@ -463,11 +465,11 @@ bool RecursiveCTEState::TryReuseChangedGroupCandidates(idx_t candidate_count) {
 
     for (idx_t payload_idx = 0; payload_idx < op.payload_idx.size();
          payload_idx++) {
-      const auto mismatch_count = VectorOperations::DistinctFrom(
-        delta.aggregate_rows.data[payload_idx],
-        update_rows.data[op.payload_idx[payload_idx]], nullptr, row_count,
-        &delta.changed_column_groups, &delta.equal_groups_a);
-      if (mismatch_count != 0) {
+      if (VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM,
+                                  delta.aggregate_rows.data[payload_idx],
+                                  update_rows.data[op.payload_idx[payload_idx]],
+                                  row_count)
+            .Any()) {
         return false;
       }
     }

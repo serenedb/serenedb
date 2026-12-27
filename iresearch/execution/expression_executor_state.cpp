@@ -11,9 +11,12 @@
 
 #include "iresearch/execution/expression_executor_state.hpp"
 
+#include <algorithm>
+
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -58,6 +61,28 @@ ClientContext& ExpressionState::GetContext() {
       (downCast<BoundFunctionExpression>(expr)).Function().GetName());
   }
   return root.executor->GetContext();
+}
+
+void OperandState::AddOperand(const Expression& operand) {
+  AddChild(operand);
+  costs.push_back(operand.CanThrow() || operand.IsVolatile()
+                    ? NEEDED_ROWS_ONLY
+                    : ExpressionHeuristics::Cost(operand));
+}
+
+bool OperandState::IsCheapOnAllRows(idx_t operand, idx_t needed_rows,
+                                    idx_t row_count) const {
+  static constexpr idx_t MAX_COST_PER_NEEDED_ROW = 256;
+  return costs[operand] * row_count <= needed_rows * MAX_COST_PER_NEEDED_ROW;
+}
+
+const SelectionVector& OperandState::Locate(
+  const RowMask& rows, optional_ptr<const SelectionVector> sel) {
+  if (located.Capacity() < rows.size()) {
+    located.Initialize(std::max<idx_t>(rows.size(), STANDARD_VECTOR_SIZE));
+  }
+  rows.Select(sel, &located, nullptr);
+  return located;
 }
 
 ExpressionState::ExpressionState(const Expression& expr,

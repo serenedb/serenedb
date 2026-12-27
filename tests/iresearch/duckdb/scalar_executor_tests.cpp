@@ -523,6 +523,14 @@ struct SelectionOutputs {
   SelectionVector* others;
 };
 
+template<typename OP>
+idx_t SelectBinary(const Vector& left, const Vector& right,
+                   const SelectionVector* sel, idx_t count,
+                   SelectionOutputs outputs) {
+  return BinaryExecutor::Match<int64_t, int64_t, OP>(left, right, count)
+    .Select(sel, outputs.matches, outputs.others);
+}
+
 SelectionOutputs Outputs(idx_t mode, SelectionVector& true_sel,
                          SelectionVector& false_sel) {
   return {.matches = mode == 1 ? nullptr : &true_sel,
@@ -571,16 +579,16 @@ TEST(scalar_executor_test, selection_preserves_row_mappings_and_nulls) {
     }
   };
   check_modes([&](SelectionOutputs outputs) {
-    return UnaryExecutor::Select<int64_t>(
-      left, &input_sel, kCount, [](int64_t value) { return value < 5; },
-      outputs.matches, outputs.others);
+    return UnaryExecutor::Match<int64_t>(
+             left, kCount, [](int64_t value) { return value < 5; })
+      .Select(&input_sel, outputs.matches, outputs.others);
   });
 
   const auto select_less = [&](const Vector& lhs, const Vector& rhs,
                                SelectionVector* matches,
                                SelectionVector* others) {
-    return BinaryExecutor::Select<int64_t, int64_t, LessThan>(
-      lhs, rhs, &input_sel, kCount, matches, others);
+    return SelectBinary<LessThan>(lhs, rhs, &input_sel, kCount,
+                                  {.matches = matches, .others = others});
   };
   const auto true_count = select_less(left, right, &true_sel, &false_sel);
   ASSERT_EQ(4, true_count);
@@ -609,34 +617,32 @@ TEST(scalar_executor_test, selection_preserves_row_mappings_and_nulls) {
   }
   ASSERT_EQ(0, select_less(constant_null, right, &true_sel, nullptr));
   ASSERT_EQ(0, select_less(left, constant_null, &true_sel, nullptr));
-  ASSERT_EQ(0, (BinaryExecutor::Select<int64_t, int64_t, LessThan>(
-                 left, right, nullptr, 0, &true_sel, &false_sel)));
+  ASSERT_EQ(
+    0, SelectBinary<LessThan>(left, right, nullptr, 0,
+                              {.matches = &true_sel, .others = &false_sel}));
   // SereneDB throws on missing selection outputs in every build.
-  ASSERT_THROW((BinaryExecutor::Select<int64_t, int64_t, LessThan>(
-                 left, right, nullptr, kCount, nullptr, nullptr)),
+  ASSERT_THROW(SelectBinary<LessThan>(left, right, nullptr, kCount,
+                                      {.matches = nullptr, .others = nullptr}),
                InternalException);
 
   auto middle = MakeConstantVector(kCount, 5);
   auto right_constant = MakeConstantVector(kCount, 0);
-  const std::array<VariadicExecutor::VectorRef, 3> ternary_inputs{
-    left, middle, right_constant};
+  const auto match_sum = [&](const Vector& a, const Vector& b,
+                             const Vector& c) {
+    return TernaryExecutor::Match<int64_t, int64_t, int64_t,
+                                  TernaryLessThanSum>(a, b, c, kCount);
+  };
   check_modes([&](SelectionOutputs outputs) {
-    return VariadicExecutor::Select<TernaryLessThanSum, int64_t, int64_t,
-                                    int64_t>(ternary_inputs, &input_sel, kCount,
-                                             outputs.matches, outputs.others);
+    return match_sum(left, middle, right_constant)
+      .Select(&input_sel, outputs.matches, outputs.others);
   });
 
   auto null_bound = MakeConstantVector(kCount, std::nullopt);
-  const std::array<VariadicExecutor::VectorRef, 3> null_lower_inputs{
-    left, null_bound, right_constant};
-  const std::array<VariadicExecutor::VectorRef, 3> null_upper_inputs{
-    left, middle, null_bound};
+  ASSERT_EQ(0, match_sum(left, null_bound, right_constant)
+                 .Select(&input_sel, &true_sel, nullptr));
   ASSERT_EQ(
-    0, (VariadicExecutor::Select<TernaryLessThanSum, int64_t, int64_t, int64_t>(
-         null_lower_inputs, &input_sel, kCount, &true_sel, nullptr)));
-  ASSERT_EQ(
-    0, (VariadicExecutor::Select<TernaryLessThanSum, int64_t, int64_t, int64_t>(
-         null_upper_inputs, &input_sel, kCount, &true_sel, nullptr)));
+    0,
+    match_sum(left, middle, null_bound).Select(&input_sel, &true_sel, nullptr));
 }
 
 TEST(scalar_executor_test, dictionary_comparisons_fold_with_and_without_nulls) {
@@ -660,11 +666,9 @@ TEST(scalar_executor_test, dictionary_comparisons_fold_with_and_without_nulls) {
       SelectionVector false_sel{kCount};
       const auto outputs = Outputs(mode, true_sel, false_sel);
       const auto not_equal_count =
-        BinaryExecutor::Select<int64_t, int64_t, NotEquals>(
-          left, right, &input_sel, kCount, outputs.matches, outputs.others);
-      const auto greater_equal_count =
-        BinaryExecutor::Select<int64_t, int64_t, GreaterThanEquals>(
-          left, right, &input_sel, kCount, outputs.matches, outputs.others);
+        SelectBinary<NotEquals>(left, right, &input_sel, kCount, outputs);
+      const auto greater_equal_count = SelectBinary<GreaterThanEquals>(
+        left, right, &input_sel, kCount, outputs);
       ASSERT_EQ(kCount - (nullable ? 1 : 0), not_equal_count);
       ASSERT_EQ(0, greater_equal_count);
     }
@@ -697,9 +701,8 @@ TEST(scalar_executor_test,
           SelectionVector true_sel{kCount};
           SelectionVector false_sel{kCount};
           const auto outputs = Outputs(mode, true_sel, false_sel);
-          const auto true_count =
-            BinaryExecutor::Select<int64_t, int64_t, GreaterThanEquals>(
-              left, right, &input_sel, kCount, outputs.matches, outputs.others);
+          const auto true_count = SelectBinary<GreaterThanEquals>(
+            left, right, &input_sel, kCount, outputs);
           CheckMapping(input_sel, kCount, outputs, true_count, [&](idx_t row) {
             const auto child_index = dictionary_sel.get_index(row);
             const bool valid =

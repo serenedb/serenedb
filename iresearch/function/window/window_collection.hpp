@@ -330,8 +330,9 @@ static void WindowDeltaScanner(ColumnDataCollection& collection,
       // Reference the comparison prefix as a struct to simplify the compares.
       scanner.ReferenceStructColumns(*prev, compare_prev, key_count);
       scanner.ReferenceStructColumns(*curr, compare_curr, key_count);
-      ndistinct = VectorOperations::DistinctFrom(
-        compare_curr, compare_prev, nullptr, count, &distinct, &matching);
+      ndistinct = VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM,
+                                          compare_curr, compare_prev, count)
+                    .Select(nullptr, &distinct, &matching);
     }
 
     // If n is 0, neither SV has been filled in?

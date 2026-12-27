@@ -36,6 +36,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/zonemap_checker.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -227,12 +228,7 @@ void ExpressionFilterExecutor::FilterMask(Vector& vector, idx_t count,
 static constexpr idx_t MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
 
 static idx_t CountRows(const uint64_t* mask, idx_t count) {
-  const auto words = (count + 63) / 64;
-  idx_t rows = 0;
-  for (idx_t w = 0; w < words; w++) {
-    rows += UnsafeNumericCast<idx_t>(std::popcount(mask[w]));
-  }
-  return rows;
+  return irs::CountBits(mask, ValidityMask::EntryCount(count));
 }
 
 static idx_t MaskToSelection(const uint64_t* mask, idx_t count,
@@ -395,66 +391,6 @@ static auto DispatchComparison(PhysicalType type, ExpressionType comparison,
     return DispatchComparison<T>(comparison, func);
   });
 }
-
-struct InlineComparison {
-  template<typename T>
-  static constexpr bool IS_WIDE =
-    std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>;
-
-  template<typename T>
-  static constexpr bool COMPARES_ANY_BITS =
-    std::is_arithmetic_v<T> || IS_WIDE<T>;
-
-  template<typename T>
-  static bool EqualsInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return ((left.lower ^ right.lower) |
-              (uint64_t(left.upper) ^ uint64_t(right.upper))) == 0;
-    } else {
-      return (left == right) | ((left != left) & (right != right));
-    }
-  }
-
-  template<typename T>
-  static bool GreaterThanInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return (left.upper > right.upper) |
-             ((left.upper == right.upper) & (left.lower > right.lower));
-    } else {
-      return (right == right) & ((left != left) | (left > right));
-    }
-  }
-
-  template<typename T>
-  static bool GreaterThanEqualsInline(const T& left, const T& right) {
-    if constexpr (IS_WIDE<T>) {
-      return (left.upper > right.upper) |
-             ((left.upper == right.upper) & (left.lower >= right.lower));
-    } else {
-      return !GreaterThanInline(right, left);
-    }
-  }
-
-  template<typename T, typename OP>
-  static bool CompareInline(const T& left, const T& right) {
-    if constexpr (!IS_WIDE<T> && !std::is_floating_point_v<T>) {
-      return OP::Operation(left, right);
-    } else if constexpr (std::is_same_v<OP, Equals>) {
-      return EqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, NotEquals>) {
-      return !EqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, GreaterThan>) {
-      return GreaterThanInline(left, right);
-    } else if constexpr (std::is_same_v<OP, GreaterThanEquals>) {
-      return GreaterThanEqualsInline(left, right);
-    } else if constexpr (std::is_same_v<OP, LessThan>) {
-      return GreaterThanInline(right, left);
-    } else {
-      static_assert(std::is_same_v<OP, LessThanEquals>);
-      return GreaterThanEqualsInline(right, left);
-    }
-  }
-};
 
 class ConjunctionOrFilterExecutor final : public ExpressionFilterExecutor {
  public:
@@ -624,12 +560,11 @@ class ComparisonFilterExecutor final : public ExpressionFilterExecutor {
         rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
       const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
       const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
+        rows == 64 && (COMPARES_ANY_BITS<T> || valid == in_rows);
       uint64_t bits = 0;
       if (dense) {
         for (idx_t j = 0; j < 64; j++) {
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
+          bits |= uint64_t(OP::template Operation<T>(
                     static_cast<T>(data[first + j]), predicate))
                   << j;
         }
@@ -637,7 +572,7 @@ class ComparisonFilterExecutor final : public ExpressionFilterExecutor {
       } else {
         for (auto rest = valid; rest != 0; rest &= rest - 1) {
           const auto j = std::countr_zero(rest);
-          bits |= uint64_t(InlineComparison::CompareInline<T, OP>(
+          bits |= uint64_t(OP::template Operation<T>(
                     static_cast<T>(data[first + j]), predicate))
                   << j;
         }
@@ -826,7 +761,7 @@ class InFilterExecutor final : public ExpressionFilterExecutor {
   bool Contains(const T& value) const {
     bool match = false;
     for (const auto& constant : constants) {
-      match |= InlineComparison::CompareInline<T, Equals>(value, constant);
+      match |= Equals::Operation<T>(value, constant);
     }
     return match;
   }
@@ -841,13 +776,12 @@ class InFilterExecutor final : public ExpressionFilterExecutor {
         rows == 64 ? ~uint64_t(0) : (uint64_t(1) << rows) - 1;
       const auto valid = validity ? validity[first / 64] & in_rows : in_rows;
       const auto dense =
-        rows == 64 &&
-        (InlineComparison::COMPARES_ANY_BITS<T> || valid == in_rows);
+        rows == 64 && (COMPARES_ANY_BITS<T> || valid == in_rows);
       uint64_t bits = 0;
       if (dense) {
         for (const auto& constant : constants) {
           for (idx_t j = 0; j < 64; j++) {
-            bits |= uint64_t(InlineComparison::CompareInline<T, Equals>(
+            bits |= uint64_t(Equals::Operation<T>(
                       static_cast<T>(data[first + j]), constant))
                     << j;
           }

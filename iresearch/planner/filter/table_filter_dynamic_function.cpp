@@ -59,7 +59,6 @@ bool DynamicFilterFunctionData::Equals(const FunctionData& other_p) const {
 struct DynamicFilterLocalState : public FunctionLocalState {
   irs::Published<Value>::Reader newest;
   std::unique_ptr<Vector> constant;
-  SelectionVector result_sel;
 };
 
 static std::unique_ptr<FunctionLocalState> DynamicFilterInitLocalState(
@@ -68,44 +67,12 @@ static std::unique_ptr<FunctionLocalState> DynamicFilterInitLocalState(
   return std::make_unique<DynamicFilterLocalState>();
 }
 
-static idx_t SelectDynamicFilter(const Vector& input,
-                                 ExpressionType comparison_type,
-                                 const Vector& constant,
-                                 SelectionVector& result_sel, idx_t count) {
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return VectorOperations::Equals(input, constant, nullptr, count,
-                                      &result_sel, nullptr);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return VectorOperations::NotEquals(input, constant, nullptr, count,
-                                         &result_sel, nullptr);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return VectorOperations::GreaterThan(input, constant, nullptr, count,
-                                           &result_sel, nullptr);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return VectorOperations::GreaterThanEquals(input, constant, nullptr,
-                                                 count, &result_sel, nullptr);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return VectorOperations::LessThan(input, constant, nullptr, count,
-                                        &result_sel, nullptr);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::LessThanEquals(input, constant, nullptr, count,
-                                              &result_sel, nullptr);
-    default:
-      throw InternalException("Unknown comparison type for DynamicFilter: %s",
-                              magic_enum::enum_name(comparison_type));
-  }
-}
-
-static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
-                                 optional_ptr<const SelectionVector> sel,
-                                 optional_ptr<SelectionVector> true_sel,
-                                 optional_ptr<SelectionVector> false_sel) {
+static RowMask MatchDynamicFilter(DataChunk& args, ExpressionState& state) {
   auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   auto& func_data = downCast<DynamicFilterFunctionData>(*func_expr.BindInfo());
-  auto count = args.size();
+  const auto count = args.size();
   if (!func_data.filter_data) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
 
   auto& filter_data = *func_data.filter_data;
@@ -122,17 +89,11 @@ static idx_t DynamicFilterSelect(DataChunk& args, ExpressionState& state,
     }
   }
   if (!local.constant) {
-    return SetAllTrueSelection(count, sel, true_sel, false_sel);
+    return RowMask(count, true);
   }
   FlatVector::SetSize(*local.constant, count);
-
-  auto& result_true_sel =
-    GetFilterResultSelection(count, sel, true_sel, local.result_sel);
-  const auto approved_count =
-    SelectDynamicFilter(input, filter_data.comparison_type, *local.constant,
-                        result_true_sel, count);
-  return TranslateSelection(count, sel, result_true_sel, approved_count,
-                            true_sel, false_sel);
+  return VectorOperations::Match(filter_data.comparison_type, input,
+                                 *local.constant, count);
 }
 
 ScalarFunction DynamicFilterScalarFun::GetFunction(
@@ -141,7 +102,7 @@ ScalarFunction DynamicFilterScalarFun::GetFunction(
                       TableFilterFunctions::Bind);
   func.GetSignature().GetParameter(0).SetName("col");
   func.SetInitStateCallback(DynamicFilterInitLocalState);
-  func.SetSelectCallback(DynamicFilterSelect);
+  func.SetMatchCallback(MatchDynamicFilter);
   func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
   func.SetFilterPruneCallback(DynamicFilterScalarFun::FilterPrune);
   func.SetSerializeCallback(TableFilterFunctionSerialize);

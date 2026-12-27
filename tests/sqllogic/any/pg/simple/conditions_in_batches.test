@@ -1,0 +1,411 @@
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE v AS
+SELECT n, CASE WHEN n % 7 <> 0 THEN (n * 7919 % 100)::smallint END AS i2, CASE WHEN n % 11 <> 0 THEN n * 7919 % 101 END AS i4, (n * 31 % 100)::bigint AS i8,
+       CASE n % 10 WHEN 0 THEN NULL WHEN 1 THEN 'NaN' WHEN 2 THEN '-0' WHEN 3 THEN 'Infinity' WHEN 4 THEN '0' WHEN 5 THEN '-Infinity' ELSE (n * 31 % 100)::real / 4 END::real AS r4,
+       CASE n % 9 WHEN 0 THEN NULL WHEN 1 THEN 'NaN' WHEN 2 THEN '-0' WHEN 3 THEN 'Infinity' WHEN 4 THEN '0' ELSE (n * 37 % 100)::float8 / 4 END::float8 AS r8,
+       CASE WHEN n % 13 <> 0 THEN (n * 31 % 100)::numeric(9,2) / 4 END::numeric(9,2) AS d9, CASE WHEN n % 6 <> 0 THEN (n * 37 % 100)::numeric(38,6) / 4 END::numeric(38,6) AS d38,
+       CASE WHEN n % 8 <> 0 THEN date '2024-01-01' + n * 31 % 100 END AS dt, CASE WHEN n % 9 <> 0 THEN timestamp '2024-01-01' + n * 31 % 100 * interval '1 hour' END AS ts,
+       CASE WHEN n % 10 <> 0 THEN timestamptz '2024-01-01 00:00+00' + n * 37 % 100 * interval '1 hour' END AS tz, CASE WHEN n % 11 <> 0 THEN n * 37 % 100 * interval '1 hour' END AS iv,
+       CASE WHEN n % 12 <> 0 THEN md5((n * 31 % 100)::text)::uuid END AS u, CASE WHEN n % 13 <> 0 THEN 'k' || n * 31 % 100 END AS s,
+       CASE WHEN n % 14 <> 0 THEN 'a text that does not fit into twelve bytes ' || n * 37 % 100 END AS l, CASE WHEN n % 5 <> 0 THEN n % 3 = 0 END AS b, ARRAY[n % 3, NULL, n % 5] AS a
+FROM generate_series(0, 4999) AS n;
+
+
+query
+SELECT * FROM (
+SELECT 'i2' AS col, count(*) FILTER (WHERE i2 = 50) AS eq, sum(n) FILTER (WHERE i2 <> 50) AS ne, sum(n) FILTER (WHERE i2 < 50) AS lt, sum(n) FILTER (WHERE i2 > 50) AS gt, sum(n) FILTER (WHERE i2 <= 50) AS le, sum(n) FILTER (WHERE i2 >= 50) AS ge, sum(n) FILTER (WHERE i2 IS DISTINCT FROM 50) AS isdist, sum(n) FILTER (WHERE i2 IS NOT DISTINCT FROM 50) AS notdist FROM v
+UNION ALL SELECT 'i4' AS col, count(*) FILTER (WHERE i4 = 50) AS eq, sum(n) FILTER (WHERE i4 <> 50) AS ne, sum(n) FILTER (WHERE i4 < 50) AS lt, sum(n) FILTER (WHERE i4 > 50) AS gt, sum(n) FILTER (WHERE i4 <= 50) AS le, sum(n) FILTER (WHERE i4 >= 50) AS ge, sum(n) FILTER (WHERE i4 IS DISTINCT FROM 50) AS isdist, sum(n) FILTER (WHERE i4 IS NOT DISTINCT FROM 50) AS notdist FROM v
+UNION ALL SELECT 'i8' AS col, count(*) FILTER (WHERE i8 = 50) AS eq, sum(n) FILTER (WHERE i8 <> 50) AS ne, sum(n) FILTER (WHERE i8 < 50) AS lt, sum(n) FILTER (WHERE i8 > 50) AS gt, sum(n) FILTER (WHERE i8 <= 50) AS le, sum(n) FILTER (WHERE i8 >= 50) AS ge, sum(n) FILTER (WHERE i8 IS DISTINCT FROM 50) AS isdist, sum(n) FILTER (WHERE i8 IS NOT DISTINCT FROM 50) AS notdist FROM v
+UNION ALL SELECT 'r4' AS col, count(*) FILTER (WHERE r4 = 10) AS eq, sum(n) FILTER (WHERE r4 <> 10) AS ne, sum(n) FILTER (WHERE r4 < 10) AS lt, sum(n) FILTER (WHERE r4 > 10) AS gt, sum(n) FILTER (WHERE r4 <= 10) AS le, sum(n) FILTER (WHERE r4 >= 10) AS ge, sum(n) FILTER (WHERE r4 IS DISTINCT FROM 10) AS isdist, sum(n) FILTER (WHERE r4 IS NOT DISTINCT FROM 10) AS notdist FROM v
+UNION ALL SELECT 'r8' AS col, count(*) FILTER (WHERE r8 = 10) AS eq, sum(n) FILTER (WHERE r8 <> 10) AS ne, sum(n) FILTER (WHERE r8 < 10) AS lt, sum(n) FILTER (WHERE r8 > 10) AS gt, sum(n) FILTER (WHERE r8 <= 10) AS le, sum(n) FILTER (WHERE r8 >= 10) AS ge, sum(n) FILTER (WHERE r8 IS DISTINCT FROM 10) AS isdist, sum(n) FILTER (WHERE r8 IS NOT DISTINCT FROM 10) AS notdist FROM v
+UNION ALL SELECT 'd9' AS col, count(*) FILTER (WHERE d9 = 12.25) AS eq, sum(n) FILTER (WHERE d9 <> 12.25) AS ne, sum(n) FILTER (WHERE d9 < 12.25) AS lt, sum(n) FILTER (WHERE d9 > 12.25) AS gt, sum(n) FILTER (WHERE d9 <= 12.25) AS le, sum(n) FILTER (WHERE d9 >= 12.25) AS ge, sum(n) FILTER (WHERE d9 IS DISTINCT FROM 12.25) AS isdist, sum(n) FILTER (WHERE d9 IS NOT DISTINCT FROM 12.25) AS notdist FROM v
+UNION ALL SELECT 'd38' AS col, count(*) FILTER (WHERE d38 = 12.25) AS eq, sum(n) FILTER (WHERE d38 <> 12.25) AS ne, sum(n) FILTER (WHERE d38 < 12.25) AS lt, sum(n) FILTER (WHERE d38 > 12.25) AS gt, sum(n) FILTER (WHERE d38 <= 12.25) AS le, sum(n) FILTER (WHERE d38 >= 12.25) AS ge, sum(n) FILTER (WHERE d38 IS DISTINCT FROM 12.25) AS isdist, sum(n) FILTER (WHERE d38 IS NOT DISTINCT FROM 12.25) AS notdist FROM v
+UNION ALL SELECT 'dt' AS col, count(*) FILTER (WHERE dt = date '2024-02-20') AS eq, sum(n) FILTER (WHERE dt <> date '2024-02-20') AS ne, sum(n) FILTER (WHERE dt < date '2024-02-20') AS lt, sum(n) FILTER (WHERE dt > date '2024-02-20') AS gt, sum(n) FILTER (WHERE dt <= date '2024-02-20') AS le, sum(n) FILTER (WHERE dt >= date '2024-02-20') AS ge, sum(n) FILTER (WHERE dt IS DISTINCT FROM date '2024-02-20') AS isdist, sum(n) FILTER (WHERE dt IS NOT DISTINCT FROM date '2024-02-20') AS notdist FROM v
+UNION ALL SELECT 'ts' AS col, count(*) FILTER (WHERE ts = timestamp '2024-01-03 02:00') AS eq, sum(n) FILTER (WHERE ts <> timestamp '2024-01-03 02:00') AS ne, sum(n) FILTER (WHERE ts < timestamp '2024-01-03 02:00') AS lt, sum(n) FILTER (WHERE ts > timestamp '2024-01-03 02:00') AS gt, sum(n) FILTER (WHERE ts <= timestamp '2024-01-03 02:00') AS le, sum(n) FILTER (WHERE ts >= timestamp '2024-01-03 02:00') AS ge, sum(n) FILTER (WHERE ts IS DISTINCT FROM timestamp '2024-01-03 02:00') AS isdist, sum(n) FILTER (WHERE ts IS NOT DISTINCT FROM timestamp '2024-01-03 02:00') AS notdist FROM v
+UNION ALL SELECT 'tz' AS col, count(*) FILTER (WHERE tz = timestamptz '2024-01-03 02:00+00') AS eq, sum(n) FILTER (WHERE tz <> timestamptz '2024-01-03 02:00+00') AS ne, sum(n) FILTER (WHERE tz < timestamptz '2024-01-03 02:00+00') AS lt, sum(n) FILTER (WHERE tz > timestamptz '2024-01-03 02:00+00') AS gt, sum(n) FILTER (WHERE tz <= timestamptz '2024-01-03 02:00+00') AS le, sum(n) FILTER (WHERE tz >= timestamptz '2024-01-03 02:00+00') AS ge, sum(n) FILTER (WHERE tz IS DISTINCT FROM timestamptz '2024-01-03 02:00+00') AS isdist, sum(n) FILTER (WHERE tz IS NOT DISTINCT FROM timestamptz '2024-01-03 02:00+00') AS notdist FROM v
+UNION ALL SELECT 'iv' AS col, count(*) FILTER (WHERE iv = interval '2 days 2 hours') AS eq, sum(n) FILTER (WHERE iv <> interval '2 days 2 hours') AS ne, sum(n) FILTER (WHERE iv < interval '2 days 2 hours') AS lt, sum(n) FILTER (WHERE iv > interval '2 days 2 hours') AS gt, sum(n) FILTER (WHERE iv <= interval '2 days 2 hours') AS le, sum(n) FILTER (WHERE iv >= interval '2 days 2 hours') AS ge, sum(n) FILTER (WHERE iv IS DISTINCT FROM interval '2 days 2 hours') AS isdist, sum(n) FILTER (WHERE iv IS NOT DISTINCT FROM interval '2 days 2 hours') AS notdist FROM v
+UNION ALL SELECT 'u' AS col, count(*) FILTER (WHERE u = md5('50')::uuid) AS eq, sum(n) FILTER (WHERE u <> md5('50')::uuid) AS ne, sum(n) FILTER (WHERE u < md5('50')::uuid) AS lt, sum(n) FILTER (WHERE u > md5('50')::uuid) AS gt, sum(n) FILTER (WHERE u <= md5('50')::uuid) AS le, sum(n) FILTER (WHERE u >= md5('50')::uuid) AS ge, sum(n) FILTER (WHERE u IS DISTINCT FROM md5('50')::uuid) AS isdist, sum(n) FILTER (WHERE u IS NOT DISTINCT FROM md5('50')::uuid) AS notdist FROM v
+UNION ALL SELECT 's' AS col, count(*) FILTER (WHERE s = 'k50') AS eq, sum(n) FILTER (WHERE s <> 'k50') AS ne, sum(n) FILTER (WHERE s < 'k50') AS lt, sum(n) FILTER (WHERE s > 'k50') AS gt, sum(n) FILTER (WHERE s <= 'k50') AS le, sum(n) FILTER (WHERE s >= 'k50') AS ge, sum(n) FILTER (WHERE s IS DISTINCT FROM 'k50') AS isdist, sum(n) FILTER (WHERE s IS NOT DISTINCT FROM 'k50') AS notdist FROM v
+UNION ALL SELECT 'l' AS col, count(*) FILTER (WHERE l = 'a text that does not fit into twelve bytes 50') AS eq, sum(n) FILTER (WHERE l <> 'a text that does not fit into twelve bytes 50') AS ne, sum(n) FILTER (WHERE l < 'a text that does not fit into twelve bytes 50') AS lt, sum(n) FILTER (WHERE l > 'a text that does not fit into twelve bytes 50') AS gt, sum(n) FILTER (WHERE l <= 'a text that does not fit into twelve bytes 50') AS le, sum(n) FILTER (WHERE l >= 'a text that does not fit into twelve bytes 50') AS ge, sum(n) FILTER (WHERE l IS DISTINCT FROM 'a text that does not fit into twelve bytes 50') AS isdist, sum(n) FILTER (WHERE l IS NOT DISTINCT FROM 'a text that does not fit into twelve bytes 50') AS notdist FROM v
+UNION ALL SELECT 'b' AS col, count(*) FILTER (WHERE b = true) AS eq, sum(n) FILTER (WHERE b <> true) AS ne, sum(n) FILTER (WHERE b < true) AS lt, sum(n) FILTER (WHERE b > true) AS gt, sum(n) FILTER (WHERE b <= true) AS le, sum(n) FILTER (WHERE b >= true) AS ge, sum(n) FILTER (WHERE b IS DISTINCT FROM true) AS isdist, sum(n) FILTER (WHERE b IS NOT DISTINCT FROM true) AS notdist FROM v
+) AS q ORDER BY col;
+----
+col	eq	ne	lt	gt	le	ge	isdist	notdist
+b	1333	6668332	6668332	NULL	10000000	3331668	9165832	3331668
+d38	50	10286984	5079068	5207916	5205418	5334266	12371150	126350
+d9	46	11422206	5636516	5785690	5750850	5900024	12383166	114334
+dt	50	10812500	5439950	5372550	5564950	5497550	12372500	125000
+i2	43	10602865	5345680	5257185	5453530	5365035	12389650	107850
+i4	45	11249545	5626259	5623286	5738079	5735106	12385680	111820
+i8	50	12372500	6248750	6123750	6373750	6248750	12372500	125000
+iv	45	11250115	5680850	5569265	5792100	5680515	12386250	111250
+l	43	11495008	5332364	6162644	5440214	6270494	12389650	107850
+r4	0	11250000	5751000	5499000	5751000	5499000	12497500	NULL
+r8	22	11053750	4984396	6069354	5039536	6124494	12442360	55140
+s	46	11421940	5286270	6135670	5400870	6250270	12382900	114600
+ts	44	11000090	5554553	5445537	5663353	5554337	12388700	108800
+tz	0	11250000	5623750	5626250	5623750	5626250	12497500	NULL
+u	50	11331668	7835256	3496412	7960256	3621412	12372500	125000
+
+
+query
+SELECT * FROM (
+SELECT 'i2' AS col, count(*) FILTER (WHERE 50 = i2) AS eq, sum(n) FILTER (WHERE 50 <> i2) AS ne, sum(n) FILTER (WHERE 50 < i2) AS lt, sum(n) FILTER (WHERE 50 > i2) AS gt, sum(n) FILTER (WHERE 50 <= i2) AS le, sum(n) FILTER (WHERE 50 >= i2) AS ge, sum(n) FILTER (WHERE 50 IS DISTINCT FROM i2) AS isdist, sum(n) FILTER (WHERE 50 IS NOT DISTINCT FROM i2) AS notdist FROM v
+UNION ALL SELECT 'i4' AS col, count(*) FILTER (WHERE 50 = i4) AS eq, sum(n) FILTER (WHERE 50 <> i4) AS ne, sum(n) FILTER (WHERE 50 < i4) AS lt, sum(n) FILTER (WHERE 50 > i4) AS gt, sum(n) FILTER (WHERE 50 <= i4) AS le, sum(n) FILTER (WHERE 50 >= i4) AS ge, sum(n) FILTER (WHERE 50 IS DISTINCT FROM i4) AS isdist, sum(n) FILTER (WHERE 50 IS NOT DISTINCT FROM i4) AS notdist FROM v
+UNION ALL SELECT 'i8' AS col, count(*) FILTER (WHERE 50 = i8) AS eq, sum(n) FILTER (WHERE 50 <> i8) AS ne, sum(n) FILTER (WHERE 50 < i8) AS lt, sum(n) FILTER (WHERE 50 > i8) AS gt, sum(n) FILTER (WHERE 50 <= i8) AS le, sum(n) FILTER (WHERE 50 >= i8) AS ge, sum(n) FILTER (WHERE 50 IS DISTINCT FROM i8) AS isdist, sum(n) FILTER (WHERE 50 IS NOT DISTINCT FROM i8) AS notdist FROM v
+UNION ALL SELECT 'r4' AS col, count(*) FILTER (WHERE 10 = r4) AS eq, sum(n) FILTER (WHERE 10 <> r4) AS ne, sum(n) FILTER (WHERE 10 < r4) AS lt, sum(n) FILTER (WHERE 10 > r4) AS gt, sum(n) FILTER (WHERE 10 <= r4) AS le, sum(n) FILTER (WHERE 10 >= r4) AS ge, sum(n) FILTER (WHERE 10 IS DISTINCT FROM r4) AS isdist, sum(n) FILTER (WHERE 10 IS NOT DISTINCT FROM r4) AS notdist FROM v
+UNION ALL SELECT 'r8' AS col, count(*) FILTER (WHERE 10 = r8) AS eq, sum(n) FILTER (WHERE 10 <> r8) AS ne, sum(n) FILTER (WHERE 10 < r8) AS lt, sum(n) FILTER (WHERE 10 > r8) AS gt, sum(n) FILTER (WHERE 10 <= r8) AS le, sum(n) FILTER (WHERE 10 >= r8) AS ge, sum(n) FILTER (WHERE 10 IS DISTINCT FROM r8) AS isdist, sum(n) FILTER (WHERE 10 IS NOT DISTINCT FROM r8) AS notdist FROM v
+UNION ALL SELECT 'd9' AS col, count(*) FILTER (WHERE 12.25 = d9) AS eq, sum(n) FILTER (WHERE 12.25 <> d9) AS ne, sum(n) FILTER (WHERE 12.25 < d9) AS lt, sum(n) FILTER (WHERE 12.25 > d9) AS gt, sum(n) FILTER (WHERE 12.25 <= d9) AS le, sum(n) FILTER (WHERE 12.25 >= d9) AS ge, sum(n) FILTER (WHERE 12.25 IS DISTINCT FROM d9) AS isdist, sum(n) FILTER (WHERE 12.25 IS NOT DISTINCT FROM d9) AS notdist FROM v
+UNION ALL SELECT 'd38' AS col, count(*) FILTER (WHERE 12.25 = d38) AS eq, sum(n) FILTER (WHERE 12.25 <> d38) AS ne, sum(n) FILTER (WHERE 12.25 < d38) AS lt, sum(n) FILTER (WHERE 12.25 > d38) AS gt, sum(n) FILTER (WHERE 12.25 <= d38) AS le, sum(n) FILTER (WHERE 12.25 >= d38) AS ge, sum(n) FILTER (WHERE 12.25 IS DISTINCT FROM d38) AS isdist, sum(n) FILTER (WHERE 12.25 IS NOT DISTINCT FROM d38) AS notdist FROM v
+UNION ALL SELECT 'dt' AS col, count(*) FILTER (WHERE date '2024-02-20' = dt) AS eq, sum(n) FILTER (WHERE date '2024-02-20' <> dt) AS ne, sum(n) FILTER (WHERE date '2024-02-20' < dt) AS lt, sum(n) FILTER (WHERE date '2024-02-20' > dt) AS gt, sum(n) FILTER (WHERE date '2024-02-20' <= dt) AS le, sum(n) FILTER (WHERE date '2024-02-20' >= dt) AS ge, sum(n) FILTER (WHERE date '2024-02-20' IS DISTINCT FROM dt) AS isdist, sum(n) FILTER (WHERE date '2024-02-20' IS NOT DISTINCT FROM dt) AS notdist FROM v
+UNION ALL SELECT 'ts' AS col, count(*) FILTER (WHERE timestamp '2024-01-03 02:00' = ts) AS eq, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' <> ts) AS ne, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' < ts) AS lt, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' > ts) AS gt, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' <= ts) AS le, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' >= ts) AS ge, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' IS DISTINCT FROM ts) AS isdist, sum(n) FILTER (WHERE timestamp '2024-01-03 02:00' IS NOT DISTINCT FROM ts) AS notdist FROM v
+UNION ALL SELECT 'tz' AS col, count(*) FILTER (WHERE timestamptz '2024-01-03 02:00+00' = tz) AS eq, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' <> tz) AS ne, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' < tz) AS lt, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' > tz) AS gt, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' <= tz) AS le, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' >= tz) AS ge, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' IS DISTINCT FROM tz) AS isdist, sum(n) FILTER (WHERE timestamptz '2024-01-03 02:00+00' IS NOT DISTINCT FROM tz) AS notdist FROM v
+UNION ALL SELECT 'iv' AS col, count(*) FILTER (WHERE interval '2 days 2 hours' = iv) AS eq, sum(n) FILTER (WHERE interval '2 days 2 hours' <> iv) AS ne, sum(n) FILTER (WHERE interval '2 days 2 hours' < iv) AS lt, sum(n) FILTER (WHERE interval '2 days 2 hours' > iv) AS gt, sum(n) FILTER (WHERE interval '2 days 2 hours' <= iv) AS le, sum(n) FILTER (WHERE interval '2 days 2 hours' >= iv) AS ge, sum(n) FILTER (WHERE interval '2 days 2 hours' IS DISTINCT FROM iv) AS isdist, sum(n) FILTER (WHERE interval '2 days 2 hours' IS NOT DISTINCT FROM iv) AS notdist FROM v
+UNION ALL SELECT 'u' AS col, count(*) FILTER (WHERE md5('50')::uuid = u) AS eq, sum(n) FILTER (WHERE md5('50')::uuid <> u) AS ne, sum(n) FILTER (WHERE md5('50')::uuid < u) AS lt, sum(n) FILTER (WHERE md5('50')::uuid > u) AS gt, sum(n) FILTER (WHERE md5('50')::uuid <= u) AS le, sum(n) FILTER (WHERE md5('50')::uuid >= u) AS ge, sum(n) FILTER (WHERE md5('50')::uuid IS DISTINCT FROM u) AS isdist, sum(n) FILTER (WHERE md5('50')::uuid IS NOT DISTINCT FROM u) AS notdist FROM v
+UNION ALL SELECT 's' AS col, count(*) FILTER (WHERE 'k50' = s) AS eq, sum(n) FILTER (WHERE 'k50' <> s) AS ne, sum(n) FILTER (WHERE 'k50' < s) AS lt, sum(n) FILTER (WHERE 'k50' > s) AS gt, sum(n) FILTER (WHERE 'k50' <= s) AS le, sum(n) FILTER (WHERE 'k50' >= s) AS ge, sum(n) FILTER (WHERE 'k50' IS DISTINCT FROM s) AS isdist, sum(n) FILTER (WHERE 'k50' IS NOT DISTINCT FROM s) AS notdist FROM v
+UNION ALL SELECT 'l' AS col, count(*) FILTER (WHERE 'a text that does not fit into twelve bytes 50' = l) AS eq, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' <> l) AS ne, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' < l) AS lt, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' > l) AS gt, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' <= l) AS le, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' >= l) AS ge, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' IS DISTINCT FROM l) AS isdist, sum(n) FILTER (WHERE 'a text that does not fit into twelve bytes 50' IS NOT DISTINCT FROM l) AS notdist FROM v
+UNION ALL SELECT 'b' AS col, count(*) FILTER (WHERE true = b) AS eq, sum(n) FILTER (WHERE true <> b) AS ne, sum(n) FILTER (WHERE true < b) AS lt, sum(n) FILTER (WHERE true > b) AS gt, sum(n) FILTER (WHERE true <= b) AS le, sum(n) FILTER (WHERE true >= b) AS ge, sum(n) FILTER (WHERE true IS DISTINCT FROM b) AS isdist, sum(n) FILTER (WHERE true IS NOT DISTINCT FROM b) AS notdist FROM v
+) AS q ORDER BY col;
+----
+col	eq	ne	lt	gt	le	ge	isdist	notdist
+b	1333	6668332	NULL	6668332	3331668	10000000	9165832	3331668
+d38	50	10286984	5207916	5079068	5334266	5205418	12371150	126350
+d9	46	11422206	5785690	5636516	5900024	5750850	12383166	114334
+dt	50	10812500	5372550	5439950	5497550	5564950	12372500	125000
+i2	43	10602865	5257185	5345680	5365035	5453530	12389650	107850
+i4	45	11249545	5623286	5626259	5735106	5738079	12385680	111820
+i8	50	12372500	6123750	6248750	6248750	6373750	12372500	125000
+iv	45	11250115	5569265	5680850	5680515	5792100	12386250	111250
+l	43	11495008	6162644	5332364	6270494	5440214	12389650	107850
+r4	0	11250000	5499000	5751000	5499000	5751000	12497500	NULL
+r8	22	11053750	6069354	4984396	6124494	5039536	12442360	55140
+s	46	11421940	6135670	5286270	6250270	5400870	12382900	114600
+ts	44	11000090	5445537	5554553	5554337	5663353	12388700	108800
+tz	0	11250000	5626250	5623750	5626250	5623750	12497500	NULL
+u	50	11331668	3496412	7835256	3621412	7960256	12372500	125000
+
+
+query
+SELECT * FROM (
+SELECT 'i2' AS col, count(*) FILTER (WHERE x.i2 = y.i2) AS eq, sum(x.n) FILTER (WHERE x.i2 <> y.i2) AS ne, sum(x.n) FILTER (WHERE x.i2 < y.i2) AS lt, sum(x.n) FILTER (WHERE x.i2 > y.i2) AS gt, sum(x.n) FILTER (WHERE x.i2 <= y.i2) AS le, sum(x.n) FILTER (WHERE x.i2 >= y.i2) AS ge, sum(x.n) FILTER (WHERE x.i2 IS DISTINCT FROM y.i2) AS isdist, sum(x.n) FILTER (WHERE x.i2 IS NOT DISTINCT FROM y.i2) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'i4' AS col, count(*) FILTER (WHERE x.i4 = y.i4) AS eq, sum(x.n) FILTER (WHERE x.i4 <> y.i4) AS ne, sum(x.n) FILTER (WHERE x.i4 < y.i4) AS lt, sum(x.n) FILTER (WHERE x.i4 > y.i4) AS gt, sum(x.n) FILTER (WHERE x.i4 <= y.i4) AS le, sum(x.n) FILTER (WHERE x.i4 >= y.i4) AS ge, sum(x.n) FILTER (WHERE x.i4 IS DISTINCT FROM y.i4) AS isdist, sum(x.n) FILTER (WHERE x.i4 IS NOT DISTINCT FROM y.i4) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'i8' AS col, count(*) FILTER (WHERE x.i8 = y.i8) AS eq, sum(x.n) FILTER (WHERE x.i8 <> y.i8) AS ne, sum(x.n) FILTER (WHERE x.i8 < y.i8) AS lt, sum(x.n) FILTER (WHERE x.i8 > y.i8) AS gt, sum(x.n) FILTER (WHERE x.i8 <= y.i8) AS le, sum(x.n) FILTER (WHERE x.i8 >= y.i8) AS ge, sum(x.n) FILTER (WHERE x.i8 IS DISTINCT FROM y.i8) AS isdist, sum(x.n) FILTER (WHERE x.i8 IS NOT DISTINCT FROM y.i8) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'r4' AS col, count(*) FILTER (WHERE x.r4 = y.r4) AS eq, sum(x.n) FILTER (WHERE x.r4 <> y.r4) AS ne, sum(x.n) FILTER (WHERE x.r4 < y.r4) AS lt, sum(x.n) FILTER (WHERE x.r4 > y.r4) AS gt, sum(x.n) FILTER (WHERE x.r4 <= y.r4) AS le, sum(x.n) FILTER (WHERE x.r4 >= y.r4) AS ge, sum(x.n) FILTER (WHERE x.r4 IS DISTINCT FROM y.r4) AS isdist, sum(x.n) FILTER (WHERE x.r4 IS NOT DISTINCT FROM y.r4) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'r8' AS col, count(*) FILTER (WHERE x.r8 = y.r8) AS eq, sum(x.n) FILTER (WHERE x.r8 <> y.r8) AS ne, sum(x.n) FILTER (WHERE x.r8 < y.r8) AS lt, sum(x.n) FILTER (WHERE x.r8 > y.r8) AS gt, sum(x.n) FILTER (WHERE x.r8 <= y.r8) AS le, sum(x.n) FILTER (WHERE x.r8 >= y.r8) AS ge, sum(x.n) FILTER (WHERE x.r8 IS DISTINCT FROM y.r8) AS isdist, sum(x.n) FILTER (WHERE x.r8 IS NOT DISTINCT FROM y.r8) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'd9' AS col, count(*) FILTER (WHERE x.d9 = y.d9) AS eq, sum(x.n) FILTER (WHERE x.d9 <> y.d9) AS ne, sum(x.n) FILTER (WHERE x.d9 < y.d9) AS lt, sum(x.n) FILTER (WHERE x.d9 > y.d9) AS gt, sum(x.n) FILTER (WHERE x.d9 <= y.d9) AS le, sum(x.n) FILTER (WHERE x.d9 >= y.d9) AS ge, sum(x.n) FILTER (WHERE x.d9 IS DISTINCT FROM y.d9) AS isdist, sum(x.n) FILTER (WHERE x.d9 IS NOT DISTINCT FROM y.d9) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'd38' AS col, count(*) FILTER (WHERE x.d38 = y.d38) AS eq, sum(x.n) FILTER (WHERE x.d38 <> y.d38) AS ne, sum(x.n) FILTER (WHERE x.d38 < y.d38) AS lt, sum(x.n) FILTER (WHERE x.d38 > y.d38) AS gt, sum(x.n) FILTER (WHERE x.d38 <= y.d38) AS le, sum(x.n) FILTER (WHERE x.d38 >= y.d38) AS ge, sum(x.n) FILTER (WHERE x.d38 IS DISTINCT FROM y.d38) AS isdist, sum(x.n) FILTER (WHERE x.d38 IS NOT DISTINCT FROM y.d38) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'dt' AS col, count(*) FILTER (WHERE x.dt = y.dt) AS eq, sum(x.n) FILTER (WHERE x.dt <> y.dt) AS ne, sum(x.n) FILTER (WHERE x.dt < y.dt) AS lt, sum(x.n) FILTER (WHERE x.dt > y.dt) AS gt, sum(x.n) FILTER (WHERE x.dt <= y.dt) AS le, sum(x.n) FILTER (WHERE x.dt >= y.dt) AS ge, sum(x.n) FILTER (WHERE x.dt IS DISTINCT FROM y.dt) AS isdist, sum(x.n) FILTER (WHERE x.dt IS NOT DISTINCT FROM y.dt) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'ts' AS col, count(*) FILTER (WHERE x.ts = y.ts) AS eq, sum(x.n) FILTER (WHERE x.ts <> y.ts) AS ne, sum(x.n) FILTER (WHERE x.ts < y.ts) AS lt, sum(x.n) FILTER (WHERE x.ts > y.ts) AS gt, sum(x.n) FILTER (WHERE x.ts <= y.ts) AS le, sum(x.n) FILTER (WHERE x.ts >= y.ts) AS ge, sum(x.n) FILTER (WHERE x.ts IS DISTINCT FROM y.ts) AS isdist, sum(x.n) FILTER (WHERE x.ts IS NOT DISTINCT FROM y.ts) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'tz' AS col, count(*) FILTER (WHERE x.tz = y.tz) AS eq, sum(x.n) FILTER (WHERE x.tz <> y.tz) AS ne, sum(x.n) FILTER (WHERE x.tz < y.tz) AS lt, sum(x.n) FILTER (WHERE x.tz > y.tz) AS gt, sum(x.n) FILTER (WHERE x.tz <= y.tz) AS le, sum(x.n) FILTER (WHERE x.tz >= y.tz) AS ge, sum(x.n) FILTER (WHERE x.tz IS DISTINCT FROM y.tz) AS isdist, sum(x.n) FILTER (WHERE x.tz IS NOT DISTINCT FROM y.tz) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'iv' AS col, count(*) FILTER (WHERE x.iv = y.iv) AS eq, sum(x.n) FILTER (WHERE x.iv <> y.iv) AS ne, sum(x.n) FILTER (WHERE x.iv < y.iv) AS lt, sum(x.n) FILTER (WHERE x.iv > y.iv) AS gt, sum(x.n) FILTER (WHERE x.iv <= y.iv) AS le, sum(x.n) FILTER (WHERE x.iv >= y.iv) AS ge, sum(x.n) FILTER (WHERE x.iv IS DISTINCT FROM y.iv) AS isdist, sum(x.n) FILTER (WHERE x.iv IS NOT DISTINCT FROM y.iv) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'u' AS col, count(*) FILTER (WHERE x.u = y.u) AS eq, sum(x.n) FILTER (WHERE x.u <> y.u) AS ne, sum(x.n) FILTER (WHERE x.u < y.u) AS lt, sum(x.n) FILTER (WHERE x.u > y.u) AS gt, sum(x.n) FILTER (WHERE x.u <= y.u) AS le, sum(x.n) FILTER (WHERE x.u >= y.u) AS ge, sum(x.n) FILTER (WHERE x.u IS DISTINCT FROM y.u) AS isdist, sum(x.n) FILTER (WHERE x.u IS NOT DISTINCT FROM y.u) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 's' AS col, count(*) FILTER (WHERE x.s = y.s) AS eq, sum(x.n) FILTER (WHERE x.s <> y.s) AS ne, sum(x.n) FILTER (WHERE x.s < y.s) AS lt, sum(x.n) FILTER (WHERE x.s > y.s) AS gt, sum(x.n) FILTER (WHERE x.s <= y.s) AS le, sum(x.n) FILTER (WHERE x.s >= y.s) AS ge, sum(x.n) FILTER (WHERE x.s IS DISTINCT FROM y.s) AS isdist, sum(x.n) FILTER (WHERE x.s IS NOT DISTINCT FROM y.s) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'l' AS col, count(*) FILTER (WHERE x.l = y.l) AS eq, sum(x.n) FILTER (WHERE x.l <> y.l) AS ne, sum(x.n) FILTER (WHERE x.l < y.l) AS lt, sum(x.n) FILTER (WHERE x.l > y.l) AS gt, sum(x.n) FILTER (WHERE x.l <= y.l) AS le, sum(x.n) FILTER (WHERE x.l >= y.l) AS ge, sum(x.n) FILTER (WHERE x.l IS DISTINCT FROM y.l) AS isdist, sum(x.n) FILTER (WHERE x.l IS NOT DISTINCT FROM y.l) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'b' AS col, count(*) FILTER (WHERE x.b = y.b) AS eq, sum(x.n) FILTER (WHERE x.b <> y.b) AS ne, sum(x.n) FILTER (WHERE x.b < y.b) AS lt, sum(x.n) FILTER (WHERE x.b > y.b) AS gt, sum(x.n) FILTER (WHERE x.b <= y.b) AS le, sum(x.n) FILTER (WHERE x.b >= y.b) AS ge, sum(x.n) FILTER (WHERE x.b IS DISTINCT FROM y.b) AS isdist, sum(x.n) FILTER (WHERE x.b IS NOT DISTINCT FROM y.b) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+UNION ALL SELECT 'a' AS col, count(*) FILTER (WHERE x.a = y.a) AS eq, sum(x.n) FILTER (WHERE x.a <> y.a) AS ne, sum(x.n) FILTER (WHERE x.a < y.a) AS lt, sum(x.n) FILTER (WHERE x.a > y.a) AS gt, sum(x.n) FILTER (WHERE x.a <= y.a) AS le, sum(x.n) FILTER (WHERE x.a >= y.a) AS ge, sum(x.n) FILTER (WHERE x.a IS DISTINCT FROM y.a) AS isdist, sum(x.n) FILTER (WHERE x.a IS NOT DISTINCT FROM y.a) AS notdist FROM v AS x JOIN v AS y ON y.n = (x.n * 7 + 3) % 5000
+) AS q ORDER BY col;
+----
+col	eq	ne	lt	gt	le	ge	isdist	notdist
+a	428	11427714	5540401	5887313	6610187	6957099	11427714	1069786
+b	1855	2860572	1429572	1431000	6070500	6071928	7856572	4640928
+d38	0	8327382	4157908	4169474	4157908	4169474	12497500	NULL
+d9	0	10672380	5329263	5343117	5329263	5343117	12399545	97955
+dt	0	9375625	4684800	4690825	4684800	4690825	12497500	NULL
+i2	0	8303106	4148528	4154578	4148528	4154578	12096589	400911
+i4	45	10411521	5196284	5215237	5310748	5329701	12081306	416194
+i8	0	12497500	6250900	6246600	6250900	6246600	12497500	NULL
+iv	0	10525985	5271539	5254446	5271539	5254446	12195770	301730
+l	0	10196634	4995780	5200854	4995780	5200854	12497500	NULL
+r4	0	10002000	5130150	4871850	5130150	4871850	12497500	NULL
+r8	410	9165080	4331814	4833266	5250794	5752246	11211644	1285856
+s	0	10672380	5020684	5651696	5020684	5651696	12399545	97955
+ts	0	10084060	5057818	5026242	5057818	5026242	12130624	366876
+tz	0	10002000	5132350	4869650	5132350	4869650	12497500	NULL
+u	0	10414585	5248126	5166459	5248126	5166459	12497500	NULL
+
+
+query
+SELECT * FROM (
+SELECT 1 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 1) AS few
+UNION ALL SELECT 2 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 2) AS few
+UNION ALL SELECT 63 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 63) AS few
+UNION ALL SELECT 64 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 64) AS few
+UNION ALL SELECT 65 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 65) AS few
+UNION ALL SELECT 127 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 127) AS few
+UNION ALL SELECT 128 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 128) AS few
+UNION ALL SELECT 129 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 129) AS few
+UNION ALL SELECT 2047 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 2047) AS few
+UNION ALL SELECT 2048 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 2048) AS few
+UNION ALL SELECT 2049 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 2049) AS few
+UNION ALL SELECT 4097 AS rows, count(*) FILTER (WHERE i4 > 50) AS ints, sum(n) FILTER (WHERE i4 > 50) AS int_rows, sum(n) FILTER (WHERE r8 >= 10) AS doubles, sum(n) FILTER (WHERE s < 'k5') AS texts, sum(n) FILTER (WHERE i8 < 200) AS all_rows, sum(n) FILTER (WHERE i8 > 200) AS no_row, sum(n) FILTER (WHERE b) AS flags, sum(n) FILTER (WHERE i4 > 50 OR r8 < 3 OR b) AS any_of FROM (SELECT * FROM v ORDER BY n LIMIT 4097) AS few
+) AS q ORDER BY rows;
+----
+rows	ints	int_rows	doubles	texts	all_rows	no_row	flags	any_of
+1	0	NULL	NULL	NULL	0	NULL	NULL	NULL
+2	0	NULL	1	1	1	NULL	NULL	NULL
+63	28	911	1052	752	1953	NULL	480	1309
+64	29	974	1052	752	2016	NULL	543	1372
+65	30	1038	1116	752	2080	NULL	543	1436
+127	56	3554	4077	3122	8001	NULL	2169	5954
+128	57	3681	4204	3249	8128	NULL	2169	6081
+129	58	3809	4204	3249	8256	NULL	2169	6209
+2047	919	939876	1031688	871084	2094081	NULL	558969	1546929
+2048	920	941923	1031688	871084	2096128	NULL	558969	1548976
+2049	920	941923	1033736	871084	2098176	NULL	558969	1548976
+4097	1843	3776778	4115756	3468827	8390656	NULL	2235870	6210564
+
+
+query
+SELECT * FROM (
+SELECT 1 AS condition, count(*) FILTER (WHERE (i4 > 50 AND i2 < 50) OR (s = 'k7' AND NOT b) OR r8 IS NULL) AS accepted, sum(n) FILTER (WHERE (i4 > 50 AND i2 < 50) OR (s = 'k7' AND NOT b) OR r8 IS NULL) AS rows, sum(CASE WHEN (i4 > 50 AND i2 < 50) OR (s = 'k7' AND NOT b) OR r8 IS NULL THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT ((i4 > 50 AND i2 < 50) OR (s = 'k7' AND NOT b) OR r8 IS NULL)) AS refused FROM v
+UNION ALL SELECT 2 AS condition, count(*) FILTER (WHERE NOT ((i4 > 50 OR i2 < 50) AND (r4 > 3 OR b))) AS accepted, sum(n) FILTER (WHERE NOT ((i4 > 50 OR i2 < 50) AND (r4 > 3 OR b))) AS rows, sum(CASE WHEN NOT ((i4 > 50 OR i2 < 50) AND (r4 > 3 OR b)) THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (NOT ((i4 > 50 OR i2 < 50) AND (r4 > 3 OR b)))) AS refused FROM v
+UNION ALL SELECT 3 AS condition, count(*) FILTER (WHERE (i4 > 90 OR (i2 > 20 AND i2 < 40) OR r8 = 'NaN') AND (dt > date '2024-02-01' OR u < md5('3')::uuid)) AS accepted, sum(n) FILTER (WHERE (i4 > 90 OR (i2 > 20 AND i2 < 40) OR r8 = 'NaN') AND (dt > date '2024-02-01' OR u < md5('3')::uuid)) AS rows, sum(CASE WHEN (i4 > 90 OR (i2 > 20 AND i2 < 40) OR r8 = 'NaN') AND (dt > date '2024-02-01' OR u < md5('3')::uuid) THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT ((i4 > 90 OR (i2 > 20 AND i2 < 40) OR r8 = 'NaN') AND (dt > date '2024-02-01' OR u < md5('3')::uuid))) AS refused FROM v
+UNION ALL SELECT 4 AS condition, count(*) FILTER (WHERE (i4, i2) > (50, 20)) AS accepted, sum(n) FILTER (WHERE (i4, i2) > (50, 20)) AS rows, sum(CASE WHEN (i4, i2) > (50, 20) THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT ((i4, i2) > (50, 20))) AS refused FROM v
+UNION ALL SELECT 5 AS condition, count(*) FILTER (WHERE (i4, s) = (31, 'k31') OR (i2, l) < (3, 'a text that does not fit into twelve bytes 5')) AS accepted, sum(n) FILTER (WHERE (i4, s) = (31, 'k31') OR (i2, l) < (3, 'a text that does not fit into twelve bytes 5')) AS rows, sum(CASE WHEN (i4, s) = (31, 'k31') OR (i2, l) < (3, 'a text that does not fit into twelve bytes 5') THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT ((i4, s) = (31, 'k31') OR (i2, l) < (3, 'a text that does not fit into twelve bytes 5'))) AS refused FROM v
+UNION ALL SELECT 6 AS condition, count(*) FILTER (WHERE (i4, i2) IS DISTINCT FROM (50, NULL)) AS accepted, sum(n) FILTER (WHERE (i4, i2) IS DISTINCT FROM (50, NULL)) AS rows, sum(CASE WHEN (i4, i2) IS DISTINCT FROM (50, NULL) THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT ((i4, i2) IS DISTINCT FROM (50, NULL))) AS refused FROM v
+UNION ALL SELECT 7 AS condition, count(*) FILTER (WHERE a = ARRAY[1, NULL, 2] OR a > ARRAY[2, NULL, 3]) AS accepted, sum(n) FILTER (WHERE a = ARRAY[1, NULL, 2] OR a > ARRAY[2, NULL, 3]) AS rows, sum(CASE WHEN a = ARRAY[1, NULL, 2] OR a > ARRAY[2, NULL, 3] THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (a = ARRAY[1, NULL, 2] OR a > ARRAY[2, NULL, 3])) AS refused FROM v
+UNION ALL SELECT 8 AS condition, count(*) FILTER (WHERE i4 BETWEEN 20 AND 30 OR r8 BETWEEN 2 AND 5 OR s BETWEEN 'k1' AND 'k3') AS accepted, sum(n) FILTER (WHERE i4 BETWEEN 20 AND 30 OR r8 BETWEEN 2 AND 5 OR s BETWEEN 'k1' AND 'k3') AS rows, sum(CASE WHEN i4 BETWEEN 20 AND 30 OR r8 BETWEEN 2 AND 5 OR s BETWEEN 'k1' AND 'k3' THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (i4 BETWEEN 20 AND 30 OR r8 BETWEEN 2 AND 5 OR s BETWEEN 'k1' AND 'k3')) AS refused FROM v
+UNION ALL SELECT 9 AS condition, count(*) FILTER (WHERE i4 NOT BETWEEN 20 AND 80 AND r4 BETWEEN r8 AND 'NaN') AS accepted, sum(n) FILTER (WHERE i4 NOT BETWEEN 20 AND 80 AND r4 BETWEEN r8 AND 'NaN') AS rows, sum(CASE WHEN i4 NOT BETWEEN 20 AND 80 AND r4 BETWEEN r8 AND 'NaN' THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (i4 NOT BETWEEN 20 AND 80 AND r4 BETWEEN r8 AND 'NaN')) AS refused FROM v
+UNION ALL SELECT 10 AS condition, count(*) FILTER (WHERE i4 > i2 AND i2 > i8 AND i8 > 5) AS accepted, sum(n) FILTER (WHERE i4 > i2 AND i2 > i8 AND i8 > 5) AS rows, sum(CASE WHEN i4 > i2 AND i2 > i8 AND i8 > 5 THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (i4 > i2 AND i2 > i8 AND i8 > 5)) AS refused FROM v
+UNION ALL SELECT 11 AS condition, count(*) FILTER (WHERE b IS NOT TRUE AND (i4 = i2 OR i4 IS NULL)) AS accepted, sum(n) FILTER (WHERE b IS NOT TRUE AND (i4 = i2 OR i4 IS NULL)) AS rows, sum(CASE WHEN b IS NOT TRUE AND (i4 = i2 OR i4 IS NULL) THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (b IS NOT TRUE AND (i4 = i2 OR i4 IS NULL))) AS refused FROM v
+UNION ALL SELECT 12 AS condition, count(*) FILTER (WHERE NULL::boolean OR i4 = 7) AS accepted, sum(n) FILTER (WHERE NULL::boolean OR i4 = 7) AS rows, sum(CASE WHEN NULL::boolean OR i4 = 7 THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (NULL::boolean OR i4 = 7)) AS refused FROM v
+UNION ALL SELECT 13 AS condition, count(*) FILTER (WHERE NULL::boolean AND i4 = 7) AS accepted, sum(n) FILTER (WHERE NULL::boolean AND i4 = 7) AS rows, sum(CASE WHEN NULL::boolean AND i4 = 7 THEN n ELSE -n END) AS both_sides, sum(n) FILTER (WHERE NOT (NULL::boolean AND i4 = 7)) AS refused FROM v
+) AS q ORDER BY condition;
+----
+condition	accepted	rows	both_sides	refused
+1	1441	3602346	-5292808	7145298
+2	1625	4060672	-4376156	5492923
+3	1524	3818197	-4861106	5574878
+4	2280	5699835	-1097830	5646284
+5	128	315991	-11865518	10300530
+6	4994	12482254	12467008	15246
+7	666	1665333	-9166834	10832167
+8	1700	4241126	-4015248	5867579
+9	703	1763723	-8970054	9156299
+10	500	1243133	-10011234	9155552
+11	365	911455	-10674590	10396430
+12	45	111625	-12274250	NULL
+13	0	NULL	-12497500	11249740
+
+
+query
+SELECT count(*) AS pairs, sum(x.n) AS xs, sum(y.n) AS ys FROM v AS x JOIN v AS y ON x.n % 100 = y.n AND (x.i4 > y.i4 OR x.r8 < y.r8);
+----
+pairs	xs	ys
+2724	6940687	135087
+
+
+query
+SELECT count(*) AS rows, count(y.n) AS matched, sum(x.n) FILTER (WHERE y.n IS NULL) AS alone FROM v AS x LEFT JOIN v AS y ON x.n = y.n * 3 AND x.i4 > y.i4 AND (x.s < y.s OR x.d9 > y.d9);
+----
+rows	matched	alone
+5000	658	10861948
+
+
+query
+SELECT count(*) AS semi, sum(n) AS rows FROM v AS x WHERE EXISTS (SELECT 1 FROM v AS y WHERE y.n = x.n + 1 AND y.dt > x.dt AND y.iv <= x.iv);
+----
+semi	rows
+778	1946282
+
+
+query
+SELECT count(*) AS anti, sum(n) AS rows FROM v AS x WHERE NOT EXISTS (SELECT 1 FROM v AS y WHERE y.n = x.n + 1 AND (y.r8 > x.r8 OR y.l = x.l));
+----
+anti	rows
+2839	7095012
+
+
+query
+SELECT count(*) AS member, sum(n) AS rows FROM v WHERE n < 400 AND a = ANY (SELECT a FROM v WHERE n > 4990);
+----
+member	rows
+239	47395
+
+
+query
+SELECT i8 % 4 AS g, count(*) FILTER (WHERE i4 > 50) AS some, sum(n) FILTER (WHERE i4 > 200) AS none, sum(n) FILTER (WHERE i8 >= 0) AS every, count(DISTINCT s) FILTER (WHERE r8 > 3) AS texts, sum(i4 + i2) FILTER (WHERE i4 > i2) AS added, min(l) FILTER (WHERE b) AS first, string_agg(s, ',' ORDER BY n) FILTER (WHERE n < 40) AS listed
+FROM v GROUP BY g ORDER BY g;
+----
+g	some	none	every	texts	added	first	listed
+0	562	NULL	3122500	25	47200	a text that does not fit into twelve bytes 12	k24,k48,k72,k96,k20,k44,k68,k92,k16
+1	563	NULL	3126250	25	49816	a text that does not fit into twelve bytes 11	k93,k17,k41,k65,k89,k13,k37,k61,k85
+2	561	NULL	3125000	25	49127	a text that does not fit into twelve bytes 14	k62,k86,k10,k34,k58,k82,k30,k54,k78
+3	563	NULL	3123750	25	47485	a text that does not fit into twelve bytes 1	k31,k55,k79,k27,k51,k75,k99,k23,k47
+
+
+query
+SELECT n % 1000 AS g, count(*) FILTER (WHERE i4 > 50) AS some, sum(n) FILTER (WHERE r8 > 3) AS doubles, max(s) FILTER (WHERE b) AS last FROM v GROUP BY g HAVING count(*) FILTER (WHERE i4 > 50) > 4 ORDER BY g;
+----
+g	some	doubles	last
+7	5	4021	k17
+17	5	6051	k27
+27	5	4054	k37
+29	5	8087	k99
+32	5	6128	k92
+39	5	9156	k9
+49	5	10196	k19
+54	5	4108	k74
+61	5	4183	k91
+64	5	6192	k84
+71	5	6213	k1
+76	5	NULL	k56
+86	5	6344	k66
+93	5	9372	k83
+96	5	7384	k76
+98	5	6294	k38
+108	5	4216	k48
+118	5	6354	k58
+128	5	8384	k68
+130	5	NULL	NULL
+140	5	6560	NULL
+150	5	7600	NULL
+160	5	4480	NULL
+162	5	4324	k22
+172	5	6516	k32
+182	5	8546	k42
+192	5	192	k52
+194	5	6776	k14
+197	5	6591	k7
+204	5	7816	k24
+214	5	4642	k34
+219	5	219	k89
+226	5	6678	k6
+229	5	10916	k99
+236	5	8708	k16
+241	5	4723	k71
+251	5	6753	k81
+261	5	4522	k91
+263	5	8789	k53
+273	5	273	k63
+283	5	11132	k73
+293	5	7172	k83
+295	5	4885	NULL
+305	5	6915	NULL
+315	5	4630	NULL
+325	5	6975	NULL
+327	5	10308	k37
+335	5	9005	NULL
+337	5	11348	k47
+347	5	7388	k57
+357	5	4357	k67
+362	5	9086	k22
+369	5	4738	k39
+379	5	7137	NULL
+384	5	4384	k4
+394	5	5182	k14
+401	5	7604	k31
+406	5	7218	k86
+416	5	9248	k96
+426	5	10704	k6
+428	5	7712	k68
+436	5	11744	k16
+438	5	4438	k78
+448	5	5344	k88
+458	5	7374	k98
+468	5	4936	k8
+470	5	9410	NULL
+480	5	10920	NULL
+490	5	11960	NULL
+500	5	NULL	NULL
+502	5	5506	k62
+512	5	7536	k72
+522	5	5044	k82
+527	5	8108	k37
+534	5	11136	k54
+537	5	9148	k47
+544	5	12176	k64
+549	5	5098	k19
+559	5	7677	k29
+566	5	7698	k46
+569	5	9707	k39
+571	5	12284	k1
+581	5	8324	k11
+591	5	9364	k21
+601	5	5803	k31
+603	5	5206	k93
+613	5	7839	NULL
+623	5	9869	k13
+633	5	11532	k23
+635	5	8540	NULL
+645	5	9580	NULL
+655	5	5965	NULL
+665	5	7330	NULL
+667	5	8001	k77
+670	5	12680	NULL
+677	5	10031	k87
+687	5	11748	k97
+692	5	7384	k52
+699	5	9796	k69
+702	5	5404	k62
+709	5	6127	k79
+714	5	11856	k34
+724	5	12896	k44
+731	5	10193	k61
+734	5	8936	k54
+736	5	6208	k16
+746	5	7492	k26
+756	5	5512	k36
+766	5	8298	k46
+768	5	12072	k8
+778	5	13112	k18
+788	5	9152	k28
+798	5	10192	k38
+800	5	7600	NULL
+810	5	5620	NULL
+820	5	8460	NULL
+830	5	1830	NULL
+832	5	13328	k92
+835	5	6505	NULL
+842	5	9368	k2
+852	5	10408	k12
+857	5	1857	k67
+867	5	12468	k77
+874	5	8622	k94
+879	5	10516	k49
+889	5	6667	k59
+899	5	8697	k69
+901	5	8703	k31
+911	5	1911	k41
+921	5	12684	k51
+931	5	13724	k61
+933	5	10732	k23
+941	5	9764	k71
+943	5	6829	k33
+953	5	8859	k43
+963	5	5926	k53
+973	5	3946	k63
+975	5	12900	NULL
+985	5	13940	NULL
+995	5	9980	NULL
+
+
+query
+SELECT i8 % 3 AS g, n % 2 AS h, count(*) FILTER (WHERE i4 > 50) AS some, sum(i4) FILTER (WHERE d9 < 12) AS decimals FROM v GROUP BY GROUPING SETS ((g, h), (g), ()) ORDER BY g NULLS LAST, h NULLS LAST;
+----
+g	h	some	decimals
+0	0	384	16813
+0	1	382	16820
+0	NULL	766	33633
+1	0	354	16495
+1	1	382	16693
+1	NULL	736	33188
+2	0	385	16629
+2	1	362	16751
+2	NULL	747	33380
+NULL	NULL	2249	100201
+
+
+query
+SELECT count(DISTINCT i4) FILTER (WHERE i4 > 50) AS ints, sum(DISTINCT i2) FILTER (WHERE r8 > 3) AS once, count(DISTINCT l) FILTER (WHERE false) AS none, avg(i4 * 2) FILTER (WHERE s LIKE 'k1%')::numeric(10,4) AS average, count(*) FILTER (WHERE s LIKE '%7' OR l LIKE '%8') AS alike FROM v;
+----
+ints	once	none	average	alike
+50	4950	0	99.4617	890
+
+
+statement ok
+DROP TABLE v;

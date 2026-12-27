@@ -19,10 +19,10 @@
 
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/printer.hpp"
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 
@@ -46,19 +46,14 @@ constexpr idx_t WORD_ROWS = 64;
 template<bool MAPPED>
 uint64_t MatchMask(const bool* matches, const sel_t* selection,
                    const idx_t first) {
-  using Flags = irs::simd::U8x32;
-  std::array<bool, WORD_ROWS> mapped;
-  const auto* flags = matches + first;
   if constexpr (MAPPED) {
+    std::array<bool, WORD_ROWS> mapped;
     for (idx_t i = 0; i < WORD_ROWS; i++) {
       mapped[i] = matches[selection[first + i]];
     }
-    flags = mapped.data();
+    return RowMask::Pack(mapped.data());
   }
-  const auto low = irs::simd::MoveMask(irs::simd::Load<Flags>(flags) != 0);
-  const auto high =
-    irs::simd::MoveMask(irs::simd::Load<Flags>(flags + sizeof(Flags)) != 0);
-  return uint64_t(low) | (uint64_t(high) << sizeof(Flags));
+  return RowMask::Pack(matches + first);
 }
 
 template<bool MAPPED, bool HAS_TRUE, bool HAS_FALSE>

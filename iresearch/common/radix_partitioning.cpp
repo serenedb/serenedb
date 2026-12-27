@@ -64,20 +64,15 @@ RETURN_TYPE RadixBitsSwitch(const idx_t radix_bits, ARGS&&... args) {
   }  // LCOV_EXCL_STOP
 }
 
-struct SelectFunctor {
+struct MatchFunctor {
   template<idx_t radix_bits>
-  static idx_t Operation(const Vector& hashes, const SelectionVector* sel,
-                         const idx_t count, const ValidityMask& partition_mask,
-                         SelectionVector* true_sel,
-                         SelectionVector* false_sel) {
+  static RowMask Operation(const Vector& hashes, const idx_t count,
+                           const ValidityMask& partition_mask) {
     using CONSTANTS = RadixPartitioningConstants<radix_bits>;
-    return UnaryExecutor::Select<hash_t>(
-      hashes, sel, count,
-      [&](const hash_t hash) {
-        const auto partition_idx = CONSTANTS::ApplyMask(hash);
-        return partition_mask.RowIsValidUnsafe(partition_idx);
-      },
-      true_sel, false_sel);
+    return UnaryExecutor::Match<hash_t>(hashes, count, [&](const hash_t& hash) {
+      const auto partition_idx = CONSTANTS::ApplyMask(hash);
+      return partition_mask.RowIsValidUnsafe(partition_idx);
+    });
   }
 };
 
@@ -87,8 +82,9 @@ idx_t RadixPartitioning::Select(const Vector& hashes,
                                 const ValidityMask& partition_mask,
                                 SelectionVector* true_sel,
                                 SelectionVector* false_sel) {
-  return RadixBitsSwitch<SelectFunctor, idx_t>(
-    radix_bits, hashes, sel, count, partition_mask, true_sel, false_sel);
+  return RadixBitsSwitch<MatchFunctor, RowMask>(radix_bits, hashes, count,
+                                                partition_mask)
+    .Select(sel, true_sel, false_sel);
 }
 
 struct ComputePartitionIndicesFunctor {

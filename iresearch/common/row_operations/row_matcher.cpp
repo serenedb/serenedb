@@ -178,86 +178,20 @@ static idx_t StructMatchEquality(
   return match_count;
 }
 
-template<typename OP>
-static idx_t SelectComparison(const Vector&, const Vector&,
-                              const SelectionVector&, idx_t, SelectionVector*,
-                              SelectionVector*) {
-  throw NotImplementedException(
-    "Unsupported list comparison operand for RowMatcher::GetMatchFunction");
+static RowMask MatchNested(ExpressionType comparison, const Vector& left,
+                           const Vector& right, idx_t count) {
+  switch (comparison) {
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+    case ExpressionType::COMPARE_LESSTHAN:
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+      return VectorOperations::MatchDistinct(comparison, left, right, count);
+    default:
+      return VectorOperations::Match(comparison, left, right, count);
+  }
 }
 
-template<>
-idx_t SelectComparison<Equals>(const Vector& left, const Vector& right,
-                               const SelectionVector& sel, idx_t count,
-                               SelectionVector* true_sel,
-                               SelectionVector* false_sel) {
-  return VectorOperations::Equals(left, right, &sel, count, true_sel,
-                                  false_sel);
-}
-
-template<>
-idx_t SelectComparison<NotEquals>(const Vector& left, const Vector& right,
-                                  const SelectionVector& sel, idx_t count,
-                                  SelectionVector* true_sel,
-                                  SelectionVector* false_sel) {
-  return VectorOperations::NotEquals(left, right, &sel, count, true_sel,
-                                     false_sel);
-}
-
-template<>
-idx_t SelectComparison<DistinctFrom>(const Vector& left, const Vector& right,
-                                     const SelectionVector& sel, idx_t count,
-                                     SelectionVector* true_sel,
-                                     SelectionVector* false_sel) {
-  return VectorOperations::DistinctFrom(left, right, &sel, count, true_sel,
-                                        false_sel);
-}
-
-template<>
-idx_t SelectComparison<NotDistinctFrom>(const Vector& left, const Vector& right,
-                                        const SelectionVector& sel, idx_t count,
-                                        SelectionVector* true_sel,
-                                        SelectionVector* false_sel) {
-  return VectorOperations::NotDistinctFrom(left, right, &sel, count, true_sel,
-                                           false_sel);
-}
-
-template<>
-idx_t SelectComparison<GreaterThan>(const Vector& left, const Vector& right,
-                                    const SelectionVector& sel, idx_t count,
-                                    SelectionVector* true_sel,
-                                    SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThan(left, right, &sel, count,
-                                               true_sel, false_sel);
-}
-
-template<>
-idx_t SelectComparison<GreaterThanEquals>(
-  const Vector& left, const Vector& right, const SelectionVector& sel,
-  idx_t count, SelectionVector* true_sel, SelectionVector* false_sel) {
-  return VectorOperations::DistinctGreaterThanEquals(left, right, &sel, count,
-                                                     true_sel, false_sel);
-}
-
-template<>
-idx_t SelectComparison<LessThan>(const Vector& left, const Vector& right,
-                                 const SelectionVector& sel, idx_t count,
-                                 SelectionVector* true_sel,
-                                 SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThan(left, right, &sel, count, true_sel,
-                                            false_sel);
-}
-
-template<>
-idx_t SelectComparison<LessThanEquals>(const Vector& left, const Vector& right,
-                                       const SelectionVector& sel, idx_t count,
-                                       SelectionVector* true_sel,
-                                       SelectionVector* false_sel) {
-  return VectorOperations::DistinctLessThanEquals(left, right, &sel, count,
-                                                  true_sel, false_sel);
-}
-
-template<bool NO_MATCH_SEL, typename OP>
+template<bool NO_MATCH_SEL, ExpressionType COMPARISON>
 static idx_t GenericNestedMatch(Vector& lhs_vector,
                                 const TupleDataVectorFormat&,
                                 SelectionVector& sel, const idx_t count,
@@ -279,16 +213,16 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
   // Densify the input column
   Vector sliced(lhs_vector, sel, count);
 
+  const auto matches = MatchNested(COMPARISON, sliced, key, count);
   if (NO_MATCH_SEL) {
     SelectionVector no_match_sel_offset(
       no_match_sel->data() + no_match_count,
       no_match_sel->Capacity() - no_match_count);
-    auto match_count =
-      SelectComparison<OP>(sliced, key, sel, count, &sel, &no_match_sel_offset);
+    const auto match_count = matches.Select(&sel, &sel, &no_match_sel_offset);
     no_match_count += count - match_count;
     return match_count;
   }
-  return SelectComparison<OP>(sliced, key, sel, count, &sel, nullptr);
+  return matches.Select(&sel, &sel, nullptr);
 }
 
 void RowMatcher::Initialize(const bool no_match_sel,
@@ -395,10 +329,10 @@ MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
     case PhysicalType::STRUCT:
       return GetStructMatchFunction<NO_MATCH_SEL>(type, predicate);
     case PhysicalType::LIST:
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+      return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
     case PhysicalType::ARRAY:
       // Same logic as for lists
-      return GetListMatchFunction<NO_MATCH_SEL>(predicate);
+      return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
     default:
       throw InternalException(
         "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
@@ -449,90 +383,68 @@ MatchFunction RowMatcher::GetStructMatchFunction(
   // inequality conditions like a row, because for equality conditions we need
   // to always loop through all columns, but for inequality conditions, we need
   // to find the first inequality, so the loop looks very different
-  MatchFunction result;
-  ExpressionType child_predicate = predicate;
-  switch (predicate) {
-    case ExpressionType::COMPARE_EQUAL:
-      if (type.id() == LogicalTypeId::UNION) {
-        result.function = GenericNestedMatch<NO_MATCH_SEL, Equals>;
-      } else {
-        // STRUCT equality always uses DISTINCT semantics for the internal
-        // columns
-        child_predicate = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-        result.function = StructMatchEquality<NO_MATCH_SEL, Equals>;
-      }
-      break;
-    case ExpressionType::COMPARE_NOTEQUAL:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, NotEquals>;
-      return result;
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, DistinctFrom>;
-      return result;
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      if (type.id() == LogicalTypeId::UNION) {
-        result.function = GenericNestedMatch<NO_MATCH_SEL, NotDistinctFrom>;
-      } else {
-        result.function = StructMatchEquality<NO_MATCH_SEL, NotDistinctFrom>;
-      }
-      break;
-    case ExpressionType::COMPARE_GREATERTHAN:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, GreaterThan>;
-      return result;
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, GreaterThanEquals>;
-      return result;
-    case ExpressionType::COMPARE_LESSTHAN:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, LessThan>;
-      return result;
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
-      return result;
-    default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+  const bool is_equality =
+    predicate == ExpressionType::COMPARE_EQUAL ||
+    predicate == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+  if (!is_equality || type.id() == LogicalTypeId::UNION) {
+    return GetNestedMatchFunction<NO_MATCH_SEL>(predicate);
   }
-
+  MatchFunction result;
+  result.function = predicate == ExpressionType::COMPARE_EQUAL
+                      ? StructMatchEquality<NO_MATCH_SEL, Equals>
+                      : StructMatchEquality<NO_MATCH_SEL, NotDistinctFrom>;
   result.child_functions.reserve(StructType::GetChildCount(type));
   for (const auto& child_type : StructType::GetChildTypes(type)) {
-    result.child_functions.push_back(
-      GetMatchFunction<NO_MATCH_SEL>(child_type.second, child_predicate));
+    result.child_functions.push_back(GetMatchFunction<NO_MATCH_SEL>(
+      child_type.second, ExpressionType::COMPARE_NOT_DISTINCT_FROM));
   }
 
   return result;
 }
 
 template<bool NO_MATCH_SEL>
-MatchFunction RowMatcher::GetListMatchFunction(const ExpressionType predicate) {
+MatchFunction RowMatcher::GetNestedMatchFunction(
+  const ExpressionType predicate) {
   MatchFunction result;
   switch (predicate) {
     case ExpressionType::COMPARE_EQUAL:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, Equals>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL, ExpressionType::COMPARE_EQUAL>;
       break;
     case ExpressionType::COMPARE_NOTEQUAL:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, NotEquals>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL, ExpressionType::COMPARE_NOTEQUAL>;
       break;
     case ExpressionType::COMPARE_DISTINCT_FROM:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, DistinctFrom>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL, ExpressionType::COMPARE_DISTINCT_FROM>;
       break;
     case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, NotDistinctFrom>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL,
+                           ExpressionType::COMPARE_NOT_DISTINCT_FROM>;
       break;
     case ExpressionType::COMPARE_GREATERTHAN:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, GreaterThan>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL, ExpressionType::COMPARE_GREATERTHAN>;
       break;
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, GreaterThanEquals>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL,
+                           ExpressionType::COMPARE_GREATERTHANOREQUALTO>;
       break;
     case ExpressionType::COMPARE_LESSTHAN:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, LessThan>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL, ExpressionType::COMPARE_LESSTHAN>;
       break;
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
+      result.function =
+        GenericNestedMatch<NO_MATCH_SEL,
+                           ExpressionType::COMPARE_LESSTHANOREQUALTO>;
       break;
     default:
       throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: %s",
+        "Unsupported ExpressionType for RowMatcher::GetNestedMatchFunction: %s",
         magic_enum::enum_name(predicate));
   }
   return result;

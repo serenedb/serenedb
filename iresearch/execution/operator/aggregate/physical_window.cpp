@@ -747,8 +747,10 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin,
         } else {
           prefix.SetChildCardinality(nmatch);
         }
-        const auto m = VectorOperations::DistinctFrom(
-          order_curr, order_prev, nullptr, nmatch, &distinct, nullptr);
+        const auto m =
+          VectorOperations::Match(ExpressionType::COMPARE_DISTINCT_FROM,
+                                  order_curr, order_prev, nmatch)
+            .Select(nullptr, &distinct, nullptr);
         marker.Mark(order_mask.second, row_idx, count, m,
                     [&](const idx_t i) IRS_FORCE_INLINE {
                       return matching.get_index(distinct.get_index(i));

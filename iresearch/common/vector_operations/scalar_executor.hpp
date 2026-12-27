@@ -17,9 +17,12 @@
 #include <type_traits>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 #if defined(_MSC_VER)
 #define DUCKDB_SCALAR_EXECUTOR_NOINLINE __declspec(noinline)
@@ -210,28 +213,6 @@ struct ScalarExecutor {
                           result_validity, row, values[row - begin]);
                       });
     }
-  }
-
-  template<uint64_t CONSTANT_MASK, size_t N, size_t... Is>
-  static inline ValidityMask PrepareFlatInputValidity(
-    const std::array<VectorRef, N>& inputs, idx_t count,
-    std::index_sequence<Is...>) {
-    ValidityMask result(count);
-    bool initialized = false;
-    auto combine = [&](auto input_index) {
-      constexpr idx_t INPUT_INDEX = decltype(input_index)::value;
-      if constexpr (!(CONSTANT_MASK & (uint64_t(1) << INPUT_INDEX))) {
-        auto& input_validity = FlatVector::Validity(inputs[INPUT_INDEX].get());
-        if (!initialized) {
-          result.Initialize(input_validity);
-          initialized = true;
-        } else {
-          result.Combine(input_validity, count);
-        }
-      }
-    };
-    (combine(std::integral_constant<idx_t, Is>{}), ...);
-    return result;
   }
 
   static bool PrepareGenericResultValidity(const UnifiedVectorFormat* formats,
@@ -609,451 +590,40 @@ struct ScalarExecutor {
                    ARGS...>(inputs, result, count, adapter, indices);
   }
 
-  template<bool HAS_TRUE_SELECTION, bool HAS_FALSE_SELECTION>
-  struct StaticSelectionSink {
-    static_assert(HAS_TRUE_SELECTION || HAS_FALSE_SELECTION,
-                  "A selection sink requires an output");
-
-    StaticSelectionSink(SelectionVector* true_selection_p,
-                        SelectionVector* false_selection_p)
-      : true_selection(true_selection_p ? true_selection_p->data() : nullptr),
-        false_selection(false_selection_p ? false_selection_p->data()
-                                          : nullptr) {
-      D_ASSERT(!HAS_TRUE_SELECTION || true_selection);
-      D_ASSERT(!HAS_FALSE_SELECTION || false_selection);
-    }
-
-    inline void Append(bool comparison_result, idx_t result_idx) {
-      if constexpr (HAS_TRUE_SELECTION) {
-        true_selection[true_count] = UnsafeNumericCast<sel_t>(result_idx);
-        true_count += comparison_result;
-      }
-      if constexpr (HAS_FALSE_SELECTION) {
-        false_selection[false_count] = UnsafeNumericCast<sel_t>(result_idx);
-        false_count += !comparison_result;
-      }
-    }
-
-    inline void AppendInvalidRange(const SelectionVector& sel, idx_t start,
-                                   idx_t end) {
-      if constexpr (HAS_FALSE_SELECTION) {
-        for (idx_t row = start; row < end; row++) {
-          false_selection[false_count++] =
-            UnsafeNumericCast<sel_t>(sel.get_index(row));
-        }
-      }
-    }
-
-    idx_t FillConstant(bool comparison_result, const SelectionVector& sel,
-                       idx_t count) {
-      if (comparison_result) {
-        if constexpr (HAS_TRUE_SELECTION) {
-          for (idx_t row = 0; row < count; row++) {
-            true_selection[row] = UnsafeNumericCast<sel_t>(sel.get_index(row));
-          }
-          true_count = count;
-        }
-      } else if constexpr (HAS_FALSE_SELECTION) {
-        for (idx_t row = 0; row < count; row++) {
-          false_selection[row] = UnsafeNumericCast<sel_t>(sel.get_index(row));
-        }
-        false_count = count;
-      }
-      return Result(count);
-    }
-
-    inline idx_t Result(idx_t count) const {
-      if constexpr (HAS_TRUE_SELECTION) {
-        return true_count;
-      }
-      return count - false_count;
-    }
-
-    sel_t* true_selection;
-    sel_t* false_selection;
-    idx_t true_count = 0;
-    idx_t false_count = 0;
-  };
-
-  struct RuntimeSelectionSink {
-    RuntimeSelectionSink(SelectionVector* true_selection_p,
-                         SelectionVector* false_selection_p)
-      : true_selection(true_selection_p), false_selection(false_selection_p) {}
-
-    inline void Append(bool comparison_result, idx_t result_idx) {
-      if (true_selection) {
-        true_selection->set_index(true_count, result_idx);
-        true_count += comparison_result;
-      }
-      if (false_selection) {
-        false_selection->set_index(false_count, result_idx);
-        false_count += !comparison_result;
-      }
-    }
-
-    inline void AppendInvalidRange(const SelectionVector& sel, idx_t start,
-                                   idx_t end) {
-      if (false_selection) {
-        for (idx_t row = start; row < end; row++) {
-          false_selection->set_index(false_count++, sel.get_index(row));
-        }
-      }
-    }
-
-    idx_t FillConstant(bool comparison_result, const SelectionVector& sel,
-                       idx_t count) {
-      if (comparison_result) {
-        if (true_selection) {
-          for (idx_t row = 0; row < count; row++) {
-            true_selection->set_index(row, sel.get_index(row));
-          }
-          true_count = count;
-        }
-      } else if (false_selection) {
-        for (idx_t row = 0; row < count; row++) {
-          false_selection->set_index(row, sel.get_index(row));
-        }
-        false_count = count;
-      }
-      return Result(count);
-    }
-
-    inline idx_t Result(idx_t count) const {
-      return true_selection ? true_count : count - false_count;
-    }
-
-    SelectionVector* true_selection;
-    SelectionVector* false_selection;
-    idx_t true_count = 0;
-    idx_t false_count = 0;
-  };
-
-  template<bool NO_NULL, typename ADAPTER, typename... ARGS>
-  static inline bool SelectOperation(ADAPTER& adapter, const ARGS&... args) {
-    if constexpr (NO_NULL) {
-      return adapter.OperationNoNull(args...);
-    }
-    return adapter.Operation(args...);
-  }
-
-  template<typename SINK, typename ADAPTER, typename... ARGS, size_t... Is>
-  static idx_t SelectConstant(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, const SINK& sink, ADAPTER& adapter,
-    std::index_sequence<Is...>) {
-    auto local_sink = sink;
-    bool comparison_result =
-      adapter.Operation(*ConstantVector::GetData<ARGS>(inputs[Is].get())...);
-    return local_sink.FillConstant(comparison_result, sel, count);
-  }
-
-  template<uint64_t CONSTANT_MASK, typename SINK, typename ADAPTER,
-           typename... ARGS, size_t... Is>
-  static idx_t SelectFlatLoop(const std::tuple<const ARGS*...>& input_data,
-                              const ValidityMask& input_validity,
-                              const SelectionVector& sel, idx_t count,
-                              const SINK& sink, ADAPTER& adapter,
-                              std::index_sequence<Is...>) {
-    auto local_sink = sink;
-    idx_t base_idx = 0;
-    auto entry_count = ValidityMask::EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-      auto validity_entry = input_validity.GetValidityEntry(entry_idx);
-      auto next =
-        std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-      if (ValidityMask::AllValid(validity_entry)) {
-        for (; base_idx < next; base_idx++) {
-          auto result_idx = sel.get_index(base_idx);
-          bool comparison_result = adapter.Operation(std::get<Is>(
-            input_data)[InputIndex<Is, CONSTANT_MASK>(base_idx)]...);
-          local_sink.Append(comparison_result, result_idx);
-        }
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        local_sink.AppendInvalidRange(sel, base_idx, next);
-        base_idx = next;
-      } else {
-        auto start = base_idx;
-        for (; base_idx < next; base_idx++) {
-          auto result_idx = sel.get_index(base_idx);
-          bool comparison_result =
-            ValidityMask::RowIsValid(validity_entry, base_idx - start) &&
-            adapter.Operation(std::get<Is>(
-              input_data)[InputIndex<Is, CONSTANT_MASK>(base_idx)]...);
-          local_sink.Append(comparison_result, result_idx);
-        }
-      }
-    }
-    return local_sink.Result(count);
-  }
-
-  template<uint64_t CONSTANT_MASK, typename SINK, typename ADAPTER,
-           typename... ARGS, size_t... Is>
-  static idx_t SelectFlat(const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-                          const SelectionVector& sel, idx_t count,
-                          const SINK& sink, ADAPTER& adapter,
-                          std::index_sequence<Is...> indices) {
-    auto input_data =
-      std::make_tuple(FlatVector::GetData<ARGS>(inputs[Is].get())...);
-    auto input_validity =
-      PrepareFlatInputValidity<CONSTANT_MASK>(inputs, count, indices);
-    return SelectFlatLoop<CONSTANT_MASK, SINK, ADAPTER, ARGS...>(
-      input_data, input_validity, sel, count, sink, adapter, indices);
-  }
-
-  template<uint64_t SPECIALIZED_MASKS, typename SINK, typename ADAPTER,
-           typename... ARGS, size_t... Is>
-  static bool TrySelectFlat(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, uint64_t constant_mask,
-    const SINK& sink, ADAPTER& adapter, std::index_sequence<Is...> indices,
-    idx_t& result) {
-    constexpr idx_t N = sizeof...(ARGS);
-    switch (constant_mask) {
-      case 0:
-        if constexpr (SPECIALIZED_MASKS & (uint64_t(1) << 0)) {
-          result = SelectFlat<0, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 1:
-        if constexpr (N >= 2 && (SPECIALIZED_MASKS & (uint64_t(1) << 1))) {
-          result = SelectFlat<1, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 2:
-        if constexpr (N >= 2 && (SPECIALIZED_MASKS & (uint64_t(1) << 2))) {
-          result = SelectFlat<2, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 3:
-        if constexpr (N >= 3 && (SPECIALIZED_MASKS & (uint64_t(1) << 3))) {
-          result = SelectFlat<3, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 4:
-        if constexpr (N >= 3 && (SPECIALIZED_MASKS & (uint64_t(1) << 4))) {
-          result = SelectFlat<4, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 5:
-        if constexpr (N >= 3 && (SPECIALIZED_MASKS & (uint64_t(1) << 5))) {
-          result = SelectFlat<5, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      case 6:
-        if constexpr (N >= 3 && (SPECIALIZED_MASKS & (uint64_t(1) << 6))) {
-          result = SelectFlat<6, SINK, ADAPTER, ARGS...>(
-            inputs, sel, count, sink, adapter, indices);
-          return true;
-        }
-        break;
-      default:
-        break;
-    }
-    return false;
-  }
-
-  template<bool RIGHT_CONSTANT, bool CAN_HAVE_NULL, typename SINK,
-           typename CONSTANT_TYPE, typename GENERIC_TYPE, typename ADAPTER>
-  static idx_t SelectGenericConstantLoop(CONSTANT_TYPE constant,
-                                         const GENERIC_TYPE* __restrict data,
-                                         const SelectionVector& generic_sel,
-                                         const ValidityMask& validity,
-                                         const SelectionVector& sel,
-                                         idx_t count, const SINK& sink,
-                                         ADAPTER& adapter) {
-    auto local_sink = sink;
-    for (idx_t row = 0; row < count; row++) {
-      auto result_idx = sel.get_index(row);
-      auto generic_index = generic_sel.get_index(row);
-      bool comparison_result =
-        !CAN_HAVE_NULL || validity.RowIsValid(generic_index);
-      if (comparison_result) {
-        if constexpr (RIGHT_CONSTANT) {
-          comparison_result =
-            CAN_HAVE_NULL
-              ? adapter.Operation(data[generic_index], constant)
-              : adapter.OperationNoNull(data[generic_index], constant);
-        } else {
-          comparison_result =
-            CAN_HAVE_NULL
-              ? adapter.Operation(constant, data[generic_index])
-              : adapter.OperationNoNull(constant, data[generic_index]);
-        }
-      }
-      local_sink.Append(comparison_result, result_idx);
-    }
-    return local_sink.Result(count);
-  }
-
-  template<uint64_t CONSTANT_MASK, typename SINK, typename ADAPTER,
-           typename LEFT_TYPE, typename RIGHT_TYPE>
-  static idx_t SelectGenericConstant(const std::array<VectorRef, 2>& inputs,
-                                     const SelectionVector& sel, idx_t count,
-                                     const SINK& sink, ADAPTER& adapter) {
-    static_assert(CONSTANT_MASK == 1 || CONSTANT_MASK == 2,
-                  "Exactly one binary input must be constant");
-    constexpr idx_t GENERIC_INDEX = CONSTANT_MASK == 1 ? 1 : 0;
-    UnifiedVectorFormat generic_format;
-    inputs[GENERIC_INDEX].get().ToUnifiedFormat(generic_format);
-    auto can_have_null = generic_format.validity.CanHaveNull();
-    if constexpr (CONSTANT_MASK == 1) {
-      auto constant = *ConstantVector::GetData<LEFT_TYPE>(inputs[0].get());
-      auto data = UnifiedVectorFormat::GetData<RIGHT_TYPE>(generic_format);
-      if (can_have_null) {
-        return SelectGenericConstantLoop<false, true>(
-          constant, data, *generic_format.sel, generic_format.validity, sel,
-          count, sink, adapter);
-      }
-      return SelectGenericConstantLoop<false, false>(
-        constant, data, *generic_format.sel, generic_format.validity, sel,
-        count, sink, adapter);
-    }
-    auto constant = *ConstantVector::GetData<RIGHT_TYPE>(inputs[1].get());
-    auto data = UnifiedVectorFormat::GetData<LEFT_TYPE>(generic_format);
-    if (can_have_null) {
-      return SelectGenericConstantLoop<true, true>(
-        constant, data, *generic_format.sel, generic_format.validity, sel,
-        count, sink, adapter);
-    }
-    return SelectGenericConstantLoop<true, false>(
-      constant, data, *generic_format.sel, generic_format.validity, sel, count,
-      sink, adapter);
-  }
-
-  template<bool NO_NULL, typename SINK, typename ADAPTER, typename... ARGS,
+  template<uint64_t CONSTANT_MASK, typename... ARGS, typename MATCH,
            size_t... Is>
-  static idx_t SelectGenericLoop(
-    std::tuple<const ARGS*...>& input_data,
-    std::array<UnifiedVectorFormat, sizeof...(ARGS)>& formats,
-    const SelectionVector& sel, idx_t count, const SINK& sink, ADAPTER& adapter,
-    std::index_sequence<Is...>) {
-    auto local_sink = sink;
-    constexpr idx_t N = sizeof...(ARGS);
-    for (idx_t row = 0; row < count; row++) {
-      auto result_idx = sel.get_index(row);
-      std::array<idx_t, N> input_indices = {
-        {formats[Is].sel->get_index(row)...}};
-      bool comparison_result =
-        (NO_NULL ||
-         (... && formats[Is].validity.RowIsValid(input_indices[Is]))) &&
-        SelectOperation<NO_NULL>(
-          adapter, std::get<Is>(input_data)[input_indices[Is]]...);
-      local_sink.Append(comparison_result, result_idx);
-    }
-    return local_sink.Result(count);
-  }
-
-  template<typename SINK, typename ADAPTER, typename... ARGS, size_t... Is>
-  static idx_t SelectGeneric(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, const SINK& sink, ADAPTER& adapter,
-    std::index_sequence<Is...> indices) {
+  DUCKDB_SCALAR_EXECUTOR_NOINLINE static RowMask MatchRows(
+    const std::array<VectorRef, sizeof...(ARGS)>& inputs, idx_t count,
+    const MATCH& match, std::index_sequence<Is...>) {
+    static constexpr bool ANY_BITS = (... && COMPARES_ANY_BITS<ARGS>);
+    static constexpr bool COLLECT_BITS =
+      (... && (sizeof(ARGS) != 1 && sizeof(ARGS) != 4));
     std::array<UnifiedVectorFormat, sizeof...(ARGS)> formats;
-    for (idx_t i = 0; i < sizeof...(ARGS); i++) {
-      inputs[i].get().ToUnifiedFormat(formats[i]);
-    }
-    auto input_data =
+    (inputs[Is].get().ToUnifiedFormat(formats[Is]), ...);
+    const auto input_data =
       std::make_tuple(UnifiedVectorFormat::GetData<ARGS>(formats[Is])...);
-    if ((... || formats[Is].validity.CanHaveNull())) {
-      return SelectGenericLoop<false, SINK, ADAPTER, ARGS...>(
-        input_data, formats, sel, count, sink, adapter, indices);
-    }
-    return SelectGenericLoop<true, SINK, ADAPTER, ARGS...>(
-      input_data, formats, sel, count, sink, adapter, indices);
-  }
-
-  template<typename POLICY, typename SINK, typename ADAPTER, typename... ARGS,
-           size_t... Is>
-  static idx_t SelectInternal(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, const InputProfile& profile,
-    const SINK& sink, ADAPTER& adapter, std::index_sequence<Is...> indices) {
-    constexpr idx_t N = sizeof...(ARGS);
-    if (profile.all_constant) {
-      if (profile.any_constant_null) {
-        auto local_sink = sink;
-        return local_sink.FillConstant(false, sel, count);
-      }
-      return SelectConstant<SINK, ADAPTER, ARGS...>(inputs, sel, count, sink,
-                                                    adapter, indices);
-    }
-    if constexpr (POLICY::SPECIALIZED_MASKS != 0 && N <= 3) {
-      if (profile.all_flat_or_constant) {
-        if (profile.any_constant_null) {
-          auto local_sink = sink;
-          return local_sink.FillConstant(false, sel, count);
-        }
-        idx_t result;
-        if (TrySelectFlat<POLICY::SPECIALIZED_MASKS, SINK, ADAPTER, ARGS...>(
-              inputs, sel, count, profile.constant_mask, sink, adapter, indices,
-              result)) {
-          return result;
-        }
+    const std::array<const sel_t*, sizeof...(ARGS)> selections = {
+      {formats[Is].sel->data()...}};
+    const bool can_have_null = (... || formats[Is].validity.CanHaveNull());
+    const bool has_selection =
+      (... || (!(CONSTANT_MASK >> Is & 1) && selections[Is]));
+    auto rows = irs::Resolve(has_selection, [&]<bool HAS_SELECTION> {
+      return RowMask::Of<COLLECT_BITS>(count, [&](idx_t row) IRS_FORCE_INLINE {
+        const std::array<idx_t, sizeof...(ARGS)> at = {
+          {(CONSTANT_MASK >> Is & 1           ? 0
+            : HAS_SELECTION && selections[Is] ? selections[Is][row]
+                                              : row)...}};
+        return (ANY_BITS || !can_have_null ||
+                (... && formats[Is].validity.RowIsValid(at[Is]))) &&
+               match(std::get<Is>(input_data)[at[Is]]...);
+      });
+    });
+    for (idx_t input = 0; ANY_BITS && input < formats.size(); input++) {
+      if (!(CONSTANT_MASK >> input & 1)) {
+        rows.KeepValid(formats[input]);
       }
     }
-    if constexpr (POLICY::SPECIALIZED_MASKS != 0 && N == 2) {
-      if (!profile.any_constant_null) {
-        switch (profile.constant_mask) {
-          case 1:
-            return SelectGenericConstant<1, SINK, ADAPTER, ARGS...>(
-              inputs, sel, count, sink, adapter);
-          case 2:
-            return SelectGenericConstant<2, SINK, ADAPTER, ARGS...>(
-              inputs, sel, count, sink, adapter);
-          default:
-            break;
-        }
-      }
-    }
-    return SelectGeneric<SINK, ADAPTER, ARGS...>(inputs, sel, count, sink,
-                                                 adapter, indices);
-  }
-
-  template<typename POLICY, typename ADAPTER, typename... ARGS, size_t... Is>
-  static idx_t SelectOutputDispatch(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, SelectionVector* true_sel,
-    SelectionVector* false_sel, const InputProfile& profile, ADAPTER& adapter,
-    std::index_sequence<Is...> indices) {
-    if constexpr (POLICY::SPECIALIZE_OUTPUTS) {
-      if (true_sel && false_sel) {
-        StaticSelectionSink<true, true> sink(true_sel, false_sel);
-        return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-          inputs, sel, count, profile, sink, adapter, indices);
-      } else if (true_sel) {
-        StaticSelectionSink<true, false> sink(true_sel, false_sel);
-        return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-          inputs, sel, count, profile, sink, adapter, indices);
-      }
-      StaticSelectionSink<false, true> sink(true_sel, false_sel);
-      return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-        inputs, sel, count, profile, sink, adapter, indices);
-    }
-    RuntimeSelectionSink sink(true_sel, false_sel);
-    return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-      inputs, sel, count, profile, sink, adapter, indices);
-  }
-
-  template<typename POLICY, typename ADAPTER, typename... ARGS, size_t... Is>
-  DUCKDB_SCALAR_EXECUTOR_NOINLINE static idx_t SelectFallback(
-    const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-    const SelectionVector& sel, idx_t count, SelectionVector* true_sel,
-    SelectionVector* false_sel, const InputProfile& profile, ADAPTER& adapter,
-    std::index_sequence<Is...> indices) {
-    return SelectOutputDispatch<POLICY, ADAPTER, ARGS...>(
-      inputs, sel, count, true_sel, false_sel, profile, adapter, indices);
+    return rows;
   }
 
  public:
@@ -1065,44 +635,32 @@ struct ScalarExecutor {
       inputs, result, count, adapter, std::index_sequence_for<ARGS...>{});
   }
 
-  template<typename POLICY, typename ADAPTER, typename... ARGS>
-  static idx_t Select(const std::array<VectorRef, sizeof...(ARGS)>& inputs,
-                      const SelectionVector* sel, idx_t count,
-                      SelectionVector* true_sel, SelectionVector* false_sel,
-                      ADAPTER& adapter) {
-    if (!true_sel && !false_sel) {
-      throw InternalException("Either true or false sel must be set");
+  template<typename... ARGS, typename MATCH>
+  static RowMask Match(const std::array<VectorRef, sizeof...(ARGS)>& inputs,
+                       idx_t count, const MATCH& match) {
+    const auto indices = std::index_sequence_for<ARGS...>{};
+    const auto profile = GetInputProfile(inputs, indices);
+    if (profile.any_constant_null) {
+      return RowMask(count, false);
     }
-    if (!sel) {
-      sel = FlatVector::IncrementalSelectionVector();
+    if (profile.all_constant) {
+      return RowMask(count,
+                     MatchRows<0, ARGS...>(inputs, 1, match, indices).Any());
     }
-    auto indices = std::index_sequence_for<ARGS...>{};
-    auto profile = GetInputProfile(inputs, indices);
-    if constexpr (POLICY::DIRECT_TRUE_FLAT_MASKS != 0) {
-      static_assert(sizeof...(ARGS) <= 3,
-                    "Direct true-only selection supports up to three inputs");
-      if (true_sel && !false_sel) {
-        if (profile.all_flat_or_constant &&
-            (POLICY::DIRECT_TRUE_FLAT_MASKS &
-             (uint64_t(1) << profile.constant_mask))) {
-          StaticSelectionSink<true, false> sink(true_sel, false_sel);
-          if (profile.any_constant_null) {
-            return sink.FillConstant(false, *sel, count);
-          }
-          idx_t result;
-          if (TrySelectFlat<POLICY::DIRECT_TRUE_FLAT_MASKS, decltype(sink),
-                            ADAPTER, ARGS...>(inputs, *sel, count,
-                                              profile.constant_mask, sink,
-                                              adapter, indices, result)) {
-            return result;
-          }
-        }
-        return SelectFallback<POLICY, ADAPTER, ARGS...>(
-          inputs, *sel, count, true_sel, false_sel, profile, adapter, indices);
+    if constexpr (sizeof...(ARGS) == 2) {
+      if (profile.constant_mask == 1) {
+        return MatchRows<1, ARGS...>(inputs, count, match, indices);
+      }
+      if (profile.constant_mask == 2) {
+        return MatchRows<2, ARGS...>(inputs, count, match, indices);
       }
     }
-    return SelectOutputDispatch<POLICY, ADAPTER, ARGS...>(
-      inputs, *sel, count, true_sel, false_sel, profile, adapter, indices);
+    if constexpr (sizeof...(ARGS) == 3) {
+      if (profile.constant_mask == 6) {
+        return MatchRows<6, ARGS...>(inputs, count, match, indices);
+      }
+    }
+    return MatchRows<0, ARGS...>(inputs, count, match, indices);
   }
 };
 

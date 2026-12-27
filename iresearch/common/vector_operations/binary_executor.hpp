@@ -21,32 +21,6 @@
 
 namespace duckdb {
 
-template<typename OP>
-struct ComparisonSelectComplement {
-  static constexpr bool FOLD = false;
-};
-
-template<>
-struct ComparisonSelectComplement<NotEquals> {
-  static constexpr bool FOLD = true;
-  using COMPLEMENT = Equals;
-  static constexpr bool SWAP_OPERANDS = false;
-};
-
-template<>
-struct ComparisonSelectComplement<GreaterThanEquals> {
-  static constexpr bool FOLD = true;
-  using COMPLEMENT = GreaterThan;
-  static constexpr bool SWAP_OPERANDS = true;
-};
-
-struct DefaultNullCheckOperator {
-  template<typename LEFT_TYPE, typename RIGHT_TYPE>
-  static inline bool Operation(LEFT_TYPE left, RIGHT_TYPE right) {
-    return false;
-  }
-};
-
 struct BinaryStandardOperatorWrapper {
   template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
            typename RESULT_TYPE>
@@ -111,25 +85,6 @@ struct BinaryScalarAdapter {
   FUNC& fun;
 };
 
-template<typename LEFT_TYPE, typename RIGHT_TYPE, typename OP>
-struct BinarySelectAdapter {
-  inline bool Operation(const LEFT_TYPE& left, const RIGHT_TYPE& right) {
-    return OP::Operation(left, right);
-  }
-
-  inline bool OperationNoNull(const LEFT_TYPE& left, const RIGHT_TYPE& right) {
-    if constexpr (ComparisonSelectComplement<OP>::FOLD) {
-      using FOLDED = ComparisonSelectComplement<OP>;
-      using COMPLEMENT = typename FOLDED::COMPLEMENT;
-      if constexpr (FOLDED::SWAP_OPERANDS) {
-        return !COMPLEMENT::Operation(right, left);
-      }
-      return !COMPLEMENT::Operation(left, right);
-    }
-    return Operation(left, right);
-  }
-};
-
 struct BinaryExecutor {
  private:
   struct ExecutePolicy {
@@ -137,12 +92,6 @@ struct BinaryExecutor {
     static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = true;
     static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = true;
     static constexpr bool PRESERVE_RESULT_VALIDITY = false;
-  };
-
-  struct SelectPolicy {
-    static constexpr uint64_t SPECIALIZED_MASKS = 0x7;
-    static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0x7;
-    static constexpr bool SPECIALIZE_OUTPUTS = true;
   };
 
   template<bool ADDS_NULLS, typename LEFT_TYPE, typename RIGHT_TYPE,
@@ -179,17 +128,6 @@ struct BinaryExecutor {
         left.size(), right.size());
     }
     return left.size();
-  }
-
-  template<typename LEFT_TYPE, typename RIGHT_TYPE, typename OP>
-  static idx_t SelectShared(
-    const std::array<ScalarExecutor::VectorRef, 2>& inputs,
-    const SelectionVector* sel, idx_t count, SelectionVector* true_sel,
-    SelectionVector* false_sel) {
-    BinarySelectAdapter<LEFT_TYPE, RIGHT_TYPE, OP> adapter;
-    return ScalarExecutor::Select<SelectPolicy, decltype(adapter), LEFT_TYPE,
-                                  RIGHT_TYPE>(inputs, sel, count, true_sel,
-                                              false_sel, adapter);
   }
 
  public:
@@ -260,12 +198,12 @@ struct BinaryExecutor {
   }
 
   template<typename LEFT_TYPE, typename RIGHT_TYPE, typename OP>
-  static idx_t Select(const Vector& left, const Vector& right,
-                      const SelectionVector* sel, idx_t count,
-                      SelectionVector* true_sel, SelectionVector* false_sel) {
-    std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
-    return SelectShared<LEFT_TYPE, RIGHT_TYPE, OP>(inputs, sel, count, true_sel,
-                                                   false_sel);
+  static RowMask Match(const Vector& left, const Vector& right, idx_t count) {
+    const std::array<ScalarExecutor::VectorRef, 2> inputs = {{left, right}};
+    return ScalarExecutor::Match<LEFT_TYPE, RIGHT_TYPE>(
+      inputs, count, [](const LEFT_TYPE& left, const RIGHT_TYPE& right) {
+        return OP::Operation(left, right);
+      });
   }
 };
 

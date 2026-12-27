@@ -102,26 +102,7 @@ void MarkJoinRowComparison::Compare(const Vector& left, const Vector& right,
                                     Vector& result) {
   result.SetVectorType(VectorType::FLAT_VECTOR);
   FlatVector::ValidityMutable(result).Reset(right.size());
-  switch (comparison_type) {
-    case ExpressionType::COMPARE_EQUAL:
-      return VectorOperations::Equals(left, right, result);
-    case ExpressionType::COMPARE_NOTEQUAL:
-      return VectorOperations::NotEquals(left, right, result);
-    case ExpressionType::COMPARE_LESSTHAN:
-      return VectorOperations::LessThan(left, right, result);
-    case ExpressionType::COMPARE_GREATERTHAN:
-      return VectorOperations::GreaterThan(left, right, result);
-    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return VectorOperations::LessThanEquals(left, right, result);
-    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return VectorOperations::GreaterThanEquals(left, right, result);
-    case ExpressionType::COMPARE_DISTINCT_FROM:
-      return VectorOperations::DistinctFrom(left, right, result);
-    case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-      return VectorOperations::NotDistinctFrom(left, right, result);
-    default:
-      throw InternalException("Unsupported comparison type for MARK join");
-  }
+  VectorOperations::Compare(comparison_type, left, right, result);
 }
 
 }  // namespace duckdb

@@ -132,10 +132,9 @@ void NullIfFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     left = collation.collated.data[0];
     right = collation.collated.data[1];
   }
-  sel_t equal_data[STANDARD_VECTOR_SIZE];
-  SelectionVector equal(equal_data, STANDARD_VECTOR_SIZE);
-  const auto equal_count =
-    VectorOperations::Equals(left, right, nullptr, count, &equal, nullptr);
+  const auto equal =
+    VectorOperations::Match(ExpressionType::COMPARE_EQUAL, left, right, count);
+  const auto equal_count = equal.Count();
   if (equal_count == 0) {
     result.Reference(value);
     return;
@@ -150,14 +149,17 @@ void NullIfFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto physical_type = value.GetType().InternalType();
   if (physical_type == PhysicalType::STRUCT ||
       physical_type == PhysicalType::ARRAY) {
+    SelectionVector rows(count);
+    equal.Select(nullptr, &rows, nullptr);
     for (idx_t i = 0; i < equal_count; i++) {
-      FlatVector::SetNull(result, equal.get_index(i), true);
+      FlatVector::SetNull(result, rows.get_index(i), true);
     }
     return;
   }
   auto& validity = FlatVector::ValidityMutable(result);
-  for (idx_t i = 0; i < equal_count; i++) {
-    validity.SetInvalid(equal.get_index(i));
+  validity.EnsureWritable();
+  for (idx_t word = 0; word * RowMask::WORD_ROWS < count; word++) {
+    validity.GetData()[word] &= ~equal.data()[word];
   }
 }
 

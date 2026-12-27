@@ -42,7 +42,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/hugeint.hpp"
-#include "iresearch/common/types/selection_mask.hpp"
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/scalar/distance_check.hpp"
@@ -54,7 +54,6 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
 namespace {
@@ -814,20 +813,10 @@ void CheckDistances(DataChunk& args, ExpressionState& state, Vector& result) {
                  [&](idx_t row) { validity.SetInvalid(row); });
 }
 
-idx_t SelectClose(DataChunk& args, ExpressionState& state,
-                  optional_ptr<const SelectionVector> sel,
-                  optional_ptr<SelectionVector> true_sel,
-                  optional_ptr<SelectionVector> false_sel) {
-  using Bools = irs::simd::U8x64;
+RowMask MatchClose(DataChunk& args, ExpressionState& state) {
   std::array<bool, STANDARD_VECTOR_SIZE> answers;
   ComputeAnswers(args, state, answers.data(), [](idx_t) {});
-  std::array<uint64_t, STANDARD_VECTOR_SIZE / sizeof(Bools)> accepted;
-  const idx_t count = args.size();
-  for (idx_t word = 0; word * sizeof(Bools) < count; ++word) {
-    accepted[word] = irs::simd::MoveMask(
-      irs::simd::Load<Bools>(answers.data() + word * sizeof(Bools)) != 0);
-  }
-  return SplitSelection(accepted.data(), count, sel, *true_sel, false_sel);
+  return RowMask::Of(args.size(), [&](idx_t row) { return answers[row]; });
 }
 
 std::string CheckToString(FunctionToStringInput& input) {
@@ -866,7 +855,7 @@ void SerializeCheck(Serializer& serializer,
 ScalarFunction MakeDistanceCheck(std::vector<LogicalType> arguments) {
   ScalarFunction function(DistanceCheckFun::Name, std::move(arguments),
                           LogicalType::BOOLEAN, CheckDistances, BindCheck);
-  function.SetSelectCallback(SelectClose);
+  function.SetMatchCallback(MatchClose);
   function.SetUnbindCallback(UnbindCheck);
   function.SetToStringCallback(CheckToString);
   function.SetSerializeCallback(SerializeCheck);

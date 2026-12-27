@@ -33,6 +33,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
@@ -108,11 +109,8 @@ using bind_scalar_function_t =
 using init_local_state_t = std::unique_ptr<FunctionLocalState> (*)(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data);
-using scalar_function_select_t =
-  idx_t (*)(DataChunk& args, ExpressionState& state,
-            optional_ptr<const SelectionVector> sel,
-            optional_ptr<SelectionVector> true_sel,
-            optional_ptr<SelectionVector> false_sel);
+using scalar_function_match_t = RowMask (*)(DataChunk& args,
+                                            ExpressionState& state);
 using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
@@ -195,7 +193,7 @@ struct ScalarFunctionCallbacks {
   bool operator==(const ScalarFunctionCallbacks& other) const noexcept;
 
   scalar_function_t function;
-  scalar_function_select_t select_function = nullptr;
+  scalar_function_match_t match = nullptr;
   bind_scalar_function_t bind = nullptr;
   init_local_state_t init_local_state = nullptr;
   function_statistics_t statistics = nullptr;
@@ -250,9 +248,9 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
     callbacks.function = std::move(callback);
   }
 
-  bool HasSelectCallback() const noexcept { return callbacks.select_function; }
-  void SetSelectCallback(scalar_function_select_t callback) noexcept {
-    callbacks.select_function = callback;
+  bool HasMatchCallback() const noexcept { return callbacks.match; }
+  void SetMatchCallback(scalar_function_match_t callback) noexcept {
+    callbacks.match = callback;
   }
 
   bool HasBindCallback() const noexcept { return callbacks.bind; }
@@ -368,13 +366,9 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
                Vector& result) {
     self.Guarded([&] { self.callbacks.function(args, state, result); });
   }
-  idx_t Select(this const auto& self, DataChunk& args, ExpressionState& state,
-               const SelectionVector* sel, SelectionVector* true_sel,
-               SelectionVector* false_sel) {
-    return self.Guarded([&] {
-      return self.callbacks.select_function(args, state, sel, true_sel,
-                                            false_sel);
-    });
+  RowMask Match(this const auto& self, DataChunk& args,
+                ExpressionState& state) {
+    return self.Guarded([&] { return self.callbacks.match(args, state); });
   }
 
  protected:

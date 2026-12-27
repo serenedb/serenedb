@@ -9,8 +9,14 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+
+#include <type_traits>
+
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/type_util.hpp"
 #include "iresearch/function/scalar/comparison_functions.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
@@ -40,239 +46,82 @@ struct BetweenFunctionData : public FunctionData {
   }
 };
 
-static bool TryBetweenExecute(const Vector& input, const Vector& lower,
-                              const Vector& upper, Vector& result,
-                              bool lower_inclusive, bool upper_inclusive);
+template<typename LOWER, typename UPPER>
+struct BetweenOperator {
+  template<typename T>
+  static inline bool Operation(const T& input, const T& lower, const T& upper) {
+    return LOWER::Operation(input, lower) && UPPER::Operation(input, upper);
+  }
+};
+
+template<typename FUNC>
+static auto VisitBetween(const BoundFunctionExpression& between,
+                         const LogicalType& type, FUNC&& func) {
+  return VisitPhysicalType<true>(type.InternalType(), [&]<typename T>() {
+    using Stored = std::conditional_t<std::is_same_v<T, bool>, int8_t, T>;
+    const bool upper_inclusive =
+      BoundBetweenExpression::UpperInclusive(between);
+    if (BoundBetweenExpression::LowerInclusive(between)) {
+      return upper_inclusive
+               ? func.template operator()<
+                   Stored, BetweenOperator<GreaterThanEquals, LessThanEquals>>()
+               : func.template operator()<
+                   Stored, BetweenOperator<GreaterThanEquals, LessThan>>();
+    }
+    return upper_inclusive
+             ? func.template operator()<
+                 Stored, BetweenOperator<GreaterThan, LessThanEquals>>()
+             : func.template
+               operator()<Stored, BetweenOperator<GreaterThan, LessThan>>();
+  });
+}
 
 void BetweenFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& between_expr = downCast<BoundFunctionExpression>(state.expr);
-  bool upper_inclusive = BoundBetweenExpression::UpperInclusive(between_expr);
-  bool lower_inclusive = BoundBetweenExpression::LowerInclusive(between_expr);
-
+  const auto& between = downCast<BoundFunctionExpression>(state.expr);
   const auto& input = args.data[0];
   const auto& lower = args.data[1];
   const auto& upper = args.data[2];
-  if (TryBetweenExecute(input, lower, upper, result, lower_inclusive,
-                        upper_inclusive)) {
+  const bool can_have_null = absl::c_any_of(
+    args.data, [](const Vector& arg) { return arg.Validity().CanHaveNull(); });
+  if (!can_have_null && !input.GetType().IsNested()) {
+    VisitBetween(between, input.GetType(), [&]<typename T, typename OP>() {
+      TernaryExecutor::Execute<T, T, T, bool>(
+        input, lower, upper, result,
+        [](const T& value, const T& lower_bound, const T& upper_bound) {
+          return OP::Operation(value, lower_bound, upper_bound);
+        });
+    });
     return;
   }
-
-  Vector intermediate1(LogicalType::BOOLEAN);
-  Vector intermediate2(LogicalType::BOOLEAN);
-
-  if (upper_inclusive && lower_inclusive) {
-    VectorOperations::GreaterThanEquals(input, lower, intermediate1);
-    VectorOperations::LessThanEquals(input, upper, intermediate2);
-  } else if (lower_inclusive) {
-    VectorOperations::GreaterThanEquals(input, lower, intermediate1);
-    VectorOperations::LessThan(input, upper, intermediate2);
-  } else if (upper_inclusive) {
-    VectorOperations::GreaterThan(input, lower, intermediate1);
-    VectorOperations::LessThanEquals(input, upper, intermediate2);
-  } else {
-    VectorOperations::GreaterThan(input, lower, intermediate1);
-    VectorOperations::LessThan(input, upper, intermediate2);
-  }
-  VectorOperations::And(intermediate1, intermediate2, result);
+  Vector above_lower(LogicalType::BOOLEAN);
+  Vector below_upper(LogicalType::BOOLEAN);
+  VectorOperations::Compare(
+    BoundBetweenExpression::LowerComparisonType(between), input, lower,
+    above_lower);
+  VectorOperations::Compare(
+    BoundBetweenExpression::UpperComparisonType(between), input, upper,
+    below_upper);
+  VectorOperations::And(above_lower, below_upper, result);
 }
 
-struct BothInclusiveBetweenOperator {
-  template<typename T>
-  static inline bool Operation(T input, T lower, T upper) {
-    return GreaterThanEquals::Operation<T>(input, lower) &&
-           LessThanEquals::Operation<T>(input, upper);
-  }
-};
-
-struct LowerInclusiveBetweenOperator {
-  template<typename T>
-  static inline bool Operation(T input, T lower, T upper) {
-    return GreaterThanEquals::Operation<T>(input, lower) &&
-           LessThan::Operation<T>(input, upper);
-  }
-};
-
-struct UpperInclusiveBetweenOperator {
-  template<typename T>
-  static inline bool Operation(T input, T lower, T upper) {
-    return GreaterThan::Operation<T>(input, lower) &&
-           LessThanEquals::Operation<T>(input, upper);
-  }
-};
-
-struct ExclusiveBetweenOperator {
-  template<typename T>
-  static inline bool Operation(T input, T lower, T upper) {
-    return GreaterThan::Operation<T>(input, lower) &&
-           LessThan::Operation<T>(input, upper);
-  }
-};
-
-template<typename OP>
-static idx_t BetweenLoopTypeSwitch(const Vector& input, const Vector& lower,
-                                   const Vector& upper,
-                                   optional_ptr<const SelectionVector> sel,
-                                   idx_t count,
-                                   optional_ptr<SelectionVector> true_sel,
-                                   optional_ptr<SelectionVector> false_sel) {
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      return TernaryExecutor::Select<int8_t, int8_t, int8_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT16:
-      return TernaryExecutor::Select<int16_t, int16_t, int16_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT32:
-      return TernaryExecutor::Select<int32_t, int32_t, int32_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT64:
-      return TernaryExecutor::Select<int64_t, int64_t, int64_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INT128:
-      return TernaryExecutor::Select<hugeint_t, hugeint_t, hugeint_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT8:
-      return TernaryExecutor::Select<uint8_t, uint8_t, uint8_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT16:
-      return TernaryExecutor::Select<uint16_t, uint16_t, uint16_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT32:
-      return TernaryExecutor::Select<uint32_t, uint32_t, uint32_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT64:
-      return TernaryExecutor::Select<uint64_t, uint64_t, uint64_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::UINT128:
-      return TernaryExecutor::Select<uhugeint_t, uhugeint_t, uhugeint_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::FLOAT:
-      return TernaryExecutor::Select<float, float, float, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::DOUBLE:
-      return TernaryExecutor::Select<double, double, double, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::VARCHAR:
-      return TernaryExecutor::Select<string_t, string_t, string_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    case PhysicalType::INTERVAL:
-      return TernaryExecutor::Select<interval_t, interval_t, interval_t, OP>(
-        input, lower, upper, sel, count, true_sel, false_sel);
-    default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for BETWEEN");
-  }
-}
-
-template<typename T, typename OP>
-static void BetweenExecute(const Vector& input, const Vector& lower,
-                           const Vector& upper, Vector& result) {
-  TernaryExecutor::Execute<T, T, T, bool>(
-    input, lower, upper, result, [](T value, T lower_bound, T upper_bound) {
-      return OP::template Operation<T>(value, lower_bound, upper_bound);
-    });
-}
-
-template<typename OP>
-static bool BetweenExecuteTypeSwitch(const Vector& input, const Vector& lower,
-                                     const Vector& upper, Vector& result) {
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      BetweenExecute<int8_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT16:
-      BetweenExecute<int16_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT32:
-      BetweenExecute<int32_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT64:
-      BetweenExecute<int64_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INT128:
-      BetweenExecute<hugeint_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT8:
-      BetweenExecute<uint8_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT16:
-      BetweenExecute<uint16_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT32:
-      BetweenExecute<uint32_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT64:
-      BetweenExecute<uint64_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::UINT128:
-      BetweenExecute<uhugeint_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::FLOAT:
-      BetweenExecute<float, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::DOUBLE:
-      BetweenExecute<double, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::VARCHAR:
-      BetweenExecute<string_t, OP>(input, lower, upper, result);
-      return true;
-    case PhysicalType::INTERVAL:
-      BetweenExecute<interval_t, OP>(input, lower, upper, result);
-      return true;
-    default:
-      return false;
-  }
-}
-
-static bool TryBetweenExecute(const Vector& input, const Vector& lower,
-                              const Vector& upper, Vector& result,
-                              bool lower_inclusive, bool upper_inclusive) {
-  if (!input.Validity().CannotHaveNull() ||
-      !lower.Validity().CannotHaveNull() ||
-      !upper.Validity().CannotHaveNull()) {
-    return false;
-  }
-  if (upper_inclusive && lower_inclusive) {
-    return BetweenExecuteTypeSwitch<BothInclusiveBetweenOperator>(
-      input, lower, upper, result);
-  } else if (lower_inclusive) {
-    return BetweenExecuteTypeSwitch<LowerInclusiveBetweenOperator>(
-      input, lower, upper, result);
-  } else if (upper_inclusive) {
-    return BetweenExecuteTypeSwitch<UpperInclusiveBetweenOperator>(
-      input, lower, upper, result);
-  }
-  return BetweenExecuteTypeSwitch<ExclusiveBetweenOperator>(input, lower, upper,
-                                                            result);
-}
-
-idx_t BetweenSelect(DataChunk& args, ExpressionState& state,
-                    optional_ptr<const SelectionVector> sel,
-                    optional_ptr<SelectionVector> true_sel,
-                    optional_ptr<SelectionVector> false_sel) {
-  auto& between_expr = downCast<BoundFunctionExpression>(state.expr);
-  bool upper_inclusive = BoundBetweenExpression::UpperInclusive(between_expr);
-  bool lower_inclusive = BoundBetweenExpression::LowerInclusive(between_expr);
-
+RowMask MatchBetween(DataChunk& args, ExpressionState& state) {
+  const auto& between = downCast<BoundFunctionExpression>(state.expr);
   const auto& input = args.data[0];
   const auto& lower = args.data[1];
   const auto& upper = args.data[2];
-  auto count = args.size();
-
-  if (upper_inclusive && lower_inclusive) {
-    return BetweenLoopTypeSwitch<BothInclusiveBetweenOperator>(
-      input, lower, upper, sel, count, true_sel, false_sel);
-  } else if (lower_inclusive) {
-    return BetweenLoopTypeSwitch<LowerInclusiveBetweenOperator>(
-      input, lower, upper, sel, count, true_sel, false_sel);
-  } else if (upper_inclusive) {
-    return BetweenLoopTypeSwitch<UpperInclusiveBetweenOperator>(
-      input, lower, upper, sel, count, true_sel, false_sel);
-  } else {
-    return BetweenLoopTypeSwitch<ExclusiveBetweenOperator>(
-      input, lower, upper, sel, count, true_sel, false_sel);
+  const auto count = args.size();
+  if (input.GetType().IsNested()) {
+    auto rows = VectorOperations::Match(
+      BoundBetweenExpression::LowerComparisonType(between), input, lower,
+      count);
+    rows &= VectorOperations::Match(
+      BoundBetweenExpression::UpperComparisonType(between), input, upper,
+      count);
+    return rows;
   }
+  return VisitBetween(between, input.GetType(), [&]<typename T, typename OP>() {
+    return TernaryExecutor::Match<T, T, T, OP>(input, lower, upper, count);
+  });
 }
 
 std::unique_ptr<Expression> BoundBetweenExpression::Create(
@@ -344,7 +193,7 @@ ScalarFunction BetweenFun::GetFunction() {
   between_fun.SetGetExpressionTypeCallback(BetweenGetExpressionType);
   between_fun.SetSerializeCallback(BetweenFunctionSerialize);
   between_fun.SetDeserializeCallback(BetweenFunctionDeserialize);
-  between_fun.SetSelectCallback(BetweenSelect);
+  between_fun.SetMatchCallback(MatchBetween);
   return between_fun;
 }
 

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/common/enums/debug_vector_verification.hpp"
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
 #include "iresearch/planner/expression.hpp"
@@ -80,6 +81,9 @@ class ExpressionExecutor {
   //! Execute the ExpressionExecutor and put the result in the result vector;
   //! this should only be used for expression executors with a single expression
   void ExecuteExpression(Vector& result);
+  RowMask MatchExpression(DataChunk& input);
+  RowMask MatchExpression(DataChunk& input,
+                          optional_ptr<const SelectionVector> sel, idx_t count);
   //! Execute the ExpressionExecutor and generate a selection vector from all
   //! true values in the result; this should only be used with a single boolean
   //! expression
@@ -98,6 +102,8 @@ class ExpressionExecutor {
   //! Execute the expression with index `expr_idx` and store the result in the
   //! result vector
   void ExecuteExpression(idx_t expr_idx, Vector& result);
+  void ExecuteExpression(idx_t expr_idx, Vector& result,
+                         const SelectionVector* sel, idx_t count);
   //! Evaluate a scalar expression and fold it into a single value
   static Value EvaluateScalar(ClientContext& context, const Expression& expr,
                               bool allow_unfoldable = false);
@@ -175,16 +181,14 @@ class ExpressionExecutor {
   idx_t Select(const Expression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count,
                SelectionVector* true_sel, SelectionVector* false_sel);
-  idx_t DefaultSelect(const Expression& expr, ExpressionState* state,
-                      const SelectionVector* sel, idx_t count,
-                      SelectionVector* true_sel, SelectionVector* false_sel);
-
-  idx_t Select(const BoundConjunctionExpression& expr, ExpressionState* state,
-               const SelectionVector* sel, idx_t count,
-               SelectionVector* true_sel, SelectionVector* false_sel);
-  idx_t Select(const BoundFunctionExpression& expr, ExpressionState* state,
-               const SelectionVector* sel, idx_t count,
-               SelectionVector* true_sel, SelectionVector* false_sel);
+  RowMask Match(const Expression& expr, ExpressionState& state,
+                const SelectionVector* sel, idx_t count);
+  RowMask Match(const BoundFunctionExpression& expr, ExpressionState& state,
+                const SelectionVector* sel, idx_t count);
+  RowMask Match(const BoundConjunctionExpression& expr, ExpressionState& state,
+                const SelectionVector* sel, const RowMask& among);
+  RowMask MatchOperand(OperandState& state, idx_t operand,
+                       const SelectionVector* sel, const RowMask& among);
 
   //! Verify that the output of a step in the ExpressionExecutor is correct
   void Verify(const Expression& expr, Vector& result, idx_t count);

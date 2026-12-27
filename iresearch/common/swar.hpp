@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <absl/base/internal/endian.h>
-
 #include <bit>
 #include <string_view>
 
@@ -67,16 +65,6 @@ struct SwarWord {
       return std::countr_zero(mask) / 8;
     }
   }
-
-  //! Packs the flags of a mask into the low eight bits, byte i (in memory
-  //! order) to bit i
-  static inline uint64_t PackFlags(uint64_t mask) {
-    return ((absl::little_endian::ToHost64(mask) >> 7) * PACK_MULTIPLIER) >> 56;
-  }
-
- private:
-  //! Moves the flag of byte i to bit 56 + i
-  static constexpr uint64_t PACK_MULTIPLIER = 0x0102040810204080ULL;
 };
 
 struct SwarEnds {

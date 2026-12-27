@@ -80,14 +80,14 @@ AggregateFilterData::AggregateFilterData(
   if (payload_types.empty()) {
     return;
   }
-  filtered_payload.Initialize(Allocator::Get(context), payload_types);
+  filtered_payload.InitializeEmpty(payload_types);
 }
 
-idx_t AggregateFilterData::ApplyFilter(DataChunk& payload) {
-  filtered_payload.Reset();
-
-  auto count = filter_executor.SelectExpression(payload, true_sel);
-  filtered_payload.Slice(payload, true_sel, count);
+idx_t AggregateFilterData::ApplyFilter(DataChunk& payload, idx_t first_column,
+                                       idx_t column_count) {
+  const auto count = filter_executor.SelectExpression(payload, true_sel);
+  filtered_payload.SliceColumns(payload, true_sel, count, first_column,
+                                column_count);
   return count;
 }
 

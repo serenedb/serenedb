@@ -12,6 +12,7 @@ add_library(
     null_operations.cpp
     numeric_inplace_operators.cpp
     is_distinct_from.cpp
+    match_operations.cpp
 )
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}

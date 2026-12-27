@@ -23,6 +23,8 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -35,6 +37,20 @@ void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
   UnaryExecutor::Execute<int32_t, date_t>(
     input.data[0], result,
     [](int32_t days) { return std::max(date_t{days}, date_t::ninfinity()); });
+}
+
+void MakeDateWithinRange(DataChunk& input, ExpressionState&, Vector& result) {
+  result.Reinterpret(input.data[0]);
+}
+
+std::unique_ptr<BaseStatistics> MakeDateFromEpochStatistics(
+  ClientContext&, FunctionStatisticsInput& input) {
+  const auto& days = input.child_stats[0];
+  if (NumericStats::HasMin(days) &&
+      NumericStats::GetMin<int32_t>(days) >= date_t::ninfinity().days) {
+    input.expr.FunctionMutable().SetFunctionCallback(MakeDateWithinRange);
+  }
+  return nullptr;
 }
 
 struct MakeDateOperator {
@@ -222,6 +238,7 @@ ScalarFunctionSet MakeDateFun::GetFunctions() {
   ScalarFunctionSet make_date("make_date");
   ScalarFunction epoch_fun({}, LogicalType::DATE, MakeDateFromEpoch);
   epoch_fun.GetSignature().AddParameter("days", LogicalType::INTEGER);
+  epoch_fun.SetStatisticsCallback(MakeDateFromEpochStatistics);
   make_date.AddFunction(epoch_fun);
   ScalarFunction ymd_fun({}, LogicalType::DATE, ExecuteMakeDate<int64_t>);
   ymd_fun.GetSignature()

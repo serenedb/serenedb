@@ -20,6 +20,7 @@
 #include "iresearch/logging/log_type.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -33,7 +34,8 @@ struct ParseLogMessageData : FunctionData {
     return std::make_unique<ParseLogMessageData>(log_type);
   }
   bool Equals(const FunctionData& other_p) const override {
-    return log_type.name == other_p.Cast<ParseLogMessageData>().log_type.name;
+    return log_type.name ==
+           downCast<ParseLogMessageData>(other_p).log_type.name;
   }
 };
 
@@ -72,8 +74,8 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
 
 void ParseLogMessageFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<ParseLogMessageData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<ParseLogMessageData>(*func_expr.BindInfo());
 
   if (info.log_type.type.IsNested()) {
     // TODO: allow more complex parsing operations than DefaultCast

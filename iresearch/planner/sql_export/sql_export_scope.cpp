@@ -28,6 +28,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -146,10 +147,11 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(
     for (idx_t i = 0; i < child.relation.fields.size(); i++) {
       auto& field = child.relation.fields[i];
       auto names =
-        plain ? plain->select_list[i]->Cast<ColumnRefExpression>().ColumnNames()
-              : std::vector<Identifier>{
-                  child.relation_alias,
-                  LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
+        plain
+          ? downCast<ColumnRefExpression>(*plain->select_list[i]).ColumnNames()
+          : std::vector<Identifier>{
+              child.relation_alias,
+              LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
       entries.emplace(field.source_binding,
                       ResolvedSQLColumnReference{std::move(names), field.type,
                                                  field.optimizer_type});
@@ -245,7 +247,7 @@ bool LogicalPlanSQLExportHelpers::CollectScopeAliases(
   if (table.type != TableReferenceType::JOIN) {
     return false;
   }
-  auto& join = table.Cast<JoinRef>();
+  auto& join = downCast<JoinRef>(table);
   return join.left && join.right &&
          LogicalPlanSQLExportHelpers::CollectScopeAliases(*join.left,
                                                           aliases) &&
@@ -258,7 +260,7 @@ optional_ptr<const SelectNode> LogicalPlanSQLExportHelpers::PlainScope(
       !query.cte_map.map.empty()) {
     return nullptr;
   }
-  auto& select = query.Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(query);
   if (!select.from_table || select.sample || select.from_table->sample) {
     return nullptr;
   }
@@ -278,7 +280,7 @@ optional_ptr<const SelectNode> LogicalPlanSQLExportHelpers::PlainScope(
     if (expression->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
       return nullptr;
     }
-    auto& names = expression->Cast<ColumnRefExpression>().ColumnNames();
+    auto& names = downCast<ColumnRefExpression>(*expression).ColumnNames();
     if (names.size() != 2 || !aliases.count(names[0])) {
       return nullptr;
     }
@@ -294,7 +296,7 @@ void LogicalPlanSQLExportHelpers::SetChildScope(
       LogicalPlanSQLExportHelpers::CreateSubquery(std::move(child));
     return;
   }
-  auto& source = child.relation.query->Cast<SelectNode>();
+  auto& source = downCast<SelectNode>(*child.relation.query);
   select.from_table = std::move(source.from_table);
   select.where_clause = ConjunctionExpression::Conjoin(
     std::move(source.where_clause), std::move(select.where_clause));
@@ -311,7 +313,7 @@ bool LogicalPlanSQLExportHelpers::IsIdentityProjection(
     if (expression.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
       return false;
     }
-    auto& column = expression.Cast<BoundColumnRefExpression>();
+    auto& column = downCast<BoundColumnRefExpression>(expression);
     if (column.Depth() != 0 || column.Binding() != fields[i].source_binding ||
         !column.GetReturnType().EqualsIncludingCollation(fields[i].type)) {
       return false;

@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -35,7 +36,7 @@ static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
   if (current.get().type != PhysicalOperatorType::TABLE_SCAN) {
     return nullptr;
   }
-  auto& scan = current.get().Cast<PhysicalTableScan>();
+  auto& scan = downCast<PhysicalTableScan>(current.get());
   if (scan.table_filters && scan.table_filters->HasFilters()) {
     return nullptr;
   }
@@ -142,7 +143,7 @@ static PhysicalOperator& CreateLimitedDistinct(
 static PhysicalOperator* TryCreateLimitedDistinct(
   PhysicalPlanGenerator& generator, PhysicalOperator& plan, idx_t limit) {
   if (plan.type == PhysicalOperatorType::HASH_GROUP_BY) {
-    auto& hash_aggregate = plan.Cast<PhysicalHashAggregate>();
+    auto& hash_aggregate = downCast<PhysicalHashAggregate>(plan);
     if (!CanUseLimitedDistinct(hash_aggregate)) {
       return nullptr;
     }
@@ -152,7 +153,7 @@ static PhysicalOperator* TryCreateLimitedDistinct(
     return nullptr;
   }
 
-  auto& projection = plan.Cast<PhysicalProjection>();
+  auto& projection = downCast<PhysicalProjection>(plan);
   if (projection.children.size() != 1) {
     return nullptr;
   }
@@ -161,7 +162,7 @@ static PhysicalOperator* TryCreateLimitedDistinct(
     return nullptr;
   }
 
-  auto& hash_aggregate = child.Cast<PhysicalHashAggregate>();
+  auto& hash_aggregate = downCast<PhysicalHashAggregate>(child);
   if (!CanUseLimitedDistinct(hash_aggregate)) {
     return nullptr;
   }
@@ -177,7 +178,7 @@ static PhysicalOperator* TryCreateLimitedDistinct(
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
   D_ASSERT(op.children.size() == 1);
   if (op.children[0]->type == LogicalOperatorType::LOGICAL_ORDER_BY) {
-    auto& order = op.children[0]->Cast<LogicalOrder>();
+    auto& order = downCast<LogicalOrder>(*op.children[0]);
     if (auto consumed =
           TryConsumeTopN(*order.children[0], order.orders.size(),
                          order.projection_map, op.limit_val, op.offset_val)) {

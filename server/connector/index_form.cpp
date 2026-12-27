@@ -39,6 +39,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -84,7 +85,8 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     return ReadsCatalog(
-      *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+         .LambdaExpr());
   }
   bool reads = false;
   duckdb::ExpressionIterator::EnumerateChildren(
@@ -99,7 +101,8 @@ void EvaluateConstants(duckdb::ClientContext& context,
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     EvaluateConstants(
-      context, *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      context, *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+                  .LambdaExpr());
     return;
   }
   if (expression.IsFoldable()) {

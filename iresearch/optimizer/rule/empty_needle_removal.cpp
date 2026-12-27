@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (root.Function().GetName() == "||") {
     if (!ConcatFlatteningRule::IsConcatOperator(root)) {
       return nullptr;
@@ -145,7 +146,7 @@ std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& root = bindings[0].get().Cast<BoundFunctionExpression>();
+  auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(root.GetChildren().size() == 3);
   auto& needle_expr = bindings[2].get();
   auto& replacement_expr = bindings[3].get();

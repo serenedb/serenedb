@@ -282,3 +282,17 @@ endloop
 
 statement ok
 RESET memory_limit;
+
+
+query
+SELECT count(*) AS groups, sum(c) AS rows FROM (SELECT repeat('x', 20) || i AS t, count(*) AS c FROM range(10) r(i) GROUP BY t);
+----
+groups	rows
+10	10
+
+
+query
+SELECT count(*) AS groups, count(t) AS texts, sum(c) AS rows FROM (SELECT CASE WHEN i % 3 > 0 THEN repeat('x', 20) || i END AS t, count(*) AS c FROM range(10) r(i) GROUP BY t);
+----
+groups	texts	rows
+7	6	10

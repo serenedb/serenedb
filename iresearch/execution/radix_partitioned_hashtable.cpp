@@ -1276,14 +1276,15 @@ bool MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   return true;
 }
 
-static bool LieApart(const std::span<const string_t> texts) {
-  const char* end = nullptr;
+static bool LieApart(const std::span<const string_t> texts,
+                     const ValidityMask& validity) {
+  uintptr_t end = 0;
   int apart = 0;
-  for (const auto& text : texts) {
-    if (!text.IsInlined()) {
-      const auto data = text.GetData();
-      apart += data < end || data > end + sizeof(irs::CacheLine) ? 1 : -1;
-      end = data + text.GetSize();
+  for (idx_t i = 0; i < texts.size(); i++) {
+    if (validity.RowIsValid(i) && !texts[i].IsInlined()) {
+      const auto begin = reinterpret_cast<uintptr_t>(texts[i].GetData());
+      apart += begin - end > sizeof(irs::CacheLine) ? 1 : -1;
+      end = begin + texts[i].GetSize();
     }
   }
   return apart > 0;
@@ -1296,9 +1297,12 @@ static void PrefetchTextsApart(const DataChunk& chunk) {
       continue;
     }
     const auto texts = FlatVector::GetData<string_t>(vector);
-    if (LieApart({texts, std::min<idx_t>(chunk.size(), 16)})) {
+    const auto& validity = FlatVector::Validity(vector);
+    if (LieApart({texts, std::min<idx_t>(chunk.size(), 16)}, validity)) {
       for (idx_t i = 0; i < chunk.size(); i++) {
-        irs::PrefetchTwoLines(texts[i].GetData());
+        if (validity.RowIsValid(i)) {
+          irs::PrefetchTwoLines(texts[i].GetData());
+        }
       }
     }
   }

@@ -1713,7 +1713,11 @@ string_t CastFromBlob::Operation(string_t input, StringHeap& heap) {
 
 template<>
 string_t CastFromBlobToBit::Operation(string_t input, StringHeap& heap) {
-  return heap.AddBlob(Bit::BlobToBit(input));
+  string_t result = heap.EmptyString(idx_t{input.GetSize()} + 1);
+  Bit::BlobToBit(input, result);
+  result.Finalize();
+
+  return result;
 }
 
 //===--------------------------------------------------------------------===//

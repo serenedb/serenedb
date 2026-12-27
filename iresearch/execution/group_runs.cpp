@@ -193,21 +193,21 @@ bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
     return false;
   }
   backoff = 1;
-  if (groups.ColumnCount() == 0) {
-    groups.InitializeEmpty(chunk.GetTypes());
-  }
-  groups.Slice(chunk, starts, count);
   return true;
 }
 
 void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
   const auto rows = chunk.size();
-  if (Find(chunk, rows - rows / kRowsPerRepeat)) {
-    groups.Hash(hashes);
+  if (!Find(chunk, rows - rows / kRowsPerRepeat)) {
+    count = rows;
+    chunk.Hash(hashes);
     return;
   }
-  count = rows;
-  chunk.Hash(hashes);
+  if (groups.ColumnCount() == 0) {
+    groups.InitializeEmpty(chunk.GetTypes());
+  }
+  groups.Slice(chunk, starts, count);
+  groups.Hash(hashes);
 }
 
 bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {

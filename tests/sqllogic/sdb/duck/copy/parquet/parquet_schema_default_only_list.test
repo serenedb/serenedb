@@ -86,55 +86,55 @@ FROM read_parquet('${__TEST_DIR__}/default_only_list.parquet', schema = MAP {
 query
 SELECT id, s FROM defaults ORDER BY id;
 ----
-1	{'l': [7, 7], 'll': [[7, 7], [], NULL], 'ls': [{'b': 7}, NULL], 'ml': {1=[7, 7], 2=NULL, 3=[]}, 'in': {'l': [7, 7]}, 'lll': [[[7, 7], []], [], NULL], 'mm': {1={1=2}, 2={}, 3=NULL}}
+1	("{7,7}","{{7,7},{},NULL}","{(7),NULL}","{""(1,\\\\""{7,7}\\\\"")"",""(2,)"",""(3,{})""}","(""{7,7}"")","{{{7,7},{}},{},NULL}","{""(1,\\\\""{\\\\""\\\\""(1,2)\\\\""\\\\""}\\\\"")"",""(2,{})"",""(3,)""}")
 2	NULL
-3	{'l': [], 'll': [], 'ls': [], 'ml': {}, 'in': {'l': []}, 'lll': [], 'mm': {}}
-4	{'l': NULL, 'll': NULL, 'ls': NULL, 'ml': NULL, 'in': NULL, 'lll': NULL, 'mm': NULL}
+3	({},{},{},{},"({})",{},{})
+4	(,,,,,,)
 
 # the root of a column is the input of the remap, the lists and maps below a root list or map lost their entries
 # (rl on its own passes without the fix, it is repeated in the protection queries below)
 query
 SELECT id, rl, rll, rml, [map_entries(e) for e in rlm] FROM defaults ORDER BY id;
 ----
-1	[7, 7]	[[7], [7, 7]]	{1=[7]}	[[{'key': 1, 'value': 2}, {'key': 1, 'value': 2}]]
+1	{7,7}	{{7},{7,7}}	{"(1,{7})"}	{{"(1,2)","(1,2)"}}
 2	NULL	NULL	NULL	NULL
-3	[]	[]	{}	[]
-4	[7]	[NULL]	{4=NULL}	[NULL]
+3	{}	{}	{}	{}
+4	{7}	{NULL}	{"(4,)"}	{NULL}
 
 query
 SELECT id, s FROM defaults WHERE id = 3;
 ----
-3	{'l': [], 'll': [], 'ls': [], 'ml': {}, 'in': {'l': []}, 'lll': [], 'mm': {}}
+3	({},{},{},{},"({})",{},{})
 
 query
 SELECT id, s FROM defaults WHERE s."in".l = [7, 7] OR s.ll IS NULL ORDER BY id;
 ----
-1	{'l': [7, 7], 'll': [[7, 7], [], NULL], 'ls': [{'b': 7}, NULL], 'ml': {1=[7, 7], 2=NULL, 3=[]}, 'in': {'l': [7, 7]}, 'lll': [[[7, 7], []], [], NULL], 'mm': {1={1=2}, 2={}, 3=NULL}}
+1	("{7,7}","{{7,7},{},NULL}","{(7),NULL}","{""(1,\\\\""{7,7}\\\\"")"",""(2,)"",""(3,{})""}","(""{7,7}"")","{{{7,7},{}},{},NULL}","{""(1,\\\\""{\\\\""\\\\""(1,2)\\\\""\\\\""}\\\\"")"",""(2,{})"",""(3,)""}")
 2	NULL
-4	{'l': NULL, 'll': NULL, 'ls': NULL, 'ml': NULL, 'in': NULL, 'lll': NULL, 'mm': NULL}
+4	(,,,,,,)
 
 # a pushed-down extract makes ll and ml the root of the remap, the lists they hold are still below it
 query
 SELECT id, s.ll, s.ml FROM defaults ORDER BY id;
 ----
-1	[[7, 7], [], NULL]	{1=[7, 7], 2=NULL, 3=[]}
+1	{{7,7},{},NULL}	{"(1,\\"{7,7}\\")","(2,)","(3,{})"}
 2	NULL	NULL
-3	[]	{}
+3	{}	{}
 4	NULL	NULL
 
 # protection: these pass without the fix, the extracted or filtered list is the root of the remap
 query
 SELECT id, rl, s.l, s."in".l FROM defaults ORDER BY id;
 ----
-1	[7, 7]	[7, 7]	[7, 7]
+1	{7,7}	{7,7}	{7,7}
 2	NULL	NULL	NULL
-3	[]	[]	[]
-4	[7]	NULL	NULL
+3	{}	{}	{}
+4	{7}	NULL	NULL
 
 query
 SELECT id, s.l FROM defaults WHERE len(s.l) = 2;
 ----
-1	[7, 7]
+1	{7,7}
 
 query
 SELECT id FROM defaults WHERE s.l IS NULL ORDER BY id;
@@ -168,10 +168,10 @@ FROM read_parquet('${__TEST_DIR__}/default_only_list.parquet', schema = MAP {
 query
 SELECT id, s IS NULL, map_entries(s.m), [map_keys(e) for e in s.lm], map_entries(s."in".m), map_entries(rm) FROM map_defaults ORDER BY id;
 ----
-1	false	[{'key': 1, 'value': 2}, {'key': 1, 'value': 2}]	[[1, 1], NULL, []]	[{'key': 1, 'value': 2}, {'key': 1, 'value': 2}]	[{'key': 1, 'value': 2}, {'key': 1, 'value': 2}]
-2	true	NULL	NULL	NULL	NULL
-3	false	[]	[]	[]	[]
-4	false	NULL	NULL	NULL	[{'key': 1, 'value': 2}]
+1	f	{"(1,2)","(1,2)"}	{{1,1},NULL,{}}	{"(1,2)","(1,2)"}	{"(1,2)","(1,2)"}
+2	t	NULL	NULL	NULL	NULL
+3	f	{}	{}	{}	{}
+4	f	NULL	NULL	NULL	{"(1,2)"}
 
 # the list or map itself is missing (98) and takes its own default, and a map with only the value missing
 statement ok
@@ -195,10 +195,10 @@ FROM read_parquet('${__TEST_DIR__}/default_only_list.parquet', schema = MAP {
 query
 SELECT id, s FROM missing ORDER BY id;
 ----
-1	{'l': NULL, 'll': [NULL, NULL, NULL], 'ls': [NULL, NULL], 'm': {1=2, 2=2}}
+1	(,"{NULL,NULL,NULL}","{NULL,NULL}","{""(1,2)"",""(2,2)""}")
 2	NULL
-3	{'l': NULL, 'll': [], 'ls': [], 'm': {}}
-4	{'l': NULL, 'll': NULL, 'ls': NULL, 'm': NULL}
+3	(,{},{},{})
+4	(,,,)
 
 # several files in one scan: the element is in the first, missing from the second, the third has no list,
 # the fourth has no rows
@@ -229,13 +229,13 @@ FROM read_parquet(['${__TEST_DIR__}/default_only_list_f1.parquet', '${__TEST_DIR
 			5: {name: 'element', type: 'INTEGER', default_value: 7, children: NULL}}}}}
 }) ORDER BY id;
 ----
-1	{'a': 1, 'l': [1, 2]}
-2	{'a': 2, 'l': NULL}
+1	(1,"{1,2}")
+2	(2,)
 3	NULL
-4	{'a': 4, 'l': [7, 7, 7]}
-5	{'a': 5, 'l': []}
+4	(4,"{7,7,7}")
+5	(5,{})
 6	NULL
-7	{'a': 7, 'l': NULL}
+7	(7,)
 8	NULL
 
 # names: the list elements of the file are NULL-typed, also in a list in a struct in a list in a struct
@@ -262,10 +262,10 @@ SELECT s, d FROM read_parquet('${__TEST_DIR__}/default_only_null_list.parquet', 
 				'k': {name: 'k', type: 'INTEGER', default_value: NULL, children: NULL}}}}}}}
 });
 ----
+("{NULL,NULL}")	("{""(\\\\""{NULL,NULL}\\\\"",1)"",NULL,""(,2)"",""({},3)""}")
+()	()
+({})	({})
 NULL	NULL
-{'l': NULL}	{'o': NULL}
-{'l': [NULL, NULL]}	{'o': [{'l': [NULL, NULL], 'k': 1}, NULL, {'l': NULL, 'k': 2}, {'l': [], 'k': 3}]}
-{'l': []}	{'o': []}
 
 # without children the column is cast as a whole
 query rowsort
@@ -273,10 +273,10 @@ SELECT s FROM read_parquet('${__TEST_DIR__}/default_only_null_list.parquet', sch
 	's': {name: 's', type: 'STRUCT(l STRUCT(z INTEGER)[])', default_value: NULL, children: NULL}
 });
 ----
+("{NULL,NULL}")
+()
+({})
 NULL
-{'l': NULL}
-{'l': [NULL, NULL]}
-{'l': []}
 
 # several row groups and vectors, lists longer than a vector, compared with the same values computed from a plain read
 statement ok

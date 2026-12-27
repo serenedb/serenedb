@@ -25,7 +25,7 @@ FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/adam_genotypes.
 		'names': {name: 'names', type: 'VARCHAR[]', default_value: NULL, children: MAP {
 			'element': {name: 'element', type: 'VARCHAR', default_value: 'x', children: NULL}}}}}}) c;
 ----
-{'names': [name]}	[name]	{'names': [name]}	{'names': [name]}
+({name})	{name}	({name})	({name})
 
 query
 SELECT variant.names
@@ -34,7 +34,7 @@ FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/adam_genotypes.
 		'names': {name: 'names', type: 'VARCHAR[]', default_value: NULL, children: MAP {
 			'list': {name: 'element', type: 'VARCHAR', default_value: NULL, children: NULL}}}}}});
 ----
-[name]
+{name}
 
 # a root list whose repeated field has the name of the column, compared with a read without a schema
 query
@@ -77,10 +77,10 @@ SELECT id, l, s FROM read_parquet('${__TEST_DIR__}/list_child_name.parquet', sch
 				'c': {name: 'c', type: 'INTEGER', default_value: 5, children: NULL}}}}}}}
 }) ORDER BY id;
 ----
-1	[1, 2]	{'ll': [[1, 2], [], NULL], 'ls': [{'b': 2, 'c': 5}, NULL]}
+1	{1,2}	("{{1,2},{},NULL}","{""(2,5)"",NULL}")
 2	NULL	NULL
-3	[]	{'ll': [], 'ls': []}
-4	[NULL]	{'ll': NULL, 'ls': NULL}
+3	{}	({},{})
+4	{NULL}	(,)
 
 # unchanged: the fields of a struct and the key and value of a map are matched by name, so a value that is
 # declared under another key takes its default
@@ -96,7 +96,7 @@ SELECT s FROM read_parquet('${__TEST_DIR__}/list_child_name_map.parquet', schema
 		'y': {name: 'y', type: 'INTEGER', default_value: 4, children: NULL}}}
 });
 ----
-{'m': {1=3, 2=3}, 'y': 4}
+("{""(1,3)"",""(2,3)""}",4)
 
 # the repeated group of a map is taken as it is, here it is called "map" instead of "key_value"
 query

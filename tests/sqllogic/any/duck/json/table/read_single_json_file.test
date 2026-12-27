@@ -489,7 +489,9 @@ statement ok
 COPY (SELECT 2 AS b, 3 AS c) TO '${__TEST_DIR__}/rewritten.json'
 
 skipif duckdb
-query
+query error
 EXECUTE read_rewritten
 ----
-2	3
+db error: ERROR: cached plan must not change result type
+
+

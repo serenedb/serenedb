@@ -24,7 +24,7 @@ SELECT li, li2, ln FROM read_parquet('${__TEST_DIR__}/list_child_types.parquet',
 	'li': {name: 'li', type: 'VARCHAR[]', default_value: NULL, children: MAP {
 		'item': {name: 'element', type: 'VARCHAR', default_value: 'x', children: NULL}}}})) AS b;
 ----
-[1, 2]	[1, 2]	[1, 2]
+{1,2}	{1,2}	{1,2}
 
 # an element that cannot be cast fails. These reads returned the default of the element for every entry
 # when the key of the child was not the name of the file's repeated group
@@ -76,7 +76,7 @@ SELECT lnull FROM read_parquet('${__TEST_DIR__}/list_child_types.parquet', schem
 	'lnull': {name: 'lnull', type: 'INTEGER[]', default_value: NULL, children: MAP {
 		'element': {name: 'element', type: 'INTEGER', default_value: 7, children: NULL}}}});
 ----
-[NULL, NULL]
+{NULL,NULL}
 
 # one scan over files with different names for the repeated group: "array" and "list"
 statement ok
@@ -89,8 +89,8 @@ SELECT variant FROM read_parquet(['${TEST_RESOURCES}/duckdb/data/parquet-testing
 			'list': {name: 'element', type: 'VARCHAR', default_value: NULL, children: NULL}}}}}
 }) ORDER BY ALL;
 ----
-{'names': [a, b]}
-{'names': [name]}
+("{a,b}")
+({name})
 
 # bare repeated groups of structs: the child of the list has the name of the column or of the field
 query
@@ -115,10 +115,10 @@ SELECT id, phoneNumbers FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet
 ----
 1	NULL
 2	NULL
-3	{'phone': []}
-4	{'phone': [{'number': 5555555555, 'kind': NULL}]}
-5	{'phone': [{'number': 1111111111, 'kind': home}]}
-6	{'phone': [{'number': 1111111111, 'kind': home}, {'number': 2222222222, 'kind': NULL}, {'number': 3333333333, 'kind': mobile}]}
+3	({})
+4	("{""(5555555555,)""}")
+5	("{""(1111111111,home)""}")
+6	("{""(1111111111,home)"",""(2222222222,)"",""(3333333333,mobile)""}")
 
 # legacy two-level lists, nested
 query
@@ -131,21 +131,21 @@ SELECT id, int_array, int_array_Array FROM read_parquet('${TEST_RESOURCES}/duckd
 			'element': {name: 'element', type: 'INTEGER', default_value: NULL, children: NULL}}}}}
 }) ORDER BY id;
 ----
-1	[1, 2, 3]	[[1, 2], [3, 4]]
-2	[NULL, 1, 2, NULL, 3, NULL]	[[NULL, 1, 2, NULL], [3, NULL, 4], [], NULL]
-3	[]	[NULL]
-4	NULL	[]
+1	{1,2,3}	{{1,2},{3,4}}
+2	{NULL,1,2,NULL,3,NULL}	{{NULL,1,2,NULL},{3,NULL,4},{},NULL}
+3	{}	{NULL}
+4	NULL	{}
 5	NULL	NULL
 6	NULL	NULL
-7	NULL	[NULL, [5, 6]]
+7	NULL	{NULL,{5,6}}
 
 query
 SELECT id, int_array, int_array_Array FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet' ORDER BY id;
 ----
-1	[1, 2, 3]	[[1, 2], [3, 4]]
-2	[NULL, 1, 2, NULL, 3, NULL]	[[NULL, 1, 2, NULL], [3, NULL, 4], [], NULL]
-3	[]	[NULL]
-4	NULL	[]
+1	{1,2,3}	{{1,2},{3,4}}
+2	{NULL,1,2,NULL,3,NULL}	{{NULL,1,2,NULL},{3,NULL,4},{},NULL}
+3	{}	{NULL}
+4	NULL	{}
 5	NULL	NULL
 6	NULL	NULL
-7	NULL	[NULL, [5, 6]]
+7	NULL	{NULL,{5,6}}

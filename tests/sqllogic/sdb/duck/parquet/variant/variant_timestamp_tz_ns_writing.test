@@ -51,6 +51,6 @@ SELECT bool_and(written.v IS NOT DISTINCT FROM source.v)
 FROM '${__TEST_DIR__}/variant_timestamp_tz_ns_${layout}.parquet' written
 JOIN timestamp_tz_ns_data() source USING (id);
 ----
-true
+t
 
 endloop

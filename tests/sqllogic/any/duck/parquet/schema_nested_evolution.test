@@ -89,7 +89,7 @@ skipif duckdb
 query
 SELECT payload.s FROM mapped ORDER BY id;
 ----
-{'renamed': 1, 'added': 42, 'discard': NULL}
+(1,42,)
 NULL
 NULL
 NULL
@@ -98,16 +98,16 @@ skipif duckdb
 query
 SELECT payload.l FROM mapped ORDER BY id;
 ----
-[{'renamed': 2, 'added': 42, 'discard': NULL}, NULL]
+{"(2,42,)",NULL}
 NULL
-[]
+{}
 NULL
 
 skipif duckdb
 query
 SELECT payload.m FROM mapped ORDER BY id;
 ----
-{k={'renamed': 3, 'added': 42, 'discard': NULL}, 'null'=NULL}
+{"(k,\\"(3,42,)\\")","(null,)"}
 NULL
 {}
 NULL

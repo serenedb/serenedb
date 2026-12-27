@@ -638,7 +638,7 @@ static ColumnMapResult MapColumnStruct(
   ColumnMapResult result;
   result.local_column = local_column;
 
-  if (!column_mapping.empty()) {
+  if (!column_mapping.empty() || !is_root) {
     // we have column mappings at this level - construct the struct
     result.column_map = Value::STRUCT(std::move(column_mapping));
     if (!is_root) {
@@ -1214,7 +1214,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
         return nullptr;
       }
       auto lhs = RewriteMappedValueExpression(left, mapping, target_type);
-      if (!lhs.expr || !lhs.type) {
+      if (!lhs.expr || !lhs.type || lhs.type->IsNested()) {
         return nullptr;
       }
       auto constant = downCast<BoundConstantExpression>(right).GetValue();
@@ -1263,7 +1263,7 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
           }
           auto lhs = RewriteMappedValueExpression(*op.GetChildren()[0], mapping,
                                                   target_type);
-          if (!lhs.expr || !lhs.type) {
+          if (!lhs.expr || !lhs.type || lhs.type->IsNested()) {
             return nullptr;
           }
           auto result = std::make_unique<BoundOperatorExpression>(

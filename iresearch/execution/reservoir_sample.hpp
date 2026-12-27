@@ -12,6 +12,7 @@
 #pragma once
 
 #include <queue>
+#include <span>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
@@ -214,7 +215,7 @@ class ReservoirSample : public BlockingSample {
   // "Random" mode or in "reservoir" mode. This function creates a new sample
   // chunk to copy the old sample chunk into
   std::unique_ptr<DataChunk> CreateNewSampleChunk(
-    const std::vector<LogicalType>& types) const;
+    std::span<const LogicalType> types) const;
 
   // Get a vector where each index is a random int in the range 0, size.
   // This is used to shuffle selection vector indexes

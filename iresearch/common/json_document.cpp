@@ -1643,7 +1643,7 @@ void JSONPathTree::Clear() {
   descends = false;
 }
 
-bool JSONPathTree::Add(const std::vector<JSONPathStep>& steps, idx_t path) {
+bool JSONPathTree::Add(std::span<const JSONPathStep> steps, idx_t path) {
   idx_t id = 0;
   for (const auto& step : steps) {
     idx_t next = DConstants::INVALID_INDEX;

@@ -40,6 +40,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -49,7 +50,7 @@ namespace catalog = sdb::catalog;
 bool ReplaceDatabase(std::unique_ptr<Expression>& expression,
                      const ColumnBinding& column, const Value& name) {
   if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    if (expression->Cast<BoundColumnRefExpression>().Binding() != column) {
+    if (downCast<BoundColumnRefExpression>(*expression).Binding() != column) {
       return false;
     }
     expression = std::make_unique<BoundConstantExpression>(name);
@@ -198,7 +199,7 @@ std::unique_ptr<FunctionData> CatalogListingBindData::Copy() const {
 }
 
 bool CatalogListingBindData::Equals(const FunctionData& data) const {
-  const auto& other = data.Cast<CatalogListingBindData>();
+  const auto& other = downCast<CatalogListingBindData>(data);
   return database_column == other.database_column &&
          Expression::ListEquals(database_filters, other.database_filters);
 }
@@ -214,7 +215,7 @@ void CatalogListingBindData::PushFilters(
   if (it == columns.end()) {
     return;
   }
-  auto& data = bind_data->Cast<CatalogListingBindData>();
+  auto& data = downCast<CatalogListingBindData>(*bind_data);
   data.database_column = {
     get.table_index, ProjectionIndex{static_cast<idx_t>(it - columns.begin())}};
   for (const auto& filter : filters) {
@@ -245,7 +246,7 @@ bool CatalogListingBindData::Names(ClientContext& context,
 
 ListedCatalog ListCatalog(ClientContext& context,
                           const TableFunctionInitInput& input) {
-  const auto& filter = input.bind_data->Cast<CatalogListingBindData>();
+  const auto& filter = downCast<CatalogListingBindData>(*input.bind_data);
   const auto& view = context.View();
   ListedCatalog listed{.role = &catalog::RunRole(context, input.scope)};
 

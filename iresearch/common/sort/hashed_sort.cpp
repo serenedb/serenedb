@@ -26,6 +26,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -440,7 +441,7 @@ ProgressData HashedSortGlobalSinkState::GetSinkProgress(
 
 SinkFinalizeType HashedSort::Finalize(
   ClientContext& client, OperatorSinkFinalizeInput& finalize) const {
-  auto& gsink = finalize.global_state.Cast<HashedSortGlobalSinkState>();
+  auto& gsink = downCast<HashedSortGlobalSinkState>(finalize.global_state);
 
   // Did we get any data?
   if (!gsink.count) {
@@ -484,7 +485,7 @@ SinkFinalizeType HashedSort::Finalize(
 ProgressData HashedSort::GetSinkProgress(ClientContext& client,
                                          GlobalSinkState& gstate,
                                          const ProgressData source) const {
-  auto& gsink = gstate.Cast<HashedSortGlobalSinkState>();
+  auto& gsink = downCast<HashedSortGlobalSinkState>(gstate);
   return gsink.GetSinkProgress(client, source);
 }
 
@@ -563,8 +564,8 @@ HashedSortLocalSinkState::HashedSortLocalSinkState(
 void HashedSort::Synchronize(ClientContext& client,
                              const GlobalSinkState& source,
                              GlobalSinkState& target) const {
-  auto& src = source.Cast<HashedSortGlobalSinkState>();
-  auto& tgt = target.Cast<HashedSortGlobalSinkState>();
+  auto& src = downCast<HashedSortGlobalSinkState>(source);
+  auto& tgt = downCast<HashedSortGlobalSinkState>(target);
   tgt.SyncPartitioning(src);
 }
 
@@ -585,7 +586,7 @@ void HashedSortLocalSinkState::Hash(DataChunk& input_chunk,
 
 SinkNextBatchType HashedSort::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& batch) const {
-  auto& lstate = batch.local_state.Cast<HashedSortLocalSinkState>();
+  auto& lstate = downCast<HashedSortLocalSinkState>(batch.local_state);
   if (group_partitions && lstate.local_grouping) {
     lstate.batch_ends.emplace_back(
       lstate.batch,
@@ -600,8 +601,8 @@ SinkNextBatchType HashedSort::NextBatch(
 SinkResultType HashedSort::Sink(ExecutionContext& context,
                                 DataChunk& input_chunk,
                                 OperatorSinkInput& sink) const {
-  auto& gstate = sink.global_state.Cast<HashedSortGlobalSinkState>();
-  auto& lstate = sink.local_state.Cast<HashedSortLocalSinkState>();
+  auto& gstate = downCast<HashedSortGlobalSinkState>(sink.global_state);
+  auto& lstate = downCast<HashedSortLocalSinkState>(sink.local_state);
   gstate.count += input_chunk.size();
 
   // Payload prefix is the input data
@@ -663,8 +664,8 @@ SinkResultType HashedSort::Sink(ExecutionContext& context,
 
 SinkCombineResultType HashedSort::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& combine) const {
-  auto& gstate = combine.global_state.Cast<HashedSortGlobalSinkState>();
-  auto& lstate = combine.local_state.Cast<HashedSortLocalSinkState>();
+  auto& gstate = downCast<HashedSortGlobalSinkState>(combine.global_state);
+  auto& lstate = downCast<HashedSortLocalSinkState>(combine.local_state);
 
   // OVER(PARTITION BY...)
   auto& local_grouping = lstate.local_grouping;
@@ -742,7 +743,7 @@ static void PackDirectColumnData(HashedSortGroup& hash_group) {
 
 void HashedSort::SortColumnData(ExecutionContext& context, hash_t hash_bin,
                                 OperatorSinkFinalizeInput& finalize) const {
-  auto& gstate = finalize.global_state.Cast<HashedSortGlobalSinkState>();
+  auto& gstate = downCast<HashedSortGlobalSinkState>(finalize.global_state);
 
   // Loop over the partitions and add them to each hash group's global sort
   // state
@@ -891,7 +892,7 @@ HashedSort::HashedSort(
   for (auto& order : orders) {
     auto& expr = *order.expression;
     if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-      auto& ref = expr.Cast<BoundReferenceExpression>();
+      auto& ref = downCast<BoundReferenceExpression>(expr);
       sort_ids.emplace_back(ref.Index());
       continue;
     }
@@ -941,19 +942,19 @@ std::unique_ptr<LocalSinkState> HashedSort::GetLocalSinkState(
 
 void HashedSort::RegisterHyperLogLog(
   LocalSinkState& local_state, ParallelHyperLogLogLocalState& hll_state) const {
-  auto& lstate = local_state.Cast<HashedSortLocalSinkState>();
+  auto& lstate = downCast<HashedSortLocalSinkState>(local_state);
   lstate.hll = hll_state;
 }
 
 std::unique_ptr<GlobalSourceState> HashedSort::GetGlobalSourceState(
   ClientContext& client, GlobalSinkState& sink) const {
   return std::make_unique<HashedSortGlobalSourceState>(
-    client, sink.Cast<HashedSortGlobalSinkState>());
+    client, downCast<HashedSortGlobalSinkState>(sink));
 }
 
 const HashedSort::ChunkRows& HashedSort::GetHashGroups(
   GlobalSourceState& gstate) const {
-  auto& gsource = gstate.Cast<HashedSortGlobalSourceState>();
+  auto& gsource = downCast<HashedSortGlobalSourceState>(gstate);
   return gsource.chunk_rows;
 }
 
@@ -961,7 +962,7 @@ static SourceResultType MaterializeHashGroupData(ExecutionContext& context,
                                                  idx_t hash_bin,
                                                  bool build_runs,
                                                  OperatorSourceInput& source) {
-  auto& gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
+  auto& gsource = downCast<HashedSortGlobalSourceState>(source.global_state);
   auto& gsink = gsource.gsink;
   auto& hash_group = *gsink.hash_groups[hash_bin];
 
@@ -1006,7 +1007,7 @@ SourceResultType HashedSort::MaterializeColumnData(
 
 HashedSort::HashGroupPtr HashedSort::GetColumnData(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
+  auto& gsource = downCast<HashedSortGlobalSourceState>(source.global_state);
   auto& gsink = gsource.gsink;
   auto& hash_group = *gsink.hash_groups[hash_bin];
 
@@ -1041,7 +1042,7 @@ HashedSort::HashGroupPtr HashedSort::GetColumnData(
 
 std::vector<idx_t> HashedSort::GetPartitionBegins(
   idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
+  auto& gsource = downCast<HashedSortGlobalSourceState>(source.global_state);
   auto& hash_group = *gsource.gsink.hash_groups[hash_bin];
   return hash_group.grouping ? std::move(hash_group.grouping->partition_begins)
                              : std::vector<idx_t>();
@@ -1055,7 +1056,7 @@ SourceResultType HashedSort::MaterializeSortedRun(
 
 HashedSort::SortedRunPtr HashedSort::GetSortedRun(
   ClientContext& client, idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource = source.global_state.Cast<HashedSortGlobalSourceState>();
+  auto& gsource = downCast<HashedSortGlobalSourceState>(source.global_state);
   auto& gsink = gsource.gsink;
   auto& hash_group = *gsink.hash_groups[hash_bin];
 

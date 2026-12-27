@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -39,6 +38,7 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -62,7 +62,7 @@ struct ExportAggregateBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ExportAggregateBindData>();
+    auto& other = downCast<ExportAggregateBindData>(other_p);
     if (bind_data.get() != other.bind_data.get()) {
       if (!bind_data || !other.bind_data) {
         return false;
@@ -75,44 +75,14 @@ struct ExportAggregateBindData : public FunctionData {
   }
 
   static ExportAggregateBindData& GetFrom(ExpressionState& state) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    return func_expr.BindInfo()->Cast<ExportAggregateBindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    return downCast<ExportAggregateBindData>(*func_expr.BindInfo());
   }
 };
 
 static AggregateStateLayout GetLayout(const BoundAggregateFunction& aggr,
                                       optional_ptr<FunctionData> bind_data) {
   return aggr.GetStateType(bind_data);
-}
-
-// destroys the temporary underlying-aggregate states referenced by `states`
-// (no-op if the aggregate has no destructor). the combine/finalize paths below
-// initialize underlying states into scratch buffers - without this their owned
-// heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak.
-static void DestroyExportStates(const BoundAggregateFunction& aggr,
-                                optional_ptr<FunctionData> bind_data,
-                                Vector& states, idx_t count,
-                                ArenaAllocator& allocator) {
-  if (count == 0 || !aggr.HasStateDestructorCallback()) {
-    return;
-  }
-  AggregateInputData aggr_input_data(aggr, bind_data, allocator);
-  aggr.GetStateDestructorCallback()(states, aggr_input_data, count);
-}
-
-void InitializeExportStates(const BoundAggregateFunction& aggr,
-                            optional_ptr<FunctionData> bind_data,
-                            data_ptr_t states, const idx_t state_size,
-                            Vector& addresses, const idx_t count) {
-  {
-    auto writer = FlatVector::Writer<data_ptr_t>(addresses, count);
-    for (idx_t i = 0; i < count; i++) {
-      writer.WriteValue(states + i * state_size);
-    }
-  }
-  AggregateStateInput state_input(aggr, bind_data.get());
-  aggr.GetStateInitCallback()(
-    state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
 }
 
 struct CombineState : public FunctionLocalState {
@@ -139,7 +109,7 @@ struct CombineState : public FunctionLocalState {
 std::unique_ptr<FunctionLocalState> InitCombineState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data_p) {
-  auto& bind_data = bind_data_p->Cast<ExportAggregateBindData>();
+  auto& bind_data = downCast<ExportAggregateBindData>(*bind_data_p);
   return std::make_unique<CombineState>(bind_data);
 }
 
@@ -164,7 +134,7 @@ struct FinalizeState : public FunctionLocalState {
 std::unique_ptr<FunctionLocalState> InitFinalizeState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data_p) {
-  auto& bind_data = bind_data_p->Cast<ExportAggregateBindData>();
+  auto& bind_data = downCast<ExportAggregateBindData>(*bind_data_p);
   return std::make_unique<FinalizeState>(bind_data);
 }
 
@@ -172,7 +142,7 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
                             Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state_p)->Cast<FinalizeState>();
+    downCast<FinalizeState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
   D_ASSERT(bind_data.state_size ==
@@ -182,13 +152,11 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   auto& layout = local_state.layout;
 
   auto count = input.size();
-  InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(),
-                         local_state.state_buffer.get(),
-                         layout.total_state_size, local_state.addresses, count);
-  const absl::Cleanup destroy_states = [&] {
-    DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(),
-                        local_state.addresses, count, local_state.allocator);
-  };
+  SetStateAddresses(local_state.addresses, local_state.state_buffer.get(),
+                    layout.total_state_size, count);
+  const AggregateStates states(bind_data.aggr, bind_data.bind_data.get(),
+                               local_state.addresses, count,
+                               local_state.allocator);
 
   AggregateStateSerialization::DeserializeStates(
     bind_data.aggr, layout, input.data[0], count,
@@ -212,7 +180,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
                            Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
   auto& local_state =
-    ExecuteFunctionState::GetFunctionState(state_p)->Cast<CombineState>();
+    downCast<CombineState>(*ExecuteFunctionState::GetFunctionState(state_p));
   local_state.allocator.Reset();
 
   D_ASSERT(bind_data.state_size ==
@@ -236,19 +204,16 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   auto validity1 = input.data[1].Validity();
 
   // Initialize both state buffers and build address vectors for all rows
-  InitializeExportStates(
-    bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer0.get(),
-    layout.total_state_size, local_state.addresses0, count);
-  InitializeExportStates(
-    bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer1.get(),
-    layout.total_state_size, local_state.addresses1, count);
-
-  const absl::Cleanup destroy_states = [&] {
-    DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(),
-                        local_state.addresses0, count, local_state.allocator);
-    DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(),
-                        local_state.addresses1, count, local_state.allocator);
-  };
+  SetStateAddresses(local_state.addresses0, local_state.state_buffer0.get(),
+                    layout.total_state_size, count);
+  const AggregateStates states0(bind_data.aggr, bind_data.bind_data.get(),
+                                local_state.addresses0, count,
+                                local_state.allocator);
+  SetStateAddresses(local_state.addresses1, local_state.state_buffer1.get(),
+                    layout.total_state_size, count);
+  const AggregateStates states1(bind_data.aggr, bind_data.bind_data.get(),
+                                local_state.addresses1, count,
+                                local_state.allocator);
 
   // Deserialize both inputs -- null rows are skipped by LoadOp, keeping the
   // initialized empty state
@@ -540,7 +505,8 @@ void ExportAggregateFinalize(Vector& state,
 // own bind data, so we forward it here
 void CombineAggrStateCombine(Vector& source, Vector& target,
                              AggregateInputData& aggr_input_data, idx_t count) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    aggr_input_data.combine_type);
@@ -554,7 +520,8 @@ void CombineAggrStateCombine(Vector& source, Vector& target,
 // heap (e.g. approx_top_k's hash map, approx_quantile's t-digest) would leak
 void CombineAggrStateDestroy(Vector& state, AggregateInputData& aggr_input_data,
                              idx_t count) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   AggregateInputData destroy_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator);
   bind_data.aggr.GetStateDestructorCallback()(state, destroy_input, count);
@@ -587,7 +554,8 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                        idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count == 1 || input_count == 2);
 
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());
@@ -601,47 +569,39 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
   // source_vec holds pointers to the binary states buffer (temp_state_buf)
   // deserialized from the input states
   Vector source_vec(LogicalType::POINTER);
-  auto source_data = FlatVector::Writer<data_ptr_t>(source_vec, count);
+  SetStateAddresses(source_vec, temp_state_buf.get(), aligned_size, count);
+  const AggregateStates sources(underlying_aggr, bind_data.bind_data.get(),
+                                source_vec, count, aggr_input_data.allocator);
 
   // target_vec will hold pointers to the binary state buffer where the combined
   // states should be stored, built by the underlying aggregate function's
   // combine callback
   Vector target_vec(LogicalType::POINTER);
-  auto target_data = FlatVector::Writer<data_ptr_t>(target_vec, count);
-
-  AggregateStateInput state_input(underlying_aggr, bind_data.bind_data.get());
-  for (idx_t i = 0; i < count; i++) {
-    data_ptr_t temp_ptr = temp_state_buf.get() + i * aligned_size;
-    underlying_aggr.GetStateInitCallback()(state_input, &temp_ptr, 1);
-    source_data.WriteValue(temp_ptr);
-    target_data.WriteValue(state_values[i].GetValue());
-  }
-
-  try {
-    AggregateStateSerialization::DeserializeStates(
-      underlying_aggr, layout, inputs[0], count, temp_state_buf.get(),
-      aggr_input_data.allocator, StateMemoryOwnership::BORROWED);
-    AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
-                                     aggr_input_data.allocator,
-                                     AggregateCombineType::ALLOW_DESTRUCTIVE);
-    if (input_count == 2) {
-      combine_input.combine_multiplicities = inputs[1];
+  {
+    auto target_data = FlatVector::Writer<data_ptr_t>(target_vec, count);
+    for (idx_t i = 0; i < count; i++) {
+      target_data.WriteValue(state_values[i].GetValue());
     }
-    underlying_aggr.GetStateCombineCallback()(source_vec, target_vec,
-                                              combine_input, count);
-  } catch (...) {
-    DestroyExportStates(underlying_aggr, bind_data.bind_data.get(), source_vec,
-                        count, aggr_input_data.allocator);
-    throw;
   }
-  DestroyExportStates(underlying_aggr, bind_data.bind_data.get(), source_vec,
-                      count, aggr_input_data.allocator);
+
+  AggregateStateSerialization::DeserializeStates(
+    underlying_aggr, layout, inputs[0], count, temp_state_buf.get(),
+    aggr_input_data.allocator, StateMemoryOwnership::BORROWED);
+  AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
+                                   aggr_input_data.allocator,
+                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
+  if (input_count == 2) {
+    combine_input.combine_multiplicities = inputs[1];
+  }
+  underlying_aggr.GetStateCombineCallback()(source_vec, target_vec,
+                                            combine_input, count);
 }
 
 void CombineAggrFinalize(Vector& state,
                          AggregateFinalizeInputData& aggr_input_data,
                          Vector& result, idx_t count, idx_t offset) {
-  auto& bind_data = aggr_input_data.bind_data->Cast<ExportAggregateBindData>();
+  auto& bind_data =
+    downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   auto& underlying_aggr = bind_data.aggr;
 
   auto layout = GetLayout(underlying_aggr, bind_data.bind_data.get());

@@ -51,6 +51,7 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -399,9 +400,11 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlInput(
 
 bool TextToXml(duckdb::Vector& source, duckdb::Vector& result,
                duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto option = parameters.cast_data->Cast<XmlCastData>().option;
+  const auto option =
+    irs::utils::downCast<XmlCastData>(*parameters.cast_data).option;
   SDB_ASSERT(parameters.local_state);
-  auto& parser = parameters.local_state->Cast<XmlInputState>().parser;
+  auto& parser =
+    irs::utils::downCast<XmlInputState>(*parameters.local_state).parser;
   bool converted = true;
   auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
@@ -457,8 +460,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitXmlFunction(
 }
 
 XmlParser& ParserOf(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<XmlFunctionState>()
+  return irs::utils::downCast<XmlFunctionState>(
+           *duckdb::ExecuteFunctionState::GetFunctionState(state))
     .parser;
 }
 

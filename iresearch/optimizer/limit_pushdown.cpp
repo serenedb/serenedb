@@ -13,13 +13,14 @@
 
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 bool LimitPushdown::CanOptimize(duckdb::LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_LIMIT &&
       op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    auto& limit = op.Cast<LogicalLimit>();
+    auto& limit = downCast<LogicalLimit>(op);
 
     if (limit.offset_val.Type() == LimitNodeType::EXPRESSION_PERCENTAGE ||
         limit.offset_val.Type() == LimitNodeType::EXPRESSION_VALUE) {
@@ -38,7 +39,7 @@ bool LimitPushdown::CanOptimize(duckdb::LogicalOperator& op) {
         // If we push the limit below the projection, the offset rows are
         // discarded before the projection runs, so a volatile expression
         // produces different values for the rows we keep.
-        auto& projection = op.children[0]->Cast<LogicalProjection>();
+        auto& projection = downCast<LogicalProjection>(*op.children[0]);
         for (auto& expr : projection.expressions) {
           if (expr->IsVolatile()) {
             return false;

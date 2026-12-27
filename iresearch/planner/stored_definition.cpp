@@ -70,6 +70,7 @@
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
@@ -117,12 +118,12 @@ void CheckStorable(const Tree& tree, bool has_positions) {
   const auto expression = [&](const ParsedExpression& node) {
     if (!has_positions &&
         node.GetExpressionClass() == ExpressionClass::PARAMETER) {
-      ThrowNoParameter(node.Cast<ParameterExpression>());
+      ThrowNoParameter(downCast<ParameterExpression>(node));
     }
   };
   const auto relation = [&](const TableRef& node) {
     if (node.type == TableReferenceType::SHOW_REF &&
-        !node.Cast<ShowRef>().query) {
+        !downCast<ShowRef>(node).query) {
       refuse("SHOW");
     }
   };
@@ -168,10 +169,10 @@ const Expression& InconsistentPart(const Expression& expression) {
     return *part;
   }
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    const auto& call = expression.Cast<BoundFunctionExpression>();
+    const auto& call = downCast<BoundFunctionExpression>(expression);
     if (call.Function().HasBindLambdaCallback()) {
       const auto lambda =
-        call.BindInfo()->Cast<LambdaFunctionData>().GetLambdaExpression();
+        downCast<LambdaFunctionData>(*call.BindInfo()).GetLambdaExpression();
       if (lambda && !lambda->IsConsistent()) {
         return InconsistentPart(*lambda);
       }
@@ -195,17 +196,14 @@ Gives WhatGives(const FunctionDefinition& function, const RoutineBody& body) {
 
 bool Fits(ClientContext& context, const LogicalType& type,
           const LogicalType& wanted) {
-  GetCastFunctionInput input{context};
   return type.id() == LogicalTypeId::UNKNOWN ||
          !ResultNeedsCast(type, wanted) ||
-         !CastFunctionSet::Get()
-            .GetCastFunction(type, wanted, input)
-            .IsNullCast();
+         CastFunctionSet::Get().HasCast(context, type, wanted);
 }
 
 bool IsLiteral(const ParsedExpression& tree) {
   return tree.GetExpressionClass() == ExpressionClass::CAST
-           ? IsLiteral(tree.Cast<CastExpression>().Child())
+           ? IsLiteral(downCast<CastExpression>(tree).Child())
            : tree.GetExpressionClass() == ExpressionClass::CONSTANT;
 }
 
@@ -220,13 +218,13 @@ void ReplaceKeywords(Pointer& tree) {
     switch (tree->GetExpressionClass()) {
       case ExpressionClass::COLUMN_REF:
         if (auto function =
-              KeywordFunction(tree->template Cast<ColumnRefExpression>())) {
+              KeywordFunction(downCast<ColumnRefExpression>(*tree))) {
           tree = std::move(function);
         }
         return;
       case ExpressionClass::SUBQUERY:
         ReplaceKeywords(
-          tree->template Cast<SubqueryExpression>().SubqueryMutable()->node);
+          downCast<SubqueryExpression>(*tree).SubqueryMutable()->node);
         break;
       default:
         break;
@@ -426,17 +424,30 @@ class Creation final {
 
   std::unique_ptr<Expression> Bind(ExpressionBinder& expression,
                                    std::unique_ptr<ParsedExpression>& tree) {
-    if (in.target.id() != LogicalTypeId::ANY) {
-      expression.target_type = in.target;
+    auto bound = expression.Bind(tree);
+    if (in.target.id() == LogicalTypeId::ANY) {
+      return bound;
     }
-    return expression.Bind(tree);
+    const auto& type = bound->GetReturnType();
+    if (!Fits(binder->context, type, in.target)) {
+      const auto& lookup = binder->GetLookup();
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("column \"", in.name, "\" is of type ",
+                sdb::catalog::TypeName(lookup, in.target),
+                " but default expression is of type ",
+                sdb::catalog::TypeName(lookup, type)),
+        ERR_HINT("You will need to rewrite or cast the expression."));
+    }
+    return BoundCastExpression::AddCastToType(*binder, std::move(bound),
+                                              in.target);
   }
 
   LogicalType BindDefault(const ParsedExpression& tree,
                           std::unique_ptr<ParsedExpression>& copy) {
     ConstantBinder constant{
       *binder, binder->context,
-      absl::StrCat("Default value for parameter \"", in.parameter, "\"")};
+      absl::StrCat("Default value for parameter \"", in.name, "\"")};
     auto bound = constant.Bind(copy);
     auto type = bound->GetReturnType();
     if (in.target.id() == LogicalTypeId::ANY) {
@@ -521,7 +532,7 @@ class Creation final {
       "Index keys cannot contain expressions with side effects.";
     if (!bound.IsConsistent()) {
       const auto& part =
-        InconsistentPart(bound).Cast<BoundFunctionExpression>();
+        downCast<BoundFunctionExpression>(InconsistentPart(bound));
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
         ERR_MSG(kRefusal, " Function \"", part.Function().GetName(),
@@ -644,7 +655,7 @@ void ReferToTypes(Binder& binder, ParsedExpression& tree) {
     if (node.GetExpressionClass() != ExpressionClass::TYPE) {
       return;
     }
-    auto& type = node.Cast<TypeExpression>();
+    auto& type = downCast<TypeExpression>(node);
     if (type.GetBoundType().id() != LogicalTypeId::INVALID) {
       return;
     }

@@ -22,6 +22,7 @@
 
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/query_context.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace tests {
 namespace {
@@ -38,7 +39,7 @@ class HookFileHandle final : public duckdb::FileHandle {
     : duckdb::FileHandle{fs, path, flags}, inner{std::move(inner)} {}
 
   void Close() final {
-    file_system.Cast<HookFileSystem>().OnClose(Name(path));
+    irs::utils::downCast<HookFileSystem>(file_system).OnClose(Name(path));
     inner->Close();
   }
 
@@ -86,7 +87,7 @@ class HookFileWriter final : public duckdb::FileWriter {
 };
 
 duckdb::FileHandle& Inner(duckdb::FileHandle& handle) {
-  return *handle.Cast<HookFileHandle>().inner;
+  return *irs::utils::downCast<HookFileHandle>(handle).inner;
 }
 
 }  // namespace

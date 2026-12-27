@@ -122,9 +122,9 @@ struct IEJoinUnion {
   static idx_t FirstUnmatched(const SortedTable& l2,
                               std::span<const JoinCondition> conditions,
                               idx_t row);
-  static irs::DynamicBitset MarkRange(
-    const SortedTable& l2, IEJoinColumn& p,
-    std::span<const JoinCondition> conditions, const ChunkRange& range);
+  static irs::DynamicBitset MarkRange(const SortedTable& l2, IEJoinColumn& p,
+                                      std::span<const JoinCondition> conditions,
+                                      const ChunkRange& range);
 
   class UnionIterator {
    public:

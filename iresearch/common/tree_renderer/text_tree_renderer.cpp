@@ -1368,9 +1368,6 @@ class ExplainBoxRenderer {
       auto& lines = children[i].lines;
       idx_t offset = 0;
       for (idx_t r = 0; r < lines.size() && r < profile.size(); r++) {
-        if (profile[r] == 0) {
-          continue;
-        }
         idx_t need = profile[r] + HORIZONTAL_GAP;
         idx_t left = LeadingSpaces(lines[r]);
         if (need > left) {

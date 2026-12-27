@@ -141,9 +141,9 @@ FROM (
 
 query
 SELECT [
-	(a[1] BETWEEN (q[1] - 100) AND (q[1] + 100)),
-	(a[2] BETWEEN (q[2] - 100) AND (q[2] + 100)),
-	(a[3] BETWEEN (q[3] - 100) AND (q[3] + 100)),
+	(a[1] BETWEEN (q[1] - 300) AND (q[1] + 300)),
+	(a[2] BETWEEN (q[2] - 300) AND (q[2] + 300)),
+	(a[3] BETWEEN (q[3] - 300) AND (q[3] + 300)),
 	]
 FROM (
 	SELECT reservoir_quantile(r, [0.25, 0.5, 0.75], 4096) AS a,

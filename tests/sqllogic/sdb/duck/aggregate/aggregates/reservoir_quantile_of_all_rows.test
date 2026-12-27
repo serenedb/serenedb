@@ -14,7 +14,7 @@ SET threads = ${threads};
 query
 SELECT reservoir_quantile(i, 0.5, 1000) BETWEEN 400000 AND 600000, reservoir_quantile(i, 0.1, 1000) BETWEEN 50000 AND 160000, reservoir_quantile(i, 0.9, 1000) BETWEEN 840000 AND 950000, reservoir_quantile(half, 0.5) BETWEEN 220000 AND 280000 FROM rqa;
 ----
-true	true	true	true
+t	t	t	t
 
 query
 SELECT reservoir_quantile(skewed, 0.85, 2000) < 5000000, reservoir_quantile(skewed, 0.95, 2000) >= 5000000, reservoir_quantile(some, 0.5, 1000) BETWEEN 400000 AND 600000 FROM rqa;
@@ -29,7 +29,7 @@ SELECT count(*), min(m) > 100000, max(m) < 900000, avg(m) BETWEEN 450000 AND 550
 query
 SELECT q[1] BETWEEN 50000 AND 160000, q[2] BETWEEN 400000 AND 600000, q[3] BETWEEN 840000 AND 950000 FROM (SELECT reservoir_quantile(i, [0.1, 0.5, 0.9], 1000) AS q FROM rqa);
 ----
-true	true	true
+t	t	t
 
 endloop
 
@@ -50,7 +50,7 @@ SELECT reservoir_quantile(i, 0.5), reservoir_quantile(NULL::INT, 0.5), reservoir
 query
 SELECT DISTINCT reservoir_quantile(i, 0.5, 1000) OVER () BETWEEN 40000 AND 60000 FROM range(100000) t(i);
 ----
-true
+t
 
 query
 SELECT count(*) FROM (SELECT reservoir_quantile(i, 0.5, 50) OVER (ORDER BY i ROWS BETWEEN 9999 PRECEDING AND CURRENT ROW) - i AS away, i FROM range(40000) t(i)) WHERE i > 10000 AND away BETWEEN -8500 AND -1500;

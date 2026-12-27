@@ -31,9 +31,9 @@
 #include <memory>
 #include <string_view>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace sdb::pg {
 namespace {

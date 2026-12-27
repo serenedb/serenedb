@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/statement/describe.h"
+#include "catalog/statement/describe.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -183,36 +183,35 @@ class FieldChange final {
     if (_tolerate && !_added) {
       return std::nullopt;
     }
-    const auto hint =
-      sdb::catalog::CaseHint(fields | std::views::keys, field);
+    const auto hint = sdb::catalog::CaseHint(fields | std::views::keys, field);
     if (_added) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                      ERR_MSG("Sub-field \"", field,
-                              "\" does not exist in column \"", container,
-                              "\""),
-                      ERR_HINT(hint));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Sub-field \"", field, "\" does not exist in column \"",
+                container, "\""),
+        ERR_HINT(hint));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
-                    ERR_MSG("Cannot ", Verb(), " field \"", field,
-                            "\" - it does not exist"),
-                    ERR_HINT(hint));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Cannot ", Verb(), " field \"", field, "\" - it does not exist"),
+      ERR_HINT(hint));
   }
 
   void CheckFields(const Fields& fields) const {
     if (fields.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-                      ERR_MSG("Cannot drop field \"", _path.back(),
-                              "\" from column \"", _path.front(),
-                              "\" - it is the last field of the struct"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+        ERR_MSG("Cannot drop field \"", _path.back(), "\" from column \"",
+                _path.front(), "\" - it is the last field of the struct"));
     }
     if (_renamed && absl::c_count_if(fields, [&](const auto& field) {
                       return field.first == _renamed->name;
                     }) > 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-                      ERR_MSG("Cannot rename field \"", _path.back(),
-                              "\" from column \"", _path.front(), "\" to \"",
-                              _renamed->name,
-                              "\" - a field with this name already exists"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("Cannot rename field \"", _path.back(), "\" from column \"",
+                _path.front(), "\" to \"", _renamed->name,
+                "\" - a field with this name already exists"));
     }
   }
 

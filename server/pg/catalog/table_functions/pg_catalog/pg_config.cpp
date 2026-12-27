@@ -25,11 +25,11 @@
 #include <string>
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/version.h"
-#include "server/utils/build.h"
-#include "server/utils/build_info.h"
-#include "server/utils/build_options.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/version.hpp"
+#include "server/utils/build.hpp"
+#include "server/utils/build_info.hpp"
+#include "server/utils/build_options.hpp"
 
 namespace sdb::pg {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "executor.h"
+#include "executor.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -55,9 +55,9 @@
 #include <tuple>
 #include <vector>
 
-#include "index_builder.h"
-#include "line_source.h"
-#include "server/utils/wyhash.h"
+#include "index_builder.hpp"
+#include "line_source.hpp"
+#include "server/utils/wyhash.hpp"
 #include "test_resources.hpp"
 
 namespace bench {

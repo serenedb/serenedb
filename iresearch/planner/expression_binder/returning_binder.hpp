@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/returning_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,14 +15,15 @@
 
 namespace duckdb {
 
-//! The RETURNING binder is responsible for binding expressions within the RETURNING statement
+//! The RETURNING binder is responsible for binding expressions within the
+//! RETURNING statement
 class ReturningBinder : public ExpressionBinder {
-public:
-	ReturningBinder(Binder &binder, ClientContext &context);
+ public:
+  ReturningBinder(Binder& binder, ClientContext& context);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/parser/expression/parameter_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,51 +17,50 @@ namespace duckdb {
 
 // Parameters come in three different types:
 // auto-increment:
-//	token: '?'
-//	name: -
-//	number: 0
+// token: '?'
+// name: -
+// number: 0
 // positional:
-//	token: '$<number>'
-//	name: -
-//	number: <number>
+// token: '$<number>'
+// name: -
+// number: <number>
 // named:
-//	token: '$<name>'
-//	name: <name>
-//	number: 0
-enum class PreparedParamType : uint8_t { AUTO_INCREMENT, POSITIONAL, NAMED, INVALID };
+// token: '$<name>'
+// name: <name>
+// number: 0
+enum class PreparedParamType : uint8_t {
+  AUTO_INCREMENT,
+  POSITIONAL,
+  NAMED,
+  INVALID,
+};
 
 class ParameterExpression : public ParsedExpression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::PARAMETER;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::PARAMETER;
 
-public:
-	ParameterExpression();
+ public:
+  ParameterExpression();
 
-public:
-	const duckdb::Identifier &Identifier() const {
-		return identifier;
-	}
-	duckdb::Identifier &IdentifierMutable() {
-		return identifier;
-	}
-	bool IsScalar() const override {
-		return true;
-	}
-	bool HasParameter() const override {
-		return true;
-	}
+ public:
+  const duckdb::Identifier& Identifier() const { return identifier; }
+  duckdb::Identifier& IdentifierMutable() { return identifier; }
+  bool IsScalar() const override { return true; }
+  bool HasParameter() const override { return true; }
 
-	std::string ToString() const override;
+  std::string ToString() const override;
 
-	bool Equals(const ParsedExpression &other) const override;
+  bool Equals(const ParsedExpression& other) const override;
 
-	std::unique_ptr<ParsedExpression> Copy() const override;
-	hash_t NodeHash() const override;
+  std::unique_ptr<ParsedExpression> Copy() const override;
+  hash_t NodeHash() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<ParsedExpression> Deserialize(
+    Deserializer& deserializer);
 
-private:
-	duckdb::Identifier identifier;
+ private:
+  duckdb::Identifier identifier;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

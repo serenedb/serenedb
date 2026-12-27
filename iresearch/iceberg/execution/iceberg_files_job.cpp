@@ -106,15 +106,13 @@ class LogicalJob final : public duckdb::LogicalExtensionOperator {
     if (children.empty()) {
       return sink;
     }
-    auto& rows =
-      catalog::Project(planner, planner.CreatePlan(*children.front()),
-                       std::move(expressions));
+    auto& rows = catalog::Project(
+      planner, planner.CreatePlan(*children.front()), std::move(expressions));
     const auto layout = _job->Layout(context);
-    auto& files =
-      planner
-        .Make<JobFiles>(_job, std::move(layout->function),
-                        rows.estimated_cardinality)
-        .Cast<JobFiles>();
+    auto& files = planner
+                    .Make<JobFiles>(_job, std::move(layout->function),
+                                    rows.estimated_cardinality)
+                    .Cast<JobFiles>();
     catalog::PlanFiles(context, planner, sink, files, *layout, rows);
     return sink;
   }

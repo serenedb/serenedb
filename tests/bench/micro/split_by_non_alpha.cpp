@@ -40,7 +40,7 @@
 #include <string>
 #include <vector>
 
-#include "bench_token_sink.h"
+#include "bench_token_sink.hpp"
 #include "test_resources.hpp"
 
 namespace {

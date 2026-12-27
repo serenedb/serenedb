@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/transactions.h"
+#include "catalog/transactions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -38,12 +38,12 @@
 #include <ranges>
 #include <utility>
 
-#include "catalog/record.h"
-#include "catalog/sequence.h"
-#include "search/task.h"
-#include "search/version_chain.tpp"
-#include "search/wal_recovery.h"
-#include "server/utils/lifecycle.h"
+#include "catalog/record.hpp"
+#include "catalog/sequence.hpp"
+#include "search/task.hpp"
+#include "search/version_chain_impl.hpp"
+#include "search/wal_recovery.hpp"
+#include "server/utils/lifecycle.hpp"
 
 namespace sdb::catalog {
 namespace {

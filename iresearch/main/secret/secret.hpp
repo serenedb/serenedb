@@ -31,9 +31,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types/value.hpp"

@@ -39,7 +39,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/planner/expression/bound_parameter_data.hpp"
-#include "pg/column_origin.h"
+#include "pg/column_origin.hpp"
 
 namespace duckdb {
 

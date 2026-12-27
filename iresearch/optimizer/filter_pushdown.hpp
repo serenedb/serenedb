@@ -1,18 +1,21 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/filter_pushdown.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/optimizer/filter_combiner.hpp"
 #include "iresearch/optimizer/rule.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
 
@@ -20,148 +23,186 @@ class LogicalGet;
 class Optimizer;
 
 class FilterPushdown {
-public:
-	enum class ProjectionMode : uint8_t {
-		ALLOW_COMPUTED_EXPRESSIONS,
-		REWRITE_COMPUTED_EXPRESSIONS,
-		PRESERVE_COMPUTED_EXPRESSIONS
-	};
+ public:
+  enum class ProjectionMode : uint8_t {
+    ALLOW_COMPUTED_EXPRESSIONS,
+    REWRITE_COMPUTED_EXPRESSIONS,
+    PRESERVE_COMPUTED_EXPRESSIONS,
+  };
 
-	explicit FilterPushdown(Optimizer &optimizer, bool convert_mark_joins = true,
-	                        ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS);
+  explicit FilterPushdown(Optimizer& optimizer, bool convert_mark_joins = true,
+                          ProjectionMode projection_mode =
+                            ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS);
 
-	//! Perform filter pushdown
-	std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
-	//! Return a reference to the client context (from the optimizer)
-	ClientContext &GetContext();
+  //! Perform filter pushdown
+  std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);
+  //! Return a reference to the client context (from the optimizer)
+  ClientContext& GetContext();
 
-	void CheckMarkToSemi(LogicalOperator &op, irs::containers::NodeHashSet<TableIndex> &referenced_bindings);
+  void CheckMarkToSemi(
+    LogicalOperator& op,
+    irs::containers::NodeHashSet<TableIndex>& referenced_bindings);
 
-	//! Whether a filter carrying a barrier may be pushed through this operator - i.e. whether the operator is
-	//! guaranteed not to remove any rows. A barred expression must never be evaluated on rows that an operator below
-	//! it filters out.
-	static bool BarrierCanPassThrough(LogicalOperatorType type);
+  //! Whether a filter carrying a barrier may be pushed through this operator -
+  //! i.e. whether the operator is guaranteed not to remove any rows. A barred
+  //! expression must never be evaluated on rows that an operator below it
+  //! filters out.
+  static bool BarrierCanPassThrough(LogicalOperatorType type);
 
-	struct Filter {
-		irs::containers::NodeHashSet<TableIndex> bindings;
-		std::unique_ptr<Expression> filter;
-		//! Whether the filter contains a barrier - see ExpressionBarrier
-		bool has_barrier = false;
+  struct Filter {
+    irs::containers::NodeHashSet<TableIndex> bindings;
+    std::unique_ptr<Expression> filter;
+    //! Whether the filter contains a barrier - see ExpressionBarrier
+    bool has_barrier = false;
 
-		Filter() {
-		}
-		explicit Filter(std::unique_ptr<Expression> filter) : filter(std::move(filter)) {
-		}
+    Filter() {}
+    explicit Filter(std::unique_ptr<Expression> filter)
+      : filter(std::move(filter)) {}
 
-		void ExtractBindings();
-		//! Recompute has_barrier after the filter expression has been created or rewritten
-		void ExtractBarrier();
-	};
+    void ExtractBindings();
+    //! Recompute has_barrier after the filter expression has been created or
+    //! rewritten
+    void ExtractBarrier();
+  };
 
-private:
-	Optimizer &optimizer;
-	FilterCombiner combiner;
-	bool convert_mark_joins;
-	ProjectionMode projection_mode;
+ private:
+  Optimizer& optimizer;
+  FilterCombiner combiner;
+  bool convert_mark_joins;
+  ProjectionMode projection_mode;
 
-	std::vector<std::unique_ptr<Filter>> filters;
-	//! Push down a LogicalAggregate op
-	std::unique_ptr<LogicalOperator> PushdownAggregate(std::unique_ptr<LogicalOperator> op);
-	//! Push down a distinct operator
-	std::unique_ptr<LogicalOperator> PushdownDistinct(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalFilter op
-	std::unique_ptr<LogicalOperator> PushdownFilter(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalCrossProduct op
-	std::unique_ptr<LogicalOperator> PushdownCrossProduct(std::unique_ptr<LogicalOperator> op);
-	//! Push down a join operator
-	std::unique_ptr<LogicalOperator> PushdownJoin(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalProjection op
-	std::unique_ptr<LogicalOperator> PushdownProjection(std::unique_ptr<LogicalOperator> op);
-	//! Split a projection so filters can reuse computed outputs without forcing all expressions to be evaluated early
-	std::unique_ptr<LogicalOperator> SplitProjection(std::unique_ptr<LogicalOperator> op,
-	                                            std::vector<std::unique_ptr<Expression>> split_expressions);
-	//! Push down a LogicalProjection op
-	std::unique_ptr<LogicalOperator> PushdownUnnest(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalSetOperation op
-	std::unique_ptr<LogicalOperator> PushdownSetOperation(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalGet op
-	std::unique_ptr<LogicalOperator> PushdownGet(std::unique_ptr<LogicalOperator> op);
-	//! Push the barrier filters into a LogicalGet, if all the other filters were pushed into the scan as well
-	void PushdownBarrierFilters(LogicalGet &get, std::vector<std::unique_ptr<Filter>> &barrier_filters);
-	//! Push down a LogicalLimit op
-	std::unique_ptr<LogicalOperator> PushdownLimit(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalWindow op
-	std::unique_ptr<LogicalOperator> PushdownWindow(std::unique_ptr<LogicalOperator> op);
-	//! Push down a LogicalSecureView op
-	std::unique_ptr<LogicalOperator> PushdownSecureView(std::unique_ptr<LogicalOperator> op);
-	//! Remove the filters carrying a barrier from the current filter set and return them
-	std::vector<std::unique_ptr<Expression>> ExtractBarrierFilters();
-	// Pushdown an inner join
-	std::unique_ptr<LogicalOperator> PushdownInnerJoin(std::unique_ptr<LogicalOperator> op,
-	                                              irs::containers::NodeHashSet<TableIndex> &left_bindings,
-	                                              irs::containers::NodeHashSet<TableIndex> &right_bindings);
-	// Pushdown a left join
-	std::unique_ptr<LogicalOperator> PushdownLeftJoin(std::unique_ptr<LogicalOperator> op,
-	                                             irs::containers::NodeHashSet<TableIndex> &left_bindings,
-	                                             irs::containers::NodeHashSet<TableIndex> &right_bindings);
+  std::vector<std::unique_ptr<Filter>> filters;
+  //! Push down a LogicalAggregate op
+  std::unique_ptr<LogicalOperator> PushdownAggregate(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a distinct operator
+  std::unique_ptr<LogicalOperator> PushdownDistinct(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalFilter op
+  std::unique_ptr<LogicalOperator> PushdownFilter(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalCrossProduct op
+  std::unique_ptr<LogicalOperator> PushdownCrossProduct(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a join operator
+  std::unique_ptr<LogicalOperator> PushdownJoin(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalProjection op
+  std::unique_ptr<LogicalOperator> PushdownProjection(
+    std::unique_ptr<LogicalOperator> op);
+  //! Split a projection so filters can reuse computed outputs without forcing
+  //! all expressions to be evaluated early
+  std::unique_ptr<LogicalOperator> SplitProjection(
+    std::unique_ptr<LogicalOperator> op,
+    std::vector<std::unique_ptr<Expression>> split_expressions);
+  //! Push down a LogicalProjection op
+  std::unique_ptr<LogicalOperator> PushdownUnnest(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalSetOperation op
+  std::unique_ptr<LogicalOperator> PushdownSetOperation(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalGet op
+  std::unique_ptr<LogicalOperator> PushdownGet(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push the barrier filters into a LogicalGet, if all the other filters were
+  //! pushed into the scan as well
+  void PushdownBarrierFilters(
+    LogicalGet& get, std::vector<std::unique_ptr<Filter>>& barrier_filters);
+  //! Push down a LogicalLimit op
+  std::unique_ptr<LogicalOperator> PushdownLimit(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalWindow op
+  std::unique_ptr<LogicalOperator> PushdownWindow(
+    std::unique_ptr<LogicalOperator> op);
+  //! Push down a LogicalSecureView op
+  std::unique_ptr<LogicalOperator> PushdownSecureView(
+    std::unique_ptr<LogicalOperator> op);
+  //! Remove the filters carrying a barrier from the current filter set and
+  //! return them
+  std::vector<std::unique_ptr<Expression>> ExtractBarrierFilters();
+  // Pushdown an inner join
+  std::unique_ptr<LogicalOperator> PushdownInnerJoin(
+    std::unique_ptr<LogicalOperator> op,
+    irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+  // Pushdown a left join
+  std::unique_ptr<LogicalOperator> PushdownLeftJoin(
+    std::unique_ptr<LogicalOperator> op,
+    irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    irs::containers::NodeHashSet<TableIndex>& right_bindings);
 
-	// Pushdown an outer join
-	std::unique_ptr<LogicalOperator> PushdownOuterJoin(std::unique_ptr<LogicalOperator> op,
-	                                              irs::containers::NodeHashSet<TableIndex> &left_bindings,
-	                                              irs::containers::NodeHashSet<TableIndex> &right_bindings);
-	std::unique_ptr<LogicalOperator> PushdownSemiAntiJoin(std::unique_ptr<LogicalOperator> op);
-	// Pushdown a mark join
-	std::unique_ptr<LogicalOperator> PushdownMarkJoin(std::unique_ptr<LogicalOperator> op,
-	                                             irs::containers::NodeHashSet<TableIndex> &left_bindings,
-	                                             irs::containers::NodeHashSet<TableIndex> &right_bindings);
-	// Pushdown a single join
-	std::unique_ptr<LogicalOperator> PushdownSingleJoin(std::unique_ptr<LogicalOperator> op,
-	                                               irs::containers::NodeHashSet<TableIndex> &left_bindings,
-	                                               irs::containers::NodeHashSet<TableIndex> &right_bindings);
+  // Pushdown an outer join
+  std::unique_ptr<LogicalOperator> PushdownOuterJoin(
+    std::unique_ptr<LogicalOperator> op,
+    irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+  std::unique_ptr<LogicalOperator> PushdownSemiAntiJoin(
+    std::unique_ptr<LogicalOperator> op);
+  // Pushdown a mark join
+  std::unique_ptr<LogicalOperator> PushdownMarkJoin(
+    std::unique_ptr<LogicalOperator> op,
+    irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    irs::containers::NodeHashSet<TableIndex>& right_bindings);
+  // Pushdown a single join
+  std::unique_ptr<LogicalOperator> PushdownSingleJoin(
+    std::unique_ptr<LogicalOperator> op,
+    irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    irs::containers::NodeHashSet<TableIndex>& right_bindings);
 
-	// AddLogicalFilter used to add an extra LogicalFilter at this level,
-	// because in some cases, some expressions can not be pushed down.
-	std::unique_ptr<LogicalOperator> AddLogicalFilter(std::unique_ptr<LogicalOperator> op,
-	                                             std::vector<std::unique_ptr<Expression>> expressions);
-	//! Push any remaining filters into a LogicalFilter at this level
-	std::unique_ptr<LogicalOperator> PushFinalFilters(std::unique_ptr<LogicalOperator> op);
-	// Finish pushing down at this operator, creating a LogicalFilter to store any of the stored filters and recursively
-	// pushing down into its children (if any)
-	std::unique_ptr<LogicalOperator> FinishPushdown(std::unique_ptr<LogicalOperator> op);
-	void RewriteChild(LogicalOperator &op, idx_t child_idx);
-	//! Adds a filter to the set of filters. Returns FilterResult::UNSATISFIABLE if the subtree should be stripped, or
-	//! FilterResult::SUCCESS otherwise
+  // AddLogicalFilter used to add an extra LogicalFilter at this level,
+  // because in some cases, some expressions can not be pushed down.
+  std::unique_ptr<LogicalOperator> AddLogicalFilter(
+    std::unique_ptr<LogicalOperator> op,
+    std::vector<std::unique_ptr<Expression>> expressions);
+  //! Push any remaining filters into a LogicalFilter at this level
+  std::unique_ptr<LogicalOperator> PushFinalFilters(
+    std::unique_ptr<LogicalOperator> op);
+  // Finish pushing down at this operator, creating a LogicalFilter to store any
+  // of the stored filters and recursively pushing down into its children (if
+  // any)
+  std::unique_ptr<LogicalOperator> FinishPushdown(
+    std::unique_ptr<LogicalOperator> op);
+  void RewriteChild(LogicalOperator& op, idx_t child_idx);
+  //! Adds a filter to the set of filters. Returns FilterResult::UNSATISFIABLE
+  //! if the subtree should be stripped, or FilterResult::SUCCESS otherwise
 
-	std::unique_ptr<LogicalOperator> PushFiltersIntoDelimJoin(std::unique_ptr<LogicalOperator> op);
-	FilterResult AddFilter(std::unique_ptr<Expression> expr);
-	FilterResult RewriteAndAddFilter(std::unique_ptr<Expression> expr, bool require_infallible);
-	//! Extract filter bindings to compare them with expressions in an operator and determine if the filter
-	//! can be pushed down
-	void ExtractFilterBindings(const Expression &expr, std::vector<ColumnBinding> &bindings);
-	//! Generate filters from the current set of filters stored in the FilterCombiner
-	void GenerateFilters();
-	//! if there are filters in this FilterPushdown node, push them into the combiner. Returns
-	//! FilterResult::UNSATISFIABLE if the subtree should be stripped, or FilterResult::SUCCESS otherwise
-	FilterResult PushFilters();
+  std::unique_ptr<LogicalOperator> PushFiltersIntoDelimJoin(
+    std::unique_ptr<LogicalOperator> op);
+  FilterResult AddFilter(std::unique_ptr<Expression> expr);
+  FilterResult RewriteAndAddFilter(std::unique_ptr<Expression> expr,
+                                   bool require_infallible);
+  //! Extract filter bindings to compare them with expressions in an operator
+  //! and determine if the filter can be pushed down
+  void ExtractFilterBindings(const Expression& expr,
+                             std::vector<ColumnBinding>& bindings);
+  //! Generate filters from the current set of filters stored in the
+  //! FilterCombiner
+  void GenerateFilters();
+  //! if there are filters in this FilterPushdown node, push them into the
+  //! combiner. Returns FilterResult::UNSATISFIABLE if the subtree should be
+  //! stripped, or FilterResult::SUCCESS otherwise
+  FilterResult PushFilters();
 
-	template <class OP, class F>
-	static bool ReferencesExpression(OP &op, const Expression &filter, F &&predicate) {
-		return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
-		    filter, [&](const BoundColumnRefExpression &colref) {
-			    D_ASSERT(colref.Depth() == 0);
-			    return predicate(op.GetExpression(colref.Binding()));
-		    });
-	}
-	template <class OP>
-	static bool ReferencesVolatileExpression(OP &op, const Expression &filter) {
-		return ReferencesExpression(op, filter, [](const Expression &expr) { return expr.IsVolatile(); });
-	}
-	template <class OP>
-	static bool ReferencesComputedExpression(OP &op, const Expression &filter) {
-		return ReferencesExpression(op, filter, [](const Expression &expr) {
-			return expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF;
-		});
-	}
+  template<typename OP, typename F>
+  static bool ReferencesExpression(OP& op, const Expression& filter,
+                                   F&& predicate) {
+    return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+      filter, [&](const BoundColumnRefExpression& colref) {
+        D_ASSERT(colref.Depth() == 0);
+        return predicate(op.GetExpression(colref.Binding()));
+      });
+  }
+  template<typename OP>
+  static bool ReferencesVolatileExpression(OP& op, const Expression& filter) {
+    return ReferencesExpression(
+      op, filter, [](const Expression& expr) { return expr.IsVolatile(); });
+  }
+  template<typename OP>
+  static bool ReferencesComputedExpression(OP& op, const Expression& filter) {
+    return ReferencesExpression(op, filter, [](const Expression& expr) {
+      return expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF;
+    });
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

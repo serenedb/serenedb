@@ -27,7 +27,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/print.h"
+#include "catalog/print.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -89,24 +89,21 @@ void RequireOldColumns(Binder& binder, std::span<const ViewColumn> before,
                                       binder.GetLookup().Scope().place};
   for (const auto [old, now] : std::views::zip(before, after)) {
     if (old.name != now.name) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-        ERR_MSG("cannot change name of view column \"", old.name, "\" to \"",
-                now.name, "\""));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+                      ERR_MSG("cannot change name of view column \"", old.name,
+                              "\" to \"", now.name, "\""));
     }
     if (old.type != now.type) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-        ERR_MSG("cannot change data type of view column \"", old.name,
-                "\" from ", printer.SqlType(old.type), " to ",
-                printer.SqlType(now.type)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+                      ERR_MSG("cannot change data type of view column \"",
+                              old.name, "\" from ", printer.SqlType(old.type),
+                              " to ", printer.SqlType(now.type)));
     }
     if (!old.type.EqualsIncludingCollation(now.type)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-        ERR_MSG("cannot change collation of view column \"", old.name,
-                "\" from \"", CollationName(old.type), "\" to \"",
-                CollationName(now.type), "\""));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+                      ERR_MSG("cannot change collation of view column \"",
+                              old.name, "\" from \"", CollationName(old.type),
+                              "\" to \"", CollationName(now.type), "\""));
     }
   }
 }
@@ -124,10 +121,9 @@ NewObject MakeView(Binder& binder, const CreateViewInfo& info,
                         std::string{info.name.name}),
     .definition = definition,
   };
-  const auto* old =
-    info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT
-      ? ReplacedBy(change, view)
-      : nullptr;
+  const auto* old = info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT
+                      ? ReplacedBy(change, view)
+                      : nullptr;
   const auto* before = old ? &old->As<ViewDefinition>() : nullptr;
   if (old) {
     view.header.oid = old->header.oid;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/json.h"
+#include "connector/functions/json.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

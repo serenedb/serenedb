@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/utils/frame_stream.h"
+#include "server/utils/frame_stream.hpp"
 
 #include <algorithm>
 #include <iresearch/utils/assert.hpp>

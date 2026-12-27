@@ -74,13 +74,15 @@ add_library_unity(
   bignum.cpp
   clustered_aggregate.cpp
   virtual_file_system.cpp
-  windows_util.cpp)
+  windows_util.cpp
+)
 sdb_instantiation_axis(
   DUCKDB_BITPACKING_TYPES
   "u8 T=uint8_t"
   "u16 T=uint16_t"
   "u32 T=uint32_t"
-  "u64 T=uint64_t")
+  "u64 T=uint64_t"
+)
 sdb_instantiate(
   duckdb_common
   DIR common
@@ -88,12 +90,15 @@ sdb_instantiate(
   NAMESPACE duckdb::bitpacking
   INCLUDE iresearch/common/bitpacking_kernels.hpp
   CALL "template const Kernels<@TYPE.T@> *const KERNELS<@TYPE.T@>;"
-  AXES TYPE=DUCKDB_BITPACKING_TYPES)
+  AXES TYPE=DUCKDB_BITPACKING_TYPES
+)
 include(CheckCXXSymbolExists)
 check_cxx_symbol_exists(fdatasync unistd.h DUCKDB_HAVE_FDATASYNC)
 if(DUCKDB_HAVE_FDATASYNC)
-  target_compile_definitions(duckdb_common PRIVATE DUCKDB_HAVE_FDATASYNC=1)
+    target_compile_definitions(duckdb_common PRIVATE DUCKDB_HAVE_FDATASYNC=1)
 endif()
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_common>
+    PARENT_SCOPE
+)

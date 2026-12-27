@@ -30,8 +30,8 @@
 #include <thread>
 #include <vector>
 
-#include "connector/row_position.h"
-#include "connector/row_position_deduplicator.h"
+#include "connector/row_position.hpp"
+#include "connector/row_position_deduplicator.hpp"
 #include "index_dir.hpp"
 
 namespace sdb::connector {

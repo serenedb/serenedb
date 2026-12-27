@@ -21,8 +21,8 @@
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
-#include "catalog/definition.h"
-#include "catalog/references.h"
+#include "catalog/definition.hpp"
+#include "catalog/references.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/function/table/catalog_listing.hpp"
@@ -85,16 +85,15 @@ class ListedColumns {
     _columns.clear();
     _definitions = {};
     try {
-      _columns =
-        sdb::connector::ColumnsOf(context, RelationOf(relation));
+      _columns = sdb::connector::ColumnsOf(context, RelationOf(relation));
     } catch (const InterruptException&) {
       throw;
     } catch (const std::exception&) {
       return;
     }
-    if (const auto* table =
-          relation.object ? relation.object->If<catalog::TableDefinition>()
-                          : nullptr) {
+    if (const auto* table = relation.object
+                              ? relation.object->If<catalog::TableDefinition>()
+                              : nullptr) {
       _definitions = table->columns;
     }
   }
@@ -149,8 +148,7 @@ std::optional<std::string> TextOfValue(const ListedColumn& row,
       row.definition->IsGenerated() != generated) {
     return std::nullopt;
   }
-  return PrinterOf(*row.schema, *row.object)
-    .Expression(*row.definition->value);
+  return PrinterOf(*row.schema, *row.object).Expression(*row.definition->value);
 }
 
 constexpr std::tuple kColumnColumns{
@@ -165,9 +163,8 @@ constexpr std::tuple kColumnColumns{
       [](const auto& row) { return static_cast<int32_t>(row.index + 1); }},
   Col{"comment",
       [](const auto& row) {
-        return row.remote
-                 ? NonEmptyText(row.remote->columns[row.index].comment)
-                 : CommentOfPart(*row.object, row.column->oid);
+        return row.remote ? NonEmptyText(row.remote->columns[row.index].comment)
+                          : CommentOfPart(*row.object, row.column->oid);
       }},
   Col{"internal", listed::kInternal},
   Col{"column_default",
@@ -185,14 +182,12 @@ constexpr std::tuple kColumnColumns{
       [](const auto& row) {
         return NumericDetailsOf(*row.column->type).precision;
       }},
-  Col{"numeric_precision_radix",
-      [](const auto& row) {
-        return NumericDetailsOf(*row.column->type).radix;
-      }},
-  Col{"numeric_scale",
-      [](const auto& row) {
-        return NumericDetailsOf(*row.column->type).scale;
-      }},
+  Col{
+    "numeric_precision_radix",
+    [](const auto& row) { return NumericDetailsOf(*row.column->type).radix; }},
+  Col{
+    "numeric_scale",
+    [](const auto& row) { return NumericDetailsOf(*row.column->type).scale; }},
   Col{"is_generated", [](const auto& row) { return row.column->generated; }},
   Col{"generation_expression",
       [](const auto& row) { return TextOfValue(row, true); }},
@@ -214,8 +209,8 @@ struct ListedConstraint : ListedObject {
 
 using ConstraintType = catalog::Constraint::Type;
 
-std::vector<std::string_view> NamesOfColumns(const catalog::Object& table,
-                                             std::span<const catalog::Oid> oids) {
+std::vector<std::string_view> NamesOfColumns(
+  const catalog::Object& table, std::span<const catalog::Oid> oids) {
   const auto& definition = table.As<catalog::TableDefinition>();
   std::vector<std::string_view> names;
   names.reserve(oids.size());
@@ -300,10 +295,9 @@ constexpr std::tuple kConstraintColumns{
   Col{"referenced_column_names",
       [](const auto& row) {
         const auto* referenced = ReferencedOf(row);
-        return referenced
-                 ? NamesOfColumns(*referenced,
-                                  row.constraint->referenced_columns)
-                 : std::vector<std::string_view>{};
+        return referenced ? NamesOfColumns(*referenced,
+                                           row.constraint->referenced_columns)
+                          : std::vector<std::string_view>{};
       }},
   Col{"constraint_check_mode",
       [](const auto& row) {
@@ -332,8 +326,7 @@ TableFunction SdbColumns() {
 }
 
 TableFunction SdbConstraints() {
-  return CatalogListing<kConstraintColumns, ListConstraints>(
-    "sdb_constraints");
+  return CatalogListing<kConstraintColumns, ListConstraints>("sdb_constraints");
 }
 
 }  // namespace duckdb

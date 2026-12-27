@@ -20,47 +20,48 @@
 
 #pragma once
 
+#include <memory>
+#include <span>
+#include <vector>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/loser_tree.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include <vector>
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
-
-#include <memory>
-#include <span>
 
 namespace duckdb {
 
 class RowSort {
-public:
-	RowSort(const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers, idx_t capacity);
+ public:
+  RowSort(const std::vector<LogicalType>& types,
+          std::vector<OrderModifiers> modifiers, idx_t capacity);
 
-	static idx_t Bytes(idx_t key_width, idx_t rows, idx_t key_bytes);
+  static idx_t Bytes(idx_t key_width, idx_t rows, idx_t key_bytes);
 
-	void Append(DataChunk &keys);
+  void Append(DataChunk& keys);
 
-	void Sort(std::span<sel_t> order);
+  void Sort(std::span<sel_t> order);
 
-	void SortRun();
-	idx_t MergeRuns(std::span<sel_t> order);
+  void SortRun();
+  idx_t MergeRuns(std::span<sel_t> order);
 
-private:
-	std::vector<OrderModifiers> modifiers;
-	idx_t sort_width;
-	SortKeyType sort_key_type;
-	idx_t capacity;
-	idx_t count;
-	AllocatedData keys;
-	ArenaAllocator heap;
-	std::unique_ptr<data_ptr_t[]> targets;
-	std::vector<idx_t> offsets;
-	DataChunk blobs;
-	std::vector<idx_t> run_ends;
-	std::vector<idx_t> run_next;
-	LoserTree<> tree;
+ private:
+  std::vector<OrderModifiers> modifiers;
+  idx_t sort_width;
+  SortKeyType sort_key_type;
+  idx_t capacity;
+  idx_t count;
+  AllocatedData keys;
+  ArenaAllocator heap;
+  std::unique_ptr<data_ptr_t[]> targets;
+  std::vector<idx_t> offsets;
+  DataChunk blobs;
+  std::vector<idx_t> run_ends;
+  std::vector<idx_t> run_next;
+  LoserTree<> tree;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

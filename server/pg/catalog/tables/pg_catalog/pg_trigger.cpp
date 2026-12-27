@@ -21,8 +21,8 @@
 #include <ranges>
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/columns.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::Object;

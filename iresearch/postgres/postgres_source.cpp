@@ -35,7 +35,7 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/register_sources.h"
+#include "catalog/register_sources.hpp"
 #include "iresearch/postgres/postgres_dialect.hpp"
 #include "iresearch/postgres/postgres_hstore.hpp"
 #include "iresearch/postgres/postgres_session.hpp"
@@ -51,8 +51,7 @@ constexpr std::string_view kSchema = "schema";
 constexpr std::string_view kIsolation = "isolation_level";
 constexpr std::string_view kTextProtocol = "use_text_protocol";
 constexpr std::string_view kBinaryCopy = "use_binary_copy";
-constexpr std::string_view kStandard =
-  "use_information_schema_introspection";
+constexpr std::string_view kStandard = "use_information_schema_introspection";
 constexpr std::string_view kRemote = "remote";
 constexpr std::string_view kMaxConnections = "max_connections";
 constexpr std::string_view kIdleTimeout = "idle_timeout";
@@ -86,31 +85,47 @@ std::vector<catalog::SourceOption> MakeOptions() {
   connection("dbname", true, "database");
   connection("user", true, "username");
   hidden("password", true);
-  for (const auto name :
-       {"connect_timeout", "client_encoding", "options", "application_name",
-        "keepalives", "keepalives_idle", "keepalives_interval",
-        "keepalives_count", "tcp_user_timeout", "sslmode", "sslnegotiation",
-        "sslcompression", "sslsni", "ssl_min_protocol_version",
-        "ssl_max_protocol_version", "min_protocol_version",
-        "max_protocol_version", "target_session_attrs", "load_balance_hosts",
-        "channel_binding"}) {
+  for (const auto name : {"connect_timeout",
+                          "client_encoding",
+                          "options",
+                          "application_name",
+                          "keepalives",
+                          "keepalives_idle",
+                          "keepalives_interval",
+                          "keepalives_count",
+                          "tcp_user_timeout",
+                          "sslmode",
+                          "sslnegotiation",
+                          "sslcompression",
+                          "sslsni",
+                          "ssl_min_protocol_version",
+                          "ssl_max_protocol_version",
+                          "min_protocol_version",
+                          "max_protocol_version",
+                          "target_session_attrs",
+                          "load_balance_hosts",
+                          "channel_binding"}) {
     connection(name, true);
   }
   connection("require_auth", false);
   options.back().forced = "password,md5,scram-sha-256";
-  for (const auto name :
-       {"passfile", "fallback_application_name", "replication", "gssencmode",
-        "requiressl", "sslcert", "sslkey", "sslkeylogfile", "sslcertmode",
-        "sslrootcert", "sslcrl", "sslcrldir", "requirepeer", "krbsrvname",
-        "gsslib", "gssdelegation", "service", "oauth_issuer",
-        "oauth_client_id", "oauth_scope"}) {
+  for (const auto name : {"passfile",        "fallback_application_name",
+                          "replication",     "gssencmode",
+                          "requiressl",      "sslcert",
+                          "sslkey",          "sslkeylogfile",
+                          "sslcertmode",     "sslrootcert",
+                          "sslcrl",          "sslcrldir",
+                          "requirepeer",     "krbsrvname",
+                          "gsslib",          "gssdelegation",
+                          "service",         "oauth_issuer",
+                          "oauth_client_id", "oauth_scope"}) {
     connection(name, false);
   }
-  for (const auto name : {std::string_view{"sslpassword"},
-                          std::string_view{"scram_client_key"},
-                          std::string_view{"scram_server_key"},
-                          std::string_view{"oauth_client_secret"},
-                          std::string_view{"uri"}, kToken}) {
+  for (const auto name :
+       {std::string_view{"sslpassword"}, std::string_view{"scram_client_key"},
+        std::string_view{"scram_server_key"},
+        std::string_view{"oauth_client_secret"}, std::string_view{"uri"},
+        kToken}) {
     hidden(name, false);
   }
   own(kSchema, duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR));
@@ -270,9 +285,9 @@ std::unique_ptr<PostgresConnection> PostgresSource::Open(
   const auto& wire = connection->Wire();
   const std::string_view address = wire.PeerAddress();
   _version.store(wire.ServerVersion(), std::memory_order_relaxed);
-  _near.store(address.empty() || address.starts_with("127.") ||
-                address == "::1",
-              std::memory_order_relaxed);
+  _near.store(
+    address.empty() || address.starts_with("127.") || address == "::1",
+    std::memory_order_relaxed);
   return connection;
 }
 

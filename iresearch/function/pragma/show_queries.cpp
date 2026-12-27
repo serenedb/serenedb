@@ -28,13 +28,11 @@
 namespace duckdb {
 
 std::string ShowTablesQuery(std::string_view place, std::string_view schema) {
-  auto where =
-    place.empty()
-      ? std::string{"in_search_path(database_name, schema_name)"}
-      : absl::StrCat("database_name = ", SQLString::ToString(place));
+  auto where = place.empty()
+                 ? std::string{"in_search_path(database_name, schema_name)"}
+                 : absl::StrCat("database_name = ", SQLString::ToString(place));
   if (!schema.empty()) {
-    absl::StrAppend(&where,
-                    " AND schema_name = ", SQLString::ToString(schema));
+    absl::StrAppend(&where, " AND schema_name = ", SQLString::ToString(schema));
   }
   return absl::Substitute(
     "SELECT table_name AS name FROM pg_catalog.sdb_tables WHERE $0 "

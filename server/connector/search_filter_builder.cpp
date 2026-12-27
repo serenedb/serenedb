@@ -81,18 +81,18 @@
 #include <vector>
 
 #include "comparison_op.hpp"
-#include "connector/common.h"
-#include "connector/constraint_keys.h"
+#include "connector/common.hpp"
+#include "connector/constraint_keys.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/term_dict.h"
-#include "functions/search.h"
-#include "functions/string.h"
+#include "connector/term_dict.hpp"
+#include "functions/search.hpp"
+#include "functions/string.hpp"
 #include "functions/ts_common.hpp"
-#include "functions/ts_query_codec.h"
+#include "functions/ts_query_codec.hpp"
 #include "geo_filter_builder.hpp"
 #include "inet_filter_builder.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "search/scorer_options.h"
+#include "search/scorer_options.hpp"
 
 namespace magic_enum {
 

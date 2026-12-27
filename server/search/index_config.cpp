@@ -27,10 +27,10 @@
 #include <memory>
 #include <utility>
 
-#include "connector/column_id.h"
-#include "connector/term_dict.h"
-#include "search/index_form.h"
-#include "search/search_analyzer_impl.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
+#include "search/index_form.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace sdb::search {
 

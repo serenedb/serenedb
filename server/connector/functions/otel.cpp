@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/otel.h"
+#include "connector/functions/otel.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -43,15 +43,15 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/relation.h"
-#include "connector/common.h"
-#include "otel/mapper.h"
-#include "otel/protobuf.h"
-#include "otel/protojson.h"
-#include "otel/schema_sql.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "connector/common.hpp"
+#include "otel/mapper.hpp"
+#include "otel/protobuf.hpp"
+#include "otel/protojson.hpp"
+#include "otel/schema_sql.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {

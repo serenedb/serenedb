@@ -33,7 +33,7 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 

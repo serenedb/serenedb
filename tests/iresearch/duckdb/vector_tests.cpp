@@ -204,6 +204,47 @@ TEST(vector_test, array_copies_with_and_without_selection) {
   }
 }
 
+TEST(vector_test, array_copies_of_dictionary_elements) {
+  constexpr duckdb::idx_t kCount = 3;
+  constexpr duckdb::idx_t kArraySize = 2;
+  const auto type =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::INTEGER, kArraySize);
+  duckdb::Vector source{type, kCount};
+  duckdb::FlatVector::SetSize(source, kCount);
+  auto& elements = duckdb::ArrayVector::GetChildMutable(source);
+  absl::c_copy(std::array{10, 20, 30, 40, 50, 60},
+               duckdb::FlatVector::GetDataMutable<int32_t>(elements));
+  std::array<duckdb::sel_t, kCount * kArraySize> entries{2, 0, 1, 1, 5, 2};
+  elements.Slice(duckdb::SelectionVector{entries.data(), entries.size()},
+                 entries.size());
+  ASSERT_EQ(elements.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+
+  const auto check = [](const duckdb::Vector& rows, duckdb::idx_t row,
+                        int32_t first, int32_t second) {
+    EXPECT_EQ(rows.GetValue(row),
+              duckdb::Value::ARRAY(duckdb::LogicalType::INTEGER,
+                                   {duckdb::Value::INTEGER(first),
+                                    duckdb::Value::INTEGER(second)}))
+      << row;
+  };
+  duckdb::Vector range{type};
+  duckdb::VectorOperations::Copy(source, range, kCount, 1, 4);
+  check(range, 4, 20, 20);
+  check(range, 5, 60, 30);
+
+  std::array<duckdb::sel_t, 2> picked{2, 0};
+  const duckdb::SelectionVector rows{picked.data(), picked.size()};
+  duckdb::Vector gathered{type};
+  duckdb::VectorOperations::Copy(source, gathered, rows, picked.size(), 0, 3);
+  check(gathered, 3, 60, 30);
+  check(gathered, 4, 30, 10);
+
+  const duckdb::Vector slice{source, rows, picked.size()};
+  slice.Flatten();
+  check(slice, 0, 60, 30);
+  check(slice, 1, 30, 10);
+}
+
 TEST(vector_test, select_mask_respects_exact_row_capacity) {
   constexpr auto kUntouched = std::numeric_limits<duckdb::sel_t>::max();
   constexpr uint64_t kMask = 0x1f;

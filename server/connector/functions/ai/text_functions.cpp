@@ -34,6 +34,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -229,7 +230,7 @@ struct TextBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<TextBindData>();
+    const auto& o = irs::utils::downCast<TextBindData>(other);
     return spec == o.spec && endpoint == o.endpoint && chat == o.chat &&
            system == o.system && labels == o.labels && keys == o.keys;
   }

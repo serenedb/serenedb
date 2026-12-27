@@ -59,6 +59,7 @@
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -526,7 +527,7 @@ void ClientContext::OutdatePlan() noexcept {
     const auto* root =
       plan->physical_plan ? &plan->physical_plan->Root() : nullptr;
     plan = root && root->type == PhysicalOperatorType::EXECUTE
-             ? root->Cast<PhysicalExecute>().prepared.get()
+             ? downCast<PhysicalExecute>(*root).prepared.get()
              : nullptr;
   }
 }

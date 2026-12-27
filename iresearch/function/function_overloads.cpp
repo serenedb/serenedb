@@ -33,6 +33,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -221,8 +222,9 @@ ArgumentType ArgumentTypeOf(std::string_view name, const LogicalType& type,
 ArgumentType ArgumentTypeOf(std::string_view name, const Expression& argument) {
   const auto& type = argument.GetReturnType();
   return argument.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-           ? ArgumentTypeOf(name, type,
-                            argument.Cast<BoundConstantExpression>().GetValue())
+           ? ArgumentTypeOf(
+               name, type,
+               downCast<BoundConstantExpression>(argument).GetValue())
            : ArgumentType{.name = name, .type = &type};
 }
 

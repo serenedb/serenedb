@@ -14,6 +14,7 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ PhysicalDelimJoin::PhysicalDelimJoin(
   : PhysicalOperator(physical_plan, type, std::move(types),
                      estimated_cardinality),
     join(original_join),
-    distinct(distinct.Cast<PhysicalHashAggregate>()),
+    distinct(downCast<PhysicalHashAggregate>(distinct)),
     delim_scans(delim_scans),
     delim_idx(delim_idx) {
   D_ASSERT(type == PhysicalOperatorType::LEFT_DELIM_JOIN ||

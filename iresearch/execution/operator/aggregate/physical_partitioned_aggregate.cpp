@@ -17,6 +17,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -119,8 +120,10 @@ std::unique_ptr<LocalSinkState> PhysicalPartitionedAggregate::GetLocalSinkState(
 //===--------------------------------------------------------------------===//
 SinkResultType PhysicalPartitionedAggregate::Sink(
   ExecutionContext& context, DataChunk& chunk, OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<PartitionedAggregateGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<PartitionedAggregateLocalSinkState>();
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
   if (!lstate.state) {
     // the local state is not yet initialized for this partition
     // initialize the partition
@@ -153,8 +156,10 @@ SinkResultType PhysicalPartitionedAggregate::Sink(
 SinkNextBatchType PhysicalPartitionedAggregate::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
   // flush the local state
-  auto& gstate = input.global_state.Cast<PartitionedAggregateGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<PartitionedAggregateLocalSinkState>();
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
 
   // finalize and reset the current state (if any)
   gstate.Combine(context.client, lstate);
@@ -166,8 +171,10 @@ SinkNextBatchType PhysicalPartitionedAggregate::NextBatch(
 //===--------------------------------------------------------------------===//
 SinkCombineResultType PhysicalPartitionedAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<PartitionedAggregateGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<PartitionedAggregateLocalSinkState>();
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
+  auto& lstate =
+    downCast<PartitionedAggregateLocalSinkState>(input.local_state);
   gstate.Combine(context.client, lstate);
   return SinkCombineResultType::FINISHED;
 }
@@ -178,7 +185,8 @@ SinkCombineResultType PhysicalPartitionedAggregate::Combine(
 SinkFinalizeType PhysicalPartitionedAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<PartitionedAggregateGlobalSinkState>();
+  auto& gstate =
+    downCast<PartitionedAggregateGlobalSinkState>(input.global_state);
   ColumnDataAppendState append_state;
   gstate.aggregate_result.InitializeAppend(append_state);
   // finalize each of the partitions and append to a ColumnDataCollection
@@ -220,16 +228,16 @@ class PartitionedAggregateGlobalSourceState : public GlobalSourceState {
 std::unique_ptr<GlobalSourceState>
 PhysicalPartitionedAggregate::GetGlobalSourceState(
   ClientContext& context) const {
-  auto& gstate = sink_state->Cast<PartitionedAggregateGlobalSinkState>();
+  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(*sink_state);
   return std::make_unique<PartitionedAggregateGlobalSourceState>(gstate);
 }
 
 SourceResultType PhysicalPartitionedAggregate::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = sink_state->Cast<PartitionedAggregateGlobalSinkState>();
+  auto& gstate = downCast<PartitionedAggregateGlobalSinkState>(*sink_state);
   auto& gsource =
-    input.global_state.Cast<PartitionedAggregateGlobalSourceState>();
+    downCast<PartitionedAggregateGlobalSourceState>(input.global_state);
   gstate.aggregate_result.Scan(gsource.scan_state, chunk);
   return chunk.size() == 0 ? SourceResultType::FINISHED
                            : SourceResultType::HAVE_MORE_OUTPUT;

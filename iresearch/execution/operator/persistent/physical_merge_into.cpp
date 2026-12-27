@@ -27,6 +27,7 @@
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -137,8 +138,8 @@ PhysicalMergeActionSource::GetLocalSourceState(
 SourceResultType PhysicalMergeActionSource::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<MergeActionGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<MergeActionLocalSourceState>();
+  auto& gstate = downCast<MergeActionGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<MergeActionLocalSourceState>(input.local_state);
   return gstate.exchange->Scan(gstate.consumer_idx, chunk, *lstate.scan_state,
                                lstate.exchange_batch_index,
                                input.batch_index_state, input.interrupt_state);
@@ -146,7 +147,7 @@ SourceResultType PhysicalMergeActionSource::GetDataInternal(
 
 ProgressData PhysicalMergeActionSource::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<MergeActionGlobalSourceState>();
+  auto& gstate = downCast<MergeActionGlobalSourceState>(gstate_p);
   // we do not know how many rows the merge into will push into this action -
   // the exchange reports the rows we have consumed out of the rows that have
   // been pushed so far
@@ -156,7 +157,7 @@ ProgressData PhysicalMergeActionSource::GetProgress(
 
 void PhysicalMergeActionSource::SourceFinished(
   ClientContext& context, GlobalSourceState& gstate_p) const {
-  gstate_p.Cast<MergeActionGlobalSourceState>().Unregister();
+  downCast<MergeActionGlobalSourceState>(gstate_p).Unregister();
 }
 
 InsertionOrderPreservingMap<std::string>
@@ -609,8 +610,8 @@ void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState& local_state,
 SinkResultType PhysicalMergeInto::Sink(ExecutionContext& context,
                                        DataChunk& chunk,
                                        OperatorSinkInput& input) const {
-  auto& global_state = input.global_state.Cast<MergeIntoGlobalState>();
-  auto& local_state = input.local_state.Cast<MergeIntoLocalState>();
+  auto& global_state = downCast<MergeIntoGlobalState>(input.global_state);
+  auto& local_state = downCast<MergeIntoLocalState>(input.local_state);
 
   auto& match_results = local_state.match_results;
   auto& computed_matches = local_state.sink_state.computed_matches;
@@ -660,8 +661,8 @@ SinkResultType PhysicalMergeInto::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalMergeInto::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& global_state = input.global_state.Cast<MergeIntoGlobalState>();
-  auto& local_state = input.local_state.Cast<MergeIntoLocalState>();
+  auto& global_state = downCast<MergeIntoGlobalState>(input.global_state);
+  auto& local_state = downCast<MergeIntoLocalState>(input.local_state);
 
   global_state.merged_count += local_state.merged_count;
   local_state.merged_count = 0;
@@ -671,7 +672,7 @@ SinkCombineResultType PhysicalMergeInto::Combine(
 SinkFinalizeType PhysicalMergeInto::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& global_state = input.global_state.Cast<MergeIntoGlobalState>();
+  auto& global_state = downCast<MergeIntoGlobalState>(input.global_state);
   // all data has been pushed into the exchanges of the actions - their
   // pipelines can finish up
   for (auto& exchange : global_state.exchanges) {
@@ -693,7 +694,7 @@ SourceResultType PhysicalMergeInto::GetDataInternal(
     // data
     return SourceResultType::FINISHED;
   }
-  auto& g = sink_state->Cast<MergeIntoGlobalState>();
+  auto& g = downCast<MergeIntoGlobalState>(*sink_state);
   chunk.data[0].Append(
     Value::BIGINT(NumericCast<int64_t>(g.merged_count.load())));
   return SourceResultType::FINISHED;

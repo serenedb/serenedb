@@ -23,6 +23,7 @@
 #include <memory>
 
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/static_strings.hpp"
 
 namespace duckdb {
@@ -48,7 +49,7 @@ std::string WindowExpression::ToString() const {
   if ((IsBuiltin() || in_pg_catalog) && arguments.empty() &&
       (qualified_name.name == "count" || qualified_name.name == "count_star")) {
     const auto written = Copy();
-    auto& window = written->Cast<WindowExpression>();
+    auto& window = downCast<WindowExpression>(*written);
     window.arguments.emplace_back(std::make_unique<StarExpression>());
     return ToString<WindowExpression>(
       window, IsBuiltin() ? "count" : "pg_catalog.count");

@@ -13,7 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <vector>
+#include <span>
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -98,11 +98,13 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
 
 static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
   LikeString ret = LikeString();
-  std::vector<re2::Regexp*> subs(
-    pattern.Regexp()->sub(),
-    pattern.Regexp()->sub() + pattern.Regexp()->nsub());
-  std::erase_if(subs,
-                [](auto* sub) { return sub->op() == re2::kRegexpEmptyMatch; });
+  std::span subs(pattern.Regexp()->sub(), pattern.Regexp()->nsub());
+  while (!subs.empty() && subs.front()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.subspan(1);
+  }
+  while (!subs.empty() && subs.back()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.first(subs.size() - 1);
+  }
   const auto num_subs = subs.size();
   ret.exists = num_subs != 0;
   size_t cur_sub_index = 0;
@@ -151,6 +153,8 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
           ret.exists = false;
           return ret;
         }
+        break;
+      case re2::kRegexpEmptyMatch:
         break;
       default:
         // some other regexp op that doesn't have an equivalent to a like string

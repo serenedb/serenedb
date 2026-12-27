@@ -73,6 +73,8 @@ struct AggregateFilterDataSet {
   void Initialize(ClientContext& context,
                   const std::vector<AggregateObject>& aggregates,
                   const std::vector<LogicalType>& payload_types);
+  void Add(ClientContext& context, optional_ptr<const Expression> filter,
+           const std::vector<LogicalType>& payload_types);
 
   AggregateFilterData& GetFilterData(idx_t aggr_idx);
 };

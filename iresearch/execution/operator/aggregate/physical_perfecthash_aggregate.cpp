@@ -200,9 +200,6 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   return SinkCombineResultType::FINISHED;
 }
 
-//===--------------------------------------------------------------------===//
-// Finalize
-//===--------------------------------------------------------------------===//
 SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {

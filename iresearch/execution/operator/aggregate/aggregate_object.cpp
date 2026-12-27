@@ -94,14 +94,18 @@ void AggregateFilterDataSet::Initialize(
     // no filters: nothing to do
     return;
   }
-  filter_data.resize(aggregates.size());
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggr = aggregates[aggr_idx];
-    if (aggr.filter) {
-      filter_data[aggr_idx] = std::make_unique<AggregateFilterData>(
-        context, *aggr.filter, payload_types);
-    }
+  filter_data.reserve(aggregates.size());
+  for (auto& aggregate : aggregates) {
+    Add(context, aggregate.filter, payload_types);
   }
+}
+
+void AggregateFilterDataSet::Add(
+  ClientContext& context, optional_ptr<const Expression> filter,
+  const std::vector<LogicalType>& payload_types) {
+  filter_data.push_back(filter ? std::make_unique<AggregateFilterData>(
+                                   context, *filter, payload_types)
+                               : nullptr);
 }
 
 AggregateFilterData& AggregateFilterDataSet::GetFilterData(idx_t aggr_idx) {

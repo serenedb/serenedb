@@ -158,11 +158,7 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
       payload_types.push_back(child->GetReturnType());
       child_executor.AddExpression(*child);
     }
-    auto& filter = filter_set.filter_data.emplace_back();
-    if (aggr.GetFilter()) {
-      filter = std::make_unique<AggregateFilterData>(context, *aggr.GetFilter(),
-                                                     child_types);
-    }
+    filter_set.Add(context, aggr.GetFilter().get(), child_types);
   }
   if (!payload_types
          .empty()) {  // for select count(*) from t; there is no payload at all

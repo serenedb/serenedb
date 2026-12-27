@@ -217,6 +217,27 @@ wrong	missing
 
 endloop
 
+foreach table rep_null_runs rep_null_rows
+
+statement ok
+DELETE FROM ${table} WHERE lead IS NULL OR own IS NULL OR many IS NULL OR d IS NULL OR wide IS NULL OR same IS NULL OR none IS NULL OR t IS NULL
+
+statement ok
+VACUUM (COMPACT_TABLE) ${table}
+
+endloop
+
+foreach column one lead own many d wide k same none t r
+
+query
+SELECT count(*) = count(x) AS no_null, count(*) = (SELECT count(DISTINCT ${column}) FROM rep_null_rows) AS every_value
+FROM (SELECT ${column} AS x FROM rep_null_runs GROUP BY ${column}) q
+----
+no_null	every_value
+t	t
+
+endloop
+
 statement ok
 CREATE TABLE rep_wide_runs (
   a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle, c INTEGER USING COMPRESSION rle, d BIGINT USING COMPRESSION rle,

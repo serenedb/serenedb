@@ -1,9 +1,10 @@
 from sqllogic_gen import Test
 
 t = Test("Conditions on the paths of a JSON column indexed with a dictionary, "
-         "through the index, against the same conditions on the table and "
-         "the documents the generator wrote, over three segments and again "
-         "after deletes and a merge: mismatches is always 0.", seed=23)
+         "through the index, against the same conditions on a copy of the "
+         "table without an index and the documents the generator wrote, over "
+         "three segments and again after deletes and a merge: mismatches is "
+         "always 0.", seed=23)
 rng = t.rng
 
 WORDS = ["ant", "bee", "cat", "dog", "eel"]
@@ -310,7 +311,7 @@ def check_all(docs):
     for pred, truth, holds in CHECKS:
         count = sum(1 for doc in docs.values() if holds(doc))
         index_sql = f"SELECT id FROM jpm_idx WHERE {pred}"
-        table_sql = f"SELECT id FROM jpm WHERE {truth}"
+        table_sql = f"SELECT id FROM jpm_plain WHERE {truth}"
         t.expect(f"SELECT (SELECT count(*) FROM ({table_sql})) AS matches, "
                  f"(SELECT count(*) FROM (({index_sql} EXCEPT {table_sql}) "
                  f"UNION ALL ({table_sql} EXCEPT {index_sql}))) "
@@ -319,7 +320,8 @@ def check_all(docs):
 
 
 t.dictionary("jpm_kw", "keyword() WITH (frequency)")
-t.table("jpm", "id INTEGER PRIMARY KEY, doc JSON")
+for table in ("jpm", "jpm_plain"):
+    t.table(table, "id INTEGER PRIMARY KEY, doc JSON")
 t.index("jpm_idx", "jpm", "id, doc jpm_kw")
 
 docs = {}
@@ -330,14 +332,16 @@ for batch in range(3):
         docs[len(docs)] = doc
         literal = "NULL" if doc is MISSING else f"'{json_text(doc)}'"
         rows.append(f"({len(docs) - 1}, {literal})")
-    t.insert("jpm", rows)
+    for table in ("jpm", "jpm_plain"):
+        t.insert(table, rows)
     t.statement("VACUUM (FLUSH_INDEX) jpm_idx")
 
 t.section("Three segments.")
 check_all(docs)
 
 t.section("After deletes and a merge.")
-t.statement("DELETE FROM jpm WHERE id % 5 = 0")
+for table in ("jpm", "jpm_plain"):
+    t.statement(f"DELETE FROM {table} WHERE id % 5 = 0")
 t.statement("VACUUM (COMPACT_INDEX) jpm_idx")
 check_all({i: doc for i, doc in docs.items() if i % 5 != 0})
 t.write()

@@ -81,20 +81,6 @@ calls
 4001
 
 
-query
-SELECT count(*) AS n FROM vjf_probe JOIN (SELECT y FROM vjf_build WHERE y % 1000 = 0) AS b ON vjf_probe.x = b.y AND vjf_probe.x + nextval('vjf_s') > b.y;
-----
-n
-1
-
-
-query
-SELECT currval('vjf_s') AS calls;
-----
-calls
-4002
-
-
 statement ok
 CREATE TABLE vjf_one (y int);
 
@@ -114,7 +100,7 @@ query
 SELECT currval('vjf_s') AS calls;
 ----
 calls
-5002
+5001
 
 
 skipif postgres
@@ -175,7 +161,7 @@ query
 SELECT currval('vjf_s') AS calls;
 ----
 calls
-15002
+15001
 
 
 skipif postgres

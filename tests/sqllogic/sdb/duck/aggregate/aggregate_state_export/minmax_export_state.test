@@ -4,7 +4,6 @@ control comparemode duckdb
 # description: Test min/max EXPORT_STATE for string inputs
 
 # stress test - min export/import roundtrips for all types
-# test_all_types() has a BIGNUM column, and min's state of a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
 statement error
 SELECT min(COLUMNS(*)) EXPORT_STATE FROM test_all_types();
 ----

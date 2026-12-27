@@ -269,8 +269,7 @@ statement ok
 CREATE TABLE all_types AS SELECT * FROM test_all_types();
 
 # list distinct is supported for all types
-# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet, so the record leaves it out
-# (https://github.com/serenedb/serenedb/issues/2960); the lists are read as text, since the binary format can't
-# hold the extreme dates, as in list_reverse_all_types.test_slow
+# the lists are read as text, since the binary format can't hold the extreme dates, as in
+# list_reverse_all_types.test_slow
 statement ok
-SELECT list_distinct([COLUMNS(* EXCLUDE (bignum))])::TEXT FROM all_types;
+SELECT list_distinct([COLUMNS(*)])::TEXT FROM all_types;

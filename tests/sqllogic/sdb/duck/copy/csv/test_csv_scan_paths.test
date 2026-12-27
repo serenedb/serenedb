@@ -40,11 +40,9 @@ COPY (FROM (VALUES ('123456789012345678901234567890,1'), (' 42 ,2'), ('x,3'), ('
 statement error Could not convert string 'x' to BIGNUM
 SELECT * FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'});
 
-# serened can't send a BIGNUM to a client yet (https://github.com/serenedb/serenedb/issues/2960)
-query error
+query
 SELECT a + 1, b FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'}, ignore_errors = true) ORDER BY b;
 ----
-db error: ERROR: Type 'BIGNUM' is not supported
 
 
 statement ok

@@ -207,6 +207,7 @@ idx_t PartitionedTupleData::TakeHashedRows(
   const auto row_width = layout.GetRowWidth();
   const auto bits = radix_bits;
   const auto cursors = state.cursors.data();
+  D_ASSERT(append_count <= STANDARD_VECTOR_SIZE);
   std::array<uint16_t, STANDARD_VECTOR_SIZE> partition_of;
   static_assert(RadixPartitioning::MAX_RADIX_BITS <= 16);
   for (idx_t i = 0; i < append_count; i++) {

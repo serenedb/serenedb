@@ -38,39 +38,44 @@ class OpaqueTexts {
   static constexpr char kLines = '\x02';
   static constexpr char kLineComment = '\x03';
 
-  void Append(std::string& out, std::string text) {
-    const auto first_line = std::string_view{text}.substr(0, text.find('\n'));
-    const char marker = text.starts_with("--")            ? kLineComment
-                        : first_line.size() < text.size() ? kLines
-                                                          : kText;
-    const auto width = irs::utf8_utils::RenderWidth(first_line);
-    const auto marker_width =
-      irs::utf8_utils::RenderWidth(std::string_view{&marker, 1});
-    const auto filler = width - std::min(width, marker_width);
-    out += marker;
+  void Append(std::string& out, std::string_view text, bool goes_on = false) {
+    const auto first_line = text.substr(0, text.find('\n'));
+    const auto filler =
+      std::max<size_t>(irs::utf8_utils::RenderWidth(first_line), 1) - 1;
+    out += text.starts_with("--")                       ? kLineComment
+           : goes_on || first_line.size() < text.size() ? kLines
+                                                        : kText;
     out.append(filler, '_');
-    _texts.push_back({std::move(text), filler});
+    _texts.push_back({.text = text, .filler = filler});
+  }
+
+  void AppendPart(std::string_view text) {
+    _texts.push_back({.text = text, .is_part = true});
   }
 
   std::string Restore(std::string_view formatted) const {
     std::string result;
-    auto next = _texts.begin();
-    for (idx_t k = 0; k < formatted.size(); k++) {
-      if (formatted[k] < kText || formatted[k] > kLineComment) {
-        result += formatted[k];
+    result.reserve(formatted.size());
+    for (const auto& text : _texts) {
+      if (text.is_part) {
+        absl::StrAppend(&result, "\n", text.text);
         continue;
       }
-      result += next->text;
-      k += next->filler;
-      ++next;
+      const auto marker = absl::c_find_if(
+        formatted, [](char c) { return c >= kText && c <= kLineComment; });
+      const auto before = static_cast<size_t>(marker - formatted.begin());
+      absl::StrAppend(&result, formatted.substr(0, before), text.text);
+      formatted.remove_prefix(before + 1 + text.filler);
     }
+    absl::StrAppend(&result, formatted);
     return result;
   }
 
  private:
   struct Text {
-    std::string text;
-    size_t filler;
+    std::string_view text;
+    size_t filler = 0;
+    bool is_part = false;
   };
 
   std::vector<Text> _texts;
@@ -79,8 +84,7 @@ class OpaqueTexts {
 static bool IsOpaque(const MatcherToken& token) {
   return token.type == TokenType::STRING_LITERAL ||
          absl::c_any_of(token.text, [](char c) {
-           return c == '\'' || c == '"' || c == '`' || absl::ascii_isspace(c) ||
-                  absl::ascii_iscntrl(c);
+           return c == '\'' || c == '"' || c == '`' || !absl::ascii_isgraph(c);
          });
 }
 
@@ -114,8 +118,8 @@ class SQLFormatter {
   static bool ShouldUppercase(std::string_view kw);
 
   // Token lookahead helpers
-  static std::string PeekKeyword(const std::vector<MatcherToken>& tokens,
-                                 idx_t i, idx_t offset);
+  static bool IsKeyword(const std::vector<MatcherToken>& tokens, idx_t i,
+                        std::string_view keyword);
   static idx_t DetectCompoundClause(const std::vector<MatcherToken>& tokens,
                                     idx_t i, std::string& compound_text,
                                     std::string& original_text);
@@ -300,13 +304,10 @@ bool SQLFormatter::ShouldUppercase(std::string_view kw) {
 // Token lookahead helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::string SQLFormatter::PeekKeyword(const std::vector<MatcherToken>& tokens,
-                                      idx_t i, idx_t offset) {
-  idx_t j = i + offset;
-  if (j < tokens.size() && tokens[j].type == TokenType::KEYWORD) {
-    return absl::AsciiStrToUpper(tokens[j].text);
-  }
-  return "";
+bool SQLFormatter::IsKeyword(const std::vector<MatcherToken>& tokens, idx_t i,
+                             std::string_view keyword) {
+  return i < tokens.size() && tokens[i].type == TokenType::KEYWORD &&
+         absl::EqualsIgnoreCase(tokens[i].text, keyword);
 }
 
 //! Detect a compound clause keyword starting at tokens[i].
@@ -320,7 +321,7 @@ idx_t SQLFormatter::DetectCompoundClause(
   std::string& original_text) {
   // clang-format off
 	//! Fixed multi-word clause keyword patterns.
-	static const std::vector<std::vector<const char *>> kFixedCompounds = {
+	static const std::vector<std::vector<std::string_view>> kFixedCompounds = {
 	    // Two-word clauses
 	    {"GROUP",     "BY"      },
 	    {"ORDER",     "BY"      },
@@ -347,7 +348,7 @@ idx_t SQLFormatter::DetectCompoundClause(
 	    {"CREATE",  "UNIQUE", "INDEX"  },
 	};
 	// CREATE [OR REPLACE] [TEMP | TEMPORARY] <object> -- generated from prefixes x objects.
-	static const std::vector<std::vector<const char *>> kCreatePrefixes = {
+	static const std::vector<std::vector<std::string_view>> kCreatePrefixes = {
 	    {"CREATE"},
 	    {"CREATE", "TEMP"},
 	    {"CREATE", "TEMPORARY"},
@@ -355,27 +356,28 @@ idx_t SQLFormatter::DetectCompoundClause(
 	    {"CREATE", "OR", "REPLACE", "TEMP"},
 	    {"CREATE", "OR", "REPLACE", "TEMPORARY"},
 	};
-	static const std::vector<const char *> kCreateObjects = {
+	static const std::vector<std::string_view> kCreateObjects = {
 	    "TABLE", "VIEW", "INDEX", "SCHEMA", "SEQUENCE", "MACRO", "FUNCTION", "TYPE",
 	};
   // clang-format on
-  static const std::vector<std::vector<const char*>> kCompoundKeywords = [&] {
-    auto result = kFixedCompounds;
-    for (const auto& prefix : kCreatePrefixes) {
-      for (const char* obj : kCreateObjects) {
-        auto entry = prefix;
-        entry.push_back(obj);
-        result.push_back(std::move(entry));
+  static const std::vector<std::vector<std::string_view>> kCompoundKeywords =
+    [&] {
+      auto result = kFixedCompounds;
+      for (const auto& prefix : kCreatePrefixes) {
+        for (const auto obj : kCreateObjects) {
+          auto entry = prefix;
+          entry.push_back(obj);
+          result.push_back(std::move(entry));
+        }
       }
-    }
-    return result;
-  }();
+      return result;
+    }();
 
   const std::string kw = absl::AsciiStrToUpper(tokens[i].text);
 
   // Find the longest compound keyword pattern whose first word matches kw.
   idx_t best_extra = static_cast<idx_t>(-1);
-  const std::vector<const char*>* best_match = nullptr;
+  const std::vector<std::string_view>* best_match = nullptr;
 
   for (const auto& entry : kCompoundKeywords) {
     if (kw != entry[0]) {
@@ -383,7 +385,7 @@ idx_t SQLFormatter::DetectCompoundClause(
     }
     bool matched = true;
     for (idx_t k = 1; k < entry.size(); k++) {
-      if (PeekKeyword(tokens, i, k) != entry[k]) {
+      if (!IsKeyword(tokens, i + k, entry[k])) {
         matched = false;
         break;
       }
@@ -553,15 +555,8 @@ std::string SQLFormatter::FormatMultiline(
     }
   };
 
-  const auto continues_string = [&](idx_t i) {
-    if (i + 1 == tokens.size() || tokens[i].type != TokenType::STRING_LITERAL ||
-        tokens[i + 1].type != TokenType::STRING_LITERAL) {
-      return false;
-    }
-    const auto end = tokens[i].offset + tokens[i].text.size();
-    return std::string_view{sql}
-             .substr(end, tokens[i + 1].offset - end)
-             .find('\n') != std::string_view::npos;
+  const auto goes_on = [&](idx_t i) {
+    return i + 1 < tokens.size() && tokens[i + 1].continues_string;
   };
 
   while (i < tokens.size()) {
@@ -615,7 +610,7 @@ std::string SQLFormatter::FormatMultiline(
       } else {
         write_space();
       }
-      opaque.Append(result, std::string{comment_text});
+      opaque.Append(result, comment_text);
       if (is_line || is_block) {
         write_newline();
       }
@@ -915,11 +910,10 @@ std::string SQLFormatter::FormatMultiline(
       write_space();
     }
     if (IsOpaque(tok)) {
-      std::string text{tok.text};
-      for (; continues_string(i); i++) {
-        absl::StrAppend(&text, "\n", tokens[i + 1].text);
+      opaque.Append(result, tok.text, goes_on(i));
+      for (; goes_on(i); i++) {
+        opaque.AppendPart(tokens[i + 1].text);
       }
-      opaque.Append(result, std::move(text));
     } else {
       result += tok.text;
     }
@@ -977,7 +971,7 @@ std::string SQLFormatter::InlineStructLiterals(
         }
         // Merge: line with '{' + space + flat content + space + '}'
         auto merged = absl::StrCat(line, " ", flat, " }");
-        if (irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
+        if (merged.size() <= config.inline_threshold) {
           out.push_back(std::move(merged));
           i = close_line + 1;
           continue;
@@ -1070,8 +1064,7 @@ std::string SQLFormatter::MergeShortClauses(
           // Always merge when there's only one content line -- splitting
           // doesn't save space, it just adds indentation overhead.
           bool single_content = (content_end == i + 2);
-          if (single_content ||
-              irs::utf8_utils::RenderWidth(merged) <= config.inline_threshold) {
+          if (single_content || merged.size() <= config.inline_threshold) {
             out.push_back(std::move(merged));
             i = content_end;
             continue;
@@ -1178,7 +1171,7 @@ std::string SQLFormatter::CollapseFirstCondition(
 
     auto merged_first = absl::StrCat(std::string(clause_ind, ' '), trimmed, " ",
                                      TrimLeft(lines[i + 1]));
-    if (irs::utf8_utils::RenderWidth(merged_first) > config.inline_threshold) {
+    if (merged_first.size() > config.inline_threshold) {
       out.push_back(std::move(lines[i]));
       i++;
       continue;
@@ -1531,7 +1524,7 @@ std::string SQLFormatter::ExpandCaseExpressions(
     for (idx_t i = 0; i < lines.size(); i++) {
       const std::string& line = lines[i];
 
-      if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
+      if (line.size() <= config.inline_threshold) {
         out.push_back(std::move(lines[i]));
         continue;
       }
@@ -1661,7 +1654,7 @@ std::string SQLFormatter::ExpandLongParenLists(
     out.reserve(lines.size());
 
     for (auto& line : lines) {
-      if (irs::utf8_utils::RenderWidth(line) <= config.inline_threshold) {
+      if (line.size() <= config.inline_threshold) {
         out.push_back(std::move(line));
         continue;
       }

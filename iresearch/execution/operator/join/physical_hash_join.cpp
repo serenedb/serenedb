@@ -1811,7 +1811,7 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(
   D_ASSERT(!sink.scanned_data);
 
   if (sink.hash_table->Count() == 0) {
-    if (sink.hash_table->HasUncorrelatedMarkJoin()) {
+    if (sink.hash_table->MarkCanBeUnknown()) {
       state.lhs_join_keys.Reset();
       state.probe_executor.Execute(input, state.lhs_join_keys);
       state.lhs_probe_data.ReferenceColumns(input, lhs_probe_columns.col_idxs);
@@ -2351,7 +2351,7 @@ void HashJoinLocalSourceState::ExternalProbe(HashJoinGlobalSinkState& sink,
   lhs_probe_data.ReferenceColumns(lhs_probe_chunk,
                                   gstate.op.lhs_probe_columns.col_idxs);
 
-  if (sink.hash_table->Count() == 0 && sink.hash_table->HasUncorrelatedMarkJoin()) {
+  if (sink.hash_table->Count() == 0 && sink.hash_table->MarkCanBeUnknown()) {
     scan_structure.ConstructMarkJoinResult(lhs_join_keys, lhs_probe_data, chunk,
                                            nullptr);
     empty_ht_probe_in_progress = true;

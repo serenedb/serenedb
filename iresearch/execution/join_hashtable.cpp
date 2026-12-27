@@ -266,6 +266,11 @@ bool JoinHashTable::HasUncorrelatedMarkJoin() const {
   return bool(mark_join_info.uncorrelated_condition_rows);
 }
 
+bool JoinHashTable::MarkCanBeUnknown() const {
+  const auto& keys = mark_join_info.correlated_keys;
+  return HasUncorrelatedMarkJoin() || (keys && !keys->with_null.Empty());
+}
+
 void JoinHashTable::KeySet::Add(ClientContext& context, DataChunk& keys) {
   if (parts.empty()) {
     parts.push_back(std::make_unique<GroupedAggregateHashTable>(
@@ -1264,11 +1269,6 @@ idx_t JoinHashTable::PrepareKeys(
   }
 
   for (idx_t col_idx = 0; col_idx < keys.ColumnCount(); col_idx++) {
-    // see internal issue 3717.
-    if (join_type == JoinType::MARK &&
-        !mark_join_info.correlated_types.empty()) {
-      continue;
-    }
     if (null_values_are_equal[col_idx]) {
       continue;
     }

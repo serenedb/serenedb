@@ -137,6 +137,15 @@ verdict	count
 f	200000
 
 
+# without rows in the subquery the answer is false, and nobody asks what the left side is
+query
+SELECT o.name::INTEGER IN (SELECT s.value FROM inside AS s WHERE s.key = o.key AND s.value > 100) AS verdict
+FROM (VALUES (7::BIGINT, 'not a number')) AS o(key, name)
+----
+verdict
+f
+
+
 # the hash table is built anew in every round
 query
 WITH RECURSIVE rounds(n, yes, unknown) AS (
@@ -154,3 +163,24 @@ n	yes	unknown
 1	15283	15313
 2	10191	10217
 3	5088	5101
+
+
+# a row with a NULL matches nothing, so many of them under one key cost nothing: every pair of them was compared once
+statement ok
+CREATE TABLE mostly_null AS SELECT 1::BIGINT AS key, CASE WHEN i = 5 THEN i END AS value FROM range(1500000) s(i)
+
+
+statement ok
+SET statement_timeout = '60s'
+
+
+query
+SELECT o.key, o.value, o.value IN (SELECT s.value FROM mostly_null AS s WHERE s.key = o.key) AS verdict
+FROM (VALUES (1, 5), (1, 6), (1, NULL), (2, 5), (2, NULL)) AS o(key, value) ORDER BY o.key, o.value
+----
+key	value	verdict
+1	5	t
+1	6	NULL
+1	NULL	NULL
+2	5	f
+2	NULL	f

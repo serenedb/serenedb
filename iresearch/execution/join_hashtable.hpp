@@ -521,6 +521,7 @@ class JoinHashTable {
   //! join
   void InitializeUncorrelatedMarkJoin();
   bool HasUncorrelatedMarkJoin() const;
+  bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
   //! enabled
   void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,

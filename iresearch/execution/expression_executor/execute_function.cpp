@@ -88,6 +88,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   Vector& result) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
+  static constexpr idx_t MIN_ROWS_PER_ENTRY = 2;
 
   D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
   // Figure out if we can do the optimization
@@ -122,12 +123,12 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
         chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD &&
         std::max(dictionary_rows, previous_dictionary_rows) <
-          input_dictionary_size) {
+          MIN_ROWS_PER_ENTRY * input_dictionary_size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
       // optimization. If it's greater, we only do it if the chunk is more than
-      // 50% full, or if this dictionary or the one before it had at least as
-      // many rows as this one has entries. This protects against selective
-      // filters.
+      // 50% full, or if this dictionary or the one before it had at least
+      // MIN_ROWS_PER_ENTRY rows for each entry of this one. This protects
+      // against selective filters.
       return false;
     }
 

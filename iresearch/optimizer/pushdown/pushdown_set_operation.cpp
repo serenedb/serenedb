@@ -13,6 +13,7 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -72,8 +73,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSetOperation(
            op->type == LogicalOperatorType::LOGICAL_INTERSECT);
   const bool compares_sides = op->type != LogicalOperatorType::LOGICAL_UNION;
   if (compares_sides) {
-    auto throwing_filters =
-      ExtractFilters([](const Filter& f) { return f.filter->CanThrow(); });
+    auto throwing_filters = ExtractFilters([](const Filter& f) {
+      return BoundCastExpression::CanThrowBesidesAnnotations(*f.filter);
+    });
     if (!throwing_filters.empty()) {
       return AddLogicalFilter(PushdownSetOperation(std::move(op)),
                               std::move(throwing_filters));

@@ -3200,7 +3200,7 @@ DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::MaterializeDomain(
   std::unique_ptr<LogicalOperator>& plan,
   const std::unique_ptr<LogicalOperator>& rewrite_root,
-  NullRejection filter_above, bool preserve_evidence_side,
+  NullRejection filter_above, bool can_throw_above, bool preserve_evidence_side,
   bool preserve_nested_evidence_side,
   optional_ptr<LogicalMaterializedCTE> input_domain) {
   RewriteResult result;
@@ -3209,11 +3209,6 @@ DependentJoinCTERewriter::MaterializeDomain(
   const auto dedup_cte_index = dependent_join->domain_index;
   const auto domain_columns = std::move(dependent_join->domain_columns);
   const bool reads_unkeyed_columns = dependent_join->reads_unkeyed_columns;
-  const bool can_throw_above =
-    absl::c_any_of(throwing_consumers, [&](Expression& expression) {
-      return ExpressionReferencesChild(expression,
-                                       *dependent_join->children[1]);
-    });
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
@@ -3421,9 +3416,14 @@ DependentJoinCTERewriter::RewriteDependentJoins(
   bool preserve_nested_evidence_side = false;
   bool has_non_subquery_selection = false;
   bool share_mark_domain = false;
+  bool can_throw_above = false;
   optional_ptr<LogicalMaterializedCTE> input_domain;
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);
+    can_throw_above =
+      absl::c_any_of(throwing_consumers, [&](Expression& expression) {
+        return ExpressionReferencesChild(expression, *join.children[1]);
+      });
     share_mark_domain =
       eliminate_domains && CanShareMarkDomain(join, preserve_marker_indexes);
     preserve_nested_evidence_side = NestedJoinUsesAdditionalCorrelation(
@@ -3487,7 +3487,7 @@ DependentJoinCTERewriter::RewriteDependentJoins(
         preserve_nested_marker_indexes.contains(join.mark_index);
     }
     auto materialized = MaterializeDomain(
-      plan, rewrite_root, filter_above, preserve_evidence_side,
+      plan, rewrite_root, filter_above, can_throw_above, preserve_evidence_side,
       preserve_nested_evidence_side, input_domain);
     result.mark_domain = materialized.mark_domain;
     for (auto& replacement : materialized.replacements.ScopedToBoundary(

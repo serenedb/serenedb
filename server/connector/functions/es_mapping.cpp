@@ -37,6 +37,9 @@
 #include <algorithm>
 #include <array>
 #include <deque>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/json_parser_buffers.hpp>
+#include <iresearch/common/json_raw_reader.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/binary_executor.hpp>
@@ -1069,11 +1072,15 @@ class FieldDiscovery {
   const Known* ReadField(std::string_view name, simdjson::ondemand::value value,
                          std::optional<EsFieldValue>& read, Added& added) {
     const auto top = EsTopName(name);
-    if (_disabled.contains(top)) {
+    const bool disabled = _disabled.contains(top);
+    auto known = disabled ? _known.end() : _known.find(name);
+    const bool unmapped = known == _known.end();
+    if (unmapped && !IsJson(value)) {
+      ThrowMalformedDocument(_index);
+    }
+    if (disabled) {
       return nullptr;
     }
-    auto known = _known.find(name);
-    const bool unmapped = known == _known.end();
     if (unmapped && !HasEsValue(value)) {
       return nullptr;
     }
@@ -1192,6 +1199,37 @@ void EsTextFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                     duckdb::Vector& result) {
   result.Reference(args.data[0]);
 }
+
+struct ValueChecker : duckdb::JSONCheckVisitor {
+  // simdjson doesn't look at what follows the digits.
+  simdjson::error_code on_big_integer(const char* raw) {
+    raw += *raw == '-';
+    while (absl::ascii_isdigit(*raw)) {
+      ++raw;
+    }
+    return duckdb::IsJsonSpace(*raw) || *raw == ',' || *raw == ']' ||
+               *raw == '}'
+             ? simdjson::SUCCESS
+             : simdjson::NUMBER_ERROR;
+  }
+};
+
+// Finds anything but nulls and arrays of them.
+struct ValueFinder : duckdb::JSONCheckVisitor {
+  bool found = false;
+
+  simdjson::error_code Found() {
+    found = true;
+    return simdjson::SUCCESS;
+  }
+  simdjson::error_code on_object_start() { return Found(); }
+  simdjson::error_code on_string(std::string_view) { return Found(); }
+  simdjson::error_code on_int64(int64_t, const char*) { return Found(); }
+  simdjson::error_code on_uint64(uint64_t, const char*) { return Found(); }
+  simdjson::error_code on_double(double, const char*) { return Found(); }
+  simdjson::error_code on_bool(bool) { return Found(); }
+  simdjson::error_code on_big_integer(const char*) { return Found(); }
+};
 
 absl::Mutex& MappingLock(duckdb::ClientContext& context,
                          std::string_view index) {
@@ -1445,20 +1483,23 @@ void CheckEsTemplates(const EsTypeMapping& mapping,
   }
 }
 
-bool HasEsValue(simdjson::ondemand::value value) {
-  switch (value.type().value()) {
-    case JsonType::null:
-      return false;
-    case JsonType::array: {
-      bool found = false;
-      for (auto element : value.get_array()) {
-        found |= HasEsValue(element.value());
-      }
-      return found;
-    }
-    default:
-      return true;
+bool IsJson(simdjson::ondemand::value value) {
+  ValueChecker checker;
+  if (value.visit(checker) == simdjson::SUCCESS) {
+    return true;
   }
+  std::string_view text;
+  if (value.raw_json().get(text) != simdjson::SUCCESS) {
+    return false;
+  }
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  duckdb::JSONParseError error;
+  return raw_numbers.Validate(text.data(), text.size(), text.size(), error);
+}
+
+bool HasEsValue(simdjson::ondemand::value value) {
+  ValueFinder finder;
+  return value.visit(finder) != simdjson::SUCCESS || finder.found;
 }
 
 void MapEsFields(duckdb::ClientContext& context, const catalog::RunScope* scope,

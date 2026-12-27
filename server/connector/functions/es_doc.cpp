@@ -61,11 +61,6 @@ namespace {
                           index, "]: expected ", expected));
 }
 
-[[noreturn]] IRS_NO_INLINE void ThrowMalformedDocument(std::string_view index) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                  ERR_MSG("malformed document for index [", index, "]"));
-}
-
 template<typename T>
 [[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
   text = absl::StripAsciiWhitespace(text);
@@ -462,6 +457,11 @@ IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
 
 }  // namespace
 
+void ThrowMalformedDocument(std::string_view index) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("malformed document for index [", index, "]"));
+}
+
 void ThrowDuplicateField(std::string_view field) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("failed to parse: Duplicate field '", field, "'"));
@@ -700,12 +700,13 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
+        simdjson::ondemand::value unmapped;
+        if (field.value().get(unmapped) != simdjson::SUCCESS ||
+            !IsJson(unmapped)) {
+          ThrowMalformedDocument(bind.index);
+        }
         if (bind.dynamic != EsDynamic::False &&
             !bind.disabled_fields.contains(EsTopName(key))) {
-          simdjson::ondemand::value unmapped;
-          if (field.value().get(unmapped) != simdjson::SUCCESS) {
-            ThrowMalformedDocument(bind.index);
-          }
           MeetUnmappedField(bind, key, unmapped);
         }
         continue;

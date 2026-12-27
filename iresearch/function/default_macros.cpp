@@ -54,7 +54,6 @@ constexpr BuiltinMacro kMacros[] = {
   {"array_reverse", {{"l"}}, "list_reverse(l)"},
 
   {"fdiv", {{"x"}, {"y"}}, "floor(x/y)"},
-  {"fmod", {{"x"}, {"y"}}, "(x-y*floor(x/y))"},
   {"geomean", {{"x"}}, "exp(avg(ln(x)))"},
   {"geometric_mean", {{"x"}}, "geomean(x)"},
   {"weighted_avg",

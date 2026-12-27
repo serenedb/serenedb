@@ -53,6 +53,13 @@
         "struct": "OperatorModuloFun"
     },
     {
+        "name": "fmod",
+        "parameters": "x,y",
+        "description": "Calculates the remainder of the floored division of x by y. It has the sign of y",
+        "example": "fmod(-10, 3)",
+        "type": "scalar_function_set"
+    },
+    {
         "name": "__cast",
         "parameters": "value",
         "description": "Casts value to the target type of the expression.",

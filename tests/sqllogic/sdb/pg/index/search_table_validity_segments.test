@@ -38,6 +38,10 @@ count	count
 2048	2048
 
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*), count(v), sum(v) FROM vseg;
 ----

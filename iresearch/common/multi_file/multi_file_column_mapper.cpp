@@ -11,9 +11,11 @@
 
 #include "iresearch/common/multi_file/multi_file_column_mapper.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/multi_file/file_columns.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -672,6 +674,41 @@ static ColumnMapResult MapColumn(
                           mapper, mapper.Find(global_column), top_level_index);
 }
 
+static bool MapFieldsToLocal(ColumnIndex& index, const LogicalType& global_type,
+                             const LogicalType& local_type) {
+  if (!index.HasChildren()) {
+    return true;
+  }
+  auto& children = index.GetChildIndexesMutable();
+  if (global_type.id() != LogicalTypeId::STRUCT ||
+      local_type.id() != LogicalTypeId::STRUCT ||
+      !absl::c_all_of(children, [](const ColumnIndex& child) {
+        return child.HasPrimaryIndex();
+      })) {
+    children.clear();
+    return true;
+  }
+  const auto& global_fields = StructType::GetChildTypes(global_type);
+  const auto& local_fields = StructType::GetChildTypes(local_type);
+  const auto matches = MatchFields(global_type, local_type);
+  std::vector<ColumnIndex> fields;
+  for (const auto& child : children) {
+    const auto global = child.GetPrimaryIndex();
+    for (idx_t local = 0; local < matches.size(); ++local) {
+      if (!matches[local].IsValid() || matches[local].GetIndex() != global) {
+        continue;
+      }
+      auto field = child.RemapRootIndex(local);
+      if (MapFieldsToLocal(field, global_fields[global].second,
+                           local_fields[local].second)) {
+        fields.push_back(std::move(field));
+      }
+    }
+  }
+  children = std::move(fields);
+  return !children.empty();
+}
+
 static ColumnMapResult MapColumnToLocal(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
@@ -708,6 +745,14 @@ static ColumnMapResult MapColumnToLocal(
     result.column_map = Value(local_column.name);
     result.column_index = std::make_unique<ColumnIndex>(
       global_index.RemapRootIndex(local_idx.GetIndex()));
+    if (global_column.children.empty() && !global_index.IsPushdownExtract() &&
+        !MapFieldsToLocal(*result.column_index, global_column.type,
+                          local_column.type)) {
+      ColumnMapResult missing;
+      missing.default_value =
+        std::make_unique<BoundConstantExpression>(Value(global_column.type));
+      return missing;
+    }
     result.mapping = std::move(mapping);
     result.local_column = local_column;
     return result;

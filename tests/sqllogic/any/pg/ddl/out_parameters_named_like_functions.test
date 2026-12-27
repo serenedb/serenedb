@@ -1,0 +1,22 @@
+# An OUT parameter may be called like a function.
+
+statement ok
+CREATE FUNCTION opf_ends(a INT, OUT lower INT, OUT upper INT) LANGUAGE sql AS 'SELECT a, a + 1';
+
+query
+SELECT * FROM opf_ends(1);
+----
+lower	upper
+1	2
+
+query
+SELECT e.lower, e.upper FROM opf_ends(2) e;
+----
+lower	upper
+2	3
+
+query
+SELECT (opf_ends(3)).upper AS upper, opf_ends(3) AS whole;
+----
+upper	whole
+4	(3,4)

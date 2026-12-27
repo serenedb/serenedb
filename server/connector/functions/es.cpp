@@ -21,7 +21,10 @@
 #include "connector/functions/es.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 #include <simdutf.h>
 
@@ -336,7 +339,7 @@ class RunOnce {
 template<auto Run>
 RunOnce<Run> ListOnce(duckdb::ClientContext&,
                       duckdb::TableFunctionInitInput& input) {
-  return RunOnce<Run>{input.bind_data->Cast<EsIndexBindData>()};
+  return RunOnce<Run>{irs::utils::downCast<EsIndexBindData>(*input.bind_data)};
 }
 
 constexpr std::tuple kAcknowledged{Col{"acknowledged", std::identity{}}};
@@ -507,7 +510,7 @@ constexpr std::tuple kIndexColumns{
 
 duckdb::ListedRows<EsIndexRow> ListEsIndexes(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<EsIndexBindData>();
+  const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
   const auto lookup = catalog::RunLookup(context, data.scope.get());
   const auto place = lookup.Scope().place;
   const auto directory = pg::DirectoryView(context, place);
@@ -630,10 +633,24 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
 }
 
 template<typename T>
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
+}
+
+template<typename T>
 bool ParseText(std::string_view text, T& out) {
   return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
            text.data(), text.size(), text.data() + text.size(), '.', out)
-    .Ok();
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and
@@ -873,13 +890,13 @@ struct EsDocState final : duckdb::GlobalTableFunctionState {
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsDocState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   utils::JsonParser json;
   if (const auto ec =
@@ -1029,7 +1046,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsWriteBindData>();
+    const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     auto state = std::make_unique<EsBulkState>();
     state->body = {data.body.data(), data.body_size};
     state->limit = data.body.data() + data.body.size();
@@ -1109,7 +1126,7 @@ duckdb::OperatorPartitionData EsBulkPartitionData(
                     ERR_MSG("es_bulk: partition columns are not supported"));
   }
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<EsBulkLocalState>().chunk};
+    irs::utils::downCast<EsBulkLocalState>(*input.local_state).chunk};
 }
 
 [[noreturn]] void ThrowMalformedAction(size_t line, std::string_view detail) {
@@ -1300,9 +1317,9 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
 
 void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsBulkState>();
-  auto& local = input.local_state->Cast<EsBulkLocalState>();
-  const auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& state = irs::utils::downCast<EsBulkState>(*input.global_state);
+  auto& local = irs::utils::downCast<EsBulkLocalState>(*input.local_state);
+  const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   if (local.active && !state.failure.Before(local.chunk)) {
     local.pos = local.end;

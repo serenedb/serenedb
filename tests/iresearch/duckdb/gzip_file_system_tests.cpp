@@ -18,7 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#define ZLIB_CONST
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <zlib.h>
@@ -32,6 +31,7 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/gzip_file_system.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -69,7 +69,7 @@ class ShortReadFileSystem final : public FileSystem {
   };
 
   int64_t Read(FileHandle& handle, void* buffer, int64_t requested) override {
-    auto& offset = handle.Cast<Handle>().position;
+    auto& offset = irs::utils::downCast<Handle>(handle).position;
     if (offset >= _input.size()) {
       return 0;
     }
@@ -85,12 +85,12 @@ class ShortReadFileSystem final : public FileSystem {
 
   void Seek(FileHandle& handle, idx_t location) override {
     ASSERT_LE(location, _input.size());
-    handle.Cast<Handle>().position = location;
+    irs::utils::downCast<Handle>(handle).position = location;
   }
 
   void Reset(FileHandle& handle) override { Seek(handle, 0); }
   idx_t SeekPosition(FileHandle& handle) override {
-    return handle.Cast<Handle>().position;
+    return irs::utils::downCast<Handle>(handle).position;
   }
   int64_t GetFileSize(FileHandle&) override {
     return static_cast<int64_t>(_input.size());

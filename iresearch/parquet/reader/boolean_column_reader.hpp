@@ -14,6 +14,7 @@
 #include "iresearch/common/bitpacking.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -80,7 +81,7 @@ class BooleanColumnReader
 struct BooleanParquetValueConversion {
   template<bool CHECKED>
   static bool PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    auto& byte_pos = reader.Cast<BooleanColumnReader>().byte_pos;
+    auto& byte_pos = downCast<BooleanColumnReader>(reader).byte_pos;
     if (CHECKED && byte_pos == 0) {
       plain_data.available(1);
     }

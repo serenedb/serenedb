@@ -12,7 +12,9 @@
 #include <string.h>
 
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -26,14 +28,14 @@ struct ConcatWSBindData : public FunctionData {
     return std::make_unique<ConcatWSBindData>(is_list);
   }
   bool Equals(const FunctionData& other_p) const override {
-    return is_list == other_p.Cast<ConcatWSBindData>().is_list;
+    return is_list == downCast<ConcatWSBindData>(other_p).is_list;
   }
 };
 
 static void ConcatWSFunction(DataChunk& args, ExpressionState& state,
                              Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ConcatWSBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ConcatWSBindData>(*func_expr.BindInfo());
 
   auto count = args.size();
   auto sep_data = args.data[0].Values<string_t>();
@@ -153,13 +155,16 @@ static std::unique_ptr<FunctionData> BindConcatWSFunction(
   BindScalarFunctionInput& input) {
   auto& args = input.GetArguments();
   std::vector<bool> is_list(args.size() - 1, false);
+  const auto joins_elements = [](const LogicalType& type) {
+    return type.id() == LogicalTypeId::LIST && irs::pg::IsArrayDimension(type);
+  };
 
   for (idx_t i = 1; i < args.size(); i++) {
     auto& arg_type = args[i]->GetReturnType();
-    if (arg_type.id() == LogicalTypeId::LIST) {
+    if (joins_elements(arg_type)) {
       is_list[i - 1] = true;
       auto child_type = ListType::GetChildType(arg_type);
-      if (child_type.id() == LogicalTypeId::LIST) {
+      if (joins_elements(child_type)) {
         throw BinderException("concat_ws() does not support nested lists");
       }
       if (child_type.id() != LogicalTypeId::VARCHAR) {

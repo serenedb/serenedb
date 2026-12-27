@@ -92,6 +92,17 @@ first	aborted	kept	rolled_back	marker
 
 
 statement ok
+CALL postgres_execute('rstr_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1100001, 1102000) g; BEGIN BEGIN INSERT INTO rstr_big SELECT g, ''inner first'' FROM generate_series(1110001, 1112000) g; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''outer after inner'' FROM generate_series(1120001, 1122000) g; RAISE EXCEPTION ''abort both''; EXCEPTION WHEN raise_exception THEN NULL; END; BEGIN INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1130001, 1132000) g; EXCEPTION WHEN raise_exception THEN NULL; END; BEGIN INSERT INTO rstr_big SELECT g, ''outer first'' FROM generate_series(1140001, 1142000) g; BEGIN INSERT INTO rstr_big SELECT g, ''inner after outer'' FROM generate_series(1150001, 1152000) g; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''outer first'' FROM generate_series(1160001, 1162000) g; RAISE EXCEPTION ''abort both''; EXCEPTION WHEN raise_exception THEN NULL; END; INSERT INTO rstr_big SELECT g, ''around'' FROM generate_series(1170001, 1172000) g; END $$');
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) FILTER (WHERE v = 'around') AS around, count(*) FILTER (WHERE id BETWEEN 1100001 AND 1172000) AS streamed FROM rstr_big;
+----
+around	streamed
+6000	6000
+
+
+statement ok
 CALL postgres_execute('rstr_${__DATABASE__}', 'INSERT INTO rstr_big SELECT g, ''eager'' FROM generate_series(1000001, 1020000) g');
 
 

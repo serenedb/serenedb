@@ -1023,6 +1023,7 @@ class TsDictFacetPushdown {
   bool ResolveKeys();
   bool AggregatesOk() const;
   bool WhereOk();
+  bool OverProjection(const duckdb::Expression& conjunct) const;
   bool ReadsTermsFaster() const;
   bool AnswersConditionsAbove() const;
   void EmitScanColumns();
@@ -1999,6 +2000,16 @@ bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
   return IsAcceptorTreeOn(filter, field) && filter.CompileTermPredicate();
 }
 
+bool TsDictFacetPushdown::OverProjection(
+  const duckdb::Expression& conjunct) const {
+  bool found = false;
+  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
+      found |= _plan_index.Projection(ref.Binding().table_index) != nullptr;
+    });
+  return found;
+}
+
 // Dry-runs every WHERE conjunct: it must reference the scan, claim into
 // the index, and (in multi-key mode) route to exactly one non-nullable
 // enumerated field as a seekable acceptor. A single-key conjunct on the
@@ -2019,7 +2030,8 @@ bool TsDictFacetPushdown::WhereOk() {
       auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
       size_t computed_column_filters = 0;
       for (const auto& condition : _where->expressions) {
-        if (condition->HasParameter() || condition->IsVolatile()) {
+        if (condition->HasParameter() || condition->IsVolatile() ||
+            OverProjection(*condition)) {
           return false;
         }
         auto expr = condition->Copy();

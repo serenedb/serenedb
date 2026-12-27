@@ -26,10 +26,13 @@
 #include <array>
 #include <cstring>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/index/segment_reader.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -378,7 +381,10 @@ void RangeWriter::Release(size_t level) {
   range.holding = false;
   auto& posting = range.held;
   if (posting.join) {
-    absl::c_sort(posting.docs);
+    ordering::RadixSortInPlace(std::span{posting.docs},
+                               ordering::OneWord{[](doc_id_t doc) {
+                                 return static_cast<uint32_t>(doc);
+                               }});
     posting.docs.erase(std::ranges::unique(posting.docs).begin(),
                        posting.docs.end());
     PostingRecord record;

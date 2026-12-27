@@ -1,4 +1,4 @@
-# description: Test DISTINCT with LIMIT early termination using PhysicalLimitedDistinct
+# description: Test DISTINCT with LIMIT
 
 skipif postgres
 statement ok

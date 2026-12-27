@@ -87,5 +87,45 @@ TEST(TextTreeRendererTest, CheapOperatorsInARowShareOneBox) {
 )");
 }
 
+std::string RenderJoinOf(duckdb::idx_t child_rows) {
+  const auto plan = MakeOperator("HASH_JOIN", 0, 1000);
+  for (const auto* name : {"ONE", "TWO", "THREE"}) {
+    plan->AddChild(MakeOperator(name, 0, child_rows));
+  }
+  duckdb::StringTreeRenderer out;
+  duckdb::TextTreeRenderer{}.Render(*plan, out);
+  return out.str();
+}
+
+TEST(TextTreeRendererTest, BranchesOfAJoinAreDrawnByTheRowsTheyCarry) {
+  EXPECT_EQ(RenderJoinOf(100),
+            R"(╭─ HASH_JOIN ──────╮
+│ 1,000 rows   0µs │
+╰─────────┬────────╯
+          ├────────────────────┬───────────────────╮
+╭─ ONE ───┴────────╮  ╭─ TWO ──┴───────╮  ╭─ THREE ┴───────╮
+│ 100 rows     0µs │  │ 100 rows   0µs │  │ 100 rows   0µs │
+╰──────────────────╯  ╰────────────────╯  ╰────────────────╯
+)");
+  EXPECT_EQ(RenderJoinOf(400),
+            R"(╭─ HASH_JOIN ──────╮
+│ 1,000 rows   0µs │
+╰─────────┬────────╯
+          ┟────────────────────┰───────────────────┒
+╭─ ONE ───┸────────╮  ╭─ TWO ──┸───────╮  ╭─ THREE ┸───────╮
+│ 400 rows     0µs │  │ 400 rows   0µs │  │ 400 rows   0µs │
+╰──────────────────╯  ╰────────────────╯  ╰────────────────╯
+)");
+  EXPECT_EQ(RenderJoinOf(900),
+            R"(╭─ HASH_JOIN ──────╮
+│ 1,000 rows   0µs │
+╰─────────┰┰───────╯
+          ┃┠───────────────────┒┎──────────────────┰┒
+╭─ ONE ───┚┖───────╮  ╭─ TWO ──┚┖──────╮  ╭─ THREE ┚┖──────╮
+│ 900 rows     0µs │  │ 900 rows   0µs │  │ 900 rows   0µs │
+╰──────────────────╯  ╰────────────────╯  ╰────────────────╯
+)");
+}
+
 }  // namespace
 }  // namespace sdb

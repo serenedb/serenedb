@@ -107,6 +107,23 @@ SELECT count(*) FROM coded WHERE c IN ('code 00005', 'code 00010')
 ----
 0
 
+# list_contains of constants filters as IN does, and intervals of the same length are equal
+
+statement ok
+CREATE OR REPLACE TABLE intervals AS
+SELECT i AS id, CASE WHEN i % 5 <> 0 THEN to_days(i % 100) END AS iv
+FROM range(5000) t(i)
+
+query
+SELECT count(*), min(id), max(id) FROM intervals WHERE list_contains([INTERVAL '3 days', INTERVAL '96 hours'], iv)
+----
+100	3	4904
+
+query
+SELECT count(*) FROM intervals WHERE list_contains([INTERVAL '5 days', INTERVAL '101 days'], iv)
+----
+0
+
 # a collated column compares under its collation
 
 statement ok

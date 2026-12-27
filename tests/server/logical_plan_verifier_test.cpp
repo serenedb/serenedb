@@ -20,6 +20,9 @@
 
 #include <gtest/gtest.h>
 
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/execution/column_binding_resolver.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/logical_plan_verifier.hpp>
 #include <iresearch/planner/operator/logical_dummy_scan.hpp>
@@ -31,16 +34,23 @@
 namespace sdb {
 namespace {
 
-std::vector<duckdb::LogicalPlanVerificationIssue> IssuesOfReading(
+std::unique_ptr<duckdb::LogicalProjection> ProjectionOf(
   duckdb::LogicalType type, duckdb::ColumnBinding column) {
   std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{"total"}, std::move(type), column));
-  duckdb::LogicalProjection projection{duckdb::TableIndex{1},
-                                       std::move(expressions)};
-  projection.children.push_back(
+  auto projection = std::make_unique<duckdb::LogicalProjection>(
+    duckdb::TableIndex{1}, std::move(expressions));
+  projection->children.push_back(
     std::make_unique<duckdb::LogicalDummyScan>(duckdb::TableIndex{0}));
-  return duckdb::LogicalPlanVerifier::VerifyAlways(projection).GetIssues();
+  return projection;
+}
+
+std::vector<duckdb::LogicalPlanVerificationIssue> IssuesOfReading(
+  duckdb::LogicalType type, duckdb::ColumnBinding column) {
+  return duckdb::LogicalPlanVerifier::VerifyAlways(
+           *ProjectionOf(std::move(type), column))
+    .GetIssues();
 }
 
 TEST(LogicalPlanVerifierTest, ReportsAColumnTheInputDoesNotHave) {
@@ -67,6 +77,20 @@ TEST(LogicalPlanVerifierTest, ReportsAColumnReadAsAnotherType) {
   EXPECT_EQ(issues[0].message,
             "Failed to bind column reference \"total\" [table=0, column=0]: "
             "inequal types (VARCHAR != INTEGER)");
+}
+
+TEST(LogicalPlanVerifierTest, ResolvingAColumnTheInputDoesNotHaveNamesItsOwn) {
+  const auto projection =
+    ProjectionOf(duckdb::LogicalType::INTEGER,
+                 {duckdb::TableIndex{7}, duckdb::ProjectionIndex{2}});
+  try {
+    duckdb::ColumnBindingResolver{}.VisitOperator(*projection);
+    FAIL() << "a column no input has was resolved";
+  } catch (const duckdb::InternalException& e) {
+    EXPECT_EQ(
+      duckdb::ErrorData{e}.RawMessage(),
+      R"(Failed to bind column reference "total" [7.2] (bindings: {#[0.0]}))");
+  }
 }
 
 }  // namespace

@@ -441,6 +441,9 @@ void Executor::CancelTasks() {
     events.clear();
   }
   for (auto& pipeline : finished) {
+    pipeline->ClearSource();
+  }
+  for (auto& pipeline : finished) {
     pipeline->ClearStates();
   }
   if (wake) {
@@ -757,7 +760,6 @@ QueryResultState Executor::FinishExecution() {
         ErrorData(ExceptionType::INVALID_INPUT, progress_error));
     }
   }
-  pipelines.clear();
   NextExecutor();
   if (HasError()) {  // LCOV_EXCL_START
     // an exception has occurred executing one of the pipelines

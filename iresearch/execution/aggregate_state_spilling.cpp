@@ -51,6 +51,15 @@ static bool FieldHasArenaReferences(const LogicalType& type,
   }
 }
 
+bool AggregateStateSpilling::MayUseArena(const BoundAggregateFunction& function,
+                                         FunctionData* bind_data) {
+  if (!function.HasGetStateTypeCallback()) {
+    return true;
+  }
+  const auto state = function.GetStateType(bind_data);
+  return FieldHasArenaReferences(state.type, state.field);
+}
+
 std::unique_ptr<AggregateStateSpillPlan>
 AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout& layout) {
   auto& aggregates = layout.GetAggregates();

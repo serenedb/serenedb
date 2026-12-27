@@ -38,6 +38,7 @@ struct interval_t {  // NOLINT
   // Normalize to interval bounds.
   inline static void Borrow(const int64_t msf, int64_t& lsf, int32_t& f,
                             const int64_t scale);
+  inline bool IsNormalized() const;
   inline interval_t Normalize() const;
 
   inline bool operator==(const interval_t& right) const {
@@ -92,6 +93,20 @@ struct interval_t {  // NOLINT
   void Serialize(Serializer& serializer) const;
   static interval_t Deserialize(Deserializer& source);
 };
+
+template<>
+constexpr interval_t NumericLimits<interval_t>::Minimum() {
+  return {std::numeric_limits<int32_t>::min(),
+          std::numeric_limits<int32_t>::min(),
+          std::numeric_limits<int64_t>::min()};
+}
+
+template<>
+constexpr interval_t NumericLimits<interval_t>::Maximum() {
+  return {std::numeric_limits<int32_t>::max(),
+          std::numeric_limits<int32_t>::max(),
+          std::numeric_limits<int64_t>::max()};
+}
 
 //! The Interval class is a static class that holds helper functions for the
 //! Interval type.
@@ -308,7 +323,15 @@ void interval_t::Borrow(const int64_t msf, int64_t& lsf, int32_t& f,
   }
 }
 
+bool interval_t::IsNormalized() const {
+  return static_cast<uint64_t>(micros) < Interval::MICROS_PER_DAY &&
+         static_cast<uint32_t>(days) < Interval::DAYS_PER_MONTH;
+}
+
 interval_t interval_t::Normalize() const {
+  if (IsNormalized()) {
+    return *this;
+  }
   interval_t result;
 
   int64_t mm;

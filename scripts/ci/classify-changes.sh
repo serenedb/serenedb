@@ -8,7 +8,7 @@ git fetch --no-tags origin "${BASE_REF#origin/}" 2>/dev/null || true
 changed="$(git diff --name-only "${BASE_REF}...HEAD")"
 
 DUCKDB_DIRS="arrow autocomplete avro catalog common core_functions duckdb.hpp execution formats function icu json logging main markdown optimizer original parallel parquet parser planner shell storage tpcds tpch transaction"
-BUNDLED_DIRS="concurrentqueue dbgen dsdgen linenoise parquet pdqsort ska_sort tdigest vergesort"
+BUNDLED_DIRS="concurrentqueue dbgen dsdgen linenoise parquet tdigest"
 ENGINE_DIRS="abseil-cpp ada brotli fast_float fmt jemalloc jemalloc-cmake llvm-project lz4 postgres-cmake re2 simdjson simdutf snappy zlib-ng zstd $BUNDLED_DIRS"
 
 iresearch=false other_tp=false re2=false croaring=false pg=false duck="" sqlsmith=false everything=false

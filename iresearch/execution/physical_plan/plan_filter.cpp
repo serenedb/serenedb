@@ -14,7 +14,6 @@
 #include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -53,7 +52,7 @@ void TrySetMinimum(PhysicalOperator& plan,
                                  : left;
     const auto source = PhysicalHashAggregate::AggregateColumn(
       plan, downCast<BoundReferenceExpression>(column).Index());
-    if (!source.column.IsValid() || source.decompressed ||
+    if (!source.column.IsValid() || source.recoded ||
         source.column.GetIndex() < data.groups.size() ||
         source.column.GetIndex() >=
           data.groups.size() + data.aggregates.size()) {

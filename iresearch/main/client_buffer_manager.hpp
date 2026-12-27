@@ -31,6 +31,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_file_manager.hpp"
 
 namespace duckdb {
 
@@ -81,9 +82,10 @@ class ClientBufferManager final : public BufferManager {
     return block;
   }
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
-    idx_t block_size, DestroyBufferUpon destroy_upon,
+    MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_upon,
     const BlockCopyName& copy_name) final {
-    return _shared.RegisterUnloadedMemory(block_size, destroy_upon, copy_name);
+    return _shared.RegisterUnloadedMemory(tag, block_size, destroy_upon,
+                                          copy_name);
   }
 
   BufferHandle Pin(std::shared_ptr<BlockHandle>& block) final {
@@ -154,6 +156,11 @@ class ClientBufferManager final : public BufferManager {
   bool HasTemporaryDirectory() const final {
     return _shared.HasTemporaryDirectory();
   }
+  std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(
+    MemoryTag tag) final {
+    return _shared.CreateTemporaryRunFile(tag);
+  }
+  idx_t RoomOnDisk() final { return _shared.RoomOnDisk(); }
   void WriteTemporaryBuffer(QueryContext context, MemoryTag tag,
                             block_id_t block, FileBuffer& buffer,
                             optional_idx used_size) final {

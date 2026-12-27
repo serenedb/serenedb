@@ -22,8 +22,11 @@
 
 #include "collectors.hpp"
 
+#include <span>
+
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_reader.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -71,9 +74,13 @@ void SlotsCollector::Finish(StatsArena& stats) {
 
 template<typename Visitor>
 void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
+  struct OrderedTerm {
+    uint64_t head;
+    const Terms::value_type* entry;
+  };
   const auto threads = _counters.Threads();
   Terms merged;
-  std::vector<std::pair<uint64_t, const Terms::value_type*>> ordered;
+  std::vector<OrderedTerm> ordered;
   for (size_t i = 0; i != _expanded_size; ++i) {
     const Terms* terms = &Expanded(0, i);
     if (threads > 1) {
@@ -90,14 +97,13 @@ void ExpandedSlotsCollector::WalkExpanded(Visitor&& visitor) const {
     for (const auto& entry : *terms) {
       ordered.emplace_back(HeadAt(entry.first, 0), &entry);
     }
-    absl::c_sort(ordered, [](const auto& lhs, const auto& rhs) {
-      if (lhs.first != rhs.first) {
-        return lhs.first < rhs.first;
-      }
-      return lhs.second->first < rhs.second->first;
-    });
-    for (const auto& [key, entry] : ordered) {
-      visitor(entry->first, entry->second);
+    ordering::UnstableSort(
+      std::span{ordered}, [](const OrderedTerm& lhs, const OrderedTerm& rhs) {
+        return lhs.head != rhs.head ? lhs.head < rhs.head
+                                    : lhs.entry->first < rhs.entry->first;
+      });
+    for (const auto& term : ordered) {
+      visitor(term.entry->first, term.entry->second);
     }
   }
 }

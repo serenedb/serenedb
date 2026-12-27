@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
+
 #include "iresearch/common/enums/window_aggregation_mode.hpp"
 #include "iresearch/function/window/window_aggregate_function.hpp"
 #include "iresearch/function/window/window_collection.hpp"
@@ -89,7 +91,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
                 const DataChunk& bounds, Vector& result, idx_t count,
                 idx_t row_idx);
 
-  std::unique_ptr<LocalSinkState> arg_order;
+  std::optional<WindowIndexSort::Local> arg_order;
 
  protected:
   void OrderRows(const WindowNaiveGlobalState& gsink);
@@ -131,14 +133,15 @@ WindowNaiveLocalState::WindowNaiveLocalState(
   ExecutionContext& context, const WindowNaiveAggregator& aggregator,
   const WindowNaiveGlobalState& gstate)
   : WindowAggregatorLocalState(context),
-    arg_order(gstate.arg_order ? gstate.arg_order->GetLocalState(context)
-                               : nullptr),
     aggregator(aggregator),
     state(aggregator.state_size * STANDARD_VECTOR_SIZE),
     statef(LogicalType::POINTER),
     statep((LogicalType::POINTER)),
     flush_count(0),
     hashes(LogicalType::HASH) {
+  if (gstate.arg_order) {
+    arg_order.emplace(context, *gstate.arg_order);
+  }
   InitSubFrames(frames, aggregator.exclude_mode);
 
   update_sel.Initialize();
@@ -305,44 +308,45 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
     }
   };
 
-  AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-  WindowAggregator::EvaluateSubFrames(
-    bounds, aggregator.exclude_mode, count, row_idx, frames, [&](idx_t rid) {
-      data_ptr_t agg_state = fdata[rid];
-      aggr.function.GetStateInitCallback()(state_input, &agg_state, 1);
+  const auto update_frame = [&](idx_t rid) {
+    data_ptr_t agg_state = fdata[rid];
 
-      // Reset the DISTINCT hash table
-      row_set.clear();
+    // Reset the DISTINCT hash table
+    row_set.clear();
 
-      if (gsink.arg_order) {
-        OrderRows(gsink);
-        for (const auto& row : ordered_rows) {
-          update(agg_state, row.second);
-        }
-        return;
+    if (gsink.arg_order) {
+      OrderRows(gsink);
+      for (const auto& row : ordered_rows) {
+        update(agg_state, row.second);
       }
+      return;
+    }
 
-      // Just update the aggregate with the unfiltered input rows
-      for (const auto& frame : frames) {
-        for (auto f = frame.start; f < frame.end; ++f) {
-          if (filter_mask.RowIsValid(f)) {
-            update(agg_state, f);
-          }
+    // Just update the aggregate with the unfiltered input rows
+    for (const auto& frame : frames) {
+      for (auto f = frame.start; f < frame.end; ++f) {
+        if (filter_mask.RowIsValid(f)) {
+          update(agg_state, f);
         }
       }
-    });
+    }
+  };
 
-  // Flush the final states
-  FlushStates(gsink);
+  {
+    const AggregateStates states(aggr.function, aggr.GetFunctionData(), statef,
+                                 count, allocator);
+    WindowAggregator::EvaluateSubFrames(bounds, aggregator.exclude_mode, count,
+                                        row_idx, frames, update_frame);
 
-  // Finalise the result aggregates and write to the result
-  AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-  aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result,
-                                           count, 0);
+    // Flush the final states
+    FlushStates(gsink);
 
-  // Destruct the result aggregates
+    // Finalise the result aggregates and write to the result
+    AggregateFinalizeInputData aggr_input_data(aggr, allocator);
+    aggr.function.GetStateFinalizeCallback()(statef, aggr_input_data, result,
+                                             count, 0);
+  }
   if (aggr.function.HasStateDestructorCallback()) {
-    aggr.function.GetStateDestructorCallback()(statef, aggr_input_data, count);
     allocator.Destroy();
   }
 }
@@ -368,9 +372,8 @@ void WindowNaiveAggregator::Sink(ExecutionContext& context,
 
   auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
   if (arg_order) {
-    auto& order_state = downCast<WindowMergeSortTreeLocalState>(*arg_order);
-    order_state.Sink(context, sink_chunk, input_idx, nullptr, 0,
-                     sink.interrupt_state);
+    arg_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                    sink.interrupt_state);
   }
 }
 
@@ -380,10 +383,10 @@ void WindowNaiveAggregator::Finalize(ExecutionContext& context,
                                      OperatorSinkInput& sink) {
   WindowAggregator::Finalize(context, collection, stats, sink);
 
-  auto& arg_order = downCast<WindowNaiveLocalState>(sink.local_state).arg_order;
+  auto& arg_order =
+    downCast<WindowNaiveGlobalState>(sink.global_state).arg_order;
   if (arg_order) {
-    downCast<WindowMergeSortTreeLocalState>(*arg_order)
-      .Finalize(context, sink.interrupt_state);
+    arg_order->Finalize(context, sink.interrupt_state);
   }
 }
 

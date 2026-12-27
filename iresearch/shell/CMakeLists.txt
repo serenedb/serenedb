@@ -1,3 +1,4 @@
+add_compile_definitions(HAVE_LINENOISE=1)
 add_subdirectory(
     ${CMAKE_SOURCE_DIR}/third_party/linenoise
     ${CMAKE_CURRENT_BINARY_DIR}/linenoise
@@ -28,7 +29,7 @@ add_library(
 )
 target_compile_definitions(
     duckdb_shell
-    PRIVATE HAVE_LINENOISE=1 SERENEDB_SHELL_VERSION="${SERENEDB_VERSION}"
+    PRIVATE SERENEDB_SHELL_VERSION="${SERENEDB_VERSION}"
 )
 target_include_directories(
     duckdb_shell

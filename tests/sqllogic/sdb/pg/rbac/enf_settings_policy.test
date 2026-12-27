@@ -38,18 +38,18 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 connection c_ved user=esp_vedernikoff password=esp_pw
 skipif pg-wire-extended
 statement error
-SELECT set_config('max_memory', '1GB', false);
+SELECT set_config('memory_limit', '1GB', false);
 ----
-db error: ERROR: permission denied to set parameter "max_memory"
+db error: ERROR: permission denied to set parameter "memory_limit"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
 connection c_ved user=esp_vedernikoff password=esp_pw
 skipif pg-wire-extended
 statement error
-SELECT set_config('max_memory', NULL, false);
+SELECT set_config('memory_limit', NULL, false);
 ----
-db error: ERROR: permission denied to set parameter "max_memory"
+db error: ERROR: permission denied to set parameter "memory_limit"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 

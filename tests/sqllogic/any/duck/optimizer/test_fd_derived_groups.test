@@ -51,9 +51,7 @@ SELECT signbit(s.b), count(*) FROM (VALUES ({'a': 1::INTEGER, 'b': 0e0::DOUBLE})
 f	1
 t	1
 
-# INTERVAL: '1 day' == '24 hour' but datepart('day', ...) distinguishes them. The binder
-# currently wraps INTERVAL groups in normalized_interval(...) so a bare colref shouldn't
-# reach the optimizer, but BaseTypeAllowsCollapse rejects INTERVAL defensively.
+# INTERVAL: '1 day' == '24 hour' but datepart('day', ...) distinguishes them.
 statement ok
 CREATE TABLE iv(i INTERVAL);
 

@@ -139,8 +139,10 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
                                     ClientContext& client)
     : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
     if (op.distinct_data) {
-      distinct_state =
-        std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
+      const AggregateInput input{op.InputCardinality(),
+                                 op.distinct_data->TableCount()};
+      distinct_state = std::make_unique<DistinctAggregateState>(
+        *op.distinct_data, client, input);
     }
   }
 
@@ -407,14 +409,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 // Sink
 //===--------------------------------------------------------------------===//
 bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-  for (auto& expr : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*expr);
-    if (aggr.Function().GetOrderDependent() ==
-        AggregateOrderDependent::ORDER_DEPENDENT) {
-      return true;
-    }
-  }
-  return false;
+  return AggregateObject::AnyDependsOnOrder(aggregates);
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(

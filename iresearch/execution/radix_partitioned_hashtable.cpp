@@ -1405,6 +1405,15 @@ void RadixPartitionedHashTable::TakeTable(
   }
 }
 
+static std::unique_ptr<PartitionedTupleData> MakePartitions(
+  ClientContext& context, const RadixHTGlobalSinkState& gstate,
+  const idx_t radix_bits) {
+  return std::make_unique<PartitionedTupleData>(
+    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
+    MemoryTag::HASH_TABLE, radix_bits,
+    gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
+}
+
 // Grow abandoned_data (frozen at the radix bits of when we first went external)
 // up to the current radix bits, so it never has fewer partitions than the data
 // merged into it - Repartition/Combine only handle new >= old.
@@ -1417,10 +1426,7 @@ void GrowAbandonedDataToRadixBits(ClientContext& context,
         RadixPartitioning::NumberOfPartitions(radix_bits)) {
     return;
   }
-  auto new_abandoned_data = std::make_unique<PartitionedTupleData>(
-    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-    MemoryTag::HASH_TABLE, radix_bits,
-    gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
+  auto new_abandoned_data = MakePartitions(context, gstate, radix_bits);
   absl::Cleanup destroy = [&] {
     GroupedAggregateHashTable::DestroyStates(*new_abandoned_data);
   };
@@ -1436,10 +1442,7 @@ static PartitionedTupleData& AbandonedData(ClientContext& context,
   if (lstate.abandoned_data) {
     GrowAbandonedDataToRadixBits(context, gstate, lstate, radix_bits);
   } else {
-    lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
-      BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-      MemoryTag::HASH_TABLE, radix_bits,
-      gstate.radix_ht.GetLayout().ColumnCount() - 1, context);
+    lstate.abandoned_data = MakePartitions(context, gstate, radix_bits);
   }
   return *lstate.abandoned_data;
 }
@@ -1525,7 +1528,6 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
   const auto partition_count = lstate.abandoned_data->PartitionCount();
   const auto radix_bits =
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
-  const auto hash_col_idx = gstate.radix_ht.GetLayout().ColumnCount() - 1;
   if (!lstate.abandoned_exported_data.empty() &&
       lstate.abandoned_exported_data.size() < partition_count) {
     // The abandoned data has grown to more radix bits since we last exported,
@@ -1579,9 +1581,7 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
   }
   // The source rows were destroyed as they were exported, start over with an
   // empty collection
-  lstate.abandoned_data = std::make_unique<PartitionedTupleData>(
-    BufferManager::GetBufferManager(context), gstate.radix_ht.GetLayoutPtr(),
-    MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
+  lstate.abandoned_data = MakePartitions(context, gstate, radix_bits);
 }
 
 // Whether the aggregate arena alone approaches the thread memory limit
@@ -1636,6 +1636,24 @@ static void FoldGenerations(ClientContext& context,
   }
   lstate.generations.clear();
   lstate.generation_count = 0;
+}
+
+static std::unique_ptr<PartitionedTupleData> AcquireRowsInOrder(
+  ClientContext& context, RadixHTGlobalSinkState& gstate,
+  RadixHTLocalSinkState& lstate,
+  std::unique_ptr<PartitionedTupleData> replacement = nullptr) {
+  auto newest = lstate.ht->AcquirePartitionedData(std::move(replacement));
+  if (lstate.generations.empty()) {
+    return newest;
+  }
+  absl::Cleanup destroy = [&] {
+    GroupedAggregateHashTable::DestroyStates(*newest);
+  };
+  auto rows = MakePartitions(context, gstate, lstate.ht->GetRadixBits());
+  FoldGenerations(context, lstate, *rows);
+  rows->Combine(*newest);
+  std::move(destroy).Cancel();
+  return rows;
 }
 
 static idx_t GenerationBytes(const RadixHTLocalSinkState& lstate) {
@@ -1737,8 +1755,8 @@ static void KeepWithinLimit(ClientContext& context,
       auto& abandoned_data =
         AbandonedData(context, gstate, lstate, external_radix_bits);
       ht.SetRadixBits(external_radix_bits);
-      AbandonHTData(context, ht, abandoned_data);
       FoldGenerations(context, lstate, abandoned_data);
+      AbandonHTData(context, ht, abandoned_data);
     }
   }
 }
@@ -2052,8 +2070,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;
-  auto lstate_data =
-    ht.AcquirePartitionedData(gstate.TakeSpareData(ht.GetRadixBits()));
+  auto lstate_data = AcquireRowsInOrder(
+    context.client, gstate, lstate, gstate.TakeSpareData(ht.GetRadixBits()));
   absl::Cleanup destroy = [&] {
     if (lstate_data) {
       GroupedAggregateHashTable::DestroyStates(*lstate_data);
@@ -2073,10 +2091,8 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     D_ASSERT(
       lstate.abandoned_data->PartitionCount() ==
       RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()));
-    FoldGenerations(context.client, lstate, *lstate.abandoned_data);
     lstate.abandoned_data->Combine(*lstate_data);
   } else {
-    FoldGenerations(context.client, lstate, *lstate_data);
     lstate.abandoned_data = std::move(lstate_data);
   }
   std::move(destroy).Cancel();

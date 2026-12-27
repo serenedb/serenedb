@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <cstring>
+
 #include "iresearch/common/swar.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
@@ -80,27 +82,20 @@ struct SortKeyVarcharOperator {
                       TYPE& result_value) {
     // iterate until we encounter the string delimiter to figure out the string
     // length
-    data_t string_delimiter = SortKeyWord::STRING_DELIMITER;
-    if (FLIP_BYTES) {
-      string_delimiter = static_cast<data_t>(~string_delimiter);
-    }
-    idx_t pos;
-    for (pos = 0; pos < input_size && input[pos] != string_delimiter; pos++) {
-    }
-    D_ASSERT(pos < input_size);
-    idx_t str_len = pos;
+    const auto* end = static_cast<const_data_ptr_t>(std::memchr(
+      input, SortKeyWord::FlipByte<FLIP_BYTES>(SortKeyWord::STRING_DELIMITER),
+      input_size));
+    D_ASSERT(end);
+    const idx_t str_len = end - input;
     // now allocate the string data and fill it with the decoded data
     result_value = StringVector::EmptyString(result, str_len);
     auto str_data = data_ptr_cast(result_value.GetDataWriteable());
-    for (pos = 0; pos < str_len; pos++) {
-      if (FLIP_BYTES) {
-        str_data[pos] = static_cast<data_t>((~input[pos]) - 1);
-      } else {
-        str_data[pos] = static_cast<data_t>(input[pos] - 1);
-      }
+    for (idx_t pos = 0; pos < str_len; pos++) {
+      str_data[pos] =
+        static_cast<data_t>(SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]) - 1);
     }
     result_value.Finalize();
-    return pos + 1;
+    return str_len + 1;
   }
 };
 
@@ -219,17 +214,17 @@ struct SortKeyBlobOperator {
       string_delimiter = static_cast<data_t>(~string_delimiter);
       escape_character = static_cast<data_t>(~escape_character);
     }
+    D_ASSERT(input_size > 0);
     idx_t blob_len = 0;
     idx_t pos;
-    for (pos = 0; pos < input_size && input[pos] != string_delimiter; pos++) {
+    for (pos = 0; input[pos] != string_delimiter; pos++) {
       blob_len++;
       if (input[pos] == escape_character) {
         // escape character - skip the next byte
         pos++;
-        D_ASSERT(pos < input_size);
       }
+      D_ASSERT(pos + 1 < input_size);
     }
-    D_ASSERT(pos < input_size);
     // now allocate the blob data and fill it with the decoded data
     result_value = StringVector::EmptyString(result, blob_len);
     auto str_data = data_ptr_cast(result_value.GetDataWriteable());

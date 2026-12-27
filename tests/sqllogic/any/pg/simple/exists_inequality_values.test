@@ -267,3 +267,64 @@ DROP TABLE eiv_text_outer;
 
 statement ok
 DROP TABLE eiv_text_inner;
+
+
+# Many outer rows repeat few pairs of values, one of them with a NULL, and every key has one inner value.
+
+statement ok
+CREATE TABLE eiv_pairs_outer(k INT, w INT);
+
+
+statement ok
+INSERT INTO eiv_pairs_outer SELECT i % 20, CASE WHEN i > 1 THEN i % 20 * 10 END FROM generate_series(1, 3000) g(i);
+
+
+statement ok
+CREATE TABLE eiv_pairs_inner(k INT, v INT);
+
+
+statement ok
+INSERT INTO eiv_pairs_inner SELECT i % 20, i % 20 * 10 FROM generate_series(1, 20000) g(i);
+
+
+query
+SELECT count(*) FROM eiv_pairs_outer o WHERE EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND i.v <> o.w);
+----
+count
+0
+
+
+query
+SELECT count(*), count(w) FROM eiv_pairs_outer o WHERE NOT EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND i.v <> o.w);
+----
+count	count
+3000	2999
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k + 1 = o.k AND i.v <> o.w);
+----
+count	sum
+2849	284990
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.v <> o.w);
+----
+count	sum
+2999	284990
+
+
+query
+SELECT count(*), count(w) FROM eiv_pairs_outer o WHERE NOT EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.v <> o.w AND i.k <> o.k);
+----
+count	count
+1	0
+
+
+statement ok
+DROP TABLE eiv_pairs_outer;
+
+
+statement ok
+DROP TABLE eiv_pairs_inner;

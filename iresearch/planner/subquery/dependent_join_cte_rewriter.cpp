@@ -1951,8 +1951,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
        join_type != JoinType::SEMI && join_type != JoinType::SINGLE)) {
     return false;
   }
-  if ((join_type == JoinType::SINGLE || join_type == JoinType::MARK) &&
-      absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
+  if (absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
         return condition.IsEquality();
       })) {
     return false;
@@ -2019,23 +2018,17 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
                         : FlipComparisonExpression(entry->GetComparisonType());
     const bool is_equality = entry->IsEquality();
     if (!is_equality) {
-      if (comparison != ExpressionType::COMPARE_NOTEQUAL &&
-          comparison != ExpressionType::COMPARE_DISTINCT_FROM) {
+      if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
+          (comparison != ExpressionType::COMPARE_NOTEQUAL ||
+           !nullability.IsNotNull(*correlated_join.children[0],
+                                  correlated_condition.GetLHS()))) {
         return false;
       }
       unequal_keys.push_back(traced_bindings[condition_idx]);
     }
-    if (join_type == JoinType::MARK &&
-        comparison != ExpressionType::COMPARE_NOT_DISTINCT_FROM &&
-        comparison != ExpressionType::COMPARE_DISTINCT_FROM) {
-      if (is_equality) {
-        comparison = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-      } else if (nullability.IsNotNull(*correlated_join.children[0],
-                                       correlated_condition.GetLHS())) {
-        comparison = ExpressionType::COMPARE_DISTINCT_FROM;
-      } else {
-        return false;
-      }
+    if (join_type == JoinType::MARK) {
+      comparison = is_equality ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
+                               : ExpressionType::COMPARE_DISTINCT_FROM;
     }
     rewritten_conditions.emplace_back(
       correlated_condition.LeftReference()->Copy(),

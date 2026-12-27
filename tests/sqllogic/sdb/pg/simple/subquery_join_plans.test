@@ -1116,3 +1116,81 @@ SELECT count(*) FROM sjp_guess_outer o WHERE NOT EXISTS (SELECT 1 FROM sjp_guess
 ----
 count
 1000
+
+
+# With <> the rows are joined as they are only if the outer value is never NULL. Otherwise the distinct outer rows are looked up, and
+# always when nothing else is compared.
+
+statement ok
+CREATE TABLE sj_never_null AS SELECT i % 20 AS k, i % 20 * 10 AS w FROM range(3000) r(i);
+
+
+statement ok
+CREATE TABLE sj_one_null AS SELECT i % 20 AS k, CASE WHEN i > 0 THEN i % 20 * 10 END AS w FROM range(3000) r(i);
+
+
+statement ok
+CREATE TABLE sj_same_value AS SELECT i % 20 AS k, i % 20 * 10 AS v FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_never_null o WHERE EXISTS (SELECT 1 FROM sj_same_value i WHERE i.k = o.k AND i.v <> o.w);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=600) Join Type: RIGHT_SEMI; Conditions: k = k, w != w
+    IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v, k
+    IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: k, w
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_one_null o WHERE EXISTS (SELECT 1 FROM sj_same_value i WHERE i.k = o.k AND i.v <> o.w);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=3000) Table: sj_one_null; Projections: k, w
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=3000) CTE Index: 18
+        PROJECTION (est=904549) Projections: w, k
+          HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, v != w
+            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k, v
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
+              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=3000) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_one_null o WHERE NOT EXISTS (SELECT 1 FROM sj_same_value i WHERE i.k = o.k AND i.v <> o.w);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=3000) Table: sj_one_null; Projections: k, w
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: ANTI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
+        CTE_SCAN (est=3000) CTE Index: 18
+        PROJECTION (est=904549) Projections: w, k
+          HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, v != w
+            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k, v
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
+              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=3000) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_never_null o WHERE EXISTS (SELECT 1 FROM sj_same_value i WHERE i.v <> o.w);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: w
+    PROJECTION (est=600) Projections: 42
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w
+        CTE_SCAN (est=3000) CTE Index: 18
+        PROJECTION (est=114576) Projections: w
+          NESTED_LOOP_JOIN (est=114576) Join Type: INNER; Conditions: v != w
+            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v
+            PERFECT_HASH_GROUP_BY (est=190) Groups: #0
+              CTE_SCAN (est=3000) CTE Index: 18

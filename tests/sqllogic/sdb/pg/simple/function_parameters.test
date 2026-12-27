@@ -61,7 +61,7 @@ A [red] fox and a blue fox	{2,5}
 
 
 statement ok
-PREPARE fpa_query AS SELECT ts_offsets('fpa_dict', 'the quick fox', $1) AS at, ts_highlight('fpa_dict', 'the quick fox', $1) AS found;
+PREPARE fpa_query AS SELECT ts_offsets('fpa_dict', body, $1) AS at, ts_highlight('fpa_dict', body, $1) AS found FROM (VALUES ('the quick fox')) t(body);
 
 
 query

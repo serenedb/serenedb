@@ -9580,6 +9580,18 @@ def test_read_of_a_malformed_id(conn, fresh_indices):
     assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
 
 
+def test_read_by_id_through_a_view(conn, fresh_indices):
+    index = fresh_indices("read_view")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": 1}])
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f'CREATE VIEW es."{index}_view" AS SELECT * FROM es."{index}"')
+        try:
+            assert _request(conn, "GET", f"/{index}_view/_source/0") == (200, {"n": 1})
+        finally:
+            pg.execute(f'DROP VIEW es."{index}_view"')
+
+
 def test_reads_any_number_of_ids(conn, fresh_indices):
     index = fresh_indices("many_ids")
     count = 1100

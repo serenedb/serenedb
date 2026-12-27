@@ -32,6 +32,7 @@
 #include "server/function/scalar/timestamptz/bucket.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/scalar/timestamptz/scalar_fast.hpp"
+#include "server/function/scalar/timestamptz/zone_casts.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
@@ -402,6 +403,12 @@ struct ICUStrptime : public ICUDateFunc {
                      : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
+      const auto& lut =
+        downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info).lut;
+      timestamp_tz_t instant;
+      if (!tz.GetSize() && lut && ICUZoneCasts::Try(*lut, us, instant)) {
+        return instant;
+      }
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto calendar =
         tz.GetSize() ? cache.TryGetCalendar(tz) : cache.GetBaseCalendar();

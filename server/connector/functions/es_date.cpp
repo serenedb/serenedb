@@ -62,6 +62,8 @@ struct Fields {
   int64_t step = Interval::MICROS_PER_DAY;
   // A date_nanos takes a fraction for a single nanosecond.
   bool exact = false;
+  // The text says what its offset is.
+  bool zoned = false;
 };
 
 IRS_FORCE_INLINE bool ReadDigits(std::string_view& text, size_t count,
@@ -210,8 +212,11 @@ bool ReadIso(std::string_view text, Fields& out) {
       }
     }
   }
-  return text.empty() ||
-         (ReadZone(text, 'O', true, out.offset) && text.empty());
+  if (text.empty()) {
+    return true;
+  }
+  out.zoned = true;
+  return ReadZone(text, 'O', true, out.offset) && text.empty();
 }
 
 // The pieces of a pattern: 'y', 'M', 'd', 'H', 'm' and 's' are numbers, 'Y' a
@@ -286,6 +291,7 @@ bool ReadPieces(std::span<const Piece> pieces, std::string_view& text,
         break;
       }
       default:
+        out.zoned = true;
         ok = ReadZone(text, kind, max != 0, out.offset);
     }
     if (!ok) {
@@ -314,6 +320,7 @@ bool ReadEpoch(std::string_view text, int64_t unit, Fields& fields,
     return false;
   }
   fields.step = unit;
+  fields.zoned = true;
   if (point != text.size()) {
     text.remove_prefix(point + 1);
     if (!ReadFraction(text, 1, 9, fields) || !text.empty()) {
@@ -582,7 +589,26 @@ EsDate WholeStep(duckdb::timestamp_t value, int64_t step) {
   return {value, duckdb::timestamp_t{value.value + step - 1}};
 }
 
+// What to add to the time of a text to have it in UTC, in microseconds.
+int64_t ToUtc(int64_t micros, const Fields& fields,
+              const duckdb::datetime::TimeZone* zone) {
+  if (!zone || fields.zoned) {
+    return 0;
+  }
+  const auto local = FloorMillis(micros) / Interval::MICROS_PER_MSEC;
+  return (EsInstant(local, *zone) - local) * Interval::MICROS_PER_MSEC;
+}
+
 }  // namespace
+
+int64_t EsInstant(int64_t local, const duckdb::datetime::TimeZone& zone) {
+  using duckdb::datetime::LocalOption;
+  int32_t raw = 0;
+  int32_t dst = 0;
+  zone.GetOffsetFromLocal(local, LocalOption::FORMER, LocalOption::FORMER, raw,
+                          dst);
+  return local - raw - dst;
+}
 
 std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
   duckdb::timestamp_t value;
@@ -624,7 +650,8 @@ bool EsDateFormat::Read(std::string_view text, duckdb::timestamp_t& out) const {
   });
 }
 
-std::optional<EsNanos> EsDateFormat::ReadNanos(std::string_view text) const {
+std::optional<EsNanos> EsDateFormat::ReadNanos(
+  std::string_view text, const duckdb::datetime::TimeZone* zone) const {
   for (const auto& option : _options) {
     Fields fields;
     // The digits after the last nanosecond of a millisecond.
@@ -633,21 +660,30 @@ std::optional<EsNanos> EsDateFormat::ReadNanos(std::string_view text) const {
       continue;
     }
     if (duckdb::timestamp_t value; ReadOption(option, text, fields, value)) {
-      const auto first =
-        absl::int128{value.value} * Interval::NANOS_PER_MICRO + fields.nanos;
-      const auto step = absl::int128{fields.step} * Interval::NANOS_PER_MICRO;
-      return EsNanos{first, fields.exact ? first : first + step - 1};
+      const auto nanos = [&](int64_t micros, int32_t after) {
+        return (absl::int128{micros} + ToUtc(micros, fields, zone)) *
+                 Interval::NANOS_PER_MICRO +
+               after;
+      };
+      const auto first = nanos(value.value, fields.nanos);
+      return EsNanos{first, fields.exact
+                              ? first
+                              : nanos(value.value + fields.step - 1, 999)};
     }
   }
   return std::nullopt;
 }
 
-std::optional<EsDate> EsDateFormat::ReadQuery(std::string_view text) const {
+std::optional<EsDate> EsDateFormat::ReadQuery(
+  std::string_view text, const duckdb::datetime::TimeZone* zone) const {
   for (const auto& option : _options) {
     Fields fields;
     if (duckdb::timestamp_t value; ReadOption(option, text, fields, value)) {
-      return WholeStep(duckdb::timestamp_t{FloorMillis(value.value)},
-                       fields.step);
+      auto date =
+        WholeStep(duckdb::timestamp_t{FloorMillis(value.value)}, fields.step);
+      date.first.value += ToUtc(date.first.value, fields, zone);
+      date.last.value += ToUtc(date.last.value, fields, zone);
+      return date;
     }
   }
   return std::nullopt;

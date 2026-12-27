@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/icu/datetime/timezone.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -56,14 +57,23 @@ struct EsNanos {
 // Why a date_nanos can't have the value, empty = it can.
 std::string_view EsNanosProblem(absl::int128 value);
 
+// When a clock in the zone shows the time, both in milliseconds. A time that
+// the zone skips moves on, and one that it has twice is the first of them.
+int64_t EsInstant(int64_t local, const duckdb::datetime::TimeZone& zone);
+
 // A `format` of Elasticsearch: names and patterns, separated by `||`.
 class EsDateFormat {
  public:
   explicit EsDateFormat(std::string_view format);
 
   bool Read(std::string_view text, duckdb::timestamp_t& out) const;
-  std::optional<EsDate> ReadQuery(std::string_view text) const;
-  std::optional<EsNanos> ReadNanos(std::string_view text) const;
+  // The zone is that of a text without an offset, null = UTC.
+  std::optional<EsDate> ReadQuery(
+    std::string_view text,
+    const duckdb::datetime::TimeZone* zone = nullptr) const;
+  std::optional<EsNanos> ReadNanos(
+    std::string_view text,
+    const duckdb::datetime::TimeZone* zone = nullptr) const;
   std::string Write(duckdb::timestamp_t value) const;
   std::string WriteNanos(int64_t value) const;
 

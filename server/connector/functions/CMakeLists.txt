@@ -13,6 +13,7 @@ target_sources(
         es_analyzer.cpp
         es_ascii_folding.cpp
         es_date.cpp
+        es_date_math.cpp
         es_mapping.cpp
         es_geo.cpp
         es_ip.cpp

@@ -1,3 +1,4 @@
+
 statement ok
 CREATE TABLE fo_bst (id INTEGER PRIMARY KEY, w VARCHAR);
 
@@ -109,11 +110,19 @@ id	score
 query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_docs_idx WHERE body @@ ts_phrase('quick brown') ^ 2 AND NOT body @@ ts_phrase('quick brown');
 ----
+QUERY PLAN
+IRESEARCH_SCAN (est=0) Index: fo_bst_docs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Empty
 
 
 query
 EXPLAIN (FORMAT compact) SELECT id FROM fo_bst_docs_idx WHERE body @@ (ts_phrase('quick brown') ^ 2 || ts_phrase('quick brown') ^ 3);
 ----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: fo_bst_docs_idx; Lookup: search; Projections: id
+  Index Filter:
+    Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1);"; Boost: 2}
 
 
 statement ok

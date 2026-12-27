@@ -24,6 +24,7 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
+#include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -676,6 +677,13 @@ void RemoveUnusedColumns::VisitOperator(
   }
 }
 
+void RemoveUnusedColumns::VisitRowExpressions(LogicalOperator& op) {
+  moves_failing_casts =
+    op.children[0]->type == LogicalOperatorType::LOGICAL_GET;
+  VisitOperatorExpressions(op);
+  moves_failing_casts = false;
+}
+
 void RemoveUnusedColumns::PruneOperator(
   std::unique_ptr<LogicalOperator>& op_ref) {
   StackDepth::Check();
@@ -769,7 +777,7 @@ void RemoveUnusedColumns::PruneOperator(
       // responsible for not breaking ROLLUP by skipping when multiple grouping
       // sets are present
       RemoveUnusedColumns remove(*this, everything_referenced);
-      remove.VisitOperatorExpressions(op);
+      remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -787,8 +795,7 @@ void RemoveUnusedColumns::PruneOperator(
       // for inner joins with equality predicates in the form of (X=Y)
       // we can replace any references to the RHS (Y) to references to the LHS
       // (X) this reduces the amount of columns we need to extract from the join
-      // hash table (except in the case of floating point numbers which have +0
-      // and -0, equal but different).
+      // hash table
       for (idx_t condition_idx = 0; condition_idx < comp_join.conditions.size();
            condition_idx++) {
         auto& cond = comp_join.conditions[condition_idx];
@@ -1003,7 +1010,7 @@ void RemoveUnusedColumns::PruneOperator(
       }
       // then recurse into the children of this projection
       RemoveUnusedColumns remove(*this, false);
-      remove.VisitOperatorExpressions(op);
+      remove.VisitRowExpressions(op);
       remove.VisitOperator(op.children[0]);
       return;
     }
@@ -1390,26 +1397,33 @@ static std::unique_ptr<Expression> ConstructStructExtractFromPath(
   std::reference_wrapper<const LogicalType> type_iter(struct_type);
   std::reference_wrapper<const ColumnIndex> path_iter(path);
   while (true) {
-    auto child_index = path_iter.get().GetPrimaryIndex();
-    auto& child_types = StructType::GetChildTypes(type_iter.get());
-    D_ASSERT(child_index < child_types.size());
-    auto is_unnamed = StructType::IsUnnamed(type_iter.get());
-
-    type_iter = child_types[child_index].second;
-
     std::vector<std::unique_ptr<Expression>> arguments(2);
     arguments[0] = (std::move(target));
-    if (is_unnamed) {
+    if (type_iter.get().id() == LogicalTypeId::VARIANT) {
       arguments[1] = std::make_unique<BoundConstantExpression>(
-        Value::BIGINT(NumericCast<int64_t>(child_index + 1)));
+        Value(path_iter.get().GetFieldName()));
+      target = BindBuiltinScalarFunction(context, VariantExtractFun::Name,
+                                         std::move(arguments));
     } else {
-      arguments[1] = std::make_unique<BoundConstantExpression>(
-        Value(child_types[child_index].first));
+      auto child_index = path_iter.get().GetPrimaryIndex();
+      auto& child_types = StructType::GetChildTypes(type_iter.get());
+      D_ASSERT(child_index < child_types.size());
+      auto is_unnamed = StructType::IsUnnamed(type_iter.get());
+
+      type_iter = child_types[child_index].second;
+
+      if (is_unnamed) {
+        arguments[1] = std::make_unique<BoundConstantExpression>(
+          Value::BIGINT(NumericCast<int64_t>(child_index + 1)));
+      } else {
+        arguments[1] = std::make_unique<BoundConstantExpression>(
+          Value(child_types[child_index].first));
+      }
+      // the struct_extract set holds both the key and the index overload, the
+      // constant argument selects between them
+      target = BindBuiltinScalarFunction(context, StructExtractFun::Name,
+                                         std::move(arguments));
     }
-    // the struct_extract set holds both the key and the index overload, the
-    // constant argument selects between them
-    target = BindBuiltinScalarFunction(context, StructExtractFun::Name,
-                                       std::move(arguments));
     if (!path_iter.get().HasChildren()) {
       break;
     }
@@ -2164,12 +2178,14 @@ void BaseColumnPruner::AddBinding(BoundColumnRefExpression& col) {
 }
 
 static bool TryGetCastChild(std::unique_ptr<Expression>& expr,
+                            bool moves_failing_casts,
                             optional_ptr<std::unique_ptr<Expression>>& child) {
   if (!BoundCastExpression::IsCast(*expr)) {
     return false;
   }
   auto& cast = downCast<BoundFunctionExpression>(*expr);
-  if (BoundCastExpression::IsTryCast(cast)) {
+  if (BoundCastExpression::IsTryCast(cast) ||
+      (cast.CanThrow() && !moves_failing_casts)) {
     return false;
   }
 
@@ -2177,11 +2193,16 @@ static bool TryGetCastChild(std::unique_ptr<Expression>& expr,
   return true;
 }
 
+static bool IsUnfilteredAggregate(const Expression& expr) {
+  return expr.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
+         !downCast<BoundAggregateExpression>(expr).GetFilter();
+}
+
 void BaseColumnPruner::VisitExpression(
   std::unique_ptr<Expression>* expression) {
   //! Check if this is a struct extract wrapped in a cast
   optional_ptr<std::unique_ptr<Expression>> cast_child;
-  if (TryGetCastChild(*expression, cast_child)) {
+  if (TryGetCastChild(*expression, moves_failing_casts, cast_child)) {
     if (HandleExtractExpression(cast_child.get(), expression)) {
       // already handled
       return;
@@ -2194,7 +2215,10 @@ void BaseColumnPruner::VisitExpression(
     return;
   }
   // recurse
+  const bool moves_here = moves_failing_casts;
+  moves_failing_casts = moves_here && IsUnfilteredAggregate(**expression);
   LogicalOperatorVisitor::VisitExpression(expression);
+  moves_failing_casts = moves_here;
 }
 
 std::unique_ptr<Expression> BaseColumnPruner::VisitReplace(

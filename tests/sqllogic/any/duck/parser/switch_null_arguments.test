@@ -1,0 +1,30 @@
+show-column-names false
+
+# description: switch with NULL constant arguments behaves like the equivalent CASE expression
+
+statement ok
+CREATE TABLE null_test AS FROM VALUES (1), (NULL), (2) i(val);
+
+query
+SELECT val, switch(val, MAP {1: 'one'}, NULL) FROM null_test ORDER BY val;
+----
+1	one
+2	NULL
+NULL	NULL
+
+query
+SELECT switch(NULL::INT, MAP {1: 'one'}, 'other');
+----
+other
+
+query
+SELECT switch(MAP {true: 'one'}, NULL);
+----
+one
+
+query
+SELECT switch(val, MAP {1: 'one', 2: 'two'}, 'other') FROM null_test ORDER BY val;
+----
+one
+two
+other

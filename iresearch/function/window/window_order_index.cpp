@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
+#include <limits>
 #include <numeric>
 #include <span>
 
@@ -211,20 +213,22 @@ void WindowOrderIndex::Finish() {
 
 idx_t WindowOrderIndex::Rank(const idx_t lower, const idx_t upper,
                              const idx_t row) const {
-  return CountBefore(lower, upper, Place(row)) + 1;
+  if (lower >= upper) {
+    return 1;
+  }
+  return CountBefore(wavelet.RangeOf({lower, upper}), Place(row)) + 1;
 }
 
 idx_t WindowOrderIndex::PeerEnd(const idx_t lower, const idx_t upper,
                                 const idx_t row) const {
-  return lower + CountBefore(lower, upper, Place(row) + 1);
+  if (lower >= upper) {
+    return lower;
+  }
+  return lower + CountBefore(wavelet.RangeOf({lower, upper}), Place(row) + 1);
 }
 
-idx_t WindowOrderIndex::CountBefore(const idx_t lower, const idx_t upper,
+idx_t WindowOrderIndex::CountBefore(const WindowWavelet::Range& range,
                                     const idx_t place) const {
-  if (lower >= upper) {
-    return 0;
-  }
-  const auto range = wavelet.RangeOf({lower, upper});
   const auto count = range.end - range.begin;
   if (count > kScannedRows) {
     return count == row_count && !HasPeers()
@@ -251,10 +255,61 @@ std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(const SubFrames& frames,
   }
   const auto place =
     count == row_count ? n : wavelet.matrix.Select(ranges, frames.size(), n);
-  return {ResolveIndex([&]<typename E> -> idx_t {
-            return std::get<Places<E>>(places).rows[place];
-          }),
-          0};
+  return {RowAt(place), 0};
+}
+
+std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
+                                                  const idx_t row,
+                                                  const int64_t offset) const {
+  D_ASSERT(offset != 0);
+  if (frame.start >= frame.end) {
+    return std::nullopt;
+  }
+  const auto range = wavelet.RangeOf(frame);
+  const auto count = range.end - range.begin;
+  const bool is_behind = offset > 0;
+  if ((offset == 1 || offset == -1) && count <= kScannedRows) {
+    return ResolveIndex(
+      [&]<typename E> { return NearestRow<E>(range, row, is_behind); });
+  }
+  const auto counted = CountBefore(range, Place(row) + is_behind);
+  const auto distance = is_behind ? static_cast<idx_t>(offset)
+                                  : idx_t(0) - static_cast<idx_t>(offset);
+  if (distance > (is_behind ? count - counted : counted)) {
+    return std::nullopt;
+  }
+  const auto n = is_behind ? counted + distance - 1 : counted - distance;
+  const auto place =
+    count == row_count ? n : wavelet.matrix.Select(std::array{range}, 1, n);
+  return RowAt(place);
+}
+
+template<typename E>
+std::optional<idx_t> WindowOrderIndex::NearestRow(
+  const WindowWavelet::Range& range, const idx_t row,
+  const bool is_behind) const {
+  static constexpr auto kNone = std::numeric_limits<E>::max();
+  const auto& data = std::get<Places<E>>(places);
+  const std::span counted(data.AtLevel(0) + range.begin,
+                          range.end - range.begin);
+  const E own = data.by_row[row];
+  E nearest;
+  if (is_behind) {
+    nearest = kNone;
+    for (const auto place : counted) {
+      nearest = std::min(nearest, place > own ? place : kNone);
+    }
+  } else {
+    E end = 0;
+    for (const auto place : counted) {
+      end = std::max(end, place < own ? static_cast<E>(place + 1) : E(0));
+    }
+    nearest = end - 1;
+  }
+  if (nearest == kNone) {
+    return std::nullopt;
+  }
+  return data.rows[nearest];
 }
 
 }  // namespace duckdb

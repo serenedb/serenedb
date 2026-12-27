@@ -677,14 +677,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
   auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
 
   if (glstate.arg_order) {
-    // TODO: Handle subframes (SelectNth can handle it but Rank can't)
+    // TODO: Handle subframes
     const auto& arg_order = *glstate.arg_order;
-    const auto& has_value = *llstate.ignore_nulls;
     const bool is_lead =
       wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
-    auto& frames = llstate.frames;
-    frames.resize(1);
-    auto& frame = frames[0];
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
       rows[i] = DConstants::INVALID_INDEX;
       int64_t offset = 1;
@@ -700,33 +696,15 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         }
       }
 
-      // (1) compute the ROW_NUMBER of the own row
-      frame =
-        FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
-      auto val_idx = NumericCast<int64_t>(
-        arg_order.Rank(frame.start, frame.end, row_idx) - 1);
-      // (2) adjust the row number by adding or subtracting an offset
-      if (is_lead) {
-        val_idx =
-          AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-            val_idx, offset);
-      } else {
-        val_idx =
+      if (!is_lead) {
+        offset =
           SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-            val_idx, offset);
+            0, offset);
       }
-      const bool is_counted = frame.start <= row_idx && row_idx < frame.end &&
-                              has_value.RowIsValid(row_idx);
-      const bool goes_forward = (offset > 0) == is_lead;
-      val_idx -= goes_forward && !is_counted;
-      std::pair<idx_t, idx_t> nth_index(0, 1);
-      if (val_idx >= 0) {
-        // (3) find the row at that offset
-        nth_index = arg_order.SelectNth(frames, NumericCast<idx_t>(val_idx));
-      }
-      // (4) evaluate the expression provided to LEAD/LAG on this row.
-      if (!nth_index.second) {
-        rows[i] = nth_index.first;
+      const auto found = arg_order.SelectFrom(
+        FrameBounds(frame_begin[i], frame_end[i]), row_idx, offset);
+      if (found) {
+        rows[i] = *found;
       } else if (has_default) {
         leadlag_default.CopyCell(result, i);
       } else {

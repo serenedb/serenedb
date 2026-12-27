@@ -22,6 +22,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <tuple>
 #include <utility>
@@ -81,6 +82,10 @@ class WindowOrderIndex final : public WindowIndexSort {
   //! Returns {the n-th row of the frames, 0} or {0, how many rows are missing}
   std::pair<idx_t, idx_t> SelectNth(const SubFrames& frames, idx_t n) const;
 
+  //! The row of the frame that is so many places behind the row, or before it
+  std::optional<idx_t> SelectFrom(const FrameBounds& frame, idx_t row,
+                                  int64_t offset) const;
+
  private:
   static constexpr idx_t kScannedRows = STANDARD_VECTOR_SIZE;
 
@@ -106,6 +111,12 @@ class WindowOrderIndex final : public WindowIndexSort {
     std::unique_ptr<E[]> odd;
   };
 
+  idx_t RowAt(const idx_t place) const {
+    return ResolveIndex([&]<typename E> IRS_FORCE_INLINE -> idx_t {
+      return std::get<Places<E>>(places).rows[place];
+    });
+  }
+
   bool HasPeers() const {
     return use == Use::COMPARE_PEERS || use == Use::RANK_PEERS;
   }
@@ -126,7 +137,10 @@ class WindowOrderIndex final : public WindowIndexSort {
 
   template<typename E>
   void PlaceRows(idx_t place, std::span<const E> rows);
-  idx_t CountBefore(idx_t lower, idx_t upper, idx_t place) const;
+  idx_t CountBefore(const WindowWavelet::Range& range, idx_t place) const;
+  template<typename E>
+  std::optional<idx_t> NearestRow(const WindowWavelet::Range& range, idx_t row,
+                                  bool is_behind) const;
 
   const Use use;
   idx_t row_count = 0;

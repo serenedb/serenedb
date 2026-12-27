@@ -153,7 +153,7 @@ bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
   }
 
   constexpr int32_t kTooManyHours = 99;
-  hour = 0;
+  hour = buf[pos++] - '0';
   for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
     hour = std::min(hour * 10 + (buf[pos] - '0'), kTooManyHours);
   }
@@ -211,17 +211,14 @@ bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
   micros = 0;
   if (pos < len && buf[pos] == '.') {
     pos++;
-    // we expect some microseconds
-    int32_t mult = 100000;
-    if (nanos) {
-      // do we expect nanoseconds?
-      mult *= Interval::NANOS_PER_MICRO;
-    }
-    for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++, mult /= 10) {
-      if (mult > 0) {
-        micros += (buf[pos] - '0') * mult;
+    int32_t missing = nanos ? 9 : 6;
+    for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+      if (missing > 0) {
+        micros = micros * 10 + (buf[pos] - '0');
+        --missing;
       }
     }
+    micros *= static_cast<int32_t>(NumericHelper::POWERS_OF_TEN[missing]);
     if (nanos) {
       *nanos = UnsafeNumericCast<int32_t>(micros % Interval::NANOS_PER_MICRO);
       micros /= Interval::NANOS_PER_MICRO;

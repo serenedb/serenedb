@@ -115,6 +115,11 @@ struct VectorOperations {
   static RowMask MatchDistinct(ExpressionType comparison, const Vector& left,
                                const Vector& right, idx_t count);
 
+  static bool CanBlend(const LogicalType& type);
+  static void Blend(const Vector& source, const RowMask& rows, Vector& target);
+  static void SetNull(Vector& target, const RowMask& rows);
+  static void SetBooleans(Vector& target, const RowMask& rows);
+
   //===--------------------------------------------------------------------===//
   // Hash functions
   //===--------------------------------------------------------------------===//

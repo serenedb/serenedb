@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -83,20 +84,18 @@ static bool IsSystemError(const std::exception& ex) {
   }
 }
 
-bool ExecuteFunctionState::TryExecuteDictionaryExpression(
-  const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
-  Vector& result) {
+bool DictionaryResult::TryEvaluate(const Vector& input, idx_t row_count,
+                                   Vector& result, Evaluate evaluate) {
   static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 200000;
   static constexpr double CHUNK_FILL_RATIO_THRESHOLD = 0.5;
 
-  D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
+  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
   // Figure out if we can do the optimization
-  const auto& unary_input = args.data[input_col_idx.GetIndex()];
-  D_ASSERT(unary_input.GetVectorType() == VectorType::DICTIONARY_VECTOR);
-
   const auto input_dictionary_size_opt =
-    DictionaryVector::DictionarySize(unary_input);
-  const auto& input_dictionary_id = DictionaryVector::DictionaryId(unary_input);
+    DictionaryVector::DictionarySize(input);
+  const auto& input_dictionary_id = DictionaryVector::DictionaryId(input);
   if (!input_dictionary_size_opt.IsValid() || input_dictionary_id.empty()) {
     return false;  // Not a dictionary that comes from storage
   }
@@ -113,7 +112,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     }
     // We haven't seen this dictionary before
     const auto chunk_fill_ratio =
-      static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
+      static_cast<double>(row_count) / STANDARD_VECTOR_SIZE;
     if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
         chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
@@ -130,15 +129,6 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
     auto new_dictionary = DictionaryVector::CreateReusableDictionary(
       result.GetType(), input_dictionary_size);
 
-    // Set up the input chunk
-    DataChunk input_chunk;
-    input_chunk.InitializeEmpty(args.GetTypes());
-    for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
-      if (col_idx != input_col_idx.GetIndex()) {
-        input_chunk.data[col_idx].Reference(args.data[col_idx]);
-      }
-    }
-
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
     try {
@@ -148,53 +138,61 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
           std::min<idx_t>(input_dictionary_size - offset, STANDARD_VECTOR_SIZE);
 
         // Offset the input dictionary
-        Vector offset_input(DictionaryVector::Child(unary_input), offset,
+        Vector offset_input(DictionaryVector::Child(input), offset,
                             offset + count);
-        input_chunk.data[input_col_idx.GetIndex()].Reference(offset_input);
-        input_chunk.SetChildCardinality(count);
 
         // Execute, storing the result in an intermediate vector, and copying it
         // to the output dictionary
         Vector output_intermediate(result.GetType());
-        expr.Function().Execute(input_chunk, state, output_intermediate);
+        evaluate(offset_input, count, output_intermediate);
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
     } catch (std::exception& ex) {
-      args.SetChildCardinality(args.size());
       if (IsSystemError(ex)) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
-    args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
     current_input_dictionary_id = input_dictionary_id;
   }
 
   // Result references the dictionary
-  result.Dictionary(output_dictionary, DictionaryVector::SelVector(unary_input),
-                    args.size());
+  result.Dictionary(output_dictionary, DictionaryVector::SelVector(input),
+                    row_count);
 
   return true;
 }
 
-void ExecuteFunctionState::ResetDictionaryStates() {
-  // Clear the cached dictionary information
-  current_input_dictionary_id.clear();
-  failed_input_dictionary_id.clear();
-  output_dictionary.reset();
-
-  for (const auto& child_state : child_states) {
-    child_state->ResetDictionaryStates();
-  }
+bool ExecuteFunctionState::TryExecuteDictionaryExpression(
+  const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
+  Vector& result) {
+  D_ASSERT(dictionary_input_resolved && input_col_idx.IsValid());
+  const auto input_idx = input_col_idx.GetIndex();
+  return argument_result.TryEvaluate(
+    args.data[input_idx], args.size(), result,
+    [&](const Vector& entries, idx_t count, Vector& output) {
+      DataChunk entry_args;
+      entry_args.InitializeEmpty(args.GetTypes());
+      for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
+        entry_args.data[col_idx].Reference(
+          col_idx == input_idx ? entries : args.data[col_idx]);
+      }
+      const absl::Cleanup restore_cardinality = [&] {
+        args.SetChildCardinality(args.size());
+      };
+      entry_args.SetChildCardinality(count);
+      expr.Function().Execute(entry_args, state, output);
+    });
 }
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundFunctionExpression& expr, ExpressionExecutorState& root) {
   auto result = std::make_unique<ExecuteFunctionState>(expr, root);
+  result->depends_on_more = !expr.Function().HasFunctionCallback();
   for (auto& child : expr.GetChildren()) {
     result->AddChild(*child);
   }

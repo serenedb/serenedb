@@ -33,7 +33,8 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
        expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN)) {
     auto& op = downCast<BoundOperatorExpression>(expr);
     if (op.GetChildren().size() >=
-        InClauseRewriter::IN_CLAUSE_REWRITE_THRESHOLD) {
+          InClauseRewriter::IN_CLAUSE_REWRITE_THRESHOLD &&
+        !ConstantInList::Supports(op)) {
       bool all_foldable = true;
       for (idx_t child_idx = 1; child_idx < op.GetChildren().size();
            child_idx++) {
@@ -96,20 +97,9 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
       all_scalar = false;
     }
   }
-  if (expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&
-      expr.GetChildrenMutable().size() - 1 <= ConstantInList::MAX_CONSTANTS &&
-      ConstantInList::Supports(in_type)) {
-    bool all_constant = true;
-    for (idx_t i = 1; i < expr.GetChildrenMutable().size(); i++) {
-      auto& child = *expr.GetChildrenMutable()[i];
-      all_constant &=
-        child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-        child.GetReturnType() == in_type;
-    }
-    if (all_constant) {
-      VisitExpressionChildren(expr);
-      return nullptr;
-    }
+  if (expr.GetChildren().size() > 2 && ConstantInList::Supports(expr)) {
+    VisitExpressionChildren(expr);
+    return nullptr;
   }
   const bool rewrite_to_join =
     expr.GetChildrenMutable().size() >= IN_CLAUSE_REWRITE_THRESHOLD &&

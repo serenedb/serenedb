@@ -26,28 +26,6 @@
 namespace duckdb {
 namespace {
 
-struct CoalesceState : public ExpressionState {
-  CoalesceState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root) {}
-
-  void Reserve(idx_t count) {
-    if (count <= capacity) {
-      return;
-    }
-    capacity = std::max<idx_t>(count, STANDARD_VECTOR_SIZE);
-    sel_a.Initialize(capacity);
-    sel_b.Initialize(capacity);
-    slice_sel.Initialize(capacity);
-    result_sel.Initialize(capacity);
-  }
-
-  idx_t capacity = 0;
-  SelectionVector sel_a;
-  SelectionVector sel_b;
-  SelectionVector slice_sel;
-  SelectionVector result_sel;
-};
-
 constexpr idx_t IN_SET_THRESHOLD = 16;
 
 bool InSetSupportsType(const LogicalType& type) {
@@ -87,8 +65,21 @@ bool InSetSupportsType(const LogicalType& type) {
 struct InState : public ExpressionState {
   static inline const OrderModifiers KEY_ORDER;
 
-  InState(const Expression& expr, ExpressionExecutorState& root)
-    : ExpressionState(expr, root) {}
+  InState(const BoundOperatorExpression& expr, ExpressionExecutorState& root)
+    : ExpressionState(expr, root), constants(ConstantInList::TryCreate(expr)) {
+    auto& children = expr.GetChildren();
+    if (constants) {
+      AddChild(*children[0]);
+      return;
+    }
+    for (auto& child : children) {
+      AddChild(*child);
+    }
+    for (idx_t i = 0; i < 3; i++) {
+      types.push_back(LogicalType::BOOLEAN);
+      initialize.push_back(true);
+    }
+  }
 
   void Initialize(const BoundOperatorExpression& expr) {
     initialized = true;
@@ -122,6 +113,7 @@ struct InState : public ExpressionState {
     use_set = true;
   }
 
+  const std::unique_ptr<ConstantInList> constants;
   bool initialized = false;
   bool use_set = false;
   bool list_has_null = false;
@@ -134,26 +126,20 @@ struct InState : public ExpressionState {
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundOperatorExpression& expr, ExpressionExecutorState& root) {
   std::unique_ptr<ExpressionState> result;
-  const auto expression_type = expr.GetExpressionType();
-  const bool is_in = expression_type == ExpressionType::COMPARE_IN ||
-                     expression_type == ExpressionType::COMPARE_NOT_IN;
-  if (expression_type == ExpressionType::OPERATOR_COALESCE) {
-    result = std::make_unique<CoalesceState>(expr, root);
-  } else if (is_in) {
-    result = std::make_unique<InState>(expr, root);
-  } else {
-    result = std::make_unique<ExpressionState>(expr, root);
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::OPERATOR_COALESCE:
+      return InitializeCoalesce(expr, root);
+    case ExpressionType::COMPARE_IN:
+    case ExpressionType::COMPARE_NOT_IN:
+      result = std::make_unique<InState>(expr, root);
+      break;
+    default:
+      result = std::make_unique<ExpressionState>(expr, root);
+      for (auto& child : expr.GetChildren()) {
+        result->AddChild(*child);
+      }
+      break;
   }
-  for (auto& child : expr.GetChildren()) {
-    result->AddChild(*child);
-  }
-  if (is_in) {
-    for (idx_t i = 0; i < 3; i++) {
-      result->types.push_back(LogicalType::BOOLEAN);
-      result->initialize.push_back(true);
-    }
-  }
-
   result->Finalize();
   return result;
 }
@@ -172,18 +158,19 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       throw InvalidInputException("IN needs at least two children");
     }
     auto& in_state = downCast<InState>(*state);
-    if (!in_state.initialized) {
-      in_state.Initialize(expr);
-    }
     auto& chunk = state->intermediate_chunk;
     chunk.Reset();
     auto& left = chunk.data[0];
     // eval left side
     Execute(*children[0], state->child_states[0].get(), sel, count, left);
-    if (ConstantInList::TryExecute(expr, left, count, result)) {
+    if (in_state.constants) {
+      in_state.constants->Execute(left, count, result);
       return;
     }
 
+    if (!in_state.initialized) {
+      in_state.Initialize(expr);
+    }
     if (in_state.use_set &&
         left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
       Vector left_keys(LogicalType::BLOB, count);
@@ -240,56 +227,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       result.Reference(intermediate);
     }
   } else if (expression_type == ExpressionType::OPERATOR_COALESCE) {
-    auto& coalesce_state = downCast<CoalesceState>(*state);
-    coalesce_state.Reserve(count);
-    auto& sel_a = coalesce_state.sel_a;
-    auto& sel_b = coalesce_state.sel_b;
-    auto& slice_sel = coalesce_state.slice_sel;
-    auto& result_sel = coalesce_state.result_sel;
-    SelectionVector* next_sel = &sel_a;
-    const SelectionVector* current_sel = sel;
-    idx_t remaining_count = count;
-    idx_t next_count;
-    state->intermediate_chunk.Reset();
-    for (idx_t child = 0; child < expr.GetChildren().size(); child++) {
-      auto& vector_to_check = state->intermediate_chunk.data[child];
-      Execute(*expr.GetChildren()[child], state->child_states[child].get(),
-              current_sel, remaining_count, vector_to_check);
-
-      auto entries = vector_to_check.Validity();
-      idx_t result_count = 0;
-      next_count = 0;
-      for (idx_t i = 0; i < remaining_count; i++) {
-        auto base_idx = current_sel ? current_sel->get_index(i) : i;
-        if (entries.IsValid(i)) {
-          slice_sel.set_index(result_count, i);
-          result_sel.set_index(result_count++, base_idx);
-        } else {
-          next_sel->set_index(next_count++, base_idx);
-        }
-      }
-      if (result_count > 0) {
-        vector_to_check.Slice(slice_sel, result_count);
-        FillSwitch(vector_to_check, result, result_sel,
-                   NumericCast<sel_t>(result_count));
-      }
-      current_sel = next_sel;
-      next_sel = next_sel == &sel_a ? &sel_b : &sel_a;
-      remaining_count = next_count;
-      if (next_count == 0) {
-        break;
-      }
-    }
-    if (remaining_count > 0) {
-      for (idx_t i = 0; i < remaining_count; i++) {
-        FlatVector::SetNull(result, current_sel->get_index(i), true);
-      }
-    }
-    if (sel) {
-      result.Slice(*sel, count);
-    } else if (count == 1) {
-      result.SetVectorType(VectorType::CONSTANT_VECTOR);
-    }
+    ExecuteCoalesce(*state, sel, count, result);
   } else if (expression_type == ExpressionType::OPERATOR_TRY) {
     auto& child_state = *state->child_states[0];
     Vector try_result(result.GetType());
@@ -304,19 +242,12 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
     }
 
     // On error, evaluate per row
-    // CASE/COALESCE write their result at the physical row index, so the
-    // intermediate must fit that index
     SelectionVector selvec(1);
     DataChunk intermediate;
-    intermediate.Initialize(GetAllocator(), {result.GetType()},
-                            STANDARD_VECTOR_SIZE);
+    intermediate.Initialize(GetAllocator(), {result.GetType()});
     for (idx_t i = 0; i < count; i++) {
       intermediate.Reset();
       intermediate.SetChildCardinality(1);
-
-      // Make sure to clear any dictionary states in the child expression, so
-      // that it actually gets executed anew for every row
-      child_state.ResetDictionaryStates();
 
       selvec.set_index(0, sel ? sel->get_index(i) : i);
       Value val(result.GetType());

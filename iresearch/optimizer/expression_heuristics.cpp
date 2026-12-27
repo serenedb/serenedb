@@ -269,14 +269,15 @@ idx_t ExpressionHeuristics::ExpressionCost(const BoundOperatorExpression& expr,
     sum += Cost(*child);
   }
 
-  // OPERATOR_IS_NULL, OPERATOR_IS_NOT_NULL
+  // OPERATOR_IS_NULL, OPERATOR_IS_NOT_NULL, OPERATOR_COALESCE
   if (expr_type == ExpressionType::OPERATOR_IS_NULL ||
-      expr_type == ExpressionType::OPERATOR_IS_NOT_NULL) {
+      expr_type == ExpressionType::OPERATOR_IS_NOT_NULL ||
+      expr_type == ExpressionType::OPERATOR_COALESCE) {
     return sum + 5;
   } else if (expr_type == ExpressionType::COMPARE_IN ||
              expr_type == ExpressionType::COMPARE_NOT_IN) {
     // COMPARE_IN, COMPARE_NOT_IN
-    return sum + (expr.GetChildren().size() - 1) * 100;
+    return sum + (expr.GetChildren().size() - 1) * 5;
   } else if (expr_type == ExpressionType::OPERATOR_NOT) {
     // OPERATOR_NOT
     return sum + 10;  // TODO: evaluate via measured runtimes

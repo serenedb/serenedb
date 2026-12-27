@@ -1,0 +1,103 @@
+# Several expressions read the same columns above a filter or a join, and the columns are used again afterwards
+
+
+statement ok
+CREATE TABLE rows_of_t AS SELECT id, CASE WHEN id % 7 <> 0 THEN id * 7919 % 101 END AS n, (id * 31 % 100)::BIGINT AS big, CASE WHEN id % 9 <> 0 THEN (id * 37 % 100)::FLOAT8 / 4 END AS f, CASE WHEN id % 5 <> 0 THEN (id * 31 % 100)::NUMERIC(9, 2) / 4 END::NUMERIC(9, 2) AS d, CASE WHEN id % 8 <> 0 THEN DATE '2024-01-01' + id * 31 % 100 END AS day, CASE WHEN id % 6 <> 0 THEN 'k' || id * 31 % 100 END AS s, 'a text that does not fit into twelve bytes ' || id * 37 % 100 AS l, CASE WHEN id % 4 <> 0 THEN id % 3 = 0 END AS b, CASE WHEN id % 10 <> 0 THEN ARRAY[id % 3, NULL, id % 5] END AS a FROM generate_series(0, 6999) AS t(id);
+
+
+statement ok
+CREATE VIEW filtered AS SELECT * FROM (SELECT * FROM rows_of_t OFFSET 0) AS q WHERE (id * 7 + big) % 3 = 0;
+
+
+query
+SELECT count(*) AS rows, sum(n) AS n, sum(n + 1) AS plus, sum(n * 2 - n % 3) AS mixed, sum(coalesce(n, 0) + big * n) AS filled, count(nullif(n, 5)) AS other, sum(CASE WHEN n > 90 THEN 1 WHEN n > 80 THEN 2 WHEN n > 40 THEN 3 WHEN n IS NULL THEN 4 ELSE 5 END) AS steps FROM filtered;
+----
+rows	n	plus	mixed	filled	other	steps
+2334	99705	101703	197436	5024184	1980	8378
+
+
+query
+SELECT md5(string_agg(concat_ws('|', id, n, n + 1, n * 2, big, big - n, d, d * 2, day, day + 1, s, upper(s), length(s), l, substr(l, 40), b::INT, (NOT b)::INT), ',' ORDER BY id)) AS digest FROM filtered;
+----
+digest
+a4e1d09f7ea3791eb830c465e20f5ee8
+
+
+query
+SELECT count(*) FILTER (WHERE n > 50 AND n < 90) AS between_them, count(*) FILTER (WHERE n < 10 OR n > 95 OR n = 50) AS any_of, count(*) FILTER (WHERE f > 5 AND f <> 10 AND f < 20) AS floats, count(*) FILTER (WHERE d >= 5 AND d <> 7.5 AND d <= 20) AS decimals, count(*) FILTER (WHERE day > '2024-02-01' AND day < '2024-03-01') AS days, count(*) FILTER (WHERE s > 'k2' AND s < 'k7' AND s <> 'k5') AS texts, count(*) FILTER (WHERE b OR NOT b) AS known FROM filtered;
+----
+between_them	any_of	floats	decimals	days	texts	known
+774	316	1208	1119	574	1026	1752
+
+
+query
+SELECT CASE WHEN n < 25 THEN 'low' WHEN n < 50 THEN 'medium' WHEN n < 75 THEN 'high' WHEN n IS NOT NULL THEN 'very high' END AS step, count(*) AS rows, min(n) AS first, max(n) AS last, sum(n) AS total FROM filtered GROUP BY step ORDER BY first;
+----
+step	rows	first	last	total
+low	498	0	24	5979
+medium	491	25	49	18141
+high	497	50	74	30801
+very high	512	75	100	44784
+NULL	336	NULL	NULL	NULL
+
+
+query
+SELECT count(*) AS rows, count(a) AS arrays, sum(a[1] + a[3]) AS total, count(a[2]) AS nulls, sum(cardinality(a)) AS elements, count(*) FILTER (WHERE a = ARRAY[1, NULL, 1] OR a = ARRAY[2, NULL, 2]) AS same FROM filtered;
+----
+rows	arrays	total	nulls	elements	same
+2334	2100	6773	0	6300	303
+
+
+query
+SELECT count(*) AS rows, sum(x.n + x.n * y.n) AS total, sum(CASE WHEN x.n > y.n THEN x.n WHEN x.n < y.n THEN y.n - x.n ELSE x.big END) AS mixed, max(x.s || y.s || x.s) AS text, sum(length(x.l) + length(x.l || y.l)) AS size FROM rows_of_t AS x JOIN rows_of_t AS y ON x.id = y.id * 5 WHERE x.big + y.big > 60;
+----
+rows	total	mixed	text	size
+1078	2492636	52095	k95k99k95	145362
+
+
+query
+SELECT n, count(*) AS rows, sum(m) AS total, sum(k) AS keys FROM (SELECT n, n * 2 AS m, n % 7 + n AS k FROM filtered WHERE n + n * 2 > 280) AS q GROUP BY n ORDER BY n;
+----
+n	rows	total	keys
+94	21	3948	2037
+95	20	3800	1980
+96	19	3648	1919
+97	17	3298	1751
+98	19	3724	1862
+99	19	3762	1900
+100	21	4200	2142
+
+
+query
+SELECT count(*) AS rows, sum(q.n + q.m) AS total FROM (SELECT id, n, n + 1 AS m, n - 1 AS k FROM filtered) AS q JOIN rows_of_t AS t ON q.n = t.id AND q.m = t.id + 1 AND q.k = t.id - 1;
+----
+rows	total
+1998	201408
+
+
+query
+SELECT id, n, n + 1 AS m, coalesce(n, -1) AS filled, s, s || s AS twice, f, f * 2 AS doubled FROM filtered WHERE id % 500 < 7 ORDER BY id LIMIT 14;
+----
+id	n	m	filled	s	twice	f	doubled
+0	NULL	NULL	-1	NULL	NULL	NULL	NULL
+3	22	23	22	k93	k93k93	2.75	5.5
+5	3	4	3	k55	k55k55	21.25	42.5
+502	79	80	79	k62	k62k62	18.5	37
+504	NULL	NULL	-1	NULL	NULL	NULL	NULL
+1001	NULL	NULL	-1	k31	k31k31	9.25	18.5
+1006	38	39	38	k86	k86k86	5.5	11
+1500	92	93	92	NULL	NULL	0	0
+1503	13	14	13	k93	k93k93	NULL	NULL
+1505	NULL	NULL	-1	k55	k55k55	21.25	42.5
+2002	NULL	NULL	-1	k62	k62k62	18.5	37
+2004	51	52	51	NULL	NULL	12	24
+2501	26	27	26	k31	k31k31	9.25	18.5
+2506	NULL	NULL	-1	k86	k86k86	5.5	11
+
+
+statement ok
+DROP VIEW filtered;
+
+
+statement ok
+DROP TABLE rows_of_t;

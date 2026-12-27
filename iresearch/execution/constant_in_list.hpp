@@ -20,20 +20,36 @@
 
 #pragma once
 
+#include <memory>
+
+#include "iresearch/common/types/row_mask.hpp"
 #include "iresearch/common/types/vector.hpp"
 
 namespace duckdb {
 
 class BoundOperatorExpression;
 
-//! Evaluates IN / NOT IN over a short list of constants with one typed pass
-//! over the input, keeping SQL NULL semantics. Returns false when the
-//! expression has another shape and the generic evaluation must run.
-struct ConstantInList {
+class ConstantInList {
+ public:
   static constexpr idx_t MAX_CONSTANTS = 32;
+
   static bool Supports(const LogicalType& type);
-  static bool TryExecute(const BoundOperatorExpression& expr, Vector& left,
-                         idx_t count, Vector& result);
+  static bool Supports(const BoundOperatorExpression& expr);
+  static std::unique_ptr<ConstantInList> TryCreate(
+    const BoundOperatorExpression& expr);
+
+  virtual ~ConstantInList() = default;
+
+  void Execute(const Vector& values, idx_t count, Vector& result) const;
+
+ protected:
+  explicit ConstantInList(const BoundOperatorExpression& expr);
+
+  virtual RowMask Match(const Vector& values, const RowMask& valid) const = 0;
+
+ private:
+  const bool is_negated;
+  const bool has_null;
 };
 
 }  // namespace duckdb

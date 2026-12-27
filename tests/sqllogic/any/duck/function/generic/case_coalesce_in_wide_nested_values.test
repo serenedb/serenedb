@@ -1,0 +1,204 @@
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
+
+
+statement ok
+CREATE TABLE t AS SELECT i::INTEGER AS n, (i % 13)::HUGEINT * 10000000000000000000 AS h, CASE WHEN i % 7 <> 0 THEN (i % 13)::UHUGEINT END AS u,
+    CASE WHEN i % 5 <> 0 THEN ('00000000-0000-0000-0000-0000000000' || (10 + i % 13))::UUID END AS id, [i % 5, i % 3] AS l, CASE WHEN i % 11 <> 0 THEN [i % 5] END AS ln,
+    {'a': i % 4, 'b': CASE WHEN i % 3 <> 0 THEN 'x' END} AS s, CASE WHEN i % 13 <> 0 THEN {'a': i % 4, 'b': 'y'} END AS sn, [i % 2, i % 3]::INTEGER[2] AS a, CASE WHEN i % 6 <> 0 THEN [i % 2, 7]::INTEGER[2] END AS an,
+    CASE WHEN i % 9 <> 0 THEN (['sad', 'ok', 'happy'])[1 + i % 3]::mood END AS e, CASE WHEN i % 4 <> 0 THEN to_days((i % 40)::INTEGER) END AS v, ('bytes ' || (i % 17))::BLOB AS b, i % 2 = 0 AS f,
+    MAP {'k': i % 3} AS m, (i % 200)::UTINYINT AS tiny, ('00:00:' || lpad((i % 50)::VARCHAR, 2, '0'))::TIME_NS AS tn
+FROM range(5000) r(i);
+
+
+query
+SELECT sum(CASE WHEN n % 3 = 0 THEN h WHEN n % 3 = 1 THEN u::HUGEINT END) AS wide, count(DISTINCT CASE WHEN f THEN id END) AS ids, sum(coalesce(u, 100)) AS filled, min(coalesce(id, 'ffffffff-ffff-ffff-ffff-ffffffffffff')) AS first_id,
+    max(CASE WHEN f THEN v ELSE to_days(3) END) AS longest, sum(CASE WHEN f THEN tiny ELSE 200 END) AS tiny, count(coalesce(v, CASE WHEN f THEN to_days(1) END)) AS spans FROM t;
+----
+wide	ids	filled	first_id	longest	tiny	spans
+99930000000000000008568	13	97190	00000000-0000-0000-0000-000000000010	38 days	747500	5000
+
+
+query
+SELECT CASE WHEN f THEN l ELSE ln END AS list, coalesce(ln, l) AS filled, count(*) AS rows FROM t GROUP BY ALL ORDER BY ALL LIMIT 12;
+----
+list	filled	rows
+{0}	{0}	455
+{0,0}	{0}	151
+{0,0}	{0,0}	16
+{0,1}	{0}	152
+{0,1}	{0,1}	15
+{0,2}	{0}	151
+{0,2}	{0,2}	15
+{1}	{1}	454
+{1,0}	{1}	152
+{1,0}	{1,0}	15
+{1,1}	{1}	152
+{1,1}	{1,1}	15
+
+
+query
+SELECT CASE WHEN n % 3 = 0 THEN s ELSE sn END AS pair, coalesce(sn, s) AS filled, count(*) AS rows FROM t GROUP BY ALL ORDER BY ALL LIMIT 12;
+----
+pair	filled	rows
+(0,y)	(0,y)	769
+(0,)	(0,y)	384
+(0,)	(0,)	33
+(1,y)	(1,y)	770
+(1,)	(1,y)	384
+(1,)	(1,)	32
+(2,y)	(2,y)	769
+(2,)	(2,y)	385
+(2,)	(2,)	32
+(3,y)	(3,y)	769
+(3,)	(3,y)	385
+(3,)	(3,)	32
+
+
+query
+SELECT coalesce(an, a) AS pair, CASE WHEN f THEN a END AS even, CASE WHEN f THEN m ELSE MAP {'z': 0} END AS map, count(*) AS rows FROM t GROUP BY ALL ORDER BY ALL LIMIT 12;
+----
+pair	even	map	rows
+{0,0}	{0,0}	{"(k,0)"}	834
+{0,7}	{0,1}	{"(k,1)"}	833
+{0,7}	{0,2}	{"(k,2)"}	833
+{1,7}	NULL	{"(z,0)"}	2500
+
+
+query
+SELECT CASE e WHEN 'sad' THEN 1 WHEN 'happy' THEN 3 ELSE 2 END AS score, coalesce(e, 'ok') AS mood, e IN ('sad', 'ok') AS low, e IS NULL AS missing, count(*) AS rows FROM t GROUP BY ALL ORDER BY ALL;
+----
+score	mood	low	missing	rows
+1	sad	t	f	1111
+2	ok	t	f	1667
+2	ok	NULL	t	556
+3	happy	f	f	1666
+
+
+query
+SELECT count(*) FILTER (WHERE h IN (0, 30000000000000000000)) AS h, count(*) FILTER (WHERE u IN (1, 2, 12)) AS u, count(*) FILTER (WHERE u NOT IN (1, 2, 12)) AS not_u, count(*) FILTER (WHERE (u IN (1, NULL)) IS NULL) AS unknown,
+    count(*) FILTER (WHERE id IN ('00000000-0000-0000-0000-000000000011', '00000000-0000-0000-0000-000000000019')) AS id, count(*) FILTER (WHERE b IN ('bytes 1'::BLOB, 'bytes 16'::BLOB)) AS b,
+    count(*) FILTER (WHERE v IN (to_days(30), to_months(1), to_days(2))) AS v, count(*) FILTER (WHERE l IN ([1, 1], [4, 2])) AS l, count(*) FILTER (WHERE s IN ({'a': 1, 'b': 'x'}, {'a': 2, 'b': 'x'})) AS s,
+    count(*) FILTER (WHERE tiny IN (1, 199, 77)) AS tiny, count(*) FILTER (WHERE tn IN ('00:00:00'::TIME_NS, '00:00:01'::TIME_NS)) AS tn FROM t;
+----
+h	u	not_u	unknown	id	b	v	l	s	tiny	tn
+770	989	3296	4670	615	589	250	667	1667	75	200
+
+
+query
+SELECT n, CASE WHEN f THEN l END AS l, coalesce(ln, []) AS ln, CASE WHEN n > 700 THEN s END AS s, coalesce(an, a) AS a, coalesce(e, 'ok') AS e, CASE WHEN f THEN v ELSE to_days(1) END AS v, coalesce(id, uuid()) = id AS id FROM t WHERE n % 640 < 2 ORDER BY n;
+----
+n	l	ln	s	a	e	v	id
+0	{0,0}	{}	NULL	{0,0}	ok	NULL	NULL
+1	NULL	{1}	NULL	{1,7}	ok	1 day	t
+640	{0,1}	{0}	NULL	{0,7}	ok	NULL	NULL
+641	NULL	{1}	NULL	{1,7}	happy	1 day	t
+1280	{0,2}	{0}	(0,x)	{0,7}	happy	NULL	NULL
+1281	NULL	{1}	(1,)	{1,7}	sad	1 day	t
+1920	{0,0}	{0}	(0,)	{0,0}	sad	NULL	NULL
+1921	NULL	{1}	(1,x)	{1,7}	ok	1 day	t
+2560	{0,1}	{0}	(0,x)	{0,7}	ok	NULL	NULL
+2561	NULL	{1}	(1,x)	{1,7}	happy	1 day	t
+3200	{0,2}	{0}	(0,x)	{0,7}	happy	NULL	NULL
+3201	NULL	{}	(1,)	{1,7}	sad	1 day	t
+3840	{0,0}	{0}	(0,)	{0,0}	sad	NULL	NULL
+3841	NULL	{1}	(1,x)	{1,7}	ok	1 day	t
+4480	{0,1}	{0}	(0,x)	{0,7}	ok	NULL	NULL
+4481	NULL	{1}	(1,x)	{1,7}	happy	1 day	t
+
+
+query
+SELECT list_transform([1, 2, 3, 4, NULL], lambda x: CASE WHEN x % 2 = 0 THEN x * 10 WHEN x = 3 THEN -1 END) AS each, list_filter([1, 2, 3, 4, NULL], lambda x: x IN (1, 4, 9)) AS kept, list_transform(['a', NULL], lambda x: coalesce(x, 'none')) AS filled;
+----
+each	kept	filled
+{NULL,20,-1,40,NULL}	{1,4}	{a,none}
+
+
+query
+SELECT sum(list_sum(list_transform(l, lambda x: CASE WHEN x > n % 3 THEN x ELSE -n END))) AS total, sum(len(list_filter(l, lambda x: x IN (0, n % 5)))) AS kept FROM t;
+----
+total	kept
+-17488500	7335
+
+
+query
+SELECT sum(CASE WHEN n % 5 = 0 THEN 0 ELSE 100 // (n % 5) END) AS guarded, count(CASE WHEN n < 4990 THEN 1 ELSE error('not reached for these rows')::INTEGER END) AS lazy FROM t WHERE n < 4990;
+----
+guarded	lazy
+207584	4990
+
+
+query
+SELECT count(TRY(CASE WHEN n % 5 = 0 THEN 'x' || n ELSE n::VARCHAR END::INTEGER)) AS numbers, count(coalesce(TRY((CASE WHEN f THEN 'x' ELSE '1' END)::INTEGER), 7)) AS filled FROM t;
+----
+numbers	filled
+4000	5000
+
+
+statement error Could not convert string 'x[0-9]+' to INT32
+SELECT sum(CASE WHEN n % 5 = 0 THEN 'x' || n ELSE '1' END::INTEGER) FROM t;
+
+
+query
+SELECT count(*) FILTER (WHERE r BETWEEN 0 AND 1) AS drawn, count(*) FILTER (WHERE r = -1) AS fixed, count(DISTINCT r) > 2000 AS differ FROM (SELECT CASE WHEN f THEN random() ELSE -1 END AS r FROM t) AS q;
+----
+drawn	fixed	differ
+2500	2500	t
+
+
+query
+SELECT count(*) AS rows FROM t WHERE CASE WHEN n % 3 = 0 THEN h > 50000000000000000000 WHEN n % 3 = 1 THEN u IN (1, 2) ELSE e = 'sad' END;
+----
+rows
+1117
+
+
+query
+SELECT x.n % 7 AS g, count(*) AS pairs, sum(CASE WHEN z.n IS NULL THEN 1 ELSE z.n END) AS filled, count(coalesce(z.id, x.id)) AS ids FROM t AS x LEFT JOIN t AS z ON z.n = x.n + 2500 GROUP BY ALL ORDER BY ALL;
+----
+g	pairs	filled	ids
+0	715	1342678	572
+1	715	1338037	572
+2	714	1338393	572
+3	714	1338750	571
+4	714	1339107	571
+5	714	1339464	571
+6	714	1339821	571
+
+
+statement ok
+CREATE TABLE repeated AS SELECT i, CASE WHEN i % 10 = 0 THEN 'zz' || i % 100 WHEN i % 10 < 9 THEN lpad(to_hex(i % 100), 2, '0') END AS h FROM range(20000) r(i);
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT count(TRY(unhex(h))) AS bytes, count(coalesce(TRY(unhex(h)), 'none'::BLOB)) AS filled, count(*) FILTER (WHERE TRY(unhex(h)) IS NULL) AS failed, count(DISTINCT TRY(unhex(h))) AS different FROM repeated;
+----
+bytes	filled	failed	different
+16000	20000	4000	80
+
+
+query
+SELECT count(TRY(unhex(h))) AS bytes, sum(CASE WHEN h LIKE 'z%' OR h IS NULL THEN 0 ELSE octet_length(unhex(h)) END) AS lengths FROM repeated WHERE i % 7 = 3;
+----
+bytes	lengths
+2286	2286
+
+
+statement error Invalid input for hex digit: z
+SELECT count(unhex(h)) FROM repeated;
+
+
+statement ok
+DROP TABLE repeated;
+
+
+statement ok
+DROP TABLE t;
+
+
+statement ok
+DROP TYPE mood;

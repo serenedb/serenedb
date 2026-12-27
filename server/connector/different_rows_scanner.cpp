@@ -220,7 +220,8 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
     read_ahead();
   }
   if (_columns.empty()) {
-    return DifferentRows{.scanned = end - begin, .count = 1};
+    return DifferentRows{
+      .scanned = end - begin, .passed = end - begin, .count = 1};
   }
   if (_columns.size() == 1) {
     return ScanColumn(begin, end, most, output);
@@ -278,8 +279,10 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   if (null_row) {
     duckdb::FlatVector::SetNull(out, rows.count++, true);
   }
-  if (_filter && !(has_entries && _entries.complete)) {
-    rows.count = KeepPassing(rows.count, output);
+  if (has_entries && _entries.complete) {
+    rows.passed = rows.scanned * _entries.count / _entries.total;
+  } else {
+    KeepPassing(rows, output);
   }
   return rows;
 }
@@ -326,9 +329,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
         duckdb::VectorType::CONSTANT_VECTOR);
     }
   }
-  if (_filter) {
-    rows.count = KeepPassing(rows.count, output);
-  }
+  KeepPassing(rows, output);
   return rows;
 }
 
@@ -454,20 +455,25 @@ void DifferentRowsScanner::Pause(uint64_t begin, uint64_t end) {
   _rows_per_run = 0;
 }
 
-duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
-                                                duckdb::DataChunk& output) {
-  duckdb::SelectionVector passed;
-  auto kept = count;
-  irs::FilterSelection(passed, output.data[_filtered->slot], *_filter->state,
-                       count, kept);
-  if (kept != count) {
-    for (const auto& column : _columns) {
-      auto& out = output.data[column.slot];
-      duckdb::FlatVector::SetSize(out, count);
-      out.Slice(passed, kept);
-    }
+void DifferentRowsScanner::KeepPassing(DifferentRows& rows,
+                                       duckdb::DataChunk& output) {
+  rows.passed = rows.scanned;
+  if (!_filter) {
+    return;
   }
-  return kept;
+  duckdb::SelectionVector passed;
+  const auto count = rows.count;
+  irs::FilterSelection(passed, output.data[_filtered->slot], *_filter->state,
+                       count, rows.count);
+  if (rows.count == count) {
+    return;
+  }
+  rows.passed = rows.scanned * rows.count / count;
+  for (const auto& column : _columns) {
+    auto& out = output.data[column.slot];
+    duckdb::FlatVector::SetSize(out, count);
+    out.Slice(passed, rows.count);
+  }
 }
 
 }  // namespace sdb::connector

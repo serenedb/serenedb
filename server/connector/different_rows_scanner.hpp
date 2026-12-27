@@ -40,6 +40,7 @@ namespace sdb::connector {
 
 struct DifferentRows {
   uint64_t scanned = 0;
+  uint64_t passed = 0;
   duckdb::idx_t count = 0;
 };
 
@@ -88,7 +89,7 @@ class DifferentRowsScanner {
   bool MergeRuns(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   void Pause(uint64_t begin, uint64_t end);
-  duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
+  void KeepPassing(DifferentRows& rows, duckdb::DataChunk& output);
 
   irs::ReadContext& _ctx;
   std::vector<Column> _columns;

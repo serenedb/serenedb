@@ -273,7 +273,7 @@ A `count(DISTINCT x)` runs as a `HASH_GROUP_BY` on `x` and an aggregate above it
 - `Unread Groups`: the group keys nothing above reads. The `HASH_GROUP_BY` groups by them, but returns `NULL` in their place.
 - `Counted Groups`: only the number of groups is read, and the key is a boolean, an enum, or a number, a date or a time of at most 8 bytes. The `HASH_GROUP_BY` counts the different values and returns one row for each of them, without the value.
 
-In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. `rows_scanned` in the JSON output then counts the rows it went through. This happens
+In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. `rows_scanned` in the JSON output still counts them; when only some of the values pass a filter of the scan, it is estimated from their share. This happens
 
 - under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and`, `bool_or`, `bit_and`, `bit_or`, `bitstring_agg` and `approx_count_distinct`;
 - in the subquery of an `IN`, `NOT IN`, `EXISTS` or `NOT EXISTS`.

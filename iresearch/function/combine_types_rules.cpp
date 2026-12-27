@@ -13,6 +13,7 @@
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/combine_types_rule.hpp"
 
 namespace duckdb {
@@ -414,8 +415,8 @@ static bool CombineVariant(LogicalTypeResolver&, const LogicalType& left,
 static bool CombineStringLiteral(LogicalTypeResolver&, const LogicalType& left,
                                  const LogicalType& right,
                                  LogicalType& result) {
-  result = LogicalType::NormalizeType(
-    left.id() == LogicalTypeId::STRING_LITERAL ? right : left);
+  result = TypeVisitor::NullsAsText(LogicalType::NormalizeType(
+    left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
   return true;
 }
 

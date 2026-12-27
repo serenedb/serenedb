@@ -123,6 +123,12 @@ struct TypeVisitor {
     return func(changed ? replaced : type);
   }
 
+  static LogicalType NullsAsText(const LogicalType& type) {
+    return VisitReplace(type, [](const LogicalType& part) {
+      return part.id() == LogicalTypeId::SQLNULL ? LogicalType::VARCHAR : part;
+    });
+  }
+
   template<typename F>
   static LogicalType Replace(const LogicalType& type, F&& replacement) {
     if (std::optional<LogicalType> replaced = replacement(type)) {

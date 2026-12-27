@@ -21,6 +21,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -28,7 +29,8 @@ namespace duckdb {
 //! keys. Without an allocator of its own it takes the memory of every key from
 //! the arena of the caller, since threads can take turns in filling a map.
 template<typename VALUE_TYPE,
-         typename STRING_MAP_TYPE = string_map_t<VALUE_TYPE>>
+         typename STRING_MAP_TYPE =
+           irs::containers::FlatHashMap<string_t, VALUE_TYPE, StringHash>>
 class OwningStringMap {
  public:
   using size_type = typename STRING_MAP_TYPE::size_type;
@@ -51,7 +53,13 @@ class OwningStringMap {
   }
   std::pair<iterator, bool> emplace(
     value_type&& entry) {  // NOLINT: match std style
-    return TryEmplace(*allocator, entry.first, std::move(entry.second));
+    if (entry.first.IsInlined()) {
+      return map.try_emplace(entry.first, std::move(entry.second));
+    }
+    if (const auto it = map.find(entry.first); it != map.end()) {
+      return {it, false};
+    }
+    return Insert(*allocator, entry.first, std::move(entry.second));
   }
   size_type erase(const key_type& k) {  // NOLINT: match std style
     auto entry = map.find(k);
@@ -94,13 +102,18 @@ class OwningStringMap {
     return map.find(k);
   }
 
-  mapped_type& operator[](const key_type& key) {
-    return TryEmplace(*allocator, key).first->second;
+  [[gnu::always_inline]] mapped_type& operator[](const key_type& key) {
+    return GetOrCreate(key, *allocator);
   }
 
-  mapped_type& GetOrCreate(const key_type& key, ArenaAllocator& arena) {
-    D_ASSERT(!allocator);
-    return TryEmplace(arena, key).first->second;
+  template<typename KEYS>
+  [[gnu::always_inline]] mapped_type& GetOrCreate(const key_type& key,
+                                                  KEYS& keys) {
+    if (key.IsInlined()) {
+      return map.try_emplace(key).first->second;
+    }
+    const auto it = map.find(key);
+    return it != map.end() ? it->second : Insert(keys, key).first->second;
   }
 
  private:
@@ -116,14 +129,9 @@ class OwningStringMap {
   }
 
   template<typename... Args>
-  std::pair<iterator, bool> TryEmplace(AllocatorBase& keys, const key_type& key,
-                                       Args&&... args) {
-    if (key.IsInlined()) {
-      return map.try_emplace(key, std::forward<Args>(args)...);
-    }
-    if (auto it = map.find(key); it != map.end()) {
-      return {it, false};
-    }
+  [[gnu::noinline]] std::pair<iterator, bool> Insert(AllocatorBase& keys,
+                                                     const key_type& key,
+                                                     Args&&... args) {
     const auto owned = CopyString(key, keys);
     absl::Cleanup release = [&] {
       keys.FreeData(data_ptr_cast(owned.GetDataWriteable()), owned.GetSize());

@@ -14,6 +14,7 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -29,15 +30,15 @@ struct ConstantOrNullBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ConstantOrNullBindData>();
+    auto& other = downCast<ConstantOrNullBindData>(other_p);
     return value == other.value;
   }
 };
 
 static void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ConstantOrNullBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ConstantOrNullBindData>(*func_expr.BindInfo());
   result.Reference(info.value, count_t(args.size()));
   for (idx_t idx = 1; idx < args.ColumnCount(); idx++) {
     switch (args.data[idx].GetVectorType()) {
@@ -99,7 +100,7 @@ bool ConstantOrNull::IsConstantOrNull(BoundFunctionExpression& expr,
     return false;
   }
   D_ASSERT(expr.BindInfo());
-  auto& bind_data = expr.BindInfo()->Cast<ConstantOrNullBindData>();
+  auto& bind_data = downCast<ConstantOrNullBindData>(*expr.BindInfo());
   D_ASSERT(bind_data.value.type() == val.type());
   return bind_data.value == val;
 }

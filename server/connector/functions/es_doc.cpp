@@ -130,6 +130,16 @@ double CoerceDouble(simdjson::ondemand::value& value, const EsFieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
+std::string_view NumberText(simdjson::ondemand::value value,
+                            std::string_view index, std::string_view field,
+                            std::string_view expected) {
+  const auto text = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  if (!IsJson(value)) {
+    ThrowFieldParseError(index, field, expected);
+  }
+  return text;
+}
+
 IRS_NO_INLINE std::string_view ScalarText(simdjson::ondemand::value value,
                                           simdjson::ondemand::json_type type,
                                           std::string_view index,
@@ -250,13 +260,13 @@ IRS_FORCE_INLINE bool WriteField(duckdb::Vector& vec, duckdb::idx_t row,
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
       } else {
-        const auto text =
-          read.type == JsonType::string ? read.text
-          : read.type == JsonType::number
-            ? absl::StripTrailingAsciiWhitespace(value.raw_json_token())
-            : std::string_view{};
+        constexpr std::string_view kDate = "a date in its [format]";
+        const auto text = read.type == JsonType::string ? read.text
+                          : read.type == JsonType::number
+                            ? NumberText(value, index, field, kDate)
+                            : std::string_view{};
         if (!(custom ? custom->Read(text, ts) : ReadEsDate(text, ts))) {
-          ThrowFieldParseError(index, field, "a date in its [format]");
+          ThrowFieldParseError(index, field, kDate);
         }
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
@@ -377,7 +387,7 @@ bool IsMalformedValue(const duckdb::LogicalType& type,
       ScalarText(value, read.type, index, field);
       return true;
     case JsonType::object:
-      return type.id() == duckdb::LogicalTypeId::TIMESTAMP;
+      return type.id() == duckdb::LogicalTypeId::TIMESTAMP && IsJson(value);
     default:
       return false;
   }

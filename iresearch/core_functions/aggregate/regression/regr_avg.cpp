@@ -11,6 +11,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/core_functions/aggregate/algebraic/pair_moments.hpp"
 #include "iresearch/core_functions/aggregate/regression_functions.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -26,8 +27,22 @@ struct RegrState {
   uint64_t count;
 };
 
-struct RegrAvgFunction {
-  static constexpr bool PLAIN_STATE = true;
+template<double PairMoments::* SUM>
+struct RegrAvgFunction : public PairAggregate<RegrAvgFunction<SUM>> {
+  static PairMoments Moments(const RegrState& state) {
+    PairMoments moments{.count = state.count};
+    moments.*SUM = state.sum;
+    return moments;
+  }
+
+  static void SetMoments(RegrState& state, const PairMoments& moments) {
+    state = {moments.*SUM, moments.count};
+  }
+
+  static PairMoments BatchMoments(const double* y, const double* x,
+                                  idx_t rows) {
+    return PairMoments::MeansOf(y, x, rows);
+  }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
@@ -44,25 +59,10 @@ struct RegrAvgFunction {
       target = state.sum / (double)state.count;
     }
   }
-  static bool IgnoreNull() { return true; }
-};
-struct RegrAvgXFunction : RegrAvgFunction {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.sum += x;
-    state.count++;
-  }
 };
 
-struct RegrAvgYFunction : RegrAvgFunction {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    state.sum += y;
-    state.count++;
-  }
-};
+using RegrAvgXFunction = RegrAvgFunction<&PairMoments::sum_x>;
+using RegrAvgYFunction = RegrAvgFunction<&PairMoments::sum_y>;
 
 }  // namespace
 

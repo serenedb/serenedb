@@ -29,8 +29,18 @@ struct RegrSState {
   StddevState var_pop;
 };
 
-struct RegrBaseOperation {
-  static constexpr bool PLAIN_STATE = true;
+template<double PairMoments::* MEAN, double PairMoments::* SQUARES>
+struct RegrSOperation : public PairAggregate<RegrSOperation<MEAN, SQUARES>> {
+  static PairMoments Moments(const RegrSState& state) {
+    PairMoments moments{.count = state.count};
+    moments.*MEAN = state.var_pop.mean;
+    moments.*SQUARES = state.var_pop.dsquared;
+    return moments;
+  }
+
+  static void SetMoments(RegrSState& state, const PairMoments& moments) {
+    state = {moments.count, {moments.count, moments.*MEAN, moments.*SQUARES}};
+  }
 
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target,
@@ -52,29 +62,12 @@ struct RegrBaseOperation {
                                              finalize_data);
     target *= state.var_pop.dsquared / state.var_pop.count;
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
-struct RegrSXXOperation : RegrBaseOperation {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    RegrCountFunction::Operation<A_TYPE, B_TYPE, uint64_t, OP>(state.count, y,
-                                                               x, idata);
-    STDDevBaseOperation::Execute<A_TYPE, StddevState>(state.var_pop, x);
-  }
-};
-
-struct RegrSYYOperation : RegrBaseOperation {
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    RegrCountFunction::Operation<A_TYPE, B_TYPE, uint64_t, OP>(state.count, y,
-                                                               x, idata);
-    STDDevBaseOperation::Execute<A_TYPE, StddevState>(state.var_pop, y);
-  }
-};
+using RegrSXXOperation =
+  RegrSOperation<&PairMoments::mean_x, &PairMoments::squares_x>;
+using RegrSYYOperation =
+  RegrSOperation<&PairMoments::mean_y, &PairMoments::squares_y>;
 
 }  // namespace
 

@@ -29,16 +29,14 @@ struct RegrSXyState {
   CovarState cov_pop;
 };
 
-struct RegrSXYOperation {
-  static constexpr bool PLAIN_STATE = true;
+struct RegrSXYOperation : public PairAggregate<RegrSXYOperation> {
+  static PairMoments Moments(const RegrSXyState& state) {
+    return CovarOperation::Moments(state.cov_pop);
+  }
 
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    RegrCountFunction::Operation<A_TYPE, B_TYPE, uint64_t, OP>(state.count, y,
-                                                               x, idata);
-    CovarOperation::Operation<A_TYPE, B_TYPE, CovarState, OP>(state.cov_pop, y,
-                                                              x, idata);
+  static void SetMoments(RegrSXyState& state, const PairMoments& moments) {
+    state.count = moments.count;
+    CovarOperation::SetMoments(state.cov_pop, moments);
   }
 
   template<typename STATE, typename OP>
@@ -60,8 +58,6 @@ struct RegrSXYOperation {
                                              finalize_data);
     target *= cov_pop;
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 }  // namespace

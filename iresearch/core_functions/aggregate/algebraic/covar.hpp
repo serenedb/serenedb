@@ -13,7 +13,7 @@
 
 // COVAR_POP(y,x)
 
-#include "iresearch/core_functions/aggregate/algebraic/batch_moments.hpp"
+#include "iresearch/core_functions/aggregate/algebraic/pair_moments.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -29,47 +29,19 @@ struct CovarState {
   double co_moment;
 };
 
-struct CovarOperation {
-  static constexpr bool PLAIN_STATE = true;
-
-  template<typename A_TYPE, typename B_TYPE, typename STATE, typename OP>
-  static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
-                        AggregateBinaryInput& idata) {
-    // update running mean and d^2
-    const double n = static_cast<double>(++(state.count));
-
-    const double dx = (x - state.meanx);
-    const double meanx = state.meanx + dx / n;
-
-    const double dy = (y - state.meany);
-    const double meany = state.meany + dy / n;
-
-    //  Schubert and Gertz SSDBM 2018 (4.3)
-    const double C = state.co_moment + dx * (y - meany);
-
-    state.meanx = meanx;
-    state.meany = meany;
-    state.co_moment = C;
+struct CovarOperation : public PairAggregate<CovarOperation> {
+  static PairMoments Moments(const CovarState& state) {
+    return {.count = state.count,
+            .mean_y = state.meany,
+            .mean_x = state.meanx,
+            .products = state.co_moment};
   }
 
-  template<typename A_TYPE, typename B_TYPE, typename STATE>
-  static void BatchUpdate(STATE& state, const A_TYPE* y, const B_TYPE* x,
-                          const SelectionVector& ysel,
-                          const SelectionVector& xsel,
-                          const ValidityMask& yvalidity,
-                          const ValidityMask& xvalidity, idx_t count,
-                          AggregateInputData& aggr_input_data) {
-    BatchMoments moments;
-    moments.Compute(y, x, ysel, xsel, yvalidity, xvalidity, count);
-    if (moments.count == 0) {
-      return;
-    }
-    STATE chunk;
-    chunk.count = moments.count;
-    chunk.meanx = moments.mean_b;
-    chunk.meany = moments.mean_a;
-    chunk.co_moment = moments.co_moment;
-    Combine<STATE, CovarOperation>(chunk, state, aggr_input_data);
+  static void SetMoments(CovarState& state, const PairMoments& moments) {
+    state.count = moments.count;
+    state.meanx = moments.mean_x;
+    state.meany = moments.mean_y;
+    state.co_moment = moments.products;
   }
 
   template<typename STATE, typename OP>
@@ -101,8 +73,6 @@ struct CovarOperation {
       target.count = count;
     }
   }
-
-  static bool IgnoreNull() { return true; }
 };
 
 struct CovarPopOperation : public CovarOperation {

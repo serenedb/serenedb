@@ -63,13 +63,9 @@ idx_t SharedCounter::Get(bool flush) const noexcept {
 }
 
 idx_t SharedBudget::TrySetLimit(idx_t bytes) noexcept {
-  const auto previous = _limit.exchange(bytes);
-  const auto used = Used();
-  if (used <= bytes) {
-    return 0;
-  }
-  _limit.store(previous);
-  return used - bytes;
+  const auto reached = std::max(bytes, std::min(Used(), Limit()));
+  _limit.store(reached);
+  return std::max(reached, Used()) - bytes;
 }
 
 std::string SharedBudget::Usage() const {

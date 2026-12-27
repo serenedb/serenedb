@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <algorithm>
 #include <array>
@@ -495,7 +496,6 @@ bool BufferPool::TryEvict(EvictionRequest& request,
 idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
   static constexpr idx_t UNCOUNTED =
     SharedCounter::kSlots * SharedCounter::kBatch;
-  static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
   const auto client = context.GetClientContext();
   const std::array<const SharedBudget*, 2> budgets{
     client ? &client->memory->budget : &root, &root};
@@ -603,9 +603,12 @@ void BufferPool::SetLimit(idx_t limit, const char* exception_postscript) {
 }
 
 void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
+  absl::Cleanup restore = [&, previous = root.Limit()] {
+    root.SetLimit(previous);
+  };
   const auto charge = [&]() -> SharedBudget::Failure {
     const auto missing = root.TrySetLimit(limit);
-    return {missing ? &root : nullptr, missing};
+    return {missing ? &root : nullptr, std::min(missing, BYTES_AT_ONCE)};
   };
   if (Reclaim(charge)) {
     throw OutOfMemoryException(
@@ -613,6 +616,7 @@ void BufferPool::ChangeLimit(idx_t limit, const char* exception_postscript) {
       "for the new limit%s",
       limit, exception_postscript);
   }
+  std::move(restore).Cancel();
   GlobalObjectCache::Get().FollowMemoryLimit(limit);
 }
 

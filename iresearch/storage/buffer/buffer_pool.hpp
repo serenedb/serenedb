@@ -211,6 +211,7 @@ class BufferPool {
   static constexpr idx_t BULK_DEALLOCATION_FLUSH_DIVISOR = 16;
   std::atomic<idx_t> external_file_cache_min_memory;
   static constexpr idx_t CACHE_MIN_MEMORY_DIVISOR = 20;
+  static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
   //! Eviction queues
   std::vector<std::unique_ptr<EvictionQueue>> queues;
   //! Memory manager for concurrently used temporary memory, e.g., for physical

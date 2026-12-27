@@ -493,6 +493,7 @@ class CurrentNames final {
   std::deque<std::string> _texts;
   std::vector<Use> _uses;
   std::vector<StarList> _stars;
+  irs::containers::FlatHashSet<const duckdb::ParsedExpression*> _counted;
   std::vector<ListedName> _listed;
   std::vector<std::string> _outputs;
   std::vector<Moved> _moved;
@@ -858,6 +859,12 @@ void CurrentNames::Read(const duckdb::ParsedExpression& node) {
       });
       break;
     }
+    case duckdb::ExpressionClass::FUNCTION:
+    case duckdb::ExpressionClass::WINDOW:
+      if (duckdb::Binder::CountedRelation(node)) {
+        _counted.insert(&*node.Children().begin());
+      }
+      break;
     default:
       break;
   }
@@ -1791,7 +1798,7 @@ void CurrentNames::HideVirtual(duckdb::StarExpression& star,
 void CurrentNames::Write(duckdb::StarExpression& star) {
   const auto& read = _stars[_next_star++];
   SDB_ASSERT(read.star == &star);
-  if (!star.Expression()) {
+  if (!star.Expression() && !_counted.contains(&star)) {
     HideVirtual(star, read);
   }
   irs::containers::FlatHashMap<std::string_view, std::string_view> names;

@@ -1,9 +1,10 @@
 """Random changes to published tables: every query returns what PostgreSQL returns all the time, and
-in the end SereneDB has a copy of every published table again."""
+in the end SereneDB has a copy of every published table and its indexes again."""
 
 from __future__ import annotations
 
 import random
+import re
 import time
 from typing import Iterator
 
@@ -43,6 +44,10 @@ CHANGES = (
     (2, "CREATE TABLE {x} PARTITION OF parts FOR VALUES FROM ({number}00) TO ({number}99); "
         "INSERT INTO parts SELECT i, 'new' FROM generate_series({number}00, {number}20) i"),
     (1, "ALTER TYPE mood ADD VALUE '{x}'"),
+    (4, "CREATE INDEX ON {t} USING inverted (id, {c})"),
+    (6, "CREATE INDEX ON {t} USING inverted ({c} english)"),
+    (3, "DROP INDEX {s}.{name}_{c}_idx"),
+    (2, "ALTER INDEX {s}.{name}_{c}_idx RENAME TO {x}"),
 )
 QUERIES = ("SELECT * FROM {}", "SELECT count(*), sum(id) FROM {}", "SELECT id % 3 AS g, count(*) FROM {} GROUP BY 1")
 
@@ -67,6 +72,12 @@ class Tables:
         listed = "SELECT format('%s.%s', schemaname, tablename) FROM pg_publication_tables"
         return {"public.parts", *self._texts(listed + " WHERE tablename NOT IN "
                                                       "(SELECT relname FROM pg_class WHERE relispartition)")}
+
+    def indexes(self) -> list[str]:
+        return self._texts("""
+            SELECT split_part(pg_get_indexdef(i.oid), ' ON ', 2) FROM pg_index JOIN pg_class i ON i.oid = indexrelid JOIN pg_class t ON t.oid = indrelid
+            JOIN pg_publication_tables ON schemaname = t.relnamespace::regnamespace::text AND tablename = t.relname
+            WHERE i.relam = (SELECT oid FROM pg_am WHERE amname = 'inverted') ORDER BY 1""")
 
     def _statements(self, templates: list[str], tables: list[str]) -> list[str]:
         self._number += 1
@@ -152,3 +163,8 @@ def test_random_changes(servers: Servers, seed: int, publication: str) -> None:
             tables.check(table, wait=table in published and tables.random.random() < 0.5)
     for table in sorted(tables.published()):
         tables.check(table, wait=True)
+    copies = tuple(name for (name,) in tables.session.run("SELECT format('%s.%s', schemaname, tablename) FROM pg_publication_tables"))
+    found = servers.on_serenedb(database, "SELECT schemaname || '.' || tablename, split_part(indexdef, ' ON ', 2) FROM pg_indexes "
+                                          "WHERE indexdef NOT LIKE '%UNIQUE%'")
+    assert sorted(re.sub(r"\w+\.english", "english", definition.decode()) for table, definition in found if table in copies) == (
+        sorted(tables.indexes())), "\n".join(tables.log[-25:])

@@ -29,6 +29,7 @@
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "access/xlog_internal.h"
+#include "catalog/namespace.h"
 #include "catalog/partition.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation.h"
@@ -54,6 +55,8 @@
 #include "optimizer/planner.h"
 #include "optimizer/tlist.h"
 #include "parser/analyze.h"
+#include "parser/parse_coerce.h"
+#include "parser/parse_func.h"
 #include "parser/parser.h"
 #include "parser/parsetree.h"
 #include "pgtime.h"
@@ -90,6 +93,7 @@
 #include "commands/explain_format.h"
 #endif
 
+#include "inverted.h"
 #include "same_functions.h"
 
 PG_MODULE_MAGIC;
@@ -127,7 +131,9 @@ typedef struct Remote {
   Oid server;
   ParamListInfo params;
   Query* query;
+  Searches found;
   bool own_tables;
+  bool words;
   bool exact;
   bool sorted;
   bool needs_values;
@@ -162,6 +168,7 @@ typedef struct Rows {
   const char** values;
   FmgrInfo* input;
   Oid* input_type;
+  bool* is_vector;
   bool done;
   const char* why;
   int sqlstate;
@@ -180,6 +187,10 @@ static dlist_head idle = DLIST_STATIC_INIT(idle);
 static bool Stays(Remote* remote, const char* why) {
   remote->why = why;
   return true;
+}
+
+static bool IsRequired(const Remote* remote) {
+  return remote->own_tables || remote->found.words;
 }
 
 static const char* Try(void (*step)(void*), void* arg) {
@@ -233,7 +244,7 @@ static bool Covers(const Publication* publication, Oid relid, bool* except) {
   return whole;
 }
 
-static bool IsCopied(Oid relid, char relkind) {
+bool IsCopied(Oid relid, char relkind) {
   const Publication* publication = GetPublicationByName(NAME, true);
   bool copied, by_ancestor = false, except = false;
   ListCell* lc;
@@ -358,11 +369,53 @@ static void CastColumns(List* targets) {
   }
 }
 
-static bool SelectByName(Query* query, RangeTblEntry* rte, Remote* remote) {
+typedef struct Scores {
+  int varno;
+  int level;
+  AttrNumber column;
+  Oid type;
+} Scores;
+
+static bool ReadFromColumn(Node* node, void* context) {
+  Scores* scores = context;
+
+  if (!node) {
+    return false;
+  }
+  if (IsA(node, Query)) {
+    ++scores->level;
+    query_tree_walker((Query*)node, ReadFromColumn, scores, 0);
+    --scores->level;
+    return false;
+  }
+  if (IsScore(node)) {
+    Var* var = linitial(((FuncExpr*)node)->args);
+
+    if (var->varno == scores->varno && var->varlevelsup == scores->level &&
+        var->varattno == TableOidAttributeNumber) {
+      var->varattno = var->varattnosyn = scores->column;
+      var->vartype = scores->type;
+    }
+  }
+  return expression_tree_walker(node, ReadFromColumn, scores);
+}
+
+static void AddTableOid(Query* query, int varno, Oid type) {
+  Alias* names = rt_fetch(varno, query->rtable)->eref;
+  Scores scores = {
+    .varno = varno, .column = list_length(names->colnames) + 1, .type = type};
+
+  names->colnames = lappend(names->colnames, makeString("tableoid"));
+  query_tree_walker(query, ReadFromColumn, &scores, 0);
+}
+
+static bool SelectByName(Query* query, int varno, Remote* remote) {
+  RangeTblEntry* rte = rt_fetch(varno, query->rtable);
   Relation table = table_open(rte->relid, NoLock);
   TupleDesc desc = RelationGetDescr(table);
   Bitmapset* read = ColumnsRead(query, rte);
-  bool same = rte->relkind == RELKIND_RELATION;
+  const bool renames = rte->alias && rte->alias->colnames;
+  bool same = rte->relkind == RELKIND_RELATION && !renames;
   StringInfoData columns, sql;
   ListCell* lc;
 
@@ -387,7 +440,15 @@ static bool SelectByName(Query* query, RangeTblEntry* rte, Remote* remote) {
   if (same) {
     return false;
   }
-  if (rte->alias && rte->alias->colnames) {
+  if (bms_is_member(
+        TableOidAttributeNumber - FirstLowInvalidHeapAttributeNumber, read)) {
+    const bool is_score = rte->relkind == RELKIND_PARTITIONED_TABLE;
+
+    appendStringInfo(&columns, ", %s AS tableoid",
+                     is_score ? "pg_catalog.bm25(tableoid)" : "tableoid");
+    AddTableOid(query, varno, is_score ? FLOAT4OID : OIDOID);
+  }
+  if (renames) {
     rte->alias->colnames = rte->eref->colnames;
   }
   foreach (lc, find_all_inheritors(rte->relid, AccessShareLock, NULL)) {
@@ -447,7 +508,7 @@ static bool SelectsByName(Node* node, Remote* remote) {
     RangeTblEntry* rte = lfirst_node(RangeTblEntry, lc);
 
     if (rte->rtekind == RTE_RELATION && rte->relkind != RELKIND_VIEW &&
-        SelectByName(query, rte, remote)) {
+        SelectByName(query, foreach_current_index(lc) + 1, remote)) {
       return true;
     }
   }
@@ -764,7 +825,8 @@ static bool FunctionDiffers(Oid function, Node* call, List* args,
       return !LowersAlike(collation);
     case F_ARRAY_AGG_ANYNONARRAY:
     case F_STRING_AGG_TEXT_TEXT:
-      return !IsA(call, Aggref) || !((Aggref*)call)->aggorder;
+      return !IsA(call, Aggref) || !((Aggref*)call)->aggorder ||
+             IsVector(get_element_type(((Aggref*)call)->aggtype));
     case F_DATE_TRUNC_TEXT_TIMESTAMPTZ_TEXT:
       return !HasUnit(args, kTruncated) || !HasRegion(args, 2);
     case F_DATE_TRUNC_TEXT_TIMESTAMPTZ:
@@ -826,6 +888,25 @@ static bool FunctionDiffers(Oid function, Node* call, List* args,
   }
 }
 
+static bool IsSearch(Node* node, Oid function, Remote* remote) {
+  switch (function) {
+    case F_TSQUERY_AND:
+    case F_TSQUERY_NOT:
+    case F_TSQUERY_OR:
+    case F_PHRASETO_TSQUERY_TEXT:
+    case F_PLAINTO_TSQUERY_TEXT:
+    case F_TO_TSQUERY_TEXT:
+    case F_WEBSEARCH_TO_TSQUERY_TEXT:
+      return remote->words;
+    default:
+      return IsA(node, OpExpr) && IsDistance((OpExpr*)node);
+  }
+}
+
+static bool IsSentValue(Node* node, Remote* remote) {
+  return IsValue(node) && !(remote->words && exprType(node) == TSQUERYOID);
+}
+
 static bool Differs(Node* node, Remote* remote);
 
 static bool ColumnsDiffer(Query* query, RangeTblEntry* rte, Remote* remote) {
@@ -837,11 +918,14 @@ static bool ColumnsDiffer(Query* query, RangeTblEntry* rte, Remote* remote) {
     Oid type, collation;
     int32 typmod;
 
+    if (column == TableOidAttributeNumber) {
+      continue;
+    }
     if (column <= 0) {
       return Stays(remote, "it reads whole rows or system columns");
     }
     get_atttypetypmodcoll(rte->relid, column, &type, &typmod, &collation);
-    if (!IsKnownType(type, typmod)) {
+    if (!IsKnownType(type, typmod) && !IsVector(type)) {
       return Stays(remote, psprintf("column %s has type %s",
                                     get_attname(rte->relid, column, false),
                                     format_type_with_typemod(type, typmod)));
@@ -899,19 +983,17 @@ static bool Differs(Node* node, Remote* remote) {
   if (!node) {
     return false;
   }
-  if (IsValue(node)) {
+  if (IsSentValue(node, remote)) {
     const Oid type = exprType(node);
 
     return remote->exact && type != NUMERICOID && !IsKnownType(type, -1) &&
+           !IsVector(type) &&
            Stays(remote, psprintf("a value has type %s", format_type_be(type)));
   }
   switch (nodeTag(node)) {
     case T_Query:
       return QueryDiffers((Query*)node, remote);
     case T_Var:
-      if (((Var*)node)->varattno <= 0) {
-        return Stays(remote, "it reads whole rows or system columns");
-      }
       return false;
     case T_FuncExpr: {
       FuncExpr* call = (FuncExpr*)node;
@@ -920,6 +1002,9 @@ static bool Differs(Node* node, Remote* remote) {
           IsA(linitial(call->args), CoerceViaIO)) {
         return Differs((Node*)((CoerceViaIO*)linitial(call->args))->arg,
                        remote);
+      }
+      if (IsScore(node)) {
+        return Differs((Node*)list_copy_tail(call->args, 1), remote);
       }
       function = call->funcid;
       args = call->args;
@@ -931,6 +1016,9 @@ static bool Differs(Node* node, Remote* remote) {
       set_opfuncid((OpExpr*)node);
       function = ((OpExpr*)node)->opfuncid;
       args = ((OpExpr*)node)->args;
+      if (remote->words && IsA(node, OpExpr) && IsTextSearch((OpExpr*)node)) {
+        return Differs(lsecond(args), remote);
+      }
       break;
     case T_ScalarArrayOpExpr:
       set_sa_opfuncid((ScalarArrayOpExpr*)node);
@@ -992,6 +1080,12 @@ static bool Differs(Node* node, Remote* remote) {
       break;
     case T_Const:
     case T_Param:
+      if (exprType(node) == TSQUERYOID) {
+        return Stays(remote,
+                     "a search takes the words from websearch_to_tsquery(), "
+                     "plainto_tsquery(), phraseto_tsquery() or to_tsquery()");
+      }
+      break;
     case T_GroupingFunc:
     case T_BoolExpr:
     case T_SubLink:
@@ -1016,7 +1110,7 @@ static bool Differs(Node* node, Remote* remote) {
     default:
       return Stays(remote, "it has an expression that SereneDB lacks");
   }
-  if (OidIsValid(function) &&
+  if (OidIsValid(function) && !IsSearch(node, function, remote) &&
       (remote->exact ? FunctionDiffers(function, node, args, remote)
                      : function >= FirstGenbkiObjectId)) {
     return Stays(remote, psprintf("it calls %s", format_procedure(function)));
@@ -1180,14 +1274,22 @@ static Node* Constant(Const* value, Remote* remote) {
 
 static Node* Value(Node* node, Remote* remote) {
   Param* param = makeNode(Param);
+  const bool is_vector = IsVector(exprType(node));
   ListCell* lc;
   int n = 0;
 
+  if (is_vector) {
+    node = eval_const_expressions(
+      NULL,
+      coerce_to_target_type(NULL, node, exprType(node), FLOAT4ARRAYOID, -1,
+                            COERCION_EXPLICIT, COERCE_EXPLICIT_CAST, -1));
+  }
   if (IsA(node, Const)) {
     return Constant((Const*)node, remote);
   }
   if (exprType(node) == NUMERICOID || IsKeptAsText(exprType(node)) ||
-      (remote->exact && OidIsValid(get_element_type(exprType(node))))) {
+      (remote->exact && !is_vector &&
+       OidIsValid(get_element_type(exprType(node))))) {
     Stays(remote,
           psprintf("a parameter of type %s", format_type_be(exprType(node))));
   }
@@ -1210,7 +1312,8 @@ static Node* Value(Node* node, Remote* remote) {
   return (Node*)param;
 }
 
-static void UseRemoteNames(RangeTblEntry* rte, Remote* remote) {
+static void UseRemoteNames(Query* query, int varno, Remote* remote) {
+  RangeTblEntry* rte = rt_fetch(varno, query->rtable);
   List* options = GetForeignTable(rte->relid)->options;
   const char* file = FileOf(options);
   const char* schema = OptionOf(options, "schema_name");
@@ -1226,6 +1329,7 @@ static void UseRemoteNames(RangeTblEntry* rte, Remote* remote) {
       lfirst(lc) = makeString(pstrdup(column));
     }
   }
+  AddTableOid(query, varno, OIDOID);
   rte->rtekind = RTE_CTE;
   rte->ctename = psprintf("pg_serenedb_%u_", rte->relid);
   remote->names = lappend(
@@ -1254,6 +1358,23 @@ static void CompareAsText(Oid* comparison, Oid* function) {
   }
 }
 
+static void UseRemoteOperator(Oid distance, Remote* remote) {
+  char* name = format_operator_qualified(distance);
+
+  *strchr(name, '(') = '\0';
+  remote->names =
+    lappend(lappend(remote->names, psprintf("OPERATOR(%s)", name)),
+            get_opname(distance));
+}
+
+static bool HasDefaults(List* args) {
+  const Const* k1 = ConstantAt(args, 1);
+  const Const* b = ConstantAt(args, 2);
+
+  return k1 && b && DatumGetFloat4(k1->constvalue) == 1.2f &&
+         DatumGetFloat4(b->constvalue) == 0.75f;
+}
+
 static Node* Translate(Node* node, Remote* remote) {
   if (!node) {
     return NULL;
@@ -1268,13 +1389,16 @@ static Node* Translate(Node* node, Remote* remote) {
 
       if (rte->rtekind == RTE_RELATION &&
           rte->relkind == RELKIND_FOREIGN_TABLE) {
-        UseRemoteNames(rte, remote);
+        UseRemoteNames(query, foreach_current_index(lc) + 1, remote);
       }
     }
     return (Node*)query;
   }
-  if (IsValue(node)) {
+  if (IsSentValue(node, remote)) {
     return Value(node, remote);
+  }
+  if (IsA(node, OpExpr) && IsDistance((OpExpr*)node)) {
+    UseRemoteOperator(((OpExpr*)node)->opno, remote);
   }
   node = expression_tree_mutator(node, Translate, remote);
   switch (nodeTag(node)) {
@@ -1297,6 +1421,12 @@ static Node* Translate(Node* node, Remote* remote) {
       static const char* const kEpoch[] = {"epoch", NULL};
       FuncExpr* call = (FuncExpr*)node;
 
+      if (IsScore(node) && exprType(linitial(call->args)) == FLOAT4OID) {
+        if (!HasDefaults(call->args)) {
+          Stays(remote, "bm25() of a partitioned table has other parameters");
+        }
+        return linitial(call->args);
+      }
       switch (call->funcid) {
         case F_NUMERIC_INT2:
         case F_NUMERIC_INT4:
@@ -1402,9 +1532,68 @@ static bool SortsHere(Query* query, Remote* remote) {
          !contain_subplans(query->limitCount);
 }
 
+static bool UseDictionary(Node* node, void* context) {
+  if (!node) {
+    return false;
+  }
+  if (IsA(node, FuncExpr)) {
+    FuncExpr* call = (FuncExpr*)node;
+    Oid function = InvalidOid;
+
+    switch (call->funcid) {
+      case F_PHRASETO_TSQUERY_REGCONFIG_TEXT:
+        function = F_PHRASETO_TSQUERY_TEXT;
+        break;
+      case F_PLAINTO_TSQUERY_REGCONFIG_TEXT:
+        function = F_PLAINTO_TSQUERY_TEXT;
+        break;
+      case F_TO_TSQUERY_REGCONFIG_TEXT:
+        function = F_TO_TSQUERY_TEXT;
+        break;
+      case F_WEBSEARCH_TO_TSQUERY_REGCONFIG_TEXT:
+        function = F_WEBSEARCH_TO_TSQUERY_TEXT;
+        break;
+      default:
+        break;
+    }
+    if (OidIsValid(function)) {
+      call->funcid = function;
+      call->args = list_make1(lsecond(call->args));
+    }
+    if (call->funcid == F_TO_TSQUERY_TEXT && IsValue(linitial(call->args))) {
+      const Oid type = TEXTOID;
+
+      function = LookupFuncName(
+        list_make2(makeString("pg_catalog"), makeString("pg_serenedb_search")),
+        1, &type, false);
+      call->args =
+        list_make1(makeFuncExpr(function, TEXTOID, call->args, InvalidOid,
+                                InvalidOid, COERCE_EXPLICIT_CALL));
+      return false;
+    }
+  }
+  return expression_tree_walker(node, UseDictionary, context);
+}
+
+static Node* AsSearch(OpExpr* call) {
+  if (call->opfuncid == F_TS_MATCH_TT) {
+    call->opno =
+      OpernameGetOprid(list_make2(makeString("pg_catalog"), makeString("@@")),
+                       TEXTOID, TSQUERYOID);
+    call->opfuncid = F_TS_MATCH_TQ;
+    lsecond(call->args) = makeFuncExpr(
+      F_PLAINTO_TSQUERY_TEXT, TSQUERYOID, list_make1(lsecond(call->args)),
+      InvalidOid, InvalidOid, COERCE_EXPLICIT_CALL);
+  }
+  UseDictionary(lsecond(call->args), NULL);
+  return (Node*)call;
+}
+
 static Node* Simplify(Node* node, Remote* remote);
 
 static Node* FillIn(Node* node, Remote* remote) {
+  ListCell* lc;
+
   if (!node) {
     return NULL;
   }
@@ -1419,6 +1608,18 @@ static Node* FillIn(Node* node, Remote* remote) {
     }
     return (Node*)query;
   }
+  if (IsA(node, Var) && ((Var*)node)->varattno <= 0) {
+    Stays(remote, "it reads whole rows or system columns");
+    return node;
+  }
+  if (IsScore(node)) {
+    FuncExpr* call = copyObject((FuncExpr*)node);
+
+    for_each_from(lc, call->args, 1) {
+      lfirst(lc) = FillIn(lfirst(lc), remote);
+    }
+    return (Node*)call;
+  }
   if (IsA(node, Param) && ((Param*)node)->paramkind == PARAM_EXTERN) {
     PlannerInfo* root = makeNode(PlannerInfo);
 
@@ -1428,7 +1629,11 @@ static Node* FillIn(Node* node, Remote* remote) {
     remote->needs_values |= IsA(node, Param);
     return node;
   }
-  return expression_tree_mutator(node, FillIn, remote);
+  node = expression_tree_mutator(node, FillIn, remote);
+  return remote->words && node && IsA(node, OpExpr) &&
+             IsTextSearch((OpExpr*)node)
+           ? AsSearch((OpExpr*)node)
+           : node;
 }
 
 static Node* Simplify(Node* node, Remote* remote) {
@@ -1445,9 +1650,8 @@ static void Rewrite(void* arg) {
 
   if (contain_volatile_functions((Node*)query)) {
     Stays(remote, "it calls a volatile function");
-    return;
   }
-  if (SelectsByName((Node*)query, remote)) {
+  if (remote->why || SelectsByName((Node*)query, remote)) {
     return;
   }
   remote->exact = true;
@@ -1573,7 +1777,7 @@ static Plan* MakeChoice(Plan* local, Remote* remote) {
   rows->custom_exprs = (List*)expression_planner((Expr*)remote->values);
   rows->custom_private =
     list_make4(makeString(remote->text), remote->copies,
-               makeBoolean(remote->own_tables), makeInteger(remote->needed));
+               makeBoolean(IsRequired(remote)), makeInteger(remote->needed));
   foreach (lc, local->targetlist) {
     columns = lappend(columns, lfirst_node(TargetEntry, lc)->expr);
   }
@@ -1690,6 +1894,12 @@ static PlannedStmt* PlanQuery(Query* parse, const char* query_string,
       Stays(&remote, "the database's encoding isn't UTF8");
     }
     NoteTables((Node*)(query ? query : parse), &remote);
+    FindSearches(query ? query : parse, &remote.found);
+    remote.words = remote.own_tables || remote.found.words;
+    if (!remote.why && !remote.own_tables) {
+      remote.why =
+        remote.words ? remote.found.no_words : remote.found.no_vectors;
+    }
     if (!remote.why && (remote.copies || remote.own_tables)) {
       remote.query = copyObject(query);
       insert = source ? copyObject(parse) : NULL;
@@ -1697,7 +1907,7 @@ static PlannedStmt* PlanQuery(Query* parse, const char* query_string,
   }
   stmt = PlanHere(parse, query_string, options, params EXPLAIN_ARG);
   if (remote.query) {
-    if (!remote.own_tables && stmt->planTree->total_cost < min_cost) {
+    if (!IsRequired(&remote) && stmt->planTree->total_cost < min_cost) {
       Stays(&remote, "its estimated cost is below pg_serenedb.min_cost");
     } else {
       const char* error = Try(Rewrite, &remote);
@@ -1713,10 +1923,14 @@ static PlannedStmt* PlanQuery(Query* parse, const char* query_string,
                                   : stmt;
     Plan** plan = insert ? PlanOfCte(planned) : &planned->planTree;
 
-    if (remote.own_tables || PaysOff(*plan, &remote)) {
+    if (IsRequired(&remote) || PaysOff(*plan, &remote)) {
       *plan = MakeChoice(*plan, &remote);
       stmt = planned;
     }
+  }
+  if (remote.why && remote.found.words) {
+    ereport(ERROR, errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("the search can't run in SereneDB: %s", remote.why));
   }
   if (remote.why) {
     ereport(remote.own_tables ? NOTICE : DEBUG1,
@@ -1978,15 +2192,17 @@ static const char* CatchUp(Rows* rows, XLogRecPtr target,
       const char* command =
         pgstat_get_backend_current_activity(walsender, false);
 
-      return strstr(command, "publication_names '" NAME "'") &&
-                 strstr(command, "messages 'true'") &&
-                 !strstr(command, "origin 'none'")
-               ? NULL
-               : psprintf(
-                   "the subscription on replication slot %s isn't for "
-                   "publication " NAME
-                   " with create_tables = true and origin = any",
-                   rows->slot);
+      if (strstr(command, "publication_names '" NAME "'") &&
+          strstr(command, "messages 'true'") &&
+          !strstr(command, "origin 'none'")) {
+        return NULL;
+      }
+      if (!strstr(command, "CREATE_REPLICATION_SLOT")) {
+        return psprintf(
+          "the subscription on replication slot %s isn't for publication " NAME
+          " with create_tables = true and origin = any",
+          rows->slot);
+      }
     }
     if ((gone && deadline) ||
         ((deadline || !active) && GetCurrentTimestamp() >= give_up)) {
@@ -2145,10 +2361,9 @@ const ForeignServer* CreatedLocal(FunctionCallInfo fcinfo) {
 static const char* Start(Rows* rows) {
   CustomScan* plan = (CustomScan*)rows->css.ss.ps.plan;
   List* copies = lsecond(plan->custom_private);
-  const bool own_tables = boolVal(lthird(plan->custom_private));
+  const bool required = boolVal(lthird(plan->custom_private));
   const TimestampTz deadline =
-    own_tables ? 0
-               : TimestampTzPlusMilliseconds(GetCurrentTimestamp(), max_wait);
+    required ? 0 : TimestampTzPlusMilliseconds(GetCurrentTimestamp(), max_wait);
   const ForeignServer* server;
   const char* why;
 
@@ -2172,7 +2387,7 @@ static const char* Start(Rows* rows) {
   rows->slot = slot_name;
   if (IsLocal(server)) {
     rows->slot = LocalName(server);
-    rows->may_start = own_tables;
+    rows->may_start = required;
     StartLocal();
   }
   if (copies) {
@@ -2208,6 +2423,10 @@ static void Store(Rows* rows, TupleTableSlot* slot) {
       const int year = 1 + strtol(value + 1, &value, 10);
 
       value = psprintf("%04d%s BC", year, value);
+    }
+    if (rows->is_vector[i] && *value) {
+      value[0] = '[';
+      value[strlen(value) - 1] = ']';
     }
     slot->tts_isnull[i] = PQgetisnull(rows->result, 0, i);
     slot->tts_values[i] =
@@ -2262,12 +2481,14 @@ static void BeginRows(CustomScanState* css, EState* estate, int eflags) {
 
   rows->input = palloc(sizeof(FmgrInfo) * desc->natts);
   rows->input_type = palloc(sizeof(Oid) * desc->natts);
+  rows->is_vector = palloc(sizeof(bool) * desc->natts);
   for (int i = 0; i < desc->natts; ++i) {
     Oid input;
 
     getTypeInputInfo(TupleDescAttr(desc, i)->atttypid, &input,
                      &rows->input_type[i]);
     fmgr_info(input, &rows->input[i]);
+    rows->is_vector[i] = IsVector(TupleDescAttr(desc, i)->atttypid);
   }
   rows->cleanup.func = Release;
   rows->cleanup.arg = rows;

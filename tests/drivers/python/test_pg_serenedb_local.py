@@ -208,6 +208,14 @@ def test_files_right_after_the_server(postgres: Postgres, tmp_path: Path) -> Non
     assert session.run("SELECT * FROM ads ORDER BY country") == [(b"DE", b"1.50"), (b"FR", b"2.00")]
 
 
+def test_a_search_right_after_the_server(postgres: Postgres) -> None:
+    session = _database(postgres, "searched")
+    session.run(SERVER)
+    session.run(PUBLICATION)
+    session.run("CREATE INDEX ON customers USING inverted (id, country simple)")
+    assert session.run("SELECT count(*) FROM customers WHERE country @@ 'de'") == [(b"100",)]
+
+
 def test_several_databases_at_once(postgres: Postgres) -> None:
     sessions = [_database(postgres, name) for name in ("first", "second", "third")]
     for session in sessions:

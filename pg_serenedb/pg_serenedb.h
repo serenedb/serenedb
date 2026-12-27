@@ -31,6 +31,7 @@
 #define NAME "serenedb"
 #define FOLLOW_DDL "pg_serenedb_follow_ddl"
 
+extern bool IsCopied(Oid relid, char relkind);
 extern const char* OptionOf(List* options, const char* name);
 extern bool AddOption(StringInfo info, const char* name, const char* value);
 extern void Pause(long milliseconds);

@@ -584,6 +584,15 @@ def test_truncated_tables_are_copied_again(servers: Servers) -> None:
     assert session.same(ORDERS) == "SereneDB"
 
 
+def test_columns_in_another_order(servers: Servers) -> None:
+    servers.create("ordered", "CREATE TABLE notes (id int PRIMARY KEY, words text); "
+                              "INSERT INTO notes SELECT i, 'note ' || i FROM generate_series(1, 50) i",
+                   "FOR TABLE notes", copies="CREATE TABLE notes (words text, extra int, id int PRIMARY KEY)")
+    session = servers.session("ordered")
+    for query in ("SELECT * FROM notes", "SELECT a, b FROM notes AS n(a, b)", "SELECT words FROM notes AS n(a) WHERE a < 9"):
+        assert session.same(query) == "SereneDB", query
+
+
 def test_a_value_that_serenedb_cannot_store(servers: Servers) -> None:
     session = _database(servers, "odd")
     assert session.same(ORDERS) == "SereneDB"
@@ -672,6 +681,7 @@ def test_the_documented_steps(servers: Servers, tmp_path: Path) -> None:
         assert name in page
         page = page.replace(name, value)
     admin = servers.session("postgres")
+    vectors = admin.run("SELECT FROM pg_available_extensions WHERE name = 'vector'")
     for database in ("shop", "stock"):
         admin.run(f"CREATE DATABASE {database}")
         admin.run(f"ALTER DATABASE {database} SET pg_serenedb.max_wait = '60s'")
@@ -682,7 +692,15 @@ def test_the_documented_steps(servers: Servers, tmp_path: Path) -> None:
             INSERT INTO customers SELECT id, 'c' || id, (ARRAY['DE', 'FR', 'US'])[id % 3 + 1] FROM generate_series(1, 30) id;
             INSERT INTO orders SELECT id, id % 30 + 1, id FROM generate_series(1, 999) id;
             CREATE TABLE visits (id int PRIMARY KEY);
-            CREATE TABLE logins (id int PRIMARY KEY)""")
+            CREATE TABLE logins (id int PRIMARY KEY);
+            CREATE TABLE articles (id int PRIMARY KEY, title text, body text, code text);
+            INSERT INTO articles VALUES (1, 'Backups', 'How to restore a backup', 'A-1'), (2, 'Tapes', 'Restore a backup tape', 'B-1')""")
+    if vectors:
+        servers.session("shop").run("CREATE EXTENSION vector; ALTER TABLE articles ADD embedding vector(3) DEFAULT '[1, 2, 3]'")
+    else:
+        for part in (", embedding hnsw (metric = 'cosine')", "\nORDER BY embedding <=> '[0.1, 0.2, 0.3]'"):
+            assert part in page
+            page = page.replace(part, "")
     servers.on_serenedb("shop", f"COPY (SELECT 'DE' AS country, 2.5 AS spend) TO '{tmp_path}/ads.parquet'")
     outputs = re.findall(r"```text\n(.*?)\n```", page, re.DOTALL)
     for server, block in re.findall(r"```sql\n-- In (PostgreSQL|SereneDB):\n(.*?)\n```", page, re.DOTALL):
@@ -698,6 +716,7 @@ def test_the_documented_steps(servers: Servers, tmp_path: Path) -> None:
             assert "\n".join(f" {line}" for line in shown).replace(".00 ", " ") == expected
     assert not outputs
     assert session.run("SELECT * FROM countries") == [(b"DE", b"1")]
+    assert session.run("SELECT id FROM articles") == [(b"1",)]
     assert session.run("SELECT slot_name FROM pg_replication_slots WHERE slot_name = 'serenedb'") == []
     settings = session.run(f"""
         SELECT name, replace(boot_val, '{servers.data}', '<data_directory>') || coalesce(unit, '')

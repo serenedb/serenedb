@@ -28,7 +28,7 @@ Pick the way by what you need:
 
 Attach a PostgreSQL database or create a `postgres_fdw` server to query and write its tables. `CREATE SUBSCRIPTION` keeps a copy of PostgreSQL tables in SereneDB. See [PostgreSQL](./postgresql.md).
 
-The extension `pg_serenedb` works the other way round: PostgreSQL sends its analytical queries to SereneDB, which runs them on such a copy. See [PostgreSQL extension](./pg-serenedb.md).
+The extension `pg_serenedb` works the other way round: PostgreSQL sends its analytical queries and searches to SereneDB, which runs them on such a copy. See [PostgreSQL extension](./pg-serenedb.md).
 
 ## ClickHouse
 

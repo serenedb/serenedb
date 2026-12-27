@@ -1,5 +1,5 @@
 MODULE_big = pg_serenedb
-OBJS = pg_serenedb.o $(if $(filter no,$(with_local)),no_local.o,local.o)
+OBJS = pg_serenedb.o inverted.o $(if $(filter no,$(with_local)),no_local.o,local.o)
 EXTENSION = pg_serenedb
 DATA = pg_serenedb--1.0.sql
 

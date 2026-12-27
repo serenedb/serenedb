@@ -150,10 +150,11 @@ class Servers(Postgres):
         with psycopg.connect(self.serenedb.dsn(database), autocommit=True) as conn:
             return rows(conn, sql)
 
-    def create(self, database: str, tables: str, publication: str, options: str = "") -> None:
+    def create(self, database: str, tables: str, publication: str, options: str = "", copies: str = "SELECT 1") -> None:
         with self.postgres("postgres") as conn:
             conn.execute(f"CREATE DATABASE {database} {options}")
         self.on_serenedb("postgres", f"CREATE DATABASE {database}")
+        self.on_serenedb(database, copies)
         with self.postgres(database) as conn:
             conn.execute(f"""
                 CREATE EXTENSION pg_serenedb CASCADE;

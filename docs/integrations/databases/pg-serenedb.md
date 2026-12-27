@@ -1,14 +1,14 @@
 ---
-title: "Run PostgreSQL's analytical queries in SereneDB"
+title: "Run PostgreSQL's analytical queries and searches in SereneDB"
 sidebar_label: PostgreSQL extension
-description: "The PostgreSQL extension pg_serenedb runs analytical queries on a copy of your PostgreSQL tables in SereneDB, and joins them with files, data lakes and other databases."
+description: "The PostgreSQL extension pg_serenedb runs analytical queries, text search and vector search on a copy of your PostgreSQL tables in SereneDB, and joins them with files, data lakes and other databases."
 sidebar_position: 3
 split: headings
 ---
 
-# Run PostgreSQL's analytical queries in SereneDB
+# Run PostgreSQL's analytical queries and searches in SereneDB
 
-With the extension `pg_serenedb`, a PostgreSQL database hands its analytical queries to SereneDB. Applications keep their connection and their SQL. SereneDB holds a copy of the tables you choose and follows their changes, and PostgreSQL sends it the queries that would take long. Files, data lakes and other databases that SereneDB reads become foreign tables in PostgreSQL.
+With the extension `pg_serenedb`, a PostgreSQL database hands its analytical queries to SereneDB. Applications keep their connection and their SQL. SereneDB holds a copy of the tables you choose and follows their changes, and PostgreSQL sends it the queries that would take long. Indexes for [text and vectors](#search) are created in PostgreSQL and searched in SereneDB. Files, data lakes and other databases that SereneDB reads become foreign tables in PostgreSQL.
 
 The extension runs on PostgreSQL 15 to 19. PostgreSQL can [start SereneDB itself](#local) on its own machine, or [use a SereneDB that already runs](#connect), on the same machine or another one. The queries are the same.
 
@@ -165,7 +165,7 @@ A `SELECT` runs in SereneDB when all its tables are copied and its estimated cos
 
 The result is the one PostgreSQL would return: it includes everything that committed before the query started. When SereneDB hasn't applied all of it yet, the query waits up to [`pg_serenedb.max_wait`](#settings) and then runs in PostgreSQL. It also runs there when SereneDB can't be reached within 2 seconds, or within the server's option `connect_timeout`, or reports an error before the first row.
 
-A query may read columns of these types: `boolean`, the integer and floating-point types, `numeric` with a precision of at most 38 digits such as `numeric(12, 2)`, `text`, `varchar`, `char`, `bytea`, `date`, `time`, `timestamp`, `timestamptz`, `interval`, `uuid`, `json`, `jsonb` and enums, and domains and arrays of them.
+A query may read columns of these types: `boolean`, the integer and floating-point types, `numeric` with a precision of at most 38 digits such as `numeric(12, 2)`, `text`, `varchar`, `char`, `bytea`, `date`, `time`, `timestamp`, `timestamptz`, `interval`, `uuid`, `json`, `jsonb` and enums, and domains and arrays of them. It may also read `vector` and `halfvec` columns of pgvector.
 
 PostgreSQL runs these queries itself:
 
@@ -176,6 +176,7 @@ PostgreSQL runs these queries itself:
 - Queries on a table with row-level security policies that apply to the user.
 - Queries of a user without a user mapping for the server.
 - Queries on a standby, or in a database whose encoding isn't `UTF8`.
+- Queries that compute the distance to a vector column without a [vector index](#search).
 - `SCROLL` cursors, and queries in a function that a parallel query calls.
 - Queries that filter, group or aggregate by something SereneDB could compute differently, such as a regular expression, `upper`, a cast from `text` to `date`, a time zone abbreviation like `EST` where a name like `America/New_York` works, or the division and the average of `numeric` values. In the select list of a query, PostgreSQL computes such an expression from the rows that SereneDB returns.
 
@@ -200,6 +201,111 @@ SELECT name
 FROM customers
 ORDER BY name COLLATE "C"
 LIMIT 10;
+```
+
+## Search text and vectors {#search}
+
+An index with the access method `inverted` lets SereneDB search a copied table for words and for similar vectors:
+
+```sql
+-- In PostgreSQL:
+ALTER PUBLICATION serenedb ADD TABLE articles;
+
+CREATE INDEX articles_idx ON articles
+    USING inverted (id, title english, body english, embedding hnsw (metric = 'cosine'));
+```
+
+SereneDB builds the index on its copy of the table and keeps it up to date. PostgreSQL stores only the definition, so `CREATE INDEX` returns at once and writes to the table don't wait for the index. While SereneDB builds an index, it applies no changes, and queries wait as they do for any [copy that is behind](#which-queries-run-in-serenedb).
+
+The operator class after a column says what the index holds:
+
+| Operator class | The index holds | Queries that use it |
+| --- | --- | --- |
+| none | the values | filters such as `lang = 'en'` |
+| `english`, `german` and the other languages of PostgreSQL's text search | the words of a `text` column, reduced to their stems | `body @@ websearch_to_tsquery('backup')` |
+| `simple` | the words of a `text` column, in lower case | the same |
+| `trigrams` | the parts of a `text` column | `title LIKE '%backup%'` |
+| `hnsw`, `ivf` | the vectors of a `vector(n)` or `halfvec(n)` column of the extension [pgvector](https://github.com/pgvector/pgvector) | `ORDER BY embedding <=> '[0.1, 0.2, 0.3]' LIMIT 10` |
+
+A vector index needs a `metric`: `cosine` for the operator `<=>`, `l2` for `<->`, `ip` for `<#>` or `l1` for `<+>`. It also takes the options of [SereneDB's vector indexes](../../search/vector-search.md), as in `hnsw (metric = 'cosine', m = 16)`.
+
+Put the columns that a query searches, filters and sorts by into the same index.
+
+### Search for words {#search-words}
+
+Search with PostgreSQL's operator `@@` and rank the rows with [`bm25`](../../reference/sql/functions/search/scoring.md#bm25):
+
+```sql
+-- In PostgreSQL:
+SELECT id, title
+FROM articles
+WHERE body @@ websearch_to_tsquery('restore backup -tape')
+ORDER BY bm25(articles.tableoid) DESC
+LIMIT 10;
+```
+
+`websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery` and `to_tsquery` read their text as they do in PostgreSQL, and `body @@ 'restore backup'` stands for `plainto_tsquery`. `to_tsquery` takes no weights, and `<->` only between words. The language comes from the index, so the configuration in `websearch_to_tsquery('english', ...)` has no effect.
+
+Write the search in the `WHERE` clause of a query on the table, and not in its select list or on the result of a `LIMIT`. `bm25` belongs into the same `SELECT` and takes the `tableoid` of the searched table. It also takes the parameters `k1` and `b`, except on a partitioned table.
+
+SereneDB splits and compares the words, so a search can find other rows than PostgreSQL's own text search:
+
+- Only `english` has stop words. With `german`, a search for `das haus` needs both words.
+- A phrase leaves out stop words, so `"restore backup"` also finds `restore the backup`.
+- `websearch_to_tsquery('restore backup OR snapshot')` needs `restore` and one of the other two words.
+
+PostgreSQL can't search such an index itself. A search therefore runs in SereneDB whatever it costs, and waits until SereneDB has applied everything that committed before it. `statement_timeout` limits the wait. It fails when SereneDB can't be reached, in `UPDATE`, `DELETE` and `SELECT ... FOR UPDATE`, in a `REPEATABLE READ` or `SERIALIZABLE` transaction, and after the same transaction has changed the table. To change the rows that a search finds, collect their keys first:
+
+```sql
+-- In PostgreSQL:
+CREATE TEMP TABLE obsolete AS
+SELECT id
+FROM articles
+WHERE body @@ 'tape';
+
+DELETE FROM articles
+WHERE id IN (SELECT id FROM obsolete);
+```
+
+### Find similar vectors {#search-vectors}
+
+Sort by the distance with the operators of pgvector:
+
+```sql
+-- In PostgreSQL:
+SELECT id, title
+FROM articles
+ORDER BY embedding <=> '[0.1, 0.2, 0.3]'
+LIMIT 10;
+```
+
+As with the indexes of pgvector, the result is approximate and leaves out rows without a vector. The distance has the precision of a `real`.
+
+Such a query runs in SereneDB under the same conditions as an analytical one, and in PostgreSQL otherwise. When the column has an index of pgvector too, PostgreSQL usually estimates a low cost and uses that one.
+
+### What an index can hold {#search-limits}
+
+- An `inverted` index can't be unique, and takes no `INCLUDE` columns and no storage parameters.
+- When several `inverted` indexes have the same `text` column, a search for words needs a language or `simple` in each of them.
+- An index can have an expression such as `(lower(title)) simple`, and a `WHERE` clause. SereneDB computes them, so they may only use what SereneDB has too.
+- When SereneDB can't build an index, its log says why. Queries that don't need the index go on.
+
+To split text in another way, create a [text search dictionary](../../reference/sql/statements/create-text-search-dictionary/index.md) in SereneDB, and an operator class of the same name and schema in PostgreSQL:
+
+```sql
+-- In SereneDB:
+CREATE TEXT SEARCH DICTIONARY codes AS
+    split_text_csv('-') | normalize_tokens(case := 'lower')
+    WITH (frequency, position, norm);
+```
+
+```sql
+-- In PostgreSQL:
+CREATE OPERATOR CLASS codes
+    FOR TYPE text
+    USING inverted AS STORAGE text;
+
+CREATE INDEX articles_code_idx ON articles USING inverted (code codes);
 ```
 
 ## Query files, data lakes and other databases {#other-sources}
@@ -257,9 +363,9 @@ As in `postgres_fdw`, a user who is not a superuser needs a password in the mapp
 
 ## Changes to the tables
 
-Queries keep returning the right rows whatever happens to a table in PostgreSQL. After some changes, such as another type of a column or a table added to the publication, SereneDB [copies the table](../../reference/sql/statements/create-subscription.md#created-tables), and queries run in PostgreSQL until the copy is complete.
+Queries keep returning the right rows whatever happens to a table in PostgreSQL. After some changes, such as another type of a column or a table added to the publication, SereneDB [copies the table](../../reference/sql/statements/create-subscription.md#created-tables) and builds its indexes again, and queries run in PostgreSQL until the copy is complete.
 
-In SereneDB, you can add indexes to the copies. Don't change their rows or columns there, and don't skip a transaction with `ALTER SUBSCRIPTION ... SKIP`: queries return what the copies hold.
+In SereneDB, you can add more indexes to the copies. Don't change their rows or columns there, and don't skip a transaction with `ALTER SUBSCRIPTION ... SKIP`: queries return what the copies hold.
 
 A value that SereneDB can't store, such as `NaN` in a `numeric` column or an infinite `interval`, stops the subscription with an error in SereneDB's log, and queries stay in PostgreSQL. Change the value, then take the table off the publication and add it again:
 
@@ -282,7 +388,7 @@ Have the tables copied again in that case, and also after you restore PostgreSQL
 -- In SereneDB:
 DROP SUBSCRIPTION serenedb;
 
-TRUNCATE customers, orders, visits;
+TRUNCATE articles, customers, orders, visits;
 
 CREATE SUBSCRIPTION serenedb
     CONNECTION 'host=postgres.example.com port=5432 dbname=shop user=replicator password=secret'
@@ -294,7 +400,7 @@ CREATE SUBSCRIPTION serenedb
 
 | Setting | Default | Meaning |
 | --- | --- | --- |
-| `pg_serenedb.enabled` | `on` | `off` runs every query on copied tables in PostgreSQL. |
+| `pg_serenedb.enabled` | `on` | `off` runs every query on copied tables in PostgreSQL. A search with `@@` then follows PostgreSQL's rules and uses none of the `inverted` indexes. |
 | `pg_serenedb.min_cost` | `10000` | The cost that PostgreSQL estimates for a query, as `EXPLAIN` shows it, from which the query runs in SereneDB. `0` sends every query that can run there. |
 | `pg_serenedb.max_wait` | `200ms` | How long a query waits for SereneDB to apply what committed before it. This takes at least a round trip between the two servers, so allow more time when they are far apart. |
 | `pg_serenedb.slot_name` | `serenedb` | The replication slot of the subscription. When PostgreSQL starts SereneDB, it chooses the slot. |
@@ -342,7 +448,7 @@ When SereneDB has a subscription that you created, drop it first. PostgreSQL oth
 DROP SUBSCRIPTION serenedb;
 ```
 
-The rest is in PostgreSQL. Without the server, the foreign tables on files and on SereneDB's views are gone too:
+The rest is in PostgreSQL. This also drops the foreign tables on files and on SereneDB's views, and the `inverted` indexes:
 
 ```sql
 -- In PostgreSQL:
@@ -350,5 +456,5 @@ DROP PUBLICATION serenedb;
 
 DROP SERVER serenedb CASCADE;
 
-DROP EXTENSION pg_serenedb;
+DROP EXTENSION pg_serenedb CASCADE;
 ```

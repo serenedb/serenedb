@@ -60,6 +60,8 @@ std::size_t HeadingDepth(std::string_view path);
 
 std::string_view CallName(std::string_view term);
 
+bool IsTitled(std::string_view title, std::string_view name);
+
 std::string SiteRoute(std::string_view link);
 
 std::string Markdown(const Entry& entry);

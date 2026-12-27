@@ -51,3 +51,45 @@ SELECT count(*) AS n FROM fti_visible WHERE s::INT > 0;
 ----
 n
 50
+
+
+statement ok
+CREATE VIEW fti_kept AS SELECT b.id FROM fti_big b WHERE NOT EXISTS (SELECT 1 FROM fti_big g WHERE g.id = b.id AND g.id > 3);
+
+
+query
+SELECT count(*) AS n FROM fti_kept WHERE id + id > 5;
+----
+n
+1
+
+
+query
+SELECT count(*) AS n
+FROM (SELECT a.k, a.v FROM (VALUES (1, 1), (2, 1)) a(k, v) JOIN (VALUES (0), (0), (0), (0)) b(q) ON a.k % 2 = b.q) m
+JOIN (VALUES (1, 0), (2, 1)) c(k, x) USING (k)
+WHERE v / x > 0;
+----
+n
+4
+
+
+statement ok
+CREATE TABLE fti_dates (s TEXT);
+
+
+statement ok
+INSERT INTO fti_dates VALUES ('2023-01-01'), ('');
+
+
+query
+WITH extracted AS (SELECT {'d': s} AS g FROM fti_dates)
+SELECT (g).d::DATE AS d FROM extracted
+WHERE CASE WHEN (SELECT 1) = 1 THEN length((g).d) > 0 OR (SELECT 1) <> 1 ELSE length((g).d) > 0 OR (SELECT 1) <> 1 END;
+----
+d
+2023-01-01
+
+
+statement error (22P02)
+WITH extracted AS (SELECT {'d': s} AS g FROM fti_dates) SELECT (g).d::DATE AS d FROM extracted;

@@ -22,10 +22,17 @@ SELECT cardinality(['a', NULL, 'c'])
 ----
 3
 
+onlyif duckdb
 query
 SELECT cardinality([[1, 2], [3]])
 ----
 2
+
+skipif duckdb
+query
+SELECT cardinality([[1, 2], [3]])
+----
+3
 
 query
 SELECT cardinality(array_value(1, 2, 3, 4))

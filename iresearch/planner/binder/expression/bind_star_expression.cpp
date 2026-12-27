@@ -461,8 +461,8 @@ const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
            : nullptr;
 }
 
-void Binder::CountRowOfOuterTable(WindowExpression& window) {
-  const auto* counted = CountedRelation(window);
+void Binder::CountRowOfOuterTable(ParsedExpression& expr) {
+  const auto* counted = CountedRelation(expr);
   if (!counted) {
     return;
   }
@@ -471,7 +471,7 @@ void Binder::CountRowOfOuterTable(WindowExpression& window) {
     return;
   }
   if (const auto table = bind_context.FindNearest(relation).only) {
-    window.GetArgumentsMutable()[0] = FunctionArgument(RowOf(*table));
+    GetFunctionArgumentsMutable(expr)[0] = FunctionArgument(RowOf(*table));
   }
 }
 

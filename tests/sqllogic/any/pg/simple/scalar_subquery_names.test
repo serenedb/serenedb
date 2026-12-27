@@ -60,7 +60,7 @@ a
 
 
 query
-SELECT (SELECT * FROM (SELECT 42) t(a))::text, (VALUES (1))::bigint, (SELECT b FROM made)::text, (SELECT a + 1 FROM made)::text, (SELECT 1)::text::int, ARRAY(SELECT a FROM made)::text;
+SELECT (SELECT * FROM (SELECT 42) t(a))::text, (VALUES (1))::bigint, (SELECT b FROM made)::text, (SELECT a + 1 FROM made)::text, (SELECT 1)::text::int, ARRAY(SELECT a FROM made)::bigint[];
 ----
 a	column1	b	?column?	?column?	array
 42	1	x	2	1	{1}

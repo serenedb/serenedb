@@ -435,11 +435,11 @@ x	y	nr
 
 
 query
-SELECT s::text AS row FROM generate_series(1, 2) WITH ORDINALITY s(a, nr) ORDER BY nr DESC;
+SELECT row_to_json(s) AS row FROM generate_series(1, 2) WITH ORDINALITY s(a, nr) ORDER BY nr DESC;
 ----
 row
-(2,2)
-(1,1)
+{"a":2,"nr":2}
+{"a":1,"nr":1}
 
 
 query

@@ -744,6 +744,7 @@ BindResult ExpressionBinder::BindExpression(
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),
                                                depth, expr_ptr);
         }
+        binder.CountRowOfOuterTable(function);
       }
       // PostgreSQL forbids a set-returning function in an aggregate argument,
       // so generate_series stays the scalar LIST overload there

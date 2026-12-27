@@ -688,7 +688,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   //! The tbl of COUNT(tbl.*), or nullptr for any other expression
   static const Identifier* CountedRelation(const ParsedExpression& expr);
-  void CountRowOfOuterTable(WindowExpression& window);
+  void CountRowOfOuterTable(ParsedExpression& expr);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
     const ParsedExpression& expr, ExpressionBinder* reader);
   static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(

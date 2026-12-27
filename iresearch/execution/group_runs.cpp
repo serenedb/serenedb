@@ -127,6 +127,7 @@ void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
 
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
 constexpr idx_t kMostSkipped = 64;
+constexpr idx_t kRowsPerRepeat = 8;
 
 bool CanMarkRunStarts(const Vector& vector) {
   switch (vector.GetVectorType()) {
@@ -157,62 +158,63 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
 
 }  // namespace
 
-std::optional<idx_t> GroupRuns::Find(DataChunk& groups, idx_t most) {
-  if (_skip != 0) {
-    _skip--;
-    return std::nullopt;
+bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
+  if (skip != 0) {
+    skip--;
+    return false;
   }
-  const auto runs = Select(groups, most);
-  if (runs) {
-    _backoff = 1;
-    return runs;
+  if (!Mark(chunk, most)) {
+    skip = backoff;
+    backoff = std::min(backoff * 2, kMostSkipped);
+    return false;
   }
-  _skip = _backoff;
-  _backoff = std::min(_backoff * 2, kMostSkipped);
-  return std::nullopt;
+  backoff = 1;
+  if (groups.ColumnCount() == 0) {
+    groups.InitializeEmpty(chunk.GetTypes());
+  }
+  groups.Slice(chunk, starts, count);
+  return true;
 }
 
-std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
+void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+  const auto rows = chunk.size();
+  if (Find(chunk, rows - rows / kRowsPerRepeat)) {
+    groups.Hash(hashes);
+    return;
+  }
+  count = rows;
+  chunk.Hash(hashes);
+}
+
+bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  const auto count = groups.size();
-  if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
-    return std::nullopt;
+  const auto rows = chunk.size();
+  if (rows < 2 || !absl::c_all_of(chunk.data, CanMarkRunStarts)) {
+    return false;
   }
-  const auto words = ValidityMask::EntryCount(count);
-  std::fill_n(_bits, words, validity_t(0));
-  _bits[0] = 1;
-  idx_t runs = 0;
-  for (auto& column : groups.data) {
-    MarkRunStarts(column, count, _bits);
-    runs = 0;
+  const auto words = ValidityMask::EntryCount(rows);
+  std::fill_n(bits, words, validity_t(0));
+  bits[0] = 1;
+  for (auto& column : chunk.data) {
+    MarkRunStarts(column, rows, bits);
+    count = 0;
     for (idx_t word = 0; word < words; word++) {
-      runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));
+      count += UnsafeNumericCast<idx_t>(std::popcount(bits[word]));
     }
-    if (runs > most || runs == count) {
-      return std::nullopt;
+    if (count > most || count == rows) {
+      return false;
     }
   }
-  if (!_starts.IsSet()) {
-    _starts.Initialize(STANDARD_VECTOR_SIZE);
-  }
-  const auto out = _starts.data();
+  const auto out = starts.data();
   idx_t run = 0;
   for (idx_t word = 0; word < words; word++) {
-    for (auto bits = _bits[word]; bits != 0; bits &= bits - 1) {
+    for (auto rest = bits[word]; rest != 0; rest &= rest - 1) {
       out[run++] = UnsafeNumericCast<sel_t>(
-        word * BITS + UnsafeNumericCast<idx_t>(std::countr_zero(bits)));
+        word * BITS + UnsafeNumericCast<idx_t>(std::countr_zero(rest)));
     }
   }
-  out[runs] = UnsafeNumericCast<sel_t>(count);
-  return runs;
-}
-
-DataChunk& GroupRuns::Groups(DataChunk& groups, idx_t runs) {
-  if (_groups.ColumnCount() == 0) {
-    _groups.InitializeEmpty(groups.GetTypes());
-  }
-  _groups.Slice(groups, _starts, runs);
-  return _groups;
+  out[count] = UnsafeNumericCast<sel_t>(rows);
+  return true;
 }
 
 }  // namespace duckdb

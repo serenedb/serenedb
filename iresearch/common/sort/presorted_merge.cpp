@@ -23,265 +23,256 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <array>
-#include <functional>
-#include <iterator>
-#include <span>
 #include <utility>
 
 #include "iresearch/common/allocator.hpp"
-#include "iresearch/common/helper.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 
-namespace duckdb {
+namespace irs {
 namespace {
 
-constexpr idx_t SAMPLES_PER_PARTITION = 4;
+static_assert(STANDARD_VECTOR_SIZE <= KeyChunk::kRows);
 
-using StringCompare = string_t::StringComparisonOperators;
+constexpr uint64_t kSamplesPerPartition = 4;
 
-bool Before(const string_t& key, idx_t input, idx_t row,
-            const PresortedKeyRow& b) {
-  const auto cmp = StringCompare::Compare(key, string_t{b.key});
-  if (cmp != 0) {
-    return cmp < 0;
+void ReadKeys(const KeyLayout& layout, PresortedMergeReader& reader,
+              uint64_t begin, uint64_t count, duckdb::DataChunk& rows,
+              KeyChunk& to) {
+  rows.Reset();
+  reader.Read(begin, count, rows);
+  layout.Append(to, rows);
+}
+
+std::vector<KeyRange> RangesOf(
+  std::span<const duckdb::LogicalType> types,
+  std::span<const duckdb::OrderModifiers> modifiers,
+  std::span<const std::shared_ptr<PresortedMergeInput>> inputs) {
+  std::vector<KeyRange> ranges(modifiers.size());
+  for (const auto& input : inputs) {
+    if (input->Count() == 0) {
+      continue;
+    }
+    for (size_t column = 0; column < ranges.size(); ++column) {
+      ranges[column].Add(
+        input->Range(column, types[column], modifiers[column]));
+    }
   }
-  return input != b.input ? input < b.input : row < b.row;
-}
-
-bool Before(const PresortedKeyRow& a, const PresortedKeyRow& b) {
-  return Before(string_t{a.key}, a.input, a.row, b);
-}
-
-void InitializeKeys(DataChunk& keys, idx_t capacity) {
-  const std::array<LogicalType, 1> types{LogicalType::BLOB};
-  keys.Initialize(Allocator::DefaultAllocator(), types, capacity);
-}
-
-idx_t NonEmptyInputs(std::span<const idx_t> begins,
-                     std::span<const idx_t> ends) {
-  D_ASSERT(begins.size() == ends.size());
-  idx_t count = 0;
-  for (idx_t i = 0; i < begins.size(); i++) {
-    count += begins[i] != ends[i];
-  }
-  return count;
-}
-
-void Append(std::vector<PresortedRun>& runs, idx_t input, idx_t begin,
-            idx_t count) {
-  if (!runs.empty() && runs.back().input == input) {
-    D_ASSERT(runs.back().begin + runs.back().count == begin);
-    runs.back().count += count;
-    return;
-  }
-  runs.push_back({input, begin, count});
+  return ranges;
 }
 
 }  // namespace
 
-PresortedKeyEncoder::PresortedKeyEncoder(
-  const std::vector<LogicalType>& types,
-  const std::vector<OrderModifiers>& modifiers_p)
-  : modifiers(modifiers_p) {
-  chunk.Initialize(Allocator::DefaultAllocator(), types);
-  InitializeKeys(row_key, 1);
+PresortedMergeState::Source::Source(
+  const KeyLayout& layout,
+  std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
+  std::span<const uint64_t> begins, std::span<const uint64_t> ends)
+  : _layout{layout} {
+  _rows.Initialize(duckdb::Allocator::DefaultAllocator(), layout.Types());
+  for (size_t input = 0; input < inputs.size(); ++input) {
+    if (begins[input] != ends[input]) {
+      _cursors.push_back({
+        .input = input,
+        .begin = begins[input],
+        .end = ends[input],
+        .reader = inputs[input]->CreateReader(),
+        .probe = nullptr,
+        .chunks = {},
+      });
+    }
+  }
 }
 
-void PresortedKeyEncoder::Load(PresortedMergeReader& reader, idx_t begin,
-                               idx_t count, DataChunk& keys) {
-  chunk.Reset();
-  reader.Read(begin, count, chunk);
-  keys.Reset();
-  CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, keys.data[0]);
+const KeyChunk* PresortedMergeState::Source::Held(const Cursor& cursor,
+                                                  uint64_t row) {
+  const auto held = absl::c_find_if(
+    cursor.chunks, [&](const auto& chunk) { return chunk->Holds(row); });
+  return held == cursor.chunks.end() ? nullptr : held->get();
 }
 
-string_t PresortedKeyEncoder::Encode(PresortedMergeReader& reader, idx_t row) {
-  Load(reader, row, 1, row_key);
-  return FlatVector::GetData<string_t>(row_key.data[0])[0];
+size_t PresortedMergeState::Source::HeldEnd(size_t input, size_t row) const {
+  const Cursor& cursor = _cursors[input];
+  uint64_t end = cursor.begin + row;
+  for (const auto& chunk : cursor.chunks) {
+    end = chunk->Holds(end) ? chunk->End() : end;
+  }
+  return end - cursor.begin;
+}
+
+ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
+  Cursor& cursor = _cursors[input];
+  const uint64_t at = cursor.begin + row;
+  if (const KeyChunk* const chunk = Held(cursor, at)) {
+    return chunk->Item(at - chunk->First());
+  }
+  if (!cursor.probe) {
+    cursor.probe = _layout.MakeChunk(1);
+  }
+  cursor.probe->Restart(cursor.input, at);
+  ReadKeys(_layout, *cursor.reader, at, 1, _rows, *cursor.probe);
+  return cursor.probe->Item(0);
+}
+
+std::optional<KeyBorder> PresortedMergeState::Source::Ahead(size_t input,
+                                                            size_t begin,
+                                                            size_t row) {
+  Cursor& cursor = _cursors[input];
+  const uint64_t kept = cursor.begin + begin;
+  const auto chunk_at = [&](uint64_t first) -> const KeyChunk& {
+    const KeyChunk* const held = Held(cursor, first);
+    return held ? *held : ReadChunk(cursor, kept, first);
+  };
+  const uint64_t wanted = cursor.begin + row;
+  const KeyChunk* chunk = &chunk_at(kept);
+  if (wanted >= chunk->End() && chunk->End() != cursor.end) {
+    chunk = &chunk_at(chunk->End());
+  }
+  if (wanted >= chunk->End() && chunk->End() == cursor.end) {
+    return std::nullopt;
+  }
+  const uint64_t last = std::min(wanted, chunk->End() - 1);
+  return KeyBorder{chunk->Item(last - chunk->First()), input,
+                   last - cursor.begin};
+}
+
+size_t PresortedMergeState::Source::Load(size_t input, size_t kept,
+                                         size_t begin, size_t count, Item* to) {
+  Cursor& cursor = _cursors[input];
+  const uint64_t row = cursor.begin + begin;
+  if (row == cursor.end) {
+    return 0;
+  }
+  const KeyChunk* const held = Held(cursor, row);
+  const KeyChunk& chunk =
+    held ? *held : ReadChunk(cursor, cursor.begin + kept, row);
+  const size_t first = row - chunk.First();
+  const size_t size = std::min(count, chunk.Rows() - first);
+  for (size_t i = 0; i < size; ++i) {
+    to[i] = chunk.Item(first + i);
+  }
+  return size;
+}
+
+const KeyChunk& PresortedMergeState::Source::ReadChunk(Cursor& cursor,
+                                                       uint64_t kept,
+                                                       uint64_t row) {
+  SDB_ASSERT(cursor.chunks.empty() || cursor.chunks.back()->End() <= row);
+  const uint64_t count =
+    std::min(PresortedMerge::kRowsPerRead, cursor.end - row);
+  std::unique_ptr<KeyChunk> chunk;
+  while (!cursor.chunks.empty() && cursor.chunks.front()->End() <= kept) {
+    chunk = std::move(cursor.chunks.front());
+    cursor.chunks.erase(cursor.chunks.begin());
+  }
+  if (!chunk) {
+    chunk = _layout.MakeChunk(count);
+  }
+  chunk->Restart(cursor.input, row);
+  ReadKeys(_layout, *cursor.reader, row, count, _rows, *chunk);
+  return *cursor.chunks.emplace_back(std::move(chunk));
 }
 
 PresortedMergeState::PresortedMergeState(
+  const KeyLayout& layout,
   std::span<const std::shared_ptr<PresortedMergeInput>> inputs,
-  std::span<const idx_t> begins, std::span<const idx_t> ends,
-  const std::vector<LogicalType>& types,
-  const std::vector<OrderModifiers>& modifiers)
-  : cursors(NonEmptyInputs(begins, ends)),
-    encoder(types, modifiers),
-    done(cursors.empty()) {
-  auto cursor = cursors.begin();
-  for (idx_t i = 0; i < inputs.size(); i++) {
-    if (begins[i] == ends[i]) {
-      continue;
-    }
-    cursor->input = i;
-    cursor->next = begins[i];
-    cursor->end = ends[i];
-    cursor->reader = inputs[i]->CreateReader();
-    InitializeKeys(cursor->keys,
-                   std::min<idx_t>(STANDARD_VECTOR_SIZE, ends[i] - begins[i]));
-    ++cursor;
-  }
-}
+  std::span<const uint64_t> begins, std::span<const uint64_t> ends)
+  : _source{layout, inputs, begins, ends},
+    _next_rows{begins.begin(), begins.end()},
+    _done{_source.Inputs() == 0} {}
 
 void PresortedMergeState::Merge(std::vector<PresortedRun>& runs,
-                                idx_t max_runs) {
-  if (done) {
+                                uint64_t max_runs) {
+  if (_done) {
     return;
   }
-  const auto before = [this](idx_t a, idx_t b) { return HeadBefore(a, b); };
-  if (!started) {
-    started = true;
-    for (auto& cursor : cursors) {
-      Load(cursor);
-    }
-    tree.Build(cursors.size(), std::identity{}, before);
-    last = cursors.size();
+  if (!_merge) {
+    _merge.emplace(_source, _buffers);
+    _next = _merge->Next();
   }
-  while (!cursors[tree.winner].done && runs.size() < max_runs) {
-    const auto current = tree.winner;
-    auto& cursor = cursors[current];
-    const auto begin = cursor.HeadRow();
-    const auto end = current == last ? RunEnd(cursor, RunnerUp()) : begin + 1;
-    Append(runs, cursor.input, begin, end - begin);
-    Advance(cursor, end);
-    tree.Replay(tree.winner, before);
-    last = current;
-  }
-  done = cursors[tree.winner].done;
-}
-
-void PresortedMergeState::Load(PresortedCursor& cursor) {
-  if (cursor.next == cursor.end) {
-    cursor.done = true;
-    return;
-  }
-  const auto count =
-    std::min<idx_t>(STANDARD_VECTOR_SIZE, cursor.end - cursor.next);
-  encoder.Load(*cursor.reader, cursor.next, count, cursor.keys);
-  cursor.data = FlatVector::GetData<string_t>(cursor.keys.data[0]);
-  cursor.window_begin = cursor.next;
-  cursor.size = count;
-  cursor.at = 0;
-  cursor.next += count;
-  D_ASSERT(absl::c_is_sorted(std::span(cursor.data, count)));
-}
-
-void PresortedMergeState::Advance(PresortedCursor& cursor, idx_t end) {
-  if (end < cursor.WindowEnd()) {
-    cursor.at = end - cursor.window_begin;
-    return;
-  }
-  cursor.next = end;
-  Load(cursor);
-}
-
-bool PresortedMergeState::HeadBefore(idx_t a, idx_t b) const {
-  const auto& ca = cursors[a];
-  const auto& cb = cursors[b];
-  if (ca.done || cb.done) {
-    return !ca.done;
-  }
-  const auto cmp = StringCompare::Compare(ca.Head(), cb.Head());
-  return cmp < 0 || (cmp == 0 && ca.input < cb.input);
-}
-
-idx_t PresortedMergeState::RunnerUp() const {
-  auto best = cursors.size();
-  for (auto node = tree.Match(tree.winner); node != 0; node >>= 1) {
-    if (best == cursors.size() || HeadBefore(tree.losers[node], best)) {
-      best = tree.losers[node];
-    }
-  }
-  return best;
-}
-
-idx_t PresortedMergeState::RunEnd(PresortedCursor& cursor, idx_t rival) {
-  if (rival == cursors.size() || cursors[rival].done) {
-    return cursor.end;
-  }
-  const auto& limit = cursors[rival].Head();
-  const bool ties_first = cursor.input < cursors[rival].input;
-  const auto before = [&](const string_t& key) {
-    const auto cmp = StringCompare::Compare(key, limit);
-    return cmp < 0 || (cmp == 0 && ties_first);
-  };
-  if (cursor.at + 1 < cursor.size && !before(cursor.data[cursor.at + 1])) {
-    return cursor.HeadRow() + 1;
-  }
-  if (!before(cursor.data[cursor.size - 1])) {
-    idx_t lo = cursor.at + 2;
-    idx_t hi = cursor.size - 1;
-    while (lo < hi) {
-      const auto mid = lo + (hi - lo) / 2;
-      if (before(cursor.data[mid])) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
+  while (!_next.Empty()) {
+    if (_next.count != 0) {
+      const auto& cursor = _source.CursorOf(_next.input);
+      SDB_ASSERT(cursor.begin + _next.begin == _next_rows[cursor.input]);
+      if (!Append(runs, max_runs, cursor.input, _next.count)) {
+        return;
+      }
+    } else {
+      size_t taken = 0;
+      for (const auto& item : _next.items) {
+        if (!Append(runs, max_runs, KeyChunk::Of(item.row).Input(), 1)) {
+          _next.items = _next.items.subspan(taken);
+          return;
+        }
+        ++taken;
       }
     }
-    return cursor.window_begin + lo;
+    _next = _merge->Next();
   }
-  idx_t known = cursor.WindowEnd();
-  idx_t hi = cursor.end;
-  for (idx_t step = STANDARD_VECTOR_SIZE; known < cursor.end; step *= 2) {
-    const auto probe = std::min(known + step - 1, cursor.end - 1);
-    if (!before(encoder.Encode(*cursor.reader, probe))) {
-      hi = probe;
-      break;
-    }
-    known = probe + 1;
+  _done = true;
+}
+
+bool PresortedMergeState::Append(std::vector<PresortedRun>& runs,
+                                 uint64_t max_runs, uint64_t input,
+                                 uint64_t count) {
+  uint64_t& row = _next_rows[input];
+  if (!runs.empty() && runs.back().input == input) {
+    SDB_ASSERT(runs.back().begin + runs.back().count == row);
+    runs.back().count += count;
+  } else if (runs.size() < max_runs) {
+    runs.push_back({input, row, count});
+  } else {
+    return false;
   }
-  while (hi - known > STANDARD_VECTOR_SIZE) {
-    const auto mid = known + (hi - known) / 2;
-    if (before(encoder.Encode(*cursor.reader, mid))) {
-      known = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return known;
+  row += count;
+  return true;
 }
 
 PresortedMerge::PresortedMerge(
-  std::vector<LogicalType> key_types_p, std::vector<OrderModifiers> modifiers_p,
-  std::vector<std::shared_ptr<PresortedMergeInput>> inputs_p)
-  : key_types(std::move(key_types_p)),
-    modifiers(std::move(modifiers_p)),
-    inputs(std::move(inputs_p)) {
-  D_ASSERT(key_types.size() == modifiers.size());
+  const std::vector<duckdb::LogicalType>& types,
+  const std::vector<duckdb::OrderModifiers>& modifiers,
+  std::vector<std::shared_ptr<PresortedMergeInput>> inputs)
+  : _inputs{std::move(inputs)},
+    _layout{types, modifiers, RangesOf(types, modifiers, _inputs)} {
+  SDB_ASSERT(_layout.Types().size() == modifiers.size());
 }
 
 PresortedPartitionState PresortedMerge::BeginPartition(
-  idx_t max_partitions) const {
-  idx_t total = 0;
-  for (const auto& input : inputs) {
-    total += input->Count();
-  }
+  uint64_t max_partitions) const {
+  const bool has_rows =
+    absl::c_any_of(_inputs, [](const auto& input) { return input->Count(); });
   return {
     .max_partitions = max_partitions,
-    .sampling = max_partitions > 1 && total != 0,
+    .sampling = max_partitions > 1 && has_rows,
     .readers =
-      std::vector<std::unique_ptr<PresortedMergeReader>>(inputs.size()),
-    .sampled = std::vector<std::vector<PresortedKeyRow>>(inputs.size()),
+      std::vector<std::unique_ptr<PresortedMergeReader>>(_inputs.size()),
+    .samples = std::vector<PresortedSamples>(_inputs.size()),
+    .splits = {},
+    .located = {},
   };
 }
 
-void PresortedMerge::Sample(PresortedPartitionState& state, idx_t input) const {
-  const auto count = inputs[input]->Count();
+void PresortedMerge::Sample(PresortedPartitionState& state,
+                            size_t input) const {
+  const uint64_t count = _inputs[input]->Count();
   if (!state.sampling || count == 0) {
     return;
   }
-  PresortedKeyEncoder encoder(key_types, modifiers);
   auto& reader = state.readers[input];
-  reader = inputs[input]->CreateReader();
-  const auto samples =
-    std::min(state.max_partitions * SAMPLES_PER_PARTITION, count);
-  auto& sampled = state.sampled[input];
-  for (idx_t s = 0; s < samples; s++) {
-    const auto row = (2 * s + 1) * count / (2 * samples);
-    sampled.push_back(
-      {std::string{encoder.Encode(*reader, row).AsView()}, input, row});
+  reader = _inputs[input]->CreateReader();
+  const uint64_t size =
+    std::min(state.max_partitions * kSamplesPerPartition, count);
+  auto& samples = state.samples[input];
+  samples.rows.reserve(size);
+  duckdb::DataChunk rows;
+  rows.Initialize(duckdb::Allocator::DefaultAllocator(), _layout.Types(), 1);
+  for (uint64_t i = 0; i < size; ++i) {
+    const uint64_t row = (2 * i + 1) * count / (2 * size);
+    if (i % KeyChunk::kRows == 0) {
+      samples.keys.push_back(
+        _layout.MakeChunk(std::min<size_t>(size - i, KeyChunk::kRows)));
+    }
+    ReadKeys(_layout, *reader, row, 1, rows, *samples.keys.back());
+    samples.rows.push_back(row);
   }
 }
 
@@ -289,90 +280,79 @@ void PresortedMerge::Split(PresortedPartitionState& state) const {
   if (!state.sampling) {
     return;
   }
-  idx_t total = 0;
-  std::vector<std::reference_wrapper<const PresortedKeyRow>> samples;
-  for (idx_t i = 0; i < inputs.size(); i++) {
-    total += inputs[i]->Count();
-    samples.insert(samples.end(), state.sampled[i].begin(),
-                   state.sampled[i].end());
+  size_t taken = 0;
+  for (const auto& samples : state.samples) {
+    taken += samples.rows.size();
   }
-  std::sort(samples.begin(), samples.end(),
-            [](const PresortedKeyRow& a, const PresortedKeyRow& b) {
-              return Before(a, b);
-            });
-  const auto step =
-    static_cast<double>(total) / static_cast<double>(state.max_partitions);
-  auto next = step;
-  double weight = 0;
-  for (const PresortedKeyRow& sample : samples) {
-    weight += static_cast<double>(inputs[sample.input]->Count()) /
-              static_cast<double>(state.sampled[sample.input].size());
-    if (weight < next || state.splits.size() + 1 == state.max_partitions) {
-      continue;
+  std::vector<ordering::Sample<ordering::WordRow>> all;
+  all.reserve(taken);
+  for (size_t input = 0; input < _inputs.size(); ++input) {
+    const auto& samples = state.samples[input];
+    const size_t size = samples.rows.size();
+    for (size_t i = 0; i < size; ++i) {
+      all.push_back({samples.At(input, i), _inputs[input]->Count() / size});
     }
-    next += step;
-    state.splits.push_back(sample);
   }
+  state.splits = ordering::ChooseBorders<ordering::WordRow>(
+    all, state.max_partitions, _layout.SortKeys().LessFrom(0));
   state.located.assign(state.splits.size(),
-                       std::vector<idx_t>(inputs.size(), 0));
+                       std::vector<uint64_t>(_inputs.size(), 0));
 }
 
-void PresortedMerge::Locate(PresortedPartitionState& state, idx_t input) const {
+void PresortedMerge::Locate(PresortedPartitionState& state,
+                            size_t input) const {
   auto& reader = state.readers[input];
   if (!reader) {
     return;
   }
-  PresortedKeyEncoder encoder(key_types, modifiers);
-  const auto& own = state.sampled[input];
-  idx_t lo = 0;
-  for (idx_t s = 0; s < state.splits.size(); s++) {
-    const PresortedKeyRow& split = state.splits[s];
-    const auto before = [&](const PresortedKeyRow& row) {
-      return Before(row, split);
-    };
-    const auto first = std::partition_point(own.begin(), own.end(), before);
-    if (first != own.begin()) {
-      lo = std::max(lo, std::prev(first)->row + 1);
+  const auto before = ordering::BorderOrder(_layout.SortKeys().LessFrom(0));
+  const auto& samples = state.samples[input];
+  const auto probe = _layout.MakeChunk(1);
+  duckdb::DataChunk rows;
+  rows.Initialize(duckdb::Allocator::DefaultAllocator(), _layout.Types(), 1);
+  uint64_t low = 0;
+  size_t passed = 0;
+  for (size_t i = 0; i < state.splits.size(); ++i) {
+    const auto& split = state.splits[i];
+    while (passed < samples.rows.size() &&
+           before(samples.At(input, passed), split)) {
+      low = std::max(low, samples.rows[passed] + 1);
+      ++passed;
     }
-    auto hi = first != own.end() ? first->row : inputs[input]->Count();
-    while (lo < hi) {
-      const auto mid = lo + (hi - lo) / 2;
-      if (Before(encoder.Encode(*reader, mid), input, mid, split)) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    state.located[s][input] = lo;
+    const uint64_t high = passed < samples.rows.size()
+                            ? samples.rows[passed]
+                            : _inputs[input]->Count();
+    low = PartitionIndex(low, high, [&](uint64_t row) {
+      probe->Restart(input, row);
+      ReadKeys(_layout, *reader, row, 1, rows, *probe);
+      return before(KeyBorder{probe->Item(0), input, row}, split);
+    });
+    state.located[i][input] = low;
   }
   reader.reset();
 }
 
 void PresortedMerge::EndPartition(PresortedPartitionState& state) {
-  bounds.clear();
-  bounds.emplace_back(inputs.size(), 0);
+  _bounds.clear();
+  _bounds.emplace_back(_inputs.size(), 0);
   for (auto& positions : state.located) {
-    bounds.push_back(std::move(positions));
+    _bounds.push_back(std::move(positions));
   }
-  std::vector<idx_t> last(inputs.size());
-  for (idx_t i = 0; i < inputs.size(); i++) {
-    last[i] = inputs[i]->Count();
+  auto& last = _bounds.emplace_back();
+  last.reserve(_inputs.size());
+  for (const auto& input : _inputs) {
+    last.push_back(input->Count());
   }
-  bounds.push_back(std::move(last));
 }
 
-idx_t PresortedMerge::PartitionCount() const {
-  D_ASSERT(!bounds.empty());
-  return bounds.size() - 1;
+uint64_t PresortedMerge::PartitionCount() const {
+  SDB_ASSERT(!_bounds.empty());
+  return _bounds.size() - 1;
 }
 
-idx_t PresortedMerge::PartitionBegin(idx_t partition, idx_t input) const {
-  return bounds[partition][input];
+PresortedMergeState PresortedMerge::BeginMerge(size_t partition) const {
+  return PresortedMergeState{_layout, _inputs, _bounds[partition],
+                             _bounds[partition + 1]};
 }
 
-PresortedMergeState PresortedMerge::BeginMerge(idx_t partition) const {
-  return PresortedMergeState(inputs, bounds[partition], bounds[partition + 1],
-                             key_types, modifiers);
-}
-
-}  // namespace duckdb
+}  // namespace irs

@@ -201,6 +201,7 @@ void WindowScalarFunc(DataChunk& args, ExpressionState& state, Vector& result) {
     wexec.Sink(context, sink_chunk, coll_chunk, 0, sink);
 
     collection->Combine(shared.coll_validity);
+    collection->CopyValidity(0, 1);
     wexec.Finalize(context, collection, sink);
 
     // Evaluate

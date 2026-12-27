@@ -81,9 +81,6 @@ class TupleDataCollection {
 
   ~TupleDataCollection();
 
-  //! Create a TupleDataCollection with the same layout
-  std::unique_ptr<TupleDataCollection> CreateUnique() const;
-
  public:
   //! Get the layout (shared pointer) of the rows
   std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
@@ -107,10 +104,6 @@ class TupleDataCollection {
   //! Get chunk ranges that belong to a specific partition index
   std::vector<std::pair<idx_t, idx_t>> GetChunkRangesForPartition(
     idx_t partition_idx) const;
-  //! Gets the pointers to the start of every block
-  std::vector<data_ptr_t> GetRowBlockPointers();
-  //! Destroy the blocks corresponding to the chunk indices
-  void DestroyChunks(idx_t chunk_idx_begin, idx_t chunk_idx_end);
   void RemoveFirstChunks(idx_t chunk_count);
 
   //! Gets the scatter function for the given type
@@ -118,13 +111,6 @@ class TupleDataCollection {
     const LogicalType& type, bool within_collection = false);
   //! Gets the gather function for the given type
   static TupleDataGatherFunction GetGatherFunction(const LogicalType& type);
-
-  //! Gets the scatter function for the given sort key type
-  static TupleDataScatterFunction GetSortKeyScatterFunction(
-    const LogicalType& type, SortKeyType sort_key_type);
-  //! Gets the gather function for the given sort key type
-  static TupleDataGatherFunction GetSortKeyGatherFunction(
-    const LogicalType& type, SortKeyType sort_key_type);
 
   //! Initializes an Append state - useful for optimizing many appends made to
   //! the same tuple data collection
@@ -178,12 +164,6 @@ class TupleDataCollection {
                                const DataChunk& new_chunk,
                                const SelectionVector& append_sel,
                                const idx_t append_count);
-  //! Computes the heap sizes for a SortKey layout
-  static void SortKeyComputeHeapSizes(TupleDataChunkState& chunk_state,
-                                      const DataChunk& new_chunk,
-                                      const SelectionVector& append_sel,
-                                      const idx_t append_count,
-                                      const SortKeyType sort_key_type);
   static idx_t TotalHeapSize(const TupleDataLayout& layout,
                              const idx_t heap_sizes[], idx_t count);
 
@@ -284,11 +264,6 @@ class TupleDataCollection {
                       std::vector<column_t> column_ids,
                       TupleDataPinProperties properties =
                         TupleDataPinProperties::UNPIN_AFTER_DONE) const;
-  //! Grab the chunk state for the given chunk index, returns the count of the
-  //! chunk
-  idx_t FetchChunk(
-    TupleDataScanState& state, idx_t chunk_idx, bool init_heap,
-    optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
   //! Scans a DataChunk from the TupleDataCollection
   bool Scan(TupleDataScanState& state, DataChunk& result);
   idx_t NextChunk(TupleDataScanState& state);

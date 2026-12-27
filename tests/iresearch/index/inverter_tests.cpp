@@ -541,13 +541,14 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
 }
 
 void AssertSameScatter(const FieldInverter& a, const FieldInverter& b,
-                       duckdb::Allocator& mem) {
+                       duckdb::Allocator& mem,
+                       const DocOrder& order_of_b = {}) {
   ScatterScratch sca;
   ScatteredField sa{mem, sca};
   sa.Reset(a);
   ScatterScratch scb;
   ScatteredField sb{mem, scb};
-  sb.Reset(b);
+  sb.Reset(b, order_of_b);
 
   ASSERT_EQ(sa.Field().Layout(), sb.Field().Layout());
   ASSERT_EQ(sa.TermCount(), sb.TermCount());
@@ -799,6 +800,16 @@ TEST(InverterScatterTest, KeyWidthAndBytesOfLiveTerms) {
   check(*keywords(4, fixed), 3, 6);
 }
 
+DocOrder OrderOf(std::span<const uint32_t> new2old) {
+  DocOrder order;
+  order.new2old.assign(new2old.begin(), new2old.end());
+  order.old2doc.resize(new2old.size());
+  for (uint32_t row = 0; row != new2old.size(); ++row) {
+    order.old2doc[new2old[row]] = row;
+  }
+  return order;
+}
+
 void AssertRemappedKeys(std::span<const std::string> vals,
                         std::span<const uint32_t> new2old) {
   auto& mem = DefaultMemory();
@@ -808,12 +819,6 @@ void AssertRemappedKeys(std::span<const std::string> vals,
     inv_old.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
   auto* new_field =
     inv_new.Emplace(1, StringLayout::kStrings, IndexFeatures::Freq);
-  DocOrder order;
-  order.new2old.assign(new2old.begin(), new2old.end());
-  order.old2doc.resize(new2old.size());
-  for (uint32_t row = 0; row != new2old.size(); ++row) {
-    order.old2doc[new2old[row]] = row;
-  }
   for (uint32_t row = 0; row != vals.size(); ++row) {
     ASSERT_TRUE(InvertKeyword(*old_field, row, ToBytesView(vals[row])));
     ASSERT_TRUE(
@@ -822,7 +827,7 @@ void AssertRemappedKeys(std::span<const std::string> vals,
 
   ScatterScratch remapped_scratch;
   ScatteredField remapped{mem, remapped_scratch};
-  remapped.Reset(*old_field, order);
+  remapped.Reset(*old_field, OrderOf(new2old));
   ScatterScratch expected_scratch;
   ScatteredField expected{mem, expected_scratch};
   expected.Reset(*new_field);
@@ -870,15 +875,54 @@ TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
   AssertRemappedKeys(vals, Shuffled(vals.size(), 5));
 }
 
-template<typename... T>
-size_t CapacityBytes(const std::vector<T>&... buffers) {
-  return ((buffers.capacity() * sizeof(T)) + ...);
+TEST(InverterScatterTest, RemapTermsThatRepeatInADocument) {
+  std::mt19937_64 rng{6};
+  auto& mem = DefaultMemory();
+  auto batch = std::make_unique<TokenBatch>();
+  for (const uint32_t docs : {40, 3000, 70000}) {
+    std::vector<std::string> texts(docs);
+    for (auto& text : texts) {
+      for (size_t words = 1 + rng() % 12; words != 0; --words) {
+        const auto pick = rng() % 100;
+        absl::StrAppend(&text, pick < 70   ? "often "
+                               : pick < 95 ? "some "
+                               : pick < 99 ? "few "
+                                           : "rare ");
+      }
+    }
+    std::vector<uint32_t> falling(docs);
+    std::iota(falling.rbegin(), falling.rend(), uint32_t{0});
+    for (const auto& new2old : {falling, Shuffled(docs, docs)}) {
+      for (const auto features :
+           {IndexFeatures::Freq | IndexFeatures::Pos,
+            IndexFeatures::Freq | IndexFeatures::Pos | IndexFeatures::Offs}) {
+        SCOPED_TRACE(absl::StrCat("docs ", docs, ", first ", new2old[0],
+                                  ", features ", static_cast<int>(features)));
+        FieldsInverter inv_old{mem};
+        FieldsInverter inv_new{mem};
+        auto* old_field = inv_old.Emplace(1, StringLayout::kStrings, features);
+        auto* new_field = inv_new.Emplace(1, StringLayout::kStrings, features);
+        const auto invert = [&](FieldInverter& field, uint32_t row,
+                                const std::string& text) {
+          size_t cursor = 0;
+          batch->count = 0;
+          ASSERT_FALSE(FillSplitBatch(text, cursor, field.Layout(), *batch));
+          ASSERT_TRUE(::tests::InvertTokens(field, row, *batch, true));
+        };
+        for (uint32_t row = 0; row != docs; ++row) {
+          ASSERT_NO_FATAL_FAILURE(invert(*old_field, row, texts[row]));
+          ASSERT_NO_FATAL_FAILURE(invert(*new_field, row, texts[new2old[row]]));
+        }
+        ASSERT_NO_FATAL_FAILURE(
+          AssertSameScatter(*new_field, *old_field, mem, OrderOf(new2old)));
+      }
+    }
+  }
 }
 
 size_t ReorderBytes(const ScatterScratch& scratch) {
-  return CapacityBytes(scratch.doc_keys, scratch.doc_keys_alt, scratch.doc_pos,
-                       scratch.doc_pos_alt, scratch.occurrences,
-                       scratch.occurrences_alt, scratch.radix_counts);
+  return scratch.sorted_docs.Bytes() + scratch.sorted_positions.Bytes() +
+         scratch.sorted_occurrences.Bytes();
 }
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {

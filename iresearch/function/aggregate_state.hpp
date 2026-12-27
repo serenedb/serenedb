@@ -43,6 +43,14 @@ enum class AggregateCombineType : uint8_t {
   PRESERVE_INPUT = 1,
   ALLOW_DESTRUCTIVE = 2,
 };
+//! Whether combining the states of rows that follow each other gives the state
+//! of all of them in their order, and whether that state links the memory of
+//! the combined ones or copies it
+enum class AggregateConcatenation : uint8_t {
+  NONE = 1,
+  LINKS = 2,
+  COPIES = 3,
+};
 //! Whether or not we are exporting the state of the aggregate
 enum class AggregateStateExportMode : uint8_t {
   NONE = 1,

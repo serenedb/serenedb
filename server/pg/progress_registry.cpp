@@ -228,8 +228,12 @@ void ProgressRegistry::Register(std::shared_ptr<ProgressSource> source) {
 void ProgressRegistry::Unregister(ProgressSource* source) {
   const auto now = duckdb::Timestamp::GetCurrentTimestamp().value;
   absl::MutexLock lock{&_mu};
+  const auto it = _sources.find(source);
+  if (it == _sources.end()) {
+    return;
+  }
   AddSessionStats(_ended_stats[source->datid], *source, now);
-  _sources.erase(source);
+  _sources.erase(it);
 }
 
 DatabaseStats ProgressRegistry::GetDatabaseStats(int64_t datid) const {

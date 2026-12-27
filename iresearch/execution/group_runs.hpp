@@ -21,7 +21,6 @@
 #pragma once
 
 #include <algorithm>
-#include <optional>
 
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -33,29 +32,30 @@ namespace duckdb {
 
 class GroupRuns {
  public:
-  std::optional<idx_t> Find(DataChunk& groups, idx_t most);
-  const sel_t* Starts() const { return _starts.data(); }
-  DataChunk& Groups(DataChunk& groups, idx_t runs);
+  bool Find(DataChunk& chunk, idx_t most);
+  void Hash(DataChunk& chunk, Vector& hashes);
 
   template<typename T>
-  void Expand(Vector& vector, idx_t runs) const {
+  void Expand(Vector& vector) const {
     auto* data = FlatVector::GetDataMutable<T>(vector);
-    const auto* starts = Starts();
-    for (idx_t run = runs; run-- > 0;) {
+    const auto* begin = starts.data();
+    for (idx_t run = count; run-- > 0;) {
       const auto value = data[run];
-      std::fill(data + starts[run], data + starts[run + 1], value);
+      std::fill(data + begin[run], data + begin[run + 1], value);
     }
-    FlatVector::SetSize(vector, count_t(starts[runs]));
+    FlatVector::SetSize(vector, count_t(begin[count]));
   }
 
- private:
-  std::optional<idx_t> Select(DataChunk& groups, idx_t most);
+  idx_t count = 0;
+  SelectionVector starts{STANDARD_VECTOR_SIZE};
+  DataChunk groups;
 
-  validity_t _bits[ValidityMask::STANDARD_ENTRY_COUNT];
-  SelectionVector _starts;
-  DataChunk _groups;
-  idx_t _skip = 0;
-  idx_t _backoff = 1;
+ private:
+  bool Mark(DataChunk& chunk, idx_t most);
+
+  validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
+  idx_t skip = 0;
+  idx_t backoff = 1;
 };
 
 }  // namespace duckdb

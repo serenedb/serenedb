@@ -733,7 +733,7 @@ class TrialSizes final : public State {
     SortEntries(entries, scratch);
     rows.codes.resize(arrival.codes.size());
     for (size_t at = 0; at < rows.codes.size(); ++at) {
-      rows.codes[at] = arrival.codes[scratch.order[at].entry];
+      rows.codes[at] = arrival.codes[scratch.order[at].row];
     }
     rows.locals.resize(arrival.locals.size());
     for (size_t row = 0; row < rows.locals.size(); ++row) {

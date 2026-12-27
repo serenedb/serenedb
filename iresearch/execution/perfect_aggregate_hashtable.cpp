@@ -44,13 +44,14 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     required_bits(std::move(required_bits_p)),
     total_required_bits(0),
     group_minima(std::move(group_minima_p)),
-    sel(STANDARD_VECTOR_SIZE),
+    new_groups(STANDARD_VECTOR_SIZE),
     aggregate_allocator(std::make_unique<ArenaAllocator>(allocator)) {
   for (auto& group_bits : required_bits) {
     total_required_bits += group_bits;
   }
   // the total amount of groups we allocate space for is 2^required_bits
   total_groups = (uint64_t)1 << total_required_bits;
+  first_group = total_groups;
   // we don't need to store the groups in a perfect hash table, since the group
   // keys can be deduced by their location
   grouping_columns = group_types_p.size();
@@ -74,11 +75,11 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
 }
 
 template<typename Visit>
-idx_t PerfectAggregateHashTable::VisitGroups(idx_t from, Visit visit) const {
+idx_t PerfectAggregateHashTable::VisitGroups(idx_t from, idx_t end,
+                                             Visit visit) const {
   using Flags = irs::simd::Vec<uint8_t, kFlags>;
   const auto* is_set = const_data_ptr_cast(group_is_set.get());
-  for (idx_t first = from / kFlags * kFlags; first < total_groups;
-       first += kFlags) {
+  for (idx_t first = from / kFlags * kFlags; first < end; first += kFlags) {
     auto groups =
       irs::simd::MoveMask(irs::simd::Load<Flags>(is_set + first) != 0);
     if (first < from) {
@@ -87,17 +88,23 @@ idx_t PerfectAggregateHashTable::VisitGroups(idx_t from, Visit visit) const {
     for (; groups != 0; groups &= groups - 1) {
       const auto group =
         first + UnsafeNumericCast<idx_t>(std::countr_zero(groups));
-      if (!visit(group)) {
+      if (group >= end || !visit(group)) {
         return group;
       }
     }
   }
-  return total_groups;
+  return end;
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
-  if (new_count == 0) {
+  new_group_count = new_count;
+  if (new_count == 0 || layout_ptr->GetAggregates().empty()) {
     return;
+  }
+  const auto new_states =
+    FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
+  for (idx_t i = 0; i < new_count; i++) {
+    new_states[i] = data + new_groups.get_index_unsafe(i) * tuple_size;
   }
   FlatVector::SetSize(new_state_addresses, new_count);
   RowOperations::InitializeStates(*layout_ptr, new_state_addresses,
@@ -282,12 +289,9 @@ void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count) {
 
 void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
   const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
-  const auto new_states =
-    FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t new_count = 0;
   for (idx_t i = 0; i < count; i++) {
-    address_data[i] =
-      uintptr_t(SetGroup(address_data[i], new_states, new_count));
+    address_data[i] = uintptr_t(SetGroup(address_data[i], new_count));
   }
   InitializeNewStates(new_count);
 }
@@ -323,8 +327,6 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
   const auto count = group.size();
   const auto& offsets = DictionaryVector::SelVector(group);
   const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
-  const auto new_states =
-    FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   const auto entry_groups = dictionary_groups.data();
   const auto entry_addresses = dictionary_addresses.data();
   idx_t new_count = 0;
@@ -337,7 +339,7 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
         ThrowOutside(entry_groups[entry], total_groups);
       }
       entry_addresses[entry] =
-        uintptr_t(SetGroup(entry_groups[entry], new_states, new_count));
+        uintptr_t(SetGroup(entry_groups[entry], new_count));
     }
     address_data[row] = entry_addresses[entry];
   }
@@ -366,11 +368,9 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
     FindGroupStates(count);
     return false;
   }
-  const auto new_states =
-    FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t new_count = 0;
   clustered.InitializeStates(
-    [&](uint64_t gid) { return SetGroup(gid, new_states, new_count); });
+    [&](uint64_t gid) { return SetGroup(gid, new_count); });
   InitializeNewStates(new_count);
   if (!clustered_state.all_clustered) {
     for (idx_t i = 0; i < count; i++) {
@@ -382,18 +382,16 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
 
 bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
                                         DataChunk& groups, DataChunk& payload) {
-  const auto found =
-    runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD);
-  if (!found) {
+  if (!runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
     return false;
   }
-  FindGroupIds(runs.Groups(groups, *found), *found);
-  FindGroupStates(*found);
+  FindGroupIds(runs.groups, runs.count);
+  FindGroupStates(runs.count);
   ClusteredAggr clustered;
-  clustered_state.BuildRuns(clustered, runs.Starts(), *found,
+  clustered_state.BuildRuns(clustered, runs.starts.data(), runs.count,
                             FlatVector::GetData<data_ptr_t>(addresses), 0);
   if (!clustered_state.all_clustered) {
-    runs.Expand<data_ptr_t>(addresses, *found);
+    runs.Expand<data_ptr_t>(addresses);
   }
   RowOperations::UpdateStatesClustered(
     row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
@@ -441,52 +439,105 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
   }
 }
 
-void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
+void PerfectAggregateHashTable::CombineGroups(
+  const PerfectAggregateHashTable& other, const idx_t begin, const idx_t end,
+  ArenaAllocator& arena) {
   D_ASSERT(total_groups == other.total_groups);
   D_ASSERT(tuple_size == other.tuple_size);
 
   Vector source_addresses(LogicalType::POINTER);
   Vector target_addresses(LogicalType::POINTER);
-  auto source_addresses_ptr =
-    FlatVector::GetDataMutable<data_ptr_t>(source_addresses);
-  auto target_addresses_ptr =
-    FlatVector::GetDataMutable<data_ptr_t>(target_addresses);
+  Vector created_addresses(LogicalType::POINTER);
+  const auto sources = FlatVector::GetDataMutable<data_ptr_t>(source_addresses);
+  const auto targets = FlatVector::GetDataMutable<data_ptr_t>(target_addresses);
+  const auto created =
+    FlatVector::GetDataMutable<data_ptr_t>(created_addresses);
 
-  // iterate over all entries of both hash tables and call combine for all
-  // entries that can be combined
-  const auto new_states =
-    FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t combine_count = 0;
   idx_t new_count = 0;
-  RowOperationsState row_state(*aggregate_allocator);
-  other.VisitGroups(0, [&](idx_t group) {
-    source_addresses_ptr[combine_count] = other.data + group * tuple_size;
-    target_addresses_ptr[combine_count] =
-      SetGroup(group, new_states, new_count);
-    combine_count++;
-    if (combine_count == STANDARD_VECTOR_SIZE) {
-      InitializeNewStates(new_count);
-      new_count = 0;
-      FlatVector::SetSize(source_addresses, combine_count);
-      FlatVector::SetSize(target_addresses, combine_count);
-      RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
-                                   target_addresses);
-      combine_count = 0;
-    }
-    return true;
-  });
-  InitializeNewStates(new_count);
-  FlatVector::SetSize(source_addresses, combine_count);
-  FlatVector::SetSize(target_addresses, combine_count);
-  RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
-                               target_addresses);
+  RowOperationsState row_state(arena);
+  const auto combine = [&] {
+    FlatVector::SetSize(created_addresses, new_count);
+    RowOperations::InitializeStates(*layout_ptr, created_addresses,
+                                    *FlatVector::IncrementalSelectionVector(),
+                                    new_count);
+    FlatVector::SetSize(source_addresses, combine_count);
+    FlatVector::SetSize(target_addresses, combine_count);
+    RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
+                                 target_addresses);
+    combine_count = 0;
+    new_count = 0;
+  };
+  other.VisitGroups(std::max(begin, other.first_group),
+                    std::min(end, other.end_group), [&](idx_t group) {
+                      const auto target = data + group * tuple_size;
+                      sources[combine_count] = other.data + group * tuple_size;
+                      targets[combine_count] = target;
+                      combine_count++;
+                      created[new_count] = target;
+                      new_count += !group_is_set[group];
+                      group_is_set[group] = true;
+                      if (combine_count == STANDARD_VECTOR_SIZE) {
+                        combine();
+                      }
+                      return true;
+                    });
+  combine();
+}
 
+void PerfectAggregateHashTable::TakeAllocator(
+  PerfectAggregateHashTable& other) {
   // FIXME: after moving the arena allocator, we currently have to ensure that
   // the pointer is not nullptr, because the
   // FIXME: Destroy()-function of the hash table expects an allocator in some
   // cases (e.g., for sorted aggregates)
   stored_allocators.push_back(std::move(other.aggregate_allocator));
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
+}
+
+bool PerfectAggregateHashTable::CombinesQuickly() const {
+  static constexpr idx_t FEW_GROUPS = 4096;
+  return !HoldsStatesApart() && first_group + FEW_GROUPS >= end_group;
+}
+
+void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
+  AddRange(other);
+  CombineGroups(other, other.first_group, other.end_group,
+                *aggregate_allocator);
+  TakeAllocator(other);
+}
+
+void PerfectAggregateHashTable::Combine(
+  const irs::Workers& workers,
+  const std::span<const std::unique_ptr<PerfectAggregateHashTable>> others) {
+  static constexpr idx_t STATES_PER_PART = 16384;
+  static constexpr idx_t PARTS_PER_WORKER = 4;
+  if (others.empty()) {
+    return;
+  }
+  auto are_states_apart = HoldsStatesApart();
+  for (const auto& other : others) {
+    AddRange(*other);
+    are_states_apart = are_states_apart || other->HoldsStatesApart();
+  }
+  const auto groups = end_group - first_group;
+  const auto parts = std::clamp<idx_t>(
+    are_states_apart ? groups : groups * others.size() / STATES_PER_PART, 1,
+    PARTS_PER_WORKER * workers.width);
+  const auto first = stored_allocators.size();
+  for (idx_t part = 0; part < parts; part++) {
+    stored_allocators.push_back(std::make_unique<ArenaAllocator>(allocator));
+  }
+  irs::ParallelFor(workers, parts, [&](const idx_t part) {
+    const auto begin = first_group + part * groups / parts;
+    const auto end = first_group + (part + 1) * groups / parts;
+    for (const auto& other : others) {
+      CombineGroups(*other, begin, end, *stored_allocators[first + part]);
+    }
+  });
+  for (const auto& other : others) {
+    TakeAllocator(*other);
+  }
 }
 
 namespace {
@@ -511,20 +562,26 @@ void ReconstructGroupVector(const uint32_t group_values[], const Value& min,
 
 }  // namespace
 
-void PerfectAggregateHashTable::Scan(idx_t& scan_position, DataChunk& result) {
+void PerfectAggregateHashTable::Scan(
+  idx_t& scan_position, DataChunk& result,
+  const optional_ptr<const irs::SlotLimit> limit) {
   auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
   uint32_t group_values[STANDARD_VECTOR_SIZE];
 
   idx_t entry_count = 0;
-  scan_position = VisitGroups(scan_position, [&](idx_t group) {
-    if (entry_count == STANDARD_VECTOR_SIZE) {
-      return false;
-    }
-    data_pointers[entry_count] = data + tuple_size * group;
-    group_values[entry_count] = NumericCast<uint32_t>(group);
-    entry_count++;
-    return true;
-  });
+  scan_position = VisitGroups(
+    std::max(scan_position, first_group), end_group, [&](idx_t group) {
+      if (limit && !limit->Reaches(group)) {
+        return true;
+      }
+      if (entry_count == STANDARD_VECTOR_SIZE) {
+        return false;
+      }
+      data_pointers[entry_count] = data + tuple_size * group;
+      group_values[entry_count] = NumericCast<uint32_t>(group);
+      entry_count++;
+      return true;
+    });
   if (entry_count == 0) {
     // no entries found
     return;
@@ -558,19 +615,16 @@ void PerfectAggregateHashTable::Destroy() {
   auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
   idx_t count = 0;
 
-  // iterate over all initialised slots of the hash table
   RowOperationsState row_state(*aggregate_allocator);
-  for (idx_t i = 0; i < total_groups; i++) {
-    if (!group_is_set[i]) {
-      continue;
-    }
-    data_pointers[count++] = data + i * tuple_size;
+  VisitGroups(first_group, end_group, [&](idx_t group) {
+    data_pointers[count++] = data + group * tuple_size;
     if (count == STANDARD_VECTOR_SIZE) {
       FlatVector::SetSize(addresses, count);
       RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
       count = 0;
     }
-  }
+    return true;
+  });
   FlatVector::SetSize(addresses, count);
   RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
 }

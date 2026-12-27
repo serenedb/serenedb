@@ -174,8 +174,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
         return CollectRawPattern(function, false, out);
       }
       if (!BoundComparisonExpression::IsComparison(type) ||
-          type == ExpressionType::COMPARE_DISTINCT_FROM ||
-          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+          ComparisonAcceptsNulls(type)) {
         return false;
       }
       auto constant =

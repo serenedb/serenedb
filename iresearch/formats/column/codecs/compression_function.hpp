@@ -36,7 +36,6 @@
 #include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -100,6 +99,12 @@ struct ColumnSegment {
   SharedScanState* shared_state = nullptr;
 };
 
+enum class AcrossBlocks : uint8_t {
+  No,
+  Scanned,
+  Gathered,
+};
+
 struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
@@ -112,7 +117,8 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
-  std::optional<bool> few_rows;
+  bool strings_follow = false;
+  AcrossBlocks across = AcrossBlocks::No;
 };
 
 struct ColumnFetchState {

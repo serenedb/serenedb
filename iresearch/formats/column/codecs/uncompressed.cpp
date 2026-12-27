@@ -578,6 +578,22 @@ class StringLayout {
                  row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0);
   }
 
+  template<ColumnOutput O>
+  IRS_FORCE_INLINE int64_t Length(idx_t row) const {
+    const auto current = _offsets[row];
+    const auto offset = DictionaryOffset(current);
+    const auto length =
+      offset - (row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0);
+    if constexpr (O == ColumnOutput::NonZeroLength) {
+      return length != 0;
+    } else {
+      static_assert(O == ColumnOutput::ByteLength);
+      return current >= 0 || length == 0
+               ? length
+               : _ctx.StringSize(OverflowBlock(_dictionary_end - offset));
+    }
+  }
+
   IRS_FORCE_INLINE void Prefetch(idx_t row, uint64_t bytes) const noexcept {
     const auto offset = DictionaryOffset(_offsets[row]);
     const auto previous = row > 0 ? DictionaryOffset(_offsets[row - 1]) : 0;
@@ -596,6 +612,15 @@ class StringLayout {
   }
 
  private:
+  static duckdb::block_id_t OverflowBlock(const_data_ptr_t marker) {
+    const auto block = duckdb::Load<duckdb::block_id_t>(marker);
+    if (block < 0 || duckdb::Load<int32_t>(marker + sizeof(block)) != 0)
+      [[unlikely]] {
+      ThrowCorrupted("uncompressed string", "invalid overflow string marker");
+    }
+    return block;
+  }
+
   IRS_FORCE_INLINE duckdb::string_t Entry(duckdb::Vector& result,
                                           int32_t current,
                                           uint32_t previous) const {
@@ -605,13 +630,7 @@ class StringLayout {
     if (current >= 0 || length == 0) [[likely]] {
       return {reinterpret_cast<const char*>(data), length};
     }
-    const auto block = duckdb::Load<duckdb::block_id_t>(data);
-    const auto block_offset =
-      duckdb::Load<int32_t>(data + sizeof(duckdb::block_id_t));
-    if (block < 0 || block_offset != 0) [[unlikely]] {
-      ThrowCorrupted("uncompressed string", "invalid overflow string marker");
-    }
-    return _ctx.ReadString(result, block, block_offset);
+    return _ctx.ReadString(result, OverflowBlock(data), 0);
   }
 
   ReadContext& _ctx;
@@ -665,6 +684,70 @@ void StringFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
   }
 }
 
+uint64_t OffsetsBytes(const_data_ptr_t base, uint64_t size) noexcept {
+  if (size < kDictionaryHeaderSize) {
+    return size;
+  }
+  const uint64_t dictionary_size = duckdb::Load<uint32_t>(base);
+  const uint64_t dictionary_end =
+    duckdb::Load<uint32_t>(base + sizeof(uint32_t));
+  return dictionary_size <= dictionary_end && dictionary_end <= size
+           ? dictionary_end - dictionary_size
+           : size;
+}
+
+template<ColumnOutput O>
+void LengthScan(const ColumnSegment& segment, ColumnScanState& state,
+                idx_t scan_count, duckdb::Vector& result, idx_t result_offset,
+                duckdb::ScanVectorType) {
+  const StringLayout layout{segment, ScanBase(state)};
+  const auto start = state.GetPositionInSegment();
+  layout.Validate(start, scan_count);
+  auto* target =
+    duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+  for (idx_t i = 0; i < scan_count; ++i) {
+    target[i] = layout.Length<O>(start + i);
+  }
+}
+
+template<ColumnOutput O>
+void LengthSelect(const ColumnSegment& segment, ColumnScanState& state,
+                  idx_t vector_count, duckdb::Vector& result,
+                  idx_t result_offset, const duckdb::SelectionVector& sel,
+                  idx_t sel_count, duckdb::ScanVectorType) {
+  const StringLayout layout{segment, ScanBase(state)};
+  const auto start = state.GetPositionInSegment();
+  layout.Validate(start, vector_count);
+  auto* target =
+    duckdb::FlatVector::GetDataMutable<int64_t>(result) + result_offset;
+  for (idx_t i = 0; i < sel_count; ++i) {
+    target[i] = layout.Length<O>(start + sel.get_index(i));
+  }
+}
+
+template<ColumnOutput O>
+void LengthFetchRows(const ColumnSegment& segment, ColumnFetchState& state,
+                     const idx_t* rows, idx_t count, duckdb::Vector& result,
+                     const duckdb::SelectionVector& result_sel,
+                     idx_t result_offset) {
+  const StringLayout layout{segment, state.GetOrInsertHandle(segment).Ptr()};
+  auto* target = duckdb::FlatVector::GetDataMutable<int64_t>(result);
+  for (idx_t i = 0; i < count; ++i) {
+    SDB_ASSERT(rows[i] < segment.count);
+    layout.Validate(rows[i], 1);
+    target[result_offset + result_sel.get_index(i)] = layout.Length<O>(rows[i]);
+  }
+}
+
+template<ColumnOutput O>
+constexpr DecompressionFunction kStringLengths{
+  .init_scan = InitPinnedScan,
+  .scan = LengthScan<O>,
+  .select = LengthSelect<O>,
+  .fetch_rows = LengthFetchRows<O>,
+  .prefix_bytes = OffsetsBytes,
+};
+
 constexpr DecompressionFunction kStringDecompression{
   .init_scan = InitPinnedScan,
   .scan = StringScan,
@@ -676,8 +759,14 @@ constexpr Codec kString{
   .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<nullptr, StringAppender>, 1},
   .decompression = kStringDecompression,
-  .outputs =
-    TablesOf([]<ColumnOutput>() { return &kViaStrings<kStringDecompression>; }),
+  .outputs = TablesOf([]<ColumnOutput O>() {
+    if constexpr (O == ColumnOutput::ByteLength ||
+                  O == ColumnOutput::NonZeroLength) {
+      return &kStringLengths<O>;
+    } else {
+      return &kViaStrings<kStringDecompression>;
+    }
+  }),
 };
 
 }  // namespace

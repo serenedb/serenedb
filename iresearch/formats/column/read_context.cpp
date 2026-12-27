@@ -110,34 +110,41 @@ duckdb::Vector ReadContext::Strings() {
   return duckdb::Vector{*_strings};
 }
 
-duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
-                                         duckdb::block_id_t block,
-                                         int32_t offset) {
-  SDB_ASSERT(offset == 0);
+uint32_t ReadContext::StringSize(duckdb::block_id_t block) {
   const auto pos = static_cast<uint64_t>(block);
   const uint64_t file_size = File()->GetSize();
   if (file_size < sizeof(uint32_t) || pos > file_size - sizeof(uint32_t)) {
     codecs::ThrowCorrupted("uncompressed string",
                            "overflow string is outside the file");
   }
-  const auto checked = [&](uint32_t len) {
-    if (len > file_size - pos - sizeof(uint32_t)) {
-      codecs::ThrowCorrupted("uncompressed string",
-                             "overflow string runs past the end of the file");
-    }
-    return len;
-  };
+  uint32_t size = 0;
   if (_mapping) {
-    const auto len = checked(
-      absl::little_endian::Load32(_mapping->GetData(pos, sizeof(uint32_t))));
-    return duckdb::string_t{reinterpret_cast<const char*>(
-                              _mapping->GetData(pos + sizeof(uint32_t), len)),
-                            len};
+    size =
+      absl::little_endian::Load32(_mapping->GetData(pos, sizeof(uint32_t)));
+  } else {
+    _in.Seek(pos);
+    size = absl::little_endian::ToHost32(_in.Read<uint32_t>());
   }
-  _in.Seek(pos);
-  const auto len = checked(absl::little_endian::ToHost32(_in.Read<uint32_t>()));
-  auto out = duckdb::StringVector::EmptyString(result, len);
-  _in.ReadData(reinterpret_cast<byte_type*>(out.GetDataWriteable()), len);
+  if (size > file_size - pos - sizeof(uint32_t)) {
+    codecs::ThrowCorrupted("uncompressed string",
+                           "overflow string runs past the end of the file");
+  }
+  return size;
+}
+
+duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
+                                         duckdb::block_id_t block,
+                                         int32_t offset) {
+  SDB_ASSERT(offset == 0);
+  uint32_t size = 0;
+  [[clang::always_inline]] size = StringSize(block);
+  if (_mapping) {
+    const auto pos = static_cast<uint64_t>(block) + sizeof(uint32_t);
+    return duckdb::string_t{
+      reinterpret_cast<const char*>(_mapping->GetData(pos, size)), size};
+  }
+  auto out = duckdb::StringVector::EmptyString(result, size);
+  _in.ReadData(reinterpret_cast<byte_type*>(out.GetDataWriteable()), size);
   out.Finalize();
   return out;
 }

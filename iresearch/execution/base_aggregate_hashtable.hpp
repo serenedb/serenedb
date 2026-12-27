@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/common.hpp"
+#include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
@@ -46,7 +49,7 @@ class BaseAggregateHashTable {
   std::vector<LogicalType> payload_types;
   //! Intermediate structures and data for aggregate filters
   AggregateFilterDataSet filter_set;
-  Vector group_address;
+  std::optional<Vector> group_address;
 };
 
 }  // namespace duckdb

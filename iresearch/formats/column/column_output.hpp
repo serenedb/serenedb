@@ -127,11 +127,12 @@ class ScanColumn {
   static std::optional<ScanColumn> Of(const duckdb::Expression& expr);
 
   ScanColumn ForBlock(const duckdb::BaseStatistics& stats) const noexcept {
+    auto column = *this;
     if (_args.uncut != 0 && duckdb::StringStats::HasMaxStringLength(stats) &&
         duckdb::StringStats::MaxStringLength(stats) <= _args.uncut) {
-      return {};
+      column._output = ColumnOutput::Values;
+      return column;
     }
-    auto column = *this;
     column._args.ascii =
       Derived() && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
       ((_output == ColumnOutput::Substring && _args.take == 0) ||
@@ -158,7 +159,8 @@ class ScanColumn {
   bool Answers(const ScanColumn& input) const noexcept {
     return _output == input._output ||
            (input._output == ColumnOutput::NonZeroLength &&
-            _output == ColumnOutput::ByteLength);
+            (_output == ColumnOutput::ByteLength ||
+             _output == ColumnOutput::CharLength));
   }
   bool KeepsType() const noexcept {
     return !Derived() || _output == ColumnOutput::Substring;

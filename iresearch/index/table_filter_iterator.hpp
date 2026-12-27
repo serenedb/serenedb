@@ -221,9 +221,6 @@ class ColFilterChain {
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
-  // Attaches a projected output slot to the filter bound on `field`; false
-  // when no filter binds that column or its filter cannot be evaluated on
-  // `output` (the caller scans it as a plain column).
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
                         const irs::ScanColumn& output,
                         irs::BlockChoice* choice = nullptr);

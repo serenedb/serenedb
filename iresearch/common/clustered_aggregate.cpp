@@ -204,11 +204,13 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   };
 
   auto mixed_loop = [&](SlotTab& st, Slot cur, sel_t lo, sel_t hi) {
+    uint64_t last = cur.val.bitfields.gid;
     for (sel_t pos = lo; pos < hi; pos++) {
       uint64_t gid = group_ids[pos] & GID_MASK;
-      if (cur.val.bitfields.gid != gid) [[unlikely]] {  // no sequential match?
-        flush(st, cur);                                 // flush previous list
-        Slot s = st.tab[slot_hash(gid)];                // hot key lookup
+      if (last != gid) {  // no sequential match?
+        flush(st, cur);   // flush previous list
+        last = gid;
+        Slot s = st.tab[slot_hash(gid)];  // hot key lookup
         cur = (s.val.i64 != FREE_SLOT && s.val.bitfields.gid == gid)
                 ? s  // hot key found
                 : new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
@@ -226,11 +228,12 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   // new_run so that the worst-case run count fits in the per-cursor HALF_VEC
   // budget even when every position is a transition.
   auto merge_loop = [&](SlotTab& st, Slot cur, sel_t lo, sel_t hi) {
+    uint64_t last = cur.val.bitfields.gid;
     for (sel_t pos = lo; pos < hi; pos++) {
       uint64_t gid = group_ids[pos] & GID_MASK;
-      if (cur.val.bitfields.gid != gid)
-        [[unlikely]] {   // just check sequentially
-        flush(st, cur);  // flush previous list
+      if (last != gid) {  // just check sequentially
+        flush(st, cur);   // flush previous list
+        last = gid;
         cur = new_run(st, gid, static_cast<uint64_t>(st.seq - st.slice));
       }
       st.slice[cur.val.bitfields.cursor] = pos;

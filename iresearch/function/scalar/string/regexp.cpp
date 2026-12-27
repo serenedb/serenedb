@@ -36,15 +36,32 @@ using regexp_util::ParseRegexOptions;
 using regexp_util::TryParseConstantPattern;
 using regexp_util::VerifyUTF8Result;
 
-static inline string_t ExtractCaptureGroup(const RE2& re, const string_t& input,
-                                           const re2::StringPiece* group,
-                                           bool no_match_returns_input) {
+namespace {
+
+string_t ExtractCaptureGroup(const RE2& re, const string_t& input,
+                             const re2::StringPiece* group,
+                             bool no_match_returns_input) {
   if (group) {
     VerifyUTF8Result(re, group->data(), group->size());
     return string_t(group->data(), UnsafeNumericCast<uint32_t>(group->size()));
   }
   return no_match_returns_input ? input : string_t(nullptr, 0);
 }
+
+int SubstringGroup(const RE2& re) {
+  return re.NumberOfCapturingGroups() > 0 ? 1 : 0;
+}
+
+std::optional<string_t> ExtractSubstring(const RE2& re, bool matched,
+                                         const re2::StringPiece& group) {
+  if (!matched || !group.data()) {
+    return {};
+  }
+  VerifyUTF8Result(re, group.data(), group.size());
+  return string_t(group.data(), UnsafeNumericCast<uint32_t>(group.size()));
+}
+
+}  // namespace
 
 static bool RegexOptionsEquals(const re2::RE2::Options& opt_a,
                                const re2::RE2::Options& opt_b) {
@@ -504,19 +521,6 @@ static void RegexExtractFunction(DataChunk& args, ExpressionState& state,
                                  matched ? submatch + group_index : nullptr,
                                  info.no_match_returns_input);
     });
-}
-
-static int SubstringGroup(const RE2& re) {
-  return re.NumberOfCapturingGroups() > 0 ? 1 : 0;
-}
-
-static std::optional<string_t> ExtractSubstring(const RE2& re, bool matched,
-                                                const re2::StringPiece& group) {
-  if (!matched || !group.data()) {
-    return {};
-  }
-  VerifyUTF8Result(re, group.data(), group.size());
-  return string_t(group.data(), UnsafeNumericCast<uint32_t>(group.size()));
 }
 
 static void RegexSubstringFunction(DataChunk& args, ExpressionState& state,

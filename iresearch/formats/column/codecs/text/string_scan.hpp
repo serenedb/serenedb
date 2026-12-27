@@ -59,6 +59,7 @@ namespace irs::codecs::text {
 
 inline constexpr uint64_t kSingleRowCost = 100;
 inline constexpr uint64_t kFrameRowCost = 25;
+inline constexpr uint64_t kMeasuredRowCost = 16;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
 
@@ -452,6 +453,25 @@ bool HoldsString(const duckdb::Value& value) noexcept;
 
 const duckdb::Value* StringConstant(
   const duckdb::BoundConstantExpression& constant) noexcept;
+
+inline uint64_t HeadBytes(const Header& h, const ScanColumn& column) noexcept {
+  return std::min(h.raw_bytes / h.entry_count, column.TextBytes());
+}
+
+inline bool HeadsSave(const Header& h, const ScanColumn& column) noexcept {
+  const auto head = HeadBytes(h, column);
+  return (head + (head + 3) / 4) * h.entry_count <= h.raw_bytes;
+}
+
+template<typename Leaf>
+bool LengthsPayWhole(const Header& h, uint64_t rows) noexcept {
+  constexpr uint64_t kMeasuredAtOnce =
+    Leaf::kCodec == ByteCodec::Fsst || Leaf::kCodec == ByteCodec::FsstPlus ? 12
+                                                                           : 1;
+  const auto bytes = h.raw_bytes / h.entry_count / kMeasuredAtOnce;
+  return rows * (bytes + kSingleRowCost) >=
+         h.entry_count * (bytes + kMeasuredRowCost);
+}
 
 inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);

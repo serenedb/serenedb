@@ -153,7 +153,6 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     col_to_expr.emplace(binding->column_index, &expr);
   } else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)
                               ->Computes(*function)) {
-    // Column is used with different function in "expr"
     it->second = nullptr;
   }
 

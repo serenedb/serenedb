@@ -3072,7 +3072,7 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
   };
   for (const auto codec :
        {COMPRESSION_DICT_LZ4, COMPRESSION_LZ4, COMPRESSION_DICT_ZSTD,
-        COMPRESSION_DICT_FSST, COMPRESSION_FSST}) {
+        COMPRESSION_DICT_FSST, COMPRESSION_FSST, COMPRESSION_UNCOMPRESSED}) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     const bool stored =
       codec != COMPRESSION_DICT_FSST && codec != COMPRESSION_FSST;
@@ -3133,14 +3133,18 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
         return b.codec->Functions(column.Output()).prefix_bytes;
       };
       const auto* at = base + b.file_offset;
-      const auto h = duckdb::Load<irs::codecs::Header>(at);
+      const uint64_t strings_at =
+        codec == COMPRESSION_UNCOMPRESSED
+          ? duckdb::Load<uint32_t>(at + sizeof(uint32_t)) -
+              duckdb::Load<uint32_t>(at)
+          : duckdb::Load<irs::codecs::Header>(at).off_symtab;
       EXPECT_FALSE(prefix_bytes(ColumnOutput::Values));
       EXPECT_EQ(!prefix_bytes(ColumnOutput::ByteLength), !stored);
       EXPECT_EQ(!prefix_bytes(ColumnOutput::CharLength), !stored);
       ASSERT_TRUE(prefix_bytes(ColumnOutput::NonZeroLength));
       EXPECT_EQ(prefix_bytes(ColumnOutput::NonZeroLength)(at, b.byte_size),
-                h.off_symtab);
-      const auto first = (b.file_offset + h.off_symtab + kPage - 1) / kPage;
+                strings_at);
+      const auto first = (b.file_offset + strings_at + kPage - 1) / kPage;
       const auto end = b.file_offset + b.byte_size;
       if (!string_pages.empty() && end > first * kPage) {
         strings += end - first * kPage;

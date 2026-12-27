@@ -352,7 +352,7 @@ SET disabled_optimizers = 'compressed_materialization';
 query error
 SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' GROUP BY v;
 ----
-db error: ERROR: Perfect hash aggregate: aggregate group 4294967292 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
 * PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
 
 
@@ -379,9 +379,152 @@ v	rows	total
 1002	2048	17038336
 
 
+# the value right below the stated minimum has the number of the NULL group
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# the same column as entries of a dictionary
+statement ok
+COPY (SELECT 1000 + (i // 256 + 6) % 8 AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_dict.parquet' (FORMAT parquet, COMPRESSION uncompressed);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000000000000', 'ED03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_dict.parquet')))
+TO '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' (FORMAT blob);
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551612 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*) FROM '${__TEST_DIR__}/gbl_dict_wrong_stats.parquet' WHERE n BETWEEN 1536 AND 1791 GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 18446744073709551615 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+# a stated maximum below the largest value: a value 2^32 above the minimum, and one that would be carried into the group column before it
+statement ok
+COPY (SELECT CASE WHEN i // 256 % 8 = 3 THEN 4294968296 ELSE 1000 + i // 256 % 8 END AS v, i AS n FROM range(16384) t(i) ORDER BY i) TO '${__TEST_DIR__}/gbl_high.parquet' (FORMAT parquet, COMPRESSION uncompressed, DICTIONARY_SIZE_LIMIT 1);
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'E803000001000000', 'EE03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_high.parquet')))
+TO '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' (FORMAT blob);
+
+
+query
+SELECT stats_min, stats_max FROM parquet_metadata('${__TEST_DIR__}/gbl_high_wrong_stats.parquet') WHERE path_in_schema = 'v';
+----
+stats_min	stats_max
+1000	1006
+
+
+query error
+SELECT v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+query error
+SELECT v, count(*), sum(n), arg_max(n, n) FROM '${__TEST_DIR__}/gbl_high_wrong_stats.parquet' GROUP BY v;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 4294967297 exceeded total groups 16. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
+statement ok
+COPY (SELECT from_hex(left(h, length(h)::INT - 1600) || replace(right(h, 1600), 'EF03000000000000', 'EB03000000000000')) FROM (SELECT hex(content) AS h FROM read_blob('${__TEST_DIR__}/gbl_stats.parquet')))
+TO '${__TEST_DIR__}/gbl_low_max.parquet' (FORMAT blob);
+
+
+query error
+SELECT (n % 2)::BOOLEAN::TINYINT AS odd, v, count(*), sum(n) FROM '${__TEST_DIR__}/gbl_low_max.parquet' GROUP BY 1, 2;
+----
+db error: ERROR: Perfect hash aggregate: aggregate group 8 exceeded total groups 8. This likely means that the statistics in your data source are corrupt.
+* PRAGMA disable_optimizer to disable optimizations that rely on correct statistics
+
+
 statement ok
 RESET disabled_optimizers;
 
 
 statement ok
 RESET threads;
+
+
+# the groups of a small range of integers are visited 64 at a time: first and last ones of 64, fewer than 64, more than a chunk holds,
+# and an aggregate whose states have to be destroyed
+statement ok
+CREATE TABLE gbl_sparse AS SELECT unnest(ARRAY[0, 1, 62, 63, 64, 126, 127, 128, 2047, 2048, 4000]) AS n;
+
+
+query
+SELECT n, count(*) AS c, sum(n) AS s FROM gbl_sparse GROUP BY n ORDER BY n;
+----
+n	c	s
+0	1	0
+1	1	1
+62	1	62
+63	1	63
+64	1	64
+126	1	126
+127	1	127
+128	1	128
+2047	1	2047
+2048	1	2048
+4000	1	4000
+
+
+statement ok
+CREATE TABLE gbl_groups AS SELECT (i % 3)::INT AS few, (i * 7919 % 5003)::INT AS many, i AS m FROM range(300000) t(i);
+
+
+query
+SELECT few, count(*) AS c, sum(m) AS s FROM gbl_groups GROUP BY few ORDER BY few;
+----
+few	c	s
+0	100000	14999850000
+1	100000	14999950000
+2	100000	15000050000
+
+
+query
+SELECT count(*) AS groups, sum(many) AS keys, sum(c) AS rows, sum(s) AS total, sum(common) AS common
+FROM (SELECT many, count(*) AS c, sum(m) AS s, mode(many) AS common FROM gbl_groups GROUP BY many);
+----
+groups	keys	rows	total	common
+5003	12512503	300000	44999850000	12512503
+
+
+# keys that don't fit a signed number, in a table without compressed keys
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
+CREATE TABLE gbl_unsigned AS SELECT 18446744073709551610::UBIGINT + (i % 5)::UBIGINT AS n FROM range(1000) t(i);
+
+
+query
+SELECT n, count(*) AS c FROM gbl_unsigned GROUP BY n ORDER BY n;
+----
+n	c
+18446744073709551610	200
+18446744073709551611	200
+18446744073709551612	200
+18446744073709551613	200
+18446744073709551614	200
+
+
+statement ok
+RESET disabled_optimizers;

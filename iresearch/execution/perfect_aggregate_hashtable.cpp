@@ -11,14 +11,25 @@
 
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
+#include <algorithm>
+#include <bit>
+#include <limits>
+
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
+#include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
+namespace {
+
+constexpr idx_t kFlags = 64;
+
+}  // namespace
 
 PerfectAggregateHashTable::PerfectAggregateHashTable(
   ClientContext& context, Allocator& allocator,
@@ -48,8 +59,7 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
   layout_ptr->Initialize(std::move(aggregate_objects_p));
   tuple_size = layout_ptr->GetRowWidth();
 
-  if (sizeof(uintptr_t) == sizeof(uint64_t) &&
-      clustered_state.n_clustered > 1 &&
+  if (clustered_state.n_clustered > 1 &&
       total_groups * tuple_size < ClusteredAggr::MAX_GID_COUNT) {
     clustered_state.Initialize();
   }
@@ -58,8 +68,31 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     std::make_unique_for_overwrite<data_t[]>(tuple_size * total_groups);
   data = owned_data.get();
 
-  group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
-  memset(group_is_set.get(), 0, total_groups * sizeof(bool));
+  const auto flags = std::max(total_groups, kFlags);
+  group_is_set = std::make_unique_for_overwrite<bool[]>(flags);
+  memset(group_is_set.get(), 0, flags * sizeof(bool));
+}
+
+template<typename Visit>
+idx_t PerfectAggregateHashTable::VisitGroups(idx_t from, Visit visit) const {
+  using Flags = irs::simd::Vec<uint8_t, kFlags>;
+  const auto* is_set = const_data_ptr_cast(group_is_set.get());
+  for (idx_t first = from / kFlags * kFlags; first < total_groups;
+       first += kFlags) {
+    auto groups =
+      irs::simd::MoveMask(irs::simd::Load<Flags>(is_set + first) != 0);
+    if (first < from) {
+      groups = groups >> (from - first) << (from - first);
+    }
+    for (; groups != 0; groups &= groups - 1) {
+      const auto group =
+        first + UnsafeNumericCast<idx_t>(std::countr_zero(groups));
+      if (!visit(group)) {
+        return group;
+      }
+    }
+  }
+  return total_groups;
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
@@ -77,112 +110,174 @@ PerfectAggregateHashTable::
   Destroy();
 }
 
-template<typename T>
-static uintptr_t GroupOf(T value, T min) {
-  return static_cast<uintptr_t>(value) - static_cast<uintptr_t>(min) + 1;
-}
+namespace {
 
-template<typename T>
-static void ComputeGroupLocationTemplated(UnifiedVectorFormat& group_data,
-                                          Value& min, uintptr_t* address_data,
-                                          idx_t current_shift, idx_t count) {
-  auto data = UnifiedVectorFormat::GetData<T>(group_data);
-  auto min_val = min.GetValueUnsafe<T>();
-  if (group_data.validity.CanHaveNull()) {
-    for (idx_t i = 0; i < count; i++) {
-      auto index = group_data.sel->get_index(i);
-      // check if the value is NULL
-      // NULL groups are considered as "0" in the hash table
-      // that is to say, they have no effect on the position of the element
-      // (because 0 << shift is 0) we only need to handle non-null values here
-      if (group_data.validity.RowIsValid(index)) {
-        address_data[i] += GroupOf(data[index], min_val) << current_shift;
+using GroupAxis =
+  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
+              PhysicalType::INT64, PhysicalType::UINT8, PhysicalType::UINT16,
+              PhysicalType::UINT32, PhysicalType::UINT64>;
+
+constexpr auto kRightBelow = std::numeric_limits<uintptr_t>::max();
+
+template<bool kFirst, typename T>
+class GroupNumbers {
+ public:
+  GroupNumbers(T min, idx_t bits, uintptr_t* groups)
+    : _groups{groups}, _bits{bits}, _min{min}, _low{min}, _high{min} {}
+
+  void Add(const T* values, idx_t from, idx_t count) {
+    auto* groups = _groups + from;
+    const auto bits = _bits;
+    const auto below = Below();
+    if constexpr (sizeof(T) == sizeof(uintptr_t)) {
+      uintptr_t seen = 0;
+      for (idx_t i = 0; i < count; i++) {
+        const auto group = static_cast<uintptr_t>(values[i]) - below;
+        seen |= group | (group - 1);
+        Join(groups[i], bits, group);
+      }
+      _seen |= seen;
+    } else {
+      auto low = _low;
+      auto high = _high;
+      for (idx_t i = 0; i < count; i++) {
+        low = std::min(low, values[i]);
+        high = std::max(high, values[i]);
+      }
+      _low = low;
+      _high = high;
+      for (idx_t i = 0; i < count; i++) {
+        Join(groups[i], bits, static_cast<uintptr_t>(values[i]) - below);
       }
     }
-  } else if (!group_data.sel->IsSet()) {
+  }
+
+  void Add(const T* values, validity_t valid, idx_t from, idx_t count) {
+    auto* groups = _groups + from;
+    const auto bits = _bits;
+    const auto below = Below();
+    uintptr_t seen = 0;
     for (idx_t i = 0; i < count; i++) {
-      address_data[i] += GroupOf(data[i], min_val) << current_shift;
+      const auto keep = uintptr_t{0} - (valid >> i & 1);
+      const auto offset =
+        (static_cast<uintptr_t>(values[i]) - below - 1) & keep;
+      const auto group = offset - keep;
+      seen |= offset | group;
+      Join(groups[i], bits, group);
     }
-  } else {
-    // no null values: we can directly compute the addresses
-    for (idx_t i = 0; i < count; i++) {
-      address_data[i] += GroupOf(data[group_data.sel->get_index(i)], min_val)
-                         << current_shift;
+    _seen |= seen;
+  }
+
+  bool Outside() const {
+    const auto below = Below();
+    return ((_seen | (static_cast<uintptr_t>(_low) - below - 1) |
+             (static_cast<uintptr_t>(_high) - below)) >>
+            _bits) != 0;
+  }
+
+ private:
+  uintptr_t Below() const { return static_cast<uintptr_t>(_min) - 1; }
+
+  static IRS_FORCE_INLINE void Join(uintptr_t& groups, idx_t bits,
+                                    uintptr_t group) {
+    groups = kFirst ? group : (groups << bits) + group;
+  }
+
+  uintptr_t* _groups;
+  uintptr_t _seen = 0;
+  idx_t _bits;
+  T _min;
+  T _low;
+  T _high;
+};
+
+template<bool kFirst, typename T>
+bool AddColumn(const UnifiedVectorFormat& column, const Value& min, idx_t bits,
+               idx_t count, uintptr_t* groups) {
+  GroupNumbers<kFirst, T> numbers{min.GetValueUnsafe<T>(), bits, groups};
+  const auto* data = UnifiedVectorFormat::GetData<T>(column);
+  const auto* sel = column.sel->data();
+  const auto& validity = column.validity;
+  const bool nullable = validity.CanHaveNull();
+  if (!sel && !nullable) {
+    numbers.Add(data, 0, count);
+    return numbers.Outside();
+  }
+  const idx_t step =
+    nullable ? ValidityMask::BITS_PER_VALUE : STANDARD_VECTOR_SIZE;
+  T picked[STANDARD_VECTOR_SIZE];
+  for (idx_t from = 0; from < count; from += step) {
+    const auto rows = std::min(step, count - from);
+    const auto* values = data + from;
+    if (sel) {
+      for (idx_t i = 0; i < rows; i++) {
+        picked[i] = data[sel[from + i]];
+      }
+      values = picked;
+    }
+    if (!nullable) {
+      numbers.Add(values, from, rows);
+      continue;
+    }
+    const auto every = ~validity_t{0} >> (ValidityMask::BITS_PER_VALUE - rows);
+    auto valid = validity_t{0};
+    if (sel) {
+      for (idx_t i = 0; i < rows; i++) {
+        valid |= validity_t{validity.RowIsValidUnsafe(sel[from + i])} << i;
+      }
+    } else {
+      valid = validity.GetValidityEntry(from / step) & every;
+    }
+    if (valid == every) {
+      numbers.Add(values, from, rows);
+    } else {
+      numbers.Add(values, valid, from, rows);
     }
   }
+  return numbers.Outside();
 }
 
-static void ComputeGroupLocation(const Vector& group, Value& min,
-                                 uintptr_t* address_data, idx_t current_shift,
-                                 idx_t count) {
-  UnifiedVectorFormat vdata;
-  group.ToUnifiedFormat(vdata);
-
-  switch (group.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      ComputeGroupLocationTemplated<int8_t>(vdata, min, address_data,
-                                            current_shift, count);
-      break;
-    case PhysicalType::INT16:
-      ComputeGroupLocationTemplated<int16_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::INT32:
-      ComputeGroupLocationTemplated<int32_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::INT64:
-      ComputeGroupLocationTemplated<int64_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::UINT8:
-      ComputeGroupLocationTemplated<uint8_t>(vdata, min, address_data,
-                                             current_shift, count);
-      break;
-    case PhysicalType::UINT16:
-      ComputeGroupLocationTemplated<uint16_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    case PhysicalType::UINT32:
-      ComputeGroupLocationTemplated<uint32_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    case PhysicalType::UINT64:
-      ComputeGroupLocationTemplated<uint64_t>(vdata, min, address_data,
-                                              current_shift, count);
-      break;
-    default:
-      throw InternalException(
-        "Unsupported group type for perfect aggregate hash table");
-  }
+template<bool kFirst>
+bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
+               uintptr_t* groups) {
+  UnifiedVectorFormat format;
+  column.ToUnifiedFormat(format);
+  return irs::Resolve<GroupAxis>(
+    column.GetType().InternalType(), [&]<typename T> {
+      return AddColumn<kFirst, T>(format, min, bits, count, groups);
+    });
 }
+
+[[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
+  throw InvalidInputException(
+    "Perfect hash aggregate: aggregate group %llu exceeded total groups "
+    "%llu. This "
+    "likely means that the statistics in your data source are corrupt.\n* "
+    "PRAGMA "
+    "disable_optimizer to disable optimizations that rely on correct "
+    "statistics",
+    group, groups);
+}
+
+}  // namespace
 
 void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count) {
-  D_ASSERT(groups.ColumnCount() == group_minima.size());
-  const auto address_data = FlatVector::GetDataMutable<uintptr_t>(addresses);
-  memset(address_data, 0, count * sizeof(uintptr_t));
-  idx_t current_shift = total_required_bits;
+  SDB_ASSERT(groups.ColumnCount() == group_minima.size());
+  const auto ids = FlatVector::GetDataMutable<uintptr_t>(addresses);
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
-    current_shift -= required_bits[i];
-    ComputeGroupLocation(groups.data[i], group_minima[i], address_data,
-                         current_shift, count);
+    const auto& column = groups.data[i];
+    const auto bits = required_bits[i];
+    const bool wrong =
+      i == 0 ? AddColumn<true>(column, group_minima[i], bits, count, ids)
+             : AddColumn<false>(column, group_minima[i], bits, count, ids);
+    if (wrong) [[unlikely]] {
+      AddColumn<true>(column, group_minima[i], bits, count, ids);
+      const auto* outside = std::find_if(
+        ids, ids + count, [&](uintptr_t group) { return group >> bits; });
+      ThrowOutside(outside == ids + count ? kRightBelow : *outside,
+                   idx_t{1} << bits);
+    }
   }
-}
-
-IRS_FORCE_INLINE uintptr_t PerfectAggregateHashTable::FindState(
-  idx_t group, data_ptr_t* new_states, idx_t& new_count) {
-  if (group >= total_groups) [[unlikely]] {
-    InitializeNewStates(new_count);
-    throw InvalidInputException(
-      "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-      "%llu. This "
-      "likely means that the statistics in your data source are corrupt.\n* "
-      "PRAGMA "
-      "disable_optimizer to disable optimizations that rely on correct "
-      "statistics",
-      group, total_groups);
-  }
-  return uintptr_t(SetGroup(group, new_states, new_count));
 }
 
 void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
@@ -191,7 +286,8 @@ void PerfectAggregateHashTable::FindGroupStates(idx_t count) {
     FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t new_count = 0;
   for (idx_t i = 0; i < count; i++) {
-    address_data[i] = FindState(address_data[i], new_states, new_count);
+    address_data[i] =
+      uintptr_t(SetGroup(address_data[i], new_states, new_count));
   }
   InitializeNewStates(new_count);
 }
@@ -206,12 +302,23 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
       size.GetIndex() >= MAX_DICTIONARY_SIZE_THRESHOLD) {
     return false;
   }
-  if (dictionary_id != id || dictionary_addresses.size() != size.GetIndex()) {
+  const auto entries = size.GetIndex();
+  if (dictionary_id != id || dictionary_addresses.size() != entries) {
     dictionary_id = id;
-    dictionary_addresses.assign(size.GetIndex(), 0);
-    dictionary_groups.assign(size.GetIndex(), 0);
-    ComputeGroupLocation(DictionaryVector::Child(group), group_minima[0],
-                         dictionary_groups.data(), 0, size.GetIndex());
+    dictionary_addresses.assign(entries, 0);
+    dictionary_groups.resize(entries);
+    const auto& values = DictionaryVector::Child(group);
+    if (AddColumn<true>(values, group_minima[0], required_bits[0], entries,
+                        dictionary_groups.data())) {
+      UnifiedVectorFormat format;
+      values.ToUnifiedFormat(format);
+      for (idx_t entry = 0; entry < entries; entry++) {
+        if (!dictionary_groups[entry] &&
+            format.validity.RowIsValid(format.sel->get_index(entry))) {
+          dictionary_groups[entry] = kRightBelow;
+        }
+      }
+    }
   }
   const auto count = group.size();
   const auto& offsets = DictionaryVector::SelVector(group);
@@ -225,8 +332,12 @@ bool PerfectAggregateHashTable::FindDictionaryStates(const Vector& group) {
   for (idx_t row = 0; row < count; row++) {
     const auto entry = offsets.get_index(row);
     if (!entry_addresses[entry]) [[unlikely]] {
+      if (entry_groups[entry] >= total_groups) [[unlikely]] {
+        InitializeNewStates(new_count);
+        ThrowOutside(entry_groups[entry], total_groups);
+      }
       entry_addresses[entry] =
-        FindState(entry_groups[entry], new_states, new_count);
+        uintptr_t(SetGroup(entry_groups[entry], new_states, new_count));
     }
     address_data[row] = entry_addresses[entry];
   }
@@ -258,15 +369,35 @@ bool PerfectAggregateHashTable::FindStates(DataChunk& groups,
   const auto new_states =
     FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t new_count = 0;
-  clustered.InitializeStates([&](uint64_t gid) {
-    return data_ptr_t(FindState(gid, new_states, new_count));
-  });
+  clustered.InitializeStates(
+    [&](uint64_t gid) { return SetGroup(gid, new_states, new_count); });
   InitializeNewStates(new_count);
   if (!clustered_state.all_clustered) {
     for (idx_t i = 0; i < count; i++) {
       address_data[i] = uintptr_t(data) + address_data[i] * tuple_size;
     }
   }
+  return true;
+}
+
+bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
+                                        DataChunk& groups, DataChunk& payload) {
+  const auto found =
+    runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD);
+  if (!found) {
+    return false;
+  }
+  FindGroupIds(runs.Groups(groups, *found), *found);
+  FindGroupStates(*found);
+  ClusteredAggr clustered;
+  clustered_state.BuildRuns(clustered, runs.Starts(), *found,
+                            FlatVector::GetData<data_ptr_t>(addresses), 0);
+  if (!clustered_state.all_clustered) {
+    runs.Expand<data_ptr_t>(addresses, *found);
+  }
+  RowOperations::UpdateStatesClustered(
+    row_state, layout_ptr->GetAggregates(), &filter_set, nullptr, addresses,
+    payload, clustered, clustered_state.all_clustered);
   return true;
 }
 
@@ -279,6 +410,9 @@ void PerfectAggregateHashTable::AddChunk(DataChunk& groups,
     UpdateOneGroup(row_state, FlatVector::GetData<uintptr_t>(addresses)[0],
                    groups.size(), payload, nullptr,
                    clustered_state.all_clustered);
+    return;
+  }
+  if (AddRuns(row_state, groups, payload)) {
     return;
   }
   ClusteredAggr clustered;
@@ -320,37 +454,27 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
 
   // iterate over all entries of both hash tables and call combine for all
   // entries that can be combined
-  const auto source_is_set = other.group_is_set.get();
   const auto new_states =
     FlatVector::GetDataMutable<data_ptr_t>(new_state_addresses);
   idx_t combine_count = 0;
   idx_t new_count = 0;
   RowOperationsState row_state(*aggregate_allocator);
-  for (idx_t block = 0; block < total_groups; block += sizeof(uint64_t)) {
-    const auto block_end =
-      std::min<idx_t>(block + sizeof(uint64_t), total_groups);
-    if (block_end - block == sizeof(uint64_t) &&
-        Load<uint64_t>(const_data_ptr_cast(source_is_set + block)) == 0) {
-      continue;
+  other.VisitGroups(0, [&](idx_t group) {
+    source_addresses_ptr[combine_count] = other.data + group * tuple_size;
+    target_addresses_ptr[combine_count] =
+      SetGroup(group, new_states, new_count);
+    combine_count++;
+    if (combine_count == STANDARD_VECTOR_SIZE) {
+      InitializeNewStates(new_count);
+      new_count = 0;
+      FlatVector::SetSize(source_addresses, combine_count);
+      FlatVector::SetSize(target_addresses, combine_count);
+      RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
+                                   target_addresses);
+      combine_count = 0;
     }
-    for (idx_t i = block; i < block_end; i++) {
-      if (!source_is_set[i]) {
-        continue;
-      }
-      source_addresses_ptr[combine_count] = other.data + i * tuple_size;
-      target_addresses_ptr[combine_count] = SetGroup(i, new_states, new_count);
-      combine_count++;
-      if (combine_count == STANDARD_VECTOR_SIZE) {
-        InitializeNewStates(new_count);
-        new_count = 0;
-        FlatVector::SetSize(source_addresses, combine_count);
-        FlatVector::SetSize(target_addresses, combine_count);
-        RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
-                                     target_addresses);
-        combine_count = 0;
-      }
-    }
-  }
+    return true;
+  });
   InitializeNewStates(new_count);
   FlatVector::SetSize(source_addresses, combine_count);
   FlatVector::SetSize(target_addresses, combine_count);
@@ -365,89 +489,42 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
   other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
 }
 
-template<typename T>
-static void ReconstructGroupVectorTemplated(uint32_t group_values[], Value& min,
-                                            idx_t mask, idx_t shift,
-                                            idx_t entry_count, Vector& result) {
-  auto data = FlatVector::Writer<T>(result, entry_count);
-  auto min_data = min.GetValueUnsafe<T>();
-  for (idx_t i = 0; i < entry_count; i++) {
-    // extract the value of this group from the total group index
-    auto group_index =
-      UnsafeNumericCast<int32_t>((group_values[i] >> shift) & mask);
-    if (group_index == 0) {
-      // if it is 0, the value is NULL
-      data.WriteNull();
-    } else {
-      // otherwise we add the value (minus 1) to the min value
-      data.WriteValue(
-        UnsafeNumericCast<T>(UnsafeNumericCast<int64_t>(min_data) +
-                             UnsafeNumericCast<int64_t>(group_index) - 1));
+namespace {
+
+void ReconstructGroupVector(const uint32_t group_values[], const Value& min,
+                            idx_t required_bits, idx_t shift, idx_t count,
+                            Vector& result) {
+  const auto mask = (idx_t{1} << required_bits) - 1;
+  irs::Resolve<GroupAxis>(result.GetType().InternalType(), [&]<typename T> {
+    const auto below = static_cast<uint64_t>(min.GetValueUnsafe<T>()) - 1;
+    auto keys = FlatVector::Writer<T>(result, count);
+    for (idx_t i = 0; i < count; i++) {
+      const auto group = group_values[i] >> shift & mask;
+      if (group == 0) {
+        keys.WriteNull();
+      } else {
+        keys.WriteValue(static_cast<T>(below + group));
+      }
     }
-  }
+  });
 }
 
-static void ReconstructGroupVector(uint32_t group_values[], Value& min,
-                                   idx_t required_bits, idx_t shift,
-                                   idx_t entry_count, Vector& result) {
-  // construct the mask for this entry
-  idx_t mask = ((uint64_t)1 << required_bits) - 1;
-  switch (result.GetType().InternalType()) {
-    case PhysicalType::INT8:
-      ReconstructGroupVectorTemplated<int8_t>(group_values, min, mask, shift,
-                                              entry_count, result);
-      break;
-    case PhysicalType::INT16:
-      ReconstructGroupVectorTemplated<int16_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT32:
-      ReconstructGroupVectorTemplated<int32_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::INT64:
-      ReconstructGroupVectorTemplated<int64_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT8:
-      ReconstructGroupVectorTemplated<uint8_t>(group_values, min, mask, shift,
-                                               entry_count, result);
-      break;
-    case PhysicalType::UINT16:
-      ReconstructGroupVectorTemplated<uint16_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT32:
-      ReconstructGroupVectorTemplated<uint32_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    case PhysicalType::UINT64:
-      ReconstructGroupVectorTemplated<uint64_t>(group_values, min, mask, shift,
-                                                entry_count, result);
-      break;
-    default:
-      throw InternalException("Invalid type for perfect aggregate HT group");
-  }
-}
+}  // namespace
 
 void PerfectAggregateHashTable::Scan(idx_t& scan_position, DataChunk& result) {
   auto data_pointers = FlatVector::GetDataMutable<data_ptr_t>(addresses);
   uint32_t group_values[STANDARD_VECTOR_SIZE];
 
-  // iterate over the HT until we either have exhausted the entire HT, or
   idx_t entry_count = 0;
-  for (; scan_position < total_groups; scan_position++) {
-    if (group_is_set[scan_position]) {
-      // this group is set: add it to the set of groups to extract
-      data_pointers[entry_count] = data + tuple_size * scan_position;
-      group_values[entry_count] = NumericCast<uint32_t>(scan_position);
-      entry_count++;
-      if (entry_count == STANDARD_VECTOR_SIZE) {
-        scan_position++;
-        break;
-      }
+  scan_position = VisitGroups(scan_position, [&](idx_t group) {
+    if (entry_count == STANDARD_VECTOR_SIZE) {
+      return false;
     }
-  }
+    data_pointers[entry_count] = data + tuple_size * group;
+    group_values[entry_count] = NumericCast<uint32_t>(group);
+    entry_count++;
+    return true;
+  });
   if (entry_count == 0) {
     // no entries found
     return;
@@ -483,17 +560,15 @@ void PerfectAggregateHashTable::Destroy() {
 
   // iterate over all initialised slots of the hash table
   RowOperationsState row_state(*aggregate_allocator);
-  for (idx_t i = 0; i < total_groups; i++) {
-    if (!group_is_set[i]) {
-      continue;
-    }
-    data_pointers[count++] = data + i * tuple_size;
+  VisitGroups(0, [&](idx_t group) {
+    data_pointers[count++] = data + group * tuple_size;
     if (count == STANDARD_VECTOR_SIZE) {
       FlatVector::SetSize(addresses, count);
       RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
       count = 0;
     }
-  }
+    return true;
+  });
   FlatVector::SetSize(addresses, count);
   RowOperations::DestroyStates(row_state, *layout_ptr, addresses);
 }

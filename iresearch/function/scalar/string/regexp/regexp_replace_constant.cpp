@@ -45,8 +45,7 @@ void RegexpReplaceConstant::Execute(const Vector& strings, string_t replace,
         }
         rewrite_checked = true;
       }
-      if (!matcher.Match(re2::StringPiece(input.GetData(), input.GetSize()),
-                         vec)) {
+      if (!matcher.Match(regexp_util::CreateStringPiece(input), vec)) {
         return input;
       }
       const auto match_begin =

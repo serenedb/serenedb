@@ -18,6 +18,7 @@
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
+#include "iresearch/execution/group_runs.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 
@@ -28,9 +29,6 @@ class GroupedAggregateHashTable;
 class RowBins;
 
 struct FlushMoveState;
-
-bool IsRunKey(PhysicalType type);
-idx_t MarkRunStarts(DataChunk& groups, validity_t starts[]);
 
 //! GroupedAggregateHashTable is a linear probing HT that is used for computing
 //! aggregates
@@ -390,12 +388,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     std::unique_ptr<data_ptr_t[]> new_group_rows;
     AggregateDictionaryState dict_state;
 
-    validity_t run_bits[ValidityMask::STANDARD_ENTRY_COUNT];
-    SelectionVector run_starts{STANDARD_VECTOR_SIZE};
-    sel_t row_runs[STANDARD_VECTOR_SIZE];
-    DataChunk run_groups;
-    idx_t run_skip = 0;
-    idx_t run_backoff = 1;
+    GroupRuns runs;
 
     RowOperationsState row_state;
   } state;
@@ -451,7 +444,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                                    const SelectionVector& offsets,
                                    const SLICE& slice);
 
-  idx_t SelectRuns(DataChunk& groups);
   void UpdateAggregates(DataChunk& payload, const std::vector<idx_t>& filter,
                         idx_t count, bool ht_offsets_valid = true);
   bool UpdateAggregatesClustered(DataChunk& payload,

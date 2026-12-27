@@ -11811,3 +11811,11 @@ def test_bool_prefix_takes_a_completed_word_whole(client, letters, field, text, 
     assert _ids(client, letters, {"match_bool_prefix": {field: text}}) == ids
     assert _ids(client, letters, {"multi_match": {
         "query": text, "fields": [field], "type": "bool_prefix"}}) == ids
+
+
+@pytest.mark.parametrize("field, text, ids", [
+    ("s", "jum", "023"), ("l", "42 jum", "023"), ("s", "quick jum", "0"),
+])
+def test_bool_prefix_of_one_word_ignores_minimum_should_match(client, letters, field, text, ids):
+    assert _ids(client, letters, {"match_bool_prefix": {
+        field: {"query": text, "minimum_should_match": 2}}}) == ids

@@ -1559,8 +1559,9 @@ Clause BoolPrefixClause(const Scope& scope, const Field& field,
     return AllOf(scope, std::move(clauses));
   }
   const auto count = static_cast<int64_t>(clauses.size());
-  const auto min_match =
-    options.min_match ? MinShouldMatch(*options.min_match, count) : 1;
+  const auto min_match = options.min_match && count > 1
+                           ? MinShouldMatch(*options.min_match, count)
+                           : 1;
   return AnyOf(scope, std::move(clauses), std::max<int64_t>(min_match, 1),
                /*best=*/false);
 }

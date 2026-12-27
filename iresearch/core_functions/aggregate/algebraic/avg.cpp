@@ -168,6 +168,7 @@ struct DiscreteAverageOperation
   }
 };
 
+template<typename TIMESTAMP>
 struct TimestampAverageOperation
   : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
   static constexpr uint64_t INFINITE_COUNT =
@@ -187,7 +188,7 @@ struct TimestampAverageOperation
 
   template<typename STATE>
   static bool TryAddInfinity(STATE& state, int64_t input) {
-    if (timestamp_t(input).IsFinite()) [[likely]] {
+    if (TIMESTAMP(input).IsFinite()) [[likely]] {
       return false;
     }
     AddInfinities(state, input > 0 ? SAW_INFINITY : SAW_NEGATIVE_INFINITY);
@@ -238,9 +239,9 @@ struct TimestampAverageOperation
       DiscreteAverageOperation::Finalize<T, STATE>(state, target,
                                                    finalize_data);
     } else if (state.value == hugeint_t(SAW_INFINITY)) {
-      target = timestamp_t::infinity().value;
+      target = TIMESTAMP::infinity().value;
     } else if (state.value == hugeint_t(SAW_NEGATIVE_INFINITY)) {
-      target = timestamp_t::ninfinity().value;
+      target = TIMESTAMP::ninfinity().value;
     } else {
       finalize_data.ReturnNull();
     }
@@ -424,6 +425,22 @@ std::unique_ptr<FunctionData> BindDecimalAvg(
     Hugeint::POWERS_OF_TEN[DecimalType::GetScale(decimal_type)]));
 }
 
+template<typename TIMESTAMP>
+AggregateFunction GetTimestampAverage(const LogicalType& type) {
+  return NameXParameter(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
+                                      TimestampAverageOperation<TIMESTAMP>>(
+      type, type));
+}
+
+std::unique_ptr<FunctionData> BindDateAvg(BindAggregateFunctionInput& input) {
+  auto& function = input.GetBoundFunction();
+  function.ReplaceImplementation(
+    GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
+  function.SetName("avg");
+  return nullptr;
+}
+
 }  // namespace
 
 AggregateFunctionSet AvgFun::GetFunctions() {
@@ -452,19 +469,22 @@ AggregateFunctionSet AvgFun::GetFunctions() {
                                       NumericAverageOperation>(
       LogicalType::FLOAT, LogicalType::DOUBLE)));
 
-  auto timestamp_avg =
-    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      TimestampAverageOperation>(
-      LogicalType::TIMESTAMP, LogicalType::TIMESTAMP);
-  timestamp_avg.GetSignature().GetParameter(0).SetName("x");
-  avg.AddFunction(timestamp_avg);
-
-  auto timestamp_tz_avg =
-    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      TimestampAverageOperation>(
-      LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ);
-  timestamp_tz_avg.GetSignature().GetParameter(0).SetName("x");
-  avg.AddFunction(timestamp_tz_avg);
+  AggregateFunction date_avg(
+    {}, LogicalType::TIMESTAMP, nullptr, nullptr, nullptr, nullptr, nullptr,
+    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindDateAvg);
+  date_avg.GetSignature().AddParameter("x", LogicalType::DATE);
+  avg.AddFunction(date_avg);
+  avg.AddFunction(GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_sec_t>(LogicalType::TIMESTAMP_S));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_ms_t>(LogicalType::TIMESTAMP_MS));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_ns_t>(LogicalType::TIMESTAMP_NS));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
 
   auto time_avg =
     AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
@@ -480,13 +500,10 @@ AggregateFunctionSet AvgFun::GetFunctions() {
   time_tz_avg.GetSignature().GetParameter(0).SetName("x");
   avg.AddFunction(time_tz_avg);
 
-  for (auto& type : {LogicalType::TIME_NS, LogicalType::TIMESTAMP_S,
-                     LogicalType::TIMESTAMP_MS, LogicalType::TIMESTAMP_NS,
-                     LogicalType::TIMESTAMP_TZ_NS}) {
-    avg.AddFunction(NameXParameter(
-      AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                        DiscreteAverageOperation>(type, type)));
-  }
+  avg.AddFunction(NameXParameter(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
+                                      DiscreteAverageOperation>(
+      LogicalType::TIME_NS, LogicalType::TIME_NS)));
 
   return avg;
 }

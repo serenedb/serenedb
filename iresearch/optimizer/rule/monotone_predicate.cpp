@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <optional>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -59,6 +60,7 @@ struct Domain {
   LogicalType type;
   bool valid = false;
   bool has_infinity = false;
+  bool has_key_below_infinity = false;
   bool floating = false;
   int64_t min_key = 0;
   int64_t max_key = 0;
@@ -104,6 +106,7 @@ struct Domain {
         return domain;
     }
     domain.has_infinity = type.IsTemporal() || domain.floating;
+    domain.has_key_below_infinity = type.id() == LogicalTypeId::TIMESTAMP_NS;
     domain.min_key = domain.Key(Value::MinimumValue(type));
     domain.max_key = domain.Key(Value::MaximumValue(type));
     return domain;
@@ -172,19 +175,30 @@ bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
          downCast<ICUDateFunc::BindData>(*func.BindInfo()).IsGregorian();
 }
 
-bool MonotoneDatePart(const Expression& part, bool gregorian) {
+std::optional<DatePartSpecifier> ConstantPart(const Expression& part) {
   if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
+    return std::nullopt;
   }
   const auto& value = downCast<BoundConstantExpression>(part).GetValue();
-  if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
-    return false;
-  }
   DatePartSpecifier specifier;
-  if (!TryGetDatePartSpecifier(StringValue::Get(value), specifier)) {
+  if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR ||
+      !TryGetDatePartSpecifier(StringValue::Get(value), specifier)) {
+    return std::nullopt;
+  }
+  return specifier;
+}
+
+bool MonotoneTruncation(const Expression& part) {
+  const auto specifier = ConstantPart(part);
+  return specifier && *specifier != DatePartSpecifier::ERA;
+}
+
+bool MonotoneDatePart(const Expression& part, bool gregorian) {
+  const auto specifier = ConstantPart(part);
+  if (!specifier) {
     return false;
   }
-  switch (specifier) {
+  switch (*specifier) {
     case DatePartSpecifier::YEAR:
     case DatePartSpecifier::ISOYEAR:
     case DatePartSpecifier::DECADE:
@@ -305,6 +319,10 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     }
     if (monotone->counts_years &&
         !IsGregorian(func, *children[monotone->input_index])) {
+      return optional_idx();
+    }
+    if (NameIn(name, {"date_trunc", "datetrunc"}) &&
+        !MonotoneTruncation(*children[0])) {
       return optional_idx();
     }
     infinity = monotone->infinity;
@@ -639,9 +657,14 @@ struct RangeBuilder {
       Key(ExpressionType::COMPARE_LESSTHAN, domain.max_key));
   }
   std::unique_ptr<Expression> FiniteLower() const {
-    return ExcludedInfinity()
-             ? Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, domain.min_key)
-             : nullptr;
+    if (!ExcludedInfinity()) {
+      return nullptr;
+    }
+    return domain.has_key_below_infinity
+             ? Compare(ExpressionType::COMPARE_NOTEQUAL, input,
+                       Value::NegativeInfinity(domain.type))
+             : Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                   domain.min_key);
   }
   std::unique_ptr<Expression> FiniteUpper() const {
     return ExcludedInfinity()
@@ -754,15 +777,18 @@ struct Search {
   }
 
   bool Lower(const Value& constant, int64_t guess, Boundary& boundary) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess,
-      boundary);
+    return First([&](const Value& v) { return v >= constant; }, guess,
+                 boundary);
   }
 
   bool Upper(const Value& constant, int64_t guess, Boundary& boundary) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v > constant; }, guess,
-      boundary);
+    return First([&](const Value& v) { return v > constant; }, guess, boundary);
+  }
+
+  bool First(auto pred, int64_t guess, Boundary& boundary) {
+    return FirstKey(evaluator, domain, pred, guess, boundary) &&
+           (!domain.has_key_below_infinity || boundary.none ||
+            boundary.key != domain.min_key);
   }
 
   bool Verified(const Bounds& bounds) {
@@ -858,6 +884,9 @@ class Rewriter {
       return nullptr;
     }
     const bool positive = constant == Value::Infinity(search.ResultType());
+    if (!positive && domain.has_key_below_infinity) {
+      return nullptr;
+    }
     const auto& input = search.chain.input.get();
     const auto infinity = positive ? Value::Infinity(domain.type)
                                    : Value::NegativeInfinity(domain.type);

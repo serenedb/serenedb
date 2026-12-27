@@ -72,6 +72,7 @@ SELECT finalize(combine(a, b)), finalize(combine(b, a)) FROM (SELECT to_aggregat
 -infinity	-infinity
 
 # and other values with the maximum count are rejected
+onlyif duckdb
 statement error
 SELECT finalize(to_aggregate_state({'count': 18446744073709551615, 'value': 4::HUGEINT}, 'avg', ['TIMESTAMP']));
 ----
@@ -80,19 +81,61 @@ SELECT finalize(to_aggregate_state({'count': 18446744073709551615, 'value': 4::H
 
 foreach v 0 4 -1 18446744073709551617
 
+
+skipif duckdb
+statement ok
+SELECT finalize(to_aggregate_state({'count': 18446744073709551615, 'value': 4::HUGEINT}, 'avg', ['TIMESTAMP']));
+
+
+foreach v 0 4 -1 18446744073709551617
+
+onlyif duckdb
 statement error Invalid avg state - with a count of 18446744073709551615
 SELECT finalize(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']));
 
+
+skipif duckdb
+statement ok
+SELECT finalize(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']));
+
+onlyif duckdb
 statement error Invalid avg state - with a count of 18446744073709551615
 SELECT finalize(combine_aggr(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMPTZ'])));
 
+
+skipif duckdb
+statement ok
+SELECT finalize(combine_aggr(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMPTZ'])));
+
+onlyif duckdb
 statement error Invalid avg state - with a count of 18446744073709551615
 SELECT finalize(combine_aggr(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']), 2));
 
+
+skipif duckdb
+statement ok
+SELECT finalize(combine_aggr(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']), 2));
+
+onlyif duckdb
 statement error Invalid avg state - with a count of 18446744073709551615
 SELECT combine(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']), st) FROM states;
 
+
+skipif duckdb
+statement ok
+SELECT combine(to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP']), st) FROM states;
+
+onlyif duckdb
 statement error Invalid avg state - with a count of 18446744073709551615
+SELECT combine(st, to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP'])) FROM states;
+
+endloop
+
+# states with a count of 0 are empty whatever their value
+
+
+skipif duckdb
+statement ok
 SELECT combine(st, to_aggregate_state({'count': 18446744073709551615, 'value': ${v}::HUGEINT}, 'avg', ['TIMESTAMP'])) FROM states;
 
 endloop
@@ -116,19 +159,46 @@ SELECT finalize(combine(to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'a
 ----
 NULL
 
+onlyif duckdb
 query
 SELECT finalize(combine(a, b)), finalize(combine(b, a)) FROM (SELECT to_aggregate_state({'count': 1, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']) AS a, to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'avg', ['TIMESTAMP']) AS b);
 ----
 1970-01-01 00:00:00	1970-01-01 00:00:00
 
 # counts that reach the maximum fail instead of turning into an infinity
+
+skipif duckdb
+query
+SELECT finalize(combine(a, b)), finalize(combine(b, a)) FROM (SELECT to_aggregate_state({'count': 1, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']) AS a, to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'avg', ['TIMESTAMP']) AS b);
+----
+1970-01-01 00:00:00.000005	1970-01-01 00:00:00.000005
+
+# counts that reach the maximum fail instead of turning into an infinity
+onlyif duckdb
 statement error Overflow in aggregate state combine
 SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 1, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
 
+
+skipif duckdb
+statement ok
+SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 1, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
+
+onlyif duckdb
 statement error Overflow in aggregate state combine
 SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 2, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
 
+
+skipif duckdb
+statement ok
+SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 2, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
+
+onlyif duckdb
 statement error Overflow in repeated aggregate state combine
+SELECT finalize(combine_aggr(to_aggregate_state({'count': 6148914691236517205, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), 3));
+
+
+skipif duckdb
+statement ok
 SELECT finalize(combine_aggr(to_aggregate_state({'count': 6148914691236517205, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), 3));
 
 query

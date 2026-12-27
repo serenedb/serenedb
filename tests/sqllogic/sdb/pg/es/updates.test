@@ -2,7 +2,7 @@ statement ok
 CALL es_create_index('slt_updates', '{"mappings":{"dynamic":false,"properties":{"n":{"type":"integer"},"t":{"type":"keyword"}}}}');
 
 statement ok
-CALL es_create_index('slt_updates_b', '{}');
+CALL es_create_index('slt_updates_b', '{"mappings":{"properties":{"b":{"type":"object","enabled":false}}}}');
 
 query
 SELECT ordinal, action, _index, _id, _source, batch_start
@@ -373,7 +373,7 @@ _source
 query
 SELECT ordinal, result
 FROM sdb_es_apply_bulk('slt_updates_b', '{"index":{"_id":"changed"}}
-{"i":1,"d":1.0,"z":0.0,"a":[1],"b":123456789012345678901234567890}
+{"i":1,"d":1.0,"z":0.0,"l":[1],"b":123456789012345678901234567890}
 {"update":{"_id":"changed"}}
 {"doc":{"i":1.0}}
 {"update":{"_id":"changed"}}
@@ -381,7 +381,7 @@ FROM sdb_es_apply_bulk('slt_updates_b', '{"index":{"_id":"changed"}}
 {"update":{"_id":"changed"}}
 {"doc":{"z":-0.0}}
 {"update":{"_id":"changed"}}
-{"doc":{"a":[1.0]}}
+{"doc":{"l":[1.0]}}
 {"update":{"_id":"changed"}}
 {"doc":{"b":123456789012345678901234567891}}
 {"update":{"_id":"changed"}}

@@ -31,6 +31,7 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -155,7 +156,7 @@ constexpr std::tuple kColumns{
 };
 
 ListedFields List(ClientContext&, TableFunctionInitInput& input) {
-  return ListedFields{input.bind_data->Cast<ListedScan>()};
+  return ListedFields{downCast<ListedScan>(*input.bind_data)};
 }
 
 }  // namespace

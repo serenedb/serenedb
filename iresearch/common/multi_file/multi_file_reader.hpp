@@ -352,18 +352,6 @@ struct MultiFileReader {
  protected:
   //! Used in errors to report which function is using this MultiFileReader
   Identifier function_name;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 }  // namespace duckdb

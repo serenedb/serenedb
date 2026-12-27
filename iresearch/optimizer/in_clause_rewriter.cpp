@@ -23,6 +23,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
       (expr.GetExpressionType() == ExpressionType::COMPARE_IN ||
        expr.GetExpressionType() == ExpressionType::COMPARE_NOT_IN)) {
-    auto& op = expr.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(expr);
     if (op.GetChildren().size() >=
         InClauseRewriter::IN_CLAUSE_REWRITE_THRESHOLD) {
       bool all_foldable = true;
@@ -193,7 +194,7 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
 
   if (current_op->type == LogicalOperatorType::LOGICAL_FILTER) {
     // project out the mark index again
-    auto& filter = current_op->Cast<LogicalFilter>();
+    auto& filter = downCast<LogicalFilter>(*current_op);
     if (filter.projection_map.empty()) {
       auto child_bindings = root->GetColumnBindings();
       for (idx_t i = 0; i < child_bindings.size(); i++) {

@@ -96,6 +96,22 @@ pid=$(for p in $(pgrep -x serened); do if tr '\0' ' ' < /proc/$p/cmdline | grep 
 1
 
 
+# COPY from and to the client isn't access to a file.
+system ok
+pid=$(for p in $(pgrep -x serened); do if tr '\0' ' ' < /proc/$p/cmdline | grep -q -- "$SDB_DATADIR"; then echo $p; fi; done | head -1); port=$(tr '\0' '\n' < /proc/$pid/cmdline | grep -o 'postgres://[^,?/]*' | head -1 | sed 's/.*://'); for f in text csv; do printf '1\n2\n' | PGPASSWORD=postgres psql -h 127.0.0.1 -p "$port" -U postgres -d sandboxed_db -XAtq -v ON_ERROR_STOP=1 -c "CREATE TABLE copied_$f (a INT)" -c "COPY copied_$f FROM STDIN (FORMAT $f)" -c "COPY (SELECT a * 10 FROM copied_$f ORDER BY a) TO STDOUT (FORMAT $f)"; done
+----
+10
+20
+10
+20
+
+
+statement error
+COPY later FROM '/dev/null';
+----
+db error: ERROR: Cannot access file "/dev/null" - file system operations are disabled by configuration
+
+
 statement ok
 DROP TABLE notes;
 

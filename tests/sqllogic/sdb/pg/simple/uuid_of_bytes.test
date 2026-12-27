@@ -1,0 +1,18 @@
+# A BYTEA that isn't 16 bytes long is no UUID, and the error says so
+query
+SELECT '\x4b9a1c1e1f0e4b5a9c3d2e7f8a6b5c4d'::BYTEA::UUID AS id, TRY_CAST('\x01'::BYTEA AS UUID) AS short, TRY_CAST(NULL::BYTEA AS UUID) AS unknown;
+----
+id	short	unknown
+4b9a1c1e-1f0e-4b5a-9c3d-2e7f8a6b5c4d	NULL	NULL
+
+
+statement error
+SELECT '\x01'::BYTEA::UUID;
+----
+db error: ERROR: invalid input length for type uuid: expected 16 bytes, got 1<slt:ignore>
+
+
+statement error
+SELECT b::UUID FROM (VALUES ('\x4b9a1c1e1f0e4b5a9c3d2e7f8a6b5c4d'::BYTEA), ('\x4b9a1c1e1f0e4b5a9c3d2e7f8a6b5c4d00')) t(b);
+----
+db error: ERROR: invalid input length for type uuid: expected 16 bytes, got 17<slt:ignore>

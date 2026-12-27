@@ -24,7 +24,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/progress.h"
+#include "catalog/progress.hpp"
 
 namespace sdb::catalog {
 namespace {

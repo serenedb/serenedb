@@ -31,21 +31,21 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/rights.h"
-#include "catalog/source.h"
-#include "catalog/statement/alter.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/index.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "connector/file_manifest.h"
-#include "connector/index_form.h"
-#include "connector/index_options.h"
-#include "connector/index_rows.h"
-#include "connector/reindex.h"
+#include "catalog/names.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/index.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/file_manifest.hpp"
+#include "connector/index_form.hpp"
+#include "connector/index_options.hpp"
+#include "connector/index_rows.hpp"
+#include "connector/reindex.hpp"
 #include "connector/relation_plan.hpp"
-#include "connector/table_rewrite.h"
+#include "connector/table_rewrite.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -60,11 +60,11 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
-#include "query/config_variable_names.h"
-#include "search/layout.h"
-#include "search/writes.h"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/layout.hpp"
+#include "search/writes.hpp"
 
 namespace duckdb {
 
@@ -144,9 +144,9 @@ bool IsPlain(const CreateIndexInfo& info) {
     return false;
   }
   if (!info.method.empty() && info.method != "btree" && info.method != "art") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                    ERR_MSG("access method \"", info.method,
-                            "\" does not exist"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+      ERR_MSG("access method \"", info.method, "\" does not exist"));
   }
   return true;
 }
@@ -204,9 +204,8 @@ class IndexBuilder final {
           method != sdb::catalog::kPlainKeyMethod) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-          ERR_MSG("Unknown built-in opclass '", method, "' on '",
-                  element.label, "' (known: ",
-                  absl::StrJoin(kBuiltinMethods, ", "), ")"));
+          ERR_MSG("Unknown built-in opclass '", method, "' on '", element.label,
+                  "' (known: ", absl::StrJoin(kBuiltinMethods, ", "), ")"));
       }
       key.method = method;
       key.options = *parsed.options;
@@ -240,8 +239,8 @@ class IndexBuilder final {
 
   void SetPredicate(const ParsedExpression& parsed) {
     auto stored = Store(StoredPlace::IndexPredicate, parsed);
-    auto bound = sdb::connector::BindOverColumns(_binder.context, _relation,
-                                                 *stored.tree);
+    auto bound =
+      sdb::connector::BindOverColumns(_binder.context, _relation, *stored.tree);
     if (bound->IsFoldable() && bound->IsConsistent()) {
       const auto value = ExpressionExecutor::EvaluateScalar(
         _binder.context,
@@ -283,8 +282,8 @@ class IndexBuilder final {
 
   StoredExpressionTree Store(StoredPlace place,
                              const ParsedExpression& parsed) {
-    auto stored = StoreTree(_binder, {.place = place, .holder = _index},
-                            parsed, _session_object);
+    auto stored = StoreTree(_binder, {.place = place, .holder = _index}, parsed,
+                            _session_object);
     auto& seen = _definition.seen;
     if (seen.name.empty()) {
       seen.place = std::move(stored.seen.place);
@@ -347,10 +346,9 @@ class IndexBuilder final {
       .version = &_binder.View().VersionOf(_relation.header.oid),
       .object = &_relation,
     };
-    if (!absl::c_any_of(sdb::connector::VirtualColumnsOf(relation),
-                        [&](const auto& column) {
-                          return column.second.name == name;
-                        })) {
+    if (!absl::c_any_of(
+          sdb::connector::VirtualColumnsOf(relation),
+          [&](const auto& column) { return column.second.name == name; })) {
       ThrowNoColumn(name);
     }
   }
@@ -400,17 +398,18 @@ class IndexBuilder final {
     const auto schema = _relation.header.parent;
     const Object* dictionary = nullptr;
     if (!name.IsQualified()) {
-      dictionary = view.Holding(view.VersionOf(schema).Find(
-                                  {schema, NameSet::Dictionaries, name.name}))
+      dictionary = view
+                     .Holding(view.VersionOf(schema).Find(
+                       {schema, NameSet::Dictionaries, name.name}))
                      .get();
     }
     if (!dictionary) {
-      dictionary = _binder.GetLookup().Find(NameSet::Dictionaries,
-                                            Asked{.name = name});
+      dictionary =
+        _binder.GetLookup().Find(NameSet::Dictionaries, Asked{.name = name});
     }
     if (!dictionary) {
-      const bool builtin =
-        !name.IsQualified() && absl::c_linear_search(kBuiltinMethods, name.name);
+      const bool builtin = !name.IsQualified() &&
+                           absl::c_linear_search(kBuiltinMethods, name.name);
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("Unknown opclass '", absl::StrJoin(name.Parts(), "."),
@@ -611,9 +610,8 @@ BoundStatement BuildOnView(Binder& binder, const Object& view,
   auto rows = sdb::connector::BindIndexRows(binder, view, created.object);
   SDB_ASSERT(rows);
   rows->fill.plan->Cast<LogicalBuildIndex>().command =
-    std::make_unique<CreateOnView>(std::move(created),
-                                   std::move(rows->manifest),
-                                   binder.GetRunScope());
+    std::make_unique<CreateOnView>(
+      std::move(created), std::move(rows->manifest), binder.GetRunScope());
   auto& properties = binder.GetStatementProperties();
   properties.return_type = StatementReturnType::NOTHING;
   properties.result_eagerness = ResultEagerness::FORCED;
@@ -661,10 +659,10 @@ BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
     sdb::catalog::ThrowCannotOpen(relation.header.name, kind);
   }
   if (kind != Kind::Table && kind != Kind::View) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("cannot create index on relation \"",
-                            relation.header.name, "\""),
-                    ERR_DETAIL(sdb::catalog::NotSupportedFor(kind)));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("cannot create index on relation \"", relation.header.name, "\""),
+      ERR_DETAIL(sdb::catalog::NotSupportedFor(kind)));
   }
   if (info.name.empty() &&
       info.on_conflict != OnCreateConflict::ERROR_ON_CONFLICT) {
@@ -677,8 +675,8 @@ BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info) {
   Check(view, binder.CheckAs(), view.Get(relation.header.parent),
         AclMode::Create)
     .Require();
-  if (auto skipped = SkipExisting(binder, kCreateIndex, info,
-                                  relation.header.parent)) {
+  if (auto skipped =
+        SkipExisting(binder, kCreateIndex, info, relation.header.parent)) {
     return *std::move(skipped);
   }
   Writes(binder, relation.header.oid);
@@ -726,32 +724,30 @@ BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info) {
       sdb::catalog::ResetIndexOption(context, options, name, of_view);
     }
   }
-  return BindChange(
-    binder, kAlterIndex,
-    [oid = index.header.oid, refresh, before = index.definition,
-     after = std::move(definition)](Change& change) {
-      const auto& now = change.Get(oid);
-      if (now.definition != before) {
-        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
-      }
-      if (after->options != now.As<IndexDefinition>().options) {
-        change.Put(now, after);
-      }
-      if (refresh) {
-        SetRefreshInterval(change, now, *refresh);
-      }
-    });
+  return BindChange(binder, kAlterIndex,
+                    [oid = index.header.oid, refresh, before = index.definition,
+                     after = std::move(definition)](Change& change) {
+                      const auto& now = change.Get(oid);
+                      if (now.definition != before) {
+                        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
+                      }
+                      if (after->options != now.As<IndexDefinition>().options) {
+                        change.Put(now, after);
+                      }
+                      if (refresh) {
+                        SetRefreshInterval(change, now, *refresh);
+                      }
+                    });
 }
 
 BoundStatement Binder::Bind(ReindexStatement& statement) {
   const ObjectName name{statement.name};
   const auto found = FindTarget(
-    *this,
-    {
-      .type = statement.of_table ? ObjectType::Table : ObjectType::Index,
-      .name = name,
-      .use = AclMode::Maintain,
-    });
+    *this, {
+             .type = statement.of_table ? ObjectType::Table : ObjectType::Index,
+             .name = name,
+             .use = AclMode::Maintain,
+           });
   if (found.server) {
     sdb::catalog::ThrowRemoteCannot(*found.server, "rebuild an index");
   }
@@ -764,9 +760,8 @@ BoundStatement Binder::Bind(ReindexStatement& statement) {
     table = object.header.parent;
     indexes.push_back(oid);
   } else if (statement.of_table) {
-    View().VersionOf(oid).ForEachIndex(oid, [&](const Object& index) {
-      indexes.push_back(index.header.oid);
-    });
+    View().VersionOf(oid).ForEachIndex(
+      oid, [&](const Object& index) { indexes.push_back(index.header.oid); });
     if (indexes.empty() &&
         !absl::c_any_of(object.As<TableDefinition>().constraints,
                         &sdb::catalog::Constraint::IsKey)) {

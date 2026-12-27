@@ -61,13 +61,13 @@
 #include <string>
 #include <vector>
 
-#include "executor.h"
+#include "executor.hpp"
 #include "formats/column/test_cs_helpers.hpp"
-#include "index_builder.h"
+#include "index_builder.hpp"
 #include "insert_field.hpp"
 #include "search/filter_test_case_base.hpp"
 #include "search/search_fields.hpp"
-#include "server/utils/simdjson_sink.h"
+#include "server/utils/simdjson_sink.hpp"
 #include "tests_shared.hpp"
 
 namespace {

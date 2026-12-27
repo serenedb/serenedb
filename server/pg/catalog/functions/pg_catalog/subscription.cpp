@@ -31,14 +31,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/session.h"
-#include "catalog/version.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "replication/subscription_engine.h"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/session.hpp"
+#include "catalog/version.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "replication/subscription_engine.hpp"
 
 using irs::pg::OID;
 using sdb::catalog::Kind;

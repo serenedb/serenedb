@@ -21,7 +21,10 @@ add_library_unity(
   subquery_expression.cpp
   type_expression.cpp
   value_expression.cpp
-  window_expression.cpp)
+  window_expression.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_expression>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_expression>
+    PARENT_SCOPE
+)

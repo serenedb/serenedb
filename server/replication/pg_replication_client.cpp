@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/pg_replication_client.h"
+#include "replication/pg_replication_client.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -52,20 +52,20 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/relation.h"
-#include "catalog/session.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 #include "connector/relation_plan.hpp"
-#include "pg/connection_context.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
-#include "replication/settings.h"
-#include "replication/subscription_engine.h"
-#include "replication/worker_slots.h"
+#include "pg/connection_context.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/repl_source.hpp"
+#include "replication/settings.hpp"
+#include "replication/subscription_engine.hpp"
+#include "replication/worker_slots.hpp"
 
 namespace sdb::replication {
 namespace {

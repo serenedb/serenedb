@@ -33,8 +33,8 @@
 #include <iresearch/pg/types/typmod.hpp>
 #include <string_view>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/types.h"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/types.hpp"
 
 using irs::pg::kVarHdrSz;
 

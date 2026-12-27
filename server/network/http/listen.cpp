@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/listen.h"
+#include "network/http/listen.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/flags/flag.h>
@@ -34,12 +34,12 @@
 #include <string>
 #include <string_view>
 
-#include "catalog/transactions.h"
-#include "network/http/auth.h"
-#include "network/http/router.h"
-#include "network/http/routes.h"
-#include "network/http/session.h"
-#include "network/listen_protocol.h"
+#include "catalog/transactions.hpp"
+#include "network/http/auth.hpp"
+#include "network/http/router.hpp"
+#include "network/http/routes.hpp"
+#include "network/http/session.hpp"
+#include "network/listen_protocol.hpp"
 
 ABSL_FLAG(std::string, http_cors_origins, "",
           "CORS allow-origin list for the HTTP/ES API: comma-separated origins "

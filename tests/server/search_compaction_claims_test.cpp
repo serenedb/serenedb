@@ -34,8 +34,8 @@
 #include <utility>
 #include <vector>
 
-#include "search/compaction_claims.h"
-#include "search_test_utils.h"
+#include "search/compaction_claims.hpp"
+#include "search_test_utils.hpp"
 
 namespace sdb::test {
 namespace {

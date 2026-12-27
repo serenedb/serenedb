@@ -25,9 +25,9 @@
 #include <string>
 #include <utility>
 
-#include "catalog/source.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/table.h"
+#include "catalog/source.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -129,10 +129,10 @@ BoundStatement BindCreateTrigger(Binder& binder, CreateTriggerInfo& info) {
   const auto& table = *found.object;
   const auto on_table = table.header.oid;
   if (table.header.kind != Kind::Table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("CREATE TRIGGER requires a base table"),
-                    ERR_DETAIL(Describe(binder.GetLookup(), table),
-                               " is not a table."));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("CREATE TRIGGER requires a base table"),
+      ERR_DETAIL(Describe(binder.GetLookup(), table), " is not a table."));
   }
   if (auto skipped = SkipExisting(binder, kCommand, info, on_table)) {
     return *std::move(skipped);

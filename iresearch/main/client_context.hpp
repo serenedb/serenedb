@@ -31,11 +31,11 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/login.h"
-#include "catalog/oid.h"
-#include "catalog/role_graph.h"
-#include "catalog/scope.h"
-#include "catalog/secrets_of.h"
+#include "catalog/login.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/role_graph.hpp"
+#include "catalog/scope.hpp"
+#include "catalog/secrets_of.hpp"
 #include "iresearch/common/enums/query_result_state.hpp"
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/enums/set_scope.hpp"

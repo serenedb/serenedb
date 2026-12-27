@@ -26,8 +26,8 @@
 #include <cstddef>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 
-#include "app/command.h"
-#include "server/utils/init.h"
+#include "app/command.hpp"
+#include "server/utils/init.hpp"
 
 namespace {
 

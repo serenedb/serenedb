@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/owning_string_map.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -22,7 +25,8 @@ namespace duckdb {
 
 //! The owning string map is equivalent to string_map_t, except that it manages
 //! ownership of all data using the provided allocator
-template<class VALUE_TYPE, class STRING_MAP_TYPE = string_map_t<VALUE_TYPE>>
+template<typename VALUE_TYPE,
+         typename STRING_MAP_TYPE = string_map_t<VALUE_TYPE>>
 class OwningStringMap {
  public:
   using size_type = typename STRING_MAP_TYPE::size_type;
@@ -138,7 +142,7 @@ class OwningStringMap {
   STRING_MAP_TYPE map;
 };
 
-template<class T>
+template<typename T>
 using OrderedOwningStringMap = OwningStringMap<T, std::map<string_t, T>>;
 
 }  // namespace duckdb

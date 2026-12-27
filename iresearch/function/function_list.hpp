@@ -51,11 +51,13 @@ consteval StaticFunction MakeStaticFunction() {
     function.name = F::Name;
     return function;
   } else if constexpr (requires { F::GetFunctions(); }) {
-    return {F::Name,    {},           F::Parameters,  F::Description,
-            F::Example, F::Categories, F::GetFunctions};
+    return {F::Name,        {},         F::Parameters,
+            F::Description, F::Example, F::Categories,
+            F::GetFunctions};
   } else {
-    return {F::Name,    {},           F::Parameters, F::Description,
-            F::Example, F::Categories, F::GetFunction};
+    return {F::Name,        {},         F::Parameters,
+            F::Description, F::Example, F::Categories,
+            F::GetFunction};
   }
 }
 

@@ -20,8 +20,8 @@
 
 #include "iresearch/parallel/thread_context.hpp"
 
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"

@@ -26,9 +26,9 @@
 #include <string>
 #include <string_view>
 
-#include "network/pg/hba.h"
-#include "network/pg/ident_client.h"
-#include "network/pg/ident_map.h"
+#include "network/pg/hba.hpp"
+#include "network/pg/ident_client.hpp"
+#include "network/pg/ident_map.hpp"
 
 using namespace sdb::network::pg::hba;
 

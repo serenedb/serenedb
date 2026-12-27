@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/array.h"
+#include "connector/functions/array.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -55,7 +55,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/random.h"
+#include "connector/functions/random.hpp"
 
 namespace sdb::connector {
 namespace {

@@ -49,8 +49,7 @@ class PlanRecord final {
  private:
   sdb::catalog::PlanUses* Get() const noexcept {
     const auto planner = _planner.load(std::memory_order_relaxed);
-    return planner != std::thread::id{} &&
-               planner == std::this_thread::get_id()
+    return planner != std::thread::id{} && planner == std::this_thread::get_id()
              ? _uses.get()
              : nullptr;
   }

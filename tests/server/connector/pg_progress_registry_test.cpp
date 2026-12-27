@@ -27,8 +27,8 @@
 #include <thread>
 #include <utility>
 
-#include "pg/connection_context.h"
-#include "pg/progress_registry.h"
+#include "pg/connection_context.hpp"
+#include "pg/progress_registry.hpp"
 
 namespace sdb::pg {
 namespace {

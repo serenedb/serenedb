@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression_binder/insert_binder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -12,16 +15,17 @@
 
 namespace duckdb {
 
-//! The INSERT binder is responsible for binding expressions within the VALUES of an INSERT statement
+//! The INSERT binder is responsible for binding expressions within the VALUES
+//! of an INSERT statement
 class InsertBinder : public ExpressionBinder {
-public:
-	InsertBinder(Binder &binder, ClientContext &context);
+ public:
+  InsertBinder(Binder& binder, ClientContext& context);
 
-protected:
-	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
-	                          bool root_expression = false) override;
+ protected:
+  BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
+                            idx_t depth, bool root_expression = false) override;
 
-	std::string UnsupportedAggregateMessage() override;
+  std::string UnsupportedAggregateMessage() override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

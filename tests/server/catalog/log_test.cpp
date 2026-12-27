@@ -43,7 +43,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/log.h"
+#include "catalog/log.hpp"
 #include "storage_versions.hpp"
 
 namespace sdb::catalog {

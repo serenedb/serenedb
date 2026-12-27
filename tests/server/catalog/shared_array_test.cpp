@@ -26,8 +26,8 @@
 #include <random>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/shared_array.h"
+#include "catalog/oid.hpp"
+#include "catalog/shared_array.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_source_native.h"
+#include "connector/index_source_native.hpp"
 
 #include <absl/algorithm/container.h>
 

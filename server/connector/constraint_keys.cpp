@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/constraint_keys.h"
+#include "connector/constraint_keys.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -41,13 +41,13 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "catalog/rights.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/table_columns.h"
+#include "connector/table_columns.hpp"
 
 namespace sdb::connector {
 namespace {

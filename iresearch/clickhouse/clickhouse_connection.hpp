@@ -36,8 +36,8 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
 #include "iresearch/clickhouse/clickhouse_types.hpp"
 
 namespace sdb::remote {

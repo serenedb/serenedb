@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/hash.h"
+#include "connector/functions/hash.hpp"
 
 #include <absl/hash/internal/city.h>
 

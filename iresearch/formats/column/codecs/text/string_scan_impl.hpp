@@ -532,6 +532,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filter = Filter<Scan>;
     f.entries = Entries<Scan>;
     f.values = ReadValues<Scan>;
+    f.filters_only_selected = true;
   }
   return f;
 }();

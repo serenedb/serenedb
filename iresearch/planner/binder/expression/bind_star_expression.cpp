@@ -577,8 +577,12 @@ std::unique_ptr<ParsedExpression> Binder::TryRewriteQualifiedCountStar(
   auto& arguments = GetFunctionArgumentsMutable(*result);
   if (count_argument) {
     arguments[0] = FunctionArgument(std::move(count_argument));
-  } else {
-    arguments.clear();
+    return result;
+  }
+  arguments.clear();
+  if (result->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    downCast<FunctionExpression>(*result).GetQualifiedNameMutable().name =
+      Identifier{"count_star"};
   }
   return result;
 }

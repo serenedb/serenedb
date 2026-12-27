@@ -129,27 +129,31 @@ class ObjectCache final {
            const GlobalObjectCache::Handle& self);
   void Delete(KeyView key);
   size_t GetEntryCount() const;
-  idx_t Occupancy() const noexcept {
-    return occupancy.load(std::memory_order_relaxed);
+  idx_t Bytes(CacheRank rank) const noexcept {
+    return bytes_per_rank[std::to_underlying(rank)].load(
+      std::memory_order_relaxed);
   }
   idx_t LastingBytes() const noexcept {
-    return lasting.load(std::memory_order_relaxed);
+    return Bytes(CacheRank::Object) + Bytes(CacheRank::DecodedData);
+  }
+  idx_t Occupancy() const noexcept {
+    return LastingBytes() + Bytes(CacheRank::DerivedData);
   }
   void Clear();
   bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t& freed,
-             size_t keep = 0, bool only_first = false);
+             size_t keep = 0, CacheRank down_to = CacheRank::Object);
 
  private:
   using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
-  void Resize(idx_t bytes);
+  void UpdateBytes();
 
   mutable absl::Mutex mutex;
   std::once_flag init;
   std::unique_ptr<PersistentObjects> persistent;
   Lru lru;
-  std::atomic<idx_t> occupancy{0};
-  std::atomic<idx_t> lasting{0};
+  std::array<std::atomic<idx_t>, magic_enum::enum_count<CacheRank>()>
+    bytes_per_rank{};
   idx_t evicting ABSL_GUARDED_BY(mutex) = 0;
   std::atomic<bool> closed{false};
 };
@@ -169,7 +173,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     return;
   }
   const auto bytes = value->GetEstimatedCacheMemory();
-  const auto goes_first = value->GoesFirst();
+  const auto rank = value->Rank();
   auto& cache = GlobalObjectCache::Get();
   auto& pool = BufferPool::Get();
   if (!bytes || bytes > cache.GetMaxMemory() ||
@@ -189,7 +193,9 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
-        return !(goes_first ? charge() : pool.Reclaim(charge, self));
+        return !(rank == CacheRank::DerivedData
+                   ? charge()
+                   : pool.Reclaim(charge, self, rank == CacheRank::Object));
       } catch (const OutOfMemoryException&) {
         return false;
       }
@@ -199,21 +205,20 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
       return;
     }
     scope->reclaimed = true;
-    auto pending =
-      Lru::Prepare(std::move(key), std::move(value), bytes, goes_first);
+    auto pending = Lru::Prepare(std::move(key), std::move(value), bytes, rank);
     SDB_PARK_ONCE_ON_FAILURE("object_cache_before_insert");
     const absl::MutexLock lock(mutex);
     if (closed) {
       return;
     }
-    const auto replaced = lru.Put(pending);
-    Resize(Occupancy() - replaced + bytes);
+    lru.Put(pending);
+    UpdateBytes();
   }
   cache.Evict(bytes <= cache.GetMaxMemory() ? this : nullptr, std::nullopt);
 }
 
 bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
-                        idx_t& freed, size_t keep, bool only_first) {
+                        idx_t& freed, size_t keep, CacheRank down_to) {
   Lru::Entries removed;
   std::unique_lock<absl::Mutex> lock(mutex, std::defer_lock);
   if (wait) {
@@ -225,11 +230,11 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait,
   const auto bytes =
     target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
   if (const auto evicted = lru.EvictOldest(
-        bytes, removed, keep, static_cast<bool>(target_bytes), only_first)) {
+        bytes, removed, keep, static_cast<bool>(target_bytes), down_to)) {
     BufferPool::EvictionProgress::Scope scope(
       BufferPool::Get().GetCacheProgress());
     scope.reclaimed = true;
-    Resize(Occupancy() - evicted);
+    UpdateBytes();
     freed += evicted;
     ++evicting;
     lock.unlock();
@@ -245,9 +250,9 @@ void ObjectCache::Delete(KeyView key) {
   std::optional<BufferPool::EvictionProgress::Scope> scope;
   Lru::Entries removed;
   const absl::MutexLock lock(mutex);
-  if (const auto bytes = lru.Delete(key, removed)) {
+  if (lru.Delete(key, removed)) {
     scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
-    Resize(Occupancy() - bytes);
+    UpdateBytes();
   }
 }
 
@@ -264,7 +269,7 @@ void ObjectCache::Clear() {
     if (!removed.empty()) {
       scope.emplace(BufferPool::Get().GetCacheProgress()).reclaimed = true;
     }
-    Resize(0);
+    UpdateBytes();
   }
   if (persistent) {
     persistent->Clear();
@@ -276,14 +281,16 @@ size_t ObjectCache::GetEntryCount() const {
   return lru.Size();
 }
 
-void ObjectCache::Resize(idx_t bytes) {
-  auto& total = GlobalObjectCache::Get().current_memory;
-  lasting.store(bytes - lru.FirstWeight(), std::memory_order_relaxed);
-  const auto old = occupancy.exchange(bytes, std::memory_order_relaxed);
-  if (bytes > old) {
-    total.fetch_add(bytes - old);
-  } else if (bytes < old) {
-    total.fetch_sub(old - bytes);
+void ObjectCache::UpdateBytes() {
+  auto& cache = GlobalObjectCache::Get();
+  for (const auto rank : magic_enum::enum_values<CacheRank>()) {
+    const auto now = lru.Weight(rank);
+    if (const auto old = bytes_per_rank[std::to_underlying(rank)].exchange(
+          now, std::memory_order_relaxed);
+        old != now) {
+      (rank == CacheRank::Object ? cache.object_memory : cache.decoded_memory)
+        .fetch_add(now - old);
+    }
   }
 }
 
@@ -445,8 +452,20 @@ idx_t GlobalObjectCache::EvictToReduceMemory(idx_t target_bytes,
   return Evict(requester.cache.get(), target_bytes);
 }
 
+idx_t GlobalObjectCache::EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,
+                                          const Handle& requester) {
+  const auto decoded = decoded_memory.load();
+  const auto kept = keep_bytes + held_memory.load(std::memory_order_relaxed);
+  if (decoded <= kept) {
+    return 0;
+  }
+  return Evict(requester.cache.get(), std::min(target_bytes, decoded - kept),
+               CacheRank::DecodedData);
+}
+
 idx_t GlobalObjectCache::Evict(ObjectCache* requester,
-                               std::optional<idx_t> target_bytes) {
+                               std::optional<idx_t> target_bytes,
+                               CacheRank down_to) {
   idx_t freed = 0;
   const auto needed = [&] {
     return target_bytes ? freed < *target_bytes : Excess() != 0;
@@ -457,7 +476,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
   }
   absl::InlinedVector<ObjectCache*, 4> retry;
   if (requester && target_bytes &&
-      !requester->Evict(target_bytes, false, freed)) {
+      !requester->Evict(target_bytes, false, freed, 0, down_to)) {
     retry.push_back(requester);
   }
   if (!needed()) {
@@ -475,8 +494,9 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     start = next++;
   }
   for (const auto& cache : *candidates) {
-    if (needed() && cache->LastingBytes() != cache->Occupancy()) {
-      cache->Evict(target_bytes, !target_bytes, freed, 0, true);
+    if (needed() && cache->Bytes(CacheRank::DerivedData) != 0) {
+      cache->Evict(target_bytes, !target_bytes, freed, 0,
+                   CacheRank::DerivedData);
     }
   }
   if (!target_bytes) {
@@ -491,7 +511,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     if (!target_bytes) {
       cache->Evict(target_bytes, true, freed, cache == requester ? 1 : 0);
     } else if (cache != requester &&
-               !cache->Evict(target_bytes, false, freed)) {
+               !cache->Evict(target_bytes, false, freed, 0, down_to)) {
       retry.push_back(cache);
     }
   }
@@ -499,7 +519,7 @@ idx_t GlobalObjectCache::Evict(ObjectCache* requester,
     if (!needed()) {
       break;
     }
-    cache->Evict(target_bytes, true, freed);
+    cache->Evict(target_bytes, true, freed, 0, down_to);
   }
   return freed;
 }

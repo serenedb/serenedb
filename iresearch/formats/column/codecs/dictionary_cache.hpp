@@ -52,6 +52,10 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   const duckdb::CachedTexts& Texts() const noexcept { return _texts; }
 
  private:
+  duckdb::CacheRank Rank() const final {
+    return duckdb::CacheRank::DecodedData;
+  }
+
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   duckdb::CachedTexts _texts;
 };
@@ -66,6 +70,10 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   std::span<const uint8_t> Bytes() const noexcept { return _bytes; }
 
  private:
+  duckdb::CacheRank Rank() const final {
+    return duckdb::CacheRank::DecodedData;
+  }
+
   ScratchVector<uint8_t> _bytes;
 };
 

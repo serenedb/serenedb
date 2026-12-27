@@ -11,13 +11,16 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <iterator>
 #include <list>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <utility>
 
 #include "iresearch/common/assert.hpp"
+#include "iresearch/common/enums/cache_rank.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -29,7 +32,7 @@ class SharedLruCache final {
     Key key;
     std::shared_ptr<Val> value;
     idx_t weight;
-    bool goes_first;
+    CacheRank rank;
     std::atomic<bool> looked_up{false};
   };
 
@@ -53,27 +56,26 @@ class SharedLruCache final {
   }
 
   static Entries Prepare(Key key, std::shared_ptr<Val> value, idx_t weight,
-                         bool goes_first = false) {
+                         CacheRank rank = CacheRank::Object) {
     Entries pending;
-    pending.emplace_front(std::move(key), std::move(value), weight, goes_first);
+    pending.emplace_front(std::move(key), std::move(value), weight, rank);
     return pending;
   }
 
   idx_t Put(Entries& pending) {
     D_ASSERT(pending.size() == 1);
     auto& incoming = pending.front();
-    const auto place = incoming.goes_first ? lru.end() : lru.begin();
+    const auto place =
+      incoming.rank == CacheRank::DerivedData ? lru.end() : lru.begin();
     const auto [it, inserted] =
       entries.try_emplace(incoming.key, pending.begin());
-    if (incoming.goes_first) {
-      first_weight += incoming.weight;
-    }
+    weights[std::to_underlying(incoming.rank)] += incoming.weight;
     if (inserted) {
       lru.splice(place, pending);
       return 0;
     }
     auto& entry = *it->second;
-    D_ASSERT(entry.goes_first == incoming.goes_first);
+    D_ASSERT(entry.rank == incoming.rank);
     entry.value.swap(incoming.value);
     std::swap(entry.weight, incoming.weight);
     lru.splice(place, lru, it->second);
@@ -91,19 +93,21 @@ class SharedLruCache final {
   }
 
   idx_t EvictOldest(idx_t weight, Entries& removed, size_t keep = 0,
-                    bool skip_used = false, bool only_first = false) {
+                    bool skip_used = false,
+                    CacheRank down_to = CacheRank::Object) {
     idx_t freed = 0;
     auto next = lru.end();
     while (next != lru.begin() && lru.size() > keep && freed < weight) {
       const auto oldest = std::prev(next);
-      if (only_first && !oldest->goes_first) {
+      if (down_to == CacheRank::DerivedData && oldest->rank != down_to) {
         break;
       }
-      if (skip_used && oldest->value.use_count() > 1) {
+      if (oldest->rank < down_to ||
+          (skip_used && oldest->value.use_count() > 1)) {
         next = oldest;
         continue;
       }
-      if (!oldest->goes_first &&
+      if (oldest->rank != CacheRank::DerivedData &&
           oldest->looked_up.exchange(false, std::memory_order_relaxed)) {
         lru.splice(std::next(lru.begin(), keep), lru, oldest);
         continue;
@@ -118,23 +122,23 @@ class SharedLruCache final {
   void Clear(Entries& removed) {
     entries.clear();
     removed.splice(removed.end(), lru);
-    first_weight = 0;
+    weights = {};
   }
 
   size_t Size() const { return entries.size(); }
-  idx_t FirstWeight() const { return first_weight; }
+  idx_t Weight(CacheRank rank) const {
+    return weights[std::to_underlying(rank)];
+  }
 
  private:
   idx_t Forget(const Entry& entry) {
-    if (entry.goes_first) {
-      first_weight -= entry.weight;
-    }
+    weights[std::to_underlying(entry.rank)] -= entry.weight;
     return entry.weight;
   }
 
   Entries lru;
   irs::containers::FlatHashMap<KeyView, typename Entries::iterator> entries;
-  idx_t first_weight = 0;
+  std::array<idx_t, magic_enum::enum_count<CacheRank>()> weights{};
 };
 
 }  // namespace duckdb

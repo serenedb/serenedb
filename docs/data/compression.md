@@ -48,7 +48,7 @@ Decompressed data stays in memory while there is room, so repeated scans and loo
 
 `GROUP BY`, `DISTINCT` and joins with text columns stored with a dictionary codec take less time and less memory while those columns are in this memory, the more so the longer the texts are. This needs a `memory_limit` that leaves the query room for all its rows. The data they use stays in memory until the query has returned its last row: at most an eighth of the server's `memory_limit` for all queries together, and at most an eighth of a session's own `memory_limit` for the queries of that session.
 
-Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
+Once this memory is full, data read afterwards is not kept. Data that is kept leaves, least recently used first, when memory runs short, when `sdb_object_cache_size` is lowered, or when a compaction needs the room. When the server's memory is full, a query takes this memory before it writes to the temporary directory, down to 5% of the server's `memory_limit`. Data a query still reads stays in memory and counts toward `memory_limit` until the query releases it.
 
 ## How `auto` chooses
 

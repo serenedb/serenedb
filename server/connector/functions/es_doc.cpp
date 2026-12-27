@@ -410,13 +410,11 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
-    if (IsJsonNull(value)) {
-      continue;
-    }
     auto& vec = output.data[column->second];
-    if (WriteDocField(vec, row, value, bind.index, column->first)) {
-      duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
-    }
+    const bool valid =
+      !IsJsonNull(value) &&
+      WriteDocField(vec, row, value, bind.index, column->first);
+    duckdb::FlatVector::ValidityMutable(vec).Set(row, valid);
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt
   // the GET _doc envelope it gets embedded into verbatim).

@@ -3106,6 +3106,30 @@ double ScanBoost(JsonObject& object, std::string_view what) {
   return boost;
 }
 
+// The documents of any of the queries, which score as the best of them does.
+Clause TranslateDisMax(JsonValue value, const Scope& outer) {
+  auto params = Object(value, "dis_max");
+  const auto scope = outer.Boosted(ScanBoost(params, "dis_max"));
+  std::vector<Clause> queries;
+  double tie = 0;
+  for (auto param : params) {
+    const auto key = Key(param);
+    if (key == "queries") {
+      queries = TranslateGroup(Value(param), scope, key);
+    } else if (key == "tie_breaker") {
+      tie = ReadTie(Value(param));
+    } else if (key != "boost") {
+      Fail(absl::StrCat("[dis_max] query does not support [", key, "]"),
+           "parsing_exception");
+    }
+  }
+  if (queries.empty()) {
+    Fail("[dis_max] requires 'queries' field with at least one clause",
+         "parsing_exception");
+  }
+  return AnyOf(scope, std::move(queries), 1, /*best=*/true, tie);
+}
+
 // The documents of the filter, all with the boost as their score.
 Clause TranslateConstantScore(JsonValue value, const Scope& scope) {
   std::optional<Clause> filter;
@@ -3696,25 +3720,43 @@ class QueryStringClause {
 // What Elasticsearch has and this API doesn't: other names are errors there
 // too.
 constexpr std::string_view kOtherQueries[] = {
-  "boosting",        "combined_fields",
-  "dis_max",         "distance_feature",
-  "function_score",  "geo_grid",
-  "geo_polygon",     "geo_shape",
-  "has_child",       "has_parent",
-  "intervals",       "knn",
-  "match_none",      "more_like_this",
-  "nested",          "parent_id",
-  "percolate",       "pinned",
-  "rank_feature",    "rule",
-  "script",          "script_score",
-  "semantic",        "shape",
-  "span_containing", "span_field_masking",
-  "span_first",      "span_multi",
-  "span_near",       "span_not",
-  "span_or",         "span_term",
-  "span_within",     "sparse_vector",
-  "terms_set",       "text_expansion",
-  "weighted_tokens", "wrapper",
+  "boosting",
+  "combined_fields",
+  "distance_feature",
+  "function_score",
+  "geo_grid",
+  "geo_polygon",
+  "geo_shape",
+  "has_child",
+  "has_parent",
+  "intervals",
+  "knn",
+  "match_none",
+  "more_like_this",
+  "nested",
+  "parent_id",
+  "percolate",
+  "pinned",
+  "rank_feature",
+  "rule",
+  "script",
+  "script_score",
+  "semantic",
+  "shape",
+  "span_containing",
+  "span_field_masking",
+  "span_first",
+  "span_multi",
+  "span_near",
+  "span_not",
+  "span_or",
+  "span_term",
+  "span_within",
+  "sparse_vector",
+  "terms_set",
+  "text_expansion",
+  "weighted_tokens",
+  "wrapper",
 };
 
 constexpr std::string_view kOtherAggregations[] = {
@@ -3858,6 +3900,8 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslateConstantScore(Value(entry), scope);
     } else if (key == "bool") {
       out = TranslateBool(Value(entry), scope);
+    } else if (key == "dis_max") {
+      out = TranslateDisMax(Value(entry), scope);
     } else if (absl::c_linear_search(kOtherQueries, key)) {
       Fail(absl::StrCat("query type [", key, "] is not supported yet"));
     } else {

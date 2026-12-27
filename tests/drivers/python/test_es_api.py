@@ -9806,3 +9806,40 @@ def test_es9_multi_match_types(conn, two_texts, query, scores):
 def test_multi_match_options_refused(conn, two_texts, options, reason):
     status, answer = _search(conn, two_texts, {"query": _multi("a", **options)})
     assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+QUICK, FOX_IN_B, IS_A = {"match": {"t": "quick"}}, {"match": {"b": "fox"}}, {"term": {"k": "a"}}
+
+
+def _best(*queries, **options):
+    return {"dis_max": {"queries": list(queries), **options}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_best(QUICK, FOX_IN_B), "3:.97415 0:.71567 1:.59891 2:.52223"),
+    (_best(QUICK, FOX_IN_B, tie_breaker=.7), "3:1.55429 0:1.16418 1:.59891 2:.52223"),
+    (_best(QUICK, FOX_IN_B, tie_breaker=1), "3:1.80292 0:1.35639 1:.59891 2:.52223"),
+    (_best(QUICK, IS_A, boost=2), "3:1.94831 0:1.43134 2:1.38629 4:1.38629 1:1.19783"),
+    (_best(QUICK, IS_A, tie_breaker=.25), "3:.97415 0:.88895 2:.69315 4:.69315 1:.59891"),
+    (_best(QUICK, {"range": {"n": {"gte": 3}}}, tie_breaker=.25), "3:1.24354 4:1 5:1 0:.71567 1:.59891"),
+    (_best(QUICK, {"match_all": {"boost": .3}}, tie_breaker=.5), "3:1.12415 0:.86567 1:.74891 2:.3 4:.3 5:.3"),
+    (_best(QUICK, QUICK, tie_breaker=.5), "3:1.46123 0:1.07350 1:.89837"), (_best(QUICK, tie_breaker=.5), "3:.97415 0:.71567 1:.59891"),
+    (_best({"match": {"nope": "a"}}), ""), (_best({"match": {"nope": "a"}}, QUICK), "3:.97415 0:.71567 1:.59891"),
+    (_best(_best(QUICK, FOX_IN_B, tie_breaker=.5), IS_A, tie_breaker=.5), "3:1.38853 0:1.38260 2:.95426 4:.69315 1:.59891"),
+    (_best({"bool": {"must": [QUICK, FOX_IN_B]}}, {"constant_score": {"filter": IS_A, "boost": 3}}, tie_breaker=.1),
+     "0:3.13564 2:3 4:3 3:1.80292"),
+    ({"bool": {"must": [_best(QUICK, FOX_IN_B, tie_breaker=.5)], "should": [IS_A]}}, "0:1.72918 3:1.38853 2:1.21538 1:.59891"),
+    ({"bool": {"should": [_best(QUICK, FOX_IN_B, tie_breaker=.5), IS_A]}}, "0:1.72918 3:1.38853 2:1.21538 4:.69315 1:.59891"),
+    ({"bool": {"filter": [_best(QUICK, FOX_IN_B)]}}, "0:0 1:0 2:0 3:0"),
+    ({"bool": {"must_not": [_best(QUICK, FOX_IN_B, tie_breaker=.5)]}}, "4:0 5:0")])
+def test_es9_dis_max(conn, two_texts, query, scores):
+    _scored(conn, two_texts, query, scores)
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"queries": []}, "requires 'queries' field"), ({}, "requires 'queries' field"),
+    ({"queries": [QUICK], "tie_breaker": 2}, "tieBreakerMultiplier must be in [0, 1]"),
+    ({"queries": [QUICK], "nope": 1}, "does not support [nope]")])
+def test_dis_max_refused(conn, two_texts, body, reason):
+    status, answer = _search(conn, two_texts, {"query": {"dis_max": body}})
+    assert status == 400 and reason in answer["error"]["reason"], answer

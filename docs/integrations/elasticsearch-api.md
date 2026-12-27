@@ -840,18 +840,19 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
 | `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
 | `constant_score` | `{"filter": {<query>}, "boost": 2}` | what the query in `filter` finds, each document with the `boost` as its score |
+| `dis_max` | `{"queries": [{<query>}, ...], "tie_breaker": 0.3}` | what any of the queries finds. A document scores as the best of them does, plus the `tie_breaker`, `0` by default, times the scores of the others |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- Every clause but `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool` names at most one field. A field that is not in the mapping matches nothing.
+- Every clause but `multi_match`, `query_string`, `simple_query_string`, `constant_score`, `dis_max` and `bool` names at most one field. A field that is not in the mapping matches nothing.
 - A clause on a `keyword` subfield, such as `title.keyword`, works as on any `keyword` field. A value that `ignore_above` leaves out of it matches nothing there, not even `exists`.
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
 - A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Both can be [date math](#date-math), such as `now-30d`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
+- Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score`, `dis_max` and `bool`.
 - Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - On an `ip` field `term`, `terms`, `match` and `query_string` also take a network such as `10.0.0.0/8` or `2001:db8::/32`, the bounds of a `range` only addresses.

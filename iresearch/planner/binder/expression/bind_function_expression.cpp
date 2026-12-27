@@ -914,7 +914,10 @@ BindResult ExpressionBinder::BindLambdaFunction(
   ErrorData error;
 
   std::unique_ptr<ParsedExpression> lambda_expr_copy;
-  const bool is_list_reduce = func.header.name == "list_reduce";
+  constexpr std::string_view kListReduce = "list_reduce";
+  const bool is_list_reduce =
+    func.header.name == kListReduce ||
+    func.As<sdb::catalog::ScalarFunctionDefinition>().alias_of == kListReduce;
   if (is_list_reduce) {
     // We have to make this copy before binding in case we have to double-bind
     lambda_expr_copy = lambda_expr.Copy();

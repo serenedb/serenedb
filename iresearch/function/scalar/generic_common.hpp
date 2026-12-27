@@ -20,6 +20,7 @@
 namespace duckdb {
 
 class BoundFunctionExpression;
+struct SortedAggregateStateOrder;
 
 struct ConstantOrNull {
   static bool IsConstantOrNull(BoundFunctionExpression& expr, const Value& val);
@@ -32,6 +33,8 @@ struct ExportAggregateFunction {
                              LogicalType state_layout);
   static std::unique_ptr<ParsedExpression> StateToSQL(
     const LogicalType& type, std::unique_ptr<ParsedExpression> value);
+  static std::vector<SortedAggregateStateOrder> GetSortedStateOrders(
+    const LogicalType& state_type);
 };
 
 }  // namespace duckdb

@@ -230,6 +230,7 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
   idx_t len;
   const JSONNode* doc_root;
   bool initialized;
+  idx_t input_row = 0;
 
   idx_t total_count;
   std::vector<JSONTableInOutRecursionNode> recursion_nodes;
@@ -373,11 +374,11 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   // Parse path, default to root if not given
   Value path_value("$");
   if (input.data.size() > 1) {
-    const auto& path_vector = input.data[1];
-    if (ConstantVector::IsNull(path_vector)) {
+    const auto path = input.data[1].Values<string_t>()[lstate.input_row];
+    if (!path.IsValid()) {
       return;
     }
-    path_value = ConstantVector::GetData<string_t>(path_vector)[0];
+    path_value = path.GetValue();
   }
 
   if (JSONReadFunctionData::CheckPath(path_value, lstate.path, lstate.len) ==
@@ -392,12 +393,12 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   }
 
   // Parse document and get the value at the supplied path
-  const auto& input_vector = input.data[0];
-  if (ConstantVector::IsNull(input_vector)) {
+  const auto document = input.data[0].Values<string_t>()[lstate.input_row];
+  if (!document.IsValid()) {
     return;
   }
-  const auto& input_data = ConstantVector::GetData<string_t>(input_vector)[0];
-  lstate.doc_root = &JSONCommon::ReadDocument(lstate.parser, input_data);
+  lstate.doc_root =
+    &JSONCommon::ReadDocument(lstate.parser, document.GetValue());
   const auto root =
     JSONCommon::GetPath(lstate.doc_root, lstate.path.c_str(), lstate.len);
 
@@ -434,6 +435,10 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
 
   JSONTableInOutResult result(gstate, output);
   if (!lstate.initialized) {
+    if (lstate.input_row == input.size()) {
+      lstate.input_row = 0;
+      return OperatorResultType::NEED_MORE_INPUT;
+    }
     InitializeLocalState<TYPE>(lstate, input, result);
     lstate.initialized = true;
   }
@@ -466,7 +471,8 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
   // Set constant virtual columns ("json", "root", and "empty")
   if (gstate.json_column_index.IsValid()) {
     auto& json_vector = output.data[gstate.json_column_index.GetIndex()];
-    json_vector.Reference(input.data[0]);
+    ConstantVector::Reference(json_vector, count_t(result.count), input.data[0],
+                              lstate.input_row, input.size());
   }
   if (gstate.root_column_index.IsValid()) {
     auto& root_vector = output.data[gstate.root_column_index.GetIndex()];
@@ -494,6 +500,10 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
     lstate.estimated_rows = 0;
     lstate.produced_rows = 0;
     lstate.initialized = false;
+    if (++lstate.input_row != input.size()) {
+      return OperatorResultType::HAVE_MORE_OUTPUT;
+    }
+    lstate.input_row = 0;
     return OperatorResultType::NEED_MORE_INPUT;
   }
   return OperatorResultType::HAVE_MORE_OUTPUT;

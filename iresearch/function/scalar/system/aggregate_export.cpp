@@ -390,8 +390,9 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   auto inner = BindExportedAggregate(context, function_name, argument_types,
                                      constant_parameters);
 
-  auto order_entry = ext_info->properties.find("order_bys");
-  if (order_entry == ext_info->properties.end()) {
+  const auto orders =
+    ExportAggregateFunction::GetSortedStateOrders(arg_return_type);
+  if (orders.empty()) {
     // a plain (non-ordered) aggregate state
     return inner;
   }
@@ -400,8 +401,6 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   // sorts the buffer and combine concatenates buffers
   const auto buffer_struct = ListType::GetChildType(arg_return_type);
   const idx_t column_count = StructType::GetChildTypes(buffer_struct).size();
-  std::vector<SortedAggregateStateOrder> orders;
-  ParseOrderBys(order_entry->second, column_count, orders);
   // the leading buffered columns are the inner aggregate's bound arguments
   // (post constant-erasure)
   const idx_t argument_count = inner->aggr.GetArguments().size();
@@ -1055,6 +1054,18 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
                  CreateAggregateStateType(bound_function,
                                           child_aggregate->BindInfo().get()));
   return child_aggregate;
+}
+
+std::vector<SortedAggregateStateOrder>
+ExportAggregateFunction::GetSortedStateOrders(const LogicalType& state_type) {
+  std::vector<SortedAggregateStateOrder> orders;
+  const auto info = state_type.GetExtensionInfo();
+  const auto found = info->properties.find("order_bys");
+  if (found != info->properties.end()) {
+    const auto& buffer = ListType::GetChildType(state_type);
+    ParseOrderBys(found->second, StructType::GetChildCount(buffer), orders);
+  }
+  return orders;
 }
 
 ScalarFunction FinalizeFun::GetFunction() {

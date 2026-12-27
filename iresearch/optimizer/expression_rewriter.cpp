@@ -305,12 +305,15 @@ std::unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(
 std::unique_ptr<Expression> ExpressionRewriter::ConstantOrNull(
   ClientContext& context, std::vector<std::unique_ptr<Expression>> children,
   Value value) {
+  const auto type = value.type();
   children.insert(children.begin(),
                   std::make_unique<BoundConstantExpression>(std::move(value)));
-  // the bind of constant_or_null derives the return type and the bind data from
-  // the leading constant
-  return BindBuiltinScalarFunction(context, ConstantOrNullFun::Name,
-                                   std::move(children));
+  auto bound = BindBuiltinScalarExpression(context, ConstantOrNullFun::Name,
+                                           std::move(children));
+  if (bound->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+    return std::make_unique<BoundConstantExpression>(Value{type});
+  }
+  return bound;
 }
 
 void ExpressionRewriter::VisitOperator(LogicalOperator& op) {

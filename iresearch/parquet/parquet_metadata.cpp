@@ -88,7 +88,9 @@ struct ParquetMetadataFilePaths {
 };
 
 struct ParquetMetaDataBindData : public TableFunctionData {
-  std::unique_ptr<ParquetMetadataFilePaths> file_paths;
+  bool SupportStatementCache() const override { return false; }
+
+  std::shared_ptr<MultiFileList> file_list;
 };
 
 struct ParquetBloomProbeBindData : public ParquetMetaDataBindData {
@@ -1175,11 +1177,9 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
     result = std::move(probe_bind_data);
   }
 
-  result->file_paths = std::make_unique<ParquetMetadataFilePaths>();
-  result->file_paths->file_list =
+  result->file_list =
     multi_file_reader->CreateFileList(context, input.inputs[0], glob_input);
-  D_ASSERT(!result->file_paths->file_list->IsEmpty());
-  result->file_paths->file_list->InitializeScan(result->file_paths->scan_data);
+  D_ASSERT(!result->file_list->IsEmpty());
 
   BindSchema<OP_TYPE>(return_types, names);
 
@@ -1188,9 +1188,12 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
 
 std::unique_ptr<GlobalTableFunctionState> ParquetMetaDataOperator::InitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->CastNoConst<ParquetMetaDataBindData>();
-  return std::make_unique<ParquetMetadataGlobalState>(
-    std::move(bind_data.file_paths), context);
+  auto file_paths = std::make_unique<ParquetMetadataFilePaths>();
+  file_paths->file_list =
+    downCast<ParquetMetaDataBindData>(*input.bind_data).file_list;
+  file_paths->file_list->InitializeScan(file_paths->scan_data);
+  return std::make_unique<ParquetMetadataGlobalState>(std::move(file_paths),
+                                                      context);
 }
 
 template<ParquetMetadataOperatorType OP_TYPE>

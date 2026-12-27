@@ -764,11 +764,34 @@ FlattenDependentJoins::AttachDelimToIndependentJoinLeft(
   return result;
 }
 
+void FlattenDependentJoins::MaterializeRewrittenKeys(
+  LogicalDependentJoin& op, UnnestingState& outer_state) {
+  if (absl::c_none_of(op.correlated_columns, [&](const auto& column) {
+        return replacement_map.contains(column.binding);
+      })) {
+    return;
+  }
+  const auto old_bindings = op.children[0]->GetColumnBindings();
+  op.children[0] = LogicalProjection::CreateIdentity(
+    binder.GenerateTableIndex(), std::move(op.children[0]));
+  const auto new_bindings = op.children[0]->GetColumnBindings();
+  BindingReplacementGraph replacements;
+  for (size_t i = 0; i < old_bindings.size(); ++i) {
+    replacements.Add(old_bindings[i], new_bindings[i]);
+  }
+  ColumnBindingRewrite::ApplyToOperatorBindings(op, replacements);
+  for (auto& binding : outer_state.bindings) {
+    binding = replacements.Resolve(binding);
+  }
+  outer_state.replacement_graph.Merge(replacements);
+}
+
 FlattenDependentJoins::UnnestingState
 FlattenDependentJoins::FinalizeDependentJoin(
   std::unique_ptr<LogicalOperator>& plan, UnnestingState outer_state,
   const UnnestingState& right_state, DependentJoinOutput output) {
   auto& op = downCast<LogicalDependentJoin>(*plan);
+  MaterializeRewrittenKeys(op, outer_state);
   RewriteCorrelatedBindings(op, outer_state.bindings);
 
   std::vector<std::unique_ptr<Expression>> duplicate_eliminated_columns;

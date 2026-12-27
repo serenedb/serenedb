@@ -24,6 +24,7 @@ namespace duckdb {
 class LogicalAggregate;
 class LogicalComparisonJoin;
 class LogicalCTERef;
+class LogicalDependentJoin;
 class LogicalExpressionGet;
 class LogicalJoin;
 
@@ -146,6 +147,8 @@ class FlattenDependentJoins {
                                bool propagate_null_values,
                                std::vector<ColumnBinding> state,
                                bool rewrite_parent = true, idx_t child_idx = 0);
+  void MaterializeRewrittenKeys(LogicalDependentJoin& op,
+                                UnnestingState& outer_state);
   UnnestingState FinalizeDependentJoin(std::unique_ptr<LogicalOperator>& plan,
                                        UnnestingState outer_state,
                                        const UnnestingState& right_state,

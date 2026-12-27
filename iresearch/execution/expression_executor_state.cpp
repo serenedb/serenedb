@@ -45,9 +45,13 @@ Allocator& ExpressionState::GetAllocator() {
 
 bool ExpressionState::HasContext() { return root.executor->HasContext(); }
 
+ClientContext* ExpressionState::TryGetContext() {
+  return HasContext() ? &root.executor->GetContext() : nullptr;
+}
+
 void ExpressionState::InterruptCheck() {
-  if (HasContext()) {
-    GetContext().InterruptCheck();
+  if (auto* const context = TryGetContext()) {
+    context->InterruptCheck();
   }
 }
 

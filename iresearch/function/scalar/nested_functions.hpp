@@ -79,11 +79,6 @@ struct VariableReturnBindData : public FunctionData {
   }
 };
 
-template<typename T, typename Map>
-struct HistogramAggState {
-  Map* hist;
-};
-
 ScalarFunction GetKeyExtractFunction();
 ScalarFunction GetIndexExtractFunction();
 ScalarFunction GetExtractAtFunction();

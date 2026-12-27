@@ -30,14 +30,6 @@ A query result is a set of rows, so without `ORDER BY` the rows may come back in
 
 Both orders are correct.
 
-### Different results on different platforms: `array_distinct`
-
-The order of the elements that `array_distinct` returns can differ between platforms:
-
-<SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/array_distinct" />
-
-`[A, B]` and `[B, A]` are both valid results of this query.
-
 ### Floating-point aggregate operations with multi-threading
 
 When an aggregate over floating-point values runs on several threads, the values are added up in an order that changes from run to run. Rounding then makes the last digits of `stddev`, `corr` and similar aggregates differ:
@@ -45,6 +37,8 @@ When an aggregate over floating-point values runs on several threads, the values
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/float_aggregates" />
 
 Since `x` comes from `random()`, every group has a standard deviation of about `0.289` and a correlation of about `0`. Only the low-order digits change between runs.
+
+<a id="different-results-on-different-platforms-array_distinct"></a>
 
 ### Working around non-determinism
 

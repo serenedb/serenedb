@@ -369,7 +369,7 @@ Takes two lists of the same length as the coordinates of two points and returns 
 
 ### `list_distinct(list)`
 
-Returns the list with duplicates and `NULL` values removed. The order of the elements is not kept. Alias: `array_distinct`.
+Returns the list with duplicates and `NULL` values removed. The first of equal elements stays, and the elements keep their order. Alias: `array_distinct`.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/list_distinct" />
 

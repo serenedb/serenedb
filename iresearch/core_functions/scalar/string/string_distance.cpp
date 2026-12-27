@@ -135,7 +135,7 @@ void WithValidRows(DataChunk& args, ExpressionState& state, idx_t strict,
     .b = text(1),
     .rows = nulls ? valid_rows.data() : nullptr,
     .count = valid_count,
-    .context = state.HasContext() ? &state.GetContext() : nullptr,
+    .context = state.TryGetContext(),
   };
   compute(batch, arguments);
 }

@@ -2134,7 +2134,7 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       }
       unequal_keys.push_back(traced_bindings[condition_idx]);
     }
-    if (is_equality && decides_mark && join_type != JoinType::SEMI) {
+    if (is_equality && decides_mark) {
       comparison = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
     } else if (join_type == JoinType::MARK) {
       comparison = ExpressionType::COMPARE_DISTINCT_FROM;
@@ -3212,6 +3212,7 @@ DependentJoinCTERewriter::MaterializeDomain(
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
+  join.computes_value_above = reads_unkeyed_columns;
   idx_t dedup_ref_count;
   if (eliminate_domains) {
     auto domain_elimination_timer =
@@ -3237,7 +3238,7 @@ DependentJoinCTERewriter::MaterializeDomain(
         join.join_type = JoinType::LEFT;
       }
     }
-    if (dedup_ref_count == 1) {
+    if (dedup_ref_count == 1 && !can_throw_above) {
       OuterRowsInPlaceOfKeys outer_rows(binder, join, dedup_cte_index,
                                         domain_columns);
       if (auto rewritten = outer_rows.TryRewrite(result.replacements)) {
@@ -3262,6 +3263,20 @@ DependentJoinCTERewriter::MaterializeDomain(
     requires_left_row &&
     CanRestrictCorrelationDomain(*plan->children[1], local_ctes);
 
+  const auto keep_conditions_above =
+    [&](std::unique_ptr<LogicalOperator> rows) {
+      if (!can_throw_above) {
+        return rows;
+      }
+      const auto old_bindings = rows->GetColumnBindings();
+      std::unique_ptr<LogicalOperator> projection =
+        LogicalProjection::CreateIdentity(binder.GenerateTableIndex(),
+                                          std::move(rows));
+      result.replacements.Merge(CreateConstructedBindingReplacements(
+        old_bindings, projection->GetColumnBindings()));
+      return projection;
+    };
+
   auto& input = plan->children[0];
   if (input_domain && can_restrict_input &&
       input->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
@@ -3274,7 +3289,7 @@ DependentJoinCTERewriter::MaterializeDomain(
     // continuation.
     auto materialized_input = std::move(input);
     input = std::move(input_domain->children[1]);
-    input_domain->children[1] = std::move(plan);
+    input_domain->children[1] = keep_conditions_above(std::move(plan));
     plan = std::move(materialized_input);
     result.mark_domain = input_domain;
     return result;
@@ -3338,7 +3353,8 @@ DependentJoinCTERewriter::MaterializeDomain(
 
   auto dedup_cte = std::make_unique<LogicalMaterializedCTE>(
     Identifier(absl::StrCat("__correlated_keys_", dedup_cte_index.index)),
-    dedup_cte_index, domain_columns.size(), std::move(dedup), std::move(plan),
+    dedup_cte_index, domain_columns.size(), std::move(dedup),
+    keep_conditions_above(std::move(plan)),
     CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
   if (can_restrict_input && join.join_type == JoinType::MARK) {
     result.mark_domain = dedup_cte.get();
@@ -3392,24 +3408,12 @@ static bool CanShareMarkDomain(const LogicalDependentJoin& upper,
            lower_key->GetReturnType());
 }
 
-static bool HoldsConditions(LogicalOperatorType type) {
-  switch (type) {
-    case LogicalOperatorType::LOGICAL_FILTER:
-    case LogicalOperatorType::LOGICAL_ANY_JOIN:
-    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-      return true;
-    default:
-      return false;
-  }
-}
-
 DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::RewriteDependentJoins(
   std::unique_ptr<LogicalOperator>& plan,
   const std::unique_ptr<LogicalOperator>& rewrite_root,
-  NullRejection filter_above, bool preserve_evidence_side) {
+  NullRejection filter_above, const conditions_t& throwing_conditions,
+  bool preserve_evidence_side) {
   StackDepth::Check();
   binder.context.InterruptCheck();
   RewriteResult result;
@@ -3420,10 +3424,7 @@ DependentJoinCTERewriter::RewriteDependentJoins(
   optional_ptr<LogicalMaterializedCTE> input_domain;
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);
-    can_throw_above =
-      absl::c_any_of(throwing_consumers, [&](Expression& expression) {
-        return ExpressionReferencesChild(expression, *join.children[1]);
-      });
+    can_throw_above = ConditionsCross(throwing_conditions, join);
     share_mark_domain =
       eliminate_domains && CanShareMarkDomain(join, preserve_marker_indexes);
     preserve_nested_evidence_side = NestedJoinUsesAdditionalCorrelation(
@@ -3431,19 +3432,8 @@ DependentJoinCTERewriter::RewriteDependentJoins(
     has_non_subquery_selection = HasDomainSelection(
       *join.children[0], marker_indexes, true, join.domain_columns);
   }
-  std::vector<std::reference_wrapper<Expression>> hidden_consumers;
-  if (plan->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    std::swap(hidden_consumers, throwing_consumers);
-  }
-  const auto consumer_count = throwing_consumers.size();
-  if (HoldsConditions(plan->type)) {
-    LogicalOperatorVisitor::EnumerateExpressions(
-      *plan, [&](std::unique_ptr<Expression>* expression) {
-        if ((*expression)->CanThrow()) {
-          throwing_consumers.emplace_back(**expression);
-        }
-      });
-  }
+  const auto conditions_below =
+    ThrowingConditionsBelow(throwing_conditions, *plan);
   for (idx_t child_idx = 0; child_idx < plan->children.size(); child_idx++) {
     auto& child = plan->children[child_idx];
     auto old_child_bindings =
@@ -3457,8 +3447,9 @@ DependentJoinCTERewriter::RewriteDependentJoins(
       filter_above_child = FilterNullRejectsRHS(filter, join);
       child_preserve_evidence_side = FilterNegatesMarker(filter, join);
     }
-    auto child_result = RewriteDependentJoins(
-      child, rewrite_root, filter_above_child, child_preserve_evidence_side);
+    auto child_result =
+      RewriteDependentJoins(child, rewrite_root, filter_above_child,
+                            conditions_below, child_preserve_evidence_side);
     if (child_idx == 0 && share_mark_domain) {
       input_domain = child_result.mark_domain;
     }
@@ -3469,11 +3460,6 @@ DependentJoinCTERewriter::RewriteDependentJoins(
     // that no longer resolve into it
     result.replacements.Merge(child_result.replacements.ScopedToBoundary(
       plan->children[child_idx]->GetColumnBindings()));
-  }
-  throwing_consumers.erase(throwing_consumers.begin() + consumer_count,
-                           throwing_consumers.end());
-  if (plan->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-    std::swap(hidden_consumers, throwing_consumers);
   }
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);

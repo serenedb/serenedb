@@ -25,9 +25,6 @@ class FilterStatisticsOptimizer {
   void Optimize(std::unique_ptr<LogicalOperator>& plan);
 
  private:
-  bool HasMultiBindingFilter(const LogicalOperator& op) const;
-
- private:
   Optimizer& optimizer;
 };
 

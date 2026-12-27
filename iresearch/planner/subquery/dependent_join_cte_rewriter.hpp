@@ -14,6 +14,7 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
@@ -43,6 +44,7 @@ class DependentJoinCTERewriter {
     std::unique_ptr<LogicalOperator>& plan,
     const std::unique_ptr<LogicalOperator>& rewrite_root,
     NullRejection filter_above = NullRejection::NONE,
+    const conditions_t& throwing_conditions = {},
     bool preserve_evidence_side = false);
   RewriteResult MaterializeDomain(
     std::unique_ptr<LogicalOperator>& plan,
@@ -61,7 +63,6 @@ class DependentJoinCTERewriter {
   std::set<TableIndex> preserve_marker_indexes;
   std::set<TableIndex> preserve_nested_marker_indexes;
   irs::containers::FlatHashSet<const LogicalOperator*> unique_scalar_joins;
-  std::vector<std::reference_wrapper<Expression>> throwing_consumers;
 };
 
 }  // namespace duckdb

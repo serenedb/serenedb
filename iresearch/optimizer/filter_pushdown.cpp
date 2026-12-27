@@ -25,6 +25,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -338,6 +339,29 @@ std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(
   }
   // now push any existing filters
   return PushFinalFilters(std::move(op));
+}
+
+bool FilterPushdown::ExtendScanFilters(Optimizer& optimizer,
+                                       std::unique_ptr<LogicalOperator>& op) {
+  StackDepth::Check();
+  bool extended = false;
+  for (auto& child : op->children) {
+    extended |= ExtendScanFilters(optimizer, child);
+  }
+  if (op->type != LogicalOperatorType::LOGICAL_FILTER ||
+      op->children[0]->type != LogicalOperatorType::LOGICAL_GET ||
+      !downCast<LogicalGet>(*op->children[0]).has_pending_filters) {
+    return extended;
+  }
+  const bool has_estimate = op->has_estimated_cardinality;
+  const auto estimate = op->estimated_cardinality;
+  downCast<LogicalFilter>(*op).projection_map.clear();
+  FilterPushdown pushdown(optimizer, {.extends_scan_filters = true});
+  op = pushdown.Rewrite(std::move(op));
+  if (has_estimate) {
+    op->SetEstimatedCardinality(estimate);
+  }
+  return true;
 }
 
 void FilterPushdown::RewriteChild(LogicalOperator& op, idx_t child_idx) {

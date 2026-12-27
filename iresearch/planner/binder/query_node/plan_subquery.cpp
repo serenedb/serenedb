@@ -1234,9 +1234,11 @@ static bool ComputesExpensively(const Expression& list) {
 //! returned as replacements. Any other join is left to the general
 //! decorrelation.
 static BindingReplacementGraph PlanLateralUnnest(
-  Binder& binder, std::unique_ptr<LogicalOperator>& op) {
+  Binder& binder, std::unique_ptr<LogicalOperator>& op,
+  const conditions_t& throwing_conditions) {
   BindingReplacementGraph replacements;
-  if (op->type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+  if (op->type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN ||
+      ConditionsCross(throwing_conditions, *op)) {
     return replacements;
   }
   auto& join = downCast<LogicalDependentJoin>(*op);
@@ -1434,6 +1436,9 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
       }
     }
 
+    auto conditions_above =
+      std::exchange(throwing_conditions,
+                    ThrowingConditionsBelow(throwing_conditions, *op_ptr));
     for (idx_t i = 0; i < op_ptr->children.size(); i++) {
       D_ASSERT(op_ptr->children[i]);
       if (!NeedsPlanning(*op_ptr->children[i])) {
@@ -1448,10 +1453,12 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
           operator_replacements.Merge(child_replacements);
         });
     }
+    throwing_conditions = std::move(conditions_above);
     operator_replacements.Merge(NormalizeJoinConditionOperands(op_ptr));
   }
   const auto* before_unnest = op_ptr.get();
-  operator_replacements.Merge(PlanLateralUnnest(binder, op_ptr));
+  operator_replacements.Merge(
+    PlanLateralUnnest(binder, op_ptr, throwing_conditions));
   if (op_ptr.get() != before_unnest) {
     needs_planning.clear();
   }

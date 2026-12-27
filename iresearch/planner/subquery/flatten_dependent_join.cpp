@@ -1800,6 +1800,65 @@ bool ReadsText(const Expression& expr) {
     });
 }
 
+static bool ReadsEveryInput(const Expression& expr, LogicalOperator& op) {
+  column_binding_set_t columns;
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      columns.insert(column.Binding());
+    });
+  return op.children.size() > 1 &&
+         absl::c_all_of(op.children, [&](const auto& child) {
+           return absl::c_any_of(child->GetColumnBindings(),
+                                 [&](const ColumnBinding& binding) {
+                                   return columns.contains(binding);
+                                 });
+         });
+}
+
+static bool CanThrowBelow(const Expression& expr, LogicalOperator& op) {
+  return expr.CanThrow() &&
+         (!ReadsEveryInput(expr, op) ||
+          ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+            return CanThrowBelow(child, op);
+          }));
+}
+
+bool ConditionsCross(const conditions_t& conditions, LogicalOperator& op) {
+  return absl::c_any_of(conditions, [&](const Expression& condition) {
+    return CanThrowBelow(condition, op);
+  });
+}
+
+conditions_t ThrowingConditionsBelow(const conditions_t& above,
+                                     LogicalOperator& op) {
+  conditions_t result;
+  if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    return result;
+  }
+  for (const Expression& condition : above) {
+    if (CanThrowBelow(condition, op)) {
+      result.emplace_back(condition);
+    }
+  }
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
+      LogicalOperatorVisitor::EnumerateExpressions(
+        op, [&](std::unique_ptr<Expression>* condition) {
+          if ((*condition)->CanThrow()) {
+            result.emplace_back(**condition);
+          }
+        });
+      break;
+    default:
+      break;
+  }
+  return result;
+}
+
 static bool ReturnsInputs(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE;

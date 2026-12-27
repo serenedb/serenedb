@@ -482,6 +482,11 @@
         "name": "looks_up_outer_rows",
         "type": "bool",
         "serialize_skip": true
+      },
+      {
+        "name": "computes_value_above",
+        "type": "bool",
+        "serialize_skip": true
       }
     ],
     "constructor": [

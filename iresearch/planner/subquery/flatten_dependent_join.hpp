@@ -31,6 +31,12 @@ class LogicalJoin;
 
 bool ReadsText(const Expression& expr);
 
+using conditions_t = std::vector<std::reference_wrapper<const Expression>>;
+
+bool ConditionsCross(const conditions_t& conditions, LogicalOperator& op);
+conditions_t ThrowingConditionsBelow(const conditions_t& above,
+                                     LogicalOperator& op);
+
 //! The FlattenDependentJoins class is responsible for pushing the dependent
 //! join down into the plan to create a flattened subquery
 class FlattenDependentJoins {

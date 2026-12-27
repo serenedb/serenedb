@@ -34,11 +34,15 @@ class FilterPushdown {
   struct Options {
     bool convert_mark_joins = true;
     bool implied_by_join = false;
+    bool extends_scan_filters = false;
     ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
   };
 
   explicit FilterPushdown(Optimizer& optimizer);
   FilterPushdown(Optimizer& optimizer, Options options);
+
+  static bool ExtendScanFilters(Optimizer& optimizer,
+                                std::unique_ptr<LogicalOperator>& op);
 
   //! Perform filter pushdown
   std::unique_ptr<LogicalOperator> Rewrite(std::unique_ptr<LogicalOperator> op);

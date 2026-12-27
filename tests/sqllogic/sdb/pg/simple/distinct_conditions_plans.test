@@ -102,9 +102,9 @@ EXPLAIN (FORMAT compact) WITH q AS MATERIALIZED (SELECT t FROM dcp_idx WHERE t =
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: q; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
-  IRESEARCH_SCAN (est=800) Index: dcp_idx; Lookup: search; Projections: t; Column Filter: (t = 'T2')
+  IRESEARCH_SCAN (est=160) Index: dcp_idx; Lookup: search; Projections: t; Column Filter: (t = 'T2')
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-    CTE_SCAN (est=800) CTE Index: 0
+    CTE_SCAN (est=160) CTE Index: 0
 
 
 query

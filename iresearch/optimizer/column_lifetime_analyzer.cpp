@@ -11,6 +11,8 @@
 
 #include "iresearch/optimizer/column_lifetime_analyzer.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -58,6 +60,31 @@ void ColumnLifetimeAnalyzer::GenerateProjectionMap(
   if (projection_map.size() == bindings.size()) {
     projection_map.clear();
   }
+}
+
+static void KeepOnlyNarrowestColumn(LogicalOperator& join, idx_t side,
+                                    const column_binding_set_t& unused_bindings,
+                                    std::vector<ProjectionIndex>& projection) {
+  auto& child = *join.children[side];
+  const auto columns = child.GetColumnBindings();
+  if (columns.size() < 2 ||
+      !absl::c_all_of(columns,
+                      [&](const ColumnBinding& column) {
+                        return unused_bindings.contains(column);
+                      }) ||
+      !absl::c_linear_search(join.GetColumnBindings(), columns[0])) {
+    return;
+  }
+  child.ResolveOperatorTypes();
+  const auto width = [](const LogicalType& type) {
+    const auto physical_type = type.InternalType();
+    return TypeIsConstantSize(physical_type) ? GetTypeIdSize(physical_type)
+                                             : DConstants::INVALID_INDEX;
+  };
+  const auto narrowest = absl::c_min_element(
+    child.types,
+    [&](const auto& a, const auto& b) { return width(a) < width(b); });
+  projection.emplace_back(narrowest - child.types.begin());
 }
 
 void ColumnLifetimeAnalyzer::StandardVisitOperator(LogicalOperator& op) {
@@ -139,9 +166,13 @@ void ColumnLifetimeAnalyzer::VisitOperator(LogicalOperator& op) {
         // FIXME: left_projection_map in ASOF join
         GenerateProjectionMap(op.children[0]->GetColumnBindings(), lhs_unused,
                               comp_join.left_projection_map);
+        KeepOnlyNarrowestColumn(op, 0, lhs_unused,
+                                comp_join.left_projection_map);
       }
       GenerateProjectionMap(op.children[1]->GetColumnBindings(), rhs_unused,
                             comp_join.right_projection_map);
+      KeepOnlyNarrowestColumn(op, 1, rhs_unused,
+                              comp_join.right_projection_map);
       return;
     }
     case LogicalOperatorType::LOGICAL_INSERT:

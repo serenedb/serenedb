@@ -160,7 +160,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     }
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
-  if (get.function.pushdown_complex_filter && !assigns_ordinality) {
+  const bool offers_filters = !options.extends_scan_filters;
+  if (offers_filters && get.function.pushdown_complex_filter &&
+      !assigns_ordinality) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
     std::vector<std::unique_ptr<Expression>> expressions;
@@ -187,7 +189,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       f->ExtractBindings();
       filters.push_back(std::move(f));
     }
-  } else {
+  } else if (offers_filters) {
     require_rebind();
   }
   // Partial type-based filter pushdown is not implemented for table in-out
@@ -198,11 +200,13 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // into the function would renumber the surviving rows rather than report
   // their original positions
   const bool keeps_scan_filters =
-    options.implied_by_join && get.table_filters.HasFilters();
+    get.table_filters.HasFilters() && !options.extends_scan_filters;
   if (keeps_scan_filters || !get.function.filter_pushdown ||
       requires_partial_pushdown || assigns_ordinality) {
     // these filters cannot be pushed into the scan: push a LogicalFilter on top
     push_remaining_filters();
+    get.has_pending_filters |=
+      keeps_scan_filters && !options.implied_by_join && !filters.empty();
     return FinishPushdown(std::move(op));
   }
   if (!filters.empty()) {

@@ -159,7 +159,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star() FILTER (WHERE #0) Filter: #0
   CTE (est=4000) CTE Name: __correlated_rows_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k, low
-    PROJECTION (est=4000) Projections: #2
+    PROJECTION (est=4000) Projections: #1
       HASH_JOIN (est=4000) Join Type: MARK; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
         CTE_SCAN (est=4000) CTE Index: 24
         PROJECTION (est=100000) Projections: low, few_k

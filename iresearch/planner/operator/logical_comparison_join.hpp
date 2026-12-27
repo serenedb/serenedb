@@ -41,6 +41,7 @@ class LogicalComparisonJoin : public LogicalJoin {
   bool convert_mark_to_semi = true;
   bool selects_outer_rows = false;
   bool looks_up_outer_rows = false;
+  bool computes_value_above = false;
   //! Scans where we should push generated filters into (if any)
   std::unique_ptr<JoinFilterPushdownInfo> filter_pushdown;
 

@@ -651,7 +651,7 @@ EXPLAIN (FORMAT compact) SELECT (SELECT ('2024-01-' || (length(k.name) + w.grp))
 QUERY PLAN
 CTE (est=300) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
-  PROJECTION (est=300) Projections: #2
+  PROJECTION (est=300) Projections: #1
     HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
       CTE_SCAN (est=300) CTE Index: 17
       PROJECTION (est=150) Projections: CAST(('2024-01-' || CAST((length(name) + CAST(grp AS BIGINT)) AS VARCHAR)) AS DATE), grp, id
@@ -702,7 +702,7 @@ CTE (est=300) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: P
     PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
       PROJECTION (est=300) Projections: #[0.1], #[0.0]
         CTE_SCAN (est=300) CTE Index: 18
-    PROJECTION (est=300) Projections: #2
+    PROJECTION (est=300) Projections: #1
       HASH_JOIN (est=300) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp, id IS NOT DISTINCT FROM id
         CTE_SCAN (est=300) CTE Index: 18
         PROJECTION (est=150) Projections: (CAST(max(id) AS BIGINT) + length(regexp_replace(CAST(grp AS VARCHAR), '(1|2)+', 'x', 'g'))), grp, id
@@ -1317,6 +1317,33 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
               CTE_SCAN (est=3000) CTE Index: 18
 
 
+# A large table below both sides doesn't make such a join build on the outer rows.
+
+statement ok
+CREATE TABLE sj_large AS SELECT i % 200000 AS k, (i % 10)::INT AS g, (i % 1000)::INT AS v FROM range(1000000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS NOT MATERIALIZED (SELECT k, max(v) AS v, max(g) AS g FROM sj_large GROUP BY k)
+SELECT count(*) FROM c a WHERE a.v < 500 AND EXISTS (SELECT 1 FROM c b WHERE b.k = a.k AND b.g = 2 AND b.v <> a.v);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=7946) Join Type: SEMI; Conditions: k = k, v != v
+    FILTER (est=39730) Expression: (v < 500)
+      HASH_GROUP_BY (est=198652) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=1000000) Table: sj_large; Projections: k, v
+    PROJECTION (est=39730) Projections: v, k
+      PROJECTION (est=39730) Projections: #0, #1
+        FILTER (est=39730) Expression: (g = 2)
+          HASH_GROUP_BY (est=198652) Groups: #0; Aggregates: max(#1), max(#2)
+            IRESEARCH_SCAN (est=1000000) Table: sj_large; Projections: k, v, g
+
+
+statement ok
+DROP TABLE sj_large;
+
+
 # A lookup by primary key is an inner join when a filter compares its value, because the filter reaches the table then. A test for NULL
 # selects nothing there, so the lookup stays as it is.
 
@@ -1439,31 +1466,29 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sjs_outer m JOIN sjs_few o ON o.id
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=200) CTE Name: __correlated_rows_32; Table Index: 32; Execution Mode: PIPELINE_DEPENDENT
-    PROJECTION (est=1000) Projections: #1, #2
-      HASH_JOIN (est=1000) Join Type: INNER; Conditions: id = ref
-        IRESEARCH_SCAN (est=2000) Table: sjs_few; Projections: id; Column Filter: (id <= 499)
-        HASH_JOIN (est=1000) Join Type: SEMI; Conditions: ref = ref
-          IRESEARCH_SCAN (est=5000) Table: sjs_outer; Projections: ref, id, grp
-          FILTER (est=40000) Expression: (id <= 499)
-            IRESEARCH_SCAN (est=40000) Table: sjs_inner; Projections: id; Column Filter: (v < 2)
-    PROJECTION (est=200) Projections: 42
-      CTE (est=200) CTE Name: __correlated_keys_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
-        PERFECT_HASH_GROUP_BY (est=500) Groups: #0
-          PROJECTION (est=1000) Projections: #[0.2]
-            CTE_SCAN (est=1000) CTE Index: 32
-        PROJECTION (est=200) Projections: 42
-          FILTER (est=200) Expression: (id > SUBQUERY)
-            HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
-              CTE_SCAN (est=1000) CTE Index: 32
-              PROJECTION (est=10000) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#3) ELSE count_star() END, grp
+  CTE (est=40) CTE Name: __correlated_rows_32; Table Index: 32; Execution Mode: PIPELINE_DEPENDENT
+    HASH_JOIN (est=200) Join Type: SEMI; Conditions: ref = ref
+      HASH_JOIN (est=1000) Join Type: INNER; Conditions: ref = id
+        IRESEARCH_SCAN (est=5000) Table: sjs_outer; Projections: ref, id, grp
+        IRESEARCH_SCAN (est=400) Table: sjs_few; Projections: id; Column Filter: (id <= 499)
+      IRESEARCH_SCAN (est=8000) Table: sjs_inner; Projections: id; Column Filter: (id <= 499), (v < 2)
+    PROJECTION (est=40) Projections: 42
+      CTE (est=40) CTE Name: __correlated_keys_25; Table Index: 25; Execution Mode: PIPELINE_DEPENDENT
+        PERFECT_HASH_GROUP_BY (est=100) Groups: #0
+          PROJECTION (est=200) Projections: #[0.2]
+            CTE_SCAN (est=200) CTE Index: 32
+        PROJECTION (est=40) Projections: 42
+          FILTER (est=40) Expression: (id > SUBQUERY)
+            HASH_JOIN (est=200) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
+              CTE_SCAN (est=200) CTE Index: 32
+              PROJECTION (est=2000) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, grp
                 CROSS_PRODUCT
-                  HASH_JOIN (est=10000) Join Type: LEFT; Conditions: grp IS NOT DISTINCT FROM #0
-                    CTE_SCAN (est=500) CTE Index: 25
+                  HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
                     PERFECT_HASH_GROUP_BY (est=200) Groups: #0; Aggregates: count_star()
                       HASH_JOIN (est=400) Join Type: SEMI; Conditions: grp = grp
                         IRESEARCH_SCAN (est=2000) Table: sjs_few; Projections: grp
-                        CTE_SCAN (est=500) CTE Index: 25
+                        CTE_SCAN (est=100) CTE Index: 25
+                    CTE_SCAN (est=100) CTE Index: 25
                   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                     EMPTY_RESULT
 
@@ -1475,8 +1500,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=20) CTE Name: __correlated_rows_31; Table Index: 31; Execution Mode: PIPELINE_DEPENDENT
     HASH_JOIN (est=100) Join Type: RIGHT_SEMI; Conditions: ref = ref
-      FILTER (est=40000) Expression: (id <= 499)
-        IRESEARCH_SCAN (est=40000) Table: sjs_inner; Projections: id; Column Filter: (v < 2)
+      IRESEARCH_SCAN (est=8000) Table: sjs_inner; Projections: id; Column Filter: (id <= 499), (v < 2)
       IRESEARCH_SCAN (est=500) Table: sjs_outer; Projections: grp, ref, id; Column Filter: (grp = 3)
     PROJECTION (est=20) Projections: 42
       CTE (est=20) CTE Name: __correlated_keys_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
@@ -1487,14 +1511,14 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
           FILTER (est=20) Expression: (id > SUBQUERY)
             HASH_JOIN (est=100) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
               CTE_SCAN (est=100) CTE Index: 31
-              PROJECTION (est=1000) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, grp
+              PROJECTION (est=100) Projections: CASE  WHEN ((#2 IS NULL)) THEN (#3) ELSE count_star() END, grp
                 CROSS_PRODUCT
-                  HASH_JOIN (est=1000) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM grp
-                    PERFECT_HASH_GROUP_BY (est=200) Groups: #0; Aggregates: count_star()
-                      HASH_JOIN (est=400) Join Type: SEMI; Conditions: grp = grp
-                        IRESEARCH_SCAN (est=2000) Table: sjs_few; Projections: grp; Column Filter: (grp = 3)
-                        CTE_SCAN (est=50) CTE Index: 24
+                  HASH_JOIN (est=100) Join Type: LEFT; Conditions: grp IS NOT DISTINCT FROM #0
                     CTE_SCAN (est=50) CTE Index: 24
+                    PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: count_star()
+                      HASH_JOIN (est=40) Join Type: SEMI; Conditions: grp = grp
+                        IRESEARCH_SCAN (est=200) Table: sjs_few; Projections: grp; Column Filter: (grp = 3)
+                        CTE_SCAN (est=50) CTE Index: 24
                   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                     EMPTY_RESULT
 
@@ -1520,8 +1544,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=200) CTE Name: __correlated_rows_31; Table Index: 31; Execution Mode: PIPELINE_DEPENDENT
     HASH_JOIN (est=1000) Join Type: SEMI; Conditions: ref = ref
       IRESEARCH_SCAN (est=5000) Table: sjs_outer; Projections: ref, id, grp
-      FILTER (est=40000) Expression: (id <= 499)
-        IRESEARCH_SCAN (est=40000) Table: sjs_inner; Projections: id; Column Filter: (v < 2)
+      IRESEARCH_SCAN (est=8000) Table: sjs_inner; Projections: id; Column Filter: (id <= 499), (v < 2)
     PROJECTION (est=200) Projections: 42
       CTE (est=200) CTE Name: __correlated_keys_24; Table Index: 24; Execution Mode: PIPELINE_DEPENDENT
         PERFECT_HASH_GROUP_BY (est=500) Groups: #0

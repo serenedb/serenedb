@@ -277,3 +277,135 @@ SELECT count(*) AS rows, sum(x.v + o.id) AS total FROM fpp_outer o,
 ----
 rows	total
 24000	240972000
+
+
+# A definition with a condition of its own takes the reader's one into the same scan. The estimate counts both, and two conditions that
+# no row can meet leave nothing to read.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT dim_id, qty FROM fp_fact WHERE qty > 10)
+SELECT count(*) FROM c JOIN fp_dim d ON d.id = c.dim_id WHERE c.qty < 13;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=8000) Table: fp_fact; Projections: dim_id; Column Filter: ((qty > 10) AND (qty < 13))
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=8000) Join Type: INNER; Conditions: id = dim_id
+      IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: ((id >= 40000) AND (id <= 59999))
+      CTE_SCAN (est=8000) CTE Index: 0
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT dim_id, qty FROM fp_fact WHERE qty > 10)
+SELECT count(*) FROM c JOIN fp_dim d ON d.id = c.dim_id WHERE c.qty < 5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  EMPTY_RESULT
+
+
+query
+WITH c AS MATERIALIZED (SELECT dim_id, qty FROM fp_fact WHERE qty > 10)
+SELECT count(*) FILTER (qty < 13) AS few, count(*) FILTER (qty < 5) AS none FROM c JOIN fp_dim d ON d.id = c.dim_id WHERE c.qty < 13;
+----
+few	none
+8000	0
+
+
+# A range that a join implies reaches the definition of a materialized CTE, below its GROUP BY, when a condition reads both sides of
+# an outer join.
+
+statement ok
+CREATE TABLE fpp_fact AS SELECT i % 10000 AS k, i % 97 AS v FROM range(100000) r(i);
+
+
+statement ok
+CREATE TABLE fpp_dim AS SELECT i AS k, i % 10 AS g FROM range(100) r(i);
+
+
+statement ok
+CREATE TABLE fpp_other AS SELECT i AS id, i AS v FROM range(5) r(i);
+
+
+statement ok
+CREATE TABLE fpp_dim2(id BIGINT PRIMARY KEY, v BIGINT);
+
+
+statement ok
+INSERT INTO fpp_dim2 SELECT i, i % 7 FROM range(1000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT k, sum(v) AS s FROM fpp_fact GROUP BY k)
+SELECT count(*) FROM c JOIN fpp_dim d ON c.k = d.k LEFT JOIN fpp_other g ON g.id = d.g WHERE COALESCE(g.v, 0) + c.s > 10;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=8646) Groups: #0; Aggregates: sum_no_overflow(#1)
+    IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k, v; Column Filter: (k <= 99)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    FILTER (est=86) Expression: ((CAST(COALESCE(v, 0) AS HUGEINT) + s) > 10)
+      HASH_JOIN (est=86) Join Type: LEFT; Conditions: g = id
+        HASH_JOIN (est=86) Join Type: INNER; Conditions: k = k
+          CTE_SCAN (est=8646) CTE Index: 0
+          IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
+        IRESEARCH_SCAN (est=5) Table: fpp_other; Projections: id, v
+
+
+query
+WITH c AS MATERIALIZED (SELECT k, sum(v) AS s FROM fpp_fact GROUP BY k)
+SELECT count(*) FROM c JOIN fpp_dim d ON c.k = d.k LEFT JOIN fpp_other g ON g.id = d.g WHERE COALESCE(g.v, 0) + c.s > 10;
+----
+count
+100
+
+
+# The value of a subquery that is computed above its join counts as one column, so a condition on it alone estimates nothing by the
+# ranges of the joins, and one that compares it with an outer column does.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fpp_dim o JOIN fpp_fact f ON f.k = o.k WHERE (SELECT i.v + o.g FROM fpp_dim2 i WHERE i.id = o.k) > 5;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=200) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    PROJECTION (est=1000) Projections: #1, #2
+      HASH_JOIN (est=1000) Join Type: INNER; Conditions: k = k
+        IRESEARCH_SCAN (est=100000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
+        IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
+    PROJECTION (est=200) Projections: 42
+      FILTER (est=200) Expression: ((v + g) > 5)
+        HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+          CTE_SCAN (est=1000) CTE Index: 18
+          PROJECTION (est=500) Projections: v, k
+            HASH_JOIN (est=500) Join Type: INNER; Conditions: id = k
+              IRESEARCH_SCAN (est=1000) Table: fpp_dim2; Projections: id, v
+                Index Filter:
+                  Granular Range {Field: id(numeric); Range: <=99}
+              PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+                PROJECTION (est=1000) Projections: #[0.0]
+                  CTE_SCAN (est=1000) CTE Index: 18
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM fpp_dim o JOIN fpp_fact f ON f.k = o.k WHERE (SELECT i.v + o.g FROM fpp_dim2 i WHERE i.id = o.k) > o.k;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=40) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    PROJECTION (est=200) Projections: #1, #2
+      HASH_JOIN (est=200) Join Type: INNER; Conditions: k = k
+        IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
+        IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
+    PROJECTION (est=40) Projections: 42
+      FILTER (est=40) Expression: ((v + g) > k)
+        HASH_JOIN (est=200) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+          CTE_SCAN (est=200) CTE Index: 18
+          PROJECTION (est=20) Projections: v, k
+            HASH_JOIN (est=20) Join Type: INNER; Conditions: id = k
+              IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+                Index Filter:
+                  Granular Range {Field: id(numeric); Range: <=99}
+              PERFECT_HASH_GROUP_BY (est=100) Groups: #0
+                PROJECTION (est=200) Projections: #[0.0]
+                  CTE_SCAN (est=200) CTE Index: 18

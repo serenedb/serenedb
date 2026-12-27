@@ -220,7 +220,7 @@ QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
   CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=5000) Table: lup_pairs; Projections: a, b
-    PROJECTION (est=5000) Projections: #2
+    PROJECTION (est=5000) Projections: #1
       HASH_JOIN (est=5000) Join Type: INNER; Conditions: a IS NOT DISTINCT FROM a, b IS NOT DISTINCT FROM b
         CTE_SCAN (est=5000) CTE Index: 18
         INOUT_FUNCTION (est=2500) Name: unnest

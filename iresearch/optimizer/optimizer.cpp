@@ -557,6 +557,11 @@ void Optimizer::RunBuiltInOptimizers() {
     common_aggregate.VisitOperator(*plan);
   });
 
+  if (FilterPushdown::ExtendScanFilters(*this, plan)) {
+    LogicalOperatorVisitor::ClearProjectionMaps(*plan);
+    removed_expressions = true;
+  }
+
   // statistics propagation removes filters, join conditions and aggregate
   // children that it proves redundant. this can leave columns in a scan that
   // nothing references any more - prune them again

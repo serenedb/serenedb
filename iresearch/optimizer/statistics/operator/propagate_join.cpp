@@ -522,8 +522,7 @@ void StatisticsPropagator::CreateFilterFromJoinStats(
   const BaseStatistics& stats_before, const BaseStatistics& stats_after,
   double max_kept_share) {
   // Only do this for integral colref's that have stats
-  if (mode != StatisticsPropagationMode::FULL ||
-      expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+  if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
       !expr->GetReturnType().IsIntegral() ||
       !NumericStats::HasMinMax(stats_before) ||
       !NumericStats::HasMinMax(stats_after)) {

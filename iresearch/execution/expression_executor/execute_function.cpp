@@ -110,25 +110,27 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   if (current_input_dictionary_id != input_dictionary_id) {
     current_input_dictionary_id = input_dictionary_id;
     output_dictionary.reset();
-    previous_dictionary_rows = std::exchange(dictionary_rows, 0);
+    previous_sparse_rows = std::exchange(sparse_rows, 0);
   }
-  dictionary_rows += args.size();
+  const auto chunk_fill_ratio =
+    static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
+  const bool is_sparse = chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD;
+  if (is_sparse) {
+    sparse_rows += args.size();
+  }
   if (!output_dictionary) {
     if (failed_input_dictionary_id == input_dictionary_id) {
       return false;
     }
     // We haven't executed the expression on this dictionary before
-    const auto chunk_fill_ratio =
-      static_cast<double>(args.size()) / STANDARD_VECTOR_SIZE;
-    if (input_dictionary_size > STANDARD_VECTOR_SIZE &&
-        chunk_fill_ratio <= CHUNK_FILL_RATIO_THRESHOLD &&
-        std::max(dictionary_rows, previous_dictionary_rows) <
+    if (input_dictionary_size > STANDARD_VECTOR_SIZE && is_sparse &&
+        std::max(sparse_rows, previous_sparse_rows) <
           MIN_ROWS_PER_ENTRY * input_dictionary_size) {
       // If the dictionary size is <= STANDARD_VECTOR_SIZE, we always do the
       // optimization. If it's greater, we only do it if the chunk is more than
-      // 50% full, or if this dictionary or the one before it had at least
-      // MIN_ROWS_PER_ENTRY rows for each entry of this one. This protects
-      // against selective filters.
+      // 50% full, or if the emptier chunks of this dictionary or of the one
+      // before it had at least MIN_ROWS_PER_ENTRY rows for each entry of this
+      // one. This protects against selective filters.
       return false;
     }
 
@@ -194,8 +196,8 @@ void ExecuteFunctionState::ResetDictionaryStates() {
   current_input_dictionary_id.clear();
   failed_input_dictionary_id.clear();
   output_dictionary.reset();
-  dictionary_rows = 0;
-  previous_dictionary_rows = 0;
+  sparse_rows = 0;
+  previous_sparse_rows = 0;
 
   for (const auto& child_state : child_states) {
     child_state->ResetDictionaryStates();

@@ -154,7 +154,7 @@ t.statement("INSERT INTO ends VALUES (1, '-infinity', '-infinity', '-infinity', 
             "(2, '2025-01-15', '2025-01-15', '2025-01-15', '2025-01-15'), "
             "(4, '294247-01-05', '294247-01-05', NULL, NULL), (8, 'infinity', 'infinity', 'infinity', 'infinity'), "
             "(16, '0099-06-01 BC', '0099-06-01 BC', NULL, '0099-06-01 00:00:00+00 BC'), "
-            "(32, '290305-06-01 BC', NULL, NULL, NULL);")
+            "(32, '290250-06-01 BC', NULL, NULL, NULL);")
 diff(t, "ends", constant_shapes(RANGE_ENDS, "ends"), "expression_rewriter", ["shape", "c", "s"])
 t.statement("SET TimeZone = 'Europe/Berlin';")
 t.query("SELECT sum(CASE WHEN date_trunc('day', ts) = TIMESTAMP '2025-01-15' THEN 1 ELSE 0 END), "

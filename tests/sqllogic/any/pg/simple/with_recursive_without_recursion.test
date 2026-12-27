@@ -64,6 +64,39 @@ days
 4
 
 
+query
+WITH RECURSIVE t(d) AS (SELECT DATE '2026-01-01' UNION ALL (SELECT '2026-01-05' LIMIT 1)) SELECT max(d) - min(d) AS days FROM t;
+----
+days
+4
+
+
+# The values of a text column stay as they are
+statement ok
+CREATE TABLE names (name TEXT);
+
+
+statement ok
+INSERT INTO names VALUES ('007'), ('42');
+
+
+onlyif postgres
+statement error
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT name FROM names) SELECT k FROM t;
+----
+<REGEX>:.*UNION types integer and text cannot be matched.*
+
+
+skipif postgres
+query
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT name FROM names) SELECT k, pg_typeof(k) AS type FROM t ORDER BY k;
+----
+k	type
+007	text
+1	text
+42	text
+
+
 # The columns of a table and of a view
 statement ok
 CREATE TABLE made AS WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT 3000000000) SELECT k FROM t;

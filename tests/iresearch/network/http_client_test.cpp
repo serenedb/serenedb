@@ -86,11 +86,27 @@ TEST(HttpClientTest, WritesATargetThatServersAccept) {
        {std::pair{"", "GET / HTTP/1.1"},
         std::pair{"/a b", "GET /a%20b HTTP/1.1"},
         std::pair{"/a%20b?c d#e", "GET /a%20b?c%20d HTTP/1.1"},
+        std::pair{"/a\r\nX-Injected: yes\r\nY:z",
+                  "GET /a%0D%0AX-Injected:%20yes%0D%0AY:z HTTP/1.1"},
+        std::pair{"/\xC3\xBC?<\"a\">\t{|}",
+                  "GET /%C3%BC?%3C%22a%22%3E%09{|} HTTP/1.1"},
         std::pair{"?q=1", "GET /?q=1 HTTP/1.1"}}) {
     const auto response = Fetch({.url = server.Url(path)}, Fast());
     ASSERT_EQ(response.status, 200) << response.error;
     EXPECT_EQ(response.body, line);
   }
+}
+
+TEST(HttpClientTest, RefusesAHostWithALineBreak) {
+  Server server{
+    [](const std::string&, const std::string&) { return Reply{Ok("")}; }};
+  for (const std::string_view host :
+       {"localhost\r\nX-Injected: yes\r\nY:1", "local host", "localhost\t"}) {
+    const auto response =
+      Fetch({.url = absl::StrCat("http://", host, "/")}, Fast());
+    EXPECT_TRUE(response.error.starts_with("URL rejected: ")) << response.error;
+  }
+  EXPECT_EQ(server.Requests(), 0);
 }
 
 TEST(HttpClientTest, KeepsAtMostThePoolCapacityOfIdleConnections) {

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/container/inlined_vector.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -19,9 +20,13 @@
 #include <bit>
 #include <limits>
 #include <memory>
+#include <span>
 #include <tuple>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/common/operator/negate.hpp"
+#include "iresearch/common/sorting/rank_selection.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/list_segment.hpp"
 #include "iresearch/core_functions/aggregate/quantile_sort_tree.hpp"
@@ -29,6 +34,7 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/ranked_multiset.hpp"
 
 namespace duckdb {
@@ -86,6 +92,104 @@ struct FlattenedQuantileValues : FunctionLocalState {
   idx_t capacity;
 };
 
+template<typename INPUT_TYPE>
+class QuantileLongList {
+ public:
+  static bool IsLong(const LinkedList& list) {
+    return list.total_capacity >=
+           (idx_t(1) << (sizeof(INPUT_TYPE) == 1 ? 11 : 17));
+  }
+
+  QuantileLongList(ClientContext& context, const LinkedList& list)
+    : context(context), count(list.total_capacity) {
+    if constexpr (std::is_same_v<INPUT_TYPE, string_t>) {
+      ReadStrings(list);
+    } else {
+      for (const ListSegment* segment = list.first_segment; segment;
+           segment = segment->next) {
+        values.emplace_back(GetPrimitiveData<INPUT_TYPE>(segment),
+                            segment->count);
+      }
+    }
+  }
+
+  template<typename INTERPOLATOR,
+           typename ACCESSOR = QuantileDirect<INPUT_TYPE>>
+  auto Select(std::span<const INTERPOLATOR> interpolators, const bool desc,
+              const ACCESSOR& accessor = ACCESSOR()) const {
+    const auto from_least = [&](const idx_t rank) {
+      return desc ? count - 1 - rank : rank;
+    };
+    absl::InlinedVector<size_t, 8> ranks;
+    ranks.reserve(2 * interpolators.size());
+    for (const auto& interp : interpolators) {
+      ranks.push_back(from_least(interp.FRN));
+      ranks.push_back(from_least(interp.CRN));
+    }
+    const irs::RankSelection<
+      std::remove_cvref_t<typename ACCESSOR::RESULT_TYPE>>
+      selection(context);
+    return selection.template Select<INPUT_TYPE>(values, ranks, accessor);
+  }
+
+ private:
+  void ReadStrings(const LinkedList& list) {
+    ListSegmentFunctions functions;
+    GetSegmentDataFunctions(functions, LogicalType::BLOB);
+    std::vector<const ListSegment*> segments;
+    for (const ListSegment* segment = list.first_segment; segment;
+         segment = segment->next) {
+      segments.push_back(segment);
+      strings.emplace_back(LogicalType::BLOB, segment->count);
+    }
+    irs::ParallelFor(context, segments.size(), [&](const idx_t i) {
+      ListSegmentScanState state;
+      state.segment = segments[i];
+      functions.scan_data(functions, state, segments[i]->count, strings[i], 0);
+    });
+    for (idx_t i = 0; i < segments.size(); i++) {
+      values.emplace_back(FlatVector::GetData<INPUT_TYPE>(strings[i]),
+                          segments[i]->count);
+    }
+  }
+
+  ClientContext& context;
+  const idx_t count;
+  std::vector<Vector> strings;
+  absl::InlinedVector<std::span<const INPUT_TYPE>, 16> values;
+};
+
+template<typename INPUT_TYPE, bool DISCRETE, typename CONSUMER>
+void SelectQuantiles(AggregateFinalizeData& finalize_data,
+                     const LinkedList& list, CONSUMER&& consume) {
+  auto& bind_data = downCast<QuantileBindData>(*finalize_data.input.bind_data);
+  const auto count = list.total_capacity;
+  if (QuantileLongList<INPUT_TYPE>::IsLong(list)) {
+    absl::InlinedVector<QuantileInterpolator<DISCRETE>, 4> interpolators;
+    interpolators.reserve(bind_data.quantiles.size());
+    for (const auto& quantile : bind_data.quantiles) {
+      interpolators.emplace_back(quantile, count);
+    }
+    const QuantileLongList<INPUT_TYPE> values(bind_data.context, list);
+    const auto selected = values.Select(
+      std::span<const QuantileInterpolator<DISCRETE>>(interpolators),
+      bind_data.desc);
+    for (idx_t q = 0; q < interpolators.size(); q++) {
+      consume(q, interpolators[q], &selected[2 * q]);
+    }
+    return;
+  }
+  auto* values =
+    FlattenedQuantileValues<INPUT_TYPE>::Flatten(finalize_data, list).Data();
+  idx_t begin = 0;
+  for (const auto q : bind_data.order) {
+    const QuantileInterpolator<DISCRETE> interp(bind_data.quantiles[q], count);
+    consume(q, interp,
+            SelectInPlace(values, begin, count, interp, bind_data.desc));
+    begin = interp.FRN;
+  }
+}
+
 inline idx_t FrameWidth(const SubFrames& frames) {
   idx_t width = 0;
   for (const auto& frame : frames) {
@@ -137,17 +241,28 @@ class QuantileWindowTree {
         std::min<idx_t>(std::max<idx_t>(count, 1), STANDARD_VECTOR_SIZE))),
       sample_rows(std::min<idx_t>(count, threads * STANDARD_VECTOR_SIZE)) {}
 
-  const Tree* ForBatch(AggregateInputData& aggr_input_data,
+  const Tree* ForBatch(const AggregateInputData& aggr_input_data,
                        const WindowPartitionInput& partition,
                        const SubFrames* frames, const idx_t count,
                        const idx_t selects, const SubFrames& prevs) {
+    if (!IsCheaperThanUpdating(frames, count, selects, prevs)) {
+      return nullptr;
+    }
+    auto& built = GetOrCreate(aggr_input_data, partition);
+    built.Build(partition.context, partition.interrupt_state);
+    return &built;
+  }
+
+ private:
+  bool IsCheaperThanUpdating(const SubFrames* frames, const idx_t count,
+                             const idx_t selects, const SubFrames& prevs) {
     auto updating = count * selects * Costs::kFrameSelect;
     auto previous = &prevs;
     for (idx_t i = 0; i < count; ++i) {
       const auto& frame = frames[i];
       const auto width = FrameWidth(frame);
       if (width > Costs::kWidestFrame) {
-        return GetOrCreate(aggr_input_data, partition);
+        return true;
       }
       if (Costs::Refills(*previous, frame)) {
         const auto fill = width * Costs::kFill + Costs::kFillBase;
@@ -162,38 +277,34 @@ class QuantileWindowTree {
     const auto seen = rows.fetch_add(count, std::memory_order_relaxed) + count;
     const auto reading = count * selects * Costs::kTreeSelect;
     if (updating <= reading) {
-      return nullptr;
+      return false;
     }
-    if (const auto existing = tree.load(std::memory_order_acquire)) {
-      return existing;
+    if (tree.load(std::memory_order_relaxed)) {
+      return true;
     }
     const auto excess = updating - reading;
-    if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess <
-        std::max(seen, sample_rows) * Costs::kTreeBuild) {
-      return nullptr;
-    }
-    return GetOrCreate(aggr_input_data, partition);
+    return excesses.fetch_add(excess, std::memory_order_relaxed) + excess >=
+           std::max(seen, sample_rows) * Costs::kTreeBuild;
   }
 
- private:
-  const Tree* GetOrCreate(AggregateInputData& aggr_input_data,
-                          const WindowPartitionInput& partition) {
+  Tree& GetOrCreate(const AggregateInputData& aggr_input_data,
+                    const WindowPartitionInput& partition) {
     if (const auto existing = tree.load(std::memory_order_acquire)) {
-      return existing;
+      return *existing;
     }
     absl::MutexLock guard(lock);
     if (!owned) {
       owned = std::make_unique<Tree>(aggr_input_data, partition);
       tree.store(owned.get(), std::memory_order_release);
     }
-    return owned.get();
+    return *owned;
   }
 
   const idx_t rows_per_task;
   const idx_t sample_rows;
   absl::Mutex lock;
   std::unique_ptr<Tree> owned ABSL_GUARDED_BY(lock);
-  std::atomic<const Tree*> tree{nullptr};
+  std::atomic<Tree*> tree{nullptr};
   std::atomic<idx_t> rows{0};
   std::atomic<idx_t> excesses{0};
 };
@@ -497,7 +608,7 @@ struct WindowQuantileState {
                            const QuantileValue& q, const bool desc) const {
     D_ASSERT(n > 0);
     D_ASSERT(n == values.Size());
-    QuantileInterpolator<DISCRETE> interp(q, n, false);
+    QuantileInterpolator<DISCRETE> interp(q, n);
     const auto select = [&](idx_t index) {
       return values.Select(desc ? n - 1 - index : index);
     };

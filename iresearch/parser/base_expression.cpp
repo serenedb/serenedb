@@ -45,7 +45,8 @@ static std::string ColumnNameOfType(const TypeExpression& written) {
     type = &downCast<TypeExpression>(*type->GetChildren()[0]);
   }
   const auto& name = type->GetTypeName().GetIdentifierName();
-  if (name == "timestamp_s" || name == "timestamp_ms") {
+  if (name == "timestamp_s" || name == "timestamp_ms" ||
+      name == "timestamp_ns") {
     return "timestamp";
   }
   const auto* builtin =

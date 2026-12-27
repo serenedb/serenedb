@@ -41,6 +41,13 @@ average
 
 
 query
+SELECT avg(t) AS average, sum(t) AS total FROM (VALUES (time '24:00'), (time '24:00')) AS v(t);
+----
+average	total
+24:00:00	48:00:00
+
+
+query
 SELECT sum(t) = interval '1000000 hours' AS total, avg(t) AS average FROM (SELECT time '10:00' AS t FROM generate_series(1, 100000)) AS d;
 ----
 total	average

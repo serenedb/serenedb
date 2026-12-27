@@ -417,7 +417,8 @@ T InfinityToWire(T value, Finite finite) {
 
 template<typename T>
 [[gnu::cold]] T OutOfRangeToWire(T value, std::string_view type) {
-  return InfinityToWire(value, [&](T) -> T {
+  constexpr T kMinusInfinity = -std::numeric_limits<T>::max();
+  return InfinityToWire(std::max(value, kMinusInfinity), [&](T) -> T {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG(type, " out of range"));
   });

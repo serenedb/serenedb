@@ -2582,23 +2582,32 @@ std::unique_ptr<FunctionData> DatePartBind(BindScalarFunctionInput& input) {
   return nullptr;
 }
 
-template<init_local_state_t DATE_CACHE = nullptr>
+template<typename OP>
+std::unique_ptr<FunctionData> BindIntervalPart(BindScalarFunctionInput& input) {
+  if (input.GetArguments()[0]->GetReturnType().id() == LogicalTypeId::TIME) {
+    OP::template Operation<dtime_t, int64_t>(dtime_t{});
+  }
+  return nullptr;
+}
+
+template<typename OP, init_local_state_t DATE_CACHE = nullptr>
 ScalarFunctionSet GetGenericDatePartFunction(scalar_function_t date_func,
-                                             scalar_function_t ts_func,
-                                             scalar_function_t interval_func,
-                                             function_statistics_t date_stats,
-                                             function_statistics_t ts_stats) {
+                                             scalar_function_t ts_func) {
   ScalarFunctionSet operator_set;
   ScalarFunction date_fun({}, LogicalType::BIGINT, std::move(date_func),
-                          nullptr, date_stats, DATE_CACHE);
+                          nullptr, OP::template PropagateStatistics<date_t>,
+                          DATE_CACHE);
   date_fun.GetSignature().AddParameter("ts", LogicalType::DATE);
   operator_set.AddFunction(date_fun);
   ScalarFunction ts_fun({}, LogicalType::BIGINT, std::move(ts_func), nullptr,
-                        ts_stats, DATE_CACHE);
+                        OP::template PropagateStatistics<timestamp_t>,
+                        DATE_CACHE);
   ts_fun.GetSignature().AddParameter("ts", LogicalType::TIMESTAMP);
   operator_set.AddFunction(ts_fun);
-  ScalarFunction interval_fun({}, LogicalType::BIGINT,
-                              std::move(interval_func));
+  ScalarFunction interval_fun(
+    {}, LogicalType::BIGINT,
+    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
+    BindIntervalPart<OP>);
   interval_fun.GetSignature().AddParameter("ts", LogicalType::INTERVAL);
   interval_fun.SetFallible();
   operator_set.AddFunction(interval_fun);
@@ -2607,12 +2616,9 @@ ScalarFunctionSet GetGenericDatePartFunction(scalar_function_t date_func,
 
 template<typename OP>
 ScalarFunctionSet GetDatePartFunction() {
-  return GetGenericDatePartFunction(
+  return GetGenericDatePartFunction<OP>(
     DatePart::UnaryFunction<date_t, int64_t, OP>,
-    DatePart::UnaryFunction<timestamp_t, int64_t, OP>,
-    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
-    OP::template PropagateStatistics<date_t>,
-    OP::template PropagateStatistics<timestamp_t>);
+    DatePart::UnaryFunction<timestamp_t, int64_t, OP>);
 }
 
 ScalarFunctionSet GetGenericTimePartFunction(
@@ -2850,11 +2856,9 @@ struct StructDatePart {
 };
 template<typename OP>
 ScalarFunctionSet GetCachedDatepartFunction() {
-  return GetGenericDatePartFunction<InitDateCacheLocalState<OP>>(
-    DatePartCachedFunction<OP, date_t>, DatePartCachedFunction<OP, timestamp_t>,
-    ScalarFunction::UnaryFunction<interval_t, int64_t, OP>,
-    OP::template PropagateStatistics<date_t>,
-    OP::template PropagateStatistics<timestamp_t>);
+  return GetGenericDatePartFunction<OP, InitDateCacheLocalState<OP>>(
+    DatePartCachedFunction<OP, date_t>,
+    DatePartCachedFunction<OP, timestamp_t>);
 }
 
 void SetNonDecreasingExceptInterval(ScalarFunctionSet& functions) {

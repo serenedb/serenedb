@@ -20,10 +20,13 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/charset.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 #include <llhttp.h>
@@ -69,6 +72,29 @@ struct Url {
   std::string_view target;
 };
 
+constexpr auto kUrlBytes =
+  absl::CharSet::AsciiPrintable() & ~absl::CharSet(" \"<>");
+
+bool IsUrlByte(char c) { return kUrlBytes.contains(c); }
+
+bool SplitsRequestLine(char c) {
+  return absl::ascii_iscntrl(c) || absl::ascii_isspace(c);
+}
+
+void AppendTarget(std::string& head, std::string_view target) {
+  while (true) {
+    const auto plain = static_cast<size_t>(
+      absl::c_find_if_not(target, IsUrlByte) - target.begin());
+    absl::StrAppend(&head, target.substr(0, plain));
+    if (plain == target.size()) {
+      return;
+    }
+    absl::StrAppendFormat(&head, "%%%02X",
+                          static_cast<unsigned char>(target[plain]));
+    target.remove_prefix(plain + 1);
+  }
+}
+
 bool ParseUrl(std::string_view url, Url& out) {
   const auto scheme_end = url.find("://");
   if (scheme_end == std::string_view::npos) {
@@ -91,6 +117,9 @@ bool ParseUrl(std::string_view url, Url& out) {
   out.target = out.target.substr(0, out.target.find('#'));
   if (const auto at = out.authority.rfind('@'); at != std::string_view::npos) {
     out.authority.remove_prefix(at + 1);
+  }
+  if (absl::c_any_of(out.authority, SplitsRequestLine)) {
+    return false;
   }
   auto host = out.authority;
   std::string_view port;
@@ -571,12 +600,8 @@ void Connection::WriteHead(const Url& url, Method method,
   if (!url.target.starts_with('/')) {
     head += '/';
   }
-  std::string_view target = url.target;
-  for (size_t space; (space = target.find(' ')) != std::string_view::npos;
-       target.remove_prefix(space + 1)) {
-    absl::StrAppend(&head, target.substr(0, space), "%20");
-  }
-  absl::StrAppend(&head, target, " HTTP/1.1\r\n");
+  AppendTarget(head, url.target);
+  head += " HTTP/1.1\r\n";
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;

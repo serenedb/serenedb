@@ -16,6 +16,7 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <bit>
@@ -36,6 +37,7 @@
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
 
 namespace duckdb {
 
@@ -72,16 +74,22 @@ static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
   }
 }
 
-static bool HasDigitsOfItsBase(std::string_view text) {
-  const auto digit_bits = text.empty() ? 0 : PrefixedIntegerDigitBits(text);
-  if (digit_bits == 0) {
-    return true;
+static bool IsIntegerText(std::string_view text) {
+  absl::ConsumePrefix(&text, "-");
+  if (text.empty()) {
+    return false;
   }
-  text.remove_prefix(text[0] == '-' ? 3 : 2);
-  return absl::c_all_of(text, [digit_bits](char c) {
-    return c == '_' || (absl::ascii_isxdigit(c) &&
-                        absl::HexDigitValue(c) >> digit_bits == 0);
-  });
+  if (PrefixedIntegerDigitBits(text) != 0) {
+    return Tokenizer::PrefixedIntegerLength(text) == text.size();
+  }
+  char last = '_';
+  for (const char c : text) {
+    if (c == '_' ? last == '_' : !absl::ascii_isdigit(c)) {
+      return false;
+    }
+    last = c;
+  }
+  return last != '_';
 }
 
 static inline const char* ReadPrefixedInteger(const char* pos, const char* end,
@@ -566,14 +574,11 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
       103, "named_oid", result.named_oid, 0);
   }
   if (result.kind == LiteralKind::INTEGER) {
-    if (!HasDigitsOfItsBase(result.text)) {
+    if (!IsIntegerText(result.text)) {
       throw ConversionException("Could not convert string '%s' to Bignum",
                                 result.text);
     }
-    auto integer = Number(result.text);
-    if (integer.kind == LiteralKind::INTEGER) {
-      return integer;
-    }
+    return Number(result.text);
   }
   return result;
 }

@@ -1,0 +1,119 @@
+# Everything that sorts on all threads keeps its order when its rows go through temporary files
+
+control substitution on
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/sorts_through_files';
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET sdb_faults = 'force_external';
+
+statement ok
+CREATE TABLE numbers AS SELECT i, (i * 7919) % 500009 AS v, 'a text that is not inlined ' || i AS t FROM range(500009) r(i);
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> place - 1) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v) q) q;
+----
+rows	misplaced	texts
+500009	0	500009
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> 299999 + place) AS misplaced FROM (SELECT v, row_number() OVER () AS place FROM (SELECT v FROM numbers ORDER BY v LIMIT 150000 OFFSET 300000) q) q;
+----
+rows	misplaced
+150000	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> 500009 - 20000 - place) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v DESC LIMIT 100000 OFFSET 20000) q) q;
+----
+rows	misplaced	texts
+100000	0	100000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> place - 1 OR size <> 2) AS misplaced
+FROM (SELECT k, size, row_number() OVER () AS place FROM (SELECT v // 2 AS k, count(*) AS size, max(t) AS last FROM numbers GROUP BY k ORDER BY k LIMIT 50000) q) q;
+----
+groups	misplaced
+50000	0
+
+query
+SELECT list_sort(list(v)) = range(500009) AS numbers, list_sort(list(lpad(v::VARCHAR, 6, '0')), 'DESC') = (SELECT list(lpad(v::VARCHAR, 6, '0') ORDER BY v DESC) FROM numbers) AS texts FROM numbers;
+----
+numbers	texts
+t	t
+
+query
+SELECT list(v ORDER BY v) = range(500009) AS up, string_agg(v, ',' ORDER BY v DESC) = array_to_string(list_reverse(range(500009)), ',') AS down FROM numbers;
+----
+up	down
+t	t
+
+statement ok
+CREATE TABLE stored AS SELECT v, t FROM numbers ORDER BY v;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> before + 1) AS misplaced
+FROM (SELECT v, lag(v) OVER (PARTITION BY rowid >> 32 ORDER BY rowid) AS before FROM stored) q;
+----
+rows	misplaced
+500009	0
+
+statement ok
+CREATE TABLE wide AS
+SELECT v, t, {'a': four, 'b': four, 'c': four} AS s
+FROM (SELECT v, t, {'a': one, 'b': one, 'c': one, 'd': one} AS four
+	FROM (SELECT v, t, {'a': v::HUGEINT, 'b': v::HUGEINT + 1, 'c': v::HUGEINT + 2, 'd': v::HUGEINT + 3} AS one FROM numbers WHERE v < 60000) q) q;
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v = place - 1 AND s.a.a.d = v + 3 AND s.c.d.b = v + 1 AND t LIKE 'a text that is not inlined %') AS whole
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM wide ORDER BY v) q) q;
+----
+rows	whole
+60000	60000
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v = 60000 - 100 - place AND s.a.a.d = v + 3 AND s.c.d.b = v + 1 AND t LIKE 'a text that is not inlined %') AS whole
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT * FROM wide ORDER BY v DESC LIMIT 9000 OFFSET 100) q) q;
+----
+rows	whole
+9000	9000
+
+statement error
+SELECT max(CASE WHEN place = 400000 THEN t::INTEGER ELSE v END) FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v) q) q;
+----
+<REGEX>:.*(invalid input syntax|Could not convert string).*
+
+
+statement ok
+SET sdb_faults = '-force_external';
+
+statement ok
+SET memory_limit = '100MB';
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> place - 1) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v LIMIT 120000) q) q;
+----
+rows	misplaced	texts
+120000	0	120000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> place - 1 OR size <> 2) AS misplaced
+FROM (SELECT k, size, row_number() OVER () AS place FROM (SELECT v // 2 AS k, count(*) AS size, max(t) AS last FROM numbers GROUP BY k ORDER BY k LIMIT 60000) q) q;
+----
+groups	misplaced
+60000	0
+
+statement ok
+RESET memory_limit;
+
+query
+SELECT count(*) AS files FROM sdb_temporary_files() WHERE path LIKE '%sort_%';
+----
+files
+0

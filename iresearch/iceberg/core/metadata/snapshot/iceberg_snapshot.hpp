@@ -38,12 +38,7 @@ class IcebergSnapshot {
   rest_api_objects::Snapshot ToRESTObject() const;
 
  public:
-  int32_t GetSchemaId() const;
-
- private:
   std::optional<int32_t> schema_id;
-
- public:
   //! Snapshot metadata
   std::optional<int64_t> snapshot_id;
   std::optional<int64_t> parent_snapshot_id;

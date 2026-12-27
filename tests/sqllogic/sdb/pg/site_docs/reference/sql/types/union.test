@@ -237,6 +237,21 @@ FROM discounts;
 db error: ERROR: Type UNION(percent_off INTEGER, amount_off DECIMAL(10,2)) can't be cast as UNION(percent_off INTEGER). The member "amount_off" is not present in target union when casting from source column value
 
 
+# DOCS_TEST: union_to_union_try
+
+# DOCS_TEST_BODY
+
+query
+SELECT code, TRY_CAST(value AS UNION(percent_off INTEGER)) AS value
+FROM discounts
+ORDER BY code;
+----
+code	value
+SPRING	NULL
+SUMMER	NULL
+VIP	NULL
+WELCOME	NULL
+
 # DOCS_TEST_END
 
 query

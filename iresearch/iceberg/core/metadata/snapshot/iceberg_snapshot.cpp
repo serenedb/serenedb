@@ -122,14 +122,4 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(
   return ret;
 }
 
-int32_t IcebergSnapshot::GetSchemaId() const {
-  if (!schema_id) {
-    throw InvalidConfigurationException(
-      "Snapshot %d doesn't record its 'schema-id', so the schema it was "
-      "written with is unknown",
-      *snapshot_id);
-  }
-  return *schema_id;
-}
-
 }  // namespace duckdb

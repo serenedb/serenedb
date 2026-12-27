@@ -1261,9 +1261,9 @@ CopyFormatOptions ParseCopyFormatOptions(
       apply(*entry);
     }
   }
-  for (const auto& entry : options) {
-    if (!IsCopyFormatOption(entry.first)) {
-      apply(entry);
+  for (const auto* entry : CopyOptionsByName(options)) {
+    if (!IsCopyFormatOption(entry->first)) {
+      apply(*entry);
     }
   }
   if (format == CopyFormat::CSV && !escape_set) {

@@ -413,7 +413,7 @@ struct BaseModeFunction {
       auto& i = TYPE_OP::GetOrCreate(*target.frequency_map, val.first,
                                      aggr_input_data.allocator);
       i.count += val.second.count;
-      i.first_row = std::min(i.first_row, val.second.first_row);
+      i.first_row = std::min(i.first_row, target.count + val.second.first_row);
     }
     target.count += source.count;
   }
@@ -565,8 +565,7 @@ struct ModeFallbackFunction : BaseModeFunction<TYPE_OP> {
     if (highest_frequency != state.frequency_map->end()) {
       CreateSortKeyHelpers::DecodeSortKey(
         highest_frequency->first, finalize_data.result,
-        finalize_data.result_idx,
-        OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+        finalize_data.result_idx, OrderModifiers());
     } else {
       finalize_data.ReturnNull();
     }

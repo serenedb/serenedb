@@ -22,26 +22,16 @@ namespace duckdb {
 namespace {
 
 struct SwitchFunctionBindData : FunctionData {
-  explicit SwitchFunctionBindData(const LogicalType& return_type_p,
-                                  idx_t map_index_p)
-    : return_type(return_type_p), map_index(map_index_p) {}
+  explicit SwitchFunctionBindData(idx_t map_index_p) : map_index(map_index_p) {}
 
-  LogicalType return_type;
   idx_t map_index;
 
   bool Equals(const FunctionData& other_p) const override {
-    const auto& other = downCast<SwitchFunctionBindData>(other_p);
-    if (return_type != other.return_type) {
-      return false;
-    }
-    if (map_index != other.map_index) {
-      return false;
-    }
-    return true;
+    return map_index == downCast<SwitchFunctionBindData>(other_p).map_index;
   }
 
   std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<SwitchFunctionBindData>(return_type, map_index);
+    return std::make_unique<SwitchFunctionBindData>(map_index);
   }
 };
 
@@ -49,8 +39,7 @@ struct SwitchFunctionBindData : FunctionData {
 //! resolved, not of the argument types: a MAP-typed key argument makes the
 //! types ambiguous. Each variation binds its own index.
 template<idx_t MAP_INDEX>
-std::unique_ptr<FunctionData> SwitchBindReturnType(
-  BindScalarFunctionInput& input) {
+std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& arguments = input.GetArguments();
   constexpr idx_t map_index = MAP_INDEX;
@@ -61,8 +50,7 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(
   }
   if (cases->IsFoldable() &&
       ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {
-    return std::make_unique<SwitchFunctionBindData>(
-      input.GetBoundFunction().GetReturnType(), DConstants::INVALID_INDEX);
+    return std::make_unique<SwitchFunctionBindData>(DConstants::INVALID_INDEX);
   }
   if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     throw BinderException("SWITCH expected a constant map for the cases");
@@ -71,9 +59,7 @@ std::unique_ptr<FunctionData> SwitchBindReturnType(
   if (func.Function().GetName() != "map" || !cases->IsFoldable()) {
     throw BinderException("SWITCH expected a constant map for the cases");
   }
-  auto map_value = ExpressionExecutor::EvaluateScalar(context, *cases);
-  auto values_type = MapType::ValueType(map_value.type());
-  return std::make_unique<SwitchFunctionBindData>(values_type, map_index);
+  return std::make_unique<SwitchFunctionBindData>(map_index);
 }
 
 void ExtractConstantExprFromList(
@@ -104,14 +90,13 @@ void ExtractConstantExprFromList(
 
 std::unique_ptr<Expression> SwitchBindExpression(
   FunctionBindExpressionInput& input) {
-  auto function_data = downCast<SwitchFunctionBindData>(*input.bind_data);
-  auto result =
-    std::make_unique<BoundCaseExpression>(function_data.return_type);
-  idx_t map_index = function_data.map_index;
+  const auto map_index =
+    downCast<SwitchFunctionBindData>(*input.bind_data).map_index;
+  const auto& return_type = input.bound_function.GetReturnType();
   if (map_index == DConstants::INVALID_INDEX) {
-    return std::make_unique<BoundConstantExpression>(
-      Value(function_data.return_type));
+    return std::make_unique<BoundConstantExpression>(Value(return_type));
   }
+  auto result = std::make_unique<BoundCaseExpression>(return_type);
   std::unique_ptr<Expression> base_expr = nullptr;
   std::unique_ptr<Expression> default_expr = nullptr;
 
@@ -163,27 +148,16 @@ std::unique_ptr<Expression> SwitchBindExpression(
       case_check.when_expr = BoundCastExpression::AddCastToType(
         input.context, std::move(keys_unpacked[i]), LogicalType::BOOLEAN);
     }
-    auto then_type = values_unpacked[i]->GetReturnType();
-    if (!LogicalType::TryGetMaxLogicalType(input.context,
-                                           function_data.return_type, then_type,
-                                           function_data.return_type)) {
-      // LCOV_EXCL_START
-      throw BinderException(
-        "Cannot mix values of type %s and %s in CASE expression - an explicit "
-        "cast is required",
-        function_data.return_type.ToString(), then_type.ToString());
-      // LCOV_EXCL_STOP
-    }
-    case_check.then_expr = std::move(values_unpacked[i]);
+    case_check.then_expr = BoundCastExpression::AddCastToType(
+      input.context, std::move(values_unpacked[i]), return_type);
     result->CaseChecksMutable().push_back(std::move(case_check));
   }
-  if (default_expr) {
-    result->ElseMutable() = std::move(default_expr);
-  } else {
-    result->ElseMutable() = BoundCastExpression::AddCastToType(
-      input.context, std::make_unique<BoundConstantExpression>(Value()),
-      function_data.return_type);
+  if (!default_expr) {
+    default_expr =
+      std::make_unique<BoundConstantExpression>(Value(return_type));
   }
+  result->ElseMutable() = BoundCastExpression::AddCastToType(
+    input.context, std::move(default_expr), return_type);
   return std::move(result);
 }
 
@@ -200,15 +174,14 @@ ScalarFunctionSet SwitchFun::GetFunctions() {
                         bind_scalar_function_t>>
     function_variations = {
       {{{"key", key_type}, {"map", LogicalType::MAP(key_type, val_type)}},
-       SwitchBindReturnType<1>},
+       SwitchBind<1>},
       {{{"key", key_type},
         {"map", LogicalType::MAP(key_type, val_type)},
         {"value", val_type}},
-       SwitchBindReturnType<1>},
+       SwitchBind<1>},
       {{{"map", LogicalType::MAP(key_type, val_type)}, {"value", val_type}},
-       SwitchBindReturnType<0>},
-      {{{"map", LogicalType::MAP(key_type, val_type)}},
-       SwitchBindReturnType<0>}};
+       SwitchBind<0>},
+      {{{"map", LogicalType::MAP(key_type, val_type)}}, SwitchBind<0>}};
 
   for (const auto& variation : function_variations) {
     auto switch_expression = ScalarFunction(

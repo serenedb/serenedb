@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/remove_duplicate_groups.hpp"
 
 #include "iresearch/optimizer/column_binding_replacer.hpp"
@@ -89,9 +90,8 @@ void CollectGroupRemovals(const LogicalAggregate& aggr,
     if (base_it == first_occurrence.end()) {
       continue;
     }
-    if (!groups[base_it->second.GetIndex()]
-           ->GetReturnType()
-           .EqualValuesAreIdentical()) {
+    if (TypeVisitor::EqualValuesCanDiffer(
+          groups[base_it->second.GetIndex()]->GetReturnType())) {
       continue;
     }
     removals.push_back({group_idx, base_it->second, nullptr});

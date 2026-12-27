@@ -523,7 +523,6 @@ struct LogicalType {
 
   //! True, if this type supports in-place updates.
   bool SupportsRegularUpdate() const;
-  bool EqualValuesAreIdentical() const;
 
  private:
   //! Takes over a reference to "type_info"

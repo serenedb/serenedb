@@ -172,9 +172,8 @@ struct FinalizeStringValueFunctor {
 struct FinalizeGenericValueFunctor {
   template<typename T>
   static void HistogramFinalize(T value, Vector& result, idx_t offset) {
-    CreateSortKeyHelpers::DecodeSortKey(
-      value, result, offset,
-      OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+    CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
+                                        OrderModifiers());
   }
 };
 

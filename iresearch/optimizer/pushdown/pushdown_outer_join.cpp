@@ -46,7 +46,7 @@ struct FlattenedCoalesce {
   }
 
   static FlattenedCoalesce Of(
-    const std::vector<std::reference_wrapper<Expression>>& expressions) {
+    std::span<const std::reference_wrapper<Expression>> expressions) {
     std::vector<std::reference_wrapper<Expression>> args{};
     for (auto expr : expressions) {
       EnumerateFlattenedCoalesceArgs(
@@ -118,7 +118,7 @@ static bool ExprIsFunctionOnlyOf(const Expression& expr,
 //! table, `P(r)` to the right table, and remove the original filter.
 static bool PushDownFiltersOnCoalescedEqualJoinKeys(
   std::vector<std::unique_ptr<Filter>>& filters,
-  std::vector<JoinCondition>& join_conditions,
+  std::span<JoinCondition> join_conditions,
   const std::function<void(std::unique_ptr<Expression> filter)>& pushdown_left,
   const std::function<void(std::unique_ptr<Expression> filter)>&
     pushdown_right) {

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_plan_sql_export_context.hpp"
@@ -81,14 +83,14 @@ struct LogicalPlanSQLExportHelpers {
     LogicalOperator& op, const LogicalPlanVerificationPath& path);
 
   static BoundExpressionSQLExportContext CreateBindingContext(
-    const std::vector<
-      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children,
-    const std::vector<optional_ptr<const SelectNode>>& plain_scopes = {});
+    std::span<const std::reference_wrapper<const LogicalPlanSQLExportedChild>>
+      children,
+    std::span<const optional_ptr<const SelectNode>> plain_scopes = {});
 
   static void PropagateSemanticTypes(
-    std::vector<LogicalPlanSQLExportField>& fields,
-    const std::vector<
-      std::reference_wrapper<const LogicalPlanSQLExportedChild>>& children);
+    std::span<LogicalPlanSQLExportField> fields,
+    std::span<const std::reference_wrapper<const LogicalPlanSQLExportedChild>>
+      children);
 
   static std::unique_ptr<TableRef> CreateSubquery(
     LogicalPlanSQLExportedChild child);
@@ -131,7 +133,7 @@ struct LogicalPlanSQLExportHelpers {
 
   static bool IsIdentityProjection(
     const LogicalProjection& projection,
-    const std::vector<LogicalPlanSQLExportField>& fields);
+    std::span<const LogicalPlanSQLExportField> fields);
 };
 
 }  // namespace duckdb

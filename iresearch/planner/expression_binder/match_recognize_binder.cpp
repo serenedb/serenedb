@@ -103,7 +103,7 @@ static std::unique_ptr<ParsedExpression> PackValue(
 //! none of them matched. A plain pattern variable stands for itself; a SUBSET
 //! name stands for all of its members.
 static std::unique_ptr<ParsedExpression> ClassifierMatches(
-  const std::string& state, const std::vector<std::string>& symbols) {
+  const std::string& state, std::span<const std::string> symbols) {
   D_ASSERT(!symbols.empty());
   std::vector<std::unique_ptr<ParsedExpression>> in_children;
   in_children.push_back(CreateStructExtract(state, "classifier"));
@@ -115,7 +115,7 @@ static std::unique_ptr<ParsedExpression> ClassifierMatches(
 }
 
 static std::unique_ptr<ParsedExpression> ClassifiedValue(
-  const std::string& state, const std::vector<std::string>& symbols,
+  const std::string& state, std::span<const std::string> symbols,
   std::unique_ptr<ParsedExpression> value) {
   auto matches_symbol = ClassifierMatches(state, symbols);
   auto result = std::make_unique<CaseExpression>();

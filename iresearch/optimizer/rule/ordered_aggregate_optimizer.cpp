@@ -24,7 +24,7 @@ namespace duckdb {
 
 std::unique_ptr<Expression> OrderedAggregateOptimizer::Apply(
   ClientContext& context, BoundAggregateExpression& aggr,
-  std::vector<std::unique_ptr<Expression>>& groups,
+  std::span<const std::unique_ptr<Expression>> groups,
   optional_ptr<std::vector<GroupingSet>> grouping_sets, bool& changes_made) {
   if (!aggr.GetOrderBys()) {
     // no ORDER BYs defined

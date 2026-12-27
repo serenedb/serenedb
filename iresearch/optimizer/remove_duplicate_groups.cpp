@@ -147,7 +147,7 @@ void CollectGroupRemovals(const LogicalAggregate& aggr,
 // removals[*].derived_expr (caller rebinds them above the aggregate);
 // same-binding duplicates move into stored_expressions.
 void ApplyGroupRemovals(
-  LogicalAggregate& aggr, std::vector<GroupRemoval>& removals,
+  LogicalAggregate& aggr, std::span<GroupRemoval> removals,
   std::vector<std::unique_ptr<Expression>>& stored_expressions,
   column_binding_map_t<ColumnBinding>& group_binding_map) {
   auto& groups = aggr.groups;
@@ -204,7 +204,7 @@ void ApplyGroupRemovals(
 std::unique_ptr<LogicalProjection> BuildDerivedProjection(
   LogicalAggregate& aggr, idx_t num_original_groups,
   idx_t num_aggregate_outputs, TableIndex original_group_index,
-  TableIndex original_aggregate_index, std::vector<GroupRemoval>& removals,
+  TableIndex original_aggregate_index, std::span<GroupRemoval> removals,
   const column_binding_map_t<ColumnBinding>& group_binding_map,
   Optimizer& optimizer, column_binding_map_t<ColumnBinding>& derived_remap) {
   const auto new_proj_idx = optimizer.binder.GenerateTableIndex();

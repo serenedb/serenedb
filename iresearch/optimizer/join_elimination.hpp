@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -119,7 +120,7 @@ class JoinElimination : public LogicalOperatorVisitor {
   bool CanEliminateJoin(LogicalComparisonJoin& join, idx_t inner_idx);
   // void ExtractDistinctReferences(vector<Expression> &expressions, idx_t
   // target_table_index);
-  bool ContainDistinctGroup(std::vector<ColumnBinding>& exprs);
+  bool ContainDistinctGroup(std::span<ColumnBinding> exprs);
 
   PipelineInfo pipe_info;
   irs::containers::NodeHashMap<TableIndex, idx_t> own_referenced_tables;

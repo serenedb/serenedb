@@ -18,7 +18,7 @@ namespace duckdb {
 
 static std::optional<RelationStats> ProjectChildStats(
   LogicalOperator& op,
-  const std::vector<std::reference_wrapper<const RelationStats>>& children,
+  std::span<const std::reference_wrapper<const RelationStats>> children,
   idx_t cardinality) {
   RelationStats result;
   result.cardinality = cardinality;
@@ -111,7 +111,7 @@ static std::optional<RelationStats> ExtractUnnestStats(
 
 static std::optional<RelationStats> ExtractComparisonJoinStats(
   LogicalComparisonJoin& join,
-  const std::vector<std::reference_wrapper<const RelationStats>>& child_stats) {
+  std::span<const std::reference_wrapper<const RelationStats>> child_stats) {
   if (child_stats.size() != 2) {
     return {};
   }
@@ -147,7 +147,7 @@ static std::optional<RelationStats> ExtractComparisonJoinStats(
 
 static std::optional<RelationStats> ExtractCrossProductStats(
   LogicalOperator& op,
-  const std::vector<std::reference_wrapper<const RelationStats>>& child_stats) {
+  std::span<const std::reference_wrapper<const RelationStats>> child_stats) {
   if (child_stats.size() != 2) {
     return {};
   }
@@ -178,7 +178,7 @@ RelationStats RelationStatisticsHelper::ExtractExplainStats(
 
 std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
   LogicalOperator& op, ClientContext& context,
-  const std::vector<std::reference_wrapper<const RelationStats>>& child_stats) {
+  std::span<const std::reference_wrapper<const RelationStats>> child_stats) {
   if (child_stats.size() != op.children.size()) {
     return {};
   }

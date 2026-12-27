@@ -98,7 +98,7 @@ struct CMHelper {
 
   static void RemapBindingMap(
     CompressedMaterializationInfo& info,
-    const std::vector<ReplacementBinding>& replacement_bindings);
+    std::span<const ReplacementBinding> replacement_bindings);
 
   static optional_ptr<std::unique_ptr<Expression>> RestoredValue(
     const BoundFunctionExpression& compress, Expression& restore);
@@ -196,7 +196,7 @@ std::unique_ptr<BaseStatistics> CMHelper::PropagateDefaultCastStatistics(
 
 void CMHelper::RemapBindingMap(
   CompressedMaterializationInfo& info,
-  const std::vector<ReplacementBinding>& replacement_bindings) {
+  std::span<const ReplacementBinding> replacement_bindings) {
   auto& binding_map = info.binding_map;
   for (const auto& replacement_binding : replacement_bindings) {
     auto it = binding_map.find(replacement_binding.old_binding);
@@ -676,7 +676,7 @@ void CompressedMaterialization::CreateCompressProjection(
 }
 
 static idx_t CountReferences(
-  const std::vector<std::unique_ptr<Expression>>& expressions,
+  std::span<const std::unique_ptr<Expression>> expressions,
   const ColumnBinding& binding) {
   idx_t count = 0;
   for (auto& expression : expressions) {

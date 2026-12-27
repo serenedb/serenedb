@@ -333,12 +333,12 @@ class ConjunctionAndFilterExecutor final : public ExpressionFilterExecutor {
   static constexpr idx_t MASKED_SHARE = 4;
 
   static bool AllChildrenFilterValues(
-    const std::vector<std::unique_ptr<ExpressionFilterExecutor>>& children) {
+    std::span<const std::unique_ptr<ExpressionFilterExecutor>> children) {
     return absl::c_all_of(
       children, [](const auto& child) { return child->FiltersValues(); });
   }
   static bool AllChildrenFilterMasks(
-    const std::vector<std::unique_ptr<ExpressionFilterExecutor>>& children) {
+    std::span<const std::unique_ptr<ExpressionFilterExecutor>> children) {
     return absl::c_all_of(
       children, [](const auto& child) { return child->FiltersMasks(); });
   }

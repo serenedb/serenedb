@@ -294,7 +294,7 @@ static void PartitionedExecutionAddStatsNodes(
 static std::vector<std::vector<PartitionedExecutionStatsNode>>
 PartitionedExecutionCollectStatsNodes(
   LogicalOperator& op, std::vector<PartitionedExecutionColumn>& columns,
-  const std::vector<PartitionStatistics>& partition_stats) {
+  std::span<const PartitionStatistics> partition_stats) {
   // We impose a maximum number of columns otherwise we could be fetching a
   // massive amount of stats from storage
   std::vector<std::vector<PartitionedExecutionStatsNode>> column_stats_nodes;
@@ -334,7 +334,7 @@ PartitionedExecutionCollectStatsNodes(
 }
 
 static void PartitionedExecutionGrowPartition(
-  const std::vector<PartitionedExecutionStatsNode>& stats_nodes, idx_t& i,
+  std::span<const PartitionedExecutionStatsNode> stats_nodes, idx_t& i,
   int64_t& current_overlap, idx_t& partition_count,
   double& partition_overlap_ratio,
   const std::function<bool()>& stopping_criterion,
@@ -368,7 +368,7 @@ struct PartitionedExecutionRange {
 static std::pair<idx_t, std::vector<PartitionedExecutionRange>>
 PartitionedExecutionComputeRanges(
   LogicalOperator& op, std::vector<PartitionedExecutionColumn>& columns,
-  const std::vector<PartitionStatistics>& partition_stats,
+  std::span<const PartitionStatistics> partition_stats,
   const idx_t num_threads) {
   // Tuned constants for finding reasonable partitions
   const auto min_row_groups_per_partition =
@@ -503,9 +503,9 @@ PartitionedExecutionComputeRanges(
 void PartitionedExecutionSplitPipeline(
   Optimizer& optimizer, std::unique_ptr<LogicalOperator>& root,
   std::unique_ptr<LogicalOperator>& op,
-  const std::vector<PartitionedExecutionColumn>& columns,
+  std::span<const PartitionedExecutionColumn> columns,
   const idx_t& range_col_idx,
-  const std::vector<PartitionedExecutionRange>& ranges) {
+  std::span<const PartitionedExecutionRange> ranges) {
   std::vector<std::unique_ptr<LogicalOperator>> children;
   for (const auto& range : ranges) {
     LogicalOperatorDeepCopy deep_copy(optimizer.binder);

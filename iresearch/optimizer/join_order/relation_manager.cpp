@@ -126,10 +126,8 @@ std::optional<RelationStats> RelationManager::AlignStatsWithRelationRoot(
   if (!child_stats) {
     return {};
   }
-  std::vector<std::reference_wrapper<const RelationStats>> children{
-    *child_stats};
   auto derived =
-    RelationStatisticsHelper::ExtractOperatorStats(op, context, children);
+    RelationStatisticsHelper::ExtractOperatorStats(op, context, {*child_stats});
   if (derived) {
     return derived;
   }
@@ -350,7 +348,7 @@ static void ModifyStatsIfLimit(optional_ptr<LogicalOperator> limit_op,
 }
 
 static std::optional<RelationStats> CombineNonReorderableStats(
-  LogicalOperator& op, const std::vector<RelationStats>& child_stats,
+  LogicalOperator& op, std::span<const RelationStats> child_stats,
   ClientContext& context) {
   if (child_stats.size() != op.children.size()) {
     return {};
@@ -443,14 +441,12 @@ bool RelationManager::AddRelationWithChildren(
   JoinOrderOptimizer& optimizer, LogicalOperator& op, LogicalOperator& input_op,
   optional_ptr<LogicalOperator> parent, RelationStats& child_stats,
   optional_ptr<LogicalOperator> limit_op,
-  std::vector<std::reference_wrapper<LogicalOperator>>& datasource_filters) {
+  std::span<const std::reference_wrapper<LogicalOperator>> datasource_filters) {
   D_ASSERT(!op.children.empty());
   auto child_optimizer = optimizer.CreateChildOptimizer();
   OptimizeChild(child_optimizer, op, 0, child_stats);
-  std::vector<std::reference_wrapper<const RelationStats>> children_stats{
-    child_stats};
   auto operator_stats =
-    RelationStatisticsHelper::ExtractOperatorStats(op, context, children_stats);
+    RelationStatisticsHelper::ExtractOperatorStats(op, context, {child_stats});
   if (!operator_stats) {
     stats_complete = false;
     return false;
@@ -1043,7 +1039,7 @@ bool RelationManager::ExtractBindings(
 
 JoinOrderExtraction RelationManager::ExtractEdges(
   LogicalOperator& op,
-  std::vector<std::reference_wrapper<LogicalOperator>>& filter_operators,
+  std::span<std::reference_wrapper<LogicalOperator>> filter_operators,
   JoinRelationSetManager& set_manager) {
   // now that we know we are going to perform join ordering we actually extract
   // the filters, eliminating duplicate filters in the process
@@ -1094,7 +1090,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
       return result;
     };
   auto get_semantic_sets =
-    [&](const std::vector<JoinCondition>& conditions,
+    [&](std::span<const JoinCondition> conditions,
         const column_binding_set_t& semantic_left_bindings,
         const column_binding_set_t& semantic_right_bindings) {
       column_binding_set_t left_bindings;

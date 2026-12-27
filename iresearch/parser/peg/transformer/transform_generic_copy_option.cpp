@@ -100,7 +100,7 @@ static std::unique_ptr<ParsedExpression> CreateRowFunction(
 }
 
 static std::unique_ptr<ParsedExpression> CreateOrderByRowFunction(
-  const std::vector<OrderByNode>& orders) {
+  std::span<const OrderByNode> orders) {
   std::vector<std::unique_ptr<ParsedExpression>> children;
   children.reserve(orders.size());
   for (auto& order : orders) {
@@ -110,7 +110,7 @@ static std::unique_ptr<ParsedExpression> CreateOrderByRowFunction(
 }
 
 static std::unique_ptr<ParsedExpression> CreateExpressionRowFunction(
-  std::vector<OrderByNode>& orders) {
+  std::span<OrderByNode> orders) {
   std::vector<std::unique_ptr<ParsedExpression>> children;
   children.reserve(orders.size());
   for (auto& order : orders) {

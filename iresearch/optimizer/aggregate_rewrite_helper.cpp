@@ -152,7 +152,7 @@ std::unique_ptr<LogicalOperator> AggregateRewriteHelper::CreateCTERef(
   Optimizer& optimizer, TableIndex cte_index,
   const std::vector<LogicalType>& input_types,
   const std::vector<Identifier>& input_names,
-  const std::vector<ColumnBinding>& input_bindings,
+  std::span<const ColumnBinding> input_bindings,
   column_binding_map_t<ColumnBinding>& replacement_map) {
   auto cte_ref_index = optimizer.binder.GenerateTableIndex();
   for (idx_t col_idx = 0; col_idx < input_bindings.size(); col_idx++) {

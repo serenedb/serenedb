@@ -234,7 +234,7 @@ void JoinPredicateModel::AddEqualityClass(JoinEqualityClass equality_class) {
 }
 
 bool JoinPredicateModel::ContainsClassIndex(
-  const std::vector<idx_t>& class_indices, idx_t equality_class_index) {
+  std::span<const idx_t> class_indices, idx_t equality_class_index) {
   return absl::c_linear_search(class_indices, equality_class_index);
 }
 

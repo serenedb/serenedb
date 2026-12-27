@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -40,12 +42,12 @@ class CTEJoinFilterCollector {
     const irs::containers::NodeHashMap<TableIndex, TableIndex>& targets);
   void VisitOperator(LogicalOperator& op);
   void PushFilter(LogicalOperator& op, const LogicalCTERef& source,
-                  const std::vector<ColumnBinding>& source_keys,
+                  std::span<const ColumnBinding> source_keys,
                   std::vector<ColumnBinding> target_keys,
                   const std::vector<ExpressionType>& comparisons);
   void AddFilter(const LogicalCTERef& source, const LogicalCTERef& target,
-                 const std::vector<ColumnBinding>& source_keys,
-                 const std::vector<ColumnBinding>& target_keys,
+                 std::span<const ColumnBinding> source_keys,
+                 std::span<const ColumnBinding> target_keys,
                  const std::vector<ExpressionType>& comparisons);
 
  private:

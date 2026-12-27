@@ -712,8 +712,8 @@ class PlanSignature {
 
  private:
   static hash_t CombineChildHashes(
-    hash_t hash, const std::vector<std::reference_wrapper<PlanSignature>>&
-                   child_signatures) {
+    hash_t hash,
+    std::span<const std::reference_wrapper<PlanSignature>> child_signatures) {
     for (auto& child : child_signatures) {
       hash += duckdb::Hash<hash_t>(child.get().HashSignature());
     }
@@ -1267,7 +1267,7 @@ class CommonSubplanFinder {
   }
 
   std::unique_ptr<LogicalOperator>& LowestCommonAncestor(
-    const arena_vector<StackNode>& stack,
+    std::span<const StackNode> stack,
     std::reference_wrapper<std::unique_ptr<LogicalOperator>> op) {
     auto op_it = operator_infos.find(op);
     D_ASSERT(op_it != operator_infos.end());
@@ -1303,7 +1303,7 @@ class CommonSubplanFinder {
   }
 
   arena_vector<ColumnBinding> GetCanonicalBindings(
-    const std::vector<ColumnBinding>& bindings,
+    std::span<const ColumnBinding> bindings,
     optional_ptr<const occurrence_map_t> occurrences) {
     arena_vector<ColumnBinding> canonical_bindings(state.allocator);
     canonical_bindings.reserve(bindings.size());
@@ -1332,8 +1332,7 @@ class CommonSubplanFinder {
     return table_indices;
   }
 
-  bool RepeatsCanonicalTableIndex(
-    const arena_vector<TableIndex>& table_indices) {
+  bool RepeatsCanonicalTableIndex(std::span<const TableIndex> table_indices) {
     arena_vector<TableIndex> sources(state.allocator);
     sources.reserve(table_indices.size());
     for (auto& table_index : table_indices) {

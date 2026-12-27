@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_order/join_relation_set.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
@@ -50,7 +52,7 @@ class CardinalityEstimator {
   T EstimateCardinalityWithSet(JoinRelationSet& new_set);
 
   //! used for debugging.
-  void AddRelationNamesToRelationStats(std::vector<RelationStats>& stats);
+  void AddRelationNamesToRelationStats(std::span<const RelationStats> stats);
 
  private:
   double GetNumerator(JoinRelationSet& set);
@@ -68,7 +70,7 @@ class CardinalityEstimator {
                                  JoinRelationSet& edge_right_set,
                                  bool can_increment_existing_join,
                                  DenominatorState& state);
-  void MergeDenominatorSubgraphs(const std::vector<idx_t>& subgraph_connections,
+  void MergeDenominatorSubgraphs(std::span<const idx_t> subgraph_connections,
                                  FilterInfoWithTotalDomains& edge,
                                  DenominatorState& state);
   void MergeDisconnectedDenominatorSubgraphs(DenominatorState& state);

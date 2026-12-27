@@ -47,9 +47,9 @@ class SQLFormatter {
   static bool ShouldUppercase(std::string_view kw);
 
   // Token lookahead helpers
-  static std::string PeekKeyword(const std::vector<MatcherToken>& tokens,
-                                 idx_t i, idx_t offset);
-  static idx_t DetectCompoundClause(const std::vector<MatcherToken>& tokens,
+  static std::string PeekKeyword(std::span<const MatcherToken> tokens, idx_t i,
+                                 idx_t offset);
+  static idx_t DetectCompoundClause(std::span<const MatcherToken> tokens,
                                     idx_t i, std::string& compound_text,
                                     std::string& original_text);
 
@@ -58,13 +58,13 @@ class SQLFormatter {
   static std::string_view TrimLeft(
     std::string_view line ABSL_ATTRIBUTE_LIFETIME_BOUND);
   static std::vector<std::string> SplitLines(const std::string& formatted);
-  static std::string JoinLines(const std::vector<std::string>& lines);
+  static std::string JoinLines(std::span<const std::string> lines);
 
   // Phase 1: token-stream -> multiline string
   std::string ApplyCase(const std::string& upper_kw, std::string_view orig_kw,
                         bool is_structural = false) const;
   std::string FormatMultiline(const std::string& sql,
-                              const std::vector<MatcherToken>& tokens) const;
+                              std::span<const MatcherToken> tokens) const;
 
   // Phase 2: inline short struct literals
   std::string InlineStructLiterals(const std::string& formatted) const;
@@ -231,7 +231,7 @@ bool SQLFormatter::ShouldUppercase(std::string_view kw) {
 // Token lookahead helpers
 // ─────────────────────────────────────────────────────────────────────────────
 
-std::string SQLFormatter::PeekKeyword(const std::vector<MatcherToken>& tokens,
+std::string SQLFormatter::PeekKeyword(std::span<const MatcherToken> tokens,
                                       idx_t i, idx_t offset) {
   idx_t j = i + offset;
   if (j < tokens.size() && tokens[j].type == TokenType::KEYWORD) {
@@ -246,9 +246,9 @@ std::string SQLFormatter::PeekKeyword(const std::vector<MatcherToken>& tokens,
 //! keyword. Fills compound_text with the uppercased keyword string (e.g. "GROUP
 //! BY"). Fills original_text with the original token text joined by spaces
 //! (e.g. "group by").
-idx_t SQLFormatter::DetectCompoundClause(
-  const std::vector<MatcherToken>& tokens, idx_t i, std::string& compound_text,
-  std::string& original_text) {
+idx_t SQLFormatter::DetectCompoundClause(std::span<const MatcherToken> tokens,
+                                         idx_t i, std::string& compound_text,
+                                         std::string& original_text) {
   // clang-format off
 	//! Fixed multi-word clause keyword patterns.
 	static const std::vector<std::vector<const char *>> kFixedCompounds = {
@@ -377,7 +377,7 @@ std::vector<std::string> SQLFormatter::SplitLines(
   return lines;
 }
 
-std::string SQLFormatter::JoinLines(const std::vector<std::string>& lines) {
+std::string SQLFormatter::JoinLines(std::span<const std::string> lines) {
   return absl::StrJoin(lines, "\n");
 }
 
@@ -409,7 +409,7 @@ std::string SQLFormatter::ApplyCase(const std::string& upper_kw,
 }
 
 std::string SQLFormatter::FormatMultiline(
-  const std::string& sql, const std::vector<MatcherToken>& tokens) const {
+  const std::string& sql, std::span<const MatcherToken> tokens) const {
   std::string result;
   result.reserve(tokens.size() * 8);
 

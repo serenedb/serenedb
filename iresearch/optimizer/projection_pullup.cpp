@@ -148,7 +148,7 @@ void ProjectionPullup::InsertProjectionBelowOp(
 
 void ProjectionPullup::PullUpColrefProjection(
   std::unique_ptr<LogicalOperator>& op, LogicalProjection& proj,
-  std::vector<ColumnBinding>& proj_bindings) {
+  std::span<ColumnBinding> proj_bindings) {
   // LOGICAL_DISTINCT sets `everything_referenced = true` in RemoveUnusedColumns
   // for its subtree. The projection above it acts as a binding barrier;
   // removing it lets upstream references point past DISTINCT and breaks column
@@ -189,7 +189,7 @@ void ProjectionPullup::PullUpColrefProjection(
 }
 void ProjectionPullup::PullUpNonColrefProjection(
   std::unique_ptr<LogicalOperator>& op, LogicalProjection& proj,
-  std::vector<ColumnBinding>& proj_bindings, idx_t pull_up_to_here) {
+  std::span<ColumnBinding> proj_bindings, idx_t pull_up_to_here) {
   // Not all expressions are colrefs. We can pull up instead of removing
   for (idx_t i = 0; i < parents.size(); i++) {
     LogicalOperator& parent_op = parents[i].get();

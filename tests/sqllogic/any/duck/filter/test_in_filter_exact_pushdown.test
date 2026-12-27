@@ -82,6 +82,31 @@ CREATE OR REPLACE TABLE moods AS
 SELECT i AS id, CASE WHEN i % 5 = 4 THEN NULL ELSE ['sad', 'ok', 'happy'][1 + i % 3] END::mood AS m
 FROM range(3000) t(i)
 
+# an enum of more than 65536 values has codes of 4 bytes
+
+statement ok
+CREATE TYPE codes AS ENUM (SELECT 'code ' || lpad(i::VARCHAR, 5, '0') FROM range(70000) t(i))
+
+statement ok
+CREATE OR REPLACE TABLE coded AS
+SELECT i AS id, CASE WHEN i % 5 <> 0 THEN ('code ' || lpad((i % 70000)::VARCHAR, 5, '0'))::codes END AS c
+FROM range(140000) t(i)
+
+query
+SELECT id FROM coded WHERE c IN ('code 00007', 'code 65536', 'code 69999') ORDER BY id
+----
+7
+65536
+69999
+70007
+135536
+139999
+
+query
+SELECT count(*) FROM coded WHERE c IN ('code 00005', 'code 00010')
+----
+0
+
 # a collated column compares under its collation
 
 statement ok

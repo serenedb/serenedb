@@ -13,6 +13,7 @@
 
 #include <functional>
 #include <map>
+#include <span>
 
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/types/value.hpp"
@@ -70,8 +71,7 @@ class FilterCombiner {
 
   //! Returns whether or not a set of integral values is a dense range (i.e. 1,
   //! 2, 3, 4, 5) If this returns true - this sorts "in_list" as a side-effect
-  static bool IsDenseRange(std::vector<Value>& in_list);
-  static bool ContainsNull(std::vector<Value>& in_list);
+  static bool IsDenseRange(std::span<Value> in_list);
 
   void GenerateFilters(
     const std::function<void(std::unique_ptr<Expression> filter)>& callback);
@@ -80,13 +80,13 @@ class FilterCombiner {
     const Expression& filter,
     const std::function<void(std::unique_ptr<Expression> filter)>& callback);
   TableFilterSet GenerateTableScanFilters(
-    const std::vector<ColumnIndex>& column_ids,
+    std::span<const ColumnIndex> column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
 
   FilterPushdownResult TryPushdownGenericExpression(LogicalGet& get,
                                                     Expression& expr);
   FilterPushdownResult TryPushdownOrClause(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
 
  private:
@@ -117,32 +117,32 @@ class FilterCombiner {
   void AddWrittenConstant(Expression& node,
                           const ExpressionValueInformation& info);
   void GenerateConstantFilters(
-    Expression& node, const std::vector<ExpressionValueInformation>& constants,
+    Expression& node, std::span<const ExpressionValueInformation> constants,
     bool derived,
     const std::function<void(std::unique_ptr<Expression> filter)>& callback);
 
   FilterPushdownResult TryPushdownConstantFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
-    column_t column_id, std::vector<ExpressionValueInformation>& info_list);
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+    column_t column_id, std::span<ExpressionValueInformation> info_list);
   FilterPushdownResult TryPushdownExpression(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
   FilterPushdownResult TryPushdownPrefixFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
   FilterPushdownResult TryPushdownLikeFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
   FilterPushdownResult TryPushdownInFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
   FilterPushdownResult TryPushdownTemporalCastFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     Expression& expr);
   void TryPushdownRelaxedFilter(
-    TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+    TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
     std::vector<FilterPushdownResult>& pushdown_results, column_t expr_id,
-    std::vector<ExpressionValueInformation>& info_list);
+    std::span<ExpressionValueInformation> info_list);
 
  private:
   std::vector<std::unique_ptr<Expression>> remaining_filters;

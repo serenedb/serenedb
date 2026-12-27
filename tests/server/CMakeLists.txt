@@ -20,6 +20,7 @@ add_library(
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp
+    logical_plan_verifier_test.cpp
     metrics_test.cpp
     network_acceptor_test.cpp
     network_duck_pump_test.cpp

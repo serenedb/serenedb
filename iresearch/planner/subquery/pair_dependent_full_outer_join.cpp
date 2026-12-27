@@ -206,9 +206,9 @@ static PairDependentSideRef CreatePairDependentSideRef(
 }
 
 static void AddNotDistinctConditions(
-  std::vector<JoinCondition>& conditions, const std::vector<LogicalType>& types,
-  const std::vector<ColumnBinding>& left_bindings,
-  const std::vector<ColumnBinding>& right_bindings) {
+  std::vector<JoinCondition>& conditions, std::span<const LogicalType> types,
+  std::span<const ColumnBinding> left_bindings,
+  std::span<const ColumnBinding> right_bindings) {
   D_ASSERT(types.size() == left_bindings.size());
   D_ASSERT(types.size() == right_bindings.size());
   for (idx_t i = 0; i < types.size(); i++) {
@@ -289,13 +289,13 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
   RecursiveDependentJoinPlanner::Plan(binder, match_projection);
   match_projection->ResolveOperatorTypes();
   auto match_bindings = match_projection->GetColumnBindings();
-  auto left_domain_count =
-    NumericCast<std::vector<ColumnBinding>::difference_type>(
-      left_domain.bindings.size());
-  auto left_match_bindings = std::vector<ColumnBinding>(
-    match_bindings.begin(), match_bindings.begin() + left_domain_count);
-  auto right_match_bindings = std::vector<ColumnBinding>(
-    match_bindings.begin() + left_domain_count, match_bindings.end() - 1);
+  const auto left_domain_count = left_domain.bindings.size();
+  const auto left_match_bindings =
+    std::span(match_bindings).first(left_domain_count);
+  const auto right_match_bindings =
+    std::span(match_bindings)
+      .subspan(left_domain_count,
+               match_bindings.size() - left_domain_count - 1);
   auto marker_binding = match_bindings.back();
 
   // S LEFT JOIN match emits every matching S row for each R domain and emits an

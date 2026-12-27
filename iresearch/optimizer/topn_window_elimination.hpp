@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -70,7 +72,7 @@ class TopNWindowElimination : public BaseColumnPruner {
     const std::map<idx_t, idx_t>& group_idxs) const;
 
   std::vector<std::unique_ptr<Expression>> GenerateAggregatePayload(
-    const std::vector<ColumnBinding>& bindings, const LogicalWindow& window,
+    std::span<const ColumnBinding> bindings, const LogicalWindow& window,
     std::map<idx_t, idx_t>& group_idxs);
   bool TraverseProjectionBindings(
     const std::vector<ColumnBinding>& old_bindings,
@@ -87,15 +89,15 @@ class TopNWindowElimination : public BaseColumnPruner {
                                aggregate_column_ref) const;
   std::unique_ptr<LogicalOperator> UpdateTopmostBindings(
     TableIndex window_idx, std::unique_ptr<LogicalOperator> op,
-    const std::vector<LogicalType>& types,
+    std::span<const LogicalType> types,
     const std::map<idx_t, idx_t>& group_idxs,
-    const std::vector<ColumnBinding>& topmost_bindings,
-    std::vector<ColumnBinding>& new_bindings, ColumnBindingReplacer& replacer,
+    std::span<const ColumnBinding> topmost_bindings,
+    std::span<ColumnBinding> new_bindings, ColumnBindingReplacer& replacer,
     const TopNWindowEliminationParameters& params);
   TopNWindowEliminationParameters ExtractOptimizerParameters(
     const LogicalWindow& window, const LogicalFilter& filter,
-    const std::vector<ColumnBinding>& bindings,
-    std::vector<std::unique_ptr<Expression>>& aggregate_payload);
+    std::span<const ColumnBinding> bindings,
+    std::span<std::unique_ptr<Expression>> aggregate_payload);
 
   // Semi-join reduction methods
   std::unique_ptr<LogicalOperator> TryPrepareLateMaterialization(
@@ -107,7 +109,7 @@ class TopNWindowElimination : public BaseColumnPruner {
     std::unique_ptr<LogicalOperator> lhs, std::unique_ptr<LogicalOperator> rhs,
     idx_t aggregate_offset, const TopNWindowEliminationParameters& params);
   bool CanUseLateMaterialization(
-    const LogicalWindow& window, std::vector<std::unique_ptr<Expression>>& args,
+    const LogicalWindow& window, std::span<std::unique_ptr<Expression>> args,
     std::vector<ProjectionIndex>& projections,
     std::vector<std::reference_wrapper<LogicalOperator>>& stack,
     TopNWindowEliminationParameters& params);

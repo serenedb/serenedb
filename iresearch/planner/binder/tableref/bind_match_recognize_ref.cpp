@@ -575,7 +575,7 @@ static void HoistClauseReferences(MatchRecognizeConfig& config,
 static irs::containers::FlatHashMap<std::string, std::vector<std::string>>
 BuildMeasureSymbols(
   const irs::containers::FlatHashSet<std::string>& pattern_symbols,
-  const std::vector<MatchRecognizeSubset>& subsets) {
+  std::span<const MatchRecognizeSubset> subsets) {
   irs::containers::FlatHashMap<std::string, std::vector<std::string>>
     measure_symbols;
   for (auto& symbol : pattern_symbols) {
@@ -621,10 +621,9 @@ BuildMeasureSymbols(
 //! once per partition - which after every match would be quadratic.
 static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
   BoundSelectNode& define_node,
-  const std::vector<MatchRecognizeNavigation>& navigations,
-  std::vector<MatchRecognizeAggregate>& aggregates,
-  TableIndex match_number_index,
-  std::vector<std::unique_ptr<Expression>>& conditions,
+  std::span<const MatchRecognizeNavigation> navigations,
+  std::span<MatchRecognizeAggregate> aggregates, TableIndex match_number_index,
+  std::span<std::unique_ptr<Expression>> conditions,
   MatchRecognizeFunctionData& match_data) {
   std::vector<std::unique_ptr<Expression>> children;
   expression_map_t<idx_t> child_index;
@@ -926,8 +925,8 @@ struct MatchRecognizeMeasureNames {
 static std::unique_ptr<SelectNode> BuildOutputNode(
   const MatchRecognizeConfig& config, std::unique_ptr<SelectNode> select_node,
   const MatchRecognizeMeasureNames& measures,
-  const std::vector<Identifier>& partition_names,
-  const std::vector<Identifier>& leading_columns,
+  std::span<const Identifier> partition_names,
+  std::span<const Identifier> leading_columns,
   const HoistedInputRefs& input_refs, const std::string& state_column,
   bool has_exclusion) {
   auto measures_select = MakeSelectStatement(std::move(select_node));

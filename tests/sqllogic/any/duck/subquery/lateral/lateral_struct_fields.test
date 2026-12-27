@@ -1,0 +1,31 @@
+statement ok
+CREATE TABLE points AS SELECT i AS id, {'x': i, 'y': {'z': i * 10}} AS p FROM range(3) t(i);
+
+query
+SELECT id, v FROM points, LATERAL (SELECT points.p.x + 1 AS v) l ORDER BY id;
+----
+id	v
+0	1
+1	2
+2	3
+
+query
+SELECT id, v, w
+FROM points, LATERAL (SELECT points.p.x + 1 AS v) l, LATERAL (SELECT l.v + points.p.y.z AS w) m
+ORDER BY id;
+----
+id	v	w
+0	1	1
+1	2	12
+2	3	23
+
+query
+SELECT id, v FROM points, LATERAL unnest([points.p.x, points.p.y.z]) l(v) ORDER BY id, v;
+----
+id	v
+0	0
+0	0
+1	1
+1	10
+2	2
+2	20

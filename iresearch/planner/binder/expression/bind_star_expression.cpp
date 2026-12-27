@@ -728,7 +728,7 @@ void Binder::ExpandStarExpression(
 }
 
 void Binder::ExpandStarExpressions(
-  std::vector<std::unique_ptr<ParsedExpression>>& select_list,
+  std::span<std::unique_ptr<ParsedExpression>> select_list,
   std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
   optional_ptr<std::vector<ColumnSource>> sources) {
   for (auto& select_element : select_list) {

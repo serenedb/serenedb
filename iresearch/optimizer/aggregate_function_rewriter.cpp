@@ -64,7 +64,7 @@ class AggregateRewriteRule {
   virtual bool ShouldSkip(const LogicalAggregate& aggr) const = 0;
   virtual std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions) const = 0;
   virtual std::unique_ptr<Expression> CreateProjectionExpression(
     Optimizer& optimizer, const LogicalType& aggr_type,
@@ -97,7 +97,7 @@ class AvgRewriteRule final : public AggregateRewriteRule {
 
   std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
     const final {
     FunctionBinder function_binder(optimizer.context);
@@ -155,7 +155,7 @@ class SumRewriteRule final : public AggregateRewriteRule {
 
   std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>&,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
     const final {
     auto& sum = downCast<BoundAggregateExpression>(bindings[0].get());
@@ -232,7 +232,7 @@ class ListRewriteRule final : public AggregateRewriteRule {
 
   std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
+    std::span<const std::reference_wrapper<Expression>> bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
     const final;
 
@@ -260,7 +260,7 @@ class ListRewriteRule final : public AggregateRewriteRule {
 
 std::unique_ptr<Expression> ListRewriteRule::Rewrite(
   Optimizer& optimizer, std::unique_ptr<Expression>& expr,
-  std::vector<std::reference_wrapper<Expression>>& bindings,
+  std::span<const std::reference_wrapper<Expression>> bindings,
   std::vector<std::unique_ptr<Expression>>& additional_expressions) const {
   auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
 

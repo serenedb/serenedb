@@ -15,6 +15,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <span>
+
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -27,7 +29,7 @@ std::string ExpressionListRef::ValuesToString() const {
   D_ASSERT(!values.empty());
   const auto row_formatter =
     [](std::string* out,
-       const std::vector<std::unique_ptr<ParsedExpression>>& row) {
+       std::span<const std::unique_ptr<ParsedExpression>> row) {
       absl::StrAppend(out, "(", absl::StrJoin(row, ", ", ToStringFormatter()),
                       ")");
     };

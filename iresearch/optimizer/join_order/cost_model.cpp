@@ -28,8 +28,7 @@ CardinalityEstimator& CostModel::GetCardinalityEstimator() {
 
 static double GetLeftJoinInputCost(
   CardinalityEstimator& cardinality_estimator,
-  const std::vector<std::reference_wrapper<NeighborInfo>>&
-    possible_connections) {
+  std::span<const std::reference_wrapper<NeighborInfo>> possible_connections) {
   double cost = 0;
   reference_set_t<JoinRelationSet> seen_right_sides;
   for (auto& connection : possible_connections) {
@@ -55,8 +54,7 @@ static double GetLeftJoinInputCost(
 // large RHS inputs look almost free.
 double CostModel::ComputeCost(
   DPJoinNode& left, DPJoinNode& right, JoinRelationSet& combination,
-  const std::vector<std::reference_wrapper<NeighborInfo>>&
-    possible_connections) {
+  std::span<const std::reference_wrapper<NeighborInfo>> possible_connections) {
   auto join_card =
     cardinality_estimator.EstimateCardinalityWithSet<double>(combination);
   auto join_cost = join_card;

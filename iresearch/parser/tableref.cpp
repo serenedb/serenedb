@@ -24,7 +24,7 @@
 namespace duckdb {
 
 std::string TableRef::AliasToString(
-  const std::vector<Identifier>& column_name_alias) const {
+  std::span<const Identifier> column_name_alias) const {
   const bool has_columns = !column_name_alias.empty();
   D_ASSERT(!has_columns || !alias.empty());
   return absl::StrCat(
@@ -50,7 +50,7 @@ std::string TableRef::SampleToString() const {
 }
 
 std::string TableRef::BaseToString(
-  std::string result, const std::vector<Identifier>& column_name_alias) const {
+  std::string result, std::span<const Identifier> column_name_alias) const {
   absl::StrAppend(&result, AliasToString(column_name_alias), SampleToString());
   return result;
 }

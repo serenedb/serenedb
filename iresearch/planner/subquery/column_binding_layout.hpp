@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <span>
 #include <string>
 #include <vector>
 
@@ -50,7 +53,7 @@ struct ColumnBindingLayout {
   }
 
   std::vector<ProjectionIndex> CreateProjectionMap(
-    const std::vector<ColumnBinding>& projected_bindings) const {
+    std::span<const ColumnBinding> projected_bindings) const {
     std::vector<ProjectionIndex> result;
     result.reserve(projected_bindings.size());
     for (auto& binding : projected_bindings) {
@@ -59,11 +62,11 @@ struct ColumnBindingLayout {
     return result;
   }
 
-  bool HasSameLayout(const std::vector<ColumnBinding>& other) const {
-    return bindings == other;
+  bool HasSameLayout(std::span<const ColumnBinding> other) const {
+    return absl::c_equal(bindings, other);
   }
 
-  bool HasSameBindings(const std::vector<ColumnBinding>& other) const {
+  bool HasSameBindings(std::span<const ColumnBinding> other) const {
     if (bindings.size() != other.size()) {
       return false;
     }
@@ -78,7 +81,7 @@ struct ColumnBindingLayout {
   }
 
   std::vector<ColumnBinding> ProjectBindings(
-    const std::vector<ProjectionIndex>& projection_map) const {
+    std::span<const ProjectionIndex> projection_map) const {
     if (projection_map.empty()) {
       return bindings;
     }

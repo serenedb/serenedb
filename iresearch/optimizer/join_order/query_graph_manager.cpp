@@ -633,7 +633,7 @@ static JoinType GetJoinType(JoinOrderOperatorType type) {
 
 static void OrientInnerConditions(RelationManager& relation_manager,
                                   JoinRelationSetManager& set_manager,
-                                  std::vector<JoinCondition>& conditions,
+                                  std::span<JoinCondition> conditions,
                                   const JoinRelationSet& left,
                                   const JoinRelationSet& right) {
   for (auto& condition : conditions) {
@@ -657,7 +657,7 @@ static void OrientInnerConditions(RelationManager& relation_manager,
 }
 
 GenerateJoinRelation QueryGraphManager::GenerateJoins(
-  std::vector<std::unique_ptr<LogicalOperator>>& extracted_relations,
+  std::span<std::unique_ptr<LogicalOperator>> extracted_relations,
   JoinRelationSet& set) {
   optional_ptr<JoinRelationSet> left_node;
   optional_ptr<JoinRelationSet> right_node;

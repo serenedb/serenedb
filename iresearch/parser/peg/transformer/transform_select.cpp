@@ -857,7 +857,8 @@ static void CheckGroupingSetCubes(idx_t current_count, idx_t cube_count) {
   }
 }
 
-static GroupingSet VectorToGroupingSet(std::vector<ProjectionIndex>& indexes) {
+static GroupingSet VectorToGroupingSet(
+  std::span<const ProjectionIndex> indexes) {
   GroupingSet result;
   for (idx_t i = 0; i < indexes.size(); i++) {
     result.insert(indexes[i]);
@@ -891,7 +892,7 @@ void PEGTransformerFactory::AddGroupByExpression(
 }
 
 static void AddCubeSets(const GroupingSet& current_set,
-                        std::vector<GroupingSet>& cube_sets,
+                        std::span<GroupingSet> cube_sets,
                         std::vector<GroupingSet>& result_sets,
                         idx_t start_idx = 0) {
   CheckGroupingSetMax(result_sets.size());

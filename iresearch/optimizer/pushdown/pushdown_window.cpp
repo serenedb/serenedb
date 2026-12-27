@@ -26,7 +26,7 @@ namespace {
 
 bool CanPushdownFilter(
   std::vector<column_binding_set_t> window_exprs_partition_bindings,
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   auto filter_on_all_partitions = true;
   for (auto& partition_binding_set : window_exprs_partition_bindings) {
     auto filter_on_binding_set = true;

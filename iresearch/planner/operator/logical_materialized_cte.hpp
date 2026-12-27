@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_cte.hpp"
 
@@ -25,7 +27,7 @@ struct CTEFilterDependency {
     : row_scan(row_scan), domain_scan(domain_scan) {}
 
   bool MatchesConsumers(
-    const std::vector<std::reference_wrapper<LogicalCTERef>>& references) const;
+    std::span<const std::reference_wrapper<LogicalCTERef>> references) const;
 
   TableIndex row_scan;
   TableIndex domain_scan;

@@ -49,7 +49,7 @@ static bool CanPassCTEJoinFilter(LogicalOperator& op) {
 }
 
 static bool ContainsCTEJoinKeys(LogicalOperator& op,
-                                const std::vector<ColumnBinding>& keys) {
+                                std::span<const ColumnBinding> keys) {
   auto bindings = op.GetColumnBindings();
   for (auto& key : keys) {
     if (!absl::c_linear_search(bindings, key)) {
@@ -60,7 +60,7 @@ static bool ContainsCTEJoinKeys(LogicalOperator& op,
 }
 
 static bool MapCTEJoinProjection(LogicalProjection& projection,
-                                 std::vector<ColumnBinding>& keys) {
+                                 std::span<ColumnBinding> keys) {
   for (auto& key : keys) {
     if (key.table_index != projection.table_index) {
       return false;
@@ -75,7 +75,7 @@ static bool MapCTEJoinProjection(LogicalProjection& projection,
 }
 
 static optional_ptr<LogicalCTERef> FindCTEJoinSource(
-  LogicalOperator& op, std::vector<ColumnBinding>& keys) {
+  LogicalOperator& op, std::span<ColumnBinding> keys) {
   if (!ContainsCTEJoinKeys(op, keys)) {
     return nullptr;
   }
@@ -141,7 +141,7 @@ void CTEJoinFilterCollector::VisitOperator(LogicalOperator& op) {
 
 void CTEJoinFilterCollector::PushFilter(
   LogicalOperator& op, const LogicalCTERef& source,
-  const std::vector<ColumnBinding>& source_keys,
+  std::span<const ColumnBinding> source_keys,
   std::vector<ColumnBinding> target_keys,
   const std::vector<ExpressionType>& comparisons) {
   if (!ContainsCTEJoinKeys(op, target_keys) || !CanPassCTEJoinFilter(op)) {
@@ -232,8 +232,8 @@ void CTEJoinFilterCollector::PushFilter(
 
 void CTEJoinFilterCollector::AddFilter(
   const LogicalCTERef& source, const LogicalCTERef& target,
-  const std::vector<ColumnBinding>& source_keys,
-  const std::vector<ColumnBinding>& target_keys,
+  std::span<const ColumnBinding> source_keys,
+  std::span<const ColumnBinding> target_keys,
   const std::vector<ExpressionType>& comparisons) {
   D_ASSERT(!comparisons.empty() && source_keys.size() == comparisons.size() &&
            target_keys.size() == comparisons.size());

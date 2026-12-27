@@ -63,7 +63,7 @@ static void CollectReferencedProjections(
 static void ReplaceFilterBindings(
   LogicalProjection& proj, std::unique_ptr<Expression>& expr,
   TableIndex lower_table_index,
-  const std::vector<ProjectionIndex>& lower_projection_indexes) {
+  std::span<const ProjectionIndex> lower_projection_indexes) {
   ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
     expr, [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
       D_ASSERT(colref.Depth() == 0);

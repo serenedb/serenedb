@@ -213,7 +213,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   std::unique_ptr<LogicalOperator>& right_child,
   const irs::containers::NodeHashSet<TableIndex>& left_bindings,
   const irs::containers::NodeHashSet<TableIndex>& right_bindings,
-  std::vector<std::unique_ptr<Expression>>& expressions,
+  std::span<std::unique_ptr<Expression>> expressions,
   std::vector<JoinCondition>& conditions) {
   for (auto& expr : expressions) {
     auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
@@ -251,7 +251,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
   ClientContext& context, JoinType type, JoinRefType ref_type,
   std::unique_ptr<LogicalOperator>& left_child,
   std::unique_ptr<LogicalOperator>& right_child,
-  std::vector<std::unique_ptr<Expression>>& expressions,
+  std::span<std::unique_ptr<Expression>> expressions,
   std::vector<JoinCondition>& conditions) {
   irs::containers::NodeHashSet<TableIndex> left_bindings, right_bindings;
   LogicalJoin::GetTableReferences(*left_child, left_bindings);

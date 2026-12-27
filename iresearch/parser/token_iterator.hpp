@@ -13,7 +13,6 @@
 
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parser/peg/grammar_literal_table.hpp"
@@ -23,7 +22,7 @@ namespace duckdb {
 
 class TokenIterator {
  public:
-  TokenIterator(std::vector<MatcherToken>& tokens,
+  TokenIterator(std::span<MatcherToken> tokens,
                 const GrammarLiteralTable& literals);
   TokenIterator(const TokenIterator& other) = default;
   TokenIterator& operator=(const TokenIterator&) = delete;

@@ -36,7 +36,7 @@ struct ExpressionCosts {
 };
 
 std::vector<ExpressionCosts> ReorderAlways(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   for (auto& expr : expressions) {
@@ -48,7 +48,7 @@ std::vector<ExpressionCosts> ReorderAlways(
 }
 
 std::vector<ExpressionCosts> ReorderSafe(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   idx_t block = 0;
@@ -69,7 +69,7 @@ std::vector<ExpressionCosts> ReorderSafe(
 }
 
 std::vector<ExpressionCosts> ReorderFast(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   std::vector<idx_t> costs(expressions.size());
   std::vector<idx_t> non_failing;
   std::vector<std::pair<idx_t, idx_t>> failing;
@@ -138,7 +138,7 @@ std::unique_ptr<Expression> ExpressionHeuristics::VisitReplace(
 }
 
 void ExpressionHeuristics::ReorderExpressions(
-  std::vector<std::unique_ptr<Expression>>& expressions) {
+  std::span<std::unique_ptr<Expression>> expressions) {
   for (auto& expr : expressions) {
     if (ExpressionBarrier::Contains(*expr)) {
       return;

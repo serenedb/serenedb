@@ -75,3 +75,15 @@ JOIN rs_pivot_lookup USING (id);
 ----
 1	10	20	x
 2	30	NULL	y
+
+# The size of a cross product under an outer join decides whether its rows are counted before the join
+query
+SELECT l.k, count(pairs.v)
+FROM (SELECT DISTINCT k FROM rs_input) l
+LEFT JOIN (SELECT i.k, i.v FROM rs_input i, rs_key_lookup WHERE i.k <> 2) pairs ON l.k = pairs.k
+GROUP BY l.k
+ORDER BY l.k;
+----
+1	6
+2	0
+3	4

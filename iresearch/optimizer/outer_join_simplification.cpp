@@ -64,7 +64,7 @@ void OuterJoinSimplification::AddRequiredColumns(
 }
 
 void OuterJoinSimplification::AddRequiredColumns(
-  const std::vector<JoinCondition>& conditions) {
+  std::span<const JoinCondition> conditions) {
   for (const auto& condition : conditions) {
     AddRequiredColumns(condition);
   }
@@ -193,7 +193,7 @@ std::vector<ColumnBinding> OuterJoinSimplification::GetRightBindings(
 }
 
 bool OuterJoinSimplification::HasNullRequiredColumns(
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   for (const auto& binding : bindings) {
     if (null_required_columns.find(binding) != null_required_columns.end()) {
       return true;
@@ -203,7 +203,7 @@ bool OuterJoinSimplification::HasNullRequiredColumns(
 }
 
 bool OuterJoinSimplification::HasRequiredColumns(
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   for (const auto& binding : bindings) {
     if (required_columns.find(binding) != required_columns.end()) {
       return true;
@@ -219,7 +219,7 @@ void OuterJoinSimplification::EraseNullRequiredColumns(LogicalOperator& child) {
 }
 
 void OuterJoinSimplification::MarkEliminatedNullColumns(
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const ColumnBinding> bindings) {
   for (const auto& binding : bindings) {
     eliminated_null_columns.insert(binding);
   }

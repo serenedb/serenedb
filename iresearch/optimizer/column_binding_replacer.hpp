@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -78,8 +79,8 @@ class ColumnBindingReplacer : public LogicalOperatorVisitor {
   virtual void VisitOperatorBindings(LogicalOperator& op);
   void VisitExpression(std::unique_ptr<Expression>* expression) override;
   //! Add binding replacements by position
-  void AddReplacements(const std::vector<ColumnBinding>& old_bindings,
-                       const std::vector<ColumnBinding>& new_bindings);
+  void AddReplacements(std::span<const ColumnBinding> old_bindings,
+                       std::span<const ColumnBinding> new_bindings);
 
  protected:
   std::unique_ptr<Expression> VisitReplace(
@@ -154,15 +155,15 @@ class ColumnBindingRewrite {
     LogicalOperator& op, const BindingReplacementGraph& replacements);
   //! Verify that every previous public output binding is still reachable at the
   //! rewritten output boundary.
-  static void ValidateOutput(const std::vector<ColumnBinding>& old_output,
-                             const std::vector<ColumnBinding>& new_output,
+  static void ValidateOutput(std::span<const ColumnBinding> old_output,
+                             std::span<const ColumnBinding> new_output,
                              const BindingReplacementGraph& replacements);
 
  private:
   static void RemapProjectionMapStrict(
     std::vector<ProjectionIndex>& projection_map,
-    const std::vector<ColumnBinding>& original_child_bindings,
-    const std::vector<ColumnBinding>& child_bindings_before,
+    std::span<const ColumnBinding> original_child_bindings,
+    std::span<const ColumnBinding> child_bindings_before,
     const std::vector<ColumnBinding>& child_bindings_after);
 };
 

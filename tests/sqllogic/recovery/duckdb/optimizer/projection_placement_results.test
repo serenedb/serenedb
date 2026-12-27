@@ -110,6 +110,9 @@ INSERT INTO placement_ie_right VALUES
 	('2026-01-03', '2026-01-04', 150.5),
 	('2026-01-04', '2026-01-05', 379);
 
+statement ok
+SET debug_verification = true;
+
 query
 SELECT l.id, l.start, l.stop
 FROM placement_ie_left l
@@ -122,3 +125,9 @@ ORDER BY 1;
 1	2026-01-01	2026-01-02
 4	2026-01-05	NULL
 5	NULL	2026-01-06
+
+statement ok
+RESET debug_verification;
+
+statement ok
+RESET sdb_faults;

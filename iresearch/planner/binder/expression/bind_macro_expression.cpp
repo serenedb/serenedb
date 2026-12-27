@@ -328,7 +328,7 @@ void ShiftCorrelation(Expression& expr, idx_t levels) {
 }
 
 std::unique_ptr<SubqueryRef> ValuesTable(
-  const Identifier& alias, const std::vector<Identifier>& names,
+  const Identifier& alias, std::span<const Identifier> names,
   std::vector<std::unique_ptr<ParsedExpression>> values) {
   auto node = std::make_unique<SelectNode>();
   node->from_table = std::make_unique<EmptyTableRef>();
@@ -343,7 +343,7 @@ std::unique_ptr<SubqueryRef> ValuesTable(
 
 std::unique_ptr<ParsedExpression> RowOfCall(
   const Object& function, idx_t positional, const DummyBinding& binding,
-  std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
+  std::span<std::unique_ptr<ParsedExpression>> arguments) {
   std::vector<FunctionArgument> passed;
   passed.reserve(arguments.size());
   for (idx_t i = 0; i < arguments.size(); i++) {
@@ -824,7 +824,7 @@ BindResult ExpressionBinder::BindMacroArgumentType(
 
 std::vector<bool> ExpressionBinder::MacroArgumentsBindInPlace(
   FunctionExpression& function, std::span<const Object* const> overloads,
-  std::vector<std::optional<MacroArgumentScan>>& scans) {
+  std::span<std::optional<MacroArgumentScan>> scans) {
   std::vector<bool> result;
   if (!TakesTypes(overloads)) {
     return result;
@@ -1226,9 +1226,9 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
 
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
   const MacroBodyUse& use, DummyBinding& binding,
-  std::vector<std::unique_ptr<ParsedExpression>>& arguments,
-  std::vector<std::optional<MacroArgumentScan>>& scans,
-  std::vector<std::unique_ptr<Expression>>& prebound, MacroCall& call,
+  std::span<std::unique_ptr<ParsedExpression>> arguments,
+  std::span<std::optional<MacroArgumentScan>> scans,
+  std::span<std::unique_ptr<Expression>> prebound, MacroCall& call,
   bool takes_names, idx_t depth) {
   auto& names = binding.GetColumnNames();
   std::vector<bool> values(arguments.size(), false);
@@ -1423,7 +1423,7 @@ bool ExpressionBinder::BindsAnywhere(const ParsedExpression& argument) {
 }
 
 bool ExpressionBinder::BindAnywhere(
-  const std::vector<std::unique_ptr<ParsedExpression>>& arguments) {
+  std::span<const std::unique_ptr<ParsedExpression>> arguments) {
   return absl::c_all_of(arguments,
                         [&](const std::unique_ptr<ParsedExpression>& argument) {
                           return BindsAnywhere(*argument);
@@ -1444,8 +1444,8 @@ static void RecordUnused(ExpressionBinder& caller,
 
 std::unique_ptr<SubqueryRef> ExpressionBinder::BindTableMacroArguments(
   BodyScope& scope, QueryNode& body, DummyBinding& binding,
-  std::vector<std::unique_ptr<ParsedExpression>>& arguments,
-  const CallSite& site, bool takes_names, bool writes) {
+  std::span<std::unique_ptr<ParsedExpression>> arguments, const CallSite& site,
+  bool takes_names, bool writes) {
   auto& names = binding.GetColumnNames();
   MacroBodyUse use;
   for (auto& name : names) {
@@ -1554,8 +1554,7 @@ std::unique_ptr<Expression> ExpressionBinder::BindMacroArgument(
 }
 
 void ExpressionBinder::ExpandSubqueryArguments(
-  DummyBinding& binding,
-  std::vector<std::unique_ptr<ParsedExpression>>& arguments,
+  DummyBinding& binding, std::span<std::unique_ptr<ParsedExpression>> arguments,
   const std::vector<bool>& bound_once, std::unique_ptr<ParsedExpression>& expr,
   bool sql_function, MacroCall& call) {
   const Identifier alias(
@@ -1596,7 +1595,7 @@ void ExpressionBinder::ExpandSubqueryArguments(
 
 void ExpressionBinder::AddSqlFunctionParameters(
   std::unique_ptr<ParsedExpression>& expr, const Identifier& alias,
-  const std::vector<Identifier>& names,
+  std::span<const Identifier> names,
   std::vector<std::unique_ptr<ParsedExpression>> arguments, bool sql_function) {
   auto has_limit = [](const QueryNode& query) {
     return absl::c_any_of(

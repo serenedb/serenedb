@@ -70,6 +70,11 @@ SELECT [x for x, i in l if i != 2] AS filtered FROM base;
 {4,6}
 
 query
+SELECT [len(x) * 2 + 1 for x, i in words if len(x) > 5] FROM word_tbl;
+----
+{15}
+
+query
 SELECT [x + i for x, i in [10, 9, 8, 7, 6]]
 ----
 {11,11,11,11,11}

@@ -370,7 +370,7 @@ double CardinalityEstimator::GetNumerator(JoinRelationSet& set) {
 }
 
 std::vector<FilterInfoWithTotalDomains> GetEdges(
-  std::vector<RelationsSetToStats>& relations_to_tdom,
+  std::span<RelationsSetToStats> relations_to_tdom,
   JoinRelationSet& requested_set) {
   std::vector<FilterInfoWithTotalDomains> res;
   for (auto& relation_2_tdom : relations_to_tdom) {
@@ -420,8 +420,7 @@ bool EdgeConnects(FilterInfoWithTotalDomains& edge,
 }
 
 std::vector<idx_t> SubgraphsConnectedByEdge(
-  FilterInfoWithTotalDomains& edge,
-  std::vector<Subgraph2Denominator>& subgraphs,
+  FilterInfoWithTotalDomains& edge, std::span<Subgraph2Denominator> subgraphs,
   JoinRelationSetManager& set_manager) {
   std::vector<idx_t> res;
   if (subgraphs.empty()) {
@@ -893,8 +892,8 @@ void CardinalityEstimator::ExtendDenominatorSubgraph(
 }
 
 void CardinalityEstimator::MergeDenominatorSubgraphs(
-  const std::vector<idx_t>& subgraph_connections,
-  FilterInfoWithTotalDomains& edge, DenominatorState& state) {
+  std::span<const idx_t> subgraph_connections, FilterInfoWithTotalDomains& edge,
+  DenominatorState& state) {
   D_ASSERT(subgraph_connections.size() == 2);
   D_ASSERT(subgraph_connections.at(0) < subgraph_connections.at(1));
   auto subgraph_to_merge_into = &state.subgraphs.at(subgraph_connections.at(0));
@@ -1077,7 +1076,7 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
 // LCOV_EXCL_START
 
 void CardinalityEstimator::AddRelationNamesToRelationStats(
-  std::vector<RelationStats>& stats) {
+  std::span<const RelationStats> stats) {
 #ifdef DEBUG
   for (auto& total_domain : state->relation_set_stats) {
     for (auto& binding : total_domain.equivalent_relations) {

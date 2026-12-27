@@ -20,8 +20,8 @@
 namespace duckdb {
 
 static void PopulateBindingMap(CompressedMaterializationInfo& info,
-                               const std::vector<ColumnBinding>& bindings_out,
-                               const std::vector<LogicalType>& types,
+                               std::span<const ColumnBinding> bindings_out,
+                               std::span<const LogicalType> types,
                                LogicalOperator& op_in) {
   const auto bindings_in = op_in.GetColumnBindings();
   for (const auto& binding : bindings_in) {

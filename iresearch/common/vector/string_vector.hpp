@@ -51,6 +51,8 @@ class VectorStringBuffer : public StandardVectorBuffer {
 
   ArenaAllocator& GetStringAllocator() { return GetHeap().GetAllocator(); }
 
+  void BorrowTexts() { borrows_texts = true; }
+
  public:
   void SetValue(const LogicalType& type, idx_t index,
                 const Value& val) override;
@@ -74,6 +76,7 @@ class VectorStringBuffer : public StandardVectorBuffer {
  private:
   StringHeap& AllocateHeap();
   optional_ptr<StringHeap> heap;
+  bool borrows_texts = false;
 };
 
 struct StringVector {

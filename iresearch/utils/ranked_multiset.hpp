@@ -27,15 +27,22 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -95,7 +102,13 @@ class RankedMultiset {
   void Stage(const T& value) { _staged.push_back(value); }
 
   void Load() {
-    absl::c_sort(_staged, _less);
+    if constexpr (std::is_integral_v<T> && std::is_same_v<Less, std::less<>>) {
+      ordering::RadixSortInPlace(
+        std::span{_staged},
+        ordering::OneWord{[](T value) { return OrderedWord<0>(value); }});
+    } else {
+      ordering::UnstableSort(std::span{_staged}, _less);
+    }
     Clear();
     const auto count = _staged.size();
     const auto blocks = (count + kLoadFill - 1) / kLoadFill;
@@ -114,7 +127,7 @@ class RankedMultiset {
     _size = count;
     RebuildTree();
     if (_staged.capacity() > 16 * kBlockCapacity) {
-      _staged = {};
+      containers::FreeMemory(_staged);
     } else {
       _staged.clear();
     }

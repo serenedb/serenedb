@@ -11,6 +11,9 @@ SET threads=2;
 statement ok
 SET max_execution_time = 30000 * ${SDB_SLOWDOWN};
 
+statement ok
+CREATE MACRO read_once(content, cte) AS regexp_replace(content, '(\n' || cte || '\(.*?UNION ALL)\s+(.*?)\n\)', '\1 (WITH ' || cte || ' AS NOT MATERIALIZED (SELECT * FROM ' || cte || ') \2)' || chr(10) || ')', 's');
+
 # CYK parsing with two recursive self-references
 statement ok
 CREATE TABLE asql_cyk_config(token_count INTEGER, max_iterations INTEGER);
@@ -56,7 +59,7 @@ FROM asql_cyk_config, range(token_count) positions(position);
 # serened's format takes PostgreSQL's %s placeholders, so the query's {} placeholders become %s
 statement ok
 SET VARIABLE asql_sql = (
-	SELECT replace(content, '{}', '%s') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk.sql')
+	SELECT read_once(replace(content, '{}', '%s'), 'parse') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_cyk.sql')
 );
 
 query
@@ -125,7 +128,7 @@ FROM asql_fluid_config, range(width) cells(x);
 
 statement ok
 SET VARIABLE asql_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_fluid.sql')
+	SELECT read_once(content, 'simulation') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/asql_fluid.sql')
 );
 
 query

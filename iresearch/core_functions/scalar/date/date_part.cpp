@@ -2595,8 +2595,8 @@ ScalarFunctionSet GetGenericDatePartFunction(scalar_function_t date_func,
   ScalarFunction interval_fun({}, LogicalType::BIGINT,
                               std::move(interval_func));
   interval_fun.GetSignature().AddParameter("ts", LogicalType::INTERVAL);
+  interval_fun.SetFallible();
   operator_set.AddFunction(interval_fun);
-  operator_set.SetFallible();
   return operator_set;
 }
 
@@ -2968,9 +2968,7 @@ ScalarFunctionSet QuarterFun::GetFunctions() {
 }
 
 ScalarFunctionSet DayOfWeekFun::GetFunctions() {
-  auto set = GetDatePartFunction<DatePart::DayOfWeekOperator>();
-  set.SetFallible();
-  return set;
+  return GetDatePartFunction<DatePart::DayOfWeekOperator>();
 }
 
 ScalarFunctionSet ISODayOfWeekFun::GetFunctions() {

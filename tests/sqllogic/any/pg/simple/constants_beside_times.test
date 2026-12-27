@@ -15,10 +15,19 @@ days	back	written	more
 
 
 query
-SELECT ts - '20240101' AS since, '20240101' - ts AS until, ts - '1 day' AS before, i - '10:00' AS less, n + '5' AS sum, f / '2' AS half FROM cbt;
+SELECT ts - '20240101' AS since, '20240101' - ts AS until, i - '10:00' AS less, n + '5' AS sum, f / '2' AS half FROM cbt;
 ----
-since	until	before	less	sum	half
-9 days 10:00:00	-9 days -10:00:00	2024-01-09 10:00:00	-09:00:00	10	4.25
+since	until	less	sum	half
+9 days 10:00:00	-9 days -10:00:00	-09:00:00	10	4.25
+
+
+# PostgreSQL reads no other type here than the one of the other operand.
+skipif postgres
+query
+SELECT ts - '1 day' AS before, d - '1' AS yesterday FROM cbt;
+----
+before	yesterday
+2024-01-09 10:00:00	2024-01-09
 
 
 # An interval and a time that is one are multiplied by a number of any form.

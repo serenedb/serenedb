@@ -149,18 +149,6 @@ class MultiFileList {
   virtual bool FileIsAvailable(idx_t i) const;
   //! Get the i-th expanded file
   virtual OpenFileInfo GetFile(idx_t i) const = 0;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 //! MultiFileList that takes a list of files and produces the same list of

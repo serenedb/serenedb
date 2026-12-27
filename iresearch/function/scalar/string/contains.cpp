@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "re2/literal_finder.h"
 
 namespace duckdb {
@@ -208,7 +209,8 @@ static FilterPropagateResult ContainsFilterPrune(
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
 
-  auto& needle_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& needle_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (needle_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

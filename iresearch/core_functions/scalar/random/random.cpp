@@ -20,6 +20,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -77,7 +78,7 @@ struct RandomLocalState : public FunctionLocalState {
 void RandomFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<double>(result, args.size());
@@ -105,9 +106,9 @@ T RandomBetween(RandomEngine& engine, T min, T max) {
 template<typename T>
 void RandomBetweenFunction(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  auto& engine = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<RandomLocalState>()
-                   .random_engine;
+  auto& engine =
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+      .random_engine;
   const auto mins = args.data[0].Values<T>();
   const auto maxs = args.data[1].Values<T>();
   auto rows = FlatVector::Writer<T>(result, args.size());
@@ -135,7 +136,7 @@ void GenerateUUIDv4Function(DataChunk& args, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
@@ -148,7 +149,7 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
@@ -159,9 +160,9 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
 
 void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& engine = ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<RandomLocalState>()
-                   .random_engine;
+  auto& engine =
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
+      .random_engine;
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {

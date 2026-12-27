@@ -18,6 +18,7 @@
 #include "iresearch/common/vector/union_vector.hpp"
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -74,8 +75,7 @@ void VectorStructBuffer::PrepareChildrenForSetConstant() {
       child.Flatten();
     }
     if (child.GetType().InternalType() == PhysicalType::STRUCT) {
-      child.BufferMutable()
-        .Cast<VectorStructBuffer>()
+      downCast<VectorStructBuffer>(child.BufferMutable())
         .PrepareChildrenForSetConstant();
     }
   }
@@ -354,7 +354,7 @@ std::vector<Vector>& StructVector::GetEntries(Vector& vector) {
            vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
   D_ASSERT(vector.GetBufferRef());
   D_ASSERT(vector.Buffer().GetBufferType() == VectorBufferType::STRUCT_BUFFER);
-  return vector.BufferMutable().Cast<VectorStructBuffer>().GetChildren();
+  return downCast<VectorStructBuffer>(vector.BufferMutable()).GetChildren();
 }
 
 const std::vector<Vector>& StructVector::GetEntries(const Vector& vector) {

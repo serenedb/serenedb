@@ -29,6 +29,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -349,7 +350,7 @@ static void ScanParquetDeleteFiles(
     std::make_shared<IcebergDeleteScanInfo>(std::move(delete_file_infos),
                                             std::move(delete_schema)),
     IcebergDeleteFileReader::CreateInstance);
-  auto& multi_file_bind_data = files.bind_data->Cast<MultiFileBindData>();
+  auto& multi_file_bind_data = downCast<MultiFileBindData>(*files.bind_data);
 
   DataChunk result;
   result.Initialize(context.context, files.types, STANDARD_VECTOR_SIZE);
@@ -365,7 +366,7 @@ static void ScanParquetDeleteFiles(
   auto global_state = files.function.init_global(context.context, input);
   auto local_state =
     files.function.init_local(execution_context, input, global_state.get());
-  auto& multi_file_local_state = local_state->Cast<MultiFileLocalState>();
+  auto& multi_file_local_state = downCast<MultiFileLocalState>(*local_state);
 
   std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>>
     equality_delete_files;

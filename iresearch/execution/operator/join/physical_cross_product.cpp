@@ -15,6 +15,7 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -75,7 +76,7 @@ std::unique_ptr<LocalSinkState> PhysicalCrossProduct::GetLocalSinkState(
 SinkResultType PhysicalCrossProduct::Sink(ExecutionContext& context,
                                           DataChunk& chunk,
                                           OperatorSinkInput& input) const {
-  auto& sink = input.global_state.Cast<CrossProductGlobalState>();
+  auto& sink = downCast<CrossProductGlobalState>(input.global_state);
   absl::MutexLock client_guard(sink.rhs_lock);
   sink.rhs_materialized.Append(sink.append_state, chunk);
   return SinkResultType::NEED_MORE_INPUT;
@@ -197,14 +198,14 @@ class CrossProductOperatorState : public CachingOperatorState {
 
 std::unique_ptr<OperatorState> PhysicalCrossProduct::GetOperatorState(
   ExecutionContext& context) const {
-  auto& sink = sink_state->Cast<CrossProductGlobalState>();
+  auto& sink = downCast<CrossProductGlobalState>(*sink_state);
   return std::make_unique<CrossProductOperatorState>(sink.rhs_materialized);
 }
 
 OperatorResultType PhysicalCrossProduct::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate, OperatorState& state_p) const {
-  auto& state = state_p.Cast<CrossProductOperatorState>();
+  auto& state = downCast<CrossProductOperatorState>(state_p);
   return state.executor.Execute(input, chunk);
 }
 

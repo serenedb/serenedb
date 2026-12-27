@@ -1,0 +1,113 @@
+control substitution on
+
+# A filter with OR skips the files that none of its arms can match, as IN does.
+
+statement ok
+CALL enable_logging(level='debug', storage='memory');
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category IN ('beta', 'gamma') ORDER BY id;
+----
+id
+2
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'beta' OR category = 'gamma' ORDER BY id;
+----
+id
+2
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'beta' OR category > 'gamma' ORDER BY id;
+----
+id
+2
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'beta' OR (category < 'a' AND id > 0) ORDER BY id;
+----
+id
+2
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'gamma' OR category = 'delta' ORDER BY id;
+----
+id
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'alpha' OR category = 'beta' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true) WHERE category = 'beta' OR id = 1 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT count(*) AS skipped FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
+----
+skipped
+0

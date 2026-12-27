@@ -13,89 +13,119 @@
 
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
-#include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
 
-void ListStats::Construct(BaseStatistics& stats) {
+template<typename TYPE>
+static constexpr StatisticsType ELEMENT_STATS =
+  std::is_same_v<TYPE, ListType> ? StatisticsType::LIST_STATS
+                                 : StatisticsType::ARRAY_STATS;
+
+template<typename TYPE>
+void ElementStats<TYPE>::Construct(BaseStatistics& stats) {
   stats.child_stats = std::unique_ptr<BaseStatistics[]>(new BaseStatistics[1]);
   BaseStatistics::Construct(stats.child_stats[0],
-                            ListType::GetChildType(stats.GetType()));
+                            TYPE::GetChildType(stats.GetType()));
 }
 
-BaseStatistics ListStats::CreateUnknown(LogicalType type) {
-  auto child_stats =
-    BaseStatistics::CreateUnknown(ListType::GetChildType(type));
+template<typename TYPE>
+BaseStatistics ElementStats<TYPE>::CreateUnknown(LogicalType type) {
+  auto child_stats = BaseStatistics::CreateUnknown(TYPE::GetChildType(type));
   auto result =
     BaseStatistics::FromChildStats(std::move(type), {&child_stats, 1});
   result.InitializeUnknown();
   return result;
 }
 
-BaseStatistics ListStats::CreateEmpty(LogicalType type) {
-  auto child_stats = BaseStatistics::CreateEmpty(ListType::GetChildType(type));
+template<typename TYPE>
+BaseStatistics ElementStats<TYPE>::CreateEmpty(LogicalType type) {
+  auto child_stats = BaseStatistics::CreateEmpty(TYPE::GetChildType(type));
   auto result =
     BaseStatistics::FromChildStats(std::move(type), {&child_stats, 1});
   result.InitializeEmpty();
   return result;
 }
 
-void ListStats::Copy(BaseStatistics& stats, const BaseStatistics& other) {
+template<typename TYPE>
+BaseStatistics ElementStats<TYPE>::FromConstant(const Value& input) {
+  using ElementsValue =
+    std::conditional_t<std::is_same_v<TYPE, ListType>, ListValue, ArrayValue>;
+  auto result = CreateEmpty(input.type());
+  if (!input.IsNull()) {
+    auto& child_stats = GetChildStats(result);
+    for (const auto& element : ElementsValue::GetChildren(input)) {
+      child_stats.Merge(BaseStatistics::FromConstant(element));
+    }
+  }
+  return result;
+}
+
+template<typename TYPE>
+void ElementStats<TYPE>::Copy(BaseStatistics& stats,
+                              const BaseStatistics& other) {
   D_ASSERT(stats.child_stats);
   D_ASSERT(other.child_stats);
   stats.child_stats[0].Copy(other.child_stats[0]);
 }
 
-const BaseStatistics& ListStats::GetChildStats(const BaseStatistics& stats) {
-  if (stats.GetStatsType() != StatisticsType::LIST_STATS) {
+template<typename TYPE>
+const BaseStatistics& ElementStats<TYPE>::GetChildStats(
+  const BaseStatistics& stats) {
+  if (stats.GetStatsType() != ELEMENT_STATS<TYPE>) {
     throw InternalException(
-      "ListStats::GetChildStats called on stats that is not a list");
-  }
-  D_ASSERT(stats.child_stats);
-  return stats.child_stats[0];
-}
-BaseStatistics& ListStats::GetChildStats(BaseStatistics& stats) {
-  if (stats.GetStatsType() != StatisticsType::LIST_STATS) {
-    throw InternalException(
-      "ListStats::GetChildStats called on stats that is not a list");
+      "GetChildStats called on stats that is not %s",
+      std::is_same_v<TYPE, ListType> ? "a list" : "an array");
   }
   D_ASSERT(stats.child_stats);
   return stats.child_stats[0];
 }
 
-void ListStats::SetChildStats(BaseStatistics& stats,
-                              std::unique_ptr<BaseStatistics> new_stats) {
+template<typename TYPE>
+BaseStatistics& ElementStats<TYPE>::GetChildStats(BaseStatistics& stats) {
+  return const_cast<BaseStatistics&>(GetChildStats(std::as_const(stats)));
+}
+
+template<typename TYPE>
+void ElementStats<TYPE>::SetChildStats(
+  BaseStatistics& stats, std::unique_ptr<BaseStatistics> new_stats) {
   if (!new_stats) {
     stats.child_stats[0] =
-      BaseStatistics::CreateUnknown(ListType::GetChildType(stats.GetType()));
+      BaseStatistics::CreateUnknown(TYPE::GetChildType(stats.GetType()));
   } else {
     stats.child_stats[0].Copy(*new_stats);
   }
 }
 
-void ListStats::Merge(BaseStatistics& stats, const BaseStatistics& other,
-                      StatsMergeType merge_type) {
+template<typename TYPE>
+void ElementStats<TYPE>::Merge(BaseStatistics& stats,
+                               const BaseStatistics& other,
+                               StatsMergeType merge_type) {
   if (other.GetType().id() == LogicalTypeId::VALIDITY) {
     return;
   }
 
-  auto& child_stats = ListStats::GetChildStats(stats);
-  auto& other_child_stats = ListStats::GetChildStats(other);
+  auto& child_stats = GetChildStats(stats);
+  auto& other_child_stats = GetChildStats(other);
   child_stats.Merge(other_child_stats, merge_type);
 }
 
-void ListStats::Serialize(const BaseStatistics& stats, Serializer& serializer) {
-  auto& child_stats = ListStats::GetChildStats(stats);
+template<typename TYPE>
+void ElementStats<TYPE>::Serialize(const BaseStatistics& stats,
+                                   Serializer& serializer) {
+  auto& child_stats = GetChildStats(stats);
   serializer.WriteProperty(200, "child_stats", child_stats);
 }
 
-void ListStats::Deserialize(Deserializer& deserializer, BaseStatistics& base) {
+template<typename TYPE>
+void ElementStats<TYPE>::Deserialize(Deserializer& deserializer,
+                                     BaseStatistics& base) {
   auto& type = base.GetType();
-  D_ASSERT(type.InternalType() == PhysicalType::LIST);
-  auto& child_type = ListType::GetChildType(type);
+  D_ASSERT(base.GetStatsType() == ELEMENT_STATS<TYPE>);
+  auto& child_type = TYPE::GetChildType(type);
 
   // Push the logical type of the child type to the deserialization context
   deserializer.Set<const LogicalType&>(child_type);
@@ -104,12 +134,16 @@ void ListStats::Deserialize(Deserializer& deserializer, BaseStatistics& base) {
   deserializer.Unset<LogicalType>();
 }
 
-child_list_t<Value> ListStats::ToStruct(const BaseStatistics& stats) {
-  auto& child_stats = ListStats::GetChildStats(stats);
+template<typename TYPE>
+child_list_t<Value> ElementStats<TYPE>::ToStruct(const BaseStatistics& stats) {
+  auto& child_stats = GetChildStats(stats);
   child_list_t<Value> result;
   result.emplace_back("child_stats", child_stats.ToStruct());
   return result;
 }
+
+template struct ElementStats<ListType>;
+template struct ElementStats<ArrayType>;
 
 void ListStats::Verify(const BaseStatistics& stats, const Vector& vector,
                        const SelectionVector& sel, idx_t count) {

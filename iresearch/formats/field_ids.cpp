@@ -209,8 +209,8 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
 }  // namespace
 
 ChildFieldIDs FieldID::Parse(const Value& input,
-                             const std::vector<Identifier>& names,
-                             const std::vector<LogicalType>& types,
+                             std::span<const Identifier> names,
+                             std::span<const LogicalType> types,
                              const char* element) {
   ChildFieldIDs result;
   if (input.type().id() == LogicalTypeId::VARCHAR &&

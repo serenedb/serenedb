@@ -18,6 +18,7 @@
 #include <array>
 #include <bit>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>

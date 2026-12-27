@@ -80,7 +80,8 @@ class WindowOrderIndex final : public WindowIndexSort {
   idx_t PeerEnd(idx_t lower, idx_t upper, idx_t row) const;
 
   //! Returns {the n-th row of the frames, 0} or {0, how many rows are missing}
-  std::pair<idx_t, idx_t> SelectNth(const SubFrames& frames, idx_t n) const;
+  std::pair<idx_t, idx_t> SelectNth(std::span<const FrameBounds> frames,
+                                    idx_t n) const;
 
   //! The row of the frame that is so many places behind the row, or before it
   std::optional<idx_t> SelectFrom(const FrameBounds& frame, idx_t row,

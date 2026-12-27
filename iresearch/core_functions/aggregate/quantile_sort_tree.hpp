@@ -289,7 +289,7 @@ class QuantileSortTree final : public WindowIndexSort {
     });
   }
 
-  idx_t FrameRanges(const SubFrames& frames, Ranges& ranges) const {
+  idx_t FrameRanges(std::span<const FrameBounds> frames, Ranges& ranges) const {
     return wavelet.FrameRanges(frames, ranges);
   }
 

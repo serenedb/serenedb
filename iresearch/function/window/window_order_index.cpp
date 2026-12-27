@@ -240,8 +240,8 @@ idx_t WindowOrderIndex::CountBefore(const WindowWavelet::Range& range,
   });
 }
 
-std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(const SubFrames& frames,
-                                                    const idx_t n) const {
+std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(
+  std::span<const FrameBounds> frames, const idx_t n) const {
   WindowWavelet::Ranges ranges;
   const auto count = wavelet.FrameRanges(frames, ranges);
   if (n >= count) {

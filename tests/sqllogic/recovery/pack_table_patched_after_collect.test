@@ -28,6 +28,10 @@ statement count 10
 UPDATE packed SET v = -1 WHERE id % 100 = 1;
 
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*) AS n, sum(v) AS v FROM packed;
 ----

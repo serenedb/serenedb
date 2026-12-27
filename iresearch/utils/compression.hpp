@@ -51,6 +51,7 @@ struct Method {
 };
 
 inline constexpr Method kLz4{.codec = Codec::Lz4};
+inline constexpr Method kLz4Hc3{.codec = Codec::Lz4, .level = 3};
 inline constexpr Method kLz4Hc9{.codec = Codec::Lz4, .level = 9};
 inline constexpr Method kZstd1{.codec = Codec::Zstd, .level = 1};
 inline constexpr uint32_t kStripPadding = std::numeric_limits<uint32_t>::max();

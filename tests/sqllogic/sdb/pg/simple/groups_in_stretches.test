@@ -40,10 +40,11 @@ t	t
 
 endloop
 
-# A fifth of the groups has most of the rows, and in between come rows whose groups never return.
+# The table begins with few groups, later a fifth of the groups has most of the rows, and in between come rows whose groups never return.
 statement ok
 CREATE TABLE uneven AS
-SELECT CASE WHEN i BETWEEN 6000000 AND 6199999 THEN 1000000000000 + i
+SELECT CASE WHEN i < 1000000 THEN (hash(i, 2) % 22000)::BIGINT * 1000003
+            WHEN i BETWEEN 6000000 AND 6199999 THEN 1000000000000 + i
             WHEN hash(i, 1) % 5 < 4 THEN (hash(i, 2) % 28000)::BIGINT * 1000003
             ELSE (hash(i, 2) % 140000)::BIGINT * 1000003 END AS k, i % 7 AS v
 FROM range(12000000) r(i);

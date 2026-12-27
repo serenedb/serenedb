@@ -403,9 +403,9 @@ struct Scan {
             .enc_off = groups.Offset(s.length_reader, m, f, g),
             .prev_len = 0},
            end, enc_end, out, capacity, std::forward<Visit>(visit));
-    if (g == 0 && end == s.FrameEnd(f) &&
-        (chain.written - written != m.raw_len || chain.enc_off != enc_end))
-      [[unlikely]] {
+    if (end == s.FrameEnd(f) &&
+        (chain.enc_off != enc_end ||
+         (g == 0 && chain.written - written != m.raw_len))) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
     return chain.written;
@@ -432,30 +432,6 @@ struct Scan {
       });
     arena.ShrinkHead(capacity - written);
     return from;
-  }
-
-  template<typename Frames>
-  void DecodeGroups(Frames& s, uint32_t f, uint32_t g, uint32_t end,
-                    uint64_t enc_end, uint64_t capacity) {
-    const auto& m = s.frames[f];
-    auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
-    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kFrameSlack));
-    const auto chain =
-      Walk(s,
-           {.entry = m.first_entry + g * kChainRestart,
-            .written = 0,
-            .enc_off = groups.Offset(s.length_reader, m, f, g),
-            .prev_len = 0},
-           end, enc_end, out, capacity,
-           [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
-    arena.ShrinkHead(capacity + kFrameSlack - chain.written);
-    group_heap_bytes += chain.written;
-    const auto done = end == s.FrameEnd(f)
-                        ? groups.Groups(f)
-                        : (end - m.first_entry) / kChainRestart;
-    for (auto k = g; k < done; ++k) {
-      group_decoded[groups.Base(f) + k] = 1;
-    }
   }
 
   template<typename Frames>
@@ -512,12 +488,10 @@ struct Scan {
 
   template<typename Frames, typename Entry>
   void Select(Frames& s, duckdb::Vector& result, duckdb::idx_t result_offset,
-              duckdb::idx_t count, Entry entry_at, uint32_t window_first,
-              uint32_t window_end) {
+              duckdb::idx_t count, Entry entry_at, uint32_t, uint32_t) {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
-    bool referenced = false;
     auto f = group_frame;
     for (duckdb::idx_t i = 0; i < count;) {
       const auto e = static_cast<uint32_t>(entry_at(i));
@@ -530,9 +504,11 @@ struct Scan {
           __builtin_prefetch(next + 64);
         }
       }
+      SDB_ASSERT(!s.decoded[f]);
       const auto first = s.frames[f].first_entry;
       const auto end = s.FrameEnd(f);
-      auto last = (e - first) / kChainRestart;
+      const auto first_group = (e - first) / kChainRestart;
+      auto last_group = first_group;
       uint64_t touched = 1;
       auto j = i + 1;
       for (; j < count; ++j) {
@@ -542,55 +518,40 @@ struct Scan {
           break;
         }
         const auto group = (next - first) / kChainRestart;
-        touched += group != last;
-        last = group;
+        touched += group != last_group;
+        last_group = group;
       }
-      if (!s.decoded[f]) {
-        const auto lo = std::max(window_first, first);
-        const auto hi = std::min(window_end, end);
-        SDB_ASSERT(lo < hi);
-        const uint64_t range =
-          (hi - 1 - first) / kChainRestart - (lo - first) / kChainRestart + 1;
-        const uint64_t entry_bytes = std::max<uint64_t>(
-          s.frames[f].raw_len / (end - first), kChainMinRowBytes);
-        const uint64_t total =
-          (end - first + kChainRestart - 1) / kChainRestart;
-        if ((touched * kChainRestart <= kSparseRows && range < total) ||
-            (j - i) * entry_bytes + touched * kChainGroupCost <=
-              range * kChainRestart * entry_bytes) {
-          while (i < j) {
-            const auto group =
-              (static_cast<uint32_t>(entry_at(i)) - first) / kChainRestart;
-            uint32_t rows = 0;
-            for (; i < j; ++i) {
-              const auto at = static_cast<uint32_t>(entry_at(i)) - first;
-              if (at / kChainRestart != group) {
-                break;
-              }
-              rows |= uint32_t{1} << at % kChainRestart;
+      const uint64_t range = last_group - first_group + 1;
+      const uint64_t entry_bytes = std::max<uint64_t>(
+        s.frames[f].raw_len / (end - first), kChainMinRowBytes);
+      if ((touched * kChainRestart <= kSparseRows &&
+           range < groups.Groups(f)) ||
+          (j - i) * entry_bytes + touched * kChainGroupCost <=
+            range * kChainRestart * entry_bytes) {
+        while (i < j) {
+          const auto group =
+            (static_cast<uint32_t>(entry_at(i)) - first) / kChainRestart;
+          uint32_t rows = 0;
+          for (; i < j; ++i) {
+            const auto at = static_cast<uint32_t>(entry_at(i)) - first;
+            if (at / kChainRestart != group) {
+              break;
             }
-            DecodeRows(
-              s, f, group, rows, 0, arena,
-              [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
+            rows |= uint32_t{1} << at % kChainRestart;
           }
-          continue;
-        }
-        const auto from = DecodeWindow(
-          s, f, e, static_cast<uint32_t>(entry_at(j - 1)) + 1, arena);
-        for (; i < j; ++i) {
-          writer.WriteStringRef(window[entry_at(i) - from]);
+          DecodeRows(
+            s, f, group, rows, 0, arena,
+            [&](uint32_t, std::string_view v) { writer.WriteStringRef(v); });
         }
         continue;
       }
-      referenced = true;
+      const auto from = DecodeWindow(
+        s, f, e, static_cast<uint32_t>(entry_at(j - 1)) + 1, arena);
       for (; i < j; ++i) {
-        writer.WriteStringRef(s.values[entry_at(i)]);
+        writer.WriteStringRef(window[entry_at(i) - from]);
       }
     }
     group_frame = f;
-    if (referenced) {
-      s.ReferenceHeap(result);
-    }
   }
 
   template<typename Frames>
@@ -728,8 +689,15 @@ struct Scan {
   void DecodeGroup(Frames& s, uint32_t f, uint32_t g) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
-    DecodeGroups(s, f, g, end, s.header.data_size,
-                 ChainCapacity(s.length_reader, lcps, first, end));
+    const auto capacity = ChainCapacity(s.length_reader, lcps, first, end);
+    auto& arena = duckdb::StringVector::GetStringAllocator(s.dictionary->data);
+    auto* out = duckdb::char_ptr_cast(arena.Allocate(capacity + kFrameSlack));
+    const auto written =
+      WalkGroups(s, f, g, end, out, 0, capacity,
+                 [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+    arena.ShrinkHead(capacity + kFrameSlack - written);
+    group_heap_bytes += written;
+    group_decoded[groups.Base(f) + g] = 1;
   }
 
   template<typename Frames>

@@ -826,6 +826,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double sunk_before = 0;
   double offered_before = 0;
   idx_t expected_groups = 0;
+  double planned_groups = 0;
   idx_t least_capacity = 0;
   idx_t grown_capacity = 0;
   double new_part_before_growth = 0;
@@ -937,6 +938,7 @@ void RadixHTLocalSinkState::CreateTable(
 void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
+  planned_groups = 0;
   least_capacity = local_sink_capacity;
   roomy_groups = 0;
   may_grow = true;
@@ -1053,9 +1055,8 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
 
   // Deduplicated count of a HT that hasn't grown (affected by HT size)
   const auto deduplicated_count =
-    lstate.new_part_before_growth == 0
-      ? static_cast<double>(ht.GetMaterializedCount())
-      : lstate.new_part_before_growth * static_cast<double>(sink_count);
+    std::max(static_cast<double>(ht.GetMaterializedCount()),
+             lstate.new_part_before_growth * static_cast<double>(sink_count));
   // Estimated unique count (unaffected by HT size)
   const auto hll_count =
     std::min(static_cast<double>(ht.GetHLLUpperBound()), deduplicated_count);
@@ -1230,6 +1231,7 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   static constexpr double LEAST_SEEN_PART = 0.25;
   static constexpr idx_t SPARE_SHARE = 8;
   static constexpr double SAVED_BYTES_PER_SLOT = 11;
+  static constexpr double MOST_CHANGE = 1.25;
   if (!lstate.may_grow) {
     return false;
   }
@@ -1268,6 +1270,11 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   };
   if (capacity <= ht.Capacity() || !pays_for(capacity) ||
       !gstate.GrowingPays(table_bytes, row_bytes, saved_rows / rare_rows)) {
+    return false;
+  }
+  const auto planned_before = std::exchange(lstate.planned_groups, groups);
+  if (!shares_groups && std::max(planned_before, groups) >
+                          MOST_CHANGE * std::min(planned_before, groups)) {
     return false;
   }
   const auto roomy = GroupedAggregateHashTable::GetRoomyCapacity(

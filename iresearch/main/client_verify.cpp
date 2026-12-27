@@ -25,7 +25,7 @@
 #include <memory>
 #include <utility>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
@@ -49,8 +49,6 @@
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-
-#include <utility>
 
 namespace duckdb {
 namespace {
@@ -157,8 +155,8 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
   for (const auto& constant : constants) {
     select->named_param_map[constant.first] = 0;
   }
-  const Identifier name{absl::StrCat(
-    "sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
+  const Identifier name{
+    absl::StrCat("sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
   auto prepare = std::make_unique<PrepareStatement>();
   prepare->name = name;
   prepare->statement = std::move(select);
@@ -220,8 +218,9 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
   if (parser.statements.size() != 1 ||
       parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
       !parser.statements[0]->named_param_map.empty()) {
-    THROW_SQL_ERROR(ERR_MSG("SQL export verification did not produce one "
-                            "parameter-free SELECT"));
+    THROW_SQL_ERROR(
+      ERR_MSG("SQL export verification did not produce one "
+              "parameter-free SELECT"));
   }
   return std::move(parser.statements[0]);
 }

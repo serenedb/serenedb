@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/role_graph.h"
+#include "catalog/role_graph.hpp"
 
 #include <absl/container/btree_map.h>
 
@@ -28,8 +28,8 @@
 #include <ranges>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/role_walk.h"
+#include "catalog/definition.hpp"
+#include "catalog/role_walk.hpp"
 
 namespace sdb::catalog {
 namespace {

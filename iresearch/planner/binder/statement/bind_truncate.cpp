@@ -25,18 +25,18 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "catalog/statement/alter.h"
-#include "catalog/statement/sequence.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
+#include "catalog/rights.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/sequence.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/parser/statement/truncate_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "search/store.h"
-#include "search/writes.h"
+#include "search/store.hpp"
+#include "search/writes.hpp"
 
 namespace duckdb {
 
@@ -151,8 +151,7 @@ class TruncatedTables final {
 BoundStatement Binder::Bind(TruncateStatement& statement) {
   return BindChange(
     *this, "TRUNCATE",
-    [truncation =
-       TruncatedTables{*this, statement}.Take()](Change& change) {
+    [truncation = TruncatedTables{*this, statement}.Take()](Change& change) {
       auto& context = change.Context();
       auto& writes = context.Transaction().Writes();
       for (const auto oid : truncation.tables) {

@@ -209,8 +209,8 @@ void LoadEntries(duckdb::ClientContext& context,
     }
     std::vector<IcebergManifestListEntry> scanned;
     scanned.push_back(std::move(manifest));
-    const auto scan = duckdb::AvroScan::ScanManifest(
-      snapshot, scanned, {}, "", metadata, context);
+    const auto scan = duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "",
+                                                     metadata, context);
     duckdb::manifest_file::ManifestReader reader{*scan};
     while (!reader.Finished()) {
       reader.Read();
@@ -274,7 +274,8 @@ std::optional<IcebergManifestListEntry> WithoutFiles(
   auto& entries = manifest.GetManifestEntries();
   const auto goes = [&](const duckdb::IcebergManifestEntry& entry) {
     return entry.status != IcebergManifestEntryStatusType::DELETED &&
-           replaced({entry.data_file.file_path, entry.data_file.content_offset});
+           replaced(
+             {entry.data_file.file_path, entry.data_file.content_offset});
   };
   if (absl::c_none_of(entries, goes)) {
     return std::nullopt;

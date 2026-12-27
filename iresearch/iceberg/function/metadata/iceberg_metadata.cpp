@@ -27,10 +27,9 @@ namespace duckdb {
 namespace {
 
 constexpr std::tuple kColumns{
-  Col{"manifest_path",
-      [](const auto& row) -> const auto& {
-        return row.manifest->manifest_path;
-      }},
+  Col{
+    "manifest_path",
+    [](const auto& row) -> const auto& { return row.manifest->manifest_path; }},
   Col{"manifest_sequence_number",
       [](const auto& row) { return row.manifest->sequence_number; }},
   Col{"manifest_content",

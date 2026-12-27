@@ -25,12 +25,12 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/log.h"
-#include "catalog/transactions.h"
-#include "pg/catalog/tables/tables.h"
-#include "search/store.h"
-#include "search/store_stats.h"
-#include "server/utils/metrics.h"
+#include "catalog/log.hpp"
+#include "catalog/transactions.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "search/store.hpp"
+#include "search/store_stats.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::pg {
 namespace {

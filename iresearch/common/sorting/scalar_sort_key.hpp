@@ -25,8 +25,8 @@
 namespace duckdb {
 
 struct ScalarSortKey {
-	static bool Supports(const LogicalType &type);
-	static void Create(const Vector &values, idx_t count, uint64_t *keys);
+  static bool Supports(const LogicalType& type);
+  static void Create(const Vector& values, idx_t count, uint64_t* keys);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

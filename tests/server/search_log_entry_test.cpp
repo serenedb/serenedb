@@ -46,11 +46,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/log.h"
-#include "search/log_entry.h"
-#include "search/store_commit.h"
-#include "search/store_replay.h"
-#include "server/utils/frame_stream.h"
+#include "catalog/log.hpp"
+#include "search/log_entry.hpp"
+#include "search/store_commit.hpp"
+#include "search/store_replay.hpp"
+#include "server/utils/frame_stream.hpp"
 #include "storage_versions.hpp"
 
 namespace {

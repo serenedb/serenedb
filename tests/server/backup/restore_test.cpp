@@ -38,13 +38,13 @@
 #include <string>
 #include <vector>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/directory.h"
-#include "catalog/log.h"
-#include "catalog/pins.h"
+#include "backup/backup_label.hpp"
+#include "backup/backup_session.hpp"
+#include "backup/pg_control.hpp"
+#include "backup/restore.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/log.hpp"
+#include "catalog/pins.hpp"
 
 namespace sdb::backup {
 namespace {

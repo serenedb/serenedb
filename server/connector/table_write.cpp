@@ -18,15 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/table_write.h"
+#include "connector/table_write.hpp"
 
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "search/search_table_changes.h"
-#include "search/writes.h"
+#include "catalog/transaction.hpp"
+#include "search/search_table_changes.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {

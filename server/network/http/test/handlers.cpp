@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/test/handlers.h"
+#include "network/http/test/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -41,11 +41,11 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/duckdb_copy_filesystem.h"
-#include "network/http/common.h"
-#include "network/http/copy_response.h"
-#include "network/http/handler.h"
-#include "pg/connection_context.h"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "network/http/common.hpp"
+#include "network/http/copy_response.hpp"
+#include "network/http/handler.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::network::http::test {
 namespace {

@@ -67,7 +67,10 @@ class RandomText {
 
 using Parts = std::vector<std::string_view>;
 
-enum class ObjectKind : uint8_t { Map, Struct };
+enum class ObjectKind : uint8_t {
+  Map,
+  Struct,
+};
 
 class DuckDBReference {
  public:

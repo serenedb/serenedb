@@ -150,8 +150,8 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   update->table_index = GenerateTableIndex();
   update->return_chunk = captures || !node.returning_list.empty();
   update->capture_old_rows = captures;
-  update->row_id_handling = node.from_table ? RowIdHandling::KEEP_FIRST
-                                            : RowIdHandling::ASSUME_UNIQUE;
+  update->row_id_handling =
+    node.from_table ? RowIdHandling::KEEP_FIRST : RowIdHandling::ASSUME_UNIQUE;
 
   if (node.set_info->condition) {
     WhereBinder binder{*this, context};

@@ -26,8 +26,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 
-#include "connector/functions/ts_query_codec.h"
-#include "search.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "search.hpp"
 #include "ts_common.hpp"
 
 namespace sdb::connector {

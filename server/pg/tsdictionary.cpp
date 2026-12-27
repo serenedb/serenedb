@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/tsdictionary.h"
+#include "pg/tsdictionary.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -81,9 +81,9 @@
 #include <variant>
 #include <vector>
 
-#include "connector/functions/tokenizer_functions.h"
-#include "pg/option_help.h"
-#include "pg/tokenizer_options.h"
+#include "connector/functions/tokenizer_functions.hpp"
+#include "pg/option_help.hpp"
+#include "pg/tokenizer_options.hpp"
 
 namespace sdb::pg {
 namespace {

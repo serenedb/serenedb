@@ -1,36 +1,41 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parquet_interval.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
+#include "common/xxhash.h"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/interval.hpp"
-#include "common/xxhash.h"
 
 namespace duckdb {
 
 struct ParquetIntervalUtils {
-	static constexpr const idx_t PARQUET_INTERVAL_SIZE = 12;
+  static constexpr const idx_t PARQUET_INTERVAL_SIZE = 12;
 
-	static void Encode(const interval_t &interval, data_ptr_t target) {
-		const auto days = int64_t(interval.days) + interval.micros / Interval::MICROS_PER_DAY;
-		const auto micros = interval.micros % Interval::MICROS_PER_DAY;
-		Store<uint32_t>(static_cast<uint32_t>(interval.months), target);
-		Store<uint32_t>(NumericCast<uint32_t>(days), target + sizeof(uint32_t));
-		Store<uint32_t>(NumericCast<uint32_t>(micros / Interval::MICROS_PER_MSEC), target + sizeof(uint32_t) * 2);
-	}
+  static void Encode(const interval_t& interval, data_ptr_t target) {
+    const auto days =
+      int64_t(interval.days) + interval.micros / Interval::MICROS_PER_DAY;
+    const auto micros = interval.micros % Interval::MICROS_PER_DAY;
+    Store<uint32_t>(static_cast<uint32_t>(interval.months), target);
+    Store<uint32_t>(NumericCast<uint32_t>(days), target + sizeof(uint32_t));
+    Store<uint32_t>(NumericCast<uint32_t>(micros / Interval::MICROS_PER_MSEC),
+                    target + sizeof(uint32_t) * 2);
+  }
 
-	static uint64_t HashNormalized(const interval_t &interval) {
-		data_t bytes[PARQUET_INTERVAL_SIZE];
-		Encode(interval.Normalize(), bytes);
-		return duckdb_zstd::XXH64(bytes, sizeof(bytes), 0);
-	}
+  static uint64_t HashNormalized(const interval_t& interval) {
+    data_t bytes[PARQUET_INTERVAL_SIZE];
+    Encode(interval.Normalize(), bytes);
+    return XXH64(bytes, sizeof(bytes), 0);
+  }
 };
 
-} // namespace duckdb
+}  // namespace duckdb

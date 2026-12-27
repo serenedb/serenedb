@@ -18,6 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "commands.h"
+#include "commands.hpp"
 
 int main(int argc, const char* argv[]) { return bench::BuildIndex(argc, argv); }

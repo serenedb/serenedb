@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/reference_map.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -13,26 +16,32 @@
 #include "iresearch/utils/containers/node_hash_set.hpp"
 
 namespace duckdb {
+
 class Expression;
 
-template <class T>
+template<typename T>
 struct ReferenceHashFunction {
-	uint64_t operator()(const std::reference_wrapper<T> &ref) const {
-		return std::hash<void *>()((void *)&ref.get());
-	}
+  uint64_t operator()(const std::reference_wrapper<T>& ref) const {
+    return std::hash<void*>()((void*)&ref.get());
+  }
 };
 
-template <class T>
+template<typename T>
 struct ReferenceEquality {
-	bool operator()(const std::reference_wrapper<T> &a, const std::reference_wrapper<T> &b) const {
-		return &a.get() == &b.get();
-	}
+  bool operator()(const std::reference_wrapper<T>& a,
+                  const std::reference_wrapper<T>& b) const {
+    return &a.get() == &b.get();
+  }
 };
 
-template <typename T, typename TGT>
-using reference_map_t = irs::containers::NodeHashMap<std::reference_wrapper<T>, TGT, ReferenceHashFunction<T>, ReferenceEquality<T>>;
+template<typename T, typename TGT>
+using reference_map_t =
+  irs::containers::NodeHashMap<std::reference_wrapper<T>, TGT,
+                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
 
-template <typename T>
-using reference_set_t = irs::containers::NodeHashSet<std::reference_wrapper<T>, ReferenceHashFunction<T>, ReferenceEquality<T>>;
+template<typename T>
+using reference_set_t =
+  irs::containers::NodeHashSet<std::reference_wrapper<T>,
+                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
 
-} // namespace duckdb
+}  // namespace duckdb

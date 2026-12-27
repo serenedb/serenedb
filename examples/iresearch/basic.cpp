@@ -44,8 +44,8 @@
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 
-#include "examples.h"
-#include "segments.h"
+#include "examples.hpp"
+#include "segments.hpp"
 
 // This example demonstrates the core iresearch workflow:
 //   1. Create a segment session over a memory:// root

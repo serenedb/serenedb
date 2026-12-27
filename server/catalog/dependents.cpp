@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/dependents.h"
+#include "catalog/dependents.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -28,8 +28,8 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iterator>
 
-#include "catalog/definition.h"
-#include "catalog/references.h"
+#include "catalog/definition.hpp"
+#include "catalog/references.hpp"
 
 namespace sdb::catalog {
 namespace {

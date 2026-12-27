@@ -119,7 +119,7 @@ const Bounds& BoundsOf(ClientContext& context, ListedColumn& row) {
   return *row.bounds;
 }
 
-template<Counts IcebergDataFile::*kCounts>
+template<Counts IcebergDataFile::* kCounts>
 std::optional<int64_t> CountOf(const ListedColumn& row) {
   const auto& counts = row.File().*kCounts;
   const auto it = counts.find(row.id);

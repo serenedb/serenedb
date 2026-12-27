@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/common.h"
+#include "network/http/es/common.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
@@ -28,8 +28,8 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
-#include "network/pg/wire_frames.h"
-#include "utils/json_builder.h"
+#include "network/pg/wire_frames.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
 

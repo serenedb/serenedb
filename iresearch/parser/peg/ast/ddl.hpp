@@ -29,8 +29,8 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/role_option.h"
+#include "catalog/definition.hpp"
+#include "catalog/role_option.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/trigger_type.hpp"
 #include "iresearch/common/identifier.hpp"

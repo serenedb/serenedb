@@ -97,6 +97,8 @@ class Bit {
   static bool ValidateInputBitString(const string_t& input,
                                      std::string* error_message);
 
+  static void Concat(const bitstring_t& lhs, const bitstring_t& rhs,
+                     bitstring_t& result);
   static void RightShift(const bitstring_t& bit_string, idx_t shift,
                          bitstring_t& result);
   static void LeftShift(const bitstring_t& bit_string, idx_t shift,

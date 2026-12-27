@@ -441,6 +441,35 @@ void Bit::SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value) {
 }
 
 // **** BITWISE operators ****
+void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
+                 bitstring_t& result) {
+  const auto left = const_data_ptr_cast(lhs.GetData()) + 1;
+  const auto right = const_data_ptr_cast(rhs.GetData()) + 1;
+  const idx_t left_size = lhs.GetSize() - 1;
+  const idx_t right_size = rhs.GetSize() - 1;
+  const auto right_bits = BitLength(rhs);
+  const auto shift = right_bits % 8;
+  auto at = result.GetSize() - 1 - right_size;
+
+  const auto output = data_ptr_cast(result.GetDataWriteable());
+  output[0] = ComputePadding(BitLength(lhs) + right_bits);
+  const auto target = output + 1;
+  memcpy(target + at, right, right_size);
+  if (shift == 0) {
+    memcpy(target, left, left_size);
+  } else if (left_size != 0) {
+    target[at] &= (1 << shift) - 1;
+    for (idx_t i = left_size; i-- > 0;) {
+      target[at] |= left[i] << shift;
+      if (at == 0) {
+        break;
+      }
+      target[--at] = left[i] >> (8 - shift);
+    }
+  }
+  Bit::Finalize(result);
+}
+
 void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
                      bitstring_t& result) {
   uint8_t* res_buf = reinterpret_cast<uint8_t*>(result.GetDataWriteable());

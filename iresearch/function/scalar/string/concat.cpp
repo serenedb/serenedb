@@ -14,6 +14,7 @@
 #include <bit>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -24,6 +25,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/pg/types/range.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -181,6 +183,18 @@ void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {
       memcpy(target_data, a_data, a_length);
       memcpy(target_data + a_length, b_data, b_length);
       target.Finalize();
+      return target;
+    });
+}
+
+void BitConcatOperator(DataChunk& args, Vector& result) {
+  BinaryExecutor::Execute<bitstring_t, bitstring_t, bitstring_t>(
+    args.data[0], args.data[1], result,
+    [&](const bitstring_t& a, const bitstring_t& b) {
+      auto target = StringVector::EmptyString(
+        result,
+        Bit::ComputeBitstringLen(Bit::BitLength(a) + Bit::BitLength(b)));
+      Bit::Concat(a, b, target);
       return target;
     });
 }
@@ -353,6 +367,9 @@ void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   if (info.return_type.id() == LogicalTypeId::LIST) {
     return ListConcatFunction(args, state, result, info.is_operator);
   }
+  if (info.return_type.id() == LogicalTypeId::BIT) {
+    return BitConcatOperator(args, result);
+  }
   if (info.is_operator) {
     if (args.ColumnCount() == 2) {
       return ConcatOperator(args, state, result);
@@ -433,16 +450,23 @@ std::unique_ptr<FunctionData> BindListConcat(
                                               is_operator);
 }
 
+bool IsBitStringLiteral(const Expression& literal) {
+  return literal.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+         downCast<BoundConstantExpression>(literal).GetValue().DefaultTryCastAs(
+           LogicalType::BIT);
+}
+
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   ClientContext& context, BoundScalarFunction& bound_function,
   std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
   bool has_unknown = false;
-  bool has_blob = false;
-  // blob concat is only supported for the concat operator - regular concat
-  // converts to varchar
-  bool all_blob = is_operator ? true : false;
+  // blob and bit string concat is only supported for the concat operator -
+  // regular concat converts to varchar
+  auto bytes_type = LogicalTypeId::VARCHAR;
+  bool joins_text = !is_operator;
+  bool has_text_literal = false;
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
       has_unknown = true;
@@ -452,18 +476,22 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     if (ExpressionBinder::GetExpressionReturnType(*arg).id() ==
         LogicalTypeId::STRING_LITERAL) {
       all_null = false;
+      has_text_literal = has_text_literal || !IsBitStringLiteral(*arg);
       continue;
     }
     if (IsJoinedAsList(bound_function, arg->GetReturnType(), is_operator)) {
       list_concat = true;
     }
-    if (arg->GetReturnType().id() == LogicalTypeId::BLOB) {
-      has_blob = true;
-    } else {
-      all_blob = false;
+    const auto type = arg->GetReturnType().id();
+    if (type == LogicalTypeId::SQLNULL) {
+      continue;
     }
-    if (arg->GetReturnType().id() != LogicalTypeId::SQLNULL) {
-      all_null = false;
+    all_null = false;
+    if ((type == LogicalTypeId::BLOB || type == LogicalTypeId::BIT) &&
+        (bytes_type == LogicalTypeId::VARCHAR || bytes_type == type)) {
+      bytes_type = type;
+    } else {
+      joins_text = true;
     }
   }
   if (list_concat) {
@@ -494,11 +522,12 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(),
                                                 is_operator);
   }
-  auto return_type =
-    all_blob && has_blob ? LogicalType::BLOB : LogicalType::VARCHAR;
+  if (joins_text || (bytes_type == LogicalTypeId::BIT && has_text_literal)) {
+    bytes_type = LogicalTypeId::VARCHAR;
+  }
 
   // we can now assume that the input is a string or castable to a string
-  SetArgumentType(bound_function, return_type);
+  SetArgumentType(bound_function, bytes_type);
   return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(),
                                               is_operator);
 }

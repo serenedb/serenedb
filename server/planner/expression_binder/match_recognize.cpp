@@ -804,6 +804,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
     BindResult operand;
     {
       const ScopedScope navigated(scope, MatchRecognizeScope::NAVIGATED);
+      const auto hidden = HideLambdas(false);
       operand = BindExpression(inner, depth, false);
     }
     if (operand.HasError()) {
@@ -995,6 +996,7 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
   BindResult bound;
   {
     const ScopedScope navigated(scope, MatchRecognizeScope::NAVIGATED);
+    const auto hidden = HideLambdas(true);
     bound = BindExpression(inner, depth, false);
   }
   if (bound.HasError()) {

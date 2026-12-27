@@ -855,6 +855,12 @@ A lambda can't hold a subquery:
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/lambda_016" />
 
+An aggregate or window function in a lambda is computed over the rows of the query, not over the elements of the list, so it can't use the parameters of the lambda:
+
+<SqlLogicTest id="reference/sql/functions/lists-and-arrays/lambda_017" />
+
+To aggregate the elements of a list, use [`list_reduce`](#list_reducelist-lambdaxy-initial_value) or a [list aggregate](#list-aggregates).
+
 ## Range functions
 
 Two functions produce a series of values: [`range(start, stop, step)`](#range) and [`generate_series(start, stop, step)`](#generate_series). Both have shorter forms where `start` and `step` take default values. `range` returns a list that leaves out `stop`. `generate_series` returns one row per value and includes `stop`.

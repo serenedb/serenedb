@@ -218,3 +218,59 @@ FROM (
 ) MATCH_RECOGNIZE (
     MEASURES j AS v PATTERN (X)
  DEFINE X AS true)
+
+statement ok
+CREATE TABLE stepped AS SELECT * FROM (VALUES (1, 10, 100), (2, 20, 200)) t(rn, v, x);
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES list_transform([1, 2], lambda x: sum(Y.v * x)) AS r PATTERN (Y+) DEFINE Y AS TRUE)
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES list_transform([1, 2], lambda x: LAST(Y.v * x)) AS r PATTERN (Y+) DEFINE Y AS TRUE)
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES list_transform([1, 2], lambda x: PREV(Y.v * x)) AS r PATTERN (Y+) DEFINE Y AS TRUE)
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES list_transform([1, 2], lambda x: NEXT(list_transform([v], lambda y: y * x))) AS r
+    PATTERN (Y+) DEFINE Y AS TRUE)
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES count(*) AS r PATTERN (Y+) DEFINE Y AS list_transform([1, 2], lambda x: sum(Y.v * x))[1] > 0)
+----
+db error: ERROR: aggregate functions cannot reference lambda parameters
+
+
+statement error
+SELECT r FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES count(*) AS r PATTERN (Y+) DEFINE Y AS list_transform([1, 2], lambda x: PREV(v * x))[1] > 0)
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+query
+SELECT total, stepped, inner_lambda FROM stepped MATCH_RECOGNIZE (
+    ORDER BY rn
+    MEASURES list_transform([1, 2], lambda z: sum(Y.v) + z) AS total,
+             list_transform([1, 2], lambda z: PREV(v) + z) AS stepped,
+             list_transform([1], lambda z: PREV(list_transform([1, 2], lambda z: z * v))) AS inner_lambda
+    PATTERN (Y+) DEFINE Y AS list_transform([0], lambda z: sum(Y.v) + z)[1] > 0)
+----
+{31,32}	{11,12}	{{10,20}}

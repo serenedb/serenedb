@@ -1302,3 +1302,9 @@ total
 # DOCS_TEST_BODY
 query error db error: ERROR: subqueries in lambda expressions are not supported
 SELECT list_transform([4, 5], lambda x: x * (SELECT 2));
+
+# DOCS_TEST: lambda_017
+# DOCS_TEST_BODY
+query error db error: ERROR: aggregate functions cannot reference lambda parameters
+SELECT list_transform([1, 2], lambda x: sum(x * price))
+FROM (VALUES (10), (20)) AS t(price);

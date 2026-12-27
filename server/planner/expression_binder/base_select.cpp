@@ -15,9 +15,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/lambdaref.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/window.hpp"
 #include "server/planner/binder.hpp"
@@ -48,6 +51,15 @@ std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
   return ExpressionBinder::BindAggregateInput(input, depth, error);
 }
 
+void BaseSelectBinder::ThrowLambdaParameter(const ParsedExpression& parameter,
+                                            bool in_window) {
+  THROW_SQL_ERROR(
+    ERR_CODE(in_window ? ERRCODE_WINDOWING_ERROR : ERRCODE_GROUPING_ERROR),
+    ERR_MSG(in_window ? "window" : "aggregate",
+            " functions cannot reference lambda parameters"),
+    CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
+}
+
 BindResult BaseSelectBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -69,6 +81,13 @@ BindResult BaseSelectBinder::BindExpression(
         expr, "SELECT clause cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
       return BindWindowExpression(downCast<WindowExpression>(expr), depth);
+    case ExpressionClass::LAMBDA_REF:
+      if (lambda_bindings == hidden_lambdas.bindings &&
+          downCast<LambdaRefExpression>(expr).LambdaIndex() <
+            hidden_lambdas.count) {
+        ThrowLambdaParameter(expr, hidden_lambdas.in_window);
+      }
+      return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }

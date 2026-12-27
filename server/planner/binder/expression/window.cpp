@@ -214,6 +214,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   // we set the inside_window flag to true to prevent binding nested window
   // functions
   inside_window = true;
+  const auto hidden = HideLambdas(true);
   ErrorData error;
   std::vector<std::unique_ptr<Expression>> bound_args;
   for (auto& child : window.GetArgumentsMutable()) {

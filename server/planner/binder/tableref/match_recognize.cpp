@@ -247,6 +247,30 @@ static bool HasExclusion(const ParsedExpression& expr) {
   return found;
 }
 
+static void RejectLambdaParameters(const ParsedExpression& expr,
+                                   const std::vector<identifier_set_t>& outer,
+                                   std::vector<identifier_set_t>& own) {
+  if (expr.GetExpressionClass() == ExpressionClass::LAMBDA) {
+    const auto& lambda = downCast<LambdaExpression>(expr);
+    own.push_back(lambda.ParameterNames());
+    RejectLambdaParameters(lambda.Right(), outer, own);
+    own.pop_back();
+    return;
+  }
+  if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
+    const auto& column = downCast<ColumnRefExpression>(expr);
+    if (!LambdaExpression::IsLambdaParameter(own, column) &&
+        LambdaExpression::IsLambdaParameter(outer, column)) {
+      BaseSelectBinder::ThrowLambdaParameter(column, true);
+    }
+    return;
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expr, [&](const ParsedExpression& child) {
+      RejectLambdaParameters(child, outer, own);
+    });
+}
+
 //! PREV and NEXT walk the ordered partition rather than the match, so a
 //! measure's are computed per input row below the pattern window and read back
 //! from above it
@@ -257,7 +281,15 @@ static void HoistMeasureNavigation(
     symbols,
   const irs::containers::FlatHashMap<std::string, std::string>& universal,
   std::vector<std::unique_ptr<ParsedExpression>>& hoisted,
-  GeneratedNames& names) {
+  GeneratedNames& names, std::vector<identifier_set_t>& lambda_parameters) {
+  if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
+    auto& lambda = downCast<LambdaExpression>(*expr);
+    lambda_parameters.push_back(lambda.ParameterNames());
+    HoistMeasureNavigation(lambda.RightMutable(), pattern_window, symbols,
+                           universal, hoisted, names, lambda_parameters);
+    lambda_parameters.pop_back();
+    return;
+  }
   if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
     auto& function = downCast<FunctionExpression>(*expr);
     const std::string function_name{MatchRecognizeCall(function)};
@@ -292,9 +324,13 @@ static void HoistMeasureNavigation(
         // finished match
         return;
       }
+      std::vector<identifier_set_t> own_parameters;
       for (auto& argument : arguments) {
+        RejectLambdaParameters(argument.GetExpression(), lambda_parameters,
+                               own_parameters);
         HoistMeasureNavigation(argument.GetExpressionMutable(), pattern_window,
-                               symbols, universal, hoisted, names);
+                               symbols, universal, hoisted, names,
+                               lambda_parameters);
       }
       // a step is a fixed distance through the partition, so the offset is a
       // non-negative constant - a negative one would step the other way and a
@@ -348,7 +384,7 @@ static void HoistMeasureNavigation(
   ParsedExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<ParsedExpression>& child) {
       HoistMeasureNavigation(child, pattern_window, symbols, universal, hoisted,
-                             names);
+                             names, lambda_parameters);
     });
 }
 
@@ -1260,9 +1296,11 @@ BoundStatement Binder::Bind(MatchRecognizeRef& ref) {
   // PREV() and NEXT() in MEASURES walk the matcher's input, so they are
   // computed down here too
   std::vector<std::unique_ptr<ParsedExpression>> measure_navigation;
+  std::vector<identifier_set_t> lambda_parameters;
   for (auto& expr : ref.config->measures_expression_list) {
     HoistMeasureNavigation(expr, *window_template, measure_symbols,
-                           input_refs.universal, measure_navigation, names);
+                           input_refs.universal, measure_navigation, names,
+                           lambda_parameters);
   }
   if (!measure_navigation.empty()) {
     SelectBinder navigation_binder(*define_binder, context, define_node);

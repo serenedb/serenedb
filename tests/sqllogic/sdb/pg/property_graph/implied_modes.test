@@ -1,0 +1,452 @@
+statement ok
+CREATE TABLE im_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE im_e (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+INSERT INTO im_v SELECT * FROM generate_series(1, 5);
+
+
+statement ok
+INSERT INTO im_e VALUES (10, 1, 2, 4), (11, 2, 3, 1), (12, 3, 1, 1), (13, 3, 4, 2), (14, 4, 4, 0), (15, 1, 2, 3), (16, 5, 1, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH im_g
+    VERTEX TABLES (im_v)
+    EDGE TABLES (im_e SOURCE KEY (src) REFERENCES im_v (id) DESTINATION KEY (dst) REFERENCES im_v (id));
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL (a WHERE a.id < 3)-[e]->*(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	1	0
+1	2	1
+1	3	2
+1	4	3
+2	1	2
+2	2	0
+2	3	1
+2	4	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL (a WHERE a.id < 3)-[e]->+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	1	3
+1	2	1
+1	3	2
+1	4	3
+2	1	2
+2	2	3
+2	3	1
+2	4	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST SIMPLE (a WHERE a.id < 3)-[e]->+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	1	3
+1	2	1
+1	3	2
+1	4	3
+2	1	2
+2	2	3
+2	3	1
+2	4	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST ACYCLIC (a WHERE a.id < 3)-[e]->+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	2	1
+1	3	2
+1	4	3
+2	1	2
+2	3	1
+2	4	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH SHORTEST 1 ACYCLIC (a WHERE a.id = 4)-[e]->*(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+4	4	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH DIFFERENT EDGES ANY SHORTEST (a WHERE a.id = 1)-[e]->{1,20}(b)
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b;
+----
+b	n
+1	3
+2	1
+3	2
+4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST SIMPLE (a WHERE a.id > 3)-[e]-+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+4	1	2
+4	2	2
+4	3	1
+4	4	1
+4	5	3
+5	1	1
+5	2	2
+5	3	2
+5	4	3
+5	5	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL (a WHERE a.id > 3)-[e]-+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+4	1	2
+4	2	2
+4	3	1
+4	4	1
+4	5	3
+5	1	1
+5	2	2
+5	3	2
+5	4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH DIFFERENT EDGES ANY SHORTEST ACYCLIC (a WHERE a.id > 3)-[e]-+(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+4	1	2
+4	2	2
+4	3	1
+4	5	3
+5	1	1
+5	2	2
+5	3	2
+5	4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ALL SHORTEST TRAIL (a WHERE a.id = 1)-[e]->+(b)
+    COLUMNS (b.id AS b, string_agg(e.id::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+1	10,11,12
+1	15,11,12
+2	10
+2	15
+3	10,11
+3	15,11
+4	10,11,13
+4	15,11,13
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH SHORTEST ACYCLIC GROUP (a WHERE a.id = 1)-[e]->+(b)
+    COLUMNS (b.id AS b, string_agg(e.id::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+2	10
+2	15
+3	10,11
+3	15,11
+4	10,11,13
+4	15,11,13
+
+
+query
+SELECT count(*) AS paths, sum(n) AS edges FROM GRAPH_TABLE (im_g MATCH ALL SHORTEST ACYCLIC ()-[e]->+() COLUMNS (count(e.*) AS n));
+----
+paths	edges
+20	42
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH p = ANY CHEAPEST ACYCLIC (a WHERE a.id = 1)-[e COST e.w]->+(b)
+    COLUMNS (b.id AS b, path_cost(p) AS cost))
+ORDER BY b;
+----
+b	cost
+2	3
+3	4
+4	6
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH p = ANY CHEAPEST TRAIL (a WHERE a.id = 1)-[e COST e.w]->+(b)
+    COLUMNS (b.id AS b, path_cost(p) AS cost))
+ORDER BY b;
+----
+b	cost
+1	5
+2	3
+3	4
+4	6
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST ACYCLIC (a)-[e]->*(a)
+    COLUMNS (a.id AS a, count(e.*) AS n))
+ORDER BY a;
+----
+a	n
+1	0
+2	0
+3	0
+4	0
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST ACYCLIC (a)-[e]->+(a)
+    COLUMNS (a.id AS a, count(e.*) AS n))
+ORDER BY a;
+----
+a	n
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST SIMPLE (a)-[e]->+(a)
+    COLUMNS (a.id AS a, count(e.*) AS n))
+ORDER BY a;
+----
+a	n
+1	3
+2	3
+3	3
+4	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST ACYCLIC (a WHERE a.id = 5)-[e]->+(b), (b)-[f]->(c)
+    COLUMNS (b.id AS b, count(e.*) AS n, c.id AS c, f.id AS f))
+ORDER BY b, f;
+----
+b	n	c	f
+1	1	2	10
+1	1	2	15
+2	2	3	11
+3	3	1	12
+3	3	4	13
+4	4	4	14
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL (a WHERE a.id = 1)-[e]->{4,}(b)
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b;
+----
+b	n
+2	4
+4	4
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL (a WHERE a.id = 1) (-[e]->()-[f]->)+ (b)
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b;
+----
+b	n
+2	2
+3	1
+4	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH SHORTEST 2 TRAIL (a WHERE a.id = 1)-[e]->+(b)
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b, n;
+----
+b	n
+1	3
+1	3
+2	1
+2	1
+3	2
+3	2
+4	3
+4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (im_g
+    MATCH ANY SHORTEST TRAIL ((a WHERE a.id = 1)-[e]->+(b) WHERE sum(e.w) > 5)
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b;
+----
+b	n
+1	3
+2	4
+4	3
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+show-column-names false
+control comparemode duckdb
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]->*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]->+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)<-[e]-+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY ACYCLIC (a)-[e]->+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST SIMPLE (a)-[e]-+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]-*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH SHORTEST 1 TRAIL (a) ((x)-[e]->(y) WHERE y.id > 1)+ (b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ALL SHORTEST SIMPLE (a)-[e]->{1,20}(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH SHORTEST ACYCLIC GROUP (a)-[e]->+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY CHEAPEST TRAIL (a)-[e COST e.w]->*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH DIFFERENT EDGES ANY SHORTEST (a)-[e]->*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH (a)-[e]->*(b) KEEP ANY SHORTEST TRAIL COLUMNS (count(e.*) AS n));
+----
+physical_plan	<!REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH TRAIL (a)-[e]->*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]-+(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]->{2,}(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH SHORTEST 2 TRAIL (a)-[e]->*(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST ACYCLIC (a) (-[e]->()-[f]->)* (b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL ((a)-[e]->*(b) WHERE sum(e.w) > 5) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (im_g MATCH ANY SHORTEST TRAIL (a)-[e]->*(m)-[f]->(b) COLUMNS (count(e.*) AS n));
+----
+physical_plan	<REGEX>:.*list_has_any.*

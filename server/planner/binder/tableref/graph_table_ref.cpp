@@ -1456,6 +1456,9 @@ class GraphTablePlanner {
       path.variable = written.variable;
       path.search = chosen.search;
       path.count = chosen.count;
+      if (path.search == GraphPathSearch::SHORTEST && path.count == 1) {
+        path.search = GraphPathSearch::ANY_SHORTEST;
+      }
       path.mode = mode == GraphPathMode::TRAIL ? GraphPathMode::WALK : mode;
       path.trail = own.mode == GraphPathMode::TRAIL ||
                    kept.mode == GraphPathMode::TRAIL || HasDifferentEdges();
@@ -1551,20 +1554,68 @@ class GraphTablePlanner {
     group.filtered = true;
   }
 
-  bool FindsOnePathPerPair(idx_t path_number) const {
-    const auto& path = _paths[path_number];
-    if (!path.IsWalk() || path.count != 1 || path.elements.size() != 3 ||
-        (path.search != GraphPathSearch::ANY &&
-         path.search != GraphPathSearch::ANY_SHORTEST &&
-         path.search != GraphPathSearch::ANY_CHEAPEST)) {
-      return false;
-    }
+  bool IsClosure(idx_t path_number) const {
     const auto own = [&](const Group& group) {
       return group.path == path_number;
     };
     const auto group = absl::c_find_if(_groups, own);
-    return absl::c_count_if(_groups, own) == 1 && group->closure &&
+    return _paths[path_number].elements.size() == 3 &&
+           absl::c_count_if(_groups, own) == 1 && group->closure &&
            !group->filtered && group->element == 1;
+  }
+
+  bool FindsOnePathPerPair(idx_t path_number) const {
+    const auto& path = _paths[path_number];
+    return path.IsWalk() && path.count == 1 &&
+           (path.search == GraphPathSearch::ANY ||
+            path.search == GraphPathSearch::ANY_SHORTEST ||
+            path.search == GraphPathSearch::ANY_CHEAPEST) &&
+           IsClosure(path_number);
+  }
+
+  static const GraphElementPattern* OnlyEdge(const GraphElementPattern& group) {
+    if (group.IsEdge()) {
+      return &group;
+    }
+    const auto is_edge = [](const auto& element) { return element.IsEdge(); };
+    return absl::c_count_if(group.path, is_edge) == 1
+             ? &*absl::c_find_if(group.path, is_edge)
+             : nullptr;
+  }
+
+  const Identifier& VariableOf(GraphElementPattern& element) {
+    if (element.variable.empty()) {
+      element.variable = Fresh();
+    }
+    return element.variable;
+  }
+
+  void DropImpliedMode(idx_t path_number) {
+    auto& path = _paths[path_number];
+    const bool acyclic = path.mode == GraphPathMode::ACYCLIC;
+    if (acyclic && !(HasDifferentEdges() && _paths.size() > 1)) {
+      path.trail = false;
+    }
+    if (path.IsWalk() || path.search == GraphPathSearch::ALL ||
+        path.count != 1 || !IsClosure(path_number)) {
+      return;
+    }
+    const auto& group = path.elements[1];
+    const auto* edge = OnlyEdge(group);
+    const auto min = group.min_count.GetIndex();
+    if (!edge || min > 1) {
+      return;
+    }
+    if (min == 1 && acyclic) {
+      _conjuncts.push_back(
+        {.expression = Not(SameElement(VariableOf(path.elements.front()),
+                                       VariableOf(path.elements.back())))});
+    } else if (min == 1 && path.trail &&
+               edge->kind == GraphElementPatternKind::EDGE_ANY) {
+      return;
+    }
+    path.mode = GraphPathMode::WALK;
+    path.trail = false;
   }
 
   bool SelectsPaths(idx_t path_number) const {
@@ -1601,6 +1652,7 @@ class GraphTablePlanner {
 
   void DetachSelections() {
     for (idx_t p = 0; p < _paths.size(); ++p) {
+      DropImpliedMode(p);
       if (SelectsPaths(p)) {
         Detach(p);
       }
@@ -1640,10 +1692,7 @@ class GraphTablePlanner {
       path.elements.emplace_back();
     }
     const auto end = [&](GraphElementPattern& written) {
-      if (written.variable.empty()) {
-        written.variable = Fresh();
-      }
-      selection.ends.push_back(written.variable);
+      selection.ends.push_back(VariableOf(written));
       GraphElementPattern vertex;
       vertex.variable = written.variable;
       vertex.labels = written.labels;
@@ -4528,7 +4577,7 @@ class GraphTablePlanner {
         if (pattern.mode != GraphPathMode::WALK) {
           restrict(pattern, false);
         }
-        if (HasDifferentEdges()) {
+        if (pattern.trail && HasDifferentEdges()) {
           whole_match.edge_order.append_range(pattern.edge_order);
         } else if (pattern.trail) {
           restrict(pattern, true);

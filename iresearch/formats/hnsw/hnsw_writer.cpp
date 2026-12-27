@@ -50,6 +50,7 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/log.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/topic.hpp"
@@ -221,9 +222,10 @@ void HealNode(HnswGraphWriter& graph, const HnswGraph& src_graph,
   if (pool.empty()) {
     return;
   }
-  absl::c_sort(pool, [](const HnswCandidate& l, const HnswCandidate& r) {
-    return l.score > r.score;
-  });
+  ordering::UnstableSort(std::span{pool},
+                         [](const HnswCandidate& l, const HnswCandidate& r) {
+                           return l.score > r.score;
+                         });
   HnswSelectNeighbors(dist, pool, static_cast<uint32_t>(links.size()), scratch);
   for (size_t i = 0; i < links.size(); ++i) {
     HnswStoreLink(links[i], i < scratch.selected.size() ? scratch.selected[i]

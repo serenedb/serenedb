@@ -35,7 +35,10 @@
 #include <string_view>
 #include <vector>
 
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
 #include "catalog/transactions.hpp"
+#include "catalog/view.hpp"
 #include "connector/functions/otel.hpp"
 #include "network/http/common.hpp"
 #include "otel/schema_sql.hpp"
@@ -43,6 +46,18 @@
 
 namespace sdb::otel {
 namespace {
+
+catalog::ObjectPtr FindTable(const catalog::CatalogVersion& stored,
+                             catalog::Oid database, std::string_view schema,
+                             std::string_view table) {
+  const auto place = stored.Find({database, catalog::NameSet::Schemas, schema});
+  if (place == 0) {
+    return nullptr;
+  }
+  const auto& found =
+    stored.Find(stored.Find({place, catalog::NameSet::Relations, table}));
+  return found && found->header.kind == catalog::Kind::Table ? found : nullptr;
+}
 
 class Creator {
  public:
@@ -56,12 +71,8 @@ class Creator {
       _schema{schema} {}
 
   bool Exists(std::string_view name) const {
-    const auto stored = catalog::Transactions::Get().Published();
-    const auto schema =
-      stored->Find({_database, catalog::NameSet::Schemas, _schema});
-    const auto& table =
-      stored->Find(stored->Find({schema, catalog::NameSet::Relations, name}));
-    return schema != 0 && table && table->header.kind == catalog::Kind::Table;
+    return FindTable(*catalog::Transactions::Get().Published(), _database,
+                     _schema, name) != nullptr;
   }
 
   absl::Status Run(std::string_view sql) {
@@ -203,6 +214,19 @@ absl::Status CheckSchema(std::string_view database, std::string_view schema) {
                    "' does not match the built-in schema: ", status.message()));
   }
   return absl::OkStatus();
+}
+
+bool IsHidden(const catalog::Session& session, std::string_view schema,
+              std::string_view table) {
+  const auto stored = catalog::Transactions::Get().Published();
+  const auto database = session.LoggedIn().database;
+  const auto found = FindTable(*stored, database, schema, table);
+  if (!found) {
+    return false;
+  }
+  const catalog::CatalogView view{stored, stored, stored};
+  const auto* role = view.Role(session.CurrentRole(), database);
+  return role && !catalog::Sees(view, *role, *found);
 }
 
 }  // namespace sdb::otel

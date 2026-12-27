@@ -25,6 +25,12 @@
 #include <string>
 #include <string_view>
 
+namespace sdb::catalog {
+
+class Session;
+
+}  // namespace sdb::catalog
+
 namespace sdb::otel {
 
 // Creates `database` when it is missing, then each OpenTelemetry table that is
@@ -38,5 +44,8 @@ absl::Status CheckSchema(std::string_view database, std::string_view schema);
 
 std::string InsertSql(std::string_view schema, std::string_view table,
                       std::string_view source);
+
+bool IsHidden(const catalog::Session& session, std::string_view schema,
+              std::string_view table);
 
 }  // namespace sdb::otel

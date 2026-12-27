@@ -839,7 +839,10 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
   } catch (const std::exception&) {
     return false;
   }
-  return !state.index.empty() && state.size >= 0;
+  return !state.index.empty() && std::in_range<int32_t>(state.size) &&
+         state.size > 0 && state.position.value_or(0) >= 0 &&
+         state.position.value_or(0) <=
+           std::numeric_limits<int64_t>::max() - state.size;
 }
 
 // With the comma after it, since there may be no total.
@@ -1877,11 +1880,14 @@ class ScrollHandler final : public HttpHandler {
                  "scroll_id is required");
       co_return {};
     }
-    ScrollState state;
-    if (!DecodeScrollId(scroll_id, state)) {
+    const auto refuse = [&] {
       WriteError(writer, HttpStatus::NotFound,
                  "search_context_missing_exception",
                  "No search context found for the given scroll id");
+    };
+    ScrollState state;
+    if (!DecodeScrollId(scroll_id, state)) {
+      refuse();
       co_return {};
     }
     if (state.done) {
@@ -1890,8 +1896,14 @@ class ScrollHandler final : public HttpHandler {
     }
     SearchTarget target{.index = state.index, .filters = state.filters};
     IndexReader reader{ctx, state.index, writer};
-    if (!co_await FetchFieldTypes(ctx, target, writer) ||
-        !co_await Translate(reader, target, writer, [&](SearchTarget& read) {
+    if (!co_await FetchFieldTypes(ctx, target, writer)) {
+      co_return {};
+    }
+    if (state.size > target.fields.max_result_window) {
+      refuse();
+      co_return {};
+    }
+    if (!co_await Translate(reader, target, writer, [&](SearchTarget& read) {
           return TranslateStoredQuery(state.query, read.fields, read.spec,
                                       writer);
         })) {

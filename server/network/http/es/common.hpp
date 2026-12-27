@@ -82,4 +82,6 @@ void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
 std::optional<std::string> ReadTextBody(const HttpRequest& request,
                                         HttpResponseWriter& writer);
 
+std::string NumberSql(double value);
+
 }  // namespace sdb::network::http::es

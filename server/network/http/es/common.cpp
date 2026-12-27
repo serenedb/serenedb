@@ -22,6 +22,7 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <simdjson.h>
 
 #include <iresearch/common/error_data.hpp>
@@ -130,5 +131,7 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
   }
   return body;
 }
+
+std::string NumberSql(double value) { return absl::StrFormat("%.9g", value); }
 
 }  // namespace sdb::network::http::es

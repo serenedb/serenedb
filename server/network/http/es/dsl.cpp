@@ -114,6 +114,11 @@ int64_t Int(JsonValue value, std::string_view what) {
   if (value.get_int64().get(v) != simdjson::SUCCESS) {
     Fail(absl::StrCat("[", what, "] must be an integer"));
   }
+  if (!std::in_range<int32_t>(v)) {
+    Fail(absl::StrCat("Numeric value (", v, ") of [", what,
+                      "] out of range of int (-2147483648 - 2147483647)"),
+         "x_content_parse_exception");
+  }
   return v;
 }
 
@@ -146,14 +151,30 @@ simdjson::ondemand::json_type Type(JsonValue& value, std::string_view what) {
        "parsing_exception");
 }
 
+bool IsJsonInteger(std::string_view token) {
+  absl::ConsumePrefix(&token, "-");
+  return !token.empty() && token.front() != '0' &&
+         absl::c_all_of(token, absl::ascii_isdigit);
+}
+
+std::string_view NumberToken(JsonValue value, std::string_view what) {
+  const auto token = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  if (value.get_number().error() != simdjson::SUCCESS &&
+      !IsJsonInteger(token)) {
+    Fail(absl::StrCat("malformed number for [", what, "]"),
+         "parsing_exception");
+  }
+  return token;
+}
+
 std::string Text(JsonValue value, std::string_view what) {
   switch (Type(value, what)) {
     case simdjson::ondemand::json_type::string:
       return String(value, what);
     case simdjson::ondemand::json_type::number:
+      return std::string{NumberToken(value, what)};
     case simdjson::ondemand::json_type::boolean:
-      return std::string{
-        absl::StripTrailingAsciiWhitespace(value.raw_json_token())};
+      return Bool(value, what) ? "true" : "false";
     default:
       Fail(
         absl::StrCat("[", what, "] must be a string, a number or a boolean"));
@@ -175,10 +196,16 @@ void ForEachElement(JsonValue value, std::string_view what, F&& f) {
   }
 }
 
-bool IsJsonInteger(std::string_view token) {
-  absl::ConsumePrefix(&token, "-");
-  return !token.empty() && token.front() != '0' &&
-         absl::c_all_of(token, absl::ascii_isdigit);
+std::optional<double> ReadDouble(std::string_view text) {
+  absl::ConsumePrefix(&text, "+");
+  double value = 0;
+  const auto* const end = text.data() + text.size();
+  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
+  if (ec == std::errc::invalid_argument || ptr != end || std::isnan(value) ||
+      (ec == std::errc{} && std::isinf(value))) {
+    return std::nullopt;
+  }
+  return value;
 }
 
 enum class FieldKind : uint8_t {
@@ -631,25 +658,22 @@ Operand TextOperand(std::string_view text, const Field& field) {
   }
   if (field.kind == FieldKind::Number) {
     const auto number = absl::StripAsciiWhitespace(text);
-    if (duckdb::TextParse::DecimalSyntax(number.data(), number.size(), '.')) {
-      auto operand = NumberOperand(number, field);
-      const bool is_long = field.type == "long";
-      if (number.size() != text.size() &&
-          (is_long || field.type == "unsigned_long")) {
-        operand.term = "-1";
-        operand.refused = absl::StrCat(
-          "failed to create query: For input string: \"", text, "\"");
-        if (is_long) {
-          RequireValue(operand);
-        }
+    const auto refused =
+      absl::StrCat("failed to create query: For input string: \"", text, "\"");
+    if (!connector::ReadEsDecimal(number)) {
+      Fail(refused, "query_shard_exception");
+    }
+    auto operand = NumberOperand(number, field);
+    const bool is_long = field.type == "long";
+    if (number.size() != text.size() &&
+        (is_long || field.type == "unsigned_long")) {
+      operand.term = "-1";
+      operand.refused = refused;
+      if (is_long) {
+        RequireValue(operand);
       }
-      return operand;
     }
-    if (double value = 0; !absl::SimpleAtod(number, &value)) {
-      Fail(absl::StrCat("failed to create query: For input string: \"", text,
-                        "\""),
-           "query_shard_exception");
-    }
+    return operand;
   }
   if (field.kind == FieldKind::Boolean) {
     if (text.empty()) {
@@ -704,7 +728,7 @@ Field InFormat(Field field, std::string_view format) {
 }
 
 Operand JsonNumberOperand(JsonValue value, const Field& field) {
-  const auto token = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
+  const auto token = NumberToken(value, field.name);
   if (IsNanos(field) && absl::StrContains(token, '.')) {
     Fail(absl::StrCat("failed to parse date field [", token,
                       "]: a number is in whole milliseconds"),
@@ -717,11 +741,6 @@ Operand JsonNumberOperand(JsonValue value, const Field& field) {
   if (field.kind == FieldKind::Ip || field.kind == FieldKind::Binary ||
       field.kind == FieldKind::Geo || field.kind == FieldKind::Vector) {
     return TextOperand(token, field);
-  }
-  if (value.get_number().error() != simdjson::SUCCESS &&
-      !IsJsonInteger(token)) {
-    Fail(absl::StrCat("malformed number for [", field.name, "]"),
-         "parsing_exception");
   }
   return field.kind == FieldKind::Number ? NumberOperand(token, field)
                                          : JsonOperand(token, field);
@@ -787,6 +806,20 @@ enum class Scoring : uint8_t {
   None,
 };
 
+// Leaves room for what a score multiplies it with and for the sum of scores.
+constexpr double kMaxBoost = 1e30;
+
+double CheckedBoost(double boost) {
+  if (std::isinf(static_cast<float>(boost))) {
+    Fail("failed to create query: boost must be a positive float, got Infinity",
+         "query_shard_exception");
+  }
+  if (boost > kMaxBoost) {
+    Fail("a [boost] above 1e30 is not supported yet");
+  }
+  return boost;
+}
+
 struct Scope {
   const FieldTypes& fields;
   std::string_view index;
@@ -798,15 +831,13 @@ struct Scope {
 
   Scope Boosted(double factor) const {
     auto out = *this;
-    out.boost *= factor;
+    out.boost = CheckedBoost(boost * factor);
     return out;
   }
 };
 
 // Elasticsearch's BM25 keeps the factor k1 + 1 that Lucene and we leave out.
 constexpr double kScoreFactor = 2.2;
-
-std::string NumberSql(double value) { return absl::StrFormat("%.9g", value); }
 
 std::string TextRelation(std::string_view index) {
   return absl::StrCat("\"es\".", SqlIdentifier(absl::StrCat(
@@ -1088,17 +1119,15 @@ std::string BoostSql(const Scope& scope, const Field& field) {
 }
 
 double ReadFactor(std::string_view text, std::string_view what) {
-  double factor = 0;
-  const auto* const end = text.data() + text.size();
-  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, factor);
-  if (ec != std::errc{} || ptr != end || !std::isfinite(factor)) {
+  const auto factor = ReadDouble(text);
+  if (!factor) {
     Fail(absl::StrCat("malformed boost in [", what, "]"));
   }
-  if (factor < 0) {
+  if (*factor < 0) {
     Fail(absl::StrCat("negative [boost] are not allowed in [", what,
                       "], use a value between 0 and 1 to deboost"));
   }
-  return factor;
+  return CheckedBoost(*factor);
 }
 
 double ReadBoost(JsonValue value, std::string_view what) {
@@ -1242,16 +1271,27 @@ Fuzziness ParseFuzziness(std::string_view text) {
     }
     return out;
   }
-  double number = 0;
-  if (!absl::SimpleAtod(text, &number) || !(std::abs(number) < 1e9)) {
+  const auto number = ReadDouble(text);
+  if (!number || !(std::abs(*number) < 1e9)) {
     Fail(absl::StrCat("fuzziness cannot be [", text, "]."));
   }
-  out.distance = static_cast<int64_t>(number);
+  out.distance = static_cast<int64_t>(*number);
   if (out.distance < 0 || out.distance > 2) {
     Fail(absl::StrCat("Valid edit distances are [0, 1, 2] but was [",
                       out.distance, "]"));
   }
   return out;
+}
+
+// A match cuts a fraction off instead.
+Fuzziness ReadEdits(std::string_view text) {
+  if (const auto edits = ReadDouble(text);
+      edits && *edits != std::trunc(*edits)) {
+    Fail(absl::StrCat("fuzziness needs to be one of 0.0, 1.0 or 2.0 but was ",
+                      text),
+         "query_shard_exception");
+  }
+  return ParseFuzziness(text);
 }
 
 struct FuzzyOptions {
@@ -1515,7 +1555,7 @@ Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
                       if (key == "value") {
                         word = Text(param, "fuzzy");
                       } else if (key == "fuzziness") {
-                        options.fuzziness = ParseFuzziness(Text(param, key));
+                        options.fuzziness = ReadEdits(Text(param, key));
                       } else if (key == "transpositions") {
                         options.transpositions = Bool(param, key);
                       } else if (key == "boost") {
@@ -2478,19 +2518,19 @@ double ReadMeters(std::string_view text, double unit) {
       }
     }
   }();
-  double distance = 0;
-  if (!absl::SimpleAtod(number, &distance)) {
+  const auto distance = ReadDouble(number);
+  if (!distance) {
     Fail(absl::StrCat("For input string: \"", number, "\""),
          "number_format_exception");
   }
-  if (distance <= 0) {
+  if (*distance <= 0) {
     Fail("distance must be greater than zero");
   }
-  if (!std::isfinite(distance * unit)) {
+  if (!std::isfinite(*distance * unit)) {
     Fail(absl::StrCat("radiusMeters: '", number, "' is invalid"),
          "query_shard_exception");
   }
-  return distance * unit;
+  return *distance * unit;
 }
 
 // A point outside of the earth is refused in any case.
@@ -2685,15 +2725,15 @@ GeoBox ReadGeoBox(JsonValue value) {
       set(left ? box.left : box.right, point.lon);
     } else if (key == "top" || key == "left" || key == "bottom" ||
                key == "right") {
-      double degrees = 0;
-      if (!absl::SimpleAtod(Text(given, key), &degrees)) {
+      const auto degrees = ReadDouble(Text(given, key));
+      if (!degrees) {
         fail("[", key, "] must be a number");
       }
       set(key == "top"      ? box.top
           : key == "left"   ? box.left
           : key == "bottom" ? box.bottom
                             : box.right,
-          degrees);
+          *degrees);
     } else {
       fail("failed to parse bounding box. unexpected field [", key, "]");
     }
@@ -2846,7 +2886,7 @@ Clause TranslateConstantScore(JsonValue value, const Scope& scope) {
     Fail("[constant_score] requires a 'filter' element", "parsing_exception");
   }
   if (scope.Scored() && filter->sql != kMatchNone) {
-    filter->score.constant = scope.boost * boost;
+    filter->score.constant = CheckedBoost(scope.boost * boost);
     filter->terms.reset();
   }
   return std::move(*filter);
@@ -3288,16 +3328,6 @@ class QueryStringClause {
     SDB_UNREACHABLE();
   }
 
-  static Fuzziness ReadEdits(std::string_view text) {
-    if (double edits = 0;
-        absl::SimpleAtod(text, &edits) && edits != std::trunc(edits)) {
-      Fail(absl::StrCat("fuzziness needs to be one of 0.0, 1.0 or 2.0 but was ",
-                        text),
-           "query_shard_exception");
-    }
-    return ParseFuzziness(text);
-  }
-
   Clause PrefixClause(const Scope& scope, const Field& field,
                       std::string_view text) const {
     if (field.kind != FieldKind::Text || !_analyzes_patterns) {
@@ -3355,14 +3385,11 @@ class QueryStringClause {
   // Whether the field can hold the text. If not, an error unless lenient.
   bool Accepts(const Field& field, std::string_view text) const {
     switch (field.kind) {
-      case FieldKind::Number: {
-        const auto number = absl::StripAsciiWhitespace(text);
-        if (duckdb::TextParse::DecimalSyntax(number.data(), number.size(),
-                                             '.')) {
+      case FieldKind::Number:
+        if (connector::ReadEsDecimal(absl::StripAsciiWhitespace(text))) {
           return true;
         }
         break;
-      }
       case FieldKind::Boolean:
         if (text == "true" || text == "false" || text.empty()) {
           return true;
@@ -4273,8 +4300,10 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   if (agg.field.empty()) {
     Fail(absl::StrCat("aggregation [", name, "] requires a field"));
   }
-  if (const auto field = FindField(fields, agg.field);
-      field.kind == FieldKind::Vector ||
+  const auto field = FindField(fields, agg.field);
+  if (field.kind == FieldKind::Vector ||
+      (field.kind == FieldKind::Boolean &&
+       agg.kind == Aggregation::Kind::kDateHistogram) ||
       ((field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
         field.kind == FieldKind::Geo) &&
        (agg.kind != Aggregation::Kind::kTerms ||
@@ -4285,8 +4314,14 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     Fail(absl::StrCat("Field [", agg.field, "] of type [", field.type,
                       "] is not supported for aggregation [", agg.type, "]"));
   }
-  if (agg.kind == Aggregation::Kind::kDateHistogram && agg.interval.empty()) {
-    Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
+  if (agg.kind == Aggregation::Kind::kDateHistogram) {
+    if (field.kind == FieldKind::Number) {
+      Fail(absl::StrCat("[date_histogram] on field [", agg.field, "] of type [",
+                        field.type, "] is not supported yet"));
+    }
+    if (agg.interval.empty()) {
+      Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
+    }
   }
   return agg;
 }
@@ -4334,7 +4369,7 @@ int64_t ReadTotalLimit(JsonValue value) {
 }
 
 int64_t UrlInt(const HttpParam& param) {
-  int64_t value = 0;
+  int32_t value = 0;
   if (!absl::SimpleAtoi(param.value, &value)) {
     Fail(absl::StrCat("Failed to parse int parameter [", param.name,
                       "] with value [", param.value, "]"));
@@ -4586,12 +4621,12 @@ void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
 }
 
 float ReadMinScore(std::string_view text) {
-  float bound = 0;
-  if (!absl::SimpleAtof(text, &bound) || !std::isfinite(bound)) {
+  const auto bound = ReadDouble(text);
+  if (!bound || std::isinf(static_cast<float>(*bound))) {
     Fail(absl::StrCat(
       "Failed to parse float parameter [min_score] with value [", text, "]"));
   }
-  return bound;
+  return static_cast<float>(*bound);
 }
 
 template<typename F>
@@ -4864,13 +4899,13 @@ struct Knn {
   double boost = 1;
 };
 
-double ReadNumber(JsonValue value, std::string_view what) {
-  double number = 0;
-  if (!absl::SimpleAtod(Text(value, what), &number)) {
+double ReadKnnNumber(JsonValue value, std::string_view what) {
+  const auto number = ReadDouble(Text(value, what));
+  if (!number || std::isinf(static_cast<float>(*number))) {
     Fail(absl::StrCat("[knn] failed to parse field [", what, "]"),
          "x_content_parse_exception");
   }
-  return number;
+  return *number;
 }
 
 Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
@@ -4887,13 +4922,7 @@ Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
       }
       std::vector<std::string> values;
       ForEachElement(given, key, [&](JsonValue item) {
-        double number = 0;
-        if (Type(item, key) == simdjson::ondemand::json_type::null ||
-            !absl::SimpleAtod(Text(item, key), &number)) {
-          Fail("[knn] failed to parse field [query_vector]",
-               "x_content_parse_exception");
-        }
-        values.push_back(NumberSql(number));
+        values.push_back(NumberSql(ReadKnnNumber(item, key)));
       });
       knn.vector = absl::StrCat("[", absl::StrJoin(values, ","), "]");
     } else if (key == "k") {
@@ -4901,7 +4930,7 @@ Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
     } else if (key == "num_candidates") {
       knn.candidates = Int(given, key);
     } else if (key == "similarity") {
-      knn.similarity = ReadNumber(given, key);
+      knn.similarity = ReadKnnNumber(given, key);
     } else if (key == "boost") {
       knn.boost = ReadBoost(given, kWhat);
     } else if (key == "filter") {

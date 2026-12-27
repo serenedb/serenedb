@@ -9317,3 +9317,80 @@ def test_alias_name_is_not_sql(conn, fresh_indices, name):
         assert (status, _hits(answer), answer["hits"]["hits"][0]["_index"]) == (200, ["0"], index)
         status, answer = _request(conn, "GET", f"/{target}/_doc/1")
         assert (status, answer["_source"]) == (200, {"t": "cat"})
+
+
+@pytest.fixture()
+def typed(conn, fresh_indices):
+    index = fresh_indices("typed")
+    types = {"t": "text", "k": "keyword", "n": "long", "f": "float", "b": "boolean", "d": "date"}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {k: {"type": v} for k, v in types.items()}}})[0] == 200
+    _write(conn, index, [{"t": "red fox", "k": "a", "n": 1, "f": 1.5, "b": True, "d": "2020-01-31"},
+                         {"t": "red", "k": "b", "n": 100, "f": 2.5, "b": False, "d": "2020-04-01"}])
+    return index
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"size": 9223372036854775807, "from": 1}, "out of range of int"), ({"from": 9223372036854775807}, "out of range of int"),
+    ({"size": 2147483647, "from": 2147483647}, "but was [4294967294]"),
+    ({"query": {"match_all": {"boost": 1e39}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"match": {"t": {"query": "red", "boost": 1e300}}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"multi_match": {"query": "red", "fields": ["t^1e39"]}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"bool": {"boost": 1e20, "must": [{"match": {"t": {"query": "red", "boost": 1e20}}}]}}},
+     "boost must be a positive float, got Infinity"),
+    ({"query": {"constant_score": {"filter": {"match_all": {}}, "boost": 1e300}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"match_all": {"boost": 1e31}}}, "a [boost] above 1e30 is not supported yet"),
+    ({"query": {"match_all": {"boost": "0x1"}}}, "malformed boost"), ({"query": {"match_all": {"boost": "nan"}}}, "malformed boost"),
+    ({"query": {"match_all": {"boost": "inf"}}}, "malformed boost"), ({"min_score": "0x1"}, "Failed to parse float"),
+    ({"query": {"term": {"n": "0x10"}}}, 'For input string: "0x10"'), ({"query": {"range": {"n": {"gte": "0x10"}}}}, 'For input string: "0x10"'),
+    ({"query": {"term": {"n": "nan"}}}, 'For input string: "nan"'), ({"query": {"range": {"f": {"gte": "inf"}}}}, 'For input string: "inf"'),
+    ({"query": {"term": {"n": "1_0"}}}, 'For input string: "1_0"'), ({"query": {"range": {"f": {"gte": "1_0"}}}}, 'For input string: "1_0"'),
+    ({"query": {"fuzzy": {"t": {"value": "rad", "fuzziness": 1.5}}}}, "fuzziness needs to be one of 0.0, 1.0 or 2.0 but was 1.5"),
+    ({"query": {"fuzzy": {"t": {"value": "rad", "fuzziness": "0x1"}}}}, "fuzziness cannot be [0x1]"),
+    ({"aggs": {"a": {"date_histogram": {"field": "n", "calendar_interval": "day"}}}}, "of type [long] is not supported yet"),
+    ({"aggs": {"a": {"date_histogram": {"field": "f", "calendar_interval": "day"}}}}, "of type [float] is not supported yet"),
+    ({"aggs": {"a": {"date_histogram": {"field": "b", "calendar_interval": "day"}}}},
+     "Field [b] of type [boolean] is not supported for aggregation [date_histogram]")])
+def test_search_out_of_range(conn, typed, body, reason):
+    status, answer = _search(conn, typed, body)
+    assert (status, reason in answer["error"]["reason"]) == (400, True), answer
+
+
+@pytest.mark.parametrize("qs", ["size=9223372036854775807&from=1", "from=9223372036854775807&size=9223372036854775807"])
+def test_search_url_out_of_range(conn, typed, qs):
+    _refused(_search(conn, typed, qs="?" + qs), "Failed to parse int parameter")
+
+
+@pytest.mark.parametrize("body", [
+    '{"query":{"term":{"k":truex}}}', '{"query":{"match":{"t":12abc}}}', '{"query":{"match_all":{"boost":1x}}}', '{"min_score":1x}',
+    '{"query":{"match":{"t":nulls}}}', '{"query":{"term":{"b":falsey}}}', '{"query":{"term":{"f":1.5.5}}}'])
+def test_search_malformed_scalar(conn, typed, body):
+    conn.request("POST", f"/{typed}/_search", body=body, headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    assert (response.status, "error" in json.loads(response.read())) == (400, True)
+
+
+def test_search_large_boost(conn, typed):
+    status, answer = _search(conn, typed, {"query": {"match": {"t": {"query": "red", "boost": 1e30}}}})
+    assert (status, _hits(answer)) == (200, ["1", "0"])
+    assert all(1e29 < hit["_score"] < 1e30 for hit in answer["hits"]["hits"])
+
+
+@pytest.mark.parametrize("change", [{"s": 10001}, {"s": 2**62}, {"s": -1}, {"s": 0}, {"n": 2**63 - 1}, {"n": -1}])
+def test_scroll_id_out_of_range(conn, typed, change):
+    status, answer = _search(conn, typed, {"size": 1, "sort": ["_doc"]}, "?scroll=1m")
+    assert status == 200, answer
+    state = json.loads(base64.urlsafe_b64decode(answer["_scroll_id"] + "=="))
+    changed = base64.urlsafe_b64encode(json.dumps(state | change).encode()).decode()
+    _refused(_request(conn, "POST", "/_search/scroll", {"scroll_id": changed}), "No search context found", 404,
+             "search_context_missing_exception")
+
+
+def test_constant_scores_order_indices(conn, fresh_indices):
+    first, second = fresh_indices("order_a"), fresh_indices("order_b")
+    for index, field in ((first, "x"), (second, "y")):
+        assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {field: {"type": "long"}}}})[0] == 200
+        _write(conn, index, [{field: 1}])
+    scored = [{"constant_score": {"filter": {"exists": {"field": field}}, "boost": boost}} for field, boost in (("x", 1000000), ("y", 1000001))]
+    status, answer = _search(conn, f"{first},{second}", {"query": {"bool": {"should": scored}}})
+    assert status == 200, answer
+    assert [(hit["_index"], hit["_score"]) for hit in answer["hits"]["hits"]] == [(second, 1000001), (first, 1000000)]

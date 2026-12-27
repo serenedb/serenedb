@@ -686,7 +686,7 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
       absl::StrAppend(&sql, " + CASE \"_ordinal\"");
       for (const auto* target : matching) {
         absl::StrAppend(&sql, " WHEN ", target - targets.data(), " THEN ",
-                        target->spec.score);
+                        NumberSql(target->spec.score));
       }
       absl::StrAppend(&sql, " END");
     }

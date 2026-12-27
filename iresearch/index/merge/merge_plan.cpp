@@ -29,7 +29,6 @@
 #include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/common/sorting/loser_tree.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iterator>
@@ -53,6 +52,7 @@
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/index/merge/term_merge.hpp"
 #include "iresearch/index/merge/term_split.hpp"
 #include "iresearch/index/path_fields.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -136,41 +136,27 @@ class FieldIdsItem final : public MergeItem {
     : _inputs{inputs}, _field_options{field_options}, _paths{paths} {}
 
   bool Step() final {
-    const auto before = [this](size_t lhs, size_t rhs) {
-      return Before(lhs, rhs);
-    };
     if (!_opened) {
       Open();
-      _tree.Build(_cursors.size(), std::identity{}, before);
-      return Pending();
+      return !_merge.Done();
     }
-    for (auto budget = MergeStepBudget(); budget != 0 && Pending(); --budget) {
-      const auto input = _tree.winner;
-      auto& cursor = _cursors[input];
-      Add(_inputs[input], cursor);
-      Advance(cursor);
-      _tree.Replay(input, before);
+    for (auto budget = MergeStepBudget(); budget != 0 && !_merge.Done();) {
+      budget -= std::min<uint64_t>(budget, AddLeast());
     }
-    return Pending();
+    return !_merge.Done();
   }
 
  private:
-  struct Cursor {
-    SeekTermIterator::ptr it;
-    bytes_view key;
-  };
-
-  static void Advance(Cursor& cursor) {
-    if (cursor.it->next()) {
-      cursor.key = cursor.it->value();
-    } else {
-      cursor.it.reset();
+  static std::optional<bytes_view> Next(SeekTermIterator& dict) {
+    if (!dict.next()) {
+      return std::nullopt;
     }
+    return dict.value();
   }
 
   void Open() {
     _opened = true;
-    _cursors.reserve(_inputs.size());
+    _dicts.reserve(_inputs.size());
     for (auto& input : _inputs) {
       const auto& ids = input.reader->FieldIds();
       input.fields.clear();
@@ -183,49 +169,43 @@ class FieldIdsItem final : public MergeItem {
           input.fields.emplace_back(id, id);
         }
       }
-      auto& cursor = _cursors.emplace_back();
-      if (const auto* dict = input.reader->Field(field_limits::kPaths)) {
-        cursor.it = dict->iterator();
-        Advance(cursor);
-      }
+      const auto* dict = input.reader->Field(field_limits::kPaths);
+      _dicts.emplace_back(dict ? dict->iterator() : nullptr);
     }
+    _merge.Start(_dicts.size(), [&](size_t input) {
+      return _dicts[input] ? Next(*_dicts[input]) : std::nullopt;
+    });
   }
 
-  void Add(MergeInput& input, const Cursor& cursor) {
-    const auto root = PathKeyRoot(cursor.key);
+  size_t AddLeast() {
+    const auto key = _merge.Least();
+    const auto root = PathKeyRoot(key);
     if (root != _root) {
       _root = root;
       _indexed = IsIndexField(_field_options, root);
     }
-    if (!_indexed) {
-      return;
+    const auto path = static_cast<uint32_t>(_paths.Size());
+    if (_indexed) {
+      _paths.Add(key, path);
     }
-    if (_paths.Empty() || _paths.LastKey() != cursor.key) {
-      _paths.Add(cursor.key, static_cast<uint32_t>(_paths.Size()));
+    _merge.InputsOfLeast(_holders);
+    for (const auto input : _holders) {
+      auto& dict = *_dicts[input];
+      if (_indexed) {
+        _inputs[input].fields.emplace_back(PathFieldOf(path),
+                                           ReadPathField(root, dict.cookie()));
+      }
+      _merge.Advance(input, Next(dict));
     }
-    input.fields.emplace_back(
-      PathFieldOf(static_cast<uint32_t>(_paths.Size() - 1)),
-      ReadPathField(root, cursor.it->cookie()));
-  }
-
-  bool Before(size_t lhs, size_t rhs) const noexcept {
-    const auto& l = _cursors[lhs];
-    const auto& r = _cursors[rhs];
-    if (!l.it || !r.it) {
-      return static_cast<bool>(l.it);
-    }
-    return l.key < r.key;
-  }
-
-  bool Pending() const noexcept {
-    return !_cursors.empty() && _cursors[_tree.winner].it;
+    return _holders.size();
   }
 
   MergeDocMap& _inputs;
   const IndexFieldOptions* _field_options;
   PathKeys& _paths;
-  std::vector<Cursor> _cursors;
-  duckdb::LoserTree<> _tree;
+  std::vector<SeekTermIterator::ptr> _dicts;
+  std::vector<size_t> _holders;
+  TermMerge _merge;
   field_id _root = field_limits::invalid();
   bool _indexed = false;
   bool _opened = false;
@@ -703,12 +683,13 @@ void MergePlan::PlanUnits() {
       _ivf = ivf;
     }
   }
-  uint64_t term_buffer = 0;
+  TermFootprint widest_term;
   if (permuted) {
     for (const auto& input : _doc_map) {
-      term_buffer += InputTermBuffer(*input.reader);
+      widest_term.Add(WidestTerm(*input.reader));
     }
   }
+  const uint64_t term_buffer = widest_term.Bytes();
   uint64_t input_bytes = 0;
   for (const auto& input : _doc_map) {
     input_bytes += input.reader->Base().Bytes();

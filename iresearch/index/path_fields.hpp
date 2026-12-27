@@ -75,7 +75,6 @@ class PathKeys {
 
   size_t Size() const noexcept { return _entries.size(); }
   bool Empty() const noexcept { return _entries.empty(); }
-  bytes_view LastKey() const noexcept { return _last; }
 
   uint32_t NumberAt(size_t i) const noexcept { return _entries[i].number; }
   size_t KeySizeAt(size_t i) const noexcept {

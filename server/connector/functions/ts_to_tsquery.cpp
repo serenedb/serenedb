@@ -140,16 +140,28 @@ std::vector<std::vector<WsToken>> GroupWebsearch(
 void ParseWebsearchQuery(std::string_view text,
                          const SearchColumnInfo& column_info,
                          const FilterContext& ctx, BoolTarget parent) {
-  const auto groups = GroupWebsearch(LexWebsearch(text));
+  const auto type = column_info.logical_type.id();
+  const bool is_text = type == duckdb::LogicalTypeId::VARCHAR ||
+                       type == duckdb::LogicalTypeId::BLOB;
+  auto groups = GroupWebsearch(LexWebsearch(text));
+  if (is_text) {
+    const auto is_blank = [&](const WsToken& tok) {
+      return !HasTokens(tok.kind == WsTokKind::Phrase
+                          ? PhraseAnalyzer(ctx, column_info)
+                          : ctx.tokenizer,
+                        tok.text);
+    };
+    for (auto& group : groups) {
+      std::erase_if(group, is_blank);
+    }
+    std::erase_if(groups, [](const auto& group) { return group.empty(); });
+  }
   if (groups.empty()) {
     AddMaybeNegated<irs::Empty>(parent, ctx, column_info);
     return;
   }
 
-  const auto type = column_info.logical_type.id();
-  const bool word_phrases = (type == duckdb::LogicalTypeId::VARCHAR ||
-                             type == duckdb::LogicalTypeId::BLOB) &&
-                            MatchesPhrases(column_info);
+  const bool word_phrases = is_text && MatchesPhrases(column_info);
 
   auto emit_atom = [&](const WsToken& tok, BoolTarget into,
                        const FilterContext& c) {

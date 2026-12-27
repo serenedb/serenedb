@@ -1,0 +1,45 @@
+# The texts of rows that are being collected, sorted or written out count against the memory limit too
+
+control substitution on
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/order_of_texts_with_little_memory';
+
+statement ok
+CREATE TABLE numbers AS SELECT i FROM range(2000000) r(i);
+
+statement ok
+CREATE VIEW texts AS SELECT repeat('x', (hash(i) % 120)::INT) || hash(i + 1) AS t, i FROM numbers;
+
+statement ok
+SET memory_limit = '64MB';
+
+statement ok
+SET threads = 32;
+
+query
+SELECT count(*) AS rows, max(t) = (SELECT max(t) FROM texts) AS has_last FROM (SELECT * FROM texts ORDER BY t OFFSET 1) q;
+----
+rows	has_last
+1999999	t
+
+query
+SELECT count(*) AS rows, max(t) = (SELECT t FROM texts ORDER BY t OFFSET 199999 LIMIT 1) AS is_right FROM (SELECT * FROM texts ORDER BY t LIMIT 200000) q;
+----
+rows	is_right
+200000	t
+
+statement ok
+SET threads = 4;
+
+query
+SELECT count(*) AS rows, max(t) = (SELECT max(t) FROM texts) AS has_last FROM (SELECT * FROM texts ORDER BY t OFFSET 1) q;
+----
+rows	has_last
+1999999	t
+
+query
+SELECT count(*) AS rows, max(t) = (SELECT t FROM texts ORDER BY t OFFSET 199999 LIMIT 1) AS is_right FROM (SELECT * FROM texts ORDER BY t LIMIT 200000) q;
+----
+rows	is_right
+200000	t

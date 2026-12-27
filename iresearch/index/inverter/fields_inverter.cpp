@@ -80,6 +80,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
     term_dict::KeyedDictsOf(IndexFeatures::None, path_nodes.size());
 
   ScatterScratch scratch;
+  std::vector<doc_id_t> moved;
   ScatteredField scattered{_allocator, scratch};
   ColumnarTermReader terms;
 
@@ -93,9 +94,8 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
           continue;
         }
         const bool moves = !order.Empty() && !docs.Covers(order.new2old.size());
-        auto cursor = moves
-                        ? DocRangesCursor{ReorderedDocs(docs, order, scratch)}
-                        : DocRangesCursor{docs};
+        auto cursor = moves ? DocRangesCursor{ReorderedDocs(docs, order, moved)}
+                            : DocRangesCursor{docs};
         fw.WriteSlot(members->id, dict, cursor);
         continue;
       }

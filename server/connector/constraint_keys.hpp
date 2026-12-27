@@ -55,14 +55,11 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads);
 
 class KeyEncoder {
  public:
-  KeyEncoder(duckdb::Allocator& allocator,
-             const std::vector<duckdb::LogicalType>& types);
+  explicit KeyEncoder(size_t parts);
 
   void Encode(duckdb::DataChunk& input, duckdb::Vector& keys);
 
  private:
-  std::vector<size_t> _intervals;
-  duckdb::DataChunk _normalized;
   std::vector<duckdb::OrderModifiers> _modifiers;
   duckdb::UnifiedVectorFormat _format;
 };

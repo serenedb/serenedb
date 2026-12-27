@@ -22,8 +22,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <compare>
 #include <functional>
 #include <limits>
+#include <span>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -36,6 +38,8 @@
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::top {
 
@@ -116,44 +120,41 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
   }
 
   score_t KthOfBestBlocks(uint32_t k, uint32_t need, score_t bar) {
+    struct Scored {
+      score_t score;
+      uint32_t index;
+
+      auto operator<=>(const Scored&) const = default;
+    };
     constexpr auto kNone = std::numeric_limits<score_t>::lowest();
     SDB_ASSERT(_walk.Armed());
     const auto& index = _walk.Index();
     const auto blocks = index.Size();
-    std::vector<std::pair<score_t, uint32_t>> runs;
+    std::vector<Scored> runs;
     runs.reserve(index.Runs());
     for (uint32_t r = 0, end = index.Runs(); r != end; ++r) {
       if (const auto score = BoundScore(index.RunBound(r)); score > bar) {
         runs.emplace_back(score, r);
       }
     }
-    std::sort(runs.begin(), runs.end(), std::greater<>{});
-    std::vector<std::pair<score_t, uint32_t>> best;
-    best.reserve(need);
+    ordering::UnstableSort(std::span{runs}, std::greater<>{});
+    ordering::TopValues<Scored> best{need};
     for (const auto& [run_score, r] : runs) {
-      if (best.size() == need && run_score <= best.front().first) {
+      if (best.Full() && run_score <= best.Worst().score) {
         break;
       }
       const auto end = std::min(blocks, (r + 1) * BlockIndex::kRun);
       for (auto b = r * BlockIndex::kRun; b != end; ++b) {
         const auto score = BoundScore(index.Bound(b));
-        if (score <= bar) {
-          continue;
-        }
-        if (best.size() != need) {
-          best.emplace_back(score, b);
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
-        } else if (score > best.front().first) {
-          std::pop_heap(best.begin(), best.end(), std::greater<>{});
-          best.back() = {score, b};
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
+        if (score > bar && (!best.Full() || score > best.Worst().score)) {
+          best.Take({score, b});
         }
       }
     }
     uint64_t docs = 0;
     std::vector<uint32_t> chosen;
-    chosen.reserve(best.size());
-    for (const auto& [score, b] : best) {
+    chosen.reserve(best.Size());
+    for (const auto& [score, b] : best.Values()) {
       chosen.push_back(b);
       docs += b + 1 != blocks
                 ? doc_limits::kBlockSize

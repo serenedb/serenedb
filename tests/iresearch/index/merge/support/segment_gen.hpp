@@ -196,6 +196,8 @@ SegmentPtr OpenMerged(const tests::IndexDir& out, const PlannedMerge& planned,
 
 std::shared_ptr<const irs::SegmentView> AllDeleted(
   const irs::SegmentView& segment);
+std::shared_ptr<const irs::SegmentView> WithEmptyMask(
+  const irs::SegmentView& segment);
 
 class MaskedSegment final : private irs::WrittenSegment,
                             public irs::SegmentView {

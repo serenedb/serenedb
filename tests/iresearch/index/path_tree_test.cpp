@@ -255,11 +255,13 @@ TEST(PathKeysTest, KeepsWhatWasWrittenOfAMerge) {
   }
   irs::PathKeys merged;
   irs::bstring key;
+  irs::bstring added;
   const auto sorted = tree.KeysOf(nodes);
   for (size_t i = 0; i != sorted.Size(); ++i) {
     sorted.ReadKey(i, key);
     merged.Add(key, static_cast<uint32_t>(i));
-    EXPECT_EQ(key, merged.LastKey());
+    merged.ReadKey(i, added);
+    EXPECT_EQ(key, added);
   }
   irs::WrittenPaths written{merged};
   for (const irs::field_id id :

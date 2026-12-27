@@ -33,6 +33,7 @@
 #include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/utils/distinct_estimate.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 
 namespace sdb::search {
@@ -45,19 +46,12 @@ constexpr auto kByMin = [](const auto& lhs, const auto& rhs) {
 uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
   const auto distinct = static_cast<double>(terms);
   const auto samples = static_cast<double>(docs);
-  const auto occupied = [&](double values) {
-    return -values * std::expm1(-samples / values);
-  };
-  auto high = static_cast<double>(sum);
-  if (terms >= docs || occupied(high) <= distinct) {
+  const auto most = static_cast<double>(sum);
+  if (terms >= docs || irs::ExpectedDistinct(most, samples) <= distinct) {
     return sum;
   }
-  auto low = distinct;
-  while (high - low > 0.5) {
-    const auto mid = (low + high) / 2;
-    (occupied(mid) < distinct ? low : high) = mid;
-  }
-  return static_cast<uint64_t>(std::llround(high));
+  return static_cast<uint64_t>(
+    std::llround(irs::ValuesForDistinct(distinct, samples, most)));
 }
 
 void VisitColumnFields(const irs::SegmentView& segment,
@@ -275,7 +269,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
       before.erase(it);
     }
   }
-  if (!absl::c_all_of(added, Opened) ||
+  if (before.size() == prev.entries.size() || !absl::c_all_of(added, Opened) ||
       !absl::c_all_of(
         patched, [](const Patched& view) { return Opened(view.new_view); })) {
     return;

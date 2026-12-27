@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/sorting/row_sort.hpp"
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
@@ -188,7 +188,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
     modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
   }
   sink.ids.Initialize(context, id_types, sink.count);
-  RowSort sort(id_types, std::move(modifiers), sink.count);
+  irs::KeyColumns sort(id_types, modifiers, sink.count,
+                       irs::KeyColumns::TextOwner::Columns);
   DataChunk chunk_ids;
   chunk_ids.InitializeEmpty(id_types);
   idx_t offset = 0;
@@ -205,7 +206,7 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   }
   sink.ids.SetCardinalityUnsafe(sink.count);
   sink.order.resize(sink.count);
-  sort.Sort(sink.order);
+  irs::KeyColumns::Sorter(sort).Sort(0, sink.count, sink.order.data());
 
   sink.batch_count =
     (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;

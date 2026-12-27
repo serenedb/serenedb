@@ -33,6 +33,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -659,15 +660,15 @@ void NormColumnWriter::Finalize() {
   if (_staged != 0) {
     SealEntries();
   }
-  _values = {};
-  _entries = {};
-  _window = {};
-  _windows = {};
-  _bases = {};
-  _direct = {};
-  _overflow_rows = {};
-  _overflow_values = {};
-  _staging = {};
+  containers::FreeMemory(_values);
+  containers::FreeMemory(_entries);
+  containers::FreeMemory(_window);
+  containers::FreeMemory(_windows);
+  containers::FreeMemory(_bases);
+  containers::FreeMemory(_direct);
+  containers::FreeMemory(_overflow_rows);
+  containers::FreeMemory(_overflow_values);
+  containers::FreeMemory(_staging);
 }
 
 }  // namespace irs

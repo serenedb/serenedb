@@ -125,6 +125,7 @@ class ByQueryHandler final : public HttpHandler {
       co_return {};
     }
     IndexReader reader{ctx, read.index, writer};
+    reader.LimitReruns();
     ByQueryOutcome outcome;
     int64_t matched = 0;
     bool done = false;
@@ -463,15 +464,10 @@ yaclib::Task<bool> DocumentCopier::Map(std::string_view index,
 
 std::unique_ptr<duckdb::QueryResult> DocumentCopier::Accept(
   std::unique_ptr<duckdb::QueryResult> result, std::string_view index) {
-  if (!result || !result->HasError()) {
-    return result;
-  }
   // Nothing is written twice.
-  if (_outcome.indices.empty()) {
-    return _reader.Accept(std::move(result), index);
-  }
-  WriteSqlError(_writer, result->GetErrorObject(), index);
-  return nullptr;
+  return result
+           ? _reader.Accept(std::move(result), index, _outcome.indices.empty())
+           : nullptr;
 }
 
 std::unique_ptr<HttpHandler> MakeByQuery(Endpoint endpoint) {

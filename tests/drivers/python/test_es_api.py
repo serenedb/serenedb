@@ -7633,6 +7633,61 @@ def test_by_query_defaults(conn, copied, path, body):
         assert status == 200, (qs, answer)
 
 
+def test_by_query_gives_up_beside_a_steady_writer(fresh_indices):
+    names = [fresh_indices(name) for name in ("steady_a", "steady_b", "steady_c", "steady_d")]
+    source, updated, copied, deleted = names
+    count = 100_000
+
+    def connect():
+        return _authorize(http.client.HTTPConnection(HOST, PORT, timeout=600))
+
+    def request(method, path, body=None):
+        return _request(connect(), method, path, body)
+
+    for name in names:
+        assert request("PUT", f"/{name}", {"mappings": {"properties": {
+            "k": {"type": "keyword"}, "t": {"type": "text"}, "n": {"type": "long"}}}})[0] == 200
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        text = "repeat('fox ' || i || ' ', 20)"
+        for name in names:
+            pg.execute(f"""INSERT INTO es."{name}" (_id, k, t, n, _source) SELECT i::text, 'k' || i, {text}, i,
+                '{{"k":"k' || i || '","t":"' || {text} || '","n":' || i || '}}' FROM range({count}) r(i)""")
+    stop = threading.Event()
+
+    def write(name):
+        own, n = connect(), 0
+        while not stop.is_set():
+            n += 1
+            status, body = _request(own, "PUT", f"/{name}/_doc/1", {"k": "k1", "t": "fox", "n": n})
+            assert status in (200, 201), body
+
+    with ThreadPoolExecutor(8) as pool:
+        writers = [pool.submit(write, name) for name in (updated, copied, deleted)]
+        try:
+            start = time.monotonic()
+            large = [pool.submit(request, "POST", path, body) for path, body in (
+                (f"/{updated}/_update_by_query?conflicts=proceed", None),
+                ("/_reindex", {"source": {"index": source}, "dest": {"index": copied}}),
+                (f"/{deleted}/_delete_by_query", {"query": {"match": {"t": "fox"}}}))]
+            status, body = request("POST", f"/{updated}/_update_by_query", {"query": {"term": {"k": "k1"}}})
+            assert (status, body["updated"]) == (200, 1), body
+            answers = [run.result() for run in large]
+            assert time.monotonic() - start < 60
+        finally:
+            stop.set()
+        for writer in writers:
+            writer.result()
+    for status, body in answers[:2]:
+        assert (status, body["error"]["type"]) == (409, "version_conflict_engine_exception"), body
+    # A delete can be faster than the writer.
+    assert answers[2][0] in (200, 409), answers[2]
+    left = count if answers[2][0] == 409 else 1
+    for name, documents in ((updated, count), (copied, count), (deleted, left)):
+        assert request("POST", f"/{name}/_refresh")[0] == 200
+        found = request("GET", f"/{name}/_count")[1]["count"]
+        assert found == documents or (name == deleted and found == 0), name
+
+
 def test_document_functions_are_not_for_sql():
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
         for call in ("sdb_es_document('1', '{}')", "sdb_es_new_fields('{}')", "sdb_es_filter_source('{}')"):

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/time/clock.h>
 #include <absl/time/time.h>
 
 #include <initializer_list>
@@ -122,7 +123,13 @@ class IndexReader {
                   std::string_view index);
   // Resolves null like Run().
   std::unique_ptr<duckdb::QueryResult> Accept(
-    std::unique_ptr<duckdb::QueryResult> result, std::string_view index);
+    std::unique_ptr<duckdb::QueryResult> result, std::string_view index,
+    bool can_restart = true);
+  // For statements that can take long: one that lost to other transactions
+  // three times runs again only for a while from now, then it is a conflict.
+  void LimitReruns() {
+    _reruns_until = absl::Now() + connector::kEsConflictWait;
+  }
   bool TakeRestart();
   // For conflicts, over the whole request.
   absl::Duration& WaitLeft() { return _wait_left; }
@@ -136,6 +143,7 @@ class IndexReader {
   std::string_view _name;
   int _left = 8;
   absl::Duration _wait_left = connector::kEsConflictWait;
+  absl::Time _reruns_until = absl::InfiniteFuture();
   bool _restarts = false;
 };
 

@@ -582,7 +582,7 @@ curl -s -u postgres: 'http://127.0.0.1:9200/articles/_delete_by_query?refresh=tr
 
 - `deleted` in the answer is the number of documents deleted. The request deletes all of them or, if it fails, none. With an [alias or several indices](#searching-several-indices), that holds for each index, one after another.
 - `query` is required. `max_docs`, in the body or in the URL, limits the number of documents.
-- A document that changes meanwhile is checked again, so `version_conflicts` is always `0`, with `conflicts` set to `abort` or `proceed`.
+- A document that changes meanwhile is checked again, so `version_conflicts` is always `0`. When other requests keep changing the documents for about 10 seconds, the request fails with `409 version_conflict_engine_exception` and changes nothing in that index, with `conflicts` set to `abort` or `proceed`.
 - `slices` can be `1` or `auto`, `requests_per_second` `-1` and `wait_for_completion` `true`. Other values of them, `routing`, `sort` and other keys and URL parameters that would change the result fail with `400`.
 
 ### Updating by query
@@ -615,7 +615,7 @@ curl -s -u postgres: -X POST 'http://127.0.0.1:9200/_reindex?refresh=true' \
 - `dest` is an index or an alias with a write index. The documents keep their IDs. One that is missing is created with [inferred types](#dynamic-mapping) when the first document is copied. To choose the types, create the index first. It can't be one of the sources.
 - `created` and `updated` in the answer count the new and the replaced documents. When several sources have the same ID, the last one stays.
 - With `"op_type": "create"`, a document whose ID exists in the destination is a conflict. The request then fails with `409`, and `failures` lists such documents. With `"conflicts": "proceed"` it skips and counts them in `version_conflicts`.
-- The request copies all matching documents of a source index or none of them, one index after another. A document that doesn't fit the mapping of the destination makes it fail with `400`, and `failures` names the document and the reason.
+- The request copies all matching documents of a source index or none of them, one index after another. A document that doesn't fit the mapping of the destination makes it fail with `400`, and `failures` names the document and the reason. When other requests keep changing the documents that it replaces, it fails with `409` [as `_delete_by_query` does](#deleting-by-query).
 - `source.size` only changes the number of `batches` in the answer. `remote`, `script`, `pipeline`, `sort`, `slice`, a `routing` that sets a value and an external `version_type` fail with `400`. `slices`, `requests_per_second` and `wait_for_completion` work as in [`_delete_by_query`](#deleting-by-query).
 
 ### Bulk requests

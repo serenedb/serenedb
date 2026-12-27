@@ -237,6 +237,7 @@ class ReindexHandler final : public HttpHandler {
     }
     const bool require_alias = request.Query("require_alias") == "true";
     IndexReader reader{ctx, reindex.source, writer};
+    reader.LimitReruns();
     ByQueryOutcome outcome;
     int64_t matched = 0;
     bool done = false;

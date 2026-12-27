@@ -54,11 +54,14 @@ is compared by the ordered results it yields. These may differ:
 - Scroll and point-in-time IDs, index UUIDs, creation dates, sizes on disk and the
   version an index was created with.
 - Error messages, except where a test specifies them.
+- Everything in a successful `indices.stats` answer, and everything but `status` in
+  a successful `cluster.health` answer.
 
 A strict match also requires matching versions, refresh flags and scores, to four
-digits. Sequence numbers, primary terms, timing and shard counts may vary. Their
-presence and numeric types must agree. Failed shard counts must agree. A section
-passes only when every step matches strictly.
+digits. Sequence numbers, primary terms, timing, shard counts, scroll IDs and
+point-in-time IDs may vary. Their presence and types must agree, and an ID must not
+be empty. Failed shard counts must agree. A section passes only when every step
+matches strictly.
 
 ## Keep known differences from growing
 

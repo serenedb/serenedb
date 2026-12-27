@@ -266,12 +266,10 @@ bool BoundCastExpression::IsCast(const Expression& expr) {
 }
 
 static bool AnnotatesPredicate(const Expression& expr) {
-  if (!BoundCastExpression::IsCast(expr)) {
-    return false;
-  }
-  auto& cast = downCast<BoundFunctionExpression>(expr);
-  return BoundCastExpression::HasValidBindData(cast) &&
-         BoundCastExpression::GetBoundCast(cast).annotates_predicate;
+  return BoundCastExpression::IsCast(expr) &&
+         BoundCastExpression::GetBoundCast(
+           downCast<BoundFunctionExpression>(expr))
+           .annotates_predicate;
 }
 
 bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {

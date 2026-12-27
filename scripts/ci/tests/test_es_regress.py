@@ -409,6 +409,22 @@ def test_generated_ids_are_followed_into_later_hits():
     assert named[0] != named[1]
 
 
+@pytest.mark.parametrize("missing", ["", None, 7])
+def test_an_index_answer_without_a_usable_generated_id_differs(missing):
+    def row(id):
+        return compare.project(201, {"_id": id, "result": "created"}, "index", {"index": "x"}, {})
+
+    assert row("abc") == row("def")
+    assert row(missing) != row("abc")
+
+
+@pytest.mark.parametrize("key", sorted(compare.VOLATILE))
+def test_scroll_and_point_in_time_ids_may_vary_but_not_be_missing_or_empty(key):
+    assert not compare.metadata_diff({key: "abc"}, {key: "def"})
+    for wrong in ({}, {key: ""}, {key: None}):
+        assert list(compare.metadata_diff({key: "abc"}, wrong)) == [key]
+
+
 def test_cluster_health_compares_only_the_status_and_errors_whole():
     def health(status, http=200, **more):
         return compare.project(http, {"status": status, **more}, "cluster.health", {}, {})

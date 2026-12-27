@@ -139,12 +139,22 @@ Local tables are not created for you. Create every published table locally befor
 |---|---|
 | `pg_subscription` | Every subscription of the current database and its settings. `subskiplsn` is the pending `SKIP` position. As in PostgreSQL, every role can read every column except `subconninfo`, the connection string with its password, which only superusers can read; `SELECT *` therefore needs a superuser. |
 | `pg_subscription_rel` | Every table of a subscription with its state: `i` while waiting for its initial copy, `r` once it is replicated, and in `srsublsn` the publisher position of its copy. |
-| `pg_stat_subscription` | One row per subscription. While its apply worker is connected: `worker_type` (`apply`), `pid` (the subscription's oid, not a process id), `received_lsn` (the latest publisher position received), `latest_end_lsn` (the latest position durably applied), and the times of the last message sent by the publisher, received, and reported back; otherwise the worker columns are NULL. |
+| `pg_stat_subscription` | One row per subscription. While its apply worker is connected: `worker_type` (`apply`), `pid` (the subscription's oid, not a process id), `received_lsn` (the latest publisher position received), `latest_end_lsn` (the position confirmed to the publisher: every transaction that committed on it before that position is applied), and the times of the last message sent by the publisher, received, and reported back; otherwise the worker columns are NULL. |
 | `pg_stat_subscription_stats` | Per subscription, `apply_error_count`, `sync_error_count` and the `confl_*` conflict counters since the server started or since `stats_reset`. `pg_stat_reset_subscription_stats(subid)` resets them for one subscription, or for all of them when `subid` is `NULL`; only superusers may call it. |
 | `pg_replication_origin`, `pg_replication_origin_status` | One origin `pg_<subscription oid>` per subscription, with the publisher position it has durably applied in `remote_lsn`. With the subscription disabled, `pg_replication_origin_advance()` moves that position, like in PostgreSQL; see [Replication Origin Functions](../functions/replication-origin.md). |
 
 ```sql
 SELECT subname, received_lsn, latest_end_lsn, last_msg_receipt_time FROM pg_stat_subscription;
+```
+
+The publisher shows the confirmed position in the `confirmed_flush_lsn` column of `pg_replication_slots`. It also moves past transactions that change no subscribed table, so it reaches the end of the WAL whenever everything committed is applied, even while a large transaction is still open on the publisher. To wait until SereneDB shows a change, take the end of the WAL after its commit, then wait until the slot confirms it:
+
+```sql
+-- On the publisher, after the change is committed:
+SELECT pg_current_wal_lsn();
+
+-- True once SereneDB shows everything committed before that position:
+SELECT confirmed_flush_lsn >= '0/1A2B3C8' FROM pg_replication_slots WHERE slot_name = 'shop_sub';
 ```
 
 ## Restoring from a backup

@@ -205,7 +205,7 @@ A subscription belongs to the SereneDB database it is created in. Creating one n
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/subscription_errors" />
 
-`pg_stat_subscription` shows the position of the last change each subscription received and applied, and when it last heard from PostgreSQL.
+`pg_stat_subscription` shows the position each subscription has received, the position up to which it has applied everything, and when it last heard from PostgreSQL.
 
 When a change fails to apply, for example on a duplicate key, SereneDB retries it every `wal_retrieve_retry_interval`, 5 seconds by default. With the `disable_on_error` option, the subscription is disabled instead. Fix the cause, then run `ALTER SUBSCRIPTION shop_sub ENABLE`. A superuser can skip the failed transaction with `ALTER SUBSCRIPTION ... SKIP`.
 

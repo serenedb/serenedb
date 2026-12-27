@@ -129,7 +129,7 @@ void WriteWorkers(std::span<const Worker> rows, duckdb::DataChunk& output) {
     WriteUnlessZero(received, status.received_lsn);
     WriteUnlessZero(sent, status.last_send_time);
     WriteUnlessZero(receipts, status.last_receipt_time);
-    WriteUnlessZero(ends, status.flushed_lsn);
+    WriteUnlessZero(ends, status.confirmed_lsn);
     WriteUnlessZero(end_times, status.latest_end_time);
     types.WriteValue(duckdb::string_t{"apply"});
   }

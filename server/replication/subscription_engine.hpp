@@ -43,7 +43,7 @@ namespace sdb::replication {
 
 struct WorkerStatus {
   uint64_t received_lsn = 0;
-  uint64_t flushed_lsn = 0;
+  uint64_t confirmed_lsn = 0;
   int64_t last_send_time = 0;
   int64_t last_receipt_time = 0;
   int64_t latest_end_time = 0;

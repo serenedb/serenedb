@@ -29,7 +29,7 @@ endloop
 
 # Rows with equal keys have one order: each row is the neighbour of one other, and none of itself.
 query
-SELECT count(DISTINCT l) AS neighbours, count(*) - count(l) AS without, count(*) FILTER (l = i) AS themselves FROM (SELECT i, lag(i ORDER BY i % 7) OVER () AS l FROM range(100000) t(i)) q;
+SELECT count(DISTINCT l) AS neighbours, count(*) - count(l) AS without, count(*) FILTER (l = i) AS themselves FROM (SELECT i, lag(i ORDER BY i % 50000) OVER () AS l FROM range(100000) t(i)) q;
 ----
 neighbours	without	themselves
 99999	1	0

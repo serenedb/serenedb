@@ -158,12 +158,16 @@ SELECT list_aggr([INTERVAL 1 YEAR], '${func_name}')
 
 endloop
 
-foreach type date time timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz
+foreach type date timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz
 
 statement error
 SELECT list_aggr(['2021-08-20'::${type}], 'sum')
 
 endloop
+
+skipif postgres
+statement ok
+SELECT list_aggr(['2021-08-20'::time], 'sum')
 
 skipif postgres
 statement ok

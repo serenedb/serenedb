@@ -20,13 +20,17 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_map_set.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
-//! The owning string map is equivalent to string_map_t, except that it manages
-//! ownership of all data using the provided allocator
+//! The owning string map is equivalent to string_map_t, except that it owns its
+//! keys. Without an allocator of its own it takes the memory of every key from
+//! the arena of the caller, since threads can take turns in filling a map.
 template<typename VALUE_TYPE,
-         typename STRING_MAP_TYPE = string_map_t<VALUE_TYPE>>
+         typename STRING_MAP_TYPE =
+           irs::containers::FlatHashMap<string_t, VALUE_TYPE, StringHash>>
 class OwningStringMap {
  public:
   using size_type = typename STRING_MAP_TYPE::size_type;
@@ -37,7 +41,8 @@ class OwningStringMap {
   using const_iterator = typename STRING_MAP_TYPE::const_iterator;
 
  public:
-  explicit OwningStringMap(AllocatorBase& allocator) : allocator(allocator) {}
+  OwningStringMap() = default;
+  explicit OwningStringMap(AllocatorBase& allocator) : allocator(&allocator) {}
   OwningStringMap(const OwningStringMap&) = delete;
   OwningStringMap& operator=(const OwningStringMap&) = delete;
   ~OwningStringMap() { Destroy(); }
@@ -48,7 +53,13 @@ class OwningStringMap {
   }
   std::pair<iterator, bool> emplace(
     value_type&& entry) {  // NOLINT: match std style
-    return TryEmplace(entry.first, std::move(entry.second));
+    if (entry.first.IsInlined()) {
+      return map.try_emplace(entry.first, std::move(entry.second));
+    }
+    if (const auto it = map.find(entry.first); it != map.end()) {
+      return {it, false};
+    }
+    return Insert(*allocator, entry.first, std::move(entry.second));
   }
   size_type erase(const key_type& k) {  // NOLINT: match std style
     auto entry = map.find(k);
@@ -91,16 +102,26 @@ class OwningStringMap {
     return map.find(k);
   }
 
-  mapped_type& operator[](const key_type& key) {
-    return TryEmplace(key).first->second;
+  [[gnu::always_inline]] mapped_type& operator[](const key_type& key) {
+    return GetOrCreate(key, *allocator);
+  }
+
+  template<typename KEYS>
+  [[gnu::always_inline]] mapped_type& GetOrCreate(const key_type& key,
+                                                  KEYS& keys) {
+    if (key.IsInlined()) {
+      return map.try_emplace(key).first->second;
+    }
+    const auto it = map.find(key);
+    return it != map.end() ? it->second : Insert(keys, key).first->second;
   }
 
  private:
-  inline string_t CopyString(string_t input_str) {
+  static string_t CopyString(string_t input_str, AllocatorBase& keys) {
     D_ASSERT(!input_str.IsInlined());
     // if the string is not inlined we need to allocate space for it
     auto input_str_size = UnsafeNumericCast<uint32_t>(input_str.GetSize());
-    auto string_memory = allocator.AllocateData(input_str_size);
+    auto string_memory = keys.AllocateData(input_str_size);
     // copy over the string
     memcpy(string_memory, input_str.GetData(), input_str_size);
     // now return the final string_t
@@ -108,15 +129,13 @@ class OwningStringMap {
   }
 
   template<typename... Args>
-  std::pair<iterator, bool> TryEmplace(const key_type& key, Args&&... args) {
-    if (key.IsInlined()) {
-      return map.try_emplace(key, std::forward<Args>(args)...);
-    }
-    if (auto it = map.find(key); it != map.end()) {
-      return {it, false};
-    }
-    const auto owned = CopyString(key);
-    absl::Cleanup release = [&] { DestroyString(owned); };
+  [[gnu::noinline]] std::pair<iterator, bool> Insert(AllocatorBase& keys,
+                                                     const key_type& key,
+                                                     Args&&... args) {
+    const auto owned = CopyString(key, keys);
+    absl::Cleanup release = [&] {
+      keys.FreeData(data_ptr_cast(owned.GetDataWriteable()), owned.GetSize());
+    };
     auto result = map.try_emplace(owned, std::forward<Args>(args)...);
     D_ASSERT(result.second);
     std::move(release).Cancel();
@@ -124,21 +143,23 @@ class OwningStringMap {
   }
 
   void DestroyString(const string_t& str) const {
-    if (str.IsInlined()) {
+    if (!allocator || str.IsInlined()) {
       return;
     }
-    allocator.FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
+    allocator->FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
   }
 
   void Destroy() {
-    for (const auto& str : map) {
-      DestroyString(str.first);
+    if (allocator) {
+      for (const auto& str : map) {
+        DestroyString(str.first);
+      }
     }
     map.clear();
   }
 
  private:
-  AllocatorBase& allocator;
+  AllocatorBase* allocator = nullptr;
   STRING_MAP_TYPE map;
 };
 

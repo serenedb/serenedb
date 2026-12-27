@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
 #include <algorithm>
@@ -173,12 +174,8 @@ inline constexpr auto kTwoByteCase = [] {
 
 template<bool ToLower>
 inline constexpr auto kThreeByteUnchanged = [] {
-  std::array<uint64_t, 0x10000 / 64 / 64> blocks{};
-  for (uint32_t block = 0x800 / 64; block < 0x10000 / 64; ++block) {
-    if (block < 0xD800 / 64 || block >= 0xE000 / 64) {
-      blocks[block / 64] |= uint64_t{1} << (block % 64);
-    }
-  }
+  std::array<uint64_t, 0x10000 / 64 / 64> blocks;
+  blocks.fill(~uint64_t{0});
   const auto clear = [&](const auto& table) {
     for (const auto& m : table) {
       if (m.cp >= 0x800 && m.cp < 0x10000 && m.to != m.cp) {
@@ -193,6 +190,14 @@ inline constexpr auto kThreeByteUnchanged = [] {
   }
   return blocks;
 }();
+
+constexpr bool HasCaseFrom(uint32_t first) {
+  const auto changes = [&](const auto& m) {
+    return m.cp >= first && m.to != m.cp;
+  };
+  return absl::c_any_of(utf8_utils::kSimpleLowerTable, changes) ||
+         absl::c_any_of(utf8_utils::kSimpleUpperTable, changes);
+}
 
 template<bool ToLower>
 inline constexpr auto kCasedLeads = [] {
@@ -501,7 +506,7 @@ IRS_FORCE_INLINE inline size_t ConvertAsciiLane(const byte_type* in,
                                                 byte_type* out) noexcept {
   const auto lane = simd::Load<simd::Vec<uint8_t, Bytes>>(in);
   simd::Store(out, CaseConvertAscii<ToLower>(lane));
-  if (!simd::AnyHighBit(lane)) {
+  if (!simd::AnyHighBit(lane)) [[likely]] {
     return Bytes;
   }
   return static_cast<size_t>(std::countr_zero(
@@ -539,6 +544,36 @@ IRS_FORCE_INLINE inline size_t ConvertAsciiRun(const byte_type* one_to_one,
                                                 : absl::ascii_toupper(c));
   } while (++ascii < remaining && it[ascii] < 0x80);
   return ascii;
+}
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline bool IsUnchangedBlock(uint32_t block) noexcept {
+  return (kThreeByteUnchanged<ToLower>[block / 64] >> (block % 64)) & 1;
+}
+
+IRS_FORCE_INLINE inline bool StartsThreeByte(const byte_type* it,
+                                             const byte_type* end) noexcept {
+  return end - it >= 3 && (it[0] & 0xF0) == 0xE0 &&
+         utf8_utils::IsContinuation(it[1]) && utf8_utils::IsContinuation(it[2]);
+}
+
+IRS_FORCE_INLINE inline uint32_t ThreeByteBlock(const byte_type* it) noexcept {
+  return ((it[0] & 0x0F) << 6) | (it[1] & 0x3F);
+}
+
+static_assert(!HasCaseFrom(0x1F000));
+
+IRS_FORCE_INLINE inline bool StartsSymbol(const byte_type* it,
+                                          const byte_type* end) noexcept {
+  return end - it >= 4 && it[0] == 0xF0 && it[1] == 0x9F &&
+         utf8_utils::IsContinuation(it[2]) && utf8_utils::IsContinuation(it[3]);
+}
+
+IRS_NO_INLINE inline size_t DecodeRareCharacter(const byte_type* it,
+                                                const byte_type* end,
+                                                uint32_t& cp) noexcept {
+  return utf8_utils::DecodeWellFormed(reinterpret_cast<const char*>(it),
+                                      static_cast<size_t>(end - it), cp);
 }
 
 template<bool ToLower>
@@ -590,32 +625,39 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
           continue;
         }
       }
-    } else if (lead < 0xF0 && end - it >= 3 &&
-               utf8_utils::IsContinuation(it[1]) &&
-               utf8_utils::IsContinuation(it[2])) {
-      const uint32_t block = ((lead & 0x0F) << 6) | (it[1] & 0x3F);
-      if ((kThreeByteUnchanged<ToLower>[block / 64] >> (block % 64)) & 1) {
-        std::memcpy(out, it, 3);
-        it += 3;
-        out += 3;
+    }
+    uint32_t cp;
+    size_t size = 3;
+    if (StartsThreeByte(it, end)) {
+      const auto block = ThreeByteBlock(it);
+      if (IsUnchangedBlock<ToLower>(block)) {
+        do {
+          std::memcpy(out, it, 3);
+          it += 3;
+          out += 3;
+        } while (StartsThreeByte(it, end) &&
+                 IsUnchangedBlock<ToLower>(ThreeByteBlock(it)));
+        continue;
+      }
+      cp = (block << 6) | (it[2] & 0x3F);
+    } else if (StartsSymbol(it, end)) {
+      std::memcpy(out, it, 4);
+      it += 4;
+      out += 4;
+      continue;
+    } else {
+      size = DecodeRareCharacter(it, end, cp);
+      if (size == 0) [[unlikely]] {
+        *out++ = *it++;
+        one_to_one = it;
         continue;
       }
     }
-    const auto* cp_start = it;
-    uint32_t cp = utf8_utils::ToChar32(it, end);
+    it += size;
     one_to_one = it;
-    if (cp > utf8_utils::kMaxChar32) [[unlikely]] {
-      const auto size = static_cast<size_t>(it - cp_start);
-      std::memcpy(out, cp_start, size);
-      out += size;
-      continue;
-    }
-    if constexpr (ToLower) {
-      cp = utf8_utils::CharToLowerSimple(cp);
-    } else {
-      cp = utf8_utils::CharToUpperSimple(cp);
-    }
-    out += utf8_utils::FromChar32(cp, out);
+    out += utf8_utils::FromChar32(ToLower ? utf8_utils::CharToLowerSimple(cp)
+                                          : utf8_utils::CharToUpperSimple(cp),
+                                  out);
   }
   return out - dst;
 }

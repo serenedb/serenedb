@@ -185,7 +185,7 @@ Given GivenTo(RemoteCall& call, const SourceKind& kind, const Object* secret) {
     const auto* option =
       value.IsNull() ? nullptr : FindSourceOption(kind, name);
     if (option && !(own_login && option->login)) {
-      rest.try_emplace(std::string{option->name}, value);
+      rest.try_emplace(option->name, value);
     }
   }
   given.options.merge(WithUri(kind, std::move(rest)));

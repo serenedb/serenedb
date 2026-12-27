@@ -1,15 +1,28 @@
-# description: the first read of a table decodes only the texts a query needs, and a query gives the same answer when no text is kept
+# description: with an empty cache, a query decodes only the texts it needs, and it gives the same answer when no text is kept. The texts of a block are kept once all of them were decoded for the second time, so every group is read twice first
 
 control substitution on
 
 statement ok
-CREATE TABLE texts (n BIGINT, t TEXT) WITH (compaction_interval = 0);
+CREATE TABLE texts (n BIGINT, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
+
+statement ok
+SET threads = 1;
 
 statement ok
 INSERT INTO texts SELECT i, CASE WHEN i % 4 = 0 THEN 'frequent text number ' || i // 4 % 20 ELSE 'a rare text with the number ' || i * 7919 % 60000 || ' and some more letters behind it' END FROM range(400000) r(i);
 
 statement ok
 VACUUM (FLUSH_TABLE) texts;
+
+statement ok
+RESET threads;
+
+foreach time first second
+
+statement ok
+CREATE OR REPLACE TEMP TABLE got AS SELECT t, count(*) AS c FROM texts GROUP BY t;
+
+endloop
 
 statement ok
 CREATE TABLE cached (what TEXT, bytes BIGINT);

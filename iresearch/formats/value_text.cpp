@@ -376,39 +376,6 @@ struct DecimalText {
 };
 
 template<typename T>
-struct JsonDecimalText : Unprepared<T> {
-  static constexpr bool EXACT = false;
-  static constexpr idx_t MAX_BYTES = NumberText::SLACK;
-  template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState& state,
-                                                 FN&& fn) {
-    const uint8_t width = state.width;
-    const uint8_t scale = state.scale;
-    const int64_t fixed_min =
-      scale > 4 ? int64_t(NumberText::POW10[scale - 4]) : 0;
-    fn([=](char* out, T value) {
-      if (value != 0 && value > -fixed_min && value < fixed_min) {
-        double real;
-        CastParameters parameters;
-        TryCastFromDecimal::Operation<T, double>(value, real, parameters, width,
-                                                 scale);
-        return NumberText::WriteFloat<NumberText::Json>(real, out);
-      }
-      char* end =
-        NumberText::WriteDecimalWith<NumberText::Default>(value, scale, out);
-      if (scale == 0) {
-        memcpy(end, ".0", 2);
-        return end + 2;
-      }
-      while (end[-1] == '0' && end[-2] != '.') {
-        end--;
-      }
-      return end;
-    });
-  }
-};
-
-template<typename T>
 struct HugeText : Unprepared<T> {
   static constexpr bool EXACT = false;
   static constexpr idx_t MAX_BYTES = NumberText::SLACK;
@@ -886,16 +853,6 @@ struct ValueBinder {
       case LogicalTypeId::DECIMAL:
         state.width = DecimalType::GetWidth(type);
         state.scale = DecimalType::GetScale(type);
-        if (IS_JSON<FORM> && state.width <= 15) {
-          switch (type.InternalType()) {
-            case PhysicalType::INT16:
-              return Bind<JsonDecimalText<int16_t>>();
-            case PhysicalType::INT32:
-              return Bind<JsonDecimalText<int32_t>>();
-            default:
-              return Bind<JsonDecimalText<int64_t>>();
-          }
-        }
         switch (type.InternalType()) {
           case PhysicalType::INT16:
             return Bind<DecimalText<int16_t>>();

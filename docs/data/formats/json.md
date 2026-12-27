@@ -291,7 +291,8 @@ The file holds:
 
 Values are written as follows:
 
-- Numbers, including `numeric`, are written as JSON numbers, and booleans as `true` and `false`.
+- Numbers are written as JSON numbers, a `numeric` with all digits of its scale, and booleans as `true` and `false`.
+- `NaN`, `Infinity` and `-Infinity` are written as strings, because JSON has no such numbers. A column with them reads back as a float when the query [sets the columns](#set-the-columns-yourself).
 - `NULL` is written as `null`, with its key kept.
 - Lists and arrays become JSON arrays, and composite values become objects.
 - `json` and `jsonb` values are written as JSON.

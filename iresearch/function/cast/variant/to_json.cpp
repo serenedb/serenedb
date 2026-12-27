@@ -282,7 +282,7 @@ struct NodeJSONConverter : JSONConverterBase<TEXT> {
 }  // namespace
 
 VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
-  : writer(JSONWriteFlags::ALLOW_INF_AND_NAN), context(context_p) {}
+  : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
 VariantJSONWriter::~VariantJSONWriter() = default;
 

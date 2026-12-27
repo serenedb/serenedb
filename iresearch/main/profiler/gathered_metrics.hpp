@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <functional>
 #include <set>
 
 #include "iresearch/common/common.hpp"
@@ -97,7 +98,7 @@ class GatheredMetrics {
   irs::containers::NodeHashSet<std::string> tracked_exact;
   //! Prefix strings from tracked_metrics patterns of the form "prefix*" (stored
   //! without the trailing '*').
-  std::set<std::string> tracked_prefixes;
+  std::set<std::string, std::less<>> tracked_prefixes;
   //! Arbitrary glob patterns from tracked_metrics that don't fit the prefix
   //! category.
   std::vector<std::string> tracked_globs;

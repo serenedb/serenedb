@@ -2118,7 +2118,7 @@ one_arg	two_args
 
 
 connection s2
-statement error Macro cmr_f\(\) does not support the supplied arguments
+statement error Function cmr_f\(\) does not support the supplied arguments
 SELECT cmr_f(1, 2)
 
 

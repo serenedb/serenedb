@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -20,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_binder/select_bind_state.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -66,7 +68,7 @@ void GroupBinder::ReplaceSelectRef(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
       // root is a column - check if it refers to an alias in the select list
-      auto& colref = expr.Cast<ColumnRefExpression>();
+      auto& colref = downCast<ColumnRefExpression>(expr);
       if (!IsPotentialAlias(colref)) {
         return;
       }
@@ -80,7 +82,7 @@ void GroupBinder::ReplaceSelectRef(
     }
     case ExpressionClass::CONSTANT: {
       // root is a constant
-      auto& constant = expr.Cast<ConstantExpression>();
+      auto& constant = downCast<ConstantExpression>(expr);
       int64_t index;
       if (!constant.GetLiteral().TryGetInt64(index)) {
         // non-integral expression, we just leave the constant here.
@@ -125,7 +127,7 @@ void GroupBinder::ReplaceSelectRef(
   expr_ptr = std::move(node.select_list[select_list_idx]);
   // now replace the original expression in the select list with a reference to
   // this group
-  Identifier alias(absl::StrCat(select_list_idx));
+  Identifier alias(absl::StrCat(kGroupedItem, select_list_idx));
   bind_state.group_alias_map.Set(alias, group_index);
   node.select_list[select_list_idx] =
     std::make_unique<ColumnRefExpression>(std::move(alias));
@@ -138,7 +140,7 @@ bool GroupBinder::TryResolveAliasReference(
   // failed to bind the column and the node is the root expression with depth =
   // 0 check if refers to an alias in the select clause
 
-  if (!bind_state.HasAlias(colref)) {
+  if (!bind_state.HasAlias(binder, colref)) {
     // no matching alias found
     return false;
   }

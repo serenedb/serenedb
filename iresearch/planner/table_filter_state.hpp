@@ -60,6 +60,7 @@ struct ExpressionFilterExecutor {
   virtual idx_t FilterSelection(SelectionVector& sel, Vector& vector,
                                 idx_t scan_count,
                                 idx_t& approved_tuple_count) = 0;
+  virtual bool HasChanged() const { return false; }
   virtual bool FiltersMasks() const { return false; }
   virtual void FilterMask(Vector& vector, idx_t count, uint64_t* mask);
 
@@ -91,18 +92,6 @@ struct TableFilterState {
   //! Whether a pure cache plan is available for this filter.
   bool can_cache = false;
   std::shared_ptr<TableFilterCacheIdentity> cache_identity;
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 struct ExpressionFilterState : public TableFilterState {

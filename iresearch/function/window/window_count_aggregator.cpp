@@ -20,12 +20,12 @@
 
 #include "iresearch/function/window/window_count_aggregator.hpp"
 
-#include <array>
-
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
+#include "iresearch/function/window/window_counted_rows.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/wavelet_matrix.hpp"
 
 namespace duckdb {
@@ -94,41 +94,23 @@ void WindowCountAggregator::Sink(ExecutionContext& context,
                                  optional_ptr<SelectionVector> filter_sel,
                                  const idx_t filtered,
                                  OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   if (gstate.counts_all) {
     return;
   }
 
-  std::array<uint64_t, STANDARD_VECTOR_SIZE / 64 + 1> words{};
-  const auto shift = input_idx % 64;
-  const auto add = [&](const idx_t row) {
-    words[(shift + row) / 64] |= uint64_t(1) << ((shift + row) % 64);
-  };
-
-  const auto count = filter_sel ? filtered : sink_chunk.size();
-  UnifiedVectorFormat argument;
+  WindowCountedRows rows(sink_chunk.size(), filter_sel, filtered);
   if (!child_idx.empty()) {
-    sink_chunk.data[child_idx[0]].ToUnifiedFormat(argument);
+    rows.KeepValid(sink_chunk.data[child_idx[0]]);
   }
-  for (idx_t i = 0; i < count; ++i) {
-    const auto row = filter_sel ? filter_sel->get_index(i) : i;
-    if (child_idx.empty() ||
-        argument.validity.RowIsValid(argument.sel->get_index(row))) {
-      add(row);
-    }
-  }
-  for (idx_t w = 0; w < words.size(); ++w) {
-    if (words[w]) {
-      gstate.counted.AddToWord(input_idx / 64 + w, words[w]);
-    }
-  }
+  rows.AddTo(gstate.counted, input_idx);
 }
 
 void WindowCountAggregator::Finalize(ExecutionContext& context,
                                      CollectionPtr collection,
                                      const FrameStats& stats,
                                      OperatorSinkInput& sink) {
-  auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   absl::MutexLock guard(gstate.lock);
   if (!gstate.finalized && !gstate.counts_all) {
     gstate.counted.Finish();
@@ -140,7 +122,7 @@ void WindowCountAggregator::Evaluate(ExecutionContext& context,
                                      const DataChunk& bounds, Vector& result,
                                      const idx_t count, const idx_t row_idx,
                                      OperatorSinkInput& sink) const {
-  const auto& gstate = sink.global_state.Cast<WindowCountGlobalState>();
+  const auto& gstate = downCast<WindowCountGlobalState>(sink.global_state);
   const auto begins =
     FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);

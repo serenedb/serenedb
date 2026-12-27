@@ -33,6 +33,7 @@
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -263,7 +264,7 @@ struct ST_ReadSHP {
 
   static std::unique_ptr<GlobalTableFunctionState> InitGlobal(
     ClientContext& context, TableFunctionInitInput& input) {
-    auto& bind_data = input.bind_data->Cast<ShapefileBindData>();
+    auto& bind_data = downCast<ShapefileBindData>(*input.bind_data);
     return std::make_unique<ShapefileGlobalState>(context, bind_data,
                                                   input.column_ids);
   }
@@ -586,8 +587,8 @@ struct ST_ReadSHP {
   //------------------------------------------------------------------------------------------------------------------
   static void Execute(ClientContext& context, TableFunctionInput& input,
                       DataChunk& output) {
-    auto& bind_data = input.bind_data->Cast<ShapefileBindData>();
-    auto& gstate = input.global_state->Cast<ShapefileGlobalState>();
+    auto& bind_data = downCast<ShapefileBindData>(*input.bind_data);
+    auto& gstate = downCast<ShapefileGlobalState>(*input.global_state);
 
     // Reset the buffer allocator
     gstate.arena.Reset();
@@ -626,15 +627,15 @@ struct ST_ReadSHP {
   static double GetProgress(ClientContext& context,
                             const FunctionData* bind_data_p,
                             const GlobalTableFunctionState* global_state) {
-    auto& gstate = global_state->Cast<ShapefileGlobalState>();
-    auto& bind_data = bind_data_p->Cast<ShapefileBindData>();
+    auto& gstate = downCast<ShapefileGlobalState>(*global_state);
+    auto& bind_data = downCast<ShapefileBindData>(*bind_data_p);
     return static_cast<double>(gstate.shape_idx) /
            static_cast<double>(bind_data.shape_count);
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(
     ClientContext& context, const FunctionData* data) {
-    auto& bind_data = data->Cast<ShapefileBindData>();
+    auto& bind_data = downCast<ShapefileBindData>(*data);
     auto result = std::make_unique<NodeStatistics>();
 
     // This is the maximum number of shapes in a single file
@@ -741,8 +742,8 @@ struct Shapefile_Meta {
 
   static void Execute(ClientContext& context, TableFunctionInput& input,
                       DataChunk& output) {
-    auto& bind_data = input.bind_data->Cast<ShapeFileMetaBindData>();
-    auto& state = input.global_state->Cast<ShapeFileMetaGlobalState>();
+    auto& bind_data = downCast<ShapeFileMetaBindData>(*input.bind_data);
+    auto& state = downCast<ShapeFileMetaGlobalState>(*input.global_state);
     auto& fs = FileSystem::GetFileSystem(context);
 
     auto& file_name_vector = output.data[0];
@@ -801,15 +802,15 @@ struct Shapefile_Meta {
   static double GetProgress(ClientContext& context,
                             const FunctionData* bind_data_p,
                             const GlobalTableFunctionState* gstate) {
-    auto& state = gstate->Cast<ShapeFileMetaGlobalState>();
-    auto& bind_data = bind_data_p->Cast<ShapeFileMetaBindData>();
+    auto& state = downCast<ShapeFileMetaGlobalState>(*gstate);
+    auto& bind_data = downCast<ShapeFileMetaBindData>(*bind_data_p);
     return static_cast<double>(state.current_file_idx) /
            static_cast<double>(bind_data.files.size());
   }
 
   static std::unique_ptr<NodeStatistics> GetCardinality(
     ClientContext& context, const FunctionData* bind_data_p) {
-    auto& bind_data = bind_data_p->Cast<ShapeFileMetaBindData>();
+    auto& bind_data = downCast<ShapeFileMetaBindData>(*bind_data_p);
     auto result = std::make_unique<NodeStatistics>();
     result->has_max_cardinality = true;
     result->max_cardinality = bind_data.files.size();

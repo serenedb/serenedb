@@ -26,6 +26,7 @@ namespace duckdb {
 
 inline constexpr std::string_view kHiddenColumn = "\uFFFF";
 inline constexpr std::string_view kRepeatedColumn = "\uFFFE";
+inline constexpr std::string_view kGroupedItem = "\uFFFF\uFFFF";
 
 constexpr bool IsMarkedName(std::string_view name) noexcept {
   return name.starts_with(kHiddenColumn) || name.starts_with(kRepeatedColumn);

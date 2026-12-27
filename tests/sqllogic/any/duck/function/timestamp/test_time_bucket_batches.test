@@ -1,0 +1,296 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+CREATE TABLE moments AS
+SELECT i, t, t::DATE AS d, t::TIME AS c
+FROM (SELECT i, CASE i // 1024
+                WHEN 0 THEN TIMESTAMP '2024-02-29 23:59:58' + INTERVAL (i * 4001) MICROSECOND
+                WHEN 1 THEN TIMESTAMP '1969-12-28 00:00:00' + INTERVAL (i % 1024 * 17) MINUTE
+                WHEN 2 THEN TIMESTAMP '1998-01-01 00:00:00.000001' + INTERVAL (i * 7919 % 100003) HOUR
+                WHEN 3 THEN TIMESTAMP '1500-01-01 12:34:56.789012' + INTERVAL (i * 7919 % 400009) DAY
+                ELSE TIMESTAMP '0001-01-01' + INTERVAL (i % 1024 * 3569) DAY + INTERVAL (i * 86399999 % 86400000) MILLISECOND END AS t
+      FROM range(5120) r(i));
+
+statement ok
+CREATE TABLE mixed AS
+SELECT * EXCLUDE (o)
+FROM (SELECT 2 * i AS o, * FROM moments
+      UNION ALL
+      SELECT 2 * i + 1, NULL, ['infinity'::TIMESTAMP, '-infinity', '12345-06-07 08:09:10', '0044-03-15 (BC) 12:00:00'][1 + i // 100 % 4], ['infinity'::DATE, '-infinity', '12345-06-07', '0044-03-15 (BC)'][1 + i // 100 % 4], NULL FROM moments WHERE i % 100 = 0)
+ORDER BY o;
+
+foreach unit microseconds milliseconds second minute hour day week month quarter year decade century millennium isoyear
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.t IS DISTINCT FROM b.t), count(*) FILTER (WHERE a.d IS DISTINCT FROM b.d), count(*) FILTER (WHERE a.z IS DISTINCT FROM b.z)
+FROM (SELECT i, date_trunc('${unit}', t) AS t, date_trunc('${unit}', d) AS d, date_trunc('${unit}', t::TIMESTAMPTZ) AS z FROM moments) a
+JOIN (SELECT i, date_trunc('${unit}', t) AS t, date_trunc('${unit}', d) AS d, date_trunc('${unit}', t::TIMESTAMPTZ) AS z FROM mixed) b USING (i);
+----
+5120	0	0	0
+
+endloop
+
+foreach width 1_microsecond 7_milliseconds 1_second 90_seconds 5_minutes 1_hour 25_hours 1_day 10_days 1_week 1_month 5_months 1_year 7_years 400_years 5000_years
+
+query
+SELECT count(*), count(*) FILTER (WHERE a.t IS DISTINCT FROM b.t), count(*) FILTER (WHERE a.d IS DISTINCT FROM b.d), count(*) FILTER (WHERE a.z IS DISTINCT FROM b.z), count(*) FILTER (WHERE a.s IS DISTINCT FROM b.s), count(*) FILTER (WHERE a.g IS DISTINCT FROM b.g)
+FROM (SELECT i, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t) AS t, time_bucket(replace('${width}', '_', ' ')::INTERVAL, d) AS d, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t::TIMESTAMPTZ) AS z,
+             time_bucket(replace('${width}', '_', ' ')::INTERVAL, t, INTERVAL '-20 minutes') AS s, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t, TIMESTAMP '1500-06-15 00:20:00') AS g FROM moments) a
+JOIN (SELECT i, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t) AS t, time_bucket(replace('${width}', '_', ' ')::INTERVAL, d) AS d, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t::TIMESTAMPTZ) AS z,
+             time_bucket(replace('${width}', '_', ' ')::INTERVAL, t, INTERVAL '-20 minutes') AS s, time_bucket(replace('${width}', '_', ' ')::INTERVAL, t, TIMESTAMP '1500-06-15 00:20:00') AS g FROM mixed WHERE i IS NOT NULL OR t > '2000-01-01') b USING (i);
+----
+5120	0	0	0	0	0
+
+endloop
+
+query
+SELECT md5(string_agg(date_trunc('microseconds', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('microseconds', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+bbd52ba448375b328d92314d49299dba	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('milliseconds', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('milliseconds', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+31e733088ee18d681cf35f7c72330baa	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('second', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('second', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+133a09a6a33ffdc9e3983a1001a39451	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('minute', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('minute', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+ed0f71f8c260b49b4816183911513feb	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('hour', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('hour', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+e5c45b47602e5fed4664b132a0fe8b9e	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('day', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('day', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+a05fb61fd70f8adcfea7719258e59b64	a05fb61fd70f8adcfea7719258e59b64
+
+query
+SELECT md5(string_agg(date_trunc('week', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('week', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+f96154d09ba1252a2278d6f7788406b1	f96154d09ba1252a2278d6f7788406b1
+
+query
+SELECT md5(string_agg(date_trunc('month', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('month', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+31444ec8ebbaf91ca1537dd5724b261c	31444ec8ebbaf91ca1537dd5724b261c
+
+query
+SELECT md5(string_agg(date_trunc('quarter', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('quarter', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+939cedd64fc22ac88f8b964d62e02166	939cedd64fc22ac88f8b964d62e02166
+
+query
+SELECT md5(string_agg(date_trunc('year', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('year', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+d224dfd147250d91d11a77ca688906e3	d224dfd147250d91d11a77ca688906e3
+
+query
+SELECT md5(string_agg(date_trunc('decade', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('decade', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+dbedbf72506bc776dd53425fccbb1f44	dbedbf72506bc776dd53425fccbb1f44
+
+query
+SELECT md5(string_agg(date_trunc('century', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('century', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+6951e9b2dcc1e94fbe6cc02a055c1bd2	6951e9b2dcc1e94fbe6cc02a055c1bd2
+
+query
+SELECT md5(string_agg(date_trunc('millennium', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('millennium', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+599c319b82e57c1c4b30b6e736f4793a	599c319b82e57c1c4b30b6e736f4793a
+
+query
+SELECT md5(string_agg(date_trunc('isoyear', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(date_trunc('isoyear', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+ec9e3ece8e1bfc988b1d8709e92953d6	ec9e3ece8e1bfc988b1d8709e92953d6
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 microsecond', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 microsecond', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+bbd52ba448375b328d92314d49299dba	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '7 milliseconds', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '7 milliseconds', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+4746bcf07f410ec051443f80355f789c	b5250a109467597a80554a9bd1127b08
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 second', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 second', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+133a09a6a33ffdc9e3983a1001a39451	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '90 seconds', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '90 seconds', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+afec9f0b205abb8fc8b998f04df72766	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '5 minutes', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '5 minutes', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+23122f21e1038943acd24ee8c660a389	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 hour', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 hour', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+e5c45b47602e5fed4664b132a0fe8b9e	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '25 hours', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '25 hours', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+045d6c4e7c26947b4f748bc0fcd46311	31b1f44c07aeb55ad8b8e403fbdd0d61
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 day', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 day', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+a05fb61fd70f8adcfea7719258e59b64	bf250b664a107873e9eef208737adefb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '10 days', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '10 days', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+7a5d0ec475554f4b510a4e4010dfef3a	a380e57cac57d7cd925987d599bb2076
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 week', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 week', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+f96154d09ba1252a2278d6f7788406b1	42820752f42e4b0ac7a89dfac424269e
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 month', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 month', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+31444ec8ebbaf91ca1537dd5724b261c	dd4c48fa3d580394f9dc93de19f562eb
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '5 months', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '5 months', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+663ec704cec7fe7443643170384806ba	3f25bae9286020a1a6c383ecd689c627
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '1 year', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '1 year', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+d224dfd147250d91d11a77ca688906e3	9156f6426e7b8590f8cd17f8d438ece2
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '7 years', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '7 years', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+14eaee6c827af0cc516853cd799e09bd	10af16524fb489992452b52eae0b085b
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '400 years', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '400 years', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+fce84624941d5e61c677e076c1837b64	ff117df51347931d2876e4b5e8684cf1
+
+query
+SELECT md5(string_agg(time_bucket(INTERVAL '5000 years', t)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '5000 years', d)::VARCHAR, ',' ORDER BY i)) FROM moments;
+----
+5affded9912ef7466e185fa6cd7e4fe6	af732aeb5c401d165ae5c2b1316263f0
+
+foreach unit second minute hour day week month quarter year decade century millennium isoyear
+
+query
+SELECT (SELECT count(*) FROM (SELECT date_trunc('${unit}', t) AS k, count(*) AS n FROM moments GROUP BY k) g FULL JOIN (SELECT k, count(*) AS n FROM (SELECT date_trunc('${unit}', t) AS k, row_number() OVER () FROM moments) s GROUP BY k) h USING (k) WHERE g.n IS DISTINCT FROM h.n),
+       (SELECT sum(n) FROM (SELECT date_trunc('${unit}', t) AS k, count(*) AS n FROM mixed GROUP BY k) g);
+----
+0	5172
+
+endloop
+
+query
+SELECT time_bucket(INTERVAL '6 hours', c) AS k, count(*), min(c), max(c) FROM moments GROUP BY k ORDER BY k;
+----
+00:00:00	1039	00:00:00	05:58:00
+06:00:00	511	06:00:00	11:59:00
+12:00:00	1529	12:00:00	17:59:00
+18:00:00	2041	18:00:00.000001	23:59:59.996499
+
+query
+SELECT count(*), md5(string_agg(time_bucket(INTERVAL '7 minutes', c)::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '90 seconds', c, INTERVAL '1 second')::VARCHAR, ',' ORDER BY i)), md5(string_agg(time_bucket(INTERVAL '5 hours', c, TIME '01:30:00')::VARCHAR, ',' ORDER BY i))
+FROM moments;
+----
+5120	5842caba375878229ea7df395857bfc4	72a0d0e43f2cb94c7518895d7f1c6031	3635b9d9b8f7ccc4045ad860a843c649
+
+query
+SELECT epoch_ms(time_bucket(INTERVAL '5000 years', t)) AS k, count(*), min(t), max(t) FROM moments GROUP BY k ORDER BY k;
+----
+-156838032000000	1874	0001-01-01 23:59:55.904	1999-12-31 18:00:00.000001
+946684800000	2939	2000-01-04 15:00:00.000001	6997-06-17 23:59:55.188
+158731488000000	307	7007-03-27 23:59:55.187	9997-05-04 23:59:54.881
+
+query
+SELECT count(*), sum(n), max(n) FROM (SELECT time_bucket(INTERVAL '5000 years', t) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3	5120	2939
+
+query
+SELECT k - DATE '2000-01-03' AS days, count(*), min(d), max(d) FROM (SELECT time_bucket(INTERVAL '600000 days', d) AS k, d, row_number() OVER () FROM moments) s GROUP BY k ORDER BY k;
+----
+-1200000	37	0001-01-01	0352-10-12
+-600000	1837	0362-07-21	1999-12-31
+0	2595	2000-01-04	3636-01-13
+600000	168	3645-10-21	5277-08-29
+1200000	168	5287-06-07	6919-04-16
+1800000	169	6929-01-22	8570-09-08
+2400000	146	8580-06-16	9997-05-04
+
+query
+SELECT count(*) FILTER (WHERE time_bucket(INTERVAL '6 hours', d, INTERVAL '1 hour') = d - 1), count(*) FILTER (WHERE time_bucket(INTERVAL '6 hours', d) = d), count(*) FROM moments;
+----
+5120	5120	5120
+
+statement ok
+CREATE TABLE late AS SELECT i, TIMESTAMP '9998-06-15 12:00:00' + INTERVAL (i) DAY AS t FROM range(2000) r(i);
+
+query
+SELECT count(*), sum(n), max(n), min(k), max(k) FROM (SELECT date_trunc('month', t) AS k, count(*) AS n FROM late GROUP BY k) g;
+----
+67	2000	31	9998-06-01 00:00:00	10003-12-01 00:00:00
+
+query
+SELECT count(*), sum(n), max(n), min(k), max(k) FROM (SELECT time_bucket(INTERVAL '5 months', t) AS k, count(*) AS n FROM late GROUP BY k) g;
+----
+14	2000	153	9998-05-01 00:00:00	10003-10-01 00:00:00
+
+query
+SELECT time_bucket(INTERVAL '1 day', t, 'infinity'::TIMESTAMP) AS k, count(*) FROM moments GROUP BY k;
+----
+NULL	5120
+
+query
+SELECT time_bucket(INTERVAL '1 day', d, '-infinity'::DATE) AS k, count(*) FROM moments GROUP BY k;
+----
+NULL	5120
+
+query
+SELECT count(*) FROM (SELECT time_bucket(INTERVAL '1 day', d, DATE '300000-01-01') AS k, count(*) FROM moments WHERE i % 2 = 2 GROUP BY k) g;
+----
+0
+
+query
+SELECT count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '1 day', d, DATE '300000-01-01')) IS NULL), count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '1 day', t, INTERVAL '2000000000 days')) IS NULL), count(*) FILTER (WHERE TRY(time_bucket(INTERVAL '2000000000 days', t)) IS NULL) FROM moments;
+----
+5120	5120	5120
+
+query
+SELECT count(*), count(*) FILTER (WHERE time_bucket(INTERVAL '1 hour', t, INTERVAL '26000000 days') = time_bucket(INTERVAL '1 hour', t)), count(*) FILTER (WHERE time_bucket(INTERVAL '1 hour', t, INTERVAL '-26000000 days') = time_bucket(INTERVAL '1 hour', t)) FROM moments WHERE i < 1024;
+----
+1024	1024	1024
+
+query
+SELECT count(*), sum(n), md5(string_agg(k::VARCHAR || ' ' || n, ',' ORDER BY k)) FROM (SELECT time_bucket(INTERVAL '3 days', d, INTERVAL (i % 3) DAY) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3088	5120	0ce9fe63307e0ad818cc9a64f776273b
+
+query
+SELECT count(*), sum(n), md5(string_agg(k::VARCHAR || ' ' || n, ',' ORDER BY k)) FROM (SELECT time_bucket(INTERVAL '6 hours', t, INTERVAL (i % 3) HOUR) AS k, count(*) AS n FROM moments GROUP BY k) g;
+----
+3224	5120	f028034ce079cc7e4034d9ce7f16439f

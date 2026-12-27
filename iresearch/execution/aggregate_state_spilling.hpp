@@ -33,6 +33,8 @@ struct AggregateStateSpillPlan {
 //! representation.
 class AggregateStateSpilling {
  public:
+  static bool MayUseArena(const BoundAggregateFunction& function,
+                          FunctionData* bind_data);
   //! Returns a spill plan if the layout contains arena-backed states that can
   //! be serialized safely, or nullptr if the layout's states cannot or need not
   //! be spilled

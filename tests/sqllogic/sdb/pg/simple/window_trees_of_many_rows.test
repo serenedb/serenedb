@@ -1,0 +1,132 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE numbers AS SELECT i, i * 7919 % 100003 AS y, CASE WHEN i % 100000 < 60000 THEN i END AS x, i * 31 % 17 AS few FROM range(200000) t(i);
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT first_value(x ORDER BY y IGNORE NULLS) OVER w AS v, arg_min(x, y) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING)) q;
+----
+found	wrong
+120030	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT last_value(x ORDER BY y IGNORE NULLS) OVER w AS v, arg_max(x, y) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING)) q;
+----
+found	wrong
+120030	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected[5]) AS wrong
+FROM (SELECT nth_value(x, 5 ORDER BY y IGNORE NULLS) OVER w AS v, arg_min(x, y, 5) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 10 PRECEDING AND 10 FOLLOWING)) q;
+----
+found	wrong
+120018	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT last_value(x ORDER BY i IGNORE NULLS) OVER w AS v, max(x) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)) q;
+----
+found	wrong
+200000	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT last_value(x ORDER BY i DESC IGNORE NULLS) OVER w AS v, min(x) OVER w AS expected
+      FROM numbers WINDOW w AS (PARTITION BY i % 2 ORDER BY i ROWS BETWEEN 2000 PRECEDING AND CURRENT ROW)) q;
+----
+found	wrong
+128000	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT last_value(x IGNORE NULLS) OVER w AS v, max(x) OVER w AS expected
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)) q;
+----
+found	wrong
+200000	0
+
+
+query
+SELECT count(v) AS found, count(*) FILTER (WHERE v IS DISTINCT FROM expected) AS wrong
+FROM (SELECT lag(CASE WHEN y % 5 <> 0 THEN y END IGNORE NULLS) OVER (ORDER BY i) AS v,
+             arg_max(CASE WHEN y % 5 <> 0 THEN y END, i) OVER (ORDER BY i ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING) AS expected
+      FROM numbers) q;
+----
+found	wrong
+199998	0
+
+
+query
+SELECT count(*) FILTER (WHERE r IS DISTINCT FROM 1 + len(list_filter(ys, lambda v: v < y))) AS wrong_ranks,
+       count(*) FILTER (WHERE n IS DISTINCT FROM r) AS wrong_numbers
+FROM (SELECT y, rank(ORDER BY y) OVER w AS r, row_number(ORDER BY y) OVER w AS n, list(y) OVER w AS ys
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 40 PRECEDING AND 40 FOLLOWING)) q;
+----
+wrong_ranks	wrong_numbers
+0	0
+
+
+query
+SELECT count(*) FILTER (WHERE total IS DISTINCT FROM list_sum(list_distinct(all_few))) AS wrong_sums,
+       count(*) FILTER (WHERE different IS DISTINCT FROM len(list_distinct(all_few))) AS wrong_counts
+FROM (SELECT sum(DISTINCT few) OVER w AS total, count(DISTINCT few) OVER w AS different, list(few) OVER w AS all_few
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 20 PRECEDING AND CURRENT ROW)) q;
+----
+wrong_sums	wrong_counts
+0	0
+
+
+query
+SELECT count(*) FILTER (WHERE different IS DISTINCT FROM len(list_distinct(list_filter(texts, lambda v: v IS NOT NULL)))) AS wrong,
+       max(different) AS most
+FROM (SELECT count(DISTINCT text) OVER w AS different, list(text) OVER w AS texts
+      FROM (SELECT i, 'a text that is not stored inline ' || (x % 7) AS text FROM numbers) t
+      WINDOW w AS (ORDER BY i ROWS BETWEEN 20 PRECEDING AND CURRENT ROW)) q;
+----
+wrong	most
+0	7
+
+
+query
+SELECT count(*) FILTER (WHERE counted IS DISTINCT FROM len(list_filter(xs, lambda v: v IS NOT NULL))) AS wrong_counts,
+       count(*) FILTER (WHERE filtered IS DISTINCT FROM len(list_filter(xs, lambda v: v % 3 = 1))) AS wrong_filtered,
+       max(counted) AS most, max(filtered) AS most_filtered
+FROM (SELECT count(x) OVER w AS counted, count(x) FILTER (WHERE x % 3 = 1) OVER w AS filtered, list(x) OVER w AS xs
+      FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN 30 PRECEDING AND 30 FOLLOWING)) q;
+----
+wrong_counts	wrong_filtered	most	most_filtered
+0	0	61	21
+
+
+query
+SELECT count(middle) AS found,
+       count(*) FILTER (WHERE middle IS DISTINCT FROM list_sort(kept)[(len(kept) + 1) // 2]) AS wrong
+FROM (SELECT middle, list_filter(xs, lambda v: v % 3 = 1) AS kept
+      FROM (SELECT quantile_disc(x, 0.5) FILTER (WHERE x % 3 = 1) OVER w AS middle, list(x) OVER w AS xs
+            FROM numbers WINDOW w AS (ORDER BY i ROWS BETWEEN i % 50 PRECEDING AND i % 7 FOLLOWING)) s) q;
+----
+found	wrong
+119544	0
+
+
+endloop

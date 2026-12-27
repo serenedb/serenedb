@@ -1,0 +1,594 @@
+statement ok
+CREATE TABLE stm (k INTEGER PRIMARY KEY, v INTEGER, t TEXT) WITH (compaction_interval = 0)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+0	NULL	0	NULL	0
+
+statement ok
+INSERT INTO stm SELECT i, CASE WHEN i % 4 <> 0 THEN i END, CASE WHEN i % 5 <> 0 THEN 'v' || i END FROM range(0, 3000) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3000	3375000	2250	1500	2400
+
+statement ok
+PREPARE stm_p AS SELECT sum(v), count(t) FROM stm
+
+statement ok
+PREPARE stm_q AS SELECT sum(v) + $1 AS total FROM stm
+
+query
+EXECUTE stm_p
+----
+sum	count
+3375000	2400
+
+query
+EXECUTE stm_q(1)
+----
+total
+3375001
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3000	3375000	2250	1500	2400
+
+query
+EXECUTE stm_p
+----
+sum	count
+3375000	2400
+
+statement ok
+INSERT INTO stm SELECT i, i, NULL FROM range(3000, 3100) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3100	3679950	2350	1565.936170212766	2400
+
+query
+EXECUTE stm_p
+----
+sum	count
+3679950	2400
+
+query
+EXECUTE stm_q(1)
+----
+total
+3679951
+
+statement ok
+BEGIN
+
+statement ok
+INSERT INTO stm VALUES (5000, 1000000, 'own')
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
+    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3101	4679950	2351	1990.6210123351766	2401
+
+query
+EXECUTE stm_p
+----
+sum	count
+4679950	2401
+
+statement ok
+DELETE FROM stm WHERE k = 5000
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3100	3679950	2350	1565.936170212766	2400
+
+statement ok
+UPDATE stm SET v = 0 WHERE k = 1
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3100	3679949	2350	1565.935744680851	2400
+
+statement ok
+ROLLBACK
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3100	3679950	2350	1565.936170212766	2400
+
+query
+EXECUTE stm_p
+----
+sum	count
+3679950	2400
+
+connection stm_reader
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ
+
+connection stm_reader
+query
+SELECT sum(v), count(t) FROM stm
+----
+sum	count
+3679950	2400
+
+statement ok
+INSERT INTO stm VALUES (6000, 1000000, 'other')
+
+query
+SELECT sum(v), count(t) FROM stm
+----
+sum	count
+4679950	2401
+
+connection stm_reader
+query
+SELECT sum(v), count(t) FROM stm
+----
+sum	count
+3679950	2400
+
+connection stm_reader
+statement ok
+COMMIT
+
+connection stm_reader
+query
+SELECT sum(v), count(t) FROM stm
+----
+sum	count
+4679950	2401
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+UPDATE stm SET v = NULL, t = NULL WHERE k % 100 = 1
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#0), count(#1)
+    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3101	4633419	2320	1997.1633620689656	2371
+
+statement ok
+UPDATE stm SET v = 7 WHERE k % 100 = 0
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3101	3630643	2350	1544.9544680851063	2371
+
+statement ok
+INSERT INTO stm (k, v, t) SELECT i, i, 'more' FROM range(100010, 100013) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+VACUUM (COMPACT_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3104	3930676	2353	1670.4955376115597	2374
+
+statement ok
+UPDATE stm SET v = 3
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#0 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#1)
+    IRESEARCH_SCAN (est=3104) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3104	9312	3104	3	2374
+
+statement ok
+UPDATE stm SET v = k
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3104	5109483	3104	1646.0963273195875	2374
+
+statement ok
+INSERT INTO stm (k, v, t) SELECT i, i, 'more' FROM range(100020, 100023) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+VACUUM (COMPACT_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+3107	5409546	3107	1741.0833601544898	2377
+
+statement ok
+DELETE FROM stm WHERE k % 3 = 0
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#0 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#1)
+    IRESEARCH_SCAN (est=2070) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+2070	3601332	2070	1739.7739130434782	1584
+
+statement ok
+INSERT INTO stm (k, v, t) SELECT i, i, 'more' FROM range(100030, 100033) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+VACUUM (COMPACT_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+2073	3901425	2073	1882.0188133140375	1587
+
+statement ok
+DELETE FROM stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+0	NULL	0	NULL	0
+
+statement ok
+INSERT INTO stm SELECT i, i * 2, 'again' FROM range(0, 10) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+10	90	10	9	10
+
+statement ok
+INSERT INTO stm (k, v, t) SELECT i, i, 'more' FROM range(100040, 100043) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+VACUUM (COMPACT_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+13	300213	13	23093.30769230769	13
+
+statement ok
+ALTER TABLE stm ADD COLUMN a INTEGER
+
+statement ok
+ALTER TABLE stm ADD COLUMN d INTEGER DEFAULT 5
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0), count_star(), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=13) Table: stm; Projections: a, d
+
+query
+SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+count	sum	count	sum
+0	NULL	13	65
+
+statement ok
+INSERT INTO stm SELECT i, i, 'late', i, i FROM range(10, 20) r(i)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+count	sum	count	sum
+10	145	23	210
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+count	sum	count	sum
+10	145	23	210
+
+statement ok
+INSERT INTO stm (k, v, t) SELECT i, i, 'more' FROM range(100050, 100053) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) stm
+
+statement ok
+VACUUM (COMPACT_TABLE) stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(a), sum(a), count(d), sum(d) FROM stm
+----
+count	sum	count	sum
+10	145	26	225
+
+statement ok
+ALTER TABLE stm ALTER COLUMN a TYPE BIGINT
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), sum(a) FROM stm
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(a), sum(a) FROM stm
+----
+count	sum
+10	145
+
+statement ok
+ALTER TABLE stm ALTER COLUMN a TYPE TEXT
+
+query
+EXPLAIN (FORMAT compact) SELECT count(a), max(a) FROM stm
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(a), max(a) FROM stm
+----
+count	max
+10	19
+
+statement ok
+ALTER TABLE stm DROP COLUMN a
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#5 AS DOUBLE)), count(t)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+26	600511	26	23096.576923076922	26
+
+statement error
+SELECT sum(v) / (count(v) - 26) FROM stm
+----
+db error: ERROR: Division by zero in expression (sum(v) // CAST((count(v) - 26) AS HUGEINT)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+SELECT sum(v), count(t), sum(v / (k - k)) FROM stm
+----
+db error: ERROR: Division by zero in expression (v // (k - k)). Use TRY(...) to return NULL for this expression.
+
+
+statement error
+INSERT INTO stm (k, v, t) SELECT 1000000 + i, 1000 / (i - 2500), 'x' FROM range(0, 200000) r(i)
+----
+db error: ERROR: Division by zero in expression (1000 // (i - 2500)). Use TRY(...) to return NULL for this expression.
+
+
+statement ok
+SET statement_timeout = 200
+
+statement error
+SELECT sum(v), count(t), (SELECT count(*) FROM range(0, 1000000000000) r(i) WHERE i % 7 = 3) AS waits FROM stm
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement error
+INSERT INTO stm (k, v, t) SELECT 1000000 + i, i % 100, 'x' FROM range(0, 1000000000) r(i)
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+statement ok
+RESET statement_timeout
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t), sum(length(t)) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#3 AS DOUBLE), CAST(#6 AS DOUBLE)), count(t), sum(length(t))"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t), sum(length(t)) FROM stm
+----
+count	sum	count	avg	count	sum
+26	600511	26	23096.576923076922	26	114
+
+statement ok
+TRUNCATE stm
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+
+query
+SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
+----
+count	sum	count	avg	count
+0	NULL	0	NULL	0
+
+query
+EXECUTE stm_p
+----
+sum	count
+NULL	0
+
+statement ok
+DEALLOCATE stm_p
+
+statement ok
+DEALLOCATE stm_q
+
+statement ok
+DROP TABLE stm

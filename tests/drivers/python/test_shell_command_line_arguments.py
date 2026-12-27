@@ -60,6 +60,15 @@ def test_version(shell):
     result = test.run()
     result.check_stdout("v")
 
+def test_secrets_are_shown_only_with_unredacted(shell):
+    query = "SELECT secret_string FROM sdb_secrets(redact=false)"
+    secret = "CREATE SECRET shown (TYPE s3, KEY_ID 'some_id', SECRET 'some_secret')"
+    result = ShellTest(shell).statement(secret).statement(query).run()
+    assert result.status_code == 1
+    result.check_stderr("Displaying unredacted secrets is disabled")
+    result = ShellTest(shell).add_argument("-unredacted").statement(secret).statement(query).run()
+    result.check_stdout("secret=some_secret")
+
 def test_csv_options(shell):
     test = (
         ShellTest(shell)

@@ -58,7 +58,7 @@ class UnnestRewriterPlanUpdater : LogicalOperatorVisitor {
 //! UNNESTs into the projection of the SELECT
 class UnnestRewriter {
  public:
-  UnnestRewriter() {}
+  explicit UnnestRewriter(ClientContext& context) : context(context) {}
   //! Rewrite duplicate eliminated joins with UNNESTs
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
@@ -100,6 +100,7 @@ class UnnestRewriter {
   //! Store all LHS expressions of the LOGICAL_PROJECTION
   void GetLHSExpressions(LogicalOperator& op);
 
+  ClientContext& context;
   //! Keep track of the delim columns to find the correct UNNEST column
   std::vector<ColumnBinding> delim_columns;
   //! Store the column bindings of the LHS child of the LOGICAL_DELIM_JOIN

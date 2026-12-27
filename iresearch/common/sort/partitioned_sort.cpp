@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -56,7 +55,7 @@ class PartitionedSortGlobalSinkState : public GlobalSinkState {
   //! The inner sort strategy
   SortStrategy& child_strategy;
   //! The partitioned sunk data. With partitioning there may be more than one
-  absl::Mutex lock;
+  mutable absl::Mutex lock;
   value_map_t<GlobalStatePtr> strategy_sinks;
   std::vector<optional_ptr<GlobalSinkState>> bin_sinks;
 };
@@ -68,8 +67,6 @@ class PartitionedSortLocalSinkState : public LocalSinkState {
  public:
   using GlobalStatePtr = optional_ptr<GlobalSinkState>;
   using LocalStatePtr = std::unique_ptr<LocalSinkState>;
-
-  explicit PartitionedSortLocalSinkState(ExecutionContext& context) {}
 
   SinkCombineResultType Combine(ExecutionContext& context,
                                 const PartitionedSortGlobalSinkState& gstate,
@@ -102,16 +99,15 @@ class PartitionedSortLocalSinkState : public LocalSinkState {
 PartitionedSort::PartitionedSort(ClientContext& client,
                                  const std::vector<BoundOrderByNode>& order_bys,
                                  const Types& payload_types,
-                                 const OperatorPartitionInfo& partition_info,
-                                 bool require_payload)
+                                 const OperatorPartitionInfo& partition_info)
   : SortStrategy(payload_types), partition_info(partition_info) {
   // Pipeline does the partitioning for us, so leave them out
   std::vector<std::unique_ptr<Expression>> unpartitioned;
   std::vector<std::unique_ptr<BaseStatistics>> unpartitioned_stats;
   OperatorPartitionInfo unpartitioned_info;
-  child_strategy = SortStrategy::Factory(
-    client, unpartitioned, order_bys, payload_types, unpartitioned_stats,
-    unpartitioned_info, 0, require_payload);
+  child_strategy =
+    SortStrategy::Factory(client, unpartitioned, order_bys, payload_types,
+                          unpartitioned_stats, unpartitioned_info, 0);
 
   this->payload_types = child_strategy->payload_types;
   scan_ids = child_strategy->scan_ids;
@@ -123,7 +119,7 @@ PartitionedSort::PartitionedSort(ClientContext& client,
 //===--------------------------------------------------------------------===//
 std::unique_ptr<LocalSinkState> PartitionedSort::GetLocalSinkState(
   ExecutionContext& context) const {
-  return std::make_unique<PartitionedSortLocalSinkState>(context);
+  return std::make_unique<PartitionedSortLocalSinkState>();
 }
 
 //===--------------------------------------------------------------------===//
@@ -238,14 +234,16 @@ void PartitionedSort::Synchronize(ClientContext& client,
 // GetSinkProgress
 //===--------------------------------------------------------------------===//
 ProgressData PartitionedSort::GetSinkProgress(
-  ClientContext& context, GlobalSinkState& gstate,
-  const ProgressData source_progress) const {
-  auto& gsink = downCast<PartitionedSortGlobalSinkState>(gstate);
-  auto progress = source_progress;
-  absl::MutexLock sinks_guard(gsink.lock);
-  for (auto& strategy_sink : gsink.strategy_sinks) {
-    progress.Add(child_strategy->GetSinkProgress(context, *strategy_sink.second,
-                                                 progress));
+  const GlobalSinkState& gstate, const ProgressData& source_progress) const {
+  const auto& gsink = downCast<PartitionedSortGlobalSinkState>(gstate);
+  const absl::MutexLock guard{gsink.lock};
+  if (gsink.strategy_sinks.empty()) {
+    return source_progress;
+  }
+  ProgressData progress;
+  for (const auto& [partition, strategy_sink] : gsink.strategy_sinks) {
+    progress.Add(
+      gsink.child_strategy.GetSinkProgress(*strategy_sink, source_progress));
   }
   return progress;
 }
@@ -256,7 +254,6 @@ ProgressData PartitionedSort::GetSinkProgress(
 class PartitionedSortGlobalSourceState : public GlobalSourceState {
  public:
   using GlobalStatePtr = std::unique_ptr<GlobalSourceState>;
-  using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
   using ChunkRow = PartitionedSort::ChunkRow;
   using ChunkRows = PartitionedSort::ChunkRows;
 
@@ -286,7 +283,7 @@ PartitionedSortGlobalSourceState::PartitionedSortGlobalSourceState(
 
     // Always include an empty chunk row so join sides match up.
     ChunkRow chunk_row;
-    const auto& child_chunks = child_strategy.GetHashGroups(*child_source);
+    const auto& child_chunks = child_strategy.GetChunkRows(*child_source);
     if (!child_chunks.empty()) {
       D_ASSERT(child_chunks.size() == 1);
       chunk_row = child_chunks[0];
@@ -309,9 +306,9 @@ std::unique_ptr<GlobalSourceState> PartitionedSort::GetGlobalSourceState(
 }
 
 //===--------------------------------------------------------------------===//
-// GetHashGroups
+// GetChunkRows
 //===--------------------------------------------------------------------===//
-const PartitionedSort::ChunkRows& PartitionedSort::GetHashGroups(
+const PartitionedSort::ChunkRows& PartitionedSort::GetChunkRows(
   GlobalSourceState& gstate) const {
   auto& gsource = downCast<PartitionedSortGlobalSourceState>(gstate);
   return gsource.chunk_rows;
@@ -320,16 +317,16 @@ const PartitionedSort::ChunkRows& PartitionedSort::GetHashGroups(
 //===--------------------------------------------------------------------===//
 // MaterializeColumnData
 //===--------------------------------------------------------------------===//
-SourceResultType PartitionedSort::MaterializeColumnData(
-  ExecutionContext& execution, idx_t hash_bin,
-  OperatorSourceInput& source) const {
+void PartitionedSort::MaterializeColumnData(ExecutionContext& execution,
+                                            idx_t hash_bin,
+                                            OperatorSourceInput& source) const {
   auto& gsource =
     downCast<PartitionedSortGlobalSourceState>(source.global_state);
   auto& child_strategy = gsource.gsink.child_strategy;
 
   OperatorSourceInput child_source{*gsource.child_sources[hash_bin],
                                    source.local_state, source.interrupt_state};
-  return child_strategy.MaterializeColumnData(execution, 0, child_source);
+  child_strategy.MaterializeColumnData(execution, 0, child_source);
 }
 
 //===--------------------------------------------------------------------===//
@@ -346,34 +343,10 @@ PartitionedSort::HashGroupPtr PartitionedSort::GetColumnData(
   return child_strategy.GetColumnData(0, child_source);
 }
 
-//===--------------------------------------------------------------------===//
-// MaterializeSortedRun
-//===--------------------------------------------------------------------===//
-SourceResultType PartitionedSort::MaterializeSortedRun(
-  ExecutionContext& context, idx_t hash_bin,
-  OperatorSourceInput& source) const {
-  auto& gsource =
-    downCast<PartitionedSortGlobalSourceState>(source.global_state);
-
-  auto& child_strategy = gsource.gsink.child_strategy;
-
-  OperatorSourceInput child_source{*gsource.child_sources[hash_bin],
-                                   source.local_state, source.interrupt_state};
-  return child_strategy.MaterializeSortedRun(context, 0, child_source);
-}
-
-//===--------------------------------------------------------------------===//
-// GetSortedRun
-//===--------------------------------------------------------------------===//
-PartitionedSort::SortedRunPtr PartitionedSort::GetSortedRun(
-  ClientContext& client, idx_t hash_bin, OperatorSourceInput& source) const {
-  auto& gsource =
-    downCast<PartitionedSortGlobalSourceState>(source.global_state);
-  auto& child_strategy = gsource.gsink.child_strategy;
-
-  OperatorSourceInput child_source{*gsource.child_sources[hash_bin],
-                                   source.local_state, source.interrupt_state};
-  return child_strategy.GetSortedRun(client, 0, child_source);
+SortStrategy::SortedGroup PartitionedSort::GetSortedGroup(
+  idx_t hash_bin, GlobalSinkState& gstate) const {
+  auto& gsink = downCast<PartitionedSortGlobalSinkState>(gstate);
+  return child_strategy->GetSortedGroup(0, *gsink.bin_sinks[hash_bin]);
 }
 
 };  // namespace duckdb

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <magic_enum/magic_enum.hpp>
+#include <optional>
 #include <span>
 #include <string_view>
 
@@ -55,7 +56,7 @@ inline constexpr auto kEnumAliasNames = [] {
   std::span<const std::string_view> aliases);
 
 template<typename E>
-constexpr E EnumFromString(std::string_view value) {
+constexpr std::optional<E> TryEnumFromString(std::string_view value) {
   if (const auto result =
         magic_enum::enum_cast<E>(value, magic_enum::case_insensitive)) {
     return *result;
@@ -64,6 +65,14 @@ constexpr E EnumFromString(std::string_view value) {
     if (absl::EqualsIgnoreCase(alias.name, value)) {
       return alias.value;
     }
+  }
+  return std::nullopt;
+}
+
+template<typename E>
+constexpr E EnumFromString(std::string_view value) {
+  if (const auto result = TryEnumFromString<E>(value)) {
+    return *result;
   }
   ThrowUnrecognizedEnumValue(value, magic_enum::enum_type_name<E>(),
                              magic_enum::enum_names<E>(), kEnumAliasNames<E>);

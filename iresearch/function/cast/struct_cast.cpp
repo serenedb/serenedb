@@ -17,6 +17,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
@@ -290,6 +291,15 @@ static bool StructToMapCast(Vector& source, Vector& result, idx_t count,
   auto& source_children = StructVector::GetEntries(source);
   idx_t field_count = source_children.size();
   idx_t total_count = count * field_count;
+
+  if (!VectorOperations::HasNotNull(source)) {
+    auto nulls = FlatVector::Writer<list_entry_t>(result, count);
+    for (idx_t i = 0; i < count; i++) {
+      nulls.WriteNull();
+    }
+    ListVector::SetListSize(result, 0);
+    return true;
+  }
 
   // Allocate result
   ListVector::Reserve(result, total_count);

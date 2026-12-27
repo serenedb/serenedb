@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/time/time.h>
 #include <simdjson.h>
 
 #include <iresearch/main/client_context.hpp>
@@ -85,10 +86,9 @@ struct EsTypeMapping {
 };
 
 inline constexpr std::string_view kEsDynamicTag = "es.dynamic";
-// Numbered, with the name as the value.
+// Followed by the name of the field.
 inline constexpr std::string_view kEsDisabledTag = "es.disabled.";
-// Numbered too, with "name.path" as the value: the name of an alias of a field
-// has no dot.
+// Followed by the name of the alias, with the path as the value.
 inline constexpr std::string_view kEsFieldAliasTag = "es.alias.";
 inline constexpr std::string_view kEsAliasType = "alias";
 inline constexpr std::string_view kEsDateDetectionTag = "es.date_detection";
@@ -118,7 +118,19 @@ inline constexpr std::string_view kEsKeywordFunction = "sdb_es_keyword";
 // The text of a `text` subfield: its value, told from that of the others by the
 // name of the subfield.
 inline constexpr std::string_view kEsTextFunction = "sdb_es_text";
+inline constexpr std::string_view kEsBooleanFunction = "sdb_es_boolean";
 inline constexpr std::string_view kEsNoIgnoreAbove = "2147483647";
+
+// Calls `each` with what follows the prefix in the name of a tag, and its
+// value.
+template<typename Each>
+void ForEachEsTag(const catalog::Tags& tags, std::string_view prefix,
+                  Each&& each) {
+  for (auto it = tags.lower_bound(prefix);
+       it != tags.end() && it->first.starts_with(prefix); ++it) {
+    each(std::string_view{it->first}.substr(prefix.size()), it->second);
+  }
+}
 
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const catalog::TableDefinition& table);
@@ -249,8 +261,11 @@ void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index);
 void AwaitEsCommits();
 // Waits for the transaction that changes the index and for the commits under
 // way, so that the next statement sees what they did. False = the transaction
-// is still open.
-bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index);
+// is still open. All waits of a request share the time that is left.
+bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index,
+                     absl::Duration& left);
+
+inline constexpr absl::Duration kEsConflictWait = absl::Seconds(10);
 
 bool IsEsMappingRace(int errcode) noexcept;
 

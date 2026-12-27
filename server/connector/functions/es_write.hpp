@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/time/time.h>
 
 #include <array>
 #include <iresearch/main/query_result.hpp>
@@ -35,6 +36,7 @@
 
 #include "catalog/scope.hpp"
 #include "connector/functions/es_bulk.hpp"
+#include "connector/functions/es_mapping.hpp"
 
 namespace sdb::connector {
 
@@ -116,8 +118,9 @@ struct EsBulkResult {
 
 int ResultErrcode(duckdb::QueryResult& result);
 
-// Whether a statement failed because a name it uses is not an index.
-bool MissesEsIndex(int errcode);
+// Whether a statement may have failed because a name it uses is not an index.
+// Which error an alias causes depends on the statement.
+bool MayMissEsIndex(int errcode);
 
 class EsWriter {
  public:
@@ -138,6 +141,9 @@ class EsWriter {
                            EsBulkResult& output);
   yaclib::Task<> ApplyDocument(EsWriteItem& item, const char* limit);
   yaclib::Task<> ApplyBatch(EsBatch& batch, const char* limit);
+
+ protected:
+  absl::Duration _wait_left = kEsConflictWait;
 
  private:
   virtual Query Execute(EsStatement statement, const EsBulkInput& input) = 0;

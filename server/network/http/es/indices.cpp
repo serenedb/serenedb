@@ -34,10 +34,12 @@
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 #include <utility>
 
 #include "catalog/definition.hpp"
+#include "catalog/es_alias.hpp"
 #include "catalog/version.hpp"
 #include "connector/functions/es.hpp"
 #include "connector/functions/es_common.hpp"
@@ -317,6 +319,21 @@ bool RefusesAggregation(const std::vector<SearchTarget>& targets,
   return !agrees;
 }
 
+// Planning would fail as well, only later.
+void RefuseAlias(duckdb::ClientContext& context, std::string_view index) {
+  context.RunFunctionInTransaction([&] {
+    const auto name = connector::InEsSchema(index);
+    const auto found = catalog::SessionLookup(context).FindRelation(
+      {.name = name, .use = catalog::AclMode::NoRights});
+    const auto* relation =
+      found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
+    if (relation && catalog::ReadEsAlias(*relation->object)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                      ERR_MSG("no such index [", index, "]"));
+    }
+  });
+}
+
 }  // namespace
 
 std::shared_ptr<const FieldTypes> FieldTypesOf(
@@ -457,7 +474,8 @@ void ReadFieldTypes(RequestContext& ctx, SearchTarget& target) {
 }
 
 bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
-                     int attempt, std::string_view index) {
+                     int attempt, std::string_view index,
+                     absl::Duration& wait_left) {
   constexpr int kAttempts = 256;
   constexpr int kAttemptsPerWait = 32;
   if (!result.HasError() || attempt == kAttempts) {
@@ -474,7 +492,7 @@ bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
   if (attempt % kAttemptsPerWait == 0) {
     connector::AwaitEsCommits();
   }
-  return attempt == 1 || connector::AwaitEsConflict(context, index);
+  return attempt == 1 || connector::AwaitEsConflict(context, index, wait_left);
 }
 
 QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
@@ -499,6 +517,7 @@ QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
     PrepareCached(ctx, PreparedSlotId::EsDocuments,
                   absl::StrCat(count, ":", read.columns, ":", read.index),
                   [&](duckdb::Connection& connection) {
+                    RefuseAlias(*connection.context, read.index);
                     std::string parameters{"$1"};
                     for (size_t i = 2; i <= count; ++i) {
                       absl::StrAppend(&parameters, ",$", i);
@@ -524,8 +543,8 @@ QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
 template<typename Execute>
 QueryTask IndexReader::Retry(Execute execute, std::string_view index) {
   auto result = co_await execute();
-  for (int attempt = 1; RetriesConflict(_ctx, *result, attempt, index);
-       ++attempt) {
+  for (int attempt = 1;
+       RetriesConflict(_ctx, *result, attempt, index, _wait_left); ++attempt) {
     result = co_await execute();
   }
   if (!result->HasError()) {

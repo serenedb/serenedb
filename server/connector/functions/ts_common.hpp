@@ -199,13 +199,6 @@ inline const duckdb::Expression* NamedArgument(
     .get();
 }
 
-inline const std::vector<duckdb::Value>& ListOrArrayChildren(
-  const duckdb::Value& value) {
-  return value.type().id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayValue::GetChildren(value)
-           : duckdb::ListValue::GetChildren(value);
-}
-
 const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr);
 
 struct ArgError {

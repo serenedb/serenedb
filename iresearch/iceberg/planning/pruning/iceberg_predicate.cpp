@@ -11,6 +11,8 @@
 
 #include "iresearch/iceberg/planning/pruning/iceberg_predicate.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -23,6 +25,7 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -184,7 +187,7 @@ static bool MatchBoundsIsNotNullFilter(const IcebergPredicateStats& stats) {
 static bool TryEvaluateVariantScalarBound(ClientContext& context,
                                           const Expression& expr,
                                           Value& result) {
-  auto& comparator = expr.Cast<BoundFunctionExpression>();
+  auto& comparator = downCast<BoundFunctionExpression>(expr);
   D_ASSERT(comparator.Function().GetName() == "variant_comparator");
   D_ASSERT(comparator.GetChildren().size() == 1);
 
@@ -261,7 +264,7 @@ static bool IsVariantExtract(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& variant_extract = expr.Cast<BoundFunctionExpression>();
+  auto& variant_extract = downCast<BoundFunctionExpression>(expr);
   if (variant_extract.Function().GetName() != "variant_extract") {
     return false;
   }
@@ -275,7 +278,7 @@ static bool IsVariantReference(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& variant_comparator_func = expr.Cast<BoundFunctionExpression>();
+  auto& variant_comparator_func = downCast<BoundFunctionExpression>(expr);
   if (variant_comparator_func.Function().GetName() != "variant_comparator") {
     return false;
   }
@@ -286,7 +289,7 @@ static bool IsVariantReference(const Expression& expr) {
   std::reference_wrapper<const Expression> current_expr(
     *variant_comparator_func.GetChildren()[0]);
   while (IsVariantExtract(current_expr)) {
-    auto& func = current_expr.get().Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(current_expr.get());
     current_expr = *func.GetChildren()[0];
   }
   return IsDirectReference(current_expr);
@@ -298,7 +301,7 @@ static bool MatchBoundsExpression(ClientContext& context,
                                   const IcebergTransform& transform) {
   auto& expr = *expr_p;
   if (BoundComparisonExpression::IsComparison(expr)) {
-    auto& compare_expr = expr.Cast<BoundFunctionExpression>();
+    auto& compare_expr = downCast<BoundFunctionExpression>(expr);
     auto comparison_type = compare_expr.GetExpressionType();
     auto& left = BoundComparisonExpression::Left(compare_expr);
     auto& right = BoundComparisonExpression::Right(compare_expr);
@@ -317,7 +320,7 @@ static bool MatchBoundsExpression(ClientContext& context,
     } else if (right_is_const) {
       if (left_is_ref) {
         return MatchBoundsConstant(
-          right.Cast<BoundConstantExpression>().GetValue(), comparison_type,
+          downCast<BoundConstantExpression>(right).GetValue(), comparison_type,
           stats, transform);
       } else if (is_identity && IsVariantReference(left)) {
         return MatchVariantBounds(context, comparison_type, left, right, stats,
@@ -326,7 +329,7 @@ static bool MatchBoundsExpression(ClientContext& context,
     } else if (left_is_const) {
       if (right_is_ref) {
         return MatchBoundsConstant(
-          left.Cast<BoundConstantExpression>().GetValue(),
+          downCast<BoundConstantExpression>(left).GetValue(),
           FlipComparisonExpression(comparison_type), stats, transform);
       } else if (is_identity && IsVariantReference(right)) {
         return MatchVariantBounds(context, comparison_type, right, left, stats,
@@ -338,19 +341,17 @@ static bool MatchBoundsExpression(ClientContext& context,
 
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONJUNCTION: {
-      auto& conjunction = expr.Cast<BoundConjunctionExpression>();
-      if (conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
-        return true;
-      }
-      for (auto& child : conjunction.GetChildren()) {
-        if (!MatchBoundsExpression(context, child, stats, transform)) {
-          return false;
-        }
-      }
-      return true;
+      const auto& children =
+        downCast<BoundConjunctionExpression>(expr).GetChildren();
+      const auto matches = [&](const std::unique_ptr<Expression>& child) {
+        return MatchBoundsExpression(context, child, stats, transform);
+      };
+      return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
+               ? absl::c_all_of(children, matches)
+               : absl::c_any_of(children, matches);
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& bound_operator_expr = expr.Cast<BoundOperatorExpression>();
+      auto& bound_operator_expr = downCast<BoundOperatorExpression>(expr);
       switch (expr.GetExpressionType()) {
         case ExpressionType::OPERATOR_IS_NULL:
         case ExpressionType::OPERATOR_IS_NOT_NULL: {
@@ -384,8 +385,8 @@ static bool MatchBoundsExpression(ClientContext& context,
                 ExpressionClass::BOUND_CONSTANT) {
               return true;
             }
-            auto& value = bound_operator_expr.GetChildren()[i]
-                            ->Cast<BoundConstantExpression>()
+            auto& value = downCast<BoundConstantExpression>(
+                            *bound_operator_expr.GetChildren()[i])
                             .GetValue();
             if (MatchBoundsConstant(value, ExpressionType::COMPARE_EQUAL, stats,
                                     transform)) {
@@ -405,10 +406,10 @@ static bool MatchBoundsExpression(ClientContext& context,
         return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
       }
 
-      auto& func = expr.Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(expr);
       if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
           func.BindInfo()) {
-        auto& data = func.BindInfo()->Cast<OptionalFilterFunctionData>();
+        auto& data = downCast<OptionalFilterFunctionData>(*func.BindInfo());
         if (data.child_filter_expr) {
           return MatchBoundsExpression(context, data.child_filter_expr, stats,
                                        transform);
@@ -421,7 +422,7 @@ static bool MatchBoundsExpression(ClientContext& context,
             SelectivityOptionalFilterScalarFun::NAME &&
           func.BindInfo()) {
         auto& data =
-          func.BindInfo()->Cast<SelectivityOptionalFilterFunctionData>();
+          downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
         if (data.child_filter_expr) {
           return MatchBoundsExpression(context, data.child_filter_expr, stats,
                                        transform);

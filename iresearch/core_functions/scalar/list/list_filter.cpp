@@ -13,6 +13,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -25,7 +26,7 @@ static std::unique_ptr<FunctionData> ListFilterBind(
   D_ASSERT(arguments.size() == 2);
   LambdaFunctions::RequireLambda(*arguments[1]);
 
-  auto& bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();
+  auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[1]);
 
   // try to cast to boolean, if the return type of the lambda filter expression
   // is not already boolean

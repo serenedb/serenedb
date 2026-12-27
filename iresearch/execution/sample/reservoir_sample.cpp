@@ -129,7 +129,7 @@ void ReservoirSample::Vacuum() {
   }
 
   auto ret = Copy();
-  auto ret_reservoir = irs::utils::downCast<ReservoirSample>(std::move(ret));
+  auto ret_reservoir = downCast<ReservoirSample>(std::move(ret));
   reservoir_chunk = std::move(ret_reservoir->reservoir_chunk);
   sel = std::move(ret_reservoir->sel);
   sel_size = ret_reservoir->sel_size;
@@ -146,7 +146,7 @@ std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
   ret->base_reservoir_sample = base_reservoir_sample->Copy();
 
   if (!reservoir_chunk) {
-    return irs::utils::downCast<BlockingSample>(std::move(ret));
+    return ret;
   }
 
   // how many values should be copied
@@ -164,7 +164,7 @@ std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
   ret->sel_size = sel_size;
   D_ASSERT(ret->reservoir_chunk->size() <= sample_count);
   ret->Verify();
-  return irs::utils::downCast<BlockingSample>(std::move(ret));
+  return ret;
 }
 
 void ReservoirSample::ConvertToReservoirSample() {

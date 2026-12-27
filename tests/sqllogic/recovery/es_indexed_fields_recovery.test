@@ -40,7 +40,7 @@ mappings
 
 connection after_crash
 query
-SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE k = 'abc' AND n = 7 AND b::text = 'true';
+SELECT string_agg(_id, ',' ORDER BY _id) AS ids FROM es."esif\$text" WHERE k = 'abc' AND n = 7 AND sdb_es_boolean(b) = 'true';
 ----
 ids
 1,2

@@ -371,8 +371,8 @@ struct Named {
 // Without it, numbers may have fewer digits, except in the `basic_` ones.
 constexpr auto kNamed = std::to_array<Named>({
   {"basic_date", "yyyyMMdd"},
-  {"basic_date_time", "yyyyMMdd'T'HHmmss.SSSXX"},
-  {"basic_date_time_no_millis", "yyyyMMdd'T'HHmmssXX"},
+  {"basic_date_time", "yyyyMMdd'T'HHmmss.SSSO"},
+  {"basic_date_time_no_millis", "yyyyMMdd'T'HHmmssO"},
   {"date", "yyyy[-MM[-dd]]"},
   {"date_hour", "yyyy-MM-dd'T'HH"},
   {"date_hour_minute", "yyyy-MM-dd'T'HH:mm"},
@@ -599,16 +599,18 @@ int64_t ToUtc(int64_t micros, const Fields& fields,
   return (EsInstant(local, *zone) - local) * Interval::MICROS_PER_MSEC;
 }
 
-// 'C' = "+05:30", 'X' = "+0530" and "+05" for whole hours, others "+0530".
+// 'C' and 'O' = "+05:30", 'X' = "+0530" and "+05" for whole hours, 'Z' =
+// "+0530".
 std::string OffsetText(int64_t millis, char kind) {
   const auto minutes =
     std::abs(millis) / (Interval::SECS_PER_MINUTE * Interval::MSECS_PER_SEC);
   const auto hour = minutes / Interval::MINS_PER_HOUR;
   const auto minute = minutes % Interval::MINS_PER_HOUR;
   const auto sign = millis < 0 ? "-" : "+";
+  const bool colon = kind == 'C' || kind == 'O';
   return kind == 'X' && minute == 0
            ? absl::StrFormat("%s%02d", sign, hour)
-           : absl::StrFormat("%s%02d%s%02d", sign, hour, kind == 'C' ? ":" : "",
+           : absl::StrFormat("%s%02d%s%02d", sign, hour, colon ? ":" : "",
                              minute);
 }
 

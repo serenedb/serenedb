@@ -317,12 +317,9 @@ double ReadBound(JsonValue value, const Field& field, const Histogram& of,
     }
     return millis;
   }
-  const auto text = String(value, what);
-  if (text.starts_with("now")) {
-    Fail(absl::StrCat("[now] in [", what, "] is not supported yet"));
-  }
-  const auto date =
-    connector::ReadEsQueryDate(text, field.format, {.zone = of.zone.get()});
+  const auto date = connector::ReadEsQueryDate(
+    String(value, what), field.format,
+    {.clock = field.dates.clock, .zone = of.zone.get()});
   if (!date) {
     Fail(date.error(), "parse_exception");
   }
@@ -553,6 +550,7 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
                       "] is not supported yet"));
   }
   auto field = SortableField(scope.fields, agg.field);
+  field.dates = scope.dates;
   if (!format.empty()) {
     if (field.kind != FieldKind::Date && field.kind != FieldKind::Unmapped) {
       Fail(absl::StrCat("[format] on the field [", agg.field, "] of type [",
@@ -1268,8 +1266,7 @@ class Statement {
     auto sql =
       absl::StrCat("SELECT ", Input(level.key), ", ", Aggregates(level));
     if (level.HasLimit()) {
-      absl::StrAppend(&sql, ", sum(", Aggregate(level.count),
-                      ") OVER ()::BIGINT AS t");
+      absl::StrAppend(&sql, ", sum(", Aggregate(level.count), ") OVER () AS t");
     }
     absl::StrAppend(&sql, " FROM g", GroupsOf(level), " ORDER BY ",
                     level.order);
@@ -1293,7 +1290,7 @@ class Statement {
                    ranks, " ORDER BY ", level.order, ") AS ", rank);
     if (level.HasLimit()) {
       absl::StrAppend(&sql, ", sum(", Aggregate(level.count),
-                      ") OVER (PARTITION BY ", ranks, ")::BIGINT AS t");
+                      ") OVER (PARTITION BY ", ranks, ") AS t");
     }
     absl::StrAppend(&sql, " FROM g JOIN (SELECT ", ranks, ", ", around,
                     " FROM l", level.parent, ") AS p USING (", around, ")",
@@ -1332,6 +1329,9 @@ class AnswerWriter {
     _texts.resize(result.ColumnCount());
     const auto rows = static_cast<size_t>(result.RowCount());
     AddBuckets(rows);
+    if (const auto total = _names.find("t"); total != _names.end()) {
+      _totals = ColumnValues<int64_t>(result, total->second);
+    }
     if (_levels.size() == 1) {
       _next.push_back(0);
       _ends.push_back(rows);
@@ -1466,7 +1466,7 @@ class AnswerWriter {
   void AppendTerms(const Slot& slot, size_t row) {
     const auto& bucket = slot.buckets.front();
     const auto [begin, end] = Take(slot, row);
-    int64_t other = begin == end ? 0 : Whole("t", begin);
+    int64_t other = begin == end ? 0 : _totals[begin];
     for (auto i = begin; i < end; ++i) {
       other -= Whole(Aggregate(bucket.count), i);
     }
@@ -1840,6 +1840,7 @@ class AnswerWriter {
   sdb::utils::JsonBuilder& _sb;
   irs::containers::FlatHashMap<std::string, size_t> _names;
   std::vector<std::optional<ColumnTexts>> _texts;
+  std::vector<int64_t> _totals;  // of the documents in all buckets of a terms
   // Of each level, the first row that isn't written yet and the end.
   std::vector<size_t> _next;
   std::vector<size_t> _ends;

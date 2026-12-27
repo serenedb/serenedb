@@ -76,6 +76,10 @@ std::string EsMappings(const catalog::LocalRelation& table, bool internal);
 std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input);
 
+// Fails with its argument where it is evaluated. Unlike error() it isn't
+// volatile, so a sub-query with it can still be joined.
+inline constexpr std::string_view kEsFailFunction = "sdb_es_fail";
+
 void RegisterEsKeyword(duckdb::BuiltinFunctions& loader);
 void RegisterEsGeo(duckdb::BuiltinFunctions& loader);
 void RegisterEsVector(duckdb::BuiltinFunctions& loader);

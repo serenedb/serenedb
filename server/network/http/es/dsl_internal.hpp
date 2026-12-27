@@ -25,6 +25,7 @@
 #include <string_view>
 
 #include "connector/functions/es_date.hpp"
+#include "connector/functions/es_date_math.hpp"
 #include "network/http/es/dsl.hpp"
 #include "network/http/es/json_value.hpp"
 
@@ -56,8 +57,9 @@ struct Field {
   bool positions = true;
   std::string_view scorer;  // empty = BM25 as it is by default
   std::string_view ignore_above;
-  std::string_view format;      // of a date
-  bool in_format = false;       // the query names it
+  std::string_view format;  // of a date
+  bool in_format = false;   // the query names it
+  connector::EsDateContext dates;
   std::string_view dictionary;  // of a text
   std::string_view search_dictionary;
   std::string_view quote_dictionary;
@@ -94,6 +96,10 @@ struct Scope {
   Scoring scoring = Scoring::Scored;
   bool negated = false;
   double boost = 1;
+  connector::EsDateContext dates;
+  std::string_view filters;  // as in SearchRequest
+  // How many neighbours a kNN query finds if it doesn't say so.
+  int64_t size = 0;
   bool Scored() const { return scoring == Scoring::Scored; }
 
   Scope Boosted(double factor) const {

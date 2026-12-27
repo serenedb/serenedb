@@ -20,6 +20,7 @@ target_sources(
         http/es/common.cpp
         http/es/condition.cpp
         http/es/dsl.cpp
+        http/es/function_score.cpp
         http/es/lucene_query.cpp
         http/es/lucene_regexp.cpp
         http/es/handlers.cpp

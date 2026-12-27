@@ -782,7 +782,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | Key | Accepts |
 |---|---|
 | `query` | the clauses below; without it every document matches |
-| `knn` | the nearest vectors, instead of `query`; see [kNN search](#knn-search) |
+| `knn` | the nearest vectors, alone or together with `query`; see [kNN search](#knn-search) |
 | `size`, `from` | integers, `10` and `0` by default; `from + size` is at most 10000, or the `max_result_window` in the settings of the index |
 | `sort`, `search_after` | see [Sorting and paging](#sorting-and-paging) |
 | `_source` | the fields to return; see [Choosing fields](#choosing-fields) |
@@ -822,7 +822,9 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 |---|---|---|
 | `match_all` | `{}` | every document |
 | `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with [fuzziness](#fuzziness) | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
-| `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
+| `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "slop": 2}}` | on a `text` field, the terms adjacent and in order, or up to `slop` moves away from that; on other fields, the exact value |
+| `match_phrase_prefix` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "max_expansions": 50}}` | on a `text` field, the phrase, whose last word can be longer; see [Phrases](#phrases) |
+| `match_bool_prefix` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with `minimum_should_match` and [fuzziness](#fuzziness) | on a `text` field, what `match` finds, with the last word as a `prefix`; a `keyword` field takes the text as one `prefix` |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds; on a `text` field, documents with a term between them, compared as given, so `"gte": "Q"` finds terms that `"gte": "q"` doesn't |
 | `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
@@ -838,25 +840,42 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `query_string` | `{"query": "title:search AND views:>100"}` | what a query in the [Lucene syntax](#lucene-syntax) describes |
 | `simple_query_string` | `{"query": "search + engine*", "fields": ["title"]}` | the same for a [simple query](#simple-queries), which has no syntax errors |
 | `constant_score` | `{"filter": {<query>}, "boost": 2}` | what the query in `filter` finds, each document with the `boost` as its score |
+| `dis_max` | `{"queries": [{<query>}, ...], "tie_breaker": 0.3}` | what any of the queries finds. A document scores as the best of them does, plus the `tie_breaker`, `0` by default, times the scores of the others |
+| `function_score` | `{"query": {<query>}, "functions": [...]}` | what the `query` finds, everything by default, with [scores that functions change](#changing-scores) |
 | `bool` | `must`, `filter`, `must_not`, `should` and `minimum_should_match` | see [Bool queries](#bool-queries), and [Elasticsearch bool query in SQL](../get-started/migration/elasticsearch/bool-query.md) for the same queries in SQL |
 
 A clause on a `text` field, other than `exists`, is a full-text clause. The rest of this page uses that name.
 
-- Every clause but `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool` names at most one field. A field that is not in the mapping matches nothing.
+- Every clause but `multi_match`, `query_string`, `simple_query_string`, `constant_score`, `dis_max`, `function_score` and `bool` names at most one field. A field that is not in the mapping matches nothing.
 - A clause on a `keyword` subfield, such as `title.keyword`, works as on any `keyword` field. A value that `ignore_above` leaves out of it matches nothing there, not even `exists`.
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
-- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Date math such as `now-30d` fails with `400`.
+- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Both can be [date math](#date-math), such as `now-30d`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
-- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
+- Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score`, `dis_max`, `function_score` and `bool`. In `function_score` it multiplies the score of the `query`, before the functions.
+- Of the metadata fields, queries take `_id` and `_index`, which is the name of the index and not of an alias. The others fail with `400`, also in `sort` and `aggs`, for example `_seq_no` and `_version`.
+- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - On an `ip` field `term`, `terms`, `match` and `query_string` also take a network such as `10.0.0.0/8` or `2001:db8::/32`, the bounds of a `range` only addresses.
 - `prefix`, `wildcard` and `regexp` on a field that is a number, a date, an `ip` or a `boolean` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
 - Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
 - A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
+
+### Date math
+
+A date in a query can be computed: `now`, or a date followed by `||`, and then any number of steps.
+
+```json
+{"range": {"published": {"gte": "now-30d/d", "lt": "now/d", "time_zone": "Europe/Paris"}}}
+```
+
+- `+1M` adds and `-1M` subtracts, and `/M` rounds. The units are `y`, `M`, `w`, `d`, `h` or `H`, `m` and `s`, and the number is `1` if there is none: `"2026-01-01||+1M/d"`. Weeks start on Monday.
+- A rounded date is the whole unit: `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end. `term`, `terms` and `match` find every document in it.
+- `now` is the same instant in the whole request, on every index, and on all pages of a scroll.
+- `time_zone` in `range` and `query_string` is an offset such as `+01:00` or a name such as `Europe/Paris`. It applies to dates that don't name an offset themselves, and days, weeks, months and years begin by its clock.
+- The result has to be less than about 270,000 years away from 1970.
 
 ### Geo queries
 
@@ -887,7 +906,20 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - `filter` takes a clause of the Query DSL or an array of them. The search finds the `k` nearest of the documents that match, and the filter doesn't change scores.
 - `similarity` leaves out the documents found that are less similar: farther away than that for `l2_norm`, and with a smaller cosine or product for the others.
 - The score is `1 / (1 + distance²)` for `l2_norm`, `(1 + cosine) / 2` for `cosine`, `(1 + product) / 2` for `dot_product`, and for `max_inner_product` `product + 1`, or `1 / (1 - product)` for a negative one. `boost` multiplies it.
-- `knn` together with `query`, several `knn` searches, `knn` as a clause of a query, in a scroll and over several indices fail with `400`. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
+- `knn` can be a list of searches, and stand beside a `query`. The hits are what any of them finds, and a document scores the sum of what they give it.
+- `knn` is also a clause of a query, such as in `bool`, with the same parameters. `k` is by default the `size` of the search, at most `num_candidates`. In a search over several indices each one gives its own `k` neighbors.
+- With a `query`, several searches or as a clause, each `knn` runs before the rest of the request, as a statement of its own. A document that is deleted in between is missing from the hits, and one that changes in between is scored by its old vector.
+- `knn` beside `query` fails with `400` in a scroll and over several indices, the clause doesn't. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
+
+### Phrases
+
+`slop` in `match_phrase` is how many places the words may be moved in all to make up the phrase, `0` by default and at most 65535.
+
+- `"quick fox"` with a `slop` of `1` finds `quick brown fox`, and with `2` also `fox quick`.
+- The closer the words are, the higher a document scores.
+- A phrase with a `slop` that repeats a word, such as `"new york new"`, finds the same documents as in Elasticsearch, but can score them differently.
+
+`match_phrase_prefix` finds `quick brown fox` for `"quick br"`. The last word stands for the first `max_expansions` words of the index that begin with it, in alphabetical order, `50` by default and at most 1024. Together with a `slop`, and on a subfield or a field that is not `text`, it fails with `400`.
 
 ### Fuzziness
 
@@ -915,8 +947,17 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 
 `multi_match` looks for the same text in several fields. A number after `^` multiplies the field's score.
 
-- With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
+| `type` | In each field, the text is what it is in | Score |
+|---|---|---|
+| `best_fields`, the default | `match` | that of the best field |
+| `most_fields` | `match` | the sum of the fields |
+| `phrase` | `match_phrase`, with `slop` | that of the best field |
+| `phrase_prefix` | `match_phrase_prefix`, with `max_expansions` | that of the best field |
+| `bool_prefix` | `match_bool_prefix` | the sum of the fields |
+
+- `tie_breaker`, a number from `0` to `1`, is the share of the score of the other fields that is added to that of the best one. It is what the type says by default: `0` for the best field alone, `1` for the sum.
 - `"operator": "and"` requires all terms in one field.
+- Other types, such as `cross_fields`, fail with `400`.
 - `fields` is required and takes names, without wildcards.
 
 ### Lucene syntax
@@ -926,7 +967,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 | Syntax | Matches |
 |---|---|
 | `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
-| `"quick fox"` | the phrase |
+| `"quick fox"`, `"quick fox"~2` | the phrase, or its words up to 2 moves away from it; see [Phrases](#phrases) |
 | `title:fox`, `title:(quick fox)` | in that field |
 | `quick AND fox`, `quick OR fox`, `NOT fox` | also written `&&`, `\|\|` and `!`; the words are in capitals |
 | `+quick -fox` | `quick` is required and `fox` excluded |
@@ -947,7 +988,9 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Words are analyzed. In a range, `wildcard`, `prefix` or fuzzy term on a `text` field, only what the [analyzer](#text-analysis) of the field does to letters is applied, such as lowercasing. `"analyze_wildcard": true` analyzes a `prefix`.
 - `fuzziness`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` apply to the terms with `~`, `minimum_should_match` to the clauses outside of parentheses. `"allow_leading_wildcard": false` refuses `*ck`.
 - A text that breaks the syntax, such as `fox AND`, fails with `400 query_shard_exception`.
-- Phrases with a distance, such as `"quick fox"~2`, date math and parameters not named here fail with `400`.
+- A date can be [date math](#date-math), such as `published:[now-30d TO *]`. Outside of quotes and ranges, write `/` as `\/`. `time_zone` works as in `range`, except for a date in quotes or in the fields of `fields`, which stays in UTC.
+- `phrase_slop` is the distance of the phrases that don't name one, `0` by default.
+- Parameters not named here fail with `400`.
 
 ### Simple queries
 
@@ -957,7 +1000,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 |---|---|
 | `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
 | `quick + fox`, `quick \| fox`, `-fox` | both, any, or documents without the word |
-| `"quick fox"`, `qu*`, `quikc~1`, `(quick \| lazy) + fox` | a phrase, a beginning, a few edits, a group |
+| `"quick fox"`, `"quick fox"~2`, `qu*`, `quikc~1`, `(quick \| lazy) + fox` | a phrase, one with a distance, a beginning, a few edits, a group |
 
 - `-fox` matches every document without `fox`, so `quick -fox` finds these in addition to `quick`. Use `quick + -fox`, or the operator `AND`, to exclude.
 - `fields` works as in [`query_string`](#lucene-syntax), but the scores of the fields add up.
@@ -998,9 +1041,42 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - In a `should` with clauses on fields other than `text`, hits come in score order too, which takes reading all matching documents. In `filter`, the same clauses don't.
 - With a `sort`, `max_score` is `null`, and so is `_score` unless `sort` names `_score`.
 
+### Changing scores
+
+`function_score` computes a factor for every document that its `query` finds and combines it with the score:
+
+```json
+{"function_score": {
+  "query": {"match": {"title": "search"}},
+  "functions": [
+    {"filter": {"term": {"tag": "db"}}, "weight": 2},
+    {"field_value_factor": {"field": "views", "modifier": "log1p", "missing": 0}},
+    {"gauss": {"published": {"origin": "now", "scale": "30d"}}, "weight": 1.5}
+  ],
+  "score_mode": "sum",
+  "boost_mode": "multiply"
+}}
+```
+
+| Function | Value |
+|---|---|
+| `weight` | the number. Beside another function, it multiplies that one |
+| `field_value_factor` | the number, date or boolean in `field`, or `missing` without one, times `factor`, through the `modifier`: `none`, `log`, `log1p`, `log2p`, `ln`, `ln1p`, `ln2p`, `square`, `sqrt` or `reciprocal` |
+| `random_score` | a number from `0` to `1`, a new one for every request. With a `seed` it stays the same for the same value of `field`, `_id` by default |
+| `gauss`, `exp`, `linear` | `1` up to `offset` away from `origin`, falling to `decay`, `0.5` by default, at the distance `scale` after that. The field is a number, a `date` with an `origin` that can be [date math](#date-math), `now` by default, and a `scale` such as `10d`, or a `geo_point` with a `scale` such as `5km` |
+
+- A function with a `filter` counts only for the documents it matches. A document that no function counts for has the factor `1`.
+- `score_mode` combines the functions: `multiply`, the default, `sum`, `avg`, weighted by `weight`, `first`, `max` or `min`. `max_boost` is the most that the factor can be.
+- `boost_mode` combines the factor with the score: `multiply`, the default, `sum`, `avg`, `max`, `min` or `replace`.
+- A single function can stand in place of `functions`.
+- A document without a value in the field of `field_value_factor` fails the search without `missing`, and so does a negative value.
+- The numbers of `random_score` are not the ones that Elasticsearch computes for the same `seed`. Paging through hits in their order needs a `seed`.
+- Every document that the `query` finds is scored to find the best ones, which takes longer than the same `query` alone when it finds many. Beside other clauses with a score, as in the `must` of a `bool`, its documents are looked up a second time.
+- `script_score`, `min_score`, `multi_value_mode`, several fields in one `gauss`, `exp` or `linear`, and these on a `date_nanos` field fail with `400`.
+
 ### Explaining scores
 
-With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. What clauses on fields other than `text` add is one constant, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`.
+With `"explain": true`, each hit carries an `_explanation`: how its BM25 score was computed, clause by clause, in Elasticsearch's layout of `value`, `description` and `details`, as [`ts_explain_json`](../reference/sql/functions/search/scoring.md#ts_explain) returns it. Its `value` equals the hit's `_score`. What clauses on fields other than `text` add is one constant, and a query with a `sort` still explains the BM25 score its hits would have. A scroll search cannot have `explain`, nor can a `function_score` whose `query` has a BM25 score.
 
 `GET` or `POST` on `/<index>/_explain/<id>` explains one document for the `query` in the body, the only key it accepts:
 
@@ -1086,11 +1162,12 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `calendar_interval` is one of `second`, `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1s`, `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday. `fixed_interval` is a number of `ms`, `s`, `m`, `h` or `d`, like `90m`.
 - `date_histogram` leaves out buckets without documents, unless it has a `"min_doc_count": 0` or `extended_bounds`. Elasticsearch leaves them out only with a `min_doc_count` above 0. `histogram` is as in Elasticsearch. Buckets without documents can only be in the order of `_key`.
+- Dates in `ranges`, `extended_bounds`, `include`, `exclude` and `missing` can be [date math](#date-math).
 - `order` is by `_count`, `_key`, or an aggregation inside the buckets, like `{"views": "desc"}`, `{"numbers.max": "desc"}` for `stats` and `extended_stats`, and `{"drafts>views": "desc"}` for one inside a `filter` or `missing`. A list like `[{"_count": "desc"}, {"_key": "desc"}]` orders by several. Equal buckets are in the order of their keys.
 - `include` and `exclude` are lists of values, or for a `keyword` field a [regular expression](https://www.elastic.co/docs/reference/query-languages/query-dsl/regexp-syntax) that a whole key matches.
 - `missing` is the value of documents without one. The metrics take it too, except on a field that no index maps.
 - `percentiles` keeps the values of all documents in memory until it is done, so it needs 8 bytes or more for each. `tdigest` is accepted and has no effect.
-- Not supported: `min_doc_count` of 0 and partitions in `terms`, an `order` by percentiles, variance or deviation, `hard_bounds`, `format` of numbers, `hdr`, and `now` in `extended_bounds` and `ranges`.
+- Not supported: `min_doc_count` of 0 and partitions in `terms`, an `order` by percentiles, variance or deviation, `hard_bounds`, `format` of numbers and `hdr`.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - `terms`, `histogram`, `date_histogram`, `range`, `date_range`, `filter`, `filters` and `missing` take `aggs` of their own, which cover the documents of each bucket. See [Aggregations inside buckets](#aggregations-inside-buckets).
 - Other aggregation types and parameters fail with `400`, for example `top_hits`, `composite`, `global`, `script` and `meta`.

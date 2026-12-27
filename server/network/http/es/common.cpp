@@ -30,6 +30,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
+#include "connector/functions/es_number.hpp"
 #include "network/pg/wire_frames.hpp"
 #include "utils/json_builder.hpp"
 
@@ -144,6 +145,10 @@ void AppendDate(sdb::utils::JsonBuilder& sb,
   const auto date = connector::EsDateFromEpochMs(ms);
   SDB_ENSURE(date, "a stored date is in range");
   sb.AppendQuoted(std::string_view{format.Write(date->first, offset)});
+}
+
+std::string DoubleSql(double value) {
+  return absl::StrCat(connector::EsShortText(value), "::DOUBLE");
 }
 
 }  // namespace sdb::network::http::es

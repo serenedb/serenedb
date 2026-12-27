@@ -8,6 +8,7 @@ wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import datetime
 import json
@@ -1271,6 +1272,23 @@ def test_es9_disabled_object(conn, client, fresh_indices):
                  "the object [z] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_removed_settings_forget_no_field(conn, fresh_indices):
+    name = fresh_indices("settings_fields")
+    assert _request(conn, "PUT", f"/{name}", {
+        "settings": {"max_result_window": 100}, "mappings": {"properties": {
+            "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "n"}, "a": DISABLED}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_settings", {"index.max_result_window": None})[0] == 200
+    for field in "bcde":
+        assert _request(conn, "PUT", f"/{name}/_doc/{field}", {field: {"v": 1}})[0] == 201
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {
+        "f": DISABLED, "x": {"type": "alias", "path": "m"}, "y": {"type": "alias", "path": "n"}}})[0] == 200
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"] == {
+        "n": {"type": "long"}, "m": {"type": "long"}, "x": {"type": "alias", "path": "m"},
+        "y": {"type": "alias", "path": "n"}, **dict.fromkeys("abcdef", DISABLED)}
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"a": 5})[0] == 201
+    assert _request(conn, "GET", f"/{name}/_mapping")[1][name]["mappings"]["properties"]["a"] == DISABLED
+
+
 def test_es9_underscore_names(client, fresh_indices):
     name = fresh_indices("underscore")
     client.index(index=name, id="1", document={"_x": 1, "_type": "word"}, refresh=True)
@@ -1659,6 +1677,29 @@ def test_es9_concurrent_bulks_add_fields(client, fresh_indices, precreated):
     for batch in range(5):
         assert client.count(index=name, query={"range": {f"b{batch}": {"gte": 0}}})["count"] == 80
     assert len(_fields(client, name)) == 14
+
+
+def test_two_writers_add_one_field(conn, client, fresh_indices):
+    """The field that a transaction adds has its type for the writes that wait for it."""
+    name = fresh_indices("two_types")
+    client.indices.create(index=name)
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg, ThreadPoolExecutor(2) as pool:
+        def write(key, document):
+            other = _connect()
+            answer = _request(other, "PUT", f"/{name}/_doc/{key}", document)
+            other.close()
+            return answer
+
+        pg.execute("BEGIN")
+        pg.execute(f"""SELECT * FROM sdb_es_apply_bulk('{name}', '{{"index":{{"_id":"1"}}}}\n{{"f":1}}\n')""")
+        text = pool.submit(write, "2", {"f": "word", "g": 1})
+        number = pool.submit(write, "3", {"f": "7", "h": 1})
+        pg.execute("COMMIT")
+        status, body = text.result(timeout=60)
+        assert (status, body["error"]["type"]) == (400, "document_parsing_exception"), body
+        assert number.result(timeout=60)[0] == 201
+    assert _types(client, name) == {"f": "long", "h": "long"}
+    assert _rows(name, "_id, f") == [("1", 1), ("3", 7)]
 
 
 def test_dynamic_mapping_privileges(conn, client, fresh_indices):
@@ -2713,7 +2754,7 @@ def test_date_documents(conn, index, value, stored):
 @pytest.mark.parametrize("field, value", [
     ("published", "2024-1x"), ("published", "2024-01-01T1"),
     ("published", "20240101T10"),
-    ("published", "now"), ("published", ""),
+    ("published", "now/x"), ("published", ""),
     ("year", "seven"), ("year", ""), ("in_print", "maybe"),
 ])
 def test_unreadable_query_values_are_refused(conn, sparse, field, value):
@@ -3681,8 +3722,8 @@ def test_switched_alias_reaches_open_connections(pair):
 
 def _generation(conn, name):
     assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
-        "title": {"type": "text"}}}})[0] == 200
-    assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox"})[0] == 201
+        "title": {"type": "text"}, "tag": {"type": "keyword"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_doc/1", {"title": "fox", "tag": "x"})[0] == 201
 
 
 FOX_SEARCH = {"query": FOX}
@@ -3690,6 +3731,8 @@ GENERATION_REQUESTS = [
     ("GET", "/drv_gen/_doc/1", None), ("GET", "/drv_gen/_source/1", None),
     ("POST", "/drv_gen/_mget", {"ids": ["1"]}),
     ("POST", "/drv_gen/_search", FOX_SEARCH), ("POST", "/drv_gen/_search?scroll=1m", FOX_SEARCH),
+    ("POST", "/drv_gen/_search", {"size": 0, "aggs": {"a": {
+        "terms": {"field": "tag"}, "aggs": {"b": {"filter": FOX, "aggs": {"c": {"terms": {"field": "tag"}}}}}}}}),
     ("POST", "/_msearch", [{"index": "drv_gen"}, FOX_SEARCH]),
     ("POST", "/drv_gen/_count", FOX_SEARCH), ("POST", "/drv_gen/_explain/1", FOX_SEARCH),
     ("PUT", "/drv_gen/_doc/2", {"title": "dog"}), ("POST", "/drv_gen/_doc", {"title": "dog"}),
@@ -3799,6 +3842,55 @@ def test_requests_during_an_open_switch(conn, generations, end):
     assert count in ((1,) if end == "COMMIT" else (7, 8))
     if end == "COMMIT":
         assert _request(conn, "GET", f"/{old}")[0] == 404
+
+
+CHANGES_INDEX = ("ALTER TABLE es.{} ADD COLUMN added bigint",)
+DROPS_INDEX = ("DROP TABLE es.{}",)
+
+
+@contextlib.contextmanager
+def _held(*statements):
+    with psycopg.connect(**conn_kwargs()) as pg:
+        for statement in statements:
+            pg.execute(statement)
+        yield pg
+
+
+@pytest.mark.parametrize("statements, end, kept", [
+    (DROPS_INDEX, "commit", False), (CHANGES_INDEX + DROPS_INDEX, "commit", False),
+    (CHANGES_INDEX, "commit", True), (CHANGES_INDEX + DROPS_INDEX, "rollback", True)])
+def test_a_wait_ends_with_the_change(conn, fresh_indices, statements, end, kept):
+    """Requests that wait for a transaction go on when it ends, also when it drops the index."""
+    name = fresh_indices("wait_ends")
+    mapping = {"properties": {"t": {"type": "text"}}}
+    for method, path, body, dropped in (
+            ("PUT", "_mapping", {"properties": {"z": {"type": "long"}}}, 404), ("PUT", "_doc/9", {"new": "x"}, 201)):
+        _request(conn, "DELETE", f"/{name}")
+        assert _request(conn, "PUT", f"/{name}", {"mappings": mapping})[0] == 200
+        with _held(*(statement.format(name) for statement in statements)) as pg, \
+                ThreadPoolExecutor(1) as pool:
+            waiting = pool.submit(lambda: _request(_connect(), method, f"/{name}/{path}", body))
+            with pytest.raises(TimeoutError):
+                waiting.result(1)
+            getattr(pg, end)()
+            status, answer = waiting.result(5)
+        assert status == ((200 if path == "_mapping" else 201) if kept else dropped), answer
+
+
+def test_waits_of_a_request_share_their_time(conn, fresh_indices):
+    names = [fresh_indices(f"wait_{x}") for x in "ab"]
+    for name in names:
+        assert _request(conn, "PUT", f"/{name}")[0] == 200
+    held = [_held(*(statement.format(name) for statement in CHANGES_INDEX)) for name in names]
+    with held[0] as first, held[1], ThreadPoolExecutor(1) as pool:
+        start = time.monotonic()
+        waiting = pool.submit(lambda: _request(
+            _connect(), "PUT", f"/{','.join(names)}/_mapping", {"properties": {"z": {"type": "long"}}}))
+        time.sleep(6)
+        first.commit()
+        status, answer = waiting.result()
+        assert (status, answer["error"]["type"]) == (429, "es_rejected_execution_exception"), answer
+        assert 9 < time.monotonic() - start < 14
 
 
 def test_first_indices_of_a_server_at_once(tmp_path):
@@ -4139,8 +4231,7 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"fields": ["title"]}},
     {"multi_match": {"query": "x", "fields": ["*"]}},
     {"multi_match": {"query": "x", "fields": ["title^x"]}},
-    {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
-    {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
+    {"multi_match": {"query": "x", "fields": ["title"], "type": "cross_fields"}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
     {"bool": {"should": [FOX], "minimum_should_match": "x"}},
     {"terms": {"year": [1e30]}},
@@ -4534,6 +4625,7 @@ def score_index():
     status, body = _bulk(conn, name, payload, refresh=True)
     assert status == 200 and not body["errors"], body
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -4622,6 +4714,7 @@ def rarity_index():
         "filter": {"range": {"n": {"gte": 60}}}}}]})
     assert status == 200, body
     yield name, docs
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -4890,7 +4983,7 @@ def test_query_strings(conn, score_index, query, expected):
     "fox^2^3", "fox~0.5", "/fox", "n:[1 TO", "n:[1 2]", "fox\\", "\\u00zz",
     "n:x", "n:3~", "n:fo*", "n:[a TO b]", "fox OR OR dog",
     # not supported
-    '"brown fox"~2', "/a&b/", "_source:x",
+    "/a&b/", "_source:x",
     "(" * 300 + "fox" + ")" * 300,
 ])
 def test_query_string_refuses(conn, score_index, text):
@@ -4910,7 +5003,6 @@ def test_query_string_refuses(conn, score_index, text):
     {"simple_query_string": {"fields": ["t"]}},
     {"simple_query_string": {"query": "fox", "flags": "x"}},
     {"simple_query_string": {"query": "fox", "analyzer": "standard"}},
-    {"simple_query_string": {"query": '"brown fox"~2', "fields": ["t"]}},
 ])
 def test_query_string_parameters_refuse(conn, score_index, query):
     status, body = _search(conn, score_index, {"query": query})
@@ -4928,8 +5020,8 @@ def test_query_string_dates(conn, index):
     for text, status, count in (
             ("d:2026-03-04", 200, 1), ("d:[2026-03 TO 2026-04}", 200, 1),
             ("d:<2026-03-04", 200, 0), ("nowhere", 200, 1),
-            ("d:[now-1d TO *]", 400, None), ("d:nowhere", 400, None),
-            ('d:"2026-03-04||+1d"', 400, None)):
+            ("d:[* TO now-1d]", 200, 1), ("d:now-1x", 400, None), ("d:nowhere", 400, None),
+            ('d:"2026-03-03||+1d/d"', 200, 1)):
         query = {"query_string": {"query": text}}
         if status == 400:
             query["query_string"]["lenient"] = False
@@ -6174,16 +6266,46 @@ def test_normalizers(conn, fresh_indices):
     for i, value in enumerate(("Caf\u00e9", "\u00c4")):
         assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", dict.fromkeys(fields, value))[0] == 201
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        for value, term, ids in (("lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(lower(fold))", "cafe", "0"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "a", "1"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "cafe", ""),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
+        for value, term, ids in (("sdb_es_lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(sdb_es_lower(fold))", "cafe", "0"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "a", "1"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "cafe", ""),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
             found = pg.execute(f"""SELECT _id, bm25(i.tableoid) FROM es."{name}$text" i WHERE ({value} = '{term}')::score('bm25()')""")
             assert "".join(row[0] for row in found.fetchall()) == ids
     _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"low": {"type": "keyword"}}}),
              "Cannot update parameter [normalizer] from [lowercase] to [null]")
     _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"x": {"type": "keyword", "normalizer": "trims"}}}),
              "[normalizer] on field [x] is not supported yet", kind="mapper_parsing_exception")
+
+
+def test_normalizer_with_ignore_above(conn, fresh_indices):
+    name = fresh_indices("normalized_limit")
+    folded = {"type": "keyword", "normalizer": "lowercase"}
+    limited = {**folded, "ignore_above": 5}
+    fields = {"new": limited, "late": folded, "off": {**limited, "index": False}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, name, [dict.fromkeys(fields, value) for value in ("fox", "FoX", "too long", "dog")])
+
+    def check(names):
+        for field in names:
+            for query in ({"term": {field: "FOX"}}, {"terms": {field: ["foX", "TOO LONG"]}}, {"match": {field: "fox"}}):
+                status, answer = _search(conn, name, {"query": query})
+                assert (status, sorted(_hits(answer))) == (200, ["0", "1"]), query
+
+    check(["new", "off"])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"late": limited}})[0] == 200
+    check(fields)
+
+
+def test_read_that_fails(conn, fresh_indices):
+    view = fresh_indices("failing_view")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"""CREATE VIEW es."{view}" AS SELECT '1' AS _id, error('no source today')::VARCHAR AS _source""")
+        try:
+            status, answer = _request(conn, "GET", f"/{view}/_doc/1")
+            assert status != 404 and "no source today" in answer["error"]["reason"], answer
+        finally:
+            pg.execute(f'DROP VIEW es."{view}"')
 
 
 @pytest.mark.parametrize("normalizer, reason", [
@@ -6315,6 +6437,7 @@ def option_index():
             {"index": {"_id": str(key)}}, dict.fromkeys(OPTION_FIELDS, value)))
     assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -7639,6 +7762,28 @@ def test_terms_parameters_by_type(conn, sales):
     assert (lone["sum_other_doc_count"], lone["buckets"][0]["i"]["sum_other_doc_count"]) == (0, 0)
 
 
+def test_terms_of_normalized_keywords(conn, fresh_indices):
+    """Values are compared as they are indexed, and those of the request aren't normalized."""
+    name = fresh_indices("normalized")
+    fields = {"fold": {"type": "keyword", "normalizer": "fold"}, "cut": {"type": "keyword", "ignore_above": 3},
+              "short": {"type": "keyword", "normalizer": "fold", "ignore_above": 3},
+              "t": {"type": "text", "fields": {"raw": {"type": "keyword", "normalizer": "fold"}}}}
+    assert _request(conn, "PUT", f"/{name}", {"settings": NORMALIZERS, "mappings": {"properties": fields}})[0] == 200
+    _fill(conn, name, [dict.fromkeys(fields, value) for value in ("Red", "RED", "r\u00e9d", "Green", "a")] + [{}])
+    by = lambda field, **params: _keys(_aggregate(conn, name, {"terms": {"field": field} | params}))
+    assert by("fold") == by("t.raw") == [("red", 3), ("a", 1), ("green", 1)]
+    assert by("short") == [("red", 3), ("a", 1)]
+    assert by("cut") == [("RED", 1), ("Red", 1), ("a", 1), ("r\u00e9d", 1)]
+    assert by("fold", include=["RED", "green"]) == [("green", 1)]
+    assert by("t.raw", exclude="r.*") == [("a", 1), ("green", 1)]
+    assert by("short", missing="Longer") == [("red", 3), ("Longer", 2), ("a", 1)]
+    agg = _aggregate(conn, name, _under(
+        {"filters": {"filters": {"red": {"term": {"fold": "R\u00c9D"}}, "none": {"bool": {"must_not": [{"exists": {"field": "short"}}]}}}}},
+        s={"terms": {"field": "short"}}, c={"value_count": {"field": "cut"}}, m={"missing": {"field": "short"}}))["buckets"]
+    assert (_keys(agg["red"]["s"]), agg["red"]["c"]["value"], agg["red"]["m"]["doc_count"]) == ([("red", 3)], 3, 0)
+    assert (agg["none"]["doc_count"], agg["none"]["m"]["doc_count"], agg["none"]["c"]["value"]) == (2, 2, 0)
+
+
 def test_metrics_of_missing_values(conn, sales):
     ok = {"field": "ok", "missing": True}
     assert _aggregate(conn, sales[0], {"value_count": ok}) == {"value": 8}
@@ -7665,12 +7810,34 @@ def _starts(agg):
      [("2026-01-03", 3), ("2026-02-03", 2), ("2026-03-03", 2)]),
     ({"calendar_interval": "month", "time_zone": "America/New_York"},
      [("2026-01-01T00:00:00.000-05:00", 3), ("2026-03-01T00:00:00.000-05:00", 4)]),
+    ({"calendar_interval": "year", "time_zone": "+05:30", "format": "date_time"}, [("2026-01-01T00:00:00.000+05:30", 7)]),
+    ({"calendar_interval": "year", "time_zone": "+05:30", "format": "basic_date_time_no_millis"},
+     [("20260101T000000+05:30", 7)]),
     ({"fixed_interval": "30d"}, [("2025-12-08T00:00:00.000Z", 2), ("2026-01-07T00:00:00.000Z", 1),
                                  ("2026-02-06T00:00:00.000Z", 4)]),
     ({"fixed_interval": "12h", "offset": "-1h", "time_zone": "+05:30", "min_doc_count": 2}, []),
     ({"calendar_interval": "year", "missing": "2024", "format": "yyyy"}, [("2024", 1), ("2026", 7)])])
 def test_date_histogram_parameters(conn, sales, params, buckets):
     assert _starts(_aggregate(conn, sales[0], {"date_histogram": {"field": "d"} | params})) == buckets
+
+
+def test_date_math_in_aggregations(conn, fresh_indices):
+    name = fresh_indices("math")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "d": {"type": "date"}, "ns": {"type": "date_nanos"}}}})[0] == 200
+    now = datetime.datetime.now(datetime.timezone.utc)
+    days = [(now - datetime.timedelta(days=n)).strftime("%Y-%m-%dT%H:%M:%SZ") for n in (1, 3, 400)]
+    _fill(conn, name, [{"d": day, "ns": day} for day in days] + [{}])
+    for field in ("d", "ns"):
+        by = lambda kind, **params: _aggregate(conn, name, {kind: {"field": field} | params})["buckets"]
+        ranges = by("date_range", ranges=[{"from": "now-2d"}, {"from": "now-1M/d", "to": "now"}, {"to": "now-1y/d"}])
+        assert [b["doc_count"] for b in ranges] == [1, 2, 1]
+        assert [b["doc_count"] for b in by("date_range", missing="now-1d", ranges=[{"from": "now-2d"}])] == [2]
+        gaps = by("date_histogram", calendar_interval="year", extended_bounds={"min": "now-5y/y", "max": "now+1y/y"})
+        assert [b["key_as_string"][:4] for b in gaps] == [str(now.year + n) for n in range(-5, 2)]
+        inside = _aggregate(conn, name, _under({"filter": {"range": {field: {"gte": "now-1w"}}}}, i={
+            "date_range": {"field": field, "ranges": [{"to": "now-2d"}]}}))
+        assert (inside["doc_count"], inside["i"]["buckets"][0]["doc_count"]) == (2, 1)
 
 
 def test_date_histogram_across_a_change_of_the_clock(conn, fresh_indices):
@@ -8065,7 +8232,7 @@ def test_alias_filter_is_shown_and_replaced(conn, filtered):
     (None, "Unexpected token [VALUE_NULL]"), ([], "Unexpected token [START_ARRAY]"),
     ("x", "Unsupported field [filter]"), ({"bogus": {}}, "failed to parse filter for alias"),
     ({"term": {"n": "abc"}}, "failed to parse filter for alias"),
-    ({"range": {"d": {"gte": "now-1d"}}}, "failed to parse filter for alias")])
+    ({"range": {"d": {"gte": "now-1x"}}}, "failed to parse filter for alias")])
 def test_alias_filter_refuses(conn, combined, fresh_indices, query, reason):
     a, _ = combined
     status, body = _request(conn, "PUT", f"/{a}/_alias/drv_f_x", {"filter": query})
@@ -8992,8 +9159,6 @@ def test_es9_knn_refuses(conn, vectors, knn, reason):
 
 
 @pytest.mark.parametrize("body, reason", [
-    ({"knn": _knn(), "query": {"match": {"t": "red"}}}, "[knn] together with [query]"),
-    ({"knn": [_knn(), _knn("l")]}, "several [knn] searches"), ({"query": {"knn": _knn()}}, "knn"),
     ({"knn": _knn(rescore_vector={"oversample": 2})}, "[rescore_vector]"),
     ({"knn": _knn(query_vector="P4AAAAAAAAAAAAAA")}, "[query_vector]")])
 def test_knn_not_supported(conn, vectors, body, reason):
@@ -9273,6 +9438,7 @@ def _rows(name, columns):
 
 @pytest.mark.parametrize("field, shown, stored", [
     ({"type": "long", "null_value": "7"}, 7, 7), ({"type": "integer", "null_value": 7.0}, 7, 7),
+    ({"type": "integer", "null_value": 2147483647}, 2147483647, 2147483647),
     ({"type": "double", "null_value": 2}, 2.0, 2.0), ({"type": "float", "null_value": 1.5}, 1.5, 1.5),
     ({"type": "boolean", "null_value": "false"}, False, False), ({"type": "keyword", "null_value": 5}, "5", "5"),
     ({"type": "date", "null_value": 5}, "5", datetime.datetime(1970, 1, 1, microsecond=5000)),
@@ -9296,6 +9462,8 @@ def test_null_value(conn, fresh_indices, field, shown, stored):
     ({"type": "long", "null_value": "x"}, 'For input string: "x"'),
     ({"type": "long", "null_value": 7.5}, "Value [7.5] has a decimal part"),
     ({"type": "integer", "null_value": 3000000000}, "Value [3000000000] is out of range for an integer"),
+    ({"type": "date", "format": ""}, "Error parsing [format] on field [f]: No date pattern provided"),
+    ({"type": "float", "null_value": -1e300}, "[float] supports only finite values, but got [-Infinity]"),
     ({"type": "boolean", "null_value": 1}, "Failed to parse value [1] as only [true] or [false] are allowed."),
     ({"type": "date", "null_value": "x"}, "Error parsing [null_value] on field [f]: failed to parse date field [x]"),
     ({"type": "text", "null_value": "x"}, "[null_value : x]"),
@@ -9649,6 +9817,38 @@ def test_field_name_is_not_sql(conn, fresh_indices, name):
     assert (status, answer["matched"]) == (200, True)
 
 
+@pytest.mark.parametrize("name", HOSTILE)
+def test_field_name_is_not_sql_in_aggregations(conn, fresh_indices, name):
+    index = fresh_indices("hostile")
+    k, n, d, t = (prefix + name for prefix in "kndt")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {
+        k: {"type": "keyword"}, n: {"type": "long"}, d: {"type": "date"}, t: {"type": "text"}}}})[0] == 200
+    _write(conn, index, [{k: name, n: 1, d: "2026-01-05", t: "a dog"}, {k: "x", n: 2, d: "2026-02-05", t: "a fox"}, {n: 3}])
+    metrics = {kind + name: {kind: {"field": n}} for kind in (
+        "min", "max", "avg", "sum", "stats", "extended_stats", "percentiles", "value_count", "cardinality")}
+    buckets = {  # and how many documents each has
+        "terms": ({"field": k, "missing": name + "?", "exclude": ["y" + name], "order": {"max" + name: "asc"}}, [1, 1, 1]),
+        "histogram": ({"field": n, "interval": 1}, [1, 1, 1]),
+        "date_histogram": ({"field": d, "calendar_interval": "month"}, [1, 1]),
+        "range": ({"field": n, "ranges": [{"to": 3, "key": name}, {"from": 3}]}, [2, 1]),
+        "date_range": ({"field": d, "ranges": [{"from": "2026-02-01"}]}, [1]),
+        "filters": ({"filters": {name: {"match": {t: "dog"}}, "z" + name: {"term": {k: name}}}, "other_bucket_key": "zz" + name},
+                    [1, 1, 2])}
+    single = {"filter": ({"match": {t: "dog"}}, 1), "missing": ({"field": k}, 1)}
+    counts = lambda agg: [b["doc_count"] for _, b in (
+        sorted(agg["buckets"].items()) if isinstance(agg["buckets"], dict) else enumerate(agg["buckets"]))]
+    inner = metrics | {kind + name: {kind: params} | ({"aggs": metrics} if kind == "terms" else {})
+                       for kind, (params, _) in buckets.items()}
+    for kind, (params, expected) in buckets.items():
+        agg = _aggregate(conn, index, {kind: params, "aggs": inner}, {"match_all": {}})
+        assert counts(agg) == expected, (kind, agg)
+        for bucket in agg["buckets"].values() if isinstance(agg["buckets"], dict) else agg["buckets"]:
+            assert sum(counts(bucket["histogram" + name])) == bucket["doc_count"]
+    for kind, (params, expected) in single.items():
+        agg = _aggregate(conn, index, {kind: params, "aggs": inner})
+        assert (agg["doc_count"], counts(agg["terms" + name])) == (expected, [1]), agg
+
+
 @pytest.mark.parametrize("text", HOSTILE)
 def test_value_is_not_sql(conn, fresh_indices, text):
     index = fresh_indices("hostile")
@@ -9942,6 +10142,18 @@ def test_read_of_a_malformed_id(conn, fresh_indices):
     assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
 
 
+def test_read_by_id_through_a_view(conn, fresh_indices):
+    index = fresh_indices("read_view")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": 1}])
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f'CREATE VIEW es."{index}_view" AS SELECT * FROM es."{index}"')
+        try:
+            assert _request(conn, "GET", f"/{index}_view/_source/0") == (200, {"n": 1})
+        finally:
+            pg.execute(f'DROP VIEW es."{index}_view"')
+
+
 def test_reads_any_number_of_ids(conn, fresh_indices):
     index = fresh_indices("many_ids")
     count = 1100
@@ -9977,3 +10189,495 @@ def test_search_without_hits(conn, fresh_indices):
                 "hits": [],
             }
             assert answer["aggregations"] == {"m": {"value": 2.0}}
+
+
+MATH_DATES = ["2025-12-31T23:59:59.999Z", "2026-01-01", "2026-01-14T23:30:00Z", "2026-01-15", "2026-01-15T10:20:30.123Z",
+              "2026-01-15T23:59:59.999Z", "2026-01-16", "2026-02-28T12:00:00Z", "2026-03-28T23:00:00Z",
+              "2026-03-29T21:59:59.999Z", "2026-03-29T22:00:00Z"]
+AT = "2026-01-15T10:20:30.123Z||"
+
+
+@pytest.fixture
+def math_dates(client, fresh_indices):
+    name = fresh_indices("date_math")
+    client.indices.create(index=name, mappings={"properties": {"d": {"type": "date"}, "p": {"type": "date_nanos"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, date in enumerate(MATH_DATES) for line in ({"index": {"_id": f"{n:x}"}}, {"d": date, "p": date})])
+    return name
+
+
+@pytest.mark.parametrize("bounds, ids", [
+    ({"gte": AT + "/d"}, "3456789a"), ({"gt": AT + "/d"}, "6789a"), ({"lte": AT + "/d"}, "012345"), ({"lt": AT + "/d"}, "012"),
+    ({"gte": AT + "/M", "lte": AT + "/M"}, "123456"), ({"gte": AT + "/w", "lt": AT + "/w+1w"}, "23456"),
+    ({"gte": AT}, "456789a"), ({"gt": AT + "-1d+1d"}, "56789a"), ({"lte": AT + "/d+1h"}, "0123456"),
+    ({"gte": "2026-01-31||+1M/d", "lte": "2026-01-31||+1M/d"}, "7"),
+    ({"gte": "2026-03-29||/d", "lte": "2026-03-29||/d", "time_zone": "Europe/Paris"}, "89"),
+    ({"gte": "2026-01-15", "lte": "2026-01-15", "time_zone": "+01:00"}, "234"),
+    ({"gte": "2026-01-15T00:00:00Z", "time_zone": "+01:00"}, "3456789a"),
+    ({"gte": "2026-01-15||/y", "lt": "2026-01-15||/d", "time_zone": "-10:00"}, "23"),
+    ({"gte": "15/01/2026||/M", "format": "dd/MM/yyyy", "lt": "20/01/2026"}, "123456")])
+def test_es9_date_math(conn, math_dates, bounds, ids):
+    for field in "dp":
+        assert _found(conn, math_dates, {"range": {field: bounds}}) == ids
+
+
+@pytest.mark.parametrize("query, ids", [
+    ({"term": {"d": "2026-01-15||/d"}}, "345"), ({"terms": {"d": ["2026-01-15||/d", "2026-02-28||/M"]}}, "3457"),
+    ({"match": {"d": "2026-01-15||/M"}}, "123456"),
+    ({"query_string": {"query": "d:[2026-01-15||/d TO 2026-01-15||/d]"}}, "345"),
+    ({"query_string": {"query": "d:>=2026-01-15||\\/M AND d:<2026-01-15||\\/d"}}, "12"),
+    ({"query_string": {"query": "d:2026-01-15", "time_zone": "+01:00"}}, "234"),
+    ({"query_string": {"query": "2026-01-15", "default_field": "d", "time_zone": "+01:00"}}, "234"),
+    ({"query_string": {"query": "2026-01-15", "fields": ["d"], "time_zone": "+01:00"}}, "345"),
+    ({"query_string": {"query": 'd:"2026-01-15"', "time_zone": "+01:00"}}, "345"),
+    ({"query_string": {"query": "2026-01-15||\\/x"}}, ""),
+    ({"simple_query_string": {"query": '"2026-01-15||/d"', "fields": ["d"]}}, "345")])
+def test_es9_date_math_clauses(conn, math_dates, query, ids):
+    assert _found(conn, math_dates, query) == ids
+
+
+@pytest.mark.parametrize("field, bounds, reason", [
+    ("d", {"gte": "now+"}, "truncated date math [+]"),
+    ("d", {"gte": "now/2d"}, "rounding `/` can only be used on single unit types [/2d]"),
+    ("d", {"gte": "now+1q"}, "unit [q] not supported for date math [+1q]"),
+    ("d", {"gte": "nowish"}, "operator not supported for date math [ish]"),
+    ("d", {"gte": "x||+1d"}, "failed to parse date field [x] with format [strict_date_optional_time||epoch_millis]"),
+    ("d", {"gte": "||+1d"}, "cannot parse empty datetime"),
+    ("d", {"gte": "now+99999999999d"}, "invalid number in date math [+99999999999d]"),
+    ("d", {"gte": "now+2000000000y"}, "out of range"),
+    ("d", {"gte": "now", "time_zone": "nope"}, "Unknown time-zone ID: nope"),
+    ("d", {"gte": "now", "time_zone": "+19:00"}, "Zone offset not in valid range"),
+    ("p", {"gte": "1960-01-01||+1d"}, "is before the epoch in 1970")])
+def test_es9_date_math_refused(conn, math_dates, field, bounds, reason):
+    status, answer = _search(conn, math_dates, {"query": {"range": {field: bounds}}})
+    assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+def test_now_is_one_instant(conn, fresh_indices):
+    index = fresh_indices("now")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"d": {"type": "date"}}}})[0] == 200
+    now = round(time.time() * 1000)
+    _write(conn, index, [{"d": now + days * 86400000} for days in (-40, -20, -1, 1, 2)])
+    assert _found(conn, index, {"range": {"d": {"gte": "now-30d", "lt": "now"}}}) == "12"
+    query = {"bool": {"must": [{"range": {"d": {"gt": "now"}}}], "must_not": [{"range": {"d": {"lte": "now"}}}]}}
+    body = {"query": query, "size": 1, "aggs": {"f": {"filter": query}}}
+    status, answer = _search(conn, index, body)
+    assert (status, answer["hits"]["total"]["value"], answer["aggregations"]["f"]["doc_count"]) == (200, 2, 2)
+
+    status, page = _search(conn, index, {"query": {"range": {"d": {"gte": "now-30d"}}}, "size": 1}, "?scroll=1m")
+    state = json.loads(base64.urlsafe_b64decode(page["_scroll_id"] + "=="))
+    assert abs(state["now"] - now) < 60000 and page["hits"]["total"]["value"] == 4
+    moved = base64.urlsafe_b64encode(json.dumps(state | {"now": now + 40 * 86400000, "s": 10}).encode()).decode()
+    status, answer = _request(conn, "POST", "/_search/scroll", {"scroll_id": moved})
+    assert (status, answer["hits"]["hits"]) == (200, [])
+    del state["now"]
+    older = base64.urlsafe_b64encode(json.dumps(state | {"s": 10}).encode()).decode()
+    status, answer = _request(conn, "POST", "/_search/scroll", {"scroll_id": older})
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["2", "3", "4"]
+    status, page = _search(conn, index, {"size": 1}, "?scroll=1m")
+    assert "now" not in json.loads(base64.urlsafe_b64decode(page["_scroll_id"] + "=="))
+
+
+PHRASES = ["quick fox", "quick brown fox", "fox quick", "fox brown quick", "brown quick quick brown fox", "quick",
+           "fox jumps over the lazy quick", "quick brown fox quick fox", "lazy fox brown quick fox", "a quick a brown a fox"]
+
+
+@pytest.fixture
+def phrases(client, fresh_indices):
+    name = fresh_indices("phrases")
+    client.indices.create(index=name, mappings={"properties": {"t": {"type": "text"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, text in enumerate(PHRASES) for line in ({"index": {"_id": str(n)}}, {"t": text})])
+    return name
+
+
+def _scored(conn, index, query, expected):
+    status, answer = _search(conn, index, {"query": query, "size": 100})
+    assert status == 200, answer
+    scores = {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]}
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in expected.split())}
+    assert scores == pytest.approx(wanted, abs=2e-5), query
+
+
+def _phrase(text, slop):
+    return {"match_phrase": {"t": {"query": text, "slop": slop}}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_phrase("quick fox", 0), "0:.23954 7:.17103 8:.17103"),
+    (_phrase("quick fox", 1), "0:.23954 7:.21356 8:.17103 1:.14064 4:.10706"),
+    (_phrase("fox quick", 3), "2:.23954 7:.17103 8:.15277 3:.14064 0:.12793 1:.08426 4:.06125"),
+    (_phrase("quick brown fox", 2), "1:.78700 4:.63693 7:.63693 8:.29019 9:.25673"),
+    (_phrase("fox brown quick", 4), "3:.78700 8:.72337 7:.41827 1:.26142 4:.18790"),
+    (_phrase("quick fox", 100), "0:.23954 7:.21356 8:.17103 1:.14064 2:.12793 4:.10706 3:.08426 9:.05389 6:.03256"),
+    (_phrase("lazy", 2), "8:1.31210 6:1.19789"),
+    ({"query_string": {"query": '"quick fox"~2'}},
+     "0:.23954 7:.21356 8:.17103 1:.14064 2:.12793 4:.10706"),
+    ({"query_string": {"query": '"quick fox" "brown fox"~0', "phrase_slop": 1}},
+     "1:.87673 7:.80930 4:.70280 0:.23954 8:.17103"),
+    ({"simple_query_string": {"query": '"quick fox"~1', "fields": ["t"]}},
+     "0:.23954 7:.21356 8:.17103 1:.14064 4:.10706")])
+def test_es9_slop(conn, phrases, query, scores):
+    _scored(conn, phrases, query, scores)
+
+
+def test_slop_refused(conn, phrases):
+    for query, reason in ((_phrase("quick fox", -1), "No negative slop allowed"), (_phrase("quick fox", 65536), "limited to 65535"),
+                          ({"query_string": {"query": '"quick fox"~-1'}}, "No negative slop allowed")):
+        _refused(_search(conn, phrases, {"query": query}), reason)
+
+
+def _of(clause, text, **options):
+    return {clause: {"t": {"query": text, **options}}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_of("match_phrase_prefix", "quick br"), "1:.62658 4:.50710 7:.50710"),
+    (_of("match_phrase_prefix", "Quick brown f"), "1:.78700 4:.63693 7:.63693"),
+    (_of("match_phrase_prefix", "fo"), "7:.18514 8:.18514 0:.18184 2:.18184 1:.16042 3:.16042 4:.12983 6:.11853 9:.11853"),
+    (_of("match_phrase_prefix", "brown", max_expansions=1), "4:.66437 1:.57567 3:.57567 7:.46590 8:.46590 9:.42535"),
+    (_of("match_phrase_prefix", "the la", boost=2), "6:5.61759"),
+    (_of("match_phrase_prefix", "quick zz"), ""), (_of("match_phrase_prefix", "..."), ""), ({"match_phrase_prefix": {"nope": "a"}}, ""),
+    ({"bool": {"must": [_of("match_phrase_prefix", "quick br")], "should": [{"match": {"t": "lazy"}}],
+               "must_not": [_of("match_phrase_prefix", "fox qu")]}}, "1:.62658 4:.50710"),
+    (_of("match_bool_prefix", "quick br"),
+     "4:1.05875 7:1.05875 1:1.05090 3:1.05090 8:1.04120 9:1.03761 5:.06659 0:.05770 2:.05770 6:.03761"),
+    (_of("match_bool_prefix", "quick la", operator="and"), "8:1.04120 6:1.03761"),
+    (_of("match_bool_prefix", "fox lazy qu", minimum_should_match=2),
+     "8:2.49724 6:2.31642 7:1.18514 0:1.18184 2:1.18184 1:1.16042 3:1.16042 4:1.12983 9:1.11853"),
+    (_of("match_bool_prefix", "quick quick br"),
+     "4:1.11749 7:1.11749 1:1.10181 3:1.10181 8:1.08240 9:1.07522 5:.13319 0:.11540 2:.11540 6:.07522"),
+    (_of("match_bool_prefix", "qick br", fuzziness=1),
+     "4:1.04406 7:1.04406 1:1.03818 3:1.03818 8:1.03090 9:1.02821 5:.04995 0:.04328 2:.04328 6:.02821"),
+    (_of("match_bool_prefix", "l"), "6:1 8:1"), ({"match_bool_prefix": {"nope": "a"}}, "")])
+def test_es9_match_prefix(conn, phrases, query, scores):
+    _scored(conn, phrases, query, scores)
+
+
+def test_match_prefix_refused(conn, phrases):
+    for query, reason in ((_of("match_phrase_prefix", "quick br", slop=1), "[slop] with the beginning of a word"),
+                          (_of("match_phrase_prefix", "a", fuzziness=1), "parameter [fuzziness] is not supported"),
+                          (_of("match_bool_prefix", "a", slop=1), "parameter [slop] is not supported")):
+        _refused(_search(conn, phrases, {"query": query}), reason)
+    _refused(_search(conn, phrases, {"query": {"match_phrase_prefix": {"_id": "1"}}}),
+             "Can only use phrase prefix queries on text fields", kind="query_shard_exception")
+
+
+FIELDS = [("quick fox", "brown fox", "a"), ("quick brown fox", "lazy", "b"), ("lazy dog", "quick fox jumps", "a"),
+          ("quick quick", "fox", "b"), ("fox", "quick dog", "a"), ("brown lazy fox", "brown", "quick")]
+
+
+@pytest.fixture
+def two_texts(client, fresh_indices):
+    name = fresh_indices("two_texts")
+    client.indices.create(index=name, mappings={"properties": {
+        "t": {"type": "text"}, "b": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "integer"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, (t, b, k) in enumerate(FIELDS) for line in ({"index": {"_id": str(n)}}, {"t": t, "b": b, "k": k, "n": n})])
+    return name
+
+
+def _multi(text, fields=("t", "b"), **options):
+    return {"multi_match": {"query": text, "fields": list(fields), **options}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_multi("quick fox", type="phrase"), "2:1.29797 0:1.17186"),
+    (_multi("fox quick", type="phrase", slop=2), "0:.56848 2:.56066"),
+    (_multi("quick f", type="phrase_prefix"), "2:1.29797 0:1.17186"),
+    (_multi("quick br", type="bool_prefix"), "5:2 0:1.71567 1:1.59891 3:.97415 4:.95175 2:.77574"),
+    (_multi("quick f", type="bool_prefix", operator="and"), "2:1.77574 0:1.71567 1:1.59891"),
+    (_multi("quick f", type="bool_prefix", tie_breaker=.5), "0:2.21567 2:1.77574 1:1.59891 3:1.48708 4:1.47587 5:1"),
+    (_multi("quick fox", tie_breaker=.3, boost=2), "0:2.72815 2:2.59595 3:2.44556 4:2.24349 1:1.96136 5:.76353"),
+    (_multi("quick fox", type="most_fields", tie_breaker=0), "2:1.29797 0:1.17186 1:.98068 3:.97415 4:.95175 5:.38176"),
+    (_multi("quick fox", tie_breaker=1), "0:1.81258 3:1.80292 4:1.51840 2:1.29797 1:.98068 5:.38176"),
+    (_multi("quick", ("t^2", "k"), tie_breaker=.4), "3:1.94831 5:1.54045 0:1.43134 1:1.19783"),
+    (_multi("quick", ("t", "nope"), type="phrase", tie_breaker=.2), "3:.97415 0:.71567 1:.59891"),
+    (_multi("2", ("t", "n"), type="phrase"), "2:1"),
+    ({"bool": {"must": [_multi("quick fox", tie_breaker=.3)], "should": [{"term": {"n": 0}}], "filter": [{"range": {"n": {"lt": 2}}}]}},
+     "0:2.36407 1:.98068"),
+    ({"bool": {"must_not": [_multi("quick fox", tie_breaker=.3)]}}, "")])
+def test_es9_multi_match_types(conn, two_texts, query, scores):
+    _scored(conn, two_texts, query, scores)
+
+
+@pytest.mark.parametrize("options, reason", [
+    ({"tie_breaker": 2}, "tieBreakerMultiplier must be in [0, 1]"), ({"tie_breaker": "x"}, "tieBreakerMultiplier must be in [0, 1]"),
+    ({"type": "phrase", "fuzziness": 1}, "[fuzziness] not allowed for type [phrase]"),
+    ({"type": "bool_prefix", "slop": 1}, "[slop] not allowed for type [bool_prefix]"),
+    ({"type": "nope"}, "type [nope] is not supported")])
+def test_multi_match_options_refused(conn, two_texts, options, reason):
+    status, answer = _search(conn, two_texts, {"query": _multi("a", **options)})
+    assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+QUICK, FOX_IN_B, IS_A = {"match": {"t": "quick"}}, {"match": {"b": "fox"}}, {"term": {"k": "a"}}
+
+
+def _best(*queries, **options):
+    return {"dis_max": {"queries": list(queries), **options}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_best(QUICK, FOX_IN_B), "3:.97415 0:.71567 1:.59891 2:.52223"),
+    (_best(QUICK, FOX_IN_B, tie_breaker=.7), "3:1.55429 0:1.16418 1:.59891 2:.52223"),
+    (_best(QUICK, FOX_IN_B, tie_breaker=1), "3:1.80292 0:1.35639 1:.59891 2:.52223"),
+    (_best(QUICK, IS_A, boost=2), "3:1.94831 0:1.43134 2:1.38629 4:1.38629 1:1.19783"),
+    (_best(QUICK, IS_A, tie_breaker=.25), "3:.97415 0:.88895 2:.69315 4:.69315 1:.59891"),
+    (_best(QUICK, {"range": {"n": {"gte": 3}}}, tie_breaker=.25), "3:1.24354 4:1 5:1 0:.71567 1:.59891"),
+    (_best(QUICK, {"match_all": {"boost": .3}}, tie_breaker=.5), "3:1.12415 0:.86567 1:.74891 2:.3 4:.3 5:.3"),
+    (_best(QUICK, QUICK, tie_breaker=.5), "3:1.46123 0:1.07350 1:.89837"), (_best(QUICK, tie_breaker=.5), "3:.97415 0:.71567 1:.59891"),
+    (_best({"match": {"nope": "a"}}), ""), (_best({"match": {"nope": "a"}}, QUICK), "3:.97415 0:.71567 1:.59891"),
+    (_best(_best(QUICK, FOX_IN_B, tie_breaker=.5), IS_A, tie_breaker=.5), "3:1.38853 0:1.38260 2:.95426 4:.69315 1:.59891"),
+    (_best({"bool": {"must": [QUICK, FOX_IN_B]}}, {"constant_score": {"filter": IS_A, "boost": 3}}, tie_breaker=.1),
+     "0:3.13564 2:3 4:3 3:1.80292"),
+    ({"bool": {"must": [_best(QUICK, FOX_IN_B, tie_breaker=.5)], "should": [IS_A]}}, "0:1.72918 3:1.38853 2:1.21538 1:.59891"),
+    ({"bool": {"should": [_best(QUICK, FOX_IN_B, tie_breaker=.5), IS_A]}}, "0:1.72918 3:1.38853 2:1.21538 4:.69315 1:.59891"),
+    ({"bool": {"filter": [_best(QUICK, FOX_IN_B)]}}, "0:0 1:0 2:0 3:0"),
+    ({"bool": {"must_not": [_best(QUICK, FOX_IN_B, tie_breaker=.5)]}}, "4:0 5:0")])
+def test_es9_dis_max(conn, two_texts, query, scores):
+    _scored(conn, two_texts, query, scores)
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"queries": []}, "requires 'queries' field"), ({}, "requires 'queries' field"),
+    ({"queries": [QUICK], "tie_breaker": 2}, "tieBreakerMultiplier must be in [0, 1]"),
+    ({"queries": [QUICK], "nope": 1}, "does not support [nope]")])
+def test_dis_max_refused(conn, two_texts, body, reason):
+    status, answer = _search(conn, two_texts, {"query": {"dis_max": body}})
+    assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+@pytest.fixture
+def near_words(client, fresh_indices):
+    def field(similarity):
+        return {"type": "dense_vector", "dims": 2, "similarity": similarity, "index": True}
+
+    name, other = fresh_indices("near_words"), fresh_indices("near_words_other")
+    client.indices.create(index=name, mappings={"properties": {
+        "v": field("l2_norm"), "w": field("cosine"), "t": {"type": "text"}, "n": {"type": "integer"}}})
+    client.indices.create(index=other, mappings={"properties": {"n": {"type": "integer"}}})
+    docs = [([1, 1], [1, 0], "quick fox"), ([2, 2], [1, 1], "quick"), ([3, 3], [0, 1], "fox fox"),
+            ([4, 4], [-1, 1], "lazy dog"), ([5, 5], [-1, -1], "quick dog"), ([6, 6], [1, -1], "fox")]
+    for n, (v, w, t) in enumerate(docs):
+        client.index(index=name, id=str(n), document={"v": v, "w": w, "t": t, "n": n}, refresh=True)
+    client.index(index=name, id="6", document={"t": "quick fox", "n": 6}, refresh=True)
+    client.index(index=other, id="z", document={"n": 1}, refresh=True)
+    client.indices.put_alias(index=name, name=f"{name}_late", filter={"range": {"n": {"gte": 3}}})
+    return name
+
+
+def _near(field="v", vector=(1, 1), **options):
+    return {"field": field, "query_vector": list(vector), "k": 2, "num_candidates": 10, **options}
+
+
+def _near_hits(conn, index, body):
+    status, answer = _search(conn, index, body)
+    assert status == 200, answer
+    return answer, {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]}
+
+
+NEAR_TEXT = {"match": {"t": "quick"}}
+
+
+@pytest.mark.parametrize("body, total, scores", [
+    ({"knn": _near(), "query": NEAR_TEXT}, 4, "0:1.53864 1:1.02692 4:.53864 6:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": NEAR_TEXT}, 5, "5:1 4:.87197 1:.69359 0:.53864 6:.53864"),
+    ({"knn": _near(boost=.5), "query": {"match": {"t": {"query": "quick", "boost": 2}}}}, 4,
+     "0:1.57728 1:1.55385 4:1.07728 6:1.07728"),
+    ({"knn": [_near(), _near("w", (0, 1))]}, 3, "1:1.18689 0:1 2:1"),
+    ({"knn": [_near(), _near(vector=(1, 2))]}, 2, "0:1.5 1:.83333"),
+    ({"knn": [_near(), _near("w", (0, 1))], "query": NEAR_TEXT}, 5, "1:1.88048 0:1.53864 2:1 4:.53864 6:.53864"),
+    ({"knn": _near(), "query": NEAR_TEXT, "from": 1, "size": 2}, 4, "1:1.02692 4:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": NEAR_TEXT, "min_score": .6}, 3, "5:1 4:.87197 1:.69359"),
+    ({"knn": _near(similarity=.5), "query": NEAR_TEXT}, 4, "0:1.53864 1:.69359 4:.53864 6:.53864"),
+    ({"knn": _near(filter={"range": {"n": {"gte": 3}}}), "query": NEAR_TEXT}, 5, "1:.69359 4:.56894 0:.53864 6:.53864 3:.05263"),
+    ({"knn": _near("nope"), "query": NEAR_TEXT}, 4, "1:.69359 0:.53864 4:.53864 6:.53864"),
+    ({"knn": _near(vector=(6, 6)), "query": {"match_all": {}}}, 7, "5:2 4:1.33333 0:1 1:1 2:1 3:1 6:1"),
+    ({"query": {"knn": _near()}}, 2, "0:1 1:.33333"), ({"query": {"knn": _near(boost=2)}}, 2, "0:2 1:.66667"),
+    ({"query": {"knn": {"field": "v", "query_vector": [1, 1]}}, "size": 3}, 3, "0:1 1:.33333 2:.11111"),
+    ({"query": {"knn": {"field": "v", "query_vector": [1, 1], "num_candidates": 3}}}, 3, "0:1 1:.33333 2:.11111"),
+    ({"query": {"bool": {"must": [{"knn": _near(k=4)}], "should": [NEAR_TEXT]}}}, 4, "0:1.53864 1:1.02692 2:.11111 3:.05263"),
+    ({"query": {"bool": {"filter": [{"knn": _near(k=4)}], "must": [NEAR_TEXT]}}}, 2, "1:.69359 0:.53864"),
+    ({"query": {"bool": {"must_not": [{"knn": _near(k=4)}]}}}, 3, "4:0 5:0 6:0"),
+    ({"query": {"dis_max": {"queries": [{"knn": _near(k=3)}, NEAR_TEXT], "tie_breaker": .5}}}, 5,
+     "0:1.26932 1:.86026 4:.53864 6:.53864 2:.11111"),
+    ({"query": {"constant_score": {"filter": {"knn": _near(k=3)}}}}, 3, "0:1 1:1 2:1"),
+    ({"query": {"knn": _near("nope")}}, 0, "")])
+def test_es9_knn_with_queries(conn, near_words, body, total, scores):
+    answer, got = _near_hits(conn, near_words, body)
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in scores.split())}
+    assert got == pytest.approx(wanted, abs=2e-5)
+    assert answer["hits"]["total"]["value"] == total
+
+
+def test_es9_knn_clause_elsewhere(conn, near_words):
+    answer, _ = _near_hits(conn, near_words, {"knn": _near(vector=(6, 6)), "query": NEAR_TEXT, "size": 0, "aggs": {
+        "most": {"max": {"field": "n"}}, "near": {"filter": {"knn": _near(k=3)}}}})
+    assert (answer["aggregations"]["most"]["value"], answer["aggregations"]["near"]["doc_count"]) == (6, 2)
+    assert _request(conn, "POST", f"/{near_words}/_count", {"query": {"knn": _near(k=3)}})[1]["count"] == 3
+    assert set(_near_hits(conn, f"{near_words}_late", {"query": {"knn": _near()}})[1]) == {"3", "4"}
+    assert set(_near_hits(conn, f"{near_words},{near_words}_other", {"query": {"knn": _near()}})[1]) == {"0", "1"}
+    status, answer = _search(conn, near_words, {"query": {"knn": {"field": "v", "query_vector": [1, 1]}}, "size": 0})
+    assert status == 400, answer
+
+
+@pytest.mark.parametrize("query", [
+    {"term": {"_index": "NAME"}}, {"terms": {"_index": ["NAME", "x"]}}, {"match": {"_index": "NAME"}},
+    {"match_phrase": {"_index": "NAME"}}, {"bool": {"must_not": {"prefix": {"_index": "NAME_"}}}}, {"wildcard": {"_index": "*near_words"}},
+    {"query_string": {"query": "_index:NAME"}}, {"bool": {"must_not": {"term": {"_index": "NAME_other"}}}}])
+def test_es9_index_name_in_queries(conn, near_words, query):
+    query = json.loads(json.dumps(query).replace("NAME", near_words))
+    hits = _near_hits(conn, f"{near_words},{near_words}_other", {"query": query})[0]["hits"]["hits"]
+    assert {hit["_index"] for hit in hits} == {near_words} and len(hits) == 7
+    assert {hit["_score"] for hit in hits} == {0 if "bool" in query else 1}
+    assert _near_hits(conn, f"{near_words},{near_words}_other", {"query": {"exists": {"field": "_index"}}})[0]["hits"]["total"]["value"] == 8
+
+
+@pytest.mark.parametrize("field", ["_seq_no", "_version", "_ignored", "_field_names", "_tier", "_doc_count", "_source"])
+def test_metadata_fields_refused(conn, near_words, field):
+    for body in ({"query": {"range": {field: {"gte": 0}}}}, {"query": {"term": {field: "1"}}}, {"query": {"exists": {"field": field}}},
+                 {"query": {"multi_match": {"query": "1", "fields": [field]}}}, {"sort": [field]},
+                 {"aggs": {"a": {"terms": {"field": field}}}}):
+        _refused(_search(conn, near_words, body), field)
+
+
+def test_es9_routing_is_nowhere(conn, near_words):
+    for query in ({"term": {"_routing": "1"}}, {"term": {"_primary_term": 1}}, {"range": {"_size": {"gte": 0}}}):
+        assert _near_hits(conn, near_words, {"query": query})[1] == {}
+
+
+def _function(**body):
+    return {"function_score": body}
+
+
+@pytest.fixture
+def rescored(client, fresh_indices):
+    name = fresh_indices("rescored")
+    client.indices.create(index=name, mappings={"properties": {
+        "t": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "integer"}, "f": {"type": "float"}, "b": {"type": "boolean"},
+        "d": {"type": "date"}, "u": {"type": "date_nanos"}, "g": {"type": "geo_point"}}})
+    docs = [("quick fox", "a", 1, 1.5, "2026-01-01T00:00:00Z", "10,10"), ("quick brown fox", "b", 4, .5, "2026-01-05T00:00:00Z", "10,11"),
+            ("lazy dog", "a", 10, 0, "2026-02-01T00:00:00Z", "20,20"), ("quick quick dog", "b", 100, 3, "2025-12-20T12:00:00Z", "10.1,10")]
+    docs = [dict(zip("tknfdug", (*doc[:5], doc[4], doc[5]))) for doc in docs] + [{"t": "brown quick", "k": "c"}]
+    client.bulk(index=name, refresh=True, operations=[line for n, doc in enumerate(docs) for line in ({"index": {"_id": str(n)}}, doc)])
+    return name
+
+
+BROWN = {"match": {"t": "brown"}}
+ADDED = _function(query=QUICK, field_value_factor={"field": "n", "missing": 1}, boost_mode="sum")
+FUNCTIONS = [{"filter": {"term": {"k": "a"}}, "weight": 3},
+             {"filter": {"match": {"t": "quick"}}, "weight": 2},
+             {"filter": {"range": {"n": {"gte": 4}}}, "field_value_factor": {"field": "n", "missing": 1, "factor": 0.5}, "weight": 4}]
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_function(), "0:1 1:1 2:1 3:1 4:1"),
+    (_function(weight=2), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(query=QUICK, weight=3, boost=2), "0:1.85239 1:1.56594 3:2.21746 4:1.85239"),
+    (_function(query=QUICK, field_value_factor={"field": "n", "missing": 1}), "0:0.308732 1:1.04396 3:36.9577 4:0.308732"),
+    (_function(query=QUICK, field_value_factor={"field": "n", "missing": 1, "factor": 2, "modifier": "sqrt"}, boost_mode="sum"), "0:1.72295 1:3.08942 3:14.5117 4:1.72295"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "LOG"}), "0:0 1:0.60206 2:1 3:2 4:0.477121"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "log1p"}), "0:0.30103 1:0.69897 2:1.04139 3:2.00432 4:0.60206"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "log2p"}), "0:0.477121 1:0.778151 2:1.07918 3:2.0086 4:0.69897"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln"}), "0:0 1:1.38629 2:2.30259 3:4.60517 4:1.09861"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln1p"}), "0:0.693147 1:1.60944 2:2.3979 3:4.61512 4:1.38629"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln2p"}), "0:1.09861 1:1.79176 2:2.48491 3:4.62497 4:1.60944"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "square"}), "0:1 1:16 2:100 3:10000 4:9"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "reciprocal"}), "0:1 1:0.25 2:0.1 3:0.01 4:0.333333"),
+    (_function(field_value_factor={"field": "f", "missing": 0, "modifier": "reciprocal"}), "0:0.666667 1:2 2:3.40282e+38 3:0.333333 4:3.40282e+38"),
+    (_function(field_value_factor={"field": "b", "missing": 2}), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(field_value_factor={"field": "u", "missing": 0, "factor": 1e-12}), "0:1.76723 1:1.76757 2:1.7699 3:1.76623 4:0"),
+    (_function(field_value_factor={"field": "nope", "missing": 2}), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="multiply"), "0:1.85239 1:4.17584 3:147.831 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="sum"), "0:1.54366 1:2.6099 3:74.6546 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="avg"), "0:0.308732 1:0.434983 3:12.4424 4:0.308732"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="first"), "0:0.926196 1:0.52198 3:0.739154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="max"), "0:0.926196 1:2.08792 3:73.9154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="min"), "0:0.617464 1:0.52198 3:0.739154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="replace"), "0:6 1:16 3:400 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="sum"), "0:6.30873 1:16.261 3:400.37 4:2.30873"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="avg"), "0:3.15437 1:8.13049 3:200.185 4:1.15437"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="max"), "0:6 1:16 3:400 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="min"), "0:0.308732 1:0.26099 3:0.369577 4:0.308732"),
+    (_function(query=QUICK, functions=FUNCTIONS, max_boost=5), "0:1.54366 1:1.30495 3:1.84788 4:0.617464"),
+    (_function(functions=[{"filter": {"term": {"k": "a"}}, "weight": 3}], score_mode="sum", boost_mode="replace"), "0:3 1:1 2:3 3:1 4:1"),
+    (_function(functions=[{"weight": 0}], score_mode="avg"), "0:0 1:0 2:0 3:0 4:0"),
+    (_function(functions=[{"field_value_factor": {"field": "n", "missing": 1}, "weight": 3}], score_mode="avg"), "0:3 1:12 2:30 3:300 4:3"),
+    (_function(functions=[{"filter": {"exists": {"field": "t"}}, "weight": 0}], score_mode="sum"), "0:1 1:1 2:1 3:1 4:1"),
+    (_function(gauss={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.824782 2:0.0458596 3:0 4:1"),
+    (_function(exp={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.617801 2:0.145678 3:5.64386e-11 4:1"),
+    (_function(linear={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.72 2:0 3:0 4:1"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "2d", "offset": "12h"}}), "0:0.677128 1:0.677128 2:0 3:1.91198e-13 4:1"),
+    (_function(linear={"d": {"origin": "2026-01-03||+1d/d", "scale": "10D"}}), "0:0.85 1:0.95 2:0 3:0.275 4:1"),
+    (_function(exp={"g": {"origin": "10,10", "scale": "100km"}}), "0:1 1:0.468118 2:2.23774e-05 3:0.925821 4:1"),
+    (_function(gauss={"g": {"origin": {"lat": 10, "lon": 10}, "scale": "50km", "offset": "10km"}}), "0:1 1:0.0642324 2:0 3:0.999653 4:1"),
+    ({"bool": {"must": [ADDED, BROWN]}}, "1:5.05523 4:2.24826"),
+    ({"bool": {"should": [ADDED, BROWN]}}, "0:1.30873 1:5.05523 3:100.37 4:2.24826"),
+    ({"bool": {"must": [BROWN], "should": [ADDED]}}, "1:5.05523 4:2.24826"),
+    ({"bool": {"must": [ADDED], "should": [{"term": {"k": "b"}}], "boost": 2}}, "0:1.61746 1:6.27292 3:102.49 4:1.61746"),
+    ({"dis_max": {"queries": [ADDED, BROWN], "tie_breaker": 0.3}}, "0:1.30873 1:4.49926 3:100.37 4:1.59059"),
+    ({"constant_score": {"filter": ADDED}}, "0:1 1:1 3:1 4:1"),
+    ({"bool": {"must_not": [ADDED]}}, "2:0"),
+    (_function(query=ADDED, functions=[{"filter": ADDED, "weight": 5}], boost=3), "0:9.63098 1:23.9149 3:505.544 4:9.63098")])
+def test_es9_function_score(conn, rescored, query, scores):
+    status, answer = _search(conn, rescored, {"query": query})
+    assert status == 200, answer
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in scores.split())}
+    assert {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]} == pytest.approx(wanted, rel=1e-5, abs=1e-9)
+    assert _request(conn, "POST", f"/{rescored}/_count", {"query": query})[1]["count"] == len(wanted)
+
+
+@pytest.mark.parametrize("query, reason", [
+    (_function(field_value_factor={"field": "n"}), "Missing value for field [n]"),
+    (_function(field_value_factor={"field": "n", "missing": 1, "factor": -1}), "must not produce negative scores"),
+    (_function(field_value_factor={"field": "nope"}), "No 'missing' value defined"),
+    (_function(field_value_factor={"factor": 2}), "required field 'field' missing"),
+    (_function(field_value_factor={"field": "n", "zz": 2}), "does not support [zz]"),
+    (_function(field_value_factor={"field": "n", "modifier": "zz"}), "zz"),
+    (_function(weight=-1), "[weight] cannot be negative"),
+    (_function(functions=[{"filter": {"match_all": {}}}]), "missing a function"),
+    (_function(functions=[{"random_score": {}, "gauss": {"n": {"origin": 1, "scale": 1}}}]), "now encountering [gauss]"),
+    (_function(weight=2, random_score={}), "already found"),
+    (_function(functions=[], weight=2), "already found"),
+    (_function(zz=1), "[zz] is not supported"),
+    (_function(score_mode="zz", weight=1), "zz"),
+    (_function(random_score={"zz": 1}), "does not support [zz]"),
+    (_function(gauss={"nope": {"origin": 1, "scale": 1}}), "unknown field [nope]"),
+    (_function(gauss={"n": {"scale": 1}}), "must be set"),
+    (_function(gauss={"n": {"origin": 1, "scale": 0}}), "scale must be > 0.0"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "decay": 1}}), "decay must be in the range"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "offset": -1}}), "offset must be > 0.0"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "zz": 1}}), "[zz] not supported"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "2M"}}), "[2M]"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "1.5d"}}), "[1.5d]"),
+    (_function(random_score={"field": "nope", "seed": 1}), "[nope] is not mapped"),
+    (_function(script_score={"script": "1"}), "[script_score] is not supported yet"),
+    (_function(min_score=1, weight=2), "[min_score] is not supported yet"),
+    (_function(gauss={"u": {"origin": "2026-01-03", "scale": "1d"}}), "[date_nanos] is not supported yet"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1}, "multi_value_mode": "min"}), "[multi_value_mode] is not supported yet")])
+def test_function_score_refused(conn, rescored, query, reason):
+    status, answer = _search(conn, rescored, {"query": query})
+    assert status == 400 and reason in answer["error"]["reason"] and "SELECT" not in str(answer), answer
+
+
+def test_random_score(conn, rescored):
+    def scores(**random):
+        return _near_hits(conn, rescored, {"query": _function(random_score=random)})[1]
+
+    assert all(0 <= score < 1 for score in scores().values()) and scores() != scores()
+    assert scores(seed=5) == scores(seed=5) != scores(seed=6)
+    assert scores(seed="x", field="n") != scores(seed="x")
+
+
+def test_function_score_in_a_search(conn, client, rescored, fresh_indices):
+    other = fresh_indices("rescored_other")
+    client.indices.create(index=other, mappings={"properties": {"t": {"type": "text"}, "n": {"type": "integer"}}})
+    client.index(index=other, id="9", document={"t": "quick thing", "n": 7}, refresh=True)
+    replaced = _function(query=QUICK, field_value_factor={"field": "n", "missing": 1}, boost_mode="replace")
+    assert _near_hits(conn, f"{rescored},{other}", {"query": replaced})[1] == {"0": 1, "1": 4, "3": 100, "4": 1, "9": 7}
+    assert set(_near_hits(conn, rescored, {"query": ADDED, "min_score": 4})[1]) == {"1", "3"}
+    answer = _near_hits(conn, rescored, {"query": ADDED, "size": 1, "aggs": {"a": {"avg": {"field": "n"}}}})[0]
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["3"] and answer["aggregations"]["a"]["value"] == 35
+    _refused(_search(conn, rescored, {"query": ADDED, "explain": True}), "[explain]")
+    _refused(_request(conn, "POST", f"/{rescored}/_explain/1", {"query": ADDED}), "[explain]")

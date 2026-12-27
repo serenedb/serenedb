@@ -142,14 +142,20 @@ QueryTask ReadFrom(RequestContext& ctx, std::string& index,
     const auto code = connector::ResultErrcode(*result);
     const bool missed =
       !result->HasError() && oid != 0 && result->RowCount() == 0;
-    if (attempt == kAttempts || (!missed && !connector::MissesEsIndex(code))) {
+    if (attempt == kAttempts || (!missed && !connector::MayMissEsIndex(code))) {
       co_return result;
     }
     connector::EsReadIndex target;
     try {
       target = ResolveReadIndex(ctx, name);
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      duckdb::ErrorData error{ex};
+      // The name is no alias, so the failure has another reason.
+      if (!missed && code != ERRCODE_UNDEFINED_TABLE &&
+          irs::pg::ToSqlError(error).errcode == ERRCODE_UNDEFINED_TABLE) {
+        co_return result;
+      }
+      co_return std::make_unique<duckdb::QueryResult>(std::move(error));
     }
     if (missed ? target.oid == oid
                : target.index == index && code != ERRCODE_UNDEFINED_TABLE) {
@@ -203,7 +209,8 @@ class HttpWriter final : public connector::EsWriter {
     for (int attempt = 1;; ++attempt) {
       auto result =
         co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
-      if (!RetriesConflict(_ctx, *result, attempt, statement.index)) {
+      if (!RetriesConflict(_ctx, *result, attempt, statement.index,
+                           _wait_left)) {
         co_return result;
       }
     }
@@ -732,6 +739,8 @@ struct ScrollState {
   int64_t total = 0;
   // The hits returned so far, for a scroll that sorts by _doc.
   std::optional<int64_t> position;
+  // What `now` is in the query, if it asks for it.
+  std::optional<int64_t> now;
   SourceFilter source;
   bool done = false;
 };
@@ -755,6 +764,10 @@ std::string EncodeScrollId(const ScrollState& state) {
   if (state.position) {
     sb.AppendRaw(R"(,"n":)");
     sb.Append(*state.position);
+  }
+  if (state.now) {
+    sb.AppendRaw(R"(,"now":)");
+    sb.Append(*state.now);
   }
   sb.AppendRaw(R"(,"src":)");
   AppendSourceFilter(state.source, sb);
@@ -803,6 +816,8 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
       } else if (key == "n") {
         ok =
           value.get_int64().get(state.position.emplace()) == simdjson::SUCCESS;
+      } else if (key == "now") {
+        ok = value.get_int64().get(state.now.emplace()) == simdjson::SUCCESS;
       } else if (key == "src") {
         simdjson::ondemand::value v;
         ok = std::move(value).get(v) == simdjson::SUCCESS;
@@ -1067,6 +1082,8 @@ yaclib::Task<bool> Translate(IndexReader& reader, SearchTarget& target,
                              http::HttpResponseWriter& writer, Parse parse) {
   auto& spec = target.spec;
   spec.index = target.index;
+  spec.clock = &reader.Clock();
+  spec.filters = target.filters;
   const auto initial = spec;
   while (parse(target) && ApplyFilters(target, writer)) {
     if (spec.lookups.wanted.empty()) {
@@ -1147,7 +1164,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                "scroll context;");
     co_return {};
   }
-  if (spec.nearest) {
+  if (spec.searches_nearest) {
     WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
                "[knn] in a scroll context is not supported yet");
     co_return {};
@@ -1176,6 +1193,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
     .size = spec.size,
     .total = ColumnValues<int64_t>(*count_result, 0).front(),
     .position = by_doc ? std::optional<int64_t>{0} : std::nullopt,
+    .now = reader.Clock().Asked(),
     .source = std::move(spec.source),
   };
   auto result = co_await reader.Run(ScrollPageSql(target, state), index);
@@ -1554,8 +1572,11 @@ class ScrollHandler final : public HttpHandler {
       WriteScrollPage(request, writer, state, nullptr, TookMs(start));
       co_return {};
     }
-    SearchTarget target{.index = state.index, .filters = state.filters};
+    SearchTarget target{.index = state.index,
+                        .spec = {.size = state.size},
+                        .filters = state.filters};
     IndexReader reader{ctx, state.index, writer};
+    reader.Clock() = connector::EsClock{state.now};
     if (!FetchFieldTypes(ctx, target, writer)) {
       co_return {};
     }

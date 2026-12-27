@@ -123,6 +123,50 @@
     ]
   },
   {
+    "class": "GraphTableRef",
+    "base": "TableRef",
+    "enum": "GRAPH_TABLE",
+    "members": [
+      {
+        "id": 200,
+        "name": "graph_name",
+        "type": "QualifiedName"
+      },
+      {
+        "id": 201,
+        "name": "path_patterns",
+        "type": "std::vector<GraphPathPattern>"
+      },
+      {
+        "id": 202,
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 203,
+        "name": "columns",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 204,
+        "name": "column_name_alias",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 205,
+        "name": "reference",
+        "type": "Reference",
+        "default": "Reference()"
+      },
+      {
+        "id": 206,
+        "name": "parts",
+        "type": "std::vector<sdb::catalog::Oid>"
+      }
+    ]
+  },
+  {
     "class": "JoinRef",
     "base": "TableRef",
     "enum": "JOIN",

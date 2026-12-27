@@ -2720,6 +2720,7 @@
 {1255, 6428, "generate UUID version 4"},
 {1255, 6429, "generate UUID version 7"},
 {1255, 6430, "generate UUID version 7 with a timestamp shifted by specified interval"},
+{1255, 6469, "source text of a property graph"},
 {2601, 2, "heap table access method"},
 {2612, 12, "built-in functions"},
 {2612, 14, "SQL-language functions"},

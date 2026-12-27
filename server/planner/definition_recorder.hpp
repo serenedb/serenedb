@@ -40,6 +40,7 @@
 #include "server/parser/reference.hpp"
 #include "server/parser/result_modifier.hpp"
 #include "server/parser/tableref.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/pivot.hpp"
 
 namespace duckdb {
@@ -78,6 +79,7 @@ class DefinitionRecorder final {
   void NameInList(uint32_t node, const QualifiedColumnName& written,
                   const QualifiedColumnName& found);
   void JoinColumns(uint32_t node, std::vector<Identifier> columns);
+  void Parts(uint32_t node, std::vector<sdb::catalog::Oid> parts);
   void InsertColumns(uint32_t node, std::vector<Identifier> columns);
   void MergeColumns(uint32_t node, std::vector<Identifier> columns,
                     std::vector<std::unique_ptr<ParsedExpression>> values);
@@ -136,6 +138,7 @@ class DefinitionRecorder final {
     std::vector<RowField> row_fields;
     ValueStar star;
     std::optional<std::vector<Identifier>> join_columns;
+    std::vector<sdb::catalog::Oid> parts;
     std::optional<std::vector<Identifier>> insert_columns;
     std::optional<SortOrder> order;
     sdb::catalog::Oid column = 0;
@@ -157,6 +160,8 @@ class DefinitionRecorder final {
   void WriteNode(std::unique_ptr<TableRef>& node);
   void WriteNode(QueryNode& node);
   void WriteNames(uint32_t node, std::vector<Identifier>& columns) const;
+  void WriteLabels(uint32_t node,
+                   std::vector<GraphElementPattern>& elements) const;
   void WriteOrders(std::vector<OrderByNode>& orders);
   void WriteFields(std::unique_ptr<ParsedExpression>& node) const;
   void WriteStar(const ParsedExpression& output,

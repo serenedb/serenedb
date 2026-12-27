@@ -243,17 +243,39 @@ SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A B) DEFINE A as true D
 <REGEX>:.*more than one DEFINE clause.*
 
 
-# a repetition count has to fit in the counter the matcher repeats with
+# a repetition count is an integer constant, which PostgreSQL limits to 2147483647
 statement error
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{99999999999999999999999}) DEFINE A as true)
 ----
-<REGEX>:.*Pattern quantifier bounds must be non-negative integers.*
+db error: ERROR: syntax error at or near "99999999999999999999999"
 
 
 statement error
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{1,99999999999999999999999}) DEFINE A as true)
 ----
-<REGEX>:.*Pattern quantifier bounds must be non-negative integers.*
+db error: ERROR: syntax error at or near "99999999999999999999999"
+
+
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{18446744073709551615}) DEFINE A as true)
+----
+db error: ERROR: syntax error at or near "18446744073709551615"
+
+
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{,2147483648}) DEFINE A as true)
+----
+db error: ERROR: syntax error at or near "2147483648"
+
+
+statement error
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{1.5}) DEFINE A as true)
+----
+db error: ERROR: syntax error at or near "1.5"
+
+
+statement ok
+SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A{1,2147483647}) DEFINE A as true)
 
 
 # PREV()/NEXT() read a neighbour and FIRST()/LAST() read a row of the match; both take the

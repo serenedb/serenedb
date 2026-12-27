@@ -53,6 +53,7 @@ enum class AlterType : uint8_t {
   Database,
   Server,
   Subscription,
+  PropertyGraph,
 };
 
 struct AlterInfo {

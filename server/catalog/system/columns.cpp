@@ -97,6 +97,11 @@ int16_t Attnums::Of(const catalog::TableDefinition& table, Oid column) {
   return it != _places.end() && it->column == column ? it->attnum : int16_t{0};
 }
 
+int16_t Attnums::Of(const Object& relation, Oid column) {
+  const auto* table = relation.If<catalog::TableDefinition>();
+  return table ? Of(*table, column) : AttnumOf(relation, column);
+}
+
 bool HasDefault(const catalog::Column& column) {
   if (column.content != catalog::Column::Content::Default) {
     return false;
@@ -223,6 +228,8 @@ std::vector<Attribute> ComputedAttributes(const Session& session,
       }
       break;
     }
+    case Kind::PropertyGraph:
+      break;
     default:
       SDB_ASSERT(false);
       break;
@@ -258,12 +265,21 @@ std::optional<std::string> AttributeName(const Session& session,
     });
 }
 
-const catalog::Constraint* FindConstraint(const catalog::TableDefinition& table,
-                                          Oid oid) {
-  const auto it = absl::c_find_if(
-    table.constraints,
-    [&](const catalog::Constraint& each) { return each.oid == oid; });
-  return it == table.constraints.end() ? nullptr : &*it;
+const duckdb::LogicalType* ColumnTypeOf(const Object& relation, Oid column) {
+  const duckdb::LogicalType* type = nullptr;
+  catalog::ForEachColumn(relation, [&](const auto& each) {
+    if (each.oid == column) {
+      type = &each.type;
+    }
+  });
+  return type;
+}
+
+const catalog::GraphElement& ElementOf(
+  const catalog::PropertyGraphDefinition& graph, Oid element) {
+  const auto* found = catalog::PartWith(graph.elements, element);
+  SDB_ASSERT(found);
+  return *found;
 }
 
 std::optional<std::string_view> DomainConstraintName(
@@ -275,11 +291,8 @@ std::optional<std::string_view> DomainConstraintName(
   if (domain.not_null_oid == oid) {
     return domain.not_null_name;
   }
-  const auto it = absl::c_find_if(
-    domain.checks,
-    [&](const catalog::DomainCheck& each) { return each.oid == oid; });
-  return it == domain.checks.end() ? std::nullopt
-                                   : std::optional<std::string_view>{it->name};
+  const auto* check = catalog::PartWith(domain.checks, oid);
+  return check ? std::optional<std::string_view>{check->name} : std::nullopt;
 }
 
 }  // namespace sdb::pg

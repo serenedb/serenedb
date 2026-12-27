@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <exception>
@@ -35,13 +36,18 @@
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/definition/dependents.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/session.hpp"
 #include "server/catalog/statement/describe.hpp"
+#include "server/catalog/statement/drop.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/function/type_constructor.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/expression_binder/row.hpp"
+#include "server/planner/graph_table_resolution.hpp"
 #include "server/planner/stored_definition.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/layout.hpp"
@@ -155,6 +161,51 @@ RowChange CompareRows(const Object& before, const Object& after) {
   return next == known.end() ? how : std::max(how, RowChange::Columns);
 }
 
+std::vector<ObjectPtr> ReadersOf(const CatalogView& view, Oid graph) {
+  std::vector<ObjectPtr> readers;
+  view.ForEachReference(graph, [&](const ReferenceKey& key) {
+    if (IsBoundAgain(key.kind)) {
+      readers.push_back(view.Find(key.object));
+    }
+  });
+  return readers;
+}
+
+void ResolveReader(duckdb::ClientContext& context, const Object& reader,
+                   const Object& graph) {
+  ForEachGraphTable(reader, [&](const duckdb::GraphTableRef& table) {
+    if (table.reference.oid == graph.header.oid) {
+      duckdb::ResolveGraphTable(context, table, graph);
+    }
+  });
+}
+
+void CheckProperty(duckdb::ClientContext& context, const Lookup& names,
+                   const Object& object, Oid part) {
+  const auto& view = ConnectionContext::Get(context).View();
+  const auto graph = WithoutGone(view, object);
+  for (const auto& element : graph->elements) {
+    for (const auto& label : element.labels) {
+      const auto* provided = PartWith(label.properties, part);
+      if (!provided) {
+        continue;
+      }
+      const auto& property = *PartWith(graph->properties, provided->property);
+      const auto bound = duckdb::RowBinder::BindUnchecked(
+        context, view.Get(element.table), *provided->expression,
+        duckdb::LogicalType::ANY, duckdb::RowBinder::kProperty);
+      const auto type = duckdb::WithoutRemoteName(bound->GetReturnType());
+      if (!type.EqualsIncludingCollation(property.type)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+          ERR_MSG("property \"", property.name, "\" is of type ",
+                  TypeName(names, property.type),
+                  " but its expression is of type ", TypeName(names, type)));
+      }
+    }
+  }
+}
+
 }  // namespace
 
 Oid Change::NewOid(bool session) const {
@@ -209,6 +260,14 @@ const Object& Change::Put(Object object) {
   }
   const auto& put = Add(std::move(object));
   if (before) {
+    const auto& header = put.header;
+    const auto* graph =
+      IsExpanded(header.kind)
+        ? GraphLeadingToItself(After().VersionOf(header.oid), put)
+        : nullptr;
+    if (graph) {
+      ThrowLeadsToItself(IsRelation(header.kind) ? put : *graph);
+    }
     Follow(*before, put);
   }
   return put;
@@ -222,7 +281,7 @@ const Object& Change::Add(Object object) {
   return *put;
 }
 
-void Change::AddUser(Oid user) {
+void Change::AddUser(User user) {
   if (!absl::c_linear_search(_users, user)) {
     _users.push_back(user);
   }
@@ -241,7 +300,13 @@ void Change::Follow(const Object& before, const Object& after) {
     for (const auto& column : RetypedColumns(before, after)) {
       View().ForEachReference(column.oid, [&](const ReferenceKey& key) {
         if (IsBoundAgain(key.kind)) {
-          AddUser(key.object);
+          AddUser({key.object});
+        } else if (key.kind == Kind::PropertyGraph) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("cannot alter type of a column used by a property graph"),
+            ERR_DETAIL(DescribeDefinition(_names, *Find(key.object), key.part),
+                       " depends on column \"", column.name, "\""));
         } else if (key.kind == Kind::Index && after.header.kind == Kind::View) {
           THROW_SQL_ERROR(
             ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -292,7 +357,7 @@ void Change::FollowRow(const Object& after, bool is_retyped) {
         return;
       }
       if (IsBoundAgain(user->header.kind)) {
-        AddUser(key.object);
+        AddUser({key.object});
       } else if (is_retyped) {
         refuse(DescribeDefinition(_names, *user, key.part));
       }
@@ -309,7 +374,10 @@ const Object& Change::Put(const Object& before,
   return Put({before.header, std::move(definition), before.running});
 }
 
-void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }
+void Change::Drop(Oid oid) {
+  using Dropping = struct catalog::Drop;
+  Set(oid, Dropping{oid});
+}
 
 void Change::Set(Oid oid, Operation operation) {
   if (_after) {
@@ -339,9 +407,77 @@ void Change::BindUsersAgain(const Object& changed, std::string refusal) {
   _refusal = std::move(refusal);
   View().ForEachReference(changed.header.oid, [&](const ReferenceKey& key) {
     if (IsBoundAgain(key.kind)) {
-      AddUser(key.object);
+      AddUser({key.object});
+    } else if (key.kind == Kind::PropertyGraph) {
+      AddUser({key.object, key.part});
     }
   });
+}
+
+void Change::BindReadersAgain(Oid graph, std::string lost, bool cascade) {
+  _readers.emplace_back(graph, std::move(lost), cascade);
+}
+
+void Change::CheckReaders(const Object& graph) const {
+  const auto refusal =
+    absl::StrCat("cannot alter property graph \"", graph.header.name, "\"");
+  for (const auto& reader : ReadersOf(View(), graph.header.oid)) {
+    BindUser(_names, *reader, refusal,
+             [&] { ResolveReader(_context, *reader, graph); });
+  }
+}
+
+void Change::FollowReaders() {
+  for (const auto& [oid, lost, cascade] : std::exchange(_readers, {})) {
+    const auto graph = ConnectionContext::Get(_context).View().Find(oid);
+    std::vector<ObjectPtr> broken;
+    for (auto& reader :
+         ReadersOf(ConnectionContext::Get(_context).View(), oid)) {
+      try {
+        ResolveReader(_context, *reader, *graph);
+      } catch (const irs::SqlException&) {
+        broken.push_back(std::move(reader));
+      }
+    }
+    if (broken.empty()) {
+      continue;
+    }
+    if (!cascade) {
+      std::vector<std::string> lines;
+      size_t hidden = 0;
+      for (const auto& user : broken) {
+        if (_names.Sees(*user)) {
+          lines.push_back(
+            absl::StrCat(Describe(_names, *user), " depends on ", lost));
+        } else {
+          ++hidden;
+        }
+      }
+      if (hidden != 0) {
+        lines.push_back(
+          absl::StrCat(OtherObjects(hidden),
+                       hidden == 1 ? " depends on " : " depend on ", lost));
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+        ERR_MSG("cannot drop ", lost, " because other objects depend on it"),
+        ERR_DETAIL(absl::StrJoin(lines, "\n")),
+        ERR_HINT("Use DROP ... CASCADE to drop the dependent objects too."));
+    }
+    for (const auto& user : broken) {
+      const auto now =
+        ConnectionContext::Get(_context).View().Find(user->header.oid);
+      if (!now) {
+        continue;
+      }
+      Change change{_context};
+      change.Notice(
+        absl::StrCat("drop cascades to ", DescribeDependent(_names, *now)));
+      const Dropped dropped{now.get()};
+      catalog::Drop(change, {&dropped, 1}, true);
+      std::move(change).Apply();
+    }
+  }
 }
 
 void Change::Claim(const Object& relation,
@@ -389,9 +525,15 @@ void Change::ClaimLayouts() const {
 
 void Change::FollowUsers() {
   for (size_t next = 0; next != _users.size(); ++next) {
-    const auto user =
-      ConnectionContext::Get(_context).View().Find(_users[next]);
+    const auto [oid, part] = _users[next];
+    const auto user = ConnectionContext::Get(_context).View().Find(oid);
     if (!user) {
+      continue;
+    }
+    if (user->header.kind == Kind::PropertyGraph) {
+      BindUser(
+        _names, *user, _refusal,
+        [&] { CheckProperty(_context, _names, *user, part); }, part);
       continue;
     }
     std::vector<duckdb::LogicalType> types;
@@ -437,11 +579,12 @@ void Change::Write() {
 
 void Change::Apply() && {
   Write();
+  FollowReaders();
   FollowUsers();
 }
 
 void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
-              absl::FunctionRef<void()> bind) {
+              absl::FunctionRef<void()> bind, Oid part) {
   try {
     bind();
   } catch (const std::exception& e) {
@@ -451,7 +594,7 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(refusal, " because ", DescribeDependent(names, user),
+      ERR_MSG(refusal, " because ", DescribeDefinition(names, user, part),
               " does not fit it any more"),
       ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
   }

@@ -93,6 +93,8 @@ The following dependencies are tracked and thus will raise an error if the user 
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A column default or `CHECK` constraint that uses it | The default or the constraint |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |
+| `TABLE`, `VIEW` | An element of a [property graph](./create-property-graph.md#dependencies) over it | The element and the edges that end at it. The graph stays |
+| `TYPE`, `SEQUENCE`, `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A property of a property graph that uses it | The property. The graph stays |
 
 Temporary objects of the session count too: a table can't be dropped while a temporary view reads it. Those of other sessions don't, they fail once the object is gone.
 

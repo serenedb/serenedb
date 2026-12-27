@@ -314,6 +314,9 @@ BoundStatement Binder::Bind(CreateStatement& statement) {
       return BindCreateIndex(*this, downCast<CreateIndexInfo>(info));
     case Job:
       return BindCreateJob(*this, downCast<CreateJobInfo>(info));
+    case PropertyGraph:
+      return BindCreatePropertyGraph(*this,
+                                     downCast<CreatePropertyGraphInfo>(info));
     case Role:
       return BindCreateRole(*this, downCast<CreateRoleInfo>(info));
     case Schema:

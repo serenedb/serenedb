@@ -48,6 +48,7 @@
 #include "server/catalog/names.hpp"
 #include "server/catalog/rights/role_option.hpp"
 #include "server/catalog/secret/secret.hpp"
+#include "server/catalog/statement/drop.hpp"
 #include "server/catalog/tokenizer/features.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/catalog/types/mapping.hpp"
@@ -64,6 +65,7 @@
 #include "server/parser/info/create_function.hpp"
 #include "server/parser/info/create_index.hpp"
 #include "server/parser/info/create_job.hpp"
+#include "server/parser/info/create_property_graph.hpp"
 #include "server/parser/info/create_role.hpp"
 #include "server/parser/info/create_schema.hpp"
 #include "server/parser/info/create_secret.hpp"
@@ -223,6 +225,8 @@ ObjectType ObjectTypeOf(Kind kind) noexcept {
       return Secret;
     case Kind::Subscription:
       return Subscription;
+    case Kind::PropertyGraph:
+      return PropertyGraph;
     default:
       return Table;
   }
@@ -466,6 +470,50 @@ std::string ViewText(const Printer& printer, const Object& object) {
   }
   info.secure = view.secure;
   info.security_invoker = view.security_invoker;
+  return TextOf(info);
+}
+
+std::string PropertyGraphText(const Printer& printer, const Object& object) {
+  const auto& view = printer.View();
+  const auto definition = WithoutGone(view, object);
+  const auto& graph = *definition;
+  const auto elements = ByOid(graph.elements);
+  const auto labels = ByOid(graph.labels);
+  const auto properties = ByOid(graph.properties);
+  auto info = Named<duckdb::CreatePropertyGraphInfo>(printer, object);
+  info.elements.reserve(graph.elements.size());
+  for (const auto& element : graph.elements) {
+    const auto& table = view.Get(element.table);
+    auto& parsed = info.elements.emplace_back(duckdb::PropertyGraphElement{
+      .kind = element.edge ? duckdb::PropertyGraphElementKind::EDGE
+                           : duckdb::PropertyGraphElementKind::VERTEX,
+      .table = printer.NameOf(table),
+      .alias = Identifier{element.alias},
+      .key = NamesIn(table, element.key),
+    });
+    if (element.edge) {
+      for (const auto& [endpoint, out] :
+           {std::pair{&element.source, &parsed.source},
+            std::pair{&element.destination, &parsed.destination}}) {
+        const auto& vertex = *elements.at(endpoint->element);
+        out->vertex = Identifier{vertex.alias};
+        out->key = NamesIn(table, endpoint->key);
+        out->references = NamesIn(view.Get(vertex.table), endpoint->references);
+      }
+    }
+    for (const auto& label : element.labels) {
+      auto& printed = parsed.labels.emplace_back(duckdb::PropertyGraphLabel{
+        .name = Identifier{labels.at(label.label)->name},
+        .all_columns = false,
+      });
+      for (const auto& property : label.properties) {
+        printed.properties.push_back({
+          .name = Identifier{properties.at(property.property)->name},
+          .expression = Current(printer, property.expression),
+        });
+      }
+    }
+  }
   return TextOf(info);
 }
 
@@ -1209,6 +1257,8 @@ std::string Printer::Create(const Object& object, Script part) const {
       return with_late(TypeText(*this, object));
     case Kind::View:
       return ViewText(*this, object);
+    case Kind::PropertyGraph:
+      return PropertyGraphText(*this, object);
     case Kind::Sequence:
       return SequenceText(*this, object, part);
     case Kind::Function:

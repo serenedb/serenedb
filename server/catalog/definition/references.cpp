@@ -47,6 +47,7 @@
 #include "server/parser/query_node/insert.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/expression_list.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/table_function.hpp"
 #include "server/storage/index_form.hpp"
 
@@ -111,6 +112,14 @@ void VisitRelation(auto& relation, auto& visitor) {
       VisitSeen(irs::utils::downCast<duckdb::TableFunctionRef>(relation).seen,
                 visitor);
       break;
+    case GRAPH_TABLE: {
+      auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(relation);
+      visitor.Refer(graph.reference.oid);
+      for (auto& part : graph.parts) {
+        visitor.Refer(part);
+      }
+      break;
+    }
     case EXPRESSION_LIST:
       for (auto& type :
            irs::utils::downCast<duckdb::ExpressionListRef>(relation)
@@ -227,6 +236,51 @@ void Visit(Is<ViewDefinition> auto& view, auto& visitor) {
   }
   visitor.In(0);
   visitor.Tree(view.query);
+}
+
+void Visit(Is<PropertyGraphDefinition> auto& graph, auto& visitor) {
+  for (auto& label : graph.labels) {
+    visitor.Part(label.oid);
+  }
+  for (auto& property : graph.properties) {
+    visitor.Part(property.oid);
+    visitor.In(property.oid);
+    visitor.Type(property.type);
+  }
+  for (auto& element : graph.elements) {
+    visitor.Part(element.oid);
+    visitor.In(element.oid);
+    visitor.Refer(element.table);
+    for (auto& column : element.key) {
+      visitor.Refer(column);
+    }
+    for (auto* endpoint : {&element.source, &element.destination}) {
+      visitor.NumberOnly(endpoint->element);
+      if (const auto* vertex = PartWith(graph.elements, endpoint->element);
+          vertex && vertex->table != element.table) {
+        auto table = vertex->table;
+        visitor.Refer(table);
+      }
+      for (auto& column : endpoint->key) {
+        visitor.Refer(column);
+      }
+      for (auto& column : endpoint->references) {
+        visitor.Refer(column);
+      }
+    }
+    for (auto& label : element.labels) {
+      visitor.Part(label.oid);
+      visitor.NumberOnly(label.label);
+      for (auto& property : label.properties) {
+        visitor.Part(property.oid);
+        visitor.NumberOnly(property.property);
+        visitor.In(property.oid);
+        visitor.Tree(property.expression);
+      }
+      visitor.In(element.oid);
+    }
+  }
+  visitor.In(0);
 }
 
 void Visit(Is<IndexDefinition> auto& index, auto& visitor) {
@@ -540,6 +594,34 @@ class Retype : public NothingReader {
   const duckdb::LogicalType& _row;
 };
 
+class GraphTableReader : public NothingReader {
+ public:
+  explicit GraphTableReader(
+    absl::FunctionRef<void(const duckdb::GraphTableRef&)> each)
+    : _each{each} {}
+
+  void Tree(const auto& tree) const {
+    if (!tree) {
+      return;
+    }
+    VisitTree(
+      *tree,
+      TreeReader{
+        .expression = [](const duckdb::ParsedExpression&) {},
+        .relation =
+          [&](const duckdb::TableRef& relation) {
+            if (relation.type == duckdb::TableReferenceType::GRAPH_TABLE) {
+              _each(irs::utils::downCast<duckdb::GraphTableRef>(relation));
+            }
+          },
+        .query = [](const duckdb::QueryNode&) {},
+      });
+  }
+
+ private:
+  absl::FunctionRef<void(const duckdb::GraphTableRef&)> _each;
+};
+
 std::vector<Oid> Referenced(const std::vector<Use>& uses) {
   std::vector<Oid> referenced;
   referenced.reserve(uses.size());
@@ -654,6 +736,15 @@ std::vector<Oid> ColumnsIn(const TableDefinition& table,
     }
   }
   return columns;
+}
+
+void ForEachGraphTable(
+  const Object& object,
+  absl::FunctionRef<void(const duckdb::GraphTableRef&)> each) {
+  irs::Resolve<StoredDefinition>(object.header.kind, [&]<typename D> {
+    GraphTableReader reader{each};
+    Visit(object.As<D>(), reader);
+  });
 }
 
 ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number) {

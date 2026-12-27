@@ -48,7 +48,7 @@ constexpr Kind kWithRows[] = {Kind::Table, Kind::SystemTable};
 
 constexpr SystemKinds kRelkinds[] = {
   {'r', kWithRows},  {'v', kWithRules}, {'i', kIndexed},
-  {'S', kSequences}, {'c', kTypes},
+  {'S', kSequences}, {'c', kTypes},     {'g', kPropertyGraphs},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -296,6 +296,9 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
         type.template As<catalog::TypeDefinition>().type);
     }));
 
+  static constexpr auto kGraph = Shape<kSql, const Object>(
+    kRelation<'g'>, Col<"reltuples">(kAlways<-1.0F>), Col<"relacl">(kAcl));
+
   static constexpr SystemKindShape kShapes[] = {
     {Kind::SystemTable, SystemShapeOf<kSystem>::kProvided},
     {Kind::Table, SystemShapeOf<kOrdinary>::kProvided},
@@ -304,6 +307,7 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     {Kind::Index, SystemShapeOf<kIndex>::kProvided},
     {Kind::Sequence, SystemShapeOf<kSequence>::kProvided},
     {Kind::Type, SystemShapeOf<kComposite>::kProvided},
+    {Kind::PropertyGraph, SystemShapeOf<kGraph>::kProvided},
   };
 
   void Row(const Object& object, const catalog::SystemTableDefinition&) {
@@ -338,6 +342,10 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
     if (IsComposite(object)) {
       Emit<kComposite>(object, Shown(object));
     }
+  }
+
+  void Row(const Object& object, const catalog::PropertyGraphDefinition&) {
+    Emit<kGraph>(object, Shown(object));
   }
 };
 

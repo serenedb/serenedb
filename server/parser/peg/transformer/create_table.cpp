@@ -76,6 +76,7 @@ bool CanBeTemporary(Kind kind) noexcept {
     case Kind::Dictionary:
     case Kind::Job:
     case Kind::Secret:
+    case Kind::PropertyGraph:
       return true;
     default:
       return false;
@@ -315,6 +316,10 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
   PEGTransformer& transformer, const std::optional<bool>& or_replace,
   const std::optional<bool>& persistent, std::unique_ptr<CreateInfo> info) {
   if (or_replace) {
+    if (info->kind == Kind::PropertyGraph) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("syntax error at or near \"PROPERTY\""));
+    }
     if (info->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),

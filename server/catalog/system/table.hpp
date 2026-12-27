@@ -1044,7 +1044,8 @@ using SystemDefinition = catalog::DefinitionAxis<
   catalog::SequenceDefinition, catalog::TypeDefinition,
   catalog::FunctionDefinition, catalog::DictionaryDefinition,
   catalog::IndexDefinition, catalog::TriggerDefinition,
-  catalog::SystemTableDefinition, catalog::WrapperDefinition>;
+  catalog::PropertyGraphDefinition, catalog::SystemTableDefinition,
+  catalog::WrapperDefinition>;
 
 template<typename T>
 void Visit(T& table, const SystemFound& found) {

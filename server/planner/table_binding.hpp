@@ -134,6 +134,7 @@ struct Binding {
   bool IsHidden(idx_t column) const {
     return names.bound[column].StartsWith(kHiddenColumn);
   }
+  bool IsHidden() const { return alias.name.StartsWith(kHiddenColumn); }
   column_t PlaceOf(column_t column) const {
     return given.empty() ? column : given[column].place;
   }

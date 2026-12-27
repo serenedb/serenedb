@@ -359,6 +359,8 @@ class Creation final {
       }
       case StoredPlace::TableCheck:
         return RequireCondition(*BindOwnRow(RowBinder::kCheck, copy));
+      case StoredPlace::PropertyExpression:
+        return BindRow(*in.rows, RowBinder::kProperty, copy)->GetReturnType();
       default: {
         const auto bound = BindRow(*RowSource(), RowBinder::kIndex, copy);
         RequireImmutableKey(*bound);

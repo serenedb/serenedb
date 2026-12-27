@@ -1,0 +1,424 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/info/alter_property_graph.hpp"
+#include "server/parser/info/create_property_graph.hpp"
+#include "server/parser/peg/transformer/transformer.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
+
+namespace duckdb {
+namespace {
+
+GraphElementPattern OfKind(GraphElementPattern element,
+                           GraphElementPatternKind kind) {
+  element.kind = kind;
+  return element;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo> MakeAlter(
+  AlterPropertyGraphAction action) {
+  auto result = std::make_unique<AlterPropertyGraphInfo>();
+  result->action = action;
+  return result;
+}
+
+PropertyGraphElement MakeElement(
+  PropertyGraphElementKind kind, const QualifiedName& table,
+  const std::optional<Identifier>& alias,
+  std::optional<std::vector<Identifier>> key,
+  std::optional<std::vector<PropertyGraphLabel>> labels) {
+  PropertyGraphElement result{
+    .kind = kind,
+    .table = table,
+    .alias = alias.value_or(table.name),
+    .key = std::move(key).value_or(std::vector<Identifier>{}),
+  };
+  if (labels) {
+    result.labels = std::move(*labels);
+  } else {
+    result.labels.emplace_back();
+  }
+  return result;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo> DropElements(
+  PropertyGraphElementKind kind, const std::vector<Identifier>& names,
+  const std::optional<bool>& cascade) {
+  auto result = MakeAlter(AlterPropertyGraphAction::DROP_ELEMENTS);
+  result->element_kind = kind;
+  result->names = names;
+  result->cascade = cascade.value_or(false);
+  return result;
+}
+
+}  // namespace
+
+std::unique_ptr<CreateInfo>
+PEGTransformerFactory::TransformCreatePropertyGraphStmt(
+  PEGTransformer& transformer, const QualifiedName& name,
+  std::optional<std::vector<PropertyGraphElement>> vertex_tables,
+  std::optional<std::vector<PropertyGraphElement>> edge_tables) {
+  auto info = std::make_unique<CreatePropertyGraphInfo>();
+  info->name = name;
+  if (vertex_tables) {
+    info->elements = std::move(*vertex_tables);
+  }
+  if (edge_tables) {
+    info->elements.append_range(std::move(*edge_tables));
+  }
+  return info;
+}
+
+PropertyGraphElement PEGTransformerFactory::TransformVertexTableDefinition(
+  PEGTransformer& transformer, const QualifiedName& table,
+  const std::optional<Identifier>& alias,
+  std::optional<std::vector<Identifier>> key,
+  std::optional<std::vector<PropertyGraphLabel>> labels) {
+  return MakeElement(PropertyGraphElementKind::VERTEX, table, alias,
+                     std::move(key), std::move(labels));
+}
+
+PropertyGraphElement PEGTransformerFactory::TransformEdgeTableDefinition(
+  PEGTransformer& transformer, const QualifiedName& table,
+  const std::optional<Identifier>& alias,
+  std::optional<std::vector<Identifier>> key, PropertyGraphEndpoint source,
+  PropertyGraphEndpoint destination,
+  std::optional<std::vector<PropertyGraphLabel>> labels) {
+  auto result = MakeElement(PropertyGraphElementKind::EDGE, table, alias,
+                            std::move(key), std::move(labels));
+  result.source = std::move(source);
+  result.destination = std::move(destination);
+  return result;
+}
+
+PropertyGraphEndpoint PEGTransformerFactory::TransformVertexKeyReference(
+  PEGTransformer& transformer, std::vector<Identifier> key,
+  PropertyGraphEndpoint referenced) {
+  referenced.key = std::move(key);
+  return referenced;
+}
+
+PropertyGraphEndpoint PEGTransformerFactory::TransformReferencedVertexKey(
+  PEGTransformer& transformer, const Identifier& vertex,
+  std::vector<Identifier> references) {
+  return {.vertex = vertex, .references = std::move(references)};
+}
+
+PropertyGraphEndpoint PEGTransformerFactory::TransformVertexAliasReference(
+  PEGTransformer& transformer, const Identifier& vertex) {
+  return {.vertex = vertex};
+}
+
+std::vector<PropertyGraphLabel>
+PEGTransformerFactory::TransformDefaultLabelProperties(
+  PEGTransformer& transformer, PropertyGraphLabel properties) {
+  std::vector<PropertyGraphLabel> result;
+  result.push_back(std::move(properties));
+  return result;
+}
+
+PropertyGraphLabel PEGTransformerFactory::TransformLabelAndProperties(
+  PEGTransformer& transformer, const Identifier& label,
+  std::optional<PropertyGraphLabel> properties) {
+  auto result = std::move(properties).value_or(PropertyGraphLabel{});
+  result.name = label;
+  return result;
+}
+
+Identifier PEGTransformerFactory::TransformDefaultLabel(
+  PEGTransformer& transformer) {
+  return {};
+}
+
+PropertyGraphLabel PEGTransformerFactory::TransformNoProperties(
+  PEGTransformer& transformer) {
+  return {.all_columns = false};
+}
+
+PropertyGraphLabel PEGTransformerFactory::TransformAllColumnsProperties(
+  PEGTransformer& transformer) {
+  return {.all_columns = true};
+}
+
+PropertyGraphLabel PEGTransformerFactory::TransformPropertyList(
+  PEGTransformer& transformer, std::vector<PropertyGraphProperty> properties) {
+  return {.all_columns = false, .properties = std::move(properties)};
+}
+
+PropertyGraphProperty PEGTransformerFactory::TransformLabeledExpression(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> expression,
+  const std::optional<std::string>& alias) {
+  return {.name = alias ? Identifier{*alias} : Identifier{},
+          .expression = std::move(expression)};
+}
+
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformAlterPropertyGraphStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_exists,
+  const QualifiedName& name, std::unique_ptr<AlterPropertyGraphInfo> action) {
+  action->target = TargetOf(ObjectType::PropertyGraph, if_exists, name);
+  return action;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAddVertexTables(
+  PEGTransformer& transformer, std::vector<PropertyGraphElement> vertex_tables,
+  std::optional<std::unique_ptr<AlterPropertyGraphInfo>> edge_tables) {
+  auto result = MakeAlter(AlterPropertyGraphAction::ADD_ELEMENTS);
+  result->elements = std::move(vertex_tables);
+  if (edge_tables) {
+    result->elements.append_range(std::move((*edge_tables)->elements));
+  }
+  return result;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAddEdgeTables(
+  PEGTransformer& transformer, std::vector<PropertyGraphElement> edge_tables) {
+  auto result = MakeAlter(AlterPropertyGraphAction::ADD_ELEMENTS);
+  result->elements = std::move(edge_tables);
+  return result;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformDropVertexTables(
+  PEGTransformer& transformer, const std::vector<Identifier>& names,
+  const std::optional<bool>& cascade) {
+  return DropElements(PropertyGraphElementKind::VERTEX, names, cascade);
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformDropEdgeTables(
+  PEGTransformer& transformer, const std::vector<Identifier>& names,
+  const std::optional<bool>& cascade) {
+  return DropElements(PropertyGraphElementKind::EDGE, names, cascade);
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAlterElementTable(
+  PEGTransformer& transformer, const PropertyGraphElementKind& kind,
+  const Identifier& element, std::unique_ptr<AlterPropertyGraphInfo> action) {
+  action->element_kind = kind;
+  action->element = element;
+  return action;
+}
+
+PropertyGraphElementKind PEGTransformerFactory::TransformVertexElementKind(
+  PEGTransformer& transformer) {
+  return PropertyGraphElementKind::VERTEX;
+}
+
+PropertyGraphElementKind PEGTransformerFactory::TransformEdgeElementKind(
+  PEGTransformer& transformer) {
+  return PropertyGraphElementKind::EDGE;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAddLabels(
+  PEGTransformer& transformer, std::vector<PropertyGraphLabel> labels) {
+  auto result = MakeAlter(AlterPropertyGraphAction::ADD_LABELS);
+  result->labels = std::move(labels);
+  return result;
+}
+
+PropertyGraphLabel PEGTransformerFactory::TransformAddLabel(
+  PEGTransformer& transformer, const Identifier& label,
+  PropertyGraphLabel properties) {
+  properties.name = label;
+  return properties;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformDropLabel(PEGTransformer& transformer,
+                                          const Identifier& label,
+                                          const std::optional<bool>& cascade) {
+  auto result = MakeAlter(AlterPropertyGraphAction::DROP_LABEL);
+  result->label = label;
+  result->cascade = cascade.value_or(false);
+  return result;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAlterLabelAddProperties(
+  PEGTransformer& transformer, const Identifier& label,
+  PropertyGraphLabel properties) {
+  auto result = MakeAlter(AlterPropertyGraphAction::ADD_PROPERTIES);
+  result->label = label;
+  result->properties = std::move(properties.properties);
+  return result;
+}
+
+std::unique_ptr<AlterPropertyGraphInfo>
+PEGTransformerFactory::TransformAlterLabelDropProperties(
+  PEGTransformer& transformer, const Identifier& label,
+  const std::vector<Identifier>& names, const std::optional<bool>& cascade) {
+  auto result = MakeAlter(AlterPropertyGraphAction::DROP_PROPERTIES);
+  result->label = label;
+  result->names = names;
+  result->cascade = cascade.value_or(false);
+  return result;
+}
+
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformGraphTableRef(
+  PEGTransformer& transformer, const QualifiedName& graph,
+  std::unique_ptr<GraphTableRef> pattern,
+  std::vector<std::unique_ptr<ParsedExpression>> columns,
+  std::optional<TableAlias> alias) {
+  pattern->graph_name = graph;
+  pattern->columns = std::move(columns);
+  SetTableAlias(*pattern, std::move(alias));
+  return pattern;
+}
+
+std::vector<std::unique_ptr<ParsedExpression>>
+PEGTransformerFactory::TransformGraphTableColumns(
+  PEGTransformer& transformer, std::vector<PropertyGraphProperty> columns) {
+  std::vector<std::unique_ptr<ParsedExpression>> result;
+  result.reserve(columns.size());
+  for (auto& column : columns) {
+    auto expression = column.expression->Copy();
+    if (!column.name.empty()) {
+      expression->SetAlias(column.name);
+    }
+    result.push_back(std::move(expression));
+  }
+  return result;
+}
+
+std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphPattern(
+  PEGTransformer& transformer, std::vector<GraphPathPattern> paths,
+  std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+  auto result = std::make_unique<GraphTableRef>();
+  result->path_patterns = std::move(paths);
+  if (where_clause) {
+    result->where_clause = std::move(*where_clause);
+  }
+  return result;
+}
+
+GraphPathPattern PEGTransformerFactory::TransformPathTerm(
+  PEGTransformer& transformer, std::vector<GraphElementPattern> elements) {
+  return {.elements = std::move(elements)};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformPathFactor(
+  PEGTransformer& transformer, GraphElementPattern element,
+  std::optional<GraphPatternQuantifier> quantifier) {
+  if (quantifier) {
+    element.min_count = quantifier->min_count;
+    element.max_count = quantifier->max_count;
+  }
+  return element;
+}
+
+GraphElementPattern PEGTransformerFactory::TransformVertexPattern(
+  PEGTransformer& transformer, GraphElementPattern filler) {
+  return OfKind(std::move(filler), GraphElementPatternKind::VERTEX);
+}
+
+GraphElementPattern PEGTransformerFactory::TransformLeftEdgePattern(
+  PEGTransformer& transformer, GraphElementPattern filler) {
+  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_LEFT);
+}
+
+GraphElementPattern PEGTransformerFactory::TransformRightEdgePattern(
+  PEGTransformer& transformer, GraphElementPattern filler) {
+  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_RIGHT);
+}
+
+GraphElementPattern PEGTransformerFactory::TransformAnyEdgePattern(
+  PEGTransformer& transformer, GraphElementPattern filler) {
+  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_ANY);
+}
+
+GraphElementPattern PEGTransformerFactory::TransformLeftEdgeAbbreviation(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_LEFT};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformRightEdgeAbbreviation(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_RIGHT};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformAnyEdgeAbbreviation(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_ANY};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformParenthesizedPathPattern(
+  PEGTransformer& transformer, GraphPathPattern path,
+  std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+  GraphElementPattern result{.kind = GraphElementPatternKind::NESTED_PATH};
+  result.path = std::move(path.elements);
+  if (where_clause) {
+    result.where_clause = std::move(*where_clause);
+  }
+  return result;
+}
+
+GraphElementPattern PEGTransformerFactory::TransformElementPatternFiller(
+  PEGTransformer& transformer, const std::optional<Identifier>& variable,
+  std::optional<std::vector<Identifier>> labels,
+  std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
+  GraphElementPattern result;
+  if (variable) {
+    result.variable = *variable;
+  }
+  if (labels) {
+    result.labels = std::move(*labels);
+  }
+  if (where_clause) {
+    result.where_clause = std::move(*where_clause);
+  }
+  return result;
+}
+
+std::vector<Identifier> PEGTransformerFactory::TransformIsLabelExpression(
+  PEGTransformer& transformer, const Identifier& label,
+  std::optional<std::vector<Identifier>> disjuncts) {
+  std::vector<Identifier> result{label};
+  if (disjuncts) {
+    result.append_range(std::move(*disjuncts));
+  }
+  return result;
+}
+
+GraphPatternQuantifier PEGTransformerFactory::TransformGraphQuantifierRange(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> min,
+  std::unique_ptr<ParsedExpression> max) {
+  return {.min_count = QuantifierBound(*min),
+          .max_count = QuantifierBound(*max)};
+}
+
+GraphPatternQuantifier
+PEGTransformerFactory::TransformGraphQuantifierUpperBound(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> max) {
+  return {.min_count = 0, .max_count = QuantifierBound(*max)};
+}
+
+GraphPatternQuantifier
+PEGTransformerFactory::TransformGraphQuantifierExactBound(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> bound) {
+  const auto count = QuantifierBound(*bound);
+  return {.min_count = count, .max_count = count};
+}
+
+}  // namespace duckdb

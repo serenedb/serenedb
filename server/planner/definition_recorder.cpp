@@ -54,6 +54,7 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
 #include "server/parser/tableref/subquery.hpp"
@@ -351,6 +352,11 @@ void DefinitionRecorder::JoinColumns(uint32_t node,
   _answers[node].join_columns = std::move(columns);
 }
 
+void DefinitionRecorder::Parts(uint32_t node,
+                               std::vector<sdb::catalog::Oid> parts) {
+  _answers[node].parts = std::move(parts);
+}
+
 void DefinitionRecorder::InsertColumns(uint32_t node,
                                        std::vector<Identifier> columns) {
   _answers[node].insert_columns = std::move(columns);
@@ -385,6 +391,14 @@ void DefinitionRecorder::WriteNames(uint32_t node,
     if (known != listed.end()) {
       column = known->found.column;
     }
+  }
+}
+
+void DefinitionRecorder::WriteLabels(
+  uint32_t node, std::vector<GraphElementPattern>& elements) const {
+  for (auto& element : elements) {
+    WriteNames(node, element.labels);
+    WriteLabels(node, element.path);
   }
 }
 
@@ -747,6 +761,19 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     case TableReferenceType::FILE:
       ThrowUnknown(downCast<FileRef>(*node).path);
+    case TableReferenceType::GRAPH_TABLE: {
+      auto& graph = downCast<GraphTableRef>(*node);
+      SDB_ASSERT(answer.reference);
+      graph.graph_name = {Identifier{answer.seen.place},
+                          Identifier{answer.seen.schema},
+                          Identifier{answer.seen.name}};
+      graph.reference = std::move(answer.reference);
+      graph.parts = std::move(answer.parts);
+      for (auto& pattern : graph.path_patterns) {
+        WriteLabels(number, pattern.elements);
+      }
+      break;
+    }
     case TableReferenceType::JOIN: {
       if (!answer.join_columns) {
         break;

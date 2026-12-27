@@ -40,6 +40,15 @@ struct ColumnType {
 
 ColumnType DescribeColumnType(const duckdb::LogicalType& type);
 
+struct KeyOperators {
+  int64_t between = 0;
+  int64_t referenced = 0;
+  int64_t key = 0;
+};
+
+KeyOperators KeyOperatorsOf(const duckdb::LogicalType& referenced,
+                            const duckdb::LogicalType& key);
+
 duckdb::LogicalType Oid2Type(uint64_t oid, duckdb::ClientContext& context);
 
 }  // namespace sdb::pg

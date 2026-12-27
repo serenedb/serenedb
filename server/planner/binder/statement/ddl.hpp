@@ -42,6 +42,7 @@
 #include "server/catalog/statement/create.hpp"
 #include "server/parser/info/alter.hpp"
 #include "server/parser/info/alter_object.hpp"
+#include "server/parser/info/alter_property_graph.hpp"
 #include "server/parser/info/alter_role.hpp"
 #include "server/parser/info/alter_table.hpp"
 #include "server/parser/info/create.hpp"
@@ -50,6 +51,7 @@
 #include "server/parser/info/create_function.hpp"
 #include "server/parser/info/create_index.hpp"
 #include "server/parser/info/create_job.hpp"
+#include "server/parser/info/create_property_graph.hpp"
 #include "server/parser/info/create_role.hpp"
 #include "server/parser/info/create_schema.hpp"
 #include "server/parser/info/create_secret.hpp"
@@ -77,6 +79,8 @@ BoundStatement BindCreateDictionary(Binder& binder, CreateDictionaryInfo& info);
 BoundStatement BindCreateFunction(Binder& binder, CreateFunctionInfo& info);
 BoundStatement BindCreateIndex(Binder& binder, CreateIndexInfo& info);
 BoundStatement BindCreateJob(Binder& binder, CreateJobInfo& info);
+BoundStatement BindCreatePropertyGraph(Binder& binder,
+                                       CreatePropertyGraphInfo& info);
 BoundStatement BindCreateRole(Binder& binder, CreateRoleInfo& info);
 BoundStatement BindCreateSchema(Binder& binder, CreateSchemaInfo& info);
 BoundStatement BindCreateSecret(Binder& binder, CreateSecretInfo& info);
@@ -96,6 +100,8 @@ BoundStatement BindAlterFunction(Binder& binder, AlterFunctionInfo& info);
 BoundStatement BindAlterIndex(Binder& binder, AlterIndexInfo& info);
 BoundStatement BindAlterJob(Binder& binder, AlterJobInfo& info);
 BoundStatement BindAlterOwned(Binder& binder, AlterOwnedInfo& info);
+BoundStatement BindAlterPropertyGraph(Binder& binder,
+                                      AlterPropertyGraphInfo& info);
 BoundStatement BindAlterRole(Binder& binder, AlterRoleInfo& info);
 BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info);
 BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info);

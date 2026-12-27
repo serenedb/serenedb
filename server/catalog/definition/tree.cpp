@@ -91,6 +91,14 @@ class Walk {
     _visitor.expression(node);
   }
 
+  void Relation(const duckdb::TableRef& node)
+    requires(kReads)
+  {
+    duckdb::StackDepth::Check();
+    Children(node);
+    _visitor.relation(node);
+  }
+
   void Query(Seen<duckdb::QueryNode>& node) {
     duckdb::StackDepth::Check();
     if constexpr (std::is_same_v<Visitor, ScopedTreeReader>) {
@@ -149,6 +157,13 @@ class Walk {
     }
   }
 
+  void Elements(Seen<std::vector<duckdb::GraphElementPattern>>& elements) {
+    for (auto& element : elements) {
+      Expression(element.where_clause);
+      Elements(element.path);
+    }
+  }
+
   void Set(Owned<duckdb::UpdateSetInfo>& set) {
     if (set) {
       Expressions(set->expressions);
@@ -160,11 +175,11 @@ class Walk {
     if (!node) {
       return;
     }
-    duckdb::StackDepth::Check();
-    Children(*node);
     if constexpr (kReads) {
-      _visitor.relation(*node);
+      Relation(*node);
     } else {
+      duckdb::StackDepth::Check();
+      Children(*node);
       _visitor.relation(node);
     }
   }
@@ -223,6 +238,15 @@ class Walk {
         Expressions(match.config->measures_expression_list);
         Expressions(match.config->defines_expression_list);
         Expression(match.config->pattern);
+        return;
+      }
+      case GRAPH_TABLE: {
+        auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
+        for (auto& path : graph.path_patterns) {
+          Elements(path.elements);
+        }
+        Expression(graph.where_clause);
+        Expressions(graph.columns);
         return;
       }
       case FILE:
@@ -364,6 +388,10 @@ void VisitTree(duckdb::QueryNode& tree, const ReplacingTreeVisitor& visitor) {
 
 void VisitTree(const duckdb::ParsedExpression& tree, const TreeReader& reader) {
   Walk{reader}.Expression(tree);
+}
+
+void VisitTree(const duckdb::TableRef& tree, const TreeReader& reader) {
+  Walk{reader}.Relation(tree);
 }
 
 void VisitTree(const duckdb::QueryNode& tree, const TreeReader& reader) {

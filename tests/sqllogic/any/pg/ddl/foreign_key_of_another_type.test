@@ -54,3 +54,37 @@ SELECT s.id, b.id AS referenced FROM fat_small s JOIN fat_big b USING (id);
 ----
 id	referenced
 1	1
+
+
+statement ok
+CREATE TABLE fat_keys (
+  big BIGINT PRIMARY KEY,
+  whole NUMERIC(10, 0) UNIQUE,
+  approx DOUBLE PRECISION UNIQUE,
+  moment TIMESTAMP UNIQUE,
+  word TEXT UNIQUE
+);
+
+statement ok
+CREATE TABLE fat_refs (
+  a SMALLINT CONSTRAINT smallint_to_bigint REFERENCES fat_keys (big),
+  b INT CONSTRAINT int_to_bigint REFERENCES fat_keys (big),
+  c INT CONSTRAINT int_to_numeric REFERENCES fat_keys (whole),
+  d INT CONSTRAINT int_to_double REFERENCES fat_keys (approx),
+  e NUMERIC(10, 0) CONSTRAINT numeric_to_double REFERENCES fat_keys (approx),
+  f DATE CONSTRAINT date_to_timestamp REFERENCES fat_keys (moment),
+  g VARCHAR(10) CONSTRAINT varchar_to_text REFERENCES fat_keys (word)
+);
+
+query
+SELECT conname, conpfeqop, conppeqop, conffeqop
+FROM pg_constraint WHERE conrelid = 'fat_refs'::regclass AND contype = 'f' ORDER BY conname;
+----
+conname	conpfeqop	conppeqop	conffeqop
+date_to_timestamp	{2373}	{2060}	{1093}
+int_to_bigint	{416}	{410}	{96}
+int_to_double	{670}	{670}	{670}
+int_to_numeric	{1752}	{1752}	{1752}
+numeric_to_double	{670}	{670}	{670}
+smallint_to_bigint	{1868}	{410}	{94}
+varchar_to_text	{98}	{98}	{98}

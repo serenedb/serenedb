@@ -78,6 +78,7 @@ bool HasRows(const catalog::Relation& relation) noexcept {
   switch (KindOf(relation)) {
     case Kind::Sequence:
     case Kind::Type:
+    case Kind::PropertyGraph:
       return false;
     case Kind::Index: {
       const auto* local = std::get_if<LocalRelation>(&relation);

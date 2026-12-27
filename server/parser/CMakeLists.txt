@@ -1,4 +1,13 @@
-target_sources(sereneserver PRIVATE sql_utils.cpp tree_delete.cpp)
+target_sources(
+    sereneserver
+    PRIVATE
+        sql_utils.cpp
+        tree_delete.cpp
+        info/alter_property_graph.cpp
+        info/create_property_graph.cpp
+        peg/transformer/property_graph.cpp
+        tableref/graph_table_ref.cpp
+)
 
 sdb_unity_sources(
     sereneserver

@@ -39,6 +39,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/type.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/derived.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -265,10 +266,25 @@ struct TableDefinition : Definition {
   Oid array_type = 0;
 };
 
+template<typename Parts>
+const auto* PartWith(const Parts& parts, Oid oid) noexcept {
+  const auto it =
+    absl::c_find_if(parts, [&](const auto& part) { return part.oid == oid; });
+  return it == parts.end() ? nullptr : &*it;
+}
+
+template<typename Parts>
+auto ByOid(const Parts& parts) {
+  irs::containers::FlatHashMap<Oid, const typename Parts::value_type*> by_oid;
+  by_oid.reserve(parts.size());
+  for (const auto& part : parts) {
+    by_oid.emplace(part.oid, &part);
+  }
+  return by_oid;
+}
+
 inline const Column* ColumnOf(const TableDefinition& table, Oid oid) noexcept {
-  const auto it = absl::c_find_if(
-    table.columns, [&](const Column& column) { return column.oid == oid; });
-  return it == table.columns.end() ? nullptr : &*it;
+  return PartWith(table.columns, oid);
 }
 
 struct ViewColumn {
@@ -292,6 +308,54 @@ struct ViewDefinition : Definition {
   bool security_invoker = false;
   bool secure = false;
   irs::Derived<std::vector<ViewColumn>> text_columns;
+};
+
+struct GraphLabelProperty {
+  Oid oid = 0;
+  Oid property = 0;
+  StoredExpression expression;
+};
+
+struct GraphElementLabel {
+  Oid oid = 0;
+  Oid label = 0;
+  std::vector<GraphLabelProperty> properties;
+};
+
+struct GraphEndpoint {
+  Oid element = 0;
+  std::vector<Oid> key;
+  std::vector<Oid> references;
+};
+
+struct GraphElement {
+  Oid oid = 0;
+  std::string alias;
+  bool edge = false;
+  Oid table = 0;
+  std::vector<Oid> key;
+  GraphEndpoint source;
+  GraphEndpoint destination;
+  std::vector<GraphElementLabel> labels;
+};
+
+struct GraphLabel {
+  Oid oid = 0;
+  std::string name;
+};
+
+struct GraphProperty {
+  Oid oid = 0;
+  std::string name;
+  duckdb::LogicalType type;
+};
+
+struct PropertyGraphDefinition : Definition {
+  static constexpr auto kKind = Kind::PropertyGraph;
+
+  std::vector<GraphElement> elements;
+  std::vector<GraphLabel> labels;
+  std::vector<GraphProperty> properties;
 };
 
 template<typename Each>
@@ -491,13 +555,15 @@ struct DefinitionAxis : irs::Axis<D::kKind...> {
   }
 };
 
-using StoredDefinition = DefinitionAxis<
-  RoleDefinition, MembershipDefinition, SettingDefinition,
-  DefaultPrivilegesDefinition, TablespaceDefinition, SecretDefinition,
-  DatabaseDefinition, ServerDefinition, WrapperGrantsDefinition,
-  OriginDefinition, SchemaDefinition, SubscriptionDefinition, TableDefinition,
-  ViewDefinition, SequenceDefinition, TypeDefinition, FunctionDefinition,
-  DictionaryDefinition, JobDefinition, IndexDefinition, TriggerDefinition>;
+using StoredDefinition =
+  DefinitionAxis<RoleDefinition, MembershipDefinition, SettingDefinition,
+                 DefaultPrivilegesDefinition, TablespaceDefinition,
+                 SecretDefinition, DatabaseDefinition, ServerDefinition,
+                 WrapperGrantsDefinition, OriginDefinition, SchemaDefinition,
+                 SubscriptionDefinition, TableDefinition, ViewDefinition,
+                 SequenceDefinition, TypeDefinition, FunctionDefinition,
+                 DictionaryDefinition, JobDefinition, IndexDefinition,
+                 TriggerDefinition, PropertyGraphDefinition>;
 
 }  // namespace sdb::catalog
 

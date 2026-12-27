@@ -3,9 +3,9 @@ from sqllogic_gen import Test
 t = Test("What the server prints for a view, a trigger, a macro or a constraint is read back with the same "
          "meaning: the same session runs what pg_get_viewdef prints, and EXPORT and IMPORT make the same "
          "definitions with the same answers. The same after columns, tables and functions got names that an alias, "
-         "another column or the parameter of a lambda in a definition has already, and after tables got more columns "
-         "or were replaced by ones that have the columns in another order. A whole row has the columns of now, so "
-         "only the views with one are compared with each other.")
+         "another column, the parameter of a lambda or a variable of a graph pattern in a definition has already, and "
+         "after tables got more columns or were replaced by ones that have the columns in another order. A whole row "
+         "has the columns of now, so only the views with one are compared with each other.")
 t.control("substitution on")
 
 DATABASE = "drb_{}_${{__DATABASE__}}"
@@ -171,6 +171,7 @@ SELECT a + 1 AS n FROM t GROUP BY a, b ORDER BY b
 SELECT a + 1 AS n, count(*) AS c FROM t GROUP BY a HAVING max(b) > 10 ORDER BY max(b)
 SELECT list_transform(l, lambda n: n + b) AS r FROM t
 SELECT list_transform(l, lambda n: list_transform(l, lambda m: n + m + b)) AS r FROM t
+SELECT list_transform(l, lambda x: x + p) AS r FROM t, t2, (SELECT 10 AS p) AS x
 SELECT a, (SELECT max(w) FROM u WHERE k = a) AS r FROM t
 SELECT a, (SELECT max(w) FROM u WHERE k = t.a AND w < b) AS r FROM t
 SELECT t.a, x.q FROM t, (SELECT k AS n, w AS q FROM u) AS x WHERE t.b > x.q
@@ -249,6 +250,9 @@ SELECT * FROM pair(2) WITH ORDINALITY
 SELECT * EXCLUDE (ordinality) FROM pair(2) WITH ORDINALITY AS x (p, q)
 SELECT * FROM query('SELECT * FROM t1')
 SELECT * FROM query_table('t1')
+SELECT q.id FROM t AS x, u, GRAPH_TABLE (g MATCH (x IS p) WHERE x.id < b COLUMNS (x.id)) AS q
+SELECT x.n, q.id FROM t, (SELECT k AS n FROM u) AS x, GRAPH_TABLE (g MATCH (n IS p WHERE n.id > 1) COLUMNS (n.id)) AS q
+(p, n) SELECT a AS x, (SELECT max(q.i) FROM GRAPH_TABLE (g MATCH (x IS p) COLUMNS (x.id AS i)) AS q) FROM t
 """
 
 WHOLE_ROWS = """
@@ -271,6 +275,9 @@ CAUGHT_TABLES = [
     "CREATE SCHEMA s2",
     "CREATE TABLE s2.t (a int, z int)",
     "INSERT INTO s2.t VALUES (1, 7)",
+    "CREATE TABLE p (id int PRIMARY KEY)",
+    "INSERT INTO p VALUES (1), (15), (25)",
+    "CREATE PROPERTY GRAPH g VERTEX TABLES (p)",
     "CREATE FUNCTION pair(n int) RETURNS TABLE (x int, y int) LANGUAGE sql AS 'SELECT n, n + 1'",
     "CREATE FUNCTION upto(n int) RETURNS SETOF int LANGUAGE sql AS 'SELECT generate_series(1, n)'",
     "CREATE MACRO twice(n) AS TABLE SELECT i, i * 2 AS j FROM range(n) r(i)",

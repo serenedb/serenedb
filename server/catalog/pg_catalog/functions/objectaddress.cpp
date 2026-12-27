@@ -181,7 +181,8 @@ ObjectIdentity IdentifyConstraint(const Session& session, uint64_t oid) {
   }
   const auto name = [&] -> std::optional<std::string_view> {
     if (const auto* table = owner->If<catalog::TableDefinition>()) {
-      const auto* constraint = FindConstraint(*table, static_cast<Oid>(oid));
+      const auto* constraint =
+        catalog::PartWith(table->constraints, static_cast<Oid>(oid));
       return constraint ? std::optional<std::string_view>{constraint->name}
                         : std::nullopt;
     }
@@ -310,6 +311,87 @@ ObjectIdentity IdentifyDefaultAcl(const Session& session, uint64_t oid) {
   return identity;
 }
 
+std::string_view GraphPartType(uint64_t classid) noexcept {
+  switch (classid) {
+    case kPgPropgraphElementTable:
+      return "property graph element";
+    case kPgPropgraphElementLabelTable:
+      return "property graph element label";
+    case kPgPropgraphLabelTable:
+      return "property graph label";
+    case kPgPropgraphLabelPropertyTable:
+      return "property graph label property";
+    default:
+      return "property graph property";
+  }
+}
+
+std::optional<std::string> GraphPartIdentity(
+  const catalog::PropertyGraphDefinition& graph, uint64_t classid, Oid oid,
+  std::string_view of_graph) {
+  const auto name_of = [&](const auto& parts, Oid part) {
+    return QuoteIdentifier(PartWith(parts, part)->name);
+  };
+  const auto of_graph_named = [&](const auto* part) {
+    return part ? std::optional{absl::StrCat(QuoteIdentifier(part->name),
+                                             of_graph)}
+                : std::nullopt;
+  };
+  if (classid == kPgPropgraphLabelTable) {
+    return of_graph_named(PartWith(graph.labels, oid));
+  }
+  if (classid == kPgPropgraphPropertyTable) {
+    return of_graph_named(PartWith(graph.properties, oid));
+  }
+  for (const auto& element : graph.elements) {
+    const auto element_identity = [&] {
+      return absl::StrCat(QuoteIdentifier(element.alias), of_graph);
+    };
+    if (classid == kPgPropgraphElementTable) {
+      if (element.oid == oid) {
+        return element_identity();
+      }
+      continue;
+    }
+    for (const auto& label : element.labels) {
+      const auto label_identity = [&] {
+        return absl::StrCat(name_of(graph.labels, label.label), " of element ",
+                            element_identity());
+      };
+      if (classid == kPgPropgraphElementLabelTable) {
+        if (label.oid == oid) {
+          return label_identity();
+        }
+        continue;
+      }
+      if (const auto* property = PartWith(label.properties, oid)) {
+        return absl::StrCat(name_of(graph.properties, property->property),
+                            " of label ", label_identity());
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+ObjectIdentity IdentifyGraphPart(const Session& session, uint64_t classid,
+                                 uint64_t oid) {
+  auto identity = Missing(GraphPartType(classid));
+  const auto* owner = FindShownOwner(session, oid);
+  const auto* graph =
+    owner ? owner->If<catalog::PropertyGraphDefinition>() : nullptr;
+  if (!graph) {
+    return identity;
+  }
+  const auto part = static_cast<Oid>(oid);
+  identity.identity = GraphPartIdentity(
+    *graph, classid, part,
+    absl::StrCat(" of property graph ", QualifiedNameOf(session, *owner)));
+  if (identity.identity) {
+    identity.description = catalog::Describe(session.lookup, *owner, part);
+  }
+  return identity;
+}
+
 struct NamedClass {
   uint64_t classid;
   Kind kind;
@@ -367,6 +449,12 @@ std::optional<ObjectIdentity> IdentifyObject(const Session& session,
       return IdentifyMembership(session, objid);
     case kPgDefaultAclTable:
       return IdentifyDefaultAcl(session, objid);
+    case kPgPropgraphElementTable:
+    case kPgPropgraphElementLabelTable:
+    case kPgPropgraphLabelTable:
+    case kPgPropgraphLabelPropertyTable:
+    case kPgPropgraphPropertyTable:
+      return IdentifyGraphPart(session, classid, objid);
   }
   const auto named = absl::c_find_if(
     kNamedClasses,

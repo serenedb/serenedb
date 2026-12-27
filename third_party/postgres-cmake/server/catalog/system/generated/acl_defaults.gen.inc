@@ -2,6 +2,7 @@
 // clang-format off
 inline constexpr DefaultAcl kDefaultAcls[] = {
   {'c', catalog::AclMode::NoRights, catalog::AclMode::NoRights},
+  {'g', catalog::AclMode::NoRights, catalog::AclMode::Select},
   {'r', catalog::AclMode::NoRights, catalog::AclMode::Insert | catalog::AclMode::Select | catalog::AclMode::Update | catalog::AclMode::Delete | catalog::AclMode::Truncate | catalog::AclMode::References | catalog::AclMode::Trigger | catalog::AclMode::Maintain},
   {'s', catalog::AclMode::NoRights, catalog::AclMode::Select | catalog::AclMode::Update | catalog::AclMode::Usage},
   {'d', catalog::AclMode::CreateTemp | catalog::AclMode::Connect, catalog::AclMode::Create | catalog::AclMode::CreateTemp | catalog::AclMode::Connect},

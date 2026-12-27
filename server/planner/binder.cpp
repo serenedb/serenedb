@@ -38,6 +38,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
+#include "server/catalog/definition/dependents.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/secret/secret.hpp"
@@ -229,6 +230,8 @@ BoundStatement Binder::Bind(TableRef& ref) {
         return Bind(downCast<ShowRef>(ref));
       case TableReferenceType::MATCH_RECOGNIZE:
         return Bind(downCast<MatchRecognizeRef>(ref));
+      case TableReferenceType::GRAPH_TABLE:
+        return Bind(downCast<GraphTableRef>(ref));
       case TableReferenceType::BOUND_TABLE_REF:
         return Bind(downCast<BoundRefWrapper>(ref));
       default:
@@ -308,10 +311,7 @@ void Binder::AddBoundView(const sdb::catalog::Object& view) {
   for (const auto* binder = this; binder; binder = binder->parent.get()) {
     if (binder->bound_view &&
         binder->bound_view->header.oid == view.header.oid) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-        ERR_MSG("infinite recursion detected in rules for relation \"",
-                view.header.name, "\""));
+      sdb::catalog::ThrowLeadsToItself(view);
     }
   }
   bound_view = &view;

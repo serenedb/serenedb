@@ -27,6 +27,7 @@
 #include "server/catalog/definition/print.hpp"
 #include "server/catalog/system/array_table.hpp"
 #include "server/catalog/system/columns.hpp"
+#include "server/catalog/system/types.hpp"
 #include "server/catalog/types/mapping.hpp"
 
 using sdb::catalog::Constraint;
@@ -72,37 +73,6 @@ std::string CheckText(const auto& check, SystemScan& scan) {
   return scan.PrinterForReader().Expression(check);
 }
 
-struct EqualityOperator {
-  int32_t left;
-  int32_t right;
-  int32_t oid;
-};
-
-constexpr EqualityOperator kEqualityOperators[] = {
-#include "server/catalog/system/generated/equality_operators.gen.inc"
-};
-
-int32_t ComparedAs(const duckdb::LogicalType& type) {
-  if (type.id() == duckdb::LogicalTypeId::ENUM) {
-    return irs::pg::kAnyenum;
-  }
-  if (irs::pg::IsArrayDimension(type)) {
-    return irs::pg::kAnyarray;
-  }
-  const auto oid = irs::pg::CatalogTypeOid(type.Base());
-  return oid == irs::pg::kVarchar ? irs::pg::kText : static_cast<int32_t>(oid);
-}
-
-int64_t EqualityOf(const duckdb::LogicalType& left,
-                   const duckdb::LogicalType& right) {
-  const std::pair sides{ComparedAs(left), ComparedAs(right)};
-  const auto it =
-    absl::c_find_if(kEqualityOperators, [&](const EqualityOperator& each) {
-      return std::pair{each.left, each.right} == sides;
-    });
-  return it == std::end(kEqualityOperators) ? 0 : it->oid;
-}
-
 const duckdb::LogicalType& TypeOf(const catalog::TableDefinition& table,
                                   Oid column) {
   return catalog::ColumnOf(table, column)->type;
@@ -141,18 +111,17 @@ const catalog::TableDefinition& Referenced(const TableRow& row,
     .As<catalog::TableDefinition>();
 }
 
-std::vector<int64_t> Operators(const TableRow& row,
-                               const catalog::TableDefinition& referenced,
-                               bool left_referenced, bool right_referenced) {
+std::vector<int64_t> Operators(const TableRow& row, const SystemScan& scan,
+                               int64_t KeyOperators::* wanted) {
   const auto& columns = row.constraint.columns;
+  const auto& referenced = Referenced(row, scan);
   std::vector<int64_t> operators;
   operators.reserve(columns.size());
   for (size_t i = 0; i < columns.size(); ++i) {
-    const auto& own = TypeOf(row.table, columns[i]);
-    const auto& other =
-      TypeOf(referenced, row.constraint.referenced_columns[i]);
-    operators.push_back(EqualityOf(left_referenced ? other : own,
-                                   right_referenced ? other : own));
+    operators.push_back(
+      KeyOperatorsOf(TypeOf(referenced, row.constraint.referenced_columns[i]),
+                     TypeOf(row.table, columns[i])).*
+      wanted);
   }
   return operators;
 }
@@ -204,17 +173,17 @@ class PgConstraint final : public SystemTableScan<kPgConstraintSql> {
                        row.constraint.referenced_columns);
     }),
     Col<"conpfeqop">([](const auto& row, SystemScan& scan) {
-      return Operators(row, Referenced(row, scan), true, false);
+      return Operators(row, scan, &KeyOperators::between);
     }),
     Col<"conppeqop">([](const auto& row, SystemScan& scan) {
-      return Operators(row, Referenced(row, scan), true, true);
+      return Operators(row, scan, &KeyOperators::referenced);
     }),
     Col<"conffeqop">([](const auto& row, SystemScan& scan) {
-      return Operators(row, Referenced(row, scan), false, false);
+      return Operators(row, scan, &KeyOperators::key);
     }),
     Col<"conindid">([](const auto& row, SystemScan& scan) -> Oid {
-      const auto* key =
-        FindConstraint(Referenced(row, scan), row.constraint.referenced_key);
+      const auto* key = catalog::PartWith(Referenced(row, scan).constraints,
+                                          row.constraint.referenced_key);
       return key ? key->index : 0;
     }));
 

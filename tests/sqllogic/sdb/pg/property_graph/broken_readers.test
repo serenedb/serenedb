@@ -1,0 +1,389 @@
+control substitution on
+
+statement ok
+CREATE TABLE br_v (id int PRIMARY KEY, p int);
+
+
+statement ok
+CREATE TABLE br_w (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE br_e (id int PRIMARY KEY, src int, dst int, p int);
+
+
+statement ok
+INSERT INTO br_v VALUES (1, 10);
+
+
+statement ok
+INSERT INTO br_w VALUES (1);
+
+
+statement ok
+INSERT INTO br_e VALUES (1, 1, 1, 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_g
+    VERTEX TABLES (
+        br_v LABEL shared NO PROPERTIES LABEL holder PROPERTIES (id, p),
+        br_w LABEL plain PROPERTIES (id)
+    )
+    EDGE TABLES (
+        br_e SOURCE KEY (src) REFERENCES br_w (id) DESTINATION KEY (dst) REFERENCES br_w (id)
+            LABEL shared NO PROPERTIES LABEL link PROPERTIES (p)
+    );
+
+
+statement ok
+CREATE VIEW br_label AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a IS shared) COLUMNS (1 AS one));
+
+
+statement ok
+CREATE VIEW br_property AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a) COLUMNS (a.p));
+
+
+statement ok
+CREATE MACRO br_m() AS (SELECT count(*) FROM GRAPH_TABLE (br_g MATCH (a IS shared) COLUMNS (1 AS one)));
+
+
+statement ok
+CREATE MACRO br_tm() AS TABLE SELECT * FROM GRAPH_TABLE (br_g MATCH (a) COLUMNS (a.p));
+
+
+query
+SELECT (SELECT count(*) FROM br_label) AS labels, (SELECT count(*) FROM br_property) AS properties, br_m() AS macro, (SELECT count(*) FROM br_tm()) AS table_macro;
+----
+labels	properties	macro	table_macro
+1	2	1	2
+
+
+statement ok
+CREATE VIEW br_edge AS SELECT * FROM GRAPH_TABLE (br_g MATCH (a)-[e IS shared]->(b) COLUMNS (1 AS one));
+
+
+query
+SELECT count(*) AS edges FROM br_edge;
+----
+edges
+1
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER EDGE TABLE br_e DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of edge br_e of property graph br_g because other objects depend on it
+DETAIL: view br_edge depends on label shared of edge br_e of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_label depends on label shared of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v DROP LABEL holder;
+----
+db error: ERROR: cannot drop label holder of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_property depends on label holder of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g ALTER VERTEX TABLE br_v ALTER LABEL holder DROP PROPERTIES (p);
+----
+db error: ERROR: cannot drop property p of label holder of vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_property depends on property p of label holder of vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_g DROP VERTEX TABLES (br_v);
+----
+db error: ERROR: cannot drop vertex br_v of property graph br_g because other objects depend on it
+DETAIL: view br_label depends on vertex br_v of property graph br_g
+view br_property depends on vertex br_v of property graph br_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH br_g DROP VERTEX TABLES (br_v) CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname IN ('br_label', 'br_property') ORDER BY relname;
+----
+relname
+
+
+statement error
+SELECT br_m();
+----
+db error: ERROR: no property graph element of type "vertex" has label "shared" associated with it in property graph "br_g"
+
+
+statement ok
+DROP PROPERTY GRAPH br_g CASCADE;
+
+
+statement ok
+CREATE TABLE br_t (id int PRIMARY KEY, a int, b int, c int);
+
+
+statement ok
+INSERT INTO br_t VALUES (1, 2, 3, 4);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_h VERTEX TABLES (br_t);
+
+
+statement ok
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/br_rows.csv' (HEADER);
+
+
+statement ok
+CREATE VIEW br_file AS
+SELECT t.a
+FROM GRAPH_TABLE (br_h MATCH (x IS br_t) COLUMNS (x.id, x.a)) t
+JOIN read_csv('${__TEST_DIR__}/br_rows.csv', header = true) f ON f.id = t.id;
+
+
+system ok
+rm $__TEST_DIR__/br_rows.csv
+
+
+statement error .*No files found.*
+SELECT * FROM br_file;
+
+
+statement ok
+ALTER PROPERTY GRAPH br_h ALTER VERTEX TABLE br_t ALTER LABEL br_t DROP PROPERTIES (b);
+
+
+statement ok
+ALTER TABLE br_t DROP COLUMN c CASCADE;
+
+
+statement ok
+ALTER PROPERTY GRAPH br_h ADD VERTEX TABLES (br_w);
+
+
+statement error
+ALTER PROPERTY GRAPH br_h ALTER VERTEX TABLE br_t ALTER LABEL br_t DROP PROPERTIES (a);
+----
+db error: ERROR: cannot drop property a of property graph br_h because other objects depend on it
+DETAIL: view br_file depends on property a of property graph br_h
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/br_rows.csv' (HEADER);
+
+
+query
+SELECT * FROM br_file;
+----
+a
+2
+
+
+statement ok
+DROP ROLE IF EXISTS br_owner;
+
+
+statement ok
+CREATE ROLE br_owner;
+
+
+statement ok
+CREATE TABLE br_owned (id int PRIMARY KEY, a int);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_i VERTEX TABLES (br_owned);
+
+
+statement ok
+CREATE VIEW br_superuser AS SELECT t.id FROM GRAPH_TABLE (br_i MATCH (x) COLUMNS (x.id)) t, sdb_secrets();
+
+
+statement ok
+ALTER TABLE br_owned OWNER TO br_owner;
+
+
+statement ok
+SET ROLE br_owner;
+
+
+statement error
+SELECT * FROM sdb_secrets();
+----
+db error: ERROR: permission denied for function sdb_secrets
+
+
+statement ok
+ALTER TABLE br_owned DROP COLUMN a CASCADE;
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT count(*) AS secrets FROM br_superuser;
+----
+secrets
+0
+
+
+statement ok
+CREATE TABLE br_a (id int PRIMARY KEY, x int);
+
+
+statement ok
+CREATE TABLE br_b (id int PRIMARY KEY, y int);
+
+
+statement ok
+CREATE TABLE br_link (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_j
+    VERTEX TABLES (br_a, br_b)
+    EDGE TABLES (br_link SOURCE KEY (src) REFERENCES br_a (id) DESTINATION KEY (dst) REFERENCES br_a (id));
+
+
+statement ok
+CREATE VIEW br_far AS SELECT * FROM GRAPH_TABLE (br_j MATCH (a IS br_a)-[e IS br_link]->(b IS br_b) COLUMNS (b.x));
+
+
+query
+SELECT count(*) AS paths FROM br_far;
+----
+paths
+0
+
+
+statement error
+ALTER PROPERTY GRAPH br_j ADD EDGE TABLES (
+    br_link AS br_far_link SOURCE KEY (src) REFERENCES br_a (id) DESTINATION KEY (dst) REFERENCES br_b (id) LABEL br_link
+);
+----
+db error: ERROR: cannot alter property graph "br_j" because view br_far does not fit it any more
+DETAIL: property "x" for element variable "b" not found
+
+
+statement ok
+ALTER PROPERTY GRAPH br_j ADD EDGE TABLES (
+    br_link AS br_far_link SOURCE KEY (src) REFERENCES br_a (id) DESTINATION KEY (dst) REFERENCES br_b (id) LABEL br_other
+);
+
+
+statement ok
+INSERT INTO br_a VALUES (7, 8);
+
+
+statement ok
+CREATE VIEW br_case AS
+SELECT q.* FROM br_t AS "A", GRAPH_TABLE (br_j MATCH (a IS br_a) COLUMNS (a.id, "A".a AS outside)) q;
+
+
+statement ok
+ALTER PROPERTY GRAPH br_j DROP EDGE TABLES (br_far_link);
+
+
+query
+SELECT * FROM br_case;
+----
+id	outside
+7	2
+
+
+statement ok
+DROP PROPERTY GRAPH br_i CASCADE;
+
+
+statement ok
+DROP TABLE br_owned;
+
+
+statement ok
+DROP ROLE br_owner;
+
+
+statement ok
+CREATE TABLE br_x (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE br_y (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_two
+    VERTEX TABLES (br_x LABEL shared NO PROPERTIES LABEL node PROPERTIES (id, name))
+    EDGE TABLES (
+        br_y SOURCE KEY (src) REFERENCES br_x (id) DESTINATION KEY (dst) REFERENCES br_x (id)
+            LABEL shared NO PROPERTIES LABEL link PROPERTIES (id)
+    );
+
+
+statement ok
+CREATE VIEW br_lower AS SELECT * FROM GRAPH_TABLE (br_two MATCH (a IS shared) COLUMNS (1 AS one));
+
+
+statement ok
+CREATE VIEW br_upper AS SELECT l.one, g.two FROM br_lower l, GRAPH_TABLE (br_two MATCH (a IS shared) COLUMNS (2 AS two)) g;
+
+
+statement ok
+CREATE OR REPLACE VIEW br_upper AS SELECT l.one, g.two FROM br_lower l, GRAPH_TABLE (br_two MATCH (a IS shared) COLUMNS (3 AS two)) g;
+
+
+statement ok
+CREATE MACRO br_counted(n) AS (SELECT count(*) + n FROM GRAPH_TABLE (br_two MATCH (a IS node) COLUMNS (a.name)));
+
+
+statement error
+ALTER PROPERTY GRAPH br_two ALTER VERTEX TABLE br_x DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of vertex br_x of property graph br_two because other objects depend on it
+DETAIL: view br_lower depends on label shared of vertex br_x of property graph br_two
+view br_upper depends on label shared of vertex br_x of property graph br_two
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH br_two ALTER VERTEX TABLE br_x DROP LABEL shared CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname IN ('br_lower', 'br_upper') ORDER BY relname;
+----
+relname
+
+
+query
+SELECT br_counted(5) AS counted;
+----
+counted
+5
+
+
+statement ok
+CREATE VIEW br_names AS SELECT * FROM GRAPH_TABLE (br_two MATCH (a IS node) COLUMNS (a.name));
+
+
+statement error
+ALTER PROPERTY GRAPH br_two ALTER VERTEX TABLE br_x ALTER LABEL node DROP PROPERTIES (id, name);
+----
+db error: ERROR: cannot drop property name of property graph br_two because other objects depend on it
+DETAIL: view br_names depends on property name of property graph br_two
+HINT: Use DROP ... CASCADE to drop the dependent objects too.

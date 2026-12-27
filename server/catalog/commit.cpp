@@ -97,36 +97,6 @@ bool HasConstraint(const Object* table, Oid constraint) {
          });
 }
 
-bool IsExpanded(const Object& object) noexcept {
-  return object.header.kind == Kind::View ||
-         object.header.kind == Kind::Function;
-}
-
-bool LeadsToItself(const CatalogVersion& version, const Object& from) {
-  if (!IsExpanded(from)) {
-    return false;
-  }
-  Oids seen;
-  std::vector<const Object*> pending{&from};
-  while (!pending.empty()) {
-    const auto& object = *pending.back();
-    pending.pop_back();
-    for (const auto& use : UsesOf(object)) {
-      const auto& used = version.Holding(use.referenced);
-      if (!used || !IsExpanded(*used)) {
-        continue;
-      }
-      if (used->header.oid == from.header.oid) {
-        return true;
-      }
-      if (seen.insert(used->header.oid).second) {
-        pending.push_back(&*used);
-      }
-    }
-  }
-  return false;
-}
-
 void Wake(const Object& object, void (Running::*call)()) noexcept {
   try {
     (*object.running.*call)();

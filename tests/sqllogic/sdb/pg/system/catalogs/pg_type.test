@@ -123,10 +123,10 @@ GROUP BY n.nspname, t.typtype
 ORDER BY n.nspname, t.typtype;
 ----
 nspname	typtype	n
-information_schema	b	74
-information_schema	c	69
+information_schema	b	84
+information_schema	c	79
 information_schema	d	5
-pg_catalog	c	144
+pg_catalog	c	149
 pg_catalog	m	6
 pg_catalog	p	26
 pg_catalog	r	6

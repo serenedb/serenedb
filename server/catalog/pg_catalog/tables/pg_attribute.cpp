@@ -44,6 +44,11 @@ using sdb::catalog::Oid;
 namespace sdb::pg {
 namespace {
 
+constexpr Kind kWithAttributes[] = {
+  Kind::Table, Kind::View,        Kind::Index,
+  Kind::Type,  Kind::SystemTable, Kind::Sequence,
+};
+
 constexpr SystemIndex kIndexes[] = {
   {kPgAttributeSql["attrelid"], SystemLookup::Object},
 };
@@ -126,7 +131,7 @@ class PgAttribute final : public SystemTableScan<kPgAttributeSql> {
 
   static constexpr std::tuple kSources{CatalogSource{
     .scope = SystemScope::Schemas,
-    .kinds = kRelations,
+    .kinds = kWithAttributes,
     .indexes = kIndexes,
     .builtin = true,
     .of_all_sessions = true,

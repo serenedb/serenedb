@@ -152,7 +152,7 @@ DropInfo PEGTransformerFactory::TransformDropNamed(
   return Drop(type, if_exists, names);
 }
 
-ObjectType PEGTransformerFactory::TransformJobOrDictionary(
+ObjectType PEGTransformerFactory::TransformDroppedNamedType(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return ObjectTypeOf(parse_result);
 }

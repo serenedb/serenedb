@@ -17,6 +17,7 @@
 #include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/expression_list.hpp"
 #include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
 #include "server/parser/tableref/pivot.hpp"

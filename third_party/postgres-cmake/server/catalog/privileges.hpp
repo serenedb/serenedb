@@ -113,6 +113,8 @@ constexpr KindRights MakeKindRights(Kind kind) {
       return {AclMode::Insert | AclMode::Select | AclMode::Update | AclMode::Delete | AclMode::Truncate | AclMode::References | AclMode::Trigger | AclMode::Maintain, AclMode::NoRights, AclMode::Select, AclMode::Insert | AclMode::Update | AclMode::Delete, AclMode::Maintain, "view", 1259, Kind::Table, Level::Schema, false, false};
     case Kind::Sequence:
       return {AclMode::Select | AclMode::Update | AclMode::Usage, AclMode::NoRights, AclMode::Select, AclMode::Insert | AclMode::Update | AclMode::Delete, AclMode::Maintain, "sequence", 1259, Kind::Sequence, Level::Schema, false, false};
+    case Kind::PropertyGraph:
+      return {AclMode::Select, AclMode::NoRights, AclMode::Select, AclMode::Insert | AclMode::Update | AclMode::Delete, AclMode::Maintain, "property graph", 1259, Kind::PropertyGraph, Level::Schema, false, false};
     case Kind::Index:
       return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "index", 1259, Kind::Index, Level::Relation, false, false};
     case Kind::Type:
@@ -169,7 +171,7 @@ constexpr KindRights MakeKindRights(Kind kind) {
   return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, {}, 0, kind, Level::None, false, false};
 }
 
-inline constexpr Kind kRelationKinds[] = {Kind::Table, Kind::View, Kind::Sequence, Kind::Index};
+inline constexpr Kind kRelationKinds[] = {Kind::Table, Kind::View, Kind::Sequence, Kind::PropertyGraph, Kind::Index};
 
 inline constexpr auto kKindRights = [] {
   std::array<KindRights, std::numeric_limits<std::underlying_type_t<Kind>>::max() + 1> rights{};

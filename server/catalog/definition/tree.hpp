@@ -56,6 +56,7 @@ void VisitTree(duckdb::ParsedExpression& tree,
                const ReplacingTreeVisitor& visitor);
 void VisitTree(duckdb::QueryNode& tree, const ReplacingTreeVisitor& visitor);
 void VisitTree(const duckdb::ParsedExpression& tree, const TreeReader& reader);
+void VisitTree(const duckdb::TableRef& tree, const TreeReader& reader);
 void VisitTree(const duckdb::QueryNode& tree, const TreeReader& reader);
 void VisitTree(const duckdb::ParsedExpression& tree,
                const ScopedTreeReader& reader);

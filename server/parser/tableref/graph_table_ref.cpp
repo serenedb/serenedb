@@ -1,0 +1,185 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/parser/tableref/graph_table_ref.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <string_view>
+
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/meta/copy_of.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+
+namespace duckdb {
+namespace {
+
+void AppendPath(std::string& result,
+                const std::vector<GraphElementPattern>& path);
+
+void AppendElement(std::string& result, const GraphElementPattern& element) {
+  std::string_view open = "(";
+  std::string_view close = ")";
+  switch (element.kind) {
+    case GraphElementPatternKind::VERTEX:
+    case GraphElementPatternKind::NESTED_PATH:
+      break;
+    case GraphElementPatternKind::EDGE_LEFT:
+      open = "<-[";
+      close = "]-";
+      break;
+    case GraphElementPatternKind::EDGE_RIGHT:
+      open = "-[";
+      close = "]->";
+      break;
+    case GraphElementPatternKind::EDGE_ANY:
+      open = "-[";
+      close = "]-";
+      break;
+  }
+  absl::StrAppend(&result, open);
+  std::string_view separator;
+  if (!element.variable.empty()) {
+    absl::StrAppend(&result, SQLIdentifier::ToString(element.variable));
+    separator = " ";
+  }
+  if (!element.labels.empty()) {
+    absl::StrAppend(
+      &result, separator, "IS ",
+      absl::StrJoin(element.labels, "|", SQLIdentifierFormatter{}));
+    separator = " ";
+  }
+  if (element.kind == GraphElementPatternKind::NESTED_PATH) {
+    absl::StrAppend(&result, separator);
+    AppendPath(result, element.path);
+    separator = " ";
+  }
+  if (element.where_clause) {
+    absl::StrAppend(&result, separator, "WHERE ",
+                    element.where_clause->ToString());
+  }
+  absl::StrAppend(&result, close);
+  if (element.max_count.IsValid()) {
+    absl::StrAppend(&result, "{", element.min_count.GetIndex(), ",",
+                    element.max_count.GetIndex(), "}");
+  }
+}
+
+void AppendPath(std::string& result,
+                const std::vector<GraphElementPattern>& path) {
+  const GraphElementPattern* previous = nullptr;
+  for (const auto& element : path) {
+    if (previous && previous->IsEdge() && element.IsEdge()) {
+      absl::StrAppend(&result, " ");
+    }
+    AppendElement(result, element);
+    previous = &element;
+  }
+}
+
+bool PathEquals(const std::vector<GraphElementPattern>& left,
+                const std::vector<GraphElementPattern>& right) {
+  return absl::c_equal(
+    left, right, [](const auto& a, const auto& b) { return a.Equals(b); });
+}
+
+}  // namespace
+
+GraphElementPattern GraphElementPattern::Copy() const {
+  GraphElementPattern result;
+  result.kind = kind;
+  result.variable = variable;
+  result.labels = labels;
+  result.where_clause = irs::utils::CopyOf(where_clause);
+  result.min_count = min_count;
+  result.max_count = max_count;
+  result.path = irs::utils::CopyOf(path);
+  return result;
+}
+
+bool GraphElementPattern::Equals(const GraphElementPattern& other) const {
+  return kind == other.kind && variable == other.variable &&
+         labels == other.labels &&
+         ParsedExpression::Equals(where_clause, other.where_clause) &&
+         min_count == other.min_count && max_count == other.max_count &&
+         PathEquals(path, other.path);
+}
+
+GraphPathPattern GraphPathPattern::Copy() const {
+  return {.elements = irs::utils::CopyOf(elements)};
+}
+
+bool GraphPathPattern::Equals(const GraphPathPattern& other) const {
+  return PathEquals(elements, other.elements);
+}
+
+std::string GraphTableRef::ToString() const {
+  auto result = absl::StrCat(
+    "GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
+    absl::StrJoin(path_patterns, ", ",
+                  [](std::string* out, const GraphPathPattern& path) {
+                    AppendPath(*out, path.elements);
+                  }));
+  if (where_clause) {
+    absl::StrAppend(&result, " WHERE ", where_clause->ToString());
+  }
+  absl::StrAppend(
+    &result, " COLUMNS (",
+    absl::StrJoin(
+      columns, ", ",
+      [](std::string* out, const std::unique_ptr<ParsedExpression>& column) {
+        absl::StrAppend(out, column->ToString());
+        if (!column->GetAlias().empty()) {
+          absl::StrAppend(out, " AS ",
+                          SQLIdentifier::ToString(column->GetAlias()));
+        }
+      }),
+    "))");
+  return BaseToString(std::move(result), column_name_alias);
+}
+
+bool GraphTableRef::Equals(const TableRef& other_ref) const {
+  if (!TableRef::Equals(other_ref)) {
+    return false;
+  }
+  const auto& other = downCast<GraphTableRef>(other_ref);
+  return graph_name == other.graph_name &&
+         absl::c_equal(
+           path_patterns, other.path_patterns,
+           [](const auto& a, const auto& b) { return a.Equals(b); }) &&
+         ParsedExpression::Equals(where_clause, other.where_clause) &&
+         ParsedExpression::ListEquals(columns, other.columns);
+}
+
+std::unique_ptr<TableRef> GraphTableRef::Copy() {
+  auto copy = std::make_unique<GraphTableRef>();
+  copy->graph_name = graph_name;
+  copy->path_patterns = irs::utils::CopyOf(path_patterns);
+  copy->where_clause = irs::utils::CopyOf(where_clause);
+  copy->columns = irs::utils::CopyOf(columns);
+  copy->reference = reference;
+  copy->parts = parts;
+  CopyProperties(*copy);
+  return copy;
+}
+
+}  // namespace duckdb

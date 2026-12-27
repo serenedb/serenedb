@@ -384,13 +384,13 @@ Without `ENCODING`, `COPY ... FROM` reads UTF-8 and fails at a byte sequence tha
 
 ## `COPY FROM DATABASE ... TO`
 
-The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, triggers, sequences, functions, macros and the data itself. It needs a superuser. The target uses the schemas that it has already; every other name has to be free there. [Jobs](./create-job.md) and [subscriptions](./create-subscription.md) are not copied, except for the job that [refreshes an index over a view](../../../search/views.md#automatic-refresh).
+The `COPY FROM DATABASE ... TO` statement copies the entire content from one database to another. This includes the schema, including constraints, indexes, triggers, sequences, functions, macros, [property graphs](./create-property-graph.md) and the data itself. It needs a superuser. The target uses the schemas that it has already; every other name has to be free there. [Jobs](./create-job.md) and [subscriptions](./create-subscription.md) are not copied, except for the job that [refreshes an index over a view](../../../search/views.md#automatic-refresh).
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy. In a temporary database the copied objects belong to the role that runs the statement.
 
 An index over a [view of files](../../../search/files-and-data-lakes.md) is filled from the files, also with `SCHEMA`, and with the rights of the view's owner in the copy: the statement fails, and copies nothing, when that owner may not [read them](../../../operate/security/privileges.md#server-files-and-urls).
 
-The copy uses its own objects: a view, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
+The copy uses its own objects: a view, property graph, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
 
 The source can also be a [foreign server](./create-server.md) or an [attached database](./attach.md). From another system come the schemas, the types and the tables with their primary and unique keys and their rows, but no views, defaults or foreign keys. The target is always a database of the server or a temporary one.
 

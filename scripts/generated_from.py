@@ -1,3 +1,4 @@
+import hashlib
 import os
 import subprocess
 import sys
@@ -14,19 +15,27 @@ def source_commit(submodule):
                           text=True).stdout.split()[1]
 
 
-def check(stamp, submodule, regenerate):
+def source(submodule, patches):
+    parts = [source_commit(submodule)]
+    for patch in patches:
+        with open(os.path.join(ROOT, patch), "rb") as f:
+            parts.append(f"{patch} {hashlib.sha256(f.read()).hexdigest()}")
+    return " with ".join(parts)
+
+
+def check(stamp, submodule, regenerate, patches=()):
     generated = "nothing"
     if os.path.exists(stamp):
         with open(stamp) as f:
             generated = f.read().strip()
-    commit = source_commit(submodule)
-    if generated == commit:
+    current = source(submodule, patches)
+    if generated == current:
         return 0
-    print(f"{os.path.relpath(stamp, ROOT)} names {generated}, {submodule} is at {commit}: rerun {regenerate}",
+    print(f"{os.path.relpath(stamp, ROOT)} names {generated}, {submodule} is at {current}: rerun {regenerate}",
           file=sys.stderr)
     return 1
 
 
-def write(stamp, submodule):
+def write(stamp, submodule, patches=()):
     with open(stamp, "w") as f:
-        f.write(source_commit(submodule) + "\n")
+        f.write(source(submodule, patches) + "\n")

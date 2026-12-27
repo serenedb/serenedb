@@ -47,6 +47,7 @@ enum class Kind : uint8_t {
   Job = 19,
   Index = 20,
   Trigger = 21,
+  PropertyGraph = 22,
 
   ScalarFunction = 64,
   Aggregate = 65,
@@ -70,7 +71,8 @@ constexpr bool IsLogged(Kind kind) noexcept {
 
 constexpr bool IsRelation(Kind kind) noexcept {
   return kind == Kind::Table || kind == Kind::View || kind == Kind::Sequence ||
-         kind == Kind::Index || kind == Kind::SystemTable;
+         kind == Kind::Index || kind == Kind::SystemTable ||
+         kind == Kind::PropertyGraph;
 }
 
 constexpr bool IsPlace(Kind kind) noexcept {

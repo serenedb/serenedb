@@ -15,6 +15,8 @@
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
+#include <limits>
+
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -202,6 +204,17 @@ int64_t PEGTransformerFactory::IntegerOf(const ParsedExpression& expression) {
       ERR_MSG("invalid input syntax for type bigint: \"", text, "\""));
   }
   return value;
+}
+
+idx_t PEGTransformerFactory::QuantifierBound(const ParsedExpression& number) {
+  const auto& literal = downCast<ConstantExpression>(number).GetLiteral();
+  if (!literal.holds_magnitude ||
+      literal.magnitude > std::numeric_limits<int32_t>::max()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("syntax error at or near \"", literal.ToString(), "\""));
+  }
+  return literal.magnitude;
 }
 
 sdb::catalog::Options PEGTransformerFactory::ValuesOf(

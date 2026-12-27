@@ -201,10 +201,10 @@ GROUP BY catcode, catdesc
 ORDER BY catcode;
 ----
 catcode	catdesc	keywords
-C	unreserved (cannot be function or type name)	49
+C	unreserved (cannot be function or type name)	50
 R	reserved	76
 T	reserved (can be function or type name)	29
-U	unreserved	345
+U	unreserved	353
 
 # DOCS_TEST: reserved_names
 

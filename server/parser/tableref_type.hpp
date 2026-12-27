@@ -35,6 +35,7 @@ enum class TableReferenceType : uint8_t {
   BOUND_TABLE_REF = 13,  // Bound table ref
   MATCH_RECOGNIZE = 14,  // MATCH_RECOGNIZE
   FILE = 15,
+  GRAPH_TABLE = 16,
 };
 
 }  // namespace duckdb

@@ -1,6 +1,8 @@
 target_sources(
     sereneserver
     PRIVATE
+        binder/statement/create_property_graph.cpp
+        binder/tableref/graph_table_ref.cpp
         client_types.cpp
         column_origin.cpp
         index/equality_deletes.cpp

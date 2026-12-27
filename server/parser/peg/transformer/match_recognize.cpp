@@ -13,9 +13,7 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression/columnref.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/pattern.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -495,21 +493,6 @@ PEGTransformerFactory::TransformRowPatternLabel(
 //===--------------------------------------------------------------------===//
 // PATTERN quantifiers
 //===--------------------------------------------------------------------===//
-static idx_t QuantifierCount(
-  const std::unique_ptr<ParsedExpression>& number_literal) {
-  if (number_literal->GetExpressionClass() != ExpressionClass::CONSTANT) {
-    throw ParserException(
-      "Pattern quantifier bounds must be integer constants");
-  }
-  auto value =
-    downCast<ConstantExpression>(*number_literal).GetLiteral().ToValue();
-  if (!value.DefaultTryCastAs(LogicalType::UBIGINT)) {
-    throw ParserException(
-      "Pattern quantifier bounds must be non-negative integers");
-  }
-  return NumericCast<idx_t>(value.GetValue<uint64_t>());
-}
-
 //! A quantifier that allows at most zero repetitions matches nothing at all,
 //! which the pattern algebra has the empty pattern () for: {n} takes n > 0,
 //! {n,m} takes 0 < m, {,m} takes m > 0
@@ -561,8 +544,8 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierMinMax(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> number_literal,
   std::unique_ptr<ParsedExpression> number_literal_1) {
   MatchRecognizeQuantifier result;
-  result.min_count = QuantifierCount(number_literal);
-  result.max_count = QuantifierCount(number_literal_1);
+  result.min_count = QuantifierBound(*number_literal);
+  result.max_count = QuantifierBound(*number_literal_1);
   if (result.min_count.GetIndex() > result.max_count.GetIndex()) {
     throw ParserException("Min count cannot be larger than max count");
   }
@@ -574,7 +557,7 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierMin(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> number_literal) {
   MatchRecognizeQuantifier result;
-  result.min_count = QuantifierCount(number_literal);
+  result.min_count = QuantifierBound(*number_literal);
   return result;
 }
 
@@ -582,7 +565,7 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierMax(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> number_literal) {
   MatchRecognizeQuantifier result;
-  result.max_count = QuantifierCount(number_literal);
+  result.max_count = QuantifierBound(*number_literal);
   CheckQuantifierUpperBound(result.max_count);
   return result;
 }
@@ -591,7 +574,7 @@ MatchRecognizeQuantifier PEGTransformerFactory::TransformQuantifierExact(
   PEGTransformer& transformer,
   std::unique_ptr<ParsedExpression> number_literal) {
   MatchRecognizeQuantifier result;
-  result.min_count = QuantifierCount(number_literal);
+  result.min_count = QuantifierBound(*number_literal);
   result.max_count = result.min_count;
   CheckQuantifierUpperBound(result.max_count);
   return result;

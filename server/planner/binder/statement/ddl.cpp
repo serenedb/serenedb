@@ -517,6 +517,7 @@ FoundTarget FindTarget(Binder& binder, const SoughtTarget& sought) {
     case View:
     case Sequence:
     case Index:
+    case PropertyGraph:
       return FindRelationTarget(binder, sought);
     case Type:
     case Domain:

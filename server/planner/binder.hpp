@@ -106,6 +106,7 @@ class CopyFunction;
 class CopyQueryNode;
 class DefinitionRecorder;
 class ExpressionBinder;
+class GraphTableRef;
 class LimitModifier;
 class LogicalGet;
 class LogicalInsert;
@@ -930,6 +931,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);
   BoundStatement Bind(MatchRecognizeRef& ref);
+  BoundStatement Bind(GraphTableRef& ref);
   BoundStatement BindNearestJoin(JoinRef& ref);
   BoundStatement Bind(SubqueryRef& ref);
   BoundStatement Bind(TableFunctionRef& ref);

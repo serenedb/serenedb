@@ -186,6 +186,7 @@ NameSet SetOf(Kind kind) noexcept {
     case Kind::Sequence:
     case Kind::Index:
     case Kind::SystemTable:
+    case Kind::PropertyGraph:
       return NameSet::Relations;
     case Kind::Type:
       return NameSet::Types;
@@ -334,6 +335,8 @@ std::string NotSupportedFor(Kind relation) {
         return "views";
       case Kind::Sequence:
         return "sequences";
+      case Kind::PropertyGraph:
+        return "property graphs";
       case Kind::Type:
         return "composite types";
       default:

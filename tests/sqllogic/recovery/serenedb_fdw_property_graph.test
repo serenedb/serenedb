@@ -1,0 +1,159 @@
+control substitution on
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE sfg_person (id INTEGER PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE sfg_knows (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER);
+
+
+statement ok
+INSERT INTO sfg_person VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cyd');
+
+
+statement ok
+INSERT INTO sfg_knows VALUES (10, 1, 2), (11, 2, 3);
+
+
+statement ok
+CREATE FUNCTION sfg_title(x text) RETURNS text LANGUAGE sql RETURN upper(x);
+
+
+statement ok
+CREATE PROPERTY GRAPH sfg_graph
+  VERTEX TABLES (sfg_person LABEL person PROPERTIES (id, name, sfg_title(name) AS title))
+  EDGE TABLES (sfg_knows SOURCE KEY (a) REFERENCES sfg_person (id) DESTINATION KEY (b) REFERENCES sfg_person (id));
+
+
+connection holder
+query
+SELECT pg_backup_start('sfg') IS NOT NULL AS started;
+----
+started
+t
+
+
+system ok
+rm -rf $__TEST_DIR__/sfg && mkdir -p $__TEST_DIR__/sfg && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sfg/
+
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+statement ok
+DROP PROPERTY GRAPH sfg_graph;
+
+
+statement ok
+DROP FUNCTION sfg_title;
+
+
+statement ok
+DROP TABLE sfg_person, sfg_knows;
+
+
+statement ok
+CREATE FUNCTION sfg_title(x text) RETURNS text LANGUAGE sql RETURN lower(x);
+
+
+statement ok
+CREATE TABLE sfg_wanted (title text);
+
+
+statement ok
+INSERT INTO sfg_wanted VALUES ('BOB');
+
+
+statement ok
+CREATE SERVER sfg_server FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/sfg', database '${__DATABASE__}');
+
+
+query
+SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person) COLUMNS (p.id, p.title)) ORDER BY id;
+----
+id	title
+1	ANN
+2	BOB
+3	CYD
+
+
+query
+SELECT g.* FROM sfg_wanted w, GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person)-[k]->(q IS person WHERE q.title = w.title) COLUMNS (k.id, p.title AS source, sfg_title(q.title) AS target)) g;
+----
+id	source	target
+10	ANN	bob
+
+
+statement ok
+CREATE VIEW sfg_people AS SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person) COLUMNS (p.id, p.title));
+
+
+query
+SELECT pg_get_viewdef('sfg_people'::regclass) AS definition;
+----
+definition
+SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person) COLUMNS (p.id, p.title));
+
+
+query
+SELECT * FROM sfg_people ORDER BY id;
+----
+id	title
+1	ANN
+2	BOB
+3	CYD
+
+
+statement error
+DROP SERVER sfg_server;
+----
+db error: ERROR: cannot drop server sfg_server because other objects depend on it
+DETAIL: view sfg_people depends on server sfg_server
+HINT: Use ALTER SERVER to change its options, or DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE ROLE sfg_reader LOGIN PASSWORD 'sfg_pw';
+
+
+statement ok
+GRANT USAGE ON FOREIGN SERVER sfg_server TO sfg_reader;
+
+
+connection sfg_reader user=sfg_reader password=sfg_pw
+query
+SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person) COLUMNS (p.name)) ORDER BY name;
+----
+name
+Ann
+Bob
+Cyd
+
+
+statement ok
+ATTACH '${__TEST_DIR__}/sfg' AS sfg_session (TYPE serenedb, READ_ONLY, DATABASE '${__DATABASE__}');
+
+
+query
+SELECT * FROM GRAPH_TABLE (sfg_session.public.sfg_graph MATCH (p IS person)<-[k]-(q IS person) COLUMNS (p.name AS known, q.name AS knows)) ORDER BY known;
+----
+known	knows
+Bob	Ann
+Cyd	Bob
+
+
+statement ok
+DETACH sfg_session;
+
+
+statement ok
+DROP SERVER sfg_server CASCADE;
+
+
+statement ok
+DROP ROLE sfg_reader;

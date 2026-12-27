@@ -1,0 +1,435 @@
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS pgx_import_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_copy_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE knows (a int REFERENCES person (id), b int REFERENCES person (id), since int, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE VIEW adults AS SELECT id, name FROM person WHERE id > 1;
+
+
+statement ok
+CREATE FUNCTION shout(t text) RETURNS text LANGUAGE SQL AS 'SELECT upper(t)';
+
+
+statement ok
+INSERT INTO person VALUES (1, 'ann'), (2, 'bob'), (3, 'cid');
+
+
+statement ok
+INSERT INTO knows VALUES (1, 2, 2020), (2, 3, 2021);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (
+        person LABEL human PROPERTIES (id, shout(name) AS loud),
+        adults KEY (id) LABEL grown PROPERTIES (id, name)
+    )
+    EDGE TABLES (
+        knows
+            SOURCE KEY (a) REFERENCES person (id)
+            DESTINATION KEY (b) REFERENCES person (id)
+            LABEL knows PROPERTIES (since)
+    );
+
+
+statement ok
+COMMENT ON PROPERTY GRAPH social IS 'who knows whom';
+
+
+statement ok
+CREATE VIEW acquaintances AS
+SELECT *
+FROM GRAPH_TABLE (social MATCH (x IS human)-[k IS knows]->(y IS human) COLUMNS (x.loud AS from_name, y.loud AS to_name, k.since));
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/pgx_export';
+
+
+query
+SELECT line
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/pgx_export/schema.sql'))
+WHERE line LIKE '%PROPERTY GRAPH%' OR line LIKE '%GRAPH_TABLE%'
+ORDER BY line;
+----
+line
+CREATE PROPERTY GRAPH public.social
+CREATE VIEW public.acquaintances AS SELECT * FROM GRAPH_TABLE (public.social MATCH (x IS human)-[k IS knows]->(y IS human) COLUMNS (x.loud AS from_name, y.loud AS to_name, k.since));
+
+
+query
+SELECT line
+FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/pgx_export/load.sql'))
+WHERE line LIKE '%PROPERTY GRAPH%'
+ORDER BY line;
+----
+line
+COMMENT ON PROPERTY GRAPH public.social IS 'who knows whom';
+
+
+query
+SELECT replace(regexp_extract(content, 'CREATE PROPERTY GRAPH[^;]*;'), chr(10), ' ') AS definition
+FROM read_text('${__TEST_DIR__}/pgx_export/schema.sql');
+----
+definition
+CREATE PROPERTY GRAPH public.social     VERTEX TABLES (         public.adults KEY (id) LABEL grown PROPERTIES (id, name),         public.person KEY (id) LABEL human PROPERTIES (id, public.shout(name) AS loud)     )     EDGE TABLES (         public.knows KEY (a, b) SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id) PROPERTIES (since)     );
+
+
+statement ok
+CREATE DATABASE pgx_import_${__DATABASE__};
+
+
+statement ok
+USE pgx_import_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/pgx_export';
+
+
+query
+SELECT * FROM acquaintances ORDER BY since;
+----
+from_name	to_name	since
+ANN	BOB	2020
+BOB	CID	2021
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH (g IS grown) COLUMNS (g.name)) ORDER BY name;
+----
+name
+bob
+cid
+
+
+statement error
+DROP TABLE person;
+----
+db error: ERROR: cannot drop table person because other objects depend on it
+DETAIL: constraint knows_a_fkey on table knows depends on table person
+constraint knows_b_fkey on table knows depends on table person
+view adults depends on table person
+vertex adults of property graph social depends on view adults
+vertex person of property graph social depends on table person
+edge knows of property graph social depends on table person
+view acquaintances depends on label human of property graph social
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE pgx_copy_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO pgx_copy_${__DATABASE__};
+
+
+statement ok
+USE pgx_copy_${__DATABASE__};
+
+
+query
+SELECT * FROM acquaintances ORDER BY since;
+----
+from_name	to_name	since
+ANN	BOB	2020
+BOB	CID	2021
+
+
+statement error
+DROP TABLE person;
+----
+db error: ERROR: cannot drop table person because other objects depend on it
+DETAIL: view adults depends on table person
+vertex adults of property graph social depends on view adults
+constraint knows_a_fkey on table knows depends on table person
+constraint knows_b_fkey on table knows depends on table person
+vertex person of property graph social depends on table person
+edge knows of property graph social depends on table person
+view acquaintances depends on label human of property graph social
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_import_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_copy_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_label_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_label_import_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE pgx_label_${__DATABASE__};
+
+
+statement ok
+USE pgx_label_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE staff (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE guests (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE PROPERTY GRAPH people
+    VERTEX TABLES (staff LABEL person PROPERTIES (name, age), guests LABEL person PROPERTIES (name, age));
+
+
+statement ok
+ALTER TABLE staff DROP COLUMN age CASCADE;
+
+
+statement ok
+INSERT INTO staff VALUES (1, 'ann');
+
+
+statement ok
+INSERT INTO guests VALUES (1, 'bob', 30);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/pgx_label';
+
+
+statement ok
+CREATE DATABASE pgx_label_import_${__DATABASE__};
+
+
+statement ok
+USE pgx_label_import_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/pgx_label';
+
+
+query
+SELECT * FROM GRAPH_TABLE (people MATCH (x IS person) COLUMNS (x.name)) ORDER BY name;
+----
+name
+ann
+bob
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_label_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_label_import_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_text_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS pgx_text_import_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE pgx_text_${__DATABASE__};
+
+
+statement ok
+USE pgx_text_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE of_graph (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_index (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_job (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_trigger (id int PRIMARY KEY);
+
+
+statement ok
+CREATE FUNCTION graph_rows() RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM of_graph';
+
+
+statement ok
+CREATE FUNCTION index_rows() RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM of_index';
+
+
+statement ok
+CREATE FUNCTION job_rows() RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM of_job';
+
+
+statement ok
+CREATE FUNCTION trigger_rows() RETURNS SETOF int LANGUAGE sql AS 'SELECT id FROM of_trigger';
+
+
+statement ok
+CREATE VIEW graph_view AS SELECT * FROM graph_rows() AS x(id);
+
+
+statement ok
+CREATE VIEW index_view AS SELECT * FROM index_rows() AS x(id);
+
+
+statement ok
+CREATE VIEW job_view AS SELECT * FROM job_rows() AS x(id);
+
+
+statement ok
+CREATE VIEW trigger_view AS SELECT * FROM trigger_rows() AS x(id);
+
+
+statement ok
+CREATE PROPERTY GRAPH over_view VERTEX TABLES (graph_view KEY (id));
+
+
+statement ok
+CREATE INDEX still_index ON index_view USING inverted (id) WITH (reindex_interval = 0);
+
+
+statement ok
+CREATE INDEX job_index ON job_view USING inverted (id) WITH (reindex_interval = 3600000);
+
+
+statement ok
+CREATE TABLE fired (id int);
+
+
+statement ok
+CREATE TABLE copied (id int);
+
+
+statement ok
+CREATE TRIGGER copy_rows AFTER INSERT ON fired FOR EACH STATEMENT INSERT INTO copied SELECT id FROM trigger_view;
+
+
+statement ok
+DROP TABLE of_graph, of_index, of_job, of_trigger;
+
+
+statement ok
+CREATE TABLE of_graph (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_index (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_job (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE of_trigger (id int PRIMARY KEY);
+
+
+statement ok
+INSERT INTO of_graph VALUES (1);
+
+
+statement ok
+INSERT INTO of_index VALUES (2);
+
+
+statement ok
+INSERT INTO of_job VALUES (3);
+
+
+statement ok
+INSERT INTO of_trigger VALUES (4);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/pgx_text';
+
+
+query
+SELECT position('TABLE public.of_graph(' IN content) < position('VIEW public.graph_view ' IN content) AS graph,
+       position('TABLE public.of_index(' IN content) < position('VIEW public.index_view ' IN content) AS index,
+       position('TABLE public.of_job(' IN content) < position('VIEW public.job_view ' IN content) AS job,
+       position('TABLE public.of_trigger(' IN content) < position('VIEW public.trigger_view ' IN content) AS trigger
+FROM read_text('${__TEST_DIR__}/pgx_text/schema.sql');
+----
+graph	index	job	trigger
+t	t	t	t
+
+
+statement ok
+CREATE DATABASE pgx_text_import_${__DATABASE__};
+
+
+statement ok
+USE pgx_text_import_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/pgx_text';
+
+
+statement ok
+INSERT INTO fired VALUES (0);
+
+
+query
+SELECT (SELECT id FROM GRAPH_TABLE (over_view MATCH (x) COLUMNS (x.id))) AS graph,
+       (SELECT count(*) FROM still_index WHERE id = 2) AS index,
+       (SELECT count(*) FROM job_index WHERE id = 3) AS job,
+       (SELECT id FROM copied) AS trigger;
+----
+graph	index	job	trigger
+1	1	1	4
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_text_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE pgx_text_import_${__DATABASE__};

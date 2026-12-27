@@ -1,0 +1,116 @@
+# DOCS_TEST: example_001
+
+statement ok
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, city TEXT);
+
+statement ok
+CREATE TABLE follows (
+    follower INTEGER REFERENCES people (id),
+    followee INTEGER REFERENCES people (id),
+    since DATE,
+    PRIMARY KEY (follower, followee)
+);
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people)
+    EDGE TABLES (
+        follows
+            SOURCE KEY (follower) REFERENCES people (id)
+            DESTINATION KEY (followee) REFERENCES people (id)
+    );
+
+# DOCS_TEST: example_002
+
+statement ok
+CREATE TABLE cities (name TEXT PRIMARY KEY, country TEXT);
+
+statement ok
+CREATE TABLE lives_in (person INTEGER PRIMARY KEY REFERENCES people (id), city TEXT REFERENCES cities (name));
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE PROPERTY GRAPH places
+    VERTEX TABLES (
+        people
+            LABEL person PROPERTIES (id, name)
+            LABEL resident PROPERTIES (city),
+        cities KEY (name)
+            LABEL city PROPERTIES (name, upper(country) AS country)
+    )
+    EDGE TABLES (
+        lives_in
+            SOURCE people
+            DESTINATION cities
+            NO PROPERTIES
+    );
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER PROPERTY GRAPH places
+    ALTER VERTEX TABLE people
+        ADD LABEL named PROPERTIES (name);
+
+statement ok
+ALTER PROPERTY GRAPH places
+    ALTER VERTEX TABLE people
+        ALTER LABEL resident DROP PROPERTIES (city);
+
+statement ok
+ALTER PROPERTY GRAPH places
+    ADD EDGE TABLES (
+        follows
+            SOURCE KEY (follower) REFERENCES people (id)
+            DESTINATION KEY (followee) REFERENCES people (id)
+    );
+
+statement ok
+ALTER PROPERTY GRAPH places DROP EDGE TABLES (follows);
+
+# DOCS_TEST: example_004
+
+statement ok
+CREATE VIEW city_names AS
+SELECT *
+FROM GRAPH_TABLE (places
+    MATCH (c IS city)
+    COLUMNS (c.name)
+);
+
+# DOCS_TEST_BODY
+
+statement error
+ALTER PROPERTY GRAPH places
+    ALTER VERTEX TABLE cities
+        ALTER LABEL city DROP PROPERTIES (name);
+----
+db error: ERROR: cannot drop property name of label city of vertex cities of property graph places because other objects depend on it
+DETAIL: view city_names depends on property name of label city of vertex cities of property graph places
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH places
+    ALTER VERTEX TABLE cities
+        ALTER LABEL city DROP PROPERTIES (name) CASCADE;
+
+
+# DOCS_TEST: example_005
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER PROPERTY GRAPH places RENAME TO geography;
+
+statement ok
+DROP PROPERTY GRAPH geography;
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS geography;

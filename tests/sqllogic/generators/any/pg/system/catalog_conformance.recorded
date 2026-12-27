@@ -1,4 +1,4 @@
-ced7d450483d5118
+eaa9a5cab700c504
 	rel	col	coltype	not_null
 	pg_aggregate	aggfnoid	regproc	t
 	pg_aggregate	aggkind	"char"	t
@@ -1418,21 +1418,21 @@ ced7d450483d5118
 	pg_wait_events	type	text	f
 	pg_wait_events	name	text	f
 	pg_wait_events	description	text	f
-1e02cceb38cebc29
+f07e3e8ba50287dd
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric	f
 	pg_stat_io	write_bytes	numeric	f
 	pg_stat_io	extend_bytes	numeric	f
 	pg_stat_ssl	client_serial	numeric	f
 	pg_stat_wal	wal_bytes	numeric	f
-06195f105910e76f
+b9049a7073e35bb1
 	rel	col	coltype	not_null
 	pg_stat_io	read_bytes	numeric(38,10)	f
 	pg_stat_io	write_bytes	numeric(38,10)	f
 	pg_stat_io	extend_bytes	numeric(38,10)	f
 	pg_stat_ssl	client_serial	text	f
 	pg_stat_wal	wal_bytes	numeric(38,10)	f
-d41f9a234f51bd45
+f7684fa08b0f0d7e
 	rel	col	coltype	not_null
 	_pg_foreign_data_wrappers	oid	oid	f
 	_pg_foreign_data_wrappers	fdwowner	oid	f
@@ -2130,7 +2130,7 @@ d41f9a234f51bd45
 	views	is_trigger_updatable	information_schema.yes_or_no	f
 	views	is_trigger_deletable	information_schema.yes_or_no	f
 	views	is_trigger_insertable_into	information_schema.yes_or_no	f
-225d77e54535706e
+fde0f33c8090970d
 	nsp	rel	oid	relkind	relnatts	relisshared	relpersistence	rowtype	typtype	linked	array_type
 	information_schema	_pg_foreign_data_wrappers	NULL	v	7	f	p	_pg_foreign_data_wrappers	c	t	__pg_foreign_data_wrappers
 	information_schema	_pg_foreign_servers	NULL	v	9	f	p	_pg_foreign_servers	c	t	__pg_foreign_servers
@@ -2345,7 +2345,7 @@ d41f9a234f51bd45
 	pg_catalog	pg_user_mappings	NULL	v	6	f	p	pg_user_mappings	c	t	_pg_user_mappings
 	pg_catalog	pg_views	NULL	v	4	f	p	pg_views	c	t	_pg_views
 	pg_catalog	pg_wait_events	NULL	v	3	f	p	pg_wait_events	c	t	_pg_wait_events
-c8b5a6bb2eb8a885
+60bffc28871ed2cc
 	nsp	rel	some_columns
 	information_schema	_pg_foreign_data_wrappers	f
 	information_schema	_pg_foreign_servers	f
@@ -2370,12 +2370,12 @@ c8b5a6bb2eb8a885
 	pg_catalog	pg_statistic_ext_data	f
 	pg_catalog	pg_subscription	t
 	pg_catalog	pg_user_mapping	f
-199133e5c8f21a8f
+afb3ddcc2fc541a1
 	nsp	rel	some_columns
-64683ec3921832ce
+8b89d1f185e410ca
 	nsp	rel	some_columns
 	pg_catalog	pg_foreign_server	f
-ce1fe9f2a1e571e3
+3b276e39ad2ba7fc
 	nsp	rel	col
 	pg_catalog	pg_subscription	subconninfo
 77d080627c6aa1a6
@@ -2869,7 +2869,7 @@ df74411573598b06
 	3645	_tsquery	pg_catalog	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	tsquery	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	i	x	f	-	-1	0	0	NULL	NULL
 082ef26feec11e29
 	oid	typname	typnamespace	typowner	typlen	typbyval	typtype	typcategory	typispreferred	typisdefined	typdelim	typrelid	typsubscript	typelem	typarray	typinput	typoutput	typreceive	typsend	typmodin	typmodout	typanalyze	typalign	typstorage	typnotnull	typbasetype	typtypmod	typndims	typcollation	typdefault	typacl
-9e5cdce97624d72d
+c08e23e336d84215
 	typname	typnamespace	typowner	typlen	typbyval	typtype	typcategory	typispreferred	typisdefined	typdelim	typrelid	typsubscript	typelem	typarray	typinput	typoutput	typreceive	typsend	typmodin	typmodout	typanalyze	typalign	typstorage	typnotnull	typbasetype	typtypmod	typndims	typcollation	typdefault	typacl
 	__pg_foreign_data_wrappers	information_schema	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	information_schema._pg_foreign_data_wrappers	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	d	x	f	-	-1	0	0	NULL	NULL
 	__pg_foreign_servers	information_schema	postgres	-1	f	b	A	f	t	,	-	array_subscript_handler	information_schema._pg_foreign_servers	-	array_in	array_out	array_recv	array_send	-	-	array_typanalyze	d	x	f	-	-1	0	0	NULL	NULL
@@ -5227,7 +5227,7 @@ f496de4efddb4179
 451564e9bfedc907
 	oid	?column?	nspname	typname
 	23	t	pg_catalog	int4
-96986d14756544c2
+649be5d85e3670f1
 	oid	typarray
 	"char"	"char"[]
 	aclitem	aclitem[]
@@ -5535,9 +5535,9 @@ f496de4efddb4179
 	xid	xid[]
 	xid8	xid8[]
 	xml	xml[]
-8081756eb3ae908f
+1c6e376a51ee6063
 	oid	typarray
-3075da58e5108ec5
+13bfcb6dc9d86ac8
 	oid	typarray
 	"union"	"union"[]
 	geometry	geometry[]
@@ -5619,7 +5619,7 @@ b7773b9ad18addec
 	relname	indisunique	indkey	oid	comment	indisvalid	pg_get_indexdef
 	orders_amount_desc_idx	f	3	orders	NULL	t	CREATE INDEX orders_amount_desc_idx ON public.orders USING btree (amount DESC)
 	orders_customer_idx	f	2	orders	Orders by customer	t	CREATE INDEX orders_customer_idx ON public.orders USING btree (customer_id)
-a608a6b2b89d36f6
+fc155da1b95f223a
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
 	information_schema._pg_foreign_data_wrappers[]	__pg_foreign_data_wrappers	information_schema._pg_foreign_data_wrappers	,	array_in	NULL	b	0
 	information_schema._pg_foreign_servers[]	__pg_foreign_servers	information_schema._pg_foreign_servers	,	array_in	NULL	b	0
@@ -5957,9 +5957,9 @@ a608a6b2b89d36f6
 	tsrange	tsrange	-	,	range_in	1114	r	0
 	tstzrange	tstzrange	-	,	range_in	1184	r	0
 	information_schema.yes_or_no	yes_or_no	-	,	domain_in	NULL	d	1043
-eca716972e6eafad
+098efcad7731dfe3
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
-223ce678f0773c72
+38c15c0c73d2a2b8
 	oid	typname	typelem	typdelim	typinput	rngsubtype	typtype	typbasetype
 	geometry[]	_geometry	geometry	:	array_in	NULL	b	0
 	"union"[]	_union	"union"	,	array_in	NULL	b	0

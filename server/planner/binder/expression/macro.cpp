@@ -251,7 +251,7 @@ void RenameCaught(
 [[noreturn]] void ThrowNotOfBody(Binder& binder,
                                  std::span<const Identifier> column) {
   if (column.size() == 1) {
-    throw BinderException::ColumnNotFound(column.front(), {});
+    throw BinderException::ColumnNotFound(column.front(), {}, false);
   }
   const auto table =
     column.first(std::min<size_t>(column.size() - 1, kTableNameParts));

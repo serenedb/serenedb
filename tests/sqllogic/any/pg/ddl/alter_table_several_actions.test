@@ -197,6 +197,31 @@ statement ok
 DROP TABLE asa_c, asa_k;
 
 
+statement ok
+CREATE TABLE asa_p (id INT PRIMARY KEY, a INT, b INT, UNIQUE (a, b));
+
+
+statement ok
+CREATE TABLE asa_r (x INT, y INT, FOREIGN KEY (x, y) REFERENCES asa_p (a, b));
+
+
+statement ok
+ALTER TABLE asa_p DROP COLUMN a CASCADE, DROP COLUMN b;
+
+
+query
+SELECT conrelid::regclass AS of, contype FROM pg_constraint
+WHERE conrelid IN ('asa_p'::regclass, 'asa_r'::regclass) AND contype IN ('p', 'u', 'f')
+ORDER BY conrelid::regclass::text, contype;
+----
+of	contype
+asa_p	p
+
+
+statement ok
+DROP TABLE asa_r, asa_p;
+
+
 # Two of a name, however they come.
 statement ok
 CREATE TABLE asa_a (a INT, b INT);

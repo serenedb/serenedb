@@ -29,6 +29,8 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/pg_catalog/functions/regproc.hpp"
 #include "server/catalog/system/builtin_functions.hpp"
 #include "server/catalog/system/columns.hpp"
@@ -65,6 +67,19 @@ Definition ViewDefinition(const Session& session, uint64_t oid) {
 Definition ViewDefinitionByName(const Session& session, std::string_view name) {
   return ViewDefinition(session,
                         *RegIn(session, RegKind::Class, name, nullptr));
+}
+
+Definition PropertyGraphDefinition(const Session& session, uint64_t oid) {
+  const auto relation = FindRelation(session, oid);
+  if (!relation) {
+    return std::nullopt;
+  }
+  if (relation.key || relation.object->header.kind != Kind::PropertyGraph) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("\"", NameOf(relation), "\" is not a property graph"));
+  }
+  return Printer{session.lookup}.Create(*relation.object);
 }
 
 Definition RuleDefinition(const Session& session, uint64_t oid, bool pretty) {
@@ -264,6 +279,9 @@ void RegisterRuleutilsFunctions(duckdb::BuiltinFunctions& loader) {
        .fallible = true},
       {.name = "pg_get_viewdef",
        .function = Scalar<&PrettyViewByName>({text, boolean}, text),
+       .fallible = true},
+      {.name = "pg_get_propgraphdef",
+       .function = Scalar<&PropertyGraphDefinition>({oid}, text),
        .fallible = true},
       {"pg_get_ruledef", Scalar<&PlainRule>({oid}, text)},
       {"pg_get_ruledef", Scalar<&RuleDefinition>({oid, boolean}, text)},

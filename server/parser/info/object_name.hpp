@@ -56,6 +56,7 @@ enum class ObjectType : uint8_t {
   Role,
   Secret,
   Subscription,
+  PropertyGraph,
 };
 
 constexpr sdb::catalog::Kind KindOf(ObjectType type) noexcept {
@@ -100,6 +101,8 @@ constexpr sdb::catalog::Kind KindOf(ObjectType type) noexcept {
       return Kind::Secret;
     case ObjectType::Subscription:
       return Kind::Subscription;
+    case ObjectType::PropertyGraph:
+      return Kind::PropertyGraph;
   }
   return Kind::None;
 }
@@ -171,6 +174,8 @@ magic_enum::customize::enum_name<duckdb::ObjectType>(
       return "SECRET";
     case duckdb::ObjectType::Subscription:
       return "SUBSCRIPTION";
+    case duckdb::ObjectType::PropertyGraph:
+      return "PROPERTY GRAPH";
   }
   return default_tag;
 }

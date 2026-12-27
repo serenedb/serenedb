@@ -23,7 +23,9 @@
 #include "server/parser/expression/function.hpp"
 #include "server/parser/expression/parameter.hpp"
 #include "server/parser/expression/window.hpp"
+#include "server/parser/info/alter_property_graph.hpp"
 #include "server/parser/info/create_job.hpp"
+#include "server/parser/info/create_property_graph.hpp"
 #include "server/parser/info/create_server.hpp"
 #include "server/parser/info/drop.hpp"
 #include "server/parser/info/transaction.hpp"
@@ -59,6 +61,7 @@
 #include "server/parser/statement/merge_into.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
 #include "server/parser/tableref/pivot.hpp"
 #include "server/parser/tableref/show.hpp"
@@ -330,6 +333,7 @@ class PEGTransformerFactory {
                                  const Identifier& name);
   static std::string ConstantText(const ParsedExpression& expression);
   static int64_t IntegerOf(const ParsedExpression& expression);
+  static idx_t QuantifierBound(const ParsedExpression& number);
   static sdb::catalog::Options ValuesOf(const ParsedOptions& options);
   static ObjectName NameOf(ObjectType type, const QualifiedName& name);
   static AlterTarget TargetOf(ObjectType type,

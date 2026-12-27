@@ -47,7 +47,7 @@ class BinderException : public Exception {
 
   static BinderException ColumnNotFound(
     const Identifier& name, std::span<const Identifier> similar_bindings,
-    QueryLocation location = {});
+    bool from_clause, QueryLocation location = {});
   static BinderException Unsupported(QueryLocation location,
                                      const std::string& message);
   static BinderException Unsupported(const Located auto& at,

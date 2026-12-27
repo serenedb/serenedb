@@ -20,12 +20,15 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <string>
 
+#include "server/catalog/definition.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/statement/change.hpp"
+#include "server/catalog/view.hpp"
 
 namespace sdb::catalog {
 
@@ -38,6 +41,9 @@ struct Dropped {
 void Drop(Change& change, std::span<const Dropped> targets, bool cascade);
 void DropReplaced(Change& change, const Object& replaced,
                   std::span<const Dropped> targets);
+
+std::shared_ptr<const PropertyGraphDefinition> WithoutGone(
+  const CatalogView& view, const Object& graph);
 
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type, Oid object);
 

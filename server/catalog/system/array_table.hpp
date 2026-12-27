@@ -39,8 +39,10 @@ namespace sdb::pg {
 #include "server/catalog/system/generated/tables.gen.inc"
 
 inline constexpr catalog::Kind kRelations[] = {
-  catalog::Kind::Table, catalog::Kind::View,        catalog::Kind::Index,
-  catalog::Kind::Type,  catalog::Kind::SystemTable, catalog::Kind::Sequence,
+  catalog::Kind::Table,         catalog::Kind::View,
+  catalog::Kind::Index,         catalog::Kind::Type,
+  catalog::Kind::SystemTable,   catalog::Kind::Sequence,
+  catalog::Kind::PropertyGraph,
 };
 inline constexpr catalog::Kind kTables[] = {catalog::Kind::Table};
 inline constexpr catalog::Kind kTypes[] = {catalog::Kind::Type};
@@ -51,6 +53,8 @@ inline constexpr catalog::Kind kDictionaries[] = {catalog::Kind::Dictionary};
 inline constexpr catalog::Kind kDatabases[] = {catalog::Kind::Database};
 inline constexpr catalog::Kind kRoles[] = {catalog::Kind::Role};
 inline constexpr catalog::Kind kSubscriptions[] = {catalog::Kind::Subscription};
+inline constexpr catalog::Kind kPropertyGraphs[] = {
+  catalog::Kind::PropertyGraph};
 
 inline constexpr auto kOid = [](const catalog::Object& object) {
   return object.header.oid;

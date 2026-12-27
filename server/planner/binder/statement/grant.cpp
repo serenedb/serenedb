@@ -154,12 +154,19 @@ std::vector<Oid> ObjectsOf(Binder& binder, const GrantInfo& info) {
     if (found.server) {
       sdb::catalog::ThrowRemoteCannot(*found.server, "change privileges");
     }
+    const auto kind = found.object->header.kind;
     const bool composite =
       info.type == ObjectType::Table && IsComposite(*found.object);
-    if (composite || found.object->header.kind == Kind::Index) {
+    if (composite || kind == Kind::Index) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                       ERR_MSG("\"", found.object->header.name, "\" is ",
                               composite ? "a composite type" : "an index"));
+    }
+    if (kind == Kind::PropertyGraph && info.type == ObjectType::Table) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+        ERR_MSG("\"", found.object->header.name, "\" is a property graph"),
+        ERR_HINT("Use GRANT ... ON PROPERTY GRAPH instead."));
     }
     objects.push_back(found.object->header.oid);
   }

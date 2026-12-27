@@ -103,20 +103,32 @@ bool IsMadeLater(const Object& object, Oid used) {
          });
 }
 
-bool IsText(const FunctionDefinition& function) {
-  return std::holds_alternative<std::string>(function.body);
+bool IsText(const Object& object) {
+  const auto* function = object.If<FunctionDefinition>();
+  return function && std::holds_alternative<std::string>(function->body);
+}
+
+bool BindsTexts(const Object& object) {
+  switch (object.header.kind) {
+    case Kind::View:
+    case Kind::PropertyGraph:
+    case Kind::Index:
+    case Kind::Trigger:
+    case Kind::Job:
+      return true;
+    case Kind::Function:
+      return !IsText(object);
+    default:
+      return false;
+  }
 }
 
 std::vector<const Object*> InOrderOfUse(const CatalogView& view,
                                         std::vector<const Object*> objects) {
   const auto place = [](const Object& object) {
     const auto& header = object.header;
-    const auto* function = object.If<FunctionDefinition>();
-    const bool is_text = function && IsText(*function);
-    const bool binds_texts =
-      header.kind == Kind::View || (function && !is_text);
-    return std::tuple{header.kind != Kind::Schema, !is_text, binds_texts,
-                      header.oid};
+    return std::tuple{header.kind != Kind::Schema, !IsText(object),
+                      BindsTexts(object), header.oid};
   };
   absl::c_sort(objects, [&](const Object* a, const Object* b) {
     return place(*a) < place(*b);

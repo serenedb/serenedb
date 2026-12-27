@@ -1,0 +1,153 @@
+statement ok
+CREATE TABLE "Person" ("Id" int PRIMARY KEY, "Name" text);
+
+
+statement ok
+CREATE TABLE "Knows" ("Id" int PRIMARY KEY, "From" int, "To" int, "Since" int);
+
+
+statement ok
+INSERT INTO "Person" VALUES (1, 'ann'), (2, 'bob'), (3, 'cyd');
+
+
+statement ok
+INSERT INTO "Knows" VALUES (10, 1, 2, 2020), (11, 2, 3, 2021);
+
+
+statement ok
+CREATE PROPERTY GRAPH "Social"
+    VERTEX TABLES ("Person")
+    EDGE TABLES ("Knows" SOURCE KEY ("From") REFERENCES "Person" ("Id") DESTINATION KEY ("To") REFERENCES "Person" ("Id"));
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS person)-["K" IS KNOWS]->(q IS Person WHERE q.id > 2) WHERE p.id < 3 COLUMNS (p.name, k.since, q.id AS target));
+----
+Name	Since	target
+bob	2021	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS "Person") COLUMNS ("P".name)) ORDER BY 1;
+----
+Name
+ann
+bob
+cyd
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS "Person") COLUMNS (p."Name")) ORDER BY 1;
+----
+Name
+ann
+bob
+cyd
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS "Person" WHERE q.name = 'ann')-[k]->(q) COLUMNS (p.name));
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS person)-[k]->(p IS person) COLUMNS ("P".id AS source, p.id AS target)) ORDER BY source;
+----
+source	target
+1	2
+2	3
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (social MATCH ("Vv" IS person)-[k]->("VV" IS person) COLUMNS (vv.id));
+----
+db error: ERROR: column reference "vv" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement ok
+CREATE VIEW social_names AS SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS person) WHERE p.id > 1 COLUMNS (p.name, p.id AS id));
+
+
+query
+SELECT pg_get_viewdef('social_names'::regclass) AS definition;
+----
+definition
+SELECT * FROM GRAPH_TABLE ("Social" MATCH ("P" IS "Person") WHERE ("P"."Id" > 1) COLUMNS ("P"."Name", "P"."Id" AS id));
+
+
+query
+SELECT * FROM social_names ORDER BY id;
+----
+Name	id
+bob	2
+cyd	3
+
+
+statement error
+ALTER PROPERTY GRAPH "Social" ALTER VERTEX TABLE "Person" ALTER LABEL "Person" DROP PROPERTIES ("Name");
+----
+db error: ERROR: cannot drop property Name of property graph "Social" because other objects depend on it
+DETAIL: view social_names depends on property Name of property graph "Social"
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE TABLE amb (id int PRIMARY KEY, "Aa" int, "AA" int);
+
+
+statement ok
+INSERT INTO amb VALUES (1, 2, 3);
+
+
+statement ok
+CREATE PROPERTY GRAPH amb_g VERTEX TABLES (amb LABEL "Ll" PROPERTIES (id, "Aa") LABEL "LL" PROPERTIES (id, "AA"));
+
+
+query
+SELECT (SELECT * FROM GRAPH_TABLE (amb_g MATCH (v IS "Ll") COLUMNS (v."Aa"))) AS one, (SELECT * FROM GRAPH_TABLE (amb_g MATCH (v IS "LL") COLUMNS (v."AA"))) AS other;
+----
+one	other
+2	3
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (amb_g MATCH (v) COLUMNS (v.aa));
+----
+db error: ERROR: column reference "aa" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (amb_g MATCH (v IS ll) COLUMNS (v.id));
+----
+db error: ERROR: label "ll" does not exist in property graph "amb_g"
+
+
+query
+SELECT g.* FROM (VALUES (7)) s(id), GRAPH_TABLE (amb_g MATCH ("S" IS "Ll") COLUMNS (s.id AS outside, "S".id AS id)) g;
+----
+outside	id
+7	1
+
+
+query
+SELECT g.* FROM (VALUES (7)) "SS"(id), GRAPH_TABLE (amb_g MATCH ("Ss" IS "Ll") COLUMNS (ss.id AS found, "SS".id AS outside)) g;
+----
+found	outside
+1	7
+
+
+query
+SELECT g.* FROM (SELECT {'id': 100} AS "A") o, GRAPH_TABLE (amb_g MATCH (a IS "Ll") COLUMNS (a.id AS id, a.id + "A".id AS both)) g;
+----
+id	both
+1	101
+
+
+query
+SELECT * FROM GRAPH_TABLE (amb_g MATCH ("P" IS "Ll") COLUMNS (p.id AS id, list_transform([{'id': 42}], lambda p: p.id) AS inner));
+----
+id	inner
+1	{42}

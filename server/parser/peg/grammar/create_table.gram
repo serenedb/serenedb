@@ -18,7 +18,8 @@ CreateStatementVariation <-
 	CreateRoleStmt /
 	CreateSubscriptionStmt /
 	CreatePublicationStmt /
-	CreatePolicyStmt
+	CreatePolicyStmt /
+	CreatePropertyGraphStmt
 OrReplace <- 'OR' 'REPLACE'
 CreatePersistence <- LocalTemporary / Persistence
 LocalTemporary <- 'LOCAL' TemporaryKeyword

@@ -77,19 +77,49 @@ std::string NameOfPart(const Lookup& names, const Object& object, NameSet set,
            : names.NameFor(view.SchemaOf(object), set, name);
 }
 
-template<typename Parts>
-const auto* PartWith(const Parts& parts, Oid oid) noexcept {
-  const auto it =
-    absl::c_find_if(parts, [&](const auto& part) { return part.oid == oid; });
-  return it == parts.end() ? nullptr : &*it;
-}
-
 std::string DescribeColumn(const Lookup& names, const Object& relation,
                            std::string_view column) {
   return absl::StrCat("column ", column, " of ", Describe(names, relation));
 }
 
+std::string DescribeGraphPart(const Lookup& names, const Object& object,
+                              const PropertyGraphDefinition& graph, Oid part) {
+  if (const auto* label = PartWith(graph.labels, part)) {
+    return absl::StrCat("label ", label->name, " of ", Describe(names, object));
+  }
+  if (const auto* property = PartWith(graph.properties, part)) {
+    return absl::StrCat("property ", property->name, " of ",
+                        Describe(names, object));
+  }
+  const auto holds = [&](const GraphElementLabel& label) {
+    return label.oid == part || PartWith(label.properties, part);
+  };
+  const auto element =
+    absl::c_find_if(graph.elements, [&](const GraphElement& each) {
+      return each.oid == part || absl::c_any_of(each.labels, holds);
+    });
+  SDB_ASSERT(element != graph.elements.end());
+  const auto of_element =
+    absl::StrCat(element->edge ? "edge " : "vertex ", element->alias, " of ",
+                 Describe(names, object));
+  const auto label = absl::c_find_if(element->labels, holds);
+  if (label == element->labels.end()) {
+    return of_element;
+  }
+  const auto of_label = absl::StrCat(
+    "label ", PartWith(graph.labels, label->label)->name, " of ", of_element);
+  const auto* property = PartWith(label->properties, part);
+  return property
+           ? absl::StrCat("property ",
+                          PartWith(graph.properties, property->property)->name,
+                          " of ", of_label)
+           : of_label;
+}
+
 std::string DescribePart(const Lookup& names, const Object& object, Oid part) {
+  if (const auto* graph = object.If<PropertyGraphDefinition>()) {
+    return DescribeGraphPart(names, object, *graph, part);
+  }
   if (const auto* type = object.If<TypeDefinition>(); type && type->domain) {
     const auto& domain = *type->domain;
     const auto* check = PartWith(domain.checks, part);
@@ -178,7 +208,8 @@ std::string DescribeDefinition(const Lookup& names, const Object& dependent,
     return OtherObjects(1);
   }
   const auto kind = dependent.header.kind;
-  const bool has_parts = kind == Kind::Table || kind == Kind::Type;
+  const bool has_parts =
+    kind == Kind::Table || kind == Kind::Type || kind == Kind::PropertyGraph;
   const auto described = Describe(names, dependent, has_parts ? part : 0);
   const auto* table = dependent.If<TableDefinition>();
   const auto* column = table ? ColumnOf(*table, part) : nullptr;

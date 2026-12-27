@@ -433,6 +433,9 @@ BoundStatement Binder::Bind(AlterStatement& statement) {
     case Subscription:
       return BindAlterSubscription(*this,
                                    downCast<AlterSubscriptionInfo>(info));
+    case PropertyGraph:
+      return BindAlterPropertyGraph(*this,
+                                    downCast<AlterPropertyGraphInfo>(info));
   }
   SDB_ASSERT(false);
   return {};

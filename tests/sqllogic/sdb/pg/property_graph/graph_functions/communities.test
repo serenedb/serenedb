@@ -56,6 +56,36 @@ id	component
 
 
 query
+SELECT * FROM GRAPH_TABLE (strongly_connected_components(mixed)
+    MATCH (v) COLUMNS (v.id, v.component)
+) ORDER BY id;
+----
+id	component
+1	1
+2	1
+3	1
+4	1
+5	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (strongly_connected_components(cliques)
+    MATCH (v) COLUMNS (v.id, v.component)
+) ORDER BY id;
+----
+id	component
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	9
+
+
+query
 SELECT * FROM GRAPH_TABLE (louvain(cliques)
     MATCH (v) COLUMNS (v.id, v.community, v.levels)
 ) ORDER BY id;
@@ -90,6 +120,40 @@ id	community	levels
 
 
 query
+SELECT * FROM GRAPH_TABLE (leiden(cliques)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (leiden(cliques, directed := false, resolution := 0.5, weight := weight)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	5
+
+
+query
 SELECT * FROM GRAPH_TABLE (label_propagation(cliques)
     MATCH (v) COLUMNS (v.id, v.community)
 ) ORDER BY id;
@@ -117,6 +181,57 @@ id	community
 3	4
 4	3
 5	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (infomap(cliques, weight := weight)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (girvan_newman(cliques)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (girvan_newman(cliques, communities := 3)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	9
 
 
 query
@@ -254,9 +369,57 @@ id	coefficient
 9	0
 
 
+query
+SELECT round(average_clustering, 6) AS average_clustering
+FROM average_clustering(cliques);
+----
+average_clustering
+0.361111
+
+
+query
+SELECT round(average_clustering, 6) AS average_clustering
+FROM average_clustering(mixed, directed := false);
+----
+average_clustering
+0.466667
+
+
+query
+SELECT round(transitivity, 6) AS transitivity
+FROM transitivity(cliques);
+----
+transitivity
+0.727273
+
+
+query
+SELECT round(transitivity, 6) AS transitivity
+FROM transitivity(mixed);
+----
+transitivity
+0.6
+
+
 statement error
 SELECT * FROM GRAPH_TABLE (louvain(cliques, weight := 1 - weight)
     MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (leiden(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (infomap(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, v.community)
 ) ORDER BY id;
 ----
 db error: ERROR: edge weights must not be negative
@@ -279,6 +442,22 @@ db error: ERROR: tolerance must not be negative
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (leiden(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (infomap(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (louvain(cliques, resolution := -1)
     MATCH (v) COLUMNS (v.id, v.community, v.levels)
 ) ORDER BY id;
@@ -287,8 +466,32 @@ db error: ERROR: resolution must not be negative
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (leiden(cliques, resolution := -1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: resolution must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (leiden(cliques, iterations := -1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: iterations must not be negative
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (label_propagation(cliques, iterations := -1)
     MATCH (v) COLUMNS (v.id, v.community)
 ) ORDER BY id;
 ----
 db error: ERROR: iterations must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (girvan_newman(cliques, communities := 0)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: communities must be at least 1

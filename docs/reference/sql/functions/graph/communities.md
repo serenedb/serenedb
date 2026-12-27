@@ -12,11 +12,11 @@ Community functions find groups of vertices, and measure how close a group or a 
 
 | Question | Functions |
 | :--- | :--- |
-| Which vertices are connected at all? | [`connected_components`](#connected_components) |
-| Which vertices have more to do with each other than with the rest? | [`louvain`](#louvain), [`label_propagation`](#label_propagation) |
+| Which vertices are connected at all? | [`connected_components`](#connected_components), [`strongly_connected_components`](#strongly_connected_components) |
+| Which vertices have more to do with each other than with the rest? | [`louvain`](#louvain), [`leiden`](#leiden), [`infomap`](#infomap), [`label_propagation`](#label_propagation), [`girvan_newman`](#girvan_newman) |
 | How good is a division into groups? | [`modularity`](#modularity), [`conductance`](#conductance) |
 | Who belongs to the dense core? | [`core_number`](#core_number) |
-| Do the neighbors of a vertex know each other? | [`triangle_count`](#triangle_count), [`local_clustering_coefficient`](#local_clustering_coefficient) |
+| Do the neighbors of a vertex know each other? | [`triangle_count`](#triangle_count), [`local_clustering_coefficient`](#local_clustering_coefficient), [`average_clustering`](#average_clustering), [`transitivity`](#transitivity) |
 
 The functions that give properties are called in [`GRAPH_TABLE`](../../select/graph-table.md), those that return one row for the graph in `FROM`. All of them also take the arguments `vertex_labels` and `edge_labels`, the former also `result`, described in [Arguments](./index.md#arguments). The examples on this page use a graph of people who write messages to each other:
 
@@ -34,6 +34,16 @@ Vertices that some path connects, whatever the direction of its edges, get the s
 
 <SqlLogicTest id="reference/sql/functions/graph/communities/connected_components" />
 
+### `strongly_connected_components` {#strongly_connected_components}
+
+Two vertices get the same number when a path along the edges leads from each of them to the other. A vertex that lies on no cycle is a component of its own.
+
+| Property | Type | Meaning |
+| :--- | :--- | :--- |
+| `component` | `BIGINT` | The number of the component |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/strongly_connected_components" />
+
 ## Communities {#communities}
 
 These functions look for groups with many edges inside and few to the outside. None of them needs the number of groups in advance, and each gives a good division, not necessarily the best one. The same graph always gets the same division.
@@ -42,7 +52,7 @@ These functions look for groups with many edges inside and few to the outside. N
 
 Finds the groups with the Louvain method, which raises the [modularity](#modularity). Every vertex starts alone and moves to the community of a neighbor as long as that raises the modularity. Then every community becomes one vertex of a smaller graph, and the same starts again until nothing moves.
 
-Communities can fall apart into parts that no edge connects.
+Communities can fall apart into parts that no edge connects; [`leiden`](#leiden) prevents that.
 
 | Argument | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -57,6 +67,39 @@ Communities can fall apart into parts that no edge connects.
 | `levels` | `BIGINT[]` | The communities after each step, from the smallest to the final ones; empty when no vertices were put together |
 
 <SqlLogicTest id="reference/sql/functions/graph/communities/louvain" />
+
+### `leiden` {#leiden}
+
+Finds the groups with the Leiden method, which improves on [`louvain`](#louvain): before the communities become the vertices of a smaller graph, each is split and put together again along its own edges. So every community is connected, and the division is often better.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `resolution` | `DOUBLE` | `1.0` | A higher value gives more and smaller communities |
+| `iterations` | `BIGINT` | `2` | How often to start again with the communities found so far; 0 leaves every vertex alone |
+| `tolerance` | `DOUBLE` | `1e-4` | Stop moving vertices when a round raises the modularity by no more than this |
+| `directed` | `BOOLEAN` | `true` | Whether an edge leads only from its source to its destination; with `false` it leads both ways |
+| `weight` | expression | `1` | The weight of an edge, not negative |
+
+| Property | Type | Meaning |
+| :--- | :--- | :--- |
+| `community` | `BIGINT` | The number of the community |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/leiden" />
+
+### `infomap` {#infomap}
+
+Finds the groups in which a random walk along the edges stays for long. It looks for the division with which such a walk can be described in the fewest bits, where [`louvain`](#louvain) and [`leiden`](#leiden) compare the edges with chance. An edge is walked both ways, whatever its direction.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `tolerance` | `DOUBLE` | `1e-4` | Stop moving vertices when a round saves no more than this many bits per step |
+| `weight` | expression | `1` | The weight of an edge, not negative |
+
+| Property | Type | Meaning |
+| :--- | :--- | :--- |
+| `community` | `BIGINT` | The number of the community |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/infomap" />
 
 ### `label_propagation` {#label_propagation}
 
@@ -73,6 +116,22 @@ An edge counts for both of its vertices, so two vertices with an edge in each di
 | `community` | `BIGINT` | The number of the community |
 
 <SqlLogicTest id="reference/sql/functions/graph/communities/label_propagation" />
+
+### `girvan_newman` {#girvan_newman}
+
+Finds the groups with the method of Girvan and Newman: the edge that lies on the most shortest paths is removed again and again, so the graph falls apart into more and more communities. The result is the division with the highest [modularity](#modularity) on the way. The direction of the edges doesn't matter.
+
+Every removal follows the shortest paths between all vertices again, so this function suits small graphs only.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `communities` | `BIGINT` |  | Stop at the first division with at least this many communities |
+
+| Property | Type | Meaning |
+| :--- | :--- | :--- |
+| `community` | `BIGINT` | The number of the community |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/girvan_newman" />
 
 ### `core_number` {#core_number}
 
@@ -149,3 +208,27 @@ With `directed := true`, each way to choose one edge for every side of a triangl
 | `coefficient` | `DOUBLE` | The coefficient |
 
 <SqlLogicTest id="reference/sql/functions/graph/communities/local_clustering_coefficient" />
+
+### `average_clustering` {#average_clustering}
+
+The mean of [`local_clustering_coefficient`](#local_clustering_coefficient) over all vertices, `NULL` for a graph without vertices.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `directed` | `BOOLEAN` | `true` | Whether the direction of the edges counts |
+
+| Column | Type | Meaning |
+| :--- | :--- | :--- |
+| `average_clustering` | `DOUBLE` | The mean |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/average_clustering" />
+
+### `transitivity` {#transitivity}
+
+The share of the pairs of neighbors of a common vertex that are neighbors of each other, over the whole graph: three times the number of triangles, divided by the number of paths of two edges. The direction of the edges doesn't matter. Unlike in [`average_clustering`](#average_clustering), vertices with many neighbors count more. 0 for a graph without a path of two edges.
+
+| Column | Type | Meaning |
+| :--- | :--- | :--- |
+| `transitivity` | `DOUBLE` | The share |
+
+<SqlLogicTest id="reference/sql/functions/graph/communities/transitivity" />

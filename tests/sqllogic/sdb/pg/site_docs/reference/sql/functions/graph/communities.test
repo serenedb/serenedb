@@ -46,6 +46,24 @@ ORDER BY members;
 component	members
 1	Ann, Bob, Cid, Dee, Eve, Fay, Gus
 
+# DOCS_TEST: strongly_connected_components
+
+# DOCS_TEST_BODY
+
+query
+SELECT component, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (strongly_connected_components(social)
+    MATCH (p)
+    COLUMNS (p.component, p.name)
+)
+GROUP BY component
+ORDER BY members;
+----
+component	members
+1	Ann, Bob, Cid
+4	Dee, Eve, Fay
+7	Gus
+
 # DOCS_TEST: louvain
 
 # DOCS_TEST_BODY
@@ -53,6 +71,40 @@ component	members
 query
 SELECT community, string_agg(name, ', ' ORDER BY name) AS members
 FROM GRAPH_TABLE (louvain(social, weight := messages)
+    MATCH (p)
+    COLUMNS (p.community, p.name)
+)
+GROUP BY community
+ORDER BY members;
+----
+community	members
+1	Ann, Bob, Cid
+4	Dee, Eve, Fay, Gus
+
+# DOCS_TEST: leiden
+
+# DOCS_TEST_BODY
+
+query
+SELECT community, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (leiden(social, weight := messages, directed := false)
+    MATCH (p)
+    COLUMNS (p.community, p.name)
+)
+GROUP BY community
+ORDER BY members;
+----
+community	members
+1	Ann, Bob, Cid
+4	Dee, Eve, Fay, Gus
+
+# DOCS_TEST: infomap
+
+# DOCS_TEST_BODY
+
+query
+SELECT community, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (infomap(social, weight := messages)
     MATCH (p)
     COLUMNS (p.community, p.name)
 )
@@ -79,6 +131,24 @@ ORDER BY members;
 community	members
 1	Ann, Bob, Cid
 3	Dee, Eve, Fay, Gus
+
+# DOCS_TEST: girvan_newman
+
+# DOCS_TEST_BODY
+
+query
+SELECT community, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (girvan_newman(social, communities := 3)
+    MATCH (p)
+    COLUMNS (p.community, p.name)
+)
+GROUP BY community
+ORDER BY members;
+----
+community	members
+1	Ann, Bob, Cid
+4	Dee, Eve, Fay
+7	Gus
 
 # DOCS_TEST: core_number
 
@@ -173,3 +243,25 @@ Dee	0.167
 Eve	1
 Fay	1
 Gus	0
+
+# DOCS_TEST: average_clustering
+
+# DOCS_TEST_BODY
+
+query
+SELECT round(average_clustering, 3) AS average_clustering
+FROM average_clustering(social, directed := false);
+----
+average_clustering
+0.643
+
+# DOCS_TEST: transitivity
+
+# DOCS_TEST_BODY
+
+query
+SELECT round(transitivity, 3) AS transitivity
+FROM transitivity(social);
+----
+transitivity
+0.462

@@ -9,6 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <span>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -20,6 +24,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -30,24 +35,16 @@ using Filter = FilterPushdown::Filter;
 namespace {
 
 bool CanPushdownFilter(
-  std::vector<column_binding_set_t> window_exprs_partition_bindings,
-  std::span<const ColumnBinding> bindings) {
-  auto filter_on_all_partitions = true;
-  for (auto& partition_binding_set : window_exprs_partition_bindings) {
-    auto filter_on_binding_set = true;
-    for (auto& binding : bindings) {
-      if (partition_binding_set.find(binding) == partition_binding_set.end()) {
-        filter_on_binding_set = false;
-        break;
-      }
-    }
-    filter_on_all_partitions =
-      filter_on_all_partitions && filter_on_binding_set;
-    if (!filter_on_all_partitions) {
-      break;
-    }
-  }
-  return filter_on_all_partitions;
+  std::span<const column_binding_set_t> window_exprs_partition_bindings,
+  const Expression& filter) {
+  return !ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    filter, [&](const BoundColumnRefExpression& colref) {
+      return absl::c_any_of(
+        window_exprs_partition_bindings,
+        [&](const column_binding_set_t& partition_bindings) {
+          return !partition_bindings.contains(colref.Binding());
+        });
+    });
 }
 
 std::unique_ptr<Expression> MakeUnary(ExpressionType type,
@@ -217,7 +214,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
           break;
       }
     }
-    window_exprs_partition_bindings.push_back(partition_bindings);
+    window_exprs_partition_bindings.push_back(std::move(partition_bindings));
   }
 
   if (window_exprs_partition_bindings.empty()) {
@@ -228,9 +225,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   for (idx_t i = 0; i < filters.size(); i++) {
     // If a filter is on a partition in every window expression it can be pushed
     // down.
-    std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(*filters.at(i)->filter, bindings);
-    if (CanPushdownFilter(window_exprs_partition_bindings, bindings) &&
+    if (CanPushdownFilter(window_exprs_partition_bindings,
+                          *filters.at(i)->filter) &&
         !filters.at(i)->filter->IsVolatile()) {
       pushdown.filters.push_back(std::move(filters.at(i)));
       continue;

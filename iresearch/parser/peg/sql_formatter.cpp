@@ -84,6 +84,13 @@ static bool IsOpaque(const MatcherToken& token) {
          });
 }
 
+static bool IsStarExcept(const std::vector<MatcherToken>& tokens, idx_t i) {
+  return i > 0 && i + 2 < tokens.size() && tokens[i - 1].text == "*" &&
+         absl::EqualsIgnoreCase(tokens[i].text, "EXCEPT") &&
+         tokens[i + 1].text == "(" &&
+         tokens[i + 2].type == TokenType::IDENTIFIER;
+}
+
 static bool HoldsLineComment(std::string_view line) {
   return line.contains(OpaqueTexts::LINE_COMMENT);
 }
@@ -510,9 +517,11 @@ std::string SQLFormatter::FormatMultiline(
     result += '\n';
     at_line_start = true;
   };
+  idx_t i = 0;
+  auto follows_dot = [&] { return i > 0 && tokens[i - 1].text == "."; };
   auto write_space = [&] {
     if (!at_line_start && !result.empty() && result.back() != ' ' &&
-        result.back() != '(' && result.back() != '.' && result.back() != '[' &&
+        result.back() != '(' && !follows_dot() && result.back() != '[' &&
         result.back() != ':') {
       result += ' ';
     }
@@ -555,7 +564,7 @@ std::string SQLFormatter::FormatMultiline(
              .find('\n') != std::string_view::npos;
   };
 
-  for (idx_t i = 0; i < tokens.size();) {
+  while (i < tokens.size()) {
     const auto& tok = tokens[i];
 
     if (tok.type == TokenType::TERMINATOR) {
@@ -708,8 +717,7 @@ std::string SQLFormatter::FormatMultiline(
       after_clause = false;
       prev_was_keyword = false;
       if (!at_line_start && !result.empty() && result.back() != ' ' &&
-          result.back() != '(' && result.back() != '[' &&
-          result.back() != '.') {
+          result.back() != '(' && result.back() != '[' && !follows_dot()) {
         result += ' ';
       }
       result += '[';
@@ -769,7 +777,7 @@ std::string SQLFormatter::FormatMultiline(
     if (tok.type == TokenType::OPERATOR && tok.text == ":") {
       after_clause = false;
       prev_was_keyword = false;
-      if (!result.empty() && result.back() == ' ') {
+      if (!result.empty() && result.back() == ' ' && !result.ends_with(": ")) {
         result.pop_back();
       }
       result += ": ";
@@ -819,7 +827,8 @@ std::string SQLFormatter::FormatMultiline(
 
       if (extra != static_cast<idx_t>(-1)) {
         // COPY tablename FROM -- FROM should not start a new clause line.
-        if (compound_text == "FROM" && last_clause == "COPY") {
+        if ((compound_text == "FROM" && last_clause == "COPY") ||
+            IsStarExcept(tokens, i)) {
           // Fall through to the regular keyword path below.
         } else {
           auto sp = compound_text.rfind(' ');
@@ -887,7 +896,7 @@ std::string SQLFormatter::FormatMultiline(
         write_newline();
         write_indent(content_indent());
         after_clause = false;
-      } else if (!result.empty() && result.back() != '.') {
+      } else if (!result.empty() && !follows_dot()) {
         write_space();
       }
       result += ApplyCase(upper, tok.text);
@@ -902,7 +911,7 @@ std::string SQLFormatter::FormatMultiline(
       write_newline();
       write_indent(content_indent());
       after_clause = false;
-    } else if (!result.empty() && result.back() != '.') {
+    } else if (!result.empty() && !follows_dot()) {
       write_space();
     }
     if (IsOpaque(tok)) {

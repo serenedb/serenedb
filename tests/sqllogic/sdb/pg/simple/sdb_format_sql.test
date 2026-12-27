@@ -69,14 +69,20 @@ f
 SELECT 1 AS "a\nb", '--' AS c, 'é — ü' AS d\nWHERE x = 'AND OR'
 
 
+query
+SELECT sdb_format_sql('SELECT 1. AS x, a[::-2], a[1:], t.* EXCEPT (i, j), * EXCLUDE (k) FROM t EXCEPT (SELECT 2, 3)') AS f;
+----
+
+
 # The formatted text of a statement is read as the same statement.
 query
 WITH q(s) AS (VALUES
   (E'SELECT ''a\n   b'' AS x FROM t'), (E'SELECT ''a''\n''b'' AS s FROM t'),
   ($q$SELECT CASE WHEN a = E'it\'s WHEN it is END of (it), or not' THEN 'one' WHEN b = 'two' THEN E'x\'y ELSE z' ELSE 'three' END AS a_long_column_name, other_column FROM t$q$),
   (E'SELECT {''a'': 1, -- the first\n ''b'': 2} AS s FROM t'),
-  (E'SELECT a -- it''s the first, (one\n, b /* don''t\n   move */ FROM t -- the end'))
+  (E'SELECT a -- it''s the first, (one\n, b /* don''t\n   move */ FROM t -- the end'),
+  ('SELECT 1. AS x, a[::-2], a[1:], t.a FROM t EXCEPT (SELECT 2, 3, 4, 5)'))
 SELECT count(*) AS n, bool_and(regexp_replace(json_serialize_sql(s)::TEXT, '"query_location(_length)?":\d+', '', 'g') = regexp_replace(json_serialize_sql(sdb_format_sql(s))::TEXT, '"query_location(_length)?":\d+', '', 'g')) AS same FROM q;
 ----
 n	same
-5	t
+6	t

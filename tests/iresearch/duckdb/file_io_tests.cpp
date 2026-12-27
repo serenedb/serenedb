@@ -191,7 +191,7 @@ TEST_F(FileIOTest, AnUnalignedPrefetchReadsItsLastPage) {
   LocalFileSystem fs;
   const auto path = (test_dir() / "mapped_file_unaligned.bin").string();
   constexpr idx_t kRequest = 128 * 1024;
-  constexpr idx_t kStart = PageResidency::PAGE_SIZE / 2;
+  constexpr idx_t kStart = PageResidency::kPageSize / 2;
   {
     std::vector<data_t> data(4 * kRequest, 7);
     WriteNewFile(fs, path, data);

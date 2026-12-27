@@ -29,8 +29,7 @@
 #ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/resource.h>
-
-#include "iresearch/utils/posix.hpp"
+#include <unistd.h>
 #endif
 
 namespace duckdb {
@@ -39,11 +38,16 @@ namespace duckdb {
 
 namespace {
 
+idx_t SystemPage() noexcept {
+  static const idx_t page_size = static_cast<idx_t>(::sysconf(_SC_PAGESIZE));
+  return page_size;
+}
+
 //! The start of the first page of [addr, addr + size) and the bytes from there
 //! to its end
 std::pair<uintptr_t, idx_t> PageRange(const void* addr, idx_t size) noexcept {
   const auto begin = reinterpret_cast<uintptr_t>(addr);
-  const auto aligned = begin & ~(irs::PageSize() - 1);
+  const auto aligned = begin & ~(SystemPage() - 1);
   return {aligned, size + (begin - aligned)};
 }
 
@@ -57,7 +61,7 @@ bool PageResidency::IsResident(const void* addr, idx_t size) noexcept {
     return true;
   }
   constexpr idx_t MAX_PAGES = 1024;
-  const auto page = irs::PageSize();
+  const auto page = SystemPage();
   const auto range = PageRange(addr, size);
 #ifdef __APPLE__
   char resident[MAX_PAGES];
@@ -85,7 +89,7 @@ idx_t PageResidency::Query(const void* addr, idx_t size,
   if (size == 0) {
     return 0;
   }
-  const auto page = irs::PageSize();
+  const auto page = SystemPage();
   const auto range = PageRange(addr, size);
 #ifdef __APPLE__
   auto resident = reinterpret_cast<char*>(pages.data());

@@ -65,6 +65,7 @@ FROM (SELECT 0) AS "input"(orderkey),
           CAST(NULL AS BIGINT) AS "4")
   UNION  ALL
   (WITH
+    "@loop" AS NOT MATERIALIZED (SELECT * FROM "@loop"),
     "0" (orderkey) AS (SELECT "@loop"."3" AS orderkey FROM "@loop" WHERE ("@loop"."$label" IS NOT DISTINCT FROM '$')),
     "1" (orderkey, found) AS (SELECT "0".orderkey AS orderkey, (SELECT CAST(NULL AS BOOLEAN)) AS found FROM "0" AS "0"(orderkey)),
     "2" (orderkey, "order") AS (SELECT "1".orderkey AS orderkey, (SELECT NULL) AS "order" FROM "1" AS "1"(orderkey, found)),

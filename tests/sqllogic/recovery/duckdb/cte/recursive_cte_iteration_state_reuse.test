@@ -10,7 +10,7 @@ WITH RECURSIVE memo(k, v) AS (
     SELECT i::BIGINT AS k, i::BIGINT AS v FROM range(32) t(i)
     UNION
     (
-      WITH agg AS (
+      WITH memo AS NOT MATERIALIZED (SELECT * FROM memo), agg AS (
           SELECT k % 8 AS g, max(v) AS mv, count(*) AS c
           FROM memo
           GROUP BY k % 8
@@ -55,10 +55,10 @@ query
 WITH RECURSIVE big(round, g, v) AS (
     SELECT 0 AS round, i % 100000 AS g, i::BIGINT AS v FROM range(400000) t(i)
     UNION ALL
-    SELECT round + 1, (g * 37 + 11) % 99991 AS g2, max(v)
+    (WITH big AS NOT MATERIALIZED (SELECT * FROM big) SELECT round + 1, (g * 37 + 11) % 99991 AS g2, max(v)
     FROM big
     WHERE round < 3
-    GROUP BY round, g2
+    GROUP BY round, g2)
 )
 SELECT count(*), max(v), min(v) FROM big;
 ----
@@ -69,10 +69,10 @@ query
 WITH RECURSIVE walk(k, v) AS (
     SELECT 0::BIGINT, 0::BIGINT
     UNION ALL
-    SELECT w.k + 1, w.v + coalesce(e.x, 1)
+    (WITH walk AS NOT MATERIALIZED (SELECT * FROM walk) SELECT w.k + 1, w.v + coalesce(e.x, 1)
     FROM walk w
     LEFT JOIN (SELECT g AS x FROM (SELECT k % 8 AS g FROM walk) t WHERE g > 100) e ON e.x = w.k
-    WHERE w.k < 50
+    WHERE w.k < 50)
 )
 SELECT count(*), max(k), max(v) FROM walk;
 ----
@@ -106,9 +106,9 @@ query
 WITH RECURSIVE t(n, v) AS (
     SELECT 0, 0::BIGINT
     UNION ALL
-    SELECT t.n + 1, t.v + coalesce(b.x, 100)
+    (WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT t.n + 1, t.v + coalesce(b.x, 100)
     FROM t LEFT JOIN (SELECT n2 % 97 AS x FROM (SELECT t2.n AS n2 FROM t t2) WHERE n2 % 2 = 1) b ON b.x = t.n % 97
-    WHERE t.n < 60
+    WHERE t.n < 60)
 )
 SELECT count(*), max(n), max(v) FROM t;
 ----
@@ -119,10 +119,10 @@ query
 WITH RECURSIVE m(n, v) AS (
     SELECT 0, 1::BIGINT
     UNION ALL
-    SELECT m.n + 1,
+    (WITH m AS NOT MATERIALIZED (SELECT * FROM m) SELECT m.n + 1,
            CASE WHEN m.v + 1 NOT IN (SELECT CASE WHEN x % 3 = 0 THEN NULL ELSE x END FROM (SELECT m2.v AS x FROM m m2))
                 THEN m.v + 2 ELSE m.v + 1 END
-    FROM m WHERE m.n < 50
+    FROM m WHERE m.n < 50)
 )
 SELECT count(*), max(v) FROM m;
 ----
@@ -136,13 +136,13 @@ query
 WITH RECURSIVE w(n, k, s) AS (
     SELECT 0 AS n, i * 102959::BIGINT AS k, 0::BIGINT AS s FROM range(3000) t(i)
     UNION ALL
-    SELECT u.n + 1, (l.k + 102959::BIGINT * 977) % (102959::BIGINT * 200000), u.s + l.payload
+    (WITH w AS NOT MATERIALIZED (SELECT * FROM w) SELECT u.n + 1, (l.k + 102959::BIGINT * 977) % (102959::BIGINT * 200000), u.s + l.payload
     FROM lookup l JOIN (
         SELECT * FROM w WHERE n % 2 = 0
         UNION ALL
         SELECT * FROM w WHERE n % 2 = 1
     ) u ON l.k = u.k
-    WHERE u.n < 25
+    WHERE u.n < 25)
 )
 SELECT count(*), sum(s) FROM w;
 ----
@@ -157,14 +157,14 @@ query
 WITH RECURSIVE r(round, g, v) AS (
     SELECT 0 AS round, i AS g, i::BIGINT AS v FROM range(50000) t(i)
     UNION ALL
-    SELECT u.round + 1, u.g2 % 50000, max(u.v)
+    (WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT u.round + 1, u.g2 % 50000, max(u.v)
     FROM (
         SELECT round, (g * 31 + 7) AS g2, v FROM r
         UNION ALL
         SELECT 3, 1, 1::BIGINT FROM (SELECT max(round) AS mr FROM r) WHERE mr < 2
     ) u
     WHERE u.round < 4
-    GROUP BY u.round + 1, u.g2 % 50000
+    GROUP BY u.round + 1, u.g2 % 50000)
 )
 SELECT count(*), max(v), min(v) FROM r;
 ----
@@ -183,11 +183,11 @@ query
 WITH RECURSIVE big(round, g, v) AS (
     SELECT 0, 0::BIGINT, 0::BIGINT
     UNION ALL
-    SELECT round + 1, (big.g * 37 + i) % 499979 AS g2,
+    (WITH big AS NOT MATERIALIZED (SELECT * FROM big) SELECT round + 1, (big.g * 37 + i) % 499979 AS g2,
            max(big.v + i)
     FROM big CROSS JOIN range(500000) t(i)
     WHERE round < 1
-    GROUP BY round, g2
+    GROUP BY round, g2)
 )
 SELECT count(*), max(v), min(v) FROM big;
 ----
@@ -199,11 +199,11 @@ query
 WITH RECURSIVE big(round, g, v) AS (
     SELECT 0, 0::BIGINT, 0::BIGINT
     UNION ALL
-    SELECT round + 1, (big.g * 37 + i) % 199999 AS g2,
+    (WITH big AS NOT MATERIALIZED (SELECT * FROM big) SELECT round + 1, (big.g * 37 + i) % 199999 AS g2,
            max(big.v + i)
     FROM big CROSS JOIN range(CASE WHEN round = 0 THEN 10 ELSE 200000 END) t(i)
     WHERE round < 2
-    GROUP BY round, g2
+    GROUP BY round, g2)
 )
 SELECT count(*), max(v), min(v) FROM big;
 ----

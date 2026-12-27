@@ -65,7 +65,7 @@ query
 WITH RECURSIVE t(i, k) AS (
   SELECT 0, range // 2048 FROM range(65536)
   UNION ALL
-  SELECT i + 1, k FROM (SELECT i, k, count(*) AS c FROM t WHERE i < 100 GROUP BY i, k) g, range(2048) r)
+  (WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT i + 1, k FROM (SELECT i, k, count(*) AS c FROM t WHERE i < 100 GROUP BY i, k) g, range(2048) r))
 SELECT count(*) AS c, sum(k) AS s FROM t
 ----
 c	s

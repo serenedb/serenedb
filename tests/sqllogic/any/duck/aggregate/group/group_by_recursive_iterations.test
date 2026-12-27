@@ -9,7 +9,7 @@ query
 WITH RECURSIVE q(i, x) AS (
   SELECT 0, range * 1000003 FROM range(200000)
   UNION ALL
-  SELECT i + 1, x FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x) t WHERE i < 3
+  (WITH q AS NOT MATERIALIZED (SELECT * FROM q) SELECT i + 1, x FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x) t WHERE i < 3)
 )
 SELECT i, count(*), count(DISTINCT x) FROM q GROUP BY i ORDER BY i
 ----

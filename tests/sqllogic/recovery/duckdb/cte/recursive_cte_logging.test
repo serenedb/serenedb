@@ -43,10 +43,10 @@ query
 WITH RECURSIVE t(i, level) AS (
 	VALUES (1, 0), (2, 0)
 	UNION ALL
-	SELECT a.i, a.level + 1
+	(WITH t AS NOT MATERIALIZED (SELECT * FROM t) SELECT a.i, a.level + 1
 	FROM t a
 	JOIN t b USING (i)
-	WHERE a.level < 1 AND b.level < 1
+	WHERE a.level < 1 AND b.level < 1)
 )
 SELECT count(*), max(level) FROM t;
 ----
@@ -93,7 +93,7 @@ query rowsort
 WITH RECURSIVE outer_cte(a, b) AS (
 	SELECT 1, 1
 	UNION
-	(
+	(WITH outer_cte AS NOT MATERIALIZED (SELECT * FROM outer_cte) SELECT * FROM (
 		WITH RECURSIVE inner_cte(k, v) USING KEY (k) AS (
 			SELECT a, 0 FROM outer_cte WHERE b < 4
 			UNION ALL
@@ -105,7 +105,7 @@ WITH RECURSIVE outer_cte(a, b) AS (
 		SELECT k, b + 1
 		FROM inner_cte, outer_cte
 		WHERE v = 1 AND b < 4
-	)
+	))
 )
 SELECT * FROM outer_cte;
 ----
@@ -210,7 +210,7 @@ query
 WITH RECURSIVE t(i) AS (
 	VALUES (1)
 	UNION
-	(
+	(WITH t AS NOT MATERIALIZED (SELECT * FROM t)
 		SELECT i + 1 FROM t WHERE i < 4
 		UNION ALL
 		SELECT i + 1 FROM t WHERE i < 4

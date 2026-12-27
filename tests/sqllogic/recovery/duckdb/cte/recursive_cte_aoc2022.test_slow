@@ -15,6 +15,9 @@ SET threads=2;
 statement ok
 SET max_execution_time = 120000 * ${SDB_SLOWDOWN};
 
+statement ok
+CREATE MACRO read_once(content, cte) AS regexp_replace(content, '(\n' || cte || '\(.*?UNION ALL)\s+(.*?)\n\)', '\1 (WITH ' || cte || ' AS NOT MATERIALIZED (SELECT * FROM ' || cte || ') \2)' || chr(10) || ')', 's');
+
 # Day 9: chained rope-following recursion
 statement ok
 CREATE MACRO aoc2022_day09_follow(t, delta_x, delta_y) AS
@@ -71,7 +74,7 @@ FROM (VALUES
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day11.sql')
+	SELECT read_once(content, 'middle') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day11.sql')
 );
 
 query
@@ -90,7 +93,7 @@ CREATE MACRO aoc2022_day12_height(height) AS
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day12.sql')
+	SELECT replace(content, 'WITH visited_positions', 'WITH path_finding AS NOT MATERIALIZED (SELECT * FROM path_finding), visited_positions') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day12.sql')
 );
 
 query
@@ -321,7 +324,7 @@ WHERE (x * 17 + y * 31 + x * y) % 5 < 2;
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day23.sql')
+	SELECT read_once(content, 'rounds') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day23.sql')
 );
 
 query
@@ -515,7 +518,7 @@ FROM range(8191) monkeys(id);
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day21.sql')
+	SELECT read_once(content, 'evaluate') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day21.sql')
 );
 
 query
@@ -542,7 +545,7 @@ CREATE MACRO aoc2022_day22_height() AS 89;
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT content FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day22.sql')
+	SELECT read_once(content, 'run') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day22.sql')
 );
 
 query

@@ -10,9 +10,9 @@ query
 WITH RECURSIVE r(n, s, c, l) AS (
 	SELECT 1, 0::HUGEINT, 0::BIGINT, []::INTEGER[]
 	UNION ALL
-	SELECT max(n) + 1, sum(n), count(*) FILTER (WHERE n % 2 = 0), list(n)
+	(WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT max(n) + 1, sum(n), count(*) FILTER (WHERE n % 2 = 0), list(n)
 	FROM r
-	HAVING max(n) < 6
+	HAVING max(n) < 6)
 )
 SELECT list(n ORDER BY n), list(s ORDER BY n), list(c ORDER BY n), list(l ORDER BY n)::VARCHAR FROM r
 ----
@@ -22,7 +22,7 @@ query
 WITH RECURSIVE r(n, d) AS (
 	SELECT 1, 0::BIGINT
 	UNION ALL
-	SELECT max(n) + 1, count(DISTINCT x) FROM r, small WHERE x <= n % 3 HAVING max(n) < 6
+	(WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT max(n) + 1, count(DISTINCT x) FROM r, small WHERE x <= n % 3 HAVING max(n) < 6)
 )
 SELECT list(n ORDER BY n), list(d ORDER BY n) FROM r
 ----

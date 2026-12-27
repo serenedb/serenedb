@@ -322,6 +322,13 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   join.right_binder = CreateBinder(context, this);
   auto& left_binder = *join.left_binder;
   auto& right_binder = *join.right_binder;
+  const auto side_scope = [&](JoinType nullable_for) {
+    return ref.type == nullable_for || ref.type == JoinType::OUTER
+             ? RecursiveReferenceScope::OUTER_JOIN
+             : RecursiveReferenceScope::JOIN;
+  };
+  left_binder.recursive_reference_scope = side_scope(JoinType::RIGHT);
+  right_binder.recursive_reference_scope = side_scope(JoinType::LEFT);
   right_binder.allow_procedure_call = allow_procedure_call;
 
   join.type = ref.type;

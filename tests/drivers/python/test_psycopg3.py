@@ -1583,7 +1583,7 @@ def test_a_prepared_explain_is_planned_with_the_settings_of_now():
             c.execute(f"DROP TABLE {table}")
 
 
-def test_unenforced_setting_warns_when_its_value_changes():
+def test_unenforced_setting_warns_unless_it_gets_its_default():
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     notices: list[str] = []
     c.add_notice_handler(lambda d: notices.append(d.message_primary))
@@ -1594,11 +1594,44 @@ def test_unenforced_setting_warns_when_its_value_changes():
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
             cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 5")
+            cur.execute("SET lock_timeout = 0")
+            cur.execute("SET lock_timeout = '6s'")
+            cur.execute("RESET lock_timeout")
+            cur.execute("SET lock_timeout = '7s'")
             cur.execute("RESET ALL")
+            cur.execute("SET lock_timeout = '8s'")
+            cur.execute("DISCARD ALL")
+            cur.execute("SHOW lock_timeout")
+            assert cur.fetchone() == ("0",)
         assert notices == [
-            f'parameter "{name}" is accepted for compatibility but is not '
-            "enforced by serened"
-            for name in ("lock_timeout", "lock_timeout")
+            'parameter "lock_timeout" is accepted for compatibility but is '
+            "not enforced by serened"
+        ] * 4, notices
+    finally:
+        c.close()
+
+
+def test_set_to_default_answers_set():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    notices: list[str] = []
+    c.add_notice_handler(lambda d: notices.append(d.message_primary))
+    try:
+        for statement, tag in (
+            ("SET search_path TO DEFAULT", "SET"),
+            ("SET TIME ZONE LOCAL", "SET"),
+            ("SET SESSION AUTHORIZATION DEFAULT", "SET"),
+            ("SET NAMES", "SET"),
+            ("RESET search_path", "RESET"),
+            ("RESET ALL", "RESET"),
+        ):
+            assert c.execute(statement).statusmessage == tag, statement
+        assert notices == [], notices
+        c.execute("SET LOCAL search_path TO DEFAULT")
+        c.execute("RESET LOCAL search_path")
+        assert notices == [
+            "SET LOCAL can only be used in transaction blocks",
+            "RESET LOCAL can only be used in transaction blocks",
         ], notices
     finally:
         c.close()

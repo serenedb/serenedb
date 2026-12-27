@@ -1,0 +1,100 @@
+control substitution on
+
+
+# A server that sends no Content-Length ends a body by closing the connection.
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+files = {'/abc.txt': b'abc', '/empty.txt': b'', '/header.csv': b'a,b\n', '/two%20words.txt': b'words'}
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        data = files.get(self.path)
+        self.send_response(404 if data is None else 200)
+        self.end_headers()
+        if self.command == 'GET' and data:
+            self.wfile.write(data)
+    do_HEAD = do_GET
+with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+    url = Path('fixture.url')
+    url.write_text(f'http://127.0.0.1:{server.server_port}')
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ.get('SDB_SLOWDOWN', '1'))
+    while url.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/fixture.url'
+
+
+statement ok
+SET VARIABLE fixture_url = (SELECT content FROM read_text('${__TEST_DIR__}/fixture.url'));
+
+
+query
+SELECT length(content) AS letters FROM read_text(getvariable('fixture_url') || '/abc.txt');
+----
+letters
+3
+
+
+query
+SELECT length(content) AS letters FROM read_text([getvariable('fixture_url') || '/two words.txt', getvariable('fixture_url') || '/two%20words.txt']);
+----
+letters
+5
+5
+
+
+query
+SELECT length(content) AS letters FROM read_text(getvariable('fixture_url') || '/empty.txt');
+----
+letters
+0
+
+
+query
+SELECT octet_length(content) AS bytes FROM read_blob(getvariable('fixture_url') || '/empty.txt');
+----
+bytes
+0
+
+
+query
+SELECT count(*) AS lines FROM read_csv(getvariable('fixture_url') || '/header.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER'}, header = true);
+----
+lines
+0
+
+
+statement ok
+SET force_download = true;
+
+
+query
+SELECT length(content) AS letters FROM read_text(getvariable('fixture_url') || '/empty.txt');
+----
+letters
+0
+
+
+onlyif duckdb
+statement error
+SELECT content FROM read_text(getvariable('fixture_url') || '/missing.txt');
+----
+HTTP Error: HTTP GET error on '<slt:ignore>/missing.txt' (HTTP 404 Not Found)
+
+
+skipif duckdb
+statement error
+SELECT content FROM read_text(getvariable('fixture_url') || '/missing.txt');
+----
+db error: ERROR: HTTP GET error on '<slt:ignore>/missing.txt' (HTTP 404 Not Found)
+
+
+system ok
+rm '$__TEST_DIR__/fixture.url'

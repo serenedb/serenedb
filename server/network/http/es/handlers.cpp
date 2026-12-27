@@ -70,6 +70,7 @@
 #include "network/http/es/dsl.hpp"
 #include "network/http/es/indices.hpp"
 #include "network/http/es/parameters.hpp"
+#include "network/http/es/reindex.hpp"
 #include "network/http/es/settings.hpp"
 #include "network/http/es/source_filter.hpp"
 #include "network/http/es/targets.hpp"
@@ -2548,6 +2549,8 @@ std::unique_ptr<HttpHandler> MakeHandler(Endpoint endpoint) {
     case Endpoint::DeleteByQuery:
     case Endpoint::UpdateByQuery:
       return MakeByQuery(endpoint);
+    case Endpoint::Reindex:
+      return MakeReindex();
     case Endpoint::Msearch:
       return std::make_unique<MsearchHandler>();
     case Endpoint::Search:

@@ -35,6 +35,7 @@
 #include "network/http/es/common.hpp"
 #include "network/http/es/handlers.hpp"
 #include "network/http/es/indices.hpp"
+#include "network/http/es/source_filter.hpp"
 #include "network/http/handler.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
@@ -59,12 +60,14 @@ struct ByQueryOutcome {
     EsError error;
   };
 
+  int64_t created = 0;
   int64_t updated = 0;
   int64_t deleted = 0;
+  int64_t conflicts = 0;
   std::vector<std::string> indices;  // that were written
   std::vector<Failure> failures;
 
-  int64_t Total() const { return updated + deleted; }
+  int64_t Total() const { return created + updated + deleted + conflicts; }
   void Fail(std::string_view index, std::string_view id,
             const duckdb::ErrorData& error);
   // `matched` counts the documents of a request with failures.
@@ -78,12 +81,27 @@ yaclib::Task<bool> RefreshIndices(RequestContext& ctx,
                                   const std::vector<std::string>& indices,
                                   HttpResponseWriter& writer);
 
+// The documents of a request that failed. Null = the error is written.
+yaclib::Task<std::optional<int64_t>> CountMatched(
+  IndexReader& reader, const std::vector<SearchTarget>& targets,
+  std::optional<int64_t> max_docs);
+
+// Up to `limit` documents of the target's query for the functions of EsCopy:
+// _id, source and their order as r.
+std::string DocumentsSql(const SearchTarget& target,
+                         std::optional<int64_t> limit, bool filtered);
+
 // Runs the statements that write documents with sdb_es_document().
 class DocumentCopier {
  public:
   DocumentCopier(RequestContext& ctx, IndexReader& reader,
-                 HttpResponseWriter& writer, ByQueryOutcome& outcome)
-    : _ctx{ctx}, _reader{reader}, _writer{writer}, _outcome{outcome} {}
+                 HttpResponseWriter& writer, ByQueryOutcome& outcome,
+                 const SourceFilter* filter = nullptr)
+    : _ctx{ctx},
+      _reader{reader},
+      _writer{writer},
+      _outcome{outcome},
+      _filter{filter} {}
 
   // Runs statement() after it mapped the fields of the documents that the index
   // lacks. The result can be an error; null = it is written, or a document
@@ -96,12 +114,17 @@ class DocumentCopier {
   // Null like Run().
   std::unique_ptr<duckdb::QueryResult> Accept(
     std::unique_ptr<duckdb::QueryResult> result, std::string_view index);
+  // That the last statement read. After Map(), 0 = none has a new field, or for
+  // a missing index, none matches.
+  int64_t Documents() const { return _documents; }
 
  private:
   RequestContext& _ctx;
   IndexReader& _reader;
   HttpResponseWriter& _writer;
   ByQueryOutcome& _outcome;
+  const SourceFilter* _filter;
+  int64_t _documents = 0;
 };
 
 std::unique_ptr<HttpHandler> MakeByQuery(Endpoint endpoint);

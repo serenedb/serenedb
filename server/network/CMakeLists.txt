@@ -25,6 +25,7 @@ target_sources(
         http/es/handlers.cpp
         http/es/indices.cpp
         http/es/parameters.cpp
+        http/es/reindex.cpp
         http/es/settings.cpp
         http/es/source_filter.cpp
         http/mcp/handlers.cpp

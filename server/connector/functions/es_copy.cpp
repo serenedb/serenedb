@@ -105,6 +105,38 @@ std::unique_ptr<duckdb::FunctionData> BindDocument(
   return data;
 }
 
+std::unique_ptr<duckdb::FunctionData> BindFilterSource(
+  duckdb::BindScalarFunctionInput& input) {
+  return BindCopy(input);
+}
+
+struct FilterState final : duckdb::FunctionLocalState {
+  explicit FilterState(const network::http::es::SourceFilter& filter)
+    : writer{filter} {}
+
+  network::http::es::SourceWriter writer;
+  utils::JsonBuilder text;
+};
+
+std::unique_ptr<duckdb::FunctionLocalState> InitFilterSource(
+  duckdb::ExpressionState&, const duckdb::BoundFunctionExpression& expr,
+  duckdb::FunctionData*) {
+  return std::make_unique<FilterState>(BindDataOf(expr).copy->Filter());
+}
+
+void FilterSourceFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& local = irs::utils::downCast<FilterState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
+    args.data[0], result, args.size(), [&](duckdb::string_t source) {
+      local.text.Clear();
+      local.writer.Append(source.AsView(), local.text);
+      return duckdb::StringVector::AddString(result, local.text.View());
+    });
+}
+
 struct DocumentState final : duckdb::FunctionLocalState {
   DocumentState(duckdb::ClientContext& context, const EsCopy& copy) {
     std::vector<duckdb::LogicalType> types;
@@ -240,6 +272,9 @@ void NewFieldsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto at = sources.sel->get_index(row);
     names.clear();
+    if (!target) {
+      names.emplace_back();
+    }
     if (sources.validity.RowIsValid(at)) {
       AppendNewFields(target, sources.GetData<duckdb::string_t>()[at].AsView(),
                       json, names);
@@ -344,6 +379,13 @@ void RegisterEsCopy(duckdb::BuiltinFunctions& loader) {
       -> std::unique_ptr<duckdb::FunctionData> { return BindCopy(input); }};
   fields.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   loader.AddFunction(std::move(fields));
+  duckdb::ScalarFunction filter{duckdb::Identifier{kEsFilterSourceFunction},
+                                {kVarchar},
+                                kVarchar,
+                                FilterSourceFunction,
+                                BindFilterSource};
+  filter.SetInitStateCallback(InitFilterSource);
+  loader.AddFunction(std::move(filter));
 }
 
 }  // namespace sdb::connector

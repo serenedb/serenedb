@@ -108,16 +108,6 @@ std::string UpdateSql(RequestContext& ctx, const SearchTarget& target,
     MatchesSql(target, limit));
 }
 
-// Up to `limit` documents of the target's query for sdb_es_new_fields(), with
-// their order as r.
-std::string DocumentsSql(const SearchTarget& target,
-                         std::optional<int64_t> limit) {
-  return absl::StrCat("SELECT \"_id\", ", WholeSource(),
-                      " AS source, rowid AS r FROM ", SearchRelation(target),
-                      " AS ", SqlIdentifier(connector::kEsRow),
-                      WhereSql(target), LimitSql(limit));
-}
-
 // Each index is written by one statement, so it either takes every document or
 // none, and runs again when it collides with another write.
 class ByQueryHandler final : public HttpHandler {
@@ -187,7 +177,7 @@ class ByQueryHandler final : public HttpHandler {
           targets.size() == 1 ? std::string_view{index} : std::string_view{},
           true);
       } else {
-        const auto documents = DocumentsSql(target, left);
+        const auto documents = DocumentsSql(target, left, /*filtered=*/false);
         result = copier.Accept(
           co_await copier.Run(index, documents,
                               [&] { return UpdateSql(ctx, target, left); }),
@@ -197,13 +187,9 @@ class ByQueryHandler final : public HttpHandler {
         if (outcome.failures.empty()) {
           co_return false;
         }
-        const auto count = co_await reader.Run(CountSql(targets), {});
-        if (!count) {
-          co_return false;
-        }
-        matched = ColumnValues<int64_t>(*count, 0).front();
-        matched = std::min(matched, max_docs.value_or(matched));
-        co_return true;
+        const auto count = co_await CountMatched(reader, targets, max_docs);
+        matched = count.value_or(0);
+        co_return count.has_value();
       }
       (deletes ? outcome.deleted : outcome.updated) +=
         ColumnValues<int64_t>(*result, 0).front();
@@ -297,12 +283,15 @@ void ByQueryOutcome::Write(Endpoint endpoint, const ByQueryOptions& options,
   if (endpoint != Endpoint::DeleteByQuery) {
     append(R"(,"updated":)", updated);
   }
+  if (endpoint == Endpoint::Reindex) {
+    append(R"(,"created":)", created);
+  }
   append(R"(,"deleted":)", deleted);
   append(R"(,"batches":)", total / batch + (total % batch != 0));
+  append(R"(,"version_conflicts":)", conflicts);
   sb.AppendRaw(
-    R"(,"version_conflicts":0,"noops":0,"retries":{"bulk":0,"search":0},)"
-    R"("throttled_millis":0,"requests_per_second":-1.0,)"
-    R"("throttled_until_millis":0,"failures":[)");
+    R"(,"noops":0,"retries":{"bulk":0,"search":0},"throttled_millis":0,)"
+    R"("requests_per_second":-1.0,"throttled_until_millis":0,"failures":[)");
   auto status = HttpStatus::Ok;
   for (const auto& failure : failures) {
     const auto& error = failure.error;
@@ -339,6 +328,29 @@ yaclib::Task<bool> RefreshIndices(RequestContext& ctx,
   co_return result != nullptr;
 }
 
+yaclib::Task<std::optional<int64_t>> CountMatched(
+  IndexReader& reader, const std::vector<SearchTarget>& targets,
+  std::optional<int64_t> max_docs) {
+  const auto result = co_await reader.Run(CountSql(targets), {});
+  if (!result) {
+    co_return std::nullopt;
+  }
+  const auto count = ColumnValues<int64_t>(*result, 0).front();
+  co_return std::min(count, max_docs.value_or(count));
+}
+
+std::string DocumentsSql(const SearchTarget& target,
+                         std::optional<int64_t> limit, bool filtered) {
+  const auto source = WholeSource();
+  return absl::StrCat(
+    "SELECT \"_id\", ",
+    filtered
+      ? absl::StrCat(connector::kEsFilterSourceFunction, "(", source, ")")
+      : source,
+    " AS source, rowid AS r FROM ", SearchRelation(target), " AS ",
+    SqlIdentifier(connector::kEsRow), WhereSql(target), LimitSql(limit));
+}
+
 QueryTask DocumentCopier::Run(std::string_view index,
                               std::string_view documents,
                               absl::FunctionRef<std::string()> statement) {
@@ -350,13 +362,14 @@ QueryTask DocumentCopier::Run(std::string_view index,
     absl::Cleanup detach = [&] { connection.SetSideChannel<EsCopy>(nullptr); };
     auto result = co_await _reader.Retry(
       [&] {
-        copy.emplace(index);
+        copy.emplace(index, _filter);
         connection.SetSideChannel(&*copy);
         sql = statement();
         return _ctx.RunQuery(sql, true);
       },
       index);
     std::move(detach).Invoke();
+    _documents = copy->Documents();
     if (!result->HasError()) {
       co_return result;
     }
@@ -387,7 +400,7 @@ yaclib::Task<bool> DocumentCopier::Map(std::string_view index,
   absl::Cleanup detach = [&] { connection.SetSideChannel<EsCopy>(nullptr); };
   const auto result = Accept(co_await _reader.Retry(
                                [&] {
-                                 copy.emplace(index);
+                                 copy.emplace(index, _filter);
                                  connection.SetSideChannel(&*copy);
                                  return _ctx.RunQuery(sql, false);
                                },
@@ -399,6 +412,10 @@ yaclib::Task<bool> DocumentCopier::Map(std::string_view index,
   }
   const ColumnTexts ids{*result, 0, CellText::kSqlText};
   const ColumnTexts texts{*result, 1, CellText::kSqlText};
+  _documents = static_cast<int64_t>(ids.size());
+  if (ids.size() == 0) {
+    co_return true;
+  }
   std::vector<std::string> sources;
   std::vector<connector::EsWriteItem> items;
   sources.reserve(ids.size());
@@ -446,7 +463,15 @@ yaclib::Task<bool> DocumentCopier::Map(std::string_view index,
 
 std::unique_ptr<duckdb::QueryResult> DocumentCopier::Accept(
   std::unique_ptr<duckdb::QueryResult> result, std::string_view index) {
-  return result ? _reader.Accept(std::move(result), index) : nullptr;
+  if (!result || !result->HasError()) {
+    return result;
+  }
+  // Nothing is written twice.
+  if (_outcome.indices.empty()) {
+    return _reader.Accept(std::move(result), index);
+  }
+  WriteSqlError(_writer, result->GetErrorObject(), index);
+  return nullptr;
 }
 
 std::unique_ptr<HttpHandler> MakeByQuery(Endpoint endpoint) {

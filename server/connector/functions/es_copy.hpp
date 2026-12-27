@@ -36,12 +36,21 @@
 #include "catalog/lookup.hpp"
 #include "connector/functions/es_doc.hpp"
 
+namespace sdb::network::http::es {
+
+struct SourceFilter;
+
+}  // namespace sdb::network::http::es
 namespace sdb::connector {
 
 // (_id, _source) -> the row that a write of the document into the index of the
 // EsCopy stores.
 inline constexpr std::string_view kEsDocumentFunction = "sdb_es_document";
-// (_source) -> the fields that such a write has to map first.
+// (_source) -> the part of it that the EsCopy copies.
+inline constexpr std::string_view kEsFilterSourceFunction =
+  "sdb_es_filter_source";
+// (_source) -> the fields that such a write has to map first, and '' for an
+// index that doesn't exist.
 inline constexpr std::string_view kEsNewFieldsFunction = "sdb_es_new_fields";
 
 struct EsDocumentFailure {
@@ -53,9 +62,12 @@ struct EsDocumentFailure {
 // index. The functions above work for the connection's EsCopy alone.
 class EsCopy {
  public:
-  explicit EsCopy(std::string_view index) : _index{index} {}
+  explicit EsCopy(std::string_view index,
+                  const network::http::es::SourceFilter* filter = nullptr)
+    : _index{index}, _filter{filter} {}
 
   std::string_view Index() const { return _index; }
+  const network::http::es::SourceFilter& Filter() const { return *_filter; }
   // Null for an index that doesn't exist.
   std::shared_ptr<const EsWriteBindData> Target(duckdb::ClientContext& context,
                                                 duckdb::Binder* binder);
@@ -73,6 +85,7 @@ class EsCopy {
 
  private:
   std::string_view _index;
+  const network::http::es::SourceFilter* _filter;
   std::shared_ptr<const EsWriteBindData> _target;
   duckdb::LogicalType _row;
   std::atomic<int64_t> _documents{0};

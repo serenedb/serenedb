@@ -89,6 +89,7 @@ An index is a table in the `es` schema (see [Indices in SQL](#indices-in-sql)), 
 | partial updates and upserts | `SELECT` on `_id` and `_source` to read a document, plus replacement privileges to write it |
 | deleting documents | `DELETE` and `SELECT` on the index's table |
 | `POST /<index>/_update_by_query` | `UPDATE` and `SELECT` on the index's table |
+| `POST /_reindex` | `SELECT` on the source tables, plus the privileges to create or replace documents in the destination. With `"op_type": "create"`, `INSERT` and `SELECT` on it |
 | reading documents, searching | `SELECT` on the index's table |
 | `GET /<index>`, `HEAD /<index>`, `GET /<index>/_mapping`, `GET /<index>/_settings` | any privilege on the index's table |
 | `POST /<index>/_refresh` | `MAINTAIN` on the index's table |
@@ -597,6 +598,25 @@ curl -s -u postgres: -X POST 'http://127.0.0.1:9200/articles/_update_by_query?re
 - `updated` in the answer is the number of documents written. The request writes all of them or none. With an [alias or several indices](#searching-several-indices), that holds for each index, one after another.
 - A document that doesn't fit the mapping makes the request fail with `400`, and `failures` names the document and the reason.
 - `max_docs`, `conflicts` and the other parameters work as in [`_delete_by_query`](#deleting-by-query). `script` and `pipeline` fail with `400`.
+
+### Reindexing
+
+`POST /_reindex` copies documents from one or several indices into another one, for example to give a field another type:
+
+```bash
+curl -s -u postgres: -X POST 'http://127.0.0.1:9200/_reindex?refresh=true' \
+  -H 'Content-Type: application/json' -d '{
+    "source": {"index": "articles", "query": {"term": {"tag": "search"}}, "_source": ["title", "posted"]},
+    "dest": {"index": "articles-2"}
+  }'
+```
+
+- `source` takes the `index`, which can be a name, a pattern, an alias or a list of them, a [`query`](#query-dsl) and a `_source` filter. `max_docs`, in the body or in the URL, limits the number of documents.
+- `dest` is an index or an alias with a write index. The documents keep their IDs. One that is missing is created with [inferred types](#dynamic-mapping) when the first document is copied. To choose the types, create the index first. It can't be one of the sources.
+- `created` and `updated` in the answer count the new and the replaced documents. When several sources have the same ID, the last one stays.
+- With `"op_type": "create"`, a document whose ID exists in the destination is a conflict. The request then fails with `409`, and `failures` lists such documents. With `"conflicts": "proceed"` it skips and counts them in `version_conflicts`.
+- The request copies all matching documents of a source index or none of them, one index after another. A document that doesn't fit the mapping of the destination makes it fail with `400`, and `failures` names the document and the reason.
+- `source.size` only changes the number of `batches` in the answer. `remote`, `script`, `pipeline`, `sort`, `slice`, `slices`, `requests_per_second`, `wait_for_completion`, a `routing` that sets a value and an external `version_type` fail with `400`.
 
 ### Bulk requests
 

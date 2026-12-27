@@ -301,6 +301,18 @@ constexpr auto kUpdateByQuery = std::to_array<Parameter>({
   {"wait_for_completion", Check::Unsupported},
 });
 
+constexpr auto kReindex = std::to_array<Parameter>({
+  {"max_docs"},
+  {"refresh"},
+  {"requests_per_second", Check::Unsupported},
+  {"require_alias", Check::Boolean},
+  {"scroll", Check::Time},
+  {"slices", Check::Unsupported},
+  {"timeout", Check::Time},
+  {"wait_for_active_shards", Check::Shards},
+  {"wait_for_completion", Check::Unsupported},
+});
+
 constexpr auto kScroll = std::to_array<Parameter>({
   {"format", Check::Json},
   {"rest_total_hits_as_int", Check::Flag},
@@ -448,6 +460,8 @@ std::span<const Parameter> Parameters(Endpoint endpoint) {
       return kDeleteByQuery;
     case Endpoint::UpdateByQuery:
       return kUpdateByQuery;
+    case Endpoint::Reindex:
+      return kReindex;
     case Endpoint::Scroll:
       return kScroll;
     case Endpoint::Count:

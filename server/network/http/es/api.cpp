@@ -124,6 +124,7 @@ constexpr auto kRoutes = std::to_array<Route>({
    Handler<Endpoint::DeleteByQuery>},
   {HttpMethod::Post, "/:index/_update_by_query",
    Handler<Endpoint::UpdateByQuery>},
+  {HttpMethod::Post, "/_reindex", Handler<Endpoint::Reindex>},
   {HttpMethod::Get, "/_msearch", Handler<Endpoint::Msearch>},
   {HttpMethod::Post, "/_msearch", Handler<Endpoint::Msearch>},
   {HttpMethod::Get, "/:index/_msearch", Handler<Endpoint::Msearch>},

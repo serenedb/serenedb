@@ -38,16 +38,9 @@ namespace irs {
 class MinHash {
  public:
   explicit MinHash(size_t size)
-    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {
-    _min_hashes.reserve(_left);
-
-    // +1 because we insert a new hash
-    // value before removing an old one.
-    _dedup.reserve(_left + 1);
-  }
+    : _max_size{std::max(size, size_t{1})}, _left{_max_size} {}
 
   // Update MinHash with the new value.
-  // `noexcept` because we reserved enough space in constructor already.
   void Insert(uint64_t hash_value) {
     if ((_left == 0 && hash_value >= _min_hashes.front()) ||
         !_dedup.emplace(hash_value).second) {

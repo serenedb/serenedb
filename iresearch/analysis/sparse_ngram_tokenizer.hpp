@@ -78,7 +78,7 @@ class SparseNGramTokenizer final : public TypedTokenizer<SparseNGramTokenizer>,
     size_t pending_size{0};
   };
 
-  void EnsureScratch();
+  void EnsureScratch(size_t value_size);
   template<bool Symbols, bool Generic>
   bool Next(Cursor& ctx);
   template<bool Symbols, bool Generic>

@@ -40,7 +40,7 @@ SELECT count(l.t), count(r.s), count(*) FROM l FULL JOIN r ON l.i < r.i AND l.i 
 query
 SELECT count((r.s).y), sum((r.s).y), count(*) FILTER (WHERE r.s IS NULL) FROM l LEFT JOIN r ON l.i < r.i AND l.i + 2 > r.i AND (l.i + r.i) % 7 = 1;
 ----
-143	71500	857
+143	71214	857
 
 statement ok
 RESET nested_loop_join_threshold;

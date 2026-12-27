@@ -1615,7 +1615,8 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
           RowOfElement(entries, *state.validity, count, options.object_index);
       }
       if (has_key) {
-        NullMapsWithNullKeys(entries, *states[node.key].validity,
+        const auto& keys = MapVector::GetKeys(*state.target);
+        NullMapsWithNullKeys(entries, FlatVector::Validity(keys),
                              state.list_size, *state.validity, count);
       }
       return success;

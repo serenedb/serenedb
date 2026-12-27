@@ -14,6 +14,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 #include "iresearch/core_functions/aggregate/sum_helpers.hpp"
+#include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -209,7 +210,22 @@ struct NumericAverageOperation
 };
 
 struct KahanAverageOperation
-  : public BaseSumOperation<AverageSetOperation, KahanAdd> {
+  : public BaseSumOperation<AverageSetOperation, KahanAdd>,
+    public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count = 1) {
+    local.count += count;
+    KahanAdd::AddConstant(local, input, count);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
+                                      idx_t count) {
+    local.count += count;
+    KahanAddRun(input, count, local.value, local.err);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

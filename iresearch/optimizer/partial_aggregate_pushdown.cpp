@@ -111,7 +111,8 @@ static void CopyCardinality(LogicalOperator& dst, const LogicalOperator& src) {
 }
 
 static bool IsSupportedAggregate(const BoundAggregateExpression& expr) {
-  if (expr.IsDistinct() || expr.GetFilter() || expr.GetOrderBys()) {
+  if (expr.IsDistinct() || expr.GetFilter() || expr.GetOrderBys() ||
+      expr.IsVolatile()) {
     return false;
   }
   if (expr.Function().GetName() == "decimal_average") {

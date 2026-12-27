@@ -92,6 +92,22 @@ static void StageVolatileExpression(
     ColumnBinding(projection_index, ProjectionIndex(column_index)));
 }
 
+static void StageVolatileOrder(
+  std::unique_ptr<Expression>& expr, TableIndex projection_index,
+  std::vector<std::unique_ptr<Expression>>& projection_expressions,
+  idx_t arguments_begin, idx_t arguments_end) {
+  for (idx_t column_index = arguments_begin; column_index < arguments_end;
+       column_index++) {
+    if (projection_expressions[column_index]->Equals(*expr)) {
+      expr = std::make_unique<BoundColumnRefExpression>(
+        expr->GetReturnType(),
+        ColumnBinding(projection_index, ProjectionIndex(column_index)));
+      return;
+    }
+  }
+  StageVolatileExpression(expr, projection_index, projection_expressions);
+}
+
 void AggregateRewriteHelper::StageVolatileAggregateInputs(
   Optimizer& optimizer, LogicalAggregate& aggr,
   std::unique_ptr<LogicalOperator>& child) {
@@ -124,14 +140,17 @@ void AggregateRewriteHelper::StageVolatileAggregateInputs(
   }
   for (auto& expr : aggr.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+    const auto arguments_begin = projection->expressions.size();
     for (auto& child_expr : aggregate.GetChildrenMutable()) {
       StageVolatileExpression(child_expr, projection_index,
                               projection->expressions);
     }
+    const auto arguments_end = projection->expressions.size();
     if (aggregate.GetOrderBys()) {
       for (auto& order : aggregate.GetOrderBysMutable()->orders) {
-        StageVolatileExpression(order.expression, projection_index,
-                                projection->expressions);
+        StageVolatileOrder(order.expression, projection_index,
+                           projection->expressions, arguments_begin,
+                           arguments_end);
       }
     }
     StageVolatileExpression(aggregate.GetFilterMutable(), projection_index,

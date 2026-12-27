@@ -1,0 +1,688 @@
+statement ok
+CREATE SEQUENCE volatile_aggregation_group;
+
+
+query
+SELECT nextval('volatile_aggregation_group') * interval '1 day' AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY 1 ORDER BY 1;
+----
+k	n
+1 day	1
+2 days	1
+3 days	1
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+3
+
+
+query
+SELECT count(*) AS n FROM (SELECT 1 FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_group') * interval '1 day') x;
+----
+n
+3
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+6
+
+
+query
+SELECT time with time zone '10:00:00+00' + nextval('volatile_aggregation_group') * interval '1 minute' AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY 1 ORDER BY 1;
+----
+k	n
+10:07:00+00	1
+10:08:00+00	1
+10:09:00+00	1
+
+
+query
+SELECT ARRAY[nextval('volatile_aggregation_group') * interval '1 day'] AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY 1 ORDER BY 1;
+----
+k	n
+{"10 days"}	1
+{"11 days"}	1
+{"12 days"}	1
+
+
+query
+SELECT nextval('volatile_aggregation_group') * interval '1 day' AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY ROLLUP (1) ORDER BY 1;
+----
+k	n
+13 days	1
+14 days	1
+15 days	1
+NULL	3
+
+
+query
+SELECT nextval('volatile_aggregation_group') * interval '1 day' AS k FROM generate_series(1, 3) GROUP BY 1 HAVING nextval('volatile_aggregation_group') * interval '1 day' > interval '16 days' ORDER BY 1;
+----
+k
+17 days
+18 days
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_group') * interval '1 day', nextval('volatile_aggregation_group') * interval '1 hour' FROM generate_series(1, 3) GROUP BY 1, 2) x;
+----
+n
+3
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+24
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 2) GROUP BY CASE WHEN nextval('volatile_aggregation_group') % 2 = 0 THEN interval '1 day' ELSE interval '24 hours' END;
+----
+n
+2
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+26
+
+
+query
+SELECT sum(s) AS total FROM (SELECT sum(nextval('volatile_aggregation_group')) AS s FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_group')) z;
+----
+total
+84
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+29
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_group') AS k FROM generate_series(1, 3) GROUP BY 1) x;
+----
+n
+3
+
+
+query
+SELECT o.x, (SELECT count(*) FROM (SELECT 1 FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_group') * interval '1 day' + o.x * interval '1 hour') g) AS n FROM (VALUES (10), (20)) o(x) ORDER BY 1;
+----
+x	n
+10	3
+20	3
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+38
+
+
+query
+SELECT nextval('volatile_aggregation_group') * interval '1 day' AS k, count(*) AS n FROM generate_series(1, 3) GROUP BY 1, nextval('volatile_aggregation_group') * interval '1 day' ORDER BY 1;
+----
+k	n
+39 days	1
+40 days	1
+41 days	1
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_group') AS k FROM generate_series(1, 3) GROUP BY 1, nextval('volatile_aggregation_group')) x;
+----
+n
+3
+
+
+query
+SELECT sum(n) AS total FROM (SELECT count(*) AS n FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_group')) x;
+----
+total
+3
+
+
+query
+SELECT currval('volatile_aggregation_group') AS calls;
+----
+calls
+47
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_order;
+
+
+query
+SELECT array_agg(nextval('volatile_aggregation_order') ORDER BY nextval('volatile_aggregation_order'), i) AS a FROM generate_series(1, 3) t(i);
+----
+a
+{1,2,3}
+
+
+query
+SELECT array_agg(nextval('volatile_aggregation_order') ORDER BY i DESC, nextval('volatile_aggregation_order')) AS a FROM generate_series(1, 3) t(i);
+----
+a
+{6,5,4}
+
+
+query
+SELECT string_agg(nextval('volatile_aggregation_order')::text, ',' ORDER BY nextval('volatile_aggregation_order')::text, i) AS a FROM generate_series(1, 3) t(i);
+----
+a
+7,8,9
+
+
+query
+SELECT i % 2 AS g, cardinality(array_agg(nextval('volatile_aggregation_order') ORDER BY nextval('volatile_aggregation_order') DESC, i)) AS n FROM generate_series(1, 4) t(i) GROUP BY 1 ORDER BY 1;
+----
+g	n
+0	2
+1	2
+
+
+query
+SELECT currval('volatile_aggregation_order') AS calls;
+----
+calls
+13
+
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY nextval('volatile_aggregation_order')) AS m FROM generate_series(1, 3);
+----
+m
+14
+
+
+query
+SELECT mode() WITHIN GROUP (ORDER BY nextval('volatile_aggregation_order') % 4) AS m FROM generate_series(1, 2);
+----
+m
+1
+
+
+query
+SELECT i % 2 AS g, cardinality(array_agg(nextval('volatile_aggregation_order') ORDER BY nextval('volatile_aggregation_order'), i)) AS n FROM generate_series(1, 4) t(i) GROUP BY ROLLUP (1) ORDER BY 1;
+----
+g	n
+0	2
+1	2
+NULL	4
+
+
+query
+SELECT array_agg(DISTINCT nextval('volatile_aggregation_order') ORDER BY nextval('volatile_aggregation_order')) AS a FROM generate_series(1, 3);
+----
+a
+{23,24,25}
+
+
+query
+SELECT currval('volatile_aggregation_order') AS calls;
+----
+calls
+25
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_filter;
+
+
+query
+SELECT sum(nextval('volatile_aggregation_filter')) FILTER (WHERE i > 1) AS s FROM generate_series(1, 3) t(i);
+----
+s
+3
+
+
+query
+SELECT currval('volatile_aggregation_filter') AS calls;
+----
+calls
+2
+
+
+query
+SELECT i % 2 AS g, count(nextval('volatile_aggregation_filter')) FILTER (WHERE i > 2) AS n FROM generate_series(1, 4) t(i) GROUP BY 1 ORDER BY 1;
+----
+g	n
+0	1
+1	1
+
+
+query
+SELECT count(DISTINCT nextval('volatile_aggregation_filter')) FILTER (WHERE i > 1) AS n FROM generate_series(1, 3) t(i);
+----
+n
+2
+
+
+query
+SELECT array_agg(i ORDER BY -nextval('volatile_aggregation_filter')) FILTER (WHERE i > 1) AS a FROM generate_series(1, 3) t(i);
+----
+a
+{3,2}
+
+
+query
+SELECT count(nextval('volatile_aggregation_filter')) FILTER (WHERE i > 1) AS a, count(nextval('volatile_aggregation_filter')) AS b FROM generate_series(1, 3) t(i);
+----
+a	b
+2	3
+
+
+query
+SELECT currval('volatile_aggregation_filter') AS calls;
+----
+calls
+13
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_condition;
+
+
+query
+SELECT count(nextval('volatile_aggregation_filter')) FILTER (WHERE nextval('volatile_aggregation_condition') % 2 = 0) AS n FROM generate_series(1, 10);
+----
+n
+5
+
+
+query
+SELECT currval('volatile_aggregation_filter') AS calls, currval('volatile_aggregation_condition') AS conditions;
+----
+calls	conditions
+18	10
+
+
+query
+SELECT o.x, (SELECT sum(nextval('volatile_aggregation_filter') * 0 + o.x) FILTER (WHERE i > 1) FROM generate_series(1, 3) t(i)) AS s FROM (VALUES (10), (20)) o(x) ORDER BY 1;
+----
+x	s
+10	20
+20	40
+
+
+query
+SELECT sum(i) AS s, count(nextval('volatile_aggregation_filter')) FILTER (WHERE i > 1) AS n, max(i) AS m FROM generate_series(1, 3) t(i);
+----
+s	n	m
+6	2	3
+
+
+query
+SELECT currval('volatile_aggregation_filter') AS calls;
+----
+calls
+24
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_eager;
+
+
+statement ok
+CREATE TABLE volatile_aggregation_fact(k int, x int);
+
+
+statement ok
+INSERT INTO volatile_aggregation_fact SELECT i % 10, i FROM generate_series(1, 1000) g(i);
+
+
+statement ok
+CREATE TABLE volatile_aggregation_dim(k int, g int);
+
+
+statement ok
+INSERT INTO volatile_aggregation_dim SELECT i % 10, i FROM generate_series(1, 20) g(i);
+
+
+query
+SELECT count(*) AS n, min(c) AS lo, max(c) AS hi FROM (SELECT d.g, count(f.x + nextval('volatile_aggregation_eager')) AS c FROM volatile_aggregation_fact f JOIN volatile_aggregation_dim d ON f.k = d.k GROUP BY d.g, d.k) z;
+----
+n	lo	hi
+20	100	100
+
+
+query
+SELECT currval('volatile_aggregation_eager') AS calls;
+----
+calls
+2000
+
+
+query
+SELECT count(*) AS n, min(c) AS lo, max(c) AS hi FROM (SELECT d.g, count(f.x + nextval('volatile_aggregation_eager')) AS c FROM volatile_aggregation_fact f LEFT JOIN volatile_aggregation_dim d ON f.k = d.k GROUP BY d.g, d.k) z;
+----
+n	lo	hi
+20	100	100
+
+
+query
+SELECT currval('volatile_aggregation_eager') AS calls;
+----
+calls
+4000
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_reuse;
+
+
+statement ok
+CREATE TABLE volatile_aggregation_owner(k int, dim_id int);
+
+
+statement ok
+INSERT INTO volatile_aggregation_owner VALUES (1, 10), (2, 20), (3, 30), (4, 40);
+
+
+statement ok
+CREATE TABLE volatile_aggregation_label(id int, label text);
+
+
+statement ok
+INSERT INTO volatile_aggregation_label VALUES (10, 'x'), (20, 'b'), (30, 'x'), (40, 'd');
+
+
+statement ok
+CREATE TABLE volatile_aggregation_item(k int, v int);
+
+
+statement ok
+INSERT INTO volatile_aggregation_item VALUES (1, 10), (1, 20), (2, 5), (3, 40), (3, 50), (4, NULL);
+
+
+query
+SELECT o.k, l.label, sum(p.v) AS s FROM volatile_aggregation_owner o JOIN volatile_aggregation_label l ON o.dim_id = l.id JOIN (SELECT k, v, nextval('volatile_aggregation_reuse') AS n FROM volatile_aggregation_item) p ON o.k = p.k WHERE o.k IN (SELECT k FROM volatile_aggregation_item GROUP BY k HAVING sum(v) > 0 OR sum(v) IS NULL) GROUP BY o.k, l.label ORDER BY 1;
+----
+k	label	s
+1	x	30
+2	b	5
+3	x	90
+4	d	NULL
+
+
+query
+SELECT currval('volatile_aggregation_reuse') AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_staged_a;
+
+
+statement ok
+CREATE SEQUENCE volatile_aggregation_staged_b;
+
+
+query
+SELECT sum(nextval('volatile_aggregation_staged_a')) FILTER (WHERE nextval('volatile_aggregation_staged_b') > 1) AS s FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_b') ORDER BY 1;
+----
+s
+1
+2
+NULL
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+2	3
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT sum(nextval('volatile_aggregation_staged_a')) FILTER (WHERE nextval('volatile_aggregation_staged_b') * interval '1 day' > interval '1 day') AS s FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_b') * interval '1 day' ORDER BY 1;
+----
+s
+1
+2
+NULL
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+2	3
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT sum(nextval('volatile_aggregation_staged_a')) FILTER (WHERE nextval('volatile_aggregation_staged_b') % 2 = 0) AS s FROM generate_series(1, 4) GROUP BY nextval('volatile_aggregation_staged_b') % 2 = 0 ORDER BY 1;
+----
+s
+3
+NULL
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+2	4
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT array_agg(1 ORDER BY nextval('volatile_aggregation_staged_a')) FILTER (WHERE nextval('volatile_aggregation_staged_b') > 1) AS s FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_b') ORDER BY 1;
+----
+s
+{1}
+{1}
+NULL
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+2	3
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT sum(nextval('volatile_aggregation_staged_a')) FILTER (WHERE i > 1) AS s FROM generate_series(1, 3) g(i) GROUP BY nextval('volatile_aggregation_staged_b') ORDER BY 1;
+----
+s
+1
+2
+NULL
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+2	3
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) FILTER (WHERE k1 = k0 * interval '1 day') AS derived, count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') AS k0, nextval('volatile_aggregation_staged_a') * interval '1 day' AS k1 FROM generate_series(1, 3) GROUP BY 1, 2) x;
+----
+derived	n
+0	3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+6	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') * interval '1 day' AS k0, nextval('volatile_aggregation_staged_a') * interval '1 day' + interval '1 hour' AS k1 FROM generate_series(1, 3) GROUP BY 1, 2) x;
+----
+n
+3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+6	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') AS k0, nextval('volatile_aggregation_staged_a') + 1 AS k1 FROM generate_series(1, 3) GROUP BY 1, 2) x;
+----
+n
+3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+6	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) FILTER (WHERE k1 = t) AS same, count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') + 1 AS k1, sum(nextval('volatile_aggregation_staged_a') + 1) AS t FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_a'), nextval('volatile_aggregation_staged_a') + 1) x;
+----
+same	n
+3	3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+6	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') AS k, sum(nextval('volatile_aggregation_staged_a') + 100) AS t FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_a') ORDER BY 1;
+----
+k	t
+1	101
+2	102
+3	103
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+3	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) FILTER (WHERE m = k) AS same, count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') * interval '1 day' AS k, max(nextval('volatile_aggregation_staged_a') * interval '1 day') AS m FROM generate_series(1, 3) GROUP BY 1) x;
+----
+same	n
+3	3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+3	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+query
+SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') AS k0 FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_a'), nextval('volatile_aggregation_staged_a')) x;
+----
+n
+3
+
+
+query
+SELECT nextval('volatile_aggregation_staged_a') - 1 AS a_calls, nextval('volatile_aggregation_staged_b') - 1 AS b_calls;
+----
+a_calls	b_calls
+3	0
+
+
+statement ok
+SELECT setval('volatile_aggregation_staged_a', 1, false), setval('volatile_aggregation_staged_b', 1, false);
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT sum(nextval('volatile_aggregation_staged_a')) FILTER (WHERE nextval('volatile_aggregation_staged_b') > 1) AS s FROM generate_series(1, 3) GROUP BY nextval('volatile_aggregation_staged_b') ORDER BY 1;
+----
+QUERY PLAN
+ORDER_BY (est=1) Order By: s ASC
+  PROJECTION (est=1) Projections: s
+    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1) FILTER (WHERE #1) Filter: #1
+      PROJECTION (est=3) Projections: #1, CASE  WHEN (#0) THEN (nextval('volatile_aggregation_staged_a')) ELSE NULL::BIGINT END, #0
+        PROJECTION (est=3) Projections: (#0 > 1), #0
+          PROJECTION (est=3) Projections: nextval('volatile_aggregation_staged_b')
+            GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+onlyif serenedb
+query
+EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT nextval('volatile_aggregation_staged_a') AS k0, nextval('volatile_aggregation_staged_a') * interval '1 day' AS k1 FROM generate_series(1, 3) GROUP BY 1, 2) x;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=1) Projections: 42
+    HASH_GROUP_BY (est=1) Groups: #0, #1
+      PROJECTION (est=3) Projections: k0, k1
+        PROJECTION (est=3) Projections: k1
+          GENERATE_SERIES (est=3) Function: GENERATE_SERIES

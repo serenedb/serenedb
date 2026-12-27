@@ -234,7 +234,8 @@ static std::optional<AggregateJoinCandidate> GetCandidate(
     const auto probe_child = 1 - owner_child;
     if (!GetDirectReferenceIndex(*outer_aggregate.GetChildren()[0],
                                  *join.children[probe_child])
-           .IsValid()) {
+           .IsValid() ||
+        join.children[probe_child]->HasVolatileExpressions()) {
       continue;
     }
     const auto owner_key =

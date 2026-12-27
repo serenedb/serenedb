@@ -818,6 +818,8 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
   bool adapted;
+  bool grows_table = false;
+  bool may_keep_groups_once = true;
   bool may_grow = true;
   bool sampled = false;
   idx_t last_bytes = 0;
@@ -945,7 +947,10 @@ void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   may_grow = true;
   grown_capacity = 0;
   new_part_before_growth = 0;
-  adapted = gstate.config.GrowsTables();
+  grows_table = gstate.config.GrowsTables();
+  may_keep_groups_once =
+    gstate.radix_ht.op.CombinesInPlace() && !gstate.found_groups;
+  adapted = grows_table;
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
     ht->EnableHLL(true);
@@ -1719,9 +1724,57 @@ static bool MustLeaveMemory(ClientContext& context,
   return false;
 }
 
+static bool MayKeepGroupsOnce(const RadixHTGlobalSinkState& gstate,
+                              const RadixHTLocalSinkState& lstate) {
+  return lstate.may_keep_groups_once && !gstate.external &&
+         !lstate.first_groups && !lstate.bounded_groups &&
+         lstate.table_count > 1;
+}
+
+static bool CombineRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
+                        RadixHTLocalSinkState& lstate,
+                        const idx_t most_partitions,
+                        const double most_groups_per_row) {
+  auto& ht = *lstate.ht;
+  const auto skips_lookups = ht.SkipsLookups();
+  lstate.AbandonTable();
+  ht.SkipLookups(false);
+  auto data = AcquireRowsInOrder(context, gstate, lstate);
+  const auto partition_count = data->PartitionCount();
+  const auto most_groups =
+    most_groups_per_row * static_cast<double>(data->Count());
+  auto saves_rows = true;
+  for (idx_t i = 0;
+       saves_rows && i < std::min(most_partitions, partition_count); i++) {
+    ht.Combine(*data->GetPartitions()[i]);
+    data->ResetPartition(i);
+    const auto groups = static_cast<double>(ht.Count() * partition_count) /
+                        static_cast<double>(i + 1);
+    saves_rows = groups <= most_groups;
+  }
+  if (!saves_rows) {
+    ht.SkipLookups(skips_lookups);
+  } else {
+    lstate.grows_table = true;
+    if (data->Count() == 0) {
+      lstate.table_count = 1;
+      return true;
+    }
+  }
+  lstate.AbandonTable();
+  if (ht.Capacity() != lstate.local_sink_capacity) {
+    ht.Resize(lstate.local_sink_capacity);
+  }
+  data->Combine(*ht.AcquirePartitionedData());
+  lstate.generation_count = data->Count();
+  lstate.generations.push_back(std::move(data));
+  return saves_rows;
+}
+
 static void KeepWithinLimit(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
                             RadixHTLocalSinkState& lstate) {
+  static constexpr double MOST_GROUPS_PER_ROW_ON_DISK = 0.75;
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
   if (lstate.bounded_groups) {
@@ -1731,9 +1784,12 @@ static void KeepWithinLimit(ClientContext& context,
   // Check if we're approaching the memory limit
   const auto aggregate_allocator_size =
     ht.GetAggregateAllocator()->AllocationSize();
-  const auto total_size =
-    aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
-    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t);
+  const auto size_in_memory = [&] {
+    return ht.GetAggregateAllocator()->AllocationSize() +
+           ht.GetPartitionedData().SizeInBytes() + GenerationBytes(lstate) +
+           ht.Capacity() * sizeof(ht_entry_t);
+  };
+  auto total_size = size_in_memory();
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1746,6 +1802,14 @@ static void KeepWithinLimit(ClientContext& context,
         GrowReservation(context, gstate, aggregate_allocator_size, total_size);
       }
     }
+  }
+
+  if (total_size > gstate.GetThreadLimit() &&
+      MayKeepGroupsOnce(gstate, lstate)) {
+    lstate.may_keep_groups_once =
+      CombineRows(context, gstate, lstate, DConstants::INVALID_INDEX,
+                  MOST_GROUPS_PER_ROW_ON_DISK);
+    total_size = size_in_memory();
   }
 
   if (total_size > gstate.GetThreadLimit()) {
@@ -1768,8 +1832,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
 
   // We can go external when there are few threads, but we shouldn't repartition
   // here
-  if (!combine && gstate.number_of_threads <=
-                    RadixHTConfig::GROW_STRATEGY_THREAD_THRESHOLD) {
+  if (!combine && lstate.grows_table) {
     return;
   }
 
@@ -1863,7 +1926,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
   if (limit_use == LimitUse::UNDECIDED && IsJudgementDue(gstate, lstate)) {
     HelpJudgeLimit(context, gstate, lstate);
   }
-  if (gstate.config.GrowsTables() && !gstate.external && !gstate.found_groups) {
+  if (lstate.grows_table && !gstate.external && !gstate.found_groups) {
     MakeRoom(gstate, lstate);
   }
   if (!is_done && !MustLeaveMemory(context, gstate, lstate)) {
@@ -1871,7 +1934,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
   }
 
   auto grows = false;
-  if (is_done && (!gstate.config.GrowsTables() || gstate.external)) {
+  if (is_done && (!lstate.grows_table || gstate.external)) {
     if (auto pruning = gstate.Pruning();
         pruning && pruning->Samples() && !lstate.sampled) {
       pruning->Sample(ht);

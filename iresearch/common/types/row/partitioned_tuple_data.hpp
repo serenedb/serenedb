@@ -80,6 +80,7 @@ class PartitionedTupleData {
   void Combine(PartitionedTupleData& other);
   //! Resets this PartitionedTupleData
   void Reset();
+  void ResetPartition(idx_t partition);
   //! Repartition this PartitionedTupleData into the new PartitionedTupleData
   void Repartition(ClientContext& context,
                    PartitionedTupleData& new_partitioned_data,

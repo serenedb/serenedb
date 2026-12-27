@@ -55,6 +55,7 @@ class GroupedAggregateData {
     return aggregates.empty() && group_limit.TakesFirstGroups();
   }
   bool KeepsValues() const;
+  bool CombinesInPlace() const;
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
 

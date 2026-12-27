@@ -39,6 +39,14 @@ bool GroupedAggregateData::KeepsValues() const {
                         });
 }
 
+bool GroupedAggregateData::CombinesInPlace() const {
+  return !KeepsValues() &&
+         absl::c_none_of(
+           bindings, [](const BoundAggregateExpression* aggregate) {
+             return aggregate->Function().HasExportAggregateStateCallback();
+           });
+}
+
 bool GroupedAggregateData::CanLimitGroups(
   const std::vector<std::unique_ptr<Expression>>& groups,
   const std::vector<std::unique_ptr<Expression>>& aggregates,

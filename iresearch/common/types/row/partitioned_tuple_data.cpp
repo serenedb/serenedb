@@ -313,6 +313,14 @@ void PartitionedTupleData::Reset() {
   Verify();
 }
 
+void PartitionedTupleData::ResetPartition(const idx_t partition) {
+  auto& data = *partitions[partition];
+  count -= data.count;
+  data_size -= data.data_size;
+  data.Reset();
+  Verify();
+}
+
 void PartitionedTupleData::Repartition(
   ClientContext& context, PartitionedTupleData& new_partitioned_data,
   optional_ptr<PartitionedTupleDataRepartitionKeyTracker> key_tracker) {

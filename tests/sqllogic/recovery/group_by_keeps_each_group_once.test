@@ -1,0 +1,110 @@
+control substitution on
+
+# description: A GROUP BY whose groups fit into memory writes no temporary files, however many rows it reads
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/groups_tmp';
+
+statement ok
+SET memory_limit = '100MB';
+
+statement ok
+SET tracked_metrics = ['system.total_bytes_spilled'];
+
+foreach threads 1 2 4
+
+statement ok
+SET threads = ${threads};
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/numbers_${threads}.json';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(s) AS total, max(c) > 40 AS repeats
+FROM (SELECT hash(i) % 100000 AS k, count(*) AS c, sum(i) AS s FROM range(4000000) t(i) GROUP BY k) q;
+----
+groups	rows	total	repeats
+100000	4000000	7999998000000	t
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/texts_${threads}.json';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE k <> 'some longer key ' || least_key) AS wrong
+FROM (SELECT 'some longer key ' || (i % 50000) AS k, min(i % 50000) AS least_key, count(*) AS c FROM range(2000000) t(i) GROUP BY 1) q;
+----
+groups	rows	wrong
+50000	2000000	0
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/mixed_${threads}.json';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, sum(s) AS total, count(*) FILTER (WHERE c = 1) AS single
+FROM (SELECT CASE WHEN i % 4 = 0 THEN -1 - i % 80001 ELSE i END AS k, count(*) AS c, sum(i) AS s FROM range(4000000) t(i) GROUP BY k) q;
+----
+groups	rows	total	single
+3080001	4000000	7999998000000	3000000
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT n.prof.system.total_bytes_spilled AS numbers, t.prof.system.total_bytes_spilled AS texts, m.prof.system.total_bytes_spilled > 0 AS mixed
+FROM (SELECT prof FROM read_json('${__TEST_DIR__}/numbers_${threads}.json') prof) n,
+     (SELECT prof FROM read_json('${__TEST_DIR__}/texts_${threads}.json') prof) t,
+     (SELECT prof FROM read_json('${__TEST_DIR__}/mixed_${threads}.json') prof) m;
+----
+numbers	texts	mixed
+0	0	t
+
+endloop
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/later_${threads}.json';
+
+query
+SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE c <> 8) AS wrong
+FROM (SELECT i % 500000 AS k, count(*) AS c FROM range(4000000) t(i) GROUP BY k) q;
+----
+groups	rows	wrong
+500000	4000000	0
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT prof.system.total_bytes_spilled AS later FROM read_json('${__TEST_DIR__}/later_${threads}.json') prof;
+----
+later
+0
+
+query
+SELECT count(*) AS groups, sum(middle) AS middles
+FROM (SELECT i % 60000 AS k, quantile_cont(i, 0.5) AS middle FROM range(900000) t(i) GROUP BY k) q;
+----
+groups	middles
+60000	26999970000
+
+endloop
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE abs(middle - k - 420000) > 60000) AS far_off
+FROM (SELECT i % 60000 AS k, approx_quantile(i, 0.5) AS middle FROM range(900000) t(i) GROUP BY k) q;
+----
+groups	far_off
+60000	0

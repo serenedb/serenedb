@@ -408,7 +408,9 @@ idx_t GroupedAggregateHashTable::GetMaterializedCount() const {
   return partitioned_data->Count();
 }
 
-void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
+void GroupedAggregateHashTable::SkipLookups(const bool skip) {
+  skip_lookups = skip;
+}
 
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {

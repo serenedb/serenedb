@@ -4895,7 +4895,7 @@ def test_query_strings(conn, score_index, query, expected):
     "fox^2^3", "fox~0.5", "/fox", "n:[1 TO", "n:[1 2]", "fox\\", "\\u00zz",
     "n:x", "n:3~", "n:fo*", "n:[a TO b]", "fox OR OR dog",
     # not supported
-    '"brown fox"~2', "/a&b/", "_source:x",
+    "/a&b/", "_source:x",
     "(" * 300 + "fox" + ")" * 300,
 ])
 def test_query_string_refuses(conn, score_index, text):
@@ -4915,7 +4915,6 @@ def test_query_string_refuses(conn, score_index, text):
     {"simple_query_string": {"fields": ["t"]}},
     {"simple_query_string": {"query": "fox", "flags": "x"}},
     {"simple_query_string": {"query": "fox", "analyzer": "standard"}},
-    {"simple_query_string": {"query": '"brown fox"~2', "fields": ["t"]}},
 ])
 def test_query_string_parameters_refuse(conn, score_index, query):
     status, body = _search(conn, score_index, {"query": query})
@@ -9675,3 +9674,52 @@ def test_now_is_one_instant(conn, fresh_indices):
     assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["2", "3", "4"]
     status, page = _search(conn, index, {"size": 1}, "?scroll=1m")
     assert "now" not in json.loads(base64.urlsafe_b64decode(page["_scroll_id"] + "=="))
+
+
+PHRASES = ["quick fox", "quick brown fox", "fox quick", "fox brown quick", "brown quick quick brown fox", "quick",
+           "fox jumps over the lazy quick", "quick brown fox quick fox", "lazy fox brown quick fox", "a quick a brown a fox"]
+
+
+@pytest.fixture
+def phrases(client, fresh_indices):
+    name = fresh_indices("phrases")
+    client.indices.create(index=name, mappings={"properties": {"t": {"type": "text"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, text in enumerate(PHRASES) for line in ({"index": {"_id": str(n)}}, {"t": text})])
+    return name
+
+
+def _scored(conn, index, query, expected):
+    status, answer = _search(conn, index, {"query": query, "size": 100})
+    assert status == 200, answer
+    scores = {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]}
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in expected.split())}
+    assert scores == pytest.approx(wanted, abs=2e-5), query
+
+
+def _phrase(text, slop):
+    return {"match_phrase": {"t": {"query": text, "slop": slop}}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_phrase("quick fox", 0), "0:.23954 7:.17103 8:.17103"),
+    (_phrase("quick fox", 1), "0:.23954 7:.21356 8:.17103 1:.14064 4:.10706"),
+    (_phrase("fox quick", 3), "2:.23954 7:.17103 8:.15277 3:.14064 0:.12793 1:.08426 4:.06125"),
+    (_phrase("quick brown fox", 2), "1:.78700 4:.63693 7:.63693 8:.29019 9:.25673"),
+    (_phrase("fox brown quick", 4), "3:.78700 8:.72337 7:.41827 1:.26142 4:.18790"),
+    (_phrase("quick fox", 100), "0:.23954 7:.21356 8:.17103 1:.14064 2:.12793 4:.10706 3:.08426 9:.05389 6:.03256"),
+    (_phrase("lazy", 2), "8:1.31210 6:1.19789"),
+    ({"query_string": {"query": '"quick fox"~2'}},
+     "0:.23954 7:.21356 8:.17103 1:.14064 2:.12793 4:.10706"),
+    ({"query_string": {"query": '"quick fox" "brown fox"~0', "phrase_slop": 1}},
+     "1:.87673 7:.80930 4:.70280 0:.23954 8:.17103"),
+    ({"simple_query_string": {"query": '"quick fox"~1', "fields": ["t"]}},
+     "0:.23954 7:.21356 8:.17103 1:.14064 4:.10706")])
+def test_es9_slop(conn, phrases, query, scores):
+    _scored(conn, phrases, query, scores)
+
+
+def test_slop_refused(conn, phrases):
+    for query, reason in ((_phrase("quick fox", -1), "No negative slop allowed"), (_phrase("quick fox", 65536), "limited to 65535"),
+                          ({"query_string": {"query": '"quick fox"~-1'}}, "No negative slop allowed")):
+        _refused(_search(conn, phrases, {"query": query}), reason)

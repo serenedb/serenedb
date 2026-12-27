@@ -42,6 +42,7 @@
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/utils/utf8_character_utils.hpp>
 #include <optional>
 #include <ranges>
@@ -1049,15 +1050,33 @@ struct TextSql {
   bool plain = false;  // a string
 };
 
+// slop = by how many places the words may be moved in all.
+std::string PhraseSql(std::string_view text, int64_t slop) {
+  return absl::StrCat("ts_phrase(", SqlLiteral(text),
+                      slop == 0 ? "" : absl::StrCat(", slop := ", slop), ")");
+}
+
+int64_t CheckedSlop(int64_t slop) {
+  if (slop < 0) {
+    Fail("No negative slop allowed.");
+  }
+  if (slop > irs::ByPhraseOptions::kMaxSlop) {
+    Fail(absl::StrCat("[slop] is limited to ", irs::ByPhraseOptions::kMaxSlop));
+  }
+  return slop;
+}
+
 // The engine counts a word once however often the query repeats it, so the
 // repeated ones follow in queries of their own.
 TextSql TextQuery(const Scope& scope, const Field& field, std::string_view text,
-                  TextMatch match) {
-  const std::string_view query = match == TextMatch::Phrase ? "ts_phrase("
-                                 : match == TextMatch::All  ? "plainto_tsquery("
-                                                            : "ts_tokenize(";
+                  TextMatch match, int64_t slop) {
+  if (match == TextMatch::Phrase) {
+    return {PhraseSql(text, slop)};
+  }
+  const std::string_view query =
+    match == TextMatch::All ? "plainto_tsquery(" : "ts_tokenize(";
   std::vector<std::string> repeats;
-  if (scope.Scored() && match != TextMatch::Phrase) {
+  if (scope.Scored()) {
     auto words = Analyze(scope, field.dictionary, text);
     absl::c_sort(words);
     size_t seen = 0;
@@ -1131,13 +1150,13 @@ double ReadBoost(JsonValue value, std::string_view what) {
 // it doesn't have.
 std::optional<TextSql> WordsQuery(const Scope& scope, const Field& field,
                                   const std::vector<std::string>& words,
-                                  TextMatch match) {
+                                  TextMatch match, int64_t slop) {
   if (match == TextMatch::Phrase) {
     const auto text = absl::StrJoin(words, " ");
     if (Analyze(scope, field.dictionary, text) != words) {
       return std::nullopt;
     }
-    return TextSql{absl::StrCat("ts_phrase(", SqlLiteral(text), ")")};
+    return TextSql{PhraseSql(text, slop)};
   }
   return TextSql{absl::StrCat(
     match == TextMatch::All ? "ts_all([" : "ts_any([",
@@ -1155,7 +1174,7 @@ std::string BetweenSql(const Field& field, const Operand& value) {
 }
 
 Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
-                  TextMatch match) {
+                  TextMatch match, int64_t slop = 0) {
   const auto dictionary = match == TextMatch::Phrase ? field.quote_dictionary
                                                      : field.search_dictionary;
   const bool analyzed = dictionary != field.dictionary;
@@ -1174,9 +1193,9 @@ Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
            "query_shard_exception");
     }
   }
-  const auto query = analyzed
-                       ? WordsQuery(scope, field, words, match)
-                       : std::optional{TextQuery(scope, field, text, match)};
+  const auto query =
+    analyzed ? WordsQuery(scope, field, words, match, slop)
+             : std::optional{TextQuery(scope, field, text, match, slop)};
   if (!query) {
     return MatchNone();
   }
@@ -1506,6 +1525,7 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   const std::string_view what = phrase ? "match_phrase" : "match";
   std::optional<Needle> query;
   bool conjunction = false;
+  int64_t slop = 0;
   double boost = 1;
   std::optional<Fuzziness> fuzziness;
   FuzzyOptions fuzzy;
@@ -1521,6 +1541,8 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
       } else if (!phrase && fuzzy.Read(key, param)) {
       } else if (key == "operator" && !phrase) {
         conjunction = IsConjunction(param);
+      } else if (key == "slop" && phrase) {
+        slop = CheckedSlop(Int(param, key));
       } else {
         return false;
       }
@@ -1539,7 +1561,8 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
            ? TextClause(scope.Boosted(boost), field, query->text,
                         phrase        ? TextMatch::Phrase
                         : conjunction ? TextMatch::All
-                                      : TextMatch::Any)
+                                      : TextMatch::Any,
+                        slop)
            : EqualityClause(scope.Boosted(boost), field, query->operand);
 }
 
@@ -3076,9 +3099,7 @@ class QueryStringClause {
     } else if (key == "fuzziness") {
       _fuzzy.fuzziness = ParseFuzziness(Text(value, key));
     } else if (key == "phrase_slop") {
-      if (Int(value, key) != 0) {
-        Fail("[query_string] supports phrases only without slop");
-      }
+      _slop = CheckedSlop(Int(value, key));
     } else if (key == "allow_leading_wildcard") {
       _leading_wildcard = Bool(value, key);
     } else if (key == "time_zone") {
@@ -3302,13 +3323,9 @@ class QueryStringClause {
                  ? EqualityClause(scope, field, TextOperand(query.text, field))
                  : MatchNone();
       case Kind::Phrase:
-        if (query.slop != 0 && text &&
-            Analyze(scope, field.quote_dictionary, query.text).size() > 1) {
-          Fail(
-            absl::StrCat("[", Name(), "] supports phrases only without slop"));
-        }
         if (text) {
-          return TextClause(scope, field, query.text, TextMatch::Phrase);
+          return TextClause(scope, field, query.text, TextMatch::Phrase,
+                            CheckedSlop(query.slop.value_or(_slop)));
         }
         return Accepts(field, query.text)
                  ? EqualityClause(scope, field, TextOperand(query.text, field))
@@ -3471,6 +3488,7 @@ class QueryStringClause {
   std::optional<bool> _lenient;
   uint16_t _flags = kSimpleAll;
   FuzzyOptions _fuzzy;
+  int64_t _slop = 0;
   double _boost = 1;
   bool _conjunction = false;
   bool _analyzes_patterns = false;

@@ -822,7 +822,7 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 |---|---|---|
 | `match_all` | `{}` | every document |
 | `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with [fuzziness](#fuzziness) | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
-| `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text"}}` | on a `text` field, the terms adjacent and in order; on other fields, the exact value |
+| `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "slop": 2}}` | on a `text` field, the terms adjacent and in order, or up to `slop` moves away from that; on other fields, the exact value |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds; on a `text` field, documents with a term between them, compared as given, so `"gte": "Q"` finds terms that `"gte": "q"` doesn't |
 | `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
@@ -850,7 +850,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Both can be [date math](#date-math), such as `now-30d`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
-- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
+- Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - On an `ip` field `term`, `terms`, `match` and `query_string` also take a network such as `10.0.0.0/8` or `2001:db8::/32`, the bounds of a `range` only addresses.
 - `prefix`, `wildcard` and `regexp` on a field that is a number, a date, an `ip` or a `boolean` fail with `400 query_shard_exception`, and so does any of them on `_id`. The text is not analyzed: on a `text` field, whose terms are lowercase, `"Te"` finds nothing without `case_insensitive`. With it, a character after `\` in a `wildcard` keeps its case on a `text` field.
@@ -903,6 +903,13 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 - The score is `1 / (1 + distance²)` for `l2_norm`, `(1 + cosine) / 2` for `cosine`, `(1 + product) / 2` for `dot_product`, and for `max_inner_product` `product + 1`, or `1 / (1 - product)` for a negative one. `boost` multiplies it.
 - `knn` together with `query`, several `knn` searches, `knn` as a clause of a query, in a scroll and over several indices fail with `400`. So do `query_vector_builder`, `rescore_vector`, `visit_percentage`, `inner_hits` and `_name`.
 
+### Phrases
+
+`slop` in `match_phrase` is how many places the words may be moved in all to make up the phrase, `0` by default and at most 65535.
+
+- `"quick fox"` with a `slop` of `1` finds `quick brown fox`, and with `2` also `fox quick`.
+- The closer the words are, the higher a document scores.
+
 ### Fuzziness
 
 `fuzziness` in `match`, `multi_match` and `fuzzy` finds terms a few edits away. An edit adds, removes or replaces a character, or swaps two neighbours.
@@ -940,7 +947,7 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 | Syntax | Matches |
 |---|---|
 | `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
-| `"quick fox"` | the phrase |
+| `"quick fox"`, `"quick fox"~2` | the phrase, or its words up to 2 moves away from it; see [Phrases](#phrases) |
 | `title:fox`, `title:(quick fox)` | in that field |
 | `quick AND fox`, `quick OR fox`, `NOT fox` | also written `&&`, `\|\|` and `!`; the words are in capitals |
 | `+quick -fox` | `quick` is required and `fox` excluded |
@@ -962,7 +969,8 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 - `fuzziness`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` apply to the terms with `~`, `minimum_should_match` to the clauses outside of parentheses. `"allow_leading_wildcard": false` refuses `*ck`.
 - A text that breaks the syntax, such as `fox AND`, fails with `400 query_shard_exception`.
 - A date can be [date math](#date-math), such as `published:[now-30d TO *]`. Outside of quotes and ranges, write `/` as `\/`. `time_zone` works as in `range`, except for a date in quotes or in the fields of `fields`, which stays in UTC.
-- Phrases with a distance, such as `"quick fox"~2`, and parameters not named here fail with `400`.
+- `phrase_slop` is the distance of the phrases that don't name one, `0` by default.
+- Parameters not named here fail with `400`.
 
 ### Simple queries
 
@@ -972,7 +980,7 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 |---|---|
 | `quick fox` | any of the words, or all of them with `"default_operator": "AND"` |
 | `quick + fox`, `quick \| fox`, `-fox` | both, any, or documents without the word |
-| `"quick fox"`, `qu*`, `quikc~1`, `(quick \| lazy) + fox` | a phrase, a beginning, a few edits, a group |
+| `"quick fox"`, `"quick fox"~2`, `qu*`, `quikc~1`, `(quick \| lazy) + fox` | a phrase, one with a distance, a beginning, a few edits, a group |
 
 - `-fox` matches every document without `fox`, so `quick -fox` finds these in addition to `quick`. Use `quick + -fox`, or the operator `AND`, to exclude.
 - `fields` works as in [`query_string`](#lucene-syntax), but the scores of the fields add up.

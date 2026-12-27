@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -19,6 +20,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
+#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/core_functions/scalar/date_functions.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -30,7 +32,9 @@ namespace {
 void MakeDateFromEpoch(DataChunk& input, ExpressionState& state,
                        Vector& result) {
   D_ASSERT(input.ColumnCount() == 1);
-  result.Reinterpret(input.data[0]);
+  UnaryExecutor::Execute<int32_t, date_t>(
+    input.data[0], result,
+    [](int32_t days) { return std::max(date_t{days}, date_t::ninfinity()); });
 }
 
 struct MakeDateOperator {

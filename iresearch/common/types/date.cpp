@@ -628,47 +628,13 @@ int32_t Date::ExtractISODayOfTheWeek(date_t date) {
   }
 }
 
-template<typename T>
-static T PythonDivMod(const T& x, const T& y, T& r) {
-  // D_ASSERT(y > 0);
-  T quo = x / y;
-  r = x - quo * y;
-  if (r < 0) {
-    --quo;
-    r += y;
-  }
-  // D_ASSERT(0 <= r && r < y);
-  return quo;
-}
-
-static date_t GetISOWeekOne(int32_t year) {
-  const auto first_day = Date::FromDate(year, 1, 1); /* ord of 1/1 */
-  /* 0 if 1/1 is a Monday, 1 if a Tue, etc. */
-  const auto first_weekday = Date::ExtractISODayOfTheWeek(first_day) - 1;
-  /* ordinal of closest Monday at or before 1/1 */
-  auto week1_monday = first_day - first_weekday;
-
-  if (first_weekday > 3) { /* if 1/1 was Fri, Sat, Sun */
-    week1_monday += 7;
-  }
-
-  return week1_monday;
-}
-
 static int32_t GetISOYearWeek(const date_t date, int32_t& year) {
-  int32_t month, day;
-  Date::Convert(date, year, month, day);
-  auto week1_monday = GetISOWeekOne(year);
-  auto week = PythonDivMod((date.days - week1_monday.days), 7, day);
-  if (week < 0) {
-    week1_monday = GetISOWeekOne(--year);
-    week = PythonDivMod((date.days - week1_monday.days), 7, day);
-  } else if (week >= 52 && date >= GetISOWeekOne(year + 1)) {
-    ++year;
-    week = 0;
-  }
-
-  return week + 1;
+  const auto sign = date.days < 0 ? 1 : -1;
+  static_assert(Date::DAYS_PER_YEAR_INTERVAL % 7 == 0);
+  const auto shifted = date + sign * Date::DAYS_PER_YEAR_INTERVAL;
+  const auto thursday = shifted + (4 - Date::ExtractISODayOfTheWeek(shifted));
+  year = Date::ExtractYear(thursday) - sign * Date::YEAR_INTERVAL;
+  return (Date::ExtractDayOfTheYear(thursday) - 1) / 7 + 1;
 }
 
 void Date::ExtractISOYearWeek(date_t date, int32_t& year, int32_t& week) {
@@ -699,8 +665,9 @@ int32_t Date::ExtractWeekNumberRegular(date_t date, bool monday_first) {
     day;
   // now figure out the first monday or sunday of the year
   // what day is January 1st?
-  auto day_of_jan_first =
-    Date::ExtractISODayOfTheWeek(Date::FromDate(year, 1, 1));
+  const auto day_of_week = Date::ExtractISODayOfTheWeek(date);
+  const auto day_of_jan_first =
+    (day_of_week + 6 - day_of_the_year % 7) % 7 + 1;
   // monday = 1, sunday = 7
   int32_t first_week_start;
   if (monday_first) {

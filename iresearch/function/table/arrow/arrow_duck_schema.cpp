@@ -19,6 +19,7 @@
 #include "iresearch/common/arrow/schema_metadata.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -73,7 +74,7 @@ const ArrowType& ArrowType::GetDictionary() const {
 void ArrowType::SetRunEndEncoded() {
   D_ASSERT(type_info);
   D_ASSERT(type_info->type == ArrowTypeInfoType::STRUCT);
-  auto& struct_info = type_info->Cast<ArrowStructInfo>();
+  auto& struct_info = downCast<ArrowStructInfo>(*type_info);
   D_ASSERT(struct_info.ChildCount() == 2);
 
   auto actual_type = struct_info.GetChild(1).GetDuckType();
@@ -461,7 +462,7 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
   switch (id) {
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      auto& struct_info = type_info->Cast<ArrowStructInfo>();
+      auto& struct_info = downCast<ArrowStructInfo>(*type_info);
       child_list_t<LogicalType> new_children;
       for (idx_t i = 0; i < struct_info.ChildCount(); i++) {
         auto& child = struct_info.GetChild(i);
@@ -475,19 +476,19 @@ LogicalType ArrowType::GetDuckType(bool use_dictionary) const {
       return LogicalType::STRUCT(std::move(new_children));
     }
     case LogicalTypeId::LIST: {
-      auto& list_info = type_info->Cast<ArrowListInfo>();
+      auto& list_info = downCast<ArrowListInfo>(*type_info);
       auto& child = list_info.GetChild();
       return LogicalType::LIST(child.GetDuckType(true));
     }
     case LogicalTypeId::MAP: {
-      auto& list_info = type_info->Cast<ArrowListInfo>();
+      auto& list_info = downCast<ArrowListInfo>(*type_info);
       auto& struct_child = list_info.GetChild();
       auto struct_type = struct_child.GetDuckType(true);
       return LogicalType::MAP(StructType::GetChildType(struct_type, 0),
                               StructType::GetChildType(struct_type, 1));
     }
     case LogicalTypeId::UNION: {
-      auto& union_info = type_info->Cast<ArrowStructInfo>();
+      auto& union_info = downCast<ArrowStructInfo>(*type_info);
       child_list_t<LogicalType> new_children;
       for (idx_t i = 0; i < union_info.ChildCount(); i++) {
         auto& child = union_info.GetChild(i);

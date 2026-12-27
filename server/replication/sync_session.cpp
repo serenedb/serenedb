@@ -32,6 +32,7 @@
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -206,7 +207,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
   _connection_ctx->SetSideChannel(&batches);
   auto statement = BuildCopyFromStdin(table.name, table.columns, binary);
   irs::pg::CopyInStreamOffer offer{
-    *_connection_ctx, statement->Cast<duckdb::CopyStatement>().info->file_path,
+    *_connection_ctx,
+    irs::utils::downCast<duckdb::CopyStatement>(*statement).info->file_path,
     batches, irs::pg::kCopyBatchesInFlight};
   absl::Mutex mutex;
   bool woken = false;

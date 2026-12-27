@@ -17,6 +17,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -83,7 +84,7 @@ struct RandomLocalState : public FunctionLocalState {
 void RandomFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<double>(result, args.size());
@@ -105,7 +106,7 @@ void GenerateUUIDv4Function(DataChunk& args, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());
@@ -118,7 +119,7 @@ void GenerateUUIDv7Function(DataChunk& args, ExpressionState& state,
                             Vector& result) {
   D_ASSERT(args.ColumnCount() == 0);
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RandomLocalState>();
+    downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto result_data = FlatVector::Writer<hugeint_t>(result, args.size());

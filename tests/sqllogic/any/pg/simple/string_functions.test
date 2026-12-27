@@ -177,13 +177,30 @@ SELECT parse_ident('1a');
 db error: ERROR: string is not a valid identifier: "1a"
 
 
-# sha224 / sha384 / sha512
+# sha224 / sha256 / sha384 / sha512
 
 query
 SELECT sha224('abc'::bytea), sha224(''::bytea), sha224(NULL);
 ----
 sha224	sha224	sha224
 \\x23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7	\\xd14a028c2a3a2bc9476102bb288234c415a2b01f828ea62ac5b3e42f	NULL
+
+
+query
+SELECT sha256('abc'::bytea), sha256(''::bytea), sha256(NULL::bytea), pg_typeof(sha256('abc'::bytea));
+----
+sha256	sha256	sha256	pg_typeof
+\\xba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	\\xe3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855	NULL	bytea
+
+
+query
+SELECT v, encode(sha256(v::bytea), 'hex') AS hex, length(sha256(v::bytea)) AS bytes FROM (VALUES ('a'), (NULL), ('abc'), ('a')) AS t(v) ORDER BY v;
+----
+v	hex	bytes
+a	ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb	32
+a	ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb	32
+abc	ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad	32
+NULL	NULL	NULL
 
 
 query

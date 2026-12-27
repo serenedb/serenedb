@@ -43,7 +43,7 @@ using duckdb::string_t;
 std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot) {
   SDB_ASSERT(slot.touched);
-  if (!slot.cache || !Touched(slot)) {
+  if (!Touched(slot)) {
     return nullptr;
   }
   return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(

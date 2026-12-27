@@ -3496,8 +3496,8 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
   irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  const auto scan = [&] {
-    auto state = col->InitScan(r.Ctx());
+  const auto scan = [&](irs::ReadContext& ctx) {
+    auto state = col->InitScan(ctx);
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
@@ -3508,12 +3508,16 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
       }
     }
   };
-  scan();
+  irs::ReadContext uncached{r};
+  uncached.SetCache({});
+  scan(uncached);
+  scan(r.Ctx());
   EXPECT_TRUE(CachedFrames(r, *col).empty());
-  scan();
+  scan(r.Ctx());
   const auto admitted = CachedFrames(r, *col);
   ASSERT_FALSE(admitted.empty());
-  scan();
+  scan(uncached);
+  scan(r.Ctx());
   EXPECT_EQ(CachedFrames(r, *col), admitted);
 }
 

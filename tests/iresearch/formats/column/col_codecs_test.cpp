@@ -2748,8 +2748,8 @@ TEST_F(ColCodecsTest, DictionaryCompletedByPartialScansIsCached) {
     return cache.Get<irs::codecs::DecodedDictionary>(
              irs::Runtime::Get().Objects(), key) != nullptr;
   };
-  const auto scan_partial = [&] {
-    auto state = col->InitScan(r.Ctx());
+  const auto scan_partial = [&](irs::ReadContext& ctx) {
+    auto state = col->InitScan(ctx);
     uint64_t pos = 0;
     while (pos < kRows) {
       const auto take = std::min<uint64_t>(kRows - pos, 700);
@@ -2762,11 +2762,14 @@ TEST_F(ColCodecsTest, DictionaryCompletedByPartialScansIsCached) {
       pos += take;
     }
   };
-  scan_partial();
+  irs::ReadContext uncached{r};
+  uncached.SetCache({});
+  scan_partial(uncached);
+  scan_partial(r.Ctx());
   for (const auto& key : keys) {
     EXPECT_FALSE(cached(key)) << key;
   }
-  scan_partial();
+  scan_partial(r.Ctx());
   for (const auto& key : keys) {
     EXPECT_TRUE(cached(key)) << key;
   }

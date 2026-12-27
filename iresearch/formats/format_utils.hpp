@@ -39,6 +39,7 @@
 
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/compression.hpp"
 
 namespace irs::format_utils {
 
@@ -60,11 +61,13 @@ inline bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
 
 duckdb::MemoryStream Serialized(MetaWriter write);
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object);
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              compression::Method method = compression::kLz4);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 
-void SealMeta(duckdb::MemoryStream& out, MetaWriter write);
+void SealMeta(duckdb::MemoryStream& out, MetaWriter write,
+              compression::Method method = compression::kLz4);
 
 void ReadSealed(MetaName what, std::string_view sealed, MetaReader read);
 

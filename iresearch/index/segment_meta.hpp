@@ -64,9 +64,9 @@ struct IndexInputs {
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta);
 
-std::shared_ptr<duckdb::InputFile> WriteSegment(FileTracker& tracker,
-                                                std::string_view groups,
-                                                format_utils::MetaWriter parts);
+std::shared_ptr<duckdb::InputFile> WriteSegment(
+  FileTracker& tracker, std::string_view groups, format_utils::MetaWriter parts,
+  compression::Method method = compression::kLz4);
 
 std::shared_ptr<duckdb::InputFile> OpenSegmentFile(duckdb::FileSystem& fs,
                                                    std::string_view root,

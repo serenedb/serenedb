@@ -77,7 +77,8 @@ duckdb::MemoryStream Serialized(MetaWriter write) {
   return raw;
 }
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              compression::Method method) {
   const auto plain = [&] {
     out.WriteData(object.GetData(), object.GetPosition());
   };
@@ -85,8 +86,8 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
     plain();
     return;
   }
-  const auto packed = compression::Compress(
-    compression::kLz4, {object.GetData(), object.GetPosition()});
+  const auto packed =
+    compression::Compress(method, {object.GetData(), object.GetPosition()});
   if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >=
       object.GetPosition() - sizeof(duckdb::field_id_t)) {
     plain();
@@ -129,9 +130,10 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
   }
 }
 
-void SealMeta(duckdb::MemoryStream& out, MetaWriter write) {
+void SealMeta(duckdb::MemoryStream& out, MetaWriter write,
+              compression::Method method) {
   const auto begin = out.GetPosition();
-  PackMeta(out, Serialized(write));
+  PackMeta(out, Serialized(write), method);
   out.Write(absl::little_endian::FromHost32(
     static_cast<uint32_t>(absl::ComputeCrc32c(View(out).substr(begin)))));
 }

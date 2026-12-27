@@ -160,10 +160,13 @@ std::shared_ptr<const Segment> OpenWritten(
                 static_cast<size_t>(kept_groups.Size())};
     }
   }
-  auto seg = WriteSegment(tracker, groups, [&](duckdb::BinarySerializer& out) {
-    WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
-    WriteSegmentIndex(out, index.meta);
-  });
+  auto seg = WriteSegment(
+    tracker, groups,
+    [&](duckdb::BinarySerializer& out) {
+      WriteSegmentColumns(out, keep_columns ? kept.from->Reader() : *columns);
+      WriteSegmentIndex(out, index.meta);
+    },
+    docs < DEFAULT_ROW_GROUP_SIZE ? compression::kLz4 : compression::kLz4Hc3);
   const auto written = tracker.Kinds();
   auto files = tracker.Written(id);
   if (kept.from) {

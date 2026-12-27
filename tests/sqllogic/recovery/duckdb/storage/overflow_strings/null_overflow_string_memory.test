@@ -43,6 +43,10 @@ SET max_temp_directory_size='0B'
 statement ok
 SET memory_limit='512MB'
 
+# serened answers the sum from the table's statistics
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
 query
 SELECT sum(length(v)) FROM t;
 ----

@@ -17,6 +17,7 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/core_functions/aggregate/quantile_state.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -214,7 +215,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     }
     using INPUT_TYPE = typename STATE::InputType;
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = finalize_data.input.bind_data->Cast<QuantileBindData>();
+    auto& bind_data =
+      downCast<QuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& q = bind_data.quantiles[0];
     auto& flattened = FlattenedQuantileValues<INPUT_TYPE>::Flatten(
@@ -249,7 +251,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     QuantileIncluded<INPUT_TYPE> included(fmask, data);
 
     D_ASSERT(aggr_input_data.bind_data);
-    auto& bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();
+    auto& bind_data = downCast<QuantileBindData>(*aggr_input_data.bind_data);
 
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& quantile = bind_data.quantiles[0];

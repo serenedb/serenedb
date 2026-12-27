@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -72,11 +73,11 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
       auto& ancestor = export_context.Ancestors()[i - 1].get();
       if (ancestor.type == LogicalOperatorType::LOGICAL_LIMIT) {
         has_unpruned_offset =
-          ancestor.Cast<LogicalLimit>().unpruned_offset.IsValid();
+          downCast<LogicalLimit>(ancestor).unpruned_offset.IsValid();
         break;
       } else if (ancestor.type == LogicalOperatorType::LOGICAL_TOP_N) {
         has_unpruned_offset =
-          ancestor.Cast<LogicalTopN>().unpruned_offset.IsValid();
+          downCast<LogicalTopN>(ancestor).unpruned_offset.IsValid();
         break;
       }
     }

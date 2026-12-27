@@ -19,6 +19,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ CachingFileHandle* CachingFileSystemWrapper::GetCachingHandleIfPossible(
   if (!ShouldUseCache(filepath)) {
     return nullptr;
   }
-  auto& wrapper = handle.Cast<CachingFileHandleWrapper>();
+  auto& wrapper = downCast<CachingFileHandleWrapper>(handle);
   return wrapper.caching_handle.get();
 }
 
@@ -200,7 +201,7 @@ void CachingFileSystemWrapper::Read(FileHandle& handle, void* buffer,
 void CachingFileSystemWrapper::ReadInPlace(FileHandle& handle, idx_t nr_bytes,
                                            idx_t location) {
   auto file =
-    handle.Cast<CachingFileHandleWrapper>().caching_handle->GetFileHandle();
+    downCast<CachingFileHandleWrapper>(handle).caching_handle->GetFileHandle();
   file->file_system.ReadInPlace(*file, nr_bytes, location);
 }
 
@@ -214,7 +215,7 @@ int64_t CachingFileSystemWrapper::Read(FileHandle& handle, void* buffer,
   if (!caching_handle || nr_bytes <= 0 || !caching_handle->CacheAllowed()) {
     Read(handle, buffer, nr_bytes, current_position);
   } else {
-    auto& wrapper = handle.Cast<CachingFileHandleWrapper>();
+    auto& wrapper = downCast<CachingFileHandleWrapper>(handle);
     if (!wrapper.ahead) {
       wrapper.ahead_source = std::make_unique<RemoteRowSource>(
         handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),

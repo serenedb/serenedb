@@ -28,6 +28,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -194,7 +195,7 @@ template<typename State>
 void Scan(const ColumnSegment&, ColumnScanState& state,
           duckdb::idx_t scan_count, duckdb::Vector& result,
           duckdb::idx_t result_offset, duckdb::ScanVectorType) {
-  auto& scan_state = state.scan_state->template Cast<State>();
+  auto& scan_state = utils::downCast<State>(*state.scan_state);
   SDB_ASSERT(scan_state.total_value_count <= scan_state.count);
   SDB_ASSERT(scan_count <= scan_state.count - scan_state.total_value_count);
 
@@ -214,7 +215,7 @@ void Scan(const ColumnSegment&, ColumnScanState& state,
 template<typename State>
 void Skip(const ColumnSegment&, ColumnScanState& state,
           duckdb::idx_t skip_count) {
-  SkipValues(state.scan_state->template Cast<State>(), skip_count);
+  SkipValues(utils::downCast<State>(*state.scan_state), skip_count);
 }
 
 template<typename State>
@@ -234,7 +235,7 @@ void Select(const ColumnSegment&, ColumnScanState& state,
             duckdb::idx_t vector_count, duckdb::Vector& result,
             duckdb::idx_t result_offset, const duckdb::SelectionVector& sel,
             duckdb::idx_t sel_count, duckdb::ScanVectorType) {
-  auto& scan_state = state.scan_state->template Cast<State>();
+  auto& scan_state = utils::downCast<State>(*state.scan_state);
   SDB_ASSERT(vector_count <= scan_state.count - scan_state.total_value_count);
   auto* out = ResultValues(scan_state, result) + result_offset;
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);

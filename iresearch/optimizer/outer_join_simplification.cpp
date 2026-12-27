@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -75,10 +76,10 @@ bool OuterJoinSimplification::GetColumnBinding(const Expression& expr,
     if (!BoundCastExpression::IsCast(expr)) {
       return false;
     }
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     return GetColumnBinding(BoundCastExpression::Child(cast), binding);
   }
-  auto& colref = expr.Cast<BoundColumnRefExpression>();
+  auto& colref = downCast<BoundColumnRefExpression>(expr);
   binding = colref.Binding();
   return true;
 }
@@ -89,7 +90,7 @@ bool OuterJoinSimplification::GetNullPreservingColumnBinding(
     if (!BoundCastExpression::IsCast(expr)) {
       return false;
     }
-    auto& cast = expr.Cast<BoundFunctionExpression>();
+    auto& cast = downCast<BoundFunctionExpression>(expr);
     if (BoundCastExpression::IsTryCast(cast) ||
         !BoundCastExpression::CastIsInvertible(
           BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
@@ -98,7 +99,7 @@ bool OuterJoinSimplification::GetNullPreservingColumnBinding(
     return GetNullPreservingColumnBinding(BoundCastExpression::Child(cast),
                                           binding);
   }
-  auto& colref = expr.Cast<BoundColumnRefExpression>();
+  auto& colref = downCast<BoundColumnRefExpression>(expr);
   binding = colref.Binding();
   return true;
 }
@@ -117,7 +118,7 @@ void OuterJoinSimplification::HandleExpression(const Expression& expr) {
 void OuterJoinSimplification::HandleFilterExpression(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
       expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    const auto& is_not_null = expr.Cast<BoundOperatorExpression>();
+    const auto& is_not_null = downCast<BoundOperatorExpression>(expr);
     HandleExpression(*is_not_null.GetChildren()[0]);
     AddRequiredColumns(expr);
     return;
@@ -125,7 +126,7 @@ void OuterJoinSimplification::HandleFilterExpression(const Expression& expr) {
 
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
       expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL) {
-    const auto& is_null = expr.Cast<BoundOperatorExpression>();
+    const auto& is_null = downCast<BoundOperatorExpression>(expr);
     if (!HandleIsNullExpression(*is_null.GetChildren()[0])) {
       AddRequiredColumns(expr);
     }
@@ -141,7 +142,7 @@ void OuterJoinSimplification::HandleFilterExpression(const Expression& expr) {
   if (!FiltersNulls(expr.GetExpressionType())) {
     return;
   }
-  const auto& comparison = expr.Cast<BoundFunctionExpression>();
+  const auto& comparison = downCast<BoundFunctionExpression>(expr);
   HandleExpression(BoundComparisonExpression::Left(comparison));
   HandleExpression(BoundComparisonExpression::Right(comparison));
 }
@@ -161,7 +162,7 @@ bool OuterJoinSimplification::IsNullFilter(const Expression& expr,
       expr.GetExpressionType() != ExpressionType::OPERATOR_IS_NULL) {
     return false;
   }
-  auto& is_null = expr.Cast<BoundOperatorExpression>();
+  auto& is_null = downCast<BoundOperatorExpression>(expr);
   auto& child = *is_null.GetChildren()[0];
   return GetNullPreservingColumnBinding(child, binding);
 }
@@ -376,7 +377,7 @@ void OuterJoinSimplification::VisitProjection(LogicalProjection& projection,
       continue;
     }
 
-    auto input_binding = expr.Cast<BoundColumnRefExpression>().Binding();
+    auto input_binding = downCast<BoundColumnRefExpression>(expr).Binding();
     direct_projection_map.emplace_back(col_idx, input_binding);
     if (null_filtered_columns.find(binding) != null_filtered_columns.end()) {
       null_filtered_columns.insert(input_binding);
@@ -474,27 +475,27 @@ void OuterJoinSimplification::VisitOperator(LogicalOperator& op) {
 
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(op);
       VisitComparisonJoin(join, op);
       return;
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       VisitProjection(projection, op);
       return;
     }
     case LogicalOperatorType::LOGICAL_FILTER: {
-      auto& filter = op.Cast<LogicalFilter>();
+      auto& filter = downCast<LogicalFilter>(op);
       VisitFilter(filter, op);
       return;
     }
     case LogicalOperatorType::LOGICAL_ORDER_BY: {
-      auto& order = op.Cast<LogicalOrder>();
+      auto& order = downCast<LogicalOrder>(op);
       VisitOrder(order, op);
       return;
     }
     case LogicalOperatorType::LOGICAL_TOP_N: {
-      auto& top_n = op.Cast<LogicalTopN>();
+      auto& top_n = downCast<LogicalTopN>(op);
       VisitTopN(top_n, op);
       return;
     }
@@ -504,7 +505,7 @@ void OuterJoinSimplification::VisitOperator(LogicalOperator& op) {
       return;
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = op.Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(op);
       VisitAggregate(aggregate, op);
       return;
     }

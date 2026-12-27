@@ -58,7 +58,7 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
-  std::vector<duckdb::idx_t> order;
+  irs::ordering::SortBuffer<irs::ordering::WordRow> rows;
   std::vector<irs::ScoreDoc> hits;
 };
 
@@ -80,17 +80,16 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
   auto& l = irs::utils::downCast<LookupLocalState>(*data.local_state);
   const auto count = input.size();
   const auto addresses = input.data[0].Values<int64_t>();
-  l.order.resize(count);
-  absl::c_iota(l.order, 0);
-  absl::c_sort(l.order, [&](duckdb::idx_t a, duckdb::idx_t b) {
-    return addresses[a].GetValue() < addresses[b].GetValue();
-  });
+  auto* const rows = l.rows.Start(count);
+  for (duckdb::idx_t r = 0; r < count; ++r) {
+    rows[r] = {.word = static_cast<uint64_t>(addresses[r].GetValue()),
+               .row = r};
+  }
+  const auto order = l.rows.Sort(count, irs::ordering::kByWord);
   l.hits.resize(count);
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto address = addresses[l.order[r]].GetValue();
-    l.hits[r] = {
-      .doc = RowPositionDoc(static_cast<uint64_t>(address)),
-      .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
+    l.hits[r] = {.doc = RowPositionDoc(order[r].word),
+                 .segment_idx = RowPositionIndex(order[r].word)};
   }
   if (g.remote) {
     PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
@@ -115,10 +114,11 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       l.index_source->Materialize(context.client, *l.pk, count, l.fetched);
     const auto survivors = l.index_source->Survivors();
     for (duckdb::idx_t r = 0; r < found; ++r) {
-      data.pk_survivors[r] = l.order[survivors[r]];
+      data.pk_survivors[r] = order[survivors[r]].row;
     }
   } else {
-    absl::c_copy(l.order, data.pk_survivors.begin());
+    absl::c_transform(order, data.pk_survivors.begin(),
+                      [](const auto& row) { return row.row; });
   }
   for (duckdb::idx_t c = 0; c < output.ColumnCount(); ++c) {
     output.data[c].Reference(l.fetched.data[g.output_projection_ids.empty()

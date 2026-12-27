@@ -1105,11 +1105,32 @@ static void DistinctExecuteConstantRightLoop(
   }
 }
 
+template<typename T>
+static constexpr bool COMPARES_FLAT =
+  std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t);
+
+template<typename T, typename RIGHT>
+static void CompareFlat(const T* __restrict ldata, const RIGHT right,
+                        int8_t* __restrict result_data, const idx_t count) {
+  for (idx_t i = 0; i < count; i++) {
+    const T rvalue = right(i);
+    result_data[i] =
+      static_cast<int8_t>((ldata[i] >= rvalue) + (ldata[i] > rvalue) - 1);
+  }
+}
+
 template<typename T, typename OP, bool LEFT_FLAT>
 static void DistinctExecuteConstantRight(const UnifiedVectorFormat& ldata,
                                          const T& rvalue, int8_t* result_data,
                                          idx_t count) {
   const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
+  if constexpr (LEFT_FLAT && COMPARES_FLAT<T>) {
+    if (ldata.validity.CannotHaveNull()) {
+      CompareFlat(
+        lvalues, [rvalue](idx_t) { return rvalue; }, result_data, count);
+      return;
+    }
+  }
   if (ldata.validity.CanHaveNull()) {
     DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, true>(
       lvalues, rvalue, result_data, *ldata.sel, count, ldata.validity);
@@ -1132,6 +1153,25 @@ static void DistinctExecuteConstant(const Vector& left, const Vector& right,
 }
 
 template<typename T, typename OP>
+static void DistinctExecuteLoop(const UnifiedVectorFormat& ldata,
+                                const UnifiedVectorFormat& rdata,
+                                int8_t* result_data, idx_t count) {
+  const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
+  const auto rvalues = UnifiedVectorFormat::GetData<T>(rdata);
+  if constexpr (COMPARES_FLAT<T>) {
+    if (!ldata.sel->IsSet() && !rdata.sel->IsSet() &&
+        ldata.validity.CannotHaveNull() && rdata.validity.CannotHaveNull()) {
+      CompareFlat(
+        lvalues, [rvalues](idx_t i) { return rvalues[i]; }, result_data, count);
+      return;
+    }
+  }
+  DistinctExecuteGenericLoop<T, OP>(lvalues, rvalues, result_data, ldata.sel,
+                                    rdata.sel, count, ldata.validity,
+                                    rdata.validity);
+}
+
+template<typename T, typename OP>
 static void DistinctExecute(const Vector& left, const Vector& right,
                             Vector& result, idx_t count) {
   if (left.GetVectorType() == VectorType::CONSTANT_VECTOR &&
@@ -1143,20 +1183,18 @@ static void DistinctExecute(const Vector& left, const Vector& right,
     right.ToUnifiedFormat(rdata);
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto result_data = FlatVector::GetDataMutable<int8_t>(result);
-    const auto rvalues = UnifiedVectorFormat::GetData<T>(rdata);
     if (right.GetVectorType() == VectorType::CONSTANT_VECTOR &&
         !ConstantVector::IsNull(right)) {
+      const auto& rvalue = *UnifiedVectorFormat::GetData<T>(rdata);
       if (ldata.sel->IsSet()) {
-        DistinctExecuteConstantRight<T, OP, false>(ldata, rvalues[0],
-                                                   result_data, count);
+        DistinctExecuteConstantRight<T, OP, false>(ldata, rvalue, result_data,
+                                                   count);
       } else {
-        DistinctExecuteConstantRight<T, OP, true>(ldata, rvalues[0],
-                                                  result_data, count);
+        DistinctExecuteConstantRight<T, OP, true>(ldata, rvalue, result_data,
+                                                  count);
       }
     } else {
-      DistinctExecuteGenericLoop<T, OP>(
-        UnifiedVectorFormat::GetData<T>(ldata), rvalues, result_data, ldata.sel,
-        rdata.sel, count, ldata.validity, rdata.validity);
+      DistinctExecuteLoop<T, OP>(ldata, rdata, result_data, count);
     }
   }
 }

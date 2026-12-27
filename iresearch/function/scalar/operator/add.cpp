@@ -138,8 +138,8 @@ timestamp_t AddOperator::Operation(timestamp_t left, double right) {
 
 template<>
 bool TryAddOperator::Operation(date_t left, int32_t right, date_t& result) {
-  if (left == date_t::infinity() || left == date_t::ninfinity()) {
-    result = date_t(left);
+  if (!left.IsFinite()) {
+    result = left;
     return true;
   }
   int32_t days;

@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -68,7 +69,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr) {
   std::unique_ptr<NodeStatistics> result;
-  switch (node.type) {
+  const auto type = node.type;
+  switch (type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
       result = PropagateStatistics(downCast<LogicalAggregate>(node), node_ptr);
       break;
@@ -121,11 +123,27 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     case LogicalOperatorType::LOGICAL_ORDER_BY:
       result = PropagateStatistics(downCast<LogicalOrder>(node), node_ptr);
       break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      result = PropagateStatistics(downCast<LogicalTopN>(node), node_ptr);
+      break;
     case LogicalOperatorType::LOGICAL_WINDOW:
       result = PropagateStatistics(downCast<LogicalWindow>(node), node_ptr);
       break;
     default:
       result = PropagateChildren(node, node_ptr);
+  }
+
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_GET:
+    case LogicalOperatorType::LOGICAL_LIMIT:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+      break;
+    default:
+      whole_columns = false;
   }
 
   if (mode == StatisticsPropagationMode::FULL && uncompressed.get() != &node &&
@@ -222,6 +240,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
            expr->GetReturnType().EqualsIncludingCollation(return_type));
   if (!stats || expr->IsVolatile()) {
     return nullptr;
+  }
+  if (!whole_columns ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    stats->ResetAdditiveStatistics();
   }
   SDB_IF_FAILURE("verify_stats") {
     expr->SetVerificationStats(stats->ToUnique());

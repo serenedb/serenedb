@@ -168,6 +168,7 @@ struct TableFunctionInput {
   optional_ptr<const InterruptState> interrupt_state = {};
   optional_ptr<StateWithBlockableTasks> blockable = {};
   optional_ptr<const std::atomic<bool>> enough_rows = {};
+  optional_ptr<BoundKeeper> bound_keeper = {};
   optional_ptr<AdaptiveFilter> filter_order = {};
   std::span<const int64_t> pk_lookups = {};
   std::span<idx_t> pk_survivors = {};
@@ -211,6 +212,7 @@ struct GetPartitionStatsInput {
   const BoundTableFunction& table_function;
   optional_ptr<const FunctionData> bind_data;
   bool row_groups = false;
+  idx_t step = 1;
 };
 
 struct TableFunctionGetMetricsInput {
@@ -316,6 +318,7 @@ using table_function_get_row_id_columns = std::vector<column_t> (*)(
 using table_function_set_scan_order = void (*)(
   ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
   optional_ptr<FunctionData> bind_data);
+using table_function_finds_top_n_t = bool (*)(const FunctionData& bind_data);
 using table_function_consume_top_n_t = bool (*)(ClientContext& context,
                                                 FunctionData& bind_data,
                                                 const BoundLimitNode& limit,
@@ -377,6 +380,7 @@ class BaseTableFunction {
   table_function_get_virtual_columns_t get_virtual_columns = nullptr;
   table_function_get_row_id_columns get_row_id_columns = nullptr;
   table_function_set_scan_order set_scan_order = nullptr;
+  table_function_finds_top_n_t finds_top_n = nullptr;
   table_function_consume_top_n_t consume_top_n = nullptr;
   table_function_set_partitions_to_scan_t set_partitions_to_scan = nullptr;
   table_function_supports_lookup_t supports_lookup = nullptr;

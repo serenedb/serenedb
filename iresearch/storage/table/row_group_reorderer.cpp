@@ -12,6 +12,11 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
+
+#include <cmath>
+#include <limits>
+#include <type_traits>
 
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -71,6 +76,41 @@ bool Encode(const BaseStatistics& stats, bool min, OrderModifiers modifiers,
         stats.GetType().InternalType(), [&]<typename T>() {
           return EncodeNumeric<T>(stats, min, modifiers, key);
         });
+  }
+}
+
+RowGroupOrderKey InWordOrder(RowGroupOrderKey bytes) {
+  for (auto& word : bytes.words) {
+    word = absl::big_endian::ToHost(word);
+  }
+  return bytes;
+}
+
+template<typename T>
+bool StepTowards(const OrderType order_type, T& value) {
+  const auto rises = order_type == OrderType::ASCENDING;
+  if constexpr (std::is_floating_point_v<T>) {
+    constexpr auto INFINITE = std::numeric_limits<T>::infinity();
+    const auto end = rises ? INFINITE : -INFINITE;
+    if (std::isnan(value)) {
+      value = INFINITE;
+      return !rises;
+    }
+    if (value == end) {
+      value = std::numeric_limits<T>::quiet_NaN();
+      return rises;
+    }
+    value = std::nextafter(value, end);
+    return true;
+  } else if constexpr (std::is_same_v<T, interval_t>) {
+    return false;
+  } else {
+    if (value ==
+        (rises ? NumericLimits<T>::Maximum() : NumericLimits<T>::Minimum())) {
+      return false;
+    }
+    value = rises ? value + T(1) : value - T(1);
+    return true;
   }
 }
 
@@ -318,11 +358,10 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const BaseStatistics& stats,
   auto key = RowGroupOrderKey();
   if (!Encode(stats, order_by == OrderByStatistics::MIN,
               OrderModifiers(order_type, null_order),
-              data_ptr_cast(&key.part0))) {
+              data_ptr_cast(key.words))) {
     return Null(null_order);
   }
-  key.ByteSwap();
-  return key;
+  return InWordOrder(key);
 }
 
 RowGroupOrderKey RowGroupOrderKeys::Get(const Value& value,
@@ -342,33 +381,74 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const Value& value,
                             std::min<idx_t>(str.size(), STRING_PREFIX_SIZE)));
     CreateSortKeyHelpers::CreateSortKey(value.type(),
                                         const_data_ptr_cast(&prefix), modifiers,
-                                        data_ptr_cast(&key.part0));
+                                        data_ptr_cast(key.words));
   } else {
     VisitPhysicalType(value.type().InternalType(), [&]<typename T>() {
       const auto data = value.GetValueUnsafe<T>();
       CreateSortKeyHelpers::CreateSortKey(value.type(),
                                           const_data_ptr_cast(&data), modifiers,
-                                          data_ptr_cast(&key.part0));
+                                          data_ptr_cast(key.words));
     });
   }
-  key.ByteSwap();
-  return key;
+  return InWordOrder(key);
 }
 
 RowGroupOrderKey RowGroupOrderKeys::Null(OrderByNullType null_order) {
   auto key = RowGroupOrderKey();
   CreateSortKeyHelpers::CreateSortKey(
     LogicalType::SQLNULL, nullptr,
-    OrderModifiers(OrderType::ASCENDING, null_order),
-    data_ptr_cast(&key.part0));
-  key.ByteSwap();
-  return key;
+    OrderModifiers(OrderType::ASCENDING, null_order), data_ptr_cast(key.words));
+  return InWordOrder(key);
 }
 
 bool RowGroupOrderKeys::IsNull(const RowGroupOrderKey& key,
                                OrderByNullType null_order) {
-  const auto first_byte = static_cast<data_t>(key.part0 >> 56);
+  const auto first_byte = static_cast<data_t>(key.words[0] >> 56);
   return CreateSortKeyHelpers::IsNullSortKey(&first_byte, null_order);
+}
+
+bool RowGroupOrderKeys::HoldValuesOf(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::DATE:
+    case LogicalTypeId::TIMESTAMP:
+    case LogicalTypeId::TIMESTAMP_SEC:
+    case LogicalTypeId::TIMESTAMP_MS:
+    case LogicalTypeId::TIMESTAMP_NS:
+    case LogicalTypeId::TIMESTAMP_TZ:
+    case LogicalTypeId::FLOAT:
+    case LogicalTypeId::DOUBLE:
+    case LogicalTypeId::DECIMAL:
+      return true;
+    default:
+      return type.IsIntegral();
+  }
+}
+
+Value RowGroupOrderKeys::ValueOf(const RowGroupOrderKey& key,
+                                 const LogicalType& type, OrderType order_type,
+                                 OrderByNullType null_order) {
+  D_ASSERT(HoldValuesOf(type));
+  const auto bytes = InWordOrder(key);
+  Vector value(type, 1);
+  CreateSortKeyHelpers::DecodeSortKey(
+    string_t(
+      const_char_ptr_cast(bytes.words),
+      UnsafeNumericCast<uint32_t>(1 + GetTypeIdSize(type.InternalType()))),
+    value, 0, OrderModifiers(order_type, null_order));
+  return value.GetValue(0);
+}
+
+Value RowGroupOrderKeys::ValueBehind(const RowGroupOrderKey& key,
+                                     const LogicalType& type,
+                                     OrderType order_type,
+                                     OrderByNullType null_order) {
+  const auto value = ValueOf(key, type, order_type, null_order);
+  return VisitPhysicalType(type.InternalType(), [&]<typename T>() {
+    auto next = value.GetValueUnsafe<T>();
+    return StepTowards(order_type, next)
+             ? Value::CreateValue<T>(next).WithType(type)
+             : Value(type);
+  });
 }
 
 OffsetPruningResult RowGroupReorderer::GetOffsetAfterPruning(

@@ -138,7 +138,7 @@ class ListReduceBindLambdaContext final : public BindLambdaContext {
 };
 
 LogicalType ListReduceBindLambdaOverride(
-  ClientContext& context, const std::vector<LogicalType>& function_child_types,
+  ClientContext& context, std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   D_ASSERT(bind_lambda_context);
@@ -739,6 +739,7 @@ BindResult ExpressionBinder::BindExpression(
       // arguments resolves a column of that level, so that the level collecting
       // it is the one the arguments refer to
       if (!binder.GetEnclosingScopes().empty()) {
+        binder.CountRowOfOuterTable(function);
         auto owner = ResolveAggregateOwner(function, 0);
         if (owner.IsValid() && owner.GetIndex() != 0) {
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),

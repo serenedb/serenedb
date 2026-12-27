@@ -24,7 +24,6 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_replace.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 #include <llhttp.h>
@@ -569,9 +568,15 @@ void Connection::WriteHead(const Url& url, Method method,
   if (absolute) {
     absl::StrAppend(&head, url.scheme, "://", url.authority);
   }
-  absl::StrAppend(&head, url.target.starts_with('/') ? "" : "/",
-                  absl::StrReplaceAll(url.target, {{" ", "%20"}}),
-                  " HTTP/1.1\r\n");
+  if (!url.target.starts_with('/')) {
+    head += '/';
+  }
+  std::string_view target = url.target;
+  for (size_t space; (space = target.find(' ')) != std::string_view::npos;
+       target.remove_prefix(space + 1)) {
+    absl::StrAppend(&head, target.substr(0, space), "%20");
+  }
+  absl::StrAppend(&head, target, " HTTP/1.1\r\n");
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;

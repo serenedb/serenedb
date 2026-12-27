@@ -33,31 +33,11 @@ class RetainedResultCollection;
 class ResultFormatGlobalState {
  public:
   virtual ~ResultFormatGlobalState();
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 class ResultFormatLocalState {
  public:
   virtual ~ResultFormatLocalState();
-
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
 };
 
 struct ResultFormatContext {
@@ -106,18 +86,6 @@ class ResultFormat {
   template<typename F>
   bool Is() const {
     return NameEquals(F::NAME);
-  }
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
   }
 
  private:

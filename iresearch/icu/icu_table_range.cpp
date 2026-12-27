@@ -19,6 +19,7 @@
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/tz_calendar.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -91,8 +92,9 @@ struct ICUTableRange {
   struct ICURangeLocalState : public LocalTableFunctionState {
     explicit ICURangeLocalState(
       optional_ptr<GlobalTableFunctionState> global_state)
-      : global_state(global_state ? &global_state->Cast<ICURangeGlobalState>()
-                                  : nullptr) {}
+      : global_state(global_state
+                       ? &downCast<ICURangeGlobalState>(*global_state)
+                       : nullptr) {}
 
     optional_ptr<ICURangeGlobalState> global_state;
 
@@ -196,7 +198,7 @@ struct ICUTableRange {
 
   static double Progress(ClientContext& context, const FunctionData* bind_data,
                          const GlobalTableFunctionState* global_state) {
-    auto& state = global_state->Cast<ICURangeGlobalState>();
+    auto& state = downCast<ICURangeGlobalState>(*global_state);
     auto start =
       static_cast<double>(state.start.load(std::memory_order_relaxed));
     auto range =
@@ -216,7 +218,7 @@ struct ICUTableRange {
     if (!bind_data_p) {
       return nullptr;
     }
-    auto& bind_data = bind_data_p->Cast<ICURangeBindData>();
+    auto& bind_data = downCast<ICURangeBindData>(*bind_data_p);
     return bind_data.estimate
              ? std::make_unique<NodeStatistics>(*bind_data.estimate)
              : nullptr;
@@ -227,8 +229,8 @@ struct ICUTableRange {
                                                   TableFunctionInput& data_p,
                                                   DataChunk& input,
                                                   DataChunk& output) {
-    auto& bind_data = data_p.bind_data->Cast<ICURangeBindData>();
-    auto& state = data_p.local_state->Cast<ICURangeLocalState>();
+    auto& bind_data = downCast<ICURangeBindData>(*data_p.bind_data);
+    auto& state = downCast<ICURangeLocalState>(*data_p.local_state);
     TZCalendar calendar(*bind_data.calendar, bind_data.cal_setting);
     while (true) {
       if (!state.initialized_row) {

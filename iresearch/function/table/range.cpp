@@ -19,6 +19,7 @@
 #include "iresearch/function/table/summary.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -145,7 +146,7 @@ static std::unique_ptr<GlobalTableFunctionState> RangeFunctionGlobalInit(
   auto result = std::make_unique<RangeFunctionGlobalState>();
   if (input.bind_data) {
     auto cardinality =
-      input.bind_data->Cast<RangeFunctionBindData>().cardinality;
+      downCast<RangeFunctionBindData>(*input.bind_data).cardinality;
     result->source = true;
     result->morsel_size = RangeMorselSize(context, input.partition_info);
     result->max_threads = RangeMorselCount(cardinality, result->morsel_size);
@@ -156,7 +157,7 @@ static std::unique_ptr<GlobalTableFunctionState> RangeFunctionGlobalInit(
 static double RangeFunctionProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  auto& state = global_state->Cast<RangeFunctionGlobalState>();
+  auto& state = downCast<RangeFunctionGlobalState>(*global_state);
   auto total = state.total_values.load(std::memory_order_relaxed);
   if (total == 0) {
     return 0;
@@ -170,7 +171,7 @@ struct RangeFunctionLocalState : public LocalTableFunctionState {
   explicit RangeFunctionLocalState(
     optional_ptr<GlobalTableFunctionState> global_state)
     : global_state(global_state
-                     ? &global_state->Cast<RangeFunctionGlobalState>()
+                     ? &downCast<RangeFunctionGlobalState>(*global_state)
                      : nullptr) {}
 
   optional_ptr<RangeFunctionGlobalState> global_state;
@@ -301,7 +302,7 @@ template<bool GENERATE_SERIES>
 static OperatorResultType RangeFunction(ExecutionContext& context,
                                         TableFunctionInput& data_p,
                                         DataChunk& input, DataChunk& output) {
-  auto& state = data_p.local_state->Cast<RangeFunctionLocalState>();
+  auto& state = downCast<RangeFunctionLocalState>(*data_p.local_state);
   if (state.global_state && state.global_state->source) {
     if (!state.initialized_row) {
       ReadRangeParameters(input, state);
@@ -379,7 +380,7 @@ static OperatorResultType RangeFunction(ExecutionContext& context,
 static OperatorPartitionData RangeGetPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
   return OperatorPartitionData(
-    input.local_state->Cast<RangeFunctionLocalState>().batch_index);
+    downCast<RangeFunctionLocalState>(*input.local_state).batch_index);
 }
 
 std::unique_ptr<NodeStatistics> RangeCardinality(
@@ -387,7 +388,7 @@ std::unique_ptr<NodeStatistics> RangeCardinality(
   if (!bind_data_p) {
     return nullptr;
   }
-  auto& bind_data = bind_data_p->Cast<RangeFunctionBindData>();
+  auto& bind_data = downCast<RangeFunctionBindData>(*bind_data_p);
   return std::make_unique<NodeStatistics>(bind_data.cardinality,
                                           bind_data.cardinality);
 }
@@ -498,7 +499,7 @@ std::unique_ptr<NodeStatistics> RangeDateTimeCardinality(
   if (!bind_data_p) {
     return nullptr;
   }
-  auto& bind_data = bind_data_p->Cast<RangeDateTimeBindData>();
+  auto& bind_data = downCast<RangeDateTimeBindData>(*bind_data_p);
   if (bind_data.sequenced) {
     return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
   }
@@ -537,7 +538,7 @@ static std::unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(
   ClientContext& context, TableFunctionInitInput& input) {
   auto result = std::make_unique<RangeDateTimeGlobalState>();
   if (input.bind_data) {
-    auto& bind_data = input.bind_data->Cast<RangeDateTimeBindData>();
+    auto& bind_data = downCast<RangeDateTimeBindData>(*input.bind_data);
     if (bind_data.sequenced) {
       result->sequenced = true;
       result->sequence_start = bind_data.start;
@@ -554,7 +555,7 @@ static std::unique_ptr<GlobalTableFunctionState> RangeDateTimeGlobalInit(
 static double RangeDateTimeProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  auto& state = global_state->Cast<RangeDateTimeGlobalState>();
+  auto& state = downCast<RangeDateTimeGlobalState>(*global_state);
   if (state.sequenced) {
     if (state.count == 0) {
       return 0;
@@ -581,7 +582,7 @@ struct RangeDateTimeLocalState : public LocalTableFunctionState {
   explicit RangeDateTimeLocalState(
     optional_ptr<GlobalTableFunctionState> global_state)
     : global_state(global_state
-                     ? &global_state->Cast<RangeDateTimeGlobalState>()
+                     ? &downCast<RangeDateTimeGlobalState>(*global_state)
                      : nullptr) {}
 
   optional_ptr<RangeDateTimeGlobalState> global_state;
@@ -708,7 +709,7 @@ static OperatorResultType RangeDateTimeFunction(ExecutionContext& context,
                                                 TableFunctionInput& data_p,
                                                 DataChunk& input,
                                                 DataChunk& output) {
-  auto& state = data_p.local_state->Cast<RangeDateTimeLocalState>();
+  auto& state = downCast<RangeDateTimeLocalState>(*data_p.local_state);
   if (state.global_state && state.global_state->sequenced) {
     return RangeDateTimeSequence(state, output);
   }
@@ -768,7 +769,7 @@ static OperatorResultType RangeDateTimeFunction(ExecutionContext& context,
 static OperatorPartitionData RangeDateTimeGetPartitionData(
   ClientContext& context, TableFunctionGetPartitionInput& input) {
   return OperatorPartitionData(
-    input.local_state->Cast<RangeDateTimeLocalState>().batch_index);
+    downCast<RangeDateTimeLocalState>(*input.local_state).batch_index);
 }
 
 static bool RangeIsRepeatable(optional_ptr<const FunctionData>) { return true; }

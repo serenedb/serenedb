@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/list.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -85,8 +86,9 @@ bool RelationManager::AddRelation(LogicalOperator& op,
 
   irs::containers::NodeHashSet<TableIndex> relation_bindings;
   auto table_indexes = op.GetTableIndex();
-  auto is_mark = op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-                 op.Cast<LogicalComparisonJoin>().join_type == JoinType::MARK;
+  auto is_mark =
+    op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+    downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK;
   if (table_indexes.empty() || is_mark) {
     LogicalJoin::GetTableReferences(op, relation_bindings);
   } else {
@@ -240,7 +242,7 @@ static void PinFilterAfterLeftJoin(FilterInfo& filter,
 
 static bool ContainsRecurringCTERef(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      op.Cast<LogicalCTERef>().is_recurring) {
+      downCast<LogicalCTERef>(op).is_recurring) {
     return true;
   }
   for (auto& child : op.children) {
@@ -257,7 +259,7 @@ static bool JoinIsReorderable(LogicalOperator& op, bool in_recursive_cte) {
   }
 
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (join.HasProjectionMap()) {
       return false;
     }
@@ -304,7 +306,7 @@ static bool IsProjectedRecursiveCTERef(const LogicalOperator& op,
   if (source->type != LogicalOperatorType::LOGICAL_CTE_REF) {
     return false;
   }
-  auto& cte_ref = source->Cast<LogicalCTERef>();
+  auto& cte_ref = downCast<LogicalCTERef>(*source);
   return optimizer.recursive_cte_indexes.find(cte_ref.cte_index) !=
          optimizer.recursive_cte_indexes.end();
 }
@@ -313,7 +315,7 @@ static bool RecursiveCTERefCanReorder(optional_ptr<LogicalOperator> parent) {
   if (!parent || parent->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return false;
   }
-  auto& join = parent->Cast<LogicalComparisonJoin>();
+  auto& join = downCast<LogicalComparisonJoin>(*parent);
   idx_t range_count = 0;
   return join.HasEquality(range_count);
 }
@@ -340,7 +342,7 @@ static void ModifyStatsIfLimit(optional_ptr<LogicalOperator> limit_op,
   if (!limit_op) {
     return;
   }
-  auto& limit = limit_op->Cast<LogicalLimit>();
+  auto& limit = downCast<LogicalLimit>(*limit_op);
   if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
     stats.cardinality =
       std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
@@ -375,7 +377,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(
     result.cardinality = std::max(result.cardinality, stats.cardinality);
   }
   if (op.type == LogicalOperatorType::LOGICAL_UNION) {
-    auto& setop = op.Cast<LogicalSetOperation>();
+    auto& setop = downCast<LogicalSetOperation>(op);
     if (setop.setop_all) {
       result.cardinality = 0;
       for (auto& stats : child_stats) {
@@ -391,7 +393,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(
     result.cardinality = child_stats[0].cardinality;
   } else if (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN &&
              child_stats.size() == 2) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     result.cardinality =
       join.join_type == JoinType::RIGHT || join.join_type == JoinType::OUTER
         ? child_stats[1].cardinality
@@ -556,7 +558,7 @@ bool RelationManager::ExtractRelations(
       RelationStats child_stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
-      auto& aggr = op->Cast<LogicalAggregate>();
+      auto& aggr = downCast<LogicalAggregate>(*op);
       auto operator_stats =
         RelationStatisticsHelper::ExtractAggregationStats(aggr, child_stats);
       if (!operator_stats) {
@@ -578,7 +580,7 @@ bool RelationManager::ExtractRelations(
       RelationStats child_stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
-      auto& window = op->Cast<LogicalWindow>();
+      auto& window = downCast<LogicalWindow>(*op);
       auto operator_stats =
         RelationStatisticsHelper::ExtractWindowStats(window, child_stats);
       if (!operator_stats) {
@@ -600,7 +602,7 @@ bool RelationManager::ExtractRelations(
       auto child_optimizer = optimizer.CreateChildOptimizer();
       op->children[0] =
         child_optimizer.Optimize(std::move(op->children[0]), &child_stats);
-      auto& secure_view = op->Cast<LogicalSecureView>();
+      auto& secure_view = downCast<LogicalSecureView>(*op);
       RelationStats stats;
       stats.cardinality = secure_view.EstimateCardinality(context);
       secure_view.SetEstimatedCardinality(stats.cardinality);
@@ -637,7 +639,7 @@ bool RelationManager::ExtractRelations(
                                      child_stats, limit_op, datasource_filters);
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = op->Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(*op);
       // Adding relations of the left side to the current join order optimizer
       bool can_reorder_left =
         ExtractJoinRelations(optimizer, *op->children[0], filter_operators, op);
@@ -684,7 +686,7 @@ bool RelationManager::ExtractRelations(
       return can_reorder_left && can_reorder_right;
     }
     case LogicalOperatorType::LOGICAL_DUMMY_SCAN: {
-      auto& dummy_scan = op->Cast<LogicalDummyScan>();
+      auto& dummy_scan = downCast<LogicalDummyScan>(*op);
       auto stats =
         RelationStatisticsHelper::ExtractDummyScanStats(dummy_scan, context);
       return AddRelation(input_op, parent, stats);
@@ -692,19 +694,19 @@ bool RelationManager::ExtractRelations(
     case LogicalOperatorType::LOGICAL_EXPRESSION_GET: {
       // base table scan, add to set of relations.
       // create empty stats for dummy scan or logical expression get
-      auto& expression_get = op->Cast<LogicalExpressionGet>();
+      auto& expression_get = downCast<LogicalExpressionGet>(*op);
       auto stats = RelationStatisticsHelper::ExtractExpressionGetStats(
         expression_get, context);
       return AddRelation(input_op, parent, stats);
     }
     case LogicalOperatorType::LOGICAL_CHUNK_GET: {
       auto stats = RelationStatisticsHelper::ExtractColumnDataGetStats(
-        op->Cast<LogicalColumnDataGet>(), context);
+        downCast<LogicalColumnDataGet>(*op), context);
       return AddRelation(input_op, parent, stats);
     }
     case LogicalOperatorType::LOGICAL_GET: {
       // TODO: Get stats from a logical GET
-      auto& get = op->Cast<LogicalGet>();
+      auto& get = downCast<LogicalGet>(*op);
       // this is a get that *most likely* has a function (like unnest or
       // json_each). there are new bindings for output of the function, but
       // child bindings also exist, and can be used in joins
@@ -731,7 +733,7 @@ bool RelationManager::ExtractRelations(
       // optimize the child and copy the stats
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
-      auto& proj = op->Cast<LogicalProjection>();
+      auto& proj = downCast<LogicalProjection>(*op);
       // Projection can create columns so we need to add them here
       auto proj_stats =
         RelationStatisticsHelper::ExtractProjectionStats(proj, child_stats);
@@ -751,7 +753,7 @@ bool RelationManager::ExtractRelations(
     }
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT: {
       // optimize the child and copy the stats
-      auto& empty_result = op->Cast<LogicalEmptyResult>();
+      auto& empty_result = downCast<LogicalEmptyResult>(*op);
       // Projection can create columns so we need to add them here
       auto stats =
         RelationStatisticsHelper::ExtractEmptyResultStats(empty_result);
@@ -766,7 +768,7 @@ bool RelationManager::ExtractRelations(
       OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
       // optimize the rhs child
       auto rhs_optimizer = optimizer.CreateChildOptimizer();
-      auto table_index = op->Cast<LogicalCTE>().table_index;
+      auto table_index = downCast<LogicalCTE>(*op).table_index;
 
       auto child_1_card =
         lhs_stats.stats_initialized ? lhs_stats.cardinality : 0;
@@ -826,7 +828,7 @@ bool RelationManager::ExtractRelations(
       return false;
     }
     case LogicalOperatorType::LOGICAL_CTE_REF: {
-      auto& cte_ref = op->Cast<LogicalCTERef>();
+      auto& cte_ref = downCast<LogicalCTERef>(*op);
       auto cte_stats = optimizer.GetMaterializedCTEStats(cte_ref.cte_index);
       auto rebound_stats =
         RelationStatisticsHelper::RebindOutputStats(cte_stats, cte_ref);
@@ -852,7 +854,7 @@ bool RelationManager::ExtractRelations(
       return true;
     }
     case LogicalOperatorType::LOGICAL_DELIM_JOIN: {
-      auto& delim_join = op->Cast<LogicalComparisonJoin>();
+      auto& delim_join = downCast<LogicalComparisonJoin>(*op);
 
       // optimize LHS (duplicate-eliminated) child
       RelationStats lhs_stats;
@@ -945,7 +947,7 @@ void RelationManager::GetColumnBindingsFromExpression(
     // Here you have a filter on a single column in a table. Return a binding
     // for the column being filtered on so the filter estimator knows what HLL
     // count to pull
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     D_ASSERT(colref.Depth() == 0);
     D_ASSERT(colref.Binding().table_index.IsValid());
     ColumnBinding normalized;
@@ -1002,7 +1004,7 @@ bool RelationManager::ExtractBindings(
   const Expression& expression,
   irs::containers::NodeHashSet<RelationIndex>& bindings) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     D_ASSERT(colref.Depth() == 0);
     D_ASSERT(colref.Binding().table_index.IsValid());
     // map the base table index to the relation index used by the
@@ -1127,7 +1129,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     auto& f_op = filter_op.get();
     if (f_op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
         f_op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-      auto& join = f_op.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(f_op);
       D_ASSERT(join.expressions.empty());
       switch (join.join_type) {
         case JoinType::SEMI:
@@ -1338,7 +1340,7 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     if (current.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
       operator_type = JoinOrderOperatorType::CROSS_PRODUCT;
     } else {
-      auto& join = current.Cast<LogicalComparisonJoin>();
+      auto& join = downCast<LogicalComparisonJoin>(current);
       switch (join.join_type) {
         case JoinType::INNER:
           operator_type = JoinOrderOperatorType::INNER;

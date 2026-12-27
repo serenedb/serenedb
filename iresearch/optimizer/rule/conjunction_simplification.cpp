@@ -14,6 +14,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,7 @@ std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& conjunction = bindings[0].get().Cast<BoundConjunctionExpression>();
+  auto& conjunction = downCast<BoundConjunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   if (conjunction.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
     return nullptr;

@@ -493,5 +493,3 @@ query error
 EXECUTE read_rewritten
 ----
 db error: ERROR: cached plan must not change result type
-
-

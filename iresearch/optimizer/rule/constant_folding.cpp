@@ -20,32 +20,6 @@
 
 namespace duckdb {
 
-//! The ConstantFoldingExpressionMatcher matches on any expression that may be
-//! foldable
-class ConstantFoldingExpressionMatcher : public FoldableConstantMatcher {
- public:
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) const override {
-    if (!CanMatch(expr.GetExpressionClass(), expr.GetExpressionType())) {
-      return false;
-    }
-    bindings.push_back(expr);
-    return true;
-  }
-  // we also do not match on ConstantExpressions, because we cannot fold those
-  // any further
-  bool CanMatch(ExpressionClass expression_class,
-                ExpressionType expression_type) const override {
-    return expression_type != ExpressionType::VALUE_CONSTANT &&
-           FoldableConstantMatcher::CanMatch(expression_class, expression_type);
-  }
-};
-
-ConstantFoldingRule::ConstantFoldingRule() {
-  root = std::make_unique<ConstantFoldingExpressionMatcher>();
-}
-
 static bool EvaluatesEveryChild(const Expression& expr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
@@ -64,8 +38,7 @@ static bool EvaluatesEveryChild(const Expression& expr) {
 
 std::unique_ptr<Expression> ConstantFoldingRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = bindings[0].get();
   if (rewriter.ChildNotFoldable() || !root.IsFoldable()) {
     rewriter.MarkNotFoldable();

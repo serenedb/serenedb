@@ -20,25 +20,9 @@
 
 namespace duckdb {
 
-ArithmeticSimplificationRule::ArithmeticSimplificationRule() {
-  // match on an OperatorExpression that has a ConstantExpression as child
-  auto op = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"+", "-", "*", "/", "//"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
-  op->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-  op->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  // and only with numeric results
-  op->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[0]->type = std::make_unique<NumericTypeMatcher>();
-  op->matchers[1]->type = std::make_unique<NumericTypeMatcher>();
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant = downCast<BoundConstantExpression>(bindings[1].get());
   idx_t constant_child = root.GetChildren()[0].get() == &constant ? 0 : 1;
@@ -49,7 +33,7 @@ std::unique_ptr<Expression> ArithmeticSimplificationRule::Apply(
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  const auto func_name = PrimaryName(root);
+  auto& func_name = root.Function().GetName();
   if (func_name == "/") {
     if (constant_child == 1 && constant.GetValue() == 1 &&
         (root.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::FLOAT ||

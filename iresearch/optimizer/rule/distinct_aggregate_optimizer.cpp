@@ -19,10 +19,6 @@
 
 namespace duckdb {
 
-DistinctAggregateOptimizer::DistinctAggregateOptimizer() {
-  root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_AGGREGATE);
-}
-
 std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
   ClientContext& context, BoundAggregateExpression& aggr, bool& changes_made) {
   if (!aggr.IsDistinct()) {
@@ -42,14 +38,9 @@ std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
 
 std::unique_ptr<Expression> DistinctAggregateOptimizer::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& aggr = downCast<BoundAggregateExpression>(bindings[0].get());
   return Apply(rewriter.context, aggr, changes_made);
-}
-
-DistinctWindowedOptimizer::DistinctWindowedOptimizer() {
-  root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_WINDOW);
 }
 
 std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
@@ -75,8 +66,7 @@ std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
 
 std::unique_ptr<Expression> DistinctWindowedOptimizer::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& wexpr = downCast<BoundWindowExpression>(bindings[0].get());
   return Apply(rewriter.context, wexpr, changes_made);
 }

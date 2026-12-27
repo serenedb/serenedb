@@ -20,19 +20,9 @@
 
 namespace duckdb {
 
-ContainsToInClauseRule::ContainsToInClauseRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"contains", "list_contains"}, {LogicalTypeId::LIST, LogicalTypeId::ANY}});
-  func->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& list_arg = expr.GetChildren()[0];
   auto& probe_arg = expr.GetChildren()[1];

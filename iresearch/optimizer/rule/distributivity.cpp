@@ -12,7 +12,6 @@
 #include "iresearch/optimizer/rule/distributivity.hpp"
 
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -20,14 +19,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-DistributivityRule::DistributivityRule() {
-  // we match on an OR expression within a LogicalFilter node
-  auto matcher = std::make_unique<ExpressionMatcher>();
-  matcher->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::CONJUNCTION_OR);
-  root = std::move(matcher);
-}
 
 idx_t DistributivityRule::AddExpressionSet(
   Expression& expr, hashed_expression_set_t<Expression>& set,
@@ -84,8 +75,7 @@ std::unique_ptr<Expression> DistributivityRule::ExtractExpression(
 
 std::unique_ptr<Expression> DistributivityRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& initial_or = downCast<BoundConjunctionExpression>(bindings[0].get());
   if (initial_or.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {
     return nullptr;

@@ -16,30 +16,15 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/type_matcher.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-DatePartSimplificationRule::DatePartSimplificationRule() {
-  // only the single-part overload is simplified - the struct overload takes a
-  // constant LIST of part names
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"date_part"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
-  func->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> DatePartSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& date_part = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[1].get());
   const auto& constant = constant_expr.GetValue();

@@ -28,7 +28,6 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
@@ -69,7 +68,7 @@ bool IsConstructor(const Expression& expr) {
     return false;
   }
   auto& function = downCast<BoundFunctionExpression>(expr);
-  const auto name = PrimaryName(function);
+  auto& name = function.Function().GetName();
   return (name == "list_value" || name == "struct_pack") &&
          !function.GetChildren().empty();
 }
@@ -87,7 +86,7 @@ bool IsInvokedConstructor(const Expression& expr) {
 }
 
 bool IsConstantExtract(const BoundFunctionExpression& function) {
-  const auto name = PrimaryName(function);
+  auto& name = function.Function().GetName();
   return (name == "list_extract" || name == "array_extract" ||
           name == "struct_extract") &&
          function.GetChildren()[1]->GetExpressionClass() ==
@@ -178,17 +177,9 @@ std::unique_ptr<Expression> Inline(const BoundFunctionExpression& invoke) {
 
 }  // namespace
 
-InvokeInliningRule::InvokeInliningRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{InvokeFun::Name}, {LogicalTypeId::ANY}});
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> InvokeInliningRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& invoke = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);

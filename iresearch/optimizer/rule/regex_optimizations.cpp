@@ -28,19 +28,9 @@
 
 namespace duckdb {
 
-RegexOptimizationRule::RegexOptimizationRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"regexp_matches"}, {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
-  func->policy = SetMatcher::Policy::SOME_ORDERED;
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-
-  root = std::move(func);
-}
-
 struct LikeString {
   bool exists = true;
+  bool escaped = false;
   std::string like_string = "";
 };
 
@@ -163,8 +153,7 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
 
 std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildrenMutable().size() == 2 ||
@@ -258,19 +247,6 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
   return std::move(like_expression);
 }
 
-RegexpReplaceExtractRule::RegexpReplaceExtractRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"regexp_replace"},
-    {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
-  func->policy = SetMatcher::Policy::SOME_ORDERED;
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
-  func->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
-  root = std::move(func);
-}
-
 static bool RegexpHasWholeTextAnchors(re2::Regexp* regexp) {
   if (regexp->op() != re2::kRegexpConcat || regexp->nsub() < 2) {
     return false;
@@ -286,8 +262,7 @@ static bool RegexpHasWholeTextAnchors(re2::Regexp* regexp) {
 // belongs in a separate optimization.
 std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (!root.BindInfo()) {
     return nullptr;

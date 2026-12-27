@@ -11,28 +11,59 @@
 
 #pragma once
 
+#include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/optimizer/rule.hpp"
 
 namespace duckdb {
 
-class RegexOptimizationRule : public Rule {
+class RegexOptimizationRule final : public Rule {
  public:
-  RegexOptimizationRule();
+  constexpr RegexOptimizationRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    ExpressionRewriter& rewriter, LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) const override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"regexp_matches",
+                                                    "regexp_like"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {.type = kText},
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT), .type = kText},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::First,
+  };
 };
 
-class RegexpReplaceExtractRule : public Rule {
+class RegexpReplaceExtractRule final : public Rule {
  public:
-  RegexpReplaceExtractRule();
+  constexpr RegexpReplaceExtractRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    ExpressionRewriter& rewriter, LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) const override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"regexp_replace"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {.type = kText},
+    kTextConstant,
+    kTextConstant,
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::First,
+  };
 };
 
 }  // namespace duckdb

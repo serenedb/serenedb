@@ -25,32 +25,6 @@
 
 namespace duckdb {
 
-MoveConstantsRule::MoveConstantsRule() {
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-  op->policy = SetMatcher::Policy::UNORDERED;
-
-  // we handle multiplication, addition and subtraction because those are "easy"
-  // integer division makes the division case difficult
-  // e.g. [x / 2 = 3] means [x = 6 OR x = 7] because of truncation -> no clean
-  // rewrite rules
-  auto arithmetic = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{"+", "-", "*"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
-  // we match only on integral numeric types
-  arithmetic->type = std::make_unique<IntegerTypeMatcher>();
-  auto child_constant_matcher =
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
-  auto child_expression_matcher = std::make_unique<ExpressionMatcher>();
-  child_constant_matcher->type = std::make_unique<IntegerTypeMatcher>();
-  child_expression_matcher->type = std::make_unique<IntegerTypeMatcher>();
-  arithmetic->matchers.push_back(std::move(child_constant_matcher));
-  arithmetic->matchers.push_back(std::move(child_expression_matcher));
-  arithmetic->policy = SetMatcher::Policy::SOME;
-  op->matchers.push_back(std::move(arithmetic));
-  root = std::move(op);
-}
-
 // Result of a comparison against a constant that cannot be represented in the
 // type, if it can be decided
 static bool TryOutOfRangeComparisonResult(ExpressionType comparison_type,
@@ -69,8 +43,7 @@ static bool TryOutOfRangeComparisonResult(ExpressionType comparison_type,
 
 std::unique_ptr<Expression> MoveConstantsRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& outer_constant = downCast<BoundConstantExpression>(bindings[1].get());
   auto& arithmetic = downCast<BoundFunctionExpression>(bindings[2].get());
@@ -94,7 +67,7 @@ std::unique_ptr<Expression> MoveConstantsRule::Apply(
 
   idx_t arithmetic_child_index =
     arithmetic.GetChildrenMutable()[0].get() == &inner_constant ? 1 : 0;
-  const auto op_type = PrimaryName(arithmetic);
+  auto& op_type = arithmetic.Function().GetName();
   if (op_type == "+") {
     // [x + 1 COMP 10] OR [1 + x COMP 10]
     // order does not matter in addition:
@@ -286,27 +259,9 @@ static bool NaNGuardIsDisjunctive(ExpressionType comparison_type) {
          comparison_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO;
 }
 
-MoveUnaryMinusRule::MoveUnaryMinusRule() {
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-  op->policy = SetMatcher::Policy::UNORDERED;
-
-  // match a unary minus over a numeric expression, e.g. [-x = -5] or [-x <
-  // -3.14]
-  auto negation = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{"-"}, {LogicalTypeId::ANY}});
-  negation->type = std::make_unique<NumericTypeMatcher>();
-  negation->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  negation->policy = SetMatcher::Policy::ORDERED;
-  op->matchers.push_back(std::move(negation));
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& outer_constant = downCast<BoundConstantExpression>(bindings[1].get());
   auto& negation = downCast<BoundFunctionExpression>(bindings[2].get());

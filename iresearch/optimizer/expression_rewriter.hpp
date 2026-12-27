@@ -11,9 +11,10 @@
 
 #pragma once
 
-#include "iresearch/common/identifier.hpp"
+#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/optimizer/rule.hpp"
+#include "iresearch/optimizer/expression_pattern.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
@@ -28,7 +29,6 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
 
   ClientContext& context;
 
- public:
   void VisitOperator(LogicalOperator& op) override;
   void VisitExpression(std::unique_ptr<Expression>* expression) override;
   void VisitOperatorWithoutDerivation(LogicalOperator& op);
@@ -49,13 +49,24 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
   void MarkNotFoldable() { not_foldable = true; }
 
  private:
+  struct Frame {
+    std::unique_ptr<Expression>* place = nullptr;
+    optional_idx parent;
+    bool is_root = false;
+    bool in_root_conjunction = false;
+    bool children_visited = false;
+    bool child_throws = false;
+    bool child_not_foldable = false;
+  };
+
+  //! Apply the first rule that changes the expression
+  bool ApplyRule(LogicalOperator& op, std::unique_ptr<Expression>& expr,
+                 bool is_root);
   //! Apply a set of rules to a specific expression
   std::unique_ptr<Expression> ApplyRules(LogicalOperator& op,
                                          std::unique_ptr<Expression> expr,
                                          bool& changes_made,
                                          bool is_root = false);
-  bool ApplyRule(LogicalOperator& op, std::unique_ptr<Expression>& expr,
-                 bool is_root);
   bool RewriteLambdaBody(LogicalOperator& op, Expression& expr);
 
   optional_ptr<LogicalOperator> op;
@@ -66,6 +77,8 @@ class ExpressionRewriter : public LogicalOperatorVisitor {
   bool child_not_foldable = false;
   bool not_foldable = false;
   bool derives_filters = true;
+  std::vector<Frame> _stack;
+  ExpressionBindings _bindings;
 };
 
 }  // namespace duckdb

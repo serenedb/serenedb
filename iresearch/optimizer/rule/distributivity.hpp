@@ -17,14 +17,15 @@
 namespace duckdb {
 
 // (X AND B) OR (X AND C) OR (X AND D) = X AND (B OR C OR D)
-class DistributivityRule : public Rule {
+class DistributivityRule final : public Rule {
  public:
-  DistributivityRule();
+  constexpr DistributivityRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    ExpressionRewriter& rewriter, LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) const override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
 
  private:
   static idx_t AddExpressionSet(Expression& expr,
@@ -32,6 +33,12 @@ class DistributivityRule : public Rule {
                                 bool merge_volatile);
   static std::unique_ptr<Expression> ExtractExpression(
     BoundConjunctionExpression& conj, idx_t idx, const Expression& expr);
+
+  static constexpr ExpressionType kTypes[] = {ExpressionType::CONJUNCTION_OR};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_CONJUNCTION),
+    .types = kTypes,
+  };
 };
 
 }  // namespace duckdb

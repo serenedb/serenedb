@@ -13,32 +13,15 @@
 
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule() {
-  // a bracket subscript on a struct binds to the "array_extract" overload -
-  // fold both the same way
-  auto func = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{"struct_extract", "array_extract"},
-                    {LogicalTypeId::STRUCT, LogicalTypeId::ANY}});
-  func->policy = SetMatcher::Policy::ORDERED;
-  auto packed = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{"struct_pack"}, {LogicalTypeId::ANY}});
-  packed->policy = SetMatcher::Policy::SOME;
-  func->matchers.push_back(std::move(packed));
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& extract = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& packed = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& bind_info = extract.BindInfo();

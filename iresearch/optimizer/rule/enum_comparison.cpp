@@ -14,30 +14,12 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/type_matcher_id.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-EnumComparisonRule::EnumComparisonRule() {
-  // match on a ComparisonExpression that is an Equality and has a VARCHAR and
-  // ENUM as its children
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  // Enum requires expression to be root
-  op->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::COMPARE_EQUAL);
-  for (idx_t i = 0; i < 2; i++) {
-    auto child = std::make_unique<CastExpressionMatcher>();
-    child->type = std::make_unique<TypeMatcherId>(LogicalTypeId::VARCHAR);
-    child->matcher = std::make_unique<ExpressionMatcher>();
-    child->matcher->type = std::make_unique<TypeMatcherId>(LogicalTypeId::ENUM);
-    op->matchers.push_back(std::move(child));
-  }
-  root = std::move(op);
-}
 
 static bool AreMatchesPossible(const LogicalType& left,
                                const LogicalType& right) {
@@ -61,8 +43,7 @@ static bool AreMatchesPossible(const LogicalType& left,
 }
 std::unique_ptr<Expression> EnumComparisonRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& left_child = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& right_child = downCast<BoundFunctionExpression>(bindings[3].get());

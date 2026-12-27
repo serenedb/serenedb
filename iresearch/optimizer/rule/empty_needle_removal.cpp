@@ -69,23 +69,9 @@ static std::unique_ptr<Expression> TryRemoveEmptyStringConcat(
   return result;
 }
 
-EmptyNeedleRemovalRule::EmptyNeedleRemovalRule() {
-  // match on a FunctionExpression that has a foldable ConstantExpression
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"prefix", "contains", "suffix"},
-    {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}}.Or({"||"},
-                                                         {LogicalTypeId::ANY,
-                                                          LogicalTypeId::ANY}));
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   if (root.Function().GetName() == "||") {
     if (!ConcatFlatteningRule::IsConcatOperator(root)) {
@@ -127,21 +113,9 @@ std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
   return nullptr;
 }
 
-NoopReplaceRemovalRule::NoopReplaceRemovalRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"replace"},
-    {LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR, LogicalTypeId::VARCHAR}});
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   D_ASSERT(root.GetChildren().size() == 3);
   auto& needle_expr = bindings[2].get();
@@ -159,7 +133,11 @@ std::unique_ptr<Expression> NoopReplaceRemovalRule::Apply(
     return nullptr;
   }
   if (needle.IsNull() || replacement.IsNull() ||
-      StringValue::Get(needle) != StringValue::Get(replacement)) {
+      needle.type().id() != LogicalTypeId::VARCHAR ||
+      replacement.type().id() != LogicalTypeId::VARCHAR) {
+    return nullptr;
+  }
+  if (StringValue::Get(needle) != StringValue::Get(replacement)) {
     return nullptr;
   }
   return Expression::PreserveReturnType(

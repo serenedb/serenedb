@@ -18,16 +18,9 @@
 
 namespace duckdb {
 
-CaseSimplificationRule::CaseSimplificationRule() {
-  // match on a CaseExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<CaseExpressionMatcher>();
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> CaseSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundCaseExpression>(bindings[0].get());
   for (idx_t i = 0; i < root.CaseChecksMutable().size(); i++) {
     auto& case_check = root.CaseChecksMutable()[i];

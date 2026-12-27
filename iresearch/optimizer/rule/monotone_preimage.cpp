@@ -17,7 +17,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/arg_properties.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
@@ -26,19 +25,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-MonotonePreimageRule::MonotonePreimageRule() {
-  // match a comparison between a foldable constant and a unary function of some
-  // expression
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->policy = SetMatcher::Policy::UNORDERED;
-  op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  auto func = std::make_unique<FunctionExpressionMatcher>(std::nullopt);
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  op->matchers.push_back(std::move(func));
-  root = std::move(op);
-}
 
 //! Finite, midpoint-overflow-safe integer domain of an exact-ordered column
 //! type.
@@ -179,8 +165,7 @@ static std::unique_ptr<Expression> MakeColComparison(
 
 std::unique_ptr<Expression> MonotonePreimageRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& comparison = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   auto& func = downCast<BoundFunctionExpression>(bindings[2].get());

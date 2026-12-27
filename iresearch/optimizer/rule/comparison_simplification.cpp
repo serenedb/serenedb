@@ -166,29 +166,9 @@ static std::unique_ptr<Expression> CreateNullCheckExpression(
   return std::move(result);
 }
 
-ComparisonSimplificationRule::ComparisonSimplificationRule() {
-  // match on a ComparisonExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  root = std::move(op);
-}
-
-RowComparisonSimplificationRule::RowComparisonSimplificationRule() {
-  auto comparison = std::make_unique<ComparisonExpressionMatcher>();
-  comparison->expr_type = std::make_unique<SpecificExpressionTypeMatcher>(
-    ExpressionType::COMPARE_EQUAL);
-  comparison->matchers.push_back(
-    std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION));
-  comparison->matchers.push_back(
-    std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION));
-  root = std::move(comparison);
-}
-
 std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   if (!is_root || op.type != LogicalOperatorType::LOGICAL_FILTER) {
     return nullptr;
   }
@@ -227,8 +207,7 @@ std::unique_ptr<Expression> RowComparisonSimplificationRule::Apply(
 
 std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   auto& left = BoundComparisonExpression::LeftMutable(expr);

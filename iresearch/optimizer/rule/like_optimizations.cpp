@@ -24,20 +24,6 @@
 
 namespace duckdb {
 
-LikeOptimizationRule::LikeOptimizationRule() {
-  // match on a FunctionExpression that has a foldable ConstantExpression
-  // we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"),
-  // ILIKE ("~~*"), and NOT ILIKE ("!~~*")
-  auto func = std::make_unique<FunctionExpressionMatcher>(
-    FunctionMatcher{{"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"},
-                    {LogicalTypeId::ANY, LogicalTypeId::ANY}});
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Match));
-  func->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(func);
-}
-
 static bool PatternIsConstant(const std::string& pattern,
                               PatternMatchType match_type) {
   for (idx_t i = 0; i < pattern.size(); i++) {
@@ -157,8 +143,7 @@ static bool PatternIsContains(const std::string& pattern,
 
 std::unique_ptr<Expression> LikeOptimizationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& constant_expr = downCast<BoundConstantExpression>(bindings[2].get());
   D_ASSERT(root.GetChildren().size() == 2);

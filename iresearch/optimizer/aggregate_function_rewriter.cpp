@@ -16,7 +16,7 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/optimizer/aggregate_rewrite.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "iresearch/optimizer/expression_pattern.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
@@ -31,9 +31,11 @@
 
 namespace duckdb {
 
-static void RewriteAggregateCallbacks(Optimizer& optimizer,
+static bool RewriteAggregateCallbacks(Optimizer& optimizer,
                                       std::unique_ptr<LogicalOperator>& op) {
-  if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+  bool has_aggregates =
+    op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+  if (has_aggregates) {
     auto& aggregate_op = downCast<LogicalAggregate>(*op);
     for (auto& expr : aggregate_op.expressions) {
       auto& aggregate = downCast<BoundAggregateExpression>(*expr);
@@ -46,15 +48,19 @@ static void RewriteAggregateCallbacks(Optimizer& optimizer,
     }
   }
   for (auto& child : op->children) {
-    RewriteAggregateCallbacks(optimizer, child);
+    has_aggregates |= RewriteAggregateCallbacks(optimizer, child);
   }
+  return has_aggregates;
 }
 
 class AggregateRewriteRule {
  public:
-  virtual ~AggregateRewriteRule() = default;
+  constexpr virtual ~AggregateRewriteRule() = default;
 
- public:
+  virtual bool Takes(const BoundAggregateExpression& aggregate) const {
+    return !aggregate.GetFilter() && !aggregate.GetOrderBys() &&
+           aggregate.GetAggregateType() == AggregateType::NON_DISTINCT;
+  }
   virtual bool ShouldSkip(const LogicalAggregate& aggr) const = 0;
   virtual std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
@@ -65,34 +71,20 @@ class AggregateRewriteRule {
     std::unique_ptr<Expression> aggr_ref,
     std::vector<std::unique_ptr<Expression>> additional_expressions) const = 0;
 
- public:
-  std::unique_ptr<const ExpressionMatcher> matcher;
+  const ExpressionPattern& pattern;
+
+ protected:
+  constexpr explicit AggregateRewriteRule(
+    const ExpressionPattern& pattern) noexcept
+    : pattern{pattern} {}
 };
 
-static std::unique_ptr<SetTypesMatcher> GetSmallIntegerTypesMatcher() {
-  std::vector<LogicalType> types{
-    LogicalTypeId::TINYINT,  LogicalTypeId::SMALLINT, LogicalTypeId::INTEGER,
-    LogicalTypeId::BIGINT,   LogicalTypeId::UTINYINT, LogicalTypeId::USMALLINT,
-    LogicalTypeId::UINTEGER, LogicalTypeId::UBIGINT};
-  return std::make_unique<SetTypesMatcher>(std::move(types));
-}
-
 //! AVG(x) -> SUM(x) / COUNT(x)
-class AvgRewriteRule : public AggregateRewriteRule {
+class AvgRewriteRule final : public AggregateRewriteRule {
  public:
-  AvgRewriteRule() {
-    auto op = std::make_unique<AggregateExpressionMatcher>(
-      FunctionMatcher{{"avg"}, {LogicalTypeId::ANY}});
-    op->type = std::make_unique<NumericTypeMatcher>();
-    op->policy = SetMatcher::Policy::ORDERED;
-    auto child_matcher = std::make_unique<StableExpressionMatcher>();
-    child_matcher->type = std::make_unique<NumericTypeMatcher>();
-    op->matchers.push_back(std::move(child_matcher));
-    matcher = std::move(op);
-  }
+  constexpr AvgRewriteRule() : AggregateRewriteRule{kPattern} {}
 
- public:
-  bool ShouldSkip(const LogicalAggregate& aggr) const override {
+  bool ShouldSkip(const LogicalAggregate& aggr) const final {
     // AVG -> SUM/COUNT is correct under any grouping (both ignore NULLs
     // identically), so ROLLUP/CUBE/GROUPING SETS are safe to rewrite.
     // Decomposing here is also the prerequisite for partial-aggregate
@@ -107,7 +99,7 @@ class AvgRewriteRule : public AggregateRewriteRule {
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
     std::vector<std::reference_wrapper<Expression>>& bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
-    const override {
+    const final {
     FunctionBinder function_binder(optimizer.context);
 
     // Move the child out of AVG(x)
@@ -131,49 +123,41 @@ class AvgRewriteRule : public AggregateRewriteRule {
     Optimizer& optimizer, const LogicalType& return_type,
     std::unique_ptr<Expression> aggr_ref,
     std::vector<std::unique_ptr<Expression>> additional_expressions)
-    const override {
+    const final {
     return optimizer.BindScalarFunction("/", std::move(aggr_ref),
                                         std::move(additional_expressions[0]));
   }
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"avg"};
+  static constexpr ExpressionPattern kArgument[] = {
+    {.is = ExpressionPattern::Is::Stable},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_AGGREGATE),
+    .functions = kFunctions,
+    .children = kArgument,
+    .match = ExpressionPattern::Children::All,
+    .type = {.is = TypePattern::Is::Numeric},
+  };
 };
 
 //! SUM(x + C) -> SUM(x) + C * COUNT(x)
-class SumRewriteRule : public AggregateRewriteRule {
+class SumRewriteRule final : public AggregateRewriteRule {
  public:
-  SumRewriteRule() {
-    // Match SUM(x + C) or SUM(C + x) on integer types
-    auto op = std::make_unique<AggregateExpressionMatcher>(
-      FunctionMatcher{{"sum"}, {LogicalTypeId::ANY}});
-    op->policy = SetMatcher::Policy::UNORDERED;
+  constexpr SumRewriteRule() : AggregateRewriteRule{kPattern} {}
 
-    auto arithmetic = std::make_unique<FunctionExpressionMatcher>(
-      FunctionMatcher{{"+"}, {LogicalTypeId::ANY, LogicalTypeId::ANY}});
-    arithmetic->type = std::make_unique<IntegerTypeMatcher>();
-    auto child_constant_matcher =
-      std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
-    auto child_expression_matcher = std::make_unique<StableExpressionMatcher>();
-    child_constant_matcher->type = GetSmallIntegerTypesMatcher();
-    child_expression_matcher->type = GetSmallIntegerTypesMatcher();
-    arithmetic->matchers.push_back(std::move(child_constant_matcher));
-    arithmetic->matchers.push_back(std::move(child_expression_matcher));
-    arithmetic->policy = SetMatcher::Policy::SOME;
-    op->matchers.push_back(std::move(arithmetic));
-
-    matcher = std::move(op);
-  }
-
- public:
-  bool ShouldSkip(const LogicalAggregate& aggr) const override {
+  bool ShouldSkip(const LogicalAggregate& aggr) const final {
     // This can probably be relaxed to be the same check as AvgRewriteRule,
     // but behaviour (for now) is the same as the old SumRewriterOptimizer
     return !aggr.groups.empty();
   }
 
   std::unique_ptr<Expression> Rewrite(
-    Optimizer&, std::unique_ptr<Expression>&,
+    Optimizer& optimizer, std::unique_ptr<Expression>&,
     std::vector<std::reference_wrapper<Expression>>& bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
-    const override {
+    const final {
     auto& sum = downCast<BoundAggregateExpression>(bindings[0].get());
     auto& addition = downCast<BoundFunctionExpression>(bindings[1].get());
     idx_t const_idx = addition.GetChildren()[0]->GetExpressionType() ==
@@ -194,7 +178,7 @@ class SumRewriteRule : public AggregateRewriteRule {
     Optimizer& optimizer, const LogicalType& aggr_type,
     std::unique_ptr<Expression> aggr_ref,
     std::vector<std::unique_ptr<Expression>> additional_expressions)
-    const override {
+    const final {
     // SUM(x) + C * COUNT(x): additional_expressions[0] is the const,
     // additional_expressions[1] is COUNT(x) ref
     auto cast_const = BoundCastExpression::AddCastToType(
@@ -206,107 +190,72 @@ class SumRewriteRule : public AggregateRewriteRule {
     return optimizer.BindScalarFunction("+", std::move(aggr_ref),
                                         std::move(multiply));
   }
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"sum"};
+  static constexpr std::string_view kPlus[] = {"+"};
+  static constexpr ExpressionPattern kOperands[] = {
+    {.classes = Classes(ExpressionClass::BOUND_CONSTANT),
+     .type = {.is = TypePattern::Is::PlainInteger64}},
+    {.is = ExpressionPattern::Is::Stable},
+  };
+  static constexpr ExpressionPattern kArgument[] = {
+    {.classes = Classes(ExpressionClass::BOUND_FUNCTION),
+     .functions = kPlus,
+     .children = kOperands,
+     .match = ExpressionPattern::Children::SomeInAnyOrder,
+     .type = {.is = TypePattern::Is::Integral}},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_AGGREGATE),
+    .functions = kFunctions,
+    .children = kArgument,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 //! list(expr ORDER BY expr <sense> <nulls>) => list_sort(list(expr), <sense>,
 //! <nulls>)
-class BindingMatcher : public ExpressionMatcher {
+class ListRewriteRule final : public AggregateRewriteRule {
  public:
-  explicit BindingMatcher(idx_t binding_idx)
-    : ExpressionMatcher(ExpressionClass::INVALID), binding_idx(binding_idx) {}
+  constexpr ListRewriteRule() : AggregateRewriteRule{kPattern} {}
 
-  bool Match(
-    Expression& expr,
-    std::vector<std::reference_wrapper<Expression>>& bindings) const override {
-    if (!expr.Equals(bindings[binding_idx])) {
-      return false;
-    }
-    bindings.push_back(expr);
-    return true;
+  bool Takes(const BoundAggregateExpression& aggregate) const final {
+    const auto& order_bys = aggregate.GetOrderBys();
+    const auto& arguments = aggregate.GetChildren();
+    return order_bys && order_bys->orders.size() == 1 &&
+           arguments.size() == 1 &&
+           order_bys->orders[0].expression->Equals(*arguments[0]);
   }
 
-  const idx_t binding_idx;
-};
-
-class OrderedAggregateMatcher : public ExpressionMatcher {
- public:
-  explicit OrderedAggregateMatcher(FunctionMatcher function)
-    : ExpressionMatcher(ExpressionClass::BOUND_AGGREGATE),
-      function(std::move(function)) {}
-
-  bool Match(
-    Expression& expr_p,
-    std::vector<std::reference_wrapper<Expression>>& bindings) const override {
-    if (!ExpressionMatcher::Match(expr_p, bindings)) {
-      return false;
-    }
-    auto& expr = downCast<BoundAggregateExpression>(expr_p);
-    // don't rewrite state-export aggregates - list(x ORDER BY x) EXPORT_STATE
-    // would become list_sort(list(x) EXPORT_STATE, ...), which cannot bind
-    // list_sort on the AGGREGATE_STATE result
-    if (expr.StateExportMode() == AggregateStateExportMode::STATE_EXPORT) {
-      return false;
-    }
-    if (!function.Match(expr.Function().GetName(), expr.GetChildren())) {
-      return false;
-    }
-    if (!SetMatcher::Match(matchers, expr.GetChildrenMutable(), bindings,
-                           policy)) {
-      return false;
-    }
-    if (!expr.GetOrderBys() && !order_bys.empty()) {
-      return false;
-    }
-    if (order_bys.size() != expr.GetOrderBys()->orders.size()) {
-      return false;
-    }
-    for (idx_t i = 0; i < order_bys.size(); ++i) {
-      if (!order_bys[i]->Match(*expr.GetOrderBys()->orders[i].expression,
-                               bindings)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  //! The matchers for the child expressions
-  std::vector<std::unique_ptr<ExpressionMatcher>> matchers;
-  //! The function to match
-  FunctionMatcher function;
-  //! The set matcher matching policy to use
-  SetMatcher::Policy policy;
-  //! The matchers for the order by expressions
-  std::vector<std::unique_ptr<ExpressionMatcher>> order_bys;
-};
-
-class ListRewriteRule : public AggregateRewriteRule {
- public:
-  ListRewriteRule() {
-    auto op = std::make_unique<OrderedAggregateMatcher>(
-      FunctionMatcher{{"list"}, {LogicalTypeId::ANY}});
-    op->policy = SetMatcher::Policy::ORDERED;
-    op->matchers.push_back(std::make_unique<StableExpressionMatcher>());
-    op->order_bys.emplace_back(std::make_unique<BindingMatcher>(idx_t(1)));
-
-    matcher = std::move(op);
-  }
-
-  bool ShouldSkip(const LogicalAggregate& aggr) const override { return false; }
+  bool ShouldSkip(const LogicalAggregate& aggr) const final { return false; }
 
   std::unique_ptr<Expression> Rewrite(
     Optimizer& optimizer, std::unique_ptr<Expression>& expr,
     std::vector<std::reference_wrapper<Expression>>& bindings,
     std::vector<std::unique_ptr<Expression>>& additional_expressions)
-    const override;
+    const final;
 
   std::unique_ptr<Expression> CreateProjectionExpression(
     Optimizer& optimizer, const LogicalType&,
     std::unique_ptr<Expression> aggr_ref,
-    std::vector<std::unique_ptr<Expression>> addnl) const override {
+    std::vector<std::unique_ptr<Expression>> addnl) const final {
     return optimizer.BindScalarFunction("list_sort", std::move(aggr_ref),
                                         std::move(addnl[0]),
                                         std::move(addnl[1]));
   }
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"list"};
+  static constexpr ExpressionPattern kArgument[] = {
+    {.is = ExpressionPattern::Is::Stable},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_AGGREGATE),
+    .functions = kFunctions,
+    .children = kArgument,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 std::unique_ptr<Expression> ListRewriteRule::Rewrite(
@@ -402,7 +351,10 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
     for (idx_t i = 0; i < aggr_count; ++i) {
       auto& expr = aggr.expressions[i];
       std::vector<std::reference_wrapper<Expression>> bindings;
-      if (!rule.matcher->Match(*expr, bindings)) {
+      const auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      if (aggregate.StateExportMode() ==
+            AggregateStateExportMode::STATE_EXPORT ||
+          !rule.Takes(aggregate) || !rule.pattern.Match(*expr, bindings)) {
         continue;
       }
 
@@ -523,14 +475,16 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
 };
 
 void AggregateFunctionRewriter::Optimize(std::unique_ptr<LogicalOperator>& op) {
-  static const AvgRewriteRule avg;
-  static const SumRewriteRule sum;
-  static const ListRewriteRule list;
-  RewriteAggregateCallbacks(optimizer, op);
+  if (!RewriteAggregateCallbacks(optimizer, op)) {
+    return;
+  }
+  static constexpr AvgRewriteRule kAvg;
+  static constexpr SumRewriteRule kSum;
+  static constexpr ListRewriteRule kList;
   // Run each rule as an independent pass so that transformations by an earlier
   // rule affect later rules
-  for (const AggregateRewriteRule* rule :
-       std::initializer_list<const AggregateRewriteRule*>{&avg, &sum, &list}) {
+  for (const auto* rule : std::initializer_list<const AggregateRewriteRule*>{
+         &kAvg, &kSum, &kList}) {
     AggregateFunctionRewriterInternal rewriter(optimizer, *rule);
     rewriter.Optimize(op);
   }

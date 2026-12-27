@@ -19,14 +19,6 @@
 
 namespace duckdb {
 
-ConjunctionSimplificationRule::ConjunctionSimplificationRule() {
-  // match on a ComparisonExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<ConjunctionExpressionMatcher>();
-  op->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  op->policy = SetMatcher::Policy::SOME;
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(
   BoundConjunctionExpression& conj, const Expression& expr) {
   for (idx_t i = 0; i < conj.GetChildrenMutable().size(); i++) {
@@ -46,8 +38,7 @@ std::unique_ptr<Expression> ConjunctionSimplificationRule::RemoveExpression(
 
 std::unique_ptr<Expression> ConjunctionSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& conjunction = downCast<BoundConjunctionExpression>(bindings[0].get());
   auto& constant_expr = bindings[1].get();
   if (conjunction.GetRewriteGuard() == RewriteGuard::FIXED_CHILDREN) {

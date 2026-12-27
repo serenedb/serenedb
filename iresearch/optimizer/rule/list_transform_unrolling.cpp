@@ -19,7 +19,6 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
@@ -35,24 +34,17 @@ bool IsConstantExtract(optional_ptr<Expression> parent) {
     return false;
   }
   auto& extract = downCast<BoundFunctionExpression>(*parent);
-  const auto name = PrimaryName(extract);
-  return (name == "list_extract" || name == "array_extract") &&
+  auto& name = extract.Function().GetName();
+  return (name == "list_extract" || name == "list_element" ||
+          name == "array_extract") &&
          extract.GetChildren()[1]->IsFoldable();
 }
 
 }  // namespace
 
-ListTransformUnrollingRule::ListTransformUnrollingRule() {
-  auto func = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"list_transform"}, {LogicalTypeId::LIST, LogicalTypeId::ANY}});
-  func->policy = SetMatcher::Policy::SOME;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& transform = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& children = transform.GetChildrenMutable();
   if (children[0]->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -60,7 +52,8 @@ std::unique_ptr<Expression> ListTransformUnrollingRule::Apply(
   }
   auto& list = downCast<BoundFunctionExpression>(*children[0]);
   auto& elements = list.GetChildrenMutable();
-  if (PrimaryName(list) != "list_value" || elements.empty() ||
+  const auto& name = list.Function().GetName();
+  if ((name != "list_value" && name != "list_pack") || elements.empty() ||
       (elements.size() != 1 && !IsConstantExtract(rewriter.CurrentParent()))) {
     return nullptr;
   }

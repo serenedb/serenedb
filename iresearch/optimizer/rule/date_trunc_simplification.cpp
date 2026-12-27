@@ -18,7 +18,6 @@
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -30,29 +29,9 @@
 
 namespace duckdb {
 
-DateTruncSimplificationRule::DateTruncSimplificationRule() {
-  auto op = std::make_unique<ComparisonExpressionMatcher>();
-
-  auto lhs = std::make_unique<FunctionExpressionMatcher>(FunctionMatcher{
-    {"date_trunc"}, {LogicalTypeId::VARCHAR, LogicalTypeId::ANY}});
-  lhs->matchers.push_back(
-    std::make_unique<ConstantExpressionMatcher>(NullConstant::Skip));
-  lhs->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  lhs->policy = SetMatcher::Policy::ORDERED;
-
-  auto rhs = std::make_unique<ConstantExpressionMatcher>(NullConstant::Match);
-
-  op->matchers.push_back(std::move(lhs));
-  op->matchers.push_back(std::move(rhs));
-  op->policy = SetMatcher::Policy::UNORDERED;
-
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
   ExpressionRewriter& rewriter, LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) const {
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto comparison_type = expr.GetExpressionType();
   auto& left = BoundComparisonExpression::LeftMutable(expr);

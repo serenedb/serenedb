@@ -1,0 +1,53 @@
+# description: Quantiles, medians and median absolute deviations over far more rows than one thread selects from
+
+statement ok
+CREATE TABLE numbers AS SELECT (i * 7919) % 1000003 AS v FROM range(1000003) t(i);
+
+query
+SELECT median(v) AS median, mad(v) AS mad, quantile_disc(v, 0.5) AS disc, quantile_cont(v, 0.25) AS cont FROM numbers;
+----
+median	mad	disc	cont
+500001	250001	500001	250000.5
+
+query
+SELECT quantile_disc(v, [0.9, 0.1, 0.5, 0.1]) = [900002, 100000, 500001, 100000] AS unordered, quantile_cont(v, [0, 0.25, 0.5, 1]) = [0, 250000.5, 500001, 1000002] AS bounds,
+	quantile_disc(v, 0.1 ORDER BY v DESC) AS from_the_top
+FROM numbers;
+----
+unordered	bounds	from_the_top
+t	t	900002
+
+query
+SELECT quantile_disc('a text that is not inlined ' || lpad(v::VARCHAR, 7, '0'), 0.5) AS long_text, quantile_disc(lpad(v::VARCHAR, 7, '0'), 0.1) AS inlined_text FROM numbers;
+----
+long_text	inlined_text
+a text that is not inlined 0500001	0100000
+
+query
+SELECT quantile_disc(v % 3, 0.5) AS few, quantile_disc(7, 0.5) AS one, quantile_disc((v % 200)::UTINYINT, 0.5) AS bytes, quantile_disc(((v % 60000) - 30000)::SMALLINT, 0) AS least FROM numbers;
+----
+few	one	bytes	least
+1	7	99	-30000
+
+query
+SELECT quantile_disc(CASE WHEN v % 4 = 0 THEN 'nan'::DOUBLE ELSE v END, 0.5) AS below_nan, isnan(quantile_disc(CASE WHEN v % 4 = 0 THEN 'nan'::DOUBLE ELSE v END, 0.9)) AS at_nan FROM numbers;
+----
+below_nan	at_nan
+666669	t
+
+query
+SELECT g, count(*) AS rows, median(v) AS median, mad(v) AS mad
+FROM (SELECT CASE WHEN v < 6 THEN v // 3 WHEN v < 500001 THEN 2 ELSE 3 END AS g, v FROM numbers) q
+GROUP BY g ORDER BY g;
+----
+g	rows	median	mad
+0	3	1	1
+1	3	4	1
+2	499995	250003	124999
+3	500002	750001.5	125000.5
+
+query
+SELECT median(CASE WHEN v % 2 = 0 THEN v END) AS without_nulls, median(CASE WHEN v < 0 THEN v END) AS only_nulls FROM numbers;
+----
+without_nulls	only_nulls
+500001	NULL

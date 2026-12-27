@@ -13,6 +13,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -28,14 +29,14 @@ struct PathJoinBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    auto& o = other.Cast<PathJoinBindData>();
+    auto& o = downCast<PathJoinBindData>(other);
     return path_count == o.path_count;
   }
 };
 
 // Process one output row; returns false if any input is NULL.
 static bool ProcessRow(idx_t row_idx,
-                       const std::vector<VectorIterator<string_t>>& inputs,
+                       std::span<const VectorIterator<string_t>> inputs,
                        idx_t col_count, std::string& out_result) {
   Path out_path;
   for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {

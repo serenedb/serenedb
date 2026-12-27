@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/operator/logical_reset.hpp"
 #include "iresearch/planner/operator/logical_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -113,10 +114,13 @@ BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
   result.types = {LogicalType::BOOLEAN};
   result.names = {"Success"};
 
+  const std::string_view statement =
+    stmt.set_type == SetType::RESET ? "RESET LOCAL" : "SET LOCAL";
   if (stmt.scope != SetScope::VARIABLE && !stmt.name.empty()) {
-    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "RESET LOCAL");
+    CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, statement);
   }
-  result.plan = std::make_unique<LogicalReset>(stmt.name, stmt.scope);
+  result.plan =
+    std::make_unique<LogicalReset>(stmt.name, stmt.scope, statement);
 
   auto& properties = GetStatementProperties();
   properties.return_type = StatementReturnType::NOTHING;
@@ -126,13 +130,14 @@ BoundStatement Binder::Bind(ResetVariableStatement& stmt) {
 BoundStatement Binder::Bind(SetStatement& stmt) {
   switch (stmt.set_type) {
     case SetType::SET: {
-      auto& set_stmt = stmt.Cast<SetVariableStatement>();
+      auto& set_stmt = downCast<SetVariableStatement>(stmt);
       return Bind(set_stmt);
     }
     case SetType::TRANSACTION:
-      return Bind(stmt.Cast<SetTransactionStatement>());
-    case SetType::RESET: {
-      auto& set_stmt = stmt.Cast<ResetVariableStatement>();
+      return Bind(downCast<SetTransactionStatement>(stmt));
+    case SetType::RESET:
+    case SetType::TO_DEFAULT: {
+      auto& set_stmt = downCast<ResetVariableStatement>(stmt);
       return Bind(set_stmt);
     }
     default:

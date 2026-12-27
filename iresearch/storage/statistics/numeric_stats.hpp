@@ -34,21 +34,36 @@ struct NumericStatsData {
   bool has_min;
   //! Whether or not the segment has a min value
   bool has_max;
+  bool has_sum;
   //! The minimum value of the segment
   NumericValueUnion min;
   //! The maximum value of the segment
   NumericValueUnion max;
+  hugeint_t sum;
 };
 
 struct NumericStats {
   //! Unknown statistics - i.e. "has_min" is false, "has_max" is false
   static BaseStatistics CreateUnknown(LogicalType type);
-  //! Empty statistics - min and max are initialized to the domain's maximum and
-  //! minimum
+  //! Empty statistics - min and max start from the maximum and minimum of the
+  //! stored type
   static BaseStatistics CreateEmpty(LogicalType type);
 
   //! Returns true if the stats has a constant value
   static bool IsConstant(const BaseStatistics& stats);
+  template<typename T>
+  static bool IsConstant(T min, T max) {
+    if (GreaterThan::Operation(max, min)) {
+      return false;
+    }
+    if constexpr (std::is_floating_point_v<T>) {
+      // -0.0 == 0.0, so a zero range is only constant if both bounds have the
+      // same sign
+      return min != T(0) || std::signbit(min) == std::signbit(max);
+    } else {
+      return true;
+    }
+  }
   //! Returns true if the stats has both a min and max value defined
   static bool HasMinMax(const BaseStatistics& stats);
   //! Returns true if the stats has a min value defined

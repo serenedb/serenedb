@@ -9,11 +9,14 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+
 #include "iresearch/common/vector_operations/binary_executor.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/json/json_common.hpp"
 #include "iresearch/json/json_functions.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -74,7 +77,7 @@ struct JSONModifyFunctionData : public FunctionData {
     return std::make_unique<JSONModifyFunctionData>(constant, path);
   }
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<JSONModifyFunctionData>();
+    auto& other = downCast<JSONModifyFunctionData>(other_p);
     return constant == other.constant && path == other.path;
   }
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
@@ -163,7 +166,7 @@ class JSONModifier {
 
  private:
   bool WriteAtElements(JSONStringWriter& writer, const JSONNode& root,
-                       const std::vector<JSONPathElement>& elements,
+                       std::span<const JSONPathElement> elements,
                        const JSONNode* new_val) {
     if (elements.empty()) {
       if (type == JSONModifyType::REMOVE) {
@@ -198,7 +201,7 @@ class JSONModifier {
     remove = false;
   }
 
-  bool ResolveElements(const std::vector<JSONPathElement>& elements) {
+  bool ResolveElements(std::span<const JSONPathElement> elements) {
     const auto create =
       type == JSONModifyType::SET || type == JSONModifyType::INSERT;
     for (idx_t i = 0; i + 1 < elements.size(); i++) {
@@ -406,8 +409,8 @@ class JSONModifier {
 //! Shared implementation of json_set, json_insert, and json_replace
 static void ModifyFunction(JSONModifyType type, DataChunk& args,
                            ExpressionState& state, Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<JSONModifyFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<JSONModifyFunctionData>(*func_expr.BindInfo());
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   JSONModifier modifier(type, info);
 
@@ -449,8 +452,8 @@ static void JsonReplaceFunction(DataChunk& args, ExpressionState& state,
 //! exist)
 static void JsonRemoveFunction(DataChunk& args, ExpressionState& state,
                                Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  const auto& info = func_expr.BindInfo()->Cast<JSONModifyFunctionData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<JSONModifyFunctionData>(*func_expr.BindInfo());
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   JSONModifier modifier(JSONModifyType::REMOVE, info);
 

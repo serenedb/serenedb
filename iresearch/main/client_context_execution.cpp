@@ -62,6 +62,7 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/timeout.hpp"
@@ -72,7 +73,7 @@ namespace {
 
 bool IsExplainAnalyze(const SQLStatement& statement) {
   return statement.type == StatementType::EXPLAIN_STATEMENT &&
-         statement.Cast<ExplainStatement>().explain_type ==
+         downCast<ExplainStatement>(statement).explain_type ==
            ExplainType::EXPLAIN_ANALYZE;
 }
 
@@ -80,17 +81,17 @@ bool ShowsSetting(const QueryNode& node) {
   if (node.type != QueryNodeType::SELECT_NODE) {
     return false;
   }
-  const auto& from = node.Cast<SelectNode>().from_table;
+  const auto& from = downCast<SelectNode>(node).from_table;
   return from && from->type == TableReferenceType::SHOW_REF &&
-         from->Cast<ShowRef>().show_type == ShowType::SHOW;
+         downCast<ShowRef>(*from).show_type == ShowType::SHOW;
 }
 
 bool IsQuery(const SQLStatement& statement) {
   switch (statement.type) {
     case StatementType::SELECT_STATEMENT:
-      return !ShowsSetting(*statement.Cast<SelectStatement>().node);
+      return !ShowsSetting(*downCast<SelectStatement>(statement).node);
     case StatementType::SET_STATEMENT: {
-      const auto& set = statement.Cast<SetStatement>();
+      const auto& set = downCast<SetStatement>(statement);
       return set.scope == SetScope::VARIABLE && set.set_type == SetType::SET;
     }
     case StatementType::VARIABLE_SET_STATEMENT:
@@ -108,7 +109,7 @@ bool IsQuery(const SQLStatement& statement) {
 
 bool PreparesTransaction(const SQLStatement& statement) {
   return statement.type == StatementType::PREPARE_STATEMENT &&
-         statement.Cast<PrepareStatement>().statement->type ==
+         downCast<PrepareStatement>(statement).statement->type ==
            StatementType::TRANSACTION_STATEMENT;
 }
 
@@ -127,7 +128,7 @@ void CheckFormat(const QueryParameters& parameters) {
                     ERR_MSG("A result format cannot be combined with a custom "
                             "result collector"));
   }
-  if (parameters.format->Cast<ChunkFormat>().MemoryType() ==
+  if (downCast<ChunkFormat>(*parameters.format).MemoryType() ==
       QueryResultMemoryType::BUFFER_MANAGED) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("A buffer-managed result cannot be combined with a "
@@ -164,7 +165,7 @@ const SQLStatement& ClientContext::ExecutedBy(
   const auto* executed = &statement;
   while (executed->type == StatementType::EXECUTE_STATEMENT) {
     const auto entry =
-      prepared_statements.find(executed->Cast<ExecuteStatement>().name);
+      prepared_statements.find(downCast<ExecuteStatement>(*executed).name);
     if (entry == prepared_statements.end()) {
       break;
     }
@@ -176,6 +177,8 @@ const SQLStatement& ClientContext::ExecutedBy(
 sdb::catalog::Isolation ClientContext::SupportedIsolation(
   TransactionIsolationLevel level) {
   switch (level) {
+    case TransactionIsolationLevel::READ_UNCOMMITTED:
+      return sdb::catalog::Isolation::ReadUncommitted;
     case TransactionIsolationLevel::READ_COMMITTED:
       return sdb::catalog::Isolation::ReadCommitted;
     case TransactionIsolationLevel::REPEATABLE_READ:
@@ -185,7 +188,8 @@ sdb::catalog::Isolation ClientContext::SupportedIsolation(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("transaction isolation level \"", magic_enum::enum_name(level),
                 "\" is not supported"),
-        ERR_HINT("Available values: repeatable read, read committed."));
+        ERR_HINT("Available values: repeatable read, read committed, read "
+                 "uncommitted."));
   }
 }
 
@@ -488,7 +492,7 @@ std::shared_ptr<PreparedStatementData> ClientContext::Plan(
   }
   planned_properties = &planner.properties;
   if (planner.properties.bound_all_parameters) {
-    OnBoundPlan(*planner.binder, *planner.plan, *prepared);
+    OnShownPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
   }
   prepared->properties = planner.properties;
@@ -564,8 +568,8 @@ std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   }
 
   std::shared_ptr<BufferedData> buffer;
-  if (!collector->Cast<PhysicalResultCollector>().BuildsOwnResult()) {
-    auto& sink = collector->Cast<PhysicalResultSink>();
+  if (!downCast<PhysicalResultCollector>(*collector).BuildsOwnResult()) {
+    auto& sink = downCast<PhysicalResultSink>(*collector);
     ResultFormatContext format{statement.types, statement.names, sink.ordering};
     if (sink.ordering == ResultOrdering::BATCH_INDEX_ORDERED) {
       buffer = std::make_shared<BatchedBufferedData>(
@@ -603,7 +607,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPlan(
       ? config.get_result_collector(*this, *prepared)
       : PhysicalResultCollector::GetResultCollector(*this, *prepared);
   const auto delegating =
-    collector->Cast<PhysicalResultCollector>().BuildsOwnResult();
+    downCast<PhysicalResultCollector>(*collector).BuildsOwnResult();
   if (delegating) {
     CheckFormat(parameters);
   }
@@ -652,7 +656,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
   const auto type = executed.type;
   if (type == StatementType::TRANSACTION_STATEMENT) {
     return SubmitTransaction(*statement,
-                             executed.Cast<TransactionStatement>().info);
+                             downCast<TransactionStatement>(executed).info);
   }
   const auto query = statement->query;
   std::unique_ptr<QueryResult> result;
@@ -668,7 +672,7 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(
     EnsureTransaction();
     StartQuery(query, parameters.failure_keeps_block);
     if (prepares_transaction) {
-      auto& prepare = statement->Cast<PrepareStatement>();
+      auto& prepare = downCast<PrepareStatement>(*statement);
       AddUnplanned(prepare.name, std::move(prepare.statement))->from_sql = true;
       result = EmptyResult(type);
       result->SetError(EndQuery(QueryEnd::Finished));

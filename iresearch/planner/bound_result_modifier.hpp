@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/parser/result_modifier.hpp"
 #include "iresearch/planner/bound_statement.hpp"
@@ -28,24 +30,9 @@ class BoundResultModifier {
   ResultModifierType type;
 
  public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast result modifier to type - result modifier type "
-        "mismatch");
-    }
-    return reinterpret_cast<TARGET&>(*this);
-  }
-
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    if (type != TARGET::TYPE) {
-      throw InternalException(
-        "Failed to cast result modifier to type - result modifier type "
-        "mismatch");
-    }
-    return reinterpret_cast<const TARGET&>(*this);
+  template<typename T>
+  bool AllowsDownCast() const {
+    return type == T::TYPE;
   }
 };
 
@@ -180,9 +167,9 @@ class BoundOrderModifier : public BoundResultModifier {
   //! Remove unneeded/duplicate order elements.
   //! Returns true of orders is not empty.
   static bool Simplify(std::vector<BoundOrderByNode>& orders,
-                       const std::vector<std::unique_ptr<Expression>>& groups,
+                       std::span<const std::unique_ptr<Expression>> groups,
                        optional_ptr<std::vector<GroupingSet>> grouping_sets);
-  bool Simplify(const std::vector<std::unique_ptr<Expression>>& groups,
+  bool Simplify(std::span<const std::unique_ptr<Expression>> groups,
                 optional_ptr<std::vector<GroupingSet>> grouping_sets);
 };
 

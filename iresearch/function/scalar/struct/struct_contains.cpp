@@ -22,7 +22,7 @@ namespace duckdb {
 
 template<typename T, typename RETURN_TYPE, bool FIND_NULLS>
 static void TemplatedStructSearch(const Vector& input_vector,
-                                  const std::vector<Vector>& members,
+                                  std::span<const Vector> members,
                                   const Vector& target, const idx_t count,
                                   Vector& result) {
   // If the return type is not a bool, return the position
@@ -128,11 +128,10 @@ static void TemplatedStructSearch(const Vector& input_vector,
 
 template<typename RETURN_TYPE, bool FIND_NULLS>
 static void StructNestedOp(const Vector& input_vector,
-                           const std::vector<Vector>& members,
+                           std::span<const Vector> members,
                            const Vector& target, const idx_t count,
                            Vector& result) {
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
 
   // Set up sort keys for nested types.
   const auto members_size = members.size();
@@ -155,7 +154,7 @@ static void StructNestedOp(const Vector& input_vector,
 
 template<typename RETURN_TYPE, bool FIND_NULLS>
 static void StructSearchOp(const Vector& input_vector,
-                           const std::vector<Vector>& members,
+                           std::span<const Vector> members,
                            const Vector& target, const idx_t count,
                            Vector& result) {
   const auto& target_type = target.GetType().InternalType();

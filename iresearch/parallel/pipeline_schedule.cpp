@@ -14,6 +14,7 @@
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -176,7 +177,7 @@ static bool RequiresInitializeOnSchedule(Pipeline& pipeline) {
   if (!source || source->type != PhysicalOperatorType::TABLE_SCAN) {
     return false;
   }
-  auto& table_function = source->Cast<PhysicalTableScan>();
+  auto& table_function = downCast<PhysicalTableScan>(*source);
   return table_function.function.global_initialization ==
          TableFunctionInitialization::INITIALIZE_ON_SCHEDULE;
 }
@@ -250,7 +251,7 @@ static void AddMetaPipeline(PipelineSchedule& result,
 }
 
 std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   PipelineScheduleMode mode) {
   auto result = std::make_unique<PipelineSchedule>();
   pipeline_schedule_stage_map_t stage_map;

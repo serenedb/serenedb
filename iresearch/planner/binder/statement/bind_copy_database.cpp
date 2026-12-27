@@ -430,8 +430,9 @@ class ServerCopy final {
   }
 
   LogicalType LocalType(const LogicalType& type) {
-    return TypeVisitor::VisitReplace(type, [&](const LogicalType& part) {
-      return part.IsNamed() && part.Oid() == 0 ? NamedType(part) : part;
+    return TypeVisitor::Replace(type, [&](const LogicalType& part) {
+      return part.IsNamed() && part.Oid() == 0 ? std::optional{NamedType(part)}
+                                               : std::nullopt;
     });
   }
 

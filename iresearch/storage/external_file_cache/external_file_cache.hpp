@@ -405,14 +405,14 @@ class InputFile : public std::enable_shared_from_this<InputFile> {
     if (offset >= length || !residency.Valid(PageResidency::Epoch())) {
       return 0;
     }
-    const auto first = offset / PageResidency::PAGE_SIZE;
+    const auto first = offset / PageResidency::kPageSize;
     const auto last =
-      (std::min(offset + nr_bytes, length) - 1) / PageResidency::PAGE_SIZE;
+      (std::min(offset + nr_bytes, length) - 1) / PageResidency::kPageSize;
     const auto pages = residency.Test(first, last);
     if (pages > last - first) {
       return nr_bytes;
     }
-    const auto warm = (first + pages) * PageResidency::PAGE_SIZE;
+    const auto warm = (first + pages) * PageResidency::kPageSize;
     return warm - std::min(warm, offset);
   }
   //! Whether the residency map of a paged file has every one of the bytes and
@@ -703,8 +703,8 @@ class ExternalFileCache {
   //! PieceBlocks, pinning each block read in [pins], which start at block
   //! [first]; throws the first error, and leaves the claims of pieces it did
   //! not fetch
-  void FetchConcurrently(InputFile& file, std::vector<RunPlan>& plans,
-                         idx_t first, std::vector<FilePin>& pins);
+  void FetchConcurrently(InputFile& file, std::span<RunPlan> plans, idx_t first,
+                         std::span<FilePin> pins);
   //! Waits while [memory] loads. A fetch of [memory] that no worker took yet
   //! starts on a thread of its own, so the wait depends on no worker and still
   //! ends with the first block of the fetch; it runs here when the scheduler

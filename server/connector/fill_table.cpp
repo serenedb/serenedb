@@ -66,6 +66,9 @@ class FillTable final : public TableWrite {
   }
 
   std::string GetName() const final { return "CREATE_TABLE_AS"; }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {false, DEFAULT_ROW_GROUP_SIZE};
+  }
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {
@@ -139,7 +142,7 @@ class FillTable final : public TableWrite {
     context.Transaction().ClaimLayout(*old, {});
     auto& change = state.replacing.emplace(context, _scope.get());
     const auto& made = *Create(change, _created);
-    const auto after = change.After();
+    const auto& after = change.After();
     state.table.emplace(std::static_pointer_cast<search::Store>(made.running),
                         made.As<catalog::TableDefinition>(),
                         search::MakeLayout(after.VersionOf(oid), made));

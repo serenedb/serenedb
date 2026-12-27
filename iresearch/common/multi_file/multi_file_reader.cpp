@@ -76,8 +76,7 @@ MultiFileBindData::~MultiFileBindData() = default;
 std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
   auto result = std::make_unique<MultiFileBindData>();
   if (bind_data) {
-    result->bind_data =
-      irs::utils::downCast<TableFunctionData>(bind_data->Copy());
+    result->bind_data = downCast<TableFunctionData>(bind_data->Copy());
   }
   result->file_list = file_list;
   result->multi_file_reader = multi_file_reader->Copy();
@@ -448,7 +447,7 @@ std::vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(
 }
 
 bool MultiFileReader::ParseCopyOption(const Identifier& key,
-                                      const std::vector<Value>& values,
+                                      std::span<const Value> values,
                                       MultiFileOptions& options) {
   if (key != "file_row_number") {
     return false;
@@ -552,8 +551,8 @@ std::unique_ptr<MultiFileList> MultiFileReader::ComplexFilterPushdown(
 
 MultiFileDynamicPushdownInfo::MultiFileDynamicPushdownInfo(
   ClientContext& context, const MultiFileOptions& options,
-  const std::vector<Identifier>& column_names,
-  const std::vector<LogicalType>& column_types,
+  std::span<const Identifier> column_names,
+  std::span<const LogicalType> column_types,
   const std::vector<ColumnIndex>& column_indexes, TableFilterSet& filters)
   : context(context),
     options(options),
@@ -767,8 +766,8 @@ static bool TryResolvePreOpenConstant(
 void MultiFileReader::FinalizeBind(
   MultiFileReaderData& reader_data, const MultiFileOptions& file_options,
   const MultiFileReaderBindData& options,
-  const std::vector<MultiFileColumnDefinition>& global_columns,
-  const std::vector<ColumnIndex>& global_column_ids, ClientContext& context,
+  std::span<const MultiFileColumnDefinition> global_columns,
+  std::span<const ColumnIndex> global_column_ids, ClientContext& context,
   optional_ptr<MultiFileReaderGlobalState> global_state) {
   auto& file = reader_data.reader->file;
   std::optional<FileColumns> file_columns;
@@ -813,7 +812,7 @@ std::unique_ptr<MultiFileReaderGlobalState>
 MultiFileReader::InitializeGlobalState(
   ClientContext& context, const MultiFileOptions& file_options,
   const MultiFileReaderBindData& bind_data, const MultiFileList& file_list,
-  const std::vector<MultiFileColumnDefinition>& global_columns,
+  std::span<const MultiFileColumnDefinition> global_columns,
   const std::vector<ColumnIndex>& global_column_ids) {
   // By default, the multifilereader does not require any global state
   return nullptr;
@@ -821,8 +820,8 @@ MultiFileReader::InitializeGlobalState(
 
 ReaderInitializeType MultiFileReader::CreateMapping(
   ClientContext& context, MultiFileReaderData& reader_data,
-  const std::vector<MultiFileColumnDefinition>& global_columns,
-  const std::vector<ColumnIndex>& global_column_ids,
+  std::span<const MultiFileColumnDefinition> global_columns,
+  std::span<const ColumnIndex> global_column_ids,
   optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
   const MultiFileReaderBindData& bind_data,
   const virtual_column_map_t& virtual_columns,
@@ -835,8 +834,8 @@ ReaderInitializeType MultiFileReader::CreateMapping(
 
 ReaderInitializeType MultiFileReader::CreateMapping(
   ClientContext& context, MultiFileReaderData& reader_data,
-  const std::vector<MultiFileColumnDefinition>& global_columns,
-  const std::vector<ColumnIndex>& global_column_ids,
+  std::span<const MultiFileColumnDefinition> global_columns,
+  std::span<const ColumnIndex> global_column_ids,
   optional_ptr<TableFilterSet> filters, MultiFileList& multi_file_list,
   const MultiFileReaderBindData& bind_data,
   const virtual_column_map_t& virtual_columns) {
@@ -854,13 +853,13 @@ static std::string GetExtendedMultiFileError(const MultiFileBindData& bind_data,
     // not a cast
     return std::string();
   }
-  auto& cast_expr = expr.Cast<BoundFunctionExpression>();
+  auto& cast_expr = downCast<BoundFunctionExpression>(expr);
   if (BoundCastExpression::Child(cast_expr).GetExpressionType() !=
       ExpressionType::BOUND_REF) {
     return std::string();
   }
   auto& ref =
-    BoundCastExpression::Child(cast_expr).Cast<BoundReferenceExpression>();
+    downCast<BoundReferenceExpression>(BoundCastExpression::Child(cast_expr));
   auto& source_type = ref.GetReturnType();
   auto& target_type = cast_expr.GetReturnType();
   auto& columns = reader.GetColumns();
@@ -1023,7 +1022,7 @@ std::unique_ptr<Expression> MultiFileReader::GetConstantVirtualColumn(
 
 MultiFileReaderVirtualColumnBinding MultiFileReader::GetVirtualColumnExpression(
   ClientContext&, MultiFileReaderData&,
-  const std::vector<MultiFileColumnDefinition>&, idx_t column_id,
+  std::span<const MultiFileColumnDefinition>, idx_t column_id,
   const LogicalType& type, MultiFileLocalIndex local_idx) {
   return MultiFileReaderVirtualColumnBinding(
     std::make_unique<BoundReferenceExpression>(type, local_idx.GetIndex()),
@@ -1196,7 +1195,7 @@ bool MultiFileReader::CanSkipFileFromFilters(
   ClientContext& context, const OpenFileInfo& file, idx_t file_list_idx,
   const MultiFileOptions& file_options,
   const MultiFileReaderBindData& reader_bind,
-  const std::vector<ColumnIndex>& global_column_ids,
+  std::span<const ColumnIndex> global_column_ids,
   optional_ptr<TableFilterSet> filters) {
   if (!filters) {
     return false;
@@ -1266,8 +1265,8 @@ FileGlobInput MultiFileReader::GetGlobInput(
 HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index)
   : value(std::move(value_p)), index(index) {}
 
-void UnionByName::CombineUnionTypes(const std::vector<std::string>& col_names,
-                                    const std::vector<LogicalType>& sql_types,
+void UnionByName::CombineUnionTypes(std::span<const std::string> col_names,
+                                    std::span<const LogicalType> sql_types,
                                     std::vector<LogicalType>& union_col_types,
                                     std::vector<Identifier>& union_col_names,
                                     NameIndex& union_names) {

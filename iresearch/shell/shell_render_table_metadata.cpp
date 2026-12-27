@@ -25,6 +25,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb_shell {
 
@@ -35,11 +36,11 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
   if (statement.type != duckdb::StatementType::SELECT_STATEMENT) {
     return false;
   }
-  auto& select = statement.Cast<duckdb::SelectStatement>();
+  auto& select = irs::utils::downCast<duckdb::SelectStatement>(statement);
   if (select.node->type != duckdb::QueryNodeType::SELECT_NODE) {
     return false;
   }
-  auto& select_node = select.node->Cast<duckdb::SelectNode>();
+  auto& select_node = irs::utils::downCast<duckdb::SelectNode>(*select.node);
   if (select_node.select_list.size() != 1 ||
       select_node.select_list[0]->GetExpressionType() !=
         duckdb::ExpressionType::STAR) {
@@ -48,7 +49,8 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
   if (select_node.from_table->type != duckdb::TableReferenceType::SHOW_REF) {
     return false;
   }
-  auto& showref = select_node.from_table->Cast<duckdb::ShowRef>();
+  auto& showref =
+    irs::utils::downCast<duckdb::ShowRef>(*select_node.from_table);
   // DESCRIBE always uses the compact describe rendering. Note that a bareword
   // "SHOW name" may instead resolve to a setting value at execution time; that
   // is a regular (non-describe) result, which ExecuteStatement detects from the
@@ -63,10 +65,12 @@ bool ShellState::UseDescribeRenderMode(const duckdb::SQLStatement& statement,
     describe_table_name = showref.name.name.GetIdentifierName();
   } else if (showref.query &&
              showref.query->type == duckdb::QueryNodeType::SELECT_NODE) {
-    auto& show_select = showref.query->Cast<duckdb::SelectNode>();
+    auto& show_select =
+      irs::utils::downCast<duckdb::SelectNode>(*showref.query);
     if (show_select.from_table->type ==
         duckdb::TableReferenceType::BASE_TABLE) {
-      auto& base_table = show_select.from_table->Cast<duckdb::BaseTableRef>();
+      auto& base_table =
+        irs::utils::downCast<duckdb::BaseTableRef>(*show_select.from_table);
       describe_table_name = base_table.Table().GetIdentifierName();
     }
   }
@@ -141,8 +145,8 @@ struct TableMetadataLine {
     return width;
   }
   void RenderLine(ShellHighlight& highlight,
-                  const std::vector<ShellTableRenderInfo>& tables,
-                  idx_t line_idx, bool last_line);
+                  std::span<const ShellTableRenderInfo> tables, idx_t line_idx,
+                  bool last_line);
 };
 
 struct TableMetadataDisplayInfo {
@@ -154,9 +158,8 @@ struct TableMetadataDisplayInfo {
 };
 
 void TableMetadataLine::RenderLine(
-  ShellHighlight& highlight,
-  const std::vector<ShellTableRenderInfo>& table_list, idx_t line_idx,
-  bool last_line) {
+  ShellHighlight& highlight, std::span<const ShellTableRenderInfo> table_list,
+  idx_t line_idx, bool last_line) {
   // figure out the table to render
   idx_t table_idx = 0;
   for (; table_idx < tables.size(); table_idx++) {
@@ -486,7 +489,7 @@ idx_t ShellState::GetMaxRenderWidth() const {
 //! One line per table, for a reader that cannot use the box layout:
 //! "db.schema.name (table, ~N rows): col TYPE, ..."
 static void RenderTableMetadataCompact(ShellState& state,
-                                       std::vector<ShellTableInfo>& tables) {
+                                       std::span<ShellTableInfo> tables) {
   for (auto& table : tables) {
     const bool has_size = table.estimated_size.IsValid();
     const auto columns = absl::StrJoin(
@@ -504,7 +507,7 @@ static void RenderTableMetadataCompact(ShellState& state,
   }
 }
 
-void ShellState::RenderTableMetadata(std::vector<ShellTableInfo>& tables) {
+void ShellState::RenderTableMetadata(std::span<ShellTableInfo> tables) {
   if (agent_mode_active) {
     RenderTableMetadataCompact(*this, tables);
     return;

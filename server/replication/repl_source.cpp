@@ -52,6 +52,7 @@
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -118,7 +119,7 @@ void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
 }
 
 std::unique_ptr<duckdb::TableRef> MakeReplSrc(
-  const std::vector<std::string>& aliases) {
+  std::span<const std::string> aliases) {
   auto ref = std::make_unique<duckdb::TableFunctionRef>();
   ref->function = duckdb::FunctionExpression::Builtin(
     kReplicatedRows, std::vector<std::unique_ptr<duckdb::ParsedExpression>>{},
@@ -143,7 +144,7 @@ std::unique_ptr<duckdb::BaseTableRef> TargetTable(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildInsert(
-  const catalog::PublishedTable& table, const std::vector<std::string>& cols) {
+  const catalog::PublishedTable& table, std::span<const std::string> cols) {
   auto node = std::make_unique<duckdb::InsertQueryNode>();
   node->qualified_name = NameOf(table);
   irs::containers::ReserveMore(node->columns, cols.size());
@@ -171,7 +172,7 @@ std::unique_ptr<duckdb::ParsedExpression> Column(std::string_view name,
 }
 
 std::unique_ptr<duckdb::ParsedExpression> Match(
-  const std::vector<std::string>& keys, const std::vector<std::string>& sources,
+  std::span<const std::string> keys, std::span<const std::string> sources,
   std::string_view target, bool full) {
   const auto cmp = full ? duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM
                         : duckdb::ExpressionType::COMPARE_EQUAL;
@@ -185,8 +186,8 @@ std::unique_ptr<duckdb::ParsedExpression> Match(
 }
 
 std::unique_ptr<duckdb::TableRef> FirstMatches(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
-  const std::vector<std::string>& aliases) {
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
+  std::span<const std::string> aliases) {
   auto scan = TargetTable(table);
   scan->alias = "t";
   auto join = std::make_unique<duckdb::JoinRef>();
@@ -219,7 +220,7 @@ std::unique_ptr<duckdb::ParsedExpression> SameRow() {
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildDelete(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
   bool full) {
   auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = TargetTable(table);
@@ -237,8 +238,8 @@ std::unique_ptr<duckdb::SQLStatement> BuildDelete(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
-  const std::vector<std::string>& sets, bool full) {
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
+  std::span<const std::string> sets, bool full) {
   std::vector<std::string> key_aliases;
   std::vector<std::string> aliases;
   key_aliases.reserve(keys.size());
@@ -272,8 +273,8 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
   return stmt;
 }
 
-void BuildKey(std::string& key, const std::vector<size_t>& keys,
-              const std::vector<PgColumn>& cells) {
+void BuildKey(std::string& key, std::span<const size_t> keys,
+              std::span<const PgColumn> cells) {
   key.clear();
   for (const auto i : keys) {
     const auto& cell = cells[i];
@@ -284,16 +285,21 @@ void BuildKey(std::string& key, const std::vector<size_t>& keys,
   }
 }
 
-void Touch(ReplBatch& batch, std::string_view key) {
-  message::Writer writer{batch.touched_keys};
-  auto* data = writer.Alloc(key.size());
-  std::memcpy(data, key.data(), key.size());
-  writer.Commit(false);
-  batch.touched.emplace(reinterpret_cast<const char*>(data), key.size());
+bool Touch(ReplBatch& batch, std::string_view key) {
+  bool added = false;
+  batch.touched.lazy_emplace(key, [&](const auto& construct) {
+    message::Writer writer{batch.touched_keys};
+    auto* data = writer.Alloc(key.size());
+    std::memcpy(data, key.data(), key.size());
+    writer.Commit(false);
+    construct(reinterpret_cast<const char*>(data), key.size());
+    added = true;
+  });
+  return added;
 }
 
 bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
-               const std::vector<ColDeser>& deser,
+               std::span<const ColDeser> deser,
                irs::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
                duckdb::idx_t row) {
   const auto relid = RowRelId(msg);
@@ -315,10 +321,9 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
   }
   if (shape.op == 'D') {
     BuildKey(batch.old_key, keys, shape.cells);
-    if (batch.touched.contains(batch.old_key)) {
+    if (!Touch(batch, batch.old_key)) {
       return false;
     }
-    Touch(batch, batch.old_key);
     for (size_t j = 0; j < keys.size(); ++j) {
       DecodeCell(dctx, output.data[j], row, shape.cells[keys[j]], deser[j],
                  keys[j]);
@@ -329,14 +334,9 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
     shape.old_cells.empty() ? shape.cells : shape.old_cells;
   BuildKey(batch.old_key, keys, key_cells);
   BuildKey(batch.new_key, keys, shape.cells);
-  const bool same_key = batch.old_key == batch.new_key;
-  if (batch.touched.contains(batch.old_key) ||
-      (!same_key && batch.touched.contains(batch.new_key))) {
+  if (!Touch(batch, batch.old_key) ||
+      (batch.old_key != batch.new_key && !Touch(batch, batch.new_key))) {
     return false;
-  }
-  Touch(batch, batch.old_key);
-  if (!same_key) {
-    Touch(batch, batch.new_key);
   }
   const size_t nkeys = keys.size();
   for (size_t j = 0; j < nkeys; ++j) {
@@ -358,7 +358,8 @@ struct ReplSourceBindData final : public duckdb::FunctionData {
     return r;
   }
   bool Equals(const duckdb::FunctionData& other) const override {
-    return return_types == other.Cast<ReplSourceBindData>().return_types;
+    return return_types ==
+           irs::utils::downCast<ReplSourceBindData>(other).return_types;
   }
 };
 
@@ -407,12 +408,12 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
 
 void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<ReplSourceGlobalState>();
+  auto& g = irs::utils::downCast<ReplSourceGlobalState>(*input.global_state);
   if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
     output.SetCardinalityUnsafe(0);
     return;
   }
-  const auto& bind = input.bind_data->Cast<ReplSourceBindData>();
+  const auto& bind = irs::utils::downCast<ReplSourceBindData>(*input.bind_data);
   if (g.deser.empty() && !bind.return_types.empty()) {
     g.deser.reserve(bind.return_types.size());
     for (const auto& type : bind.return_types) {
@@ -485,8 +486,7 @@ std::optional<uint32_t> RowRelId(const PgOutputMessage& msg) {
 
 namespace {
 
-void PresentColumns(const std::vector<PgColumn>& cells,
-                    std::vector<size_t>& out) {
+void PresentColumns(std::span<const PgColumn> cells, std::vector<size_t>& out) {
   for (size_t i = 0; i < cells.size(); ++i) {
     if (cells[i].kind != TupleColKind::Unchanged) {
       out.push_back(i);
@@ -560,8 +560,8 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
 
 std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   char op, const catalog::PublishedTable& table,
-  const std::vector<std::string>& key_names,
-  const std::vector<std::string>& col_names, bool full) {
+  std::span<const std::string> key_names,
+  std::span<const std::string> col_names, bool full) {
   if (op == 'I') {
     return BuildInsert(table, col_names);
   }
@@ -673,7 +673,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
-  const catalog::PublishedTable& table, const std::vector<std::string>& columns,
+  const catalog::PublishedTable& table, std::span<const std::string> columns,
   bool binary) {
   auto statement = std::make_unique<duckdb::CopyStatement>();
   auto& info = *statement->info;

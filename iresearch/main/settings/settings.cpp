@@ -134,7 +134,7 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
 }
 
 void ResetOption(ClientContext& context, const ConfigurationOption& option,
-                 SetScope scope) {
+                 SetScope scope, bool with_all = false) {
   if (scope == SetScope::GLOBAL) {
     Settings::CheckLock(context, option.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
@@ -149,7 +149,7 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     has_default &&
     Value::NotDistinctFrom(OwnValue(context, option), kept->second);
   if (!is_set || (is_default && !option.set_callback)) {
-    if (context.Session().InTransactionBlock()) {
+    if (!with_all && context.Session().InTransactionBlock()) {
       NoteChange(context, option, scope);
     }
     return;
@@ -313,6 +313,33 @@ void Settings::CheckLock(const ClientContext& context, std::string_view name) {
                           "\" - the configuration has been locked"));
 }
 
+Value Settings::ValueOf(ClientContext& context, std::string_view name,
+                        const LogicalType& type, const Value& input) {
+  auto value = input.TryCastAs(context, type);
+  if (value) {
+    return std::move(*value);
+  }
+  if (type.id() == LogicalTypeId::BOOLEAN) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("parameter \"", name, "\" requires a Boolean value"));
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for parameter \"", name, "\": \"", input.ToString(),
+            "\""),
+    ERR_HINT("The parameter has the type ", type.ToString(), "."));
+}
+
+void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
+                             std::span<const std::string_view> values) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("invalid value for parameter \"", name, "\": \"", text, "\""),
+    ERR_HINT("Available values: ",
+             absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
+}
+
 void Settings::Change(ClientContext& context, std::string_view name,
                       SetScope scope, const Value& value,
                       const sdb::catalog::RoleAccess* check_as) {
@@ -330,7 +357,7 @@ void Settings::Change(ClientContext& context, std::string_view name,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
   }
-  auto input = value.CastAs(context, option->type);
+  auto input = ValueOf(context, option->name, option->type, value);
   if (option->to_stored) {
     input = option->to_stored(input);
   }
@@ -388,13 +415,20 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
       option.no_reset_all && !(discard && option.access.session_identity);
     if (!skipped && !option.to_stored &&
         option.scope != SettingScopeTarget::GLOBAL_ONLY) {
-      ResetOption(context, option, scope);
+      ResetOption(context, option, scope, /*with_all=*/true);
     }
   }
+  const auto& session = context.config;
   std::vector<std::string> names;
-  names.reserve(context.config.custom_settings.size());
-  for (const auto& [name, value] : context.config.custom_settings) {
-    names.push_back(name);
+  names.reserve(session.custom_settings.size());
+  for (const auto& [name, value] : session.custom_settings) {
+    const auto kept = session.custom_defaults.find(name);
+    const bool is_default = kept == session.custom_defaults.end()
+                              ? StringValue::Get(value).empty()
+                              : Value::NotDistinctFrom(value, kept->second);
+    if (!is_default) {
+      names.push_back(name);
+    }
   }
   for (const auto& name : names) {
     Reset(context, name, scope);
@@ -463,7 +497,7 @@ std::string Settings::CurrentText(ClientContext& context,
   return *std::move(text);
 }
 
-Identifier Settings::PathName(const std::vector<Identifier>& path) {
+Identifier Settings::PathName(std::span<const Identifier> path) {
   return Identifier{absl::StrJoin(path, ".")};
 }
 

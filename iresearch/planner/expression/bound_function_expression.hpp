@@ -56,6 +56,8 @@ class BoundFunctionExpression : public Expression {
   bool IsConsistent() const override;
   bool IsFoldable() const override;
   bool CanThrow() const override;
+  //! Whether the function itself can throw, apart from its arguments
+  bool NodeCanThrow() const;
   bool RequiresOrderedExecution() const override;
   bool IsParallelUnsafe() const override;
   std::string ToString() const override;

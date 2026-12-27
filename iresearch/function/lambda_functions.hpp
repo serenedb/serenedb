@@ -18,6 +18,7 @@
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -98,7 +99,7 @@ struct ListLambdaBindData final : public LambdaFunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ListLambdaBindData>();
+    auto& other = downCast<ListLambdaBindData>(other_p);
     return LambdaExpressionEquals(lambda_expr, other.lambda_expr) &&
            return_type == other.return_type && has_index == other.has_index &&
            has_initial == other.has_initial;
@@ -129,7 +130,7 @@ class LambdaFunctions {
 
   //! Returns the parameter type for binary lambdas
   static LogicalType BindBinaryChildren(
-    const std::vector<LogicalType>& function_child_types,
+    std::span<const LogicalType> function_child_types,
     const idx_t parameter_idx);
 
   static void RequireLambda(const Expression& argument);
@@ -137,13 +138,13 @@ class LambdaFunctions {
   //! Checks for NULL list parameter and prepared statements and adds bound cast
   //! expression
   static std::unique_ptr<FunctionData> ListLambdaPrepareBind(
-    std::vector<std::unique_ptr<Expression>>& arguments, ClientContext& context,
+    std::span<std::unique_ptr<Expression>> arguments, ClientContext& context,
     BoundScalarFunction& bound_function);
 
   //! Returns the ListLambdaBindData containing the lambda expression
   static std::unique_ptr<FunctionData> ListLambdaBind(
     ClientContext&, BoundScalarFunction& bound_function,
-    std::vector<std::unique_ptr<Expression>>& arguments,
+    std::span<std::unique_ptr<Expression>> arguments,
     const bool has_index = false);
 
   //! Internally executes list_transform
@@ -179,8 +180,8 @@ class LambdaFunctions {
       }
 
       // get the lambda expression
-      auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-      auto& bind_info = func_expr.BindInfo()->Cast<ListLambdaBindData>();
+      auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+      auto& bind_info = downCast<ListLambdaBindData>(*func_expr.BindInfo());
       lambda_expr = bind_info.lambda_expr.get();
       is_volatile = bind_info.is_volatile;
       has_index = bind_info.has_index;

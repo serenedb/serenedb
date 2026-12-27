@@ -21,6 +21,7 @@
 #include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -47,7 +48,7 @@ struct BitstringAggBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<BitstringAggBindData>();
+    auto& other = downCast<BitstringAggBindData>(other_p);
     if (min.IsNull() && other.min.IsNull() && max.IsNull() &&
         other.max.IsNull()) {
       return true;
@@ -62,7 +63,7 @@ struct BitstringAggBindData : public FunctionData {
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction&) {
-    auto& bind_data = bind_data_p->Cast<BitstringAggBindData>();
+    auto& bind_data = downCast<BitstringAggBindData>(*bind_data_p);
     serializer.WriteProperty(100, "min", bind_data.min);
     serializer.WriteProperty(101, "max", bind_data.max);
   }
@@ -85,7 +86,7 @@ struct BitStringAggOperation {
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
     auto& bind_agg_data =
-      unary_input.input.bind_data->template Cast<BitstringAggBindData>();
+      downCast<BitstringAggBindData>(*unary_input.input.bind_data);
     if (!state.is_set) {
       if (bind_agg_data.min.IsNull() || bind_agg_data.max.IsNull()) {
         throw BinderException(
@@ -239,7 +240,7 @@ std::unique_ptr<BaseStatistics> BitstringPropagateStats(
   ClientContext& context, BoundAggregateExpression& expr,
   AggregateStatisticsInput& input) {
   if (NumericStats::HasMinMax(input.child_stats[0])) {
-    auto& bind_agg_data = input.bind_data->Cast<BitstringAggBindData>();
+    auto& bind_agg_data = downCast<BitstringAggBindData>(*input.bind_data);
     bind_agg_data.min = NumericStats::Min(input.child_stats[0]);
     bind_agg_data.max = NumericStats::Max(input.child_stats[0]);
   }

@@ -39,6 +39,7 @@
 #include "iresearch/parallel/progress_verifier.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -114,13 +115,13 @@ void Executor::AddEvent(std::shared_ptr<Event> event) {
 
 struct ScheduleEventData {
   ScheduleEventData(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
     std::vector<std::shared_ptr<Event>>& events, bool initial_schedule)
     : meta_pipelines(meta_pipelines),
       events(events),
       initial_schedule(initial_schedule) {}
 
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines;
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines;
   std::vector<std::shared_ptr<Event>>& events;
   bool initial_schedule;
 };
@@ -190,13 +191,13 @@ void Executor::ScheduleEventsInternal(ScheduleEventData& event_data) {
 }
 
 void Executor::ScheduleEvents(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines) {
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines) {
   ScheduleEventData event_data(meta_pipelines, events, true);
   ScheduleEventsInternal(event_data);
 }
 
 void Executor::VerifyScheduledEvents(
-  const std::vector<std::shared_ptr<Event>>& events) {
+  std::span<const std::shared_ptr<Event>> events) {
 #ifdef D_ASSERT_IS_ENABLED
   DUCKDB_DEBUG_VERIFY_GUARD();
   const idx_t count = events.size();
@@ -214,8 +215,7 @@ void Executor::VerifyScheduledEvents(
 }
 
 void Executor::VerifyScheduledEventsInternal(
-  const idx_t vertex,
-  const std::vector<std::reference_wrapper<Event>>& vertices,
+  const idx_t vertex, std::span<const std::reference_wrapper<Event>> vertices,
   std::vector<bool>& visited, std::vector<bool>& recursion_stack) {
   D_ASSERT(!recursion_stack[vertex]);  // this vertex is in the recursion stack:
                                        // circular dependency!
@@ -346,7 +346,7 @@ void Executor::InitializeInternal(PhysicalOperator& plan) {
 
     // ready recursive cte pipelines too
     for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
+      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
       rec_cte.recursive_meta_pipeline->Ready();
     }
 
@@ -429,7 +429,7 @@ void Executor::CancelTasks() {
   {
     absl::MutexLock elock(executor_lock);
     for (auto& rec_cte_ref : recursive_ctes) {
-      auto& rec_cte = rec_cte_ref.get().Cast<PhysicalRecursiveCTE>();
+      auto& rec_cte = downCast<PhysicalRecursiveCTE>(rec_cte_ref.get());
       rec_cte.recursive_meta_pipeline.reset();
     }
     finished = std::move(pipelines);
@@ -438,6 +438,9 @@ void Executor::CancelTasks() {
     to_be_rescheduled_tasks.clear();
     rescheduled_early.clear();
     events.clear();
+  }
+  for (auto& pipeline : finished) {
+    pipeline->ClearSource();
   }
   for (auto& pipeline : finished) {
     pipeline->ClearStates();
@@ -756,7 +759,6 @@ QueryResultState Executor::FinishExecution() {
         ErrorData(ExceptionType::INVALID_INPUT, progress_error));
     }
   }
-  pipelines.clear();
   NextExecutor();
   if (HasError()) {  // LCOV_EXCL_START
     // an exception has occurred executing one of the pipelines
@@ -876,7 +878,7 @@ bool Executor::HasStreamingResultCollector() {
   if (!HasResultCollector()) {
     return false;
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   return result_collector.IsStreaming();
 }
 
@@ -910,7 +912,7 @@ bool Executor::ResultCollectorIsBlocked() {
   if (buffer) {
     return buffer->WaitsOnConsumer();
   }
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   // The sink state is published by a pipeline initialize task on a worker,
   // under the operator lock. Read it under the same lock, or readiness is
   // reported before GetResult has a state to fetch from
@@ -925,7 +927,7 @@ bool Executor::ResultCollectorIsBlocked() {
 
 std::unique_ptr<QueryResult> Executor::GetResult() {
   D_ASSERT(HasResultCollector());
-  auto& result_collector = physical_plan->Cast<PhysicalResultCollector>();
+  auto& result_collector = downCast<PhysicalResultCollector>(*physical_plan);
   D_ASSERT(result_collector.sink_state);
   return result_collector.GetResult(*result_collector.sink_state);
 }

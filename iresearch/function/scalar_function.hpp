@@ -96,7 +96,7 @@ struct FunctionToStringInput {
 
   const BoundScalarFunction& bound_function;
   optional_ptr<FunctionData> bind_data;
-  const std::vector<std::unique_ptr<Expression>>& children;
+  std::span<const std::unique_ptr<Expression>> children;
 };
 
 class BindScalarFunctionInput;
@@ -116,7 +116,7 @@ using scalar_function_select_t =
 using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, FunctionStatisticsInput& input);
 using bind_lambda_function_t = LogicalType (*)(
-  ClientContext& context, const std::vector<LogicalType>& child_types,
+  ClientContext& context, std::span<const LogicalType> child_types,
   idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
 using function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
@@ -188,6 +188,8 @@ class BucketRewrite {
 
 using bucket_rewrite_t = std::unique_ptr<BucketRewrite> (*)(
   ClientContext& context, const BoundFunctionExpression& expr);
+using execution_rewrite_t =
+  std::unique_ptr<Expression> (*)(BoundFunctionExpression& expr);
 
 struct ScalarFunctionCallbacks {
   bool operator==(const ScalarFunctionCallbacks& other) const noexcept;
@@ -206,6 +208,7 @@ struct ScalarFunctionCallbacks {
   function_deserialize_t deserialize = nullptr;
   propagate_filter_t filter_prune = nullptr;
   bucket_rewrite_t bucket_rewrite = nullptr;
+  execution_rewrite_t execution_rewrite = nullptr;
 };
 
 [[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
@@ -327,6 +330,13 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
   }
   void SetBucketRewriteCallback(bucket_rewrite_t callback) noexcept {
     callbacks.bucket_rewrite = callback;
+  }
+
+  execution_rewrite_t GetExecutionRewriteCallback() const noexcept {
+    return callbacks.execution_rewrite;
+  }
+  void SetExecutionRewriteCallback(execution_rewrite_t callback) noexcept {
+    callbacks.execution_rewrite = callback;
   }
 
   bool HasToStringCallback() const noexcept { return callbacks.to_string; }

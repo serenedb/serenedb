@@ -11,8 +11,8 @@
 
 #pragma once
 
+#include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/query_location.hpp"
@@ -62,12 +62,12 @@ class BinderException : public Exception {
                       ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
 
   static BinderException ColumnNotFound(
-    const Identifier& name, const std::vector<Identifier>& similar_bindings,
+    const Identifier& name, std::span<const Identifier> similar_bindings,
     QueryErrorContext context = QueryErrorContext());
   static BinderException NoMatchingFunction(
-    const Identifier& name, const std::vector<LogicalType>& arguments,
-    const std::vector<std::pair<Identifier, LogicalType>>& named_arguments,
-    const std::vector<std::string>& candidates, std::string_view hint);
+    const Identifier& name, std::span<const LogicalType> arguments,
+    std::span<const std::pair<Identifier, LogicalType>> named_arguments,
+    std::span<const std::string> candidates, std::string_view hint);
   static BinderException Unsupported(ParsedExpression& expr,
                                      const std::string& message);
 };

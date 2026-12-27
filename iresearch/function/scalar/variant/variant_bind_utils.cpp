@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -24,7 +25,7 @@ VariantPathBindData::VariantPathBindData(const std::string& input_path)
   }
 }
 VariantPathBindData::VariantPathBindData(
-  const std::vector<std::string>& input_paths)
+  std::span<const std::string> input_paths)
   : FunctionData() {
   for (const auto& path : input_paths) {
     if (path.empty()) {
@@ -40,7 +41,7 @@ std::unique_ptr<FunctionData> VariantPathBindData::Copy() const {
 }
 
 bool VariantPathBindData::Equals(const FunctionData& other) const {
-  auto& bind_data = other.Cast<VariantPathBindData>();
+  auto& bind_data = downCast<VariantPathBindData>(other);
   if (paths.size() != bind_data.paths.size()) {
     return false;
   }

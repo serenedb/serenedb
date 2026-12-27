@@ -25,6 +25,7 @@
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -293,8 +294,7 @@ struct MVTLayer {
   }
 
   // Write the layer to the buffer
-  void Finalize(const uint32_t extent,
-                const std::vector<std::string>& tag_names,
+  void Finalize(const uint32_t extent, std::span<const std::string> tag_names,
                 const std::string& layer_name, std::vector<char>& buffer,
                 MVTValueSet& tag_dict) {
     ProtobufWriter<std::vector<char>> tile_writer{buffer};
@@ -827,7 +827,7 @@ struct ST_AsMVT {
     }
 
     bool Equals(const FunctionData& other_p) const override {
-      auto& other = other_p.Cast<BindData>();
+      auto& other = downCast<BindData>(other_p);
       return geometry_column_idx == other.geometry_column_idx &&
              layer_name == other.layer_name && extent == other.extent &&
              tag_names == other.tag_names &&
@@ -1035,7 +1035,7 @@ struct ST_AsMVT {
   //------------------------------------------------------------------------------------------------------------------
   static void Update(Vector inputs[], AggregateInputData& aggr, idx_t,
                      Vector& state_vec, idx_t count) {
-    const auto& bdata = aggr.bind_data->Cast<BindData>();
+    const auto& bdata = downCast<BindData>(*aggr.bind_data);
     auto& row_cols = StructVector::GetEntries(inputs[0]);
 
     UnifiedVectorFormat state_format;
@@ -1212,7 +1212,7 @@ struct ST_AsMVT {
   //------------------------------------------------------------------------------------------------------------------
   static void Finalize(Vector& state_vec, AggregateFinalizeInputData& aggr,
                        Vector& result, idx_t count, idx_t offset) {
-    const auto& bdata = aggr.bind_data->Cast<BindData>();
+    const auto& bdata = downCast<BindData>(*aggr.bind_data);
 
     UnifiedVectorFormat state_format;
     state_vec.ToUnifiedFormat(state_format);

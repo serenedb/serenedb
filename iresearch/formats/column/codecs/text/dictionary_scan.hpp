@@ -62,6 +62,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -211,7 +212,7 @@ class FilterVerdicts {
   bool Lazy() const noexcept { return _lazy; }
   idx_t Matches() const noexcept { return _matches; }
 
-  void Accept(const EntryRanges& ranges, uint32_t entries) {
+  void Accept(std::span<const EntryRange> ranges, uint32_t entries) {
     _lazy = false;
     _ranged = ranges.size() <= 1;
     if (_ranged) {
@@ -241,9 +242,12 @@ class FilterVerdicts {
     _accepted_bits = AcceptedBits();
   }
 
-  void Defer(uint32_t entries) {
+  void Defer(uint32_t entries, bool nullable) {
     _ranged = false;
     _verdicts.assign(entries, kUnfiltered);
+    _verdicts.front() = nullable ? kUnfiltered : kRejected;
+    _filtered = nullable ? 0 : 1;
+    _matches = 0;
     _lazy = true;
   }
 
@@ -269,6 +273,11 @@ class FilterVerdicts {
       _verdicts[_pending[kept.get_index(i)]] = kAccepted;
     }
     _filtered += _pending.size();
+    _matches += kept_count;
+    if (_filtered == _verdicts.size()) {
+      _accepted_bits = AcceptedBits();
+      _lazy = false;
+    }
   }
 
   bool MostlyFiltered(uint32_t entries) const noexcept {
@@ -567,7 +576,7 @@ struct DictionaryScan final : SegmentScanState {
     const uint32_t n = entries.header.entry_count;
     switch (expr.GetExpressionClass()) {
       case duckdb::ExpressionClass::BOUND_OPERATOR: {
-        const auto& op = expr.Cast<duckdb::BoundOperatorExpression>();
+        const auto& op = utils::downCast<duckdb::BoundOperatorExpression>(expr);
         const auto type = op.GetExpressionType();
         if (type == duckdb::ExpressionType::COMPARE_IN) {
           return entries.header.sorted != 0 && ResolveIn(op.GetChildren(), out);
@@ -594,11 +603,11 @@ struct DictionaryScan final : SegmentScanState {
           return Resolve(*child, out);
         }
         return entries.header.sorted != 0 &&
-               ResolveComparison(expr.Cast<duckdb::BoundFunctionExpression>(),
-                                 out);
+               ResolveComparison(
+                 utils::downCast<duckdb::BoundFunctionExpression>(expr), out);
       case duckdb::ExpressionClass::BOUND_CONJUNCTION: {
         const auto& conjunction =
-          expr.Cast<duckdb::BoundConjunctionExpression>();
+          utils::downCast<duckdb::BoundConjunctionExpression>(expr);
         const auto kind = conjunction.GetExpressionType();
         const auto& children = conjunction.GetChildren();
         if (!Resolve(*children[0], out)) {
@@ -636,8 +645,8 @@ struct DictionaryScan final : SegmentScanState {
           duckdb::ExpressionClass::BOUND_CONSTANT) {
         return false;
       }
-      const auto* value =
-        StringConstant(child->Cast<duckdb::BoundConstantExpression>());
+      const auto* value = StringConstant(
+        utils::downCast<duckdb::BoundConstantExpression>(*child));
       if (!value) {
         return false;
       }
@@ -664,36 +673,30 @@ struct DictionaryScan final : SegmentScanState {
   bool ResolveBound(const duckdb::Expression& expr,
                     std::shared_ptr<duckdb::DynamicFilterData> data,
                     EntryRanges& out) {
-    const auto& fn = duckdb::ExpressionFilter::GetOptionalFilterChild(expr)
-                       ->Cast<duckdb::BoundFunctionExpression>();
+    const auto& fn = utils::downCast<duckdb::BoundFunctionExpression>(
+      *duckdb::ExpressionFilter::GetOptionalFilterChild(expr));
     if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(
           *fn.GetChildren()[0])) {
       return false;
     }
-    duckdb::Value constant;
-    duckdb::idx_t version = 0;
-    {
-      const absl::ReaderMutexLock lock{data->lock};
-      version = data->version.load(std::memory_order_relaxed);
-      constant = data->constant;
-    }
-    if (version == 0) {
+    Published<duckdb::Value>::Reader constant;
+    constant.Refresh(data->Constant());
+    if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
-    } else if (constant.type().id() != duckdb::LogicalTypeId::VARCHAR) {
+    } else if (constant->type().id() != duckdb::LogicalTypeId::VARCHAR) {
       return false;
     } else {
       [[maybe_unused]] const bool resolved =
-        ResolveConstant(data->comparison_type, constant, out);
+        ResolveConstant(data->comparison_type, *constant, out);
       SDB_ASSERT(resolved);
     }
     bound = std::move(data);
-    bound_version = version;
+    bound_constant = constant;
     return true;
   }
 
   bool BoundMoved() const noexcept {
-    return bound &&
-           bound->version.load(std::memory_order_acquire) != bound_version;
+    return bound && !bound_constant.IsNewest(bound->Constant());
   }
 
   bool ResolveConstant(duckdb::ExpressionType comparison,
@@ -834,19 +837,20 @@ struct DictionaryScan final : SegmentScanState {
     SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
     const bool dense = sel_count * 4 >= vector_count;
+    const bool every_entry = !filter_state.can_throw;
     if (verdicts.Empty() || BoundMoved()) {
-      if (EntryRanges ranges;
-          Resolve(*filter.Cast<duckdb::ExpressionFilter>().expr, ranges)) {
+      if (EntryRanges ranges; Resolve(
+            *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
         verdicts.Accept(ranges, dict_count);
       } else {
         bound = nullptr;
-        if (dict_count < kLazyFilterEntries || dense) {
+        if (every_entry && (dict_count < kLazyFilterEntries || dense)) {
           FilterEveryEntry(filter_state);
         } else {
-          verdicts.Defer(dict_count);
+          verdicts.Defer(dict_count, nullable);
         }
       }
-    } else if (verdicts.Lazy() && dense) {
+    } else if (every_entry && verdicts.Lazy() && dense) {
       FilterEveryEntry(filter_state);
     }
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
@@ -900,7 +904,9 @@ struct DictionaryScan final : SegmentScanState {
   void FilterTouchedEntries(const duckdb::SelectionVector& codes, idx_t span,
                             duckdb::SelectionVector& rows, idx_t& count,
                             duckdb::TableFilterState& filter_state) {
-    if (const auto pending = verdicts.Unfiltered(codes, rows, count);
+    const duckdb::SelectionVector every_row;
+    const auto& listed = count == span ? every_row : rows;
+    if (const auto pending = verdicts.Unfiltered(codes, listed, count);
         !pending.empty()) {
       EnsureEntries(pending.size(), span, [&](idx_t i) { return pending[i]; });
       duckdb::Vector candidates{entries.type, pending.size()};
@@ -924,7 +930,8 @@ struct DictionaryScan final : SegmentScanState {
       verdicts.AcceptPending(kept, kept_count);
     }
     count = verdicts.KeepAccepted(codes, rows, count, span);
-    if (verdicts.MostlyFiltered(entries.header.entry_count)) {
+    if (!filter_state.can_throw &&
+        verdicts.MostlyFiltered(entries.header.entry_count)) {
       FilterEveryEntry(filter_state);
     }
   }
@@ -958,7 +965,7 @@ struct DictionaryScan final : SegmentScanState {
   RowCodes code_frames;
   FilterVerdicts verdicts;
   std::shared_ptr<duckdb::DynamicFilterData> bound;
-  duckdb::idx_t bound_version = 0;
+  Published<duckdb::Value>::Reader bound_constant;
 };
 
 }  // namespace irs::codecs::text

@@ -22,10 +22,11 @@
 
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/planner/logical_operator.hpp>
+#include <memory>
 
 namespace sdb::connector {
 
 void FilterPartialIndexScans(duckdb::ClientContext& context,
-                             duckdb::LogicalOperator& plan);
+                             std::unique_ptr<duckdb::LogicalOperator>& plan);
 
 }  // namespace sdb::connector

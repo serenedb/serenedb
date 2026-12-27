@@ -199,13 +199,6 @@ inline const duckdb::Expression* NamedArgument(
     .get();
 }
 
-inline const std::vector<duckdb::Value>& ListOrArrayChildren(
-  const duckdb::Value& value) {
-  return value.type().id() == duckdb::LogicalTypeId::ARRAY
-           ? duckdb::ArrayValue::GetChildren(value)
-           : duckdb::ListValue::GetChildren(value);
-}
-
 const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr);
 
 struct ArgError {
@@ -242,6 +235,8 @@ void BuildFtsPhrase(BoolTarget parent, const FilterContext& ctx,
 void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
                   const SearchColumnInfo& column_info,
                   const duckdb::Value& value);
+bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text);
+
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all);

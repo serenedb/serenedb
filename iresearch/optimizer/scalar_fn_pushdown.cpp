@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ void ScalarFnCollect::VisitOperator(LogicalOperator& op) {
    * types if pushdown succeeded.
    */
   if (op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
-      projections.count(op.Cast<LogicalProjection>().table_index)) {
+      projections.count(downCast<LogicalProjection>(op).table_index)) {
     VisitOperatorChildren(op);
     return;
   }
@@ -65,7 +66,7 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     return nullptr;
   }
   const auto& bound_col =
-    expr.GetChildren()[0]->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*expr.GetChildren()[0]);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;
@@ -119,7 +120,7 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
     return nullptr;  // Same as in ScalarFnCollect::VisitReplace
   }
   std::unique_ptr<Expression>& bound_col_base = expr.GetChildrenMutable()[0];
-  const auto& bound_col = bound_col_base->Cast<BoundColumnRefExpression>();
+  const auto& bound_col = downCast<BoundColumnRefExpression>(*bound_col_base);
   const auto binding = Resolve(bound_col.Binding(), analyses, projections);
   if (!binding) {
     return nullptr;

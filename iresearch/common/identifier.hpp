@@ -33,8 +33,8 @@
 #include <vector>
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -149,23 +149,23 @@ struct IdentifierCompare {
 
 template<typename T>
 using identifier_map_t =
-  irs::containers::NodeHashMap<Identifier, T, IdentifierHashFunction,
+  irs::containers::FlatHashMap<Identifier, T, IdentifierHashFunction,
                                IdentifierEquality>;
 
 using identifier_set_t =
-  irs::containers::NodeHashSet<Identifier, IdentifierHashFunction,
+  irs::containers::FlatHashSet<Identifier, IdentifierHashFunction,
                                IdentifierEquality>;
 
 template<typename T>
 using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
 
 inline std::vector<std::string> IdentifiersToStrings(
-  const std::vector<Identifier>& identifiers) {
+  std::span<const Identifier> identifiers) {
   return {identifiers.begin(), identifiers.end()};
 }
 
 inline std::vector<Identifier> StringsToIdentifiers(
-  const std::vector<std::string>& strings) {
+  std::span<const std::string> strings) {
   return {strings.begin(), strings.end()};
 }
 

@@ -33,6 +33,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -47,6 +48,7 @@ namespace {
 using duckdb::ConstantExpression;
 using duckdb::LogicalType;
 using duckdb::Value;
+using irs::utils::downCast;
 
 void ExpectSameValue(const Value& actual, const Value& expected) {
   ASSERT_EQ(actual.type(), expected.type())
@@ -201,7 +203,7 @@ TEST_F(ValueRoundTripTest, PointerExpressions) {
     const auto original = Value::POINTER(address);
     const auto parsed = ConstantExpression::FromValue(original);
     ASSERT_EQ(parsed->GetExpressionClass(), duckdb::ExpressionClass::CONSTANT);
-    EXPECT_EQ(parsed->Cast<ConstantExpression>().GetLiteral().kind,
+    EXPECT_EQ(downCast<ConstantExpression>(*parsed).GetLiteral().kind,
               duckdb::LiteralKind::POINTER);
     ExpectSameValue(Eval(parsed->Copy()), original);
     EXPECT_EQ(parsed->ToString(), original.ToString());

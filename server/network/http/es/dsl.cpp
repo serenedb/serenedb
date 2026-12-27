@@ -61,142 +61,13 @@
 #include "network/http/es/common.hpp"
 #include "network/http/es/dsl_error.hpp"
 #include "network/http/es/indices.hpp"
+#include "network/http/es/json_value.hpp"
 #include "network/http/es/lucene_query.hpp"
 #include "network/http/es/lucene_regexp.hpp"
 #include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::network::http::es {
 namespace {
-
-using JsonValue = simdjson::ondemand::value;
-using JsonObject = simdjson::ondemand::object;
-
-std::string_view Key(auto& field) {
-  std::string_view key;
-  if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
-    Fail("malformed query");
-  }
-  return key;
-}
-
-JsonValue Value(auto& field) {
-  JsonValue value;
-  if (field.value().get(value) != simdjson::SUCCESS) {
-    Fail("malformed query");
-  }
-  return value;
-}
-
-JsonObject Object(JsonValue value, std::string_view what) {
-  JsonObject object;
-  if (value.get_object().get(object) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("[", what, "] must be an object"));
-  }
-  return object;
-}
-
-std::string String(JsonValue value, std::string_view what) {
-  std::string_view text;
-  if (value.get_string().get(text) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("[", what, "] must be a string"));
-  }
-  return std::string{text};
-}
-
-bool Bool(JsonValue value, std::string_view what) {
-  bool v = false;
-  if (value.get_bool().get(v) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("[", what, "] must be a boolean"));
-  }
-  return v;
-}
-
-int64_t Int(JsonValue value, std::string_view what) {
-  int64_t v = 0;
-  if (value.get_int64().get(v) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("[", what, "] must be an integer"));
-  }
-  if (!std::in_range<int32_t>(v)) {
-    Fail(absl::StrCat("Numeric value (", v, ") of [", what,
-                      "] out of range of int (-2147483648 - 2147483647)"),
-         "x_content_parse_exception");
-  }
-  return v;
-}
-
-simdjson::ondemand::json_type Type(JsonValue& value, std::string_view what) {
-  simdjson::ondemand::json_type type;
-  if (value.type().get(type) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("malformed [", what, "]"));
-  }
-  return type;
-}
-
-[[noreturn]] void FailToken(JsonValue value, std::string_view key) {
-  const auto token = [&] -> std::string_view {
-    switch (Type(value, key)) {
-      case simdjson::ondemand::json_type::object:
-        return "START_OBJECT";
-      case simdjson::ondemand::json_type::array:
-        return "START_ARRAY";
-      case simdjson::ondemand::json_type::string:
-        return "VALUE_STRING";
-      case simdjson::ondemand::json_type::number:
-        return "VALUE_NUMBER";
-      case simdjson::ondemand::json_type::boolean:
-        return "VALUE_BOOLEAN";
-      default:
-        return "VALUE_NULL";
-    }
-  }();
-  Fail(absl::StrCat("Unknown key for a ", token, " in [", key, "]."),
-       "parsing_exception");
-}
-
-bool IsJsonInteger(std::string_view token) {
-  absl::ConsumePrefix(&token, "-");
-  return !token.empty() && token.front() != '0' &&
-         absl::c_all_of(token, absl::ascii_isdigit);
-}
-
-std::string_view NumberToken(JsonValue value, std::string_view what) {
-  const auto token = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
-  if (value.get_number().error() != simdjson::SUCCESS &&
-      !IsJsonInteger(token)) {
-    Fail(absl::StrCat("malformed number for [", what, "]"),
-         "parsing_exception");
-  }
-  return token;
-}
-
-std::string Text(JsonValue value, std::string_view what) {
-  switch (Type(value, what)) {
-    case simdjson::ondemand::json_type::string:
-      return String(value, what);
-    case simdjson::ondemand::json_type::number:
-      return std::string{NumberToken(value, what)};
-    case simdjson::ondemand::json_type::boolean:
-      return Bool(value, what) ? "true" : "false";
-    default:
-      Fail(
-        absl::StrCat("[", what, "] must be a string, a number or a boolean"));
-  }
-}
-
-template<typename F>
-void ForEachElement(JsonValue value, std::string_view what, F&& f) {
-  simdjson::ondemand::array array;
-  if (value.get_array().get(array) != simdjson::SUCCESS) {
-    Fail(absl::StrCat("[", what, "] must be an array"));
-  }
-  for (auto element : array) {
-    JsonValue item;
-    if (element.get(item) != simdjson::SUCCESS) {
-      Fail(absl::StrCat("malformed [", what, "]"));
-    }
-    f(item);
-  }
-}
 
 // As Java reads it, except for hexadecimal digits.
 std::optional<double> ReadDouble(std::string_view text) {
@@ -4875,44 +4746,6 @@ float ReadMinScore(std::string_view text) {
       "Failed to parse float parameter [min_score] with value [", text, "]"));
   }
   return static_cast<float>(*bound);
-}
-
-template<typename F>
-bool Guarded(HttpResponseWriter& writer, F&& translate) {
-  try {
-    translate();
-    return true;
-  } catch (const DslError& e) {
-    WriteError(writer, HttpStatus::BadRequest, e.type, e.reason);
-    return false;
-  } catch (const std::exception& e) {
-    WriteError(writer, HttpStatus::BadRequest, "parsing_exception", e.what());
-    return false;
-  }
-}
-
-template<typename F>
-void ReadBody(std::string_view body, F&& fill) {
-  if (body.empty()) {
-    return;
-  }
-  utils::JsonParser json;
-  if (json.Parse(body) != simdjson::SUCCESS) {
-    Fail("request body must be JSON", "parsing_exception");
-  }
-  JsonObject object;
-  if (json.Document().get_object().get(object) != simdjson::SUCCESS) {
-    Fail("request body must be a JSON object", "parsing_exception");
-  }
-  fill(object);
-  if (!json.Document().at_end()) {
-    Fail("unexpected text after the request body", "parsing_exception");
-  }
-}
-
-template<typename F>
-bool ParseBody(std::string_view body, HttpResponseWriter& writer, F&& fill) {
-  return Guarded(writer, [&] { ReadBody(body, fill); });
 }
 
 void FinishQuery(Clause clause, std::optional<float> min_score,

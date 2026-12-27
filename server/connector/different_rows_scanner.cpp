@@ -335,7 +335,13 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
 bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   auto& column = *_filtered;
   const auto& stats = *column.stats;
-  const auto runs = column.reader->Runs(column.state, begin);
+  const auto runs = column.reader->Runs(
+    column.state, begin, stats.CanHaveNull() ? nullptr : _filter->state);
+  if (runs.begin > begin) {
+    _judged_end = runs.begin;
+    _passing = 0;
+    return true;
+  }
   if (runs.ends.empty()) {
     _resume_at = runs.end;
     return false;

@@ -1293,9 +1293,37 @@ inline duckdb::InsertionOrderPreservingMap<std::string> SegmentInfo(
 }
 
 template<typename R>
-FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
-  return utils::downCast<ScanState<R>>(*state.scan_state)
-    .frames.RunsAt(state.GetPositionInSegment());
+uint64_t SkipDeadFrames(const ColumnSegment& segment, ScanState<R>& scan,
+                        uint64_t row, duckdb::TableFilterState& filter_state) {
+  const auto& checker =
+    *utils::downCast<duckdb::ExpressionFilterState>(filter_state)
+       .zonemap_checker;
+  scan.frame_verdict = {};
+  while (checker.IsFullyCompiled() && row < segment.count) {
+    const auto frame = scan.frames.FrameOf(row);
+    const auto verdict =
+      FramesVerdict(scan, segment.stats.GetType(), row, row + 1, checker);
+    if (verdict != duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE &&
+        verdict != duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL) {
+      break;
+    }
+    row = scan.frames.EndRow(frame);
+  }
+  return row;
+}
+
+template<typename R>
+FrameRuns RunsAt(const ColumnSegment& segment, ColumnScanState& state,
+                 [[maybe_unused]] duckdb::TableFilterState* filter_state) {
+  auto& scan = utils::downCast<ScanState<R>>(*state.scan_state);
+  uint64_t row = state.GetPositionInSegment();
+  if constexpr (std::is_integral_v<typename R::Value>) {
+    if (filter_state) {
+      row = SkipDeadFrames(segment, scan, row, *filter_state);
+    }
+  }
+  return row < segment.count ? scan.frames.RunsAt(row)
+                             : FrameRuns{.begin = row, .end = row};
 }
 
 template<typename R>

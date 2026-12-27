@@ -274,7 +274,9 @@ class ColumnReader {
 
   virtual void Skip(ScanState& s, duckdb::idx_t count) const;
 
-  codecs::FrameRuns Runs(ScanState& s, uint64_t row) const;
+  codecs::FrameRuns Runs(
+    ScanState& s, uint64_t row,
+    duckdb::TableFilterState* filter_state = nullptr) const;
 
   codecs::BlockEntries Entries(ScanState& s, uint64_t row,
                                const duckdb::TableFilter* filter,

@@ -667,7 +667,8 @@ void ColumnReader::OpenAt(ScanState& s, uint64_t row) const {
   BeginScanVector(s);
 }
 
-codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
+codecs::FrameRuns ColumnReader::Runs(
+  ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state) const {
   const auto window = Locate(row, s.window);
   const auto& block = _segments[window.block];
   const auto runs_at = block.codec->decompression.runs;
@@ -675,7 +676,7 @@ codecs::FrameRuns ColumnReader::Runs(ScanState& s, uint64_t row) const {
     return {.begin = row, .end = window.end};
   }
   OpenAt(s, row);
-  auto runs = runs_at(*s.segments.back(), s.st);
+  auto runs = runs_at(*s.segments.back(), s.st, filter_state);
   if (row == window.begin && !runs.ends.empty()) {
     NoteDifferentRows(window.block, runs.ends.size() * block.tuple_count /
                                       (runs.end - runs.begin));

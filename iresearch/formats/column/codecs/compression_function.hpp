@@ -294,8 +294,8 @@ struct DecompressionFunction {
                      duckdb::idx_t result_offset) = nullptr;
   void (*skip)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t skip_count) = nullptr;
-  FrameRuns (*runs)(const ColumnSegment& segment,
-                    ColumnScanState& state) = nullptr;
+  FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
+                    duckdb::TableFilterState* filter_state) = nullptr;
   BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
                           const duckdb::TableFilter* filter,
                           duckdb::TableFilterState* filter_state) = nullptr;

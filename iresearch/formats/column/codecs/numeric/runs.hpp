@@ -410,6 +410,8 @@ class RunsReader final : public FrameReader<T> {
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
 
+  using Base::EndRow;
+
   struct Runs {
     uint32_t first = 0;
     uint32_t count = 0;

@@ -223,7 +223,8 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
   }
 }
 
-FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state) {
+FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
+                 duckdb::TableFilterState*) {
   const auto& rows = utils::downCast<Scanned>(*state.scan_state).rows;
   return {.ends = {&rows, 1}, .end = rows};
 }

@@ -304,7 +304,7 @@ bool EveryValueIsEqual(const ColumnDataCheckpointData& data,
       writer.AddRows(chunk.data);
     }
     writer.Merge(stats);
-    return true;
+    return duckdb::NumericStats::IsConstant(stats);
   }
 }
 

@@ -15,16 +15,24 @@
 
 namespace duckdb {
 
-class InvokeInliningRule : public Rule {
+class InvokeInliningRule final : public Rule {
  public:
-  explicit InvokeInliningRule(ExpressionRewriter& rewriter);
+  constexpr InvokeInliningRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
 
   static void InlinePredicate(std::unique_ptr<Expression>& predicate);
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"invoke"};
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+  };
 };
 
 }  // namespace duckdb

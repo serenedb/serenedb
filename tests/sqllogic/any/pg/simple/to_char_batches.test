@@ -1,0 +1,429 @@
+statement ok
+SET TimeZone = 'UTC';
+
+
+statement ok
+CREATE TABLE moments (i int, t timestamp);
+
+
+statement ok
+INSERT INTO moments
+SELECT i, CASE WHEN i % 97 = 5 THEN (ARRAY[NULL, 'infinity', '-infinity', '10000-01-01 00:00:00.5', '12345-06-07 08:09:10.111213', '0001-12-31 23:59:59.999999 BC', '0044-03-15 09:05:03.04 BC'])[1 + i / 97 % 7]::timestamp
+               ELSE timestamp '0001-01-01' + i * interval '3653 days 13 hours 17 minutes 19.123457 seconds' END
+FROM generate_series(0, 999) AS i;
+
+
+statement ok
+INSERT INTO moments
+SELECT 1000 + i, timestamp '2024-02-28 21:59:58.75' + i * interval '125 milliseconds'
+FROM generate_series(0, 299) AS i;
+
+
+statement ok
+CREATE TABLE written AS
+SELECT i, 'YYYY' AS template, to_char(t, 'YYYY') AS s FROM moments
+UNION ALL SELECT i, 'MM', to_char(t, 'MM') FROM moments
+UNION ALL SELECT i, 'YY-MM', to_char(t, 'YY-MM') FROM moments
+UNION ALL SELECT i, 'YYYYMM', to_char(t, 'YYYYMM') FROM moments
+UNION ALL SELECT i, 'HH24:MI:SS', to_char(t, 'HH24:MI:SS') FROM moments
+UNION ALL SELECT i, 'DD.MM.YYYY', to_char(t, 'DD.MM.YYYY') FROM moments
+UNION ALL SELECT i, 'YYYY-MM-DD', to_char(t, 'YYYY-MM-DD') FROM moments
+UNION ALL SELECT i, 'YYYY.MS', to_char(t, 'YYYY.MS') FROM moments
+UNION ALL SELECT i, 'YYYYMMDDFF4', to_char(t, 'YYYYMMDDFF4') FROM moments
+UNION ALL SELECT i, 'HH24:MI:SS.MS', to_char(t, 'HH24:MI:SS.MS') FROM moments
+UNION ALL SELECT i, 'YYYYMMDDHH24MISS', to_char(t, 'YYYYMMDDHH24MISS') FROM moments
+UNION ALL SELECT i, 'YYYY-MM-DD HH24:MI', to_char(t, 'YYYY-MM-DD HH24:MI') FROM moments
+UNION ALL SELECT i, 'YYYY-MM-DD HH24:MI:SS', to_char(t, 'YYYY-MM-DD HH24:MI:SS') FROM moments
+UNION ALL SELECT i, 'DD/MM/YYYY HH12:MI:SS AM', to_char(t, 'DD/MM/YYYY HH12:MI:SS AM') FROM moments
+UNION ALL SELECT i, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"', to_char(t, 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') FROM moments
+UNION ALL SELECT i, 'YYYY-MM-DD HH24:MI:SS.US | IYYY-IW-ID', to_char(t, 'YYYY-MM-DD HH24:MI:SS.US | IYYY-IW-ID') FROM moments
+UNION ALL SELECT i, '"the year" YYYY "and the day" DDD "of it, a" D', to_char(t, '"the year" YYYY "and the day" DDD "of it, a" D') FROM moments
+UNION ALL SELECT i, 'Day', to_char(t, 'Day') FROM moments
+UNION ALL SELECT i, 'FMDay', to_char(t, 'FMDay') FROM moments
+UNION ALL SELECT i, 'FMDD FMMON YYYY', to_char(t, 'FMDD FMMON YYYY') FROM moments
+UNION ALL SELECT i, 'FMDay, DD FMMonth YYYY, FMHH12:MI pm', to_char(t, 'FMDay, DD FMMonth YYYY, FMHH12:MI pm') FROM moments
+UNION ALL SELECT i, 'Dy DY dy RM rm Q WW W DDD', to_char(t, 'Dy DY dy RM rm Q WW W DDD') FROM moments
+UNION ALL SELECT i, 'Y,YYY YYY Y CC J SSSS', to_char(t, 'Y,YYY YYY Y CC J SSSS') FROM moments
+UNION ALL SELECT i, 'YYYY BC', to_char(t, 'YYYY BC') FROM moments
+UNION ALL SELECT i, 'DDth "é" FMMM', to_char(t, 'DDth "é" FMMM') FROM moments
+UNION ALL SELECT i, 'FF1 FF2 FF3 FF4 FF5 FF6', to_char(t, 'FF1 FF2 FF3 FF4 FF5 FF6') FROM moments;
+
+
+query
+SELECT template, count(*) AS rows, count(s) AS texts, min(length(s)) AS shortest, max(length(s)) AS longest, md5(string_agg(s, ',' ORDER BY i)) AS digest
+FROM written
+GROUP BY template
+ORDER BY template COLLATE "C";
+----
+template	rows	texts	shortest	longest	digest
+"the year" YYYY "and the day" DDD "of it, a" D	1300	1294	40	41	067b5a63e33c95611c8ea53399cc55c5
+DD.MM.YYYY	1300	1294	10	11	1fd7fd5753e347364b0039682fb36601
+DD/MM/YYYY HH12:MI:SS AM	1300	1294	22	23	892575bbf0a681517f331f66a870455a
+DDth "é" FMMM	1300	1294	8	9	0c2a2ade7b85d3d16a65d14a13f1a66b
+Day	1300	1294	9	9	ef5ea873da448d64ba338321463fba64
+Dy DY dy RM rm Q WW W DDD	1300	1294	32	32	db2cef4fd7830a24494a625d2bc6cc77
+FF1 FF2 FF3 FF4 FF5 FF6	1300	1294	26	26	f29eda524a17bbe2a88e556ffcf3d177
+FMDD FMMON YYYY	1300	1294	10	11	721207986e38ff68e88df8b19d9be66a
+FMDay	1300	1294	6	9	d73305b935f4cd18c0ebf87e18a47d5c
+FMDay, DD FMMonth YYYY, FMHH12:MI pm	1300	1294	28	38	1e1975fde1cd41692e0991dff6588c97
+HH24:MI:SS	1300	1294	8	8	3b709f8c32f5f59b612982752e84fcc9
+HH24:MI:SS.MS	1300	1294	12	12	2dba84019df5f72c266aeef3b61ecfe5
+MM	1300	1294	2	2	04caf718fa1d3382f7c9a2804f529652
+Y,YYY YYY Y CC J SSSS	1300	1294	24	30	f151881b41a05e3ee8a4552277487c9b
+YY-MM	1300	1294	5	5	ae32568b7a511fde5899c6404c61e10a
+YYYY	1300	1294	4	5	825b3914d6cc8b284cc511cc247a8935
+YYYY BC	1300	1294	7	8	27e9b792343a045d557de7fd8392ee37
+YYYY-MM-DD	1300	1294	10	11	1132d08973344ade8c341e147ff4fe69
+YYYY-MM-DD HH24:MI	1300	1294	16	17	d2d39fd82841180c0ffafd29c7697841
+YYYY-MM-DD HH24:MI:SS	1300	1294	19	20	5ae150e194d32b0cc308fe68ae464195
+YYYY-MM-DD HH24:MI:SS.US | IYYY-IW-ID	1300	1294	38	40	6270ce52367636f32755407334270023
+YYYY-MM-DD"T"HH24:MI:SS.US"Z"	1300	1294	27	28	edd70c108cc8bd8926b759bcaed8addc
+YYYY.MS	1300	1294	8	9	f78df022e1187205975aa32587cca9a3
+YYYYMM	1300	1294	6	7	e9f3f1de283bee7a5d38eb0846b1b8cf
+YYYYMMDDFF4	1300	1294	12	13	752ff5ed12b4226745106ef08cbfb206
+YYYYMMDDHH24MISS	1300	1294	14	15	5557a1941ccd126a0654a74cf8f56526
+
+
+query
+SELECT i, template, s
+FROM written
+WHERE i IN (5, 102, 199, 296, 393, 490, 587, 588) AND template IN ('YYYY-MM-DD', 'YYYY-MM-DD HH24:MI:SS', 'FMDay, DD FMMonth YYYY, FMHH12:MI pm')
+ORDER BY i, template COLLATE "C";
+----
+i	template	s
+5	FMDay, DD FMMonth YYYY, FMHH12:MI pm	NULL
+5	YYYY-MM-DD	NULL
+5	YYYY-MM-DD HH24:MI:SS	NULL
+102	FMDay, DD FMMonth YYYY, FMHH12:MI pm	NULL
+102	YYYY-MM-DD	NULL
+102	YYYY-MM-DD HH24:MI:SS	NULL
+199	FMDay, DD FMMonth YYYY, FMHH12:MI pm	NULL
+199	YYYY-MM-DD	NULL
+199	YYYY-MM-DD HH24:MI:SS	NULL
+296	FMDay, DD FMMonth YYYY, FMHH12:MI pm	Saturday, 01 January 10000, 12:00 am
+296	YYYY-MM-DD	10000-01-01
+296	YYYY-MM-DD HH24:MI:SS	10000-01-01 00:00:00
+393	FMDay, DD FMMonth YYYY, FMHH12:MI pm	Thursday, 07 June 12345, 8:09 am
+393	YYYY-MM-DD	12345-06-07
+393	YYYY-MM-DD HH24:MI:SS	12345-06-07 08:09:10
+490	FMDay, DD FMMonth YYYY, FMHH12:MI pm	Sunday, 31 December 0001, 11:59 pm
+490	YYYY-MM-DD	0001-12-31
+490	YYYY-MM-DD HH24:MI:SS	0001-12-31 23:59:59
+587	FMDay, DD FMMonth YYYY, FMHH12:MI pm	Friday, 15 March 0044, 9:05 am
+587	YYYY-MM-DD	0044-03-15
+587	YYYY-MM-DD HH24:MI:SS	0044-03-15 09:05:03
+588	FMDay, DD FMMonth YYYY, FMHH12:MI pm	Thursday, 26 October 5882, 1:43 pm
+588	YYYY-MM-DD	5882-10-26
+588	YYYY-MM-DD HH24:MI:SS	5882-10-26 13:43:24
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE s IS DISTINCT FROM to_char(t, template)) AS template_per_row_differs
+FROM written JOIN moments USING (i);
+----
+rows	template_per_row_differs
+33800	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE s IS DISTINCT FROM to_char(t, 'YYYY-MM-DD HH24:MI')) AS selected_rows_differ
+FROM (SELECT * FROM moments WHERE i % 3 = 1) AS m JOIN written USING (i)
+WHERE template = 'YYYY-MM-DD HH24:MI';
+----
+rows	selected_rows_differ
+433	0
+
+
+query
+SELECT count(*) FILTER (WHERE to_date(to_char(d, 'YYYY-MM-DD'), 'YYYY-MM-DD') = d) AS dashes,
+       count(*) FILTER (WHERE to_date(to_char(d, 'YYYYMMDD'), 'YYYYMMDD') = d) AS packed,
+       count(*) FILTER (WHERE to_date(to_char(d, 'DD/MM/YYYY'), 'DD/MM/YYYY') = d) AS slashes,
+       count(*) FILTER (WHERE to_date(to_char(d, 'YYYY "year," MM "month," DD "day"'), 'YYYY "year," MM "month," DD "day"') = d) AS words,
+       count(*) FILTER (WHERE to_char(d, 'YYYY-MM-DD') = d::text) AS text,
+       count(*) AS days
+FROM (SELECT date '0001-01-01' + n * 29 + n % 29 AS d FROM generate_series(0, 125932) AS n) AS days;
+----
+dashes	packed	slashes	words	text	days
+125933	125933	125933	125933	125933	125933
+
+
+query
+SELECT template,
+       count(*) AS rows,
+       count(*) FILTER (WHERE to_timestamp(s, template) = date_trunc(unit, t)::timestamptz) AS template_per_row
+FROM written
+JOIN moments USING (i)
+JOIN (VALUES ('YYYY', 'year'), ('YYYYMM', 'month'), ('YYYY-MM-DD', 'day'), ('DD.MM.YYYY', 'day'), ('YYYY-MM-DD HH24:MI', 'minute'), ('YYYYMMDDHH24MISS', 'second'),
+             ('YYYY-MM-DD HH24:MI:SS', 'second'), ('DD/MM/YYYY HH12:MI:SS AM', 'second'), ('YYYY-MM-DD"T"HH24:MI:SS.US"Z"', 'microseconds')) AS units(template, unit) USING (template)
+WHERE t BETWEEN '0001-01-01' AND '9999-12-31 23:59:59.999999'
+GROUP BY template
+ORDER BY template COLLATE "C";
+----
+template	rows	template_per_row
+DD.MM.YYYY	1289	1289
+DD/MM/YYYY HH12:MI:SS AM	1289	1289
+YYYY	1289	1289
+YYYY-MM-DD	1289	1289
+YYYY-MM-DD HH24:MI	1289	1289
+YYYY-MM-DD HH24:MI:SS	1289	1289
+YYYY-MM-DD"T"HH24:MI:SS.US"Z"	1289	1289
+YYYYMM	1289	1289
+YYYYMMDDHH24MISS	1289	1289
+
+
+query
+SELECT count(*) AS rows,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY'), 'YYYY') = date_trunc('year', t)::timestamptz) AS y,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYYMM'), 'YYYYMM') = date_trunc('month', t)::timestamptz) AS m,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD'), 'YYYY-MM-DD') = date_trunc('day', t)::timestamptz) AS d,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD HH24'), 'YYYY-MM-DD HH24') = date_trunc('hour', t)::timestamptz) AS h,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYYMMDDHH24MISS'), 'YYYYMMDDHH24MISS') = date_trunc('second', t)::timestamptz) AS s,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD HH24:MI:SS'), 'YYYY-MM-DD HH24:MI:SS') = date_trunc('second', t)::timestamptz) AS s_dashes,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'MM/DD/YYYY HH12:MI:SS PM'), 'MM/DD/YYYY HH12:MI:SS AM') = date_trunc('second', t)::timestamptz) AS s_half_days,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD HH:MI:SS a.m.'), 'YYYY-MM-DD HH:MI:SS P.M.') = date_trunc('second', t)::timestamptz) AS s_periods,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYYMMDDHH24MISSMS'), 'YYYYMMDDHH24MISSMS') = date_trunc('milliseconds', t)::timestamptz) AS ms,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD"T"HH24:MI:SS.US'), 'YYYY-MM-DD"T"HH24:MI:SS.US') = t::timestamptz) AS us
+FROM moments
+WHERE t BETWEEN '0001-01-01' AND '9999-12-31 23:59:59.999999';
+----
+rows	y	m	d	h	s	s_dashes	s_half_days	s_periods	ms	us
+1289	1289	1289	1289	1289	1289	1289	1289	1289	1289	1289
+
+
+query
+SELECT i, s, to_timestamp(s, 'YYYY.MS') AS short_fraction, to_timestamp(s, 'YYYY.MS') - date_trunc('year', to_timestamp(s, 'YYYY.MS')) AS fraction
+FROM written
+WHERE template = 'YYYY.MS' AND i IN (0, 1, 2, 1000, 1001, 1003)
+ORDER BY i;
+----
+i	s	short_fraction	fraction
+0	0001.000	0001-01-01 00:00:00+00	00:00:00
+1	0011.123	0011-01-01 00:00:00.123+00	00:00:00.123
+2	0021.246	0021-01-01 00:00:00.246+00	00:00:00.246
+1000	2024.750	2024-01-01 00:00:00.75+00	00:00:00.75
+1001	2024.875	2024-01-01 00:00:00.875+00	00:00:00.875
+1003	2024.125	2024-01-01 00:00:00.125+00	00:00:00.125
+
+
+statement ok
+CREATE TABLE texts (i int, day text, moment text);
+
+
+statement ok
+INSERT INTO texts
+SELECT i,
+       CASE i % 40 WHEN 3 THEN NULL WHEN 7 THEN '2024-2-9' WHEN 11 THEN ' 2024-02-09' WHEN 13 THEN '2024-02-09 13:14' WHEN 17 THEN '2024-02-2x' WHEN 19 THEN '12024-02-09'
+                   WHEN 23 THEN '2024/02/09' WHEN 29 THEN '2024 02 09' WHEN 31 THEN '2024' WHEN 37 THEN '' ELSE (date '2024-01-01' + i)::text END,
+       CASE i % 40 WHEN 3 THEN NULL WHEN 7 THEN '2024-2-9 1:2:3' WHEN 11 THEN '2024-02-09 13:14' WHEN 13 THEN '2024-02-09 13:14:15.5' WHEN 17 THEN '2024-02-09 13:14:15+02' WHEN 19 THEN '2024-02-09'
+                   WHEN 23 THEN '2024-02-09 13:14 15' WHEN 29 THEN '12024-02-09 13:14:15' WHEN 31 THEN '2024-02-09  13:14:15' ELSE (timestamp '2024-01-01' + i * interval '61 minutes 7 seconds')::text END
+FROM generate_series(0, 599) AS i;
+
+
+query
+SELECT i, day, to_date(day, 'YYYY-MM-DD') AS date, moment, to_timestamp(moment, 'YYYY-MM-DD HH24:MI:SS') AS at
+FROM texts
+WHERE i < 40
+ORDER BY i;
+----
+i	day	date	moment	at
+0	2024-01-01	2024-01-01	2024-01-01 00:00:00	2024-01-01 00:00:00+00
+1	2024-01-02	2024-01-02	2024-01-01 01:01:07	2024-01-01 01:01:07+00
+2	2024-01-03	2024-01-03	2024-01-01 02:02:14	2024-01-01 02:02:14+00
+3	NULL	NULL	NULL	NULL
+4	2024-01-05	2024-01-05	2024-01-01 04:04:28	2024-01-01 04:04:28+00
+5	2024-01-06	2024-01-06	2024-01-01 05:05:35	2024-01-01 05:05:35+00
+6	2024-01-07	2024-01-07	2024-01-01 06:06:42	2024-01-01 06:06:42+00
+7	2024-2-9	2024-02-09	2024-2-9 1:2:3	2024-02-09 01:02:03+00
+8	2024-01-09	2024-01-09	2024-01-01 08:08:56	2024-01-01 08:08:56+00
+9	2024-01-10	2024-01-10	2024-01-01 09:10:03	2024-01-01 09:10:03+00
+10	2024-01-11	2024-01-11	2024-01-01 10:11:10	2024-01-01 10:11:10+00
+11	 2024-02-09	2024-02-09	2024-02-09 13:14	2024-02-09 13:14:00+00
+12	2024-01-13	2024-01-13	2024-01-01 12:13:24	2024-01-01 12:13:24+00
+13	2024-02-09 13:14	2024-02-09	2024-02-09 13:14:15.5	2024-02-09 13:14:15+00
+14	2024-01-15	2024-01-15	2024-01-01 14:15:38	2024-01-01 14:15:38+00
+15	2024-01-16	2024-01-16	2024-01-01 15:16:45	2024-01-01 15:16:45+00
+16	2024-01-17	2024-01-17	2024-01-01 16:17:52	2024-01-01 16:17:52+00
+17	2024-02-2x	2024-02-02	2024-02-09 13:14:15+02	2024-02-09 13:14:15+00
+18	2024-01-19	2024-01-19	2024-01-01 18:20:06	2024-01-01 18:20:06+00
+19	12024-02-09	12024-02-09	2024-02-09	2024-02-09 00:00:00+00
+20	2024-01-21	2024-01-21	2024-01-01 20:22:20	2024-01-01 20:22:20+00
+21	2024-01-22	2024-01-22	2024-01-01 21:23:27	2024-01-01 21:23:27+00
+22	2024-01-23	2024-01-23	2024-01-01 22:24:34	2024-01-01 22:24:34+00
+23	2024/02/09	2024-02-09	2024-02-09 13:14 15	2024-02-09 13:14:15+00
+24	2024-01-25	2024-01-25	2024-01-02 00:26:48	2024-01-02 00:26:48+00
+25	2024-01-26	2024-01-26	2024-01-02 01:27:55	2024-01-02 01:27:55+00
+26	2024-01-27	2024-01-27	2024-01-02 02:29:02	2024-01-02 02:29:02+00
+27	2024-01-28	2024-01-28	2024-01-02 03:30:09	2024-01-02 03:30:09+00
+28	2024-01-29	2024-01-29	2024-01-02 04:31:16	2024-01-02 04:31:16+00
+29	2024 02 09	2024-02-09	12024-02-09 13:14:15	12024-02-09 13:14:15+00
+30	2024-01-31	2024-01-31	2024-01-02 06:33:30	2024-01-02 06:33:30+00
+31	2024	2024-01-01	2024-02-09  13:14:15	2024-02-09 13:14:15+00
+32	2024-02-02	2024-02-02	2024-01-02 08:35:44	2024-01-02 08:35:44+00
+33	2024-02-03	2024-02-03	2024-01-02 09:36:51	2024-01-02 09:36:51+00
+34	2024-02-04	2024-02-04	2024-01-02 10:37:58	2024-01-02 10:37:58+00
+35	2024-02-05	2024-02-05	2024-01-02 11:39:05	2024-01-02 11:39:05+00
+36	2024-02-06	2024-02-06	2024-01-02 12:40:12	2024-01-02 12:40:12+00
+37	(empty)	0001-01-01 BC	2024-01-02 13:41:19	2024-01-02 13:41:19+00
+38	2024-02-08	2024-02-08	2024-01-02 14:42:26	2024-01-02 14:42:26+00
+39	2024-02-09	2024-02-09	2024-01-02 15:43:33	2024-01-02 15:43:33+00
+
+
+query
+SELECT count(*) AS rows, count(to_date(day, 'YYYY-MM-DD')) AS dates, min(to_date(day, 'YYYY-MM-DD')) AS first, max(to_date(day, 'YYYY-MM-DD')) AS last,
+       md5(string_agg(to_date(day, 'YYYY-MM-DD')::text, ',' ORDER BY i)) AS digest,
+       count(to_timestamp(moment, 'YYYY-MM-DD HH24:MI:SS')) AS moments,
+       md5(string_agg(to_timestamp(moment, 'YYYY-MM-DD HH24:MI:SS')::text, ',' ORDER BY i)) AS moments_digest
+FROM texts
+WHERE i % 40 <> 37;
+----
+rows	dates	first	last	digest	moments	moments_digest
+585	570	2024-01-01	12024-02-09	b7e7e6daacda9d5044eaf21eacd72fa9	570	db561a9d0c2106e7ca147a12f29a2aa6
+
+
+statement error db error: ERROR: date/time field value out of range: "2023-02-29"
+SELECT count(to_date(CASE WHEN i = 311 THEN '2023-02-29' ELSE '2024-02-29' END, 'YYYY-MM-DD')) FROM texts;
+
+
+statement error db error: ERROR: invalid value "x2" for "DD"
+SELECT count(to_date(CASE WHEN i = 311 THEN '2024-01-x2' ELSE '2024-02-29' END, 'YYYY-MM-DD')) FROM texts;
+
+
+statement error db error: ERROR: date/time field value out of range: "2024-02-29 24:00:00"
+SELECT count(to_timestamp(CASE WHEN i = 311 THEN '2024-02-29 24:00:00' ELSE '2024-02-29 23:59:59' END, 'YYYY-MM-DD HH24:MI:SS')) FROM texts;
+
+
+statement error db error: ERROR: date/time field value out of range: "2024-02-29 23:59:60"
+SELECT count(to_timestamp(CASE WHEN i = 311 THEN '2024-02-29 23:59:60' ELSE '2024-02-29 23:59:59' END, 'YYYY-MM-DD HH24:MI:SS')) FROM texts;
+
+
+statement error db error: ERROR: hour "13" is invalid for the 12-hour clock
+SELECT count(to_timestamp(CASE WHEN i = 311 THEN '2024-02-29 13:00 PM' ELSE '2024-02-29 12:00 PM' END, 'YYYY-MM-DD HH12:MI AM')) FROM texts;
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+query
+SELECT i, to_char(t, 'DD') AS day, to_char(t, 'YYYY-MM-DD HH24:MI:SS') AS local, to_char(t, 'YYYY-MM-DD HH24:MI:SS TZH:TZM') AS zoned
+FROM (VALUES (1, timestamptz '2024-01-15 12:00:00+00'), (2, '2024-07-15 12:00:00+00'), (3, '10078-11-16 13:10:46+00'), (4, '10078-07-16 13:10:46+00'), (5, NULL),
+             (6, 'infinity'), (7, '2024-03-10 06:59:59.999999+00'), (8, '2024-03-10 07:00:00+00'), (9, '1883-11-18 12:00:00+00'), (10, '0001-01-01 02:00:00+00')) AS v(i, t)
+ORDER BY i;
+----
+i	day	local	zoned
+1	15	2024-01-15 07:00:00	2024-01-15 07:00:00 -05:00
+2	15	2024-07-15 08:00:00	2024-07-15 08:00:00 -04:00
+3	16	10078-11-16 08:10:46	10078-11-16 08:10:46 -05:00
+4	16	10078-07-16 09:10:46	10078-07-16 09:10:46 -04:00
+5	NULL	NULL	NULL
+6	NULL	NULL	NULL
+7	10	2024-03-10 01:59:59	2024-03-10 01:59:59 -05:00
+8	10	2024-03-10 03:00:00	2024-03-10 03:00:00 -04:00
+9	18	1883-11-18 07:03:58	1883-11-18 07:03:58 -04:56
+10	31	0001-12-31 21:03:58	0001-12-31 21:03:58 -04:56
+
+
+query
+SELECT count(*) AS rows,
+       md5(string_agg(to_char(t::timestamptz, 'DD HH24:MI'), ',' ORDER BY i)) AS short,
+       md5(string_agg(to_char(t::timestamptz, 'YYYY-MM-DD HH24:MI:SS.US'), ',' ORDER BY i)) AS long,
+       md5(string_agg(to_char(t::timestamptz, 'HH24 OF'), ',' ORDER BY i)) AS with_offset,
+       count(*) FILTER (WHERE to_timestamp(to_char(t::timestamptz, 'YYYY-MM-DD HH24:MI:SS.US'), 'YYYY-MM-DD HH24:MI:SS.US') = t::timestamptz) AS read_back
+FROM moments
+WHERE t BETWEEN '1900-01-01' AND '2100-01-01';
+----
+rows	short	long	with_offset	read_back
+319	7d751d87ace8879dd6506d910a95915f	7426eb48031ba5ce29542afabccb572e	10d86ba13b760522a9f25efb088027ec	319
+
+
+statement ok
+CREATE TABLE clock_changes AS
+SELECT day, i, CASE WHEN i % 256 < 3 OR i % 50 = 7 THEN NULL ELSE day + i * interval '10 minutes' END AS t
+FROM (VALUES (timestamptz '2024-03-07 00:00:00+00'), (timestamptz '2024-10-31 00:00:00+00')) AS days(day), generate_series(0, 1151) AS i;
+
+
+query
+SELECT to_char(day, 'Month') AS month, count(*) AS rows, count(t) AS moments, count(DISTINCT to_char(t, 'TZH')) AS offsets,
+       md5(string_agg(to_char(t, 'YYYY-MM-DD HH24:MI'), ',' ORDER BY i)) AS local,
+       md5(string_agg(to_char(t, 'HH24:MI OF'), ',' ORDER BY i)) AS with_offset,
+       count(*) FILTER (WHERE to_timestamp(to_char(t, 'YYYY-MM-DD HH24:MI'), 'YYYY-MM-DD HH24:MI') = t) AS read_back
+FROM clock_changes
+GROUP BY day
+ORDER BY day;
+----
+month	rows	moments	offsets	local	with_offset	read_back
+March    	1152	1115	2	23488170a816f8f9b3ea4a7b498b53e6	05ff34564b385e3699fa81ecee139a08	1115
+October  	1152	1115	2	08ba56a931c64141d63711602ac14698	99ff590492617ad9ae074d58e732c818	1109
+
+
+query
+SELECT i, t, to_char(t, 'HH24:MI') AS local, to_char(t, 'HH24:MI OF') AS with_offset, to_timestamp(to_char(t, 'YYYY-MM-DD HH24:MI'), 'YYYY-MM-DD HH24:MI') AS read_back
+FROM clock_changes
+WHERE day = '2024-03-07 00:00:00+00' AND i BETWEEN 470 AND 478
+ORDER BY i;
+----
+i	t	local	with_offset	read_back
+470	2024-03-10 01:20:00-05	01:20	01:20 -05	2024-03-10 01:20:00-05
+471	2024-03-10 01:30:00-05	01:30	01:30 -05	2024-03-10 01:30:00-05
+472	2024-03-10 01:40:00-05	01:40	01:40 -05	2024-03-10 01:40:00-05
+473	2024-03-10 01:50:00-05	01:50	01:50 -05	2024-03-10 01:50:00-05
+474	2024-03-10 03:00:00-04	03:00	03:00 -04	2024-03-10 03:00:00-04
+475	2024-03-10 03:10:00-04	03:10	03:10 -04	2024-03-10 03:10:00-04
+476	2024-03-10 03:20:00-04	03:20	03:20 -04	2024-03-10 03:20:00-04
+477	2024-03-10 03:30:00-04	03:30	03:30 -04	2024-03-10 03:30:00-04
+478	2024-03-10 03:40:00-04	03:40	03:40 -04	2024-03-10 03:40:00-04
+
+
+statement ok
+DROP TABLE clock_changes;
+
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT count(*) AS rows,
+       md5(string_agg(to_char(span, 'HH24:MI'), ',' ORDER BY i)) AS short,
+       md5(string_agg(to_char(span, 'HH24:MI:SS.MS'), ',' ORDER BY i)) AS long,
+       md5(string_agg(to_char(span, 'HH12:MI:SS AM'), ',' ORDER BY i)) AS half_days,
+       md5(string_agg(to_char(span, 'DD HH24:MI'), ',' ORDER BY i)) AS days
+FROM (SELECT i, CASE i % 50 WHEN 7 THEN NULL WHEN 11 THEN interval '100 hours' WHEN 13 THEN interval '-3 minutes' WHEN 17 THEN interval '2 days 25 hours' WHEN 19 THEN interval '24 hours'
+                            ELSE i * interval '143.5 seconds' END AS span FROM generate_series(0, 599) AS i) AS spans;
+----
+rows	short	long	half_days	days
+600	f36ce04f23ef329823ad22c1ad7345bc	05ae84831b6ca064ce4e15096941f659	e35836599edf2ebd0cc56444c9f9345c	69bec61f13cb24764501a778c632c40a
+
+
+query
+SELECT to_char(span, 'HH24:MI:SS') AS clock, to_char(span, 'HH12:MI AM') AS half_day
+FROM (VALUES (1, interval '23:59:59.999999'), (2, interval '24 hours'), (3, interval '-1 second'), (4, interval '100 hours'), (5, NULL), (6, interval '0')) AS v(i, span)
+ORDER BY i;
+----
+clock	half_day
+23:59:59	11:59 PM
+24:00:00	12:00 AM
+00:00:-01	12:00 AM
+100:00:00	04:00 AM
+NULL	NULL
+00:00:00	12:00 AM
+
+
+query
+SELECT count(*) AS rows, md5(string_agg(to_char(clock, 'HH24:MI:SS'), ',' ORDER BY i)) AS digest, min(to_char(clock, 'HH24:MI')) AS first, max(to_char(clock, 'HH24:MI')) AS last
+FROM (SELECT i, time '00:00' + i * interval '144 seconds' AS clock FROM generate_series(0, 599) AS i) AS clocks;
+----
+rows	digest	first	last
+600	bc60d911adc6aabaa0c81659f29cc2e7	00:00	23:57
+
+
+statement ok
+DROP TABLE texts;
+
+
+statement ok
+DROP TABLE written;
+
+
+statement ok
+DROP TABLE moments;

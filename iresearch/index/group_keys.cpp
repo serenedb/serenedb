@@ -94,11 +94,13 @@ struct GroupKeys::KeyScan {
   std::vector<ColumnReader::ScanState> scans;
   std::vector<std::unique_ptr<ColumnReader::PointReader>> points;
   duckdb::DataChunk keys;
+  duckdb::GroupRuns runs;
   std::vector<duckdb::Value> last;
 };
 
 GroupKeys::GroupKeys(const SegmentView& segment, const SummaryWork& work,
-                     uint64_t rows_before, duckdb::ClientContext& context)
+                     const uint64_t& rows_before,
+                     duckdb::ClientContext& context)
   : _segment{segment},
     _scope{work.scope},
     _counts{work.counts},
@@ -242,15 +244,14 @@ bool GroupKeys::KeyChanges(uint64_t begin, uint64_t end) const {
 
 bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {
   _spent += STANDARD_VECTOR_SIZE;
-  auto& [ctx, scans, points, keys, last] = Scan();
+  auto& [ctx, scans, points, keys, runs, last] = Scan();
   keys.Reset();
   for (size_t i = 0; i != _columns.size(); ++i) {
     points[i]->FetchRow(begin, keys.data[i], 0);
     points[i]->FetchRow(end - 1, keys.data[i], 1);
   }
   keys.SetChildCardinality(2);
-  duckdb::GroupRuns runs;
-  return runs.Find(keys, 1);
+  return runs.Mark(keys, 1);
 }
 
 GroupKeys::KeyScan& GroupKeys::Scan() {
@@ -272,7 +273,7 @@ GroupKeys::KeyScan& GroupKeys::Scan() {
 }
 
 void GroupKeys::ReadMore() {
-  auto& [ctx, scans, points, keys, last] = Scan();
+  auto& [ctx, scans, points, keys, runs, last] = Scan();
   const auto begin = _read_end;
   auto end = begin + STANDARD_VECTOR_SIZE;
   for (size_t i = 0; i != _columns.size(); ++i) {
@@ -297,8 +298,7 @@ void GroupKeys::ReadMore() {
   if (begin != _read_begin && !goes_on) {
     _starts.push_back(begin);
   }
-  duckdb::GroupRuns runs;
-  const bool found = runs.Find(keys, count);
+  const bool found = runs.Mark(keys, count);
   const auto groups = found ? runs.count : count;
   for (uint64_t run = 1; run < groups; ++run) {
     _starts.push_back(begin + (found ? runs.starts.get_index(run) : run));

@@ -33,6 +33,7 @@ namespace duckdb {
 class GroupRuns {
  public:
   bool Find(DataChunk& chunk, idx_t most);
+  bool Mark(DataChunk& chunk, idx_t most);
   void Hash(DataChunk& chunk, Vector& hashes);
 
   template<typename T>
@@ -51,8 +52,6 @@ class GroupRuns {
   DataChunk groups;
 
  private:
-  bool Mark(DataChunk& chunk, idx_t most);
-
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
   idx_t backoff = 1;

@@ -174,6 +174,9 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
     for (auto& kv : input.named_parameters) {
       options.ParseOption(context, kv.first, kv.second);
     }
+    for (auto& name : file_input.implied_parameters) {
+      options.user_defined_parameters.erase(name);
+    }
     if (file_input.copy_rules) {
       ApplyCopyRules(options, file_input.copy_rules);
     }

@@ -271,7 +271,8 @@ class MultiFileFunction : public TableFunction {
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types,
-    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p) {
+    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p,
+    std::vector<Identifier> implied_parameters = {}) {
     auto interface = std::move(interface_p);
     auto multi_file_reader = MultiFileReader::CreateDefault("COPY");
     std::vector<std::string> paths = {input.info.file_path};
@@ -280,6 +281,7 @@ class MultiFileFunction : public TableFunction {
       multi_file_reader->CreateFileList(context, paths, glob_input);
 
     auto options = std::make_unique<TableFunctionFileReaderOptions>();
+    options->implied_parameters = std::move(implied_parameters);
     MultiFileOptions file_options;
     interface->InitializeFileOptions(file_options);
     file_options.auto_detect_hive_partitioning = false;
@@ -2666,10 +2668,11 @@ static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(
 std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(
   ClientContext& context, CopyFromFunctionBindInput& input,
   std::vector<Identifier>& expected_names,
-  std::vector<LogicalType>& expected_types) {
+  std::vector<LogicalType>& expected_types,
+  std::vector<Identifier> implied_parameters) {
   return MultiFileFunction::MultiFileBindCopyInterface(
     context, input, expected_names, expected_types,
-    WrapAs(input.tf.function_info));
+    WrapAs(input.tf.function_info), std::move(implied_parameters));
 }
 
 std::unique_ptr<FunctionData>

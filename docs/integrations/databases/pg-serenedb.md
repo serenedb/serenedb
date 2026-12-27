@@ -10,7 +10,7 @@ split: headings
 
 With the extension `pg_serenedb`, a PostgreSQL database hands its analytical queries to SereneDB. Applications keep their connection and their SQL. SereneDB holds a copy of the tables you choose and follows their changes, and PostgreSQL sends it the queries that would take long. Files, data lakes and other databases that SereneDB reads become foreign tables in PostgreSQL.
 
-The extension runs on PostgreSQL 15 to 19.
+The extension runs on PostgreSQL 15 to 19. PostgreSQL can [start SereneDB itself](#local) on its own machine, or [use a SereneDB that already runs](#connect), on the same machine or another one. The queries are the same.
 
 ## Install the extension
 
@@ -34,7 +34,47 @@ When `wal_level` is `logical` already, a single database can load the extension 
 ALTER DATABASE shop SET session_preload_libraries = 'pg_serenedb';
 ```
 
-## Connect PostgreSQL and SereneDB {#connect}
+## Let PostgreSQL start SereneDB {#local}
+
+[Install SereneDB](../../get-started/install/index.md) on the machine of the PostgreSQL server. Then, as a PostgreSQL superuser, create the extension, a foreign server without a host, and a publication with the tables to copy:
+
+```sql
+-- In PostgreSQL:
+CREATE EXTENSION pg_serenedb CASCADE;
+
+CREATE SERVER serenedb
+    FOREIGN DATA WRAPPER postgres_fdw;
+
+CREATE PUBLICATION serenedb FOR TABLE customers, orders;
+```
+
+`CASCADE` also creates `postgres_fdw`, which comes with PostgreSQL. The server and the publication must be named `serenedb`.
+
+PostgreSQL starts the program `serened`, which copies the tables, and stops it when PostgreSQL itself stops. When SereneDB fails, PostgreSQL keeps running, answers the queries itself and starts SereneDB again. `CREATE SERVER` fails when PostgreSQL doesn't find `serened` in its `PATH`; [`pg_serenedb.serened`](#settings) names the program in that case. What goes wrong later is in PostgreSQL's log.
+
+- **Requirements:** `pg_serenedb` must be in `shared_preload_libraries`. SereneDB reads the changes over PostgreSQL's Unix-domain socket as the operating system user of PostgreSQL, so `pg_hba.conf` must let this user in as a superuser without a password, with `peer` or `trust`.
+- **Resources:** SereneDB limits the memory for its data and queries to [`pg_serenedb.memory_limit`](#settings), and the process itself takes some more. It stores the copies in [`pg_serenedb.data_directory`](#settings), next to PostgreSQL's data directory by default. In PostgreSQL's official Docker image from version 18 on, set another directory, such as `/var/lib/postgresql/serenedb`, because PostgreSQL can't write next to its data directory there.
+- **Several databases:** every database with such a server has a SereneDB of its own. Each takes one of PostgreSQL's `max_worker_processes`, and all of them together one more. The default is 8, which parallel queries and logical replication share.
+- **Users:** every PostgreSQL user can use the copies, with the privileges they have on the tables. Grant `USAGE` on the server with the same care as `pg_read_server_files`: it lets a role read any file that the operating system user of PostgreSQL can read.
+
+To run SQL in this SereneDB, connect on the same machine as the operating system user of PostgreSQL, to the port in the options of the server. It is 7890, or the next one that is free:
+
+```bash
+psql -p 7890 -U postgres shop
+```
+
+After you install another version of SereneDB, end the processes that look after the old one. PostgreSQL starts them again within seconds, with the new version. If that one can't read the old data, drop the server and create it again:
+
+```sql
+-- In PostgreSQL:
+SELECT pg_terminate_backend(pid)
+FROM pg_stat_activity
+WHERE backend_type = 'pg_serenedb';
+```
+
+`DROP SERVER serenedb CASCADE` stops SereneDB and deletes its data directory, with the copies and everything that was created there. So does giving the server a host. Drop the server before you drop the database or upgrade PostgreSQL with `pg_upgrade`.
+
+## Use a SereneDB that already runs {#connect}
 
 PostgreSQL connects to SereneDB to run queries, and SereneDB connects to PostgreSQL to copy the tables, so each server must reach the other. In PostgreSQL, create the extension, a foreign server for the SereneDB database, a user mapping with the role to connect as, and a publication with the tables:
 
@@ -53,7 +93,7 @@ CREATE USER MAPPING FOR CURRENT_USER
 CREATE PUBLICATION serenedb FOR TABLE customers, orders;
 ```
 
-`CASCADE` also creates `postgres_fdw`, which comes with PostgreSQL. The server and the publication must be named `serenedb`. The server takes the connection options of `postgres_fdw`, such as `sslmode`.
+The server takes the connection options of `postgres_fdw`, such as `sslmode`.
 
 In SereneDB, create a subscription in the database that the server names:
 
@@ -207,11 +247,11 @@ FROM lake.countries;
 
 PostgreSQL has no rows of these tables, so a query on them runs in SereneDB as a whole or fails. It fails when it also reads a PostgreSQL table that isn't copied, and when it is one of those that [PostgreSQL runs itself](#which-queries-run-in-serenedb). A notice then gives the reason, followed by an error such as `syntax error at or near "c1"`. For such a query, load the rows into a PostgreSQL table first, as the last statement above does.
 
-A foreign table on files needs a role in the user mapping that is a superuser of SereneDB or a member of `pg_read_server_files`. For files that take a key, a superuser [creates a secret](../../data/object-storage/credentials.md) in SereneDB. Only superusers read files with it, so for another role a superuser creates a view on the files and grants `SELECT` on it.
+A foreign table on files needs a role in the user mapping that is a superuser of SereneDB or a member of `pg_read_server_files`. For files that take a key, a superuser [creates a secret](../../data/object-storage/credentials.md) in SereneDB. Only superusers read files with it, so for another role a superuser creates a view on the files and grants `SELECT` on it. When PostgreSQL starts SereneDB, the role is a superuser.
 
 ## Users and passwords
 
-Each PostgreSQL user connects to SereneDB as the role in their user mapping, and a mapping for `PUBLIC` serves every user without their own. PostgreSQL checks the user's privileges on the tables as for any query. SereneDB then checks those of the role, which needs `SELECT` on the copies and `USAGE` on their schemas. The copies belong to the owner of the subscription.
+Each PostgreSQL user connects to SereneDB as the role in their user mapping, and a mapping for `PUBLIC` serves every user without their own. When PostgreSQL starts SereneDB, it creates a mapping for `PUBLIC`. PostgreSQL checks the user's privileges on the tables as for any query. SereneDB then checks those of the role, which needs `SELECT` on the copies and `USAGE` on their schemas. The copies belong to the owner of the subscription.
 
 As in `postgres_fdw`, a user who is not a superuser needs a password in the mapping, and SereneDB must ask for it. A superuser can lift this with the mapping's option `password_required 'false'`.
 
@@ -236,7 +276,7 @@ ALTER PUBLICATION serenedb ADD TABLE orders;
 
 While SereneDB is down, PostgreSQL keeps the write-ahead log that SereneDB still has to read. `max_slot_wal_keep_size` in `postgresql.conf` limits the disk space it takes. Once PostgreSQL has removed log that SereneDB still had to read, `pg_replication_slots` shows `lost` as the `wal_status` of the slot, and queries stay in PostgreSQL.
 
-Have the tables copied again in that case, and also after you restore PostgreSQL from a backup, because the copies may hold rows that the backup lacks. Replace the subscription for that:
+Have the tables copied again in that case, and also after you restore PostgreSQL from a backup, because the copies may hold rows that the backup lacks. When PostgreSQL starts SereneDB, drop the server `serenedb` and create it again. Otherwise, replace the subscription:
 
 ```sql
 -- In SereneDB:
@@ -257,7 +297,7 @@ CREATE SUBSCRIPTION serenedb
 | `pg_serenedb.enabled` | `on` | `off` runs every query on copied tables in PostgreSQL. |
 | `pg_serenedb.min_cost` | `10000` | The cost that PostgreSQL estimates for a query, as `EXPLAIN` shows it, from which the query runs in SereneDB. `0` sends every query that can run there. |
 | `pg_serenedb.max_wait` | `200ms` | How long a query waits for SereneDB to apply what committed before it. This takes at least a round trip between the two servers, so allow more time when they are far apart. |
-| `pg_serenedb.slot_name` | `serenedb` | The replication slot of the subscription. |
+| `pg_serenedb.slot_name` | `serenedb` | The replication slot of the subscription. When PostgreSQL starts SereneDB, it chooses the slot. |
 
 They are set like any PostgreSQL setting, for a session, a user, a database or the server:
 
@@ -266,9 +306,17 @@ They are set like any PostgreSQL setting, for a session, a user, a database or t
 ALTER DATABASE shop SET pg_serenedb.min_cost = 50000;
 ```
 
+These settings are for the SereneDB that PostgreSQL starts, and are set in `postgresql.conf` or with `ALTER SYSTEM`. The program and the directory apply from the next start of SereneDB, the memory limit once PostgreSQL has reloaded its configuration:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `pg_serenedb.serened` | `serened` | The program to start: a path, or a name that PostgreSQL looks up in its `PATH`. |
+| `pg_serenedb.data_directory` | `<data_directory>_serenedb` | The directory for the data of SereneDB, outside PostgreSQL's data directory. Each PostgreSQL server needs its own. |
+| `pg_serenedb.memory_limit` | `1024MB` | The memory limit for the data and queries of each SereneDB. |
+
 ## Use it in several databases
 
-Each PostgreSQL database has its own extension, server, publication and subscription, and its own database in SereneDB. The names of the replication slots must differ, because the databases of a PostgreSQL server share them. Give the second subscription a slot of its own:
+Each PostgreSQL database has its own extension, server, publication and subscription, and its own database in SereneDB. When PostgreSQL starts SereneDB, the three statements in each database are enough. Otherwise, the names of the replication slots must differ, because the databases of a PostgreSQL server share them. Give the second subscription a slot of its own:
 
 ```sql
 -- In SereneDB:
@@ -287,7 +335,7 @@ Check the `dbname` of each server. When it names the copy of another database of
 
 ## Remove the extension
 
-Drop the subscription first, because PostgreSQL otherwise keeps the write-ahead log for it:
+When SereneDB has a subscription that you created, drop it first. PostgreSQL otherwise keeps the write-ahead log for it:
 
 ```sql
 -- In SereneDB:

@@ -13,7 +13,7 @@ from typing import Iterator
 
 import psycopg
 import pytest
-from pg_serenedb_harness import Servers, Session
+from pg_serenedb_harness import LOCAL_SECTION, PAGE, Servers, Session
 
 TABLES = """
     CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
@@ -133,8 +133,6 @@ STORED = (
     ("bytea_output = 'escape'", PRINTED.format("token", "customers")),
     ("search_path = public, pg_catalog", "SELECT sum(length(name)) FROM customers"),
 )
-
-PAGE = Path(__file__).parents[3] / "docs/integrations/databases/pg-serenedb.md"
 
 CHANGES = (
     ("a column with a default", "ALTER TABLE orders ADD COLUMN added int DEFAULT 5"),
@@ -665,7 +663,7 @@ def test_connecting_has_its_own_limit(servers: Servers) -> None:
 
 
 def test_the_documented_steps(servers: Servers, tmp_path: Path) -> None:
-    page = PAGE.read_text()
+    page = LOCAL_SECTION.sub("", PAGE.read_text())
     for name, value in (("serenedb.example.com', port '7890'",
                          f"127.0.0.1', connect_timeout '60', port '{servers.serenedb.port}'"),
                         ("postgres.example.com port=5432", f"127.0.0.1 port={servers.port}"),
@@ -701,7 +699,9 @@ def test_the_documented_steps(servers: Servers, tmp_path: Path) -> None:
     assert not outputs
     assert session.run("SELECT * FROM countries") == [(b"DE", b"1")]
     assert session.run("SELECT slot_name FROM pg_replication_slots WHERE slot_name = 'serenedb'") == []
-    settings = session.run("SELECT name, boot_val || coalesce(unit, '') FROM pg_settings WHERE name LIKE 'pg_serenedb.%'")
+    settings = session.run(f"""
+        SELECT name, replace(boot_val, '{servers.data}', '<data_directory>') || coalesce(unit, '')
+        FROM pg_settings WHERE name LIKE 'pg_serenedb.%'""")
     assert re.findall(r"^\| `(\S+)` \| `(\S+)` \|", page, re.MULTILINE) == [
         (name.decode(), value.decode()) for name, value in sorted(settings, key=lambda row: page.index(f"| `{row[0].decode()}`"))]
     assert servers.session("stock").run("SHOW pg_serenedb.slot_name") == [(b"serenedb_stock",)]

@@ -20,6 +20,9 @@ SETTINGS = ("wal_level=logical", "fsync=off", "max_replication_slots=64", "max_w
             "max_connections=300", "max_worker_processes=64", "shared_preload_libraries=pg_serenedb",
             "pg_serenedb.min_cost=0")
 
+PAGE = ROOT / "docs/integrations/databases/pg-serenedb.md"
+LOCAL_SECTION = re.compile(r"^## Let PostgreSQL start SereneDB .*?(?=^## )", re.DOTALL | re.MULTILINE)
+
 Rows = list[tuple[bytes | None, ...]]
 
 

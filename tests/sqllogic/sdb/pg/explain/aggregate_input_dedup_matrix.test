@@ -964,11 +964,11 @@ g	a1	a2
 
 # P count/sum sameinput plain nofilter -- one input slot
 query
-EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(x) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(x) AS a2 FROM mx WHERE g < 2;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#0)
-  IRESEARCH_SCAN (est=7) Table: mx; Projections: x
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x; Column Filter: (g < 2)
 
 
 # P count/sum sameinput plain samefilter -- one input slot
@@ -1038,11 +1038,11 @@ CTE (est=1) CTE Name: __aggregate_cte_7; Table Index: 7; Execution Mode: PIPELIN
 
 # P count/sum diffinput plain nofilter -- an input slot each
 query
-EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(y) AS a2 FROM mx;
+EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(y) AS a2 FROM mx WHERE g < 2;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
-  IRESEARCH_SCAN (est=7) Table: mx; Projections: x, y
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x, y; Column Filter: (g < 2)
 
 
 # P count/sum diffinput plain samefilter -- an input slot each

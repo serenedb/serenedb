@@ -79,7 +79,6 @@ class Summaries {
   bool OneGroup(uint64_t begin, uint64_t end);
 
  private:
-  bool HoldsStatistics(const ColumnReader* column) const;
   bool MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs);
 
   const SegmentView& _segment;

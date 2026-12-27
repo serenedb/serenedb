@@ -719,16 +719,11 @@ duckdb::idx_t ColumnReader::ScanVector(ScanState& s, duckdb::Vector& result,
       remaining -= scan_count;
     }
     if (remaining > 0) {
-      const bool keeps_nulls = s.segments.back()->function.KeepsNulls();
       if (!NextSegment(s.window)) {
         break;
       }
       s.st.offset_in_column = 0;
       OpenScanSegment(s);
-      if (_validity &&
-          s.segments.back()->function.KeepsNulls() != keeps_nulls) {
-        break;
-      }
     }
   }
   s.st.internal_index = s.st.offset_in_column;
@@ -749,7 +744,15 @@ duckdb::idx_t ColumnReader::ScanValues(ScanState& s, duckdb::Vector& result,
     const auto at = result_offset + scanned;
     BeginScanVector(s);
     const bool keeps_nulls = s.segments.back()->function.KeepsNulls();
-    const auto n = ScanVector(s, result, count - scanned, scan_type, at);
+    auto rows = RowsLeft(s);
+    for (auto block = s.window.block + 1;
+         rows < count - scanned && block != _segments.size() &&
+         Functions(block, s).KeepsNulls() == keeps_nulls;
+         ++block) {
+      rows += _segments[block].tuple_count;
+    }
+    const auto n =
+      ScanVector(s, result, std::min(rows, count - scanned), scan_type, at);
     if (n == 0) {
       break;
     }

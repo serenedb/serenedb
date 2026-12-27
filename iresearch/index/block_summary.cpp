@@ -210,7 +210,8 @@ Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
                             std::span<const ColFilterSpec> filters) {
-  if (!projection.summary.answer || projection.IsExtract()) {
+  if (!projection.summary.answer || projection.IsExtract() ||
+      column.InMemory() || !HoldsStatistics(column, _segment.Docs())) {
     return nullptr;
   }
   const auto on_column = [&](const ColFilterSpec& filter) {
@@ -220,8 +221,7 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
   if (whole && !absl::c_all_of(filters, on_column)) {
     return nullptr;
   }
-  if (!MayHoldOneGroup(whole, _work.columns[projection.output_slot].proofs) ||
-      !HoldsStatistics(&column)) {
+  if (!MayHoldOneGroup(whole, _work.columns[projection.output_slot].proofs)) {
     return nullptr;
   }
   if (!_keys) {
@@ -238,7 +238,8 @@ bool Summaries::MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs) {
     const auto& scope = _work.scope;
     const bool known = absl::c_all_of(scope.keys, [&](const auto& key) {
       const auto* column = _segment.Column(key.field);
-      return HoldsStatistics(column) && column->Type() == key.type;
+      return column && HoldsStatistics(*column, _segment.Docs()) &&
+             column->Type() == key.type;
     });
     _groups = known ? GroupKeys::In(_segment, scope) : Several;
     _parts = known && _segment.Docs() > STANDARD_VECTOR_SIZE;
@@ -274,11 +275,6 @@ bool Summaries::OneGroup(uint64_t begin, uint64_t end) {
     }
   }
   return false;
-}
-
-bool Summaries::HoldsStatistics(const ColumnReader* column) const {
-  return column && !column->InMemory() &&
-         irs::HoldsStatistics(*column, _segment.Docs());
 }
 
 }  // namespace irs

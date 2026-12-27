@@ -6228,6 +6228,17 @@ def test_normalizers(conn, fresh_indices):
              "[normalizer] on field [x] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_read_that_fails(conn, fresh_indices):
+    view = fresh_indices("failing_view")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"""CREATE VIEW es."{view}" AS SELECT '1' AS _id, error('no source today')::VARCHAR AS _source""")
+        try:
+            status, answer = _request(conn, "GET", f"/{view}/_doc/1")
+            assert status != 404 and "no source today" in answer["error"]["reason"], answer
+        finally:
+            pg.execute(f'DROP VIEW es."{view}"')
+
+
 @pytest.mark.parametrize("normalizer, reason", [
     ({"type": "custom", "tokenizer": "standard"}, "Custom normalizer [n] cannot configure a tokenizer"),
     ({"type": "x"}, "Unknown normalizer type [x] for [n]"),

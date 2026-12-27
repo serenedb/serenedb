@@ -20,13 +20,10 @@
 
 #pragma once
 
-#include <algorithm>
 #include <atomic>
-#include <iterator>
 #include <memory>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 namespace irs {
 
@@ -71,30 +68,6 @@ class PairwiseMerge {
   }
 
   std::atomic<Run*> _waiting{nullptr};
-};
-
-template<typename T>
-class PartMerge {
- public:
-  using Parts = std::vector<std::unique_ptr<T>>;
-
-  void Add(std::unique_ptr<T> part) {
-    Parts parts;
-    parts.push_back(std::move(part));
-    _merge.Add(std::move(parts), [](Parts& own, Parts& waiting) {
-      std::swap(own, waiting);
-      auto next = waiting.begin();
-      if (own.back()->CombinesQuickly() && (*next)->CombinesQuickly()) {
-        own.back()->Combine(**next++);
-      }
-      std::move(next, waiting.end(), std::back_inserter(own));
-    });
-  }
-
-  Parts Take() { return _merge.Take(); }
-
- private:
-  PairwiseMerge<Parts> _merge;
 };
 
 }  // namespace irs

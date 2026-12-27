@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
 #include <span>
 
@@ -187,7 +188,8 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
     }
   }
 
-  irs::PartMerge<PerfectAggregateHashTable> merge;
+  irs::PairwiseMerge<std::vector<std::unique_ptr<PerfectAggregateHashTable>>>
+    merge;
   //! The global aggregate hash table
   std::unique_ptr<PerfectAggregateHashTable> ht;
 
@@ -284,9 +286,21 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
   auto& lstate = downCast<PerfectHashAggregateLocalState>(input.local_state);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
-  if (lstate.ht) {
-    gstate.merge.Add(std::move(lstate.ht));
+  if (!lstate.ht) {
+    return SinkCombineResultType::FINISHED;
   }
+
+  std::vector<std::unique_ptr<PerfectAggregateHashTable>> tables;
+  tables.push_back(std::move(lstate.ht));
+  gstate.merge.Add(std::move(tables), [](auto& own, auto& waiting) {
+    std::swap(own, waiting);
+    auto next = waiting.begin();
+    if (own.back()->CombinesQuickly() && (*next)->CombinesQuickly()) {
+      own.back()->Combine(**next++);
+    }
+    std::move(next, waiting.end(), std::back_inserter(own));
+  });
+
   return SinkCombineResultType::FINISHED;
 }
 

@@ -47,6 +47,37 @@ a	note
 NULL	NULL
 
 
+# Fields that are structs, arrays, lists or NULL themselves.
+query
+WITH picks AS (
+  SELECT list_select([{'s': {'x': 1, 'y': 'one'}, 'arr': [1, 2]::INT[2], 'l': [5], 'n': NULL::INT},
+                      {'s': {'x': 2, 'y': NULL}, 'arr': [3, 4]::INT[2], 'l': [6], 'n': 7}], [2, 3, 1, 0]) AS p)
+SELECT i, p[i].s.x AS x, p[i].s.y AS y, p[i].s IS NULL AS no_s, p[i].arr[1] AS arr1, p[i].l[1] AS l1, p[i].n AS n
+FROM picks, range(1, 5) t(i) ORDER BY i;
+----
+i	x	y	no_s	arr1	l1	n
+1	2	NULL	f	3	6	7
+2	NULL	NULL	t	NULL	NULL	NULL
+3	1	one	f	1	5	NULL
+4	NULL	NULL	t	NULL	NULL	NULL
+
+
+query
+WITH picks AS (SELECT list_select([[1, 2]::INT[2], [3, 4]::INT[2]], [3, 2]) AS p)
+SELECT p[1] IS NULL AS missing, p[1][1] AS first, p[2][1] AS second FROM picks;
+----
+missing	first	second
+t	NULL	3
+
+
+query
+SELECT count(u) AS picks, count(u.a) AS a, sum(u.a) AS total, count(u.b) AS b
+FROM (SELECT unnest(list_select([{'a': i, 'b': CASE WHEN i % 2 = 0 THEN i END}], [1, 2, 1])) AS u FROM range(3000) t(i));
+----
+picks	a	total	b
+6000	6000	8997000	3000
+
+
 statement ok
 DROP ROLE IF EXISTS list_select_structs_reader;
 

@@ -24,7 +24,7 @@ struct SetSelectionVectorSelect {
   using CHILD_TYPE = int64_t;
 
   static void SetSelectionVector(SelectionVector& selection_vector,
-                                 std::vector<idx_t>& null_picks,
+                                 ValidityMask& validity_mask,
                                  const VectorIterator<int64_t>& child_data,
                                  idx_t child_idx, idx_t& target_offset,
                                  idx_t selection_offset, idx_t input_offset,
@@ -44,7 +44,7 @@ struct SetSelectionVectorSelect {
                                  input_offset + sel_idx_unsigned);
     } else {
       selection_vector.set_index(target_offset, 0);
-      null_picks.push_back(target_offset);
+      validity_mask.SetInvalid(target_offset);
     }
     target_offset++;
   }
@@ -60,7 +60,7 @@ struct SetSelectionVectorWhere {
   using CHILD_TYPE = bool;
 
   static void SetSelectionVector(SelectionVector& selection_vector,
-                                 std::vector<idx_t>& null_picks,
+                                 ValidityMask& validity_mask,
                                  const VectorIterator<bool>& child_data,
                                  idx_t child_idx, idx_t& target_offset,
                                  idx_t selection_offset, idx_t input_offset,
@@ -72,7 +72,7 @@ struct SetSelectionVectorWhere {
 
     if (child_idx >= target_length) {
       selection_vector.set_index(target_offset, 0);
-      null_picks.push_back(target_offset);
+      validity_mask.SetInvalid(target_offset);
       target_offset++;
       return;
     }
@@ -97,6 +97,31 @@ struct SetSelectionVectorWhere {
     }
   }
 };
+
+// Like FlatVector::SetNull for each invalid row of the mask.
+void SetNulls(Vector& vector, const ValidityMask& mask, idx_t count) {
+  const auto type = vector.GetType().InternalType();
+  if (type == PhysicalType::ARRAY) {
+    for (idx_t row = 0; row < count; ++row) {
+      if (!mask.RowIsValid(row)) {
+        FlatVector::SetNull(vector, row, true);
+      }
+    }
+    return;
+  }
+  auto& validity = FlatVector::ValidityMutable(vector);
+  if (validity.CannotHaveNull()) {
+    // Combine would share the mask between the fields.
+    validity.Copy(mask, count);
+  } else {
+    validity.Combine(mask, count);
+  }
+  if (type == PhysicalType::STRUCT) {
+    for (auto& entry : StructVector::GetEntries(vector)) {
+      SetNulls(entry, mask, count);
+    }
+  }
+}
 
 template<typename OP>
 void ListSelectFunction(const DataChunk& args, ExpressionState& state,
@@ -124,7 +149,7 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
 
   ListVector::Reserve(result, result_length);
   SelectionVector result_selection_vec = SelectionVector(result_length);
-  std::vector<idx_t> null_picks;
+  ValidityMask entry_validity_mask = ValidityMask(result_length);
 
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   auto& result_entry = ListVector::GetChildMutable(result);
@@ -163,7 +188,7 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
           "NULLs are not allowed as list elements in the second input "
           "parameter.");
       }
-      OP::SetSelectionVector(result_selection_vec, null_picks,
+      OP::SetSelectionVector(result_selection_vec, entry_validity_mask,
                              selection_entry_data, child_idx, offset,
                              selection_offset, input_offset, input_length);
     }
@@ -174,8 +199,8 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
   if (result_length > 0) {
     result_entry.Slice(input_entry, result_selection_vec, offset);
     result_entry.Flatten();
-    for (auto pick : null_picks) {
-      FlatVector::SetNull(result_entry, pick, true);
+    if (entry_validity_mask.CanHaveNull()) {
+      SetNulls(result_entry, entry_validity_mask, offset);
     }
   }
 }

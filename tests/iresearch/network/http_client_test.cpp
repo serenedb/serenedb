@@ -78,6 +78,21 @@ TEST(HttpClientTest, KeepsTheConnectionAlive) {
   EXPECT_EQ(server.Requests(), 3);
 }
 
+TEST(HttpClientTest, WritesATargetThatServersAccept) {
+  Server server{[](const std::string& head, const std::string&) {
+    return Reply{Ok(head.substr(0, head.find("\r\n")))};
+  }};
+  for (const auto& [path, line] :
+       {std::pair{"", "GET / HTTP/1.1"},
+        std::pair{"/a b", "GET /a%20b HTTP/1.1"},
+        std::pair{"/a%20b?c d#e", "GET /a%20b?c%20d HTTP/1.1"},
+        std::pair{"?q=1", "GET /?q=1 HTTP/1.1"}}) {
+    const auto response = Fetch({.url = server.Url(path)}, Fast());
+    ASSERT_EQ(response.status, 200) << response.error;
+    EXPECT_EQ(response.body, line);
+  }
+}
+
 TEST(HttpClientTest, KeepsAtMostThePoolCapacityOfIdleConnections) {
   const auto capacity = PoolCapacity();
   SetPoolCapacity(2);
@@ -126,6 +141,33 @@ TEST(HttpClientTest, DecodesChunkedAndCloseDelimitedBodies) {
   response = Fetch({.url = closing.Url("/")}, Fast());
   ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_EQ(response.body, "until close");
+
+  Server empty{[](const std::string& head, const std::string&) {
+    return Reply{absl::StrCat("HTTP/1.1 ",
+                              head.starts_with("GET /missing") ? "404" : "200",
+                              " \r\nConnection: close\r\n\r\n"),
+                 true};
+  }};
+  response = Fetch({.url = empty.Url("/")}, Fast());
+  ASSERT_EQ(response.status, 200) << response.error;
+  EXPECT_EQ(response.body, "");
+  response = Fetch({.url = empty.Url("/missing")}, Fast());
+  EXPECT_EQ(response.status, 404) << response.error;
+
+  Server cut{[](const std::string& head, const std::string&) {
+    return Reply{absl::StrCat("HTTP/1.1 200 OK\r\n",
+                              head.starts_with("GET /chunked")
+                                ? "Transfer-Encoding: chunked"
+                                : "Content-Length: 5",
+                              "\r\n\r\n"),
+                 true};
+  }};
+  for (const auto* path : {"/", "/chunked"}) {
+    response = Fetch({.url = cut.Url(path)}, Fast());
+    EXPECT_EQ(response.status, 0) << path;
+    EXPECT_TRUE(response.error.starts_with("Connection closed before the end"))
+      << response.error;
+  }
 }
 
 std::string ReadAll(std::string_view url, size_t buffer,

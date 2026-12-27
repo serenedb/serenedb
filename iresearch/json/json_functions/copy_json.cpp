@@ -36,6 +36,7 @@
 #include "iresearch/planner/operator/logical_copy_to_file.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -259,7 +260,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
 
   // Build outer: SELECT TO_JSON(STRUCT_PACK(*COLUMNS(*))) FROM <source_ref>
   copy_info.select_statement = std::make_unique<SelectNode>();
-  auto& select_node = copy_info.select_statement->Cast<SelectNode>();
+  auto& select_node = downCast<SelectNode>(*copy_info.select_statement);
   select_node.from_table = std::move(source_ref);
 
   auto columns_star = std::make_unique<StarExpression>();

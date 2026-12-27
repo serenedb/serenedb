@@ -150,17 +150,6 @@ struct Binding {
   void Initialize();
   void SetBoundColumnAlias(ColumnRefExpression& colref, column_t column) const;
 
-  template<typename Target>
-  Target& Cast() {
-    SDB_ASSERT(binding_type == Target::TYPE);
-    return static_cast<Target&>(*this);
-  }
-  template<typename Target>
-  const Target& Cast() const {
-    SDB_ASSERT(binding_type == Target::TYPE);
-    return static_cast<const Target&>(*this);
-  }
-
   BindingType binding_type;
   bool null_extended = false;
   bool row_is_value = false;

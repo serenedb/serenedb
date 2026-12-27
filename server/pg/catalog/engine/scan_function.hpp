@@ -23,6 +23,7 @@
 #include <iresearch/common/table_column.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <vector>
 
@@ -50,7 +51,7 @@ struct SystemTableBindData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& data = other.Cast<SystemTableBindData>();
+    const auto& data = irs::utils::downCast<SystemTableBindData>(other);
     return &info == &data.info && place == data.place;
   }
 

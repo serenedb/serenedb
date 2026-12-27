@@ -145,7 +145,13 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
     try {
       target = ResolveReadIndex(ctx, name);
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      duckdb::ErrorData error{ex};
+      // The name is no alias, so the failure has another reason.
+      if (!missed && code != ERRCODE_UNDEFINED_TABLE &&
+          irs::pg::ToSqlError(error).errcode == ERRCODE_UNDEFINED_TABLE) {
+        co_return result;
+      }
+      co_return std::make_unique<duckdb::QueryResult>(std::move(error));
     }
     if (missed ? target.oid == oid
                : target.index == index && code != ERRCODE_UNDEFINED_TABLE) {

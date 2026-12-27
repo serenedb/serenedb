@@ -122,6 +122,19 @@ idx_t RowOfElement(const list_entry_t* entries, const ValidityMask& validity,
   return 0;
 }
 
+void NullMapsWithNullKeys(const list_entry_t* entries, const ValidityMask& keys,
+                          idx_t key_count, ValidityMask& maps, idx_t count) {
+  if (keys.CheckAllValid(key_count)) {
+    return;
+  }
+  for (idx_t row = 0; row < count; row++) {
+    const auto& [offset, length] = entries[row];
+    if (maps.RowIsValid(row) && !keys.CheckAllValid(offset + length, offset)) {
+      maps.SetInvalid(row);
+    }
+  }
+}
+
 idx_t WrapScalarInto(std::vector<char>& buffer, const char* json, idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {
     buffer.resize(len + 2 + JSONTreeParser::PADDING);
@@ -871,17 +884,10 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
       }
     } else {
       const auto token = TrimJSONToken(field.key_raw_json_token());
-      const bool going = keep_going;
-      keep_going = false;
       const auto status = DecodeKey(node.key, field, token, state.list_size);
-      keep_going = going;
-      if (status == JsonDecodeStatus::SYNTAX) {
+      if (status != JsonDecodeStatus::DECODED) {
+        conversion = status == JsonDecodeStatus::CONVERSION;
         return false;
-      }
-      if (status == JsonDecodeStatus::CONVERSION) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
       }
     }
     auto child = std::move(field).value();
@@ -1595,21 +1601,25 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
       return success;
     }
     case JsonDirectKind::LIST:
-    case JsonDirectKind::MAP:
+    case JsonDirectKind::MAP: {
       ListVector::SetListSize(*state.target, state.list_size);
-      if (node.key != DConstants::INVALID_INDEX &&
-          !Finish(node.key, state.list_size)) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
+      const bool has_key = node.key != DConstants::INVALID_INDEX;
+      bool success = Finish(node.child, state.list_size);
+      if (has_key) {
+        success = Finish(node.key, state.list_size) && success;
       }
-      if (Finish(node.child, state.list_size)) {
-        return true;
+      const auto* const entries =
+        reinterpret_cast<const list_entry_t*>(state.data);
+      if (!success) {
+        options.object_index =
+          RowOfElement(entries, *state.validity, count, options.object_index);
       }
-      options.object_index =
-        RowOfElement(reinterpret_cast<const list_entry_t*>(state.data),
-                     *state.validity, count, options.object_index);
-      return false;
+      if (has_key) {
+        NullMapsWithNullKeys(entries, *states[node.key].validity,
+                             state.list_size, *state.validity, count);
+      }
+      return success;
+    }
     case JsonDirectKind::ARRAY:
       if (Finish(node.child, count * node.size)) {
         return true;

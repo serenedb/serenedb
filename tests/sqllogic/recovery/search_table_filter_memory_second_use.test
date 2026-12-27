@@ -1,0 +1,118 @@
+control substitution on
+
+# description: A filter that costs little is remembered from its second use on, and only its rows are left out afterwards
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE fms (id BIGINT, k BIGINT, v INTEGER, gaps INTEGER) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO fms SELECT i, i * 7919 % 262144, i % 5, CASE WHEN i % 9000 < 7000 THEN i END FROM range(262144) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fms;
+
+query
+SELECT max(value) FILTER (WHERE metric = 'num_segments') AS segments, max(value) FILTER (WHERE metric = 'num_docs') AS docs
+FROM sdb_metrics WHERE relation_id = 'fms'::regclass;
+----
+segments	docs
+1	262144
+
+statement ok
+SET enable_profiling = 'json';
+
+foreach run 1 2 3
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_a_one_row_${run}.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39595;
+----
+ids	n
+5	1
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_b_two_filters_${run}.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k < 40 AND v = 3;
+----
+ids	n
+1022259	8
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_c_every_part_${run}.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE v = 3;
+----
+ids	n
+6872026317	52429
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_e_only_counted_${run}.json';
+
+query
+SELECT count(*) AS n FROM fms WHERE k = 47514;
+----
+n
+1
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_f_all_but_null_${run}.json';
+
+query
+SELECT count(*) AS n FROM fms WHERE gaps >= 0;
+----
+n
+204144
+
+endloop
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fms_d_other_value.json';
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k = 39596;
+----
+ids	n
+53268	1
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/fms_*.json') ORDER BY 1;
+----
+run	row_groups_scanned
+fms_a_one_row_1	64
+fms_a_one_row_2	64
+fms_a_one_row_3	1
+fms_b_two_filters_1	40
+fms_b_two_filters_2	40
+fms_b_two_filters_3	8
+fms_c_every_part_1	64
+fms_c_every_part_2	64
+fms_c_every_part_3	64
+fms_d_other_value	64
+fms_e_only_counted_1	64
+fms_e_only_counted_2	64
+fms_e_only_counted_3	1
+fms_f_all_but_null_1	NULL
+fms_f_all_but_null_2	NULL
+fms_f_all_but_null_3	NULL
+
+foreach run 1 2 3
+
+query
+SELECT sum(id) AS ids, count(*) AS n FROM fms WHERE k < 40;
+----
+ids	n
+4844980	40
+
+endloop

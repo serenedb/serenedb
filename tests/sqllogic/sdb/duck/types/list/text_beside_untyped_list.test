@@ -31,11 +31,11 @@ l
 
 
 query
-SELECT l FROM (SELECT [[]] AS l UNION ALL SELECT '[[1], [2, 3]]') s;
+SELECT l FROM (SELECT [[]] AS l UNION ALL SELECT '[[1, 4], [2, 3]]') s;
 ----
 l
 {{}}
-{{1},{2,3}}
+{{1,4},{2,3}}
 
 
 query

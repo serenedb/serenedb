@@ -248,7 +248,7 @@ void tests::EvictFor(uint64_t bytes,
                      const duckdb::GlobalObjectCache::Handle& requester) {
   auto& pool = duckdb::BufferPool::Get();
   EXPECT_TRUE(pool.Reclaim(
-    0, [&] { return duckdb::SharedBudget::Failure{&pool.Root(), bytes}; },
+    [&] { return duckdb::SharedBudget::Failure{&pool.Root(), bytes}; },
     requester));
 }
 

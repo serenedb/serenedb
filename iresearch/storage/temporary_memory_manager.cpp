@@ -190,25 +190,30 @@ idx_t TemporaryMemoryManager::LevelReservation(
   if (reserved_by_others + lower_bound >= level.memory_limit) {
     // We overshot. Set reservation equal to the minimum
     return lower_bound;
-  }
-  // The upper bound for the reservation of this state is the minimum of:
-  // 1. Remaining size of the state
-  // 2. The max memory per query
-  // 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
-  auto upper_bound =
-    std::min(temporary_memory_state.GetRemainingSize(), query_max_memory);
-  const auto free_memory = level.memory_limit - reserved_by_others;
-  upper_bound = std::min(
-    upper_bound, LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
-                                         static_cast<double>(free_memory)));
-  upper_bound = std::min(upper_bound, free_memory);
+  } else {
+    // The upper bound for the reservation of this state is the minimum of:
+    // 1. Remaining size of the state
+    // 2. The max memory per query
+    // 3. MAXIMUM_FREE_MEMORY_RATIO * free memory
+    auto upper_bound =
+      std::min(temporary_memory_state.GetRemainingSize(), query_max_memory);
+    const auto free_memory = level.memory_limit - reserved_by_others;
+    upper_bound = std::min(
+      upper_bound, LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
+                                           static_cast<double>(free_memory)));
+    upper_bound = std::min(upper_bound, free_memory);
 
-  if (lower_bound >= upper_bound) {
-    return lower_bound;
+    idx_t new_reservation;
+    if (lower_bound >= upper_bound) {
+      new_reservation = lower_bound;
+    } else {
+      new_reservation = level.remaining_size > level.memory_limit
+                          ? ComputeReservation(level, temporary_memory_state)
+                          : upper_bound;
+    }
+
+    return new_reservation;
   }
-  return level.remaining_size > level.memory_limit
-           ? ComputeReservation(level, temporary_memory_state)
-           : upper_bound;
 }
 
 void TemporaryMemoryManager::SetRemainingSize(

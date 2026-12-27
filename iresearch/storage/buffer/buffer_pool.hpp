@@ -34,8 +34,6 @@
 #include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 #include "iresearch/storage/object_cache.hpp"
-#include "iresearch/storage/temporary_memory_manager.hpp"
-#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
 
@@ -80,11 +78,11 @@ class BufferPool {
                                                 MemoryTag tag,
                                                 idx_t bytes) noexcept;
   void Charge(SharedBudget& account, MemoryTag tag, idx_t bytes);
-  void ReclaimOrThrow(SharedBudget& account, MemoryTag tag, idx_t bytes);
   using TryChargeFunction = absl::FunctionRef<SharedBudget::Failure()>;
   [[nodiscard]] SharedBudget::Failure Reclaim(
-    idx_t bytes, TryChargeFunction charge,
-    const GlobalObjectCache::Handle& requester = {});
+    TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
+  void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
+                      TryChargeFunction charge);
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
   Allocator& GetBufferAllocator() { return buffer_allocator; }
@@ -121,9 +119,7 @@ class BufferPool {
 
   idx_t GetOperatorMemoryLimit() const;
 
-  TemporaryMemoryManager& GetTemporaryMemoryManager() {
-    return temporary_memory_manager;
-  }
+  TemporaryMemoryManager& GetTemporaryMemoryManager();
 
   std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
@@ -137,7 +133,7 @@ class BufferPool {
     uint64_t cache;
   };
   SharedBudget::Failure EvictUntil(
-    idx_t bytes, TryChargeFunction charge,
+    TryChargeFunction charge,
     absl::FunctionRef<bool(SharedBudget::Failure failure,
                            EvictionGenerations seen)>
       evict);
@@ -150,8 +146,8 @@ class BufferPool {
     QueryContext context;
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
+    std::exception_ptr spill_error;
     const SharedBudget* owner;
-    std::exception_ptr spill_error{};
     bool busy = false;
   };
   idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
@@ -181,8 +177,14 @@ class BufferPool {
   void SubtractEvictedData(MemoryTag tag, idx_t size) {
     const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(
       size, std::memory_order_relaxed);
-    SDB_ASSERT(evicted >= size);
+    if (evicted < size) [[unlikely]] {
+      ThrowEvictedDataUnderflow(size, evicted);
+    }
   }
+  [[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(
+    idx_t size, idx_t evicted);
+  //! Gets the eviction queue for the specified type
+  EvictionQueue& GetEvictionQueueForBlockMemory(const BlockMemory& memory);
 
   //! The lock for changing the memory limit
   absl::Mutex limit_lock;
@@ -203,7 +205,7 @@ class BufferPool {
   std::vector<std::unique_ptr<EvictionQueue>> queues;
   //! Memory manager for concurrently used temporary memory, e.g., for physical
   //! operators
-  TemporaryMemoryManager temporary_memory_manager{root};
+  std::unique_ptr<TemporaryMemoryManager> temporary_memory_manager;
   //! The block allocator
   BlockAllocator& block_allocator;
   std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag{};

@@ -77,8 +77,8 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
               FileBufferType buffer_type_p,
               DestroyBufferUpon destroy_buffer_upon_p);
   BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-              std::unique_ptr<FileBuffer> buffer_p,
-              DestroyBufferUpon destroy_buffer_upon_p,
+              MemoryTag tag_p, std::unique_ptr<FileBuffer> buffer_p,
+              DestroyBufferUpon destroy_buffer_upon_p, idx_t size_p,
               BufferPoolReservation&& reservation);
   ~BlockMemory();
 
@@ -210,7 +210,8 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
     owner = owner_p;
   }
   //! Returns the memory tag.
-  MemoryTag GetMemoryTag() const { return memory_charge.Tag(); }
+  MemoryTag GetMemoryTag() const { return tag; }
+  SharedBudget& GetBudget() const { return budget; }
   //! Returns the file buffer type.
   FileBufferType GetBufferType() const { return buffer_type; }
   //! Returns a reference to the unique file buffer pointer while holding the
@@ -225,6 +226,10 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   //! that pinned the loaded block.
   FileBuffer* GetLoadedBuffer() const { return loaded_buffer; }
   data_ptr_t GetLoadedData() const { return loaded_data; }
+  //! Sets the file buffer.
+  void SetBuffer(std::unique_ptr<FileBuffer> buffer_p) {
+    buffer = std::move(buffer_p);
+  }
   //! Marks the block as used since eviction last passed it.
   void SetReferenced() {
     if (!referenced.load(std::memory_order_relaxed)) {
@@ -283,12 +288,13 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   idx_t GetMemoryUsage() const { return memory_usage; }
   //! Sets the memory usage.
   void SetMemoryUsage(idx_t usage) { memory_usage = usage; }
-  SharedBudget& GetBudget() const { return memory_charge.Budget(); }
-  void TakeCharge(BlockLock& l, BufferPoolReservation&& reservation) {
+  //! Get the memory charge while holding the block lock.
+  BufferPoolReservation& GetMemoryCharge(BlockLock& l) {
     VerifyMutex(l);
-    memory_charge.TakeCharge(std::move(reservation));
+    return GetMemoryCharge();
   }
-  std::unique_ptr<FileBuffer> ReleaseBuffer(BlockLock& l);
+  //! Get the memory charge.
+  BufferPoolReservation& GetMemoryCharge() { return memory_charge; }
   //! Returns true, if there is a swizzled memory pointer, else false.
   bool IsSwizzled() const { return !unswizzled; }
   //! Sets the swizzled memory pointer.
@@ -336,8 +342,10 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   //! word says so.
   FileBuffer* loaded_buffer = nullptr;
   data_ptr_t loaded_data = nullptr;
+  //! The memory tag.
+  ABSL_CACHELINE_ALIGNED const MemoryTag tag;
   //! A pointer to the loaded data, if any.
-  ABSL_CACHELINE_ALIGNED std::unique_ptr<FileBuffer> buffer;
+  std::unique_ptr<FileBuffer> buffer;
   //! The eviction queue the loaded block is in, its stripe and slot there, and
   //! the memory it counts there; guarded by that stripe's lock.
   optional_ptr<EvictionQueue> queue;
@@ -355,6 +363,7 @@ class ABSL_CACHELINE_ALIGNED BlockMemory
   //! The memory usage of the block when loaded.
   //! Determines the memory to reserve when pinning/loading an unloaded block.
   std::atomic<idx_t> memory_usage;
+  SharedBudget& budget;
   //! The current memory reservation/usage.
   BufferPoolReservation memory_charge;
   //! Swizzled memory pointers.
@@ -371,9 +380,9 @@ class ABSL_CACHELINE_ALIGNED BlockHandle
   BlockHandle(BlockManager& block_manager, block_id_t block_id, MemoryTag tag,
               FileBufferType buffer_type, DestroyBufferUpon destroy_buffer_upon,
               idx_t size);
-  BlockHandle(BlockManager& block_manager, block_id_t block_id,
+  BlockHandle(BlockManager& block_manager, block_id_t block_id, MemoryTag tag,
               std::unique_ptr<FileBuffer> buffer,
-              DestroyBufferUpon destroy_buffer_upon,
+              DestroyBufferUpon destroy_buffer_upon, idx_t size,
               BufferPoolReservation&& reservation);
   ~BlockHandle();
 

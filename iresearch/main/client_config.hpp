@@ -33,7 +33,6 @@
 #include "iresearch/common/progress_bar/progress_bar.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/main/user_settings.hpp"
-#include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
@@ -70,7 +69,7 @@ struct ClientConfig {
   std::function<void(idx_t rows, idx_t bytes)> sink_progress_callback;
 
   optional_idx threads;
-  idx_t operator_memory_limit = SharedBudget::kUnlimited;
+  optional_idx operator_memory_limit;
   idx_t max_streaming_buffer_size = kStreamingBufferSize;
   std::unique_ptr<PhysicalOperator> (*get_result_collector)(
     ClientContext& context, PreparedStatementData& data) = nullptr;

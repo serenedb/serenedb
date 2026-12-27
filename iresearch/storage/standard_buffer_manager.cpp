@@ -185,8 +185,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
 
   // Create a new block pointer for this block.
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, std::move(buffer),
-    DestroyBufferUpon::BLOCK, std::move(reservation));
+    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
+    DestroyBufferUpon::BLOCK, size, std::move(reservation));
   result->GetMemory().SetOwner(result);
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
   // Initialize the memory with garbage data
@@ -213,8 +213,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
   const auto destroy_buffer_upon =
     can_destroy ? DestroyBufferUpon::EVICTION : DestroyBufferUpon::BLOCK;
   auto result = std::make_shared<BlockHandle>(
-    *temp_block_manager, ++temporary_id, std::move(buffer), destroy_buffer_upon,
-    std::move(res));
+    *temp_block_manager, ++temporary_id, tag, std::move(buffer),
+    destroy_buffer_upon, alloc_size, std::move(res));
   result->GetMemory().SetOwner(result);
   return result;
 }
@@ -532,7 +532,8 @@ BufferHandle StandardBufferManager::LoadClaimed(
       return buf;  // Buffer was destroyed (e.g., due to
                    // DestroyBufferUpon::Eviction)
     }
-    block_memory.TakeCharge(lock, std::move(reservation));
+    auto& memory_charge = block_memory.GetMemoryCharge(lock);
+    memory_charge = std::move(reservation);
     // in the case of a variable sized block, the buffer may be smaller than a
     // full block.
     auto& buffer = *block_memory.GetBuffer(lock);
@@ -621,7 +622,7 @@ BufferHandle StandardBufferManager::CompleteLoad(BlockMemory& memory,
   auto lock = memory.GetLock();
   D_ASSERT(memory.IsUnloaded());
   memory.GetBuffer(lock) = std::move(load.buffer);
-  memory.TakeCharge(lock, std::move(load.reservation));
+  memory.GetMemoryCharge(lock) = std::move(load.reservation);
   memory.SetState(BlockState::BLOCK_LOADED);
   memory.IncrementReaders();
   buffer_pool.AddBlock(memory);
@@ -644,7 +645,9 @@ void StandardBufferManager::Discard(BlockMemory& memory) {
   }
   if (memory.GetState() == BlockState::BLOCK_LOADED) {
     if (memory.TryMarkUnloaded()) {
-      buffer = memory.ReleaseBuffer(lock);
+      memory.GetMemoryCharge(lock) = {};
+      buffer_pool.RemoveBlock(memory);
+      buffer = std::move(memory.GetBuffer(lock));
     } else {
       memory.SetDestroyBufferUpon(DestroyBufferUpon::UNPIN);
     }

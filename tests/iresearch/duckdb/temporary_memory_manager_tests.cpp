@@ -101,7 +101,8 @@ TEST_F(TemporaryMemoryManagerTest, ASessionLimitCapsOnlyTheStatesOfItsSession) {
   EXPECT_LT(second->GetReservation(), 1024 * kMiB);
 }
 
-TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenBothBudgetsAreFull) {
+TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenTheSessionIsFull) {
+  const tests::ScopedSetting server{"memory_limit", duckdb::Value{"1GiB"}};
   duckdb::Connection connection;
   connection.Query("SET memory_limit='64MiB'")->ThrowIfError();
   connection.Query("SET operator_memory_limit='8MiB'")->ThrowIfError();

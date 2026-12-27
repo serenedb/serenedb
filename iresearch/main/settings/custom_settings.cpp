@@ -76,11 +76,6 @@ Value Size(idx_t bytes) {
   return Value{StringUtil::BytesToHumanReadableString(bytes)};
 }
 
-Value SizeOrNull(idx_t bytes) {
-  return bytes == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
-                                           : Size(bytes);
-}
-
 idx_t ParseSize(const Value& input) {
   return RuntimeConfig::ParseMemoryLimit(StringValue::Get(input));
 }
@@ -670,7 +665,9 @@ void MaxMemorySetting::SetGlobal(RuntimeConfig& config, const Value& input) {
 }
 
 Value MaxMemorySetting::GetLocal(const ClientContext& context) {
-  return SizeOrNull(context.memory->budget.Limit());
+  const auto limit = context.memory->budget.Limit();
+  return limit == SharedBudget::kUnlimited ? Value{LogicalType::VARCHAR}
+                                           : Size(limit);
 }
 
 void MaxMemorySetting::SetLocal(ClientContext& context, const Value& input,
@@ -723,13 +720,16 @@ void MaxTempDirectorySizeSetting::SetGlobal(RuntimeConfig& config,
 }
 
 Value OperatorMemoryLimitSetting::GetLocal(const ClientContext& context) {
-  return SizeOrNull(context.config.operator_memory_limit);
+  const auto& limit = context.config.operator_memory_limit;
+  return limit.IsValid() ? Size(limit.GetIndex()) : Value{LogicalType::VARCHAR};
 }
 
 void OperatorMemoryLimitSetting::SetLocal(ClientContext& context,
                                           const Value& input, SetScope) {
+  const auto limit =
+    input.IsNull() ? DConstants::INVALID_INDEX : ParseSize(input);
   context.config.operator_memory_limit =
-    input.IsNull() ? SharedBudget::kUnlimited : ParseSize(input);
+    limit == DConstants::INVALID_INDEX ? optional_idx{} : optional_idx{limit};
 }
 
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo&,

@@ -106,7 +106,9 @@ class ClientBufferManager final : public BufferManager {
   idx_t GetBlockAllocSize() const final { return _shared.GetBlockAllocSize(); }
   idx_t GetBlockSize() const final { return _shared.GetBlockSize(); }
   idx_t GetOperatorMemoryLimit() const final {
-    return std::min(GetMaxMemory(), _context.config.operator_memory_limit);
+    const auto limit = GetMaxMemory();
+    const auto& own = _context.config.operator_memory_limit;
+    return own.IsValid() ? std::min(limit, own.GetIndex()) : limit;
   }
   std::vector<MemoryInformation> GetMemoryUsageInfo() const final {
     return _shared.GetMemoryUsageInfo();

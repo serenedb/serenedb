@@ -41,8 +41,12 @@ ObjectCacheEntry::~ObjectCacheEntry() {
   }
 }
 
-SharedBudget::Failure ObjectCacheEntry::TryReserve(idx_t bytes) {
-  if (!bytes || reserved.load(std::memory_order_relaxed)) {
+SharedBudget::Failure ObjectCacheEntry::TryReserve() {
+  if (reserved.load(std::memory_order_relaxed)) {
+    return {};
+  }
+  const auto bytes = UnaccountedMemory();
+  if (!bytes) {
     return {};
   }
   auto& pool = BufferPool::Get();
@@ -162,16 +166,16 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
   const auto bytes = value->GetEstimatedCacheMemory();
   auto& cache = GlobalObjectCache::Get();
   auto& pool = BufferPool::Get();
-  if (!bytes || bytes > cache.GetMaxMemory()) {
+  if (!bytes || bytes > cache.GetMaxMemory() ||
+      value->UnaccountedMemory() > pool.GetMaxMemory()) {
     Delete(key);
     return;
   }
   {
-    const auto unaccounted = value->UnaccountedMemory();
     std::optional<BufferPool::EvictionProgress::Scope> scope;
     const auto charge = [&] {
       scope.emplace(pool.GetCacheProgress());
-      const auto failure = value->TryReserve(unaccounted);
+      const auto failure = value->TryReserve();
       if (failure) {
         scope.reset();
       }
@@ -179,7 +183,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     };
     const auto reserved = [&] {
       try {
-        return !pool.Reclaim(unaccounted, charge, self);
+        return !pool.Reclaim(charge, self);
       } catch (const OutOfMemoryException&) {
         return false;
       }

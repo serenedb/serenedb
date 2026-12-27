@@ -83,9 +83,10 @@ BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
     readers(0),
     buffer_type(buffer_type_p),
     destroy_buffer_upon(destroy_buffer_upon_p),
+    tag(tag_p),
     buffer(nullptr),
     memory_usage(block_alloc_size_p),
-    memory_charge(&BufferPool::Get().Root(), tag_p),
+    budget(BufferPool::Get().Root()),
     unswizzled(nullptr),
     eviction_queue_idx(DConstants::INVALID_INDEX) {}
 
@@ -165,8 +166,8 @@ void BlockMemory::FinishLoad() {
 }
 
 BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
-                         std::unique_ptr<FileBuffer> buffer_p,
-                         DestroyBufferUpon destroy_buffer_upon_p,
+                         MemoryTag tag_p, std::unique_ptr<FileBuffer> buffer_p,
+                         DestroyBufferUpon destroy_buffer_upon_p, idx_t size_p,
                          BufferPoolReservation&& reservation)
   : buffer_manager(buffer_manager),
     block_id(block_id_p),
@@ -174,8 +175,10 @@ BlockMemory::BlockMemory(BufferManager& buffer_manager, block_id_t block_id_p,
     readers(LOADED),
     buffer_type(buffer_p->GetBufferType()),
     destroy_buffer_upon(destroy_buffer_upon_p),
+    tag(tag_p),
     buffer(std::move(buffer_p)),
-    memory_usage(reservation.Size()),
+    memory_usage(size_p),
+    budget(reservation.Budget()),
     memory_charge(std::move(reservation)),
     unswizzled(nullptr),
     eviction_queue_idx(DConstants::INVALID_INDEX) {
@@ -190,14 +193,10 @@ BlockMemory::~BlockMemory() {
   D_ASSERT(memory_charge.Size() == 0);
 }
 
-std::unique_ptr<FileBuffer> BlockMemory::ReleaseBuffer(BlockLock& l) {
-  VerifyMutex(l);
-  memory_charge.Resize(0);
-  BufferPool::Get().RemoveBlock(*this);
-  return std::move(buffer);
-}
-
 void BlockMemory::Release(BlockLock& l) {
+  VerifyMutex(l);
+  // Leave the eviction queue first: eviction reads the queued block until then.
+  BufferPool::Get().RemoveBlock(*this);
   // The block memory is being destroyed, meaning that any unswizzled pointers
   // are now binary junk.
   SetSwizzling(nullptr);
@@ -205,12 +204,13 @@ void BlockMemory::Release(BlockLock& l) {
 
   // Erase the block memory, if it is still loaded.
   if (GetBuffer() && GetState() == BlockState::BLOCK_LOADED) {
-    D_ASSERT(memory_charge.Size() > 0 || GetMemoryUsage() == 0);
+    D_ASSERT(GetMemoryCharge().Size() > 0 || GetMemoryUsage() == 0);
     SetState(BlockState::BLOCK_UNLOADED);
+    GetMemoryCharge() = {};
   } else {
-    D_ASSERT(memory_charge.Size() == 0);
+    D_ASSERT(GetMemoryCharge().Size() == 0);
   }
-  ReleaseBuffer(l);
+  SetBuffer(nullptr);
 
   try {
     if (has_temporary_file) {
@@ -239,7 +239,7 @@ void BlockMemory::ChangeMemoryUsage(BlockLock& l, int64_t delta) {
   // FIXME: It overflows twice to lead to the correct subtraction.
   D_ASSERT(delta < 0);
   memory_usage += static_cast<idx_t>(delta);
-  memory_charge.Resize(GetMemoryUsage());
+  GetMemoryCharge().Resize(GetMemoryUsage());
 }
 
 void BlockMemory::SetEvictionQueueIndex(const idx_t index) {
@@ -306,7 +306,9 @@ std::unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(
     }
     std::move(restore).Cancel();
   }
-  return ReleaseBuffer(l);
+  memory_charge = {};
+  BufferPool::Get().RemoveBlock(*this);
+  return std::move(GetBuffer());
 }
 
 void BlockMemory::Unload(BlockLock& l, QueryContext context) {
@@ -337,16 +339,16 @@ BlockHandle::BlockHandle(BlockManager& block_manager, block_id_t block_id_p,
     memory(*memory_p) {}
 
 BlockHandle::BlockHandle(BlockManager& block_manager, block_id_t block_id_p,
-                         std::unique_ptr<FileBuffer> buffer_p,
-                         DestroyBufferUpon destroy_buffer_upon_p,
+                         MemoryTag tag_p, std::unique_ptr<FileBuffer> buffer_p,
+                         DestroyBufferUpon destroy_buffer_upon_p, idx_t size_p,
                          BufferPoolReservation&& reservation)
   : block_manager(block_manager),
     block_alloc_size(block_manager.GetBlockAllocSize()),
     block_header_size(block_manager.GetBlockHeaderSize()),
     block_id(block_id_p),
     memory_p(std::make_shared<BlockMemory>(
-      block_manager.GetBufferManager(), block_id_p, std::move(buffer_p),
-      destroy_buffer_upon_p, std::move(reservation))),
+      block_manager.GetBufferManager(), block_id_p, tag_p, std::move(buffer_p),
+      destroy_buffer_upon_p, size_p, std::move(reservation))),
     memory(*memory_p) {}
 
 BlockHandle::~BlockHandle() {  // NOLINT: allow internal exceptions
@@ -401,7 +403,7 @@ BufferHandle BlockHandle::LoadFromBuffer(
   memory.GetBuffer() = std::move(block);
   memory.SetState(BlockState::BLOCK_LOADED);
   memory.IncrementReaders();
-  memory.TakeCharge(l, std::move(reservation));
+  memory.GetMemoryCharge() = std::move(reservation);
   BufferPool::Get().AddBlock(memory);
   return BufferHandle(shared_from_this(), memory.GetBuffer());
 }

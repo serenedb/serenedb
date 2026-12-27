@@ -75,7 +75,7 @@ class ObjectCacheEntry {
 
  private:
   virtual idx_t UnaccountedMemory() const { return GetEstimatedCacheMemory(); }
-  SharedBudget::Failure TryReserve(idx_t bytes);
+  SharedBudget::Failure TryReserve();
   std::atomic<idx_t> reserved{0};
 };
 

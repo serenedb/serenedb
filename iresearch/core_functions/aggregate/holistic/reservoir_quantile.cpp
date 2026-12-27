@@ -16,7 +16,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <random>
 #include <utility>
 #include <vector>
 
@@ -44,10 +46,35 @@ struct ReservoirQuantileState {
   template<typename Value>
   void Add(idx_t added, idx_t sample_size, ArenaAllocator& allocator,
            Value&& value) {
-    const auto begin = std::exchange(rows, rows + added);
-    while (next < rows) {
-      Take(value(next - begin), sample_size, allocator);
+    const auto begin = rows;
+    const auto end = begin + added;
+    if (begin == 0 && added != 0) {
+      random = Random{Hash(value(0))};
     }
+    for (; count < sample_size && rows < end; ++rows) {
+      if (count == capacity) {
+        Grow(sample_size, allocator);
+      }
+      sample[count++] = value(rows - begin);
+    }
+    for (const auto drawn = std::min(end, sample_size * DRAWN_ROWS);
+         rows < drawn;) {
+      const auto place = Below(++rows);
+      if (place < count) {
+        sample[place] = value(rows - 1 - begin);
+      }
+    }
+    if (rows == end) {
+      return;
+    }
+    if (next == 0) {
+      StartSkipping();
+    }
+    for (; next < end; ++next, Skip()) {
+      sample[Below(count)] = value(next - begin);
+      log_threshold += std::log(NextRandom()) / static_cast<double>(count);
+    }
+    rows = end;
   }
 
   void Merge(const ReservoirQuantileState& other, idx_t sample_size,
@@ -70,16 +97,21 @@ struct ReservoirQuantileState {
   idx_t count = 0;
 
  private:
-  struct Keyed {
-    double key;
-    T value;
-  };
+  using Random = absl::random_internal::pcg32_oneseq_engine;
+
+  static constexpr idx_t DRAWN_ROWS = 16;
 
   static T* Allocate(idx_t size, ArenaAllocator& allocator) {
     return reinterpret_cast<T*>(allocator.AllocateAligned(size * sizeof(T)));
   }
 
   bool HasEveryRow() const { return rows == count; }
+
+  idx_t Below(idx_t limit) {
+    return limit <= std::numeric_limits<uint32_t>::max()
+             ? absl::Uniform<uint32_t>(random, 0, static_cast<uint32_t>(limit))
+             : absl::Uniform<uint64_t>(random, 0, limit);
+  }
 
   double NextRandom() {
     return absl::Uniform<double>(absl::IntervalOpen, random, 0, 1);
@@ -91,23 +123,6 @@ struct ReservoirQuantileState {
         [&](idx_t row) { return other.sample[row]; });
   }
 
-  IRS_NO_INLINE void Take(const T& value, idx_t sample_size,
-                          ArenaAllocator& allocator) {
-    if (count == sample_size) {
-      sample[absl::Uniform<idx_t>(random, 0, count)] = value;
-    } else {
-      if (count == capacity) {
-        Grow(sample_size, allocator);
-      }
-      sample[count++] = value;
-    }
-    ++next;
-    if (count == sample_size) {
-      log_threshold += std::log(NextRandom()) / static_cast<double>(count);
-      Skip();
-    }
-  }
-
   void Grow(idx_t sample_size, ArenaAllocator& allocator) {
     constexpr idx_t kFirstCapacity = 64;
     const auto old_capacity = std::exchange(
@@ -117,6 +132,17 @@ struct ReservoirQuantileState {
     std::copy_n(old_sample, old_capacity, sample);
   }
 
+  void StartSkipping() {
+    const auto draw = [&](idx_t shape) {
+      return std::gamma_distribution<double>{static_cast<double>(shape)}(
+        random);
+    };
+    const auto kept = draw(count);
+    log_threshold = std::log(kept / (kept + draw(rows - count + 1)));
+    next = rows;
+    Skip();
+  }
+
   void Skip() {
     constexpr double kFarthest = 0x1p62;
     const auto skipped =
@@ -124,36 +150,31 @@ struct ReservoirQuantileState {
     next += static_cast<idx_t>(std::min(skipped, kFarthest));
   }
 
-  void MergeSampled(const ReservoirQuantileState& other) {
-    std::vector<Keyed> keyed;
-    keyed.reserve(count + other.count);
-    const auto add = [&](const ReservoirQuantileState& from) {
-      const auto threshold = std::exp(from.log_threshold);
-      const auto last = absl::Uniform<idx_t>(random, 0, from.count);
-      for (idx_t i = 0; i < from.count; ++i) {
-        keyed.push_back(
-          {i == last ? threshold : threshold * NextRandom(), from.sample[i]});
+  void Choose(const T* from, idx_t chosen, T* to) {
+    for (idx_t left = count; chosen != 0; --left, ++from) {
+      if (Below(left) < chosen) {
+        *to++ = *from;
+        --chosen;
       }
-    };
-    add(*this);
-    add(other);
-    const auto nth = keyed.begin() + static_cast<ptrdiff_t>(count) - 1;
-    absl::c_nth_element(keyed, nth, [](const Keyed& lhs, const Keyed& rhs) {
-      return lhs.key < rhs.key;
-    });
-    std::transform(keyed.begin(), nth + 1, sample,
-                   [](const Keyed& row) { return row.value; });
+    }
+  }
+
+  void MergeSampled(const ReservoirQuantileState& other) {
+    idx_t own = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      own += Below(rows + other.rows - i) < rows - own;
+    }
+    Choose(sample, own, sample);
+    Choose(other.sample, count - own, sample + own);
     rows += other.rows;
-    log_threshold = std::log(nth->key);
-    next = rows;
-    Skip();
+    next = 0;
   }
 
   idx_t capacity = 0;
   idx_t rows = 0;
   idx_t next = 0;
   double log_threshold = 0;
-  absl::random_internal::pcg32_oneseq_engine random;
+  Random random;
 };
 
 struct ReservoirQuantileBindData : public FunctionData {

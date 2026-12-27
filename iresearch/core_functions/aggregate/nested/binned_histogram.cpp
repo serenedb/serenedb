@@ -12,6 +12,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cmath>
+#include <concepts>
 
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -133,14 +135,23 @@ struct HistogramBinFunction {
   }
 };
 
+template<typename T>
+auto FirstNotBelow(const T& value, const std::vector<T>& bin_boundaries) {
+  if constexpr (std::floating_point<T>) {
+    if (!std::isnan(value)) [[likely]] {
+      return absl::c_lower_bound(bin_boundaries, value);
+    }
+  }
+  return absl::c_lower_bound(bin_boundaries, value, SQLValueLessThan<T>());
+}
+
 struct HistogramRange {
   static constexpr bool EXACT = false;
 
   template<typename T>
   static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
-    auto entry =
-      absl::c_lower_bound(bin_boundaries, value, SQLValueLessThan<T>());
-    return UnsafeNumericCast<idx_t>(entry - bin_boundaries.begin());
+    return UnsafeNumericCast<idx_t>(FirstNotBelow(value, bin_boundaries) -
+                                    bin_boundaries.begin());
   }
 };
 
@@ -149,8 +160,7 @@ struct HistogramExact {
 
   template<typename T>
   static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
-    auto entry =
-      absl::c_lower_bound(bin_boundaries, value, SQLValueLessThan<T>());
+    auto entry = FirstNotBelow(value, bin_boundaries);
     if (entry == bin_boundaries.end() ||
         !SQLValueEquality<T>()(*entry, value)) {
       // entry not found - return last bucket

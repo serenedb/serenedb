@@ -341,7 +341,7 @@ std::vector<Fragment> Cut(std::string_view text, std::span<const Match> matches,
       begin = out.back().end;
     } else {
       auto next = absl::c_upper_bound(sentences, match.begin);
-      begin = *std::prev(next);
+      begin = std::max(*std::prev(next), out.empty() ? 0 : out.back().end);
       window = next == sentences.end() ? text.size() : *next++;
       auto units = Units(text.substr(begin, window - begin));
       for (; next != sentences.end(); ++next) {
@@ -367,11 +367,8 @@ std::vector<Fragment> Cut(std::string_view text, std::span<const Match> matches,
       if (rest < window) {
         end = std::min(window, words.After(rest));
       }
-      if (end <= match.begin) {
-        end = words.After(match.begin);
-      }
     }
-    out.push_back({begin, end, matches.subspan(i, 1)});
+    out.push_back({begin, std::max(end, match.end), matches.subspan(i, 1)});
   }
   return out;
 }
@@ -470,16 +467,18 @@ std::string Mark(std::string_view text, const Fragment& fragment,
                  const HighlightOptions& options) {
   std::string out;
   auto at = fragment.begin;
-  for (const auto& match : fragment.matches) {
-    const auto begin = std::max(at, match.begin);
-    if (match.end <= begin) {
-      continue;
+  for (auto it = fragment.matches.begin(); it != fragment.matches.end();) {
+    const auto begin = std::max(at, it->begin);
+    auto end = it->end;
+    while (++it != fragment.matches.end() && it->begin < end) {
+      end = std::max(end, it->end);
     }
+    end = std::min(end, fragment.end);
     AppendText(text.substr(at, begin - at), options.html, out);
     out += options.before;
-    AppendText(text.substr(begin, match.end - begin), options.html, out);
+    AppendText(text.substr(begin, end - begin), options.html, out);
     out += options.after;
-    at = match.end;
+    at = end;
   }
   if (at < fragment.end) {
     AppendText(text.substr(at, fragment.end - at), options.html, out);

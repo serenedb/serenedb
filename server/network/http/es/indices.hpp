@@ -119,6 +119,7 @@ class IndexReader {
   // For a document that isn't found: whether the request starts over because
   // its name stands for another index by now.
   bool RestartsIfReplaced(duckdb::idx_t oid);
+  connector::EsClock& Clock() { return _clock; }
 
  private:
   template<typename Execute>
@@ -127,6 +128,7 @@ class IndexReader {
   RequestContext& _ctx;
   HttpResponseWriter& _writer;
   std::string_view _name;
+  connector::EsClock _clock;
   int _left = 8;
   absl::Duration _wait_left = connector::kEsConflictWait;
   bool _restarts = false;

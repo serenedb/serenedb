@@ -64,7 +64,8 @@ struct LuceneQuery {
   bool includes_high = false;
   // Fuzzy: empty for the default of the query.
   std::string fuzziness = {};
-  int64_t slop = 0;
+  // Phrase: nullopt for the default of the query.
+  std::optional<int64_t> slop = {};
   double boost = 1;
   Clauses clauses = {};
 };

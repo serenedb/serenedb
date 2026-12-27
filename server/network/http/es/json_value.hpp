@@ -24,10 +24,13 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <exception>
+#include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -155,6 +158,35 @@ inline std::string Text(JsonValue value, std::string_view what) {
       Fail(
         absl::StrCat("[", what, "] must be a string, a number or a boolean"));
   }
+}
+
+// As Java reads it, except for hexadecimal digits.
+inline std::optional<double> ReadDouble(std::string_view text) {
+  text = absl::StripAsciiWhitespace(text);
+  const bool negative = absl::ConsumePrefix(&text, "-");
+  if (!negative) {
+    absl::ConsumePrefix(&text, "+");
+  }
+  double value = 0;
+  if (text == "NaN") {
+    value = std::numeric_limits<double>::quiet_NaN();
+  } else if (text == "Infinity") {
+    value = std::numeric_limits<double>::infinity();
+  } else {
+    if (text.empty() ||
+        !(absl::ascii_isdigit(text.front()) || text.front() == '.')) {
+      return std::nullopt;
+    }
+    if (std::string_view{"dDfF"}.contains(text.back())) {
+      text.remove_suffix(1);
+    }
+    const auto* const end = text.data() + text.size();
+    const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
+    if (ec == std::errc::invalid_argument || ptr != end) {
+      return std::nullopt;
+    }
+  }
+  return negative ? -value : value;
 }
 
 template<typename F>

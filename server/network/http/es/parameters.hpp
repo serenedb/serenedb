@@ -20,6 +20,10 @@
 
 #pragma once
 
+#include <expected>
+#include <string>
+#include <string_view>
+
 #include "network/http/es/handlers.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
@@ -35,5 +39,9 @@ bool QueryFlag(const HttpRequest& request, std::string_view name,
 // doesn't support. True = the error is written.
 bool RefusesParameters(Endpoint endpoint, const HttpRequest& request,
                        HttpResponseWriter& writer);
+
+// A time such as "10d" in milliseconds, -1 = none. The name is for the error.
+std::expected<double, std::string> ReadTime(std::string_view name,
+                                            std::string_view value);
 
 }  // namespace sdb::network::http::es

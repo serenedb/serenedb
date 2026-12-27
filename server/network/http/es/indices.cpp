@@ -736,7 +736,7 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
     return true;
   };
   const auto& spec = targets.front().spec;
-  if (spec.nearest) {
+  if (spec.searches_nearest) {
     return refuse("[knn] over several indices is not supported yet");
   }
   for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
@@ -779,7 +779,7 @@ std::string From(const SearchTarget& target, Condition::Use use,
 
 std::string ExplanationColumns(const SearchRequest& spec) {
   return absl::StrCat(
-    TotalScoreSql(spec.Ranks(), spec.score_sql), " AS \"_score\", ",
+    TotalScoreSql(spec.index_score, spec.score_sql), " AS \"_score\", ",
     spec.Ranks() ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
     " AS \"_explanation\", (",
     spec.score_sql.empty() ? "0" : std::string_view{spec.score_sql},
@@ -848,7 +848,8 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
     if (explains) {
       absl::StrAppend(&sql, ", ", ExplanationColumns(spec));
     } else if (scores) {
-      absl::StrAppend(&sql, ", ", TotalScoreSql(spec.Ranks(), spec.score_sql),
+      absl::StrAppend(&sql, ", ",
+                      TotalScoreSql(spec.index_score, spec.score_sql),
                       " AS \"_score\"");
     }
     if (spec.collapse && several) {

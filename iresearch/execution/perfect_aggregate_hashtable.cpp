@@ -246,9 +246,17 @@ bool AddColumn(const UnifiedVectorFormat& column, const Value& min, idx_t bits,
 
 template<bool kFirst>
 bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
-               uintptr_t* groups) {
+               uintptr_t* groups, const sel_t* rows = nullptr) {
   UnifiedVectorFormat format;
   column.ToUnifiedFormat(format);
+  sel_t picked[STANDARD_VECTOR_SIZE];
+  const SelectionVector picked_sel{picked, STANDARD_VECTOR_SIZE};
+  if (rows) {
+    for (idx_t i = 0; i < count; i++) {
+      picked[i] = UnsafeNumericCast<sel_t>(format.sel->get_index(rows[i]));
+    }
+    format.sel = &picked_sel;
+  }
   return irs::Resolve<GroupAxis>(
     column.GetType().InternalType(), [&]<typename T> {
       return AddColumn<kFirst, T>(format, min, bits, count, groups);
@@ -268,17 +276,19 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
 
 }  // namespace
 
-void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count) {
+void PerfectAggregateHashTable::FindGroupIds(DataChunk& groups, idx_t count,
+                                             const sel_t* rows) {
   SDB_ASSERT(groups.ColumnCount() == group_minima.size());
   const auto ids = FlatVector::GetDataMutable<uintptr_t>(addresses);
   for (idx_t i = 0; i < groups.ColumnCount(); i++) {
     const auto& column = groups.data[i];
     const auto bits = required_bits[i];
     const bool wrong =
-      i == 0 ? AddColumn<true>(column, group_minima[i], bits, count, ids)
-             : AddColumn<false>(column, group_minima[i], bits, count, ids);
+      i == 0
+        ? AddColumn<true>(column, group_minima[i], bits, count, ids, rows)
+        : AddColumn<false>(column, group_minima[i], bits, count, ids, rows);
     if (wrong) [[unlikely]] {
-      AddColumn<true>(column, group_minima[i], bits, count, ids);
+      AddColumn<true>(column, group_minima[i], bits, count, ids, rows);
       const auto* outside = std::find_if(
         ids, ids + count, [&](uintptr_t group) { return group >> bits; });
       ThrowOutside(outside == ids + count ? kRightBelow : *outside,
@@ -385,7 +395,7 @@ bool PerfectAggregateHashTable::AddRuns(RowOperationsState& row_state,
   if (!runs.Find(groups, groups.size() / ClusteredAggr::RUNLENGTH_THRESHOLD)) {
     return false;
   }
-  FindGroupIds(runs.groups, runs.count);
+  FindGroupIds(groups, runs.count, runs.starts.data());
   FindGroupStates(runs.count);
   ClusteredAggr clustered;
   clustered_state.BuildRuns(clustered, runs.starts.data(), runs.count,

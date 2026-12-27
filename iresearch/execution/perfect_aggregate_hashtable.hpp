@@ -106,7 +106,8 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
                DataChunk& payload);
   bool FindStates(DataChunk& groups, ClusteredAggr& clustered);
   bool FindDictionaryStates(const Vector& group);
-  void FindGroupIds(DataChunk& groups, idx_t count);
+  void FindGroupIds(DataChunk& groups, idx_t count,
+                    const sel_t* rows = nullptr);
   void FindGroupStates(idx_t count);
   data_ptr_t SetGroup(idx_t group, idx_t& new_count) {
     if (!group_is_set[group]) {

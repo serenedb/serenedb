@@ -37,6 +37,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -104,7 +105,7 @@ uint8_t CompressionLevelOf(
   for (const auto& option : options) {
     const auto* comparison =
       option->GetExpressionType() == ExpressionType::COMPARE_EQUAL
-        ? &option->Cast<ComparisonExpression>()
+        ? &downCast<ComparisonExpression>(*option)
         : nullptr;
     if (!comparison ||
         comparison->Left().GetExpressionClass() !=
@@ -115,8 +116,7 @@ uint8_t CompressionLevelOf(
         ERR_MSG("Compression option must be written as name = value, got '",
                 option->ToString(), "'"));
     }
-    const auto& name = comparison->Left()
-                         .Cast<ColumnRefExpression>()
+    const auto& name = downCast<ColumnRefExpression>(comparison->Left())
                          .GetColumnName()
                          .GetIdentifierName();
     if (name != "compression_level") {
@@ -131,7 +131,7 @@ uint8_t CompressionLevelOf(
                 "once"));
     }
     const auto value =
-      comparison->Right().Cast<ConstantExpression>().GetLiteral().ToValue();
+      downCast<ConstantExpression>(comparison->Right()).GetLiteral().ToValue();
     if (!value.type().IsIntegral()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("compression_level must be an integer, got '",
@@ -152,7 +152,7 @@ std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
   if (type.GetExpressionClass() != ExpressionClass::TYPE) {
     return std::nullopt;
   }
-  const auto& written = type.Cast<TypeExpression>();
+  const auto& written = downCast<TypeExpression>(type);
   if (written.GetQualifiedName().IsQualified()) {
     return std::nullopt;
   }
@@ -333,7 +333,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("PERSISTENT is only supported for CREATE SECRET"));
     }
-    info->Cast<CreateSecretInfo>().persistent = true;
+    downCast<CreateSecretInfo>(*info).persistent = true;
   } else if (persistent) {
     if (!CanBeTemporary(info->kind)) {
       THROW_SQL_ERROR(
@@ -398,7 +398,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   if (tablespace) {
     info->tablespace = *tablespace;
   }
-  info->query = std::move(statement->Cast<SelectStatement>().node);
+  info->query = std::move(downCast<SelectStatement>(*statement).node);
   info->with_data = with_data.value_or(true);
   return {.info = std::move(info)};
 }

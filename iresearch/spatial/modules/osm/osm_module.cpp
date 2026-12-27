@@ -25,6 +25,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -262,7 +263,7 @@ class GlobalState final : public GlobalTableFunctionState {
 
 std::unique_ptr<GlobalTableFunctionState> InitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<BindData>();
+  auto& bind_data = downCast<BindData>(*input.bind_data);
 
   auto& fs = FileSystem::GetFileSystem(context);
   auto file_name = bind_data.file_name;
@@ -776,7 +777,7 @@ struct LocalState final : LocalTableFunctionState {
 std::unique_ptr<LocalTableFunctionState> InitLocal(
   ExecutionContext& context, TableFunctionInitInput& input,
   GlobalTableFunctionState* global_state) {
-  auto& global = global_state->Cast<GlobalState>();
+  auto& global = downCast<GlobalState>(*global_state);
   const auto blob = global.GetNextBlob(context.client);
   if (blob == nullptr) {
     return nullptr;
@@ -793,8 +794,8 @@ void Execute(ClientContext& context, TableFunctionInput& input,
   }
 
   // auto &bind_data = (BindData &)*input.bind_data;
-  auto& global_state = input.global_state->Cast<GlobalState>();
-  auto& local_state = input.local_state->Cast<LocalState>();
+  auto& global_state = downCast<GlobalState>(*input.global_state);
+  auto& local_state = downCast<LocalState>(*input.local_state);
 
   idx_t row_id = 0;
   idx_t capacity = STANDARD_VECTOR_SIZE;
@@ -816,7 +817,7 @@ void Execute(ClientContext& context, TableFunctionInput& input,
 
 double Progress(ClientContext& context, const FunctionData* bind_data,
                 const GlobalTableFunctionState* global_state) {
-  const auto& state = global_state->Cast<GlobalState>();
+  const auto& state = downCast<GlobalState>(*global_state);
   return state.GetProgress();
 }
 
@@ -826,7 +827,7 @@ OperatorPartitionData GetPartitionData(ClientContext& context,
     throw InternalException(
       "ST_ReadOSM::GetPartitionData: partition columns not supported");
   }
-  auto& state = input.local_state->Cast<LocalState>();
+  auto& state = downCast<LocalState>(*input.local_state);
   return OperatorPartitionData(state.block->block_idx);
 }
 

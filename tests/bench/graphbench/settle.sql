@@ -1,0 +1,15 @@
+VACUUM (FLUSH_TABLE) person;
+VACUUM (FLUSH_TABLE) city;
+VACUUM (FLUSH_TABLE) state;
+VACUUM (FLUSH_TABLE) country;
+VACUUM (FLUSH_TABLE) interest;
+VACUUM (FLUSH_TABLE) follows;
+VACUUM (FLUSH_TABLE) lives_in;
+VACUUM (FLUSH_TABLE) has_interest;
+VACUUM (FLUSH_TABLE) city_in;
+VACUUM (FLUSH_TABLE) state_in;
+SET sdb_compact_target_segments = 8;
+VACUUM (COMPACT_TABLE) person;
+VACUUM (COMPACT_TABLE) follows;
+VACUUM (COMPACT_TABLE) lives_in;
+VACUUM (COMPACT_TABLE) has_interest;

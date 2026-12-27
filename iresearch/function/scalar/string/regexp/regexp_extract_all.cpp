@@ -9,10 +9,13 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <optional>
+
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -84,20 +87,6 @@ idx_t ExtractAllMatches(ExpressionState& state, const string_t& string,
   return count;
 }
 
-int32_t GetGroupIndex(DataChunk& args, idx_t row, int32_t& result) {
-  if (args.ColumnCount() < 3) {
-    result = 0;
-    return true;
-  }
-  auto entries = args.data[2].Values<int32_t>();
-  auto entry = entries[row];
-  if (!entry.IsValid()) {
-    return false;
-  }
-  result = entry.GetValue();
-  return true;
-}
-
 re2::RE2& GetPattern(const RegexpBaseBindData& info, ExpressionState& state,
                      optional_ptr<re2::RE2> pattern_p) {
   if (info.constant_pattern) {
@@ -119,6 +108,10 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
 
   auto strings_entries = strings.Values<string_t>();
   auto pattern_entries = patterns.Values<string_t>();
+  std::optional<VectorIterator<int32_t>> group_entries;
+  if (args.ColumnCount() >= 3) {
+    group_entries.emplace(args.data[2]);
+  }
 
   // Reference the 'strings' StringBuffer, because we won't need to allocate new
   // data for the result, all returned strings are substrings of the originals
@@ -149,12 +142,13 @@ void RegexpExtractAll::Execute(DataChunk& args, ExpressionState& state,
       }
     }
     auto string_entry = strings_entries[row];
-    int32_t group_index;
     if (!pattern_valid || !string_entry.IsValid() ||
-        !GetGroupIndex(args, row, group_index)) {
+        (group_entries && !(*group_entries)[row].IsValid())) {
       list_writer.WriteNull();
       continue;
     }
+    const int32_t group_index =
+      group_entries ? (*group_entries)[row].GetValue() : 0;
     auto& re = GetPattern(info, state, stored_re);
     auto& groups = info.constant_pattern
                      ? downCast<RegexLocalState>(

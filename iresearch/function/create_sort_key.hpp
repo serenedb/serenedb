@@ -76,8 +76,6 @@ struct CreateSortKeyHelpers {
                             idx_t result_idx,
                             const std::vector<OrderModifiers>& modifiers);
   static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
-                                        const OrderModifiers& modifiers);
-  static void CreateSortKeyWithValidity(const Vector& input, Vector& result,
                                         const OrderModifiers& modifiers,
                                         idx_t count);
 };

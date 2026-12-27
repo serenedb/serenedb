@@ -292,12 +292,8 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[],
   CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys);
   UnifiedVectorFormat format;
   value.ToUnifiedFormat(format);
-  auto& validity = FlatVector::ValidityMutable(sort_keys);
-  for (idx_t i = 0; i < count; i++) {
-    if (!format.validity.RowIsValid(format.sel->get_index(i))) {
-      validity.SetInvalid(i);
-    }
-  }
+  FlatVector::ValidityMutable(sort_keys).CopySel(format.validity, *format.sel,
+                                                 0, 0, count);
   ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 

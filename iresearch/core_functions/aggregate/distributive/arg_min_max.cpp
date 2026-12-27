@@ -279,7 +279,8 @@ struct GenericArgMinMaxState {
   static void PrepareData(const Vector& by, Vector& extra_state,
                           UnifiedVectorFormat& result) {
     OrderModifiers modifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-    CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers);
+    CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers,
+                                                    by.size());
     extra_state.ToUnifiedFormat(result);
   }
 };

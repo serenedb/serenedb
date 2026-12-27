@@ -403,7 +403,7 @@ struct MinMaxFallbackValue {
       nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
     const OrderModifiers modifiers(OrderType::ASCENDING, order_by_null_type);
     CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state,
-                                                    modifiers);
+                                                    modifiers, input.size());
     input.Flatten();
     extra_state.ToUnifiedFormat(format);
   }

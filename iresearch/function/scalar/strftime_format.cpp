@@ -1737,15 +1737,4 @@ bool StrpTimeFormat::TryParseTimestamp(const char* data, size_t size,
   return parse_result.TryToTimestamp(result);
 }
 
-bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t& result,
-                                         std::string& error_message) const {
-  ParseResult parse_result;
-  if (!Parse(input, parse_result)) {
-    error_message = parse_result.FormatError(input, format_specifier);
-    return false;
-  }
-  return ConvertedOrError(parse_result.TryToTimestampNS(result), input,
-                          format_specifier, "timestamp", error_message);
-}
-
 }  // namespace duckdb

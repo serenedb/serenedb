@@ -16,6 +16,7 @@
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/radix.hpp"
 #include "iresearch/common/swar.hpp"
+#include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -210,6 +211,10 @@ struct SortKeyWord {
     return ((word & SwarWord::LOW7) + SwarWord::LSB) ^ (word & SwarWord::MSB);
   }
 
+  static inline uint64_t DecrementBytes(uint64_t word) {
+    return ((word | SwarWord::MSB) - SwarWord::LSB) ^ (~word & SwarWord::MSB);
+  }
+
   template<bool FLIP_BYTES>
   static inline data_t FlipByte(data_t byte) {
     return FLIP_BYTES ? static_cast<data_t>(~byte) : byte;
@@ -292,29 +297,37 @@ struct SortKeyVarcharOperator {
   template<bool FLIP_BYTES>
   static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector& result,
                       TYPE& result_value) {
-    // iterate until we encounter the string delimiter to figure out the string
-    // length
-    data_t string_delimiter = SortKeyVectorData::STRING_DELIMITER;
-    if (FLIP_BYTES) {
-      string_delimiter = static_cast<data_t>(~string_delimiter);
-    }
-    idx_t pos;
-    for (pos = 0; pos < input_size && input[pos] != string_delimiter; pos++) {
-    }
-    D_ASSERT(pos < input_size);
-    idx_t str_len = pos;
-    // now allocate the string data and fill it with the decoded data
+    const auto key = const_char_ptr_cast(input);
+    const auto str_len =
+      FindByte(key, input_size, key + input_size,
+               static_cast<char>(SortKeyWord::FlipByte<FLIP_BYTES>(
+                 SortKeyVectorData::STRING_DELIMITER)));
+    D_ASSERT(str_len < input_size);
     result_value = StringVector::EmptyString(result, str_len);
-    auto str_data = data_ptr_cast(result_value.GetDataWriteable());
-    for (pos = 0; pos < str_len; pos++) {
-      if (FLIP_BYTES) {
-        str_data[pos] = static_cast<data_t>((~input[pos]) - 1);
-      } else {
-        str_data[pos] = static_cast<data_t>(input[pos] - 1);
+    const auto str_data = data_ptr_cast(result_value.GetDataWriteable());
+    const auto decode_word = [&](idx_t pos) {
+      const auto word = Load<uint64_t>(input + pos);
+      Store<uint64_t>(
+        SortKeyWord::DecrementBytes(SortKeyWord::FlipWord<FLIP_BYTES>(word)),
+        str_data + pos);
+    };
+    if (str_len >= SwarWord::SIZE) {
+      for (idx_t pos = 0; pos + SwarWord::SIZE < str_len;
+           pos += SwarWord::SIZE) {
+        decode_word(pos);
+      }
+      decode_word(str_len - SwarWord::SIZE);
+    } else if (input_size >= SwarWord::SIZE) {
+      static_assert(SwarWord::SIZE <= string_t::INLINE_LENGTH);
+      decode_word(0);
+    } else {
+      for (idx_t pos = 0; pos < str_len; pos++) {
+        str_data[pos] = static_cast<data_t>(
+          SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]) - 1);
       }
     }
     result_value.Finalize();
-    return pos + 1;
+    return str_len + 1;
   }
 };
 
@@ -422,42 +435,50 @@ struct SortKeyBlobOperator {
   }
 
   template<bool FLIP_BYTES>
+  static idx_t GetPlainLength(const_data_ptr_t input, idx_t input_size) {
+    idx_t pos = 0;
+    for (; pos + SwarWord::SIZE <= input_size; pos += SwarWord::SIZE) {
+      const auto word =
+        SortKeyWord::FlipWord<FLIP_BYTES>(Load<uint64_t>(input + pos));
+      if (const auto escapes = SortKeyWord::EscapedBytes(word)) {
+        return pos + SwarWord::FirstFlagged(escapes);
+      }
+    }
+    return pos;
+  }
+
+  template<bool FLIP_BYTES>
   static idx_t Decode(const_data_ptr_t input, idx_t input_size, Vector& result,
                       TYPE& result_value) {
-    // scan until we find the delimiter, keeping in mind escapes
-    data_t string_delimiter = SortKeyVectorData::STRING_DELIMITER;
-    data_t escape_character = SortKeyVectorData::BLOB_ESCAPE_CHARACTER;
-    if (FLIP_BYTES) {
-      string_delimiter = static_cast<data_t>(~string_delimiter);
-      escape_character = static_cast<data_t>(~escape_character);
+    const auto string_delimiter =
+      SortKeyWord::FlipByte<FLIP_BYTES>(SortKeyVectorData::STRING_DELIMITER);
+    const auto escape_character = SortKeyWord::FlipByte<FLIP_BYTES>(
+      SortKeyVectorData::BLOB_ESCAPE_CHARACTER);
+    const auto plain_len = GetPlainLength<FLIP_BYTES>(input, input_size);
+    idx_t encoded_len = plain_len;
+    idx_t escapes = 0;
+    for (bool escaped = false;
+         encoded_len < input_size &&
+         (escaped || input[encoded_len] != string_delimiter);
+         encoded_len++) {
+      escaped = !escaped && input[encoded_len] == escape_character;
+      escapes += escaped;
     }
-    idx_t blob_len = 0;
-    idx_t pos;
-    for (pos = 0; pos < input_size && input[pos] != string_delimiter; pos++) {
-      blob_len++;
-      if (input[pos] == escape_character) {
-        // escape character - skip the next byte
-        pos++;
-        D_ASSERT(pos < input_size);
-      }
+    D_ASSERT(encoded_len < input_size);
+    result_value = StringVector::EmptyString(result, encoded_len - escapes);
+    const auto str_data = data_ptr_cast(result_value.GetDataWriteable());
+    idx_t pos = 0;
+    for (; pos < plain_len; pos++) {
+      str_data[pos] = SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]);
     }
-    D_ASSERT(pos < input_size);
-    // now allocate the blob data and fill it with the decoded data
-    result_value = StringVector::EmptyString(result, blob_len);
-    auto str_data = data_ptr_cast(result_value.GetDataWriteable());
-    for (idx_t input_pos = 0, result_pos = 0; input_pos < pos; input_pos++) {
-      if (input[input_pos] == escape_character) {
-        // if we encounter an escape character - copy the NEXT byte
-        input_pos++;
-      }
-      if (FLIP_BYTES) {
-        str_data[result_pos++] = static_cast<data_t>(~input[input_pos]);
-      } else {
-        str_data[result_pos++] = input[input_pos];
-      }
+    idx_t result_pos = plain_len;
+    for (bool escaped = false; pos < encoded_len; pos++) {
+      str_data[result_pos] = SortKeyWord::FlipByte<FLIP_BYTES>(input[pos]);
+      escaped = !escaped && input[pos] == escape_character;
+      result_pos += !escaped;
     }
     result_value.Finalize();
-    return pos + 1;
+    return encoded_len + 1;
   }
 };
 
@@ -1214,35 +1235,13 @@ void CreateSortKeyHelpers::NormalizeIntervals(const Vector& input,
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(
-  const Vector& input, Vector& result, const OrderModifiers& modifiers) {
-  CreateSortKey(input, modifiers, result);
-  UnifiedVectorFormat format;
-  input.ToUnifiedFormat(format);
-  auto& validity = FlatVector::ValidityMutable(result);
-
-  const auto count = input.size();
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = format.sel->get_index(i);
-    if (!format.validity.RowIsValid(idx)) {
-      validity.SetInvalid(i);
-    }
-  }
-}
-
-void CreateSortKeyHelpers::CreateSortKeyWithValidity(
   const Vector& input, Vector& result, const OrderModifiers& modifiers,
   idx_t count) {
   CreateSortKey(input, count, modifiers, result);
   UnifiedVectorFormat format;
   input.ToUnifiedFormat(format);
-  auto& validity = FlatVector::ValidityMutable(result);
-
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = format.sel->get_index(i);
-    if (!format.validity.RowIsValid(idx)) {
-      validity.SetInvalid(i);
-    }
-  }
+  FlatVector::ValidityMutable(result).CopySel(format.validity, *format.sel, 0,
+                                              0, count);
 }
 
 static void CreateSortKeyFunction(DataChunk& args, ExpressionState& state,

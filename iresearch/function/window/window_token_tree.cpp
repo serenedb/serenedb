@@ -19,16 +19,6 @@
 
 namespace duckdb {
 
-WindowTokenTree::WindowTokenTree(ClientContext& client,
-                                 const std::vector<BoundOrderByNode>& orders,
-                                 std::vector<column_t> order_idx,
-                                 const idx_t count, const bool unique,
-                                 const bool counts_some_rows)
-  : WindowMergeSortTree(client, orders, std::move(order_idx), count, unique,
-                        counts_some_rows
-                          ? std::numeric_limits<int32_t>::max()
-                          : std::numeric_limits<uint32_t>::max()) {}
-
 void WindowTokenTree::Allocate(const idx_t count) {
   WindowMergeSortTree::Allocate(count);
   deltas.resize(count);
@@ -69,21 +59,12 @@ void WindowTokenTree::FinishBlocks(const Blocks& blocks) {
     const auto tokens = tree.LowestLevel().data();
     auto token = static_cast<E>(std::accumulate(
       task_deltas.begin(), task_deltas.begin() + blocks.task, idx_t(0)));
-    const auto* const counted = counted_rows.load(std::memory_order_relaxed);
     ScanColumn<E>(IndexColumn(), blocks,
                   [&](const idx_t row, std::span<const E> rows) {
                     const auto differs = deltas.data() + row;
                     for (idx_t i = 0; i < rows.size(); ++i) {
                       token += differs[i];
                       tokens[rows[i]] = token;
-                    }
-                    if (!counted) {
-                      return;
-                    }
-                    for (const auto counted_row : rows) {
-                      if (!counted->RowIsValid(counted_row)) {
-                        tokens[counted_row] = ~tokens[counted_row];
-                      }
                     }
                   });
   });
@@ -93,13 +74,9 @@ void WindowTokenTree::Finish() { irs::containers::FreeMemory(deltas); }
 
 idx_t WindowTokenTree::Rank(const idx_t lower, const idx_t upper,
                             const idx_t row_idx) const {
-  const auto* const counted = counted_rows.load(std::memory_order_relaxed);
-  return ResolveTree([&]<typename E>(const MergeSortTree<E, E>& tree) {
+  return ResolveTree([&](const auto& tree) {
     idx_t rank = 1;
-    E needle = tree.LowestLevel()[row_idx];
-    if (counted && !counted->RowIsValid(row_idx)) {
-      needle = ~needle;
-    }
+    const auto needle = tree.LowestLevel()[row_idx];
     tree.AggregateLowerBound(
       lower, upper, needle,
       [&](idx_t level, const idx_t run_begin, const idx_t run_pos) {

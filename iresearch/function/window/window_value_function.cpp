@@ -38,15 +38,14 @@ class WindowValueGlobalState : public WindowExecutorGlobalState {
   WindowValueGlobalState(ClientContext& client, const WindowExecutor& executor,
                          const idx_t payload_count,
                          const ValidityMask& partition_mask,
-                         const ValidityMask& order_mask,
-                         const bool unique = false)
+                         const ValidityMask& order_mask)
     : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
                                 order_mask),
       value_idx(executor.child_idx[0]) {
     if (!executor.arg_order_idx.empty()) {
       value_tree = std::make_unique<WindowIndexTree>(
         client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
-        payload_count, unique);
+        payload_count);
     }
   }
 
@@ -312,7 +311,7 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
                            const ValidityMask& partition_mask,
                            const ValidityMask& order_mask)
     : WindowValueGlobalState(client, executor, payload_count, partition_mask,
-                             order_mask, true) {
+                             order_mask) {
     if (value_tree) {
       use_framing = true;
 
@@ -329,8 +328,7 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
         // partial secondary sort, the disambiguation will use the partition's
         // row numbers, not the secondary sort's row numbers.
         row_tree = std::make_unique<WindowTokenTree>(
-          client, arg_orders, executor.arg_order_idx, payload_count, true,
-          wexpr.IgnoreNulls());
+          client, arg_orders, executor.arg_order_idx, payload_count, true);
       } else {
         // The value_tree is cheap to construct, so we just get rid of it if we
         // now discover we don't need it.
@@ -407,11 +405,6 @@ void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
   auto& row_tree =
     downCast<WindowLeadLagGlobalState>(sink.global_state).row_tree;
   if (row_tree) {
-    const auto& has_value =
-      *downCast<WindowLeadLagLocalState>(sink.local_state).ignore_nulls;
-    if (!has_value.CannotHaveNull()) {
-      row_tree->CountOnly(has_value);
-    }
     row_tree->Build(context, sink.interrupt_state);
   }
 }
@@ -766,10 +759,6 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     auto& frames = llstate.frames;
     frames.resize(1);
     auto& frame = frames[0];
-    const auto& has_value = *llstate.ignore_nulls;
-    const bool skips = !has_value.CannotHaveNull();
-    const bool is_lead =
-      wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
       rows[i] = DConstants::INVALID_INDEX;
       int64_t offset = 1;
@@ -786,14 +775,9 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
       const auto own_row =
         glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
-      const bool is_skipped = skips && !has_value.RowIsValidUnsafe(row_idx);
-      if (is_skipped && offset == 0) {
-        FlatVector::SetNull(result, i, true);
-        continue;
-      }
       // (2) adjust the row number by adding or subtracting an offset
       auto val_idx = NumericCast<int64_t>(own_row);
-      if (is_lead) {
+      if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
         val_idx =
           AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
@@ -802,22 +786,17 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
           SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
       }
-      // the next value already has the place of a row without one
-      if (is_skipped && (offset > 0) == is_lead) {
-        --val_idx;
-      }
       const auto frame_width = NumericCast<int64_t>(frame.end - frame.start);
       if (val_idx >= 0 && val_idx < frame_width) {
         // (3) find the row at that offset
         const auto n = NumericCast<idx_t>(val_idx);
         const auto nth_index = glstate.value_tree->SelectNth(frames, n);
         // (4) evaluate the expression provided to LEAD/LAG on this row.
-        if (nth_index.second == 0) {
-          rows[i] = nth_index.first;
-        } else if (has_default) {
-          leadlag_default.CopyCell(result, i);
-        } else {
+        if (nth_index.second) {
+          // Overflow
           FlatVector::SetNull(result, i, true);
+        } else {
+          rows[i] = nth_index.first;
         }
       } else if (has_default) {
         leadlag_default.CopyCell(result, i);

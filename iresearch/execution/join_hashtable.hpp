@@ -217,6 +217,42 @@ class JoinHashTable {
   static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
 #endif
 
+  struct CorrelatedKeys {
+    CorrelatedKeys(const std::vector<LogicalType>& types,
+                   bool outer_can_be_null);
+    void Add(ClientContext& context, DataChunk& join_keys);
+    void Combine(CorrelatedKeys& other);
+    bool Empty() const { return !with_value && !with_null; }
+
+    std::unique_ptr<GroupedAggregateHashTable> with_value;
+    std::unique_ptr<GroupedAggregateHashTable> with_null;
+
+   private:
+    void AddRows(ClientContext& context, const DataChunk& join_keys,
+                 idx_t count, std::unique_ptr<GroupedAggregateHashTable>& keys);
+
+    const bool outer_can_be_null;
+    DataChunk groups;
+    SelectionVector rows;
+  };
+
+  struct CorrelatedLookup {
+    explicit CorrelatedLookup(const std::vector<LogicalType>& types);
+    void MarkUnknown(const CorrelatedKeys& keys, const DataChunk& join_keys,
+                     Vector& marks);
+
+   private:
+    void MarkFound(const GroupedAggregateHashTable& keys,
+                   std::unique_ptr<AggregateHTLookupState>& state,
+                   const DataChunk& join_keys, idx_t count, ValidityMask& mask);
+
+    std::unique_ptr<AggregateHTLookupState> with_value;
+    std::unique_ptr<AggregateHTLookupState> with_null;
+    DataChunk groups;
+    SelectionVector rows;
+    SelectionVector found;
+  };
+
   //! Scan structure that can be used to resume scans, as a single probe can
   //! return 1024*N values (where N is the size of the HT). This is
   //! returned by the JoinHashTable::Scan function and can be used to resume a
@@ -252,11 +288,15 @@ class JoinHashTable {
     // scan is exhausted.
     idx_t local_probe_matches = 0;
     DictionaryOwnershipCache dictionary_gather_state;
+    std::unique_ptr<CorrelatedLookup> correlated_lookup;
 
     explicit ScanStructure(JoinHashTable& ht, TupleDataChunkState& key_state);
     void Reset();
     //! Get the next batch of data from the scan structure
     void Next(DataChunk& keys, DataChunk& probe_data, DataChunk& result);
+    void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,
+                                 DataChunk& result,
+                                 optional_ptr<const bool> matches);
     //! Are pointer chains all pointing to NULL?
     bool PointersExhausted() const;
     //! Flush the thread-local probe match count into the global counter
@@ -295,8 +335,6 @@ class JoinHashTable {
     template<bool MATCH>
     void NextSemiOrAntiJoin(DataChunk& keys, DataChunk& left,
                             DataChunk& result);
-    void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& child,
-                                 DataChunk& result);
 
     idx_t ScanInnerJoin(DataChunk& keys, DataChunk& probe_data,
                         SelectionVector& result_vector);
@@ -467,11 +505,13 @@ class JoinHashTable {
   //! join
   void InitializeUncorrelatedMarkJoin();
   bool HasUncorrelatedMarkJoin() const;
+  void InitializeCorrelatedMarkJoin();
+  bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
   //! enabled
   void ConstructMarkJoinResult(DataChunk& join_keys, DataChunk& probe_data,
                                DataChunk& result,
-                               optional_ptr<const bool> found_match = nullptr);
+                               optional_ptr<const bool> found_match);
   //! Scan the HT to construct the full outer join result
   void ScanFullOuter(JoinHTScanState& state, Vector& addresses,
                      DataChunk& result) const;
@@ -602,16 +642,7 @@ class JoinHashTable {
     //! The types of the duplicate eliminated columns, only used in correlated
     //! MARK JOIN for flattening ANY()/ALL() expressions
     std::vector<LogicalType> correlated_types;
-    //! The aggregate expression nodes used by the HT
-    std::vector<std::unique_ptr<Expression>> correlated_aggregates;
-    //! The HT that holds the group counts for every correlated column
-    std::unique_ptr<GroupedAggregateHashTable> correlated_counts;
-    //! Group chunk used for aggregating into correlated_counts
-    DataChunk group_chunk;
-    //! Payload chunk used for aggregating into correlated_counts
-    DataChunk correlated_payload;
-    //! Result chunk used for aggregating into correlated_counts
-    DataChunk result_chunk;
+    std::unique_ptr<CorrelatedKeys> correlated_keys;
     //! Whether an RHS condition can produce UNKNOWN during equality comparison
     bool uncorrelated_has_null = false;
     //! All RHS condition rows, used only for uncorrelated row equality NULL

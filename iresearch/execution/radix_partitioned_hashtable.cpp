@@ -146,7 +146,6 @@ struct RadixHTConfig {
   bool SetRadixBitsToExternal();
   void SetPrunedRadixBits(idx_t width, bool skewed);
   idx_t GetRadixBits() const;
-  void FreezeRadixBits();
   idx_t GetMaximumSinkRadixBits() const;
   idx_t MaximumSinkRadixBits(idx_t width) const;
   idx_t SinkRadixBitsTarget(idx_t width) const;
@@ -170,7 +169,6 @@ struct RadixHTConfig {
  private:
   //! Sink radix bits to initialize with
   static constexpr idx_t MAXIMUM_INITIAL_SINK_RADIX_BITS = 4;
-  static constexpr idx_t FROZEN_RADIX_BITS = idx_t(1) << 63;
 
  public:
   //! Maximum Sink radix bits (independent of threads)
@@ -362,6 +360,8 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   const idx_t memory_limit;
   //! Block size (from BufferManager)
   const idx_t block_alloc_size;
+  //! If any thread has called combine
+  std::atomic<bool> any_combined;
   //! If any thread has called ht.Abandon() during Sink (meaning uncombined_data
   //! may have duplicates)
   std::atomic<bool> any_abandoned;
@@ -391,6 +391,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   irs::PairwiseMerge<irs::WeightedPart<RadixHTSinkData>> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
+  bool has_spare_data = false;
   //! Allocators used during the Sink/Finalize
   std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
   idx_t stored_allocators_size;
@@ -426,6 +427,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
       BufferManager::GetBufferManager(context).GetOperatorMemoryLimit()),
     block_alloc_size(
       BufferManager::GetBufferManager(context).GetBlockAllocSize()),
+    any_combined(false),
     any_abandoned(false),
     finalized(false),
     external(false),
@@ -473,6 +475,9 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
 
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
   idx_t radix_bits) {
+  if (!has_spare_data) {
+    return nullptr;
+  }
   const auto partition_count =
     RadixPartitioning::NumberOfPartitions(radix_bits);
   const absl::MutexLock guard{lock};
@@ -503,6 +508,7 @@ void RadixHTGlobalSinkState::RecycleData() {
   }
   uncombined_data.reset();
   partitions.clear();
+  has_spare_data = !spare_data.empty();
 }
 
 RadixHTGlobalSinkState::~RadixHTGlobalSinkState() { Destroy(); }
@@ -557,11 +563,7 @@ bool RadixHTConfig::SetRadixBitsToExternal() {
   return sink.external;
 }
 
-idx_t RadixHTConfig::GetRadixBits() const {
-  return sink_radix_bits & ~FROZEN_RADIX_BITS;
-}
-
-void RadixHTConfig::FreezeRadixBits() { sink_radix_bits |= FROZEN_RADIX_BITS; }
+idx_t RadixHTConfig::GetRadixBits() const { return sink_radix_bits; }
 
 idx_t RadixHTConfig::GetMaximumSinkRadixBits() const {
   return maximum_sink_radix_bits;
@@ -569,24 +571,24 @@ idx_t RadixHTConfig::GetMaximumSinkRadixBits() const {
 
 void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
                                          bool external) {
-  if (sink_radix_bits > radix_bits_p) {
+  if (sink_radix_bits > radix_bits_p || sink.any_combined) {
     return;
   }
 
   const absl::MutexLock guard{sink.lock};
-  idx_t old_radix_bits = sink_radix_bits;
-  if (old_radix_bits > radix_bits_p ||
-      !sink_radix_bits.compare_exchange_strong(old_radix_bits, radix_bits_p)) {
+  if (sink_radix_bits > radix_bits_p || sink.any_combined) {
     return;
   }
 
   if (external) {
     const auto partition_multiplier =
       RadixPartitioning::NumberOfPartitions(radix_bits_p) /
-      RadixPartitioning::NumberOfPartitions(old_radix_bits);
+      RadixPartitioning::NumberOfPartitions(sink_radix_bits);
     sink.minimum_reservation = sink.minimum_reservation * partition_multiplier;
     sink.external = true;
   }
+
+  sink_radix_bits = radix_bits_p;
 }
 
 idx_t RadixHTConfig::InitialSinkRadixBits() const {
@@ -822,6 +824,7 @@ void RadixPartitionedHashTable::ResetGlobalSinkState(ClientContext& context,
   gstate.finalized = false;
   gstate.external = false;
   gstate.active_threads = 0;
+  gstate.any_combined = false;
   gstate.any_abandoned = false;
   gstate.uncombined_exported_data.clear();
   {
@@ -1497,7 +1500,11 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     pruning->Sample(*lstate.ht);
   }
 
-  gstate.config.FreezeRadixBits();
+  // Set any_combined, then check one last time whether we need to repartition
+  if (!gstate.any_combined) {
+    const absl::MutexLock guard{gstate.lock};
+    gstate.any_combined = true;
+  }
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;
@@ -2931,23 +2938,19 @@ SourceResultType RadixPartitionedHashTable::GetData(
         D_ASSERT(op.aggregates[i]->GetExpressionClass() ==
                  ExpressionClass::BOUND_AGGREGATE);
         auto& aggr = downCast<BoundAggregateExpression>(*op.aggregates[i]);
-        AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-        auto aggr_state = std::make_unique_for_overwrite<data_t[]>(
-          aggr.Function().GetStateSizeCallback()(state_input));
-        data_ptr_t state_ptr = aggr_state.get();
-        aggr.Function().GetStateInitCallback()(state_input, &state_ptr, 1);
+        const auto state_size =
+          aggr.Function().GetStateSize(aggr.BindInfo().get());
+        auto aggr_state = std::make_unique_for_overwrite<data_t[]>(state_size);
+        Vector state_vector(LogicalType::POINTER, 1);
+        SetStateAddresses(state_vector, aggr_state.get(), state_size, 1);
+        const AggregateStates states(aggr.Function(), aggr.BindInfo().get(),
+                                     state_vector, 1, allocator);
 
         AggregateFinalizeInputData aggr_input_data(aggr, allocator);
-        Vector state_vector(
-          Value::POINTER(CastPointerToValue(aggr_state.get())), count_t(1));
         auto& agg_result = chunk.data[null_groups.size() + i];
         aggr.Function().GetStateFinalizeCallback()(
           state_vector, aggr_input_data, agg_result, 1, 0);
         FlatVector::SetSize(agg_result, count_t(1));
-        if (aggr.Function().HasStateDestructorCallback()) {
-          aggr.Function().GetStateDestructorCallback()(state_vector,
-                                                       aggr_input_data, 1);
-        }
       }
       // Place the grouping values (all the groups of the grouping_set condensed
       // into a single value) Behind the null groups + aggregates

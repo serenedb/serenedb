@@ -467,19 +467,16 @@ void TopNHeap::Sink(DataChunk& input,
 template<SortKeyType SORT_KEY_TYPE>
 void TopNKeyHeap<SORT_KEY_TYPE>::Combine(TopNHeap& other_p) {
   auto& other = downCast<TopNKeyHeap>(other_p);
-  auto end = other.heap.end();
   if (heap.size() >= heap_size) {
-    // this heap is full - only entries below its latest one can get in
-    end = std::partition(other.heap.begin(), end, [&](const SORT_KEY& key) {
-      return key < heap.front();
-    });
+    std::erase_if(other.heap,
+                  [&](const SORT_KEY& key) { return !(key < heap.front()); });
   }
-  duckdb_pdqsort::pdqsort_branchless(other.heap.begin(), end);
+  other.Finalize();
   idx_t match_count = 0;
   // merge the heap of other into this
-  for (auto entry = other.heap.begin(); entry != end; ++entry) {
+  for (idx_t i = 0; i < other.heap.size(); i++) {
     // heap is full - check the latest entry
-    auto new_entry = *entry;
+    auto new_entry = other.heap[i];
     if (!EntryShouldBeAdded(new_entry)) {
       break;  // We can break out of the loop here since we sorted the heap
     }
@@ -580,9 +577,8 @@ class TopNGlobalSinkState : public GlobalSinkState {
     : boundary_value(op.orders[0].expression->GetReturnType(),
                      OrderModifiers(op.orders[0].type, op.orders[0].null_order),
                      op.dynamic_filter) {
-    // no other heap has more rows, so this one takes them in: one thread keeps
-    // the order of equal keys
-    merge.Add({CreateTopNHeap(context, op), op.limit + op.offset},
+    const auto most_rows = op.limit + op.offset;
+    merge.Add({CreateTopNHeap(context, op), most_rows},
               irs::WeightedPart<TopNHeap>::Merge);
   }
 

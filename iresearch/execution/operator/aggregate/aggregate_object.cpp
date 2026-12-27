@@ -13,7 +13,6 @@
 
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -61,18 +60,6 @@ std::vector<AggregateObject> AggregateObject::CreateAggregateObjects(
   return aggregates;
 }
 
-std::shared_ptr<const std::vector<AggregateObject>>
-AggregateObject::CreateShared(
-  const std::vector<std::unique_ptr<Expression>>& expressions) {
-  std::vector<AggregateObject> aggregates;
-  aggregates.reserve(expressions.size());
-  for (auto& expression : expressions) {
-    aggregates.emplace_back(downCast<BoundAggregateExpression>(*expression));
-  }
-  return std::make_shared<const std::vector<AggregateObject>>(
-    std::move(aggregates));
-}
-
 AggregateFilterData::AggregateFilterData(
   ClientContext& context, const Expression& filter_expr,
   const std::vector<LogicalType>& payload_types)
@@ -107,14 +94,18 @@ void AggregateFilterDataSet::Initialize(
     // no filters: nothing to do
     return;
   }
-  filter_data.resize(aggregates.size());
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates.size(); aggr_idx++) {
-    auto& aggr = aggregates[aggr_idx];
-    if (aggr.filter) {
-      filter_data[aggr_idx] = std::make_unique<AggregateFilterData>(
-        context, *aggr.filter, payload_types);
-    }
+  filter_data.reserve(aggregates.size());
+  for (auto& aggregate : aggregates) {
+    Add(context, aggregate.filter, payload_types);
   }
+}
+
+void AggregateFilterDataSet::Add(
+  ClientContext& context, optional_ptr<const Expression> filter,
+  const std::vector<LogicalType>& payload_types) {
+  filter_data.push_back(filter ? std::make_unique<AggregateFilterData>(
+                                   context, *filter, payload_types)
+                               : nullptr);
 }
 
 AggregateFilterData& AggregateFilterDataSet::GetFilterData(idx_t aggr_idx) {

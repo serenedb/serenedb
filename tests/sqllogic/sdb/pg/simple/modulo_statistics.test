@@ -87,85 +87,85 @@ query
 SELECT stats(i32 % 7) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+{"max":6,"min":-6,"null_count":null,"value_count":null}
 
 query
 SELECT stats(i32 % (-7)) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+{"max":6,"min":-6,"null_count":null,"value_count":null}
 
 query
 SELECT stats(i32 % p) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":8,"min":-8}
+{"max":8,"min":-8,"null_count":null,"value_count":null}
 
 query
 SELECT stats(i32 % n) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 query
 SELECT stats(i32 % z) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 query
 SELECT stats(i8 % (-1)::TINYINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 query
 SELECT stats(p % (-1)) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":false,"max":0,"min":0}
+{"max":0,"min":0,"null_count":0,"value_count":null}
 
 query
 SELECT stats(n % 4) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":false,"max":0,"min":-3}
+{"max":0,"min":-3,"null_count":0,"value_count":null}
 
 query
 SELECT stats(p % 100) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":false,"max":9,"min":0}
+{"max":9,"min":0,"null_count":0,"value_count":null}
 
 query
 SELECT stats(p % 5) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":false,"max":4,"min":0}
+{"max":4,"min":0,"null_count":0,"value_count":null}
 
 query
 SELECT stats(u8 % 7::UTINYINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":6,"min":0}
+{"max":6,"min":0,"null_count":null,"value_count":null}
 
 query
 SELECT stats(u64 % 1000::UBIGINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":999,"min":0}
+{"max":999,"min":0,"null_count":null,"value_count":null}
 
 query
 SELECT stats(h % 7::HUGEINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":6,"min":-6}
+{"max":6,"min":-6,"null_count":null,"value_count":null}
 
 query
 SELECT stats(uh % 7::UHUGEINT) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true}
+{"null_count":null,"value_count":null}
 
 query
 SELECT stats(i8 % i8) = stats(i16 % i16) AS same1, stats(i16 % i16) = stats(i32 % i32) AS same2,
@@ -175,13 +175,13 @@ SELECT stats(i8 % i8) = stats(i16 % i16) AS same1, stats(i16 % i16) = stats(i32 
 FROM modulo_statistics WHERE id = 1;
 ----
 same1	same2	same3	same4	same5	same6	same7	same8	s
-t	t	t	t	t	t	t	t	{"has_no_null":true,"has_null":true}
+t	t	t	t	t	t	t	t	{"null_count":null,"value_count":null}
 
 query
 SELECT stats(i64 % (p + 1)) AS s FROM modulo_statistics LIMIT 1;
 ----
 s
-{"has_no_null":true,"has_null":true,"max":9,"min":-9}
+{"max":9,"min":-9,"null_count":null,"value_count":null}
 
 statement error
 SELECT i32 % z FROM modulo_statistics;

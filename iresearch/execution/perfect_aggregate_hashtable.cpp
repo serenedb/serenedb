@@ -11,10 +11,6 @@
 
 #include "iresearch/execution/perfect_aggregate_hashtable.hpp"
 
-#include <absl/algorithm/container.h>
-
-#include <iterator>
-
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
@@ -311,14 +307,7 @@ void PerfectAggregateHashTable::Combine(PerfectAggregateHashTable& other) {
   RowOperations::CombineStates(row_state, *layout_ptr, source_addresses,
                                target_addresses);
 
-  // FIXME: after moving the arena allocator, we currently have to ensure that
-  // the pointer is not nullptr, because the
-  // FIXME: Destroy()-function of the hash table expects an allocator in some
-  // cases (e.g., for sorted aggregates)
-  stored_allocators.push_back(std::move(other.aggregate_allocator));
-  absl::c_move(other.stored_allocators, std::back_inserter(stored_allocators));
-  other.stored_allocators.clear();
-  other.aggregate_allocator = std::make_unique<ArenaAllocator>(allocator);
+  other.aggregate_allocator->Move(*aggregate_allocator);
 }
 
 template<typename T>

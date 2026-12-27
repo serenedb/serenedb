@@ -66,23 +66,32 @@ def check_out(root, submodule, directory=None):
     def git(*args, cwd=root, **kwargs):
         return subprocess.run(["git", "-C", str(cwd), *args], **{"check": True, **kwargs})
 
+    def download(*args, cwd=root, attempts=4):
+        for attempt in range(attempts):
+            try:
+                return git(*args, cwd=cwd)
+            except subprocess.CalledProcessError:
+                if attempt == attempts - 1:
+                    raise
+            time.sleep(2 ** attempt)
+
     with open(lock, "w") as held:
         fcntl.flock(held, fcntl.LOCK_EX)
         path = Path(root) / submodule
         if partial and not _cloned(git, submodule):
             url = git("config", "-f", ".gitmodules", f"submodule.{submodule}.url", capture_output=True,
                       text=True).stdout.strip()
-            git("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
+            download("clone", "-q", "--no-checkout", "--depth=1", "--filter=blob:none", url, submodule)
             git("submodule", "absorbgitdirs", submodule)
             git("sparse-checkout", "set", "--cone", directory, cwd=path)
-        git("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
+        download("submodule", "update", "--init", "--checkout", "--depth=1", submodule)
         if directory:
             sparse = git("sparse-checkout", "list", cwd=path, check=False, capture_output=True, text=True)
             if sparse.returncode == 0 and not partial:
-                git("sparse-checkout", "disable", cwd=path)
+                download("sparse-checkout", "disable", cwd=path)
             elif sparse.returncode == 0 and directory not in sparse.stdout.splitlines():
-                git("sparse-checkout", "add", directory, cwd=path)
-        git("checkout-index", "--all", "--force", "--quiet", cwd=path)
+                download("sparse-checkout", "add", directory, cwd=path)
+        download("checkout-index", "--all", "--force", "--quiet", cwd=path)
 
 
 def _cloned(git, submodule):

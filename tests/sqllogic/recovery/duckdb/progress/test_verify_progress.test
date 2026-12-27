@@ -13,6 +13,10 @@ SET threads=1
 statement ok
 CREATE TABLE integers AS SELECT i FROM range(500000) t(i)
 
+# serened answers the first sum from the table's statistics
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
 statement ok
 SET sdb_faults = 'verify_progress'
 
@@ -25,6 +29,9 @@ db error: ERROR: Progress verification failed:
 - STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 245 chunks
 Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
+
+statement ok
+RESET disabled_optimizers
 
 # range and generate_series report progress
 query

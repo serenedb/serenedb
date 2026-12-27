@@ -117,13 +117,26 @@ void ArenaAllocator::Destroy() {
 }
 
 void ArenaAllocator::Move(ArenaAllocator& other) {
-  D_ASSERT(!other.head);
   D_ASSERT(allocator.Budget() == other.allocator.Budget());
-  other.position = std::exchange(position, EMPTY);
-  other.end = std::exchange(end, EMPTY);
-  other.head = std::exchange(head, nullptr);
-  other.initial_capacity = initial_capacity;
-  other.allocated_size = std::exchange(allocated_size, 0);
+  if (!head) {
+    return;
+  }
+  if (other.head) {
+    head->used = static_cast<idx_t>(position - head->Data());
+    auto* oldest = head;
+    while (oldest->next) {
+      oldest = oldest->next;
+    }
+    oldest->next = std::exchange(other.head->next, head);
+  } else {
+    other.position = position;
+    other.end = end;
+    other.head = head;
+  }
+  head = nullptr;
+  position = EMPTY;
+  end = EMPTY;
+  other.allocated_size += std::exchange(allocated_size, 0);
 }
 
 idx_t ArenaAllocator::SizeInBytes() const {

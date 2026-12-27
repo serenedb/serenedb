@@ -1,0 +1,51 @@
+statement ok
+CREATE TABLE cmr_t (id INT, m INT4MULTIRANGE, v INT2VECTOR, r INT4RANGE);
+
+
+statement ok
+INSERT INTO cmr_t VALUES (1, '{[1,3),[5,7)}', '1 2', '[1,3)'), (2, '{}', '', 'empty'), (3, NULL, NULL, NULL);
+
+
+query
+SELECT id, 'x' || m AS joined, m || '!' AS marked FROM cmr_t ORDER BY id;
+----
+id	joined	marked
+1	x{[1,3),[5,7)}	{[1,3),[5,7)}!
+2	x{}	{}!
+3	NULL	NULL
+
+
+query
+SELECT id, concat(m, '|', v, '|', r) AS joined FROM cmr_t ORDER BY id;
+----
+id	joined
+1	{[1,3),[5,7)}|1 2|[1,3)
+2	{}||empty
+3	||
+
+
+query
+SELECT id, concat_ws('|', m, 'b', v, r) AS joined FROM cmr_t ORDER BY id;
+----
+id	joined
+1	{[1,3),[5,7)}|b|1 2|[1,3)
+2	{}|b||empty
+3	b
+
+
+query
+SELECT array_agg(m ORDER BY id) || array_agg(m ORDER BY id DESC) AS joined FROM cmr_t WHERE id < 3;
+----
+joined
+{"{[1,3),[5,7)}","{}","{}","{[1,3),[5,7)}"}
+
+
+query
+SELECT cardinality('1 2'::int2vector || '3 4'::int2vector) AS elements;
+----
+elements
+4
+
+
+statement ok
+DROP TABLE cmr_t;

@@ -21,7 +21,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <functional>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
@@ -96,11 +95,11 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
 
 void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
-  _run_order.reserve(keys.size());
+  _sorted_runs.reserve(keys.size());
   for (uint32_t run = 0; run != keys.size(); ++run) {
-    _run_order.push_back({keys[run], run});
+    _sorted_runs.push_back({keys[run], run});
   }
-  absl::c_sort(_run_order);
+  absl::c_sort(_sorted_runs);
   _orders = std::make_unique<RunOrder[]>(keys.size());
 }
 
@@ -388,7 +387,7 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
 }
 
 bool EveryRowQualifies(const ScanGlobalState& g) {
-  if (!g.Bind().ReadsEveryRow()) {
+  if (!g.Bind().ReadsEveryRow() || g.sampling.do_system_sample) {
     return false;
   }
   if (!g.pushed_filters) {
@@ -448,93 +447,91 @@ uint64_t CountDifferentRows(const ScanGlobalState& g) {
 
 }  // namespace
 
-void ScanUnits::SortRun(const ScanGlobalState& g,
-                        const OrderEntry& entry) const {
-  const auto& run = _runs[entry.at];
+void ScanUnits::SortRun(const ScanGlobalState& g, const OrderEntry& entry) {
+  const auto& run = _runs[entry.index];
+  const auto& groups = *run.groups;
   const auto* column = run.whole ? nullptr : OrderColumn(g, run.seg);
   std::vector<OrderEntry> units;
   units.reserve(run.count);
   irs::BlockWindow window;
   for (uint32_t i = 0; i != run.count; ++i) {
-    const auto rg = Unit(run, i).rg_begin;
-    units.push_back({
-      .key = column ? RowGroupKey(g, *column, run.groups->Begin(rg),
-                                  run.groups->End(rg), window)
-                    : entry.key,
-      .at = run.first + i,
-    });
+    auto key = entry.key;
+    if (column) {
+      const auto rg = Unit(run, i).rg_begin;
+      key = RowGroupKey(g, *column, groups.Begin(rg), groups.End(rg), window);
+    }
+    units.push_back({key, run.first + i});
   }
   absl::c_sort(units);
-  _orders[entry.at].units = std::move(units);
+  _orders[entry.index].units = std::move(units);
+}
+
+bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
+                         Range& range) {
+  auto& order = _orders[expected.index];
+  const auto& units = order.units;
+  const auto seen = order.next.load(std::memory_order_relaxed);
+  if (seen >= units.size()) {
+    return false;
+  }
+  if (units[seen].key != expected.key) {
+    cursor.runs.push({units[seen].key, expected.index});
+    return false;
+  }
+  const auto taken = order.next.fetch_add(1, std::memory_order_relaxed);
+  if (taken + 1 < units.size()) {
+    cursor.runs.push({units[taken + 1].key, expected.index});
+  }
+  if (taken >= units.size()) {
+    return false;
+  }
+  range = {units[taken].index, units[taken].index + 1};
+  return true;
 }
 
 bool ScanUnits::ClaimOrdered(const ScanGlobalState& g,
                              const duckdb::RowGroupOrderKey* bound,
                              OrderCursor& cursor, Range& range, uint32_t& run) {
-  auto& [heap, next_run] = cursor;
-  const auto push = [&](const OrderEntry& entry) {
-    heap.push_back(entry);
-    absl::c_push_heap(heap, std::greater{});
-  };
-  const auto known = [&](const OrderEntry& entry) {
-    return !IsNullKey(g, entry.key);
-  };
+  auto& [runs, next_run] = cursor;
   std::vector<OrderEntry> busy;
-  for (;;) {
-    if (!heap.empty() && OrderPruned(g, bound, heap.front().key)) {
-      std::erase_if(heap, known);
-      absl::c_make_heap(heap, std::greater{});
+  const auto return_busy = [&] {
+    for (const auto& entry : busy) {
+      runs.push(entry);
     }
-    while (next_run != _run_order.size() &&
-           (heap.empty() || _run_order[next_run] < heap.front())) {
-      const auto& entry = _run_order[next_run];
-      if (OrderPruned(g, bound, entry.key)) {
-        next_run = std::partition_point(_run_order.begin() + next_run,
-                                        _run_order.end(), known) -
-                   _run_order.begin();
-        continue;
-      }
-      if (!_orders[entry.at].Done()) {
-        push(entry);
-      }
-      ++next_run;
+    busy.clear();
+  };
+  while (true) {
+    while (next_run != _sorted_runs.size() &&
+           (runs.empty() || _sorted_runs[next_run] < runs.top())) {
+      runs.push(_sorted_runs[next_run++]);
     }
-    if (heap.empty()) {
+    if (runs.empty()) {
       if (busy.empty()) {
         return false;
       }
-      const auto& best = busy.front();
-      _orders[best.at].sorted.Call([&] { SortRun(g, best); });
-      heap.swap(busy);
+      _orders[busy[0].index].sorted.Call([&] { SortRun(g, busy[0]); });
+      return_busy();
+    }
+    const auto best = runs.top();
+    runs.pop();
+    if (OrderPruned(g, bound, best.key)) {
       continue;
     }
-    absl::c_pop_heap(heap, std::greater{});
-    const auto entry = heap.back();
-    heap.pop_back();
-    auto& order = _orders[entry.at];
-    if (!order.sorted.TryCall([&] { SortRun(g, entry); })) {
-      busy.push_back(entry);
+    auto& order = _orders[best.index];
+    if (order.sorted.Done()) {
+      if (TakeUnit(best, cursor, range)) {
+        return_busy();
+        run = best.index;
+        return true;
+      }
       continue;
     }
-    const std::span<const OrderEntry> units{order.units};
-    auto next = order.next.load(std::memory_order_relaxed);
-    if (next >= units.size()) {
+    if (!order.sorted.TryCall([&] { SortRun(g, best); })) {
+      busy.push_back(best);
       continue;
     }
-    if (units[next].key != entry.key) {
-      push({units[next].key, entry.at});
-      continue;
-    }
-    next = order.next.fetch_add(1, std::memory_order_relaxed);
-    if (next + 1 < units.size()) {
-      push({units[next + 1].key, entry.at});
-    }
-    if (next < units.size() && !OrderPruned(g, bound, units[next].key)) {
-      absl::c_for_each(busy, push);
-      run = entry.at;
-      range = {units[next].at, units[next].at + 1};
-      return true;
-    }
+    runs.push({order.units.front().key, best.index});
+    return_busy();
   }
 }
 

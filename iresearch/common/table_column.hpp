@@ -12,7 +12,7 @@
 #pragma once
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -26,6 +26,6 @@ struct TableColumn {
 };
 
 using virtual_column_map_t =
-  irs::containers::NodeHashMap<column_t, TableColumn>;
+  irs::containers::FlatHashMap<column_t, TableColumn>;
 
 }  // namespace duckdb

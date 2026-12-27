@@ -12,22 +12,15 @@
 #include "iresearch/optimizer/rule/case_simplification.hpp"
 
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-CaseSimplificationRule::CaseSimplificationRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  // match on a CaseExpression that has a ConstantExpression as a check
-  auto op = std::make_unique<CaseExpressionMatcher>();
-  root = std::move(op);
-}
-
 std::unique_ptr<Expression> CaseSimplificationRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& root = downCast<BoundCaseExpression>(bindings[0].get());
   for (idx_t i = 0; i < root.CaseChecksMutable().size(); i++) {
     auto& case_check = root.CaseChecksMutable()[i];
@@ -36,7 +29,7 @@ std::unique_ptr<Expression> CaseSimplificationRule::Apply(
       // use an ExpressionExecutor to execute the expression
       Value constant_value;
       if (!ExpressionExecutor::TryEvaluateFoldable(
-            GetContext(), *case_check.when_expr, constant_value)) {
+            rewriter.context, *case_check.when_expr, constant_value)) {
         continue;
       }
 

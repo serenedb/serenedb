@@ -69,8 +69,6 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
 
   //! The active arena allocator used by the aggregates for their internal state
   std::unique_ptr<ArenaAllocator> aggregate_allocator;
-  //! Owning arena allocators that this HT has data from
-  std::vector<std::unique_ptr<ArenaAllocator>> stored_allocators;
 
   ClusteredAggrState clustered_state;
 

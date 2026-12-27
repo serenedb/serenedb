@@ -26,6 +26,7 @@
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
 namespace duckdb {
 namespace {
@@ -73,26 +74,27 @@ void AppendDigits(bool negative, const SignificantDigits& number,
                   std::string& key) {
   const auto digits = number.digits;
   const idx_t pairs = (digits.size() + 1) / 2;
-  key.push_back(static_cast<char>(DIGITS_FOLLOW));
   const auto start = key.size();
-  key.resize_and_overwrite(start + sizeof(int32_t) + pairs, [&](char* data,
-                                                                size_t size) {
-    auto* out = data + start;
-    Radix::EncodeData<int32_t>(data_ptr_cast(out),
-                               static_cast<int32_t>(number.exponent));
-    out += sizeof(int32_t);
-    for (idx_t i = 0; i < pairs; i++) {
-      const auto high = digits[2 * i] - '0';
-      const auto low = 2 * i + 1 < digits.size() ? digits[2 * i + 1] - '0' : 0;
-      out[i] = static_cast<char>((high * 10 + low) * 2 + (i + 1 < pairs));
-    }
-    if (negative) {
-      for (auto i = start; i < size; i++) {
-        data[i] = static_cast<char>(~data[i]);
+  key.resize_and_overwrite(
+    start + sizeof(DIGITS_FOLLOW) + sizeof(int32_t) + pairs,
+    [&](char* data, size_t size) {
+      auto* out = data_ptr_cast(data + start);
+      *out++ = DIGITS_FOLLOW;
+      Radix::EncodeData<int32_t>(out, static_cast<int32_t>(number.exponent));
+      auto* pair = out + sizeof(int32_t);
+      for (idx_t i = 0; i < pairs; i++) {
+        const auto high = digits[2 * i] - '0';
+        const auto low =
+          2 * i + 1 < digits.size() ? digits[2 * i + 1] - '0' : 0;
+        pair[i] = static_cast<data_t>((high * 10 + low) * 2 + (i + 1 < pairs));
       }
-    }
-    return size;
-  });
+      if (negative) {
+        for (const auto* end = data_ptr_cast(data + size); out != end; out++) {
+          *out = static_cast<data_t>(~*out);
+        }
+      }
+      return size;
+    });
 }
 
 IRS_NO_INLINE void AppendLongNumber(double nearest,
@@ -246,8 +248,7 @@ void VisitNumber(VariantLogicalType type_id, const VariantNode& node,
     case VariantLogicalType::DOUBLE:
       return visit(Load<double>(node.GetDataPointer()), SignificantDigits());
     default:
-      throw InternalException("%s is not a number type of VARIANT",
-                              magic_enum::enum_name(type_id));
+      SDB_UNREACHABLE();
   }
 }
 

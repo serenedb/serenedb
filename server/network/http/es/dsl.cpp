@@ -887,6 +887,23 @@ std::vector<std::string> Analyze(const Scope& scope,
          std::ranges::to<std::vector>();
 }
 
+// Whether nothing follows the last word of the text, not even one that the
+// dictionary drops.
+bool EndsInWord(const Scope& scope, std::string_view dictionary,
+                std::string_view text) {
+  if (dictionary == connector::kEsStandardDictionary &&
+      absl::ascii_isalpha(static_cast<unsigned char>(text.back()))) {
+    return true;
+  }
+  const auto* const rows = Lookup(
+    scope, absl::StrCat(
+             "SELECT list_max(ts_offsets(",
+             SqlLiteral(absl::StrCat(connector::kEsSchema, ".", dictionary)),
+             ", ", SqlLiteral(text), ", ts_regexp('(?s).*'), 0))"));
+  return rows == nullptr ||
+         (!rows->empty() && rows->front()[0] == absl::StrCat(text.size()));
+}
+
 // Matches a term of the index as it is.
 std::string TermQuery(std::string_view literal) {
   return absl::StrCat("ts_tokenize(", literal, ", 'keyword')");
@@ -1501,23 +1518,25 @@ Clause PhrasePrefixClause(const Scope& scope, const Field& field,
   return TermsClause(scope, field, std::move(condition), IndexScore::Varying);
 }
 
-// The words of a text field, the last one as the beginning of a word.
+// The words of a text field, the last one as the beginning of a word unless it
+// is `complete`.
 std::vector<Clause> PrefixClauses(const Scope& scope, const Field& field,
-                                  std::string_view text,
+                                  std::string_view text, bool complete,
                                   const FuzzyOptions* fuzzy) {
   auto words = Analyze(scope, field.search_dictionary, text);
   std::vector<Clause> out;
   if (words.empty()) {
     return out;
   }
-  const auto prefix = std::move(words.back());
-  words.pop_back();
   for (const auto& word : words) {
-    out.push_back(fuzzy
-                    ? FuzzyClause(scope, field, word, *fuzzy)
-                    : TermClause(scope, field, TermQuery(SqlLiteral(word))));
+    if (!complete && &word == &words.back()) {
+      out.push_back(LikeClause(scope, field, word, /*wildcard=*/false));
+    } else {
+      out.push_back(fuzzy
+                      ? FuzzyClause(scope, field, word, *fuzzy)
+                      : TermClause(scope, field, TermQuery(SqlLiteral(word))));
+    }
   }
-  out.push_back(LikeClause(scope, field, prefix, /*wildcard=*/false));
   return out;
 }
 
@@ -1532,8 +1551,10 @@ Clause BoolPrefixClause(const Scope& scope, const Field& field,
   }
   auto fuzzy = options.fuzzy;
   fuzzy.fuzziness = options.fuzziness.value_or(Fuzziness{});
-  auto clauses =
-    PrefixClauses(scope, field, text, options.fuzziness ? &fuzzy : nullptr);
+  const bool complete =
+    !text.empty() && !EndsInWord(scope, field.search_dictionary, text);
+  auto clauses = PrefixClauses(scope, field, text, complete,
+                               options.fuzziness ? &fuzzy : nullptr);
   if (options.conjunction && !clauses.empty()) {
     return AllOf(scope, std::move(clauses));
   }
@@ -3530,7 +3551,8 @@ class QueryStringClause {
       return LikeClause(scope, field, NormalizedTerm(field, text),
                         /*wildcard=*/false);
     }
-    auto clauses = PrefixClauses(scope, field, text, /*fuzzy=*/nullptr);
+    auto clauses = PrefixClauses(scope, field, text, /*complete=*/false,
+                                 /*fuzzy=*/nullptr);
     return _conjunction ? AllOf(scope, std::move(clauses))
                         : AnyOf(scope, std::move(clauses), 1, /*best=*/false);
   }

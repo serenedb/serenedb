@@ -11782,3 +11782,32 @@ def test_function_score_in_a_search(conn, client, rescored, fresh_indices):
     assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["3"] and answer["aggregations"]["a"]["value"] == 35
     _refused(_search(conn, rescored, {"query": ADDED, "explain": True}), "[explain]")
     _refused(_request(conn, "POST", f"/{rescored}/_explain/1", {"query": ADDED}), "[explain]")
+
+
+@pytest.fixture()
+def letters(client, fresh_indices):
+    """The field `l` has no terms for numbers."""
+    name = fresh_indices("letters")
+    client.indices.create(index=name, settings={"analysis": {"analyzer": {
+        "letters": {"tokenizer": "letter", "filter": ["lowercase"]}}}}, mappings={"properties": {
+            "s": {"type": "text"}, "l": {"type": "text", "analyzer": "letters"}}})
+    for i, text in enumerate(["quick fox jumps", "quick brown", "jump 42", "jumping 42 fox",
+                              "route 42", "fox"]):
+        client.index(index=name, id=str(i), document={"s": text, "l": text})
+    client.indices.refresh(index=name)
+    return name
+
+
+def _ids(client, index, query):
+    hits = client.search(index=index, query=query)["hits"]["hits"]
+    return "".join(sorted(hit["_id"] for hit in hits))
+
+
+@pytest.mark.parametrize("field, text, ids", [
+    ("s", "quick jump", "0123"), ("s", "quick jump ", "012"), ("s", "jump!", "2"), ("s", "jum. ", ""),
+    ("s", "route 4", "234"), ("l", "jum 4", ""), ("l", "jum", "023"),
+])
+def test_bool_prefix_takes_a_completed_word_whole(client, letters, field, text, ids):
+    assert _ids(client, letters, {"match_bool_prefix": {field: text}}) == ids
+    assert _ids(client, letters, {"multi_match": {
+        "query": text, "fields": [field], "type": "bool_prefix"}}) == ids

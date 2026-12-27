@@ -19,14 +19,15 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/internal/endian.h>
-#include <absl/numeric/int128.h>
 #include <absl/strings/escaping.h>
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/limits.hpp>
 #include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/number_text.hpp>
 #include <iresearch/common/operator/date_trunc_operators.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/time.hpp>
@@ -129,9 +130,11 @@ struct XmlBinCore {
 
 struct CharBinCore {
   using Value = duckdb::string_t;
-  IRS_FORCE_INLINE static void Render(SerializationContext& ctx, Value raw) {
-    const auto value = static_cast<char>(CharIn(raw.AsView()));
-    ctx.writer->Write(std::string_view{&value, 1});
+  static constexpr uint32_t kMaxBytes = 1;
+  static constexpr bool kFixed = true;
+  IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value raw) {
+    *dst = CharIn(raw.AsView());
+    return 1;
   }
 };
 
@@ -164,128 +167,92 @@ auto VisitEnumIndex(const duckdb::LogicalType& type, Visit&& visit) {
   }
 }
 
-// The unsigned counterpart of a numeric backing type (absl::int128 is not a
-// standard integral, so std::make_unsigned does not cover it).
-template<typename T>
-struct NumericUnsigned {
-  using Type = std::make_unsigned_t<T>;
-};
-template<>
-struct NumericUnsigned<absl::int128> {
-  using Type = absl::uint128;
-};
-template<>
-struct NumericUnsigned<absl::uint128> {
-  using Type = absl::uint128;
-};
+using duckdb::NumberText;
+
+constexpr uint32_t kNumericHeader = 8;
+constexpr uint64_t kNumericBase = 10'000;
+constexpr uint64_t kFourNumericDigits = NumberText::POW10[16];
 
 template<typename T>
 inline constexpr uint32_t kNumericBinaryMaxBytes =
-  8 +
-  2 * ((std::numeric_limits<typename NumericUnsigned<T>::Type>::digits10 + 4) /
-         4 +
-       1);
+  kNumericHeader + 2 * ((duckdb::NumericLimits<T>::Digits() + 6) / 4);
 
-// Encode the unscaled integer `value` (e.g. 12345 for 123.45 with scale=2) in
-// PG numeric binary format.
-template<typename T>
-size_t RenderNumericBinary(uint8_t* data, T value, int32_t scale) {
-  static constexpr int32_t kBase = 10'000;
-  static constexpr int16_t kPositive = 0x0000;
-  static constexpr int16_t kNegative = 0x4000;
-  static constexpr int16_t kPowersOfTen[] = {1, 10, 100, 1000};
+IRS_FORCE_INLINE uint8_t* PutNumericHeader(uint8_t* data,
+                                           uint32_t decimal_digits,
+                                           bool negative, int32_t scale) {
+  static constexpr uint16_t kNegative = 0x4000;
+  const auto ndigits = static_cast<int32_t>((decimal_digits + 3) / 4);
+  const auto weight = ndigits - (scale + 3) / 4 - 1;
+  absl::big_endian::Store16(data, static_cast<uint16_t>(ndigits));
+  absl::big_endian::Store16(data + 2, static_cast<uint16_t>(weight));
+  absl::big_endian::Store16(data + 4, negative ? kNegative : 0);
+  absl::big_endian::Store16(data + 6, static_cast<uint16_t>(scale));
+  return data + kNumericHeader + 2 * ndigits;
+}
 
-  int16_t extra_digits = static_cast<int16_t>((4 - (scale % 4)) % 4);
-  auto extra_base = kPowersOfTen[extra_digits];
-
-  // The magnitude lives in the unsigned counterpart of T: negating a signed T
-  // overflows at its minimum (e.g. INT128_MIN, a valid HUGEINT).
-  using U = typename NumericUnsigned<T>::Type;
-  int16_t sign = kPositive;
-  U mag;
-  if constexpr (std::numeric_limits<T>::is_signed) {
-    if (value < T{0}) {
-      sign = kNegative;
-      mag = static_cast<U>(-static_cast<U>(value));
-    } else {
-      mag = static_cast<U>(value);
-    }
-  } else {
-    mag = static_cast<U>(value);
-  }
-
-  int16_t ndigits = [extra_base](U v) -> int16_t {
-    if (v == U{0}) {
-      return 0;
-    }
-    int16_t n = 0;
-    if (extra_base != 1) {
-      ++n;
-      v /= static_cast<U>(kBase / extra_base);
-    }
-    for (; v != U{0}; v /= static_cast<U>(kBase)) {
-      ++n;
-    }
-    return n;
-  }(mag);
-
-  auto weight = static_cast<int16_t>(ndigits - ((scale + 3) / 4) - 1);
-  const auto size = static_cast<size_t>(8 + ndigits * 2);
-  absl::big_endian::Store16(data, ndigits);
-  absl::big_endian::Store16(data + 2, weight);
-  absl::big_endian::Store16(data + 4, sign);
-  absl::big_endian::Store16(data + 6, static_cast<int16_t>(scale));
-  data += 8 + ndigits * 2;
-
-  if (extra_base != 1 && mag != U{0}) {
-    data -= 2;
-    ndigits--;
-    auto digit =
-      (mag % static_cast<U>(kBase / extra_base)) * static_cast<U>(extra_base);
-    absl::big_endian::Store16(data, static_cast<int16_t>(digit));
-    mag /= static_cast<U>(kBase / extra_base);
-  }
-  while (mag != U{0}) {
-    data -= 2;
-    ndigits--;
+IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data, uint64_t magnitude,
+                                            bool negative, int32_t scale) {
+  const auto extra_digits = static_cast<uint32_t>((4 - scale % 4) % 4);
+  const auto decimal_digits =
+    magnitude == 0 ? 0 : NumberText::Digits(magnitude) + extra_digits;
+  auto* out = PutNumericHeader(data, decimal_digits, negative, scale);
+  const auto size = static_cast<size_t>(out - data);
+  if (extra_digits != 0 && magnitude != 0) {
+    const auto base = NumberText::POW10[4 - extra_digits];
+    out -= 2;
     absl::big_endian::Store16(
-      data, static_cast<int16_t>(mag % static_cast<U>(kBase)));
-    mag /= static_cast<U>(kBase);
+      out, static_cast<uint16_t>(magnitude % base *
+                                 NumberText::POW10[extra_digits]));
+    magnitude /= base;
   }
-  SDB_ASSERT(ndigits == 0);
+  for (; magnitude != 0; magnitude /= kNumericBase) {
+    out -= 2;
+    absl::big_endian::Store16(out,
+                              static_cast<uint16_t>(magnitude % kNumericBase));
+  }
+  SDB_ASSERT(out == data + kNumericHeader);
+  return size;
+}
+
+IRS_FORCE_INLINE size_t RenderNumericBinary(uint8_t* data,
+                                            NumberText::Wide magnitude,
+                                            bool negative, int32_t scale) {
+  if (magnitude.upper == 0) {
+    return RenderNumericBinary(data, magnitude.lower, negative, scale);
+  }
+  const auto extra_digits = static_cast<uint32_t>((4 - scale % 4) % 4);
+  auto* out = PutNumericHeader(
+    data, NumberText::Digits(magnitude) + extra_digits, negative, scale);
+  const auto size = static_cast<size_t>(out - data);
+  const auto pieces = NumberText::SplitDecimal(magnitude);
+  uint64_t carry = 0;
+  for (auto piece : {pieces.low, pieces.middle, pieces.top}) {
+    piece = piece * NumberText::POW10[extra_digits] + carry;
+    carry = piece / kFourNumericDigits;
+    piece %= kFourNumericDigits;
+    for (int i = 0; i < 4 && out != data + kNumericHeader; ++i) {
+      out -= 2;
+      absl::big_endian::Store16(out,
+                                static_cast<uint16_t>(piece % kNumericBase));
+      piece /= kNumericBase;
+    }
+  }
+  SDB_ASSERT(out == data + kNumericHeader);
   return size;
 }
 
 template<typename PhysicalType>
-using NumericOf =
-  std::conditional_t<std::is_same_v<PhysicalType, duckdb::hugeint_t>,
-                     absl::int128, PhysicalType>;
-
-template<typename Numeric>
-IRS_FORCE_INLINE Numeric ToNumeric(const duckdb::hugeint_t& value) {
-  if constexpr (std::is_same_v<Numeric, absl::uint128>) {
-    return absl::MakeUint128(value.upper, value.lower);
-  } else {
-    return absl::MakeInt128(value.upper, value.lower);
-  }
-}
-
-template<typename PhysicalType>
 struct DecimalBinCore {
-  static constexpr uint32_t kMaxBytes =
-    kNumericBinaryMaxBytes<NumericOf<PhysicalType>>;
+  static constexpr uint32_t kMaxBytes = kNumericBinaryMaxBytes<PhysicalType>;
 
   struct Bound {
     const PhysicalType* values;
     int32_t scale;
 
     IRS_FORCE_INLINE size_t Render(uint8_t* dst, duckdb::idx_t idx) const {
-      if constexpr (std::is_same_v<PhysicalType, duckdb::hugeint_t>) {
-        return RenderNumericBinary(dst, ToNumeric<absl::int128>(values[idx]),
-                                   scale);
-      } else {
-        return RenderNumericBinary(dst, values[idx], scale);
-      }
+      const auto value = values[idx];
+      return RenderNumericBinary(dst, NumberText::Magnitude(value), value < 0,
+                                 scale);
     }
   };
 
@@ -298,22 +265,23 @@ struct DecimalBinCore {
   }
 };
 
-template<typename Read, typename Numeric>
+template<typename T>
 struct IntegerNumericBinCore {
-  using Value = Read;
-  static constexpr uint32_t kMaxBytes = kNumericBinaryMaxBytes<Numeric>;
+  using Value = T;
+  static constexpr uint32_t kMaxBytes = kNumericBinaryMaxBytes<T>;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value v) {
-    if constexpr (std::is_same_v<Read, duckdb::hugeint_t>) {
-      return RenderNumericBinary(dst, ToNumeric<Numeric>(v), 0);
+    if constexpr (std::is_same_v<T, duckdb::uhugeint_t>) {
+      return RenderNumericBinary(dst, NumberText::Wide{v.upper, v.lower}, false,
+                                 0);
     } else {
-      return RenderNumericBinary(dst, v, 0);
+      return RenderNumericBinary(dst, NumberText::Magnitude(v), v < 0, 0);
     }
   }
 };
 
-using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
-using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
-using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
+using UbigintBinCore = IntegerNumericBinCore<uint64_t>;
+using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t>;
+using UhugeintBinCore = IntegerNumericBinCore<duckdb::uhugeint_t>;
 
 duckdb::ByteSet ByteaSpecials(char last_control, char first_high) {
   duckdb::ByteSet set;
@@ -354,6 +322,7 @@ struct IntBinCore {
 struct TidBinCore {
   using Value = int64_t;
   static constexpr uint32_t kMaxBytes = kTidBytes;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value tid) {
     TidSend(tid, dst);
     return kTidBytes;
@@ -364,6 +333,7 @@ template<bool kMac8>
 struct MacBinCore {
   using Value = uint64_t;
   static constexpr uint32_t kMaxBytes = kMac8 ? kMacaddr8Bytes : kMacaddrBytes;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value mac) {
     MacSend(mac, kMaxBytes, dst);
     return kMaxBytes;
@@ -373,6 +343,7 @@ struct MacBinCore {
 struct OidBinCore {
   using Value = int64_t;
   static constexpr uint32_t kMaxBytes = 4;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value value) {
     const auto oid = static_cast<uint64_t>(value);
     if (oid != WireOid(oid)) {
@@ -398,6 +369,8 @@ struct FloatBinCore {
 struct MoneyBinCore {
   using Value = duckdb::hugeint_t;
   static constexpr uint32_t kMaxBytes = sizeof(int64_t);
+  static constexpr bool kFixed = true;
+  IRS_FORCE_INLINE static void Check(Value money) { MoneyCents(money); }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value money) {
     absl::big_endian::Store(dst, MoneyCents(money));
     return sizeof(int64_t);
@@ -463,6 +436,8 @@ template<typename T, int64_t (*kToWire)(int64_t)>
 struct Int64WireCore {
   using Value = T;
   static constexpr uint32_t kMaxBytes = 8;
+  static constexpr bool kFixed = true;
+  IRS_FORCE_INLINE static void Check(Value value) { kToWire(value.value); }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value value) {
     absl::big_endian::Store64(dst, kToWire(value.value));
     return 8;
@@ -485,6 +460,7 @@ using TimestampTzNsBinCore =
 struct TimeBinCore {
   using Value = duckdb::dtime_t;
   static constexpr uint32_t kMaxBytes = 8;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
     absl::big_endian::Store64(dst, time.value);
     return 8;
@@ -494,6 +470,7 @@ struct TimeBinCore {
 struct TimeNsBinCore {
   using Value = duckdb::dtime_ns_t;
   static constexpr uint32_t kMaxBytes = 8;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value time) {
     absl::big_endian::Store64(dst, time.value / (duckdb::dtime_ns_t::PRECISION /
                                                  duckdb::dtime_t::PRECISION));
@@ -504,6 +481,7 @@ struct TimeNsBinCore {
 struct TimeTzBinCore {
   using Value = duckdb::dtime_tz_t;
   static constexpr uint32_t kMaxBytes = 12;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value tz) {
     // PG binary: int64 time_micros + int32 zone (seconds WEST of UTC).
     // DuckDB offset() is seconds EAST, so negate.
@@ -536,6 +514,8 @@ struct BitBinCore {
 struct DateBinCore {
   using Value = duckdb::date_t;
   static constexpr uint32_t kMaxBytes = 4;
+  static constexpr bool kFixed = true;
+  IRS_FORCE_INLINE static void Check(Value date) { DateDaysToWire(date.days); }
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value date) {
     absl::big_endian::Store32(dst, DateDaysToWire(date.days));
     return 4;
@@ -545,6 +525,7 @@ struct DateBinCore {
 struct IntervalBinCore {
   using Value = duckdb::interval_t;
   static constexpr uint32_t kMaxBytes = 16;
+  static constexpr bool kFixed = true;
   IRS_FORCE_INLINE static size_t Render(uint8_t* dst, Value interval) {
     // PG binary: microseconds(8) + days(4) + months(4)
     absl::big_endian::Store64(dst, interval.micros);
@@ -1031,9 +1012,14 @@ void ExactSizedColumn(const SerializationContext&, const RUVF& v,
                       duckdb::idx_t begin, duckdb::idx_t end, uint32_t* sizes) {
   const auto& unified = v.unified;
   for (auto row = begin; row < end; ++row, ++sizes) {
-    *sizes = unified.validity.RowIsValid(unified.sel->get_index(row))
-               ? Core::kMaxBytes
-               : 0;
+    const auto idx = unified.sel->get_index(row);
+    const bool valid = unified.validity.RowIsValid(idx);
+    if constexpr (requires { &Core::Check; }) {
+      if (valid) {
+        Core::Check(ReadValue<typename Core::Value>(v, idx));
+      }
+    }
+    *sizes = valid ? Core::kMaxBytes : 0;
   }
 }
 
@@ -1303,10 +1289,9 @@ SerializationFunction GetArraySerialization(const duckdb::LogicalType& type,
 }
 
 bool IsBinaryString(const duckdb::LogicalType& type) {
-  return type.IsJSONType() ||
-         (!type.IsNamed() && (type.id() == duckdb::LogicalTypeId::VARCHAR ||
-                              type.id() == duckdb::LogicalTypeId::CHAR ||
-                              type.id() == duckdb::LogicalTypeId::BLOB));
+  return VisitBinCore(type, []<typename Core, uint64_t>() {
+    return std::is_same_v<Core, VarcharBinCore>;
+  });
 }
 
 ColumnSerializer GetColumnSerialization(const duckdb::LogicalType& type,
@@ -2371,7 +2356,9 @@ ChunkSerializer::ChunkSerializer(std::span<const duckdb::LogicalType> types,
   TextBuilder builder{context};
   for (size_t column = 0; column < types.size(); ++column) {
     const auto type = types[column].Base();
-    const auto format = formats[column];
+    const bool sends_label = type.id() == duckdb::LogicalTypeId::ENUM &&
+                             formats[column] == VarFormat::Binary;
+    const auto format = sends_label ? VarFormat::Text : formats[column];
     if (format != VarFormat::Binary) {
       _columns.emplace_back();
       _nodes.emplace_back(builder.Top(type, format));

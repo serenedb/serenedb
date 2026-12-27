@@ -97,15 +97,16 @@ void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
 }
 
 template<typename T>
-void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
+bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count, idx_t most,
                    validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto data = UnifiedVectorFormat::GetData<T>(format);
   if (!format.sel->IsSet() &&
       (std::is_integral_v<T> || format.validity.CannotHaveNull())) {
     MarkRunStarts(data, format.validity, count, starts);
-    return;
+    return true;
   }
+  idx_t runs = 0;
   auto previous = format.sel->get_index(0);
   auto previous_valid = format.validity.RowIsValid(previous);
   for (idx_t begin = 0; begin < count; begin += BITS) {
@@ -122,7 +123,12 @@ void MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
       previous_valid = current_valid;
     }
     starts[begin / BITS] |= bits;
+    runs += UnsafeNumericCast<idx_t>(std::popcount(bits));
+    if (runs * count > most * end) {
+      return false;
+    }
   }
+  return true;
 }
 
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
@@ -139,20 +145,23 @@ bool CanMarkRunStarts(const Vector& vector) {
   }
 }
 
-void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
+bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
+                   validity_t starts[]) {
   if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-    return;
+    return true;
   }
+  const auto type = vector.GetType().InternalType();
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
-  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+  if (vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      (DictionaryVector::DictionarySize(vector).IsValid() ||
+       !RunKeyAxis::Contains(type))) {
     MarkRunStarts(format.sel->data(), {}, count, starts);
-    return;
+    return true;
   }
-  irs::Resolve<RunKeyAxis>(vector.GetType().InternalType(),
-                           [&]<typename T> IRS_FORCE_INLINE {
-                             MarkRunStarts<T>(format, count, starts);
-                           });
+  return irs::Resolve<RunKeyAxis>(type, [&]<typename T> IRS_FORCE_INLINE {
+    return MarkRunStarts<T>(format, count, most, starts);
+  });
 }
 
 }  // namespace
@@ -183,7 +192,9 @@ std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
   _bits[0] = 1;
   idx_t runs = 0;
   for (auto& column : groups.data) {
-    MarkRunStarts(column, count, _bits);
+    if (!MarkRunStarts(column, count, most, _bits)) {
+      return std::nullopt;
+    }
     runs = 0;
     for (idx_t word = 0; word < words; word++) {
       runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));

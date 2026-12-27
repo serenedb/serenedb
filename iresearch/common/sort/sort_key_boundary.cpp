@@ -98,7 +98,7 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(
 }
 
 void SortKeyBoundaryFilter::Refresh(const SortKeyBoundary& boundary) {
-  if (!key.Refresh(boundary.Key())) {
+  if (!key.TryRefresh(boundary.Key())) {
     return;
   }
   dictionary_id.clear();

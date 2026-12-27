@@ -154,12 +154,12 @@ void TopNRows::Append(const duckdb::DataChunk& source,
 void TopNRows::Share() {
   constexpr size_t kSteps = 16;
   const auto sorted = _batch_keys.SortFirst(_rows, _shared);
-  const auto bound = _known.Boundary().Key().Newest();
+  _bound.TryRefresh(_known.Boundary().Key());
   const auto beyond =
-    bound
+    _bound
       ? absl::c_partition_point(
           sorted,
-          [&](auto row) { return _columns.SortKeyOf(_rows, row) <= *bound; })
+          [&](auto row) { return _columns.SortKeyOf(_rows, row) <= *_bound; })
       : sorted.end();
   const auto count = static_cast<size_t>(beyond - sorted.begin());
   const size_t step = std::max<size_t>(math::DivCeil64(count, kSteps), 1);
@@ -185,7 +185,10 @@ void TopNRows::Cut() {
   _uncut = 0;
   _requests = 0;
   const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
-  _known.Boundary().Update(duckdb::string_t{last});
+  _bound.TryRefresh(_known.Boundary().Key());
+  if (!_bound || last < *_bound) {
+    _known.Boundary().Update(duckdb::string_t{last});
+  }
   if (_rows.size() >=
       std::max<size_t>(2 * _limit + STANDARD_VECTOR_SIZE, kLeastRowsToDrop)) {
     DropCutRows();

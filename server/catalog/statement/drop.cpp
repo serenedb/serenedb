@@ -21,7 +21,6 @@
 #include "catalog/statement/drop.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/container/btree_set.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -43,22 +42,7 @@
 namespace sdb::catalog {
 namespace {
 
-struct Dependent {
-  Dropped what;
-  bool goes_along = false;
-};
-
-struct DroppedKey {
-  Oid object = 0;
-  Oid part = 0;
-  bool default_only = false;
-
-  auto operator<=>(const DroppedKey&) const = default;
-};
-
-DroppedKey KeyOf(const Dropped& what) {
-  return {what.object->header.oid, what.part, what.default_only};
-}
+constexpr size_t kMaxReported = 100;
 
 struct Order {
   Oid object = 0;
@@ -67,6 +51,29 @@ struct Order {
 
   auto operator<=>(const Order&) const = default;
 };
+
+struct Dependent {
+  Dropped what;
+  bool goes_along = false;
+  Order order;
+};
+
+struct DroppedKey {
+  bool operator==(const DroppedKey&) const = default;
+
+  template<typename H>
+  friend H AbslHashValue(H state, const DroppedKey& key) {
+    return H::combine(std::move(state), key.object, key.part, key.default_only);
+  }
+
+  Oid object = 0;
+  Oid part = 0;
+  bool default_only = false;
+};
+
+DroppedKey KeyOf(const Dropped& what) {
+  return {what.object->header.oid, what.part, what.default_only};
+}
 
 Order OrderOf(const Dropped& what) {
   const auto oid = what.object->header.oid;
@@ -79,8 +86,8 @@ Order OrderOf(const Dropped& what) {
              parts, [&](const auto& part) { return part.oid == what.part; }) -
            parts.begin();
   };
-  if (ColumnOf(*table, what.part)) {
-    const auto column = position(table->columns);
+  const auto column = position(table->columns);
+  if (static_cast<size_t>(column) != table->columns.size()) {
     return what.default_only ? Order{oid, 2, column} : Order{oid, 1, -column};
   }
   return {oid, 3, position(table->constraints)};
@@ -193,8 +200,11 @@ class Closure {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
+    for (auto& dependent : dependents) {
+      dependent.order = OrderOf(dependent.what);
+    }
     absl::c_stable_sort(dependents, [](const Dependent& a, const Dependent& b) {
-      return OrderOf(a.what) < OrderOf(b.what);
+      return a.order < b.order;
     });
     return dependents;
   }
@@ -262,8 +272,8 @@ class Closure {
   const Change& _change;
   Oid _replaced;
   irs::containers::FlatHashSet<Oid> _places;
-  absl::btree_set<DroppedKey> _taken;
-  absl::btree_set<DroppedKey> _along;
+  irs::containers::FlatHashSet<DroppedKey> _taken;
+  irs::containers::FlatHashSet<DroppedKey> _along;
 };
 
 std::string DescribeDropped(const Lookup& names, const Dropped& what) {
@@ -289,48 +299,56 @@ std::string DescribeNeeded(const Lookup& names, const Dropped& on) {
   return DescribeDropped(names, on);
 }
 
+struct Report {
+  std::vector<std::string> lines;
+  size_t objects = 0;
+};
+
 template<typename OfEdge, typename OfHidden>
-std::vector<std::string> LinesOf(const Change& change, const Closure& closure,
-                                 const OfEdge& of_edge,
-                                 const OfHidden& of_hidden) {
+Report ReportOf(const Change& change, const Closure& closure,
+                const OfEdge& of_edge, const OfHidden& of_hidden) {
   Observer observer{change.View(), change.Role()};
   irs::containers::FlatHashSet<Oid> hidden;
-  std::vector<std::string> lines;
-  lines.reserve(closure.cascades.size() + 1);
+  Report report;
+  report.lines.reserve(std::min(closure.cascades.size(), kMaxReported) + 2);
   for (const auto& edge : closure.cascades) {
-    if (observer.Sees(*edge.what.object)) {
-      lines.push_back(of_edge(edge));
-    } else {
+    if (!observer.Sees(*edge.what.object)) {
       hidden.insert(edge.what.object->header.oid);
+    } else if (++report.objects <= kMaxReported) {
+      report.lines.push_back(of_edge(edge));
     }
   }
   if (!hidden.empty()) {
-    lines.push_back(of_hidden(hidden.size()));
+    report.lines.push_back(of_hidden(hidden.size()));
   }
-  return lines;
+  if (report.objects > kMaxReported) {
+    report.lines.push_back(
+      absl::StrCat("and ", OtherObjects(report.objects - kMaxReported)));
+  }
+  report.objects += hidden.size();
+  return report;
 }
 
 std::string DescribeObstacles(const Change& change, const Closure& closure,
                               std::string_view subject) {
   const auto& names = change.Names();
-  return absl::StrJoin(
-    LinesOf(
-      change, closure,
-      [&](const Closure::Edge& edge) {
-        return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
-                            DescribeNeeded(names, edge.on));
-      },
-      [&](size_t hidden) {
-        return absl::StrCat(OtherObjects(hidden),
-                            hidden == 1 ? " depends on " : " depend on ",
-                            subject);
-      }),
-    "\n");
+  const auto report = ReportOf(
+    change, closure,
+    [&](const Closure::Edge& edge) {
+      return absl::StrCat(DescribeDropped(names, edge.what), " depends on ",
+                          DescribeNeeded(names, edge.on));
+    },
+    [&](size_t hidden) {
+      return absl::StrCat(OtherObjects(hidden),
+                          hidden == 1 ? " depends on " : " depend on ",
+                          subject);
+    });
+  return absl::StrJoin(report.lines, "\n");
 }
 
 void NoticeCascade(Change& change, const Closure& closure) {
   constexpr std::string_view kCascades = "drop cascades to ";
-  const auto lines = LinesOf(
+  const auto [lines, objects] = ReportOf(
     change, closure,
     [&](const Closure::Edge& edge) {
       return absl::StrCat(kCascades,
@@ -342,7 +360,7 @@ void NoticeCascade(Change& change, const Closure& closure) {
   if (lines.size() == 1) {
     change.Notice(lines.front());
   } else if (!lines.empty()) {
-    change.Notice(absl::StrCat(kCascades, OtherObjects(lines.size())),
+    change.Notice(absl::StrCat(kCascades, OtherObjects(objects)),
                   absl::StrJoin(lines, "\n"));
   }
 }
@@ -414,10 +432,6 @@ void Remove(Change& change, const Closure& closure) {
 }
 
 }  // namespace
-
-bool Reads(const duckdb::ParsedExpression& expression, Oid column) {
-  return absl::c_binary_search(UsesOf(expression), column);
-}
 
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
           Oid object) {

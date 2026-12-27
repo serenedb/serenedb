@@ -71,6 +71,7 @@ jobs:
     name: prepare
     runs-on: ubuntu-latest
     outputs:
+      size: ${{ steps.size.outputs.size }}
       test_args: ${{ steps.select.outputs.test_args }}
       perf_test_args: ${{ steps.select.outputs.perf_test_args }}
       sanitizer_test_args: ${{ steps.select.outputs.sanitizer_test_args }}
@@ -84,6 +85,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/ci.py wait-check --repo "${{ github.repository }}" --sha "${{ inputs.PR_SHA }}" --name pre-commit
+      - id: size
+        run: python3 scripts/ci/change_size.py origin/main >> "$GITHUB_OUTPUT"
       - id: classify
         run: ./scripts/ci/classify-changes.sh origin/main
       - id: select

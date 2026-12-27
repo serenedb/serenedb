@@ -20,6 +20,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace duckdb {
@@ -401,7 +402,7 @@ bool TryGetConstantInt64(const Expression& expression, int64_t& result) {
   if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return false;
   }
-  auto& value = expression.Cast<BoundConstantExpression>().GetValue();
+  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
   if (value.IsNull()) {
     return false;
   }

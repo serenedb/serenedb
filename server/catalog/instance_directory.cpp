@@ -24,7 +24,6 @@
 #include <absl/status/status.h>
 
 #include <cerrno>
-#include <cstdlib>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -48,15 +47,13 @@ namespace sdb::catalog {
 namespace {
 
 ServerDirectory LayoutOf(const std::string& path) {
-  const std::unique_ptr<char, decltype(&std::free)> resolved{
-    ::realpath(path.c_str(), nullptr), &std::free};
-  if (!resolved) {
+  auto root = ResolvedPath(path);
+  if (root.empty()) {
     const std::error_code error{errno, std::generic_category()};
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
                     ERR_MSG("could not open server directory \"", path,
                             "\": ", error.message()));
   }
-  std::string root{resolved.get()};
   auto wal = ServerDirectory::DefaultWal(root);
   return {.directory = std::move(root), .wal = std::move(wal)};
 }

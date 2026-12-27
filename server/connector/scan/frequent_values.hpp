@@ -1,0 +1,156 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/base/optimization.h>
+
+#include <atomic>
+#include <bit>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/storage/temporary_memory_manager.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
+#include <iresearch/utils/simd.hpp>
+#include <limits>
+#include <memory>
+#include <span>
+#include <vector>
+
+namespace sdb::connector {
+
+using EntryList = irs::ScratchVector<duckdb::sel_t>;
+
+inline constexpr size_t kCountsAlignment = 32;
+
+template<typename T, typename Match>
+void MatchCounts(std::span<const T> counts, T least, T most, Match&& match) {
+  using Lanes = irs::simd::Vec<T, kCountsAlignment / sizeof(T)>;
+  constexpr auto kLanes = irs::simd::kLanes<Lanes>;
+  for (size_t entry = 0; entry < counts.size(); entry += kLanes) {
+    const auto lanes = irs::simd::Load<Lanes>(counts.data() + entry);
+    const uint32_t matched =
+      irs::simd::MoveMask((lanes >= least) & (lanes <= most));
+    match(entry, matched);
+  }
+}
+
+template<typename T>
+void ListEntries(std::span<const T> counts, EntryList& entries, T least,
+                 T most = std::numeric_limits<T>::max()) {
+  entries.resize(counts.size());
+  auto* listed = entries.data();
+  MatchCounts(counts, least, most, [&](size_t first, uint32_t matched) {
+    for (; matched != 0; matched &= matched - 1) {
+      *listed++ = static_cast<duckdb::sel_t>(first + std::countr_zero(matched));
+    }
+  });
+  entries.resize(listed - entries.data());
+}
+
+struct CountedValue {
+  CountedValue* next;
+  duckdb::hash_t hash;
+  duckdb::string_t value;
+  std::atomic_uint64_t count;
+};
+
+struct CountedBlock {
+  static constexpr uint32_t kMost = std::numeric_limits<uint8_t>::max();
+
+  uint32_t seg = 0;
+  uint32_t block = 0;
+  std::span<uint8_t> counts;
+  double weight = 0;
+  uint32_t values = 0;
+  uint32_t least_added = kMost;
+};
+
+class FrequentValues {
+ public:
+  FrequentValues(duckdb::ClientContext& context, uint64_t limit,
+                 uint64_t minimum, uint64_t chosen, uint32_t workers);
+
+  static uint64_t ChosenAtOnce(uint64_t limit, uint64_t values) noexcept {
+    return values / kValuesPerChoice < limit ? 0 : 2 * limit;
+  }
+
+  std::span<CountedBlock> Blocks() noexcept { return _blocks; }
+  std::span<CountedValue* const> Candidates() const noexcept {
+    return _candidates;
+  }
+
+  std::span<const duckdb::string_t> CandidateTexts() const noexcept {
+    return _candidate_texts;
+  }
+
+  bool GivesUp() const noexcept {
+    return _gives_up.load(std::memory_order_relaxed);
+  }
+
+  uint64_t Add(uint32_t worker, const duckdb::Vector& values,
+               const duckdb::Vector& counts);
+  void AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+                std::span<const uint32_t> counts, EntryList& chosen);
+  bool SetThresholds();
+  void ListFrequent(CountedBlock& block, EntryList& entries) const;
+  bool FindCandidates();
+  void AddFound(const CountedBlock& block, std::span<const uint32_t> entries);
+
+ private:
+  static constexpr uint64_t kValuesPerChoice = 32;
+  static constexpr uint64_t kValuesPerSlot = 8;
+  static constexpr uint32_t kFewValues = 64;
+
+  struct ABSL_CACHELINE_ALIGNED Worker {
+    explicit Worker(duckdb::Allocator& allocator) : arena{allocator} {}
+
+    duckdb::ArenaAllocator arena;
+    std::vector<CountedBlock> blocks;
+    std::vector<CountedValue*> values;
+  };
+
+  void Add(Worker& worker, duckdb::string_t value, uint64_t count);
+  void CheckRoom(const Worker& worker) noexcept;
+  uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
+  uint32_t Threshold(const CountedBlock& block) const noexcept;
+  uint64_t LeastToWin() const;
+  void Reserve(uint64_t values);
+  void ListCandidates(uint64_t least);
+
+  const uint64_t _limit;
+  const uint64_t _minimum;
+  const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
+  const uint64_t _room;
+  std::vector<Worker> _workers;
+  std::unique_ptr<std::atomic<CountedValue*>[]> _slots;
+  uint32_t _shift = 64;
+  double _left_out = 0;
+  std::vector<CountedBlock> _blocks;
+  std::vector<CountedValue*> _candidates;
+  std::vector<duckdb::string_t> _candidate_texts;
+  std::atomic_bool _gives_up{false};
+};
+
+}  // namespace sdb::connector

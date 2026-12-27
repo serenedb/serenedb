@@ -74,25 +74,44 @@ duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
   return kept;
 }
 
+duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
+                           duckdb::DataChunk& output) {
+  const auto [first, take, produced] = NextColRows(g, l, l.doc_end, output);
+  if (produced == 0) {
+    return 0;
+  }
+  auto& scanner = *l.scanner;
+  scanner.Project(first, take, produced, output);
+  if (g.NumbersRows()) {
+    output.data[g.numbering_output_idx].Sequence(
+      static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
+  }
+  l.doc_cursor += take;
+  WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
+                    output);
+  WriteVirtualColumns(g, produced, nullptr, output);
+  return produced;
+}
+
 }  // namespace
 
-ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l,
+ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
                     duckdb::DataChunk& output) {
   auto& scanner = *l.scanner;
   const bool sampled = g.sampling.do_system_sample;
   const bool sample_rows =
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
-  while (l.doc_cursor < l.doc_end) {
+  while (l.doc_cursor < end) {
     const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     if (dead_end > l.doc_cursor) {
-      l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
+      l.doc_cursor = std::min(dead_end, end);
       continue;
     }
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
     const auto take = static_cast<duckdb::idx_t>(
-      std::min<uint64_t>(STANDARD_VECTOR_SIZE, l.doc_end - l.doc_cursor));
+      std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - l.doc_cursor));
     if (sampled && g.sampling.is_percentage &&
         !g.sampling.KeepsVector(SampleRandom(g, l))) {
       l.doc_cursor += take;
@@ -131,29 +150,6 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l,
   return {};
 }
 
-namespace {
-
-duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
-                           duckdb::DataChunk& output) {
-  const auto [first, take, produced] = NextColRows(g, l, output);
-  if (produced == 0) {
-    return 0;
-  }
-  auto& scanner = *l.scanner;
-  scanner.Project(first, take, produced, output);
-  if (g.NumbersRows()) {
-    output.data[g.numbering_output_idx].Sequence(
-      static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
-  }
-  l.doc_cursor += take;
-  WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
-                    output);
-  WriteVirtualColumns(g, produced, nullptr, output);
-  return produced;
-}
-
-}  // namespace
-
 bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
   if (!NextLiveUnit(g, l)) {
     return false;
@@ -170,18 +166,16 @@ bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
   l.counted_rows = g.segments[l.unit.seg].first_row;
   l.has_mask = static_cast<bool>(sub.Deleted());
   l.mask = irs::MakeGenericDocsMask(sub);
+  l.counter.window = {};
   OpenScanner(g, l);
-  if (g.CountsValues()) {
-    StartValueCounts(g, l);
-  }
   return true;
 }
 
 void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output) {
-  if (g.value_cut) {
-    const auto added = EmitValueCut(input, g, l, output);
+  if (g.top_values) {
+    const auto added = EmitTopValues(input, g, l, output);
     if (added != 0 || input.async_result.GetResultType() !=
                         duckdb::AsyncResultType::IMPLICIT) {
       output.SetChildCardinality(added);

@@ -321,11 +321,14 @@ idx_t GroupedAggregateHashTable::GetCapacityForCount(idx_t count) {
     LossyNumericCast<uint64_t>(static_cast<double>(count) * LOAD_FACTOR));
 }
 
+static constexpr idx_t MINIMUM_CAPACITY = 8;
+
 static idx_t MinimumCapacityForCount(idx_t count) {
-  return std::bit_ceil(
-    LossyNumericCast<uint64_t>(static_cast<double>(count) *
-                               GroupedAggregateHashTable::LOAD_FACTOR) +
-    1);
+  return std::max(MINIMUM_CAPACITY,
+                  std::bit_ceil(LossyNumericCast<uint64_t>(
+                                  static_cast<double>(count) *
+                                  GroupedAggregateHashTable::LOAD_FACTOR) +
+                                1));
 }
 
 idx_t GroupedAggregateHashTable::Capacity() const { return capacity; }
@@ -382,21 +385,14 @@ void GroupedAggregateHashTable::SkipLookups() { skip_lookups = true; }
 
 idx_t GroupedAggregateHashTable::GroupRows(data_ptr_t rows[],
                                            const idx_t max_count) const {
-  using Entries = irs::simd::Vec<uint64_t, 8>;
+  using Entries = irs::simd::Vec<uint64_t, MINIMUM_CAPACITY>;
   idx_t found = 0;
-  idx_t i = 0;
-  for (; i + irs::simd::kLanes<Entries> <= capacity && found < max_count;
-       i += irs::simd::kLanes<Entries>) {
+  for (idx_t i = 0; i < capacity && found < max_count; i += MINIMUM_CAPACITY) {
     uint32_t occupied = irs::simd::MoveMask(
       irs::simd::Load<Entries>(reinterpret_cast<uint64_t*>(entries + i)) != 0);
     for (; occupied != 0 && found < max_count; occupied &= occupied - 1) {
-      rows[found++] =
-        entries[i + idx_t(std::countr_zero(occupied))].GetPointer();
+      rows[found++] = entries[i + std::countr_zero(occupied)].GetPointer();
     }
-  }
-  for (; i < capacity && found < max_count; i++) {
-    rows[found] = entries[i].GetPointerOrNull();
-    found += entries[i].IsOccupied();
   }
   return found;
 }

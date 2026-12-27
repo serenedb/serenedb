@@ -477,7 +477,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     InitAnnGlobal(*state, context);
   } else if (state->CountsValues()) {
     SDB_ASSERT(state->shape == ScanShape::ColScan);
-    InitValueCut(*state, context);
+    InitTopValues(*state, context);
   }
   return state;
 }

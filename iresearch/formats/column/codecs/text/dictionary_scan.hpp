@@ -90,6 +90,10 @@ class RowCodes {
     });
   }
 
+  numeric::RunsReader<uint32_t>* Runs() noexcept {
+    return _runs ? &*_runs : nullptr;
+  }
+
   template<typename F>
   IRS_FORCE_INLINE decltype(auto) Visit(F&& f) {
     return Resolve<CodesAxis>(
@@ -448,6 +452,10 @@ struct DictionaryScan final : DictionaryBlock {
   static constexpr uint32_t kNullEntry = 0;
   static constexpr uint32_t kFirstEntry =
     EntryFrames<Shape::Dictionary, Leaf>::kFirstEntry;
+  static constexpr bool kReadsRows =
+    requires(Leaf& leaf, EntryFrames<Shape::Dictionary, Leaf>& entries) {
+      leaf.EnsureRow(entries, uint32_t{}, uint32_t{});
+    };
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : DictionaryScan{segment, std::move(handle),
@@ -538,9 +546,7 @@ struct DictionaryScan final : DictionaryBlock {
 
   template<typename Entry>
   void EnsureEntries(idx_t count, idx_t span, Entry entry_at) {
-    if constexpr (requires(Leaf& leaf) {
-                    leaf.EnsureRow(entries, uint32_t{}, uint32_t{});
-                  }) {
+    if constexpr (kReadsRows) {
       const auto& h = entries.header;
       if (!full && !room &&
           uint64_t{count} * h.row_count * kMeanChainWalk <=
@@ -837,13 +843,9 @@ struct DictionaryScan final : DictionaryBlock {
                       Codes(start, vector_count, sel, sel_count), sel_count);
   }
 
-  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
-              duckdb::SelectionVector& sel, idx_t& sel_count,
-              const duckdb::TableFilter& filter,
-              duckdb::TableFilterState& filter_state) {
-    SDB_ASSERT(!entries.streams);
+  void Judge(const duckdb::TableFilter& filter,
+             duckdb::TableFilterState& filter_state, bool dense) {
     const auto dict_count = entries.header.entry_count;
-    const bool dense = sel_count * 4 >= vector_count;
     if (verdicts.Empty() || BoundMoved()) {
       if (EntryRanges ranges; Resolve(
             *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
@@ -859,6 +861,16 @@ struct DictionaryScan final : DictionaryBlock {
     } else if (verdicts.Lazy() && dense) {
       FilterEveryEntry(filter_state);
     }
+  }
+
+  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
+              duckdb::SelectionVector& sel, idx_t& sel_count,
+              const duckdb::TableFilter& filter,
+              duckdb::TableFilterState& filter_state) {
+    SDB_ASSERT(!entries.streams);
+    const auto dict_count = entries.header.entry_count;
+    const bool dense = sel_count * 4 >= vector_count;
+    Judge(filter, filter_state, dense);
     if (!verdicts.Lazy() && verdicts.Matches() == 0) {
       sel_count = 0;
       return;
@@ -945,57 +957,43 @@ struct DictionaryScan final : DictionaryBlock {
 
   void CountRows(idx_t start, idx_t count, const duckdb::SelectionVector* rows,
                  idx_t row_count, uint32_t* counts) final {
-    const auto add = [counts, size = EntryCount()](uint32_t code,
-                                                   uint32_t length) {
-      if (code >= size) [[unlikely]] {
+    const auto add = [&](uint32_t code, uint32_t length) {
+      if (code >= EntryCount()) [[unlikely]] {
         ThrowCorrupted("text", "dictionary code is out of range");
       }
       counts[code] += length;
     };
-    const bool added = code_frames.Visit([&](auto& reader) {
-      if (rows && row_count <= kSparseRows) {
+    if (rows && row_count <= kSparseRows) {
+      code_frames.Visit([&](auto& codes) {
         for (idx_t i = 0; i < row_count; ++i) {
-          const auto next = i + 1 == row_count
-                              ? kNoRow
-                              : uint64_t{start + rows->get_index(i + 1)};
-          add(reader.Fetch(start + rows->get_index(i), next), 1);
+          const auto next =
+            i + 1 < row_count ? start + rows->get_index(i + 1) : kNoRow;
+          add(codes.Fetch(start + rows->get_index(i), next), 1);
         }
-        return true;
-      }
-      if constexpr (std::remove_cvref_t<decltype(reader)>::kHasRuns) {
-        if (!rows) {
-          reader.VisitRuns(start, count, add);
-          return true;
-        }
-      }
-      return false;
-    });
-    if (added) {
+      });
+      return;
+    }
+    if (auto* runs = rows ? nullptr : code_frames.Runs()) {
+      runs->VisitRuns(start, count, add);
       return;
     }
     UnpackCodes(start, count);
     const auto* codes = code_sel->data();
-    if (!rows) {
+    if (rows) {
+      for (idx_t i = 0; i < row_count; ++i) {
+        ++counts[codes[rows->get_index(i)]];
+      }
+    } else {
 #pragma clang loop unroll_count(8)
       for (idx_t i = 0; i < count; ++i) {
         ++counts[codes[i]];
       }
-      return;
-    }
-    const auto* kept = rows->data();
-    for (idx_t i = 0; i < row_count; ++i) {
-      ++counts[codes[kept[i]]];
     }
   }
 
   idx_t FilterEntries(const duckdb::TableFilter& filter,
                       duckdb::TableFilterState& filter_state) final {
-    if (EntryRanges ranges; Resolve(
-          *utils::downCast<duckdb::ExpressionFilter>(filter).expr, ranges)) {
-      verdicts.Accept(ranges, EntryCount());
-    } else {
-      FilterEveryEntry(filter_state);
-    }
+    Judge(filter, filter_state, true);
     return verdicts.Matches();
   }
 
@@ -1005,18 +1003,13 @@ struct DictionaryScan final : DictionaryBlock {
 
   void ReadEntries(const duckdb::SelectionVector& codes, idx_t count,
                    duckdb::Vector& result) final {
-    static constexpr bool kReadsRows =
-      requires(Leaf& leaf) { leaf.EnsureRow(entries, uint32_t{}, uint32_t{}); };
-    const uint64_t span = codes.get_index(count - 1) - codes.get_index(0) + 1;
-    const uint64_t walk = kReadsRows || full
-                            ? kMeanChainWalk
-                            : EntryCount() / entries.frames.size();
-    if (full || count * walk > span) {
+    const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
+    const uint64_t span = entry_at(count - 1) - entry_at(0) + 1;
+    if (full || !Sorted(kCodec) || count * kMeanChainWalk > span) {
       EnsureDictionary();
       result.Dictionary(entries.dictionary, codes, count);
       return;
     }
-    const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
     if constexpr (kReadsRows) {
       entries.EnsureRows(count, entry_at);
     } else {
@@ -1026,22 +1019,22 @@ struct DictionaryScan final : DictionaryBlock {
   }
 
   void FindEntries(std::span<const string_t> keys, uint32_t* found) final {
-    if (entries.header.sorted == 0) {
-      EnsureDictionary();
-      std::fill_n(found, keys.size(), 0);
-      for (uint32_t e = kFirstEntry; e < EntryCount(); ++e) {
-        const auto value = entries.values[e].AsView();
-        const auto at = PartitionIndex(
-          0, keys.size(), [&](size_t i) { return keys[i].AsView() < value; });
-        if (at < keys.size() && keys[at].AsView() == value) {
-          found[at] = e;
-        }
+    if (entries.header.sorted != 0) {
+      for (size_t i = 0; i < keys.size(); ++i) {
+        const auto entry = Find(keys[i].AsView());
+        found[i] = entry.equal ? entry.lower : 0;
       }
       return;
     }
-    for (size_t i = 0; i < keys.size(); ++i) {
-      const auto entry = Find(keys[i].AsView());
-      found[i] = entry.equal ? entry.lower : 0;
+    EnsureDictionary();
+    std::fill_n(found, keys.size(), 0);
+    for (uint32_t e = kFirstEntry; e < EntryCount(); ++e) {
+      const auto value = entries.values[e].AsView();
+      const auto at = PartitionIndex(
+        0, keys.size(), [&](size_t i) { return keys[i].AsView() < value; });
+      if (at < keys.size() && keys[at].AsView() == value) {
+        found[at] = e;
+      }
     }
   }
 

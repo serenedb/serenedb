@@ -28,7 +28,6 @@
 #include <atomic>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
-#include <iresearch/execution/frequent_values.hpp>
 #include <iresearch/formats/column/codecs/dictionary_block.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/function/table_function.hpp>
@@ -59,7 +58,6 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
-#include <iresearch/utils/default_init_allocator.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -71,6 +69,7 @@
 #include "connector/full_scanner.hpp"
 #include "connector/offsets_collector.hpp"
 #include "connector/scan/col_filter_verify.hpp"
+#include "connector/scan/frequent_values.hpp"
 #include "connector/scan/scan_bind.hpp"
 #include "connector/scan/scan_function.hpp"
 #include "connector/scan/scan_plan.hpp"
@@ -320,10 +319,6 @@ struct ScanSegment {
 
 class ScanBarrier {
  public:
-  bool Arrive(uint32_t total) noexcept {
-    return _arrived.fetch_add(1, std::memory_order_acq_rel) + 1 == total;
-  }
-
   bool Released() const noexcept {
     return _state.load(std::memory_order_acquire) != State::Open;
   }
@@ -335,8 +330,6 @@ class ScanBarrier {
   void Release(duckdb::TableFunctionInput& input);
 
   void Abandon() noexcept;
-
-  static bool CanPark(const duckdb::TableFunctionInput& input) noexcept;
 
   bool Park(duckdb::TableFunctionInput& input);
 
@@ -351,29 +344,34 @@ class ScanBarrier {
 
   bool Finish(State state) noexcept;
 
-  std::atomic_uint32_t _arrived{0};
   std::atomic<State> _state{State::Open};
 };
 
+enum class StageEnd : uint8_t {
+  Open,
+  Waits,
+  Parks,
+};
+
 struct ScanStage {
+  bool Agree(StageEnd choice) noexcept;
+
   std::atomic_uint32_t next{0};
-  std::atomic_uint32_t waiting{0};
-  std::atomic_bool parks = false;
+  std::atomic_uint32_t inside{0};
+  std::atomic<StageEnd> end{StageEnd::Open};
   ScanBarrier barrier;
 };
 
-struct ValueCut {
-  std::optional<duckdb::FrequentValues> values;
-  std::atomic_uint32_t counting{0};
-  std::atomic_bool joins{false};
+struct TopValues {
+  std::optional<FrequentValues> frequent;
   ScanStage counted;
   ScanStage added;
   ScanStage found;
-  ScanStage emitted;
+  std::atomic_uint32_t next_part{0};
+  std::atomic_uint32_t emitted{0};
   bool cuts = false;
   bool finds = false;
-  uint32_t blocks = 0;
-  uint32_t rests = 0;
+  uint32_t block_parts = 0;
   uint32_t parts = 0;
 };
 
@@ -481,7 +479,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
-  ScanStage stats{.parks = true};
+  ScanStage stats{.end = StageEnd::Parks};
 
   ScanShape shape = ScanShape::Stream;
   bool splittable = true;
@@ -562,7 +560,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   AnnState ann;
 
-  std::unique_ptr<ValueCut> value_cut;
+  std::unique_ptr<TopValues> top_values;
 
   std::unique_ptr<ScanProfile> profile;
 
@@ -614,6 +612,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanUnits::Slot* slot = nullptr;
   ScanUnits::Slot private_slot{0};
   uint32_t finished = 0;
+  bool in_stage = false;
   ScanOrderBound order_bound;
   ScanUnits::OrderCursor order_cursor;
   bool has_unit = false;
@@ -673,30 +672,26 @@ struct CountLocalState final : public ScanLocalState {
 
 struct ValueCounter {
   struct Scan {
-    Scan(const irs::SegmentView& segment, const irs::ColumnReader& column)
-      : ctx{segment.Base().Reader()}, state{column.InitScan(ctx)} {}
+    Scan(const irs::SegmentView& segment, const irs::ColumnReader& column,
+         uint32_t seg)
+      : seg{seg}, ctx{segment.Base().Reader()}, state{column.InitScan(ctx)} {}
 
+    uint32_t seg;
     irs::ReadContext ctx;
     irs::ColumnReader::ScanState state;
   };
 
-  std::vector<std::unique_ptr<Scan>> scans;
-  const irs::ColFilterSpec* filter = nullptr;
-  uint64_t unit_end = 0;
-  uint64_t block_begin = 0;
-  size_t block_id = 0;
+  irs::BlockWindow window;
+  EntryList few_rows;
   bool counts_block = false;
-  irs::codecs::DictionaryBlock* filtered = nullptr;
+  bool counted = false;
+  bool emits = false;
   irs::codecs::DictionaryBlock* block = nullptr;
   std::vector<uint32_t> counts;
+  EntryList entries;
+  size_t next_entry = 0;
   uint64_t nulls = 0;
-  irs::ScratchVector<duckdb::sel_t> entries;
-  size_t next = 0;
-  duckdb::DataChunk kept;
-  size_t kept_vectors = 0;
-  bool joined = false;
-  bool emits = false;
-  std::unique_ptr<irs::ColumnReader::VectorScratch> picked;
+  std::unique_ptr<Scan> scan;
   std::vector<uint32_t> found;
 };
 
@@ -775,19 +770,14 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx);
 
-enum class StageShare : uint8_t {
-  None,
-  Some,
-  Last,
+enum class StagePiece : uint8_t {
+  Done,
+  NoneLeft,
+  Quit,
 };
 
-bool LeavesStage(duckdb::TableFunctionInput& input, ScanStage& stage);
-bool RunStage(duckdb::TableFunctionInput& input, ScanStage& stage,
-              absl::FunctionRef<StageShare()> work,
-              absl::FunctionRef<void()> finish);
-bool RunStage(duckdb::TableFunctionInput& input, const ScanGlobalState& g,
-              ScanStage& stage, uint32_t total,
-              absl::FunctionRef<void(uint32_t)> run,
+bool RunStage(duckdb::TableFunctionInput& input, ScanStage& stage, bool& inside,
+              absl::FunctionRef<StagePiece()> run_piece,
               absl::FunctionRef<void()> finish);
 bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
                      ScanLocalState& l);
@@ -871,15 +861,14 @@ struct ColRows {
 };
 
 bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l);
-ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l,
+ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
                     duckdb::DataChunk& output);
-void StartValueCounts(const ScanGlobalState& g, ColScanLocalState& l);
 duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
                               duckdb::DataChunk& output);
-void InitValueCut(ScanGlobalState& g, duckdb::ClientContext& context);
-duckdb::idx_t EmitValueCut(duckdb::TableFunctionInput& input,
-                           ScanGlobalState& g, ColScanLocalState& l,
-                           duckdb::DataChunk& output);
+void InitTopValues(ScanGlobalState& g, duckdb::ClientContext& context);
+duckdb::idx_t EmitTopValues(duckdb::TableFunctionInput& input,
+                            ScanGlobalState& g, ColScanLocalState& l,
+                            duckdb::DataChunk& output);
 void RunColScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, ColScanLocalState& l,
                 duckdb::DataChunk& output);

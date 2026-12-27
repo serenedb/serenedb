@@ -300,18 +300,23 @@ static std::unique_ptr<GroupPruning> TryCreatePruning(
     strict, nulls_first, sign_column, sign_type);
 }
 
-struct FinishedThreads {
-  std::vector<std::unique_ptr<PartitionedTupleData>> data;
-  std::vector<std::shared_ptr<ArenaAllocator>> allocators;
-  idx_t allocators_size = 0;
-  idx_t sink_rows = 0;
-
-  void Combine(FinishedThreads& other) {
-    absl::c_move(other.data, std::back_inserter(data));
-    absl::c_move(other.allocators, std::back_inserter(allocators));
-    allocators_size += other.allocators_size;
-    sink_rows += other.sink_rows;
+struct RadixHTSinkData {
+  explicit RadixHTSinkData(std::unique_ptr<PartitionedTupleData> data)
+    : data(std::move(data)) {}
+  ~RadixHTSinkData() {
+    if (data) {
+      GroupedAggregateHashTable::DestroyStates(*data);
+    }
   }
+
+  void Combine(RadixHTSinkData& other) {
+    data->Combine(*other.data);
+    absl::c_move(other.spare_data, std::back_inserter(spare_data));
+    spare_data.push_back(std::move(other.data));
+  }
+
+  std::unique_ptr<PartitionedTupleData> data;
+  std::vector<std::unique_ptr<PartitionedTupleData>> spare_data;
 };
 
 class RadixHTGlobalSinkState : public GlobalSinkState {
@@ -331,7 +336,6 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   idx_t MinimumReservation() const;
   std::unique_ptr<PartitionedTupleData> TakeSpareData(idx_t radix_bits);
   void RecycleData() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
-  void CollectThreads();
   optional_ptr<GroupPruning> Pruning() const {
     return pruning && pruning->Sound() ? pruning.get() : nullptr;
   }
@@ -377,8 +381,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Uncombined exported data, aligned one-to-one with the partitions of
   //! uncombined_data
   std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
-  irs::PairwiseMerge<irs::WeightedPart<FinishedThreads>> finished_threads;
-  std::vector<std::unique_ptr<PartitionedTupleData>> local_data;
+  irs::PairwiseMerge<irs::WeightedPart<RadixHTSinkData>> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
   bool has_spare_data = false;
@@ -393,7 +396,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
 
   //! Total count before combining
   idx_t count_before_combining;
-  idx_t sink_rows = 0;
+  std::atomic<idx_t> sink_rows = 0;
   //! Maximum partition size if all unique
   idx_t max_partition_size;
 
@@ -431,6 +434,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(
   spill_plan = AggregateStateSpilling::TryCreateSpillPlan(radix_ht.GetLayout());
   keep_generations = !spill_plan;
   spill_phase = SpillPhase::NATIVE_ALLOWED;
+  stored_allocators.reserve(number_of_threads);
   if (radix_ht.grouping_set.size() == radix_ht.op.GroupCount()) {
     group_bound =
       GroupLimitBound::TryCreate(radix_ht.group_types, radix_ht.op.group_limit);
@@ -462,15 +466,6 @@ idx_t RadixHTGlobalSinkState::MinimumReservation() const {
   return number_of_threads * ht_size;
 }
 
-void RadixHTGlobalSinkState::CollectThreads() {
-  if (const auto threads = finished_threads.Take().value) {
-    local_data = std::move(threads->data);
-    stored_allocators = std::move(threads->allocators);
-    stored_allocators_size = threads->allocators_size;
-    sink_rows = threads->sink_rows;
-  }
-}
-
 std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
   idx_t radix_bits) {
   if (!has_spare_data) {
@@ -491,13 +486,6 @@ std::unique_ptr<PartitionedTupleData> RadixHTGlobalSinkState::TakeSpareData(
 }
 
 void RadixHTGlobalSinkState::RecycleData() {
-  for (auto& data : local_data) {
-    if (data) {
-      data->Reset();
-      spare_data.push_back(std::move(data));
-    }
-  }
-  local_data.clear();
   auto recyclable =
     uncombined_data && uncombined_data->PartitionCount() == partitions.size();
   for (idx_t i = 0; recyclable && i < partitions.size(); i++) {
@@ -520,12 +508,7 @@ RadixHTGlobalSinkState::~RadixHTGlobalSinkState() { Destroy(); }
 
 void RadixHTGlobalSinkState::Destroy() {
   const absl::MutexLock guard{lock};
-  CollectThreads();
-  for (auto& data : local_data) {
-    if (data) {
-      GroupedAggregateHashTable::DestroyStates(*data);
-    }
-  }
+  sink_data.Take();
   if (uncombined_data) {
     GroupedAggregateHashTable::DestroyStates(*uncombined_data);
   }
@@ -1517,16 +1500,19 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   }
 
   D_ASSERT(!gstate.finalized);
-  auto thread = std::make_unique<FinishedThreads>();
-  thread->data.push_back(std::move(lstate.abandoned_data));
-  thread->sink_rows = ht.GetSinkCount();
+  if (gstate.pruning) {
+    gstate.sink_rows += ht.GetSinkCount();
+  }
   auto aggregate_allocator = ht.GetAggregateAllocator();
   if (aggregate_allocator->AllocationSize() != 0) {
-    thread->allocators_size = aggregate_allocator->AllocationSize();
-    thread->allocators.push_back(std::move(aggregate_allocator));
+    const absl::MutexLock guard{gstate.lock};
+    gstate.stored_allocators.emplace_back(std::move(aggregate_allocator));
+    gstate.stored_allocators_size +=
+      gstate.stored_allocators.back()->AllocationSize();
   }
-  gstate.finished_threads.Add({std::move(thread)},
-                              irs::WeightedPart<FinishedThreads>::Merge);
+  gstate.sink_data.Add(
+    {std::make_unique<RadixHTSinkData>(std::move(lstate.abandoned_data))},
+    irs::WeightedPart<RadixHTSinkData>::Merge);
   if (!lstate.abandoned_exported_data.empty()) {
     const absl::MutexLock guard{gstate.lock};
     if (gstate.uncombined_exported_data.empty()) {
@@ -1566,16 +1552,10 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   const absl::MutexLock guard{gstate.lock};
   D_ASSERT(!gstate.finalized);
 
-  gstate.CollectThreads();
-  for (auto& data : gstate.local_data) {
-    if (!gstate.uncombined_data) {
-      gstate.uncombined_data = std::move(data);
-      continue;
-    }
-    gstate.uncombined_data->Combine(*data);
-    gstate.spare_data.push_back(std::move(data));
+  if (const auto sink_data = gstate.sink_data.Take().value) {
+    gstate.uncombined_data = std::move(sink_data->data);
+    absl::c_move(sink_data->spare_data, std::back_inserter(gstate.spare_data));
   }
-  gstate.local_data.clear();
 
   if (!gstate.uncombined_exported_data.empty() &&
       (!gstate.uncombined_data || gstate.uncombined_exported_data.size() !=

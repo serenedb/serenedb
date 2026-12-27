@@ -478,13 +478,12 @@ void ScanBindData::AppendSummary(
                duckdb::ExplainValue(irs::ToExplainNode(
                  *req.having_filter, name_of, type_of, key_of)));
   }
-  if (value_counts.active) {
-    out.insert("Value Counts",
-               value_counts.limit != 0
-                 ? absl::StrCat("top ", value_counts.limit)
-               : value_counts.minimum > 1
-                 ? absl::StrCat("at least ", value_counts.minimum)
-                 : "all");
+  if (value_counts.limit != 0) {
+    out.insert("Value Counts", absl::StrCat("top ", value_counts.limit));
+  } else if (value_counts.minimum > 1) {
+    out.insert("Value Counts", absl::StrCat("at least ", value_counts.minimum));
+  } else if (value_counts.active) {
+    out.insert("Value Counts", "all");
   }
   if (vector && !vector_is_range) {
     const auto col_id = vector->field_id;

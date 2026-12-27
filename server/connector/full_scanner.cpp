@@ -193,6 +193,16 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
   FillAbsent(output);
 }
 
+irs::ColumnReader::ScanState& FullScanner::OnlyColumn(uint64_t row) noexcept {
+  _scanned_end = std::max(_scanned_end, row);
+  for (auto& filter : _filters.Cols()) {
+    if (!filter.output_slots.empty()) {
+      return filter.scan;
+    }
+  }
+  return *_bound.front().state;
+}
+
 uint64_t FullScanner::MultiDeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
   for (auto& multi : _multi) {

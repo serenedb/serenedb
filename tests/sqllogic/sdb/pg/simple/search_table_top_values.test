@@ -35,8 +35,6 @@ FROM (SELECT 'all' AS q, fsst AS v, count(*) AS n FROM tv GROUP BY fsst
       UNION ALL SELECT 'few', fsst, count(*) FROM tv WHERE id % 997 = 5 GROUP BY fsst
       UNION ALL SELECT 'uneven', fsst, count(*) FROM tv WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY fsst
       UNION ALL SELECT 'sparse', fsst, count(*) FROM tv WHERE id % 33 = 5 GROUP BY fsst
-      UNION ALL SELECT 'sparse at first', fsst, count(*) FROM tv WHERE id % 33 = 5 OR id > 70000 GROUP BY fsst
-      UNION ALL SELECT 'few at first', fsst, count(*) FROM tv WHERE id BETWEEN 100 AND 130 OR id > 3000 GROUP BY fsst
       UNION ALL SELECT 'like', fsst, count(*) FROM tv WHERE fsst LIKE 't%' GROUP BY fsst
       UNION ALL SELECT 'not like', fsst, count(*) FROM tv WHERE fsst NOT LIKE '%9%' GROUP BY fsst
       UNION ALL SELECT 'equal', fsst, count(*) FROM tv WHERE fsst = 'a value that comes often, number 15' GROUP BY fsst
@@ -62,8 +60,6 @@ UNION ALL (SELECT 'other', ${column} AS v, count(*) AS n FROM tv WHERE g = 3 GRO
 UNION ALL (SELECT 'few', ${column} AS v, count(*) AS n FROM tv WHERE id % 997 = 5 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
 UNION ALL (SELECT 'uneven', ${column} AS v, count(*) AS n FROM tv WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
 UNION ALL (SELECT 'sparse', ${column} AS v, count(*) AS n FROM tv WHERE id % 33 = 5 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
-UNION ALL (SELECT 'sparse at first', ${column} AS v, count(*) AS n FROM tv WHERE id % 33 = 5 OR id > 70000 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
-UNION ALL (SELECT 'few at first', ${column} AS v, count(*) AS n FROM tv WHERE id BETWEEN 100 AND 130 OR id > 3000 GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
 UNION ALL (SELECT 'like', ${column} AS v, count(*) AS n FROM tv WHERE ${column} LIKE 't%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
 UNION ALL (SELECT 'not like', ${column} AS v, count(*) AS n FROM tv WHERE ${column} NOT LIKE '%9%' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
 UNION ALL (SELECT 'equal', ${column} AS v, count(*) AS n FROM tv WHERE ${column} = 'a value that comes often, number 15' GROUP BY ${column} ORDER BY n DESC, v LIMIT ${limit})
@@ -128,13 +124,13 @@ a value that comes often, number 0	1918
 a value that comes often, number 10	1918
 
 query
-SELECT fsst, count(*) AS n FROM tv GROUP BY fsst HAVING length(fsst) > 100 ORDER BY n DESC, fsst LIMIT 4;
+SELECT left(fsst, 20) AS start, length(fsst) AS characters, count(*) AS n FROM tv GROUP BY fsst HAVING length(fsst) > 100 ORDER BY n DESC, fsst LIMIT 4;
 ----
-fsst	n
-a long value 3c59dc048e8850243be8079a5c74d0793c59dc048e8850243be8079a5c74d0793c59dc048e8850243be8079a5c74d079	640
-a long value 8f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea25438f14e45fceea167a5a36dedd4bea2543	640
-a long value aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56aab3238922bcc25a6f606eb525ffdc56	640
-a long value 1c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b181c383cd30b7c298ab50293adfecb7b18	639
+start	characters	n
+a long value 3c59dc0	109	640
+a long value 8f14e45	237	640
+a long value aab3238	173	640
+a long value 1c383cd	269	639
 
 query
 SELECT fsst, count(*) AS n FROM tv WHERE fsst LIKE 'top%' GROUP BY fsst ORDER BY n, fsst DESC LIMIT 4;

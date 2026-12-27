@@ -59,6 +59,7 @@ UNION ALL SELECT 'both', plain, count(*) FROM vc WHERE g = 3 AND plain <> '' GRO
 UNION ALL SELECT 'both like', plain, count(*) FROM vc WHERE id % 3 = 1 AND plain LIKE '%9%' GROUP BY plain
 UNION ALL SELECT 'few', plain, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY plain
 UNION ALL SELECT 'uneven', plain, count(*) FROM vc WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY plain
+UNION ALL SELECT 'sparse', plain, count(*) FROM vc WHERE id % 40 = 7 GROUP BY plain
 UNION ALL SELECT 'upper', upper(plain), count(*) FROM vc GROUP BY upper(plain)
 UNION ALL SELECT 'length', length(plain)::VARCHAR, count(*) FROM vc GROUP BY length(plain);
 
@@ -84,6 +85,7 @@ UNION ALL SELECT 'both', ${column}, count(*) FROM vc WHERE g = 3 AND ${column} <
 UNION ALL SELECT 'both like', ${column}, count(*) FROM vc WHERE id % 3 = 1 AND ${column} LIKE '%9%' GROUP BY ${column}
 UNION ALL SELECT 'few', ${column}, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY ${column}
 UNION ALL SELECT 'uneven', ${column}, count(*) FROM vc WHERE id % 5000 < 2500 OR id % 300 = 7 GROUP BY ${column}
+UNION ALL SELECT 'sparse', ${column}, count(*) FROM vc WHERE id % 40 = 7 GROUP BY ${column}
 UNION ALL SELECT 'upper', upper(${column}), count(*) FROM vc GROUP BY upper(${column})
 UNION ALL SELECT 'length', length(${column})::VARCHAR, count(*) FROM vc GROUP BY length(${column});
 
@@ -113,6 +115,7 @@ not null	6009	54545
 null	1	5455
 other	4648	8571
 range	1113	10768
+sparse	1158	1500
 uneven	4721	30100
 upper	6010	60000
 
@@ -425,22 +428,6 @@ SELECT c, count(*) AS n FROM vt WHERE tableoid = 'vt'::regclass::oid GROUP BY c 
 c	n
 c0	134
 c1	134
-
-statement ok
-CREATE TABLE vs (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);
-
-statement ok
-INSERT INTO vs SELECT i, 'value ' || (i * 7919 % 1009) FROM range(130000) t(i);
-
-statement ok
-VACUUM (FLUSH_TABLE) vs;
-
-query
-SELECT count(*) AS groups, sum(n) AS rows, max(n) AS most, (SELECT count(*) FROM vs WHERE id % 40 = 7) AS expected
-FROM (SELECT v, count(*) AS n FROM vs WHERE id % 40 = 7 GROUP BY v) t;
-----
-groups	rows	most	expected
-1009	3250	4	3250
 
 statement ok
 CREATE TABLE vf (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0);

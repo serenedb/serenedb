@@ -48,19 +48,33 @@
 namespace sdb::optimizer {
 namespace {
 
-using Expressions = std::vector<std::unique_ptr<duckdb::Expression>>;
-
-bool AnyVolatile(const Expressions& expressions) {
-  return absl::c_any_of(expressions,
-                        [](const auto& expr) { return expr->IsVolatile(); });
-}
-
 bool CountsRows(const std::unique_ptr<duckdb::Expression>& expr) {
   const auto& aggregate =
     irs::utils::downCast<duckdb::BoundAggregateExpression>(*expr);
   return aggregate.Function().GetName() == duckdb::CountStarFun::Name &&
          aggregate.GetReturnType() == duckdb::LogicalType::BIGINT &&
-         !aggregate.GetFilter();
+         aggregate.GetChildren().empty() && !aggregate.GetFilter();
+}
+
+bool IsVolatile(const std::unique_ptr<duckdb::Expression>& expr) {
+  return expr->IsVolatile();
+}
+
+bool IsOneToOne(const std::unique_ptr<duckdb::Expression>& expr) {
+  const auto* input = duckdb::CMUtils::GetWrappedInput(*expr).get();
+  return (input ? *input : *expr).GetExpressionType() ==
+         duckdb::ExpressionType::BOUND_COLUMN_REF;
+}
+
+bool OnlyCounts(const duckdb::LogicalAggregate& aggregate) {
+  const auto& limit = aggregate.group_limit;
+  return !aggregate.expressions.empty() && !limit.limit.IsValid() &&
+         !limit.filter &&
+         duckdb::GroupedAggregateData::CanLimitGroups(
+           aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
+           !aggregate.grouping_functions.empty()) &&
+         absl::c_all_of(aggregate.expressions, CountsRows) &&
+         absl::c_none_of(aggregate.groups, IsVolatile);
 }
 
 bool ReadsOneText(duckdb::LogicalGet& get) {
@@ -79,12 +93,6 @@ bool ReadsOneText(duckdb::LogicalGet& get) {
                                             : get.projection_ids[0].GetIndex()];
   return !column.IsVirtualColumn() && !column.HasChildren() &&
          bind->relation.Stores(bind->columns.ids[column.GetPrimaryIndex()]);
-}
-
-bool OneToOne(const duckdb::Expression& group) {
-  const auto* input = duckdb::CMUtils::GetWrappedInput(group).get();
-  return (input ? *input : group).GetExpressionType() ==
-         duckdb::ExpressionType::BOUND_COLUMN_REF;
 }
 
 uint64_t LeastCount(duckdb::LogicalOperator& having,
@@ -122,51 +130,37 @@ uint64_t LeastCount(duckdb::LogicalOperator& having,
 }
 
 void CountInScan(duckdb::LogicalAggregate& aggregate,
-                 duckdb::LogicalOperator& having) {
-  if (aggregate.expressions.empty() || aggregate.group_limit.limit.IsValid() ||
-      aggregate.group_limit.filter ||
-      !duckdb::GroupedAggregateData::CanLimitGroups(
-        aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-        !aggregate.grouping_functions.empty()) ||
-      !absl::c_all_of(aggregate.expressions, CountsRows) ||
-      AnyVolatile(aggregate.groups)) {
+                 duckdb::LogicalOperator* having) {
+  auto& below = *aggregate.children[0];
+  const bool projects =
+    below.type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION;
+  auto& source = projects ? *below.children[0] : below;
+  if (!OnlyCounts(aggregate) ||
+      source.type != duckdb::LogicalOperatorType::LOGICAL_GET ||
+      (projects && absl::c_any_of(below.expressions, IsVolatile))) {
     return;
   }
-  auto* source = aggregate.children[0].get();
-  auto anchor = duckdb::TableIndex{};
-  bool one_to_one =
-    aggregate.groups.size() == 1 && OneToOne(*aggregate.groups[0]);
-  if (source->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
-    if (AnyVolatile(source->expressions)) {
-      return;
-    }
-    one_to_one = one_to_one && absl::c_all_of(source->expressions, [](auto& e) {
-                   return OneToOne(*e);
-                 });
-    anchor =
-      irs::utils::downCast<duckdb::LogicalProjection>(*source).table_index;
-    source = source->children[0].get();
-  }
-  if (source->type != duckdb::LogicalOperatorType::LOGICAL_GET) {
-    return;
-  }
-  auto& get = irs::utils::downCast<duckdb::LogicalGet>(*source);
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(source);
   if (!ReadsOneText(get)) {
     return;
   }
-  PlanIndex index{*aggregate.children[0]};
+  const bool one_to_one =
+    aggregate.groups.size() == 1 && IsOneToOne(aggregate.groups[0]) &&
+    (!projects || absl::c_all_of(below.expressions, IsOneToOne));
+  PlanIndex index{below};
   auto& scan = *index.Scan(get.table_index);
+  scan.Bind().value_counts = {
+    .active = true,
+    .limit = one_to_one ? aggregate.group_limit.largest : 0,
+    .minimum =
+      one_to_one && having ? LeastCount(*having, aggregate.aggregate_index) : 0,
+  };
   const auto type = duckdb::LogicalType::BIGINT;
   const auto column =
     scan.Append(connector::kValueCountId, type, connector::kValueCountName);
-  scan.Bind().value_counts = {
-    .active = true,
-    .limit = one_to_one ? aggregate.group_limit.ranked : 0,
-    .minimum = one_to_one ? LeastCount(having, aggregate.aggregate_index) : 0,
-  };
-  const auto count = index.Expose(
-    source == aggregate.children[0].get() ? get.table_index : anchor, scan,
-    column.get_column, connector::kValueCountName, type);
+  const auto count =
+    index.Expose(below.GetTableIndex().front(), scan, column.get_column,
+                 connector::kValueCountName, type);
   for (auto& expr : aggregate.expressions) {
     auto counted = duckdb::CountFunctionBase::AddCounts(
       std::make_unique<duckdb::BoundColumnRefExpression>(
@@ -180,16 +174,14 @@ void CountInScan(duckdb::LogicalAggregate& aggregate,
 }  // namespace sdb::optimizer
 
 void duckdb::PushdownCounts(duckdb::LogicalOperator& plan) {
-  auto* below = &plan;
-  if (plan.type == LogicalOperatorType::LOGICAL_FILTER) {
-    below = plan.children[0].get();
-    if (below->type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      below = below->children[0].get();
-    }
+  const bool filters = plan.type == LogicalOperatorType::LOGICAL_FILTER;
+  auto* below = filters ? plan.children[0].get() : &plan;
+  if (filters && below->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    below = below->children[0].get();
   }
   if (below->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
     sdb::optimizer::CountInScan(irs::utils::downCast<LogicalAggregate>(*below),
-                                plan);
+                                filters ? &plan : nullptr);
   }
   for (auto& child : plan.children) {
     PushdownCounts(*child);

@@ -25,6 +25,7 @@ target_sources(
         scan/col_filter_share.cpp
         scan/col_filter_verify.cpp
         scan/deferred_check.cpp
+        scan/frequent_values.cpp
         scan/geo_check.cpp
         scan/phrase_check.cpp
         scan/wildcard_check.cpp

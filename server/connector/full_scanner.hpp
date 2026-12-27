@@ -89,11 +89,8 @@ class FullScanner {
     return _selection;
   }
 
-  irs::ColumnReader::ScanState& OnlyFilteredColumn(uint64_t row) noexcept {
-    SDB_ASSERT(_filters.Cols().size() == 1);
-    _scanned_end = std::max(_scanned_end, row);
-    return _filters.Cols().front().scan;
-  }
+  irs::ColumnReader::ScanState& OnlyColumn(uint64_t row) noexcept;
+  bool FiltersOnlyColumn() const noexcept { return _bound.empty(); }
 
   void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }
   bool KeepsEveryRow() const noexcept { return _keeps_every_row; }

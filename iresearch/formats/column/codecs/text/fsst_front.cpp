@@ -759,11 +759,15 @@ struct Scan {
       return {.lower = s.frames[0].first_entry};
     }
     const auto f = static_cast<uint32_t>(frames - 1);
-    const auto g = static_cast<uint32_t>(
-      PartitionIndex(
-        1, groups.Groups(f),
-        [&](size_t i) { return Head(s, f, static_cast<uint32_t>(i)) <= key; }) -
-      1);
+    const auto end = PartitionIndex(1, groups.Groups(f), [&](size_t g) {
+      return Head(s, f, static_cast<uint32_t>(g)) <= key;
+    });
+    return FindInGroup(s, f, static_cast<uint32_t>(end - 1), key);
+  }
+
+  template<typename Frames>
+  FoundEntry FindInGroup(Frames& s, uint32_t f, uint32_t g,
+                         std::string_view key) {
     const auto first = s.frames[f].first_entry + g * kChainRestart;
     const auto end = std::min<uint32_t>(first + kChainRestart, s.FrameEnd(f));
     const auto head = Head(s, f, g);

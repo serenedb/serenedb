@@ -892,6 +892,17 @@ class Statement {
  public:
   Statement(const std::vector<SearchTarget>& targets, size_t position)
     : _all{targets}, _targets{Matching(targets)} {
+    const auto& agg = targets.front().spec.aggs[position];
+    if (!agg.field.empty() && agg.missing.empty() &&
+        agg.kind != Aggregation::Kind::kMissing) {
+      // Documents without the field change nothing: one index stands for all.
+      const auto absent = std::ranges::stable_partition(
+        _targets, [&](const SearchTarget* target) {
+          return !TypeIn(*target, agg.field).empty();
+        });
+      _is_empty = absent.size() == _targets.size();
+      _targets.resize(_is_empty ? 1 : _targets.size() - absent.size());
+    }
     for (const auto* target : _targets) {
       _roots.push_back(&target->spec.aggs[position]);
     }
@@ -979,33 +990,37 @@ class Statement {
                   const FieldColumn& common) {
     const auto kind = typed.kind;
     const bool by_date = kind == Aggregation::Kind::kDateHistogram;
+    const bool is_histogram = by_date || kind == Aggregation::Kind::kHistogram;
+    const bool is_root = nodes == _roots;
+    const bool is_above = is_histogram && is_root && _targets.size() > 1;
     const bool several = _all.size() > 1;
     const auto cast = several && kind == Aggregation::Kind::kValueCount
                         ? std::string_view{"VARCHAR"}
                         : common.cast;
     const auto select = [&](const SearchTarget& target,
                             const Aggregation& agg) -> std::string {
-      const auto column = [&] -> std::string {
-        if (several && TypeIn(target, agg.field).empty()) {
-          return !common.type.empty() ? "NULL"
-                 : by_date            ? "NULL::TIMESTAMP"
-                                      : "NULL::DOUBLE";
-        }
-        return Cast(agg.column, cast);
-      }();
+      const bool absent = several && TypeIn(target, agg.field).empty();
+      const auto column = !absent               ? Cast(agg.column, cast)
+                          : !common.type.empty() ? "NULL"
+                          : by_date              ? "NULL::TIMESTAMP"
+                                                 : "NULL::DOUBLE";
       const auto value = typed.missing.empty()
                            ? column
                            : absl::StrCat("coalesce(", column, ", ",
                                           Cast(typed.missing, cast), ")");
       // Of the field itself, so that the scan can use it.
-      if (HasKeys(typed) && nodes == _roots) {
+      if (is_root && HasKeys(typed) && !is_above) {
         _present.push_back(absl::StrCat(value, " IS NOT NULL"));
       }
-      return by_date || kind == Aggregation::Kind::kHistogram
-               ? typed.histogram.KeySql(value)
-               : value;
+      return is_histogram && !is_above ? typed.histogram.KeySql(value) : value;
     };
-    return AddInput(nodes, select);
+    const auto input = AddInput(nodes, select);
+    if (!is_above) {
+      return input;
+    }
+    _key_above = typed.histogram.KeySql(Input(input));
+    _inputs.emplace_back();
+    return _inputs.size() - 1;
   }
 
   size_t AddAggregate(size_t level, std::string sql) {
@@ -1053,13 +1068,22 @@ class Statement {
       AddRanges(nodes, level, filter, Input(input), slot);
       return slot;
     }
-    if (agg.kind == Aggregation::Kind::kPercentiles) {
-      slot.values.push_back(AddAggregate(
-        level, PercentilesSql(Input(input), slot.type, agg.percents, filter)));
-      return slot;
-    }
     if (HasKeys(agg)) {
       AddLevel(nodes, level, filter, input, slot);
+      return slot;
+    }
+    // A metric on its own reads one index as it is.
+    const auto column = [&] {
+      if (_is_empty || _targets.size() > 1 || nodes != _roots) {
+        return Input(input);
+      }
+      auto sql = std::move(_inputs.front().front());
+      _inputs.clear();
+      return sql;
+    }();
+    if (agg.kind == Aggregation::Kind::kPercentiles) {
+      slot.values.push_back(AddAggregate(
+        level, PercentilesSql(column, slot.type, agg.percents, filter)));
       return slot;
     }
     using enum Aggregation::Kind;
@@ -1071,7 +1095,7 @@ class Statement {
                                                   : std::span{&agg.kind, 1};
     for (const auto kind : kinds) {
       slot.values.push_back(
-        AddAggregate(level, MetricSql(kind, Input(input), slot.type, filter)));
+        AddAggregate(level, MetricSql(kind, column, slot.type, filter)));
     }
     return slot;
   }
@@ -1163,9 +1187,9 @@ class Statement {
 
   std::string Documents(size_t i) const {
     const auto& target = *_targets[i];
-    if (!_present.empty()) {
-      const Condition present{_present[i]};
-      return From(target, UseOf(target.spec), {&target.spec.where, &present});
+    if (_is_empty || !_present.empty()) {
+      const Condition needed{_is_empty ? "FALSE" : _present[i]};
+      return From(target, UseOf(target.spec), {&target.spec.where, &needed});
     }
     if (!_narrows) {
       return From(target);
@@ -1200,14 +1224,25 @@ class Statement {
     if (_targets.size() == 1 && _inputs.empty()) {
       return absl::StrCat(sql, Documents(0));
     }
+    absl::StrAppend(&sql, " FROM (");
+    if (!_key_above.empty()) {
+      absl::StrAppend(&sql, "SELECT *, ", _key_above, " AS ",
+                      Input(_keys.front()), " FROM (");
+    }
     for (size_t i = 0; i < _targets.size(); ++i) {
-      absl::StrAppend(&sql, i == 0 ? " FROM (" : " UNION ALL ", "SELECT ",
+      absl::StrAppend(&sql, i == 0 ? "" : " UNION ALL ", "SELECT ",
                       _inputs.empty() ? "1" : "");
       for (size_t j = 0; j < _inputs.size(); ++j) {
+        if (_inputs[j].empty()) {
+          continue;
+        }
         absl::StrAppend(&sql, j == 0 ? "" : ", ", _inputs[j][i], " AS ",
                         Input(j));
       }
       absl::StrAppend(&sql, Documents(i));
+    }
+    if (!_key_above.empty()) {
+      absl::StrAppend(&sql, ") AS u WHERE ", Input(0), " IS NOT NULL");
     }
     absl::StrAppend(&sql, ") AS d");
     if (const auto& level = _levels.front();
@@ -1302,14 +1337,20 @@ class Statement {
   }
 
   const std::vector<SearchTarget>& _all;
+  // Those with documents for the answer.
   std::vector<const SearchTarget*> _targets;
   Nodes _roots;
   // The root is a condition on the documents instead of on the aggregates.
   bool _narrows = false;
   // What the documents of each target are read as.
   std::vector<std::vector<std::string>> _inputs;
+  // No index has the field of the root.
+  bool _is_empty = false;
   // Of each target, whether a document has a value for an outermost key.
   std::vector<std::string> _present;
+  // The outermost key of a histogram over several targets: the optimizer knows
+  // its range only above the union, next to the test for null.
+  std::string _key_above;
   std::vector<size_t> _keys;
   irs::containers::FlatHashMap<std::string, size_t> _aggregates;
   size_t _asked = 0;

@@ -8733,24 +8733,66 @@ def test_equal_counts_are_in_the_order_of_their_keys(conn, sales):
     assert [[key for key, _ in _keys(b["i"])] for b in agg["i"]["buckets"]] == [[1, 3, 6], [2, 5]]
 
 
-def test_a_tree_of_aggregations_reads_an_index_once(conn, sales):
-    tree = _under({"terms": {"field": "tag"}}, s={"stats": {"field": "n"}}, i=_under(
-        {"filters": {"filters": {"a": {"term": {"ok": True}}, "b": {"match_all": {}}}}},
-        i=_under({"terms": {"field": "ok"}}, m={"avg": {"field": "f"}})))
+@pytest.fixture()
+def plan_of(conn):
+    """The plan of the statement for the only aggregation of a request."""
     settings = ("enable_logging", "logging_level", "logging_mode", "logging_storage", "enabled_log_types")
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
         before = [pg.execute(f"SHOW {name}").fetchone()[0] for name in settings]
         pg.execute("CALL enable_logging('QueryLog', storage = 'memory')")
+
+        def plan(index, agg):
+            answer = _aggregate(conn, index, agg)
+            sql, = pg.execute("SELECT message FROM sdb_logs WHERE regexp_matches(message, "
+                              "'^(WITH g AS|SELECT .* AS a0 FROM) ') ORDER BY timestamp DESC LIMIT 1").fetchone()
+            return "\n".join(row[-1] for row in pg.execute("EXPLAIN " + sql)), answer
         try:
-            for index, scans in ((sales[0], 1), ("drv_sales", 2)):
-                _aggregate(conn, index, tree)
-                sql, = pg.execute("SELECT message FROM sdb_logs WHERE starts_with(message, 'WITH g AS') "
-                                  "ORDER BY timestamp DESC LIMIT 1").fetchone()
-                plan = "\n".join(row[-1] for row in pg.execute("EXPLAIN " + sql))
-                assert len(re.findall(r"(?<!CTE_)\b\w*(?<!CTE_)SCAN\b", plan)) == scans, plan
+            yield plan
         finally:
             for name, value in reversed(list(zip(settings, before))):
                 pg.execute(f"SET {name} = '{value}'")
+
+
+def _scans(plan):
+    return len(re.findall(r"(?<!CTE_)\b\w*(?<!CTE_)SCAN\b", plan))
+
+
+def test_a_tree_of_aggregations_reads_an_index_once(plan_of, sales):
+    tree = _under({"terms": {"field": "tag"}}, s={"stats": {"field": "n"}}, i=_under(
+        {"filters": {"filters": {"a": {"term": {"ok": True}}, "b": {"match_all": {}}}}},
+        i=_under({"terms": {"field": "ok"}}, m={"avg": {"field": "f"}})))
+    for index, scans in ((sales[0], 1), ("drv_sales", 2)):
+        plan, _ = plan_of(index, tree)
+        assert _scans(plan) == scans, plan
+
+
+def test_aggregations_read_only_indices_with_the_field(plan_of, sales):
+    empty = {"count": 0, "min": None, "max": None, "avg": None, "sum": 0.0}
+    for agg, value in (("avg", {"value": None}), ("sum", {"value": 0.0}), ("value_count", {"value": 0}),
+                       ("cardinality", {"value": 0}), ("stats", empty)):
+        plan, answer = plan_of("drv_sales", {agg: {"field": "nope"}})
+        assert (_scans(plan), answer) == (0, value), plan
+    plan, answer = plan_of("drv_sales", {"avg": {"field": "nope", "missing": 3}})
+    assert (_scans(plan), answer) == (2, {"value": 3.0}), plan
+    plan, answer = plan_of("drv_sales", {"cardinality": {"field": "shop"}})
+    assert (_scans(plan), answer) == (1, {"value": 4}), plan
+
+
+@pytest.mark.parametrize("kind", ["date", "date_nanos"])
+def test_date_histogram_over_indices_groups_by_position(conn, plan_of, fresh_indices, kind):
+    names = [fresh_indices(x) for x in ("days_a", "days_b")]
+    for name in names:
+        assert _request(conn, "PUT", f"/{name}", {
+            "mappings": {"properties": {"d": {"type": kind}}}})[0] == 200
+        _fill(conn, name, [{"d": f"2026-01-0{day}T10:00:00Z"} for day in (1, 1, 2)] + [{}])
+    first, second, morning = 1767225600000, 1767312000000, 36000000
+    by_day = {"date_histogram": {"field": "d", "calendar_interval": "day"}}
+    plan, answer = plan_of(",".join(names), by_day)
+    assert "PERFECT_HASH_GROUP_BY" in plan, plan
+    assert _keys(answer) == [(first, 4), (second, 2)]
+    inside = _aggregate(conn, ",".join(names), _under(by_day, low={"min": {"field": "d"}}, i=by_day))
+    assert _keys(inside, "i") == [(first, 4, [(first, 4)]), (second, 2, [(second, 2)])]
+    assert [b["low"]["value"] for b in inside["buckets"]] == [first + morning, second + morning]
 
 
 @pytest.mark.parametrize("params, keys", [

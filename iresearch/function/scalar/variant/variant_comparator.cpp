@@ -11,7 +11,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/interval.hpp"
@@ -21,6 +20,7 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
+#include "iresearch/function/sort_key_strings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 
@@ -38,121 +38,43 @@ namespace {
 // only differ in key order (e.g. {'b': 10, 'a': 1} and {'a': 1, 'b': 10})
 // compare equal.
 //
-// Types are grouped into "ranks" the way a semi-structured system (e.g.
-// Snowflake) groups them: all integers, decimals and bignums fold into a single
-// NUMBER rank (compared by numeric value) and FLOAT/DOUBLE fold into a single
-// REAL rank. Everything else keeps its own rank.
+// Types are grouped into "ranks": all numbers fold into a single NUMBER rank
+// (compared by numeric value). Everything else keeps its own rank.
 //
 // The produced key is byte-comparable and self-contained - it is only ever
-// compared against other variant_comparator outputs, so the byte constants
-// below only need to be internally consistent (they mirror the conventions used
-// by create_sort_key).
+// compared against other variant_comparator outputs.
 
-//! byte constants for the comparator encoding
-constexpr data_t STRING_DELIMITER = 0;
-constexpr data_t LIST_DELIMITER = 0;
-constexpr data_t BLOB_ESCAPE_CHARACTER = 1;
+constexpr char LIST_DELIMITER = 0;
 
-data_t GetVariantTypeRank(const VariantLogicalType type_id) {
-  return static_cast<data_t>(GetVariantComparisonType(type_id));
+template<typename OPERATOR>
+void VariantEncodeString(string_t str, std::string& key) {
+  const auto start = key.size();
+  key.resize_and_overwrite(
+    start + OPERATOR::GetEncodeLength(str), [&](char* data, size_t size) {
+      OPERATOR::template Encode<false>(data_ptr_cast(data + start), str);
+      return size;
+    });
 }
 
-template<typename SINK>
-void VariantEncodeNumber(SINK& sink, const VariantNumberKey& key) {
-  // the class byte is the primary discriminator and is never complemented
-  sink.Write(key.number_class);
-  if (key.number_class == 1) {
-    // zero - the class fully describes the value
-    return;
-  }
-  const bool negative = key.number_class == 0;
-  // for negatives we complement every payload byte so that larger magnitudes
-  // sort earlier
-  auto emit = [&](data_t b) {
-    sink.Write(negative ? static_cast<data_t>(~b) : b);
-  };
-
-  // adjusted exponent (order-preserving signed encoding) orders magnitude
-  data_t exp_buffer[sizeof(int64_t)];
-  Radix::EncodeData<int64_t>(exp_buffer, key.adjusted_exponent);
-  for (idx_t i = 0; i < sizeof(int64_t); i++) {
-    emit(exp_buffer[i]);
-  }
-  // significant digits (1..10 so the 0x00 terminator is smaller than any digit
-  // -> prefix sorts first)
-  for (auto c : key.digits) {
-    emit(static_cast<data_t>((c - '0') + 1));
-  }
-  emit(0);  // terminator
-}
-
-//! Sink that appends the encoded bytes of a variant value to a (growable)
-//! buffer
-struct VariantComparatorBufferSink {
-  explicit VariantComparatorBufferSink(std::string& buffer) : buffer(buffer) {}
-
-  std::string& buffer;
-
-  inline void Write(data_t b) { buffer.push_back(static_cast<char>(b)); }
-  inline void WriteBytes(const_data_ptr_t src, idx_t count) {
-    buffer.append(const_char_ptr_cast(src), count);
-  }
-};
-
-template<typename T, typename SINK>
-void VariantEncodeFixed(SINK& sink, T value) {
-  data_t buffer[sizeof(T)];
-  Radix::EncodeData<T>(buffer, value);
-  sink.WriteBytes(buffer, sizeof(T));
-}
-
-template<typename SINK>
-void VariantEncodeString(SINK& sink, const string_t& str, bool is_varchar) {
-  auto input_data = const_data_ptr_cast(str.GetData());
-  auto input_size = str.GetSize();
-  if (is_varchar) {
-    // VARCHAR is valid UTF-8 (never contains 0xFF) so we use the +1 /
-    // null-delimiter scheme
-    for (idx_t i = 0; i < input_size; i++) {
-      sink.Write(static_cast<data_t>(input_data[i] + 1));
-    }
-  } else {
-    // arbitrary bytes - escape \x00 and \x01 so they cannot collide with the
-    // delimiter
-    for (idx_t i = 0; i < input_size; i++) {
-      if (input_data[i] <= 1) {
-        sink.Write(BLOB_ESCAPE_CHARACTER);
-      }
-      sink.Write(input_data[i]);
-    }
-  }
-  sink.Write(STRING_DELIMITER);
-}
-
-template<typename SINK>
-void EncodeVariantValue(const VariantNode& it, SINK& sink) {
+void EncodeVariantValue(const VariantNode& it, std::string& key) {
   const auto type_id = it.GetTypeId();
   const auto comparison_type = GetVariantComparisonType(type_id);
   // write the type rank - this guarantees values are ordered by type first
-  sink.Write(GetVariantTypeRank(type_id));
+  key.push_back(static_cast<char>(comparison_type));
 
   switch (comparison_type) {
     case VariantComparisonType::NULL_VALUE:
       // no payload - the rank fully describes the value
       break;
     case VariantComparisonType::BOOLEAN:
-      sink.Write(type_id == VariantLogicalType::BOOL_TRUE ? 1 : 0);
+      key.push_back(type_id == VariantLogicalType::BOOL_TRUE ? 1 : 0);
       break;
-    // all integers, decimals and bignums fold into the NUMBER rank and compare
-    // by numeric value
+    // all numbers fold into the NUMBER rank and compare by numeric value
     case VariantComparisonType::NUMBER:
-      VariantEncodeNumber(sink, VariantGetNumberKey(type_id, it));
-      break;
-    case VariantComparisonType::REAL:
-      VariantEncodeFixed<double>(sink, VariantGetRealValue(type_id, it));
+      VariantAppendNumberKey(type_id, it, key);
       break;
     case VariantComparisonType::UUID:
-      VariantEncodeFixed<hugeint_t>(sink, it.GetData<hugeint_t>());
+      VariantAppendFixedKey(it.GetData<hugeint_t>(), key);
       break;
     // DATE and all (non-tz) TIMESTAMP precisions fold into the TIMESTAMP rank
     // and compare as the number of nanoseconds since the epoch (DATE compares
@@ -161,33 +83,30 @@ void EncodeVariantValue(const VariantNode& it, SINK& sink) {
     // the full range of each type. The type rank already separates the tz /
     // non-tz groups.
     case VariantComparisonType::TIMESTAMP:
-      VariantEncodeFixed<hugeint_t>(sink,
-                                    VariantGetTimestampValue(type_id, it));
+      VariantAppendFixedKey(VariantGetTimestampValue(type_id, it), key);
       break;
     case VariantComparisonType::TIMESTAMP_TZ:
-      VariantEncodeFixed<hugeint_t>(sink,
-                                    VariantGetTimestampTZValue(type_id, it));
+      VariantAppendFixedKey(VariantGetTimestampTZValue(type_id, it), key);
       break;
     // TIME precisions fold into the TIME rank and compare as nanoseconds since
     // midnight (fits in int64)
     case VariantComparisonType::TIME:
-      VariantEncodeFixed<int64_t>(sink, VariantGetTimeValue(type_id, it));
+      VariantAppendFixedKey(VariantGetTimeValue(type_id, it), key);
       break;
     case VariantComparisonType::TIME_TZ:
       // TIME WITH TIME ZONE requires a dedicated byte-comparable transform
-      VariantEncodeFixed<uint64_t>(sink, it.GetData<dtime_tz_t>().sort_key());
+      VariantAppendFixedKey(it.GetData<dtime_tz_t>().sort_key(), key);
       break;
     case VariantComparisonType::INTERVAL:
       // normalize the interval so that equal intervals encode identically
-      VariantEncodeFixed<interval_t>(sink,
-                                     it.GetData<interval_t>().Normalize());
+      VariantAppendFixedKey(it.GetData<interval_t>().Normalize(), key);
       break;
     case VariantComparisonType::VARCHAR:
-      VariantEncodeString(sink, it.GetString(), true);
+      VariantEncodeString<SortKeyVarcharOperator>(it.GetString(), key);
       break;
     case VariantComparisonType::BLOB:
     case VariantComparisonType::GEOMETRY:
-      VariantEncodeString(sink, it.GetString(), false);
+      VariantEncodeString<SortKeyBlobOperator>(it.GetString(), key);
       break;
     case VariantComparisonType::BITSTRING: {
       // BIT is ordered by its logical bit sequence, not by its raw bytes -
@@ -197,16 +116,16 @@ void EncodeVariantValue(const VariantNode& it, SINK& sink) {
       auto bitstring = it.GetString();
       auto bit_length = Bit::BitLength(bitstring);
       for (idx_t bit_idx = 0; bit_idx < bit_length; bit_idx++) {
-        sink.Write(Bit::SortKeyByte(bitstring, bit_idx));
+        key.push_back(static_cast<char>(Bit::SortKeyByte(bitstring, bit_idx)));
       }
-      sink.Write(STRING_DELIMITER);
+      key.push_back(SortKeyWord::STRING_DELIMITER);
       break;
     }
     case VariantComparisonType::ARRAY: {
       for (auto child : it.GetArrayChildren()) {
-        EncodeVariantValue(child, sink);
+        EncodeVariantValue(child, key);
       }
-      sink.Write(LIST_DELIMITER);
+      key.push_back(LIST_DELIMITER);
       break;
     }
     case VariantComparisonType::OBJECT: {
@@ -214,10 +133,10 @@ void EncodeVariantValue(const VariantNode& it, SINK& sink) {
       // only differ in key order compare equal
       for (auto& entry :
            it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)) {
-        VariantEncodeString(sink, entry.key, true);
-        EncodeVariantValue(entry.value, sink);
+        VariantEncodeString<SortKeyVarcharOperator>(entry.key, key);
+        EncodeVariantValue(entry.value, key);
       }
-      sink.Write(LIST_DELIMITER);
+      key.push_back(LIST_DELIMITER);
       break;
     }
     default:
@@ -257,8 +176,7 @@ void CreateVariantComparator(const Vector& input, idx_t count, Vector& result) {
     // (which copies it). NULLs are handled via validity above, so no
     // NULL/validity prefix byte is needed in the key.
     buffer.clear();
-    VariantComparatorBufferSink sink(buffer);
-    EncodeVariantValue(root, sink);
+    EncodeVariantValue(root, buffer);
     writer.WriteValue(
       string_t(buffer.data(), NumericCast<uint32_t>(buffer.size())));
   }

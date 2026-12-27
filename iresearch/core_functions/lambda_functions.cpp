@@ -57,13 +57,11 @@ struct LambdaExecuteInfo final : public FunctionLocalState {
       input_types.push_back(children[i]->GetReturnType());
     }
 
-    // get the result types
-    std::vector<LogicalType> result_types{lambda_expr.GetReturnType()};
-
     // initialize the data chunks
     input_chunk.InitializeEmpty(input_types);
     placeholders.InitializeEmpty(input_types);
-    lambda_chunk.Initialize(Allocator::DefaultAllocator(), result_types);
+    lambda_chunk.Initialize(Allocator::DefaultAllocator(),
+                            {lambda_expr.GetReturnType()});
     slice_sels.reserve(input_types.size());
     for (idx_t i = 0; i < input_types.size(); i++) {
       slice_sels.emplace_back(STANDARD_VECTOR_SIZE);
@@ -379,7 +377,7 @@ LogicalType LambdaFunctions::DetermineListChildType(
 }
 
 LogicalType LambdaFunctions::BindBinaryChildren(
-  const std::vector<LogicalType>& function_child_types,
+  std::span<const LogicalType> function_child_types,
   const idx_t parameter_idx) {
   auto list_type = DetermineListChildType(function_child_types[0]);
 
@@ -673,7 +671,7 @@ void LambdaFunctions::RequireLambda(const Expression& argument) {
 }
 
 std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
-  std::vector<std::unique_ptr<Expression>>& arguments, ClientContext& context,
+  std::span<std::unique_ptr<Expression>> arguments, ClientContext& context,
   BoundScalarFunction& bound_function) {
   // NULL list parameter
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
@@ -696,7 +694,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
 
 std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaBind(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, const bool has_index) {
+  std::span<std::unique_ptr<Expression>> arguments, const bool has_index) {
   std::unique_ptr<FunctionData> bind_data =
     ListLambdaPrepareBind(arguments, context, bound_function);
   if (bind_data) {

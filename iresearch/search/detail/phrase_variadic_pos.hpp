@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <limits>
 #include <numeric>
+#include <span>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -30,6 +31,7 @@
 #include "iresearch/search/detail/phrase_matcher.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -250,31 +252,11 @@ class PhraseVariadicPos {
         std::pop_heap(_heap.begin(), _heap.begin() + _live_count, Greater);
         --_live_count;
       } else {
-        SinkTop({.doc = doc, .leaf = top.leaf});
+        ordering::ReplaceWorst(std::span{_heap}.first(_live_count),
+                               Entry{.doc = doc, .leaf = top.leaf}, Greater);
       }
     }
     return doc_limits::kEOF;
-  }
-
-  void SinkTop(Entry item) noexcept {
-    auto* const heap = _heap.data();
-    const auto size = _live_count;
-    size_t i = 0;
-    for (;;) {
-      auto child = 2 * i + 1;
-      if (child >= size) {
-        break;
-      }
-      if (child + 1 != size && heap[child + 1].doc < heap[child].doc) {
-        ++child;
-      }
-      if (!(heap[child].doc < item.doc)) {
-        break;
-      }
-      heap[i] = heap[child];
-      i = child;
-    }
-    heap[i] = item;
   }
 
   doc_id_t Settle(doc_id_t doc) {

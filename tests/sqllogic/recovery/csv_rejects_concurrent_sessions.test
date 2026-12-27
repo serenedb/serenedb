@@ -1,0 +1,66 @@
+control substitution on
+
+statement ok
+SET sdb_faults = 'pause_csv_scan_finished'
+
+
+connection joined
+statement async ok
+SELECT count(*)
+FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'},
+    store_rejects = true) AS l
+JOIN read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small2.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'},
+    store_rejects = true) AS r
+ON l.num = r.num
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_csv_scan_finished:parked'
+
+
+connection other
+statement ok
+SELECT sum(num)
+FROM read_csv(
+    '${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/small1.csv',
+    columns = {'num': 'INTEGER', 'str': 'VARCHAR'},
+    store_rejects = true)
+
+
+statement ok
+SET sdb_faults = 'pause_csv_scan_finished:release'
+
+
+wait
+
+
+connection joined
+query
+SELECT count(DISTINCT file_id) AS files, count(DISTINCT scan_id) AS scans FROM reject_scans
+----
+files	scans
+2	1
+
+
+connection joined
+query
+SELECT count(DISTINCT file_id) AS files FROM reject_errors
+----
+files
+2
+
+
+connection other
+query
+SELECT count(DISTINCT file_id) AS files, count(DISTINCT scan_id) AS scans FROM reject_scans
+----
+files	scans
+1	1
+
+
+statement ok
+RESET sdb_faults

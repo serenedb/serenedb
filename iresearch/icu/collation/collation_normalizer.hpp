@@ -13,6 +13,7 @@
 
 // Canonical decomposition (NFD) of the text that is collated.
 
+#include <span>
 #include <vector>
 
 #include "iresearch/common/constants.hpp"
@@ -32,7 +33,7 @@ class Normalizer {
   static uint32_t Decode(const char* data, idx_t size,
                          std::vector<uint32_t>& result);
   //! Whether the combining marks in the text are in canonical order
-  static bool IsFCD(const std::vector<uint32_t>& text);
+  static bool IsFCD(std::span<const uint32_t> text);
   //! Replaces the text with its canonical decomposition (NFD)
   static void Decompose(std::vector<uint32_t>& text,
                         std::vector<uint32_t>& scratch);

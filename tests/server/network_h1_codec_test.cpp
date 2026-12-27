@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -275,6 +276,34 @@ TEST(NetworkH1Codec, RejectsTransferEncodingWithContentLength) {
     "Content-Length: 5\r\n\r\n");
   EXPECT_FALSE(result.ok);
   EXPECT_EQ(result.error, 400);
+}
+
+TEST(NetworkH1Codec, RejectsTransferEncodingThatDoesNotEndChunked) {
+  for (const std::string_view coding : {"gzip", "chunked, gzip", "identity"}) {
+    Connection connection;
+    const HeadResult result = connection.ReadHead(
+      absl::StrCat("POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: ", coding,
+                   "\r\n\r\nGET / HTTP/1.1\r\nHost: h\r\n\r\n"));
+    EXPECT_FALSE(result.ok) << coding;
+    EXPECT_EQ(result.error, 400) << coding;
+  }
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST / HTTP/1.1\r\nHost: h\r\nTransfer-Encoding: gzip, chunked\r\n\r\n");
+  EXPECT_TRUE(result.ok);
+  EXPECT_TRUE(result.chunked);
+}
+
+TEST(NetworkH1Codec, HeaderValueEndsBeforeWhitespace) {
+  Connection connection;
+  const HeadResult result = connection.ReadHead(
+    "POST / HTTP/1.1\r\nHost: h \t \r\nContent-Length: 2\r\n"
+    "Expect: 100-continue \r\nX-Empty: \t\r\nX-Inner: a \t b\t\r\n\r\n");
+  ASSERT_TRUE(result.ok);
+  EXPECT_TRUE(result.cont);
+  EXPECT_EQ(result.request.Header("Host"), "h");
+  EXPECT_EQ(result.request.Header("X-Empty"), "");
+  EXPECT_EQ(result.request.Header("X-Inner"), "a \t b");
 }
 
 TEST(NetworkH1Codec, RejectsConflictingContentLength) {

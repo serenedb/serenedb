@@ -27,6 +27,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/types/validity_range.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/storage/statistics/stats_writer.hpp>
@@ -41,6 +42,7 @@
 #include "iresearch/formats/column/codecs/numeric/bitpacking_blocks.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -56,7 +58,8 @@ class Values final : public State {
     uint8_t stored = 0;
   };
 
-  explicit Values(ColumnDataCheckpointData& data) : _chunks{data.rows.chunks} {
+  explicit Values(ColumnDataCheckpointData& data)
+    : _chunks{data.rows.chunks}, _stats{data.has_sum} {
     if (!ReadInPlace()) {
       Gather(data.rows.count);
     }
@@ -215,6 +218,8 @@ class Values final : public State {
     auto stats = duckdb::BaseStatistics::CreateEmpty(type);
     if (stats.GetStatsType() == duckdb::StatisticsType::NUMERIC_STATS) {
       _stats.Merge(stats);
+    } else {
+      _stats.MergeBase(stats);
     }
     return stats;
   }
@@ -275,24 +280,10 @@ class Values final : public State {
 
   void MarkNulls(const duckdb::ValidityMask& validity, size_t at,
                  size_t count) {
-    const auto* words = validity.GetData();
     for (size_t row = 0; row < count;) {
       const size_t stop =
         std::min(count, row + kBlockValues - (at + row) % kBlockValues);
-      bool null = false;
-      size_t i = row;
-      for (; i % duckdb::ValidityMask::BITS_PER_VALUE != 0 && i < stop; ++i) {
-        null |= !validity.RowIsValidUnsafe(i);
-      }
-      for (; i + duckdb::ValidityMask::BITS_PER_VALUE <= stop;
-           i += duckdb::ValidityMask::BITS_PER_VALUE) {
-        null |= words[i / duckdb::ValidityMask::BITS_PER_VALUE] !=
-                duckdb::ValidityMask::ValidityBuffer::MAX_ENTRY;
-      }
-      for (; i < stop; ++i) {
-        null |= !validity.RowIsValidUnsafe(i);
-      }
-      if (null) {
+      if (duckdb::CountValid(validity, row, stop) != stop - row) {
         MarkNulls(at + row, at + stop);
       }
       row = stop;
@@ -339,6 +330,7 @@ class Values final : public State {
       return;
     }
     const auto rows = Raw();
+    const bool in_place = _owned.empty();
     _bounds.resize(rows.Blocks());
     _first = rows[0];
     _step = _size < 2 ? U{0} : static_cast<U>(rows[1] - rows[0]);
@@ -348,16 +340,12 @@ class Values final : public State {
     for (size_t b = 0; b < rows.Blocks(); ++b) {
       const U* values = rows.Block(b);
       const size_t count = rows.BlockSize(b);
-      const auto bounds = BoundsOf<kSigned>(values, count);
-      _bounds[b] = bounds;
-      runs += b == 0 || values[0] != last;
-      if (bounds.lo != bounds.hi) {
-        uint32_t changes = 0;
-        for (size_t i = 1; i < count; ++i) {
-          changes += values[i] != values[i - 1];
-        }
-        runs += changes;
+      if (in_place) {
+        _stats.AddRows(reinterpret_cast<const T*>(values), {}, 0, count);
       }
+      const auto [bounds, changes] = MeasureBlock<kSigned>(values, count);
+      _bounds[b] = bounds;
+      runs += (b == 0 || values[0] != last) + changes;
       stepped = stepped && EveryStepIs(values, count, last, _step);
       last = values[count - 1];
       ExtendBounds(b, bounds);
@@ -382,8 +370,8 @@ class Values final : public State {
 
   void UpdateStatsBounds() {
     if constexpr (std::is_integral_v<T>) {
-      _stats.Update(std::bit_cast<T>(_lo));
-      _stats.Update(std::bit_cast<T>(_hi));
+      _stats.UpdateMinMax(std::bit_cast<T>(_lo));
+      _stats.UpdateMinMax(std::bit_cast<T>(_hi));
     }
   }
 
@@ -450,21 +438,21 @@ class Values final : public State {
       positive_zero |= bits == 0;
     }
     if (lo[0] <= hi[0]) {
-      _stats.Update(lo[0]);
-      _stats.Update(hi[0]);
+      _stats.UpdateMinMax(lo[0]);
+      _stats.UpdateMinMax(hi[0]);
     }
     if (negative_zero) {
-      _stats.Update(std::bit_cast<T>(kSign));
+      _stats.UpdateMinMax(std::bit_cast<T>(kSign));
     }
     if (positive_zero) {
-      _stats.Update(T{0});
+      _stats.UpdateMinMax(T{0});
     }
     if (nan) {
       size_t j = 0;
       while (static_cast<U>(values[j] & static_cast<U>(~kSign)) <= kInfinity) {
         ++j;
       }
-      _stats.Update(std::bit_cast<T>(values[j]));
+      _stats.UpdateMinMax(std::bit_cast<T>(values[j]));
     }
   }
 
@@ -474,6 +462,7 @@ class Values final : public State {
                count != 0);
     const T* data = duckdb::FlatVector::GetData<T>(input);
     const auto& validity = duckdb::FlatVector::Validity(input);
+    _stats.AddRows(data, validity, 0, count);
     if (validity.CheckAllValid(count)) {
       if (!_any_valid) {
         absl::c_fill(_owned, std::bit_cast<U>(data[0]));
@@ -485,7 +474,6 @@ class Values final : public State {
       _last = _owned.back();
       return;
     }
-    _stats.SetHasNull();
     if (!_any_valid) {
       size_t first = 0;
       while (first < count && !validity.RowIsValidUnsafe(first)) {
@@ -503,12 +491,30 @@ class Values final : public State {
     const size_t at = _owned.size();
     MarkNulls(validity, at, count);
     _owned.resize(at + count);
-    U last = _last;
-    for (size_t i = 0; i < count; ++i) {
-      last = validity.RowIsValidUnsafe(i) ? std::bit_cast<U>(data[i]) : last;
-      _owned[at + i] = last;
+    _last = CopyOverNulls(reinterpret_cast<const U*>(data), validity, count,
+                          _last, _owned.data() + at);
+  }
+
+  static U CopyOverNulls(const U* values, const duckdb::ValidityMask& validity,
+                         size_t count, U last, U* out) {
+    const duckdb::ValidityWords words{validity, 0, count};
+    for (const auto [row, rows, valid] : words) {
+      const U* from = values + row;
+      U* to = out + row;
+      const auto nulls = valid ^ duckdb::ValidityMask::EntryWithValidBits(rows);
+      if (std::popcount(nulls) > std::popcount(valid)) {
+        for (size_t i = 0; i < rows; ++i) {
+          last = (valid >> i) & 1 ? from[i] : last;
+          to[i] = last;
+        }
+        continue;
+      }
+      std::copy_n(from, rows, to);
+      ForEachSetBit(nulls,
+                    [&](size_t i) { to[i] = i == 0 ? last : to[i - 1]; });
+      last = to[rows - 1];
     }
-    _last = last;
+    return last;
   }
 
   static constexpr size_t kScaleSeeds = 8;

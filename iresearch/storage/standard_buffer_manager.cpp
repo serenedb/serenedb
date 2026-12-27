@@ -29,6 +29,7 @@
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/block_copy_store.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/buffer/session_memory.hpp"
 #include "iresearch/storage/in_memory_block_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -47,6 +48,13 @@ struct BlockFileSizes {
 static FileBufferType FileBufferTypeOf(MemoryTag tag) {
   return tag == MemoryTag::EXTERNAL_FILE_CACHE ? FileBufferType::EXTERNAL_FILE
                                                : FileBufferType::MANAGED_BUFFER;
+}
+
+static SharedBudget& BudgetFor(QueryContext context, FileBufferType type) {
+  auto client = context.GetClientContext();
+  return client && type != FileBufferType::EXTERNAL_FILE
+           ? client->memory->budget
+           : BufferPool::Get().Root();
 }
 
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
@@ -152,44 +160,25 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 }
 
 BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
-  QueryContext context, MemoryTag tag, idx_t memory_delta,
+  QueryContext context, SharedBudget& budget, MemoryTag tag, idx_t memory_delta,
   std::unique_ptr<FileBuffer>* buffer, const char* error_message) {
   auto reservation =
-    buffer_pool.EvictBlocks(context, tag, memory_delta, buffer);
+    buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
   if (!reservation) {
     throw OutOfMemoryException(
       error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-      absl::StrCat(" (",
-                   StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
-                   StringUtil::BytesToHumanReadableString(GetMaxMemory()),
-                   " used)", InMemoryWarning()));
+      absl::StrCat(" (", reservation.error().full->Usage(), ")",
+                   InMemoryWarning()));
   }
-  return reservation;
-}
-
-std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(
-  const idx_t size, BlockManager& block_manager) {
-  D_ASSERT(size <= block_manager.GetBlockSize());
-
-  // This comparison is the reason behind passing block_size through transient
-  // memory creation. Otherwise, any non-default block size would register as
-  // small memory, causing problems when trying to convert that memory to
-  // consistent blocks later on.
-  if (size < block_manager.GetBlockSize()) {
-    return RegisterSmallMemory(MemoryTag::IN_MEMORY_TABLE, size);
-  }
-
-  auto buffer_handle =
-    Allocate(MemoryTag::IN_MEMORY_TABLE, &block_manager, false);
-  return buffer_handle.GetBlockHandle();
+  return std::move(*reservation);
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
-  MemoryTag tag, const idx_t size) {
+  QueryContext context, MemoryTag tag, const idx_t size) {
   D_ASSERT(size < GetBlockSize());
-  auto reservation =
-    EvictBlocksOrThrow(QueryContext(), tag, size, nullptr,
-                       "could not allocate block of size %s%s");
+  auto reservation = EvictBlocksOrThrow(
+    context, BudgetFor(context, FileBufferType::TINY_BUFFER), tag, size,
+    nullptr, "could not allocate block of size %s%s");
 
   auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE,
                                        nullptr, FileBufferType::TINY_BUFFER);
@@ -213,8 +202,9 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 
   // Evict blocks until there is enough memory to store the buffer.
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer,
-                                "could not allocate block of size %s%s");
+  auto res = EvictBlocksOrThrow(
+    context, BudgetFor(context, FileBufferTypeOf(tag)), tag, alloc_size,
+    &reusable_buffer, "could not allocate block of size %s%s");
 
   // Create a new buffer and a block to hold the buffer.
   auto buffer =
@@ -230,9 +220,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(
-  idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+  MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
   const BlockCopyName& copy_name) {
-  constexpr auto tag = MemoryTag::EXTERNAL_FILE_CACHE;
   auto result = std::make_shared<BlockHandle>(
     *temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
     destroy_buffer_upon, GetAllocSize(block_size));
@@ -299,22 +288,6 @@ BufferHandle StandardBufferManager::PinNew(
   return BufferHandle(block, memory.GetLoadedBuffer());
 }
 
-std::shared_ptr<BlockHandle> StandardBufferManager::AllocateTemporaryMemory(
-  MemoryTag tag, idx_t block_size, bool can_destroy) {
-  auto block = RegisterMemory(tag, block_size,
-                              Storage::DEFAULT_BLOCK_HEADER_SIZE, can_destroy);
-  buffer_pool.AddBlock(block->GetMemory());
-  return block;
-}
-
-std::shared_ptr<BlockHandle> StandardBufferManager::AllocateMemory(
-  MemoryTag tag, BlockManager* block_manager, bool can_destroy) {
-  auto block = RegisterMemory(tag, block_manager->GetBlockSize(),
-                              block_manager->GetBlockHeaderSize(), can_destroy);
-  buffer_pool.AddBlock(block->GetMemory());
-  return block;
-}
-
 BufferHandle StandardBufferManager::Allocate(MemoryTag tag,
                                              BlockManager* block_manager,
                                              bool can_destroy) {
@@ -354,7 +327,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
   // to pin its blocks on demand
   std::unique_ptr<FileBuffer> staging_reuse;
   auto staging_result =
-    buffer_pool.EvictBlocks(context, MemoryTag::BASE_TABLE,
+    buffer_pool.EvictBlocks(context, buffer_pool.Root(), MemoryTag::BASE_TABLE,
                             GetAllocSize(total_block_size), &staging_reuse);
   if (!staging_result) {
     return;
@@ -381,7 +354,8 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
     idx_t required_memory = block_memory.GetMemoryUsage();
     std::unique_ptr<FileBuffer> reusable_buffer;
     auto block_result = buffer_pool.EvictBlocks(
-      context, block_memory.GetMemoryTag(), required_memory, &reusable_buffer);
+      context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
+      required_memory, &reusable_buffer);
     if (!block_result) {
       // the remaining blocks do not fit next to what the pool holds, the scan
       // pins them on demand
@@ -398,7 +372,7 @@ void StandardBufferManager::BatchRead(QueryContext context, PrefetchRun& run) {
       auto block_ptr =
         intermediate_buffer->InternalBuffer() + block_idx * block_alloc_size;
       buf = handle->LoadFromBuffer(lock, block_ptr, std::move(reusable_buffer),
-                                   std::move(block_result));
+                                   std::move(*block_result));
     }
   }
 }
@@ -538,8 +512,9 @@ BufferHandle StandardBufferManager::LoadClaimed(
   // evict blocks until we have space for the current block
   std::unique_ptr<FileBuffer> reusable_buffer;
   auto reservation = EvictBlocksOrThrow(
-    context, block_memory.GetMemoryTag(), block_memory.GetMemoryUsage(),
-    &reusable_buffer, "failed to pin block of size %s%s");
+    context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
+    block_memory.GetMemoryUsage(), &reusable_buffer,
+    "failed to pin block of size %s%s");
 
   // lock the handle again and repeat the check (in case anybody loaded in the
   // meantime)
@@ -631,9 +606,10 @@ void StandardBufferManager::Unpin(BlockMemory& memory) {
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory& memory,
                                              idx_t block_size) {
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto reservation = EvictBlocksOrThrow(
-    QueryContext(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
-    &reusable_buffer, "failed to pin block of size %s%s");
+  auto reservation =
+    EvictBlocksOrThrow(QueryContext(), memory.GetBudget(),
+                       memory.GetMemoryTag(), memory.GetMemoryUsage(),
+                       &reusable_buffer, "failed to pin block of size %s%s");
   auto buffer = ConstructManagedBuffer(
     block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
   D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
@@ -753,7 +729,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
   if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
     idx_t eviction_size =
       temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(
-        context, block_id, buffer, stored_size);
+        context, tag, block_id, buffer, stored_size);
     buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(
       eviction_size, std::memory_order_relaxed);
     buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(
@@ -828,7 +804,11 @@ bool StandardBufferManager::TryWriteTemporaryCopy(
       temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
     return false;
   }
-  WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+  try {
+    WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+  } catch (const OutOfMemoryException&) {
+    return false;
+  }
   copy_bytes.fetch_add(size, std::memory_order_relaxed);
   return true;
 }
@@ -963,6 +943,21 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory& memory) {
     temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(
       NumericCast<idx_t>(metadata->file_size));
   }
+}
+
+std::unique_ptr<TemporaryRunFile> StandardBufferManager::CreateTemporaryRunFile(
+  MemoryTag tag) {
+  RequireTemporaryDirectory();
+  return temporary_directory.handle->GetTempFile().CreateRunFile(
+    buffer_pool.evicted_data_per_tag[uint8_t(tag)]);
+}
+
+idx_t StandardBufferManager::RoomOnDisk() {
+  if (!HasTemporaryDirectory()) {
+    return 0;
+  }
+  RequireTemporaryDirectory();
+  return temporary_directory.handle->GetTempFile().Room();
 }
 
 bool StandardBufferManager::HasTemporaryDirectory() const {

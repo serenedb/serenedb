@@ -161,10 +161,12 @@ name	name
 Daniel	Tavneet
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:colleague]->+(b:Person) COLUMNS (a.name, b.name, path_length(p))) ORDER BY 1, 2;
 ----
-db error: ERROR: syntax error at or near "p"
+name	name	path_length
+Daniel	Gabor	1
+Tavneet	Gabor	1
 
 
 query

@@ -318,8 +318,11 @@ std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphPattern(
 }
 
 GraphPathPattern PEGTransformerFactory::TransformPathPattern(
-  PEGTransformer& transformer, const std::optional<GraphPathPrefix>& prefix,
-  GraphPathPattern path) {
+  PEGTransformer& transformer, const std::optional<Identifier>& variable,
+  const std::optional<GraphPathPrefix>& prefix, GraphPathPattern path) {
+  if (variable) {
+    path.variable = *variable;
+  }
   if (prefix) {
     path.search = prefix->search;
     path.search_count = prefix->count;
@@ -359,6 +362,11 @@ GraphPathPrefix PEGTransformerFactory::TransformAllPathSearch(
 GraphPathPrefix PEGTransformerFactory::TransformAnyShortestPathSearch(
   PEGTransformer& transformer) {
   return {.search = GraphPathSearch::ANY_SHORTEST};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformAnyCheapestPathSearch(
+  PEGTransformer& transformer) {
+  return {.search = GraphPathSearch::ANY_CHEAPEST};
 }
 
 GraphPathPrefix PEGTransformerFactory::TransformAnyPathSearch(
@@ -460,6 +468,22 @@ GraphElementPattern PEGTransformerFactory::TransformParenthesizedPathPattern(
     result.where_clause = std::move(*where_clause);
   }
   return result;
+}
+
+GraphElementPattern PEGTransformerFactory::TransformOnlyEdgeCost(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> cost) {
+  GraphElementPattern result;
+  result.cost = std::move(cost);
+  return result;
+}
+
+GraphElementPattern PEGTransformerFactory::TransformDescribedEdge(
+  PEGTransformer& transformer, GraphElementPattern edge,
+  std::optional<std::unique_ptr<ParsedExpression>> cost) {
+  if (cost) {
+    edge.cost = std::move(*cost);
+  }
+  return edge;
 }
 
 GraphElementPattern PEGTransformerFactory::TransformElementPatternFiller(

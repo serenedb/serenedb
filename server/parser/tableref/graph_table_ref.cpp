@@ -77,6 +77,10 @@ void AppendElement(std::string& result, const GraphElementPattern& element) {
   if (element.where_clause) {
     absl::StrAppend(&result, separator, "WHERE ",
                     element.where_clause->ToString());
+    separator = " ";
+  }
+  if (element.cost) {
+    absl::StrAppend(&result, separator, "COST ", element.cost->ToString());
   }
   absl::StrAppend(&result, close);
   if (element.questioned) {
@@ -103,6 +107,9 @@ void AppendPath(std::string& result,
 }
 
 void AppendPrefix(std::string& result, const GraphPathPattern& path) {
+  if (!path.variable.empty()) {
+    absl::StrAppend(&result, SQLIdentifier::ToString(path.variable), " = ");
+  }
   switch (path.search) {
     case GraphPathSearch::ALL:
       break;
@@ -111,6 +118,9 @@ void AppendPrefix(std::string& result, const GraphPathPattern& path) {
       break;
     case GraphPathSearch::ANY_SHORTEST:
       absl::StrAppend(&result, "ANY SHORTEST ");
+      break;
+    case GraphPathSearch::ANY_CHEAPEST:
+      absl::StrAppend(&result, "ANY CHEAPEST ");
       break;
     case GraphPathSearch::ALL_SHORTEST:
       absl::StrAppend(&result, "ALL SHORTEST ");
@@ -143,6 +153,7 @@ GraphElementPattern GraphElementPattern::Copy() const {
   result.variable = variable;
   result.labels = labels;
   result.where_clause = irs::utils::CopyOf(where_clause);
+  result.cost = irs::utils::CopyOf(cost);
   result.min_count = min_count;
   result.max_count = max_count;
   result.path = irs::utils::CopyOf(path);
@@ -153,20 +164,22 @@ bool GraphElementPattern::Equals(const GraphElementPattern& other) const {
   return kind == other.kind && questioned == other.questioned &&
          variable == other.variable && labels == other.labels &&
          ParsedExpression::Equals(where_clause, other.where_clause) &&
+         ParsedExpression::Equals(cost, other.cost) &&
          min_count == other.min_count && max_count == other.max_count &&
          PathEquals(path, other.path);
 }
 
 GraphPathPattern GraphPathPattern::Copy() const {
-  return {.search = search,
+  return {.variable = variable,
+          .search = search,
           .mode = mode,
           .search_count = search_count,
           .elements = irs::utils::CopyOf(elements)};
 }
 
 bool GraphPathPattern::Equals(const GraphPathPattern& other) const {
-  return search == other.search && mode == other.mode &&
-         search_count == other.search_count &&
+  return variable == other.variable && search == other.search &&
+         mode == other.mode && search_count == other.search_count &&
          PathEquals(elements, other.elements);
 }
 

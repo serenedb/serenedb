@@ -1,0 +1,262 @@
+statement ok
+CREATE TABLE pf_v (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE pf_w (a int, b text, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE pf_e (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+CREATE TABLE pf_f (src int, dst_a int, dst_b text, PRIMARY KEY (src, dst_a, dst_b));
+
+
+statement ok
+INSERT INTO pf_v VALUES (1, 'a'), (2, 'b'), (3, 'c'), (4, 'd');
+
+
+statement ok
+INSERT INTO pf_w VALUES (1, 'x'), (1, 'y');
+
+
+statement ok
+INSERT INTO pf_e VALUES (10, 1, 2, 1), (11, 2, 3, 2), (12, 3, 4, 4), (13, 1, 3, 8);
+
+
+statement ok
+INSERT INTO pf_f VALUES (3, 1, 'x'), (4, 1, 'y');
+
+
+statement ok
+CREATE PROPERTY GRAPH pf_g
+    VERTEX TABLES (pf_v LABEL v PROPERTIES (id, name), pf_w AS "W" LABEL w PROPERTIES (b))
+    EDGE TABLES (
+        pf_e SOURCE KEY (src) REFERENCES pf_v (id) DESTINATION KEY (dst) REFERENCES pf_v (id)
+            LABEL e PROPERTIES (id AS eid, w),
+        pf_f SOURCE KEY (src) REFERENCES pf_v (id) DESTINATION KEY (dst_a, dst_b) REFERENCES "W" (a, b)
+            LABEL f NO PROPERTIES
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a IS v)-[x IS e]->(b IS v)-[y IS f]->(c)
+    COLUMNS (path_length(p), vertices(p), edges(p), element_id(c), element_id(x) AS x))
+ORDER BY 2;
+----
+path_length	vertices	edges	element_id	x
+2	{"{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"W\\",\\"key\\":{\\"a\\":1,\\"b\\":\\"x\\"}}"}	{"{\\"table\\":\\"pf_e\\",\\"key\\":{\\"id\\":13}}","{\\"table\\":\\"pf_f\\",\\"key\\":{\\"src\\":3,\\"dst_a\\":1,\\"dst_b\\":\\"x\\"}}"}	{"table":"W","key":{"a":1,"b":"x"}}	{"table":"pf_e","key":{"id":13}}
+2	{"{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"W\\",\\"key\\":{\\"a\\":1,\\"b\\":\\"x\\"}}"}	{"{\\"table\\":\\"pf_e\\",\\"key\\":{\\"id\\":11}}","{\\"table\\":\\"pf_f\\",\\"key\\":{\\"src\\":3,\\"dst_a\\":1,\\"dst_b\\":\\"x\\"}}"}	{"table":"W","key":{"a":1,"b":"x"}}	{"table":"pf_e","key":{"id":11}}
+2	{"{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"pf_v\\",\\"key\\":{\\"id\\":4}}","{\\"table\\":\\"W\\",\\"key\\":{\\"a\\":1,\\"b\\":\\"y\\"}}"}	{"{\\"table\\":\\"pf_e\\",\\"key\\":{\\"id\\":12}}","{\\"table\\":\\"pf_f\\",\\"key\\":{\\"src\\":4,\\"dst_a\\":1,\\"dst_b\\":\\"y\\"}}"}	{"table":"W","key":{"a":1,"b":"y"}}	{"table":"pf_e","key":{"id":12}}
+
+
+query
+SELECT id, path_length, array_to_string(vertices, ' ') AS vertices, array_to_string(edges, ' ') AS edges
+FROM GRAPH_TABLE (pf_g MATCH p = (a IS v WHERE a.id = 1)-[x IS e]->{0,2}(b)
+    COLUMNS (b.id, path_length(p), vertices(p), edges(p)))
+ORDER BY id, path_length;
+----
+id	path_length	vertices	edges
+1	0	{"table":"pf_v","key":{"id":1}}	(empty)
+2	1	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}}	{"table":"pf_e","key":{"id":10}}
+3	1	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}}	{"table":"pf_e","key":{"id":13}}
+3	2	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":3}}	{"table":"pf_e","key":{"id":10}} {"table":"pf_e","key":{"id":11}}
+4	2	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":4}}	{"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":12}}
+
+
+query
+SELECT id, path_length, array_to_string(vertices, ' ') AS vertices, array_to_string(edges, ' ') AS edges
+FROM GRAPH_TABLE (pf_g MATCH p = ALL SHORTEST (a IS v WHERE a.id = 1)-[x IS e]->*(b)
+    COLUMNS (b.id, path_length(p), vertices(p), edges(p)))
+ORDER BY id;
+----
+id	path_length	vertices	edges
+1	0	{"table":"pf_v","key":{"id":1}}	(empty)
+2	1	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}}	{"table":"pf_e","key":{"id":10}}
+3	1	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}}	{"table":"pf_e","key":{"id":13}}
+4	2	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":4}}	{"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":12}}
+
+
+query
+SELECT id, path_length, array_to_string(vertices, ' ') AS vertices, array_to_string(edges, ' ') AS edges
+FROM GRAPH_TABLE (pf_g MATCH p = ALL SHORTEST (b)<-[x IS e]-*(a IS v WHERE a.id = 1)
+    COLUMNS (b.id, path_length(p), vertices(p), edges(p)))
+ORDER BY id;
+----
+id	path_length	vertices	edges
+1	0	{"table":"pf_v","key":{"id":1}}	(empty)
+2	1	{"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":1}}	{"table":"pf_e","key":{"id":10}}
+3	1	{"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":1}}	{"table":"pf_e","key":{"id":13}}
+4	2	{"table":"pf_v","key":{"id":4}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":1}}	{"table":"pf_e","key":{"id":12}} {"table":"pf_e","key":{"id":13}}
+
+
+query
+SELECT id, path_length, array_to_string(vertices, ' ') AS vertices, array_to_string(edges, ' ') AS edges
+FROM GRAPH_TABLE (pf_g MATCH p = TRAIL (a IS v)-[x IS e]-*(b WHERE b.id = 2) WHERE path_length(p) > 2
+    COLUMNS (a.id, path_length(p), vertices(p), edges(p)))
+ORDER BY id, edges;
+----
+id	path_length	vertices	edges
+2	3	{"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":2}}	{"table":"pf_e","key":{"id":10}} {"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":11}}
+2	3	{"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}}	{"table":"pf_e","key":{"id":11}} {"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":10}}
+4	3	{"table":"pf_v","key":{"id":4}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}}	{"table":"pf_e","key":{"id":12}} {"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":10}}
+
+
+query
+SELECT id, path_length, array_to_string(vertices, ' ') AS vertices, array_to_string(edges, ' ') AS edges
+FROM GRAPH_TABLE (pf_g MATCH p = ANY SHORTEST (a IS v)((x)-[y IS e]->()-[z IS e]->(t) WHERE x.id < t.id)+(b)-[u IS f]->(c)
+    COLUMNS (a.id, path_length(p), vertices(p), edges(p)))
+ORDER BY ALL;
+----
+id	path_length	vertices	edges
+1	3	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":3}} {"table":"W","key":{"a":1,"b":"x"}}	{"table":"pf_e","key":{"id":10}} {"table":"pf_e","key":{"id":11}} {"table":"pf_f","key":{"src":3,"dst_a":1,"dst_b":"x"}}
+1	3	{"table":"pf_v","key":{"id":1}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":4}} {"table":"W","key":{"a":1,"b":"y"}}	{"table":"pf_e","key":{"id":13}} {"table":"pf_e","key":{"id":12}} {"table":"pf_f","key":{"src":4,"dst_a":1,"dst_b":"y"}}
+2	3	{"table":"pf_v","key":{"id":2}} {"table":"pf_v","key":{"id":3}} {"table":"pf_v","key":{"id":4}} {"table":"W","key":{"a":1,"b":"y"}}	{"table":"pf_e","key":{"id":11}} {"table":"pf_e","key":{"id":12}} {"table":"pf_f","key":{"src":4,"dst_a":1,"dst_b":"y"}}
+
+
+query
+SELECT id, path_length, vertices[1]->'key'->>'id' AS first, vertices[-1]->>'table' AS last
+FROM GRAPH_TABLE (pf_g MATCH p = ANY SHORTEST (a IS v)-[IS e]->*(b)-[IS f]->(c) COLUMNS (a.id, path_length(p), vertices(p)))
+ORDER BY ALL;
+----
+id	path_length	first	last
+1	2	1	W
+1	3	1	W
+2	2	2	W
+2	3	2	W
+3	1	3	W
+3	2	3	W
+4	1	4	W
+
+
+query
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a IS w) COLUMNS (a.b, path_length(p), vertices(p), edges(p))) ORDER BY b;
+----
+b	path_length	vertices	edges
+x	0	{"{\\"table\\":\\"W\\",\\"key\\":{\\"a\\":1,\\"b\\":\\"x\\"}}"}	{}
+y	0	{"{\\"table\\":\\"W\\",\\"key\\":{\\"a\\":1,\\"b\\":\\"y\\"}}"}	{}
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (pf_g MATCH p = (a IS v)-[IS e]->(b), q = (c IS v)-[IS e]->(b)
+    WHERE element_id(a) <> element_id(c) AND edges(p) <> edges(q) COLUMNS (1 AS one));
+----
+count
+2
+
+
+statement ok
+CREATE FUNCTION path_length(value text) RETURNS text LANGUAGE sql RETURN 'mine: ' || value;
+
+
+query
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a IS v WHERE a.id = 1)-[IS e]->(b) COLUMNS (path_length(a.name) AS mine, path_length(p) AS length))
+ORDER BY 1;
+----
+mine	length
+mine: a	1
+mine: a	1
+
+
+statement ok
+DROP FUNCTION path_length(text);
+
+
+statement ok
+CREATE VIEW pf_view AS SELECT * FROM GRAPH_TABLE (pf_g MATCH "My path" = ANY SHORTEST (a IS v)-[x IS e]->*(b)
+    COLUMNS (a.id AS a, b.id AS b, path_length("My path") AS length, vertices("My path"), element_id(a) AS first));
+
+
+query
+SELECT pg_get_viewdef('pf_view'::regclass);
+----
+pg_get_viewdef
+SELECT * FROM GRAPH_TABLE (pf_g MATCH "My path" = ANY SHORTEST (a IS v)-[x IS e]->{0,}(b) COLUMNS (a.id AS a, b.id AS b, path_length("My path") AS length, vertices("My path"), element_id(a) AS first));
+
+
+query
+SELECT a, b, length, first FROM pf_view WHERE length > 1 ORDER BY a, b;
+----
+a	b	length	first
+1	4	2	{"table":"pf_v","key":{"id":1}}
+2	4	2	{"table":"pf_v","key":{"id":2}}
+
+
+statement ok
+DROP VIEW pf_view;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b) COLUMNS (p));
+----
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b) COLUMNS (public.path_length(p)));
+----
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b) COLUMNS (path_length(a)));
+----
+db error: ERROR: path_length needs a path variable, and "a" is an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b) COLUMNS (element_id(p)));
+----
+db error: ERROR: element_id needs an element variable, and "p" is a path variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b) COLUMNS (path_cost(p)));
+----
+db error: ERROR: path_cost needs a path pattern with ANY CHEAPEST
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b), p = (b)-[y]->(c) COLUMNS (path_length(p)));
+----
+db error: ERROR: path variable "p" specified more than once
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH a = (a)-[x]->(b) COLUMNS (path_length(a)));
+----
+db error: ERROR: path variable "a" has the name of an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a WHERE path_length(p) > 1)-[x]->(b) COLUMNS (a.id));
+----
+db error: ERROR: non-local element variable reference is not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = ANY ((a)-[x]->{1,2}(b) WHERE path_length(p) > 1) COLUMNS (a.id));
+----
+db error: ERROR: path variable "p" cannot be used inside its own path pattern
+
+
+statement ok
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->(b), ((b)-[y]->(c) WHERE path_length(p) = 1) COLUMNS (a.id));
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a)-[x]->{1,2}(b) COLUMNS (element_id(x)));
+----
+db error: ERROR: element variable "x" is bound by a quantifier and must be used in an aggregate function
+
+
+statement ok
+DROP PROPERTY GRAPH pf_g;
+
+
+statement ok
+DROP TABLE pf_f, pf_e, pf_w, pf_v;

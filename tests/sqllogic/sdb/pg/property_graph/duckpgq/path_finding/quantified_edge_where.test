@@ -20,11 +20,19 @@ EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (d
     PROPERTIES (src, dst, val AS weight));
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:v)-[b:e WHERE b.weight > 100]->*(c:v)
     COLUMNS (a.id AS a, c.id AS c, path_length(p) AS len)) ORDER BY a, c;
 ----
-db error: ERROR: syntax error at or near "p"
+a	c	len
+1	1	0
+1	2	1
+1	3	1
+1	4	2
+2	2	0
+3	3	0
+3	4	1
+4	4	0
 
 
 query
@@ -51,18 +59,22 @@ FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE weight > 100]->{1,3}(c:v) COLUMNS (a.
 db error: ERROR: Referenced column "weight" not found in FROM clause!
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:v WHERE a.id = 1)-[b:e WHERE b.weight >= 150]->+(c:v)
-    COLUMNS (c.id AS c, element_id(p) AS p)) ORDER BY c;
+    COLUMNS (c.id AS c, vertices(p), edges(p) AS p)) ORDER BY c;
 ----
-db error: ERROR: syntax error at or near "p"
+c	vertices	p
+2	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":2}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}"}
+3	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}"}
+4	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":4}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}","{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":3}}"}
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:v)-[b:e WHERE b.weight > 100]->{2,3}(c:v)
     COLUMNS (a.id AS a, c.id AS c, path_length(p) AS len)) ORDER BY a, c;
 ----
-db error: ERROR: syntax error at or near "p"
+a	c	len
+1	4	2
 
 
 query
@@ -93,18 +105,21 @@ a	c
 4	4
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v WHERE a.id = 2)-[b:e]->{1,3}(c:v), (c:v)-[d:e WHERE d.weight > 100]->{1,3}(f:v)
     COLUMNS (a.id AS a, c.id AS c, f.id AS f)) ORDER BY a, c, f;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+a	c	f
+2	3	4
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v WHERE a.id = 1)-[b:e WHERE b.weight < 250]->{1,3}(c:v), (c:v)-[d:e WHERE d.weight > 250]->{1,3}(f:v)
     COLUMNS (a.id AS a, c.id AS c, f.id AS f)) ORDER BY a, c, f;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+a	c	f
+1	3	4
+1	3	4
 
 
 query
@@ -170,4 +185,4 @@ statement error
 FROM GRAPH_TABLE (h MATCH q = ANY SHORTEST (x:p)-[r:w WHERE r.since < 2015]->{1,2}(y:o)
     COLUMNS (x.id AS a, y.id AS b, element_id(q) AS q)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "q"
+db error: ERROR: element_id needs an element variable, and "q" is a path variable

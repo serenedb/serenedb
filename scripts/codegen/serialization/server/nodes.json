@@ -882,6 +882,12 @@
         "name": "questioned",
         "type": "bool",
         "default": "false"
+      },
+      {
+        "id": 108,
+        "name": "cost",
+        "type": "ParsedExpression*",
+        "nullable": true
       }
     ],
     "pointer_type": "none"
@@ -914,6 +920,11 @@
         "name": "mode",
         "type": "GraphPathMode",
         "default": "GraphPathMode::WALK"
+      },
+      {
+        "id": 104,
+        "name": "variable",
+        "type": "Identifier"
       }
     ],
     "pointer_type": "none"

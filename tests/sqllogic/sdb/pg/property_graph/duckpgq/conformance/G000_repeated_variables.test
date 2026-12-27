@@ -67,22 +67,28 @@ EDGE TABLES (
 );
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b:Person)-[s:StudyAt]->(sc:School) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name	name
+A	B	VU
+B	C	UvA
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b)-[s:StudyAt]->(sc:School) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name	name
+A	B	VU
+B	C	UvA
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a)-[k:Knows]->(b), (b:Person)-[s:StudyAt]->(sc:School), (a:Person) COLUMNS (a.name, b.name, sc.name)) ORDER BY 1;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name	name
+A	B	VU
+B	C	UvA
 
 
 query
@@ -93,13 +99,15 @@ A	B
 B	C
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (b)-[]->(sc:School) COLUMNS (b.name, sc.name)) ORDER BY 1;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name
+B	VU
+C	UvA
 
 
 statement error
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (a:School) COLUMNS (a.name));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+db error: ERROR: element patterns with same variable name "a" but different label expressions are not supported

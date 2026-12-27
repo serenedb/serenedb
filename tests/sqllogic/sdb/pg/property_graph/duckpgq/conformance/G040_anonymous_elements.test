@@ -157,10 +157,13 @@ A	C
 B	C
 
 
-statement error
+query
 FROM GRAPH_TABLE (single MATCH p = ANY SHORTEST ()-[]->*(b:Person) WHERE b.name = 'C' COLUMNS (b.name, path_length(p))) ORDER BY 2;
 ----
-db error: ERROR: syntax error at or near "p"
+name	path_length
+C	0
+C	1
+C	2
 
 
 query
@@ -397,17 +400,25 @@ B	Bolt
 C	C
 
 
-statement error
+query
 FROM GRAPH_TABLE (social MATCH p = ANY SHORTEST (a:Person)-[k:Knows]->*(b) COLUMNS (a.name, b.name, path_length(p)))
 ORDER BY 1, 2;
 ----
-db error: ERROR: syntax error at or near "p"
+name	name	path_length
+A	A	0
+A	B	1
+A	C	2
+B	B	0
+B	C	1
+C	C	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (a.name, element_id(c))) ORDER BY 1;
 ----
-db error: ERROR: complex graph table column must specify an explicit column name
+name	element_id
+A	{"table":"company","key":{"id":10}}
+B	{"table":"company","key":{"id":11}}
 
 
 statement error
@@ -416,24 +427,26 @@ FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (*)) ORDER BY
 db error: ERROR: "*" is not supported here
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (social MATCH (a)-[w:WorksAt]->(c), (a)-[l:LivesIn]->(d) COLUMNS (a.name, c.name, d.name));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name	name
+A	Acme	Delft
 
 
-statement error
+query rowsort
 SELECT DISTINCT * FROM GRAPH_TABLE (social
     MATCH (c)-[w:WorksAt]-(x)<-[w2:WorksAt]-(p), (c)-[l:LivesIn]-(y)<-[l2:LivesIn]-(q)
     COLUMNS (c.name AS c, x.name AS x, y.name AS y));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+c	x	y
+A	Acme	Delft
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c), (c)-[l:LivesIn]->(d:City) COLUMNS (c.name));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name
 
 
 query
@@ -514,10 +527,28 @@ FROM GRAPH_TABLE (social MATCH (a:Company|City)-[e:WorksAt|LivesIn]->(c) COLUMNS
 name
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (social MATCH (x)-[]->(y), TRAIL (a:Person)-[k:Knows]->{1,2}(b:Person) COLUMNS (a.name));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name
+A
+A
+A
+A
+A
+A
+A
+A
+A
+A
+A
+A
+B
+B
+B
+B
+B
+B
 
 
 query rowsort

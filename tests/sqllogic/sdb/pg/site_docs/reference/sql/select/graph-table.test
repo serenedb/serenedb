@@ -222,3 +222,88 @@ Ann	1
 Cid	1
 Dee	2
 Ann	3
+
+# DOCS_TEST: example_012
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(c), (b)-[]->(c)
+    WHERE a.id < b.id
+    COLUMNS (a.name AS first, b.name AS second, c.name AS followee)
+)
+ORDER BY first, second;
+----
+first	second	followee
+Bob	Dee	Ann
+
+# DOCS_TEST: example_013
+
+# DOCS_TEST_BODY
+
+query
+SELECT position, vertex
+FROM GRAPH_TABLE (social
+        MATCH p = ANY SHORTEST (a WHERE a.name = 'Ann')-[]->+(b WHERE b.name = 'Dee')
+        COLUMNS (vertices(p))
+    ) AS path,
+    unnest(path.vertices) WITH ORDINALITY AS v(vertex, position)
+ORDER BY position;
+----
+position	vertex
+1	{"table":"people","key":{"id":1}}
+2	{"table":"people","key":{"id":2}}
+3	{"table":"people","key":{"id":3}}
+4	{"table":"people","key":{"id":4}}
+
+# DOCS_TEST: example_014
+
+statement ok
+CREATE TABLE cities (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE roads (
+    id INTEGER PRIMARY KEY,
+    start_city TEXT REFERENCES cities (name),
+    end_city TEXT REFERENCES cities (name),
+    km INTEGER
+);
+
+statement ok
+INSERT INTO cities VALUES ('Berlin'), ('Hamburg'), ('Leipzig'), ('Munich'), ('Nuremberg');
+
+statement ok
+INSERT INTO roads VALUES
+    (1, 'Berlin', 'Hamburg', 290),
+    (2, 'Hamburg', 'Munich', 790),
+    (3, 'Berlin', 'Leipzig', 190),
+    (4, 'Leipzig', 'Nuremberg', 280),
+    (5, 'Nuremberg', 'Munich', 170);
+
+statement ok
+CREATE PROPERTY GRAPH road_map
+    VERTEX TABLES (cities)
+    EDGE TABLES (
+        roads
+            SOURCE KEY (start_city) REFERENCES cities (name)
+            DESTINATION KEY (end_city) REFERENCES cities (name)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH p = ANY CHEAPEST (a WHERE a.name = 'Berlin')-[r COST r.km]-*(b)
+    COLUMNS (b.name AS city, path_cost(p) AS km, path_length(p) AS roads)
+)
+ORDER BY km;
+----
+city	km	roads
+Berlin	0	0
+Leipzig	190	1
+Hamburg	290	1
+Nuremberg	470	2
+Munich	640	3

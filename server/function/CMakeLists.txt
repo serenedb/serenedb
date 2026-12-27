@@ -26,6 +26,7 @@ target_sources(
         builtin/modules.cpp
         lambda_functions.cpp
         builtin/register.cpp
+        scalar/generic/edge_cost.cpp
         scalar/generic/encode_key.cpp
         scalar/generic/hash_city64.cpp
         scalar/generic/of_row.cpp

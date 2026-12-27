@@ -160,6 +160,7 @@ class Walk {
   void Elements(Seen<std::vector<duckdb::GraphElementPattern>>& elements) {
     for (auto& element : elements) {
       Expression(element.where_clause);
+      Expression(element.cost);
       Elements(element.path);
     }
   }

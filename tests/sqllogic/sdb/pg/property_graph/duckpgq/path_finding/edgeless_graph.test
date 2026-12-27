@@ -22,10 +22,13 @@ CREATE PROPERTY GRAPH testgraph
 );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(testgraph
       MATCH p = ANY SHORTEST (n1:N)-[e:E]-> * (n2:N)
-      COLUMNS (n1.id, n2.id, element_id(p), edges(p) AS path_edges, path_length(p))
+      COLUMNS (n1.id, n2.id, vertices(p), edges(p) AS path_edges, path_length(p))
 );
 ----
-db error: ERROR: syntax error at or near "p"
+id	id	vertices	path_edges	path_length
+1	1	{"{\\"table\\":\\"nodes\\",\\"key\\":{\\"id\\":1}}"}	{}	0
+2	2	{"{\\"table\\":\\"nodes\\",\\"key\\":{\\"id\\":2}}"}	{}	0
+3	3	{"{\\"table\\":\\"nodes\\",\\"key\\":{\\"id\\":3}}"}	{}	0

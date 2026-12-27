@@ -154,7 +154,7 @@ EDGE TABLES (
 );
 
 
-statement error
+query rowsort
 WITH paths AS (
     SELECT *
     FROM GRAPH_TABLE (decay_graph
@@ -164,7 +164,9 @@ WITH paths AS (
 )
 SELECT * FROM paths;
 ----
-db error: ERROR: syntax error at or near "p"
+src	dst	len
+101	102	1
+101	103	2
 
 
 query

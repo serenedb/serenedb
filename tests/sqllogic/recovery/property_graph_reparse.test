@@ -331,6 +331,21 @@ a	b
 2	1
 
 
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH p = ANY CHEAPEST (x IS adult)-[e IS rp_e WHERE e.id > 0 COST e.weight * 2]->{1,2}(y IS adult), q = (y)<-[f IS rp_e]-(z IS adult)
+    WHERE path_length(p) < 3
+    COLUMNS (x.id AS a, y.id AS b, path_cost(p) AS cost, vertices(p), element_id(f), path_length(q) AS hops, z.id AS c))
+ORDER BY a, b;
+----
+a	b	cost	vertices	element_id	hops	c
+1	1	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+1	2	10	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+2	1	14	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+
+
 statement ok
 SET sdb_faults = '-verify_statement_reparse';
 
@@ -354,6 +369,21 @@ b	5	1	2
 b	5	1	2
 
 
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH p = ANY CHEAPEST (x IS adult)-[e IS rp_e WHERE e.id > 0 COST e.weight * 2]->{1,2}(y IS adult), q = (y)<-[f IS rp_e]-(z IS adult)
+    WHERE path_length(p) < 3
+    COLUMNS (x.id AS a, y.id AS b, path_cost(p) AS cost, vertices(p), element_id(f), path_length(q) AS hops, z.id AS c))
+ORDER BY a, b;
+----
+a	b	cost	vertices	element_id	hops	c
+1	1	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+1	2	10	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+2	1	14	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+
+
 statement ok
 SET sdb_faults = '-verify_statement_copy';
 
@@ -375,6 +405,21 @@ a	7	2	1
 a	7	2	1
 b	5	1	2
 b	5	1	2
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH p = ANY CHEAPEST (x IS adult)-[e IS rp_e WHERE e.id > 0 COST e.weight * 2]->{1,2}(y IS adult), q = (y)<-[f IS rp_e]-(z IS adult)
+    WHERE path_length(p) < 3
+    COLUMNS (x.id AS a, y.id AS b, path_cost(p) AS cost, vertices(p), element_id(f), path_length(q) AS hops, z.id AS c))
+ORDER BY a, b;
+----
+a	b	cost	vertices	element_id	hops	c
+1	1	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+1	2	10	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+2	1	14	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
+2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
 
 
 statement ok

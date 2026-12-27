@@ -77,13 +77,14 @@ HINT: Did you mean "match_recognize"?
 statement error
 SELECT count(*), count(DISTINCT m) FROM GRAPH_TABLE (pg MATCH (a:Person), (b:Person) WHERE a.id < b.id COLUMNS (matchnum() AS m));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+db error: ERROR: function "matchnum" does not exist
+HINT: Did you mean "match_recognize"?
 
 
 statement error
 SELECT count(*), count(DISTINCT "matchnum()") FROM GRAPH_TABLE (pg MATCH (a:Person), (b:Person) COLUMNS (matchnum()));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+db error: ERROR: complex graph table column must specify an explicit column name
 
 
 statement error

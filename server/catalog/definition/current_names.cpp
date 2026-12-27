@@ -285,10 +285,10 @@ void ForEachReference(
 }
 
 template<typename Graph>
-void ForEachVariable(Graph& graph, const auto& each) {
+void ForEachElement(Graph& graph, const auto& each) {
   const auto walk = [&](this const auto& self, auto& elements) -> void {
     for (auto& element : elements) {
-      each(element.variable);
+      each(element);
       self(element.path);
     }
   };
@@ -297,15 +297,44 @@ void ForEachVariable(Graph& graph, const auto& each) {
   }
 }
 
-duckdb::identifier_set_t VariablesOf(const duckdb::GraphTableRef& graph) {
-  duckdb::identifier_set_t variables;
-  ForEachVariable(
-    graph, [&](const Identifier& variable) { variables.insert(variable); });
-  return variables;
-}
+struct GraphVariables {
+  explicit GraphVariables(const duckdb::GraphTableRef& graph) {
+    ForEachElement(
+      graph, [&](const auto& element) { elements.insert(element.variable); });
+    for (const auto& path : graph.path_patterns) {
+      paths.insert(path.variable);
+    }
+  }
 
-bool MayNameProperty(const duckdb::ColumnRefExpression& reference) noexcept {
-  return reference.ColumnNames().size() == 2;
+  bool Catch(const duckdb::ColumnRefExpression& reference) const {
+    const auto& names = reference.ColumnNames();
+    return names.size() <= 2 &&
+           (names.size() == 2 ? elements : paths).contains(names.front());
+  }
+
+  duckdb::identifier_set_t All() const {
+    auto all = elements;
+    all.insert(paths.begin(), paths.end());
+    return all;
+  }
+
+  duckdb::identifier_set_t elements;
+  duckdb::identifier_set_t paths;
+};
+
+const duckdb::ColumnRefExpression* ElementArgument(
+  const duckdb::ParsedExpression& node) {
+  if (node.GetExpressionType() != duckdb::ExpressionType::FUNCTION) {
+    return nullptr;
+  }
+  const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(node);
+  if (call.reference || call.GetArguments().size() != 1) {
+    return nullptr;
+  }
+  const auto& argument = call.GetArguments()[0].GetExpression();
+  return argument.GetExpressionType() == duckdb::ExpressionType::COLUMN_REF
+           ? &irs::utils::downCast<duckdb::ColumnRefExpression>(argument)
+           : nullptr;
 }
 
 void Rename(Identifier& name,
@@ -1011,7 +1040,19 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
       break;
     case GRAPH_TABLE: {
       const auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
-      Declare(graph, VariablesOf(graph), MayNameProperty);
+      const GraphVariables variables{graph};
+      const auto read = [&](const duckdb::ParsedExpression& expression) {
+        const auto* argument = ElementArgument(expression);
+        if (argument &&
+            variables.elements.contains(argument->ColumnNames().front())) {
+          AddUse(*argument).parameter_of = &graph;
+        }
+      };
+      VisitTree(graph, TreeReader{read, [](const duckdb::TableRef&) {},
+                                  [](const duckdb::QueryNode&) {}});
+      Declare(graph, variables.All(), [&](const auto& reference) {
+        return variables.Catch(reference);
+      });
       Shown shown;
       shown.names.reserve(graph.columns.size());
       for (const auto& column : graph.columns) {
@@ -1867,11 +1908,18 @@ void CurrentNames::Write(duckdb::LambdaExpression& lambda) {
 
 void CurrentNames::Write(duckdb::GraphTableRef& graph) const {
   graph.graph_name = NameOf(_printer, graph.reference, graph.graph_name);
-  const auto names = NewNames(graph, VariablesOf(graph), MayNameProperty);
+  const GraphVariables variables{graph};
+  const auto names =
+    NewNames(graph, variables.All(),
+             [&](const auto& reference) { return variables.Catch(reference); });
   if (names.empty()) {
     return;
   }
-  ForEachVariable(graph, [&](Identifier& name) { Rename(name, names); });
+  ForEachElement(graph,
+                 [&](auto& element) { Rename(element.variable, names); });
+  for (auto& path : graph.path_patterns) {
+    Rename(path.variable, names);
+  }
   duckdb::ParsedExpressionIterator::EnumerateTableRefChildren(
     graph, [&](std::unique_ptr<duckdb::ParsedExpression>& expression) {
       RenameParameters(*expression, &graph, names);

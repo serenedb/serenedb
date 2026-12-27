@@ -571,6 +571,7 @@ Expression:
     - GroupingExpression
     - AndExpression
     - WhereClause
+    - EdgeCost
     - AliasedExpression
     - ExpressionAsCollabel
     - ColIdExpression
@@ -1774,6 +1775,7 @@ IdentifierType:
   rules:
     - AnalyzeKeyword
     - PropertyGraphTableAlias
+    - PathVariable
     - ElementTableLabelClause
     - NamedLabel
     - DefaultLabel
@@ -1986,6 +1988,7 @@ GraphPathPrefix:
     - PathSearch
     - AllPathSearch
     - AnyShortestPathSearch
+    - AnyCheapestPathSearch
     - AnyPathSearch
     - ShortestPathSearch
 
@@ -2013,6 +2016,9 @@ GraphElementPattern:
     - AnyEdgeStar
     - AnyEdge
     - ParenthesizedPathPattern
+    - EdgePatternFiller
+    - OnlyEdgeCost
+    - DescribedEdge
     - ElementPatternFiller
 
 GraphPatternQuantifier:

@@ -175,31 +175,36 @@ SELECT column_name FROM (DESCRIBE FROM GRAPH_TABLE (movies
 db error: ERROR: syntax error at or near ")"
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH (p:Person)-[r:ActedIn]->(m:Movie|Studio), (q:Person)-[s:Directed]->(m:Movie|Studio)
     COLUMNS (p.name, q.name)
 )
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+name	name
+Charlie	Oliver
+Michael	Oliver
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH path = (p:Person)-[r:ActedIn|Directed]->(m:Movie WHERE m.id = 11)
     COLUMNS (p.name, m.title)
 )
 ----
-db error: ERROR: syntax error at or near "path"
+name	title
+Michael	The American President
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH p = ANY SHORTEST (a:Person|Movie WHERE a.id = 1)-[k:Knows]->+(b:Person)
     COLUMNS (a.id, b.id AS b_id, path_length(p) AS hops)
 )
 ----
-db error: ERROR: syntax error at or near "p"
+id	b_id	hops
+1	2	1
+1	3	2
 
 
 statement ok
@@ -268,7 +273,7 @@ FROM GRAPH_TABLE (movies
     COLUMNS (p.name)
 )
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+db error: ERROR: element patterns with same variable name "m" but different label expressions are not supported
 
 
 statement ok

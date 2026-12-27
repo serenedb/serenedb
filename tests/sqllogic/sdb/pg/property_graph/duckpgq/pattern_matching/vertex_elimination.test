@@ -422,13 +422,17 @@ id	id
 1000	1
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (g
     MATCH (a:Person)-[k:knows]->(b:Person), (a:Person)-[hi:hasInterest]->(t:Tag)
     COLUMNS (a.id, b.name, t.name))
 ORDER BY ALL;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+id	name	name
+1	Bob	t1
+1	Carol	t1
+2	Carol	t1
+3	Alice	t2
 
 
 query
@@ -494,13 +498,17 @@ db error: ERROR: unrecognized configuration parameter "duckpgq_vertex_join_elimi
 Did you mean: "pivot_limit"
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (g
     MATCH (a:Person)-[k:knows]->(b:Person), (a:Person)-[hi:hasInterest]->(t:Tag)
     COLUMNS (a.id, b.name, t.name))
 ORDER BY ALL;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+id	name	name
+1	Bob	t1
+1	Carol	t1
+2	Carol	t1
+3	Alice	t2
 
 
 query

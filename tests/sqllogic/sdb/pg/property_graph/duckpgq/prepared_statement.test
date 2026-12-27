@@ -94,56 +94,56 @@ x
 12
 
 
-statement error
+statement ok
 PREPARE q5 AS
 FROM GRAPH_TABLE (g
     MATCH p = ANY SHORTEST (a:person WHERE a.id = $1)-[k:knows]->*(b:person WHERE b.id = $2)
     COLUMNS (a.id, b.id AS bid, path_length(p) AS len));
-----
-db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query rowsort
 EXECUTE q5(1, 3);
 ----
-db error: ERROR: prepared statement "q5" does not exist
+id	bid	len
+1	3	1
 
 
-statement error
+query rowsort
 EXECUTE q5(2, 3);
 ----
-db error: ERROR: prepared statement "q5" does not exist
+id	bid	len
+2	3	1
 
 
-statement error
+query rowsort
 EXECUTE q5(3, 1);
 ----
-db error: ERROR: prepared statement "q5" does not exist
+id	bid	len
 
 
-statement error
+statement ok
 PREPARE q6 AS
 FROM GRAPH_TABLE (g
     MATCH p = ANY SHORTEST (a:person WHERE a.id = $1)-[k:knows]->{2,3}(b:person)
     COLUMNS (a.id, b.id AS bid, path_length(p) AS len));
-----
-db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query rowsort
 EXECUTE q6(1);
 ----
-db error: ERROR: prepared statement "q6" does not exist
+id	bid	len
+1	3	2
 
 
 statement ok
 INSERT INTO knows VALUES (3, 1);
 
 
-statement error
+query rowsort
 EXECUTE q5(3, 1);
 ----
-db error: ERROR: prepared statement "q5" does not exist
+id	bid	len
+3	1	1
 
 
 statement error

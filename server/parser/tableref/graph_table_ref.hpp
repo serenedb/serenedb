@@ -57,6 +57,7 @@ enum class GraphPathSearch : uint8_t {
   ALL_SHORTEST = 3,
   SHORTEST = 4,
   SHORTEST_GROUP = 5,
+  ANY_CHEAPEST = 6,
 };
 
 enum class GraphPathMode : uint8_t {
@@ -92,6 +93,7 @@ struct GraphElementPattern {
   Identifier variable;
   std::vector<Identifier> labels;
   std::unique_ptr<ParsedExpression> where_clause;
+  std::unique_ptr<ParsedExpression> cost;
   optional_idx min_count;
   optional_idx max_count;
   std::vector<GraphElementPattern> path;
@@ -103,6 +105,7 @@ struct GraphPathPattern {
   void Serialize(Serializer& serializer) const;
   static GraphPathPattern Deserialize(Deserializer& deserializer);
 
+  Identifier variable;
   GraphPathSearch search = GraphPathSearch::ALL;
   GraphPathMode mode = GraphPathMode::WALK;
   idx_t search_count = 1;

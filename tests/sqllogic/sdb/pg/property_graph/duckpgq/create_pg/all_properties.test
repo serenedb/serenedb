@@ -67,7 +67,7 @@ db error: ERROR: property "name" does not exist
 statement error
 FROM GRAPH_TABLE (pg_only_id MATCH p = any shortest (p:Person)-[k:Knows]->*(p2:Person) COLUMNS (p.id as id, p2.id as friend_id, vertices(p)));
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: path variable "p" has the name of an element variable
 
 
 statement error

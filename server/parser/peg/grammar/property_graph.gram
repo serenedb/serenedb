@@ -48,14 +48,16 @@ AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(Lis
 GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableColumns ')' TableAlias?
 GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
 GraphPattern <- List(PathPattern) WhereClause?
-PathPattern <- PathPatternPrefix? PathTerm
+PathPattern <- PathVariable? PathPatternPrefix? PathTerm
+PathVariable <- ColId '='
 PathPatternPrefix <- ShortestGroupPrefix / PathSearchPrefix / PathModePrefix
 ShortestGroupPrefix <- 'SHORTEST' NumberLiteral? PathMode? PathOrPaths? GroupOrGroups
 PathSearchPrefix <- PathSearch PathMode? PathOrPaths?
 PathModePrefix <- PathMode PathOrPaths?
-PathSearch <- AllPathSearch / AnyShortestPathSearch / AnyPathSearch / ShortestPathSearch
+PathSearch <- AllPathSearch / AnyShortestPathSearch / AnyCheapestPathSearch / AnyPathSearch / ShortestPathSearch
 AllPathSearch <- 'ALL' 'SHORTEST'?
 AnyShortestPathSearch <- 'ANY' 'SHORTEST'
+AnyCheapestPathSearch <- 'ANY' 'CHEAPEST'
 AnyPathSearch <- 'ANY' NumberLiteral?
 ShortestPathSearch <- 'SHORTEST' NumberLiteral
 PathMode <- 'WALK' / 'TRAIL' / 'ACYCLIC' / 'SIMPLE'
@@ -65,8 +67,8 @@ PathTerm <- PathFactor+
 PathFactor <- PathPrimary GraphPatternQuantifier?
 PathPrimary <- VertexPattern / LeftEdgePattern / RightOrAnyEdgePattern / LeftEdgeAbbreviation / RightOrAnyEdgeAbbreviation / ParenthesizedPathPattern
 VertexPattern <- '(' ElementPatternFiller ')'
-LeftEdgePattern <- '<' '-' '[' ElementPatternFiller ']' AnyEdgeAbbreviation
-RightOrAnyEdgePattern <- '-' '[' ElementPatternFiller ']' RightOrAnyEdgeAbbreviation
+LeftEdgePattern <- '<' '-' '[' EdgePatternFiller ']' AnyEdgeAbbreviation
+RightOrAnyEdgePattern <- '-' '[' EdgePatternFiller ']' RightOrAnyEdgeAbbreviation
 RightOrAnyEdgeAbbreviation <- RightEdgeAbbreviation / AnyEdgeAbbreviation
 LeftEdgeAbbreviation <- LeftEdgeStar / LeftEdge
 RightEdgeAbbreviation <- RightEdgeStar / RightEdge
@@ -79,6 +81,10 @@ RightArrow <- '->' / ('-' '>')
 AnyEdgeStar <- '-*'
 AnyEdge <- '-'
 ParenthesizedPathPattern <- '(' PathTerm WhereClause? ')'
+EdgePatternFiller <- OnlyEdgeCost / DescribedEdge
+OnlyEdgeCost <- EdgeCost
+DescribedEdge <- ElementPatternFiller EdgeCost?
+EdgeCost <- 'COST' Expression
 ElementPatternFiller <- ColId? IsLabelExpression? WhereClause?
 IsLabelExpression <- LabelIntroducer ColId LabelDisjunct*
 LabelIntroducer <- 'IS' / ':'

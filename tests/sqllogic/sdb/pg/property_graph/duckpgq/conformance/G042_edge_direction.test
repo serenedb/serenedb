@@ -100,15 +100,21 @@ a	b
 3	3
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:V)<-[x:E]-*(b:V) WHERE a.id = 3
-    COLUMNS (a.id AS a, b.id AS b, element_id(p) AS elements, path_length(p) AS len)) ORDER BY b;
+    COLUMNS (a.id AS a, b.id AS b, vertices(p), edges(p), path_length(p) AS len)) ORDER BY b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	vertices	edges	len
+3	1	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":2}}","{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}"}	2
+3	2	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":2}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":2}}"}	1
+3	3	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}"}	{}	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:V)-[x:E]->*(b:V) WHERE a.id = 1
-    COLUMNS (a.id AS a, b.id AS b, element_id(p) AS elements, path_length(p) AS len)) ORDER BY b;
+    COLUMNS (a.id AS a, b.id AS b, vertices(p), edges(p), path_length(p) AS len)) ORDER BY b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	vertices	edges	len
+1	1	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}"}	{}	0
+1	2	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":2}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}"}	1
+1	3	{"{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"v\\",\\"key\\":{\\"id\\":3}}"}	{"{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":1}}","{\\"table\\":\\"e\\",\\"key\\":{\\"src\\":2}}"}	2

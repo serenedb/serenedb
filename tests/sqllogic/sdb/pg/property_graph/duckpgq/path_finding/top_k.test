@@ -48,7 +48,7 @@ FROM GRAPH_TABLE (pg
     COLUMNS (p, a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: syntax error at or near "5"
 
 
 statement error
@@ -57,7 +57,7 @@ FROM GRAPH_TABLE (pg
         p =  SHORTEST 5 (a:Person)-[k:knows]-> *(b:Person)
         WHERE a.name = 'Daniel');
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
@@ -66,7 +66,7 @@ FROM GRAPH_TABLE (pg
         p =  SHORTEST 5 WALK (a:Person)-[k:knows]-> *(b:Person)
         WHERE a.name = 'Daniel');
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
@@ -75,4 +75,4 @@ FROM GRAPH_TABLE (pg
         p =  ANY SHORTEST 5 WALK (a:Person)-[k:knows]-> *(b:Person)
         WHERE a.name = 'Daniel');
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: syntax error at or near "5"

@@ -31,49 +31,86 @@ d	c
 e	d
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node)-[e:connection]->+(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
+a	b	1
+c	b	1
+d	b	2
+d	c	1
+e	b	3
+e	c	2
+e	d	1
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node)-[e:connection]->*(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
+a	a	0
+a	b	1
+b	b	0
+c	b	1
+c	c	0
+d	b	2
+d	c	1
+d	d	0
+e	b	3
+e	c	2
+e	d	1
+e	e	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node)-[e:connection]->{1,2}(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
+a	b	1
+c	b	1
+d	b	2
+d	c	1
+e	c	2
+e	d	1
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node WHERE a.name = 'b')-[e:connection]->+(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node)-[e:connection]->+(b:node WHERE b.name = 'e') COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node WHERE a.name = 'd')-[e:connection]->+(b:node WHERE b.name = 'a') COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node WHERE a.name = 'b')-[e:connection]-+(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
+b	a	1
+b	b	2
+b	c	1
+b	d	2
+b	e	3
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:node)-[e:connection]->+(b:node) COLUMNS (a.name AS a, b.name AS b, path_length(p) AS l)) ORDER BY a, b;
 ----
-db error: ERROR: syntax error at or near "p"
+a	b	l
+a	b	1
+c	b	1
+d	b	2
+d	c	1
+e	b	3
+e	c	2
+e	d	1

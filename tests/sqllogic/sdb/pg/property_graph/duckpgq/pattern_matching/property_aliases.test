@@ -117,10 +117,11 @@ SELECT id, name FROM GRAPH_TABLE (g2 MATCH (c:City) WHERE c.id = 'Delft');
 db error: ERROR: syntax error at or near ")"
 
 
-statement error
+query rowsort
 SELECT * FROM GRAPH_TABLE (g1 MATCH p = ANY SHORTEST (a:City WHERE a.cityname = 'Amsterdam')-[r:Road]->+(b:City WHERE b.cityname = 'Delft') COLUMNS (path_length(p) AS len, b.cityname));
 ----
-db error: ERROR: syntax error at or near "p"
+len	cityname
+2	Delft
 
 
 statement error

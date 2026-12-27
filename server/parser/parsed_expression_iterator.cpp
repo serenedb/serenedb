@@ -187,6 +187,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
           if (element.where_clause) {
             expr_callback(element.where_clause);
           }
+          if (element.cost) {
+            expr_callback(element.cost);
+          }
           self(element.path);
         }
       };

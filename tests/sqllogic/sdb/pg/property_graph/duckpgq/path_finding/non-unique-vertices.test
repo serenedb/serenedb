@@ -40,40 +40,44 @@ EDGE TABLES (
 );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
   MATCH p =(v1:v)-[e:e]->(v2:v)
   COLUMNS (vertices(p), v2.x)
 );
 ----
-db error: ERROR: syntax error at or near "p"
+vertices	x
+{"{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"b\\"}}"}	b
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
   MATCH p = ANY SHORTEST (v1:v)-[e:e]->(v2:v)
   COLUMNS (path_length(p), vertices(p), v2.x)
 );
 ----
-db error: ERROR: syntax error at or near "p"
+path_length	vertices	x
+1	{"{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"b\\"}}"}	b
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
   MATCH p = ANY SHORTEST (v1:v)-[e:e]-> +(v2:v)
   COLUMNS (path_length(p), vertices(p), v2.x)
 );
 ----
-db error: ERROR: syntax error at or near "p"
+path_length	vertices	x
+1	{"{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"b\\"}}"}	b
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
   MATCH p = ANY SHORTEST (v1:v)-[e:e]->{1,2}(v2:v)
   COLUMNS (path_length(p), vertices(p), v2.x)
 );
 ----
-db error: ERROR: syntax error at or near "p"
+path_length	vertices	x
+1	{"{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v\\",\\"key\\":{\\"x\\":\\"b\\"}}"}	b
 
 
 skipif pg-wire-extended
@@ -118,13 +122,16 @@ EDGE TABLES (
 );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g2
   MATCH p = ANY SHORTEST (v1:v2)-[e:e2]->{1,2}(v2:v2)
   COLUMNS (path_length(p), vertices(p), v2.x)
 );
 ----
-db error: ERROR: syntax error at or near "p"
+path_length	vertices	x
+1	{"{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"b\\"}}"}	b
+1	{"{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"b\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"c\\"}}"}	c
+2	{"{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"b\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"c\\"}}"}	c
 
 
 statement error

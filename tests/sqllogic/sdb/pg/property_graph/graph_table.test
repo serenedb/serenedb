@@ -148,16 +148,16 @@ SELECT customer_name FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.addr
 db error: ERROR: syntax error at or near "COLUMNS"
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers), (o IS orders) COLUMNS (c.name AS customer_name));  -- error
+query rowsort
+SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers), (o IS orders) COLUMNS (c.name AS customer_name));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+customer_name
 
 
 statement error
 SELECT * FROM GRAPH_TABLE (myshop MATCH COLUMNS (1 AS col));  -- error, empty match clause
 ----
-db error: ERROR: syntax error at or near "COLUMNS"
+db error: ERROR: syntax error at or near "("
 
 
 query rowsort

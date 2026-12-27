@@ -59,7 +59,8 @@ FROM
     MATCH p = (s1:Person)-[k:Knows]->(s2:Person WHERE s2.name='Daniel') 
     COLUMNS (s1.id));
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: relation "pg" does not exist
+HINT: Did you mean "pg_am"?
 
 
 statement error
@@ -69,7 +70,8 @@ FROM
     MATCH p = (s1:Person)-[k:Knows]->(s2:Person WHERE s2.name='Peter') 
     COLUMNS (s1.id));
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: relation "pg" does not exist
+HINT: Did you mean "pg_am"?
 
 
 statement error

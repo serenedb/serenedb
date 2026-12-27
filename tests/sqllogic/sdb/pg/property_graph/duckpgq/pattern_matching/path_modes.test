@@ -54,7 +54,8 @@ FROM GRAPH_TABLE (pg
     COLUMNS (p, a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
 
 
 statement error
@@ -65,7 +66,8 @@ FROM GRAPH_TABLE (pg
     COLUMNS (p, a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
 
 
 statement error
@@ -76,7 +78,8 @@ FROM GRAPH_TABLE (pg
     COLUMNS (p, a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
 
 
 statement error
@@ -87,4 +90,5 @@ FROM GRAPH_TABLE (pg
     COLUMNS (p, a.name as name, b.name as school)
     ) study;
 ----
-db error: ERROR: syntax error at or near "p"
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.

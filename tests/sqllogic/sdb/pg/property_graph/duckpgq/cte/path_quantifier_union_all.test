@@ -146,7 +146,7 @@ c	b
 c	c
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE(g
     MATCH p = ANY SHORTEST (a:V)-[k:E]->{1,2}(b:V)
     COLUMNS(a.id AS child, b.id AS ancestor, path_length(p) AS len)
@@ -154,7 +154,11 @@ FROM GRAPH_TABLE(g
 UNION ALL
 SELECT 'x', 'y', 0
 ----
-db error: ERROR: syntax error at or near "p"
+child	ancestor	len
+b	a	1
+c	a	2
+c	b	1
+x	y	0
 
 
 query rowsort

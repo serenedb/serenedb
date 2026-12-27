@@ -1,0 +1,748 @@
+statement ok
+CREATE TABLE sp_person (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE sp_company (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE sp_knows (id int PRIMARY KEY, a int, b int, w int);
+
+
+statement ok
+CREATE TABLE sp_works (person int, company int, since int, PRIMARY KEY (person, company));
+
+
+statement ok
+CREATE TABLE sp_tag (id int PRIMARY KEY);
+
+
+statement ok
+INSERT INTO sp_person VALUES (1, 'Ann', 30), (2, 'Bob', 40), (3, 'Cid', 50), (4, 'Dee', 60), (5, 'Eve', 20);
+
+
+statement ok
+INSERT INTO sp_company VALUES (1, 'Acme'), (2, 'Bolt');
+
+
+statement ok
+INSERT INTO sp_knows VALUES (10, 1, 2, 1), (11, 2, 3, 2), (12, 3, 4, 4), (13, 1, 3, 8), (14, 4, 4, 16), (15, 4, 1, 1);
+
+
+statement ok
+INSERT INTO sp_works VALUES (1, 1, 2001), (2, 1, 2002), (3, 2, 2003), (4, 2, 2004), (5, 1, 2005);
+
+
+statement ok
+CREATE PROPERTY GRAPH sp_g
+    VERTEX TABLES (
+        sp_person LABEL person PROPERTIES (id, name, age),
+        sp_company LABEL company PROPERTIES (id, title)
+    )
+    EDGE TABLES (
+        sp_knows SOURCE KEY (a) REFERENCES sp_person (id) DESTINATION KEY (b) REFERENCES sp_person (id)
+            LABEL knows PROPERTIES (id AS eid, w),
+        sp_works SOURCE KEY (person) REFERENCES sp_person (id) DESTINATION KEY (company) REFERENCES sp_company (id)
+            LABEL works PROPERTIES (since)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->(b), (a)-[IS works]->(c), (b)-[IS works]->(c)
+    COLUMNS (a.name AS a, b.name AS b, c.title))
+ORDER BY 1, 2;
+----
+a	b	title
+Ann	Bob	Acme
+Cid	Dee	Bolt
+Dee	Dee	Bolt
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b IS person), (a)-[w IS works]->(c IS company)
+    WHERE k.w > 1 COLUMNS (a.name AS a, b.name AS b, c.title, w.since))
+ORDER BY 1, 2;
+----
+a	b	title	since
+Ann	Cid	Acme	2001
+Bob	Cid	Acme	2002
+Cid	Dee	Bolt	2003
+Dee	Dee	Bolt	2004
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (sp_g MATCH (a IS person), (c IS company) COLUMNS (a.id AS a, c.id AS c));
+----
+count
+10
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b), (b)-[k2 IS knows]->(a) COLUMNS (a.name AS a, b.name AS b, k.eid AS k, k2.eid AS k2))
+ORDER BY 1, 2;
+----
+a	b	k	k2
+Dee	Dee	14	14
+
+
+query error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b), (c)-[k]->(d) COLUMNS (a.name AS a, b.name AS b, c.name AS c, d.name AS d))
+ORDER BY 1, 2;
+----
+db error: ERROR: an edge cannot connect more than two vertices even in a cyclic pattern
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (c IS company)<-[IS works]-(a), ANY SHORTEST (a)-[k IS knows]->+(b), (b)-[IS works]->(d IS company)
+    WHERE c.title = 'Bolt' COLUMNS (a.name AS a, b.name AS b, count(k.*) AS hops, d.title))
+ORDER BY 1, 2;
+----
+a	b	hops	title
+Cid	Ann	2	Acme
+Cid	Bob	3	Acme
+Cid	Cid	3	Bolt
+Cid	Dee	1	Bolt
+Dee	Ann	1	Acme
+Dee	Bob	2	Acme
+Dee	Cid	2	Bolt
+Dee	Dee	1	Bolt
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person WHERE a.name = 'Ann')-[k IS knows]->(b), SHORTEST 2 (b)-[l IS knows]->+(c)-[m IS knows]->(d)
+    COLUMNS (b.name AS b, d.name AS d, count(l.*) + 1 AS hops))
+ORDER BY 1, 2, 3;
+----
+b	d	hops
+Bob	Ann	3
+Bob	Ann	4
+Bob	Bob	4
+Bob	Bob	5
+Bob	Cid	4
+Bob	Cid	5
+Bob	Dee	2
+Bob	Dee	3
+Cid	Ann	2
+Cid	Ann	3
+Cid	Bob	3
+Cid	Bob	4
+Cid	Cid	3
+Cid	Cid	4
+Cid	Dee	2
+Cid	Dee	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ALL SHORTEST (a IS person)-[k IS knows]->+(b)-[l IS knows]->(c), ALL SHORTEST TRAIL (c)-[m IS knows]->*(a)
+    COLUMNS (a.name AS a, c.name AS c, count(k.*) AS k, l.w, count(m.*) AS m))
+ORDER BY 1, 2, 3, 4;
+----
+a	c	k	w	m
+Ann	Ann	2	1	0
+Ann	Bob	3	1	3
+Ann	Cid	1	2	2
+Ann	Dee	1	4	1
+Bob	Ann	2	1	1
+Bob	Bob	3	1	0
+Bob	Cid	3	8	3
+Bob	Dee	1	4	2
+Cid	Ann	1	1	1
+Cid	Bob	2	1	1
+Cid	Cid	2	8	0
+Cid	Dee	1	16	2
+Dee	Ann	1	1	2
+Dee	Bob	1	1	2
+Dee	Cid	1	8	1
+Dee	Dee	1	16	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ANY SHORTEST (a IS person)-[k IS knows]->+(b)-[l IS knows]->(a) COLUMNS (a.name AS a, count(k.*) AS k))
+ORDER BY 1;
+----
+a	k
+Ann	2
+Bob	3
+Cid	2
+Dee	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ANY SHORTEST (a IS person)-[k IS knows]->+(b)-[l IS knows]->(c), (c)-[IS works]->(d)
+    WHERE a.age < b.age AND l.w > 1 AND c.age > 45 COLUMNS (a.name AS a, c.name AS c, d.title))
+ORDER BY 1, 2;
+----
+a	c	title
+Ann	Cid	Bolt
+Ann	Dee	Bolt
+Bob	Dee	Bolt
+Cid	Dee	Bolt
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH TRAIL (a IS person WHERE a.id = 1)-[k IS knows]->*(b), ACYCLIC (a)-[l IS knows]->*(b)
+    COLUMNS (b.name AS b, count(k.*) AS trail, count(l.*) AS acyclic))
+ORDER BY 1, 2, 3;
+----
+b	trail	acyclic
+Ann	0	0
+Ann	3	0
+Ann	4	0
+Ann	4	0
+Ann	5	0
+Bob	1	1
+Bob	4	1
+Bob	5	1
+Cid	1	1
+Cid	1	2
+Cid	2	1
+Cid	2	2
+Cid	5	1
+Cid	5	1
+Cid	5	2
+Cid	5	2
+Cid	6	1
+Cid	6	1
+Cid	6	2
+Cid	6	2
+Dee	2	2
+Dee	2	3
+Dee	3	2
+Dee	3	2
+Dee	3	3
+Dee	3	3
+Dee	4	2
+Dee	4	3
+
+
+query
+SELECT o.id, t.*
+FROM (VALUES (1), (2)) AS o(id),
+    GRAPH_TABLE (sp_g
+        MATCH (a IS person WHERE a.id = o.id)-[k IS knows]->(b), ANY SHORTEST (b)-[l IS knows]->*(c)-[m IS knows]->(d)
+        COLUMNS (b.id AS b, d.id AS d, count(l.*) AS hops)) AS t
+ORDER BY 1, 2, 3;
+----
+id	b	d	hops
+1	2	1	2
+1	2	2	3
+1	2	3	0
+1	2	4	1
+1	3	1	1
+1	3	2	2
+1	3	3	2
+1	3	4	0
+2	3	1	1
+2	3	2	2
+2	3	3	2
+2	3	4	0
+
+
+statement ok
+CREATE VIEW sp_view AS SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person)-[k IS knows]->(b), p = SHORTEST 2 TRAIL PATHS GROUPS (b)-[l IS knows]->*(c)-[m IS knows]->(d)
+    WHERE k.w > 1 AND m.w > 1 COLUMNS (a.name AS a, b.name AS b, d.name AS d, count(l.*) AS hops, path_length(p)));
+
+
+query
+SELECT pg_get_viewdef('sp_view'::regclass);
+----
+pg_get_viewdef
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b), p = SHORTEST 2 TRAIL GROUP (b)-[l IS knows]->{0,}(c)-[m IS knows]->(d) WHERE ((k.w > 1) AND (m.w > 1)) COLUMNS (a.name AS a, b.name AS b, d.name AS d, count(l.*) AS hops, path_length(p)));
+
+
+query
+SELECT * FROM sp_view ORDER BY a, b, d, hops;
+----
+a	b	d	hops	path_length
+Ann	Cid	Cid	2	3
+Ann	Cid	Cid	3	4
+Ann	Cid	Cid	3	4
+Ann	Cid	Dee	0	1
+Ann	Cid	Dee	1	2
+Bob	Cid	Cid	2	3
+Bob	Cid	Cid	3	4
+Bob	Cid	Cid	3	4
+Bob	Cid	Dee	0	1
+Bob	Cid	Dee	1	2
+Cid	Dee	Cid	1	2
+Cid	Dee	Cid	2	3
+Cid	Dee	Cid	2	3
+Cid	Dee	Dee	0	1
+Cid	Dee	Dee	2	3
+Dee	Dee	Cid	1	2
+Dee	Dee	Cid	2	3
+Dee	Dee	Cid	2	3
+Dee	Dee	Dee	0	1
+Dee	Dee	Dee	2	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ANY SHORTEST (a IS person)-[k IS knows]->+(b), ANY SHORTEST (b)-[l IS knows]->+(c), (c)-[w IS works]->(d)
+    WHERE w.since = 2002 COLUMNS (a.name AS a, b.name AS b, c.name AS c, count(k.*) AS k, count(l.*) AS l))
+ORDER BY ALL;
+----
+a	b	c	k	l
+Ann	Ann	Bob	3	1
+Ann	Bob	Bob	1	4
+Ann	Cid	Bob	1	3
+Ann	Dee	Bob	2	2
+Bob	Ann	Bob	3	1
+Bob	Bob	Bob	4	4
+Bob	Cid	Bob	1	3
+Bob	Dee	Bob	2	2
+Cid	Ann	Bob	2	1
+Cid	Bob	Bob	3	4
+Cid	Cid	Bob	3	3
+Cid	Dee	Bob	1	2
+Dee	Ann	Bob	1	1
+Dee	Bob	Bob	2	4
+Dee	Cid	Bob	2	3
+Dee	Dee	Bob	1	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person WHERE a.id = 1)-[k IS knows]->(b), (b)-[IS works]->(d), ANY SHORTEST (b)-[l IS knows]->+(c)
+    COLUMNS (b.name AS b, d.title, c.name AS c, count(l.*) AS hops))
+ORDER BY ALL;
+----
+b	title	c	hops
+Bob	Acme	Ann	3
+Bob	Acme	Bob	4
+Bob	Acme	Cid	1
+Bob	Acme	Dee	2
+Cid	Bolt	Ann	2
+Cid	Bolt	Bob	3
+Cid	Bolt	Cid	3
+Cid	Bolt	Dee	1
+
+
+query
+SELECT a, c, k, w, l, count(*) AS n
+FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST (a IS person)-[k IS knows]->+(m)-[o IS knows]->(b), (b)-[l IS knows]->{1,2}(c)
+    WHERE a.id IN (1, 4) COLUMNS (a.name AS a, c.name AS c, count(k.*) AS k, sum(l.w) AS w, count(l.*) AS l))
+GROUP BY ALL ORDER BY ALL;
+----
+a	c	k	w	l	n
+Ann	Ann	1	1	1	1
+Ann	Ann	1	5	2	1
+Ann	Ann	1	17	2	1
+Ann	Bob	1	2	2	1
+Ann	Bob	2	1	1	1
+Ann	Cid	1	9	2	1
+Ann	Cid	2	3	2	1
+Ann	Cid	2	8	1	1
+Ann	Cid	3	2	1	1
+Ann	Dee	1	4	1	1
+Ann	Dee	1	16	1	1
+Ann	Dee	1	20	2	1
+Ann	Dee	1	32	2	1
+Ann	Dee	2	12	2	1
+Ann	Dee	3	6	2	1
+Dee	Ann	1	1	1	1
+Dee	Ann	1	5	2	1
+Dee	Ann	1	17	2	1
+Dee	Bob	1	1	1	1
+Dee	Bob	1	2	2	1
+Dee	Cid	1	2	1	1
+Dee	Cid	1	3	2	1
+Dee	Cid	1	8	1	1
+Dee	Cid	1	9	2	1
+Dee	Dee	1	4	1	1
+Dee	Dee	1	6	2	1
+Dee	Dee	1	12	2	1
+Dee	Dee	1	16	1	1
+Dee	Dee	1	20	2	1
+Dee	Dee	1	32	2	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ANY SHORTEST (a IS person)-[k IS knows]->(m)-[l IS knows]->+(m)-[n IS knows]->(b)
+    COLUMNS (a.name AS a, b.name AS b, count(l.*) AS l))
+ORDER BY ALL;
+----
+a	b	l
+Ann	Cid	4
+Ann	Dee	3
+Bob	Dee	3
+Cid	Ann	1
+Cid	Dee	1
+Dee	Ann	1
+Dee	Bob	3
+Dee	Cid	3
+Dee	Dee	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST ((a IS person)-[k IS knows]->+(m)-[l IS knows]->(b) WHERE a.id <= b.id)
+    WHERE 1 < 2 AND b.id + random() < 3 AND a.age < 45
+    COLUMNS (a.name AS a, b.name AS b, count(k.*) AS k, list_transform([10, 20], lambda x: x + b.id) AS shifted))
+ORDER BY ALL;
+----
+a	b	k	shifted
+Ann	Ann	2	{11,21}
+Ann	Bob	3	{12,22}
+Bob	Bob	3	{12,22}
+
+
+query
+SELECT b, k, l, count(*) AS n
+FROM GRAPH_TABLE (sp_g MATCH ((x IS person)-[k IS knows]->(y)){1,2}((z)-[l IS knows]->(w) WHERE z.id < w.id){1,2}(b)
+    COLUMNS (b.name AS b, count(k.*) AS k, count(l.*) AS l))
+GROUP BY ALL ORDER BY ALL;
+----
+b	k	l	n
+Bob	1	1	1
+Bob	2	1	2
+Cid	1	1	2
+Cid	1	2	1
+Cid	2	1	3
+Cid	2	2	2
+Dee	1	1	2
+Dee	1	2	2
+Dee	2	1	2
+Dee	2	2	3
+
+
+query
+SELECT title, k, count(*) AS n
+FROM GRAPH_TABLE (sp_g MATCH ((x)-[k IS knows]->(y)){1,2}-[IS works]->(c) COLUMNS (c.title, count(k.*) AS k))
+GROUP BY ALL ORDER BY ALL;
+----
+title	k	n
+Acme	1	2
+Acme	2	3
+Bolt	1	4
+Bolt	2	6
+
+
+query
+SELECT k, count(*) AS n
+FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST ((x)-[k IS knows]->(y)){2,3} COLUMNS (count(k.*) AS k))
+GROUP BY ALL ORDER BY ALL;
+----
+k	n
+2	9
+3	4
+
+
+query
+SELECT len(p) AS n, regexp_replace(array_to_string(p, ' '), '[^0-9 ]', '', 'g') AS p, regexp_replace(array_to_string(q, ' '), '[^0-9 ]', '', 'g') AS q
+FROM GRAPH_TABLE (sp_g MATCH p = TRAIL (a IS person WHERE a.id = 2)-[k IS knows]->*(b), q = ACYCLIC (b)-[l IS knows]->+(c)
+    COLUMNS (edges(p) AS p, vertices(q) AS q))
+WHERE len(p) < 2
+ORDER BY ALL;
+----
+n	p	q
+0	(empty)	2 3
+0	(empty)	2 3 4
+0	(empty)	2 3 4 1
+1	11	3 4
+1	11	3 4 1
+1	11	3 4 1 2
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH p = ANY CHEAPEST (a)-[k IS knows COST k.w]->*(b)
+    COLUMNS (coalesce(a.name, a.title) AS a, coalesce(b.name, b.title) AS b, path_cost(p) AS cost))
+ORDER BY ALL;
+----
+a	b	cost
+Acme	Acme	0
+Ann	Ann	0
+Ann	Bob	1
+Ann	Cid	3
+Ann	Dee	7
+Bob	Ann	7
+Bob	Bob	0
+Bob	Cid	2
+Bob	Dee	6
+Bolt	Bolt	0
+Cid	Ann	5
+Cid	Bob	6
+Cid	Cid	0
+Cid	Dee	4
+Dee	Ann	1
+Dee	Bob	2
+Dee	Cid	4
+Dee	Dee	0
+Eve	Eve	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH p = ANY CHEAPEST (a IS person)-[k IS knows COST k.w]->{0,2}(b)
+    COLUMNS (a.name AS a, b.name AS b, path_cost(p) AS cost, path_length(p) AS length))
+ORDER BY ALL;
+----
+a	b	cost	length
+Ann	Ann	0	0
+Ann	Bob	1	1
+Ann	Cid	3	2
+Ann	Dee	12	2
+Bob	Bob	0	0
+Bob	Cid	2	1
+Bob	Dee	6	2
+Cid	Ann	5	2
+Cid	Cid	0	0
+Cid	Dee	4	1
+Dee	Ann	1	1
+Dee	Bob	2	2
+Dee	Cid	9	2
+Dee	Dee	0	0
+Eve	Eve	0	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ANY SHORTEST (a IS person)-[k IS knows]->+(m)-[l IS knows]->(b), (b)-[w IS works]->(c) WHERE w.since IN (2002, 2004)
+    COLUMNS (a.name AS a, b.name AS b, count(k.*) AS k))
+ORDER BY ALL;
+----
+a	b	k
+Ann	Bob	3
+Ann	Dee	1
+Bob	Bob	3
+Bob	Dee	1
+Cid	Bob	2
+Cid	Dee	1
+Dee	Bob	1
+Dee	Dee	1
+
+
+query
+SELECT b, d, m, c, l, count(*) AS n
+FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person WHERE a.id = 1)-[k IS knows]->(b), (b)((x)-[m IS knows]->(y)){1,2}(d), ANY SHORTEST (b)-[l IS knows]->+(c)
+    WHERE c.id IN (2, 4) COLUMNS (b.name AS b, d.name AS d, count(m.*) AS m, c.name AS c, count(l.*) AS l))
+GROUP BY ALL ORDER BY ALL;
+----
+b	d	m	c	l	n
+Bob	Cid	1	Bob	4	1
+Bob	Cid	1	Dee	2	1
+Bob	Dee	2	Bob	4	1
+Bob	Dee	2	Dee	2	1
+Cid	Ann	2	Bob	3	1
+Cid	Ann	2	Dee	1	1
+Cid	Dee	1	Bob	3	1
+Cid	Dee	1	Dee	1	1
+Cid	Dee	2	Bob	3	1
+Cid	Dee	2	Dee	1	1
+
+
+query
+SELECT d, b, m, c, l, count(*) AS n
+FROM GRAPH_TABLE (sp_g
+    MATCH (d)((x IS person)-[m IS knows]->(y)){1,2}(b), (a IS person WHERE a.id = 1)-[k IS knows]->(b), ANY SHORTEST (b)-[l IS knows]->+(c)
+    WHERE c.id IN (2, 4) COLUMNS (d.name AS d, b.name AS b, count(m.*) AS m, c.name AS c, count(l.*) AS l))
+GROUP BY ALL ORDER BY ALL;
+----
+d	b	m	c	l	n
+Ann	Bob	1	Bob	4	1
+Ann	Bob	1	Dee	2	1
+Ann	Cid	1	Bob	3	1
+Ann	Cid	1	Dee	1	1
+Ann	Cid	2	Bob	3	1
+Ann	Cid	2	Dee	1	1
+Bob	Cid	1	Bob	3	1
+Bob	Cid	1	Dee	1	1
+Dee	Bob	2	Bob	4	1
+Dee	Bob	2	Dee	2	1
+Dee	Cid	2	Bob	3	1
+Dee	Cid	2	Dee	1	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ((x IS person)-[k IS knows]->(x)){1,2}(b) COLUMNS (b.name AS b, count(k.*) AS k))
+ORDER BY ALL;
+----
+b	k
+Dee	1
+Dee	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST (a IS person) COLUMNS (a.name)) ORDER BY ALL;
+----
+name
+Ann
+Bob
+Cid
+Dee
+Eve
+
+
+statement ok
+CREATE FUNCTION sp_jitter(x int) RETURNS double precision LANGUAGE sql VOLATILE AS 'SELECT x + random()';
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST ((a IS person)-[k IS knows]->+(m)-[l IS knows]->(b) WHERE a.id <= b.id)
+    WHERE sp_jitter(b.id) < 3 AND a.age < 45
+    COLUMNS (a.name AS a, b.name AS b, count(k.*) AS k, list_transform([10, 20], lambda x: x + b.id) AS shifted))
+ORDER BY ALL;
+----
+a	b	k	shifted
+Ann	Ann	2	{11,21}
+Ann	Bob	3	{12,22}
+Bob	Bob	3	{12,22}
+
+
+statement ok
+DROP FUNCTION sp_jitter;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST (a IS person)-[k IS knows]->{1,2}(b)
+    COLUMNS (list_transform([1], lambda x: sum(k.w + x)) AS sums));
+----
+db error: ERROR: an aggregate function over the element variables of a quantified pattern cannot refer to the parameters of a lambda around it
+
+
+statement ok
+ALTER PROPERTY GRAPH sp_g ADD VERTEX TABLES (sp_tag LABEL tag PROPERTIES (id));
+
+
+statement error
+ALTER PROPERTY GRAPH sp_g ALTER EDGE TABLE sp_knows ALTER LABEL knows DROP PROPERTIES (w);
+----
+db error: ERROR: cannot drop property w of property graph sp_g because other objects depend on it
+DETAIL: view sp_view depends on property w of property graph sp_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST (a)-[k IS knows]->+(b)-[l IS knows]->(c), (b)-[IS works]->(d) COLUMNS (a.id));
+----
+db error: ERROR: element variable "b" cannot be used in another path pattern
+DETAIL: Only the first and the last vertex of a path pattern with a path search prefix can be shared with other path patterns.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH ANY SHORTEST (a)-[k IS knows]->+(b)-[l IS knows]->(c), (c)-[l]->(d) COLUMNS (a.id));
+----
+db error: ERROR: element variable "l" cannot be used in another path pattern
+DETAIL: Only the first and the last vertex of a path pattern with a path search prefix can be shared with other path patterns.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->(b), ANY SHORTEST ((b)-[l IS knows]->+(c) WHERE c.id <> a.id) COLUMNS (a.id));
+----
+db error: ERROR: a WHERE clause inside a path pattern with a path search prefix cannot refer to variable "a" of another path pattern
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person)-[k IS knows]->(b), ANY SHORTEST (b)-[l IS knows]->+(c)
+    WHERE c.id <> a.id AND a.name = 'Ann'
+    COLUMNS (a.name AS a, b.name AS b, c.name AS c, count(l.*) AS hops))
+ORDER BY ALL;
+----
+a	b	c	hops
+Ann	Bob	Bob	4
+Ann	Bob	Cid	1
+Ann	Bob	Dee	2
+Ann	Cid	Bob	3
+Ann	Cid	Cid	3
+Ann	Cid	Dee	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH (a IS person)-[k IS knows]->(b), ((b)-[l IS knows]->(c) WHERE c.id <> a.id)
+    WHERE a.name = 'Ann'
+    COLUMNS (a.name AS a, b.name AS b, c.name AS c))
+ORDER BY ALL;
+----
+a	b	c
+Ann	Bob	Cid
+Ann	Cid	Dee
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ((a IS person WHERE a.id < 3)-[k IS knows]->(b) WHERE k.w < m.w), ANY SHORTEST (b)-[m IS knows]->(c)-[l IS knows]->*(d)
+    COLUMNS (a.name AS a, b.name AS b, d.name AS d, m.w AS w))
+ORDER BY ALL;
+----
+a	b	d	w
+Ann	Bob	Ann	2
+Ann	Bob	Bob	2
+Ann	Bob	Cid	2
+Ann	Bob	Dee	2
+Bob	Cid	Ann	4
+Bob	Cid	Bob	4
+Bob	Cid	Cid	4
+Bob	Cid	Dee	4
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ((a IS person)-[k IS knows]->(b) WHERE count(l.*) = 3), ANY SHORTEST (b)-[l IS knows]->*(d)
+    COLUMNS (a.name AS a, b.name AS b, d.name AS d))
+ORDER BY ALL;
+----
+a	b	d
+Ann	Bob	Ann
+Ann	Cid	Bob
+Bob	Cid	Bob
+
+
+query
+SELECT * FROM GRAPH_TABLE (sp_g
+    MATCH ((a IS person)-[k IS knows]->(b) WHERE path_length(p) = 3), p = ANY SHORTEST (b)-[m IS knows]->(c)-[l IS knows]->*(d)
+    COLUMNS (a.name AS a, b.name AS b, d.name AS d))
+ORDER BY ALL;
+----
+a	b	d
+Ann	Bob	Ann
+Ann	Cid	Bob
+Ann	Cid	Cid
+Bob	Cid	Bob
+Bob	Cid	Cid
+Dee	Ann	Ann
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->+(b), (b)-[l IS knows]->(c) COLUMNS (a.id));
+----
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->{1,2}(b), (b)-[k]->(c) COLUMNS (a.id));
+----
+db error: ERROR: element variable "k" of a quantified edge pattern cannot be used in another element pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->(b), (k)-[l IS knows]->(c) COLUMNS (a.id));
+----
+db error: ERROR: element patterns with same variable name "k" but different element pattern types
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b), (a IS company) COLUMNS (a.id));
+----
+db error: ERROR: element patterns with same variable name "a" but different label expressions are not supported
+
+
+statement ok
+DROP VIEW sp_view;
+
+
+statement ok
+DROP PROPERTY GRAPH sp_g;
+
+
+statement ok
+DROP TABLE sp_works, sp_knows, sp_company, sp_person, sp_tag;

@@ -39,7 +39,7 @@ EDGE TABLES (
     );
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 0)-[e:know]- *(b:Student)
@@ -47,10 +47,15 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+0	0	0
+0	1	1
+0	2	1
+0	3	1
+0	4	2
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 4)-[e:know]- *(b:Student)
@@ -58,10 +63,15 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+4	0	2
+4	1	2
+4	2	1
+4	3	1
+4	4	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 4)<-[e:know]- *(b:Student)
@@ -69,7 +79,12 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+4	0	2
+4	1	2
+4	2	1
+4	3	3
+4	4	0
 
 
 statement error
@@ -80,7 +95,7 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+db error: ERROR: syntax error at or near "->"
 
 
 statement error
@@ -94,7 +109,7 @@ FROM GRAPH_TABLE (pg
 db error: ERROR: complex graph table column must specify an explicit column name
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 999)-[e:know]- *(b:Student)
@@ -102,10 +117,10 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student)-[e:know]- *(b:Student)
@@ -113,10 +128,35 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+0	0	0
+0	1	1
+0	2	1
+0	3	1
+0	4	2
+1	0	1
+1	1	0
+1	2	1
+1	3	1
+1	4	2
+2	0	1
+2	1	1
+2	2	0
+2	3	1
+2	4	1
+3	0	1
+3	1	1
+3	2	1
+3	3	0
+3	4	1
+4	0	2
+4	1	2
+4	2	1
+4	3	1
+4	4	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 3)-[e:know]- *(b:Student WHERE b.id = 3)
@@ -124,10 +164,11 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+3	3	0
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 0)-[e:know]- *(b:Student WHERE b.id = 5)
@@ -135,10 +176,10 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     o = ANY SHORTEST (a:Student WHERE a.id = 0)-[e:know]-{0,2}(b:Student)
@@ -146,4 +187,9 @@ FROM GRAPH_TABLE (pg
     ) study
     ORDER BY a_id, b_id;
 ----
-db error: ERROR: syntax error at or near "o"
+a_id	b_id	path_length
+0	0	0
+0	1	1
+0	2	1
+0	3	1
+0	4	2

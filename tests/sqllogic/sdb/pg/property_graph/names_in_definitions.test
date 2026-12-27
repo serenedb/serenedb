@@ -266,6 +266,93 @@ CREATE TRIGGER nd_inside AFTER INSERT ON public.nd_r FOR EACH ROW INSERT INTO nd
 
 
 statement ok
+CREATE TABLE nd_w (k int, s struct(f int));
+
+
+statement ok
+INSERT INTO nd_w VALUES (10, {'f': 1});
+
+
+statement ok
+CREATE VIEW nd_paths AS
+    SELECT q.*
+    FROM nd_w,
+         GRAPH_TABLE (nd_g
+             MATCH p = ANY CHEAPEST (x IS nd_p WHERE x.id > s.f)-[e IS nd_e COST e.id + k]->{1,2}(y IS nd_p), (y)<-[r]-(z)
+             WHERE path_length(p) < k AND element_id(y) IS NOT NULL
+             COLUMNS (element_id(x) AS start, path_length(p) AS hops, path_cost(p) + k AS cost, vertices(p), z.name)) q;
+
+
+query
+SELECT * FROM nd_paths ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN k TO p;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p_1 = ANY CHEAPEST (x IS nd_p WHERE (x.id > (s).f))-[e IS nd_e COST (e.id + p)]->{1,2}(y IS nd_p), (y)<-[r]-(z) WHERE ((path_length(p_1) < p) AND (element_id(y) IS NOT NULL)) COLUMNS (element_id(x) AS start, path_length(p_1) AS hops, (path_cost(p_1) + p) AS cost, vertices(p_1), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN p TO k;
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN s TO x;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p = ANY CHEAPEST (x_1 IS nd_p WHERE (x_1.id > (x).f))-[e IS nd_e COST (e.id + k)]->{1,2}(y IS nd_p), (y)<-[r]-(z) WHERE ((path_length(p) < k) AND (element_id(y) IS NOT NULL)) COLUMNS (element_id(x_1) AS start, path_length(p) AS hops, (path_cost(p) + k) AS cost, vertices(p), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN x TO y;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p = ANY CHEAPEST (x IS nd_p WHERE (x.id > (y).f))-[e IS nd_e COST (e.id + k)]->{1,2}(y_1 IS nd_p), (y_1)<-[r]-(z) WHERE ((path_length(p) < k) AND (element_id(y_1) IS NOT NULL)) COLUMNS (element_id(x) AS start, path_length(p) AS hops, (path_cost(p) + k) AS cost, vertices(p), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
 CREATE TABLE nd_l (id int, c text);
 
 

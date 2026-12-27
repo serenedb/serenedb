@@ -7,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`GRAPH_TABLE` is a `FROM` item that matches a path pattern against a [property graph](../statements/create-property-graph.md) and returns one row for every match. Its rows join, filter and aggregate like the rows of any table.
+`GRAPH_TABLE` is a `FROM` item that matches path patterns against a [property graph](../statements/create-property-graph.md) and returns one row for every match. Its rows join, filter and aggregate like the rows of any table.
 
 ## Examples
 
@@ -74,13 +74,27 @@ A quantifier can repeat a parenthesized part of the path, and its `WHERE` tests 
 
 <SqlLogicTest id="reference/sql/select/graph-table/example_011" />
 
+Several path patterns are joined on the variables they share. Who follows the same person:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_012" />
+
+A path variable names the path, and functions read it. The people on the shortest path from Ann to Dee:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_013" />
+
 ## Syntax
 
 ```sql
 GRAPH_TABLE ( graph_name
-    MATCH [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ] path_pattern [ WHERE condition ]
+    MATCH path_pattern [, ...] [ WHERE condition ]
     COLUMNS ( expression [ AS column_name ] [, ...] )
 ) [ [ AS ] alias ]
+```
+
+where `path_pattern` is:
+
+```sql
+[ path_variable = ] [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ] element_pattern [ ... ]
 ```
 
 A path pattern alternates vertex and edge patterns, and starts and ends with a vertex:
@@ -99,7 +113,9 @@ Every part inside the brackets is optional. `IS a | b` matches elements that hav
 
 A `WHERE` inside an element pattern refers only to that element's own variable. The `WHERE` after the pattern refers to any of its variables. Both, and the `COLUMNS`, can refer to columns of tables listed earlier in the `FROM` clause.
 
-A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property.
+A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions) after the function.
+
+Path patterns that share a variable match the same element there. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path search prefix and path mode, and the `WHERE` after the last one refers to the variables of all of them.
 
 ## Paths
 
@@ -127,6 +143,7 @@ Without a prefix a pattern returns every path, and each path is one row. A path 
 | `ANY` | one |
 | `ANY k` | up to `k` |
 | `ANY SHORTEST` | one with the fewest edges |
+| `ANY CHEAPEST` | one with the lowest [cost](#cheapest-paths) |
 | `ALL SHORTEST` | every path with the fewest edges |
 | `SHORTEST k` | up to `k`, fewest edges first |
 | `SHORTEST [k] GROUP` | every path whose length is among the `k` smallest lengths, `k` being 1 when it is left out |
@@ -148,6 +165,47 @@ A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTES
 
 A quantified part that a `WHERE` inside the pattern aggregates over needs an upper bound, or a path mode other than `WALK`. Every path through that part is checked, so such a query gets slower fast as the upper bound grows.
 
+### Cheapest paths
+
+`COST` at the end of an edge pattern, after its `WHERE`, gives every edge a cost, and `ANY CHEAPEST` finds the path whose edges cost the least in total. This graph has cities and the roads between them:
+
+```sql
+CREATE TABLE cities (name TEXT PRIMARY KEY);
+CREATE TABLE roads (
+    id INTEGER PRIMARY KEY,
+    start_city TEXT REFERENCES cities (name),
+    end_city TEXT REFERENCES cities (name),
+    km INTEGER
+);
+CREATE PROPERTY GRAPH road_map
+    VERTEX TABLES (cities)
+    EDGE TABLES (
+        roads
+            SOURCE KEY (start_city) REFERENCES cities (name)
+            DESTINATION KEY (end_city) REFERENCES cities (name)
+    );
+```
+
+The shortest way by road from Berlin to every city, in kilometres:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_014" />
+
+`COST` takes any numeric expression over the edge's own variable and the columns of tables listed earlier in the `FROM` clause. The cost of an edge must be finite and neither negative nor `NULL`: a search that reads such an edge fails. An edge pattern without `COST` costs nothing, and a pattern with `ANY CHEAPEST` needs at least one with it.
+
+## Element and path functions
+
+| Function | Returns |
+|---|---|
+| `element_id(v)` | `json`: the element table and the key of the vertex or edge bound to `v` |
+| `path_length(p)` | `bigint`: the number of edges in the path |
+| `path_cost(p)` | `double precision`: the total cost of a path found with `ANY CHEAPEST` |
+| `vertices(p)` | `json[]`: the `element_id` of every vertex, in the order of the pattern |
+| `edges(p)` | `json[]`: the `element_id` of every edge, in the order of the pattern |
+
+`p` is a path variable, declared as in `MATCH p = (a)-[e]->(b)`. The functions work in `COLUMNS` and in the `WHERE` after the patterns, where they filter the selected paths. `element_id` also works inside an element pattern.
+
+An `element_id` identifies the element within its graph, so two of them are equal exactly when they stand for the same vertex or edge.
+
 ## Privileges
 
 A query with `GRAPH_TABLE` needs `SELECT` on the graph and `SELECT` on the columns of the element tables it reads: the columns behind the properties it uses, and the key columns that join its edges to their vertices. An element whose properties the query doesn't use needs `SELECT` on at least one column of its table. Reading the element tables doesn't require `USAGE` on their schemas.
@@ -156,8 +214,9 @@ The element tables are checked against the current user, also when `GRAPH_TABLE`
 
 ## Limitations
 
-- A `GRAPH_TABLE` takes one path pattern.
-- Path variables, as in `MATCH p = (a)-[e]->(b)`, are not supported.
+- Of the variables of a pattern with a path search prefix, other patterns can use only those of its first and last vertex.
+- An edge variable that appears in several places must connect the same two vertex variables.
+- A path variable can be used only in the functions above.
 - A quantified part of a path can't contain another quantifier.
 - A variable inside a quantified part can't appear in another element pattern.
 - An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part or to the parameters of a lambda around it.

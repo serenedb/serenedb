@@ -133,14 +133,16 @@ ORDER BY id;
 id
 
 
-statement error
+query
 FROM GRAPH_TABLE (snb
     MATCH (a:Student)-[sa:studyAt]->?(u:University), (a:Student)-[k:know]->?(b:Student)
     WHERE a.id >= 2
     COLUMNS (a.id AS a_id, u.name AS university, b.id AS b_id))
-ORDER BY a_id;
+ORDER BY ALL;
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+a_id	university	b_id
+2	UVA	2
+2	UVA	3
 
 
 query
@@ -210,17 +212,25 @@ id
 4
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (snb
     MATCH (a:Student)-[sa:studyAt]->?(u:University), (b:Student)-[sa2:studyAt]->(u:University)
     COLUMNS (a.id));
 ----
-db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+id
+0
+0
+1
+1
+2
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (snb
     MATCH p = (a:Student)-[sa:studyAt]->?(u:University)
     COLUMNS (a.id));
 ----
-db error: ERROR: syntax error at or near "p"
+id
+0
+1
+2

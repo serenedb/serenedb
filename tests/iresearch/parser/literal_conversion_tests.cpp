@@ -33,6 +33,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -47,6 +48,7 @@ using duckdb::Literal;
 using duckdb::LiteralKind;
 using duckdb::Parser;
 using duckdb::Value;
+using irs::utils::downCast;
 
 void CheckLiteralValue(const Value& actual, const Value& expected) {
   ASSERT_EQ(actual.type(), expected.type())
@@ -63,7 +65,7 @@ void CheckParsedConstant(std::string_view sql, const Value& value) {
             duckdb::ExpressionClass::CONSTANT);
   CheckLiteralValue(
     value,
-    expressions.front()->Cast<ConstantExpression>().GetLiteral().ToValue());
+    downCast<ConstantExpression>(*expressions.front()).GetLiteral().ToValue());
 }
 
 TEST(LiteralConversionTest, ExpressionsPreserveVariantPayloadsAndSignedZero) {

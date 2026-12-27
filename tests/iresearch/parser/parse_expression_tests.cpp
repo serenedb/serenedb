@@ -23,6 +23,7 @@
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parser.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <string_view>
 #include <type_traits>
@@ -36,6 +37,7 @@ using duckdb::FunctionExpression;
 using duckdb::Parser;
 using duckdb::ParserOptions;
 using duckdb::QueryLocation;
+using irs::utils::downCast;
 
 static_assert(!std::is_default_constructible_v<Parser>);
 
@@ -93,14 +95,14 @@ TEST(ParseExpressionTest, RejectsQueryClauses) {
 }
 
 std::string_view ColumnName(const duckdb::ParsedExpression& expression) {
-  return expression.Cast<ColumnRefExpression>()
+  return downCast<ColumnRefExpression>(expression)
     .GetColumnName()
     .GetIdentifierName();
 }
 
 const duckdb::Identifier& FunctionName(
   const duckdb::ParsedExpression& expression) {
-  return expression.Cast<FunctionExpression>().GetQualifiedName().name;
+  return downCast<FunctionExpression>(expression).GetQualifiedName().name;
 }
 
 TEST(ParseExpressionTest, ParserKeepsItsOriginalSettings) {

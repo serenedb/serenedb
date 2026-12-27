@@ -36,6 +36,7 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
@@ -57,6 +58,7 @@ using duckdb::SelectionVector;
 using duckdb::TableFilterState;
 using duckdb::Value;
 using duckdb::Vector;
+using irs::utils::downCast;
 
 constexpr idx_t kCounts[]{STANDARD_VECTOR_SIZE, 1000};
 
@@ -172,7 +174,7 @@ TEST_F(FilterSelectionTest, NoRowsOffered) {
     const ExpressionFilter filter{std::move(expression)};
     SCOPED_TRACE(filter.expr->ToString());
     auto state = TableFilterState::Initialize(_context, filter);
-    ASSERT_TRUE(state->Cast<ExpressionFilterState>().fast_executor);
+    ASSERT_TRUE(downCast<ExpressionFilterState>(*state).fast_executor);
     SelectionVector selection;
     idx_t approved = 0;
     EXPECT_EQ(irs::FilterSelection(selection, values, *state,
@@ -210,7 +212,7 @@ void CheckInList(duckdb::ClientContext& context, Vector& values,
   const ExpressionFilter filter{InList(values.GetType(), constants)};
   SCOPED_TRACE(filter.expr->ToString());
   auto state = TableFilterState::Initialize(context, filter);
-  const auto& executor = state->Cast<ExpressionFilterState>().fast_executor;
+  const auto& executor = downCast<ExpressionFilterState>(*state).fast_executor;
   ASSERT_TRUE(executor);
   ASSERT_TRUE(executor->FiltersValues());
   std::array<bool, STANDARD_VECTOR_SIZE> matches;
@@ -357,7 +359,7 @@ TEST_F(FilterSelectionTest, StoredDictionaryEntries) {
   };
   const ExpressionFilter filter{InList(LogicalType::VARCHAR, constants)};
   auto state = TableFilterState::Initialize(_context, filter);
-  ASSERT_TRUE(state->Cast<ExpressionFilterState>().fast_executor);
+  ASSERT_TRUE(downCast<ExpressionFilterState>(*state).fast_executor);
   for (const idx_t entries : {40, 3000}) {
     for (const idx_t shift : {0, 1}) {
       SCOPED_TRACE(absl::StrCat(entries, " entries shifted by ", shift));
@@ -413,7 +415,7 @@ TEST_F(FilterSelectionTest, AllOfferedRowsMatchOneConstant) {
       LogicalType::BIGINT, {Value::BIGINT(first), Value::BIGINT(second)})};
     SCOPED_TRACE(filter.expr->ToString());
     auto state = TableFilterState::Initialize(_context, filter);
-    ASSERT_TRUE(state->Cast<ExpressionFilterState>().fast_executor);
+    ASSERT_TRUE(downCast<ExpressionFilterState>(*state).fast_executor);
 
     SelectionVector selection{STANDARD_VECTOR_SIZE};
     for (idx_t i = 0; i < fours.size(); ++i) {
@@ -444,7 +446,7 @@ TEST_F(FilterSelectionTest, InListExecutorChoice) {
   const auto check = [&](std::unique_ptr<Expression> expression, bool fast) {
     const ExpressionFilter filter{std::move(expression)};
     auto state = TableFilterState::Initialize(_context, filter);
-    const auto& executors = state->Cast<ExpressionFilterState>();
+    const auto& executors = downCast<ExpressionFilterState>(*state);
     EXPECT_TRUE(executors.executor);
     EXPECT_EQ(static_cast<bool>(executors.fast_executor), fast);
   };
@@ -463,7 +465,7 @@ TEST_F(FilterSelectionTest, InListExecutorChoice) {
   check(optional(mixed), false);
   const ExpressionFilter filter{optional(constants)};
   auto state = TableFilterState::Initialize(_context, filter);
-  const auto& executors = state->Cast<ExpressionFilterState>();
+  const auto& executors = downCast<ExpressionFilterState>(*state);
   ASSERT_TRUE(executors.executor);
   ASSERT_TRUE(executors.fast_executor);
   auto values = BigIntRows(false);

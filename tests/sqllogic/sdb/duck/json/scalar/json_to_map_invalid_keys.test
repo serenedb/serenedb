@@ -22,16 +22,16 @@ SELECT from_json(j, '"MAP(DATE,INT[])"') AS m FROM (VALUES ('{"2024-01-02":[1]}'
 ----
 m
 {"(2024-01-02,{1})"}
-{"(,{2})","(2024-01-03,{3})"}
+NULL
 {"(2024-01-04,\\"{4,5}\\")"}
 
 query
 SELECT from_json(j, '["MAP(DATE,INT)"]') AS l FROM (VALUES ('[{"2024-01-02":1},{"x":2},{"2024-01-03":3}]'), ('[]'), ('[{"y":4}]')) t(j);
 ----
 l
-{{"(2024-01-02,1)"},{"(,2)"},{"(2024-01-03,3)"}}
+{{"(2024-01-02,1)"},NULL,{"(2024-01-03,3)"}}
 {}
-{{"(,4)"}}
+{NULL}
 
 statement error
 SELECT json_transform_strict('{"x":2}', '"MAP(INT,INT)"');
@@ -64,7 +64,7 @@ SELECT TRY_CAST(j::JSON AS MAP(DATE, INT)) AS m FROM (VALUES ('{"2024-01-02":1}'
 ----
 m
 {"(2024-01-02,1)"}
-{"(,2)"}
+NULL
 {"(2024-01-03,)"}
 
 statement error

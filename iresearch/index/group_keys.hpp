@@ -42,7 +42,7 @@ struct SummaryCounts {
   std::atomic_uint64_t keys = 0;
 };
 
-struct KeyAttempts {
+struct SummaryWork {
   struct Wait {
     void Fail(uint64_t end, uint64_t rows) noexcept {
       pause = 2 * pause + rows;
@@ -58,6 +58,11 @@ struct KeyAttempts {
     Wait looks;
   };
 
+  SummaryWork(const SummaryScope& scope, size_t slots, SummaryCounts* counts)
+    : scope{scope}, counts{counts}, columns(slots) {}
+
+  const SummaryScope& scope;
+  SummaryCounts* const counts;
   uint64_t rows = 0;
   std::vector<Column> columns;
 };
@@ -72,9 +77,9 @@ class GroupKeys {
 
   static Groups In(const SegmentView& segment, const SummaryScope& scope);
 
-  GroupKeys(const SegmentView& segment, const SummaryScope& scope,
-            ReadContext& ctx, duckdb::ClientContext& context,
-            uint64_t rows_before, SummaryCounts* counts);
+  GroupKeys(const SegmentView& segment, const SummaryWork& work,
+            uint64_t rows_before, ReadContext& ctx,
+            duckdb::ClientContext& context);
   ~GroupKeys();
 
   void BeginUnit(uint64_t begin) {
@@ -82,7 +87,7 @@ class GroupKeys {
   }
   Groups Compare(uint64_t begin, uint64_t end);
   Groups Look(uint64_t begin, uint64_t end, const duckdb::FileRange& block,
-              bool entered, KeyAttempts::Column& attempts);
+              bool entered, SummaryWork::Column& waits);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
@@ -109,11 +114,11 @@ class GroupKeys {
     std::vector<duckdb::Value> last;
   };
 
-  bool Pays(const KeyAttempts::Wait& wait, uint64_t end,
+  bool Pays(const SummaryWork::Wait& wait, uint64_t end,
             const duckdb::FileRange& block) const;
   Proof Prove(uint64_t begin, uint64_t end) const;
   bool InMemory(uint64_t begin, uint64_t end) const;
-  bool OneRun(uint64_t begin, uint64_t end, KeyAttempts::Wait& wait);
+  bool OneRun(uint64_t begin, uint64_t end, SummaryWork::Wait& wait);
   bool SameEnds(uint64_t begin, uint64_t end);
   KeyScan& Scan();
   const Window* Find(uint64_t row) const;
@@ -122,10 +127,10 @@ class GroupKeys {
 
   const SegmentView& _segment;
   const SummaryScope& _scope;
+  SummaryCounts* const _counts;
+  const uint64_t _rows_before;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
-  const uint64_t _rows_before;
-  SummaryCounts* const _counts;
   std::vector<const ColumnReader*> _columns;
   std::vector<KeyBlock> _blocks;
   bool _comparable = true;

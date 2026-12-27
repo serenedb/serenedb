@@ -28,11 +28,9 @@
 
 namespace irs {
 
-inline bool HoldsStatistics(const ColumnReader& column,
-                            const duckdb::LogicalType& type,
-                            uint64_t end) noexcept {
+inline bool HoldsStatistics(const ColumnReader& column, uint64_t end) noexcept {
   return !column.DataBlocks().empty() && column.RowCount() >= end &&
-         !column.Type().IsNested() && column.Type() == type;
+         !column.Type().IsNested();
 }
 
 struct CoveringBlocks {

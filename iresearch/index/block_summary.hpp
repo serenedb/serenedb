@@ -38,7 +38,7 @@ class BlockSummary final : public BlockChoice {
  public:
   BlockSummary(const SegmentView& segment, const ColumnReader& column,
                const ColumnstoreProjection& projection, GroupKeys& keys,
-               KeyAttempts::Column& attempts, SummaryCounts* counts);
+               SummaryWork& work);
 
   BlockSource Expect(size_t block) final {
     return SourceOf(block, Decide(block, false));
@@ -66,7 +66,7 @@ class BlockSummary final : public BlockChoice {
   const ScanColumn _output;
   const Answer _answer;
   GroupKeys& _keys;
-  KeyAttempts::Column& _attempts;
+  SummaryWork::Column& _waits;
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;
@@ -77,9 +77,8 @@ class BlockSummary final : public BlockChoice {
 
 class Summaries {
  public:
-  Summaries(const SegmentView& segment, const SummaryScope& scope,
-            ReadContext& ctx, duckdb::ClientContext& context,
-            KeyAttempts& attempts, SummaryCounts* counts);
+  Summaries(const SegmentView& segment, SummaryWork& work, ReadContext& ctx,
+            duckdb::ClientContext& context);
 
   BlockChoice* Add(const ColumnReader& column,
                    const ColumnstoreProjection& projection,
@@ -88,17 +87,14 @@ class Summaries {
   void BeginUnit(uint64_t begin, uint64_t end);
 
  private:
-  bool HoldsStatistics(const ColumnReader* column,
-                       const duckdb::LogicalType& type) const;
-  bool MayHoldOneGroup(bool whole, const KeyAttempts::Column& attempts);
+  bool HoldsStatistics(const ColumnReader* column) const;
+  bool MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs);
 
   const SegmentView& _segment;
-  const SummaryScope& _scope;
+  SummaryWork& _work;
+  const uint64_t _rows_before;
   ReadContext& _ctx;
   duckdb::ClientContext& _context;
-  KeyAttempts& _attempts;
-  SummaryCounts* const _counts;
-  const uint64_t _rows_before;
   std::optional<GroupKeys::Groups> _groups;
   bool _parts = false;
   std::optional<GroupKeys> _keys;

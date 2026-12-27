@@ -897,3 +897,30 @@ DROP TABLE sbs_huge;
 
 statement ok
 DROP TABLE sbs_tenants;
+
+
+# The scan hands out more columns than the table has.
+statement ok
+CREATE TABLE sbs_narrow (k INTEGER, v INTEGER, w INTEGER) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO sbs_narrow SELECT i // 2048, i, -i FROM range(8192) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbs_narrow;
+
+
+query
+SELECT k, max(rowid) IS NOT NULL AS r, max(v) AS v, max(w) AS w FROM sbs_narrow GROUP BY k ORDER BY k;
+----
+k	r	v	w
+0	t	2047	0
+1	t	4095	-2048
+2	t	6143	-4096
+3	t	8191	-6144
+
+
+statement ok
+DROP TABLE sbs_narrow;

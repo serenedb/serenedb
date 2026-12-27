@@ -56,9 +56,7 @@ class FullScanner {
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
               bool share_payloads, double read_share = 0,
-              const irs::SummaryScope* scope = nullptr,
-              irs::KeyAttempts* attempts = nullptr,
-              irs::SummaryCounts* counts = nullptr);
+              irs::SummaryWork* summary = nullptr);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;

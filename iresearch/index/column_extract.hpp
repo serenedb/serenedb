@@ -54,7 +54,6 @@ struct ColumnstoreProjection {
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
   ScanColumn output;
   Answer answer;
-  duckdb::LogicalType type = duckdb::LogicalType::INVALID;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
 };

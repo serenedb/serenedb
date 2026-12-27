@@ -233,8 +233,8 @@ const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
     StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
-  return column && irs::HoldsStatistics(*column,
-                                        bind.columns.types[column_index], end)
+  return column && irs::HoldsStatistics(*column, end) &&
+             column->Type() == bind.columns.types[column_index]
            ? column
            : nullptr;
 }

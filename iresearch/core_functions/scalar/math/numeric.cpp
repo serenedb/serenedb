@@ -1422,7 +1422,6 @@ ScalarFunction ExpFun::GetFunction() {
                    BindIEEEFloatingUnary<ExpOperator, IEEEExpOperator>),
     LogicalType::DOUBLE);
   func.SetFallible();
-  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
   return func;
 }
 

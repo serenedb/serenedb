@@ -138,14 +138,25 @@ struct Chain {
   explicit Chain(Expression& expr) : root(expr), input(expr) {}
 };
 
+enum class OrderRule : uint8_t {
+  ALWAYS,
+  GREGORIAN_YEARS,
+  AS_DECLARED,
+};
+
 struct MonotoneFunction {
   std::string_view name;
   idx_t input_index;
   idx_t min_arguments;
   idx_t max_arguments;
   InfinityRule infinity;
-  bool counts_years = false;
+  OrderRule order = OrderRule::ALWAYS;
 };
+
+bool KeepsOrder(const BoundFunctionExpression& func, idx_t argument) {
+  return IsMonotonicIncreasing(
+    func.Function().GetArgProperties(argument).monotonicity);
+}
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
   {"date_trunc", 1, 2, std::numeric_limits<idx_t>::max(),
@@ -154,22 +165,34 @@ constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
    InfinityRule::PRESERVED},
   {"date_bin", 1, 2, std::numeric_limits<idx_t>::max(),
    InfinityRule::PRESERVED},
-  {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED},
+  {"time_bucket", 1, 2, 4, InfinityRule::PRESERVED, OrderRule::AS_DECLARED},
   {"last_day", 0, 1, 1, InfinityRule::NULLED},
   {"epoch", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_ms", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_us", 0, 1, 1, InfinityRule::NULLED},
   {"epoch_ns", 0, 1, 1, InfinityRule::NULLED},
-  {"year", 0, 1, 1, InfinityRule::NULLED, true},
-  {"isoyear", 0, 1, 1, InfinityRule::NULLED, true},
-  {"decade", 0, 1, 1, InfinityRule::NULLED, true},
-  {"century", 0, 1, 1, InfinityRule::NULLED, true},
-  {"millennium", 0, 1, 1, InfinityRule::NULLED, true},
+  {"year", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"isoyear", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"decade", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"century", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
+  {"millennium", 0, 1, 1, InfinityRule::NULLED, OrderRule::GREGORIAN_YEARS},
 };
 
 bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
   return input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
          downCast<ICUDateFunc::BindData>(*func.BindInfo()).IsGregorian();
+}
+
+bool KeepsOrder(const BoundFunctionExpression& func,
+                const MonotoneFunction& known) {
+  switch (known.order) {
+    case OrderRule::ALWAYS:
+      return true;
+    case OrderRule::GREGORIAN_YEARS:
+      return IsGregorian(func, *func.GetChildren()[known.input_index]);
+    case OrderRule::AS_DECLARED:
+      return KeepsOrder(func, known.input_index);
+  }
 }
 
 bool MonotoneDatePart(const Expression& part, bool gregorian) {
@@ -198,9 +221,10 @@ bool MonotoneDatePart(const Expression& part, bool gregorian) {
   }
 }
 
-optional_idx ArithmeticInput(
-  const std::vector<std::unique_ptr<Expression>>& children,
-  bool allow_constant_left, bool positive, bool integral_handled_elsewhere) {
+optional_idx ArithmeticInput(const BoundFunctionExpression& func,
+                             bool allow_constant_left, bool positive,
+                             bool integral_handled_elsewhere) {
+  auto& children = func.GetChildren();
   if (children.size() != 2) {
     return optional_idx();
   }
@@ -226,11 +250,7 @@ optional_idx ArithmeticInput(
     return positive_constant ? optional_idx(input) : optional_idx();
   }
   if (value.type().id() == LogicalTypeId::INTERVAL) {
-    const auto interval = value.GetValueUnsafe<interval_t>();
-    const bool zoned = input_type.id() == LogicalTypeId::TIMESTAMP_TZ;
-    return !zoned || (interval.months == 0 && interval.days == 0)
-             ? optional_idx(input)
-             : optional_idx();
+    return KeepsOrder(func, input) ? optional_idx(input) : optional_idx();
   }
   return value.type().IsNumeric() ? optional_idx(input) : optional_idx();
 }
@@ -300,11 +320,8 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
   if (monotone != std::end(MONOTONE_FUNCTIONS)) {
     if (children.size() < monotone->min_arguments ||
         children.size() > monotone->max_arguments ||
-        !OthersFoldable(children, monotone->input_index)) {
-      return optional_idx();
-    }
-    if (monotone->counts_years &&
-        !IsGregorian(func, *children[monotone->input_index])) {
+        !OthersFoldable(children, monotone->input_index) ||
+        !KeepsOrder(func, *monotone)) {
       return optional_idx();
     }
     infinity = monotone->infinity;
@@ -329,16 +346,16 @@ optional_idx StepInput(const Expression& expr, InfinityRule& infinity,
     return function_step(optional_idx(0));
   }
   if (name == "+") {
-    return function_step(ArithmeticInput(children, true, false, true));
+    return function_step(ArithmeticInput(func, true, false, true));
   }
   if (name == "-") {
-    return function_step(ArithmeticInput(children, false, false, true));
+    return function_step(ArithmeticInput(func, false, false, true));
   }
   if (name == "*") {
-    return function_step(ArithmeticInput(children, true, true, true));
+    return function_step(ArithmeticInput(func, true, true, true));
   }
   if (NameIn(name, {"/", "//"})) {
-    return function_step(ArithmeticInput(children, false, true, false));
+    return function_step(ArithmeticInput(func, false, true, false));
   }
   return optional_idx();
 }

@@ -54,9 +54,18 @@ struct CoarsenTimestamp {
   }
 
   template<typename SRC, typename DST>
+  static bool Fits(SRC input) {
+    if constexpr (SRC::PRECISION > timestamp_t::PRECISION) {
+      return input.IsFinite();
+    } else {
+      constexpr auto farthest = kFarthest<SRC, DST>;
+      return input.value >= -farthest && input.value <= farthest;
+    }
+  }
+
+  template<typename SRC, typename DST>
   static bool Operation(SRC input, DST& result) {
-    constexpr auto farthest = kFarthest<SRC, DST>;
-    if (input.value >= -farthest && input.value <= farthest) [[likely]] {
+    if (Fits<SRC, DST>(input)) [[likely]] {
       result = Round<SRC, DST>(input);
       return true;
     }

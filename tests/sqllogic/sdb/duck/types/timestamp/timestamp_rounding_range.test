@@ -37,7 +37,7 @@ db error: ERROR: timestamp out of range
 statement error
 SELECT '294247-01-10 04:00:54.775806'::${type}::TEXT;
 ----
-<REGEX>:.*out of range.*
+db error: ERROR: Could not convert string '294247-01-10 04:00:54.775806' to INT64
 
 
 statement error
@@ -66,6 +66,12 @@ SELECT 'infinity'::TIMESTAMP::TIMESTAMP(0) AS last, '-infinity'::TIMESTAMP::TIME
 last	first	millis
 infinity	-infinity	9223372036854776
 
+query
+SELECT make_timestamp_ns(-9223372036854775807 - 1)::TIMESTAMP AS first, make_timestamp_ns(9223372036854775806)::TIMESTAMP(3) AS last, make_timestamp_ns(-9223372036854775807 - 1)::DATE AS day;
+----
+first	last	day
+1677-09-21 00:12:43.145224	2262-04-11 23:47:16.855	1677-09-21
+
 statement ok
 CREATE TABLE usr_ends (t TIMESTAMP, z TIMESTAMPTZ);
 
@@ -85,13 +91,13 @@ INSERT INTO usr_ends VALUES ('294247-01-10 04:00:54.775806', '294247-01-10 04:00
 statement error
 SELECT t::TIMESTAMP(0) FROM usr_ends;
 ----
-db error: ERROR: timestamp out of range
+db error: ERROR: timestamp out of range when casting from source column t
 
 
 statement error
 SELECT z::TIMESTAMP(0) FROM usr_ends;
 ----
-db error: ERROR: timestamp out of range
+db error: ERROR: timestamp out of range when casting from source column z
 
 
 query

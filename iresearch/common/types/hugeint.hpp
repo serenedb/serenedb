@@ -434,4 +434,20 @@ bool Hugeint::TryConvert(float value, hugeint_t& result);
 template<>
 bool Hugeint::TryConvert(double value, hugeint_t& result);
 
+template<typename T = int64_t>
+struct HugeintHalves {
+  T upper = 0;
+  uint64_t lower = 0;
+
+  void Add(T value) {
+    upper += value >> 32;
+    lower += static_cast<uint32_t>(value);
+  }
+
+  hugeint_t Total() const {
+    const uint64_t low = (static_cast<uint64_t>(upper) << 32) + lower;
+    return hugeint_t(static_cast<int64_t>(upper >> 32) + (low < lower), low);
+  }
+};
+
 }  // namespace duckdb

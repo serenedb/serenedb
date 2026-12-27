@@ -87,6 +87,20 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
 // Reads the indices a request resolved to. An index that is gone although the
 // request didn't name it was replaced behind its alias: the request starts
 // over instead of failing.
+// The documents with these ids, in any order. The columns see each of them as
+// kEsRow.
+struct DocumentsRead {
+  std::string_view index;
+  std::string_view columns;
+  std::span<const std::string_view> ids;
+  // The columns have values of the request, so another one can't use the
+  // statement again.
+  bool once = false;
+};
+
+// The result can be an error.
+QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read);
+
 class IndexReader {
  public:
   IndexReader(RequestContext& ctx, std::string_view name,
@@ -96,12 +110,16 @@ class IndexReader {
   // Resolves null after an error, or when the request starts over.
   QueryTask Run(std::string_view sql, std::string_view index,
                 bool writes = false);
+  QueryTask Run(const DocumentsRead& read);
   bool TakeRestart();
   // For a document that isn't found: whether the request starts over because
   // its name stands for another index by now.
   bool RestartsIfReplaced(duckdb::idx_t oid);
 
  private:
+  template<typename Execute>
+  QueryTask Retry(Execute execute, std::string_view index);
+
   RequestContext& _ctx;
   HttpResponseWriter& _writer;
   std::string_view _name;

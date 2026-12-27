@@ -125,17 +125,19 @@ void AppendExplanation(sdb::utils::JsonBuilder& sb, std::string_view text,
   sb.AppendRaw("]}");
 }
 
-// Runs the statement for the index; when that name isn't an index, once more
-// for the one its alias stands for, which the name becomes. The result can be
+// Reads the documents of the index; when that name isn't an index, once more
+// from the one its alias stands for, which the name becomes. The result can be
 // an error. An index that lacks the document may be a new one of the same name,
 // so the alias is looked up again.
-template<typename Sql>
-QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql) {
+QueryTask ReadFrom(RequestContext& ctx, std::string& index,
+                   std::string_view columns,
+                   std::span<const std::string_view> ids) {
   const std::string name = index;
   duckdb::idx_t oid = 0;
   constexpr int kAttempts = 8;
   for (int attempt = 1;; ++attempt) {
-    auto result = co_await ctx.RunQuery(sql(std::string_view{index}), false);
+    auto result = co_await ReadDocuments(
+      ctx, {.index = index, .columns = columns, .ids = ids});
     const auto code = connector::ResultErrcode(*result);
     const bool missed =
       !result->HasError() && oid != 0 && result->RowCount() == 0;
@@ -157,11 +159,11 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql) {
   }
 }
 
-// The same, but resolves null when the error is written.
-template<typename Sql>
-QueryTask RunOnIndex(RequestContext& ctx, std::string& index,
-                     http::HttpResponseWriter& writer, Sql sql) {
-  auto result = co_await QueryIndex(ctx, index, std::move(sql));
+// The same for one, but resolves null when the error is written.
+QueryTask ReadOne(RequestContext& ctx, std::string& index,
+                  std::string_view columns, std::string_view id,
+                  http::HttpResponseWriter& writer) {
+  auto result = co_await ReadFrom(ctx, index, columns, {&id, 1});
   if (result->HasError()) {
     WriteSqlError(writer, result->GetErrorObject(), index);
     co_return nullptr;
@@ -649,13 +651,8 @@ class GetDocHandler final : public HttpHandler {
       co_return {};
     }
     const auto filter = ReadDocumentFilter(request);
-    auto result =
-      co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
-        return absl::StrCat("SELECT ", SourceSql(filter), " FROM \"es\".",
-                            SqlIdentifier(name), " AS ",
-                            SqlIdentifier(connector::kEsRow),
-                            " WHERE \"_id\" = ", SqlLiteral(id));
-      });
+    const auto result =
+      co_await ReadOne(ctx, index, SourceSql(filter), id, writer);
     if (!result) {
       co_return {};
     }
@@ -697,13 +694,8 @@ class GetSourceHandler final : public HttpHandler {
     }
     std::string index{request.Param("index")};
     const auto id = request.Param("id");
-    auto result =
-      co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
-        return absl::StrCat("SELECT ", SourceSql(filter), " FROM \"es\".",
-                            SqlIdentifier(name), " AS ",
-                            SqlIdentifier(connector::kEsRow),
-                            " WHERE \"_id\" = ", SqlLiteral(id));
-      });
+    const auto result =
+      co_await ReadOne(ctx, index, SourceSql(filter), id, writer);
     if (!result) {
       co_return {};
     }
@@ -1284,20 +1276,19 @@ struct FetchedSources {
   }
 };
 
-std::string SourcesSql(std::string_view index, std::string_view ids,
-                       const SourceFilter& filter,
-                       std::span<const HitField> fields = {}) {
+// What FetchedSources reads.
+std::string SourceColumns(const SourceFilter& filter,
+                          std::span<const HitField> fields = {}) {
   const bool source =
     filter.fetch || absl::c_any_of(fields, [](const HitField& field) {
       return !field.ignoring.empty();
     });
-  std::string columns{source ? SourceSql(filter) : "NULL::VARCHAR"};
+  std::string columns =
+    absl::StrCat("\"_id\", ", source ? SourceSql(filter) : "NULL::VARCHAR");
   for (const auto& field : fields) {
     absl::StrAppend(&columns, ", ", field.sql);
   }
-  return absl::StrCat(
-    "SELECT \"_id\", ", columns, " FROM \"es\".", SqlIdentifier(index), " AS ",
-    SqlIdentifier(connector::kEsRow), " WHERE \"_id\" IN (", ids, ")");
+  return columns;
 }
 
 // The JSON of a value of the document, empty for none.
@@ -1577,19 +1568,23 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   if (spec.source.fetch || absl::c_any_of(targets, [](const auto& target) {
         return !target.spec.hit_fields.empty();
       })) {
-    std::vector<std::string> in(targets.size());
+    std::vector<std::vector<std::string_view>> in(targets.size());
     for (auto row = ranked.skipped; row < returned; ++row) {
-      auto& list = in[target_of(row)];
-      absl::StrAppend(&list, list.empty() ? "" : ",", SqlLiteral(ids[row]));
+      in[target_of(row)].push_back(ids[row]);
     }
     for (size_t i = 0; i < targets.size(); ++i) {
       if (in[i].empty()) {
         continue;
       }
-      const auto& name = targets[i].index;
       const auto& fields = targets[i].spec.hit_fields;
-      const auto found =
-        co_await reader.Run(SourcesSql(name, in[i], spec.source, fields), name);
+      const auto columns = SourceColumns(spec.source, fields);
+      const DocumentsRead read{
+        .index = targets[i].index,
+        .columns = columns,
+        .ids = in[i],
+        .once = !fields.empty(),
+      };
+      const auto found = co_await reader.Run(read);
       if (!found) {
         co_return {};
       }
@@ -2488,7 +2483,7 @@ class MgetHandler final : public HttpHandler {
     }
     struct IndexDocs {
       std::string index;  // what the name stands for
-      std::string ids;
+      std::vector<std::string_view> ids;
       std::vector<std::string> stored_fields;
       FetchedSources sources;
       std::optional<EsError> error;
@@ -2503,8 +2498,7 @@ class MgetHandler final : public HttpHandler {
     for (const auto& doc : docs) {
       auto& found = indexes[group_of(doc)];
       found.index = doc.index;
-      auto& ids = found.ids;
-      absl::StrAppend(&ids, ids.empty() ? "" : ",", SqlLiteral(doc.id));
+      found.ids.push_back(doc.id);
       if (doc.stored_fields) {
         found.stored_fields.append_range(*doc.stored_fields);
       } else if (const auto url = request.Query("stored_fields");
@@ -2518,10 +2512,8 @@ class MgetHandler final : public HttpHandler {
                               writer)) {
         co_return {};
       }
-      const auto result =
-        co_await QueryIndex(ctx, found.index, [&](std::string_view name) {
-          return SourcesSql(name, found.ids, {.vectors = group.second});
-        });
+      const auto result = co_await ReadFrom(
+        ctx, found.index, SourceColumns({.vectors = group.second}), found.ids);
       if (result->HasError()) {
         found.error = DescribeError(result->GetErrorObject(), found.index);
       } else {
@@ -2580,11 +2572,7 @@ class ExistsDocHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     std::string index{request.Param("index")};
     auto result =
-      co_await RunOnIndex(ctx, index, writer, [&](std::string_view name) {
-        return absl::StrCat(
-          "SELECT 1 FROM \"es\".", SqlIdentifier(name),
-          " WHERE \"_id\" = ", SqlLiteral(request.Param("id")), " LIMIT 1");
-      });
+      co_await ReadOne(ctx, index, "1", request.Param("id"), writer);
     if (!result) {
       co_return {};
     }

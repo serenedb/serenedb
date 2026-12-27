@@ -9508,3 +9508,64 @@ def test_search_ignores_an_uncommitted_mapping(conn, fresh_indices):
             (pg.commit if commits else pg.rollback)()
             assert knows() == commits
     assert _search(conn, index, known)[0] == 200
+
+
+def test_reads_by_id_follow_the_index(conn, fresh_indices):
+    index, other = fresh_indices("reads"), fresh_indices("reads_other")
+    alias = index + "_alias"
+    vector = {"type": "dense_vector", "dims": 2, "index": False}
+
+    def sources(name):
+        found = [_request(conn, "GET", f"/{name}/_doc/{id}") for id in "ab"]
+        assert [status for status, _ in found] == [200 if doc["found"] else 404 for _, doc in found]
+        plain = [doc.get("_source") for _, doc in found]
+        status, answer = _request(conn, "POST", f"/{name}/_mget", {"ids": ["a", "b"]})
+        assert status == 200 and [doc.get("_source") for doc in answer["docs"]] == plain
+        for id, source in zip("ab", plain):
+            assert _request(conn, "GET", f"/{name}/_source/{id}")[0] == (200 if source else 404)
+            assert _request(conn, "HEAD", f"/{name}/_doc/{id}")[0] == (200 if source else 404)
+        hits = _search(conn, name, {"query": {"ids": {"values": ["a", "b"]}}})[1]["hits"]["hits"]
+        assert {hit["_id"]: hit["_source"] for hit in hits} == {id: s for id, s in zip("ab", plain) if s}
+        return plain
+
+    def put(name, id, doc):
+        assert _request(conn, "PUT", f"/{name}/_doc/{id}?refresh=true", doc)[0] in (200, 201)
+
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    put(index, "a", {"t": "one"})
+    assert sources(index) == [{"t": "one"}, None]
+    assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {"v": vector}})[0] == 200
+    put(index, "b", {"t": "two", "v": [1.0, 2.0]})
+    assert [source["t"] for source in sources(index)] == ["one", "two"]
+
+    assert _request(conn, "DELETE", f"/{index}")[0] == 200
+    assert _request(conn, "GET", f"/{index}/_doc/a")[0] == 404
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"n": {"type": "long"}}}})[0] == 200
+    put(index, "b", {"n": 3})
+    assert sources(index) == [None, {"n": 3}]
+
+    assert _request(conn, "PUT", f"/{other}")[0] == 200
+    put(other, "a", {"n": 4})
+    assert _request(conn, "PUT", f"/{index}/_alias/{alias}")[0] == 200
+    assert sources(alias) == [None, {"n": 3}]
+    actions = [{"remove": {"index": index, "alias": alias}}, {"add": {"index": other, "alias": alias}}]
+    assert _request(conn, "POST", "/_aliases", {"actions": actions})[0] == 200
+    assert sources(alias) == [{"n": 4}, None]
+
+
+def test_reads_any_number_of_ids(conn, fresh_indices):
+    index = fresh_indices("many_ids")
+    count = 1100
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": n} for n in range(count)])
+    for size in (1, 2, 3, 4, 5, 8, 9, 100, 1024, 1025, count):
+        ids = [str(count - 1 - n) for n in range(size)] + ["absent", "0", "0"]
+        status, answer = _request(conn, "POST", f"/{index}/_mget", {"ids": ids})
+        assert status == 200
+        assert [doc["_id"] for doc in answer["docs"]] == ids
+        assert [doc.get("_source") for doc in answer["docs"]] == [
+            None if id == "absent" else {"n": int(id)} for id in ids
+        ]
+        status, answer = _search(conn, index, {"size": size, "sort": ["n"]})
+        assert status == 200
+        assert [hit["_source"]["n"] for hit in answer["hits"]["hits"]] == list(range(size))

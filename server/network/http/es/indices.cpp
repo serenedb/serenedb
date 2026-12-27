@@ -27,6 +27,7 @@
 #include <absl/strings/strip.h>
 
 #include <algorithm>
+#include <bit>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -41,10 +42,12 @@
 #include "connector/functions/es.hpp"
 #include "connector/functions/es_common.hpp"
 #include "connector/functions/es_mapping.hpp"
+#include "connector/functions/es_vector.hpp"
 #include "connector/functions/es_write.hpp"
 #include "network/http/common.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/parameters.hpp"
+#include "network/http/prepared_source.hpp"
 #include "network/http/result_texts.hpp"
 
 namespace sdb::network::http::es {
@@ -474,12 +477,52 @@ bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
   return attempt == 1 || connector::AwaitEsConflict(context, index);
 }
 
-QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
-                           bool writes) {
-  auto result = co_await _ctx.RunQuery(sql, writes);
+QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
+  // The text for more is small next to reading them.
+  constexpr size_t kMaxPrepared = 1024;
+  const auto sql = [&](std::string_view ids) {
+    return absl::StrCat("SELECT ", read.columns, " FROM \"es\".",
+                        SqlIdentifier(read.index), " AS ",
+                        SqlIdentifier(connector::kEsRow), " WHERE \"_id\" IN (",
+                        ids, ")");
+  };
+  if (read.once || read.ids.size() > kMaxPrepared) {
+    const auto text = sql(
+      absl::StrJoin(read.ids, ",", [](std::string* out, std::string_view id) {
+        absl::StrAppend(out, SqlLiteral(id));
+      }));
+    co_return co_await ctx.RunQuery(text, false);
+  }
+  // A statement serves every count up to its own: the last id repeats.
+  const auto count = std::bit_ceil(read.ids.size());
+  const auto prepared =
+    PrepareCached(ctx, PreparedSlotId::EsDocuments,
+                  absl::StrCat(count, ":", read.columns, ":", read.index),
+                  [&](duckdb::Connection& connection) {
+                    std::string parameters{"$1"};
+                    for (size_t i = 2; i <= count; ++i) {
+                      absl::StrAppend(&parameters, ",$", i);
+                    }
+                    return connection.Prepare(sql(parameters));
+                  });
+  if (prepared.error) {
+    co_return std::make_unique<duckdb::QueryResult>(*prepared.error);
+  }
+  std::vector<duckdb::Value> values;
+  values.reserve(count);
+  for (const auto id : read.ids) {
+    values.emplace_back(std::string{id});
+  }
+  values.resize(count, values.back());
+  co_return co_await ctx.RunPrepared(*prepared.statement, std::move(values));
+}
+
+template<typename Execute>
+QueryTask IndexReader::Retry(Execute execute, std::string_view index) {
+  auto result = co_await execute();
   for (int attempt = 1; RetriesConflict(_ctx, *result, attempt, index);
        ++attempt) {
-    result = co_await _ctx.RunQuery(sql, writes);
+    result = co_await execute();
   }
   if (!result->HasError()) {
     co_return result;
@@ -491,6 +534,16 @@ QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
     WriteSqlError(_writer, result->GetErrorObject(), index);
   }
   co_return nullptr;
+}
+
+QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
+                           bool writes) {
+  co_return co_await Retry([&] { return _ctx.RunQuery(sql, writes); }, index);
+}
+
+QueryTask IndexReader::Run(const DocumentsRead& read) {
+  co_return co_await Retry([&] { return ReadDocuments(_ctx, read); },
+                           read.index);
 }
 
 bool IndexReader::TakeRestart() {

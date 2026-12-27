@@ -2684,15 +2684,21 @@ TEST_F(LuceneParserTest, EscapeKeepsWhatItProtected) {
   AssertTerm(parts.terms[1], kFieldId, "b");
 }
 
-TEST_F(LuceneParserTest, LoneOperatorIsATerm) {
-  // what was pasted in is searched for, rather than read as an operator with
-  // nothing to apply to
+TEST_F(LuceneParserTest, LoneOperatorIsAWordWithoutTokens) {
   ASSERT_TRUE(irs::ParseQuery(ctx, "alpha + beta"));
-  ASSERT_EQ(3, Optional().size());
-  ASSERT_EQ(3, Optional().terms.size());
-  AssertTerm(Optional().terms[0], kFieldId, "+");
-  AssertTerm(Optional().terms[1], kFieldId, "alpha");
-  AssertTerm(Optional().terms[2], kFieldId, "beta");
+  ASSERT_EQ(2, Optional().size());
+  ASSERT_EQ(2, Optional().terms.size());
+  AssertTerm(Optional().terms[0], kFieldId, "alpha");
+  AssertTerm(Optional().terms[1], kFieldId, "beta");
+}
+
+TEST_F(LuceneParserTest, ClausesWithoutTokensAreLeftOut) {
+  ASSERT_TRUE(
+    irs::ParseQuery(ctx, "alpha AND = AND (\"-\" OR \"..\") AND beta"));
+  ASSERT_TRUE(Optional().empty());
+  ASSERT_EQ(2, Required().terms.size());
+  AssertTerm(Required().terms[0], kFieldId, "alpha");
+  AssertTerm(Required().terms[1], kFieldId, "beta");
 }
 
 TEST_F(LuceneParserTest, MatchAll) {

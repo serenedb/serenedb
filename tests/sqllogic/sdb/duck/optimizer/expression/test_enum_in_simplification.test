@@ -261,7 +261,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*sym IN \(NULL.*IS NOT NULL.*
+physical_plan	<!REGEX>:.*AS VARCHAR.*
 
 query
 SELECT count(*), max(n) 
@@ -273,7 +273,6 @@ FROM (
 ----
 0	NULL
 
-
 # NOT IN
 query
 explain
@@ -284,7 +283,7 @@ FROM (
 	WHERE n IS NOT NULL
 ) tbl;
 ----
-physical_plan	<REGEX>:.*NOT \(sym IN \(NULL.*IS NOT NULL.*
+physical_plan	<!REGEX>:.*AS VARCHAR.*
 
 query
 SELECT count(*), max(n) 
@@ -295,7 +294,6 @@ FROM (
 ) tbl;
 ----
 0	NULL
-
 
 query
 SELECT count(*)

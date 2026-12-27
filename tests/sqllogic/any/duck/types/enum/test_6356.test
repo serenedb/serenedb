@@ -32,7 +32,6 @@ moo
 quack
 woof
 
-
 statement ok
 CREATE TYPE onomatopoeia AS ENUM ('woof', 'quack', 'moo');
 
@@ -63,8 +62,7 @@ moo
 quack
 woof
 
-
-query rowsort
+query
 select * from a where b in ('sad','woof', NULL)
 ----
 moo	sad

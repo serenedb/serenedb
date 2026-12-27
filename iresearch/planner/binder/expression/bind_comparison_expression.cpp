@@ -58,15 +58,23 @@ static bool SwitchVarcharComparison(const LogicalType& type) {
   }
 }
 
-static bool ConvertsTextTo(const LogicalType& type, const LogicalType& other) {
-  return type.id() == LogicalTypeId::ENUM && type.IsNamed() &&
-         other.id() == LogicalTypeId::VARCHAR;
+static bool IsText(const LogicalType& type) {
+  return type.id() == LogicalTypeId::STRING_LITERAL ||
+         (type.id() == LogicalTypeId::VARCHAR && !type.IsNamed());
 }
 
 bool BoundComparisonExpression::TryBindComparison(
   ClientContext& context, const LogicalType& left_type,
   const LogicalType& right_type, LogicalType& result_type,
   ExpressionType comparison_type) {
+  if (left_type.id() == LogicalTypeId::ENUM && IsText(right_type)) {
+    result_type = left_type;
+    return true;
+  }
+  if (right_type.id() == LogicalTypeId::ENUM && IsText(left_type)) {
+    result_type = right_type;
+    return true;
+  }
   LogicalType res;
   const auto is_equality = [&]() -> bool {
     switch (comparison_type) {
@@ -81,9 +89,7 @@ bool BoundComparisonExpression::TryBindComparison(
         return false;
     }
   }();
-  const bool has_enum = left_type.id() == LogicalTypeId::ENUM ||
-                        right_type.id() == LogicalTypeId::ENUM;
-  if (is_equality || has_enum) {
+  if (is_equality) {
     res = LogicalType::ForceMaxLogicalType(context, left_type, right_type);
   } else {
     if (!LogicalType::TryGetMaxLogicalType(context, left_type, right_type,
@@ -127,10 +133,6 @@ bool BoundComparisonExpression::TryBindComparison(
       } else if (right_type.id() != LogicalTypeId::VARCHAR &&
                  SwitchVarcharComparison(right_type)) {
         res = LogicalType::NormalizeType(right_type);
-      } else if (ConvertsTextTo(left_type, right_type)) {
-        res = left_type;
-      } else if (ConvertsTextTo(right_type, left_type)) {
-        res = right_type;
       } else {
         // else: check if collations are compatible
         auto left_collation = StringType::GetCollation(left_type);
@@ -153,16 +155,6 @@ bool BoundComparisonExpression::TryBindComparison(
   return true;
 }
 
-std::unique_ptr<Expression> BoundComparisonExpression::CastOperand(
-  Binder& binder, std::unique_ptr<Expression> operand,
-  const LogicalType& type) {
-  const bool from_enum = operand->GetReturnType().id() == LogicalTypeId::ENUM &&
-                         type.id() != LogicalTypeId::VARCHAR;
-  return BoundCastExpression::AddCastToType(
-    binder, std::move(operand), type,
-    from_enum || type.id() == LogicalTypeId::ENUM);
-}
-
 LogicalType BoundComparisonExpression::BindComparison(
   ClientContext& context, const LogicalType& left_type,
   const LogicalType& right_type, ExpressionType comparison_type) {
@@ -178,6 +170,46 @@ LogicalType BoundComparisonExpression::BindComparison(
 
 LogicalType ExpressionBinder::GetExpressionReturnType(const Expression& expr) {
   return ToLogicalType(ArgumentTypeOf({}, expr));
+}
+
+void ExpressionBinder::CompareAsOneType(
+  const ParsedExpression& expr, std::span<std::unique_ptr<Expression>> sides,
+  std::string_view clause, CollationType collations) {
+  LogicalType common(LogicalTypeId::INVALID);
+  for (const auto& side : sides) {
+    if (side->GetReturnType().id() != LogicalTypeId::ENUM) {
+      continue;
+    }
+    const auto type = side->GetReturnType().Base();
+    if (type == common) {
+      continue;
+    }
+    if (common.id() == LogicalTypeId::ENUM) {
+      common = LogicalType::VARCHAR;
+      break;
+    }
+    common = type;
+  }
+  for (const auto& side : sides) {
+    if (side->GetReturnType().id() == LogicalTypeId::ENUM) {
+      continue;
+    }
+    const auto type = GetExpressionReturnType(*side);
+    if (common.id() == LogicalTypeId::INVALID) {
+      common = type;
+    } else if (!BoundComparisonExpression::TryBindComparison(
+                 context, common, type, common, expr.GetExpressionType())) {
+      throw BinderException(expr,
+                            "Cannot mix values of type %s and %s in %s clause "
+                            "- an explicit cast is required",
+                            common.ToString(), type.ToString(), clause);
+    }
+  }
+  for (auto& side : sides) {
+    side = BoundCastExpression::AddCastToType(
+      binder, std::move(side), common, common.id() == LogicalTypeId::ENUM);
+    PushCollation(context, side, common, collations);
+  }
 }
 
 bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
@@ -206,9 +238,11 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
   }
   // add casts (if necessary)
   left =
-    BoundComparisonExpression::CastOperand(binder, std::move(left), input_type);
-  right = BoundComparisonExpression::CastOperand(binder, std::move(right),
-                                                 input_type);
+    BoundCastExpression::AddCastToType(binder, std::move(left), input_type,
+                                       input_type.id() == LogicalTypeId::ENUM);
+  right =
+    BoundCastExpression::AddCastToType(binder, std::move(right), input_type,
+                                       input_type.id() == LogicalTypeId::ENUM);
 
   const auto collation_type = ComparisonCollationType(comparison_type);
   PushCollation(context, left, input_type, collation_type);

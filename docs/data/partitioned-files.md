@@ -120,7 +120,9 @@ A name in `hive_types` finds its partition key in any letter case, such as `year
 | --- | --- |
 | `NULL` | `city=__HIVE_DEFAULT_PARTITION__` |
 | Empty text | `city=` |
+| The text `NULL`, in any letter case | The first letter is percent-encoded, such as `city=%4EULL` |
 | Text with spaces, slashes or other special characters | Percent-encoded, such as `city=New%20York` |
+| A `BYTEA` | Printable bytes as characters, the others as `\x` and two digits, percent-encoded: `key=a%5Cx00` for `\x6100` |
 
 <SqlLogicTest id="data/partitioned-files/special_values" />
 

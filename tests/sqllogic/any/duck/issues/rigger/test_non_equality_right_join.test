@@ -38,8 +38,14 @@ INSERT INTO t0 VALUES(NULL,'false', 8);
 statement ok
 INSERT INTO t0 VALUES(NULL,'', 9);
 
+onlyif duckdb
 statement ok
 CREATE TABLE t6(c0 DOUBLE, c1 SMALLINT DEFAULT(CAST('1969-12-27' AS DATE)), PRIMARY KEY(c1));;
+
+# As in PostgreSQL a default needs a cast to the type of its column.
+skipif duckdb
+statement ok
+CREATE TABLE t6(c0 DOUBLE, c1 SMALLINT, PRIMARY KEY(c1));
 
 statement ok
 INSERT INTO t6 VALUES(NULL,0);

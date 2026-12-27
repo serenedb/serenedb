@@ -86,7 +86,8 @@ Different buckets can use different credentials in the same way, with one secret
 
 <SqlLogicTest id="data/object-storage/credentials/example_scope" />
 
-- Scopes are compared as text, and upper and lower case differ. The scope `s3://shop` also matches `s3://shop-archive/orders.parquet`, so end a scope with `/`.
+- Scopes are compared as text, and upper and lower case differ.
+- A scope that is only a bucket or a host, such as `s3://shop` or `https://example.com`, serves that one alone, not `s3://shop-archive/orders.parquet`. A longer scope is a prefix: `s3://shop/2024` also serves `s3://shop/2024-archive/orders.parquet`, so end the name of a folder with `/`.
 - `SCOPE ['s3://orders/', 's3://invoices/']` gives a secret two scopes.
 - Without `SCOPE`, a secret serves every path of its type. An `s3` secret then serves all `s3://`, `s3a://` and `s3n://` paths.
 - When two scopes are equal, a temporary secret wins over a [persistent](#persistent-secrets) one. Within the same kind, the first name in alphabetical order wins.

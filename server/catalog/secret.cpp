@@ -100,6 +100,23 @@ bool SameValues(const duckdb::KeyValueSecret& lhs,
     });
 }
 
+bool Serves(std::string_view scope, std::string_view path) {
+  if (!path.starts_with(scope)) {
+    return false;
+  }
+  constexpr std::string_view kSchemeEnd = "://";
+  const auto scheme = scope.find(kSchemeEnd);
+  if (scheme == std::string_view::npos || scheme == 0) {
+    return true;
+  }
+  constexpr std::string_view kAuthorityEnd = "/?#";
+  const auto authority = scope.substr(scheme + kSchemeEnd.size());
+  return authority.empty() ||
+         authority.find_first_of(kAuthorityEnd) != std::string_view::npos ||
+         path.size() == scope.size() ||
+         kAuthorityEnd.contains(path[scope.size()]);
+}
+
 }  // namespace
 
 std::optional<size_t> MatchedLength(std::span<const std::string> scope,
@@ -109,7 +126,7 @@ std::optional<size_t> MatchedLength(std::span<const std::string> scope,
   }
   std::optional<size_t> longest;
   for (const auto& prefix : scope) {
-    if (path.starts_with(prefix)) {
+    if (Serves(prefix, path)) {
       longest = std::max(longest.value_or(0), prefix.size());
     }
   }

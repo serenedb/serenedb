@@ -98,12 +98,17 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
   recorder.Arguments(function.node, std::move(rest));
 }
 
-LogicalType WithWidestDecimals(const LogicalType& type) {
+LogicalType WithRoomForManySteps(const LogicalType& type) {
+  constexpr uint8_t kDigitsOfSteps = 8;
   return TypeVisitor::VisitReplace(type, [](const LogicalType& child) {
-    return child.id() == LogicalTypeId::DECIMAL
-             ? LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL,
-                                    DecimalType::GetScale(child))
-             : child;
+    if (child.id() != LogicalTypeId::DECIMAL) {
+      return child;
+    }
+    const auto needed = DecimalType::GetWidth(child) + kDigitsOfSteps;
+    return LogicalType::DECIMAL(needed <= Decimal::MAX_WIDTH_INT64
+                                  ? Decimal::MAX_WIDTH_INT64
+                                  : Decimal::MAX_WIDTH_DECIMAL,
+                                DecimalType::GetScale(child));
   });
 }
 
@@ -210,7 +215,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
   const auto& first_type =
     has_initial ? function_child_types[2] : list_child_type;
   if (accumulator_type != first_type) {
-    accumulator_type = WithWidestDecimals(accumulator_type);
+    accumulator_type = WithRoomForManySteps(accumulator_type);
   }
 
   if (has_initial) {

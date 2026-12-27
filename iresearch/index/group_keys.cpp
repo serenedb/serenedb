@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/page_residency.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/row/key_type_axis.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/execution/group_runs.hpp>
 #include <iresearch/optimizer/statistics_propagator.hpp>
@@ -42,6 +43,7 @@ namespace {
 using duckdb::NumericStats;
 using duckdb::StringStats;
 using Groups = GroupKeys::Groups;
+using SameIfEqual = duckdb::FixedKeyTypeAxis<duckdb::PhysicalType::VARCHAR>;
 
 bool OneValue(const duckdb::BaseStatistics& stats) {
   duckdb::Value value;
@@ -142,30 +144,34 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
 
 bool GroupKeys::Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
                      SummaryWork::Wait& wait) {
-  const bool was_read = WasRead(begin, end);
+  const bool was_read = _read_begin <= begin && end <= _read_end;
   if (!was_read && !Pays(begin, block, wait)) {
     _known_end = wait.next - _rows_before;
     return false;
   }
+  const auto spent = _spent;
+  if (OneGroup(begin, end)) {
+    return true;
+  }
+  if (_spent != spent) {
+    wait.Fail(_rows_before + begin, _spent - spent);
+  }
+  return false;
+}
+
+bool GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
   const bool one_range = end <= _known_end;
   const auto groups = one_range && _proved ? *_proved : Prove(begin, end);
   if (one_range) {
     _proved = groups;
   }
-  if (groups == Groups::One) {
+  if (groups != Groups::Unknown || _changes) {
+    return groups == Groups::One;
+  }
+  if (OneRun(begin, end)) {
     return true;
   }
-  uint64_t rows = STANDARD_VECTOR_SIZE;
-  if (groups == Groups::Unknown && !_changes) {
-    if (OneRun(begin, end)) {
-      return true;
-    }
-    _known_end = end;
-    rows = std::max(rows, _read_end - begin);
-  }
-  if (!was_read) {
-    wait.Fail(_rows_before + begin, rows);
-  }
+  _known_end = end;
   return false;
 }
 
@@ -177,15 +183,17 @@ bool GroupKeys::Pays(uint64_t begin, const ColumnBlockMeta& block,
           !file->IsResident(block.file_offset, 1));
 }
 
-Groups GroupKeys::Prove(uint64_t begin, uint64_t end) const {
+Groups GroupKeys::Prove(uint64_t begin, uint64_t end) {
+  _spent += STANDARD_VECTOR_SIZE;
   std::vector<duckdb::BaseStatistics> stats;
   stats.reserve(_columns.size() + _scope.expressions.size());
   bool small = true;
   for (const auto* column : _columns) {
     const CoveringBlocks blocks{column, begin, end};
-    small &= absl::c_all_of(blocks.Blocks(), [](const auto& block) {
-      return block.byte_size <= duckdb::PageResidency::kPageSize;
-    });
+    small &= SameIfEqual::Contains(column->Type().InternalType()) &&
+             absl::c_all_of(blocks.Blocks(), [](const auto& block) {
+               return block.byte_size <= duckdb::PageResidency::kPageSize;
+             });
     blocks.MergeOthers(stats.emplace_back(blocks.FirstStatistics().Copy()));
   }
   if (absl::c_all_of(stats, OneValue)) {
@@ -225,6 +233,7 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
 }
 
 bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {
+  _spent += STANDARD_VECTOR_SIZE;
   auto& [scans, points, keys, last] = Scan();
   keys.Reset();
   for (size_t i = 0; i != _columns.size(); ++i) {
@@ -284,6 +293,7 @@ void GroupKeys::ReadMore() {
     _starts.push_back(begin + (found ? runs.Starts()[run] : run));
   }
   _read_end = end;
+  _spent += count;
   if (_counts) {
     _counts->keys += count;
   }

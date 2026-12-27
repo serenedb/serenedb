@@ -398,7 +398,7 @@ DROP TABLE sbt_wide;
 # A cast that can fail reads the values, so it does.
 statement ok
 CREATE TABLE sbt_narrow WITH (compaction_interval = 0, row_group_size = 2048) AS
-SELECT i, i // 2048 AS k, CASE WHEN i = 3000 THEN 40000 ELSE i % 100 END AS v FROM range(6144) r(i) ORDER BY i;
+SELECT i, i // 2048 AS k, CASE WHEN i = 3000 THEN 40000 ELSE i % 100 END::INTEGER AS v FROM range(6144) r(i) ORDER BY i;
 
 
 statement ok
@@ -464,7 +464,7 @@ statement ok
 DROP TABLE sbt_infinite;
 
 
-# count() asks only where the values of a column are: some are missing in the first row group, none in the second, all in the third, the fourth has few different ones. The next segment misses none, and the last rows are in memory. Then rows change and go.
+# count() asks only where the values of a column are: some are missing in the first row group, none in the second, all in the third, the fourth has few different ones. The next segment misses none, and the last rows are in memory. Then rows change and go. A null of JSON is none in a VARIANT either.
 foreach type flag small usual big huge narrow wide cents money day clock moment instant span id brief long bytes mood positive json list pair tiny utiny usmall uusual ubig uhuge pennies salary clock_ns clock_tz moment_s moment_ms moment_ns instant_ns bignum bits cash plain fixed pairs variant
 
 
@@ -519,11 +519,20 @@ QUERY PLAN
 <REGEX>:(?s).*v IS NOT NULL.*
 
 
+skipif type=variant
 query
 SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
 ----
 there	rows	differences
-25797	38768	0
+28606	38768	0
+
+
+onlyif type=variant
+query
+SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+there	rows	differences
+23541	38768	0
 
 
 statement ok
@@ -531,7 +540,7 @@ UPDATE sbt SET v = NULL WHERE i % 1000 = 3;
 
 
 statement ok
-UPDATE sbt SET v = (SELECT ${type} FROM sbt_values WHERE i = 17) WHERE i % 1000 = 500;
+UPDATE sbt SET v = u.${type} FROM sbt_values u WHERE u.i = 17 AND sbt.i % 1000 = 500;
 
 
 statement ok
@@ -550,11 +559,20 @@ statement ok
 RESET disabled_optimizers;
 
 
+skipif type=variant
 query
 SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
 ----
 there	rows	differences
-25797	38768	0
+28309	38368	0
+
+
+onlyif type=variant
+query
+SELECT sum(c) FILTER (WHERE part = 'parts') AS there, sum(n) FILTER (WHERE part = 'parts') AS rows, sbt_differing('sbt_answered', 'sbt_read') AS differences FROM sbt_read;
+----
+there	rows	differences
+23314	38368	0
 
 
 statement ok

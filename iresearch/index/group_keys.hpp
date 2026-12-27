@@ -88,10 +88,8 @@ class GroupKeys {
 
   bool Pays(uint64_t begin, const ColumnBlockMeta& block,
             const SummaryWork::Wait& wait) const;
-  Groups Prove(uint64_t begin, uint64_t end) const;
-  bool WasRead(uint64_t begin, uint64_t end) const noexcept {
-    return _read_begin <= begin && end <= _read_end;
-  }
+  bool OneGroup(uint64_t begin, uint64_t end);
+  Groups Prove(uint64_t begin, uint64_t end);
   bool OneRun(uint64_t begin, uint64_t end);
   bool SameEnds(uint64_t begin, uint64_t end);
   void ReadMore();
@@ -112,6 +110,7 @@ class GroupKeys {
   uint64_t _read_begin = 0;
   uint64_t _read_end = 0;
   std::vector<uint64_t> _starts;
+  uint64_t _spent = 0;
 };
 
 }  // namespace irs

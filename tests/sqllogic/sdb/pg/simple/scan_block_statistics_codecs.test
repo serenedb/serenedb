@@ -119,7 +119,7 @@ query
 EXPLAIN (ANALYZE, FORMAT json) SELECT * FROM sbc_present;
 ----
 QUERY PLAN
-<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+<REGEX>:(?s).*t IS NOT NULL.*
 
 
 query

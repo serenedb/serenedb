@@ -142,7 +142,9 @@ std::optional<irs::Answer> AnswerOf(
     return irs::Answer{.bounds = true};
   }
   if ((name == "sum" || name == "sum_no_overflow" || name == "avg") &&
-      duckdb::BaseStatistics::CanHaveSum(type)) {
+      duckdb::BaseStatistics::CanHaveSum(type) &&
+      (length || type.InternalType() != duckdb::PhysicalType::VARCHAR) &&
+      !aggregate.GetChildren()[0]->GetReturnType().IsFloating()) {
     return irs::Answer{.sum = true};
   }
   return std::nullopt;

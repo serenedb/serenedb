@@ -273,6 +273,42 @@ TEST(InverterPostingLogTest, RunBridgingKnee) {
   EXPECT_EQ(3, log.Size());
 }
 
+TEST(InverterPostingLogTest, SequencesMatchSingleDocs) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  PostingLog<TokenLayout::Terms> batched{arena};
+  PostingLog<TokenLayout::Terms> single{arena};
+
+  std::vector<uint32_t> ids(TermDictionary::kBatch);
+  std::iota(ids.begin(), ids.end(), uint32_t{0});
+  const struct {
+    doc_id_t first;
+    size_t count;
+  } sequences[]{{0, 1},      {1, 1000}, {1001, 1024}, {2024, 3},
+                {2030, 500}, {2600, 1}, {2700, 1024}};
+  for (const auto& [first, count] : sequences) {
+    batched.PushDocs(first, std::span{ids}.first(count));
+    for (size_t i = 0; i != count; ++i) {
+      single.PushOne(first + static_cast<doc_id_t>(i), ids[i]);
+    }
+  }
+
+  const auto values = [](const LogColumn& column) {
+    std::vector<uint32_t> all;
+    LogColumn::Cursor cursor{column};
+    for (auto next = cursor.Next(); !next.empty(); next = cursor.Next()) {
+      all.insert(all.end(), next.begin(), next.end());
+    }
+    return all;
+  };
+  EXPECT_EQ(values(single.TermIds()), values(batched.TermIds()));
+  EXPECT_EQ(values(single.DocTokens()), values(batched.DocTokens()));
+  ASSERT_EQ(single.Runs().size(), batched.Runs().size());
+  for (size_t i = 0; i != single.Runs().size(); ++i) {
+    EXPECT_EQ(single.Runs()[i].first_doc, batched.Runs()[i].first_doc);
+    EXPECT_EQ(single.Runs()[i].ndocs, batched.Runs()[i].ndocs);
+  }
+}
+
 TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
   PackedU32Column col{arena};

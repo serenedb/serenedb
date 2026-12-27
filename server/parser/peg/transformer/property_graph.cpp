@@ -342,13 +342,35 @@ PEGTransformerFactory::TransformAlterLabelDropProperties(
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformGraphTableRef(
   PEGTransformer& transformer, const QualifiedName& graph,
-  std::unique_ptr<GraphTableRef> pattern,
+  std::unique_ptr<GraphTableRef> pattern, std::optional<GraphTableRows> rows,
   std::vector<std::unique_ptr<ParsedExpression>> columns,
   std::optional<TableAlias> alias) {
   pattern->graph_name = graph;
+  pattern->rows = std::move(rows).value_or(GraphTableRows{});
   pattern->columns = std::move(columns);
   SetTableAlias(*pattern, std::move(alias));
   return pattern;
+}
+
+GraphTableRows PEGTransformerFactory::TransformRowPerMatch(
+  PEGTransformer& transformer) {
+  return {};
+}
+
+GraphTableRows PEGTransformerFactory::TransformRowPerVertex(
+  PEGTransformer& transformer, const Identifier& vertex,
+  const std::optional<std::vector<Identifier>>& paths) {
+  return {.kind = GraphRowKind::VERTEX,
+          .variables = {vertex},
+          .paths = paths.value_or(std::vector<Identifier>{})};
+}
+
+GraphTableRows PEGTransformerFactory::TransformRowPerStep(
+  PEGTransformer& transformer, const Identifier& from, const Identifier& edge,
+  const Identifier& to, const std::optional<std::vector<Identifier>>& paths) {
+  return {.kind = GraphRowKind::STEP,
+          .variables = {from, edge, to},
+          .paths = paths.value_or(std::vector<Identifier>{})};
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>

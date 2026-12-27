@@ -611,6 +611,40 @@ a	b	n
 2	1	2
 
 
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH "Way" = (a WHERE a.id = 1)-[e]->{0,2}(b), q = (b)-[f]->(c)
+    ONE ROW PER STEP (x, "My Edge", y) IN (q, "way")
+    COLUMNS (b.id AS b, path_name() AS path, element_number(x) AS n, x.id AS x, "My Edge".id AS e, y.id AS y, matchnum() IS NOT NULL AS numbered))
+ORDER BY b, path, n, e;
+----
+b	path	n	x	e	y	numbered
+1	Way	1	1	10	2	t
+1	Way	1	1	NULL	NULL	t
+1	Way	3	2	11	1	t
+1	q	1	1	10	2	t
+1	q	1	1	10	2	t
+2	Way	1	1	10	2	t
+2	q	1	2	11	1	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->(b) KEEP TRAIL WHERE a.id = 1 ONE ROW PER VERTEX (v) COLUMNS (element_number(v), v.id)) ORDER BY id;
+----
+element_number	id
+1	1
+3	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a) ONE ROW PER MATCH COLUMNS (a.id)) ORDER BY id;
+----
+id
+1
+2
+
+
 statement ok
 DROP PROPERTY GRAPH IF EXISTS rp_g2 CASCADE;
 

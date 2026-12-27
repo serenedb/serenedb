@@ -207,6 +207,26 @@ bool GraphPathPattern::Equals(const GraphPathPattern& other) const {
          PathEquals(elements, other.elements);
 }
 
+std::string GraphTableRows::ToString() const {
+  const auto list = [](const std::vector<Identifier>& names) {
+    return absl::StrCat(
+      " (",
+      absl::StrJoin(names, ", ",
+                    [](std::string* out, const Identifier& name) {
+                      absl::StrAppend(out, SQLIdentifier::ToString(name));
+                    }),
+      ")");
+  };
+  auto result = absl::StrCat("ONE ROW PER ", magic_enum::enum_name(kind));
+  if (!variables.empty()) {
+    absl::StrAppend(&result, list(variables));
+  }
+  if (!paths.empty()) {
+    absl::StrAppend(&result, " IN", list(paths));
+  }
+  return result;
+}
+
 std::string GraphTableRef::ToString() const {
   auto result = absl::StrCat(
     "GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
@@ -226,6 +246,9 @@ std::string GraphTableRef::ToString() const {
   }
   if (where_clause) {
     absl::StrAppend(&result, " WHERE ", where_clause->ToString());
+  }
+  if (rows != GraphTableRows{}) {
+    absl::StrAppend(&result, " ", rows.ToString());
   }
   absl::StrAppend(
     &result, " COLUMNS (",
@@ -251,7 +274,7 @@ bool GraphTableRef::Equals(const TableRef& other_ref) const {
          absl::c_equal(
            path_patterns, other.path_patterns,
            [](const auto& a, const auto& b) { return a.Equals(b); }) &&
-         keep == other.keep &&
+         keep == other.keep && rows == other.rows &&
          ParsedExpression::Equals(where_clause, other.where_clause) &&
          ParsedExpression::ListEquals(columns, other.columns);
 }
@@ -263,6 +286,7 @@ std::unique_ptr<TableRef> GraphTableRef::Copy() {
   copy->path_patterns = irs::utils::CopyOf(path_patterns);
   copy->keep = keep;
   copy->where_clause = irs::utils::CopyOf(where_clause);
+  copy->rows = rows;
   copy->columns = irs::utils::CopyOf(columns);
   copy->reference = reference;
   copy->parts = parts;

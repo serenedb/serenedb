@@ -1,0 +1,972 @@
+statement ok
+CREATE TABLE rw_p (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE rw_c (id int PRIMARY KEY, name text, zip text);
+
+
+statement ok
+CREATE TABLE rw_k (id int PRIMARY KEY, src int, dst int, since int);
+
+
+statement ok
+CREATE TABLE rw_l (id int PRIMARY KEY, person int, city int, rent int);
+
+
+statement ok
+INSERT INTO rw_p VALUES (1, 'ann', 30), (2, 'bob', NULL), (3, 'cyd', 41), (4, 'dan', 25);
+
+
+statement ok
+INSERT INTO rw_c VALUES (1, 'rome', '00100'), (2, 'oslo', NULL);
+
+
+statement ok
+INSERT INTO rw_k VALUES (10, 1, 2, 2001), (11, 2, 3, 2005), (12, 3, 1, 2003), (13, 3, 4, NULL), (14, 4, 4, 2010), (15, 1, 3, 2008);
+
+
+statement ok
+INSERT INTO rw_l VALUES (20, 1, 1, 500), (21, 2, 1, NULL), (22, 4, 2, 700);
+
+
+statement ok
+CREATE PROPERTY GRAPH rw_g
+    VERTEX TABLES (rw_p LABEL person, rw_c LABEL city)
+    EDGE TABLES (
+        rw_k SOURCE KEY (src) REFERENCES rw_p (id) DESTINATION KEY (dst) REFERENCES rw_p (id) LABEL knows PROPERTIES (id, since),
+        rw_l SOURCE KEY (person) REFERENCES rw_p (id) DESTINATION KEY (city) REFERENCES rw_c (id) LABEL lives PROPERTIES (id, rent)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')-[e IS knows]->{0,2}(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (string_agg(e.id::text, ',') AS es, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY es, n, id, name, age, zip;
+----
+es	n	id	name	age	zip
+10	1	1	ann	30	NULL
+10	3	2	bob	NULL	NULL
+10,11	1	1	ann	30	NULL
+10,11	3	2	bob	NULL	NULL
+10,11	5	3	cyd	41	NULL
+15	1	1	ann	30	NULL
+15	3	3	cyd	41	NULL
+15,12	1	1	ann	30	NULL
+15,12	3	3	cyd	41	NULL
+15,12	5	1	ann	30	NULL
+15,13	1	1	ann	30	NULL
+15,13	3	3	cyd	41	NULL
+15,13	5	4	dan	25	NULL
+NULL	1	1	ann	30	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')-[e IS knows]->{0,2}(b)
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (string_agg(e.id::text, ',') AS es, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3))
+ORDER BY es, n1, name1, n2, k, since, rent, n3, name3;
+----
+es	n1	name1	n2	k	since	rent	n3	name3
+10	1	ann	2	10	2001	NULL	3	bob
+10,11	1	ann	2	10	2001	NULL	3	bob
+10,11	3	bob	4	11	2005	NULL	5	cyd
+15	1	ann	2	15	2008	NULL	3	cyd
+15,12	1	ann	2	15	2008	NULL	3	cyd
+15,12	3	cyd	4	12	2003	NULL	5	ann
+15,13	1	ann	2	15	2008	NULL	3	cyd
+15,13	3	cyd	4	13	NULL	NULL	5	dan
+NULL	1	ann	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3))
+ORDER BY n1, name1, n2, k, since, rent, n3, name3;
+----
+n1	name1	n2	k	since	rent	n3	name3
+1	ann	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a IS person)-[e IS knows]->(b)-[f]->(c)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (e.id AS e, f.id AS f, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY e, f, n, id, name, age, zip;
+----
+e	f	n	id	name	age	zip
+10	11	1	1	ann	30	NULL
+10	11	3	2	bob	NULL	NULL
+10	11	5	3	cyd	41	NULL
+10	21	1	1	ann	30	NULL
+10	21	3	2	bob	NULL	NULL
+10	21	5	1	rome	NULL	00100
+11	12	1	2	bob	NULL	NULL
+11	12	3	3	cyd	41	NULL
+11	12	5	1	ann	30	NULL
+11	13	1	2	bob	NULL	NULL
+11	13	3	3	cyd	41	NULL
+11	13	5	4	dan	25	NULL
+12	10	1	3	cyd	41	NULL
+12	10	3	1	ann	30	NULL
+12	10	5	2	bob	NULL	NULL
+12	15	1	3	cyd	41	NULL
+12	15	3	1	ann	30	NULL
+12	15	5	3	cyd	41	NULL
+12	20	1	3	cyd	41	NULL
+12	20	3	1	ann	30	NULL
+12	20	5	1	rome	NULL	00100
+13	14	1	3	cyd	41	NULL
+13	14	3	4	dan	25	NULL
+13	14	5	4	dan	25	NULL
+13	22	1	3	cyd	41	NULL
+13	22	3	4	dan	25	NULL
+13	22	5	2	oslo	NULL	NULL
+14	14	1	4	dan	25	NULL
+14	14	3	4	dan	25	NULL
+14	14	5	4	dan	25	NULL
+14	22	1	4	dan	25	NULL
+14	22	3	4	dan	25	NULL
+14	22	5	2	oslo	NULL	NULL
+15	12	1	1	ann	30	NULL
+15	12	3	3	cyd	41	NULL
+15	12	5	1	ann	30	NULL
+15	13	1	1	ann	30	NULL
+15	13	3	3	cyd	41	NULL
+15	13	5	4	dan	25	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a IS person)-[f IS lives]->?(b)
+    ONE ROW PER NODE (v)
+    COLUMNS (a.id AS a, f.id AS f, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY a, f, n, id, name, age, zip;
+----
+a	f	n	id	name	age	zip
+1	20	1	1	ann	30	NULL
+1	20	3	1	rome	NULL	00100
+1	NULL	1	1	ann	30	NULL
+2	21	1	2	bob	NULL	NULL
+2	21	3	1	rome	NULL	00100
+2	NULL	1	2	bob	NULL	NULL
+3	NULL	1	3	cyd	41	NULL
+4	22	1	4	dan	25	NULL
+4	22	3	2	oslo	NULL	NULL
+4	NULL	1	4	dan	25	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH TRAIL (a WHERE a.name = 'ann')-[e IS knows]->*(b)-[f IS lives]->(c)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (string_agg(e.id::text, ',') AS es, f.id AS f, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip, v IS LABELED city AS city, property_exists(v, age) AS person))
+ORDER BY es, f, n, id, name, age, zip, city, person;
+----
+es	f	n	id	name	age	zip	city	person
+10	21	1	1	ann	30	NULL	f	t
+10	21	3	2	bob	NULL	NULL	f	t
+10	21	5	1	rome	NULL	00100	t	f
+10,11,12	20	1	1	ann	30	NULL	f	t
+10,11,12	20	3	2	bob	NULL	NULL	f	t
+10,11,12	20	5	3	cyd	41	NULL	f	t
+10,11,12	20	7	1	ann	30	NULL	f	t
+10,11,12	20	9	1	rome	NULL	00100	t	f
+10,11,12,15,13	22	1	1	ann	30	NULL	f	t
+10,11,12,15,13	22	3	2	bob	NULL	NULL	f	t
+10,11,12,15,13	22	5	3	cyd	41	NULL	f	t
+10,11,12,15,13	22	7	1	ann	30	NULL	f	t
+10,11,12,15,13	22	9	3	cyd	41	NULL	f	t
+10,11,12,15,13	22	11	4	dan	25	NULL	f	t
+10,11,12,15,13	22	13	2	oslo	NULL	NULL	t	f
+10,11,12,15,13,14	22	1	1	ann	30	NULL	f	t
+10,11,12,15,13,14	22	3	2	bob	NULL	NULL	f	t
+10,11,12,15,13,14	22	5	3	cyd	41	NULL	f	t
+10,11,12,15,13,14	22	7	1	ann	30	NULL	f	t
+10,11,12,15,13,14	22	9	3	cyd	41	NULL	f	t
+10,11,12,15,13,14	22	11	4	dan	25	NULL	f	t
+10,11,12,15,13,14	22	13	4	dan	25	NULL	f	t
+10,11,12,15,13,14	22	15	2	oslo	NULL	NULL	t	f
+10,11,13	22	1	1	ann	30	NULL	f	t
+10,11,13	22	3	2	bob	NULL	NULL	f	t
+10,11,13	22	5	3	cyd	41	NULL	f	t
+10,11,13	22	7	4	dan	25	NULL	f	t
+10,11,13	22	9	2	oslo	NULL	NULL	t	f
+10,11,13,14	22	1	1	ann	30	NULL	f	t
+10,11,13,14	22	3	2	bob	NULL	NULL	f	t
+10,11,13,14	22	5	3	cyd	41	NULL	f	t
+10,11,13,14	22	7	4	dan	25	NULL	f	t
+10,11,13,14	22	9	4	dan	25	NULL	f	t
+10,11,13,14	22	11	2	oslo	NULL	NULL	t	f
+15,12	20	1	1	ann	30	NULL	f	t
+15,12	20	3	3	cyd	41	NULL	f	t
+15,12	20	5	1	ann	30	NULL	f	t
+15,12	20	7	1	rome	NULL	00100	t	f
+15,12,10	21	1	1	ann	30	NULL	f	t
+15,12,10	21	3	3	cyd	41	NULL	f	t
+15,12,10	21	5	1	ann	30	NULL	f	t
+15,12,10	21	7	2	bob	NULL	NULL	f	t
+15,12,10	21	9	1	rome	NULL	00100	t	f
+15,12,10,11,13	22	1	1	ann	30	NULL	f	t
+15,12,10,11,13	22	3	3	cyd	41	NULL	f	t
+15,12,10,11,13	22	5	1	ann	30	NULL	f	t
+15,12,10,11,13	22	7	2	bob	NULL	NULL	f	t
+15,12,10,11,13	22	9	3	cyd	41	NULL	f	t
+15,12,10,11,13	22	11	4	dan	25	NULL	f	t
+15,12,10,11,13	22	13	2	oslo	NULL	NULL	t	f
+15,12,10,11,13,14	22	1	1	ann	30	NULL	f	t
+15,12,10,11,13,14	22	3	3	cyd	41	NULL	f	t
+15,12,10,11,13,14	22	5	1	ann	30	NULL	f	t
+15,12,10,11,13,14	22	7	2	bob	NULL	NULL	f	t
+15,12,10,11,13,14	22	9	3	cyd	41	NULL	f	t
+15,12,10,11,13,14	22	11	4	dan	25	NULL	f	t
+15,12,10,11,13,14	22	13	4	dan	25	NULL	f	t
+15,12,10,11,13,14	22	15	2	oslo	NULL	NULL	t	f
+15,13	22	1	1	ann	30	NULL	f	t
+15,13	22	3	3	cyd	41	NULL	f	t
+15,13	22	5	4	dan	25	NULL	f	t
+15,13	22	7	2	oslo	NULL	NULL	t	f
+15,13,14	22	1	1	ann	30	NULL	f	t
+15,13,14	22	3	3	cyd	41	NULL	f	t
+15,13,14	22	5	4	dan	25	NULL	f	t
+15,13,14	22	7	4	dan	25	NULL	f	t
+15,13,14	22	9	2	oslo	NULL	NULL	t	f
+NULL	20	1	1	ann	30	NULL	f	t
+NULL	20	3	1	rome	NULL	00100	t	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH TRAIL (a WHERE a.name = 'ann')-[e IS knows]->*(b)-[f IS lives]->(c)
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (string_agg(e.id::text, ',') AS es, f.id AS f, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3, k IS LABELED lives AS lives))
+ORDER BY es, f, n1, name1, n2, k, since, rent, n3, name3, lives;
+----
+es	f	n1	name1	n2	k	since	rent	n3	name3	lives
+10	21	1	ann	2	10	2001	NULL	3	bob	f
+10	21	3	bob	4	21	NULL	NULL	5	rome	t
+10,11,12	20	1	ann	2	10	2001	NULL	3	bob	f
+10,11,12	20	3	bob	4	11	2005	NULL	5	cyd	f
+10,11,12	20	5	cyd	6	12	2003	NULL	7	ann	f
+10,11,12	20	7	ann	8	20	NULL	500	9	rome	t
+10,11,12,15,13	22	1	ann	2	10	2001	NULL	3	bob	f
+10,11,12,15,13	22	3	bob	4	11	2005	NULL	5	cyd	f
+10,11,12,15,13	22	5	cyd	6	12	2003	NULL	7	ann	f
+10,11,12,15,13	22	7	ann	8	15	2008	NULL	9	cyd	f
+10,11,12,15,13	22	9	cyd	10	13	NULL	NULL	11	dan	f
+10,11,12,15,13	22	11	dan	12	22	NULL	700	13	oslo	t
+10,11,12,15,13,14	22	1	ann	2	10	2001	NULL	3	bob	f
+10,11,12,15,13,14	22	3	bob	4	11	2005	NULL	5	cyd	f
+10,11,12,15,13,14	22	5	cyd	6	12	2003	NULL	7	ann	f
+10,11,12,15,13,14	22	7	ann	8	15	2008	NULL	9	cyd	f
+10,11,12,15,13,14	22	9	cyd	10	13	NULL	NULL	11	dan	f
+10,11,12,15,13,14	22	11	dan	12	14	2010	NULL	13	dan	f
+10,11,12,15,13,14	22	13	dan	14	22	NULL	700	15	oslo	t
+10,11,13	22	1	ann	2	10	2001	NULL	3	bob	f
+10,11,13	22	3	bob	4	11	2005	NULL	5	cyd	f
+10,11,13	22	5	cyd	6	13	NULL	NULL	7	dan	f
+10,11,13	22	7	dan	8	22	NULL	700	9	oslo	t
+10,11,13,14	22	1	ann	2	10	2001	NULL	3	bob	f
+10,11,13,14	22	3	bob	4	11	2005	NULL	5	cyd	f
+10,11,13,14	22	5	cyd	6	13	NULL	NULL	7	dan	f
+10,11,13,14	22	7	dan	8	14	2010	NULL	9	dan	f
+10,11,13,14	22	9	dan	10	22	NULL	700	11	oslo	t
+15,12	20	1	ann	2	15	2008	NULL	3	cyd	f
+15,12	20	3	cyd	4	12	2003	NULL	5	ann	f
+15,12	20	5	ann	6	20	NULL	500	7	rome	t
+15,12,10	21	1	ann	2	15	2008	NULL	3	cyd	f
+15,12,10	21	3	cyd	4	12	2003	NULL	5	ann	f
+15,12,10	21	5	ann	6	10	2001	NULL	7	bob	f
+15,12,10	21	7	bob	8	21	NULL	NULL	9	rome	t
+15,12,10,11,13	22	1	ann	2	15	2008	NULL	3	cyd	f
+15,12,10,11,13	22	3	cyd	4	12	2003	NULL	5	ann	f
+15,12,10,11,13	22	5	ann	6	10	2001	NULL	7	bob	f
+15,12,10,11,13	22	7	bob	8	11	2005	NULL	9	cyd	f
+15,12,10,11,13	22	9	cyd	10	13	NULL	NULL	11	dan	f
+15,12,10,11,13	22	11	dan	12	22	NULL	700	13	oslo	t
+15,12,10,11,13,14	22	1	ann	2	15	2008	NULL	3	cyd	f
+15,12,10,11,13,14	22	3	cyd	4	12	2003	NULL	5	ann	f
+15,12,10,11,13,14	22	5	ann	6	10	2001	NULL	7	bob	f
+15,12,10,11,13,14	22	7	bob	8	11	2005	NULL	9	cyd	f
+15,12,10,11,13,14	22	9	cyd	10	13	NULL	NULL	11	dan	f
+15,12,10,11,13,14	22	11	dan	12	14	2010	NULL	13	dan	f
+15,12,10,11,13,14	22	13	dan	14	22	NULL	700	15	oslo	t
+15,13	22	1	ann	2	15	2008	NULL	3	cyd	f
+15,13	22	3	cyd	4	13	NULL	NULL	5	dan	f
+15,13	22	5	dan	6	22	NULL	700	7	oslo	t
+15,13,14	22	1	ann	2	15	2008	NULL	3	cyd	f
+15,13,14	22	3	cyd	4	13	NULL	NULL	5	dan	f
+15,13,14	22	5	dan	6	14	2010	NULL	7	dan	f
+15,13,14	22	7	dan	8	22	NULL	700	9	oslo	t
+NULL	20	1	ann	2	20	NULL	500	3	rome	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'cyd')-[e IS knows]-{2}(b)
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (string_agg(e.id::text, ',') AS es, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3, x IS SOURCE OF k AS forward, y IS SOURCE OF k AS backward))
+ORDER BY es, n1, name1, n2, k, since, rent, n3, name3, forward, backward;
+----
+es	n1	name1	n2	k	since	rent	n3	name3	forward	backward
+11,10	1	cyd	2	11	2005	NULL	3	bob	f	t
+11,10	3	bob	4	10	2001	NULL	5	ann	f	t
+11,11	1	cyd	2	11	2005	NULL	3	bob	f	t
+11,11	3	bob	4	11	2005	NULL	5	cyd	t	f
+12,10	1	cyd	2	12	2003	NULL	3	ann	t	f
+12,10	3	ann	4	10	2001	NULL	5	bob	t	f
+12,12	1	cyd	2	12	2003	NULL	3	ann	t	f
+12,12	3	ann	4	12	2003	NULL	5	cyd	f	t
+12,15	1	cyd	2	12	2003	NULL	3	ann	t	f
+12,15	3	ann	4	15	2008	NULL	5	cyd	t	f
+13,13	1	cyd	2	13	NULL	NULL	3	dan	t	f
+13,13	3	dan	4	13	NULL	NULL	5	cyd	f	t
+13,14	1	cyd	2	13	NULL	NULL	3	dan	t	f
+13,14	3	dan	4	14	2010	NULL	5	dan	t	t
+15,10	1	cyd	2	15	2008	NULL	3	ann	f	t
+15,10	3	ann	4	10	2001	NULL	5	bob	t	f
+15,12	1	cyd	2	15	2008	NULL	3	ann	f	t
+15,12	3	ann	4	12	2003	NULL	5	cyd	f	t
+15,15	1	cyd	2	15	2008	NULL	3	ann	f	t
+15,15	3	ann	4	15	2008	NULL	5	cyd	t	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH p = ALL SHORTEST (a IS person)-[e IS knows]->*(b WHERE b.id = 4)
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (a.name AS a, path_length(p) AS length, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3))
+ORDER BY a, length, n1, name1, n2, k, since, rent, n3, name3;
+----
+a	length	n1	name1	n2	k	since	rent	n3	name3
+ann	2	1	ann	2	15	2008	NULL	3	cyd
+ann	2	3	cyd	4	13	NULL	NULL	5	dan
+bob	2	1	bob	2	11	2005	NULL	3	cyd
+bob	2	3	cyd	4	13	NULL	NULL	5	dan
+cyd	1	1	cyd	2	13	NULL	NULL	3	dan
+dan	0	1	dan	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann') ((r)-[e IS knows]->(s)-[f IS knows]->(t)){1,2}(b)
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (string_agg(e.id::text, ',') AS es, string_agg(f.id::text, ',') AS fs, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3))
+ORDER BY es, fs, n1, name1, n2, k, since, rent, n3, name3;
+----
+es	fs	n1	name1	n2	k	since	rent	n3	name3
+10	11	1	ann	2	10	2001	NULL	3	bob
+10	11	3	bob	4	11	2005	NULL	5	cyd
+10,12	11,10	1	ann	2	10	2001	NULL	3	bob
+10,12	11,10	3	bob	4	11	2005	NULL	5	cyd
+10,12	11,10	5	cyd	6	12	2003	NULL	7	ann
+10,12	11,10	7	ann	8	10	2001	NULL	9	bob
+10,12	11,15	1	ann	2	10	2001	NULL	3	bob
+10,12	11,15	3	bob	4	11	2005	NULL	5	cyd
+10,12	11,15	5	cyd	6	12	2003	NULL	7	ann
+10,12	11,15	7	ann	8	15	2008	NULL	9	cyd
+10,13	11,14	1	ann	2	10	2001	NULL	3	bob
+10,13	11,14	3	bob	4	11	2005	NULL	5	cyd
+10,13	11,14	5	cyd	6	13	NULL	NULL	7	dan
+10,13	11,14	7	dan	8	14	2010	NULL	9	dan
+15	12	1	ann	2	15	2008	NULL	3	cyd
+15	12	3	cyd	4	12	2003	NULL	5	ann
+15	13	1	ann	2	15	2008	NULL	3	cyd
+15	13	3	cyd	4	13	NULL	NULL	5	dan
+15,10	12,11	1	ann	2	15	2008	NULL	3	cyd
+15,10	12,11	3	cyd	4	12	2003	NULL	5	ann
+15,10	12,11	5	ann	6	10	2001	NULL	7	bob
+15,10	12,11	7	bob	8	11	2005	NULL	9	cyd
+15,14	13,14	1	ann	2	15	2008	NULL	3	cyd
+15,14	13,14	3	cyd	4	13	NULL	NULL	5	dan
+15,14	13,14	5	dan	6	14	2010	NULL	7	dan
+15,14	13,14	7	dan	8	14	2010	NULL	9	dan
+15,15	12,12	1	ann	2	15	2008	NULL	3	cyd
+15,15	12,12	3	cyd	4	12	2003	NULL	5	ann
+15,15	12,12	5	ann	6	15	2008	NULL	7	cyd
+15,15	12,12	7	cyd	8	12	2003	NULL	9	ann
+15,15	12,13	1	ann	2	15	2008	NULL	3	cyd
+15,15	12,13	3	cyd	4	12	2003	NULL	5	ann
+15,15	12,13	5	ann	6	15	2008	NULL	7	cyd
+15,15	12,13	7	cyd	8	13	NULL	NULL	9	dan
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a IS person)(b)-[e IS knows]->(c)(d WHERE d.id = 1)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (a.id AS a, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY a, n, id, name, age, zip;
+----
+a	n	id	name	age	zip
+3	1	3	cyd	41	NULL
+3	3	1	ann	30	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH -[f IS lives]->
+    ONE ROW PER VERTEX (v)
+    COLUMNS (f.id AS f, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY f, n, id, name, age, zip;
+----
+f	n	id	name	age	zip
+20	1	1	ann	30	NULL
+20	3	1	rome	NULL	00100
+21	1	2	bob	NULL	NULL
+21	3	1	rome	NULL	00100
+22	1	4	dan	25	NULL
+22	3	2	oslo	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a IS city WHERE a.id > 5)-[e]-(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY n, id, name, age, zip;
+----
+n	id	name	age	zip
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH p = (a IS person)-[e IS knows]->(b), q = (b)-[f IS lives]->(c)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (e.id AS e, f.id AS f, path_name() AS path, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY e, f, path, n, id, name, age, zip;
+----
+e	f	path	n	id	name	age	zip
+10	21	p	1	1	ann	30	NULL
+10	21	p	3	2	bob	NULL	NULL
+10	21	q	1	2	bob	NULL	NULL
+10	21	q	3	1	rome	NULL	00100
+12	20	p	1	3	cyd	41	NULL
+12	20	p	3	1	ann	30	NULL
+12	20	q	1	1	ann	30	NULL
+12	20	q	3	1	rome	NULL	00100
+13	22	p	1	3	cyd	41	NULL
+13	22	p	3	4	dan	25	NULL
+13	22	q	1	4	dan	25	NULL
+13	22	q	3	2	oslo	NULL	NULL
+14	22	p	1	4	dan	25	NULL
+14	22	p	3	4	dan	25	NULL
+14	22	q	1	4	dan	25	NULL
+14	22	q	3	2	oslo	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH p = (a IS person)-[e IS knows]->(b), q = (b)-[f IS lives]->(c)
+    ONE ROW PER VERTEX (v) IN (Q)
+    COLUMNS (e.id AS e, f.id AS f, path_name() AS path, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY e, f, path, n, id, name, age, zip;
+----
+e	f	path	n	id	name	age	zip
+10	21	q	1	2	bob	NULL	NULL
+10	21	q	3	1	rome	NULL	00100
+12	20	q	1	1	ann	30	NULL
+12	20	q	3	1	rome	NULL	00100
+13	22	q	1	4	dan	25	NULL
+13	22	q	3	2	oslo	NULL	NULL
+14	22	q	1	4	dan	25	NULL
+14	22	q	3	2	oslo	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH p = (a IS person)-[e IS knows]->(b), "Home" = (b)-[f IS lives]->(c)
+    ONE ROW PER STEP (x, k, y) IN ("Home", p)
+    COLUMNS (path_name() AS path, element_number(x) AS n1, x.name AS name1, element_number(k) AS n2, k.id AS k, k.since AS since, k.rent AS rent, element_number(y) AS n3, y.name AS name3))
+ORDER BY path, n1, name1, n2, k, since, rent, n3, name3;
+----
+path	n1	name1	n2	k	since	rent	n3	name3
+Home	1	ann	2	20	NULL	500	3	rome
+Home	1	bob	2	21	NULL	NULL	3	rome
+Home	1	dan	2	22	NULL	700	3	oslo
+Home	1	dan	2	22	NULL	700	3	oslo
+p	1	ann	2	10	2001	NULL	3	bob
+p	1	cyd	2	12	2003	NULL	3	ann
+p	1	cyd	2	13	NULL	NULL	3	dan
+p	1	dan	2	14	2010	NULL	3	dan
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH p = ANY SHORTEST (a WHERE a.name = 'ann')-[e IS knows]->*(b), q = (b)-[f IS lives]->(c)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (f.id AS f, path_length(p) AS length, path_name() AS path, element_number(v) AS n, v.id AS id, v.name AS name, v.age AS age, v.zip AS zip))
+ORDER BY f, length, path, n, id, name, age, zip;
+----
+f	length	path	n	id	name	age	zip
+20	0	p	1	1	ann	30	NULL
+20	0	q	1	1	ann	30	NULL
+20	0	q	3	1	rome	NULL	00100
+21	1	p	1	1	ann	30	NULL
+21	1	p	3	2	bob	NULL	NULL
+21	1	q	1	2	bob	NULL	NULL
+21	1	q	3	1	rome	NULL	00100
+22	2	p	1	1	ann	30	NULL
+22	2	p	3	3	cyd	41	NULL
+22	2	p	5	4	dan	25	NULL
+22	2	q	1	4	dan	25	NULL
+22	2	q	3	2	oslo	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')-[e IS knows]->(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (path_name() IS NULL AS unnamed, b.name AS b, v.name AS name, same(v, b) AS last))
+ORDER BY unnamed, b, name, last;
+----
+unnamed	b	name	last
+t	bob	ann	f
+t	bob	bob	t
+t	cyd	ann	f
+t	cyd	cyd	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')-[e IS knows]->(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (e.id AS e, 1 AS one))
+ORDER BY e, one;
+----
+e	one
+10	1
+10	1
+15	1
+15	1
+
+
+query
+SELECT names, count(*) AS n
+FROM (
+    SELECT m, string_agg(name, '>' ORDER BY n) AS names
+    FROM GRAPH_TABLE (rw_g MATCH (a IS person)-[e IS knows]->{0,3}(b) ONE ROW PER VERTEX (v) COLUMNS (matchnum() AS m, element_number(v) AS n, v.name AS name))
+    GROUP BY m
+)
+GROUP BY names
+ORDER BY names;
+----
+names	n
+ann	1
+ann>bob	1
+ann>bob>cyd	1
+ann>bob>cyd>ann	1
+ann>bob>cyd>dan	1
+ann>cyd	1
+ann>cyd>ann	1
+ann>cyd>ann>bob	1
+ann>cyd>ann>cyd	1
+ann>cyd>dan	1
+ann>cyd>dan>dan	1
+bob	1
+bob>cyd	1
+bob>cyd>ann	1
+bob>cyd>ann>bob	1
+bob>cyd>ann>cyd	1
+bob>cyd>dan	1
+bob>cyd>dan>dan	1
+cyd	1
+cyd>ann	1
+cyd>ann>bob	1
+cyd>ann>bob>cyd	1
+cyd>ann>cyd	1
+cyd>ann>cyd>ann	1
+cyd>ann>cyd>dan	1
+cyd>dan	1
+cyd>dan>dan	1
+cyd>dan>dan>dan	1
+dan	1
+dan>dan	1
+dan>dan>dan	1
+dan>dan>dan>dan	1
+
+
+query
+SELECT count(*) AS n, count(DISTINCT m) AS matches FROM GRAPH_TABLE (rw_g MATCH (a IS person)-[e IS knows]->{0,3}(b) COLUMNS (matchnum() AS m));
+----
+n	matches
+32	32
+
+
+query
+SELECT count(*) AS n, count(matchnum) AS numbers, min(name) AS name FROM GRAPH_TABLE (rw_g MATCH (a IS person) ONE ROW PER MATCH COLUMNS (matchnum(), a.name));
+----
+n	numbers	name
+4	4	ann
+
+
+query
+SELECT count(*) AS n, count(DISTINCT m) AS matches
+FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b), q = (b)-[f IS knows]->(c) ONE ROW PER STEP (x, k, y) COLUMNS (matchnum() AS m, x.id AS id));
+----
+n	matches
+18	9
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.name = 'ann')-[e IS knows]->{1,3}(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (string_agg(e.id::text, ',') AS es, element_number(v) AS n, max(e.since) AS latest, count(e.*) FILTER (WHERE e.since > 1970 + v.age) AS later, sum(e.since - v.age) AS s, list_transform([a.age], lambda t: t + v.age) AS ages))
+ORDER BY es, n, latest, later, s, ages;
+----
+es	n	latest	later	s	ages
+10	1	2001	1	1971	{60}
+10	3	2001	0	NULL	{NULL}
+10,11	1	2005	2	3946	{60}
+10,11	3	2005	0	NULL	{NULL}
+10,11	5	2005	0	3924	{71}
+10,11,12	1	2005	3	5919	{60}
+10,11,12	3	2005	0	NULL	{NULL}
+10,11,12	5	2005	0	5886	{71}
+10,11,12	7	2005	3	5919	{60}
+10,11,13	1	2005	2	3946	{60}
+10,11,13	3	2005	0	NULL	{NULL}
+10,11,13	5	2005	0	3924	{71}
+10,11,13	7	2005	2	3956	{55}
+15	1	2008	1	1978	{60}
+15	3	2008	0	1967	{71}
+15,12	1	2008	2	3951	{60}
+15,12	3	2008	0	3929	{71}
+15,12	5	2008	2	3951	{60}
+15,12,10	1	2008	3	5922	{60}
+15,12,10	3	2008	0	5889	{71}
+15,12,10	5	2008	3	5922	{60}
+15,12,10	7	2008	0	NULL	{NULL}
+15,12,15	1	2008	3	5929	{60}
+15,12,15	3	2008	0	5896	{71}
+15,12,15	5	2008	3	5929	{60}
+15,12,15	7	2008	0	5896	{71}
+15,13	1	2008	1	1978	{60}
+15,13	3	2008	0	1967	{71}
+15,13	5	2008	1	1983	{55}
+15,13,14	1	2010	2	3958	{60}
+15,13,14	3	2010	0	3936	{71}
+15,13,14	5	2010	2	3968	{55}
+15,13,14	7	2010	2	3968	{55}
+
+
+query
+SELECT * FROM GRAPH_TABLE (rw_g
+    MATCH TRAIL (a WHERE a.name = 'ann')-[e IS knows]->+(b WHERE b.name = 'dan')
+    ONE ROW PER STEP (x, k, y)
+    COLUMNS (string_agg(e.id::text, ',') AS es, element_number(k) AS n, k.since AS since, count(e.*) FILTER (WHERE e.since < k.since) AS earlier))
+ORDER BY es, n, since, earlier;
+----
+es	n	since	earlier
+10,11,12,15,13	2	2001	0
+10,11,12,15,13	4	2005	2
+10,11,12,15,13	6	2003	1
+10,11,12,15,13	8	2008	3
+10,11,12,15,13	10	NULL	0
+10,11,12,15,13,14	2	2001	0
+10,11,12,15,13,14	4	2005	2
+10,11,12,15,13,14	6	2003	1
+10,11,12,15,13,14	8	2008	3
+10,11,12,15,13,14	10	NULL	0
+10,11,12,15,13,14	12	2010	4
+10,11,13	2	2001	0
+10,11,13	4	2005	1
+10,11,13	6	NULL	0
+10,11,13,14	2	2001	0
+10,11,13,14	4	2005	1
+10,11,13,14	6	NULL	0
+10,11,13,14	8	2010	2
+15,12,10,11,13	2	2008	3
+15,12,10,11,13	4	2003	1
+15,12,10,11,13	6	2001	0
+15,12,10,11,13	8	2005	2
+15,12,10,11,13	10	NULL	0
+15,12,10,11,13,14	2	2008	3
+15,12,10,11,13,14	4	2003	1
+15,12,10,11,13,14	6	2001	0
+15,12,10,11,13,14	8	2005	2
+15,12,10,11,13,14	10	NULL	0
+15,12,10,11,13,14	12	2010	4
+15,13	2	2008	0
+15,13	4	NULL	0
+15,13,14	2	2008	0
+15,13,14	4	NULL	0
+15,13,14	6	2010	1
+
+
+query
+SELECT o.id AS o, t.*
+FROM rw_p AS o, GRAPH_TABLE (rw_g
+    MATCH (a WHERE a.id = o.id)-[f IS lives]->(c)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (element_number(v) AS n, v.name || ' of ' || o.name AS name)) AS t
+ORDER BY o, n;
+----
+o	n	name
+1	1	ann of ann
+1	3	rome of ann
+2	1	bob of bob
+2	3	rome of bob
+4	1	dan of dan
+4	3	oslo of dan
+
+
+query
+SELECT v FROM GRAPH_TABLE (rw_g MATCH (a IS person WHERE a.id = 4)-[f IS lives]->(c) ONE ROW PER VERTEX (v) COLUMNS (element_id(v) AS v)) ORDER BY v::text;
+----
+v
+{"table":"rw_c","key":{"id":2}}
+{"table":"rw_p","key":{"id":4}}
+
+
+query
+SELECT count(DISTINCT r) AS n FROM GRAPH_TABLE (rw_g MATCH (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (random() AS r));
+----
+n
+12
+
+
+statement ok
+CREATE VIEW rw_view AS
+SELECT *
+FROM GRAPH_TABLE (rw_g MATCH "P" = (a IS person)-[e IS knows]->{1,2}(b), q = (b)-[f IS lives]->(c) ONE ROW PER STEP (X, "K", y) IN (Q, p)
+    COLUMNS (matchnum(), path_name() AS path, element_number("K"), x.name, "K".since, k.rent AS rent, x IS SOURCE OF k AS forward, count(e.*) FILTER (WHERE e.since > "K".since) AS later));
+
+
+query
+SELECT pg_get_viewdef('rw_view'::regclass) AS definition;
+----
+definition
+SELECT * FROM GRAPH_TABLE (rw_g MATCH "P" = (a IS person)-[e IS knows]->{1,2}(b), q = (b)-[f IS lives]->(c) ONE ROW PER STEP (x, "K", y) IN (q, "P") COLUMNS (matchnum(), path_name() AS path, element_number("K"), x.name, "K".since, "K".rent AS rent, (x IS SOURCE OF "K") AS forward, count(e.*) FILTER (WHERE (e.since > "K".since)) AS later));
+
+
+query
+SELECT path, element_number AS n, name, since, rent, forward, later, count(*) AS rows FROM rw_view GROUP BY ALL ORDER BY ALL;
+----
+path	n	name	since	rent	forward	later	rows
+P	2	ann	2001	NULL	t	0	1
+P	2	ann	2008	NULL	t	0	2
+P	2	bob	2005	NULL	t	0	2
+P	2	cyd	2003	NULL	t	0	2
+P	2	cyd	NULL	NULL	t	0	2
+P	2	dan	2010	NULL	t	0	2
+P	4	ann	2001	NULL	t	1	1
+P	4	cyd	2003	NULL	t	1	2
+P	4	cyd	NULL	NULL	t	0	2
+P	4	dan	2010	NULL	t	0	2
+q	2	ann	NULL	500	t	0	3
+q	2	bob	NULL	NULL	t	0	2
+q	2	dan	NULL	700	t	0	6
+
+
+statement ok
+CREATE TABLE rw_t (s struct(f int));
+
+
+statement ok
+INSERT INTO rw_t VALUES ({'f': 1});
+
+
+statement ok
+CREATE VIEW rw_named AS
+SELECT q.*
+FROM rw_t, GRAPH_TABLE (rw_g MATCH (a IS person WHERE a.id = s.f)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (e.id AS e, element_number(v) AS n, v.id + s.f AS shifted)) AS q;
+
+
+statement ok
+ALTER TABLE rw_t RENAME COLUMN s TO v;
+
+
+query
+SELECT pg_get_viewdef('rw_named'::regclass) AS definition;
+----
+definition
+SELECT q.* FROM rw_t , GRAPH_TABLE (rw_g MATCH (a IS person WHERE (a.id = (v).f))-[e IS knows]->(b) ONE ROW PER VERTEX (v_1) COLUMNS (e.id AS e, element_number(v_1) AS n, (v_1.id + (v).f) AS shifted)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('rw_named'::regclass)) ORDER BY e, n;
+----
+e	n	shifted
+10	1	2
+10	3	3
+15	1	2
+15	3	4
+
+
+statement ok
+CREATE VIEW rw_plain AS SELECT * FROM GRAPH_TABLE (rw_g MATCH (a IS person) ONE ROW PER MATCH COLUMNS (a.name));
+
+
+query
+SELECT pg_get_viewdef('rw_plain'::regclass) AS definition;
+----
+definition
+SELECT * FROM GRAPH_TABLE (rw_g MATCH (a IS person) COLUMNS (a.name));
+
+
+statement error
+ALTER PROPERTY GRAPH rw_g ALTER EDGE TABLE rw_l ALTER LABEL lives DROP PROPERTIES (rent);
+----
+db error: ERROR: cannot drop property rent of property graph rw_g because other objects depend on it
+DETAIL: view rw_view depends on property rent of property graph rw_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (a) COLUMNS (a.id));
+----
+db error: ERROR: variable "a" specified more than once
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (P) COLUMNS (a.id));
+----
+db error: ERROR: variable "p" specified more than once
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER STEP (x, k, x) COLUMNS (x.id));
+----
+db error: ERROR: variable "x" specified more than once
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) WHERE v.id = 1 ONE ROW PER VERTEX (v) COLUMNS (v.id));
+----
+db error: ERROR: variable "v" of ONE ROW PER VERTEX can be used only in COLUMNS
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) WHERE k.id = 1 ONE ROW PER STEP (x, k, y) COLUMNS (x.id));
+----
+db error: ERROR: variable "k" of ONE ROW PER STEP can be used only in COLUMNS
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (v.since));
+----
+db error: ERROR: property "since" for element variable "v" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (v.missing));
+----
+db error: ERROR: property "missing" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER STEP (x, k, y) COLUMNS (k.name));
+----
+db error: ERROR: property "name" for element variable "k" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (v));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (sum(v.age) AS s));
+----
+db error: ERROR: aggregate functions in GRAPH_TABLE COLUMNS are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (row_number() OVER (ORDER BY v.id) AS n));
+----
+db error: ERROR: window functions in GRAPH_TABLE COLUMNS are not supported
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (e IS SOURCE OF v AS s));
+----
+db error: ERROR: IS SOURCE OF and IS DESTINATION OF need a vertex variable on the left and an edge variable on the right
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) IN (q) COLUMNS (v.id));
+----
+db error: ERROR: path variable "q" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) IN (a) COLUMNS (v.id));
+----
+db error: ERROR: path variable "a" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) IN (p, p) COLUMNS (v.id));
+----
+db error: ERROR: path variable "p" specified more than once
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) , "Qq" = (b)-[f]->(c), "qQ" = (c)-[g]->(d) ONE ROW PER VERTEX (v) IN (qq) COLUMNS (v.id));
+----
+db error: ERROR: column reference "qq" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) , (b)-[f]->(c) ONE ROW PER VERTEX (v) COLUMNS (v.id));
+----
+db error: ERROR: ONE ROW PER VERTEX over several path patterns needs a path variable for each of them
+HINT: Name the path patterns, or list the paths to read in an IN clause.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX (v) COLUMNS (element_number(a) AS n));
+----
+db error: ERROR: element_number needs a variable of ONE ROW PER VERTEX, and "a" is a variable of the pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) COLUMNS (element_number(a) AS n));
+----
+db error: ERROR: element_number needs ONE ROW PER VERTEX or ONE ROW PER STEP
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER MATCH COLUMNS (path_name() AS n));
+----
+db error: ERROR: path_name needs ONE ROW PER VERTEX or ONE ROW PER STEP
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) WHERE matchnum() = 1 COLUMNS (a.id));
+----
+db error: ERROR: matchnum can be used only in COLUMNS
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) WHERE path_name() = 'p' ONE ROW PER VERTEX (v) COLUMNS (v.id));
+----
+db error: ERROR: path_name can be used only in COLUMNS
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER VERTEX () COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER STEP (x, k) COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (rw_g MATCH p = (a IS person)-[e IS knows]->(b) ONE ROW PER MATCH (v) COLUMNS (a.id));
+----
+db error: ERROR: syntax error at or near "("

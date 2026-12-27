@@ -473,3 +473,45 @@ Ann	Bob, Ann	1
 Bob	Bob	0
 Cid	Bob, Cid	1
 Dee	Bob, Cid, Dee	1
+
+# DOCS_TEST: example_023
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH ANY CHEAPEST (a WHERE a.name = 'Berlin')-[r COST r.km]->+(b WHERE b.name = 'Munich')
+    ONE ROW PER STEP (x, road, y)
+    COLUMNS (
+        element_number(road) AS position,
+        x.name AS start_city,
+        y.name AS end_city,
+        road.km,
+        sum(r.km) AS total_km
+    )
+)
+ORDER BY position;
+----
+position	start_city	end_city	km	total_km
+2	Berlin	Leipzig	190	640
+4	Leipzig	Nuremberg	280	640
+6	Nuremberg	Munich	170	640
+
+# DOCS_TEST: example_024
+
+# DOCS_TEST_BODY
+
+query
+SELECT string_agg(name, ' - ' ORDER BY position) AS way
+FROM GRAPH_TABLE (road_map
+    MATCH TRAIL (a WHERE a.name = 'Berlin')-[]->+(b WHERE b.name = 'Munich')
+    ONE ROW PER VERTEX (city)
+    COLUMNS (matchnum() AS route, element_number(city) AS position, city.name)
+)
+GROUP BY route
+ORDER BY way;
+----
+way
+Berlin - Hamburg - Munich
+Berlin - Leipzig - Nuremberg - Munich

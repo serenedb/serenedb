@@ -302,6 +302,7 @@ struct GraphVariables {
   explicit GraphVariables(const duckdb::GraphTableRef& graph) {
     ForEachElement(
       graph, [&](const auto& element) { elements.insert(element.variable); });
+    elements.insert(graph.rows.variables.begin(), graph.rows.variables.end());
     for (const auto& path : graph.path_patterns) {
       paths.insert(path.variable);
     }
@@ -1931,6 +1932,11 @@ void CurrentNames::Write(duckdb::GraphTableRef& graph) const {
                  [&](auto& element) { Rename(element.variable, names); });
   for (auto& path : graph.path_patterns) {
     Rename(path.variable, names);
+  }
+  for (auto* listed : {&graph.rows.variables, &graph.rows.paths}) {
+    for (auto& name : *listed) {
+      Rename(name, names);
+    }
   }
   duckdb::ParsedExpressionIterator::EnumerateTableRefChildren(
     graph, [&](std::unique_ptr<duckdb::ParsedExpression>& expression) {

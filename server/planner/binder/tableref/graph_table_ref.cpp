@@ -146,7 +146,8 @@ class GraphTablePlanner {
     if (!_groups.empty() && _binder.GetRecorder()) {
       BindEmptyQuery();
     }
-    return paths ? std::move(paths) : EmptyQuery();
+    auto query = paths ? std::move(paths) : EmptyQuery();
+    return _rows.empty() ? std::move(query) : EachRow(std::move(query));
   }
 
   void Resolve() {
@@ -260,8 +261,6 @@ class GraphTablePlanner {
     std::vector<Connection> pairs;
     std::vector<std::unique_ptr<ParsedExpression>> payloads;
     std::vector<LogicalType> payload_types;
-    optional_idx edges;
-    optional_idx vertices;
   };
 
   struct LinkState {
@@ -330,8 +329,6 @@ class GraphTablePlanner {
     idx_t count = 0;
     Identifier closure_variable;
     std::vector<std::unique_ptr<ParsedExpression>> payloads;
-    optional_idx edges;
-    optional_idx vertices;
   };
 
   struct ClosureShape {
@@ -357,6 +354,9 @@ class GraphTablePlanner {
     std::unique_ptr<TableRef> walked, const Identifier* closure)>;
 
   using Items = absl::FunctionRef<void(SelectNode& node, Outputs& outputs)>;
+
+  using Reader = absl::FunctionRef<std::unique_ptr<ParsedExpression>(
+    std::unique_ptr<ParsedExpression>& value, const Group* group)>;
 
   enum class Part : uint8_t {
     TABLE,
@@ -601,6 +601,7 @@ class GraphTablePlanner {
 
   void Prepare() {
     CheckPatterns();
+    DeclareRows();
     NameColumns();
     if (_has_subquery) {
       THROW_SQL_ERROR(
@@ -609,6 +610,9 @@ class GraphTablePlanner {
     }
     if (!_groups.empty()) {
       GatherAggregates();
+    }
+    if (_ref.rows.kind != GraphRowKind::MATCH || _numbered) {
+      TakeRows();
     }
     if (_part == Part::TABLE) {
       DetachSelections();
@@ -818,6 +822,19 @@ class GraphTablePlanner {
     return downCast<ColumnRefExpression>(expression).ColumnNames()[1];
   }
 
+  static const Identifier* ListedValue(const ParsedExpression& expression) {
+    const auto& names = downCast<ColumnRefExpression>(expression).ColumnNames();
+    return names.size() == 3 ? &names[2] : nullptr;
+  }
+
+  static std::unique_ptr<ParsedExpression> ListAlong(const Identifier& path,
+                                                     std::string_view elements,
+                                                     const Identifier& value) {
+    auto list = ColumnRefExpression::Resolved(Hidden(elements), path);
+    list->ColumnNamesMutable().push_back(value);
+    return list;
+  }
+
   static void ForEachVariable(const ParsedExpression& expression,
                               absl::FunctionRef<void(const Identifier&)> each) {
     if (expression.GetExpressionClass() == ExpressionClass::STAR) {
@@ -913,7 +930,7 @@ class GraphTablePlanner {
   }
 
   void ResolveProperty(ColumnRefExpression& column,
-                       const GraphElementPattern* local) {
+                       const GraphElementPattern* local, bool in_columns) {
     auto& names = column.ColumnNamesMutable();
     if (names.size() == 1 && FindAmong(_path_variables, column)) {
       THROW_SQL_ERROR(
@@ -925,6 +942,13 @@ class GraphTablePlanner {
     }
     const auto* variable = names.size() == 2 ? FindVariable(column) : nullptr;
     if (!variable) {
+      if (!in_columns && FindAmong(_ref.rows.variables, column)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+          ERR_MSG("variable \"", names.front(), "\" of ONE ROW PER ",
+                  magic_enum::enum_name(_ref.rows.kind),
+                  " can be used only in COLUMNS"));
+      }
       return;
     }
     CheckLocal(local, *variable);
@@ -939,20 +963,72 @@ class GraphTablePlanner {
     }
   }
 
+  bool ResolveRowFunction(std::unique_ptr<ParsedExpression>& expression,
+                          bool in_columns) {
+    const auto& function = downCast<FunctionExpression>(*expression);
+    const auto& name = function.GetQualifiedName();
+    if (!name.schema.empty() || !function.GetArguments().empty()) {
+      return false;
+    }
+    const bool numbers = absl::EqualsIgnoreCase(name.name, "matchnum");
+    if (!numbers && !absl::EqualsIgnoreCase(name.name, "path_name")) {
+      return false;
+    }
+    const std::string_view called = numbers ? "matchnum" : "path_name";
+    if (!in_columns) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(called, " can be used only in COLUMNS"));
+    }
+    if (!numbers) {
+      CheckIterates(called);
+    }
+    _numbered |= numbers;
+    if (auto recorder = _binder.GetRecorder()) {
+      recorder->FoundInTree(function.node);
+    }
+    auto value = ColumnRefExpression::Resolved(
+      Hidden(numbers ? "match" : "name"), Hidden("rows"));
+    value->SetAlias(expression->GetAlias().empty() ? Identifier{called}
+                                                   : expression->GetAlias());
+    expression = std::move(value);
+    return true;
+  }
+
+  void CheckIterates(std::string_view function) const {
+    if (_ref.rows.kind == GraphRowKind::MATCH) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(function, " needs ONE ROW PER VERTEX or ONE ROW PER STEP"));
+    }
+  }
+
+  optional_idx RowVariable(const Identifier& variable) const {
+    const auto found = absl::c_find(_ref.rows.variables, variable);
+    return found == _ref.rows.variables.end()
+             ? optional_idx{}
+             : optional_idx{
+                 static_cast<idx_t>(found - _ref.rows.variables.begin())};
+  }
+
   bool ResolveFunction(std::unique_ptr<ParsedExpression>& expression,
-                       const GraphElementPattern* local) {
+                       const GraphElementPattern* local, bool in_columns) {
     struct ElementFunction {
       std::string_view name;
       std::string_view value;
-      bool of_path;
+      bool of_path = false;
+      bool lists = false;
     };
     static constexpr std::array kFunctions{
-      ElementFunction{"element_id", "id", false},
+      ElementFunction{"element_id", "id"},
+      ElementFunction{"element_number", "number"},
       ElementFunction{"path_length", "length", true},
       ElementFunction{"path_cost", "cost", true},
-      ElementFunction{"vertices", "vertices", true},
-      ElementFunction{"edges", "edges", true},
+      ElementFunction{"vertices", "vertices", true, true},
+      ElementFunction{"edges", "edges", true, true},
     };
+    if (ResolveRowFunction(expression, in_columns)) {
+      return true;
+    }
     const auto& function = downCast<FunctionExpression>(*expression);
     const auto& name = function.GetQualifiedName();
     const auto& arguments = function.GetArguments();
@@ -984,11 +1060,23 @@ class GraphTablePlanner {
       return false;
     }
     CheckLocal(local, *variable);
+    if (found->value == "number") {
+      CheckIterates(found->name);
+      if (!RowVariable(*variable).IsValid()) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+          ERR_MSG(found->name, " needs a variable of ONE ROW PER ",
+                  magic_enum::enum_name(_ref.rows.kind), ", and \"", *variable,
+                  "\" is a variable of the pattern"));
+      }
+    }
     if (auto recorder = _binder.GetRecorder()) {
       recorder->Name(argument.node, 0, *variable);
       recorder->FoundInTree(function.node);
     }
-    auto value = ColumnRefExpression::Resolved(Hidden(found->value), *variable);
+    auto value = found->lists ? ListAlong(*variable, found->value, Hidden("id"))
+                              : ColumnRefExpression::Resolved(
+                                  Hidden(found->value), *variable);
     value->SetAlias(expression->GetAlias().empty() ? Identifier{found->name}
                                                    : expression->GetAlias());
     expression = std::move(value);
@@ -1008,6 +1096,9 @@ class GraphTablePlanner {
   }
 
   bool NamesEdge(const Identifier& variable) const {
+    if (const auto row = RowVariable(variable); row.IsValid()) {
+      return row.GetIndex() == 1;
+    }
     const auto names = [&](const GraphElementPattern& element) {
       return element.IsEdge() && element.variable == variable;
     };
@@ -1127,7 +1218,7 @@ class GraphTablePlanner {
   }
 
   void ResolveReferences(std::unique_ptr<ParsedExpression>& expression,
-                         const GraphElementPattern* local, bool select_target) {
+                         const GraphElementPattern* local, bool in_columns) {
     if (_part != Part::TABLE) {
       return;
     }
@@ -1141,24 +1232,25 @@ class GraphTablePlanner {
                         ERR_MSG("positional references within GRAPH_TABLE "
                                 "reference are not supported"));
       case ExpressionClass::COLUMN_REF:
-        ResolveProperty(downCast<ColumnRefExpression>(*expression), local);
+        ResolveProperty(downCast<ColumnRefExpression>(*expression), local,
+                        in_columns);
         return;
       case ExpressionClass::LAMBDA: {
         auto& lambda = downCast<LambdaExpression>(*expression);
         _lambda_parameters.push_back(lambda.ParameterNames());
-        ResolveReferences(lambda.RightMutable(), local, select_target);
+        ResolveReferences(lambda.RightMutable(), local, in_columns);
         _lambda_parameters.pop_back();
         return;
       }
       case ExpressionClass::STAR:
-        if (select_target) {
+        if (in_columns) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("\"*\" is not supported here"));
         }
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("\"*\" not allowed here"));
       case ExpressionClass::FUNCTION:
-        if (ResolveFunction(expression, local) ||
+        if (ResolveFunction(expression, local, in_columns) ||
             ResolvePredicate(expression, local)) {
           return;
         }
@@ -1171,7 +1263,7 @@ class GraphTablePlanner {
     ParsedExpressionIterator::EnumerateChildren(
       *expression, [&](std::unique_ptr<ParsedExpression>& child) {
         if (!counts || child->GetExpressionClass() != ExpressionClass::STAR) {
-          ResolveReferences(child, local, select_target);
+          ResolveReferences(child, local, in_columns);
         }
       });
   }
@@ -1548,6 +1640,61 @@ class GraphTablePlanner {
                        : "COST needs the path search prefix ANY CHEAPEST"));
   }
 
+  void DeclareRows() {
+    const auto& rows = _ref.rows;
+    for (const auto& variable : rows.variables) {
+      if (absl::c_linear_search(_variables, variable) ||
+          absl::c_linear_search(_path_variables, variable)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
+          ERR_MSG("variable \"", variable, "\" specified more than once"));
+      }
+      _variables.push_back(variable);
+    }
+    for (size_t i = 0; i != rows.paths.size(); ++i) {
+      const auto& written = rows.paths[i];
+      const auto match = FindName(_path_variables, written);
+      if (match.is_ambiguous) {
+        ThrowAmbiguousName(written, _ref.query_location);
+      }
+      if (!match) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+          ERR_MSG("path variable \"", written, "\" does not exist"));
+      }
+      const auto& variable = _path_variables[match.position];
+      const auto path = PathNamed(variable).GetIndex();
+      if (absl::c_linear_search(_row_paths, path)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
+          ERR_MSG("path variable \"", variable, "\" specified more than once"));
+      }
+      if (auto recorder = _binder.GetRecorder()) {
+        recorder->Name(_ref.node, i, variable);
+      }
+      _row_paths.push_back(path);
+    }
+    if (rows.kind == GraphRowKind::MATCH || !rows.paths.empty()) {
+      return;
+    }
+    for (idx_t p = 0; p < _paths.size(); ++p) {
+      auto& variable = _paths[p].variable;
+      if (variable.empty()) {
+        if (_paths.size() > 1) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("ONE ROW PER ", magic_enum::enum_name(rows.kind),
+                    " over several path patterns needs a path variable for "
+                    "each of them"),
+            ERR_HINT("Name the path patterns, or list the paths to read in an "
+                     "IN clause."));
+        }
+        variable = Fresh();
+      }
+      _row_paths.push_back(p);
+    }
+  }
+
   bool HasDifferentEdges() const {
     return _ref.match_mode == GraphMatchMode::DIFFERENT_EDGES;
   }
@@ -1777,25 +1924,34 @@ class GraphTablePlanner {
       return;
     }
     FunctionFinder finder{_binder, _context};
+    const auto extract = [&](std::unique_ptr<ParsedExpression>& expression) {
+      Extract(expression, finder,
+              [&](std::unique_ptr<ParsedExpression>& value,
+                  const Group* group) -> std::unique_ptr<ParsedExpression> {
+                auto* selection = group
+                                    ? SelectionOf(group->path)
+                                    : SelectionWith(*PropertyVariable(*value));
+                return selection
+                         ? ReadFrom(selection->query->columns,
+                                    selection->variable, std::move(value))
+                         : nullptr;
+              });
+    };
     for (auto& conjunct : _conjuncts) {
       if (!finder.RunsOnce(*conjunct.expression)) {
         MoveInside(conjunct);
       }
-      Extract(conjunct.expression, finder);
+      extract(conjunct.expression);
     }
     for (auto& path : _paths) {
-      for (auto& condition : path.conditions) {
-        Extract(condition, finder);
-      }
+      absl::c_for_each(path.conditions, extract);
       for (auto& element : path.elements) {
         if (element.where_clause) {
-          Extract(element.where_clause, finder);
+          extract(element.where_clause);
         }
       }
     }
-    for (auto& item : _items) {
-      Extract(item, finder);
-    }
+    absl::c_for_each(_items, extract);
     std::erase_if(_groups, [&](const Group& group) {
       return SelectionOf(group.path) != nullptr;
     });
@@ -1897,29 +2053,35 @@ class GraphTablePlanner {
   }
 
   void Extract(std::unique_ptr<ParsedExpression>& expression,
-               FunctionFinder& finder) {
+               FunctionFinder& finder, Reader read) {
+    const auto replaced = [&](const Group* group) {
+      auto alias = expression->GetAlias();
+      auto value = read(expression, group);
+      if (!value) {
+        return false;
+      }
+      value->SetAlias(std::move(alias));
+      expression = std::move(value);
+      return true;
+    };
     switch (expression->GetExpressionClass()) {
-      case ExpressionClass::COLUMN_REF: {
-        const auto* variable = PropertyVariable(*expression);
-        if (auto* selection = variable ? SelectionWith(*variable) : nullptr) {
-          ReadFrom(*selection, expression);
+      case ExpressionClass::COLUMN_REF:
+        if (PropertyVariable(*expression)) {
+          replaced(nullptr);
         }
         return;
-      }
       case ExpressionClass::LAMBDA: {
         auto& lambda = downCast<LambdaExpression>(*expression);
         _lambda_parameters.push_back(lambda.ParameterNames());
-        Extract(lambda.RightMutable(), finder);
+        Extract(lambda.RightMutable(), finder, read);
         _lambda_parameters.pop_back();
         return;
       }
       case ExpressionClass::FUNCTION: {
         const auto& function = downCast<FunctionExpression>(*expression);
-        auto* group =
+        const auto* group =
           finder.IsAggregate(function) ? ReferencedGroup(function) : nullptr;
-        if (auto* selection = group ? SelectionOf(group->path) : nullptr) {
-          CheckPayload(function);
-          ReadFrom(*selection, expression);
+        if (group && replaced(group)) {
           return;
         }
         break;
@@ -1929,19 +2091,155 @@ class GraphTablePlanner {
     }
     ParsedExpressionIterator::EnumerateChildren(
       *expression, [&](std::unique_ptr<ParsedExpression>& child) {
-        Extract(child, finder);
+        Extract(child, finder, read);
       });
   }
 
-  void ReadFrom(Selection& selection,
-                std::unique_ptr<ParsedExpression>& expression) const {
-    auto alias = expression->GetAlias();
-    auto& columns = selection.query->columns;
-    const auto index = Listed(columns, std::move(expression));
+  std::unique_ptr<ParsedExpression> ReadFrom(
+    std::vector<std::unique_ptr<ParsedExpression>>& columns,
+    const Identifier& table, std::unique_ptr<ParsedExpression> value) const {
+    if (value->GetExpressionClass() == ExpressionClass::FUNCTION) {
+      CheckPayload(downCast<FunctionExpression>(*value));
+    }
+    const auto index = Listed(columns, std::move(value));
     columns[index]->SetAlias(Hidden("x", index));
-    expression =
-      ColumnRefExpression::Resolved(Hidden("x", index), selection.variable);
-    expression->SetAlias(std::move(alias));
+    return ColumnRefExpression::Resolved(Hidden("x", index), table);
+  }
+
+  std::unique_ptr<ParsedExpression> ReadPaths(
+    absl::FunctionRef<std::unique_ptr<ParsedExpression>(const Identifier& path)>
+      value_of) {
+    std::vector<std::unique_ptr<ParsedExpression>> values;
+    values.reserve(_row_paths.size());
+    for (const auto path : _row_paths) {
+      values.push_back(value_of(_paths[path].variable));
+    }
+    if (values.size() == 1) {
+      return ReadFrom(_items, Hidden("rows"), std::move(values.front()));
+    }
+    return Call("list_extract",
+                ReadFrom(_items, Hidden("rows"), ListOf(std::move(values))),
+                Of("rows", "path"));
+  }
+
+  std::unique_ptr<ParsedExpression> PathLengths() {
+    return ReadPaths([](const Identifier& path) {
+      return ColumnRefExpression::Resolved(Hidden("length"), path);
+    });
+  }
+
+  std::unique_ptr<ParsedExpression> ReadStep(idx_t row_variable,
+                                             const Identifier& name) {
+    const bool edge = row_variable == 1;
+    const bool second = row_variable == 2;
+    auto step = Of("rows", "step");
+    if (name == Hidden("number")) {
+      auto number = Call("+", Call("*", step->Copy(), BigInt(2)),
+                         BigInt(static_cast<idx_t>(second)));
+      if (!edge && !second) {
+        return Call("-", std::move(number), BigInt(1));
+      }
+      return Choose(std::make_unique<ComparisonExpression>(
+                      ExpressionType::COMPARE_LESSTHANOREQUALTO,
+                      std::move(step), PathLengths()),
+                    std::move(number), NullOf(LogicalType::BIGINT));
+    }
+    auto values = ReadPaths([&](const Identifier& path) {
+      return ListAlong(path, edge ? "edges" : "vertices", name);
+    });
+    return Call(
+      "list_extract", std::move(values),
+      second ? Call("+", std::move(step), BigInt(1)) : std::move(step));
+  }
+
+  void CheckRowProperty(const ParsedExpression& reference, bool edge) const {
+    const auto& name = PropertyName(reference);
+    if (IsComputed(name) ||
+        absl::c_any_of(_elements, [&](const GraphElement& element) {
+          return element.edge == edge &&
+                 ElementProperty(element, PropertyNamed(name).oid);
+        })) {
+      return;
+    }
+    ThrowNoProperty(name, *PropertyVariable(reference));
+  }
+
+  std::unique_ptr<ParsedExpression> ReadRow(
+    std::unique_ptr<ParsedExpression> value) {
+    if (const auto* variable = PropertyVariable(*value)) {
+      const auto& name = PropertyName(*value);
+      if (*variable == Hidden("rows")) {
+        return name == Hidden("match")
+                 ? std::move(value)
+                 : ReadPaths([](const Identifier& path) {
+                     return IsComputed(path) ? NullOf(LogicalType::VARCHAR)
+                                             : ConstantExpression::String(
+                                                 path.GetIdentifierName());
+                   });
+      }
+      if (const auto row = RowVariable(*variable); row.IsValid()) {
+        CheckRowProperty(*value, row.GetIndex() == 1);
+        return ReadStep(row.GetIndex(), name);
+      }
+    }
+    return ReadFrom(_items, Hidden("rows"), std::move(value));
+  }
+
+  void TakeRows() {
+    FunctionFinder finder{_binder, _context};
+    _rows = std::exchange(_items, {});
+    _row_names = std::exchange(_names, {});
+    for (auto& row : _rows) {
+      Extract(row, finder,
+              [&](std::unique_ptr<ParsedExpression>& value, const Group*) {
+                return ReadRow(std::move(value));
+              });
+      SelectAllRows(*row);
+    }
+    if (_ref.rows.kind != GraphRowKind::MATCH) {
+      _row_count = PathLengths();
+    } else if (_items.empty()) {
+      ReadFrom(_items, Hidden("rows"), ConstantExpression::Boolean(true));
+    }
+    for (const auto& item : _items) {
+      _names.push_back(item->GetAlias());
+    }
+  }
+
+  std::unique_ptr<QueryNode> EachRow(std::unique_ptr<QueryNode> matches) {
+    const auto number_to = [](std::unique_ptr<ParsedExpression> last) {
+      return Call("unnest", Call("range", BigInt(1),
+                                 Call("+", std::move(last), BigInt(1))));
+    };
+    const auto add = [&](std::string_view name,
+                         std::unique_ptr<ParsedExpression> value) {
+      auto node = std::make_unique<SelectNode>();
+      for (const auto& column : _names) {
+        Add(*node, ColumnRefExpression::Resolved(column, Hidden("rows")),
+            column);
+      }
+      Add(*node, std::move(value), _names.emplace_back(Hidden(name)));
+      node->from_table = Derived(std::move(matches), Hidden("rows"));
+      matches = std::move(node);
+    };
+    if (_numbered) {
+      add("match", Window("row_number"));
+    }
+    if (_row_paths.size() > 1) {
+      add("path", number_to(BigInt(_row_paths.size())));
+    }
+    if (_row_count) {
+      const bool steps = _ref.rows.kind == GraphRowKind::STEP;
+      add("step",
+          number_to(steps ? Call("greatest", std::move(_row_count), BigInt(1))
+                          : Call("+", std::move(_row_count), BigInt(1))));
+    }
+    auto node = std::make_unique<SelectNode>();
+    for (idx_t i = 0; i < _rows.size(); ++i) {
+      Add(*node, std::move(_rows[i]), _row_names[i]);
+    }
+    node->from_table = Derived(std::move(matches), Hidden("rows"));
+    return node;
   }
 
   idx_t Listed(std::vector<std::unique_ptr<ParsedExpression>>& list,
@@ -1976,7 +2274,7 @@ class GraphTablePlanner {
     bool aggregate = false;
     bool window = false;
     bool set_returning = false;
-    for (const auto& column : _columns) {
+    for (const auto& column : _rows.empty() ? _columns : _rows) {
       aggregate |= probe.HasAggregate(*column);
       window |= probe.HasWindowFunction(*column);
       set_returning |= probe.HasSetReturningFunction(*column);
@@ -2169,6 +2467,14 @@ class GraphTablePlanner {
       Derived(std::move(rows), Hidden("rows"));
   }
 
+  static void SelectAllRows(ParsedExpression& expression) {
+    ParsedExpressionIterator::EnumerateChildren(
+      expression, [](ParsedExpression& child) { SelectAllRows(child); });
+    if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
+      SelectRows(downCast<SubqueryExpression>(expression));
+    }
+  }
+
   void GatherAggregates(std::unique_ptr<ParsedExpression>& expression,
                         FunctionFinder& finder, bool in_lambda) {
     if (expression->GetExpressionClass() == ExpressionClass::FUNCTION) {
@@ -2225,7 +2531,7 @@ class GraphTablePlanner {
     const ParsedExpression& value) const {
     auto none = value.Copy();
     ReplaceReferences(none, [&](const ParsedExpression& reference) {
-      return NullOf(TypeOf(PropertyName(reference)));
+      return NullOf(TypeOf(reference));
     });
     return Choose(ConstantExpression::Boolean(false),
                   Call("list_value", std::move(none)), Call("list_value"));
@@ -2282,16 +2588,20 @@ class GraphTablePlanner {
              : optional_idx{static_cast<idx_t>(found - _paths.begin())};
   }
 
-  void ListElements(idx_t path_number, const Identifier& value) {
-    const bool edges = value == Hidden("edges");
-    if (!edges && value != Hidden("vertices")) {
+  static std::unique_ptr<ParsedExpression> StepList(
+    const ParsedExpression& list) {
+    return ListAlong(Hidden("step"),
+                     PropertyName(list) == Hidden("edges") ? "edges" : "ends",
+                     *ListedValue(list));
+  }
+
+  void ListElements(idx_t path_number, const ParsedExpression& reference) {
+    if (!ListedValue(reference)) {
       return;
     }
     for (auto& group : _groups) {
       if (group.path == path_number && group.closure) {
-        (edges ? group.edges : group.vertices) =
-          Payload(group, *ColumnRefExpression::Resolved(
-                           Hidden(edges ? "edges" : "ends"), Hidden("step")));
+        Payload(group, *StepList(reference));
       }
     }
   }
@@ -2302,7 +2612,7 @@ class GraphTablePlanner {
       return;
     }
     if (const auto path = PathNamed(*variable); path.IsValid()) {
-      ListElements(path.GetIndex(), PropertyName(*reference));
+      ListElements(path.GetIndex(), *reference);
       return;
     }
     const auto* group = FindGroup(*variable);
@@ -2319,7 +2629,7 @@ class GraphTablePlanner {
       Instantiate(*reference, *group, 0);
       return;
     }
-    auto null = NullOf(TypeOf(PropertyName(*reference)));
+    auto null = NullOf(TypeOf(*reference));
     null->SetAlias(reference->GetAlias());
     reference = std::move(null);
   }
@@ -2403,8 +2713,6 @@ class GraphTablePlanner {
         continue;
       }
       group->payloads.clear();
-      group->edges = {};
-      group->vertices = {};
       const bool nested = element.kind == GraphElementPatternKind::NESTED_PATH;
       for (idx_t iteration = 0; iteration < group->count; ++iteration) {
         auto copy = element.Copy();
@@ -2537,8 +2845,6 @@ class GraphTablePlanner {
           });
         factor.filtered = group->filtered;
         factor.payloads = std::move(group->payloads);
-        factor.edges = group->edges;
-        factor.vertices = group->vertices;
       } else {
         if (element.where_clause) {
           factor.where_clauses.push_back(std::move(element.where_clause));
@@ -3085,9 +3391,11 @@ class GraphTablePlanner {
   }
 
   std::unique_ptr<ParsedExpression> ElementsOf(const PathPattern& pattern,
-                                               bool edges,
+                                               const ParsedExpression& list,
                                                const std::vector<idx_t>& path,
                                                Outputs& outputs) {
+    const auto& value = *ListedValue(list);
+    const bool edges = PropertyName(list) == Hidden("edges");
     std::vector<std::unique_ptr<ParsedExpression>> parts;
     std::vector<std::unique_ptr<ParsedExpression>> run;
     const auto finish = [&] {
@@ -3095,47 +3403,37 @@ class GraphTablePlanner {
         parts.push_back(ListOf(std::exchange(run, {})));
       }
     };
-    if (!edges) {
-      run.push_back(ElementId(pattern.vertex_order.front(), path, outputs));
+    if (PropertyName(list) == Hidden("vertices")) {
+      run.push_back(
+        ElementValue(pattern.vertex_order.front(), value, path, outputs));
     }
     for (idx_t i = 0; i < pattern.edge_order.size(); ++i) {
       const auto edge = pattern.edge_order[i];
-      const auto& factor = _factors[edge];
+      auto& factor = _factors[edge];
       if (!factor.closure) {
-        run.push_back(
-          ElementId(edges ? edge : pattern.vertex_order[i + 1], path, outputs));
+        run.push_back(ElementValue(edges ? edge : pattern.vertex_order[i + 1],
+                                   value, path, outputs));
         continue;
       }
       finish();
-      const auto payload = edges ? factor.edges : factor.vertices;
-      parts.push_back(
-        Call("flatten", LinkValue(edge, Hidden("g", payload.GetIndex()))));
+      const auto payload = Listed(factor.payloads, StepList(list));
+      parts.push_back(Call("flatten", LinkValue(edge, Hidden("g", payload))));
     }
     finish();
     if (parts.empty()) {
-      return EmptyList(LogicalType::JSON());
+      return EmptyList(TypeOf(value));
     }
     return parts.size() == 1 ? std::move(parts.front())
                              : FunctionExpression::Builtin(
                                  Identifier{"list_concat"}, std::move(parts));
   }
 
-  std::unique_ptr<ParsedExpression> PassedVertices(
-    const std::vector<idx_t>& path, Outputs& outputs) {
-    const auto& passed = _paths.front().vertex_order;
-    std::vector<std::unique_ptr<ParsedExpression>> ids;
-    ids.reserve(passed.size() - 1);
-    for (idx_t i = 1; i < passed.size(); ++i) {
-      ids.push_back(ElementId(passed[i], path, outputs));
-    }
-    return ListOf(std::move(ids));
-  }
-
   std::unique_ptr<ParsedExpression> PathValue(idx_t path_number,
-                                              const Identifier& name,
+                                              const ParsedExpression& reference,
                                               const std::vector<idx_t>& path,
                                               Outputs& outputs) {
     const auto& pattern = _paths[path_number];
+    const auto& name = PropertyName(reference);
     if (name == Hidden("length")) {
       return LengthOf(pattern);
     }
@@ -3147,10 +3445,13 @@ class GraphTablePlanner {
       }
       return CostOf(pattern, path, outputs);
     }
-    if (name == Hidden("ends")) {
-      return PassedVertices(path, outputs);
-    }
-    return ElementsOf(pattern, name == Hidden("edges"), path, outputs);
+    return ElementsOf(pattern, reference, path, outputs);
+  }
+
+  LogicalType TypeOf(const ParsedExpression& reference) const {
+    const auto* listed = ListedValue(reference);
+    return listed ? LogicalType::LIST(TypeOf(*listed))
+                  : TypeOf(PropertyName(reference));
   }
 
   LogicalType TypeOf(const Identifier& name) const {
@@ -3167,34 +3468,50 @@ class GraphTablePlanner {
     if (name == Hidden("cost")) {
       return LogicalType::DOUBLE;
     }
-    if (name == Hidden("vertices") || name == Hidden("edges") ||
-        name == Hidden("ends")) {
-      return LogicalType::LIST(LogicalType::JSON());
-    }
     return LogicalType::BOOLEAN;
   }
 
-  std::unique_ptr<ParsedExpression> ValueOf(const Identifier& variable,
-                                            const Identifier& name,
+  std::unique_ptr<ParsedExpression> ValueOf(const ParsedExpression& reference,
                                             const std::vector<idx_t>& path,
                                             Outputs& outputs) {
+    const auto& variable = *PropertyVariable(reference);
+    const auto& name = PropertyName(reference);
     if (const auto number = PathNamed(variable); number.IsValid()) {
-      return PathValue(number.GetIndex(), name, path, outputs);
+      return PathValue(number.GetIndex(), reference, path, outputs);
     }
     const auto position = FactorOf(variable);
     if (_factors[position].IsLink()) {
       return LinkValue(position, name);
     }
-    if (!IsComputed(name)) {
-      return PropertyReference(position, path, outputs, variable, name);
-    }
+    return IsComputed(name)
+             ? ElementValue(position, name, path, outputs)
+             : PropertyReference(position, path, outputs, variable, name);
+  }
+
+  std::unique_ptr<ParsedExpression> ElementValue(idx_t position,
+                                                 const Identifier& name,
+                                                 const std::vector<idx_t>& path,
+                                                 Outputs& outputs) {
     if (name == Hidden("id")) {
       return ElementId(position, path, outputs);
     }
     if (name == Hidden("source") || name == Hidden("destination")) {
       return EndId(position, name, path, outputs);
     }
-    return ConstantExpression::Boolean(Passes(_elements[path[position]], name));
+    const auto& element = _elements[path[position]];
+    if (IsComputed(name)) {
+      return ConstantExpression::Boolean(Passes(element, name));
+    }
+    const auto& property = PropertyNamed(name);
+    return PropertyValue(position, path, outputs, property,
+                         ElementProperty(element, property.oid));
+  }
+
+  [[noreturn]] static void ThrowNoProperty(const Identifier& name,
+                                           const Identifier& variable) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("property \"", name, "\" for element variable \"",
+                            Original(variable), "\" not found"));
   }
 
   std::unique_ptr<ParsedExpression> PropertyReference(
@@ -3215,17 +3532,23 @@ class GraphTablePlanner {
         associated = true;
       }
     }
-    if (!property && associated) {
-      property = ElementProperty(element, graph_property.oid);
-      if (!property) {
-        return NullOf(graph_property.type);
-      }
-    }
     if (!property) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                      ERR_MSG("property \"", name, "\" for element variable \"",
-                              Original(variable), "\" not found"));
+      if (!associated) {
+        ThrowNoProperty(name, variable);
+      }
+      property = ElementProperty(element, graph_property.oid);
     }
+    return PropertyValue(position, path, outputs, graph_property, property);
+  }
+
+  std::unique_ptr<ParsedExpression> PropertyValue(
+    idx_t position, const std::vector<idx_t>& path, Outputs& outputs,
+    const GraphProperty& graph_property, const GraphLabelProperty* property) {
+    if (!property) {
+      return NullOf(graph_property.type);
+    }
+    const auto& factor = _factors[position];
+    const auto& element = _elements[path[position]];
     if (property->expression->GetExpressionClass() ==
         ExpressionClass::COLUMN_REF) {
       const auto& column = downCast<ColumnRefExpression>(*property->expression);
@@ -3250,12 +3573,10 @@ class GraphTablePlanner {
       expression = std::move(matched);
       return;
     }
-    if (const auto* variable = PropertyVariable(*expression)) {
-      const auto name = PropertyName(*expression);
-      const auto variable_name = *variable;
-      auto alias = expression->GetAlias();
-      expression = ValueOf(variable_name, name, path, outputs);
-      expression->SetAlias(std::move(alias));
+    if (PropertyVariable(*expression)) {
+      auto value = ValueOf(*expression, path, outputs);
+      value->SetAlias(expression->GetAlias());
+      expression = std::move(value);
       return;
     }
     ParsedExpressionIterator::EnumerateChildren(
@@ -5041,13 +5362,13 @@ class GraphTablePlanner {
 
   void NullProperties(std::unique_ptr<ParsedExpression>& expression) const {
     if (const auto* variable = PropertyVariable(*expression)) {
-      const auto& name = PropertyName(*expression);
       const auto link =
         absl::c_find_if(_factors, [&](const PathFactor& factor) {
           return factor.variable == *variable && factor.IsLink();
         });
-      auto value =
-        link != _factors.end() ? EmptyValue(*link, name) : NullOf(TypeOf(name));
+      auto value = link != _factors.end()
+                     ? EmptyValue(*link, PropertyName(*expression))
+                     : NullOf(TypeOf(*expression));
       value->SetAlias(expression->GetAlias());
       expression = std::move(value);
       return;
@@ -5107,6 +5428,10 @@ class GraphTablePlanner {
   std::vector<identifier_set_t> _lambda_parameters;
   std::vector<std::unique_ptr<ParsedExpression>> _items;
   std::vector<Identifier> _names;
+  std::vector<std::unique_ptr<ParsedExpression>> _rows;
+  std::vector<Identifier> _row_names;
+  std::vector<idx_t> _row_paths;
+  std::unique_ptr<ParsedExpression> _row_count;
   std::vector<std::unique_ptr<ParsedExpression>> _columns;
   std::vector<std::unique_ptr<ParsedExpression>> _wheres;
   std::vector<std::unique_ptr<ParsedExpression>> _extras;
@@ -5119,6 +5444,7 @@ class GraphTablePlanner {
   std::vector<KeySource> _key_sources;
   std::vector<Oid> _parts;
   bool _has_subquery = false;
+  bool _numbered = false;
   bool _resolving = false;
   idx_t _sequences = 1;
   idx_t _enumerated = 0;
@@ -5136,6 +5462,7 @@ void ResolveGraphTable(ClientContext& context, const GraphTableRef& ref,
   copy.keep = ref.keep;
   copy.path_patterns = irs::utils::CopyOf(ref.path_patterns);
   copy.where_clause = irs::utils::CopyOf(ref.where_clause);
+  copy.rows = ref.rows;
   copy.columns = irs::utils::CopyOf(ref.columns);
   copy.reference = ref.reference;
   GraphTablePlanner{*binder, *binder, graph.header.name, *definition, copy}

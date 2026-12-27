@@ -779,6 +779,9 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       for (auto& pattern : graph.path_patterns) {
         WriteLabels(number, pattern.elements);
       }
+      for (auto& part : answer.names) {
+        graph.rows.paths[part.parts_after] = std::move(part.name);
+      }
       break;
     }
     case TableReferenceType::JOIN: {

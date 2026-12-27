@@ -7,7 +7,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`GRAPH_TABLE` is a `FROM` item that matches path patterns against a [property graph](../statements/create-property-graph.md) and returns one row for every match. Its rows join, filter and aggregate like the rows of any table.
+`GRAPH_TABLE` is a `FROM` item that matches path patterns against a [property graph](../statements/create-property-graph.md) and returns one row for every match, or [one for every vertex or edge](#one-row-per-vertex-or-step) of its paths. Its rows join, filter and aggregate like the rows of any table.
 
 ## Examples
 
@@ -87,6 +87,7 @@ A path variable names the path, and functions read it. The people on the shortes
 ```sql
 GRAPH_TABLE ( graph_name
     MATCH [ match_mode ] path_pattern [, ...] [ KEEP path_prefix ] [ WHERE condition ]
+    [ rows_clause ]
     COLUMNS ( expression [ AS column_name ] [, ...] )
 ) [ [ AS ] alias ]
 ```
@@ -101,6 +102,14 @@ and `path_prefix` is:
 
 ```sql
 [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ]
+```
+
+and [`rows_clause`](#one-row-per-vertex-or-step) is one of:
+
+```sql
+ONE ROW PER MATCH
+ONE ROW PER VERTEX ( vertex ) [ IN ( path_variable [, ...] ) ]
+ONE ROW PER STEP ( vertex, edge, next_vertex ) [ IN ( path_variable [, ...] ) ]
 ```
 
 A path pattern is a sequence of vertex and edge patterns:
@@ -129,7 +138,7 @@ A `WHERE` inside an element pattern can refer to other elements too. The follows
 
 Only [quantified parts and patterns with a path search prefix](#paths) limit which variables a `WHERE` inside them can use. The `WHERE` after the patterns refers to any variable. Every `WHERE`, and the `COLUMNS`, can also refer to columns of tables listed earlier in the `FROM` clause.
 
-A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions) after the function.
+A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions), or of a function that [tells the rows apart](#one-row-per-vertex-or-step), after the function.
 
 Path patterns that share a variable match the same element there, and it satisfies the label expressions of all of them. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path prefix, unless [`KEEP`](#one-prefix-for-several-patterns) gives them one, and the `WHERE` after the last pattern refers to the variables of all of them. A [match mode](#match-modes) decides whether they can use the same edge.
 
@@ -268,6 +277,36 @@ Vertices can repeat in both. A round trip between Berlin and Munich that takes n
 <SqlLogicTest id="reference/sql/select/graph-table/example_018" />
 
 With `DIFFERENT EDGES`, a path search prefix needs `MATCH` to have a single path pattern. `EDGE`, `EDGE BINDINGS`, `RELATIONSHIPS`, `RELATIONSHIP` and `RELATIONSHIP BINDINGS` mean the same as `EDGES`, and `ELEMENT` and `ELEMENT BINDINGS` the same as `ELEMENTS`.
+
+## One row per vertex or step
+
+A clause before `COLUMNS` splits every match into the vertices or the edges of its paths:
+
+| Clause | Rows |
+|---|---|
+| `ONE ROW PER MATCH` | one per match, the default |
+| `ONE ROW PER VERTEX (v)` | one per vertex of the path, bound to `v` |
+| `ONE ROW PER STEP (v, e, w)` | one per edge of the path, bound to `e`, with the vertex before it bound to `v` and the one after it to `w` |
+
+The roads of the shortest way from Berlin to Munich:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_023" />
+
+The variables of the clause are new ones, and only `COLUMNS` can use them. They read every property that some vertex table, or edge table, of the graph has, whatever labels the pattern names. `COLUMNS` can use the variables of the pattern too, with the same values on every row of a match. A path without edges has a single step, in which only the first vertex is bound and the other two variables are `NULL`.
+
+With several path patterns, all their paths are split, and each pattern needs a path variable. `IN` picks the paths: `ONE ROW PER VERTEX (v) IN (p, q)`.
+
+These functions tell the rows apart. They work only in `COLUMNS`, and all but `matchnum` need one of the last two clauses:
+
+| Function | Returns |
+|---|---|
+| `matchnum()` | `bigint`: a number that all rows of a match share and no other match has |
+| `path_name()` | `text`: the path variable of the path the row comes from, `NULL` for a pattern without one |
+| `element_number(v)` | `bigint`: the position of the element in its path, where vertices are 1, 3, 5 and edges 2, 4, 6 |
+
+Every way from Berlin to Munich that takes no road twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_024" />
 
 ## Element predicates
 

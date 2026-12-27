@@ -967,5 +967,30 @@
       }
     ],
     "pointer_type": "none"
+  },
+  {
+    "class": "GraphTableRows",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphRowKind",
+        "default": "GraphRowKind::MATCH"
+      },
+      {
+        "id": 101,
+        "name": "variables",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "paths",
+        "type": "std::vector<Identifier>"
+      }
+    ],
+    "pointer_type": "none"
   }
 ]

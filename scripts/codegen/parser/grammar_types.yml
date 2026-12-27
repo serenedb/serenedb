@@ -808,6 +808,7 @@ IdentifierVector:
     - PrivilegeColumns
     - ColumnAliases
     - GraphTableKeyClause
+    - InPathsClause
 
 RoleSpecList:
   type: "std::vector<RoleSpec>"
@@ -1974,6 +1975,15 @@ GraphTableRef:
   type: "std::unique_ptr<GraphTableRef>"
   rules:
     - GraphPattern
+
+GraphTableRows:
+  type: "GraphTableRows"
+  rules:
+    - GraphTableRows
+    - GraphTableRow
+    - RowPerMatch
+    - RowPerVertex
+    - RowPerStep
 
 GraphMatchMode:
   type: "GraphMatchMode"

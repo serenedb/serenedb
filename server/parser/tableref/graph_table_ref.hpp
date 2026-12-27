@@ -179,6 +179,24 @@ struct GraphPathPattern {
   std::vector<GraphElementPattern> elements;
 };
 
+enum class GraphRowKind : uint8_t {
+  MATCH = 0,
+  VERTEX = 1,
+  STEP = 2,
+};
+
+struct GraphTableRows {
+  bool operator==(const GraphTableRows& other) const = default;
+
+  std::string ToString() const;
+  void Serialize(Serializer& serializer) const;
+  static GraphTableRows Deserialize(Deserializer& deserializer);
+
+  GraphRowKind kind = GraphRowKind::MATCH;
+  std::vector<Identifier> variables;
+  std::vector<Identifier> paths;
+};
+
 class GraphTableRef final : public TableRef {
  public:
   static constexpr auto TYPE = TableReferenceType::GRAPH_TABLE;
@@ -196,6 +214,7 @@ class GraphTableRef final : public TableRef {
   std::vector<GraphPathPattern> path_patterns;
   GraphPathPrefix keep;
   std::unique_ptr<ParsedExpression> where_clause;
+  GraphTableRows rows;
   std::vector<std::unique_ptr<ParsedExpression>> columns;
   Reference reference;
   std::vector<sdb::catalog::Oid> parts;

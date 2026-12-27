@@ -45,7 +45,13 @@ DropLabel <- 'DROP' 'LABEL' ColId DropBehavior?
 AlterLabelAddProperties <- 'ALTER' 'LABEL' ColId 'ADD' PropertyList
 AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(List(ColId)) DropBehavior?
 
-GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableColumns ')' TableAlias?
+GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableRows? GraphTableColumns ')' TableAlias?
+GraphTableRows <- 'ONE' 'ROW' 'PER' GraphTableRow
+GraphTableRow <- RowPerMatch / RowPerVertex / RowPerStep
+RowPerMatch <- 'MATCH'
+RowPerVertex <- VertexSynonym Parens(ColId) InPathsClause?
+RowPerStep <- 'STEP' '(' ColId ',' ColId ',' ColId ')' InPathsClause?
+InPathsClause <- 'IN' Parens(List(ColId))
 GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
 GraphPattern <- GraphMatchMode? List(PathPattern) KeepClause? WhereClause?
 GraphMatchMode <- RepeatableElements / DifferentEdges

@@ -175,6 +175,12 @@
         "name": "keep",
         "type": "GraphPathPrefix",
         "default": "GraphPathPrefix()"
+      },
+      {
+        "id": 209,
+        "name": "rows",
+        "type": "GraphTableRows",
+        "default": "GraphTableRows()"
       }
     ]
   },

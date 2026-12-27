@@ -32,6 +32,7 @@ These operators work on `BIT` values.
 | `~`      | Bitwise NOT         | `~('1100'::BITSTRING)`                    |             `0011` |
 | `<<`     | Bitwise shift left  | `'100111'::BITSTRING << 2`                |           `011100` |
 | `>>`     | Bitwise shift right | `'100111'::BITSTRING >> 2`                |           `001001` |
+| <code>&#124;&#124;</code> | Concatenation | <code>'10'::BITSTRING &#124;&#124; '01'::BITSTRING</code> | `1001` |
 
 <!-- markdownlint-enable MD056 -->
 
@@ -160,7 +161,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 
 | Function                                           | Description                                                                                                                                                                                                                             |
 | :------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
+| <a href="#arg1--arg2"><code>arg1 &#124;&#124; arg2</code></a> | Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n). |
 | [`base64(blob)`](#to_base64blob)                   | Alias for `to_base64`.                                                                                                                                                                                                                  |
 | [`bit_length(blob)`](#bit_lengthblob)              | Number of bits in `blob`. |
 | [`btrim(blob, bytes)`](#btrimblob-bytes)           | Removes the bytes that occur in `bytes` from both ends of `blob`. |
@@ -195,7 +196,7 @@ These operators and functions work on `BLOB` values. The [text similarity functi
 
 #### `arg1 || arg2`
 
-Concatenates two strings, lists, or blobs. A `NULL` string or blob makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
+Concatenates two strings, lists, blobs or bit strings. A `NULL` string, blob or bit string makes the result `NULL`; a `NULL` list counts as an empty one, so a list result is `NULL` only when every input is `NULL`. See also [`concat(arg1, arg2, ...)`](text.md#concatvalue-) and [`list_concat(list1, list2, ...)`](./lists-and-arrays.md#list_concatlist_1--list_n).
 
 <SqlLogicTest id="reference/sql/functions/binary/string_concat_op" />
 

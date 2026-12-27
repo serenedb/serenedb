@@ -79,7 +79,7 @@ SELECT a = b AS equal, a < b AS less FROM (SELECT '[[{}, 1], {"": 2}]'::JSON::VA
 f	t
 
 query
-SELECT v FROM (VALUES ('{"a": 1}'::JSON::VARIANT), ('{}'), ('{"": 1}'), ('{"": 0}'), ('{"": 0, "a": 1}')) t(v) ORDER BY v;
+SELECT v::JSON::VARIANT AS v FROM (VALUES ('{"a": 1}'), ('{}'), ('{"": 1}'), ('{"": 0}'), ('{"": 0, "a": 1}')) t(v) ORDER BY 1;
 ----
 {}
 {"":0}

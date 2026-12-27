@@ -31,6 +31,102 @@ CREATE PROPERTY GRAPH network
             DESTINATION KEY (other) REFERENCES machines (name)
     );
 
+# DOCS_TEST: topological_order_data
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE packages (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE needs (
+    package TEXT REFERENCES packages (name),
+    needed TEXT REFERENCES packages (name),
+    PRIMARY KEY (package, needed)
+);
+
+statement ok
+INSERT INTO packages VALUES ('app'), ('api'), ('auth'), ('core'), ('ui'), ('users'), ('utils');
+
+statement ok
+INSERT INTO needs VALUES
+    ('utils', 'core'), ('api', 'utils'), ('ui', 'utils'), ('app', 'api'), ('app', 'ui'),
+    ('users', 'core'), ('users', 'auth'), ('auth', 'users');
+
+statement ok
+CREATE PROPERTY GRAPH build
+    VERTEX TABLES (packages)
+    EDGE TABLES (
+        needs
+            SOURCE KEY (needed) REFERENCES packages (name)
+            DESTINATION KEY (package) REFERENCES packages (name)
+    );
+
+# DOCS_TEST: topological_order
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (topological_order(build)
+    MATCH (p)
+    COLUMNS (p.name, p.level, p.position)
+)
+ORDER BY position, name;
+----
+name	level	position
+core	0	1
+utils	1	2
+api	2	3
+ui	2	4
+app	3	5
+auth	NULL	NULL
+users	NULL	NULL
+
+# DOCS_TEST: cycles
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (cycles(build)
+    MATCH (p WHERE p.on_cycle)
+    COLUMNS (p.name)
+)
+ORDER BY name;
+----
+name
+auth
+users
+
+# DOCS_TEST: has_cycle
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM has_cycle(build);
+----
+has_cycle
+t
+
+# DOCS_TEST: articulation_points
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (articulation_points(network)
+    MATCH (m WHERE m.is_articulation_point)
+    COLUMNS (m.name)
+)
+ORDER BY name;
+----
+name
+gateway
+switch 1
+switch 2
+
 # DOCS_TEST: bridges
 
 # DOCS_TEST_BODY
@@ -48,6 +144,166 @@ gateway	backup
 gateway	switch 1
 gateway	switch 2
 
+# DOCS_TEST: biconnected_components
+
+# DOCS_TEST_BODY
+
+query
+SELECT component, string_agg(one || ' - ' || other, ', ' ORDER BY id) AS cables
+FROM GRAPH_TABLE (biconnected_components(network)
+    MATCH ()-[c]->()
+    COLUMNS (c.component, c.id, c.one, c.other)
+)
+GROUP BY component
+ORDER BY component;
+----
+component	cables
+1	gateway - switch 1
+2	gateway - switch 2
+3	gateway - backup
+4	switch 1 - web 1, switch 1 - web 2, web 1 - web 2
+7	switch 2 - data 1, switch 2 - data 2, data 1 - data 2
+
+# DOCS_TEST: bipartite_matching_data
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE staff (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE shifts (title TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE can_work (
+    person TEXT REFERENCES staff (name),
+    shift TEXT REFERENCES shifts (title),
+    PRIMARY KEY (person, shift)
+);
+
+statement ok
+INSERT INTO staff VALUES ('Ann'), ('Bob'), ('Cid');
+
+statement ok
+INSERT INTO shifts VALUES ('early'), ('late'), ('night');
+
+statement ok
+INSERT INTO can_work VALUES ('Ann', 'early'), ('Ann', 'late'), ('Bob', 'early'), ('Cid', 'late'), ('Cid', 'night');
+
+statement ok
+CREATE PROPERTY GRAPH roster
+    VERTEX TABLES (staff, shifts)
+    EDGE TABLES (
+        can_work
+            SOURCE KEY (person) REFERENCES staff (name)
+            DESTINATION KEY (shift) REFERENCES shifts (title)
+    );
+
+# DOCS_TEST: bipartite_matching
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (bipartite_matching(roster)
+    MATCH (s)-[c WHERE c.in_matching]->(t)
+    COLUMNS (s.name, t.title AS shift)
+)
+ORDER BY name;
+----
+name	shift
+Ann	late
+Bob	early
+Cid	night
+
+# DOCS_TEST: maximal_matching
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (maximal_matching(network)
+    MATCH ()-[c WHERE c.in_matching]->()
+    COLUMNS (c.one, c.other)
+)
+ORDER BY one, other;
+----
+one	other
+gateway	switch 1
+switch 2	data 1
+web 1	web 2
+
+# DOCS_TEST: vertex_coloring
+
+# DOCS_TEST_BODY
+
+query
+SELECT color, string_agg(name, ', ' ORDER BY name) AS machines
+FROM GRAPH_TABLE (vertex_coloring(network)
+    MATCH (m)
+    COLUMNS (m.color, m.name)
+)
+GROUP BY color
+ORDER BY color;
+----
+color	machines
+0	data 1, gateway, web 1
+1	backup, switch 1, switch 2
+2	data 2, web 2
+
+# DOCS_TEST: maximal_independent_set
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (maximal_independent_set(network)
+    MATCH (m WHERE m.in_set)
+    COLUMNS (m.name)
+)
+ORDER BY name;
+----
+name
+backup
+switch 2
+web 1
+
+# DOCS_TEST: vertex_cover
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (vertex_cover(network)
+    MATCH (m WHERE m.in_cover)
+    COLUMNS (m.name)
+)
+ORDER BY name;
+----
+name
+data 1
+gateway
+switch 1
+switch 2
+web 2
+
+# DOCS_TEST: large_clique
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (large_clique(network)
+    MATCH (m WHERE m.in_clique)
+    COLUMNS (m.name)
+)
+ORDER BY name;
+----
+name
+data 1
+data 2
+switch 2
+
 # DOCS_TEST: density
 
 # DOCS_TEST_BODY
@@ -58,3 +314,14 @@ FROM density(network, directed := false);
 ----
 density
 0.321
+
+# DOCS_TEST: degree_assortativity
+
+# DOCS_TEST_BODY
+
+query
+SELECT round(assortativity, 3) AS assortativity
+FROM degree_assortativity(network, directed := false);
+----
+assortativity
+-0.241

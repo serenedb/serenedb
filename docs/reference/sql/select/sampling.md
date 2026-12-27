@@ -92,7 +92,7 @@ The *sample size* says how many rows to take. Give it as a percentage, `10%` or 
 
 <SqlLogicTest id="reference/sql/select/sampling/rows_need_reservoir" />
 
-A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. The exception is a `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files: it is the same with any number of threads, because a single thread reads the table to take it. That makes it slower on a large table.
+A sample changes from run to run *unless* you give a seed, with `REPEATABLE (seed)` or as the second value in the parentheses. Even with a seed, the sample is the same only when the query runs on one thread (`SET threads = 1`); with more threads it can differ. There are two exceptions. A `system` sample given as a percentage with a seed and taken directly from a SereneDB table or from Parquet files is the same with any number of threads, because a single thread reads the table to take it. That makes it slower on a large table. A sample with a seed of a subquery that ends in an `ORDER BY` on unique keys is the same with any number of threads too.
 
 ## Sampling methods
 

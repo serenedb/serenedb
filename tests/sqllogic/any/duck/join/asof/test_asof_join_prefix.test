@@ -195,3 +195,52 @@ FROM trades_multiple t ASOF JOIN prices_multiple p
  AND t.when >= p.when
 ----
 2020-01-01 00:00:03	APPL	1	42
+
+#
+# VARCHARs whose two sides share starts of different length
+#
+statement ok
+CREATE TABLE probes AS
+	SELECT i AS moment, 'eu-' || CASE i % 3 WHEN 0 THEN 'west-' ELSE '' END || i % 50 AS place
+	FROM range(10000) r(i);
+
+statement ok
+CREATE TABLE measures AS
+	SELECT i * 3 AS moment, 'eu-west-' || i % 40 AS place, i AS measure
+	FROM range(3000) r(i);
+
+query
+SELECT count(*), sum(p.moment), sum(m.measure)
+FROM probes p ASOF JOIN measures m
+  ON p.place = m.place AND p.moment >= m.moment;
+----
+2650	13318047	4344797
+
+query
+SELECT count(*), sum(moment), sum(measure)
+FROM (
+	SELECT p.moment, max(m.measure) AS measure
+	FROM probes p JOIN measures m
+	  ON p.place = m.place AND p.moment >= m.moment
+	GROUP BY p.moment
+) q;
+----
+2650	13318047	4344797
+
+query
+SELECT count(*), sum(m.measure), sum(p.moment)
+FROM measures m ASOF JOIN probes p
+  ON p.place = m.place AND m.moment >= p.moment;
+----
+2979	4498148	13280598
+
+query
+SELECT count(*), sum(measure), sum(moment)
+FROM (
+	SELECT m.measure, max(p.moment) AS moment
+	FROM measures m JOIN probes p
+	  ON p.place = m.place AND m.moment >= p.moment
+	GROUP BY m.measure
+) q;
+----
+2979	4498148	13280598

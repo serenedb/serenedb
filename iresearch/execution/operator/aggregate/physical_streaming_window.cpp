@@ -217,9 +217,10 @@ bool PhysicalStreamingWindow::IsStreamingFunction(
     return false;
   }
   if (wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
-    // Aggregates with destructors (e.g., quantile) are too slow to repeatedly
-    // update/finalize
-    if (wexpr.AggregateFunction()->HasStateDestructorCallback()) {
+    // Aggregates with destructors (e.g., quantile) and those that sort their
+    // state are too slow to repeatedly update/finalize
+    if (wexpr.AggregateFunction()->HasStateDestructorCallback() ||
+        wexpr.AggregateFunction()->SortsToFinalize()) {
       return false;
     }
     // We can stream aggregates if they are "running totals"

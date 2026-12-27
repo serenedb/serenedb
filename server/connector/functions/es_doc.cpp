@@ -437,13 +437,16 @@ IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
     auto& vec = output.data[to.second.column];
     switch (WriteEsField(vec, row, value, read, bind.index, to.first,
                          to.second.options)) {
-      case EsWritten::Null:
-        break;
       case EsWritten::Value:
         SetWritten(to, vec, row);
         break;
       case EsWritten::Ignored:
         ignored.push_back(to.first);
+        [[fallthrough]];
+      case EsWritten::Null:
+        if (!to.second.options || !to.second.options->copied_to) {
+          duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
+        }
         break;
     }
   };
@@ -731,6 +734,8 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       WriteWithOptions(bind, *column, value, read, ignored, output, row);
     } else if (WriteField(vec, row, value, read, bind.index, column->first)) {
       SetWritten(*column, vec, row);
+    } else {
+      duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
     }
   }
   if (!ignored.empty() && bind.ignored_column) [[unlikely]] {

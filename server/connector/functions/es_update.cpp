@@ -107,11 +107,13 @@ class JsonCheck {
     if (left == right) {
       return true;
     }
-    const auto escaped = [](std::string_view text) {
-      return text.front() == '"' && text.contains('\\');
+    const auto one_spelling = [](std::string_view text) {
+      return text.front() == '"'
+               ? !text.contains('\\')
+               : text.front() != '[' &&
+                   text.find_first_of(".eE") == std::string_view::npos;
     };
-    if (left.front() != right.front() ||
-        (left.front() != '[' && !escaped(left) && !escaped(right))) {
+    if (one_spelling(left) && one_spelling(right)) {
       return false;
     }
     duckdb::JSONParseError error;
@@ -121,8 +123,8 @@ class JsonCheck {
   }
 
  private:
-  duckdb::JSONTreeParser _left{duckdb::JSONReadFlags::NUMBER_AS_RAW};
-  duckdb::JSONTreeParser _right{duckdb::JSONReadFlags::NUMBER_AS_RAW};
+  duckdb::JSONTreeParser _left{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  duckdb::JSONTreeParser _right{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
 };
 
 class DocMerge {

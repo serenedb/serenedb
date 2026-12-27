@@ -75,6 +75,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/graph_table_resolution.hpp"
 #include "server/planner/relation/plan.hpp"
@@ -272,6 +273,7 @@ class GraphTablePlanner {
 
   struct ElementOutput {
     Oid read = 0;
+    Oid turned = 0;
     Identifier name;
     std::unique_ptr<ParsedExpression> expression;
   };
@@ -1261,18 +1263,15 @@ class GraphTablePlanner {
     const auto& element = path.elements[position];
     const bool nested = element.kind == GraphElementPatternKind::NESTED_PATH;
     PathFactor factor;
-    factor.kind = nested ? GraphElementPatternKind::EDGE_RIGHT : element.kind;
-    const auto add = [&](const GraphElementPattern& written,
-                         GraphElementPatternKind kind) {
-      factor.step.push_back(
-        {.kind = kind, .variable = written.variable, .labels = written.labels});
+    const auto add = [&](const GraphElementPattern& written) {
+      factor.step.push_back({.kind = written.kind,
+                             .variable = written.variable,
+                             .labels = written.labels});
     };
     if (nested) {
-      for (const auto& inner : element.path) {
-        add(inner, inner.kind);
-      }
+      absl::c_for_each(element.path, add);
     } else {
-      add(element, GraphElementPatternKind::EDGE_RIGHT);
+      add(element);
     }
     ResolveSteps(factor);
     std::vector<idx_t> reached(_elements.size());
@@ -1291,20 +1290,9 @@ class GraphTablePlanner {
         return sequences;
       }
       std::vector<idx_t> next(_elements.size());
-      const auto walk = [&](idx_t from, idx_t to) {
-        next[to] = std::min(next[to] + reached[from], kMaxTableSequences + 1);
-      };
-      for (const auto& step : factor.steps) {
-        const auto start = step.vertices.front();
-        const auto end = step.vertices.back();
-        if (factor.kind != GraphElementPatternKind::EDGE_LEFT) {
-          walk(start, end);
-        }
-        if (factor.kind != GraphElementPatternKind::EDGE_RIGHT &&
-            (factor.kind != GraphElementPatternKind::EDGE_ANY ||
-             start != end)) {
-          walk(end, start);
-        }
+      for (const auto& pair : factor.pairs) {
+        next[pair.end] = std::min(next[pair.end] + reached[pair.start],
+                                  kMaxTableSequences + 1);
       }
       reached = std::move(next);
     }
@@ -2165,7 +2153,7 @@ class GraphTablePlanner {
       }
       if (group->closure) {
         GraphElementPattern closure{
-          .kind = element.kind,
+          .kind = GraphElementPatternKind::NESTED_PATH,
           .variable = Fresh(),
           .min_count = element.min_count,
           .max_count = element.max_count,
@@ -2176,7 +2164,6 @@ class GraphTablePlanner {
           closure.where_clause = std::move(copy.where_clause);
           closure.path = std::move(copy.path);
         } else {
-          copy.kind = GraphElementPatternKind::EDGE_RIGHT;
           closure.path.push_back(std::move(copy));
         }
         group->closure_variable = closure.variable;
@@ -2338,16 +2325,17 @@ class GraphTablePlanner {
     return Identifier{absl::StrCat(kHiddenColumn, "graph", ++_generated)};
   }
 
-  Identifier Output(std::vector<ElementOutput>& list, Oid read,
+  Identifier Output(std::vector<ElementOutput>& list, Oid read, Oid turned,
                     const ParsedExpression& expression) {
-    const auto found = absl::c_find_if(
-      list,
-      [&](const ElementOutput& existing) { return existing.read == read; });
+    const auto found =
+      absl::c_find_if(list, [&](const ElementOutput& existing) {
+        return existing.read == read && existing.turned == turned;
+      });
     if (found != list.end()) {
       return found->name;
     }
     auto name = Fresh();
-    list.push_back({read, name, expression.Copy()});
+    list.push_back({read, turned, name, expression.Copy()});
     return name;
   }
 
@@ -2463,14 +2451,8 @@ class GraphTablePlanner {
     }
     _generated = planner._generated;
     for (const auto& shape : factor.steps) {
-      const auto start = shape.vertices.front();
-      const auto end = shape.vertices.back();
-      if (factor.kind != GraphElementPatternKind::EDGE_LEFT) {
-        factor.pairs.push_back({.start = start, .end = end});
-      }
-      if (factor.kind != GraphElementPatternKind::EDGE_RIGHT) {
-        factor.pairs.push_back({.start = end, .end = start});
-      }
+      factor.pairs.push_back(
+        {.start = shape.vertices.front(), .end = shape.vertices.back()});
     }
     factor.candidates.push_back(0);
   }
@@ -2493,20 +2475,12 @@ class GraphTablePlanner {
     return reached;
   }
 
-  idx_t NearVertex(idx_t closure) const {
-    const auto& factor = _factors[closure];
-    return (factor.kind == GraphElementPatternKind::EDGE_LEFT
-              ? factor.destination
-              : factor.source)
-      .GetIndex();
+  idx_t NearVertex(idx_t link) const {
+    return _factors[link].source.GetIndex();
   }
 
-  idx_t FarVertex(idx_t closure) const {
-    const auto& factor = _factors[closure];
-    return (factor.kind == GraphElementPatternKind::EDGE_LEFT
-              ? factor.source
-              : factor.destination)
-      .GetIndex();
+  idx_t FarVertex(idx_t link) const {
+    return _factors[link].destination.GetIndex();
   }
 
   Connection LinkEnds(idx_t link, const Route& route) const {
@@ -2828,11 +2802,8 @@ class GraphTablePlanner {
   }
 
   std::unique_ptr<ParsedExpression> PassedVertices(
-    const std::vector<idx_t>& path, Outputs& outputs, bool reversed) {
-    auto passed = _paths.front().vertex_order;
-    if (reversed) {
-      absl::c_reverse(passed);
-    }
+    const std::vector<idx_t>& path, Outputs& outputs) {
+    const auto& passed = _paths.front().vertex_order;
     std::vector<std::unique_ptr<ParsedExpression>> ids;
     ids.reserve(passed.size() - 1);
     for (idx_t i = 1; i < passed.size(); ++i) {
@@ -2858,7 +2829,7 @@ class GraphTablePlanner {
       return CostOf(pattern, path, outputs);
     }
     if (name == Hidden("ends")) {
-      return PassedVertices(path, outputs, false);
+      return PassedVertices(path, outputs);
     }
     return ElementsOf(pattern, name == Hidden("edges"), path, outputs);
   }
@@ -2948,8 +2919,8 @@ class GraphTablePlanner {
       return ColumnRefExpression::Resolved(ColumnName(element, column),
                                            factor.table);
     });
-    const auto output =
-      Output(outputs[position], graph_property.oid, *expression);
+    const auto output = Output(outputs[position], graph_property.oid,
+                               graph_property.oid, *expression);
     return std::make_unique<ColumnRefExpression>(output, factor.alias);
   }
 
@@ -2982,8 +2953,8 @@ class GraphTablePlanner {
       const auto& references = source.endpoint->references;
       const auto found = absl::c_find(references, column);
       SDB_ASSERT(found != references.end());
-      return KeyReference(source.edge, path, outputs,
-                          source.endpoint->key[found - references.begin()]);
+      return EndReference(source.edge, *source.endpoint,
+                          found - references.begin(), path, outputs);
     }
     if (source.vertex.IsValid()) {
       return KeyReference(source.vertex.GetIndex(), path, outputs, column);
@@ -2999,11 +2970,67 @@ class GraphTablePlanner {
                                    (absl::c_find(key, column) - key.begin())),
         _factors[link].alias);
     }
-    const ColumnRefExpression key{
+    return ColumnOutput(position, path, outputs, column, column);
+  }
+
+  std::unique_ptr<ParsedExpression> ColumnOutput(idx_t position,
+                                                 const std::vector<idx_t>& path,
+                                                 Outputs& outputs, Oid column,
+                                                 Oid turned) {
+    const ColumnRefExpression read{
       ColumnName(_elements[path[position]], column)};
-    const auto output = Output(outputs[position], column, key);
-    return std::make_unique<ColumnRefExpression>(output,
-                                                 _factors[position].alias);
+    return std::make_unique<ColumnRefExpression>(
+      Output(outputs[position], column, turned, read),
+      _factors[position].alias);
+  }
+
+  std::unique_ptr<ParsedExpression> EndReference(idx_t edge,
+                                                 const GraphEndpoint& endpoint,
+                                                 size_t part,
+                                                 const std::vector<idx_t>& path,
+                                                 Outputs& outputs) {
+    const auto& element = _elements[path[edge]];
+    const auto& turned = !Turns(path, edge)             ? endpoint
+                         : &endpoint == &element.source ? element.destination
+                                                        : element.source;
+    return ColumnOutput(edge, path, outputs, endpoint.key[part],
+                        turned.key[part]);
+  }
+
+  bool Turns(const std::vector<idx_t>& path, idx_t edge) const {
+    const auto orientation = Orient(path, edge);
+    const auto& element = _elements[path[edge]];
+    return orientation.forward && orientation.reverse &&
+           element.source.references == element.destination.references &&
+           absl::c_equal(element.source.key, element.destination.key,
+                         [&](Oid source, Oid destination) {
+                           return ColumnType(element, source) ==
+                                  ColumnType(element, destination);
+                         });
+  }
+
+  std::unique_ptr<ParsedExpression> TurnedEdges(const std::vector<idx_t>& path,
+                                                idx_t edge) {
+    if (!Turns(path, edge)) {
+      return nullptr;
+    }
+    const auto& element = _elements[path[edge]];
+    const auto& vertex = _elements[path[_factors[edge].source.GetIndex()]];
+    const auto& source = element.source;
+    std::vector<std::unique_ptr<ParsedExpression>> differs;
+    for (size_t i = 0; i != source.key.size(); ++i) {
+      const auto type = BoundComparisonExpression::BindComparison(
+        _context, ColumnType(vertex, source.references[i]),
+        ColumnType(element, source.key[i]), ExpressionType::COMPARE_EQUAL);
+      const auto compared = [&](const GraphEndpoint& endpoint) {
+        return std::make_unique<CastExpression>(
+          type, std::make_unique<ColumnRefExpression>(
+                  ColumnName(element, endpoint.key[i])));
+      };
+      differs.push_back(
+        Not(Equal(compared(source), compared(element.destination))));
+    }
+    return Either(std::move(differs));
   }
 
   std::vector<std::unique_ptr<ParsedExpression>> KeyOf(
@@ -3027,7 +3054,7 @@ class GraphTablePlanner {
       return;
     }
     for (size_t i = 0; i != endpoint.key.size(); ++i) {
-      auto key = KeyReference(edge, path, outputs, endpoint.key[i]);
+      auto key = EndReference(edge, endpoint, i, path, outputs);
       conditions.push_back(
         promised
           ? IsNotNull(std::move(key))
@@ -3039,7 +3066,7 @@ class GraphTablePlanner {
   const GraphEndpoint* EndpointOf(const std::vector<idx_t>& path, idx_t edge,
                                   idx_t vertex) const {
     const auto orientation = Orient(path, edge);
-    if (orientation.forward == orientation.reverse) {
+    if (orientation.forward == orientation.reverse && !Turns(path, edge)) {
       return nullptr;
     }
     const auto& element = _elements[path[edge]];
@@ -3239,18 +3266,12 @@ class GraphTablePlanner {
     }
   }
 
-  std::unique_ptr<TableRef> ElementRef(const PathFactor& factor,
-                                       const GraphElement& element,
-                                       std::vector<ElementOutput>& outputs) {
+  std::unique_ptr<TableRef> ElementRef(
+    const PathFactor& factor, const GraphElement& element,
+    const std::vector<ElementOutput>& outputs,
+    std::unique_ptr<ParsedExpression> turns) {
     if (_resolving) {
       return std::make_unique<EmptyTableRef>();
-    }
-    auto node = std::make_unique<SelectNode>();
-    for (auto& output : outputs) {
-      Add(*node, std::move(output.expression), output.name);
-    }
-    if (node->select_list.empty()) {
-      Add(*node, ConstantExpression::Boolean(true), Fresh());
     }
     const auto element_binder = Binder::CreateBinder(_context, &_tables);
     auto acting = _tables.GetLookup().ActsAs();
@@ -3259,17 +3280,39 @@ class GraphTablePlanner {
     }
     element_binder->Enter(element_binder->NewBodyScope(
       {_context, _tables.View(), _tables.GetLookup().Scope(), acting}));
-    auto table = std::make_unique<BaseTableRef>();
-    table->reference = {.oid = element.table};
-    table->alias = factor.table;
-    const auto relation = element_binder->GetRelation(
-      {}, table->reference, table->seen, QueryLocation{});
-    table->seen = FullNameOf(_tables.View(), relation);
-    Binder::ListColumns(table->seen,
-                        sdb::connector::ColumnsOf(_context, relation));
-    node->from_table = std::move(table);
-    SubqueryRef subquery{std::make_unique<SelectStatement>(std::move(node)),
-                         factor.alias};
+    const auto select = [&](std::unique_ptr<ParsedExpression> turned) {
+      auto node = std::make_unique<SelectNode>();
+      for (const auto& output : outputs) {
+        Add(*node,
+            turned && output.turned != output.read
+              ? std::make_unique<ColumnRefExpression>(
+                  ColumnName(element, output.turned))
+              : output.expression->Copy(),
+            output.name);
+      }
+      if (node->select_list.empty()) {
+        Add(*node, ConstantExpression::Boolean(true), Fresh());
+      }
+      node->where_clause = std::move(turned);
+      auto table = std::make_unique<BaseTableRef>();
+      table->reference = {.oid = element.table};
+      table->alias = factor.table;
+      const auto relation = element_binder->GetRelation(
+        {}, table->reference, table->seen, QueryLocation{});
+      table->seen = FullNameOf(_tables.View(), relation);
+      Binder::ListColumns(table->seen,
+                          sdb::connector::ColumnsOf(_context, relation));
+      node->from_table = std::move(table);
+      return node;
+    };
+    std::vector<std::unique_ptr<QueryNode>> directions;
+    directions.push_back(select(nullptr));
+    if (turns) {
+      directions.push_back(select(std::move(turns)));
+    }
+    SubqueryRef subquery{
+      std::make_unique<SelectStatement>(Union(std::move(directions))),
+      factor.alias};
     auto bound = element_binder->Bind(static_cast<TableRef&>(subquery));
     return std::make_unique<BoundRefWrapper>(std::move(bound), element_binder);
   }
@@ -3608,29 +3651,21 @@ class GraphTablePlanner {
     return steps;
   }
 
-  std::unique_ptr<QueryNode> DirectedSteps(const ClosureSpec& spec,
-                                           bool reversed) {
-    const auto from = KeyColumns(reversed ? "q" : "p", spec.walk);
-    const auto to = KeyColumns(reversed ? "p" : "q", spec.walk);
+  std::unique_ptr<TableRef> Edges(const ClosureSpec& spec) {
+    const auto from = KeyColumns(spec.backward ? "q" : "p", spec.walk);
+    const auto to = KeyColumns(spec.backward ? "p" : "q", spec.walk);
     const auto near = KeyColumns("p", spec.walk);
     const auto far = KeyColumns("q", spec.walk);
     auto node = std::make_unique<SelectNode>();
     const auto column = [](const Identifier& name) {
       return std::make_unique<ColumnRefExpression>(name, Hidden("steps"));
     };
-    std::vector<std::unique_ptr<ParsedExpression>> differs;
     for (idx_t i = 0; i < near.size(); ++i) {
       Add(*node, column(from[i]), near[i]);
       Add(*node, column(to[i]), far[i]);
-      differs.push_back(Differ(column(near[i]), column(far[i])));
     }
     for (idx_t i = 0; i < spec.factor.payloads.size(); ++i) {
-      const bool from_near = reversed == spec.backward;
-      Add(*node,
-          from_near || spec.factor.vertices != optional_idx{i}
-            ? Of("steps", "x", i)
-            : Of("steps", "head"),
-          Hidden("x", i));
+      Add(*node, Of("steps", "x", i), Hidden("x", i));
     }
     if (spec.weighted) {
       Add(*node, Of("steps", "cost"), Hidden("cost"));
@@ -3642,30 +3677,14 @@ class GraphTablePlanner {
       }
       Add(*node,
           Call("list_concat", Of("steps", "mid", table),
-               Of("steps", reversed ? "beg" : "end", table)),
+               Of("steps", spec.backward ? "beg" : "end", table)),
           Hidden("new", table));
       if (spec.interior) {
         Add(*node, Of("steps", "mid", table), Hidden("mid", table));
       }
     }
-    if (reversed && spec.factor.kind == GraphElementPatternKind::EDGE_ANY) {
-      node->where_clause = Either(std::move(differs));
-    }
     node->from_table = Derived(StepRelation(spec), Hidden("steps"));
-    return node;
-  }
-
-  std::unique_ptr<TableRef> Edges(const ClosureSpec& spec) {
-    const bool any = spec.factor.kind == GraphElementPatternKind::EDGE_ANY;
-    const bool along = spec.factor.kind != GraphElementPatternKind::EDGE_LEFT;
-    std::vector<std::unique_ptr<QueryNode>> directions;
-    if (any || along != spec.backward) {
-      directions.push_back(DirectedSteps(spec, false));
-    }
-    if (any || along == spec.backward) {
-      directions.push_back(DirectedSteps(spec, true));
-    }
-    return Derived(Union(std::move(directions)), Hidden("edges"));
+    return Derived(std::move(node), Hidden("edges"));
   }
 
   std::unique_ptr<TableRef> Extended(const ClosureSpec& spec,
@@ -4318,7 +4337,7 @@ class GraphTablePlanner {
     if (orientation.forward) {
       join(source, destination);
     }
-    if (orientation.reverse) {
+    if (orientation.reverse && !Turns(path, position)) {
       join(destination, source);
     }
     if (!either.empty()) {
@@ -4390,9 +4409,10 @@ class GraphTablePlanner {
       const bool skipped =
         source.endpoint || source.vertex.IsValid() || source.link.IsValid();
       if (!skipped) {
-        add(ElementRef(factor, _elements[path[i]], outputs[i]));
+        add(ElementRef(factor, _elements[path[i]], outputs[i],
+                       IsEdge(factor.kind) ? TurnedEdges(path, i) : nullptr));
       } else if (whole) {
-        ElementRef(factor, _elements[path[i]], needed[i]);
+        ElementRef(factor, _elements[path[i]], needed[i], nullptr);
       }
       for (const auto& restriction : factor.restrictions) {
         add(SharedRef(restriction.keys, restriction.alias));
@@ -4525,9 +4545,6 @@ class GraphTablePlanner {
     AddKey(node, _spec->walk, "q", pattern.vertex_order.back(), path, outputs);
     if (_spec->weighted) {
       Add(node, CostOf(pattern, path, outputs), Hidden("cost"));
-    }
-    if (_spec->factor.vertices.IsValid()) {
-      Add(node, PassedVertices(path, outputs, true), Hidden("head"));
     }
     const auto list = [&](std::string_view name, idx_t table,
                           std::span<const idx_t> members) {

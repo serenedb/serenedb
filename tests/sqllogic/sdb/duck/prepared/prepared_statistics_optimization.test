@@ -194,14 +194,13 @@ INSERT INTO stats_t VALUES (1), (2);
 
 statement ok
 PREPARE stale_stats AS
-SELECT s.min, s.max, s.has_null
+SELECT s.min, s.max, s.null_count
 FROM (SELECT stats(i) AS s FROM stats_t LIMIT 1);
 
-# serened's stats() returns a VARIANT, which prints a boolean as true or false
 query
 EXECUTE stale_stats;
 ----
-1	2	false
+1	2	0
 
 statement ok
 INSERT INTO stats_t VALUES (5), (NULL);
@@ -209,7 +208,7 @@ INSERT INTO stats_t VALUES (5), (NULL);
 query
 EXECUTE stale_stats;
 ----
-1	5	true
+1	5	1
 
 # Other data-dependent optimizers must also trigger rebinding independently of statistics propagation.
 statement ok

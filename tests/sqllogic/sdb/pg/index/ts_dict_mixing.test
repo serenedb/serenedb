@@ -215,6 +215,14 @@ SELECT ts_dict_min(cat) AS mn, sum(id) AS s FROM mixt_idx
 mn	s
 amber	15
 
+# Every empty grouping set has a row of its own.
+query TI
+SELECT list_sort(ts_dict_agg(cat)) AS a, count(*) AS c FROM mixt_idx GROUP BY GROUPING SETS ((), ())
+----
+a	c
+{amber,blue,green,red}	5
+{amber,blue,green,red}	5
+
 # The WHERE applies to both sides: term filter on the dict scan, document
 # filter on the count.
 query TI

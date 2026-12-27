@@ -170,6 +170,127 @@ source	target	similarity
 
 
 query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM adamic_adar(cliques)
+ORDER BY source, target;
+----
+source	target	score
+1	5	0.721348
+2	5	0.721348
+3	5	0.721348
+4	6	0.721348
+4	7	0.721348
+4	8	0.721348
+5	1	0.721348
+5	2	0.721348
+5	3	0.721348
+5	9	0.721348
+6	4	0.721348
+6	9	0.721348
+7	4	0.721348
+7	9	0.721348
+8	4	0.721348
+9	5	0.721348
+9	6	0.721348
+9	7	0.721348
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM adamic_adar(plan, top_k := 1)
+ORDER BY source, target;
+----
+source	target	score
+1	4	2.352934
+2	3	2.352934
+3	2	2.352934
+4	1	2.352934
+5	4	2.352934
+6	3	2.352934
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM resource_allocation(cliques)
+ORDER BY source, target;
+----
+source	target	score
+1	5	0.25
+2	5	0.25
+3	5	0.25
+4	6	0.25
+4	7	0.25
+4	8	0.25
+5	1	0.25
+5	2	0.25
+5	3	0.25
+5	9	0.25
+6	4	0.25
+6	9	0.25
+7	4	0.25
+7	9	0.25
+8	4	0.25
+9	5	0.25
+9	6	0.25
+9	7	0.25
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM resource_allocation(plan, top_k := 1)
+ORDER BY source, target;
+----
+source	target	score
+1	4	0.833333
+2	3	0.833333
+3	2	0.833333
+4	1	0.833333
+5	4	0.833333
+6	3	0.833333
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, score
+FROM preferential_attachment(plan)
+ORDER BY source, target;
+----
+source	target	score
+1	4	6
+1	5	4
+1	6	4
+2	3	6
+2	5	4
+2	6	4
+3	2	6
+3	6	6
+4	1	6
+4	5	6
+5	1	4
+5	2	4
+5	4	6
+6	1	4
+6	2	4
+6	3	6
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, score
+FROM preferential_attachment(cliques, top_k := 1)
+ORDER BY source, target;
+----
+source	target	score
+1	5	12
+2	5	12
+3	5	12
+4	8	16
+5	1	12
+6	4	12
+7	4	12
+8	4	16
+9	4	4
+
+
+query
 SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
 FROM k_nearest_neighbors(cliques, top_k := 2)
 ORDER BY source, target;
@@ -240,6 +361,30 @@ id	embedding
 statement error
 SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
 FROM node_similarity(cliques, top_k := 0)
+ORDER BY source, target;
+----
+db error: ERROR: top_k must be at least 1
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM adamic_adar(cliques, top_k := 0)
+ORDER BY source, target;
+----
+db error: ERROR: top_k must be at least 1
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(score, 6) AS score
+FROM resource_allocation(cliques, top_k := 0)
+ORDER BY source, target;
+----
+db error: ERROR: top_k must be at least 1
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, score
+FROM preferential_attachment(cliques, top_k := 0)
 ORDER BY source, target;
 ----
 db error: ERROR: top_k must be at least 1

@@ -24,6 +24,39 @@ namespace duckdb {
 namespace {
 
 constexpr GraphFunction kVertexSimilarity[] = {
+  {.name = "adamic_adar",
+   .kind = GraphFunctionKind::PAIR,
+   .parameters = {{.name = "top_k", .type = "bigint", .default_value = "10"}},
+   .results = {{.name = "source", .type = "vertex", .column = "src"},
+               {.name = "target", .type = "vertex", .column = "dst"},
+               {.name = "score", .type = "double"}},
+   .description = "Pairs of vertices without an edge, scored by their common "
+                  "neighbors, rarely connected ones counting more",
+   .query = R"(
+WITH
+neighbour AS (
+    SELECT DISTINCT a, b
+    FROM (SELECT src AS a, dst AS b FROM edge UNION ALL SELECT dst, src FROM edge) AS link
+    WHERE a <> b
+),
+degree AS (SELECT a AS v, count(*) AS neighbours FROM neighbour GROUP BY a),
+shared AS (
+    SELECT x.a AS a, y.a AS b, round(sum((1 / ln(d.neighbours))::DECIMAL(18, 17)), 14)::DOUBLE AS score
+    FROM neighbour AS x
+    JOIN neighbour AS y ON y.b = x.b AND y.a > x.a
+    JOIN degree AS d ON d.v = x.b
+    GROUP BY x.a, y.a
+),
+missing AS (
+    SELECT s.a, s.b, s.score
+    FROM shared AS s
+    WHERE NOT EXISTS (SELECT 1 FROM neighbour AS n WHERE n.a = s.a AND n.b = s.b)
+)
+SELECT src, dst, score
+FROM (SELECT a AS src, b AS dst, score FROM missing UNION ALL SELECT b, a, score FROM missing) AS pair
+QUALIFY row_number() OVER (PARTITION BY src ORDER BY score DESC, dst)
+    <= CASE WHEN top_k >= 1 THEN top_k ELSE error('top_k must be at least 1') END
+)"},
   {.name = "fast_random_projection",
    .kind = GraphFunctionKind::VERTEX,
    .parameters =
@@ -193,6 +226,69 @@ SELECT src, dst, similarity
 FROM (SELECT a AS src, b AS dst, similarity FROM scored UNION ALL SELECT b, a, similarity FROM scored) AS pair
 WHERE similarity >= min_similarity
 QUALIFY row_number() OVER (PARTITION BY src ORDER BY similarity DESC, dst)
+    <= CASE WHEN top_k >= 1 THEN top_k ELSE error('top_k must be at least 1') END
+)"},
+  {.name = "preferential_attachment",
+   .kind = GraphFunctionKind::PAIR,
+   .parameters = {{.name = "top_k", .type = "bigint", .default_value = "10"}},
+   .results = {{.name = "source", .type = "vertex", .column = "src"},
+               {.name = "target", .type = "vertex", .column = "dst"},
+               {.name = "score", .type = "bigint"}},
+   .description = "Pairs of vertices without an edge, scored by the product of "
+                  "their numbers of neighbors",
+   .query = R"(
+WITH
+neighbour AS (
+    SELECT DISTINCT a, b
+    FROM (SELECT src AS a, dst AS b FROM edge UNION ALL SELECT dst, src FROM edge) AS link
+    WHERE a <> b
+),
+ranked AS (
+    SELECT a AS v, count(*) AS neighbours, row_number() OVER (ORDER BY count(*) DESC, a) AS place
+    FROM neighbour
+    GROUP BY a
+),
+candidate AS (
+    SELECT v, neighbours, unnest(generate_series(1, neighbours + 1
+        + CASE WHEN top_k >= 1 THEN top_k ELSE error('top_k must be at least 1') END)) AS place
+    FROM ranked
+)
+SELECT c.v AS src, r.v AS dst, c.neighbours * r.neighbours AS score
+FROM candidate AS c JOIN ranked AS r ON r.place = c.place
+WHERE r.v <> c.v AND NOT EXISTS (SELECT 1 FROM neighbour AS n WHERE n.a = c.v AND n.b = r.v)
+QUALIFY row_number() OVER (PARTITION BY c.v ORDER BY r.place) <= top_k
+)"},
+  {.name = "resource_allocation",
+   .kind = GraphFunctionKind::PAIR,
+   .parameters = {{.name = "top_k", .type = "bigint", .default_value = "10"}},
+   .results = {{.name = "source", .type = "vertex", .column = "src"},
+               {.name = "target", .type = "vertex", .column = "dst"},
+               {.name = "score", .type = "double"}},
+   .description = "Pairs of vertices without an edge, scored by what common "
+                  "neighbors would pass on between them",
+   .query = R"(
+WITH
+neighbour AS (
+    SELECT DISTINCT a, b
+    FROM (SELECT src AS a, dst AS b FROM edge UNION ALL SELECT dst, src FROM edge) AS link
+    WHERE a <> b
+),
+degree AS (SELECT a AS v, count(*) AS neighbours FROM neighbour GROUP BY a),
+shared AS (
+    SELECT x.a AS a, y.a AS b, round(sum((1::DOUBLE / d.neighbours)::DECIMAL(18, 18)), 14)::DOUBLE AS score
+    FROM neighbour AS x
+    JOIN neighbour AS y ON y.b = x.b AND y.a > x.a
+    JOIN degree AS d ON d.v = x.b
+    GROUP BY x.a, y.a
+),
+missing AS (
+    SELECT s.a, s.b, s.score
+    FROM shared AS s
+    WHERE NOT EXISTS (SELECT 1 FROM neighbour AS n WHERE n.a = s.a AND n.b = s.b)
+)
+SELECT src, dst, score
+FROM (SELECT a AS src, b AS dst, score FROM missing UNION ALL SELECT b, a, score FROM missing) AS pair
+QUALIFY row_number() OVER (PARTITION BY src ORDER BY score DESC, dst)
     <= CASE WHEN top_k >= 1 THEN top_k ELSE error('top_k must be at least 1') END
 )"},
 };

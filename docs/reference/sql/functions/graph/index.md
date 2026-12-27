@@ -123,6 +123,8 @@ In `weight` and in the arguments about vertices a name stands for a property of 
 
 These arguments can't contain subqueries, aggregates or window functions.
 
+In the other arguments, such as `iterations`, a name always refers to such a table or parameter.
+
 ## Results {#results}
 
 A function calculates its result for the whole graph, or for the part that `vertex_labels` and `edge_labels` choose, and the pattern reads it afterwards. A condition in the pattern filters the rows, not the graph.

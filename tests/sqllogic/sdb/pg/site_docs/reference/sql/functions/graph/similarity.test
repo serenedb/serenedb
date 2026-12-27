@@ -65,6 +65,55 @@ Eve	Ann	0.67
 Cid	Dee	0.5
 Dee	Cid	0.5
 
+# DOCS_TEST: adamic_adar
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS person, target -> 'key' ->> 'name' AS may_know, round(score, 2) AS score
+FROM adamic_adar(social, edge_labels := knows)
+WHERE source ->> 'key' < target ->> 'key'
+ORDER BY score DESC, person, may_know;
+----
+person	may_know	score
+Ann	Dee	2.89
+Bob	Cid	2.35
+Bob	Eve	0.91
+Cid	Eve	0.91
+
+# DOCS_TEST: resource_allocation
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS person, target -> 'key' ->> 'name' AS may_know, round(score, 2) AS score
+FROM resource_allocation(social, edge_labels := knows)
+WHERE source ->> 'key' < target ->> 'key'
+ORDER BY score DESC, person, may_know;
+----
+person	may_know	score
+Ann	Dee	1
+Bob	Cid	0.83
+Bob	Eve	0.33
+Cid	Eve	0.33
+
+# DOCS_TEST: preferential_attachment
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS person, target -> 'key' ->> 'name' AS may_know, score
+FROM preferential_attachment(social, edge_labels := knows)
+WHERE source ->> 'key' < target ->> 'key'
+ORDER BY score DESC, person, may_know;
+----
+person	may_know	score
+Ann	Dee	6
+Bob	Cid	4
+Ann	Eve	2
+Bob	Eve	2
+Cid	Eve	2
+
 # DOCS_TEST: fast_random_projection
 
 # DOCS_TEST_BODY

@@ -13,6 +13,7 @@ Similarity functions compare the vertices of a graph by their neighbors:
 | Question | Functions |
 | :--- | :--- |
 | Who has the same neighbors? | [`node_similarity`](#node_similarity) |
+| Which edges are missing, or will come next? | [`adamic_adar`](#adamic_adar), [`resource_allocation`](#resource_allocation), [`preferential_attachment`](#preferential_attachment) |
 | Who has similar surroundings? | [`fast_random_projection`](#fast_random_projection), [`k_nearest_neighbors`](#k_nearest_neighbors) |
 
 All but [`fast_random_projection`](#fast_random_projection) return pairs of vertices and are called in `FROM`. Every function also takes the arguments `vertex_labels` and `edge_labels`, described in [Arguments](./index.md#arguments).
@@ -52,6 +53,58 @@ Vertices without a common neighbor don't form a pair. Every pair appears in both
 People with a similar taste in films:
 
 <SqlLogicTest id="reference/sql/functions/graph/similarity/node_similarity" />
+
+## Missing edges {#missing-edges}
+
+These functions score pairs of vertices without an edge between them: the higher the score, the more likely an edge is missing or will be added. They return the `top_k` best pairs for every vertex. The direction of the edges doesn't matter.
+
+### `adamic_adar` {#adamic_adar}
+
+Adds up `1 / ln(n)` over the common neighbors of two vertices, where `n` is the number of neighbors of the common one: a neighbor with few connections says more about the two than one that everybody knows. A pair without a common neighbor isn't returned.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `top_k` | `BIGINT` | `10` | The most pairs for each source |
+
+| Column | Type | Meaning |
+| :--- | :--- | :--- |
+| `source` | `JSON` | A vertex |
+| `target` | `JSON` | A vertex without an edge to it |
+| `score` | `DOUBLE` | The score |
+
+<SqlLogicTest id="reference/sql/functions/graph/similarity/adamic_adar" />
+
+### `resource_allocation` {#resource_allocation}
+
+Adds up `1 / n` over the common neighbors of two vertices, where `n` is the number of neighbors of the common one. Neighbors with many connections count even less than in [`adamic_adar`](#adamic_adar). A pair without a common neighbor isn't returned.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `top_k` | `BIGINT` | `10` | The most pairs for each source |
+
+| Column | Type | Meaning |
+| :--- | :--- | :--- |
+| `source` | `JSON` | A vertex |
+| `target` | `JSON` | A vertex without an edge to it |
+| `score` | `DOUBLE` | The score |
+
+<SqlLogicTest id="reference/sql/functions/graph/similarity/resource_allocation" />
+
+### `preferential_attachment` {#preferential_attachment}
+
+Multiplies the numbers of neighbors of two vertices, for graphs in which those with many edges attract more of them. The vertices need no common neighbor. One without edges isn't returned.
+
+| Argument | Type | Default | Meaning |
+| :--- | :--- | :--- | :--- |
+| `top_k` | `BIGINT` | `10` | The most pairs for each source |
+
+| Column | Type | Meaning |
+| :--- | :--- | :--- |
+| `source` | `JSON` | A vertex |
+| `target` | `JSON` | A vertex without an edge to it |
+| `score` | `BIGINT` | The score |
+
+<SqlLogicTest id="reference/sql/functions/graph/similarity/preferential_attachment" />
 
 ## Embeddings {#embeddings}
 

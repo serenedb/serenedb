@@ -426,6 +426,57 @@ since	name	distance
 2	cid	1
 
 
+query
+SELECT factor, g.* FROM (VALUES (10), (100)) AS factors (factor), GRAPH_TABLE (degree(social, weight := strength * factor, edge_labels := knows)
+    MATCH (p IS person WHERE p.weighted_degree > 0) COLUMNS (p.name, p.weighted_degree)
+) AS g ORDER BY factor, name;
+----
+factor	name	weighted_degree
+10	ann	30
+10	bob	35
+10	cid	85
+10	dan	80
+10	eve	20
+10	fay	30
+100	ann	300
+100	bob	350
+100	cid	850
+100	dan	800
+100	eve	200
+100	fay	300
+
+
+query
+SELECT d, g.* FROM (VALUES (0.5), (0.85)) AS dampings (d), GRAPH_TABLE (pagerank(social, damping := d, edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank)
+) AS g ORDER BY d, name;
+----
+d	name	rank
+0.50	ann	0.112821
+0.50	bob	0.133333
+0.50	cid	0.14359
+0.50	dan	0.194872
+0.50	eve	0.174359
+0.50	fay	0.164102
+0.50	gus	0.076923
+0.85	ann	0.062873
+0.85	bob	0.077833
+0.85	cid	0.090548
+0.85	dan	0.26233
+0.85	eve	0.247371
+0.85	fay	0.234655
+0.85	gus	0.02439
+
+
+query
+SELECT n, count(*) AS pairs FROM (VALUES (1), (2)) AS numbers (n), adamic_adar(social, top_k := n, edge_labels := knows)
+GROUP BY n ORDER BY n;
+----
+n	pairs
+1	6
+2	8
+
+
 statement ok
 CREATE FUNCTION weighed_by(age double precision) RETURNS TABLE (person text, weight double precision) LANGUAGE sql AS $$
     SELECT * FROM GRAPH_TABLE (degree(social, weight := strength * age, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.weighted_degree))

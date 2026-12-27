@@ -30,6 +30,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/singleton.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -59,16 +60,12 @@ EmptySeekTermIterator gEmptySeekIterator;
 
 }  // namespace
 
-void LoserScoreCollector::SortHits() noexcept {
-  std::span keys{_tree.data(), _size};
-  if (_size == _k) {
-    keys[0] = _root;
-  } else {
-    for (uint32_t i = 0; i != _size; ++i) {
-      keys[i] = MakeNode(_hits[i].score, i);
-    }
+void LoserScoreCollector::SortHits() {
+  const std::span keys = _tree.Dissolve(_size);
+  for (uint32_t i = 0; i != _size; ++i) {
+    keys[i] = MakeNode(_hits[i].score, i);
   }
-  absl::c_sort(keys, std::greater<>{});
+  ordering::UnstableSort(keys, std::greater<>{});
   for (size_t i = 0; i != _size; ++i) {
     if (Leaf(keys[i]) == kNone) {
       continue;

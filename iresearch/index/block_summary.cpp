@@ -225,7 +225,7 @@ Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
                             std::span<const ColFilterSpec> filters) {
-  if (!projection.answer) {
+  if (!projection.answer || projection.IsExtract()) {
     return nullptr;
   }
   const auto on_column = [&](const ColFilterSpec& filter) {

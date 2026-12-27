@@ -252,6 +252,96 @@ SELECT host, count(*) FILTER (WHERE code IS NOT NULL) AS c, count(*) FILTER (WHE
 ----
 
 
+# A column that is read whole and by one of its fields, and generated columns.
+statement ok
+CREATE TABLE scc_more (k INTEGER, code INTEGER, pair STRUCT(x INTEGER, y TEXT), kept INTEGER GENERATED ALWAYS AS (code * 2) STORED, made INTEGER GENERATED ALWAYS AS (code + 1) VIRTUAL) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO scc_more (k, code, pair) SELECT i // 2048, CASE WHEN i % 3 <> 0 THEN i END, CASE WHEN i % 4 <> 0 THEN {'x': CASE WHEN i % 5 <> 0 THEN i END, 'y': 'y' || i} END FROM range(6144) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) scc_more;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, count(pair) FROM scc_more GROUP BY k;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, count(pair), max(pair.x), count(pair.y) FROM scc_more GROUP BY k;
+----
+
+
+query
+EXPLAIN (FORMAT compact) SELECT k, count(kept), count(made) FROM scc_more GROUP BY k;
+----
+
+
+query
+SELECT k, count(pair) AS p, max(pair.x) AS x, count(pair.x) AS cx, count(pair.y) AS cy, count(kept) AS kept, count(made) AS made FROM scc_more GROUP BY k ORDER BY k;
+----
+
+
+query
+SELECT k, count(*) FILTER (WHERE pair IS NOT NULL) AS p, max(pair.x) AS x, count(*) FILTER (WHERE pair.x IS NOT NULL) AS cx, count(*) FILTER (WHERE pair.y IS NOT NULL) AS cy, count(*) FILTER (WHERE kept IS NOT NULL) AS kept, count(*) FILTER (WHERE made IS NOT NULL) AS made FROM scc_more GROUP BY k ORDER BY k;
+----
+
+
+# A file is read as before, only the length is enough beside its count now.
+statement ok
+COPY (SELECT id, host, msg, code FROM scc WHERE id < 10000 ORDER BY id) TO '__TEST_DIR__/scc.parquet';
+
+
+statement ok
+CREATE VIEW scc_file AS SELECT * FROM read_parquet('__TEST_DIR__/scc.parquet');
+
+
+query
+EXPLAIN (FORMAT json) SELECT host, count(msg) FROM scc_file GROUP BY host;
+----
+QUERY PLAN
+<!REGEX>:(?s).*IS NOT NULL.*
+
+
+query
+SELECT host, count(msg) AS m, count(code) AS c FROM scc_file GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(msg) AS m, sum(octet_length(msg)) AS s, count(code) AS c FROM scc_file GROUP BY host ORDER BY host;
+----
+
+
+query
+SELECT host, count(msg) AS m, sum(octet_length(msg)) AS s, count(code) AS c FROM scc WHERE id < 10000 GROUP BY host ORDER BY host;
+----
+
+
+statement ok
+CREATE INDEX scc_file_words ON scc_file USING inverted (msg scc_dict) INCLUDE (code);
+
+
+query
+SELECT (SELECT count(code) FROM scc_file_words WHERE msg @@ 'message') AS included, (SELECT count(host) FROM scc_file_words WHERE msg @@ 'message') AS looked_up, (SELECT count(code) FROM scc_file WHERE msg LIKE 'message%') AS scanned, (SELECT count(host) FROM scc_file WHERE msg LIKE 'message%') AS all;
+----
+
+
+statement ok
+DROP INDEX scc_file_words;
+
+
+statement ok
+DROP VIEW scc_file;
+
+
+statement ok
+DROP TABLE scc_more;
+
+
 statement ok
 DROP VIEW scc_view;
 

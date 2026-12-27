@@ -739,6 +739,33 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2
 
 
+# The scan hands out the row's id and the table's beside the columns, and one column twice, whole and by its field.
+statement ok
+CREATE TABLE sbx_narrow (k INTEGER, v INTEGER, p STRUCT(x INTEGER, y TEXT)) WITH (compaction_interval = 0, row_group_size = 2048);
+
+
+statement ok
+INSERT INTO sbx_narrow SELECT i // 2048, i, {'x': -i, 'y': 'y' || i} FROM range(6144) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_narrow;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, max(rowid), max(tableoid), max(p), max(p.x), sum(v), max(v) FROM sbx_narrow GROUP BY k;
+----
+
+
+query
+SELECT k, max(rowid) IS NOT NULL AS r, max(tableoid) = 'sbx_narrow'::REGCLASS AS t, max(p) AS p, max(p.x) AS x, sum(v) AS s, max(v) AS hi FROM sbx_narrow GROUP BY k ORDER BY k;
+----
+
+
+statement ok
+DROP TABLE sbx_narrow;
+
+
 statement ok
 DROP TABLE sbx;
 

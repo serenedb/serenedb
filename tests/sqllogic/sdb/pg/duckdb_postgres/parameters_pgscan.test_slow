@@ -1,0 +1,79 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgpar_${__DATABASE__} (TYPE postgres);
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}',
+  'SELECT $1::bytea::text AS b, $2::inet::text AS i, $3::inet::text AS i6, $4::cidr::text AS c, $5::macaddr::text AS m, $6::macaddr8::text AS m8, $7::pg_lsn::text AS l, $8::tid::text AS t',
+  params=row('\x00ff27'::bytea, '192.168.1.5/24'::inet, '::1'::inet, '10.0.0.0/8'::cidr, '08:00:2b:01:02:03'::macaddr, '08:00:2b:01:02:03:04:05'::macaddr8, '16/B374D848'::pg_lsn, '(7,3)'::tid));
+----
+b	i	i6	c	m	m8	l	t
+\\x00ff27	192.168.1.5/24	::1/128	10.0.0.0/8	08:00:2b:01:02:03	08:00:2b:01:02:03:04:05	16/B374D848	(7,3)
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}',
+  'SELECT $1::int4range::text AS r, $2::numrange::text AS n, $3::daterange::text AS d, $4::int4range::text AS e, $5::point::text AS p, $6::box::text AS b',
+  params=row('[1,5)'::int4range, '(1.5,]'::numrange, '[2024-01-01,2024-02-01)'::daterange, 'empty'::int4range, '(1,2)'::point, '(3,4),(1,2)'::box));
+----
+r	n	d	e	p	b
+[1,5)	(1.500,)	[2024-01-01,2024-02-01)	empty	(1,2)	(3,4),(1,2)
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}',
+  'SELECT $1::boolean::text AS b, $2::numeric::text AS n, $3::money::text AS m, $4::uuid::text AS u, $5::bit varying::text AS vb, $6::interval::text AS iv, $7::timetz::text AS tz, $8::date::text AS d, $9::timestamptz = ''2024-02-29 12:34:56.789+00'' AS ts, $10::json::text AS j, $11::jsonb::text AS jb',
+  params=row(true, 12345678901234567890.123::numeric(38, 3), '12.34'::money, 'a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11'::uuid, '10110'::bit varying, '1 mon 2 days 03:04:05'::interval, '12:34:56+02'::timetz, '0044-03-15 BC'::date, '2024-02-29 13:34:56.789+01'::timestamptz, '{"a": 1}'::json, '{"b": [1, null]}'::jsonb));
+----
+b	n	m	u	vb	iv	tz	d	ts	j	jb
+true	12345678901234567890.123	$12.34	a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11	10110	1 mon 2 days 03:04:05	12:34:56+02	0044-03-15 BC	t	{"a": 1}	{"b": [1, null]}
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}',
+  'SELECT $1::int[]::text AS i, $2::int[]::text AS e, $3::int[]::text AS two, $4::numeric[]::text AS n, $5::text[]::text AS t, $6::varchar[]::text AS v, $7::macaddr[]::text AS m, $8::inet[]::text AS net',
+  params=row([1, NULL, 3], []::int[], [[1, 2], [3, 4]], [1, 2], ['a', 'b "c" \ d', NULL, ''], ['x', 'y,z'], ['08:00:2b:01:02:03'::macaddr], ['10.0.0.1'::inet, NULL]));
+----
+i	e	two	n	t	v	m	net
+{1,NULL,3}	{}	{{1,2},{3,4}}	{1,2}	{a,"b \\"c\\" \\\\ d",NULL,""}	{x,"y,z"}	{08:00:2b:01:02:03}	{10.0.0.1,NULL}
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}',
+  'SELECT $1::int AS i, $2::bigint AS b, $3::text AS t, $4::jsonb::text AS j, $5::real AS f, $6::int[]::text AS a, $7::numeric::text AS n, $8::regclass::text AS r, $9::text AS nothing',
+  params=row(2.6, '12', true, true, 1::bigint, [1.4, 2.6], 0.1::float8 + 0.2::float8, 'pg_class'::regclass, NULL));
+----
+i	b	t	j	f	a	n	r	nothing
+3	12	true	true	1	{1,3}	0.30000000000000004	pg_class	NULL
+
+
+statement ok
+CREATE SCHEMA pgpar_${__DATABASE__}.s${__DATABASE__}_par;
+
+
+statement ok
+CALL postgres_execute('pgpar_${__DATABASE__}', 'CREATE TYPE s${__DATABASE__}_par.mood AS ENUM (''sad'', ''happy'')');
+
+
+statement ok
+CALL postgres_execute('pgpar_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_par.t (id int, m macaddr, n s${__DATABASE__}_par.mood, r int4range)');
+
+
+statement ok
+CALL postgres_execute('pgpar_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_par.t VALUES ($1, $2, $3, $4)', params=row(1, '08:00:2b:01:02:03'::macaddr, 'happy', '[1,5)'::int4range));
+
+
+query
+SELECT id, m, n, r FROM postgres_query('pgpar_${__DATABASE__}', 'SELECT id, m, n::text AS n, r FROM s${__DATABASE__}_par.t WHERE m = $1 AND n = $2 AND r @> $3', params=row('08:00:2b:01:02:03'::macaddr, 'happy', '[2,4)'::int4range));
+----
+id	m	n	r
+1	08:00:2b:01:02:03	happy	[1,5)
+
+
+statement ok
+DROP SCHEMA pgpar_${__DATABASE__}.s${__DATABASE__}_par CASCADE;
+
+statement ok
+DETACH pgpar_${__DATABASE__};

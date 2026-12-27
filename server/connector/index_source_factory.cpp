@@ -63,6 +63,7 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
     .names = vbd.column_names,
   };
   if (IsExternalPK(fp.pk_spec)) {
+    RequireStoredKey(fp, bind_data.relation.name);
     return std::make_unique<ExternalLookupIndexSource>(context, std::move(fp),
                                                        columns);
   }

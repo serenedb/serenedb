@@ -11,6 +11,7 @@
 
 #include <absl/strings/ascii.h>
 
+#include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
 
@@ -2703,9 +2704,8 @@ struct StructDatePart {
   struct BindData : public VariableReturnBindData {
     part_codes_t part_codes;
 
-    explicit BindData(const LogicalType& stype,
-                      const part_codes_t& part_codes_p)
-      : VariableReturnBindData(stype), part_codes(part_codes_p) {}
+    explicit BindData(const LogicalType& stype, part_codes_t part_codes_p)
+      : VariableReturnBindData(stype), part_codes(std::move(part_codes_p)) {}
 
     std::unique_ptr<FunctionData> Copy() const override {
       return std::make_unique<BindData>(stype, part_codes);
@@ -2715,7 +2715,7 @@ struct StructDatePart {
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input) {
     auto part_codes = BindDatePartStruct(input);
     return std::make_unique<BindData>(input.GetBoundFunction().GetReturnType(),
-                                      part_codes);
+                                      std::move(part_codes));
   }
 
   template<typename INPUT_TYPE>
@@ -2731,20 +2731,20 @@ struct StructDatePart {
     const Vector& input = args.data[args.ColumnCount() - 1];
 
     // Type counts
-    const auto BIGINT_COUNT = size_t(DatePartSpecifier::BEGIN_DOUBLE) -
-                              size_t(DatePartSpecifier::BEGIN_BIGINT);
-    const auto DOUBLE_COUNT = size_t(DatePartSpecifier::BEGIN_INVALID) -
-                              size_t(DatePartSpecifier::BEGIN_DOUBLE);
-    std::vector<int64_t*> bigint_values(BIGINT_COUNT, nullptr);
-    std::vector<double*> double_values(DOUBLE_COUNT, nullptr);
+    constexpr auto kBigintCount = size_t(DatePartSpecifier::BEGIN_DOUBLE) -
+                                  size_t(DatePartSpecifier::BEGIN_BIGINT);
+    constexpr auto kDoubleCount = size_t(DatePartSpecifier::BEGIN_INVALID) -
+                                  size_t(DatePartSpecifier::BEGIN_DOUBLE);
+    std::array<int64_t*, kBigintCount> bigint_values{};
+    std::array<double*, kDoubleCount> double_values{};
     const auto part_mask = DatePart::StructOperator::GetMask(info.part_codes);
 
     auto& child_entries = StructVector::GetEntries(result);
 
     // The first computer of a part "owns" it
     // and other requesters just reference the owner
-    std::vector<size_t> owners(int(DatePartSpecifier::JULIAN_DAY) + 1,
-                               child_entries.size());
+    std::array<size_t, size_t(DatePartSpecifier::JULIAN_DAY) + 1> owners;
+    owners.fill(child_entries.size());
     for (size_t col = 0; col < child_entries.size(); ++col) {
       const auto part_index = size_t(info.part_codes[col]);
       if (owners[part_index] == child_entries.size()) {

@@ -1510,8 +1510,7 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     auto& strings = dictionary.Strings();
-    if (state.strings_follow && verdicts.Matches() * 4 >= dict_count &&
-        strings.WillBeCached()) {
+    if (state.strings_follow && strings.WillBeCached()) {
       strings.EnsureDictionary();
     }
     const bool every_row = !lazy && verdicts.Matches() == dict_count;

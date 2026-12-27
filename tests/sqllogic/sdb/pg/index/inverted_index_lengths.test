@@ -38,12 +38,35 @@ score	body_bytes	bodies	raw_bytes
 
 query
 EXPLAIN (FORMAT compact) SELECT sum(octet_length(body)) AS body_bytes, count(octet_length(body)) AS bodies,
-       sum(octet_length(raw)) AS raw_bytes
+       max(octet_length(raw)) AS longest_raw
 FROM ibl_idx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count(#0), sum_no_overflow(#1)
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count(#0), max(#1)
   IRESEARCH_SCAN (est=100) Index: ibl_idx; Lookup: search; Projections: octet_length(body), octet_length(raw)
+
+
+query
+SELECT count(*) AS empties, sum(octet_length(raw)) AS bytes, count(octet_length(raw)) AS lengths FROM ibl_idx WHERE raw = '\x'::BYTEA;
+----
+empties	bytes	lengths
+13	0	13
+
+
+query
+SELECT count(*) AS nulls, sum(octet_length(body)) AS bytes, count(octet_length(body)) AS lengths FROM ibl_idx WHERE body IS NULL;
+----
+nulls	bytes	lengths
+25	NULL	0
+
+
+query
+SELECT id, left(extra, 2) AS start, octet_length(raw) AS bytes FROM ibl_idx WHERE raw = '\x'::BYTEA AND id < 20 ORDER BY id;
+----
+id	start	bytes
+6	x6	0
+12	x1	0
+18	x1	0
 
 
 query
@@ -76,17 +99,17 @@ id	lower_bytes	body_bytes
 
 
 query
-SELECT sum(octet_length(lower(body))) AS lower_bytes FROM ibl_lower_idx;
+SELECT sum(octet_length(lower(body))) AS lower_bytes, max(octet_length(lower(body))) AS longest FROM ibl_lower_idx;
 ----
-lower_bytes
-8
+lower_bytes	longest
+8	3
 
 
 query
-EXPLAIN (FORMAT compact) SELECT sum(octet_length(lower(body))) AS lower_bytes FROM ibl_lower_idx;
+EXPLAIN (FORMAT compact) SELECT sum(octet_length(lower(body))) AS lower_bytes, max(octet_length(lower(body))) AS longest FROM ibl_lower_idx;
 ----
 QUERY PLAN
-UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), max(#0)
   IRESEARCH_SCAN (est=4) Index: ibl_lower_idx; Lookup: search; Projections: octet_length(lower(body))
 
 

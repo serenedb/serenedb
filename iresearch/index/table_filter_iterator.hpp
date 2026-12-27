@@ -155,6 +155,7 @@ class ColFilterChain {
     // zero-copy. Empty => filter-only: decodes into `scratch` purely to
     // evaluate the predicate.
     std::vector<duckdb::idx_t> output_slots;
+    std::vector<duckdb::idx_t> constant_slots;
     const irs::ScanFilter* split = nullptr;
     irs::ScanColumn column;
     std::optional<irs::ScanColumn> projected;

@@ -76,6 +76,8 @@ std::optional<ScanFilter> ScanFilter::Of(const duckdb::Expression& expr) {
                                        : LengthOutput(length->function.kind)},
     .filter = duckdb::ExpressionFilter::CreateComparisonFilter(
       length->comparison, duckdb::Value::BIGINT(length->constant)),
+    .keeps_empty = filter == &expr && length->IsEmptiness() &&
+                   length->comparison == duckdb::ExpressionType::COMPARE_EQUAL,
   };
 }
 

@@ -62,6 +62,12 @@ void SetNullColumn(duckdb::Vector& vector) {
   duckdb::ConstantVector::SetNull(vector, true);
 }
 
+void SetEmptyColumn(duckdb::Vector& vector) {
+  vector.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  std::memset(duckdb::ConstantVector::GetData(vector), 0,
+              duckdb::GetTypeIdSize(vector.GetType().InternalType()));
+}
+
 IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
                                 duckdb::idx_t span) {
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
@@ -245,6 +251,11 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
   for (auto& c : _cols) {
     if (c.field != field || !c.extract_path.empty()) {
       continue;
+    }
+    if (output.Derived() && (c.null_check == NullCheckKind::IsNull ||
+                             (c.split && c.split->keeps_empty))) {
+      c.constant_slots.push_back(slot);
+      return true;
     }
     const auto& stats = c.reader->MergedStatistics();
     if (!output.Derived() || (c.split && output.ForBlock(stats).Answers(
@@ -854,6 +865,10 @@ void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,
                                    duckdb::idx_t survivors,
                                    duckdb::DataChunk& output) {
   for (auto& f : _cols) {
+    for (const auto slot : f.constant_slots) {
+      f.split ? SetEmptyColumn(output.data[slot])
+              : SetNullColumn(output.data[slot]);
+    }
     if (f.output_slots.empty()) {
       continue;
     }

@@ -45,7 +45,7 @@ query
 SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
 WHERE v IS DISTINCT FROM 1;
 ----
-[1, 3]
+{1,3}
 
 query
 SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
@@ -59,14 +59,14 @@ query
 SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
 WHERE v IS NOT DISTINCT FROM 1;
 ----
-[2, 4]
+{2,4}
 
 # Counts alone prove the all-NULL file cannot match a non-NULL constant.
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
 ----
-true
+t
 
 foreach optimizer '' 'expression_rewriter'
 
@@ -80,13 +80,13 @@ query
 SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
 WHERE v IS NOT DISTINCT FROM getvariable('null_integer');
 ----
-[1, 3]
+{1,3}
 
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
 ----
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -95,13 +95,13 @@ query
 SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.distinct_null_counts
 WHERE getvariable('null_integer') IS DISTINCT FROM v;
 ----
-[2, 4]
+{2,4}
 
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 1 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%data_file%';
 ----
-true
+t
 
 endloop
 

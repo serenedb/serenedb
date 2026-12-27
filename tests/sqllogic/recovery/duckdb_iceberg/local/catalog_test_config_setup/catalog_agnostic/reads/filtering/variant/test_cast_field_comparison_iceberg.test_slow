@@ -37,7 +37,7 @@ statement ok
 CALL enable_logging('Iceberg', storage='memory');
 
 # As strings the values order '100' < '50' < '9', so the integer bounds do not bound the cast values.
-foreach TBL reference my_datalake.default.variant_cast_field
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
 
 query
 SELECT count(*) FROM ${TBL} WHERE v.age::VARCHAR = '50';
@@ -98,7 +98,7 @@ FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_cast_fiel
 statement ok
 CREATE OR REPLACE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_cast_field;
 
-foreach TBL reference my_datalake.default.variant_cast_field
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
 
 query
 SELECT count(*) FROM ${TBL} WHERE v.tags::VARCHAR = '[action, drama]';
@@ -128,7 +128,7 @@ SELECT {'a': {'b': i}, 'id': i}::VARIANT AS v FROM (VALUES (9), (50), (100)) t(i
 statement ok
 CREATE OR REPLACE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_cast_field;
 
-foreach TBL reference my_datalake.default.variant_cast_field
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
 
 query
 SELECT count(*) FROM ${TBL} WHERE v.a.b::VARCHAR = '50';
@@ -143,7 +143,7 @@ SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skippe
 0
 
 # The cast filter is left out; the filter on the uncast field still rules the file out, whichever is checked first.
-foreach TBL reference my_datalake.default.variant_cast_field
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_cast_field
 
 query
 SELECT count(*) FROM ${TBL} WHERE v.a.b::VARCHAR = '50' AND v.id = 7;

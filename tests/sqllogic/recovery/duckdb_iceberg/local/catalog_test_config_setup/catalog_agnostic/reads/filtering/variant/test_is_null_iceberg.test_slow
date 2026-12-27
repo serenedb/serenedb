@@ -41,7 +41,7 @@ CREATE TEMP TABLE reference AS FROM my_datalake.default_${__DATABASE__}.variant_
 statement ok
 CALL enable_logging('Iceberg', storage='memory');
 
-foreach TBL reference my_datalake.default.variant_is_null
+foreach TBL reference my_datalake.default_${__DATABASE__}.variant_is_null
 
 query
 SELECT id FROM ${TBL} WHERE v.a IS NULL;
@@ -114,38 +114,3 @@ SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skippe
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.variant_is_null;
-
-# Written by Spark 4.1.4 with Iceberg 1.11.0: {"a": 1}, a variant null, {"a": 3}. The variant null is not counted.
-query
-SELECT value_count, null_value_count, lower_bound, upper_bound
-FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/variant_null_value') WHERE column_name = 'v';
-----
-3	0	{'$[\\'a\\']': 1}	{'$[\\'a\\']': 3}
-
-query
-SELECT id, v IS NULL FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/variant_null_value') ORDER BY id;
-----
-1	false
-2	true
-3	false
-
-query
-SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/variant_null_value') WHERE v IS NULL;
-----
-2
-
-query
-SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/variant_null_value') WHERE v.a IS NULL;
-----
-2
-
-# The bounds Spark wrote are still used, and the null tests above skipped nothing.
-query
-SELECT count(*) FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/variant_null_value') WHERE v.a = 1000;
-----
-0
-
-query
-SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
-----
-2

@@ -95,14 +95,14 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE ${field} IS NULL);
 ----
-true
+t
 
 # Only the finite-only and NaN-only files cannot contain a NULL field.
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 2 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -112,14 +112,14 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE ${field} IS NOT NULL);
 ----
-true
+t
 
 # NULL leaves, NULL roots and NULL intermediate structs can all be pruned.
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 3 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -129,7 +129,7 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE ${field} > 5);
 ----
-true
+t
 
 # Counts exclude all-NULL files; full metrics also exclude finite values.
 # The NaN-only file must survive even though it has no finite bounds.
@@ -137,7 +137,7 @@ query
 SELECT count(*) = CASE '${metrics}' WHEN 'none' THEN 0 WHEN 'counts' THEN 3 ELSE 6 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 endloop
 
@@ -153,13 +153,13 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE ${field} IS NULL);
 ----
-true
+t
 
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 3 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -169,13 +169,13 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE ${field} IS NOT NULL);
 ----
-true
+t
 
 query
 SELECT count(*) = CASE WHEN '${metrics}' = 'none' THEN 0 ELSE 2 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 endloop
 
@@ -186,35 +186,35 @@ SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.str
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE s.x % 2 = 1);
 ----
-true
+t
 
 query
 SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.struct_field_pruning WHERE TRY_CAST(s.child.x AS INTEGER) IS NULL)
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE TRY_CAST(s.child.x AS INTEGER) IS NULL);
 ----
-true
+t
 
 query
 SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.struct_field_pruning WHERE s.items[2] IS NULL)
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE s.items[2] IS NULL);
 ----
-true
+t
 
 query
 SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.struct_field_pruning WHERE map_extract_value(s.entries, 'missing') IS NULL)
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE map_extract_value(s.entries, 'missing') IS NULL);
 ----
-true
+t
 
 query
 SELECT (SELECT list(id ORDER BY id) FROM my_datalake.default_${__DATABASE__}.struct_field_pruning WHERE s.x > 5 OR s.child IS NULL)
 	IS NOT DISTINCT FROM
 	(SELECT list(id ORDER BY id) FROM struct_field_expected WHERE s.x > 5 OR s.child IS NULL);
 ----
-true
+t
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.struct_field_pruning;
@@ -277,7 +277,7 @@ query
 SELECT count(*) = CASE WHEN '${omitted}' = 's.child.x' THEN 2 ELSE 3 END
 FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped ''data_file''%';
 ----
-true
+t
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.struct_field_pruning;

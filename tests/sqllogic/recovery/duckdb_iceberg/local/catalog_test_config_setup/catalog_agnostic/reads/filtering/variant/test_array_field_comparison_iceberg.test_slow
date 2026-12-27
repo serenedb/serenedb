@@ -71,7 +71,7 @@ SELECT count(*) FROM my_datalake.default_${__DATABASE__}.variant_array_field WHE
 query
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_array_field WHERE v.arr ${OP} 100;
 ----
-{'arr': [1, 2]}
+{"arr":[1,2]}
 
 endloop
 

@@ -41,7 +41,7 @@ EXPLAIN (FORMAT compact)
 SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
 
@@ -51,7 +51,7 @@ EXPLAIN (FORMAT compact)
 SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=3) Table: jpg; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
 
@@ -167,7 +167,7 @@ SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx
 WHERE doc->>'kind' = 'book' GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
       Index Filter:
@@ -305,7 +305,7 @@ EXPLAIN (FORMAT compact)
 SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=2) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=2) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=2) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=4) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
 
@@ -338,7 +338,7 @@ EXPLAIN (FORMAT compact)
 SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_idx GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=3) Index: jpg_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
 
@@ -400,7 +400,7 @@ SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_one_idx
 WHERE doc->>'size' = 's3' GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=1) Index: jpg_one_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
       Index Filter:
@@ -539,7 +539,7 @@ SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_view_idx
 WHERE id > 1 GROUP BY 1;
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: 0, CAST(#1 AS BIGINT)
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
     IRESEARCH_SCAN (est=2) Index: jpg_view_idx; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
       Index Filter:

@@ -40,7 +40,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=6321, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=10000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -65,7 +65,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=3, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=3, rows=5, time=0.000000s) Projections: kind, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=3, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: kind; Projections: sdb_inverted_index_term$kind, sdb_inverted_index_term_count$kind
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -82,7 +82,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=6321, rows=50, time=0.000000s) Projections: (doc ->> 'title'), CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=6321, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=10000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.title; Projections: sdb_inverted_index_term$doc$.title, sdb_inverted_index_term_count$doc$.title
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -98,7 +98,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=3, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=3, rows=5, time=0.000000s) Projections: (doc ->> 'kind'), CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=3, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=5, rows=5, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -115,7 +115,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=1264, rows=50, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=1264, rows=50, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=1264, rows=50, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=2000, rows=100, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -140,7 +140,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=1264, rows=5, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=1264, rows=5, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=1264, rows=5, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=2000, rows=10, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
@@ -169,7 +169,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=252, rows=1, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=252, rows=1, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=252, rows=1, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=400, rows=1, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter:
@@ -188,7 +188,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=252, rows=28, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=252, rows=28, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=252, rows=28, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=400, rows=28, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter:
@@ -224,7 +224,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=252, rows=637, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=252, rows=637, time=0.000000s) Projections: title, CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=252, rows=637, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=400, rows=1274, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: title; Projections: sdb_inverted_index_term$title, sdb_inverted_index_term_count$title
           Index Filter:
@@ -355,7 +355,7 @@ QUERY PLAN
 QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
-    PROJECTION (est=6321, rows=501, time=0.000000s) Projections: 0, CAST(#1 AS BIGINT)
+    PROJECTION (est=6321, rows=501, time=0.000000s) Projections: (doc ->> 'mixed'), CAST(#1 AS BIGINT)
       HASH_GROUP_BY (est=6321, rows=501, time=0.000000s) Groups: #0; Aggregates: sum(#1)
         TABLE_SCAN (est=10001, rows=1003, time=0.000000s) Index: tfr_idx; Lookup: search; TsDict: doc$.mixed; Projections: sdb_inverted_index_term$doc$.mixed, sdb_inverted_index_term_count$doc$.mixed
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 2 of 2

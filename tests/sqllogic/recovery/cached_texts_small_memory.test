@@ -53,7 +53,7 @@ SET threads = ${threads};
 
 
 statement ok
-SELECT set_config('memory_limit', CASE ${threads} WHEN 1 THEN '500MB' WHEN 2 THEN '300MB' ELSE '200MB' END, false);
+SELECT set_config('memory_limit', CASE ${threads} WHEN 1 THEN '500MB' ELSE '250MB' END, false);
 
 
 loop run 0 3

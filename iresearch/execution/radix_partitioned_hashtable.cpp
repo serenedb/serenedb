@@ -827,6 +827,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double offered_before = 0;
   idx_t expected_groups = 0;
   idx_t grown_capacity = 0;
+  double new_part_before_growth = 0;
   idx_t last_judgement = 0;
   idx_t judged_groups = 0;
   idx_t roomy_groups = 0;
@@ -1068,6 +1069,7 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
                RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
     lstate.local_sink_capacity =
       std::max(gstate.config.sink_capacity, new_capacity);
+    lstate.grown_capacity = 0;
     lstate.AbandonTable();
     ht.Resize(lstate.local_sink_capacity);
   }
@@ -1271,8 +1273,19 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   lstate.local_sink_capacity =
     pays_for(roomy) ? std::max(capacity, roomy) : capacity;
   lstate.grown_capacity = lstate.local_sink_capacity;
+  lstate.new_part_before_growth = seen.distinct / seen.draws;
   lstate.may_grow = false;
   return true;
+}
+
+static bool HasGrownInVain(const RadixHTLocalSinkState& lstate) {
+  static constexpr double LEAST_FEWER_NEW = 2;
+  if (lstate.grown_capacity != lstate.local_sink_capacity) {
+    return false;
+  }
+  const auto seen = lstate.SeenInTable();
+  return LEAST_FEWER_NEW * seen.distinct / seen.draws >
+         lstate.new_part_before_growth;
 }
 
 static void MakeRoom(const RadixHTGlobalSinkState& gstate,
@@ -1849,8 +1862,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     // do this when running with 1 or 2 threads, it only makes sense when
     // there's many threads
     if (!grows) {
-      const auto shrinks =
-        is_full && lstate.grown_capacity == lstate.local_sink_capacity;
+      const auto shrinks = is_full && HasGrownInVain(lstate);
       lstate.AbandonTable();
       if (shrinks) {
         lstate.grown_capacity = 0;

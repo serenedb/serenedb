@@ -52,6 +52,19 @@ FROM (SELECT g, list(repeat(v::VARCHAR, 50)) AS texts, sum(v) AS s FROM numbers 
 are_first	wrong
 t	0
 
+endloop
+
+endloop
+
+# One or two threads would keep these texts in memory if they returned the groups in order themselves
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads};
+
+foreach limit 20000 40000
+
 query
 SELECT max(g) + 1 = ${limit} AS are_first, count(*) FILTER (WHERE c <> 4 OR least_text <> repeat((10 * g)::VARCHAR, 500)) AS wrong
 FROM (SELECT g, count(*) AS c, min(repeat(v::VARCHAR, 500)) AS least_text FROM numbers GROUP BY g ORDER BY g LIMIT ${limit}) q;

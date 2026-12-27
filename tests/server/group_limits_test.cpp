@@ -2160,6 +2160,38 @@ TEST(BoundedGroupsTest, GroupsThatComeAgainCountOnce) {
   }
 }
 
+TEST(BoundedGroupsTest, FewGroupsAreFoundByEveryThreadAlone) {
+  constexpr size_t kRows = 200 * STANDARD_VECTOR_SIZE;
+  Rng rng{21};
+  for (const size_t distinct : {700, 3000, 9000}) {
+    std::vector<int64_t> keys(kRows);
+    for (size_t i = 0; i != kRows; ++i) {
+      keys[i] = static_cast<int64_t>(i % distinct);
+    }
+    absl::c_shuffle(keys, rng);
+    for (const size_t limit : {600, 1000, 2000}) {
+      for (const size_t tables : {1, 4}) {
+        for (const size_t chunks_until_cleared : {1000, 1, 5}) {
+          for (const bool looks_up : {true, false}) {
+            SCOPED_TRACE(absl::StrCat("distinct ", distinct, ", limit ", limit,
+                                      ", tables ", tables, ", cleared after ",
+                                      chunks_until_cleared,
+                                      " chunks, looks up ", looks_up));
+            const auto groups = Distinct(
+              KeptGroups(keys, limit, 4, tables, chunks_until_cleared, looks_up)
+                .groups);
+            const size_t wanted = std::min(limit, distinct);
+            ASSERT_GE(groups.size(), wanted);
+            for (size_t i = 0; i != wanted; ++i) {
+              ASSERT_EQ(static_cast<int64_t>(i), groups[i]);
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST(BoundedGroupsTest, TheBoundOfGroupsThatRepeatEndsNearTheLimit) {
   constexpr size_t kDistinct = 50000;
   constexpr size_t kRepeats = 40;

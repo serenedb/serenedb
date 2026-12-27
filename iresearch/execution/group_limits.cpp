@@ -1310,8 +1310,11 @@ void BoundedGroups::StartAlone() {
 
 void BoundedGroups::StartCounting(Counting counting) {
   _counting = counting;
-  _batch.Initialize(_allocator, _bound.keys.Types(), 2 * STANDARD_VECTOR_SIZE);
-  _bound.keys.BorrowTexts(_batch);
+  if (_batch.ColumnCount() == 0) {
+    _batch.Initialize(_allocator, _bound.keys.Types(),
+                      2 * STANDARD_VECTOR_SIZE);
+    _bound.keys.BorrowTexts(_batch);
+  }
 }
 
 template<typename Groups>

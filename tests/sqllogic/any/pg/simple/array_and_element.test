@@ -327,5 +327,27 @@ statement error (cannot concatenate incompatible arrays|Cannot concatenate lists
 SELECT ARRAY[1, 2] || '{{{3}}}';
 
 
+query
+SELECT array_cat(ARRAY[[1, 2], [3, 4]], ARRAY[5, 6]) AS row_after, array_cat(ARRAY[5, 6], ARRAY[[1, 2], [3, 4]]) AS row_before, array_cat(ARRAY[[[1]]], ARRAY[[2]]) AS deeper;
+----
+row_after	row_before	deeper
+{{1,2},{3,4},{5,6}}	{{5,6},{1,2},{3,4}}	{{{1}},{{2}}}
+
+
+query
+SELECT array_cat(ARRAY[[1, 2]], NULL::int[]) AS null_row, array_cat(ARRAY[[1, 2]], '{}'::int[]) AS empty_row, array_cat(NULL::int[], ARRAY[[1, 2]]) AS before;
+----
+null_row	empty_row	before
+{{1,2}}	{{1,2}}	{{1,2}}
+
+
+statement error (cannot concatenate incompatible arrays|Cannot concatenate lists of types INTEGER\[\]\[\]\[\] and INTEGER\[\] - an explicit cast is required)
+SELECT array_cat(ARRAY[[[1]]], ARRAY[2]);
+
+
+statement error (function array_cat\(integer\[\], integer\) does not exist|No function matches the given name and argument types 'array_cat\(INTEGER\[\], INTEGER_LITERAL\)')
+SELECT array_cat(ARRAY[1, 2], 3);
+
+
 statement ok
 DROP TABLE aae;

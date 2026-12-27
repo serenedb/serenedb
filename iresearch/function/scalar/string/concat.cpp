@@ -602,21 +602,22 @@ std::unique_ptr<FunctionData> BindListConcat(
     ReadQuotedArray(context, arguments[0], arguments[1]->GetReturnType());
     ReadQuotedArray(context, arguments[1], arguments[0]->GetReturnType());
   }
-  std::vector<ListConcatRole> roles(arguments.size(), ListConcatRole::List);
-  if (is_operator) {
-    idx_t dimensions = 0;
-    for (const auto& arg : arguments) {
-      dimensions = std::max(dimensions, ArrayDimensions(arg->GetReturnType()));
-    }
-    absl::c_transform(arguments, roles.begin(), [&](const auto& arg) {
-      const auto& type = arg->GetReturnType();
-      if (type.id() == LogicalTypeId::SQLNULL ||
-          ArrayDimensions(type) + 1 != dimensions) {
-        return ListConcatRole::List;
-      }
-      return IsArrayRow(type) ? ListConcatRole::Row : ListConcatRole::Value;
-    });
+  idx_t dimensions = 0;
+  for (const auto& arg : arguments) {
+    dimensions = std::max(dimensions, ArrayDimensions(arg->GetReturnType()));
   }
+  std::vector<ListConcatRole> roles(arguments.size(), ListConcatRole::List);
+  absl::c_transform(arguments, roles.begin(), [&](const auto& arg) {
+    const auto& type = arg->GetReturnType();
+    if (type.id() == LogicalTypeId::SQLNULL ||
+        ArrayDimensions(type) + 1 != dimensions) {
+      return ListConcatRole::List;
+    }
+    if (IsArrayRow(type)) {
+      return ListConcatRole::Row;
+    }
+    return is_operator ? ListConcatRole::Value : ListConcatRole::List;
+  });
   LogicalType child_type = LogicalType::SQLNULL;
   bool all_null = true;
   for (idx_t i = 0; i < arguments.size(); ++i) {

@@ -171,7 +171,11 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
   }
   ListVector::SetListSize(result, offset);
 
-  if (result_length > 0) {
+  if (ListVector::GetListSize(list) == 0) {
+    for (idx_t i = 0; i < offset; i++) {
+      FlatVector::SetNull(result_entry, i, true);
+    }
+  } else if (result_length > 0) {
     result_entry.Slice(input_entry, result_selection_vec, offset);
     result_entry.Flatten();
 

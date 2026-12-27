@@ -23,6 +23,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 #include "iresearch/pg/types/range.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -371,22 +372,27 @@ void SetArgumentType(BoundScalarFunction& bound_function,
   bound_function.SetReturnType(type);
 }
 
+bool IsJoinedAsList(const BoundScalarFunction& function,
+                    const LogicalType& type, bool is_operator) {
+  if (type.id() != LogicalTypeId::LIST ||
+      function.GetReturnType().id() == LogicalTypeId::LIST) {
+    return type.id() == LogicalTypeId::LIST ||
+           type.id() == LogicalTypeId::ARRAY;
+  }
+  return is_operator ? !irs::pg::IsMultirange(type)
+                     : irs::pg::IsArrayDimension(type);
+}
+
 bool IsStringLiteral(Expression& expr) {
   return ExpressionBinder::GetExpressionReturnType(expr).id() ==
          LogicalTypeId::STRING_LITERAL;
 }
 
 idx_t ArrayDimensions(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-      return irs::pg::IsMultirange(type)
-               ? 0
-               : 1 + ArrayDimensions(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return 1 + ArrayDimensions(ArrayType::GetChildType(type));
-    default:
-      return 0;
-  }
+  const bool is_array =
+    type.id() == LogicalTypeId::ARRAY ||
+    (type.id() == LogicalTypeId::LIST && !irs::pg::IsMultirange(type));
+  return is_array ? 1 + ArrayDimensions(ListOrArrayChildType(type)) : 0;
 }
 
 void JoinElementAsArray(ClientContext& context,
@@ -421,30 +427,25 @@ std::unique_ptr<FunctionData> BindListConcat(
       continue;
     }
     all_null = false;
-    LogicalType next_type = LogicalTypeId::INVALID;
-    switch (return_type.id()) {
-      case LogicalTypeId::UNKNOWN:
-        throw ParameterNotResolvedException();
-      case LogicalTypeId::LIST:
-        next_type = ListType::GetChildType(return_type);
-        break;
-      case LogicalTypeId::ARRAY:
-        next_type = ArrayType::GetChildType(return_type);
-        break;
-      default: {
-        std::string type_list;
-        for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
-          absl::StrAppend(&type_list,
-                          type_list.empty()                 ? ""
-                          : arg_idx + 1 == arguments.size() ? " and "
-                                                            : ", ",
-                          arguments[arg_idx]->GetReturnType().ToString());
-        }
-        throw BinderException(
-          *arg, "Cannot concatenate types %s - an explicit cast is required",
-          type_list);
-      }
+    if (return_type.id() == LogicalTypeId::UNKNOWN) {
+      throw ParameterNotResolvedException();
     }
+    if (!IsJoinedAsList(bound_function, return_type, is_operator)) {
+      std::string type_list;
+      for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
+        absl::StrAppend(&type_list,
+                        type_list.empty()                 ? ""
+                        : arg_idx + 1 == arguments.size() ? " and "
+                                                          : ", ",
+                        arguments[arg_idx]->GetReturnType().ToString());
+      }
+      throw BinderException(
+        *arg, "Cannot concatenate types %s - an explicit cast is required",
+        type_list);
+    }
+    const auto& next_type = return_type.id() == LogicalTypeId::LIST
+                              ? ListType::GetChildType(return_type)
+                              : ArrayType::GetChildType(return_type);
     if (!LogicalType::TryGetMaxLogicalType(context, child_type, next_type,
                                            child_type)) {
       throw BinderException(*arg,
@@ -486,8 +487,7 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
       all_null = false;
       continue;
     }
-    if (arg->GetReturnType().id() == LogicalTypeId::LIST ||
-        arg->GetReturnType().id() == LogicalTypeId::ARRAY) {
+    if (IsJoinedAsList(bound_function, arg->GetReturnType(), is_operator)) {
       list_concat = true;
     }
     if (arg->GetReturnType().id() == LogicalTypeId::BLOB) {

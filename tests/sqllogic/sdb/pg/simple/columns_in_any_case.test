@@ -752,3 +752,19 @@ DROP TABLE ciac_sql, ciac_file, ciac_key, ciac_both, ciac_capitals, ciac_rules;
 
 statement ok
 DROP ROLE ciac_${__DATABASE__};
+
+
+# An alias that spells the column of a file in another case doesn't stand in its way.
+statement ok
+COPY (SELECT 1 AS "Timestamp", 'x' AS "TraceId", 2 AS "SeverityNumber") TO '${__TEST_DIR__}/ciac_logs.parquet';
+
+
+statement ok
+CREATE VIEW ciac_logs AS SELECT timestamp AS Timestamp, traceid AS TraceId, severityNumber::INTEGER AS SeverityNumber FROM read_parquet('${__TEST_DIR__}/ciac_logs.parquet');
+
+
+query
+SELECT * FROM ciac_logs;
+----
+timestamp	traceid	severitynumber
+1	x	2

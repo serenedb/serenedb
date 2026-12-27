@@ -221,7 +221,7 @@ class PlainRows final : public SegmentRows {
       _stats.Update(*value);
       AppendEntry(*value, append);
     } else {
-      _stats.SetHasNull();
+      _stats.AddNulls();
       ++_nulls;
       AppendEntry(duckdb::string_t{}, append);
     }
@@ -259,7 +259,7 @@ class DictionaryRows final : public SegmentRows {
                                 Append&& append) {
     ++_next;
     if (code == 0) {
-      _stats.SetHasNull();
+      _stats.AddNulls();
       ++_nulls;
       _codes.push_back(0);
       ++_rows;

@@ -84,6 +84,7 @@ FullScanner::FullScanner(
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
           projection.output_slot)) {
+      _filters_output = true;
       continue;
     }
     auto& b = _bound.emplace_back();
@@ -139,6 +140,9 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
   }
   survivors = _filters.FilterWindow(start_row, count, _sel, survivors, &output);
   if (survivors == 0) {
+    if (_filters_output) {
+      output.Reset();
+    }
     return 0;
   }
   _filters.FinishOutputs(start_row, count, _sel, survivors, output);

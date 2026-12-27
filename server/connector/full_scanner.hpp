@@ -90,7 +90,7 @@ class FullScanner {
   }
 
   irs::ColumnReader::ScanState& OnlyColumn(uint64_t row) noexcept;
-  bool FiltersOnlyColumn() const noexcept { return _bound.empty(); }
+  bool FiltersOutput() const noexcept { return _filters_output; }
 
   void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }
   bool KeepsEveryRow() const noexcept { return _keeps_every_row; }
@@ -127,6 +127,7 @@ class FullScanner {
   duckdb::SelectionVector _sel;
   const duckdb::SelectionVector* _selection = nullptr;
   uint64_t _scanned_end = 0;
+  bool _filters_output = false;
   bool _keeps_every_row = false;
 };
 

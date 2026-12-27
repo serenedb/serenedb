@@ -118,12 +118,14 @@ bool RunStage(duckdb::TableFunctionInput& input, ScanStage& stage, bool& inside,
     }
     inside = false;
     auto others = stage.inside.fetch_sub(1) - 1;
-    if (others == 0 && stage.inside.compare_exchange_strong(others, kClosed)) {
+    const bool is_last =
+      others == 0 && stage.inside.compare_exchange_strong(others, kClosed);
+    if (is_last) {
       finish();
       barrier.Release(input);
     }
     std::move(abandon).Cancel();
-    if (piece == StagePiece::Quit) {
+    if (piece == StagePiece::Quit && !is_last) {
       return false;
     }
   }

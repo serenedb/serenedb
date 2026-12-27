@@ -30,6 +30,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <limits>
 #include <memory>
 #include <ranges>
 #include <span>
@@ -59,6 +60,17 @@ bool CountsBlock(const irs::ColumnReader& column, size_t block) noexcept {
   const auto& meta = column.DataBlocks()[block];
   return !column.Patched() && meta.tuple_count > STANDARD_VECTOR_SIZE &&
          irs::codecs::IsTextDictionary(meta.codec->type);
+}
+
+bool HasPlainRows(const irs::ColumnReader& column, size_t block) noexcept {
+  return !CountsBlock(column, block) &&
+         column.DataBlocks()[block].codec->type !=
+           duckdb::CompressionType::COMPRESSION_CONSTANT;
+}
+
+bool SharesRows(const irs::ColumnReader& column, size_t block) noexcept {
+  return HasPlainRows(column, block) &&
+         column.DataBlocks()[block].tuple_count > STANDARD_VECTOR_SIZE;
 }
 
 const duckdb::TableFilter* ValueFilter(const ScanGlobalState& g,
@@ -101,6 +113,10 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   }
   c.window = column->Locate(row);
   c.counts_block = CountsBlock(*column, c.window.block);
+  if (!g.plain_rows.empty() && SharesRows(*column, c.window.block)) {
+    l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
+    return;
+  }
   const auto* filter = c.counts_block ? ValueFilter(g, l) : nullptr;
   if (!filter || scanner.DeadUntil(row) > row) {
     return;
@@ -118,7 +134,7 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
 bool KeepFew(ColScanLocalState& l, const ColRows& rows) {
   auto& c = l.counter;
   const auto* selection = l.scanner->Selection();
-  if (c.block || !selection || l.scanner->FiltersOnlyColumn() ||
+  if (c.block || !selection || l.scanner->FiltersOutput() ||
       c.few_rows.size() + rows.kept >= irs::codecs::kSparseRows) {
     return false;
   }
@@ -208,7 +224,7 @@ Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
       if (!KeepFew(l, rows)) {
         CountRows(g, l, rows);
       }
-      if (!l.seg_cls.active.empty() && !scanner.KeepsEveryRow()) {
+      if (scanner.FiltersOutput() && !scanner.KeepsEveryRow()) {
         output.Reset();
       }
     }
@@ -250,10 +266,17 @@ duckdb::idx_t ReadEntries(const ScanGlobalState& g, ValueCounter& c,
   return count;
 }
 
+void AddNulls(TopValues& top, uint64_t nulls) {
+  if (nulls != 0) {
+    top.nulls.fetch_add(nulls, std::memory_order_relaxed);
+  }
+}
+
 void AddValues(const ScanGlobalState& g, ColScanLocalState& l,
                duckdb::DataChunk& values) {
-  l.counter.nulls +=
-    g.top_values->frequent->Add(l.worker, Values(g, values), Counts(g, values));
+  auto& top = *g.top_values;
+  AddNulls(top,
+           top.frequent->Add(l.worker, Values(g, values), Counts(g, values)));
   values.Reset();
 }
 
@@ -264,27 +287,52 @@ void AddEntries(const ScanGlobalState& g, ColScanLocalState& l,
   }
 }
 
+const PlainRows* ClaimPlainRows(ScanGlobalState& g) {
+  const auto i = g.next_plain.fetch_add(1, std::memory_order_relaxed);
+  return i < g.plain_rows.size() ? &g.plain_rows[i] : nullptr;
+}
+
+bool ReadPlainRows(ScanGlobalState& g, ColScanLocalState& l,
+                   const PlainRows& plain, duckdb::DataChunk& output) {
+  g.client_context->InterruptCheck();
+  l.Classify(g, plain.seg);
+  if (l.seg_cls.segment_dead) {
+    return false;
+  }
+  l.unit.seg = plain.seg;
+  l.ahead_check = l.projected_until = std::numeric_limits<uint64_t>::max();
+  OpenColRows(g, l, plain.begin, plain.end);
+  l.scanner->KeepEveryRow(false);
+  const auto rows = NextColRows(g, l, plain.end, output);
+  if (!rows) {
+    return false;
+  }
+  l.produced_rows += rows.kept;
+  ProjectRows(g, l, rows, output);
+  return true;
+}
+
 StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
                       duckdb::DataChunk& scratch) {
   auto& c = l.counter;
-  auto& frequent = *g.top_values->frequent;
-  if (frequent.GivesUp() || !(l.has_unit || NextColUnit(g, l))) {
-    return c.counted ? StagePiece::NoneLeft : StagePiece::Quit;
-  }
+  auto& top = *g.top_values;
   g.client_context->InterruptCheck();
+  if (top.frequent->GivesUp() || !(l.has_unit || NextColUnit(g, l))) {
+    const bool stays = c.keeps_blocks || !top.frequent->IsSmall() ||
+                       top.waits_for_plain++ < g.plain_rows.size();
+    return stays ? StagePiece::NoneLeft : StagePiece::Quit;
+  }
   switch (CountNext(g, l, scratch)) {
     case Counted::Nothing:
       FinishUnit(g, l);
       break;
     case Counted::Rows:
-      c.counted = true;
       AddValues(g, l, scratch);
       break;
     case Counted::Block:
-      c.counted = true;
-      c.nulls += std::exchange(c.counts[0], 0);
-      frequent.AddBlock(l.worker, l.unit.seg, c.window.block, c.counts,
-                        c.entries);
+      AddNulls(top, std::exchange(c.counts[0], 0));
+      c.keeps_blocks |= top.frequent->AddBlock(
+        l.worker, l.unit.seg, c.window.block, c.counts, c.entries);
       AddEntries(g, l, c.counts, scratch);
       break;
   }
@@ -311,19 +359,26 @@ CountedBlock* ClaimBlock(const ScanGlobalState& g, ScanStage& stage) {
   return i < blocks.size() ? &blocks[i] : nullptr;
 }
 
-StagePiece AddPiece(const ScanGlobalState& g, ColScanLocalState& l,
+StagePiece AddPiece(ScanGlobalState& g, ColScanLocalState& l,
                     duckdb::DataChunk& scratch) {
-  auto* block = ClaimBlock(g, g.top_values->added);
-  if (!block) {
+  auto& frequent = *g.top_values->frequent;
+  if (frequent.GivesUp()) {
     return StagePiece::NoneLeft;
   }
-  auto& frequent = *g.top_values->frequent;
-  if (!frequent.GivesUp()) {
+  if (auto* block = ClaimBlock(g, g.top_values->added)) {
     frequent.ListFrequent(*block, l.counter.entries);
     if (!l.counter.entries.empty()) {
       OpenBlock(g, l.counter, *block);
       AddEntries(g, l, block->counts, scratch);
     }
+    return StagePiece::Done;
+  }
+  const auto* plain = ClaimPlainRows(g);
+  if (!plain) {
+    return StagePiece::NoneLeft;
+  }
+  if (ReadPlainRows(g, l, *plain, scratch)) {
+    AddValues(g, l, scratch);
   }
   return StagePiece::Done;
 }
@@ -344,17 +399,42 @@ StagePiece FindPiece(const ScanGlobalState& g, ValueCounter& c) {
   return StagePiece::Done;
 }
 
+std::vector<PlainRows> ListPlainRows(const ScanGlobalState& g) {
+  std::vector<PlainRows> shared;
+  for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
+    const auto* column = CountedColumn(g, seg);
+    const auto blocks = column ? column->DataBlocks().size() : 0;
+    for (size_t block = 0; block != blocks; ++block) {
+      if (!SharesRows(*column, block)) {
+        continue;
+      }
+      const auto first = column->DataBlockFirstRow(block);
+      const auto end = first + column->DataBlocks()[block].tuple_count;
+      for (auto row = first; row < end; row += STANDARD_VECTOR_SIZE) {
+        shared.push_back(
+          {seg, row, std::min<uint64_t>(row + STANDARD_VECTOR_SIZE, end)});
+      }
+    }
+  }
+  return shared;
+}
+
 void PlanParts(TopValues& top) {
   top.block_parts = top.finds ? 0 : top.frequent->Blocks().size();
   top.parts = top.block_parts + 1 +
               top.frequent->Candidates().size() / STANDARD_VECTOR_SIZE;
 }
 
-void EndCounting(TopValues& top) {
+void EndCounting(ScanGlobalState& g) {
   SDB_IF_FAILURE("top_values_cut_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
+  auto& top = *g.top_values;
   top.cuts = top.frequent->SetThresholds();
+  const bool all_added = top.frequent->Blocks().empty() && g.plain_rows.empty();
+  if (top.cuts && all_added) {
+    top.cuts = top.frequent->FindCandidates();
+  }
   PlanParts(top);
 }
 
@@ -375,13 +455,18 @@ void EndFinding() {
 duckdb::idx_t EmitCandidates(const ScanGlobalState& g,
                              std::span<CountedValue* const> candidates,
                              duckdb::DataChunk& output) {
-  const auto count = std::min<size_t>(candidates.size(), STANDARD_VECTOR_SIZE);
+  auto count = std::min<size_t>(candidates.size(), STANDARD_VECTOR_SIZE);
   auto* texts =
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(Values(g, output));
   auto* counts = duckdb::FlatVector::GetDataMutable<int64_t>(Counts(g, output));
   for (size_t i = 0; i != count; ++i) {
     texts[i] = candidates[i]->value;
     counts[i] = candidates[i]->count.load(std::memory_order_relaxed);
+  }
+  const auto nulls = g.top_values->nulls.load(std::memory_order_relaxed);
+  if (nulls != 0 && count != STANDARD_VECTOR_SIZE) {
+    duckdb::FlatVector::SetNull(Values(g, output), count, true);
+    counts[count++] = nulls;
   }
   return count;
 }
@@ -440,14 +525,28 @@ duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
   }
 }
 
-void InitTopValues(ScanGlobalState& g, duckdb::ClientContext& context) {
-  const auto& spec = g.Bind().value_counts;
-  if (spec.limit == 0 && spec.minimum <= 1) {
-    return;
+bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
+                   duckdb::DataChunk& output) {
+  const auto* top = g.top_values.get();
+  const bool decided = !top || (top->counted.barrier.Passed() &&
+                                (!top->cuts || top->added.barrier.Passed()));
+  if (!decided) {
+    return false;
   }
+  while (const auto* plain = ClaimPlainRows(g)) {
+    if (ReadPlainRows(g, l, *plain, output)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
+  const auto& spec = g.Bind().value_counts;
   uint64_t rows = 0;
   uint64_t plain = 0;
-  uint64_t chosen = 0;
+  uint64_t blocks = 0;
+  bool chooses = spec.limit == 0 && spec.minimum > 1;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
     const auto* column = CountedColumn(g, seg);
     if (!column) {
@@ -456,23 +555,25 @@ void InitTopValues(ScanGlobalState& g, duckdb::ClientContext& context) {
     rows += g.reader[seg].Docs();
     plain += g.reader[seg].Docs();
     for (size_t block = 0; block != column->DataBlocks().size(); ++block) {
-      const auto& meta = column->DataBlocks()[block];
-      const bool counted = CountsBlock(*column, block);
-      if (counted) {
-        chosen += FrequentValues::ChosenAtOnce(spec.limit, meta.tuple_count);
+      const auto block_rows = column->DataBlocks()[block].tuple_count;
+      if (CountsBlock(*column, block)) {
+        ++blocks;
+        chooses |=
+          FrequentValues::ChosenAtOnce(spec.limit, block_rows / 2) != 0;
       }
-      if (counted ||
-          meta.codec->type == duckdb::CompressionType::COMPRESSION_CONSTANT) {
-        plain -= meta.tuple_count;
+      if (!HasPlainRows(*column, block)) {
+        plain -= block_rows;
       }
     }
   }
-  const bool many_plain = 16 * plain > rows;
-  const bool none_chosen = spec.limit != 0 && chosen == 0;
-  if (!many_plain && !none_chosen) {
+  if (16 * plain >= rows) {
+    return;
+  }
+  g.plain_rows = ListPlainRows(g);
+  if (chooses) {
     g.top_values = std::make_unique<TopValues>();
-    g.top_values->frequent.emplace(context, spec.limit, spec.minimum, chosen,
-                                   plain, g.workers);
+    g.top_values->frequent.emplace(context, spec.limit, spec.minimum, rows,
+                                   blocks, plain, g.workers);
   }
 }
 
@@ -482,14 +583,9 @@ duckdb::idx_t EmitTopValues(duckdb::TableFunctionInput& input,
   auto& c = l.counter;
   auto& top = *g.top_values;
   const auto count = [&] { return CountPiece(g, l, output); };
-  const auto end_counting = [&] { EndCounting(top); };
+  const auto end_counting = [&] { EndCounting(g); };
   if (!RunStage(input, top.counted, l.in_stage, count, end_counting)) {
     return 0;
-  }
-  if (const auto nulls = std::exchange(c.nulls, 0)) {
-    duckdb::FlatVector::SetNull(Values(g, output), 0, true);
-    *duckdb::FlatVector::GetDataMutable<int64_t>(Counts(g, output)) = nulls;
-    return 1;
   }
   const auto add = [&] { return AddPiece(g, l, output); };
   const auto end_adding = [&] { EndAdding(top); };

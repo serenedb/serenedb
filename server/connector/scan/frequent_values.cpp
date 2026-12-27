@@ -34,6 +34,8 @@
 namespace sdb::connector {
 namespace {
 
+constexpr double kMostLeftOut = CountedBlock::kMost - 1;
+
 uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
   uint64_t count = 0;
   MatchCounts<uint8_t>(
@@ -45,10 +47,12 @@ uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
 }  // namespace
 
 FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
-                               uint64_t minimum, uint64_t chosen,
+                               uint64_t minimum, uint64_t rows, uint64_t blocks,
                                uint64_t plain, uint32_t workers)
   : _limit{limit},
     _minimum{minimum},
+    _rows{rows},
+    _plain{plain},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
     _room{_memory->GetReservation() / workers} {
   auto& allocator = duckdb::BufferAllocator::Get(context);
@@ -56,7 +60,7 @@ FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
   for (uint32_t i = 0; i != workers; ++i) {
     _workers.emplace_back(allocator);
   }
-  Reserve(chosen / kMostPerSlot + plain);
+  Reserve(blocks * std::max<uint64_t>(2 * limit, kFewValues) / kMostPerSlot);
 }
 
 void FrequentValues::Reserve(uint64_t slots) {
@@ -88,8 +92,10 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
   for (;;) {
     for (auto* known = first; known != searched; known = known->next) {
       if (known->hash == hash && known->value == value) {
-        if (known->count.fetch_add(count, std::memory_order_relaxed) == 1) {
-          worker.repeated.push_back(known);
+        const auto before =
+          known->count.fetch_add(count, std::memory_order_relaxed);
+        if (before < _least_listed && before + count >= _least_listed) {
+          worker.listed.push_back(known);
         }
         return;
       }
@@ -103,8 +109,8 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
     if (slot.compare_exchange_weak(first, added, std::memory_order_release,
                                    std::memory_order_acquire)) {
       worker.values.push_back(added);
-      if (count != 1) {
-        worker.repeated.push_back(added);
+      if (count >= _least_listed) {
+        worker.listed.push_back(added);
       }
       return;
     }
@@ -139,7 +145,7 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-void FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
                               std::span<const uint32_t> counts,
                               EntryList& chosen) {
   SDB_ASSERT(counts.size() % kCountsAlignment == 0);
@@ -153,10 +159,11 @@ void FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     values += counts[entry] != 0;
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
+  own.rows += rows;
   if (values <= kFewValues) {
     ListEntries<uint8_t>(packed, chosen, 1);
     arena.ShrinkHead(counts.size());
-    return;
+    return false;
   }
   const auto least = LeastChosen(packed, values);
   ListEntries<uint8_t>(packed, chosen, least);
@@ -169,6 +176,7 @@ void FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     .least_added = least,
   });
   CheckRoom(own, 0);
+  return true;
 }
 
 uint32_t FrequentValues::LeastChosen(std::span<const uint8_t> counts,
@@ -191,7 +199,7 @@ uint64_t FrequentValues::LeastToWin() const {
   }
   irs::ordering::BestValues<uint64_t> largest{_limit};
   for (const auto& worker : _workers) {
-    for (const auto* value : worker.repeated) {
+    for (const auto* value : worker.listed) {
       largest.Add(value->count.load(std::memory_order_relaxed));
     }
   }
@@ -199,10 +207,22 @@ uint64_t FrequentValues::LeastToWin() const {
   return least ? *least : 0;
 }
 
+void FrequentValues::ListFrom(uint64_t least) {
+  if (least <= _least_listed) {
+    return;
+  }
+  _least_listed = least;
+  for (auto& worker : _workers) {
+    std::erase_if(worker.listed, [&](const CountedValue* value) {
+      return value->count.load(std::memory_order_relaxed) < least;
+    });
+  }
+}
+
 void FrequentValues::ListCandidates(uint64_t least) {
   _candidates.clear();
   for (const auto& worker : _workers) {
-    for (auto* value : least > 1 ? worker.repeated : worker.values) {
+    for (auto* value : least < _least_listed ? worker.values : worker.listed) {
       if (value->count.load(std::memory_order_relaxed) >= least) {
         _candidates.push_back(value);
       }
@@ -210,49 +230,66 @@ void FrequentValues::ListCandidates(uint64_t least) {
   }
 }
 
-uint32_t FrequentValues::Threshold(const CountedBlock& block) const noexcept {
-  static constexpr double kMostLeftOut = CountedBlock::kMost - 1;
-  const auto left_out = std::min(_left_out * block.weight, kMostLeftOut);
-  return static_cast<uint32_t>(left_out) + 1;
+double FrequentValues::ShareAdded(double left_out_per_weight) const {
+  static constexpr size_t kSampledBlocks = 16;
+  const auto step = std::max<size_t>(1, _blocks.size() / kSampledBlocks);
+  uint64_t values = 0;
+  double added = 0;
+  for (size_t i = 0; i < _blocks.size(); i += step) {
+    const auto& block = _blocks[i];
+    const auto left_out =
+      std::min(left_out_per_weight * block.weight, kMostLeftOut);
+    const auto whole = static_cast<uint32_t>(left_out);
+    values += block.values;
+    added += std::lerp(CountAtLeast(block.counts, whole + 1),
+                       CountAtLeast(block.counts, whole + 2), left_out - whole);
+  }
+  return added / static_cast<double>(values);
 }
 
 bool FrequentValues::SetThresholds() {
-  static constexpr size_t kSampledBlocks = 16;
+  double rows = 0;
   for (const auto& worker : _workers) {
+    rows += worker.rows;
     _blocks.insert(_blocks.end(), worker.blocks.begin(), worker.blocks.end());
   }
   absl::c_sort(_blocks, [](const CountedBlock& l, const CountedBlock& r) {
     return std::pair{l.seg, l.block} < std::pair{r.seg, r.block};
   });
   double weight = 0;
-  uint64_t values = 0;
+  double values = 0;
   for (const auto& block : _blocks) {
     weight += block.weight;
     values += block.values;
   }
   const uint64_t least = _gives_up ? 0 : LeastToWin();
-  if (least != 0 && !_blocks.empty()) {
-    _left_out = 2.0 / 3.0 * static_cast<double>(least) / weight;
-    uint64_t sampled = 0;
-    uint64_t frequent = 0;
-    for (size_t i = 0; i < _blocks.size();
-         i += std::max<size_t>(1, _blocks.size() / kSampledBlocks)) {
-      sampled += _blocks[i].values;
-      frequent += CountAtLeast(_blocks[i].counts, Threshold(_blocks[i]));
-    }
-    if (4 * frequent <= sampled) {
-      Reserve(values * frequent / sampled / 2);
-      return true;
-    }
+  double per_weight = 0;
+  double added = 0;
+  if (!_blocks.empty()) {
+    per_weight = 2.0 / 3.0 * static_cast<double>(least) / weight;
+    added = values * ShareAdded(per_weight);
   }
-  ListCandidates(0);
-  return false;
+  if (least == 0 || (4 * added > values && kRowsPerAdded * added > _rows)) {
+    ListCandidates(0);
+    return false;
+  }
+  double left = 0;
+  uint64_t left_out = 0;
+  for (auto& block : _blocks) {
+    left += per_weight * block.weight;
+    block.threshold = static_cast<uint32_t>(std::min(left, kMostLeftOut)) + 1;
+    left -= block.threshold - 1;
+    left_out += std::min(block.least_added, block.threshold) - 1;
+  }
+  ListFrom(least - std::min(least, left_out));
+  Reserve(static_cast<uint64_t>(added / 2 + _plain * rows / _rows));
+  return true;
 }
 
 void FrequentValues::ListFrequent(CountedBlock& block,
                                   EntryList& entries) const {
   const auto added = block.least_added;
-  block.least_added = std::min(added, Threshold(block));
+  block.least_added = std::min(added, block.threshold);
   ListEntries<uint8_t>(block.counts, entries, block.least_added, added - 1);
 }
 
@@ -268,6 +305,9 @@ bool FrequentValues::FindCandidates() {
   ListCandidates(_least - std::min(_least, left_out));
   if (_gives_up || _candidates.size() * _blocks.size() > values) {
     ListCandidates(0);
+    return false;
+  }
+  if (_blocks.empty()) {
     return false;
   }
   absl::c_sort(_candidates, [](const CountedValue* l, const CountedValue* r) {

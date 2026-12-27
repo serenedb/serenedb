@@ -138,7 +138,6 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
       scanner.Filter(l.doc_cursor, take, output, live, live_count);
     if (produced == 0) {
       l.doc_cursor += take;
-      output.Reset();
       continue;
     }
     if (l.doc_cursor >= l.projected_until) [[unlikely]] {
@@ -150,24 +149,29 @@ ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
   return {};
 }
 
-bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
-  if (!NextLiveUnit(g, l)) {
-    return false;
-  }
+void OpenColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t begin,
+                 uint64_t end) {
   if (!l.live_sel_data) {
     l.live_sel_data = std::make_shared<duckdb::SelectionData>(
       STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
   }
   const auto& sub = g.reader[l.unit.seg];
-  const auto rows = g.RowsOf(l.unit);
-  l.doc_cursor = rows.begin;
-  l.doc_end = rows.end;
+  l.doc_cursor = begin;
+  l.doc_end = end;
   l.counted_end = 0;
   l.counted_rows = g.segments[l.unit.seg].first_row;
   l.has_mask = static_cast<bool>(sub.Deleted());
   l.mask = irs::MakeGenericDocsMask(sub);
   l.counter.window = {};
   OpenScanner(g, l);
+}
+
+bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l) {
+  if (!NextLiveUnit(g, l)) {
+    return false;
+  }
+  const auto rows = g.RowsOf(l.unit);
+  OpenColRows(g, l, rows.begin, rows.end);
   return true;
 }
 
@@ -195,6 +199,9 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
     if (!NextColUnit(g, l)) {
       break;
     }
+  }
+  if (!g.plain_rows.empty() && PassPlainRows(g, l, output)) {
+    return;
   }
   output.SetChildCardinality(0);
 }

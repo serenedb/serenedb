@@ -451,8 +451,16 @@ struct ScanStage {
   ScanBarrier barrier;
 };
 
+struct PlainRows {
+  uint32_t seg;
+  uint64_t begin;
+  uint64_t end;
+};
+
 struct TopValues {
   std::optional<FrequentValues> frequent;
+  std::atomic_uint32_t waits_for_plain{0};
+  std::atomic_uint64_t nulls{0};
   ScanStage counted;
   ScanStage added;
   ScanStage found;
@@ -657,6 +665,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   AnnState ann;
 
+  std::vector<PlainRows> plain_rows;
+  std::atomic_uint32_t next_plain{0};
   std::unique_ptr<TopValues> top_values;
 
   std::unique_ptr<ScanProfile> profile;
@@ -783,13 +793,12 @@ struct ValueCounter {
   irs::BlockWindow window;
   EntryList few_rows;
   bool counts_block = false;
-  bool counted = false;
+  bool keeps_blocks = false;
   bool emits = false;
   irs::codecs::DictionaryBlock* block = nullptr;
   std::vector<uint32_t> counts;
   EntryList entries;
   size_t next_entry = 0;
-  uint64_t nulls = 0;
   std::unique_ptr<Scan> scan;
   std::vector<CountedValue*> open;
   std::vector<duckdb::string_t> texts;
@@ -962,11 +971,15 @@ struct ColRows {
 };
 
 bool NextColUnit(ScanGlobalState& g, ColScanLocalState& l);
+void OpenColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t begin,
+                 uint64_t end);
 ColRows NextColRows(ScanGlobalState& g, ColScanLocalState& l, uint64_t end,
                     duckdb::DataChunk& output);
 duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
                               duckdb::DataChunk& output);
-void InitTopValues(ScanGlobalState& g, duckdb::ClientContext& context);
+void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context);
+bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
+                   duckdb::DataChunk& output);
 duckdb::idx_t EmitTopValues(duckdb::TableFunctionInput& input,
                             ScanGlobalState& g, ColScanLocalState& l,
                             duckdb::DataChunk& output);

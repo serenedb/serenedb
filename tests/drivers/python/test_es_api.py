@@ -8301,6 +8301,21 @@ def test_ignore_malformed_later(conn, fresh_indices):
     assert _rows(name, "n, _ignored") == [(3, None)]
 
 
+@pytest.mark.parametrize("ignore", [False, True])
+def test_date_numbers_that_are_not_json(conn, fresh_indices, ignore):
+    name = fresh_indices("date_numbers")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {
+        "d": {"type": "date", "ignore_malformed": ignore}}}})[0] == 200
+    for value in ("01", "00", "-01", "1.", "1.e5", "0x1", '{"a":01}'):
+        conn.request("PUT", f"/{name}/_doc/1", body=f'{{"d":{value}}}',
+                     headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        body = json.loads(response.read())
+        assert (response.status, body["error"]["type"]) == (400, "document_parsing_exception"), value
+    _write(conn, name, [{"d": 0}, {"d": 2020}])
+    assert _rows(name, "d::TEXT") == [("1970-01-01 00:00:00",), ("2020-01-01 00:00:00",)]
+
+
 def test_coerce(conn, fresh_indices):
     name = fresh_indices("coerced")
     fields = {"l": {"type": "long"}, "d": {"type": "double"}, "yes": {"type": "long", "coerce": True}}

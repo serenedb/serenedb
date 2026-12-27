@@ -165,9 +165,8 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
   identifier_map_t<std::vector<Value>> csv_copy_options{
     {"file_extension",
      {is_geojsonl ? "geojsonl" : (is_geojson ? "geojson" : "json")}}};
-  for (const auto& kv : copy_info.options) {
-    auto& option_name = kv.first;
-    auto& option_values = kv.second;
+  for (const auto* option : CopyOptionsByName(copy_info.options)) {
+    auto& [option_name, option_values] = *option;
     if (option_name == "dateformat" || option_name == "date_format") {
       date_format = ParseDateFormatOption(
         LogicalTypeId::DATE,
@@ -237,7 +236,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
         ThrowJSONCopyNullException(format, option_name);
       }
       // We support these base options
-      csv_copy_options.insert(kv);
+      csv_copy_options.insert(*option);
     } else {
       throw BinderException(
         "Unknown option for COPY ... TO ... (FORMAT %s): %s.",

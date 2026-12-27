@@ -49,7 +49,7 @@ db error: ERROR: Could not convert string '0-5' to Bignum
 statement error
 SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0_-5"'));
 ----
-db error: ERROR: Could not convert string '0-5' to Bignum
+db error: ERROR: Could not convert string '0_-5' to Bignum
 
 
 statement error
@@ -61,7 +61,7 @@ db error: ERROR: Could not convert string '0+5' to Bignum
 statement error
 SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"1__0000000000000000000000 "'));
 ----
-db error: ERROR: Could not convert string '10000000000000000000000 ' to Bignum
+db error: ERROR: Could not convert string '1__0000000000000000000000 ' to Bignum
 
 
 statement error

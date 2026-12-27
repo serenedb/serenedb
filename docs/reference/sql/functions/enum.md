@@ -54,7 +54,7 @@ For a row of `orders`, `status = enum_last(status)` is true when the order has r
 
 ## enum_range_boundary: the values between two others {#enum_range_boundaryenum-enum}
 
-`enum_range_boundary(first, last)` returns the values from `first` to `last`, both included. `enum_range(first, last)`, as PostgreSQL calls it, is the same. `NULL` as the first argument means the start of the type, and `NULL` as the second argument its end:
+`enum_range_boundary(first, last)` returns the values from `first` to `last`, both included. `enum_range(first, last)`, as PostgreSQL calls it, is the same. Only one of the two needs a cast to the type. `NULL` as the first argument means the start of the type, and `NULL` as the second argument its end:
 
 <SqlLogicTest id="reference/sql/functions/enum/value_range" />
 

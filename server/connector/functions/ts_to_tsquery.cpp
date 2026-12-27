@@ -310,9 +310,6 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
       ERR_MSG("to_tsquery parse error: ", parser_ctx.error_message),
       ERR_HINT(kSyntaxHint));
   }
-  if (root.Empty()) {
-    root.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
-  }
   PlanPhrases(root, ctx.client_context, [&](irs::field_id field) {
     if (field == parser_ctx.default_field_id) {
       return PhraseField{.info = &column_info,

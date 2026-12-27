@@ -598,16 +598,6 @@
         "context": "user"
     },
     {
-        "name": "max_memory",
-        "description": "The maximum memory of the system (e.g. 1GB).",
-        "type": "VARCHAR",
-        "scope": "global",
-        "initial_value": "80%",
-        "aliases": [
-            "memory_limit"
-        ]
-    },
-    {
         "name": "max_streaming_buffer_size",
         "description": "The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.",
         "type": "VARCHAR",
@@ -621,6 +611,13 @@
         "type": "VARCHAR",
         "scope": "global",
         "initial_value": "90% of available disk space"
+    },
+    {
+        "name": "memory_limit",
+        "description": "The maximum memory of the system (e.g. 1GB).",
+        "type": "VARCHAR",
+        "scope": "global",
+        "initial_value": "80%"
     },
     {
         "name": "merge_join_threshold",

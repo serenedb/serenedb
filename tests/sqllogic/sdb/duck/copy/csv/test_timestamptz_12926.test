@@ -15,6 +15,9 @@ query
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/timestamp_tz.csv', dtypes = ['TIMESTAMPTZ'], timestampformat = '%d/%m/%Y');
 ----
 2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+1995-07-05 00:00:00+00
 
 statement ok
 CREATE TABLE test (column0 timestamptz);
@@ -29,3 +32,6 @@ query
 FROM test
 ----
 2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+2020-01-01 00:00:00+00
+1995-07-05 00:00:00+00

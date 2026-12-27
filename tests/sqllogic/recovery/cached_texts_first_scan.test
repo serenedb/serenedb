@@ -4,7 +4,7 @@ control substitution on
 
 
 statement ok
-CREATE MACRO cfs_text(i) AS CASE WHEN i // 2048 % 3 = 0 THEN 'kept text number ' ELSE 'dropped text number ' END || lpad((i % 100000)::TEXT, 8, '0');
+CREATE MACRO cfs_text(i) AS CASE WHEN i // 2048 % 3 = 0 THEN 'kept text number ' ELSE 'dropped text number ' END || lpad(((i // 2048 * 1024 + i % 1024) % 100000)::TEXT, 8, '0');
 
 
 foreach threads 1 8
@@ -41,7 +41,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(
 FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_groups_${threads} WHERE t LIKE 'kept%' GROUP BY t);
 ----
 groups	rows	wrong
-100000	133760	0
+66880	133760	0
 
 
 query
@@ -49,7 +49,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(
 FROM (SELECT n, t, count(*) AS c, min(i) AS k FROM cfs_pairs_${threads} WHERE t LIKE '%kept%' GROUP BY n, t);
 ----
 groups	rows	wrong
-100000	133760	0
+133440	133760	0
 
 
 query
@@ -64,7 +64,7 @@ query
 SELECT count(DISTINCT md5(t)) AS hashes, count(DISTINCT t) AS texts FROM cfs_functions_${threads} WHERE t LIKE 'kept%';
 ----
 hashes	texts
-100000	100000
+66880	66880
 
 
 statement ok
@@ -99,7 +99,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(
 FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 3 = 0 GROUP BY t);
 ----
 groups	rows	wrong
-111616	133334	0
+115137	133334	0
 
 
 connection three
@@ -108,7 +108,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(
 FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} WHERE i % 16 = 5 GROUP BY t);
 ----
 groups	rows	wrong
-12500	25000	0
+10430	25000	0
 
 
 connection four
@@ -117,7 +117,7 @@ SELECT count(*) AS groups, sum(c) AS rows, count(*) FILTER (WHERE t <> cfs_text(
 FROM (SELECT t, count(*) AS c, min(i) AS k FROM cfs_sessions_${threads} GROUP BY t);
 ----
 groups	rows	wrong
-200000	400000	0
+166880	400000	0
 
 
 wait

@@ -44,15 +44,15 @@ CREATE VIEW jch_full(waits) AS SELECT b.t FROM jch_waits a FULL JOIN jch b ON a.
 
 
 statement ok
-CREATE VIEW jch_semi(waits) AS SELECT a.t FROM jch_waits a WHERE a.t IN (SELECT t FROM jch);
+CREATE VIEW jch_semi(waits) AS SELECT a.t FROM jch_waits a WHERE (a.i, a.t) IN (SELECT i, t FROM jch);
 
 
 statement ok
-CREATE VIEW jch_anti(waits) AS SELECT a.t FROM jch_waits a WHERE NOT EXISTS (SELECT 1 FROM jch b WHERE a.t = b.t);
+CREATE VIEW jch_anti(waits) AS SELECT a.t FROM jch_waits a WHERE NOT EXISTS (SELECT 1 FROM jch b WHERE a.i = b.i AND a.t = b.t);
 
 
 statement ok
-CREATE VIEW jch_mark(waits) AS SELECT a.t IN (SELECT t FROM jch) FROM jch_waits a;
+CREATE VIEW jch_mark(waits) AS SELECT (a.i, a.t) IN (SELECT i, t FROM jch) FROM jch_waits a;
 
 
 statement ok

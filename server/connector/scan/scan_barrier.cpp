@@ -47,7 +47,9 @@ void ScanBarrier::Release(duckdb::TableFunctionInput& input) {
     }
     parked = input.blockable->TakeBlockedTasks();
   }
-  duckdb::CallbackAll(parked);
+  for (const auto& task : parked) {
+    task.Callback();
+  }
 }
 
 void ScanBarrier::Abandon() noexcept { Finish(State::Failed); }

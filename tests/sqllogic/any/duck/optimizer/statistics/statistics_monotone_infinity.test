@@ -134,7 +134,7 @@ skipif duckdb
 query
 SELECT stats(epoch_ns(c)) FROM recent_ns LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":946684800000000000,"min":0}
+{"max":946684800000000000,"min":0,"null_count":0,"value_count":null}
 
 
 statement ok

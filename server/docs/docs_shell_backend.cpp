@@ -235,12 +235,7 @@ Choice ObjectChoice(const Object& object) {
 }
 
 bool HasOwnSection(const std::optional<Entry>& entry, const Object& object) {
-  if (!entry) {
-    return false;
-  }
-  std::string_view title = entry->title;
-  return absl::ConsumePrefix(&title, object.signature) &&
-         (title.empty() || title.starts_with(": "));
+  return entry && IsTitled(entry->title, object.signature);
 }
 
 std::string Hit(std::string_view marker, const Choice& choice) {

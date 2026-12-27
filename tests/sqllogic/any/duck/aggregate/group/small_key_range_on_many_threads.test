@@ -1,0 +1,89 @@
+# description: Keys with a small range of integers give the same groups with one thread and with many, few or many of them, with small and with large states, whole and under a LIMIT
+
+statement ok
+CREATE TABLE measured AS
+SELECT (hash(i) % 50000)::INTEGER AS k, (hash(i) % 90)::SMALLINT AS s, i, 'text ' || i % 1000 AS t
+FROM range(1000000) r(i);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE by_k AS SELECT k, count(*) AS n, sum(i) AS total, min(t) AS least, median(i) AS middle FROM measured GROUP BY k;
+
+statement ok
+CREATE TABLE by_s AS SELECT s, count(*) AS n, median(i) AS middle, len(list(i)) AS l, length(string_agg(t, ',')) AS t, histogram(i % 7) AS h FROM measured GROUP BY s;
+
+statement ok
+SET threads = 16;
+
+query
+SELECT count(*) AS same
+FROM (
+    (SELECT k, count(*) AS n, sum(i) AS total, min(t) AS least, median(i) AS middle FROM measured GROUP BY k)
+    INTERSECT
+    FROM by_k
+) q;
+----
+same
+50000
+
+query
+SELECT count(*) AS same, min(k) AS first, max(k) AS last
+FROM (
+    (SELECT k, count(*) AS n, sum(i) AS total, min(t) AS least, median(i) AS middle FROM measured GROUP BY k ORDER BY k LIMIT 20000)
+    INTERSECT
+    FROM by_k
+) q;
+----
+same	first	last
+20000	0	19999
+
+query
+SELECT count(*) AS same, min(k) AS first, max(k) AS last
+FROM (
+    (SELECT k, count(*) AS n, sum(i) AS total, min(t) AS least, median(i) AS middle FROM measured GROUP BY k ORDER BY k DESC LIMIT 11)
+    INTERSECT
+    FROM by_k
+) q;
+----
+same	first	last
+11	49989	49999
+
+query
+SELECT count(*) AS same
+FROM (
+    (SELECT k, count(*) AS n, sum(i) AS total, min(t) AS least, median(i) AS middle FROM measured GROUP BY k LIMIT 15000)
+    INTERSECT
+    FROM by_k
+) q;
+----
+same
+15000
+
+query
+SELECT count(*) AS same
+FROM (
+    (SELECT s, count(*) AS n, median(i) AS middle, len(list(i)) AS l, length(string_agg(t, ',')) AS t, histogram(i % 7) AS h FROM measured GROUP BY s)
+    INTERSECT
+    FROM by_s
+) q;
+----
+same
+90
+
+query
+SELECT count(*) AS same
+FROM (
+    (SELECT s, count(*) AS n, median(i) AS middle, len(list(i)) AS l, length(string_agg(t, ',')) AS t, histogram(i % 7) AS h FROM measured GROUP BY s LIMIT 20)
+    INTERSECT
+    FROM by_s
+) q;
+----
+same
+20
+
+query
+SELECT s, count(*) AS n FROM measured WHERE i < 0 GROUP BY s;
+----
+s	n

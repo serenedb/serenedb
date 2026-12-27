@@ -233,4 +233,9 @@ ExpressionType NegateComparisonExpression(ExpressionType type);
 //! Flip a comparison expression, turning e.g. < into >, or = into =
 ExpressionType FlipComparisonExpression(ExpressionType type);
 
+constexpr bool ComparisonAcceptsNulls(const ExpressionType type) {
+  return type == ExpressionType::COMPARE_DISTINCT_FROM ||
+         type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+}
+
 }  // namespace duckdb

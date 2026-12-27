@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: the largest sums of a GROUP BY with many groups under a LIMIT, when the summed values come as sequences, constants, with and without negative values and NULLs, or picked by a join
+
+query
+SELECT i % 30011 AS k, sum(i) AS s FROM range(300000) t(i) GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+29900	1649495
+29899	1649485
+29898	1649475
+29897	1649465
+
+query
+SELECT i % 30011 AS k, sum(i) AS s FROM range(300000) t(i) WHERE i % 7 <> 3 GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+29894	1529508
+29887	1529445
+29880	1529382
+29873	1529319
+
+query
+SELECT i % 60000 AS k, sum(x) AS s FROM range(200000) t(i) CROSS JOIN (VALUES (3), (5)) v(x) GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+0	32
+1	32
+2	32
+3	32
+
+query
+SELECT i % 60000 AS k, sum(x) AS s FROM range(200000) t(i) CROSS JOIN (VALUES (3), (-5)) v(x) GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+20000	-6
+20001	-6
+20002	-6
+20003	-6
+
+query
+SELECT i % 60000 AS k, sum(x) AS s FROM range(200000) t(i) CROSS JOIN (VALUES (3), (NULL)) v(x) GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+0	12
+1	12
+2	12
+3	12
+
+query
+SELECT i % 30011 AS k, sum(i) AS s FROM range(300000) t(i) JOIN (SELECT j * 5 AS j FROM range(20) r(j)) r ON t.i % 97 = r.j GROUP BY k ORDER BY s DESC, k LIMIT 4
+----
+29840	599707
+29835	599692
+29830	599677
+29825	599662

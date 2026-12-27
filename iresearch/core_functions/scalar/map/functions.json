@@ -2,7 +2,7 @@
     {
         "name": "cardinality",
         "parameters": "map",
-        "description": "Returns the size of the map (or the number of entries in the map)",
+        "description": "Returns the number of entries of a map, or of elements in a list and the lists inside it",
         "example": "cardinality( map([4, 2], ['a', 'b']) );",
         "type": "scalar_function"
     },

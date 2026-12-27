@@ -22,6 +22,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
+#include <limits>
 
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -31,8 +33,10 @@
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/distinct_estimate.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/simd.hpp"
-#include "pdqsort.h"
 
 namespace duckdb {
 
@@ -128,10 +132,8 @@ void GroupPruning::ReadAmounts(const data_ptr_t rows[], const idx_t count,
 
 int64_t GroupPruning::NthLargest(int64_t amounts[], const idx_t count) const {
   D_ASSERT(count >= limit && limit != 0);
-  const auto nth = amounts + limit - 1;
-  duckdb_pdqsort::nth_element_branchless(amounts, nth, amounts + count,
-                                         std::greater<int64_t>());
-  return *nth;
+  irs::ordering::Select(amounts, count, limit - 1, std::greater{});
+  return amounts[limit - 1];
 }
 
 void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
@@ -300,41 +302,44 @@ void TopCandidates::Compact() {
   const auto begin = rows.get();
   auto count = row_count;
   if (!distinct) {
-    duckdb_pdqsort::pdqsort_branchless(begin, begin + count);
+    irs::ordering::UnstableSort(std::span(begin, count));
     count = NumericCast<idx_t>(
       std::ranges::unique(begin, begin + count).begin() - begin);
     distinct = true;
   }
+  static constexpr auto UNKNOWN = std::numeric_limits<int64_t>::min();
+  pruning.ReadAmounts(begin, count, amounts.get(), UNKNOWN);
   if (count >= pruning.limit) {
-    pruning.ReadAmounts(begin, count, amounts.get(),
-                        std::numeric_limits<int64_t>::min());
-    pruning.RaiseFloor(pruning.NthLargest(amounts.get(), count));
+    best.Restart(pruning.limit);
+    for (idx_t i = 0; i < count; i++) {
+      best.Add(amounts[i]);
+    }
+    pruning.RaiseFloor(*best.Worst());
   }
   const auto floor = pruning.Floor();
   const auto drops_ties = pruning.DropsTies(floor);
   const auto minimum = floor + drops_ties;
-  const auto unset = pruning.KeptUnset();
   idx_t kept = 0;
   idx_t known = 0;
-  pruning.Resolve(unset, [&](const auto amount_of) {
-    for (idx_t i = 0; i < count; i++) {
-      const auto row = begin[i];
-      const auto amount = amount_of(row);
-      const auto keeps = amount >= minimum;
-      begin[i] = begin[kept];
-      begin[kept] = row;
-      kept += keeps;
-      known += keeps && amount != unset;
-    }
-    for (idx_t i = kept; drops_ties && i < count && known < pruning.limit;
-         i++) {
-      const auto row = begin[i];
-      const auto ties = amount_of(row) == floor;
-      begin[kept] = row;
-      kept += ties;
-      known += ties;
-    }
-  });
+  for (idx_t i = 0; i < count; i++) {
+    const auto row = begin[i];
+    const auto amount = amounts[i];
+    const auto is_known = amount != UNKNOWN;
+    const auto keeps =
+      is_known ? amount >= minimum : pruning.nulls_first || minimum == UNKNOWN;
+    begin[i] = begin[kept];
+    amounts[i] = amounts[kept];
+    begin[kept] = row;
+    amounts[kept] = amount;
+    kept += keeps;
+    known += keeps && is_known;
+  }
+  for (idx_t i = kept; drops_ties && i < count && known < pruning.limit; i++) {
+    const auto ties = amounts[i] == floor;
+    begin[kept] = begin[i];
+    kept += ties;
+    known += ties;
+  }
   row_count = kept;
   known_count = known;
   filtering = true;
@@ -357,21 +362,6 @@ static constexpr double GROUP_ROWS_NOISE = 1.2;
 RowBins::RowBins(GroupPruning& pruning_p, const TupleDataLayout& layout)
   : pruning(pruning_p),
     hash_offset(layout.GetOffsets()[layout.ColumnCount() - 1]) {}
-
-static double EstimateGroups(const idx_t sample_rows, const idx_t sample_groups,
-                             const idx_t row_count) {
-  static constexpr idx_t STEPS = 32;
-  const auto unsampled = std::log1p(-double(sample_rows) / double(row_count));
-  auto low = double(sample_groups);
-  auto high = double(row_count);
-  for (idx_t step = 0; step < STEPS; step++) {
-    const auto groups = std::sqrt(low * high);
-    const auto expected_groups =
-      -groups * std::expm1(unsampled * double(row_count) / groups);
-    (expected_groups < double(sample_groups) ? low : high) = groups;
-  }
-  return high;
-}
 
 double RowBins::RowsPerGroup(TupleDataCollection& data) {
   static constexpr idx_t PIECES = 32;
@@ -416,9 +406,12 @@ double RowBins::RowsPerGroup(TupleDataCollection& data) {
   if (sample_groups == 0) {
     return 1;
   }
-  const auto groups = whole
-                        ? double(sample_groups)
-                        : EstimateGroups(sample_rows, sample_groups, row_count);
+  auto groups = double(sample_groups);
+  if (!whole) {
+    const auto draws =
+      irs::DrawsForDistinct(double(sample_rows), double(row_count));
+    groups = irs::ValuesForDistinct(groups, draws, double(row_count));
+  }
   return double(row_count) / groups;
 }
 
@@ -524,13 +517,12 @@ bool RowBins::MergeHeaviestFirst() {
     return false;
   }
   sorted_loads = wide_words;
-  const auto nth = sorted_loads.begin() + NumericCast<int64_t>(heaviest - 1);
-  duckdb_pdqsort::nth_element_branchless(
-    sorted_loads.begin(), nth, sorted_loads.end(), std::greater<uint32_t>());
-  if (*nth <= Threshold()) {
+  irs::ordering::Select(sorted_loads.data(), sorted_loads.size(), heaviest - 1,
+                        std::greater{});
+  if (sorted_loads[heaviest - 1] <= Threshold()) {
     return false;
   }
-  heaviest_load = *nth;
+  heaviest_load = sorted_loads[heaviest - 1];
   round = Round::HEAVIEST;
   return true;
 }

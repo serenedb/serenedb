@@ -90,13 +90,73 @@ inline bool IsMultirange(const duckdb::LogicalType& type) {
   }
 }
 
-uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,
-                       duckdb::idx_t row);
+namespace ranges {
+
+template<typename V>
+class FieldReader {
+ public:
+  explicit FieldReader(const duckdb::RecursiveUnifiedVectorFormat& range,
+                       duckdb::idx_t child)
+    : _data{
+        duckdb::UnifiedVectorFormat::GetData<V>(range.children[child].unified)},
+      _sel{range.children[child].unified.sel} {}
+
+  V operator[](duckdb::idx_t index) const {
+    return _data[_sel->get_index(index)];
+  }
+
+ private:
+  const V* _data;
+  const duckdb::SelectionVector* _sel;
+};
+
+}  // namespace ranges
+
+class RangeFlagsReader {
+ public:
+  explicit RangeFlagsReader(const duckdb::RecursiveUnifiedVectorFormat& range)
+    : _nonempty{range, kRangeNonemptyChild},
+      _lower_finite{range, kRangeLowerFiniteChild},
+      _lower_exclusive{range, kRangeLowerExclusiveChild},
+      _upper_infinite{range, kRangeUpperInfiniteChild},
+      _upper_inclusive{range, kRangeUpperInclusiveChild} {}
+
+  uint8_t operator[](duckdb::idx_t index) const {
+    if (!_nonempty[index]) {
+      return kRangeEmpty;
+    }
+    uint8_t flags = 0;
+    if (!_lower_finite[index]) {
+      flags |= kRangeLowerInfinite;
+    } else if (!_lower_exclusive[index]) {
+      flags |= kRangeLowerInclusive;
+    }
+    if (_upper_infinite[index]) {
+      flags |= kRangeUpperInfinite;
+    } else if (_upper_inclusive[index]) {
+      flags |= kRangeUpperInclusive;
+    }
+    return flags;
+  }
+
+ protected:
+  ranges::FieldReader<bool> _nonempty;
+  ranges::FieldReader<bool> _lower_finite;
+  ranges::FieldReader<bool> _lower_exclusive;
+  ranges::FieldReader<bool> _upper_infinite;
+  ranges::FieldReader<bool> _upper_inclusive;
+};
+
+struct ParsedBound {
+  std::string_view text;
+  bool escaped = false;
+  std::string unescaped;
+};
 
 struct ParsedRange {
   uint8_t flags;
-  std::string lower;
-  std::string upper;
+  ParsedBound lower;
+  ParsedBound upper;
 };
 
 std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,

@@ -1,0 +1,80 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Top-N compares flat and filtered columns of every fixed-size type with its constant boundary
+
+foreach type TINYINT SMALLINT INTEGER BIGINT UTINYINT USMALLINT UINTEGER UBIGINT HUGEINT UHUGEINT FLOAT DOUBLE
+
+statement ok
+CREATE OR REPLACE TABLE t AS SELECT
+	i,
+	CASE WHEN i % 7 = 0 THEN NULL ELSE (i % 100)::${type} END AS sparse,
+	(i % 100)::${type} AS dense
+FROM range(10000) t(i)
+
+query
+SELECT i, sparse::BIGINT FROM t WHERE i % 2 = 1 ORDER BY sparse DESC, i LIMIT 3
+----
+99	99
+199	99
+299	99
+
+query
+SELECT i, dense::BIGINT FROM t WHERE i % 2 = 1 ORDER BY dense DESC, i LIMIT 3
+----
+99	99
+199	99
+299	99
+
+query
+SELECT i, sparse::BIGINT FROM t WHERE i % 2 = 1 ORDER BY sparse, i LIMIT 3
+----
+1	1
+101	1
+201	1
+
+query
+SELECT i, dense::BIGINT FROM t WHERE i % 2 = 1 ORDER BY dense, i LIMIT 3
+----
+1	1
+101	1
+201	1
+
+query
+SELECT i, sparse::BIGINT FROM t ORDER BY sparse DESC, i LIMIT 3
+----
+99	99
+199	99
+299	99
+
+query
+SELECT i, sparse::BIGINT FROM t ORDER BY sparse NULLS FIRST, i LIMIT 3
+----
+0	NULL
+7	NULL
+14	NULL
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE t AS SELECT
+	i,
+	CASE WHEN i % 7 = 0 THEN NULL ELSE to_minutes(i % 500) END AS sparse,
+	to_minutes(i % 500) AS dense
+FROM range(10000) t(i)
+
+query
+SELECT i, sparse FROM t WHERE i % 2 = 1 ORDER BY sparse DESC, i LIMIT 3
+----
+499	08:19:00
+999	08:19:00
+1499	08:19:00
+
+query
+SELECT i, dense FROM t WHERE i % 2 = 1 ORDER BY dense DESC, i LIMIT 3
+----
+499	08:19:00
+999	08:19:00
+1499	08:19:00

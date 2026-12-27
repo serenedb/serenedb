@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/hash/hash.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/types/span.h>
@@ -109,6 +110,13 @@ class PgReplicationClient final : public SyncSession {
   void WaitStopped(std::chrono::steady_clock::duration timeout);
   bool FollowPublication();
   bool SyncTables();
+  bool DropIndexes();
+  bool CreateIndexes();
+  bool ChangeIndex(catalog::TableProgress& table,
+                   const catalog::PublishedIndex& index,
+                   absl::FunctionRef<void(catalog::TableProgress&)> change);
+  catalog::Oid CreateIndex(const catalog::TableProgress& table,
+                           const catalog::PublishedIndex& index);
   std::string SyncSlotName() const;
   bool DescribeTables();
   bool SyncSequential();

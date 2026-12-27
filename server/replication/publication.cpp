@@ -118,6 +118,21 @@ PublishedColumn ColumnOf(const irs::pg::Result& rows, size_t row) {
   };
 }
 
+using IndexesByRelation =
+  irs::containers::FlatHashMap<std::string_view,
+                               std::vector<catalog::PublishedIndex>>;
+
+IndexesByRelation IndexesOf(const irs::pg::Result& rows) {
+  IndexesByRelation indexes;
+  for (size_t row = 0; row != rows.Rows(); ++row) {
+    if (!rows.IsNull(row, 2)) {
+      indexes[rows.Value(row, 0)].push_back(
+        {std::string{rows.Value(row, 1)}, std::string{rows.Value(row, 2)}});
+    }
+  }
+  return indexes;
+}
+
 }  // namespace
 
 bool PublicationView::Sees(uint32_t xid) const noexcept {
@@ -158,6 +173,7 @@ std::string PublicationQuery(std::span<const std::string> publications,
   }
   return absl::StrCat(
     "BEGIN READ ONLY ISOLATION LEVEL REPEATABLE READ;\n"
+    "SET LOCAL search_path = '';\n"
     "SELECT pg_catalog.pg_current_snapshot();\n"
     "WITH p AS MATERIALIZED (\n"
     "  SELECT oid, xmin, pubname FROM pg_catalog.pg_publication\n"
@@ -234,18 +250,29 @@ std::string PublicationQuery(std::span<const std::string> publications,
     "LEFT JOIN pg_catalog.pg_constraint k ON k.conrelid = c.oid AND "
     "k.contype = 'p'\n"
     "ORDER BY c.oid, g.attrs::text, a.attnum;\n"
+    "SELECT c.oid, i.relname, substr(pg_get_indexdef(i.oid), length("
+    "format('CREATE INDEX %I ON %s%I.%I ', i.relname, CASE c.relkind WHEN 'p' "
+    "THEN 'ONLY ' END, n.nspname, c.relname)) + 1)\n"
+    "FROM pg_catalog.pg_index x\n"
+    "JOIN pg_catalog.pg_class i ON i.oid = x.indexrelid\n"
+    "JOIN pg_catalog.pg_am m ON m.oid = i.relam AND m.amname = 'inverted'\n"
+    "JOIN pg_catalog.pg_class c ON c.oid = x.indrelid\n"
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace\n"
+    "WHERE x.indisvalid\n"
+    "ORDER BY i.oid;\n"
     "COMMIT");
 }
 
 Publication ReadPublication(std::span<const irs::pg::Result> results) {
-  if (results.size() != 2 || results.front().Rows() != 1) {
+  if (results.size() != 3 || results.front().Rows() != 1) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("the publisher did not describe the publication's tables"));
   }
   Publication publication;
   ReadSnapshot(results.front().Value(0, 0), publication.view);
-  const auto& rows = results.back();
+  const auto indexes = IndexesOf(results.back());
+  const auto& rows = results[1];
   for (size_t row = 0; row != rows.Rows();) {
     const auto relation = rows.Value(row, Field::Relation);
     const auto columns = rows.Value(row, Field::Columns);
@@ -286,6 +313,9 @@ Publication ReadPublication(std::span<const irs::pg::Result> results) {
     }
     if (absl::c_linear_search(table.key, std::string{})) {
       table.key.clear();
+    }
+    if (const auto it = indexes.find(relation); it != indexes.end()) {
+      table.indexes = it->second;
     }
     publication.view.relations.emplace(NumberOf<uint32_t>(relation), shape);
     publication.tables.push_back(std::move(table));

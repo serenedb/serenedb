@@ -118,6 +118,8 @@ void CheckSubscription(Binder& binder,
                        const sdb::catalog::Object& subscription);
 bool FollowPublication(ClientContext& context, sdb::catalog::Oid subscription,
                        const sdb::replication::Publication& publication);
+bool HoldsSameRows(std::span<const std::string> known,
+                   std::span<const std::string> published);
 void AdjustTable(ClientContext& context, sdb::catalog::Oid subscription,
                  const sdb::replication::PublishedDefinition& published);
 

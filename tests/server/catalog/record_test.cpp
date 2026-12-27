@@ -389,6 +389,7 @@ TEST(RecordTest, TheRecordsOfACatalogHoldItsWholeState) {
             .state = 'r',
             .created = kSequence,
             .source = {"16385 (16390)", "id 23 -1 key 1"},
+            .indexes = {{{"orders_note", "USING inverted (note english)"}, 9}},
           }}),
       });
     }

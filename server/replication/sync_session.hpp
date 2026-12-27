@@ -82,6 +82,7 @@ struct SyncTable {
   std::vector<std::string> columns;
   std::optional<std::string> row_filter;
   std::vector<std::string> source;
+  std::vector<catalog::IndexCopy> indexes;
   const PublishedDefinition* published = nullptr;
   size_t position = 0;
   catalog::Oid created = 0;
@@ -144,10 +145,13 @@ class SyncSession {
   void Fail(const irs::pg::SqlErrorData& error);
   void Fail(int errcode, std::string message);
   void ApplyFailed(irs::pg::SqlErrorData error);
+  const catalog::ObjectPtr& LookupRelation(
+    const catalog::PublishedTable& name) const;
   const catalog::ObjectPtr& LookupTable(
     const catalog::PublishedTable& name) const;
   void Advance(catalog::ProgressChange change) const;
   int64_t RunPrepared(duckdb::PreparedStatement& prepared);
+  void Run(std::unique_ptr<duckdb::SQLStatement> statement);
   void Truncate(std::span<const catalog::PublishedTable> tables,
                 const TruncateMessage& message, catalog::Oid owner);
   void UseRole(catalog::Oid table_owner);

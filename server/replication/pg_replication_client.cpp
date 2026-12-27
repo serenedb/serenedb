@@ -37,6 +37,8 @@
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
 #include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -63,6 +65,7 @@
 #include "connector/relation_plan.hpp"
 #include "pg/connection_context.hpp"
 #include "pg/sql_utils.hpp"
+#include "replication/published_index.hpp"
 #include "replication/repl_source.hpp"
 #include "replication/settings.hpp"
 #include "replication/subscription_engine.hpp"
@@ -165,7 +168,8 @@ void PgReplicationClient::RunClient() {
   if (!Interrupted() && Connect()) {
     _connected.store(true, std::memory_order_release);
     bool streaming = SetupApplyConnection();
-    if (streaming && !(FollowPublication() && SyncTables())) {
+    if (streaming &&
+        !(FollowPublication() && SyncTables() && CreateIndexes())) {
       _sync_failed.store(true, std::memory_order_release);
       streaming = false;
     }
@@ -200,6 +204,9 @@ bool PgReplicationClient::FollowPublication() {
       return false;
     }
     _publication = ReadPublication(described);
+    if (!DropIndexes()) {
+      return false;
+    }
     auto& context = *_conn->context;
     context.RunFunctionInTransaction([&] {
       _followed =
@@ -220,6 +227,7 @@ bool PgReplicationClient::SyncTables() {
       _sync_tables.push_back({
         .name = table.table,
         .source = table.source,
+        .indexes = table.indexes,
         .published = _publication.Find(table.table),
         .position = i,
         .created = table.created,
@@ -473,6 +481,131 @@ void PgReplicationClient::MarkSynced(const SyncTable& table, uint64_t lsn) {
   auto& synced = _target.tables[table.position];
   synced.state = 'r';
   synced.position = lsn;
+}
+
+bool PgReplicationClient::ChangeIndex(
+  catalog::TableProgress& table, const catalog::PublishedIndex& index,
+  absl::FunctionRef<void(catalog::TableProgress&)> change) {
+  auto& context = *_conn->context;
+  auto changed = table;
+  try {
+    OpenBlock();
+    UseRole(_target.owner);
+    change(changed);
+    context.RunFunctionInTransaction([&] { Advance({.tables = {changed}}); });
+    context.CommitImplicitBlock();
+  } catch (const std::exception& ex) {
+    RollbackBlock();
+    auto error = irs::pg::ToSqlError(ex);
+    if (Interrupted() || error.errcode == ERRCODE_T_R_SERIALIZATION_FAILURE) {
+      ApplyFailed(std::move(error));
+      return false;
+    }
+    SDB_WARN(
+      REPLICATION, "subscription '", _target.name, "': index \"",
+      table.table.schema, ".", index.name, "\": ", error.errmsg,
+      error.errdetail.empty() ? "" : absl::StrCat(" (", error.errdetail, ")"));
+    return true;
+  }
+  table = std::move(changed);
+  return true;
+}
+
+bool PgReplicationClient::DropIndexes() {
+  auto& context = *_conn->context;
+  context.RunFunctionInTransaction([&] {
+    for (auto& table : _target.tables) {
+      std::erase_if(table.indexes, [&](const catalog::IndexCopy& copy) {
+        return !context.View().Find(copy.created);
+      });
+    }
+  });
+  for (auto& table : _target.tables) {
+    const auto* published = _publication.Find(table.table);
+    if (!published) {
+      continue;
+    }
+    const bool same_rows =
+      duckdb::HoldsSameRows(table.source, published->source);
+    for (const auto& copy : std::vector{table.indexes}) {
+      if (same_rows && absl::c_linear_search(published->indexes, copy.index)) {
+        continue;
+      }
+      if (!ChangeIndex(table, copy.index, [&](catalog::TableProgress& changed) {
+            std::erase(changed.indexes, copy);
+            duckdb::Identifier name;
+            context.RunFunctionInTransaction([&] {
+              name = duckdb::Identifier{
+                context.View().Find(copy.created)->header.name};
+            });
+            Run(std::make_unique<duckdb::DropStatement>(duckdb::DropInfo{
+              .objects = {duckdb::ObjectName{
+                {duckdb::Identifier{table.table.schema}, std::move(name)}}},
+              .type = duckdb::ObjectType::Index,
+            }));
+          })) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool PgReplicationClient::CreateIndexes() {
+  for (auto& table : _target.tables) {
+    const auto* published = _publication.Find(table.table);
+    if (!published) {
+      continue;
+    }
+    for (const auto& index : published->indexes) {
+      if (absl::c_any_of(table.indexes, [&](const catalog::IndexCopy& copy) {
+            return copy.index == index;
+          })) {
+        continue;
+      }
+      SDB_INFO(REPLICATION, "subscription '", _target.name,
+               "' building index \"", table.table.schema, ".", index.name,
+               "\"");
+      if (!ChangeIndex(table, index, [&](catalog::TableProgress& changed) {
+            changed.indexes.push_back({index, CreateIndex(table, index)});
+          })) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+catalog::Oid PgReplicationClient::CreateIndex(
+  const catalog::TableProgress& table, const catalog::PublishedIndex& index) {
+  auto& context = *_conn->context;
+  auto info = ParseIndex(table.table, index.definition);
+  for (const auto& key : info->keys) {
+    std::unique_ptr<duckdb::CreateDictionaryInfo> dictionary;
+    context.RunFunctionInTransaction(
+      [&] { dictionary = MissingDictionary(context, table.table, key); });
+    if (dictionary) {
+      Run(std::make_unique<duckdb::CreateStatement>(std::move(dictionary)));
+    }
+  }
+  catalog::PublishedTable name{.schema = table.table.schema};
+  context.RunFunctionInTransaction([&] {
+    name.name = catalog::FirstFree(index.name, [&](std::string_view candidate) {
+      name.name = candidate;
+      const auto& holder = LookupRelation(name);
+      return holder && (holder->header.kind != catalog::Kind::Index ||
+                        holder->header.parent != table.created);
+    });
+    if (LookupRelation(name)) {
+      info->on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
+    }
+  });
+  info->name.name = duckdb::Identifier{name.name};
+  Run(std::make_unique<duckdb::CreateStatement>(std::move(info)));
+  catalog::Oid created = 0;
+  context.RunFunctionInTransaction(
+    [&] { created = LookupRelation(name)->header.oid; });
+  return created;
 }
 
 bool PgReplicationClient::StartReplication() {

@@ -37,6 +37,20 @@
 
 namespace sdb::catalog {
 
+struct PublishedIndex {
+  bool operator==(const PublishedIndex&) const = default;
+
+  std::string name;
+  std::string definition;
+};
+
+struct IndexCopy {
+  bool operator==(const IndexCopy&) const = default;
+
+  PublishedIndex index;
+  Oid created = 0;
+};
+
 struct TableProgress {
   bool operator==(const TableProgress&) const = default;
 
@@ -46,6 +60,7 @@ struct TableProgress {
   bool gone = false;
   Oid created = 0;
   std::vector<std::string> source;
+  std::vector<IndexCopy> indexes;
 };
 
 struct ProgressValue {

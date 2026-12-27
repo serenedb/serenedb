@@ -801,13 +801,6 @@ class LocalTables final {
   const RunScope _owner;
 };
 
-bool HoldsSameValues(const std::vector<std::string>& known,
-                     std::string_view part) {
-  return absl::c_any_of(known, [&](const std::string& was) {
-    return part == was || part.starts_with(absl::StrCat(was, ","));
-  });
-}
-
 std::vector<TableProgress> ChangedTables(ClientContext& context,
                                          const Object& subscription,
                                          const ProgressValue& progress,
@@ -844,9 +837,7 @@ std::vector<TableProgress> ChangedTables(ClientContext& context,
       });
     } else if (!subscribed || known->source != published.source) {
       const bool same_rows =
-        subscribed && absl::c_all_of(published.source, [&](const auto& part) {
-          return HoldsSameValues(known->source, part);
-        });
+        subscribed && HoldsSameRows(known->source, published.source);
       if (!subscribed && !copy_data) {
         local.Adjust(*table, published, true);
       }
@@ -858,6 +849,7 @@ std::vector<TableProgress> ChangedTables(ClientContext& context,
                               : state,
         .created = known->created,
         .source = published.source,
+        .indexes = known->indexes,
       });
     }
   }
@@ -1105,6 +1097,15 @@ bool FollowPublication(ClientContext& context, Oid subscription,
     changed = true;
   }
   return changed;
+}
+
+bool HoldsSameRows(std::span<const std::string> known,
+                   std::span<const std::string> published) {
+  return absl::c_all_of(published, [&](std::string_view part) {
+    return absl::c_any_of(known, [&](std::string_view was) {
+      return part == was || part.starts_with(absl::StrCat(was, ","));
+    });
+  });
 }
 
 void AdjustTable(ClientContext& context, Oid subscription,

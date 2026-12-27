@@ -194,11 +194,7 @@ void SyncSession::BeginSync(SyncTable& table) {
 void SyncSession::Truncate(std::span<const catalog::PublishedTable> tables,
                            const TruncateMessage& message, catalog::Oid owner) {
   UseRole(owner);
-  auto prepared = _conn->Prepare(BuildTruncate(tables, message));
-  if (prepared->HasError()) {
-    prepared->GetErrorObject().Throw();
-  }
-  RunPrepared(*prepared);
+  Run(BuildTruncate(tables, message));
 }
 
 bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
@@ -366,6 +362,7 @@ bool SyncSession::CommitSync(const SyncTable& table, uint64_t lsn) {
                .state = 'r',
                .created = table.created,
                .source = table.source,
+               .indexes = table.indexes,
              }}});
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
@@ -425,15 +422,19 @@ void SyncSession::Advance(catalog::ProgressChange change) const {
   context.Transaction().Advance(*subscription, std::move(change), false);
 }
 
-const catalog::ObjectPtr& SyncSession::LookupTable(
+const catalog::ObjectPtr& SyncSession::LookupRelation(
   const catalog::PublishedTable& name) const {
   using catalog::NameSet;
-  static const catalog::ObjectPtr kNone;
   const auto& stored = _conn->context->View().Stored();
   const auto schema =
     stored.Find({_target.database, NameSet::Schemas, name.schema});
-  const auto& table =
-    stored.Find(stored.Find({schema, NameSet::Relations, name.name}));
+  return stored.Find(stored.Find({schema, NameSet::Relations, name.name}));
+}
+
+const catalog::ObjectPtr& SyncSession::LookupTable(
+  const catalog::PublishedTable& name) const {
+  static const catalog::ObjectPtr kNone;
+  const auto& table = LookupRelation(name);
   return table && table->header.kind == catalog::Kind::Table ? table : kNone;
 }
 
@@ -450,6 +451,14 @@ int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
     return 0;
   }
   return chunk->GetValue(0, 0).GetValue<int64_t>();
+}
+
+void SyncSession::Run(std::unique_ptr<duckdb::SQLStatement> statement) {
+  auto prepared = _conn->Prepare(std::move(statement));
+  if (prepared->HasError()) {
+    prepared->GetErrorObject().Throw();
+  }
+  RunPrepared(*prepared);
 }
 
 void SyncSession::UseRole(catalog::Oid table_owner) {

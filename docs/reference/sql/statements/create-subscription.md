@@ -140,7 +140,8 @@ Without `create_tables = true`, local tables are not created for you. Create eve
 
 With `create_tables = true`, a published table that does not exist locally is created, with its schema when that is missing too, then copied and replicated like any other. A local table that already exists must have the published columns, with the types listed below, and the same primary key; it can have more columns and indexes. The subscription takes it over and treats it like a table it created. To be copied into, it must be empty: a table that already has rows makes the statement fail, unless `copy_data = false` says to keep them.
 
-- The table has the published columns and the primary key of the published table, unless a column list leaves out a part of the key. It has no other constraints, defaults or indexes, because the publisher has already checked every row. Add the indexes your queries need.
+- The table has the published columns and the primary key of the published table, unless a column list leaves out a part of the key. It has no other constraints and no defaults, because the publisher has already checked every row.
+- Indexes of the publisher with the access method `inverted`, which its [extension `pg_serenedb`](../../../integrations/databases/pg-serenedb.md) adds, are created too, with a number added to the name when another table has a relation of that name. A dictionary named in such an index is looked up in the schema of the table and on the search path. When it is missing, `simple`, `trigrams` and the names of languages such as `english` create one in the schema of the table. When an index can't be created, the log says why, and the subscription goes on without it. Add any other index your queries need yourself.
 - `vector(n)` and `halfvec(n)` of the extension pgvector become `FLOAT[n]`. An enum, a composite type and any other type without a counterpart in SereneDB become `TEXT`, with values as PostgreSQL prints them. A domain becomes the type it is based on. `char(n)` becomes `TEXT`, without the trailing spaces PostgreSQL pads its values with. `numeric` without a precision becomes `DECIMAL(38, 10)`, so give a column that needs more digits a precision on the publisher.
 - The table belongs to the subscription's owner, who needs `CREATE` on its schema, or on the database when the schema is missing.
 - `DROP SUBSCRIPTION` leaves the tables and their rows in place.
@@ -155,6 +156,7 @@ The subscription also follows what happens to the tables it created:
 | A partition is detached and attached again | It is copied again. |
 | A table is dropped and created again, or renamed | It is copied again, under its new name when that has changed. |
 | A column is added, or its type or the primary key changes | The table is altered in place, so its grants and indexes stay, and its rows are copied again. |
+| An `inverted` index is created, changed, renamed or dropped | The same happens to the local index. Changes to all tables wait while it is built. |
 | A value of an enum is renamed | The tables with a column of that type are copied again. |
 | A column is dropped | The local column stays. Its values stay too, and new rows have `NULL` in it. |
 

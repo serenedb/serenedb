@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "catalog/definition.hpp"
+#include "catalog/progress.hpp"
 #include "replication/pgoutput.hpp"
 
 namespace sdb::replication {
@@ -45,6 +46,7 @@ struct PublishedDefinition {
   std::vector<PublishedColumn> columns;
   std::vector<std::string> key;
   std::vector<std::string> source;
+  std::vector<catalog::PublishedIndex> indexes;
   bool key_deferrable = false;
 };
 

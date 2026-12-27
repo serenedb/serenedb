@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Parse server/pg/catalog/generated/builtin_type_oids.gen.inc (`enum PgTypeOID`) and reconcile against types.yaml.
+"""Parse third_party/postgres-cmake/iresearch/pg/catalog/generated/builtin_type_oids.gen.inc (`enum PgTypeOID`) and reconcile against types.yaml.
 
 Modes:
   --print          dump the parsed (name -> oid) map to stdout
@@ -23,7 +23,8 @@ import sys
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
-PG_TYPES_H = REPO_ROOT / "server" / "pg" / "catalog" / "generated" / "builtin_type_oids.gen.inc"
+PG_TYPES_H = (REPO_ROOT / "third_party" / "postgres-cmake" / "iresearch" / "pg" / "catalog" / "generated" /
+              "builtin_type_oids.gen.inc")
 TYPES_YAML = Path(__file__).resolve().parents[1] / "types.yaml"
 
 # k<Name> = <oid>,

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/radius_client.h"
+#include "network/pg/radius_client.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>

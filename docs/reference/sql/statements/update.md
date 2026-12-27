@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/update
-title: UPDATE
+title: "UPDATE: change rows, update from joins"
+sidebar_label: UPDATE
 description: "Change column values in existing rows with UPDATE ... SET and a WHERE filter, or update one table from another with FROM and joins."
 split: headings
 sidebar_position: 43
@@ -28,7 +29,7 @@ Set all values of `i` to 1 and all values of `j` to 2:
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram" />
 
-`UPDATE` changes the values of the specified columns in all rows that satisfy the condition. Only the columns to be modified need be mentioned in the `SET` clause; columns not explicitly modified retain their previous values.
+`UPDATE` changes the values of the specified columns in all rows that satisfy the condition. Only the columns to be modified need be mentioned in the `SET` clause; columns not explicitly modified retain their previous values. A list of columns takes a list of values at once, and the two forms mix: `SET (a, b) = (1, 2), c = 3`. `INSERT ... ON CONFLICT DO UPDATE SET` and the `UPDATE SET` of `MERGE` take the same lists.
 
 ## Update from Other Table
 
@@ -68,3 +69,5 @@ To increase the revenue of all cities in France, join the `city` and the `countr
 ## Upsert (Insert or Update)
 
 See the [Insert documentation](./insert.md#on-conflict-clause) for details.
+
+To keep the old version of a row instead of overwriting it, see [SCD Type 2 with MERGE](../../../analytics/upserts-and-history.md).

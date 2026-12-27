@@ -111,6 +111,20 @@ enum class Wide : int64_t {
   Lo = -100,
   Hi = 100,
 };
+enum class Flags : uint16_t {
+  First = 1 << 0,
+  Third = 1 << 2,
+  Last = 1 << 15,
+};
+
+}  // namespace
+
+template<>
+struct magic_enum::customize::enum_range<Flags> {
+  static constexpr bool is_flags = true;
+};
+
+namespace {
 
 struct Inner {
   int32_t x{};
@@ -146,12 +160,14 @@ struct Everything {
 struct Pointers {
   std::unique_ptr<int32_t> up;
   std::shared_ptr<std::string> sp;
+  std::shared_ptr<const Inner> constant;
   std::vector<std::unique_ptr<int32_t>> vec;
   bool operator==(const Pointers& r) const {
     auto eq = [](const auto& a, const auto& b) {
       return (!a && !b) || (a && b && *a == *b);
     };
-    return eq(up, r.up) && eq(sp, r.sp) && absl::c_equal(vec, r.vec, eq);
+    return eq(up, r.up) && eq(sp, r.sp) && eq(constant, r.constant) &&
+           absl::c_equal(vec, r.vec, eq);
   }
 };
 
@@ -283,6 +299,12 @@ TEST(BinEnum, wide_each) {
   RoundTrip(Box<Wide>{Wide::Lo});
   RoundTrip(Box<Wide>{Wide::Hi});
 }
+TEST(BinEnum, flags) {
+  RoundTrip(Box<Flags>{});
+  RoundTrip(Box<Flags>{Flags::Last});
+  RoundTrip(Box<Flags>{static_cast<Flags>(0x8005)});
+  EXPECT_TRUE(ReadFails<Box<Flags>>(Box<uint16_t>{0x8003}));
+}
 TEST(BinEnum, vector_of_enum) {
   RoundTrip(Box<std::vector<Color>>{{Color::Red, Color::Blue, Color::Green}});
 }
@@ -312,6 +334,7 @@ TEST(BinPtr, unique_set_and_null) {
   Pointers p;
   p.up = std::make_unique<int32_t>(7);
   p.sp = std::make_shared<std::string>("hi");
+  p.constant = std::make_shared<const Inner>(3);
   p.vec.push_back(std::make_unique<int32_t>(1));
   p.vec.push_back(nullptr);
   p.vec.push_back(std::make_unique<int32_t>(2));

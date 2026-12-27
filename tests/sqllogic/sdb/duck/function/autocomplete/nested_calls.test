@@ -1,0 +1,47 @@
+# description: Completing, tokenizing and checking nested calls takes time linear in their depth
+
+query
+SELECT suggestion, suggestion_start, suggestion_type
+FROM sql_auto_complete('SELECT ' || repeat('abs(', 64) || 'abbre')
+LIMIT 1
+----
+suggestion	suggestion_start	suggestion_type
+abbrev	263	scalar_function
+
+query
+SELECT suggestion, suggestion_start
+FROM sql_auto_complete('SELECT ' || repeat('abs(', 64) || '1' || repeat(')', 64) || ' FR')
+LIMIT 1
+----
+suggestion	suggestion_start
+FROM	329
+
+query
+SELECT token_type, count(*)
+FROM sql_tokenize('SELECT ' || repeat('abs(', 64) || '1')
+GROUP BY token_type
+ORDER BY token_type
+----
+token_type	count
+COLUMN_NAME	64
+KEYWORD	1
+NUMBER_LITERAL	1
+OPERATOR	64
+
+query
+SELECT token_type, count(*)
+FROM sql_tokenize('SELECT ' || repeat('abs(', 64) || '1' || repeat(')', 64))
+GROUP BY token_type
+ORDER BY token_type
+----
+token_type	count
+KEYWORD	1
+NUMBER_LITERAL	1
+OPERATOR	128
+SCALAR_FUNCTION	64
+
+statement ok
+SELECT * FROM check_peg_parser('SELECT ' || repeat('abs(', 64) || '1' || repeat(')', 64));
+
+statement error did not consume all tokens
+SELECT * FROM check_peg_parser('SELECT ' || repeat('abs(', 64) || '1' || repeat(')', 63) || ' FROM');

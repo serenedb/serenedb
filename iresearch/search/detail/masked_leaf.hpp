@@ -37,12 +37,12 @@ class MaskedLeaf {
  public:
   static constexpr uint32_t kBlock = doc_limits::kBlockSize;
 
-  void Inline(uint32_t len, bool run) noexcept {
+  void Inline(uint32_t len, Kind kind) noexcept {
     _len = len;
     _at = kBlock - len;
     _index = kBlock - len;
     _words = 0;
-    _kind = run ? Kind::Run : Kind::DocsTail;
+    _kind = kind;
   }
 
   void Reset(const block_io::FillLeaf& leaf, const UnalignedWord* bitset,
@@ -84,9 +84,9 @@ class MaskedLeaf {
     if constexpr (Parked) {
       uint64_t words[block_codec::kMaxBitsetWords];
       std::memcpy(words, _bitset, size_t{_words} * sizeof(uint64_t));
-      block_io::MaterializeBitset(base, words, _words, out);
+      block_codec::MaterializeBitset(base, words, _words, out);
     } else {
-      block_io::MaterializeBitset(base, _bitset, _words, out);
+      block_codec::MaterializeBitset(base, _bitset, _words, out);
     }
   }
 
@@ -119,15 +119,11 @@ class MaskedLeaf {
       _index = kBlock - _len + (next - lowest);
       return next == target;
     }
-    const uint32_t bit =
-      std::max(target, lowest) - block_codec::BitsetBase(base);
-    SDB_ASSERT(bit / kBits < _words);
-    const uint64_t word = _bitset[bit / kBits];
-    const auto shift = bit % kBits;
-    _index =
-      _ranks[bit / kBits] + std::popcount(word & ((uint64_t{1} << shift) - 1));
+    const auto place =
+      At(std::max(target, lowest) - block_codec::BitsetBase(base));
+    _index = place.rank;
     next = target;
-    return ((word >> shift) & uint64_t{target >= lowest}) != 0;
+    return (place.bits & uint64_t{target >= lowest}) != 0;
   }
 
   template<uint32_t N, typename Mask>
@@ -162,6 +158,21 @@ class MaskedLeaf {
  private:
   static constexpr auto kBits = BitsRequired<uint64_t>();
 
+  struct Place {
+    uint64_t bits;
+    uint32_t rank;
+  };
+
+  IRS_FORCE_INLINE Place At(uint32_t bit) const noexcept {
+    SDB_ASSERT(bit / kBits < _words);
+    const uint64_t word = _bitset[bit / kBits];
+    const auto shift = bit % kBits;
+    return {.bits = word >> shift,
+            .rank = static_cast<uint32_t>(
+              _ranks[bit / kBits] +
+              std::popcount(word & ((uint64_t{1} << shift) - 1)))};
+  }
+
   template<typename Mask>
   IRS_FORCE_INLINE void MatchMasked(doc_id_t base, const doc_id_t* targets,
                                     uint32_t first, uint32_t end, Mask& hits,
@@ -180,14 +191,10 @@ class MaskedLeaf {
     SDB_ASSERT(_kind == Kind::Bitset);
     const auto origin = block_codec::BitsetBase(base);
     for (auto i = first; i != end; ++i) {
-      const uint32_t bit = std::max(targets[i], lowest) - origin;
-      SDB_ASSERT(bit / kBits < _words);
-      const uint64_t word = _bitset[bit / kBits];
-      const auto shift = bit % kBits;
-      const auto member = (word >> shift) & uint64_t{targets[i] >= lowest};
-      hits |= static_cast<Mask>(member & 1) << i;
-      index[i] = _ranks[bit / kBits] +
-                 std::popcount(word & ((uint64_t{1} << shift) - 1));
+      const auto place = At(std::max(targets[i], lowest) - origin);
+      hits |= static_cast<Mask>(place.bits & uint64_t{targets[i] >= lowest})
+              << i;
+      index[i] = place.rank;
     }
   }
 
@@ -207,14 +214,12 @@ class MaskedLeaf {
     }
     const auto origin = block_codec::BitsetBase(base);
     const uint32_t bit = std::max(target, first) - origin;
-    auto w = bit / kBits;
-    const uint64_t word = _bitset[w];
-    const auto shift = bit % kBits;
-    _index = _ranks[w] + std::popcount(word & ((uint64_t{1} << shift) - 1));
-    if (const auto rest = word >> shift; rest != 0) [[likely]] {
-      return origin + bit + std::countr_zero(rest);
+    const auto place = At(bit);
+    _index = place.rank;
+    if (place.bits != 0) [[likely]] {
+      return origin + bit + std::countr_zero(place.bits);
     }
-    while (++w != _words) {
+    for (auto w = bit / kBits + 1; w != _words; ++w) {
       if (const uint64_t next = _bitset[w]; next != 0) {
         return origin + w * kBits + std::countr_zero(next);
       }

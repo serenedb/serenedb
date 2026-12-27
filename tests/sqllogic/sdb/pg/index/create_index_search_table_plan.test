@@ -10,8 +10,7 @@ query
 EXPLAIN (FORMAT compact) CREATE INDEX cisp_idx ON cisp_t USING inverted (body);
 ----
 QUERY PLAN
-EXTENSION
-  EMPTY_RESULT
+CREATE_INDEX
 
 
 statement ok

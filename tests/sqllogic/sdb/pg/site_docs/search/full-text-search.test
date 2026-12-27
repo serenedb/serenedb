@@ -1,4 +1,6 @@
-# DOCS_TEST: example_001
+# DOCS_TEST: setup
+
+# DOCS_TEST_BODY
 
 statement ok
 CREATE TABLE sentences (a INTEGER PRIMARY KEY, b VARCHAR, c VARCHAR);
@@ -19,6 +21,68 @@ INSERT INTO sentences VALUES
     (3, 'slow grey turtle sleeps', 'goodbye world'),
     (4, 'something else entirely', 'bar'),
     (5, 'plain note', NULL);
+
+statement ok
+CREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY fuzzy_dict AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false);
+
+statement ok
+CREATE INDEX products_idx ON products USING inverted (id, name fuzzy_dict);
+
+statement ok
+INSERT INTO products VALUES
+    (1, 'cat'), (2, 'bat'), (3, 'car'),
+    (4, 'dog'), (5, 'cats'), (6, 'act');
+
+statement ok
+CREATE TABLE titles (id INTEGER PRIMARY KEY, title VARCHAR);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY bigram_dict AS
+    generate_ngrams(2, 2)
+    WITH (frequency, position);
+
+statement ok
+CREATE INDEX titles_idx ON titles USING inverted (id, title bigram_dict);
+
+statement ok
+INSERT INTO titles VALUES
+    (1, 'hello'), (2, 'help'), (3, 'world'),
+    (4, 'held'), (5, 'hero');
+
+statement ok
+CREATE TABLE docs (id INTEGER PRIMARY KEY, body VARCHAR);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY offsets_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, offset);
+
+statement ok
+CREATE INDEX docs_idx ON docs USING inverted (id, body offsets_en);
+
+statement ok
+INSERT INTO docs VALUES (1, 'quick fox jumps'), (2, 'fox runs fast');
+
+statement ok
+CREATE TABLE notes (id INTEGER PRIMARY KEY, body VARCHAR);
+
+statement ok
+CREATE TABLE prices (id INTEGER PRIMARY KEY, amount DECIMAL(9,2), stock INTEGER, sku UUID);
+
+statement ok
+CREATE INDEX prices_idx ON prices USING inverted (id, amount, stock, sku);
+
+statement ok
+INSERT INTO prices VALUES
+    (1, 4.99, 5, '00000000-0000-0000-0000-000000000001'),
+    (2, 5.12, 6, '7fffffff-ffff-ffff-ffff-ffffffffffff'),
+    (3, 5.13, 7, '80000000-0000-0000-0000-000000000000');
+
+# DOCS_TEST: example_001
 
 # DOCS_TEST_BODY
 
@@ -294,21 +358,6 @@ a	b
 
 # DOCS_TEST: example_022
 
-statement ok
-CREATE TABLE products (id INTEGER PRIMARY KEY, name VARCHAR);
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY fuzzy_dict AS
-    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false);
-
-statement ok
-CREATE INDEX products_idx ON products USING inverted (id, name fuzzy_dict);
-
-statement ok
-INSERT INTO products VALUES
-    (1, 'cat'), (2, 'bat'), (3, 'car'),
-    (4, 'dog'), (5, 'cats'), (6, 'act');
-
 # DOCS_TEST_BODY
 
 query
@@ -322,22 +371,6 @@ id	name
 6	act
 
 # DOCS_TEST: example_023
-
-statement ok
-CREATE TABLE titles (id INTEGER PRIMARY KEY, title VARCHAR);
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY bigram_dict AS
-    generate_ngrams(2, 2)
-    WITH (frequency, position);
-
-statement ok
-CREATE INDEX titles_idx ON titles USING inverted (id, title bigram_dict);
-
-statement ok
-INSERT INTO titles VALUES
-    (1, 'hello'), (2, 'help'), (3, 'world'),
-    (4, 'held'), (5, 'hero');
 
 # DOCS_TEST_BODY
 
@@ -419,20 +452,6 @@ the <b>quick</b> brown fox jumps over the lazy dog
 
 # DOCS_TEST: example_027
 
-statement ok
-CREATE TABLE docs (id INTEGER PRIMARY KEY, body VARCHAR);
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY offsets_en AS
-    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
-    WITH (frequency, position, offset);
-
-statement ok
-CREATE INDEX docs_idx ON docs USING inverted (id, body offsets_en);
-
-statement ok
-INSERT INTO docs VALUES (1, 'quick fox jumps'), (2, 'fox runs fast');
-
 # DOCS_TEST_BODY
 
 query
@@ -446,9 +465,6 @@ id	offsets
 2	{0,3}
 
 # DOCS_TEST: phrase_without_positions
-
-statement ok
-CREATE TABLE notes (id INTEGER PRIMARY KEY, body VARCHAR);
 
 # DOCS_TEST_BODY
 
@@ -492,18 +508,6 @@ IRESEARCH_SCAN (est=1) Index: notes_idx; Lookup: search; Projections: id
     Phrase {Field: body(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"; Verify: table filter}
 
 # DOCS_TEST: range_bounds_by_column_type
-
-statement ok
-CREATE TABLE prices (id INTEGER PRIMARY KEY, amount DECIMAL(9,2), stock INTEGER, sku UUID);
-
-statement ok
-CREATE INDEX prices_idx ON prices USING inverted (id, amount, stock, sku);
-
-statement ok
-INSERT INTO prices VALUES
-    (1, 4.99, 5, '00000000-0000-0000-0000-000000000001'),
-    (2, 5.12, 6, '7fffffff-ffff-ffff-ffff-ffffffffffff'),
-    (3, 5.13, 7, '80000000-0000-0000-0000-000000000000');
 
 statement ok
 VACUUM (FLUSH_TABLE) prices;

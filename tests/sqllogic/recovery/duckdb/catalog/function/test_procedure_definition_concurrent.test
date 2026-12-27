@@ -7,16 +7,17 @@ statement ok
 CREATE TABLE log (s VARCHAR, n INTEGER);
 
 statement ok
-CREATE PROCEDURE p(x INTEGER) AS $$ INSERT INTO log VALUES ('a:' || x, x) $$ LANGUAGE sql;
+CREATE PROCEDURE p(x INTEGER) AS $$INSERT INTO log VALUES ('a:' || x, x)$$ LANGUAGE sql;
 
 concurrentloop threadid 0 8
 
 loop i 0 200
 
+# serened shows a body that is a string as it was written, as PostgreSQL's prosrc does
 query
 SELECT macro_definition FROM sdb_functions() WHERE function_name = 'p';
 ----
-INSERT INTO log (VALUES (('a:' || x), x))
+INSERT INTO log VALUES ('a:' || x, x)
 
 endloop
 

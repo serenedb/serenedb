@@ -4,7 +4,7 @@ statement ok
 SET late_materialization_lookup_max_rows = 10000;
 
 statement ok
-CREATE OR REPLACE SECRET minio_${__DATABASE__} (
+CREATE OR REPLACE PERSISTENT SECRET minio_${__DATABASE__} (
   TYPE s3,
   KEY_ID '${MINIO_ACCESS_KEY}',
   SECRET '${MINIO_SECRET_KEY}',

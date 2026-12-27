@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/search/detail/exclude_block.hpp"
+#include "iresearch/search/detail/posting_fill.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/fill/concept.hpp"
 #include "iresearch/search/probe/concept.hpp"
@@ -49,7 +50,7 @@ class AndLeaves {
   doc_id_t Restrict(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask) {
     const auto words = detail::WindowWords(min, max);
     doc_id_t next = 0;
-    auto live = detail::LiveWords(mask, words);
+    auto live = static_cast<uint32_t>(std::popcount(LiveWordMask(mask, words)));
     detail::Scratch own;
     for (size_t i = 0, last = _leaves.size() - 1;; ++i) {
       if (live == 0) {
@@ -100,6 +101,9 @@ class AndLeaves {
 
   containers::Fixed<Leaf, N> _leaves;
 };
+
+extern template class AndLeaves<detail::PostingFill<duckdb::MemoryReader>>;
+extern template class AndLeaves<detail::PostingFill<duckdb::InputFileReader>>;
 
 template<probe::Type Leaf>
 class ProbedAndNot {

@@ -1,22 +1,31 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/execution/operator/helper/physical_prepare.hpp"
+
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
 
 namespace duckdb {
 
-SourceResultType PhysicalPrepare::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
-                                                  OperatorSourceInput &input) const {
-	auto &client = context.client;
-
-	// store the prepared statement in the context
-	const std::string_view identifier(name.data(), name.size());
-	auto entry = std::make_shared<PreparedStatementEntry>(prepared);
-	entry->from_sql = !ClientContext::IsPreparedStatementHandle(Identifier(identifier));
-	if (!ClientData::Get(client).prepared_statements.try_emplace(identifier, std::move(entry)).second) {
-		throw CatalogException::DuplicatePreparedStatement(Identifier(identifier));
-	}
-
-	return SourceResultType::FINISHED;
+SourceResultType PhysicalPrepare::GetDataInternal(ExecutionContext& context,
+                                                  DataChunk&,
+                                                  OperatorSourceInput&) const {
+  const auto [entry, inserted] = context.client.prepared_statements.try_emplace(
+    name.AsView(), std::make_shared<PreparedStatementEntry>(prepared));
+  if (!inserted) {
+    ClientContext::ThrowPreparedExists(name.AsView());
+  }
+  entry->second->from_sql =
+    !ClientContext::IsPreparedStatementHandle(entry->first);
+  return SourceResultType::FINISHED;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

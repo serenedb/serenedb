@@ -54,7 +54,7 @@ class InlineDocs {
   template<ScoreMergeType M>
   doc_id_t FillMerge(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT mask,
                      score_t* IRS_RESTRICT scores, score_t constant) {
-    SDB_ASSERT(_span.first == _span.last, "a constant scores one document");
+    SDB_ASSERT(_span.first == _span.last);
     if (_doc >= max) {
       return _doc;
     }

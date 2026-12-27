@@ -1,13 +1,8 @@
 control substitution on
 
 
-# Regression: CREATE OR REPLACE VIEW/FUNCTION used to allocate a fresh ObjectId
-# and write a new definition row without dropping the old one. The orphaned row
-# stayed in RocksDB, so on the next restart the catalog loader registered two
-# definitions with the same name (RegisterObject with replace=false) and failed
-# with a duplicate-name error -- the database would not reopen. Reusing the
-# existing id (CreateView/CreateFunction -> ReplaceObject) overwrites the same
-# row, so recovery loads exactly one definition.
+# CREATE OR REPLACE VIEW/FUNCTION leaves one definition of the name behind, also
+# after a restart: a second one would keep the database from opening.
 
 statement ok
 CREATE TABLE kostya_t (n INT);

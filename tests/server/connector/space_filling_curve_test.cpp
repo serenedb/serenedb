@@ -20,11 +20,11 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <pcg_random.hpp>
 #include <span>
 
 #include "connector/space_filling_curve.hpp"
@@ -102,7 +102,7 @@ TEST(space_filling_curve_test,
 }
 
 TEST(space_filling_curve_test, bounded_covers_keep_points_in_all_dimensions) {
-  pcg64 rng{1099};
+  absl::random_internal::pcg32_oneseq_engine rng{1099};
   for (uint32_t dims = 2; dims <= kMaxDimensions; ++dims) {
     SCOPED_TRACE(dims);
     for (const bool hilbert : {false, true}) {

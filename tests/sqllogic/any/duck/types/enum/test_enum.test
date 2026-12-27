@@ -182,9 +182,8 @@ NULL	NULL
 statement ok
 CREATE TEMPORARY TYPE mood AS ENUM ('sad', 'ok', 'happy');
 
-# read as text: over the extended protocol the runner looks the type up in pg_type, which lists no temporary type (https://github.com/serenedb/serenedb/issues/998)
 query
-select ['happy','ok','ok']::mood[]::TEXT[]
+select ['happy','ok','ok']::mood[]
 ----
 {happy,ok,ok}
 

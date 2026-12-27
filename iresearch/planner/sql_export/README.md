@@ -51,7 +51,7 @@ The expression exporter owns binding context and lambda reference scopes. Consta
 
 RANGE frames retain the binder-selected function signature and inserted casts as inert metadata. Reconstruction matches that record against the live endpoint and ordering expressions, then exports their current inputs. The record contains no executable expressions or bind data, so subquery planning, column pruning, and statistics specialization operate on the native plan alone. Plans without this correspondence are rejected rather than decoded from arithmetic function names. Custom lowering that requires an unbind callback or expression-name recovery is not represented by this record.
 
-Internal helper declarations live under `src/include/duckdb/planner/sql_export/`. Public entry points retain their headers directly under `duckdb/planner/`. Shared SQL constructors in `sql_export_helpers.hpp` combine predicates and qualify generated system-function calls. General logical-plan verification and repeatability analysis remain separate planner facilities. Statement replacement verification lives in `src/main/client_verify.cpp`.
+Internal helper declarations live under `src/include/duckdb/planner/sql_export/`. Public entry points retain their headers directly under `duckdb/planner/`. Shared SQL constructors in `sql_export_helpers.hpp` qualify generated system-function calls, and `ConjunctionExpression::Conjoin` combines predicates. General logical-plan verification and repeatability analysis remain separate planner facilities. Statement replacement verification lives in `src/main/client_verify.cpp`.
 
 C++ tests under `test/sql_export/` follow these feature boundaries; shared fixtures live in the corresponding test-helper files. SQL regression tests live under `test/sql/sql_export/`.
 
@@ -67,13 +67,13 @@ Ordering, windows and UNNEST reuse suitable plain column-reference scopes. The h
 
 ### Verification
 
-The CI Query Verification configuration uses `debug_verify_statement='explain_sql'`.
+The `verify_statement_explain_sql` fault point turns this verification on.
 It executes reconstructed SQL when export succeeds and falls back for explicitly
 unsupported shapes. Errors from reconstruction and generated execution propagate normally.
 The fixtures under `test/sql/sql_export/` are ordinary tests that this configuration
 routes through generated SQL like every other test. Only fixtures that assert rejection
-diagnostics, compare verification modes, or check the verification lifecycle set
-`debug_verify_statement` themselves; `explain_sql_strict` also rejects unsupported shapes.
+diagnostics, compare verification modes, or check the verification lifecycle arm
+the fault point themselves; `verify_statement_explain_sql_strict` also rejects unsupported shapes.
 Both modes execute the generated statement once against existing expected results,
 in the transaction the verification EXPLAIN planned it in: the generated SQL encodes
 statistics and cardinalities of that snapshot, so it must not observe a later one.

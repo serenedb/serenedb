@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test transaction aborts after failures
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 # set up a table
 statement ok
 CREATE TABLE integers(i INTEGER PRIMARY KEY)
@@ -17,29 +14,39 @@ INSERT INTO integers VALUES (1), (2)
 statement ok
 BEGIN TRANSACTION
 
-# parser errors do not invalidate the current transaction
+# serened aborts the transaction on parser errors too, as PostgreSQL does
 statement error syntax error
 SELEC 42
 
-# the parser error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
 query error
 SELECT 42
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-# neither do binder errors
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+# and on binder errors
 statement error
 SELECT * FROM nonexistanttable
 
-# as above
 query error
 SELECT 42
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
-# however primary key conflicts do invalidate it
+statement ok
+ROLLBACK
+
+statement ok
+BEGIN TRANSACTION
+
+# primary key conflicts invalidate it
 statement error
 UPDATE integers SET i=2
 

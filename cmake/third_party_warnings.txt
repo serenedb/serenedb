@@ -1,12 +1,8 @@
 [all]
 src:*/iresearch/icu/*
-src:*/iresearch/tpch/dbgen/*
-src:*/iresearch/tpcds/dsdgen/*
 src:*/third_party/*
 [extra]
 src:*/iresearch/icu/*
-src:*/iresearch/tpch/dbgen/*
-src:*/iresearch/tpcds/dsdgen/*
 src:*/third_party/*
 [comma]
 src:*/iresearch/{duckdb.hpp,arrow/*,autocomplete/*,avro/*,azure/*,catalog/*,common/*,core_functions/*,database_connector/*,execution/*,function/*,httpfs/*,iceberg/*,icu/*,inet/*,json/*,logging/*,main/*,markdown/*,optimizer/*,original/*,parallel/*,parquet/*,planner/*,postgres/*,shell/*,spatial/*,storage/*,tpcds/*,tpch/*,transaction/*}
@@ -105,8 +101,6 @@ src:*/iresearch/parser/{base_expression.cpp,base_expression.hpp,column_definitio
 src:*/third_party/*
 [thread-safety]
 src:*/iresearch/icu/*
-src:*/iresearch/tpch/dbgen/*
-src:*/iresearch/tpcds/dsdgen/*
 src:*/third_party/*
 [thread-safety-beta]
 src:*/iresearch/{duckdb.hpp,arrow/*,autocomplete/*,avro/*,azure/*,catalog/*,common/*,core_functions/*,database_connector/*,execution/*,function/*,httpfs/*,iceberg/*,icu/*,inet/*,json/*,logging/*,main/*,markdown/*,optimizer/*,original/*,parallel/*,parquet/*,planner/*,postgres/*,shell/*,spatial/*,storage/*,tpcds/*,tpch/*,transaction/*}

@@ -9,7 +9,8 @@ redirect_from:
     - /docs/sql/query_syntax/values
     - /docs/sql/query_syntax/where
     - /docs/sql/statements/select
-title: SELECT
+title: "SELECT: clauses, syntax and examples"
+sidebar_label: SELECT
 description: "Read rows with SELECT and shape them with WHERE, GROUP BY, HAVING, ORDER BY, LIMIT, FILTER and VALUES, with the syntax and an example for each clause."
 sidebar_position: 4
 split: headings
@@ -58,6 +59,10 @@ Name the alias of a subquery in the select list to get each of its rows as one `
 
 <SqlLogicTest id="reference/sql/select/index/example_008" />
 
+The alias of a function in `FROM` that returns one value for each row, such as `json_array_elements` or `generate_series`, stands for that value:
+
+<SqlLogicTest id="reference/sql/select/index/function_alias" />
+
 ## Syntax
 
 The clauses of a `SELECT` statement are written in this order; the indented ones are needed less often:
@@ -76,7 +81,7 @@ The `SELECT` clause lists what the query returns. It is written first, but its e
 
 ### `SELECT` List
 
-The select list is a list of expressions, one per result column. An expression can read any column of the sources in the `FROM` clause and combine them. A result is a table, so every column of it has a name: write `expr AS name` to set one, or SereneDB picks a name for the column.
+The select list is a list of [expressions](../expressions/index.md), one per result column. An expression can read any column of the sources in the `FROM` clause and combine them. A result is a table, so every column of it has a name: write `expr AS name` to set one, or SereneDB picks a name for the column.
 
 Compute two columns from `col1` and `col2` and name them:
 
@@ -91,7 +96,7 @@ Quote a column name with double quotes (`"`) when it holds spaces or other speci
 <SqlLogicTest id="reference/sql/select/index/select_010" />
 
 <DocCallout type="tip">
-Unquoted column names fold to lowercase, so they match in any case. See [Case sensitivity](../identifiers-and-keywords.md#rules-for-case-sensitivity) for more details.
+A query finds a column such as the `UserId` of a file in any case, with and without quotes, when no column has the exact name. See [Names in queries](../identifiers-and-keywords.md#columns-in-queries) for more details.
 </DocCallout>
 
 ### Star Expressions
@@ -232,7 +237,7 @@ The rows of one storage segment get consecutive identifiers (0, 1, ...) as long 
 
 <SqlLogicTest id="reference/sql/select/index/example_011" />
 
-On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction or once the transaction has changed data; a `rowid` carried from an earlier snapshot can update or delete a different row.
+On a table of a SereneDB database, the `rowid` is the row's position in the snapshot the statement reads: the upper 32 bits number the storage segment that holds the row and the lower 32 bits the row within it. Every row has a distinct `rowid` within a snapshot, but a later snapshot can give the same value to another row: an `UPDATE` moves the rows it changes, and a commit, a [compaction](../../../search/visibility-and-maintenance.md#background-compaction) or an index build can renumber the others. A `rowid` is therefore valid only within the statement that read it, and across statements only in a `REPEATABLE READ` transaction, until that transaction writes to the table: the rows it has written itself move when it writes more. A `rowid` carried from an earlier snapshot, or from before such a write, can update or delete a different row.
 
 <DocCallout type="bestPractice">
 Don't use `rowid` values as identifiers of rows.

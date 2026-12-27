@@ -20,18 +20,29 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <limits>
 #include <memory>
+#include <span>
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
 
@@ -48,6 +59,7 @@ class RankedMultiset {
   size_t Size() const noexcept { return _size; }
 
   void Clear() {
+    containers::ReserveMore(_spare, _blocks.size());
     for (auto& block : _blocks) {
       block->size = 0;
       _spare.push_back(std::move(block));
@@ -90,10 +102,18 @@ class RankedMultiset {
   void Stage(const T& value) { _staged.push_back(value); }
 
   void Load() {
-    std::sort(_staged.begin(), _staged.end(), _less);
+    if constexpr (std::is_integral_v<T> && std::is_same_v<Less, std::less<>>) {
+      ordering::RadixSortInPlace(
+        std::span{_staged},
+        ordering::OneWord{[](T value) { return OrderedWord<0>(value); }});
+    } else {
+      ordering::UnstableSort(std::span{_staged}, _less);
+    }
     Clear();
     const auto count = _staged.size();
     const auto blocks = (count + kLoadFill - 1) / kLoadFill;
+    _blocks.reserve(blocks);
+    _maxes.reserve(blocks);
     for (size_t b = 0, begin = 0; b != blocks; ++b) {
       const auto end = (b + 1) * count / blocks;
       auto block = TakeBlock();
@@ -107,7 +127,7 @@ class RankedMultiset {
     _size = count;
     RebuildTree();
     if (_staged.capacity() > 16 * kBlockCapacity) {
-      _staged = {};
+      containers::FreeMemory(_staged);
     } else {
       _staged.clear();
     }
@@ -233,9 +253,13 @@ class RankedMultiset {
   void RebuildTree() {
     const auto count = _blocks.size();
     _top = std::bit_floor(count);
-    _tree.assign(2 * _top, std::numeric_limits<size_t>::max());
+    const auto slots = 2 * _top;
+    _tree.resize(slots);
     for (size_t i = 1; i <= count; ++i) {
       _tree[i] = _blocks[i - 1]->size;
+    }
+    for (size_t i = count + 1; i < slots; ++i) {
+      _tree[i] = std::numeric_limits<size_t>::max();
     }
     for (size_t i = 1; i <= count; ++i) {
       const auto parent = i + (i & (~i + 1));
@@ -254,7 +278,7 @@ class RankedMultiset {
 
   std::vector<std::unique_ptr<Block>> _blocks;
   std::vector<T> _maxes;
-  std::vector<size_t> _tree;
+  ScratchVector<size_t> _tree;
   std::vector<std::unique_ptr<Block>> _spare;
   std::vector<T> _staged;
   size_t _top = 0;

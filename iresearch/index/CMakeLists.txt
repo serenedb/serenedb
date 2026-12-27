@@ -34,4 +34,5 @@ target_sources(
         segment_writer.cpp
         storage_versions.cpp
         table_filter_iterator.cpp
+        vector_kernels.cpp
 )

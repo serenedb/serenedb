@@ -1,19 +1,20 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// parquet_timestamp.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-
 namespace duckdb {
 
-float Float16ToFloat32(const uint16_t &float16_value);
+float Float16ToFloat32(const uint16_t& float16_value);
 
-} // namespace duckdb
+}  // namespace duckdb

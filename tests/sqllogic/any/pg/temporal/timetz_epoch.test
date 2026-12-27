@@ -1,0 +1,44 @@
+statement ok
+CREATE TABLE timetz_epoch (id INT, t TIMETZ);
+
+statement ok
+INSERT INTO timetz_epoch VALUES (1, '13:30:25-04'), (2, '13:30:25+05:30'), (3, '23:00:00-04'), (4, '01:00:00+05'),
+  (5, '00:00:00+15:59'), (6, '24:00:00-15:59'), (7, '16:15:03.123456+00'), (8, NULL),
+  (9, '00:00:00+15:59:59'), (10, '24:00:00-15:59:59');
+
+query
+SELECT id, extract(epoch FROM t)::float8 AS e, date_part('epoch', t) AS p FROM timetz_epoch ORDER BY id;
+----
+id	e	p
+1	63025	63025
+2	28825	28825
+3	97200	97200
+4	-14400	-14400
+5	-57540	-57540
+6	143940	143940
+7	58503.123456	58503.123456
+8	NULL	NULL
+9	-57599	-57599
+10	143999	143999
+
+query
+SELECT id FROM timetz_epoch WHERE date_part('epoch', t) < 0 ORDER BY id;
+----
+id
+4
+5
+9
+
+query
+SELECT id FROM timetz_epoch WHERE date_part('epoch', t) > 86400 ORDER BY id;
+----
+id
+3
+6
+10
+
+query
+SELECT date_part('epoch', TIMETZ '12:00:00+02') = date_part('epoch', TIMETZ '10:00:00+00') AS same_instant;
+----
+same_instant
+t

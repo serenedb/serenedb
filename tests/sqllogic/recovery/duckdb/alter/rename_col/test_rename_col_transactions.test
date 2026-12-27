@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test ALTER TABLE RENAME COLUMN with transactions
 
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
 # CREATE TABLE
 connection con1
 statement ok
@@ -33,7 +30,7 @@ connection con1
 statement error
 SELECT i FROM test
 
-# the error above aborts con1's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
+# in serened the error above aborts con1's transaction, as in PostgreSQL
 connection con1
 statement error
 SELECT k FROM test
@@ -56,7 +53,7 @@ statement ok
 COMMIT
 
 # second transaction should still see old name
-# the error above aborted con2's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
+# the error above aborted con2's transaction
 connection con2
 statement error
 SELECT i FROM test
@@ -74,12 +71,11 @@ connection con2
 statement ok
 COMMIT
 
-# con1's COMMIT ended a transaction an error aborted, so the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
+# con1's COMMIT ended a transaction an error aborted, so the rename rolled back
 connection con1
 statement ok
 SELECT i FROM test
 
-# the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
 statement error
 SELECT k FROM test
 ----

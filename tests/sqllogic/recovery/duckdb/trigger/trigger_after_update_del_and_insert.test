@@ -1,0 +1,31 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t_di (id INTEGER, val INTEGER);
+
+statement ok
+CREATE TABLE t_di_log (id INTEGER, old_val INTEGER, new_val INTEGER);
+
+statement ok
+INSERT INTO t_di VALUES (1, 10), (2, 20), (3, 30);
+
+statement ok
+CREATE TRIGGER trg_di AFTER UPDATE ON t_di
+REFERENCING OLD TABLE AS o NEW TABLE AS n
+FOR EACH STATEMENT
+    INSERT INTO t_di_log SELECT o.id, o.val, n.val FROM o JOIN n ON o.id = n.id;
+
+statement ok
+SET sdb_faults = 'force_update_to_del_and_insert';
+
+statement ok
+UPDATE t_di SET val = val + 1 WHERE id >= 2;
+
+statement ok
+SET sdb_faults = '-force_update_to_del_and_insert';
+
+query rowsort
+SELECT id, old_val, new_val FROM t_di_log;
+----
+2	20	21
+3	30	31

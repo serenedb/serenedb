@@ -102,3 +102,15 @@ def test_unterminated_quote(shell):
     )
     result = test.run()
     result.check_stderr('I\'m an error')
+
+@pytest.mark.parametrize("mode", ["-csv", "-list", "-json", "-jsonlines", "-html", "-markdown", "-agent"])
+def test_query_failing_before_its_first_row_prints_nothing(shell, mode):
+    result = ShellTest(shell, [mode, "-c", "SELECT printf('%d') AS x"]).run()
+    assert result.status_code == 1
+    assert result.stdout == ""
+    result.check_stderr('Argument index')
+
+@pytest.mark.parametrize("mode, expected", [("-csv", "x"), ("-list", "x"), ("-json", "[]")])
+def test_empty_result_still_prints_its_header(shell, mode, expected):
+    result = ShellTest(shell, [mode, "-c", "SELECT 42 AS x WHERE false"]).run()
+    assert result.stdout == expected

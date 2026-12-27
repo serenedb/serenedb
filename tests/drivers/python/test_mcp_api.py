@@ -111,7 +111,7 @@ def test_initialized_notification_is_accepted(conn):
     response, body = post(
         conn, {"jsonrpc": "2.0", "method": "notifications/initialized"}
     )
-    assert response.status == 202
+    assert (response.status, response.reason) == (202, "Accepted")
     assert body is None
 
 
@@ -141,17 +141,33 @@ def test_unknown_method(conn):
     assert body["error"]["code"] == -32601
 
 
-def test_parse_error(conn):
-    response, body = post(conn, None, raw="{not json")
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{not json",
+        "not json",
+        "nul",
+        "[1,",
+        '"a',
+        "1 2",
+        '{"jsonrpc":"2.0","id":1,}',
+        '{"jsonrpc":"2.0","id":1,"method":"ping"}}',
+        '{"jsonrpc":"2.0","id":1,"method":"ping"} {}',
+    ],
+)
+def test_parse_error(conn, raw):
+    response, body = post(conn, None, raw=raw)
     assert response.status == 400
     assert body["error"]["code"] == -32700
     assert body["id"] is None
 
 
-def test_batch_is_rejected(conn):
-    response, body = post(conn, None, raw="[]")
+@pytest.mark.parametrize("raw", ["[]", "[{}]", "true", "null", "123", '"text"'])
+def test_json_that_is_no_request_is_rejected(conn, raw):
+    response, body = post(conn, None, raw=raw)
     assert response.status == 400
     assert body["error"]["code"] == -32600
+    assert body["id"] is None
 
 
 def test_unknown_tool(conn):
@@ -217,7 +233,7 @@ def test_read_doc_heading_row(conn):
 def test_read_doc_whole_page_doc(conn):
     text, is_error = call_tool(conn, "read_doc", {"path": "search/recipes/results/autocomplete.md"})
     assert not is_error
-    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete\n")
+    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete in SQL: prefix and typo search\n")
 
 
 def test_read_doc_page_path_opens_its_title_row(conn):
@@ -244,7 +260,7 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
                  "sql/indexes#index-types"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
-        assert text.startswith("path: search/inverted-index.md#Indexes#Index_Types\n"), text
+        assert text.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n"), text
     text, is_error = call_tool(
         conn, "read_doc", {"path": "https://duckdb.org/docs/sql/indexes"})
     assert is_error
@@ -389,9 +405,9 @@ def test_describe_object_reads_macros_the_docs_miss(conn):
 
 
 def test_describe_object_prints_the_summary_of_a_table_row(conn):
-    text, is_error = call_tool(conn, "describe_object", {"name": "max_memory"})
+    text, is_error = call_tool(conn, "describe_object", {"name": "memory_limit"})
     assert not is_error
-    assert text.startswith("max_memory (setting)\npath: reference/settings.md#")
+    assert text.startswith("memory_limit (setting)\npath: reference/settings.md#")
     assert "The maximum memory of the system" in text
     assert "configuration options that can be used" not in text
 
@@ -401,6 +417,19 @@ def test_check_sql_plans_without_running(conn):
     assert not is_error and text.startswith("Valid. The plan:\n")
     text, is_error = call_tool(conn, "check_sql", {"sql": "SELECT ';' AS semi;"})
     assert not is_error and text.startswith("Valid.")
+
+
+@pytest.mark.parametrize("sql", [
+    "GRANT SELECT ON orders TO agent",
+    "REVOKE SELECT ON orders FROM agent",
+    "COMMENT ON TABLE orders IS 'x'",
+    "ANALYZE orders",
+    "DISCARD ALL",
+    "CREATE ROLE agent",
+])
+def test_check_sql_takes_a_statement_without_a_plan(conn, sql):
+    text, is_error = call_tool(conn, "check_sql", {"sql": sql})
+    assert not is_error and text.startswith("Valid"), text
 
 
 def test_check_sql_reports_the_server_error(conn):

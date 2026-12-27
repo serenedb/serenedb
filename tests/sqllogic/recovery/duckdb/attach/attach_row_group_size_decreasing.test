@@ -9,10 +9,10 @@ statement ok
 CREATE DATABASE test WITH (ROW_GROUP_SIZE = 4096);
 
 statement ok
-CREATE TABLE test.data (key BIGINT PRIMARY KEY);
+CREATE TABLE test.public.data (key BIGINT PRIMARY KEY);
 
 statement ok
-INSERT INTO test.data SELECT * FROM range(8190);
+INSERT INTO test.public.data SELECT * FROM range(8190);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -25,7 +25,7 @@ SELECT 1;
 
 # Make sure that a _new_ row group is written (the last row group contains > 2048 rows)
 statement ok
-INSERT INTO test.data VALUES(8190), (8191);
+INSERT INTO test.public.data VALUES(8190), (8191);
 
 statement ok
 DROP DATABASE test;

@@ -1,0 +1,38 @@
+statement ok
+CREATE TABLE swnp (s TEXT);
+
+
+statement ok
+INSERT INTO swnp VALUES ('abc'), ('xyz'), (NULL);
+
+
+statement ok
+CREATE VIEW swnp_v AS SELECT s, 'ab'::TEXT AS p FROM swnp UNION ALL SELECT s, NULL::TEXT FROM swnp;
+
+
+query
+SELECT s, p FROM swnp_v WHERE starts_with(s, p);
+----
+s	p
+abc	ab
+
+
+query
+SELECT s, p FROM swnp_v WHERE s ^@ p;
+----
+s	p
+abc	ab
+
+
+query
+SELECT count(*) AS n FROM swnp WHERE starts_with(s, NULL::TEXT);
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM swnp_v WHERE starts_with(s, p) IS NULL;
+----
+n
+4

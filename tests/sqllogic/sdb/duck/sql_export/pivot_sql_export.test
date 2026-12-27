@@ -47,13 +47,12 @@ FROM (SELECT NULL::VARCHAR g, NULL::VARCHAR k, NULL::INTEGER v WHERE false) t
 PIVOT (sum(v) FOR k IN ('a','b'));
 ----
 
-# serened gives the rows DuckDB's own test expects: both pairs join to a_b_c, where DuckDB 2.0.1 keeps them apart
 query rowsort
 FROM (VALUES (1,'a_b','c',10),(2,'a','b_c',20)) t(g,k1,k2,v)
 PIVOT (sum(v) FOR (k1,k2) IN (('a_b','c'),('a','b_c')));
 ----
 1	10	NULL
-2	20	NULL
+2	NULL	20
 
 statement ok
 CREATE SEQUENCE pivot_export_sequence;

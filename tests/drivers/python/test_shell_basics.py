@@ -36,7 +36,6 @@ def test_import(shell, generated_file):
     result.check_stdout("col_1,col_2\r\n1,2\r\n10,20")
 
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.parametrize('generated_file', ["42\n84"], indirect=True)
 def test_import_sum(shell, generated_file):
     test = (
@@ -203,6 +202,46 @@ def test_shell_command(shell):
     )
     result = test.run()
     result.check_stdout("quack")
+
+@pytest.mark.parametrize("command", [".shell ", ".system ", "!", "! "])
+def test_system_shell_gets_the_line_as_it_is(shell, command):
+    test = (
+        ShellTest(shell)
+        .statement(f"{command}echo 'quack quack' | tr a-z A-Z")
+        .statement(f'{command}DUCK=mallard; echo "$DUCK"')
+        .statement(f'{command}printf "%s\\n" "a  b"')
+    )
+    result = test.run()
+    assert result.stdout == "QUACK QUACK\nmallard\na  b"
+    assert result.stderr == ""
+
+@pytest.mark.parametrize("command", [".shell exit 3", "!exit 3"])
+def test_system_shell_exit_code(shell, command):
+    result = ShellTest(shell).statement(command).statement("SELECT 'next' AS a").run()
+    result.check_stderr("System command returns 3")
+    result.check_stdout("next")
+
+def test_system_shell_output_order(shell):
+    result = ShellTest(shell, ["-csv"]).statement("SELECT 1 AS a").statement("!echo quack").statement("SELECT 2 AS b").run()
+    assert result.stdout == "a\n1\nquack\nb\n2"
+
+@pytest.mark.parametrize("option", ["-c", "-cmd"])
+def test_system_shell_command_argument(shell, option):
+    result = ShellTest(shell).add_argument(option, "!echo quack").run()
+    assert result.stdout == "quack"
+
+def test_system_shell_positional_argument(shell):
+    result = ShellTest(shell).add_argument(":memory:", "!echo quack", "SELECT 'next' AS a").run()
+    result.check_stdout("quack")
+    result.check_stdout("next")
+
+def test_system_shell_without_a_command(shell):
+    result = ShellTest(shell).statement("!").run()
+    result.check_stderr("Usage: '!CMD ARGS...'")
+
+def test_system_shell_echo(shell):
+    result = ShellTest(shell).statement(".echo on").statement("!echo quack").run()
+    assert result.stdout == "!echo quack\nquack"
 
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_cd(shell, tmp_path):
@@ -450,7 +489,6 @@ def test_volatile_commands(shell, cmd):
     "tes*",
     ""
 ])
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema(shell, pattern):
     # .schema pretty-prints the statements using the SQL formatter by default
     test = (
@@ -462,7 +500,6 @@ def test_schema(shell, pattern):
     result = test.run()
     result.check_stdout("CREATE TABLE test(\n    a INTEGER,\n    b VARCHAR\n);")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema_indent(shell):
     test = (
         ShellTest(shell)
@@ -472,7 +509,6 @@ def test_schema_indent(shell):
     result = test.run()
     result.check_stdout("CREATE TABLE test(\n")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.parametrize("option", ["--no-indent", "--no-format"])
 def test_schema_no_indent(shell, option):
     # --no-indent / --no-format prints the statements as they are stored (single line)
@@ -522,6 +558,8 @@ def test_tables_pattern(shell):
 def test_tables_schema_disambiguation(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -534,6 +572,8 @@ def test_tables_schema_disambiguation(shell):
 def test_tables_schema_filtering(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -560,6 +600,8 @@ def test_tables_backward_compatibility(shell):
 def test_tables_with_views(shell):
     test = (
         ShellTest(shell)
+        .statement("CREATE DATABASE shop;")
+        .statement("USE shop;")
         .statement("CREATE SCHEMA a;")
         .statement("CREATE SCHEMA b;")
         .statement("CREATE TABLE a.foobar(name VARCHAR);")
@@ -594,7 +636,6 @@ def test_schema_pattern_no_result(shell):
     result = test.run()
     result.check_not_exist("CREATE TABLE")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 def test_schema_pattern(shell):
     test = (
         ShellTest(shell)
@@ -605,7 +646,6 @@ def test_schema_pattern(shell):
     result = test.run()
     result.check_stdout("CREATE TABLE duckdb_p(\n    a INTEGER,\n    b VARCHAR,\n    c BIT\n);")
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
 @pytest.mark.skipif(os.name == 'nt', reason="Windows treats newlines in a problematic manner")
 def test_schema_pattern_extended(shell):
     test = (
@@ -986,6 +1026,25 @@ def test_echo_command(shell, command):
     result = test.run()
     result.check_stdout('42')
 
+def test_edit_from_a_script(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".edit")
+    )
+    result = test.run()
+    result.check_stderr('Command "edit" is unsupported')
+
+def test_dot_command_with_the_wrong_argument_count(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".bail")
+        .statement("SELECT 42;")
+    )
+    result = test.run()
+    result.check_stderr("Invalid usage of command '.bail'")
+    result.check_stderr("Usage: '.bail on|off'")
+    assert '42' in result.stdout
+
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):
     test = (
@@ -998,7 +1057,7 @@ def test_system_pwd_command(shell):
 def test_profiling_optimizer(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=query_tree_optimizer;")
+        .statement("SET enable_profiling=query_tree_optimizer;")
         .statement("SELECT 42;")
     )
     result = test.run()
@@ -1008,7 +1067,7 @@ def test_profiling_optimizer(shell):
 def test_profiling_optimizer_json(shell):
     test = (
         ShellTest(shell)
-        .statement("PRAGMA enable_profiling=json;")
+        .statement("SET enable_profiling=json;")
         .statement("SELECT 42;")
     )
     result = test.run()
@@ -1034,10 +1093,51 @@ def test_databases(shell):
         .statement(".databases")
     )
     result = test.run()
-    result.check_stdout('postgres')
     result.check_stdout('xx')
 
-@pytest.mark.skip(reason="#2958: the shell takes DuckDB's main for the default schema, which is public in serened")
+def test_a_schema_needs_a_database(shell):
+    for statement in ("CREATE SCHEMA s;", "CREATE TABLE public.t(i INTEGER);"):
+        result = ShellTest(shell).statement(statement).run()
+        assert result.status_code == 1
+        result.check_stderr("CREATE DATABASE")
+
+@pytest.mark.parametrize("statement, hint", [
+    ("CREATE ROLE r;", "HINT: This session has one role"),
+    ("CREATE TABLESPACE ts LOCATION '/ts';", "HINT: Set temp_directory"),
+    ("CREATE SUBSCRIPTION s CONNECTION 'host=localhost' PUBLICATION p;", "HINT: Use ATTACH"),
+    ("CREATE SERVER s FOREIGN DATA WRAPPER postgres_fdw;", "HINT: Use ATTACH"),
+    ("CREATE PERSISTENT SECRET s (TYPE s3);", "HINT: Use CREATE SECRET"),
+])
+def test_what_belongs_to_an_instance_needs_a_server(shell, statement, hint):
+    result = ShellTest(shell).statement(statement).run()
+    assert result.status_code == 1
+    result.check_stderr("needs a server")
+    result.check_stderr(hint)
+
+def test_an_error_shows_its_place_and_its_hint(shell):
+    result = (
+        ShellTest(shell)
+        .statement("CREATE TABLE events(i INTEGER);")
+        .statement("SELECT * FROM event;")
+    ).run()
+    assert result.status_code == 1
+    result.check_stderr('Error: relation "event" does not exist')
+    result.check_stderr("LINE 1: SELECT * FROM event;")
+    result.check_stderr("^")
+    result.check_stderr('HINT: Did you mean "events"?')
+
+def test_what_the_shell_creates_is_temporary(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("CREATE TABLE t(i INTEGER);")
+        .statement("CREATE FUNCTION twice(x INTEGER) RETURNS INTEGER RETURN x * 2;")
+        .statement("INSERT INTO pg_temp.t VALUES (21);")
+        .statement("SELECT twice(i) AS n FROM t;")
+    )
+    result = test.run()
+    result.check_stdout("42")
+
 def test_invalid_csv(shell, tmp_path):
     # import ignores errors
     file = tmp_path / 'nonsencsv.csv'
@@ -1327,5 +1427,45 @@ def test_about(shell):
 
     result = test.run()
     result.check_stdout("DuckDB is an in-process analytical database management system designed for fast ")
+
+@pytest.mark.parametrize("command", [
+    ".maxrows 18446744073709551620",
+    ".maxrows 0x10000000000000000",
+    ".maxrows 9223372036854775807K",
+    ".maxrows 10 18446744073709551620",
+    ".width 3 18446744073709551620",
+    ".timer off 18446744073709551620",
+    "\\pset border 18446744073709551620",
+])
+def test_command_number_out_of_range_changes_nothing(shell, command):
+    lines = [".maxrows 5", ".width 7", ".timer on 3", command, ".show", "SELECT * FROM range(10);"]
+    result = ShellTest(shell, ["-bail", "-cmd", ".bail off"]).run_raw("\n".join(lines) + "\n")
+    assert 'is out of range' in result.stderr
+    assert "width: 7" in result.stdout
+    assert "(5 shown)" in result.stdout
+    assert re.search(r"Run Time \(s\): real \d+\.\d{3} ", result.stdout)
+
+@pytest.mark.parametrize("number, in_range", [
+    ("9223372036854775807", True),
+    ("9223372036854775808", False),
+    ("0x7fffffffffffffff", True),
+    ("0x8000000000000000", False),
+    ("-9223372036854775808", True),
+    ("-9223372036854775809", False),
+    ("8589934591GiB", True),
+    ("8589934592GiB", False),
+    ("-8589934592GiB", True),
+])
+def test_command_number_limits(shell, number, in_range):
+    result = ShellTest(shell).statement(f".timer on {number}").run()
+    if in_range:
+        result.check_stderr(".timer DIGITS must be between 0 and 9")
+    else:
+        result.check_stderr(f'The number "{number}" is out of range')
+
+@pytest.mark.parametrize("number, expected", [("7", 7), ("+7", 7), ("0x1f", 31), ("2K", 2000), ("2kib", 2048), ("x", 0)])
+def test_command_number_forms(shell, number, expected):
+    result = ShellTest(shell).statement(f".maxrows {number}").statement(".maxrows").run()
+    result.check_stdout(f"current max rows: {expected}")
 
 # fmt: on

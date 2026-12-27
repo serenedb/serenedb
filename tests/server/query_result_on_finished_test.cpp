@@ -30,15 +30,16 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 
-#include "app/embedded.h"
+#include "test_functions.hpp"
+#include "test_resources.hpp"
 
 namespace sdb {
 namespace {
@@ -131,7 +132,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> FinishGateInitLocal(
 
 void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk&) {
-  auto& task = input.local_state->Cast<FinishGateTask>();
+  auto& task = irs::utils::downCast<FinishGateTask>(*input.local_state);
   if (task.parked) {
     if (gGate.Resume()) {
       throw duckdb::InvalidInputException("finish_gate failed");
@@ -152,17 +153,18 @@ void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   input.async_result = duckdb::AsyncResultType::BLOCKED;
 }
 
-duckdb::DuckDB GatedInstance(bool fail) {
-  gGate.Reset(fail);
-  duckdb::DBConfig config;
-  config.options.maximum_threads = 4;
-  auto db = app::NewInstance(config);
-  duckdb::BuiltinFunctions builtins{*db.instance};
-  builtins.AddFunction(
-    duckdb::TableFunction("finish_gate", {}, FinishGateScan, FinishGateBind,
-                          FinishGateInitGlobal, FinishGateInitLocal));
-  return db;
+void RegisterFinishGate(duckdb::BuiltinFunctions& loader) {
+  loader.AddFunction(duckdb::TableFunction("finish_gate", {}, FinishGateScan,
+                                           FinishGateBind, FinishGateInitGlobal,
+                                           FinishGateInitLocal));
 }
+
+SDB_TEST_FUNCTIONS kFinishGate{"finish gate", &RegisterFinishGate};
+
+class QueryResultOnFinished : public ::testing::Test {
+ private:
+  const tests::ScopedSetting _threads{"threads", duckdb::Value::BIGINT(4)};
+};
 
 class FinishCount {
  public:
@@ -217,9 +219,9 @@ void ExpectAnswers(duckdb::Connection& con) {
   EXPECT_EQ(next->Collection().GetValue(0, 0), duckdb::Value::INTEGER(42));
 }
 
-TEST(QueryResultOnFinished, FiresOnceOnAWorkerWhenTheLastPipelineCompletes) {
-  auto db = GatedInstance(false);
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished, FiresOnceOnAWorkerWhenTheLastPipelineCompletes) {
+  gGate.Reset(false);
+  duckdb::Connection con;
 
   auto handle = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
   ASSERT_TRUE(gGate.AwaitParked());
@@ -235,9 +237,9 @@ TEST(QueryResultOnFinished, FiresOnceOnAWorkerWhenTheLastPipelineCompletes) {
   EXPECT_EQ(finished.Count(), 1U);
 }
 
-TEST(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
-  auto db = GatedInstance(false);
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
+  gGate.Reset(false);
+  duckdb::Connection con;
 
   auto handle = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
   ASSERT_TRUE(gGate.AwaitParked());
@@ -261,9 +263,9 @@ TEST(QueryResultOnFinished, AParkedDriversWakeRunsWithoutTheExecutorLock) {
   EXPECT_EQ(woken.Count(), 1U);
 }
 
-TEST(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {
-  auto db = GatedInstance(true);
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {
+  gGate.Reset(true);
+  duckdb::Connection con;
 
   auto handle = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
   ASSERT_TRUE(gGate.AwaitParked());
@@ -282,9 +284,10 @@ TEST(QueryResultOnFinished, FiresOnceWhenAWorkerFailsTheQuery) {
   ExpectAnswers(con);
 }
 
-TEST(QueryResultOnFinished, FiresOnTheThreadThatClosesOrReplacesARunningQuery) {
-  auto db = GatedInstance(false);
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished,
+       FiresOnTheThreadThatClosesOrReplacesARunningQuery) {
+  gGate.Reset(false);
+  duckdb::Connection con;
 
   auto closed = Submit(con, "SELECT count(*) FROM finish_gate()", Forced());
   ASSERT_TRUE(gGate.AwaitParked());
@@ -306,9 +309,9 @@ TEST(QueryResultOnFinished, FiresOnTheThreadThatClosesOrReplacesARunningQuery) {
   EXPECT_EQ(on_replace.Thread(), std::this_thread::get_id());
 }
 
-TEST(QueryResultOnFinished, FiresAtOnceOutsideTheContextLockOnAFinishedQuery) {
-  auto db = app::NewInstance();
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished,
+       FiresAtOnceOutsideTheContextLockOnAFinishedQuery) {
+  duckdb::Connection con;
 
   auto handle =
     Submit(con, "SELECT count(*) FROM range(100000) t(i)", Forced());
@@ -330,9 +333,8 @@ TEST(QueryResultOnFinished, FiresAtOnceOutsideTheContextLockOnAFinishedQuery) {
   EXPECT_EQ(finished.Count(), 1U);
 }
 
-TEST(QueryResultOnFinished, FiresAtOnceOnAFailedOrClosedHandle) {
-  auto db = app::NewInstance();
-  duckdb::Connection con{db};
+TEST_F(QueryResultOnFinished, FiresAtOnceOnAFailedOrClosedHandle) {
+  duckdb::Connection con;
 
   auto failed = con.Submit("SELECT * FROM missing_table");
   EXPECT_TRUE(failed->HasError());

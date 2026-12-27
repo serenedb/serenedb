@@ -289,6 +289,45 @@ ORDER BY id, v;
 statement ok
 ROLLBACK;
 
+# 0.0 and -0.0 are one key, and a function of the key can tell them apart
+statement ok
+CREATE TABLE zeros AS SELECT i AS id, CASE WHEN i % 2 = 0 THEN 0.0::DOUBLE ELSE -(0.0::DOUBLE) END AS x FROM range(10) t(i);
+
+query
+SELECT bool_and(signbit(x) = (r > 5)) FROM (SELECT x, row_number() OVER (ORDER BY x, signbit(x), id) AS r FROM zeros);
+----
+t
+
+query
+SELECT max(r) FROM (SELECT row_number() OVER (PARTITION BY x, signbit(x) ORDER BY id) AS r FROM zeros);
+----
+5
+
+query
+SELECT count(*) FILTER (WHERE r = 1), count(*) FILTER (WHERE r = 6) FROM (SELECT rank() OVER (PARTITION BY x ORDER BY signbit(x)) AS r FROM zeros);
+----
+5	5
+
+query
+SELECT list(signbit(x)) FROM (SELECT x FROM zeros ORDER BY x, signbit(x) DESC);
+----
+{t,t,t,t,t,f,f,f,f,f}
+
+query
+SELECT list(DISTINCT x ORDER BY abs(x)) FROM zeros;
+----
+{0}
+
+query
+EXPLAIN SELECT id, MIN(id) OVER (PARTITION BY x ORDER BY x) FROM zeros;
+----
+physical_plan	<!REGEX>:.*ORDER BY.*
+
+query
+EXPLAIN SELECT id, row_number() OVER (ORDER BY x, id, x) FROM zeros;
+----
+physical_plan	<REGEX>:.*ORDER BY x ASC NULLS LAST, id ASC NULLS LAST[^,].*
+
 # disabled optimizer
 statement ok
 SET disabled_optimizers = 'redundant_order_keys';

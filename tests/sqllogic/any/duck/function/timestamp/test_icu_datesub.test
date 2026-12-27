@@ -287,6 +287,7 @@ CREATE TABLE dateparts AS SELECT datepart FROM (VALUES
 
 # ICU field difference is almost symmetric, 
 # but the clamping to the end of a month only works forward.
+onlyif duckdb
 query rowsort
 SELECT DATESUB(datepart, startdate, enddate) + DATESUB(datepart, enddate, startdate), datepart
 FROM datetime1, dateparts
@@ -307,6 +308,28 @@ FROM datetime1, dateparts
 0	year
 0	yearweek
 1	month
+
+skipif duckdb
+query rowsort
+SELECT DATESUB(datepart, startdate, enddate) + DATESUB(datepart, enddate, startdate), datepart
+FROM datetime1, dateparts
+----
+0	century
+0	day
+0	dayofyear
+0	decade
+0	hour
+0	isoyear
+0	microsecond
+0	millennium
+0	millisecond
+0	minute
+0	month
+0	quarter
+0	second
+0	week
+0	year
+0	yearweek
 
 # Table
 foreach datepart year month day hour minute second millisecond microsecond

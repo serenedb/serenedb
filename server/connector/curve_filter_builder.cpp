@@ -18,9 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/curve_filter_builder.h"
+#include "connector/curve_filter_builder.hpp"
 
 #include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_between_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -32,14 +33,14 @@
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/settings.hpp>
 
-#include "connector/curve_index.h"
-#include "connector/functions/search.h"
+#include "connector/curve_index.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/ts_query_codec.hpp"
 #include "connector/inet_filter_builder.hpp"
 
 namespace sdb::connector {
@@ -49,9 +50,10 @@ bool IsWideningCast(const duckdb::Expression& expression) {
   if (!duckdb::BoundCastExpression::IsCast(expression)) {
     return false;
   }
-  const auto& source = duckdb::BoundCastExpression::Child(
-                         expression.Cast<duckdb::BoundFunctionExpression>())
-                         .GetReturnType();
+  const auto& source =
+    duckdb::BoundCastExpression::Child(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expression))
+      .GetReturnType();
   const auto& target = expression.GetReturnType();
   if (source.id() == duckdb::LogicalTypeId::FLOAT) {
     return target.id() == duckdb::LogicalTypeId::DOUBLE;
@@ -66,7 +68,8 @@ void AddBoxCandidates(duckdb::ClientContext& context, irs::BooleanFilter& root,
                       irs::field_id field, const sdb::curve::Box& box,
                       const sdb::curve::Options& options) {
   const auto intervals = sdb::curve::CoverBox(
-    box, options, irs::GetIntSetting(context, "sdb_curve_max_intervals"));
+    box, options,
+    duckdb::Settings::Get<"sdb_curve_max_intervals", uint32_t>(context));
   if (intervals.empty()) {
     root.Add(std::make_unique<irs::Empty>(), irs::Occur::Must);
     return;
@@ -218,7 +221,8 @@ void CollectRanges(const duckdb::Expression& expression,
                             lower_inclusive, upper_inclusive);
       }
     };
-  const auto& function = expression.Cast<duckdb::BoundFunctionExpression>();
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expression);
   if (expression.GetExpressionType() == COMPARE_BETWEEN) {
     add(duckdb::BoundBetweenExpression::Input(function),
         &duckdb::BoundBetweenExpression::LowerBound(function),
@@ -267,7 +271,8 @@ bool ClaimCurveMatch(duckdb::ClientContext& context, irs::BooleanFilter& root,
       conjunct.HasParameter()) {
     return false;
   }
-  const auto& match = conjunct.Cast<duckdb::BoundFunctionExpression>();
+  const auto& match =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(conjunct);
   if (match.Function().GetName().GetIdentifierName() != kTSQueryMatch) {
     return false;
   }
@@ -288,7 +293,7 @@ bool ClaimCurveMatch(duckdb::ClientContext& context, irs::BooleanFilter& root,
   std::unique_ptr<duckdb::Expression> parsed;
   if (query->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
     const auto parts = TryGetTSQueryParts(
-      query->Cast<duckdb::BoundConstantExpression>().GetValue());
+      irs::utils::downCast<duckdb::BoundConstantExpression>(*query).GetValue());
     if (parts && !HasModifiers(*parts)) {
       parsed = TryParseStructuredTSQueryText(parts->text, context);
     }
@@ -300,7 +305,8 @@ bool ClaimCurveMatch(duckdb::ClientContext& context, irs::BooleanFilter& root,
   if (query->GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     ThrowUnsupportedQuery();
   }
-  const auto& between = query->Cast<duckdb::BoundFunctionExpression>();
+  const auto& between =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(*query);
   const auto& args = between.GetChildren();
   if (between.Function().GetName().GetIdentifierName() != kTSQBetween) {
     ThrowUnsupportedQuery();
@@ -418,7 +424,7 @@ bool AddCurveRangeCandidates(duckdb::ClientContext& context,
       bool matched = component->Equals(indexed);
       while (!matched && IsWideningCast(*component)) {
         component = &duckdb::BoundCastExpression::Child(
-          component->Cast<duckdb::BoundFunctionExpression>());
+          irs::utils::downCast<duckdb::BoundFunctionExpression>(*component));
         matched = component->Equals(indexed);
       }
       if (!matched) {

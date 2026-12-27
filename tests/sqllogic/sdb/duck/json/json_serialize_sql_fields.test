@@ -1,0 +1,136 @@
+query
+SELECT t ->> 'catalog_name' AS catalog, t ->> 'schema_name' AS schema, t ->> 'table_name' AS name, t -> 'qualified_name' AS whole
+FROM (SELECT json_serialize_sql('SELECT 1 FROM c.s.t') -> 'statements' -> 0 -> 'node' -> 'from_table' AS t) x;
+----
+catalog	schema	name	whole
+c	s	t	{"path":["c","s","t"]}
+
+
+query
+SELECT t ->> 'schema_name' AS schema, t ->> 'table_name' AS name, t -> 'qualified_name' AS whole
+FROM (SELECT json_serialize_sql('SELECT 1 FROM pg_temp.t') -> 'statements' -> 0 -> 'node' -> 'from_table' AS t) x;
+----
+schema	name	whole
+pg_temp	t	{"path":["pg_temp","t"]}
+
+
+query
+SELECT f ->> 'catalog' AS catalog, f ->> 'schema' AS schema, f ->> 'function_name' AS name, f -> 'qualified_name' AS whole, f ->> 'builtin' AS builtin
+FROM (SELECT unnest((json_serialize_sql('SELECT s.f(1), [1, 2]') -> 'statements' -> 0 -> 'node' -> 'select_list')::JSON[]) AS f) x;
+----
+catalog	schema	name	whole	builtin
+(empty)	s	f	{"path":["s","f"]}	false
+(empty)	(empty)	list_value	{"path":["list_value"]}	false
+
+
+query
+SELECT w ->> 'function_name' AS name, w ->> 'type' AS type
+FROM (SELECT unnest((json_serialize_sql('SELECT row_number() OVER w, rank() OVER w, dense_rank() OVER w, lag(a) OVER w, sum(a) OVER w FROM t WINDOW w AS (ORDER BY a)') -> 'statements' -> 0 -> 'node' -> 'select_list')::JSON[]) AS w) x;
+----
+name	type
+row_number	WINDOW_ROW_NUMBER
+rank	WINDOW_RANK
+dense_rank	WINDOW_RANK_DENSE
+lag	WINDOW_LAG
+sum	WINDOW_AGGREGATE
+
+
+query
+SELECT c -> 'type_expr' ->> 'type_name' AS name, c -> 'type_expr' -> 'qualified_name' AS whole
+FROM (SELECT unnest((json_serialize_sql('SELECT a::int, a::varchar, a::timestamptz(3), a::timestamp with time zone, a::int4, a::s.mood, a::"INTEGER" FROM t') -> 'statements' -> 0 -> 'node' -> 'select_list')::JSON[]) AS c) x;
+----
+name	whole
+INTEGER	{"path":["INTEGER"]}
+VARCHAR	{"path":["VARCHAR"]}
+timestamptz	{"path":["timestamptz"]}
+TIMESTAMP WITH TIME ZONE	{"path":["TIMESTAMP WITH TIME ZONE"]}
+int4	{"path":["int4"]}
+mood	{"path":["s","mood"]}
+INTEGER	{"path":["INTEGER"]}
+
+
+query
+SELECT json_serialize_sql('SELECT f(a), a::int, 1, c.s.t.a FROM c.s.t JOIN LATERAL g(1) x ON true') !~ '"(oid|named_oid|named_builtin|reference|seen|column|fields|from_keyword|lateral|temporary|place)"' AS no_marks;
+----
+no_marks
+t
+
+
+query
+SELECT json_deserialize_sql(json_serialize_sql('SELECT count(*), [1, 2], a::int, a::s.mood, row_number() OVER (ORDER BY a) FROM pg_temp.t, s.g(1, b := 2) x')) AS sql;
+----
+sql
+SELECT count_star(), list_value(1, 2), CAST(a AS integer), CAST(a AS s.mood), row_number() OVER (ORDER BY a) FROM pg_temp.t , s.g(1, b := 2) AS x
+
+
+statement ok
+CREATE TABLE json_fields (a INTEGER, b TEXT);
+
+
+statement ok
+INSERT INTO json_fields VALUES (1, 'x'), (2, 'y');
+
+
+query
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"STAR","type":"STAR"}],"from_table":{"type":"BASE_TABLE","schema_name":"public","table_name":"json_fields"},"aggregate_handling":"STANDARD_HANDLING"}}]}') ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+query
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"STAR","type":"STAR"}],"from_table":{"type":"BASE_TABLE","table_name":"nope","qualified_name":{"path":["json_fields"]}},"aggregate_handling":"STANDARD_HANDLING"}}]}') ORDER BY a;
+----
+a	b
+1	x
+2	y
+
+
+query
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","child":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"7"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","type_name":"INTEGER","children":[]}}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+int4
+7
+
+
+query
+SELECT * FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a FROM json_fields WHERE a = 1')::TEXT, '"table_name"', '"reference":{"oid":1259},"seen":{"name":"pg_class"},"table_name"'));
+----
+a
+1
+
+
+query
+SELECT * FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT a FROM json_fields WHERE a = 1')::TEXT, '"column_names"', '"column":2,"fields":1,"column_names"'));
+----
+a
+1
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"STAR","type":"STAR"}],"from_table":{"type":"BASE_TABLE"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Expected but did not find a name in property 'table_name'
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"COLUMN_REF","type":"COLUMN_REF","column_names":[]}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Expected but did not find a name in property 'column_names'
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"FUNCTION","type":"FUNCTION","schema":"pg_catalog","arguments":[]}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Expected but did not find a name in property 'function_name'
+
+
+statement error
+SELECT * FROM json_execute_serialized_sql('{"statements":[{"node":{"type":"SELECT_NODE","cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","child":{"class":"CONSTANT","type":"VALUE_CONSTANT","literal":{"kind":"STRING","text":"7"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","children":[]}}],"from_table":{"type":"EMPTY"},"aggregate_handling":"STANDARD_HANDLING"}}]}');
+----
+db error: ERROR: Expected but did not find a name in property 'type_name'
+
+
+statement ok
+DROP TABLE json_fields;

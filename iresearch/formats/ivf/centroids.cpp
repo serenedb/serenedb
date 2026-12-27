@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <array>
@@ -33,7 +34,6 @@
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
-#include <pcg_random.hpp>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
@@ -91,7 +91,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
                                         ReadContext& ctx, uint64_t n_train,
                                         uint32_t seed) {
   std::vector<float> sample(static_cast<size_t>(n_train) * d);
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   uint64_t seen = 0;
   const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
                                   const float* data,
@@ -121,7 +121,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
   } else {
     std::vector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
-    pcg32 seg_rng{seed};
+    absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 
     ColumnReader::VectorScratch scratch{vector_column.Type()};
@@ -483,21 +483,21 @@ void CentroidsTree::Search(std::span<const float> query,
                                   std::span{&root_view, 1}, 0, root.size,
                                   layers, leaves);
     const auto k = std::min<size_t>(nprobe, leaves.size());
-    const auto mid = leaves.begin() + k;
     const auto by_dist_desc = [](const CentroidsNode::Candidate& l,
                                  const CentroidsNode::Candidate& r) {
       return l.dist > r.dist;
     };
-    absl::c_nth_element(leaves, mid, by_dist_desc);
-    std::sort(leaves.begin(), mid, by_dist_desc);
+    ordering::Select(leaves.data(), leaves.size(), k, by_dist_desc);
+    const auto best = std::span{leaves}.first(k);
+    ordering::UnstableSort(best, by_dist_desc);
     out_ids.reserve(out_ids.size() + k);
     if (out_centroids) {
       out_centroids->reserve(out_centroids->size() + k * _meta.d);
     }
-    for (auto it = leaves.begin(); it != mid; ++it) {
-      out_ids.emplace_back(static_cast<uint32_t>(it->id));
+    for (const auto& each : best) {
+      out_ids.emplace_back(static_cast<uint32_t>(each.id));
       if (out_centroids) {
-        out_centroids->append_range(it->centroid);
+        out_centroids->append_range(each.centroid);
       }
     }
   });

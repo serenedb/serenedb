@@ -138,7 +138,7 @@ void ColumnReader::PointReader::FetchPoints(std::span<const doc_id_t> docs,
     }
     auto& value = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out)[at];
     if (!value.IsInlined()) {
-      value = duckdb::StringVector::AddStringOrBlob(out, value);
+      value = duckdb::StringVector::CopyBlob(out, value);
     }
   }
 }
@@ -156,7 +156,7 @@ void ColumnReader::PointReader::FetchBlock(OpenBlock& block,
   for (size_t k = 0; k < _local.size(); ++k) {
     auto& value = data[offset + sel.get_index(k)];
     if (!value.IsInlined()) {
-      value = duckdb::StringVector::AddStringOrBlob(out, value);
+      value = duckdb::StringVector::CopyBlob(out, value);
     }
   }
 }

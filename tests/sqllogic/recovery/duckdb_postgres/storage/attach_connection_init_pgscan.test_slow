@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test that pg_statement_timeout_millis and pg_idle_in_transaction_timeout_millis are applied to parallel scan connections
@@ -19,7 +15,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
 
 statement ok
-CREATE OR REPLACE TABLE s.large_connection_init AS FROM range(1000000) t(i)
+CREATE OR REPLACE TABLE s.public.large_connection_init AS FROM range(1000000) t(i)
 
 statement ok
 CALL postgres_execute('s', 'ANALYZE large_connection_init')
@@ -28,7 +24,7 @@ statement ok
 DETACH s
 
 statement ok
-ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY)
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY, MAX_CONNECTIONS 4)
 
 statement ok
 SET threads=10
@@ -37,33 +33,27 @@ statement ok
 SET pg_pages_per_task=1
 
 statement ok
-SELECT * FROM postgres_configure_pool(catalog_name='s', max_connections=4)
-
-statement ok
 SET pg_statement_timeout_millis=0
 
 statement ok
 SET pg_idle_in_transaction_timeout_millis=0
 
+# Use memory storage so sdb_logs_parsed can see the timeout statements.
 statement ok
-CALL enable_logging('PostgresQueryLog')
+CALL enable_logging('PostgresQueryLog', storage='memory')
 
 query
-SELECT COUNT(*) FROM s.large_connection_init
+SELECT COUNT(*) FROM s.public.large_connection_init
 ----
+count
 1000000
 
-# Verify that timeout settings were executed on parallel connections (not just the main one)
+# Every connection starts its transaction with the timeouts, the parallel ones too (not just the main one).
 query
-SELECT COUNT(*) > 1
+SELECT COUNT(*) > 1 AS parallel,
+       COUNT(*) = COUNT(*) FILTER (query LIKE '%SET statement_timeout=0%SET idle_in_transaction_session_timeout=0%') AS all_of_them
 FROM sdb_logs_parsed('PostgresQueryLog')
-WHERE query = 'SET statement_timeout=0'
+WHERE query LIKE 'BEGIN%'
 ----
-1
-
-query
-SELECT COUNT(*) > 1
-FROM sdb_logs_parsed('PostgresQueryLog')
-WHERE query = 'SET idle_in_transaction_session_timeout=0'
-----
-1
+parallel	all_of_them
+t	t

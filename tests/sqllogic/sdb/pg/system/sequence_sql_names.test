@@ -1,0 +1,30 @@
+statement ok
+CREATE SCHEMA "Seq Sql";
+
+
+statement ok
+CREATE SEQUENCE "Seq Sql"."Repro Seq" INCREMENT BY 2 CACHE 5;
+
+
+statement ok
+CREATE SEQUENCE seqsql_plain START 7 CYCLE;
+
+
+query
+SELECT sql FROM sdb_sequences() WHERE sequence_name IN ('Repro Seq', 'seqsql_plain') AND database_name = current_database() ORDER BY sequence_name;
+----
+sql
+CREATE SEQUENCE "Seq Sql"."Repro Seq" INCREMENT BY 2 MINVALUE 1 MAXVALUE 9223372036854775807 START 1 CACHE 5 NO CYCLE;
+CREATE SEQUENCE public.seqsql_plain INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START 7 CYCLE;
+
+
+statement ok
+DROP SEQUENCE "Seq Sql"."Repro Seq";
+
+
+statement ok
+CREATE SEQUENCE "Seq Sql"."Repro Seq" INCREMENT BY 2 MINVALUE 1 MAXVALUE 9223372036854775807 START 1 CACHE 5 NO CYCLE;
+
+
+statement ok
+DROP SCHEMA "Seq Sql" CASCADE;

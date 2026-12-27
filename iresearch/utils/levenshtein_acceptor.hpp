@@ -1,7 +1,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2026 SereneDB
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
 /// Licensed under the Apache License, Version 2.0 (the "License");
 /// you may not use this file except in compliance with the License.
@@ -14,12 +14,13 @@
 /// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 /// See the License for the specific language governing permissions and
 /// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <simdutf.h>
 
 #include <algorithm>
 #include <array>
@@ -29,7 +30,6 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
@@ -37,15 +37,20 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/levenshtein_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/string_distance/unit_table.hpp"
+#include "iresearch/utils/text_unit.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs {
 
+using FuzzyUnitAxis =
+  ArrayAxis<std::array{TextUnit::Character, TextUnit::Byte}>;
+
 // A state is a parametric state plus the offset into the target's code points,
 // plus whatever of a multi-byte code point has already been consumed, so the
 // language stays code-point-based exactly as the compiled automaton's is while
-// the term iterator driving it walks bytes. In byte mode every byte is a symbol
-// of its own.
+// the term iterator driving it walks bytes. Where the unit is a byte, every
+// byte is a symbol of its own.
 //
 // The description is referenced, not copied: every producer takes it from a
 // `pdp_f` provider whose descriptions outlive the query (`DefaultPDP` returns
@@ -85,116 +90,11 @@ class LevenshteinAcceptor {
 
  protected:
   LevenshteinAcceptor(const ParametricDescription& description,
-                      bytes_view prefix, bytes_view target, bool bytes)
-    : _description{&description},
-      _transitions{description.transitions()},
-      _prefix{prefix},
-      _chi_size{static_cast<uint32_t>(description.chi_size())},
-      _mask{description.chi_max() - 1},
-      _no_distance{static_cast<byte_type>(description.max_distance() + 1)},
-      _byte_mode{bytes} {
-    // A code point takes at least one byte, so this is an upper bound and the
-    // decode never grows the vector.
-    _target.reserve(target.size());
-    if (bytes) {
-      _target.assign(target.begin(), target.end());
-    } else {
-      for (auto rest = ViewCast<char>(target); !rest.empty();) {
-        const auto checked =
-          simdutf::validate_utf8_with_errors(rest.data(), rest.size());
-        const auto valid = checked.error == simdutf::error_code::SUCCESS
-                             ? rest.size()
-                             : checked.count;
-        const auto at = _target.size();
-        _target.resize(at +
-                       simdutf::utf32_length_from_utf8(rest.data(), valid));
-        const auto written = simdutf::convert_valid_utf8_to_utf32(
-          rest.data(), valid, _target.data() + at);
-        SDB_ASSERT(at + written == _target.size());
-        if (valid == rest.size()) {
-          break;
-        }
-        _target.push_back(kInvalidSymbol);
-        rest.remove_prefix(valid + 1);
-      }
-    }
-    // The trailing word is what lets an unaligned read take `word + 1`
-    // unconditionally.
-    _words = _target.size() / kWordBits + 2;
-    _narrow.fill(kZeroSlot);
-    _chi.reserve((_target.size() + 1) * _words);
-    _chars.reserve(_target.size());
-    const auto new_slot = [this] {
-      const auto slot = static_cast<int32_t>(_chi.size() / _words);
-      _chi.resize(_chi.size() + _words, 0);
-      return slot;
-    };
-    new_slot();
-    for (size_t i = 0; i != _target.size(); ++i) {
-      const auto c = _target[i];
-      if (c == kInvalidSymbol) {
-        _chars.push_back({0, kZeroSlot});
-        continue;
-      }
-      int32_t slot = kZeroSlot;
-      if (c < kNarrowMax) {
-        slot = _narrow[c];
-        if (slot == kZeroSlot) {
-          slot = new_slot();
-          _narrow[c] = slot;
-        }
-      } else {
-        slot = WideSlotOf(c);
-        if (slot == kZeroSlot) {
-          slot = new_slot();
-          _wide.push_back(WideSlot{c, slot});
-        }
-      }
-      _chars.push_back({bytes ? static_cast<byte_type>(c) : LeadByte(c), slot});
-      _chi[static_cast<size_t>(slot) * _words + i / kWordBits] |=
-        uint64_t{1} << (i % kWordBits);
-      if (c >= 0x80 && !bytes) {
-        _leads[LeadByte(c)] = true;
-        if (c >= 0x10000) {
-          _partials.push_back(PartialKey(c >> 12, 2));
-        }
-        if (c >= 0x800) {
-          _partials.push_back(PartialKey(c >> 6, 1));
-        }
-      }
-    }
-    AddBytes(_bytes.required, _prefix);
-    std::array<uint32_t, 0x80> counts{};
-    for (const auto c : _target) {
-      if (c < counts.size()) {
-        ++counts[c];
-      }
-    }
-    for (uint32_t c = 0; c != counts.size(); ++c) {
-      if (counts[c] > description.max_distance()) {
-        _bytes.required.Add(static_cast<byte_type>(c));
-      }
-    }
-    absl::c_sort(_partials);
-    _partials.erase(std::ranges::unique(_partials).begin(), _partials.end());
-    _slots = _chi.size() / _words;
-    const size_t offsets = _target.size() + _chi_size + 1;
-    if (description.size() < kUnknownState &&
-        offsets + _chi_size <= kOffsetMask &&
-        description.size() * offsets * _slots <= kMaxSteps) {
-      _offsets = offsets;
-      _stride = offsets * _slots;
-      _steps.assign(description.size() * _stride, kUnknownStep);
-    }
-  }
+                      bytes_view prefix, bytes_view target, TextUnit unit);
 
  public:
   State Start() const noexcept {
     return {1, 0, 0, _prefix.empty() ? 0U : kPrefixPhase};
-  }
-
-  static size_t Length(bytes_view text, bool bytes) {
-    return bytes ? text.size() : utf8_utils::Length(text);
   }
 
   // The literal prefix every match starts with; empty when unbounded. What
@@ -239,51 +139,9 @@ class LevenshteinAcceptor {
     return true;
   }
 
-  size_t MaxStates() const noexcept {
-    const size_t partials =
-      _byte_mode ? 0
-                 : static_cast<size_t>(absl::c_count(_leads, true)) +
-                     _partials.size() + 3;
-    const size_t offsets =
-      _target.size() + _chi_size * (_description->max_distance() + 1) + 1;
-    return _description->size() * offsets * (partials + 1) + _prefix.size();
-  }
+  size_t MaxStates() const noexcept;
 
-  std::array<uint8_t, 256> Bytemap() const {
-    std::array<bool, 256> own{};
-    for (const auto label : _prefix) {
-      own[label] = true;
-    }
-    for (const auto c : _target) {
-      if (c < 0x80 || _byte_mode || c == kInvalidSymbol) {
-        continue;
-      }
-      own[LeadByte(c)] = true;
-      const uint32_t continuations = utf8_utils::LengthFromChar32(c) - 1;
-      for (uint32_t i = 0; i != continuations; ++i) {
-        own[0x80 | ((c >> (6 * i)) & 0x3FU)] = true;
-      }
-    }
-    std::array<uint8_t, 256> bytemap{};
-    std::vector<int32_t> classes_of(_slots, -1);
-    std::array<int32_t, kKinds> kinds;
-    kinds.fill(-1);
-    uint32_t classes = 0;
-    for (uint32_t label = 0; label != bytemap.size(); ++label) {
-      if (own[label]) {
-        bytemap[label] = static_cast<uint8_t>(classes++);
-        continue;
-      }
-      auto& c = label < 0x80 || _byte_mode
-                  ? classes_of[static_cast<size_t>(_narrow[label])]
-                  : kinds[kHighKinds[label - 0x80]];
-      if (c < 0) {
-        c = static_cast<int32_t>(classes++);
-      }
-      bytemap[label] = static_cast<uint8_t>(c);
-    }
-    return bytemap;
-  }
+  std::array<uint8_t, 256> Bytemap() const;
 
   // Smallest and largest label that leaves `state` alive; the range is empty
   // (`lo > hi`, which is also what the `false` return says) when none does.
@@ -329,29 +187,12 @@ class LevenshteinAcceptor {
   }
 
  protected:
-  static constexpr uint32_t kNarrowMax = 0x800;
   static constexpr uint32_t kPrefixPhase = 4;
-  static constexpr uint32_t kInvalidSymbol = utf8_utils::kInvalidChar32;
-  static constexpr int32_t kZeroSlot = 0;
+  static constexpr uint32_t kZeroSlot = 0;
   static constexpr size_t kWordBits = 64;
-  static constexpr size_t kUnknownState = 0xFFFF;
   static constexpr uint32_t kOffsetMask = 0xFFFF;
   static constexpr uint32_t kUnknownStep = std::numeric_limits<uint32_t>::max();
-  static constexpr size_t kMaxSteps = size_t{1} << 16;
   static constexpr uint32_t kForeign = std::numeric_limits<uint32_t>::max();
-  static constexpr size_t kKinds = 5;
-  static constexpr std::array<uint8_t, 128> kHighKinds = [] {
-    std::array<uint8_t, 128> kinds{};
-    for (uint32_t label = 0x80; label != 0x100; ++label) {
-      kinds[label - 0x80] = label < 0xC0   ? 0
-                            : label < 0xC2 ? 4
-                            : label < 0xE0 ? 1
-                            : label < 0xF0 ? 2
-                            : label < 0xF5 ? 3
-                                           : 4;
-    }
-    return kinds;
-  }();
 
   static constexpr State Dead() noexcept { return {kDeadState, 0, 0, 0}; }
 
@@ -367,7 +208,7 @@ class LevenshteinAcceptor {
       return state;
     }
     if (state.phase != 0) {
-      if (!duckdb::Utf8Proc::IsContinuation(label)) {
+      if (!irs::utf8_utils::IsContinuation(label)) {
         return Dead();
       }
       const uint32_t acc = (state.acc << 6) | (label & 0x3FU);
@@ -409,19 +250,8 @@ class LevenshteinAcceptor {
     return std::min<size_t>(size_t{offset} + _chi_size, _target.size());
   }
 
-  int32_t WideSlotOf(uint32_t c) const noexcept {
-    int32_t slot = kZeroSlot;
-    for (const auto& wide : _wide) {
-      slot = wide.first == c ? wide.second : slot;
-    }
-    return slot;
-  }
-
-  int32_t Slot(uint32_t c) const noexcept {
-    if (c < kNarrowMax) [[likely]] {
-      return _narrow[c];
-    }
-    return WideSlotOf(c);
+  uint32_t Slot(uint32_t c) const noexcept {
+    return c <= utf8_utils::kMaxChar32 ? _slot_of.Find(c) : kZeroSlot;
   }
 
   // `chi_max` is `1 << chi_size`, so the row offset is a shift here where
@@ -446,8 +276,8 @@ class LevenshteinAcceptor {
     return static_cast<byte_type>(((c >> 18) & 0x07U) | 0xF0U);
   }
 
-  uint64_t ChiAt(int32_t slot, uint32_t offset) const noexcept {
-    const uint64_t* bits = _chi.data() + static_cast<size_t>(slot) * _words;
+  uint64_t ChiAt(uint32_t slot, uint32_t offset) const noexcept {
+    const uint64_t* bits = _chi.data() + size_t{slot} * _words;
     const size_t word = offset / kWordBits;
     const size_t align = offset % kWordBits;
     return ((bits[word] >> align) |
@@ -460,7 +290,7 @@ class LevenshteinAcceptor {
     if (state.offset < _offsets) [[likely]] {
       std::atomic_ref<uint32_t> step{
         _steps[size_t{state.pstate} * _stride + size_t{state.offset} * _slots +
-               static_cast<size_t>(slot)]};
+               slot]};
       auto packed = step.load(std::memory_order_relaxed);
       if (packed == kUnknownStep) [[unlikely]] {
         const auto& transition =
@@ -481,25 +311,25 @@ class LevenshteinAcceptor {
     return state;
   }
 
-  using WideSlot = std::pair<uint32_t, int32_t>;
+  using Slots = string_distance::UnitTable<char32_t, uint32_t>;
 
   // Per code point of the target: the first byte of its UTF-8 form, which is
   // what bounds the live alphabet, and the characteristic-vector slot it
   // shares with its repeats.
   struct TargetChar {
     byte_type lead;
-    int32_t slot;
+    uint32_t slot;
   };
 
   const ParametricDescription* _description;
   std::span<const ParametricDescription::transition_t> _transitions;
   bstring _prefix;
   std::vector<char32_t> _target;
+  std::unique_ptr<uint32_t[]> _slot_values;
+  Slots _slot_of;
   std::vector<TargetChar> _chars;
   std::vector<uint64_t> _chi;
-  std::vector<WideSlot> _wide;
   std::vector<uint64_t> _partials;
-  std::array<int32_t, kNarrowMax> _narrow;
   std::array<bool, 256> _leads{};
   KeyBytes _bytes;
   mutable std::vector<uint32_t> _steps;
@@ -510,22 +340,22 @@ class LevenshteinAcceptor {
   uint32_t _chi_size;
   uint64_t _mask;
   byte_type _no_distance;
-  bool _byte_mode;
+  TextUnit _unit;
 };
 
-template<bool kBytes>
+template<TextUnit kTextUnit>
 class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
  public:
-  static constexpr bool kByteMode = kBytes;
+  static constexpr TextUnit kUnit = kTextUnit;
 
   BasicLevenshteinAcceptor(const ParametricDescription& description,
                            bytes_view prefix, bytes_view target)
-    : LevenshteinAcceptor{description, prefix, target, kBytes} {}
+    : LevenshteinAcceptor{description, prefix, target, kUnit} {}
   BasicLevenshteinAcceptor(const ParametricDescription&&, bytes_view,
                            bytes_view) = delete;
 
   State Step(const State& state, byte_type label) const noexcept {
-    if constexpr (kBytes) {
+    if constexpr (kUnit == TextUnit::Byte) {
       if (state.phase == 0) [[likely]] {
         return StepChar(state, label);
       }
@@ -536,7 +366,7 @@ class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
       if (label >= 0xC2 && label < 0xE0) {
         return {state.pstate, state.offset, Lead(label, 0x1FU), 1};
       }
-    } else if (state.phase == 1 && duckdb::Utf8Proc::IsContinuation(label)) {
+    } else if (state.phase == 1 && irs::utf8_utils::IsContinuation(label)) {
       return StepChar({state.pstate, state.offset, 0, 0},
                       (state.acc << 6) | (label & 0x3FU));
     }
@@ -564,23 +394,23 @@ class BasicLevenshteinAcceptor final : public LevenshteinAcceptor {
 
 template<typename F>
 decltype(auto) LevenshteinAcceptor::Visit(F&& f) const {
-  return Resolve(_byte_mode, [&]<bool kBytes> -> decltype(auto) {
-    return f(static_cast<const BasicLevenshteinAcceptor<kBytes>&>(*this));
+  return Resolve<FuzzyUnitAxis>(_unit, [&]<TextUnit kUnit> -> decltype(auto) {
+    return f(static_cast<const BasicLevenshteinAcceptor<kUnit>&>(*this));
   });
 }
 
 inline std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
   const ParametricDescription& description, bytes_view prefix,
-  bytes_view target, bool bytes) {
-  return Resolve(
-    bytes, [&]<bool kBytes> -> std::shared_ptr<const LevenshteinAcceptor> {
-      return std::make_shared<const BasicLevenshteinAcceptor<kBytes>>(
+  bytes_view target, TextUnit unit) {
+  return Resolve<FuzzyUnitAxis>(
+    unit, [&]<TextUnit kUnit> -> std::shared_ptr<const LevenshteinAcceptor> {
+      return std::make_shared<const BasicLevenshteinAcceptor<kUnit>>(
         description, prefix, target);
     });
 }
 
 std::shared_ptr<const LevenshteinAcceptor> MakeLevenshteinAcceptor(
-  const ParametricDescription&&, bytes_view, bytes_view, bool) = delete;
+  const ParametricDescription&&, bytes_view, bytes_view, TextUnit) = delete;
 
 class LevenshteinPrefixAcceptor {
  public:
@@ -666,11 +496,11 @@ class LevenshteinPrefixAcceptor {
   std::shared_ptr<const LevenshteinAcceptor> _inner;
 };
 
-template<bool kBytes>
+template<TextUnit kTextUnit>
 class BasicLevenshteinPrefixAcceptor final : public LevenshteinPrefixAcceptor {
  public:
-  using Fuzzy = BasicLevenshteinAcceptor<kBytes>;
-  static constexpr bool kByteMode = kBytes;
+  using Fuzzy = BasicLevenshteinAcceptor<kTextUnit>;
+  static constexpr TextUnit kUnit = kTextUnit;
 
   explicit BasicLevenshteinPrefixAcceptor(
     std::shared_ptr<const Fuzzy> inner) noexcept
@@ -703,20 +533,22 @@ class BasicLevenshteinPrefixAcceptor final : public LevenshteinPrefixAcceptor {
 
 template<typename F>
 decltype(auto) LevenshteinPrefixAcceptor::Visit(F&& f) const {
-  return _inner->Visit([&]<bool kBytes>(const BasicLevenshteinAcceptor<kBytes>&)
-                         -> decltype(auto) {
-    return f(static_cast<const BasicLevenshteinPrefixAcceptor<kBytes>&>(*this));
-  });
+  return _inner->Visit(
+    [&]<TextUnit kUnit>(
+      const BasicLevenshteinAcceptor<kUnit>&) -> decltype(auto) {
+      return f(
+        static_cast<const BasicLevenshteinPrefixAcceptor<kUnit>&>(*this));
+    });
 }
 
 inline std::shared_ptr<const LevenshteinPrefixAcceptor>
 MakeLevenshteinPrefixAcceptor(
   std::shared_ptr<const LevenshteinAcceptor> inner) {
   return inner->Visit(
-    [&]<bool kBytes>(const BasicLevenshteinAcceptor<kBytes>& fuzzy)
+    [&]<TextUnit kUnit>(const BasicLevenshteinAcceptor<kUnit>& fuzzy)
       -> std::shared_ptr<const LevenshteinPrefixAcceptor> {
-      return std::make_shared<const BasicLevenshteinPrefixAcceptor<kBytes>>(
-        std::shared_ptr<const BasicLevenshteinAcceptor<kBytes>>{inner, &fuzzy});
+      return std::make_shared<const BasicLevenshteinPrefixAcceptor<kUnit>>(
+        std::shared_ptr<const BasicLevenshteinAcceptor<kUnit>>{inner, &fuzzy});
     });
 }
 

@@ -10,14 +10,17 @@ control substitution on
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY nn_dict AS
-    find_nearest_words(model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2);
+    find_nearest_words(model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2);
 
 # DOCS_TEST: function_form
+
+# DOCS_TEST_RAW
+#| SELECT find_nearest_words('salt', model_location := '/models/cooking.bin', top_k := 2) AS neighbours;
 
 # DOCS_TEST_BODY
 
 query
-SELECT find_nearest_words('salt', model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2) AS neighbours;
+SELECT find_nearest_words('salt', model_location := '${TEST_RESOURCES}/iresearch/model_cooking.bin', top_k := 2) AS neighbours;
 ----
 neighbours
 {homogenized,teach}

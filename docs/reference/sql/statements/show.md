@@ -5,7 +5,8 @@ redirect_from:
     - /docs/guides/meta/list_tables
     - /docs/preview/guides/meta/list_tables
     - /docs/stable/guides/meta/list_tables
-title: SHOW
+title: "SHOW: list tables and read settings"
+sidebar_label: SHOW
 description: "List tables, schemas and databases with SHOW, and read the value of one setting or of all of them."
 sidebar_position: 39
 split: headings
@@ -41,7 +42,7 @@ A name after `SHOW` is read as a setting, even if a table of that name exists: `
 
 <SqlLogicTest id="reference/sql/statements/show/list_tables_004" />
 
-`SHOW TABLES FROM <schema>` lists the tables of a schema of the current database, such as `SHOW TABLES FROM public`.
+A single name always means a database. To list a schema of the current database, write the database in front of it.
 
 A table of a fresh database, listed with `SHOW TABLES`:
 
@@ -51,13 +52,13 @@ To get the columns of one table, use [`DESCRIBE`](describe.md).
 
 ## `SHOW DATABASES`
 
-`SHOW DATABASES` lists every attached database:
+`SHOW DATABASES` lists the databases, the [foreign servers](create-server.md) and what the session attached with [`ATTACH`](attach.md):
 
 <SqlLogicTest id="reference/sql/statements/show/example_001" />
 
 ## `SHOW SCHEMAS`
 
-`SHOW SCHEMAS` lists the schemas of every attached database:
+`SHOW SCHEMAS` lists the schemas of every database:
 
 <SqlLogicTest id="reference/sql/statements/show/example_003" />
 

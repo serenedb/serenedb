@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/curve_index.h"
+#include "connector/curve_index.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
@@ -33,10 +33,11 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/inet_terms.h"
+#include "connector/inet_terms.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -563,7 +564,7 @@ std::unique_ptr<duckdb::FunctionData> CurveSpec::Copy() const {
 }
 
 bool CurveSpec::Equals(const duckdb::FunctionData& other) const {
-  const auto& spec = other.Cast<CurveSpec>();
+  const auto& spec = irs::utils::downCast<CurveSpec>(other);
   return options == spec.options && axes == spec.axes;
 }
 
@@ -660,11 +661,13 @@ std::unique_ptr<CurveSpec> BindCurveSpec(
 std::span<const std::unique_ptr<duckdb::Expression>> CurveCoordinates(
   const duckdb::Expression& curve) {
   const auto& point =
-    *curve.Cast<duckdb::BoundFunctionExpression>().GetChildren()[0];
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(curve)
+       .GetChildren()[0];
   if (point.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return {};
   }
-  const auto& constructor = point.Cast<duckdb::BoundFunctionExpression>();
+  const auto& constructor =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(point);
   const auto name = constructor.Function().GetName().GetIdentifierName();
   if (name != kRowFunction && name != kStructPackFunction) {
     return {};

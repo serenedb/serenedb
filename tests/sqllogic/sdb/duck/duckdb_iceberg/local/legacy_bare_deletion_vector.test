@@ -1,8 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
 # description: Read a legacy deletion-vector file containing only the DV blob
 
@@ -10,27 +8,30 @@ control substitution on
 query
 SELECT manifest_content, content, count(*)
 FROM iceberg_metadata(
-    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector', allow_moved_paths = true
 )
 GROUP BY ALL
 ORDER BY ALL;
 ----
+manifest_content	content	count
 DATA	DATA	1
 DELETE	POSITION_DELETES	1
 
 # Skipping only the Puffin container verification permits the valid DV blob to be read.
+# Explicit global scope gives this test a private server. Other scans must still reject bare blobs.
 statement ok
-SET iceberg_unsafe_skip_puffin_verification = true;
+SET GLOBAL iceberg_unsafe_skip_puffin_verification = true;
 
 query
 SELECT id, source
 FROM iceberg_scan(
-    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector'
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector', allow_moved_paths = true
 )
 ORDER BY id;
 ----
+id	source
 1	legacy
 3	legacy
 
 statement ok
-RESET iceberg_unsafe_skip_puffin_verification;
+RESET GLOBAL iceberg_unsafe_skip_puffin_verification;

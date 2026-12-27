@@ -1,8 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+
+statement ok
+SET preserve_insertion_order = true;
 
 # description: Test parallel CREATE TABLE AS with ORDER BY
 
@@ -23,10 +23,20 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+query
+SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
+----
+count	count	min	max
+100000	100000	0	99999
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
+
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
+
+mode unskip
 
 statement ok
 drop table sorted_integers
@@ -55,10 +65,20 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+query
+SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
+----
+count	count	min	max
+200000	200000	0	199999
+
+mode skip https://github.com/serenedb/serenedb/issues/2105
+
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
+
+mode unskip
 
 statement ok
 drop table sorted_integers

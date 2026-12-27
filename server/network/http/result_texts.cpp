@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/result_texts.h"
+#include "network/http/result_texts.hpp"
 
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/string_copy.hpp>
@@ -116,9 +116,11 @@ void ColumnTexts::AppendChunk(duckdb::Vector& vector, duckdb::idx_t count) {
     case duckdb::LogicalTypeId::BOOLEAN:
     case duckdb::LogicalTypeId::INTEGER:
     case duckdb::LogicalTypeId::BIGINT:
-    case duckdb::LogicalTypeId::FLOAT:
     case duckdb::LogicalTypeId::DOUBLE:
       AppendValueTexts<duckdb::TextForm::Json>(vector, count);
+      return;
+    case duckdb::LogicalTypeId::FLOAT:
+      AppendCast(vector, count, duckdb::LogicalType::DOUBLE);
       return;
     case duckdb::LogicalTypeId::TIMESTAMP:
       AppendEpochMillis(vector, count);

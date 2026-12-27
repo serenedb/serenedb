@@ -30,14 +30,19 @@
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 
+#include <array>
 #include <cstring>
+#include <iresearch/icu/properties/unicode_properties.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_character_utils.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
-#include <utf8proc.hpp>
+#include <vector>
 
 namespace irs::pg {
 namespace {
@@ -175,8 +180,8 @@ bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
 namespace {
 
 struct CodeRange {
-  utf8proc_int32_t first;
-  utf8proc_int32_t last;
+  uint32_t first;
+  uint32_t last;
 };
 
 constexpr CodeRange kNonAsciiSpaces[] = {
@@ -204,35 +209,53 @@ constexpr CodeRange kProhibitedOutput[] = {
   {0xEFFFE, 0xEFFFF}, {0xF0000, 0x10FFFF},
 };
 
-bool In(std::span<const CodeRange> ranges, utf8proc_int32_t code) {
+bool In(std::span<const CodeRange> ranges, uint32_t code) {
   const auto after = absl::c_upper_bound(
     ranges, code,
-    [](utf8proc_int32_t c, const CodeRange& range) { return c < range.first; });
+    [](uint32_t c, const CodeRange& range) { return c < range.first; });
   return after != ranges.begin() && code <= std::prev(after)->last;
 }
 
-bool RightToLeft(utf8proc_int32_t code) {
-  const auto bidi = duckdb::utf8proc_get_property(code)->bidi_class;
-  return bidi == duckdb::UTF8PROC_BIDI_CLASS_R ||
-         bidi == duckdb::UTF8PROC_BIDI_CLASS_AL;
+std::vector<CodeRange> BidiRanges(std::span<const std::string_view> classes) {
+  std::vector<CodeRange> ranges;
+  std::vector<duckdb::text::PropertyRange> found;
+  for (const auto bidi_class : classes) {
+    const bool known = duckdb::text::UnicodeProperties::Lookup(
+      absl::StrCat("bc=", bidi_class), found);
+    SDB_ASSERT(known);
+    for (const auto& range : found) {
+      ranges.push_back({range.first, range.last});
+    }
+  }
+  absl::c_sort(ranges, [](const CodeRange& lhs, const CodeRange& rhs) {
+    return lhs.first < rhs.first;
+  });
+  return ranges;
 }
 
-bool Decode(std::string_view text, size_t& at, utf8proc_int32_t& code) {
-  const auto size = duckdb::utf8proc_iterate(
-    reinterpret_cast<const utf8proc_uint8_t*>(text.data() + at),
-    static_cast<utf8proc_ssize_t>(text.size() - at), &code);
-  if (size <= 0) {
-    return false;
-  }
-  at += static_cast<size_t>(size);
-  return true;
+bool RightToLeft(uint32_t code) {
+  static const auto kRanges =
+    BidiRanges(std::array<std::string_view, 2>{"R", "AL"});
+  return In(kRanges, code);
+}
+
+bool LeftToRight(uint32_t code) {
+  static const auto kRanges = BidiRanges(std::array<std::string_view, 1>{"L"});
+  return In(kRanges, code);
+}
+
+bool Decode(std::string_view text, size_t& at, uint32_t& code) {
+  const auto size =
+    utf8_utils::DecodeWellFormed(text.data() + at, text.size() - at, code);
+  at += size;
+  return size != 0;
 }
 
 std::optional<std::string> Prepare(std::string_view password) {
   std::string mapped;
   mapped.reserve(password.size());
   for (size_t at = 0; at != password.size();) {
-    utf8proc_int32_t code = 0;
+    uint32_t code = 0;
     if (!Decode(password, at, code)) {
       return std::nullopt;
     }
@@ -241,51 +264,39 @@ std::optional<std::string> Prepare(std::string_view password) {
     } else if (In(kMappedToNothing, code)) {
       continue;
     }
-    utf8proc_uint8_t encoded[4];
-    mapped.append(
-      reinterpret_cast<const char*>(encoded),
-      static_cast<size_t>(duckdb::utf8proc_encode_char(code, encoded)));
+    char encoded[utf8_utils::kMaxCharSize];
+    mapped.append(encoded, utf8_utils::FromChar32(code, encoded));
   }
   if (mapped.empty()) {
     return std::nullopt;
   }
+  constexpr auto kForm = duckdb::text::NormalizationForm::NFKC;
   std::string prepared;
-  {
-    utf8proc_uint8_t* normalized = nullptr;
-    const auto size = duckdb::utf8proc_map(
-      reinterpret_cast<const utf8proc_uint8_t*>(mapped.data()),
-      static_cast<utf8proc_ssize_t>(mapped.size()), &normalized,
-      static_cast<duckdb::utf8proc_option_t>(duckdb::UTF8PROC_STABLE |
-                                             duckdb::UTF8PROC_COMPOSE |
-                                             duckdb::UTF8PROC_COMPAT));
-    if (size < 0) {
-      return std::nullopt;
-    }
-    prepared.assign(reinterpret_cast<const char*>(normalized),
-                    static_cast<size_t>(size));
-    duckdb::utf8proc_free(normalized);
-  }
+  prepared.resize_and_overwrite(
+    duckdb::text::Normalizer::Utf8Bound(kForm, mapped.size()),
+    [&](char* data, size_t) {
+      return duckdb::text::Normalizer::Normalize(kForm, mapped, data);
+    });
   bool right_to_left = false;
   bool left_to_right = false;
-  utf8proc_int32_t first = -1;
-  utf8proc_int32_t last = -1;
+  std::optional<uint32_t> first;
+  uint32_t last = 0;
   for (size_t at = 0; at != prepared.size();) {
-    utf8proc_int32_t code = 0;
+    uint32_t code = 0;
     if (!Decode(prepared, at, code) || In(kProhibitedOutput, code) ||
-        duckdb::utf8proc_category(code) == duckdb::UTF8PROC_CATEGORY_CN) {
+        utf8_utils::CharGeneralCategory(code) ==
+          utf8_utils::GeneralCategory('C', 'n')) {
       return std::nullopt;
     }
-    if (first < 0) {
+    if (!first) {
       first = code;
     }
     last = code;
     right_to_left = right_to_left || RightToLeft(code);
-    left_to_right =
-      left_to_right || duckdb::utf8proc_get_property(code)->bidi_class ==
-                         duckdb::UTF8PROC_BIDI_CLASS_L;
+    left_to_right = left_to_right || LeftToRight(code);
   }
   if (right_to_left &&
-      (left_to_right || !RightToLeft(first) || !RightToLeft(last))) {
+      (left_to_right || !RightToLeft(*first) || !RightToLeft(last))) {
     return std::nullopt;
   }
   return prepared;

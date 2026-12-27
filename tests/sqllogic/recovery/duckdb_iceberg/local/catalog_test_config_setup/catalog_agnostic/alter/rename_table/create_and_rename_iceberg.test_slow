@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -13,9 +8,6 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
-
-statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
 
 statement ok
 set enable_logging=true
@@ -38,7 +30,7 @@ begin transaction
 statement ok
 create table my_datalake.default_${__DATABASE__}.rename_table(a varchar);
 
-statement error Table with name "rename_table" already exists!
+statement error relation "rename_table" already exists
 alter table my_datalake.default_${__DATABASE__}.renamed_table RENAME TO rename_table
 
 statement ok
@@ -47,6 +39,9 @@ commit
 # Now create them offset by different transactions
 
 # First commit the RENAME first
+
+# A failed lookup aborts the transaction in SereneDB. Start a fresh rename transaction
+# on con2 after each visibility check while con1 still holds the uncommitted CREATE.
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
@@ -63,7 +58,23 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table VALUES (true)
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin transaction
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -77,8 +88,16 @@ create table my_datalake.default_${__DATABASE__}.rename_table(
 
 # Can't be seen by con2
 connection con2
-statement error Table with name rename_table does not exist!
+statement error relation ".*\.rename_table" does not exist
 select * from my_datalake.default_${__DATABASE__}.rename_table
+
+connection con2
+statement ok
+rollback
+
+connection con2
+statement ok
+begin transaction
 
 # RENAME doesn't fail, because 'rename' can't be seen by con2 yet
 connection con2
@@ -97,8 +116,15 @@ connection con2
 statement ok
 abort
 
-statement error Table with name rename_table does not exist!
+statement error relation ".*\.rename_table" does not exist
 select * from my_datalake.default_${__DATABASE__}.rename_table order by all
+
+# Aborting the rename must preserve the original row and discard the failed insert.
+query
+select * from my_datalake.default_${__DATABASE__}.renamed_table
+----
+b
+t
 
 connection con1
 statement ok
@@ -132,8 +158,16 @@ create table my_datalake.default_${__DATABASE__}.rename_table(
 
 # Can't be seen by con2
 connection con2
-statement error Table with name rename_table does not exist!
+statement error relation ".*\.rename_table" does not exist
 select * from my_datalake.default_${__DATABASE__}.rename_table
+
+connection con2
+statement ok
+rollback
+
+connection con2
+statement ok
+begin transaction
 
 # RENAME doesn't fail, because 'rename' can't be seen by con2 yet
 connection con2
@@ -148,4 +182,4 @@ connection con2
 statement error
 commit
 ----
-<REGEX>:.*Failed to commit:.*
+<REGEX>:.*Failed to commit Iceberg transaction:.*

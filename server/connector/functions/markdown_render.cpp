@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "connector/functions/markdown_render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -45,9 +45,10 @@
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace sdb::connector {
 
@@ -190,7 +191,7 @@ struct Run {
 
 size_t Width(std::string_view text) {
   try {
-    return duckdb::Utf8Proc::RenderWidth(text);
+    return irs::utf8_utils::RenderWidth(text);
   } catch (...) {
     return text.size();
   }
@@ -241,7 +242,7 @@ std::string_view TakeWidth(std::string_view& text, size_t max_width) {
   duckdb::idx_t used = 0;
   duckdb::BoxRenderer::TruncateValue(text, max_width, pos, used);
   if (pos == 0) {
-    pos = duckdb::Utf8Proc::NextGraphemeCluster(text.data(), text.size(), 0);
+    pos = irs::utf8_utils::NextGraphemeBoundary(text.data(), text.size(), 0);
   }
   const auto head = text.substr(0, pos);
   text.remove_prefix(pos);
@@ -919,8 +920,7 @@ std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
 
 }  // namespace
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction render{"sdb_md_to_ansi",
                                 {},
                                 duckdb::LogicalType::VARCHAR,

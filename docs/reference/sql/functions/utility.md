@@ -68,7 +68,7 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`sha1(string)`](#sha1string)                                                                        | Returns a `VARCHAR` with the SHA-1 hash of the `string`.                                                                                                                                                                                                                                                                                                                            |
 | [`sha256(string)`](#sha256string)                                                                    | Returns a `VARCHAR` with the SHA-256 hash of the `string`.                                                                                                                                                                                                                                                                                                                          |
 | [`sleep_ms(milliseconds)`](#sleep_msmilliseconds)                                                    | Waits for `milliseconds` and returns `NULL`. |
-| [`stats(expression)`](#statsexpression)                                                              | A text with the statistics of `expression`, such as its range and whether it can be `NULL`. `expression` can be a column, a constant or any other expression. |
+| [`stats(expression)`](#statsexpression)                                                              | The statistics of `expression`, such as its range and its number of `NULL`s. `expression` can be a column, a constant or any other expression. |
 | [`switch(value, cases[, default])`](#switchvalue-cases-default)                                      | Returns the value that the map `cases` holds for the key `value`, and `default` if it has no such key.                                                                                                                                                                                                                                                                              |
 | [`to_regtype(type_name)`](#to_regtypetype_name)                                                      | Returns the type with the given name, or `NULL` if there is none.                                                                                                                                                                                                                                                                                                                   |
 | [`txid_current()`](#txid_current)                                                                    | The identifier of the current transaction, as a `UBIGINT`. A transaction without one gets one. |
@@ -147,7 +147,7 @@ Returns the text of the query that calls it.
 
 #### `current_schema()`
 
-Returns the name of the schema in use. The default is `public`.
+Returns the name of the schema in use. The default is `public`. With an empty `search_path` no schema is in use, and the result is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/utility/current_schema" />
 
@@ -361,7 +361,7 @@ Waits for `milliseconds` before it returns `NULL`.
 
 #### `stats(expression)`
 
-Returns a text with the statistics of `expression` where they are known, such as its smallest and largest value and whether it can be `NULL`. `expression` can be a column, a constant or any other expression.
+Returns the statistics of `expression` where they are known: its smallest and largest value (`min`, `max`), how many `NULL`s (`null_count`) and other values (`value_count`) it has, and for integers and decimals their `sum`. A count of `0` means that there are none, and `NULL` that their number is unknown, as behind a filter or a join and for anything but a plain column. A `LIMIT` is not taken into account. `expression` can be a column, a constant or any other expression.
 
 <SqlLogicTest id="reference/sql/functions/utility/stats" />
 
@@ -465,6 +465,8 @@ The argument must be known before the query starts, such as a literal or a param
 A prepared statement can take the table name as a parameter:
 
 <SqlLogicTest id="reference/sql/functions/utility/query_table_prepared" />
+
+A table's name that a macro or a function takes as an argument and hands to `query_table` belongs to the caller: it finds the caller's tables, temporary ones included, also when the macro is in another database or has a `search_path` of its own. The default of a parameter, and a name that the body builds, are looked up like the other names in strings of the body.
 
 With the [`COLUMNS` expression](../expressions/star.md#columns-expression), `query_table` makes table macros that work on any table. This one returns the largest value of every column:
 

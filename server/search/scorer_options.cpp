@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/scorer_options.h"
+#include "search/scorer_options.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -34,6 +34,7 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/expression_binder/constant_binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -49,7 +50,8 @@ const duckdb::Value* TryGetConstantValue(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return nullptr;
   }
-  return &expr.Cast<duckdb::BoundConstantExpression>().GetValue();
+  return &irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
+            .GetValue();
 }
 
 std::optional<irs::ScorerOptions> ExtractScorer(
@@ -72,6 +74,15 @@ std::optional<irs::ScorerOptions> ExtractScorer(
       }
       p.k1 = static_cast<float>(k1v->GetValue<double>());
       p.b = static_cast<float>(bv->GetValue<double>());
+      if (p.k1 < 0.0f || !std::isfinite(p.k1)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("bm25 k1 must be a non-negative finite value, got ", p.k1));
+      }
+      if (!(p.b >= 0.0f && p.b <= 1.0f)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("bm25 b must be in [0, 1], got ", p.b));
+      }
     }
     scorer.params = p;
   } else if (name == S::Tfidf::Owner::type_name()) {
@@ -226,7 +237,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
   }
 
-  auto& fn = fn_expr->Cast<FunctionExpression>();
+  auto& fn = irs::utils::downCast<FunctionExpression>(*fn_expr);
   std::string name = fn.FunctionName().GetIdentifierName();
   absl::AsciiStrToLower(&name);
 
@@ -241,7 +252,8 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
           ERR_MSG("'", what, "' scorer args must be constants: '", input, "'"),
           ERR_HINT("Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'"));
       }
-      values.push_back(expr.Cast<ConstantExpression>().GetLiteral().ToValue());
+      values.push_back(
+        irs::utils::downCast<ConstantExpression>(expr).GetLiteral().ToValue());
     }
     std::vector<const Value*> literals;
     literals.reserve(values.size());
@@ -266,7 +278,7 @@ irs::ScorerOptions ParseScorerExpression(duckdb::ClientContext* context,
       ERR_MSG("'", what, "' did not bind to a scorer function: '", input, "'"));
   }
 
-  auto& bound_fn = bound->Cast<BoundFunctionExpression>();
+  auto& bound_fn = irs::utils::downCast<BoundFunctionExpression>(*bound);
   for (auto& child : bound_fn.GetChildrenMutable()) {
     if (child->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT &&
         child->IsFoldable()) {

@@ -1,0 +1,56 @@
+show-column-names false
+
+statement ok
+CREATE TABLE w (id INT, a INT, b INT, g INT);
+
+statement ok
+INSERT INTO w VALUES (1, 10, NULL, NULL), (2, NULL, 5, 7);
+
+query
+SELECT * FROM w UNPIVOT (g FOR n IN (a, b)) ORDER BY ALL;
+----
+1	NULL	a	10
+2	7	b	5
+
+query
+SELECT * FROM w UNPIVOT (id FOR n IN (a, b)) ORDER BY ALL;
+----
+1	NULL	a	10
+2	7	b	5
+
+query
+SELECT * FROM w UNPIVOT (n FOR n IN (a, b)) ORDER BY ALL;
+----
+1	NULL	a	10
+2	7	b	5
+
+query
+SELECT * FROM w UNPIVOT (v FOR n IN (a, b)) ORDER BY ALL;
+----
+1	NULL	a	10
+2	7	b	5
+
+query
+SELECT count(*) AS n FROM w UNPIVOT INCLUDE NULLS (g FOR n IN (a, b));
+----
+4
+
+query
+SELECT u.id, u.k, u.x FROM w UNPIVOT (v FOR n IN (a, b)) AS u(id, g, k, x) ORDER BY ALL;
+----
+1	a	10
+2	b	5
+
+statement ok
+CREATE TABLE pairs (__unpivot_name INT, __unpivot_value_0 INT, a1 INT, b1 INT, a2 INT, b2 INT);
+
+statement ok
+INSERT INTO pairs VALUES (100, 200, 1, 2, NULL, 4), (101, NULL, 5, NULL, 7, 8);
+
+# DuckDB reads the table's own __unpivot_name and __unpivot_value_0 instead of the unpivoted values
+skipif duckdb
+query
+SELECT * FROM pairs UNPIVOT ((p, q) FOR n IN ((a1, b1) AS one, (a2, b2) AS two)) ORDER BY ALL;
+----
+100	200	one	1	2
+101	NULL	two	7	8

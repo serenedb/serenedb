@@ -1,5 +1,3 @@
-show-column-names false
-
 # description: Test (a, b) IN (SELECT a, b ...)
 
 statement ok
@@ -9,52 +7,61 @@ statement ok
 INSERT INTO integers VALUES (1), (2), (3), (NULL);
 
 query
-SELECT (1, 2) IN (SELECT i, i + 1 FROM integers)
+SELECT (1, 2) IN (SELECT i, i + 1 FROM integers) AS result
 ----
+result
 t
 
 # mixed types
 query
-SELECT (date '1992-01-02', 2) IN (SELECT date '1992-01-01' + interval (i) days, i + 1 FROM integers)
+SELECT (date '1992-01-02', 2) IN (SELECT date '1992-01-01' + interval (i) days, i + 1 FROM integers) AS result
 ----
+result
 t
 
 # it still works with the row inside the subquery
 query
-SELECT (1, 2) IN (SELECT (i, i + 1) FROM integers)
+SELECT (1, 2) IN (SELECT (i, i + 1) FROM integers) AS result
 ----
+result
 t
 
 query
-SELECT row(1) IN (SELECT i FROM integers)
+SELECT row(1) IN (SELECT i FROM integers) AS result
 ----
+result
 t
 
 # also works with explicit row function
 query
-SELECT ROW(1, 2) IN (SELECT i, i + 1 FROM integers)
+SELECT ROW(1, 2) IN (SELECT i, i + 1 FROM integers) AS result
 ----
+result
 t
 
 # NULL semantics
 query
-SELECT ROW(1, 2) IN (SELECT i, i + 2 FROM integers)
+SELECT ROW(1, 2) IN (SELECT i, i + 2 FROM integers) AS result
 ----
+result
 NULL
 
 query
-SELECT ROW(1, 2) IN (SELECT i, i + 2 FROM integers WHERE i IS NOT NULL)
+SELECT ROW(1, 2) IN (SELECT i, i + 2 FROM integers WHERE i IS NOT NULL) AS result
 ----
+result
 f
 
 query
-select 1 where (1,2) in (select 1,2);
+select 1 AS result where (1,2) in (select 1,2);
 ----
+result
 1
 
 query
-select 1 where (1,2) not in (select 1,2);
+select 1 AS result where (1,2) not in (select 1,2);
 ----
+result
 
 statement error Cannot compare values of type
 SELECT (1, 2) IN (SELECT (i, i + 1, i + 2) FROM integers)
@@ -64,13 +71,13 @@ statement error not yet supported
 SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1)
 FROM integers i1
 
-mode skip instable
 # correlated
 query rowsort
-SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1)
+SELECT {a: 1, b: 2} IN (SELECT CASE WHEN i1.i IS NOT NULL THEN {a: i1.i, b: i1.i + 1} END) AS result
 FROM integers i1
 ----
+result
 NULL
-false
-false
-true
+f
+f
+t

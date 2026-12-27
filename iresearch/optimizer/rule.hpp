@@ -1,34 +1,44 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/rule.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
-#include "iresearch/optimizer/matcher/logical_operator_matcher.hpp"
+#include <memory>
+
+#include "iresearch/optimizer/expression_pattern.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
+#include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
-class ExpressionRewriter;
 
 class Rule {
-public:
-	explicit Rule(ExpressionRewriter &rewriter) : rewriter(rewriter) {
-	}
-	virtual ~Rule() {
-	}
+ public:
+  constexpr virtual ~Rule() = default;
 
-	//! The expression rewriter this rule belongs to
-	ExpressionRewriter &rewriter;
-	//! The expression matcher of the rule
-	std::unique_ptr<ExpressionMatcher> root;
+  constexpr const ExpressionPattern& Pattern() const noexcept {
+    return *_pattern;
+  }
 
-	ClientContext &GetContext() const;
-	virtual std::unique_ptr<Expression> Apply(LogicalOperator &op, std::vector<std::reference_wrapper<Expression>> &bindings,
-	                                     bool &fixed_point, bool is_root) = 0;
+  virtual std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                            LogicalOperator& op,
+                                            ExpressionBindings& bindings,
+                                            bool& changes_made,
+                                            bool is_root) const = 0;
+
+ protected:
+  constexpr explicit Rule(const ExpressionPattern& pattern) noexcept
+    : _pattern{&pattern} {}
+
+ private:
+  const ExpressionPattern* _pattern;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

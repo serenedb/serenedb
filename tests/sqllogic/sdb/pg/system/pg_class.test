@@ -210,6 +210,15 @@ oid	relname	reltablespace	relkind
 16787	pg_stat_progress_create_table_as	0	v
 16788	sdb_licenses	0	r
 16789	sdb_contributors	0	r
+<slt:ignore>	sdb_columns	0	v
+<slt:ignore>	sdb_constraints	0	v
+<slt:ignore>	sdb_databases	0	v
+<slt:ignore>	sdb_indexes	0	v
+<slt:ignore>	sdb_logs	0	v
+<slt:ignore>	sdb_schemas	0	v
+<slt:ignore>	sdb_tables	0	v
+<slt:ignore>	sdb_types	0	v
+<slt:ignore>	sdb_views	0	v
 
 
 statement ok

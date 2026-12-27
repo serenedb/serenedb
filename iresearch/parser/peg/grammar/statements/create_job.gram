@@ -1,7 +1,8 @@
 CreateJobStmt <- 'JOB' IfNotExists? QualifiedName JobSchedule JobSuspended? 'AS' JobBody
 
-JobBody <- JobScript / Statement
+JobBody <- JobScript / JobStatement
 JobScript <- StringLiteral
+JobStatement <- Statement
 
 JobSchedule <- JobEvery / JobAfter
 JobEvery <- 'EVERY' JobInterval JobOffset? JobRandomize? JobConcurrent?

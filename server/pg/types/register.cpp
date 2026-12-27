@@ -18,10 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/register.h"
+#include "pg/types/register.hpp"
 
-#include <iresearch/main/config.hpp>
-#include <iresearch/pg/hooks.hpp>
 #include <iresearch/pg/types/bytea.hpp>
 #include <iresearch/pg/types/char.hpp>
 #include <iresearch/pg/types/float.hpp>
@@ -35,63 +33,16 @@
 #include <iresearch/pg/types/time_zone.hpp>
 #include <iresearch/pg/types/vector.hpp>
 #include <iresearch/pg/types/xml.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <string>
+#include <utility>
 
-#include "connector/functions/ts_query_codec.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
-#include "pg/types/aclitem.h"
-#include "pg/types/domain.h"
-#include "pg/types/reg.h"
+#include "pg/types/aclitem.hpp"
+#include "pg/types/domain.hpp"
+#include "pg/types/reg.hpp"
 
 namespace sdb::pg {
-namespace {
 
-struct HookSession final : irs::pg::CatalogSession {
-  explicit HookSession(Session session) : session{std::move(session)} {}
-
-  Session session;
-};
-
-}  // namespace
-
-void RegisterTypes(duckdb::DatabaseInstance& db) {
-  irs::pg::SetHooks({
-    .find_type =
-      [](duckdb::idx_t nsp, std::string_view name) {
-        return FindBuiltinType(nsp, name);
-      },
-    .open_session = [](duckdb::ClientContext* context) -> irs::pg::SessionPtr {
-      return std::make_unique<HookSession>(MakeSession(context));
-    },
-    .reg_out =
-      [](const irs::pg::CatalogSession& session, irs::pg::RegKind kind,
-         uint64_t oid) {
-        return RegOut(irs::utils::downCast<HookSession>(session).session, kind,
-                      oid);
-      },
-    .reg_in =
-      [](duckdb::ClientContext& context, irs::pg::RegKind kind,
-         std::string_view text) {
-        return *RegIn(MakeSession(&context), kind, text, nullptr);
-      },
-    .type_name =
-      [](duckdb::ClientContext& context, uint64_t oid) {
-        return std::string{
-          AsView(FormatTypeOut(MakeSession(&context), oid, std::nullopt))};
-      },
-    .is_tsquery = &connector::IsTSQueryStructType,
-    .tsquery_out = &connector::WriteTSQueryRowText,
-    .tsquery_in =
-      [](duckdb::Vector& out, duckdb::idx_t row, std::string_view text) {
-        connector::WriteTSQueryRow(
-          out, row, connector::TSQueryPartsForType(out.GetType(), text));
-      },
-    .tsquery_value = &connector::MakeTSQueryValue,
-  });
-  auto& casts = duckdb::DBConfig::GetConfig(db).GetCastFunctions();
+void RegisterTypes(duckdb::BuiltinFunctions& loader) {
+  auto& casts = loader.Casts();
   irs::pg::Functions functions;
   RegisterRegTypes(casts);
   irs::pg::RegisterPgLsn(casts, functions);
@@ -108,7 +59,7 @@ void RegisterTypes(duckdb::DatabaseInstance& db) {
   irs::pg::RegisterGeometric(casts, functions);
   irs::pg::RegisterTimeZoneAbbreviations();
   RegisterDomain(casts);
-  irs::pg::RegisterFunctions(db, std::move(functions));
+  irs::pg::RegisterFunctions(loader, std::move(functions));
 }
 
 }  // namespace sdb::pg

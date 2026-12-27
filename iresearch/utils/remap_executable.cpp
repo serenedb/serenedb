@@ -22,7 +22,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/config.h>
+#include <absl/crc/crc32c.h>
 #include <absl/debugging/internal/symbolize.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
 
@@ -34,7 +36,6 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
-#include <functional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -164,50 +165,51 @@ void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
     }
   }
   std::atomic_size_t next{0};
+  const auto read = [&] {
+    for (auto chunk = next.fetch_add(1, std::memory_order_relaxed);
+         chunk < chunks.size();
+         chunk = next.fetch_add(1, std::memory_order_relaxed)) {
+      Populate(chunks[chunk]);
+    }
+  };
   const auto count = std::min(threads, chunks.size());
-  std::vector<std::jthread> readers;
-  readers.reserve(count);
-  for (size_t i = 0; i != count; ++i) {
-    readers.emplace_back([&] {
-      for (auto chunk = next.fetch_add(1, std::memory_order_relaxed);
-           chunk < chunks.size();
-           chunk = next.fetch_add(1, std::memory_order_relaxed)) {
-        Populate(chunks[chunk]);
-      }
-    });
+  std::vector<std::jthread> helpers;
+  helpers.reserve(count);
+  for (size_t i = 1; i < count; ++i) {
+    helpers.emplace_back(read);
   }
+  read();
 }
 
 #endif
 
 #if defined(IRS_REMAP_EXECUTABLE)
 
-template<typename T>
-bool ReadAt(int fd, T* to, size_t count, uint64_t offset) {
-  const auto bytes = count * sizeof(T);
-  return pread(fd, to, bytes, static_cast<off_t>(offset)) ==
-         static_cast<ssize_t>(bytes);
-}
-
 class ElfFile {
  public:
-  ElfFile(const std::string& path, const Mapping& text)
-    : _fd{open(path.c_str(), O_RDONLY | O_CLOEXEC)} {
-    Elf64_Ehdr header{};
-    std::vector<Elf64_Phdr> segments;
-    if (_fd < 0 || !ReadAt(_fd, &header, 1, 0) ||
-        std::memcmp(header.e_ident, ELFMAG, SELFMAG) != 0 ||
-        header.e_ident[EI_CLASS] != ELFCLASS64 ||
-        header.e_phentsize != sizeof(Elf64_Phdr) ||
-        header.e_shentsize != sizeof(Elf64_Shdr)) {
+  ElfFile(const std::string& path, const Mapping& text) {
+    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) {
       return;
     }
-    segments.resize(header.e_phnum);
-    _sections.resize(header.e_shnum);
-    if (!ReadAt(_fd, segments.data(), segments.size(), header.e_phoff) ||
-        !ReadAt(_fd, _sections.data(), _sections.size(), header.e_shoff)) {
+    struct stat file;
+    if (fstat(fd, &file) == 0) {
+      const auto size = static_cast<size_t>(file.st_size);
+      if (void* data = mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+          data != MAP_FAILED) {
+        _file = {static_cast<const char*>(data), size};
+      }
+    }
+    close(fd);
+    const auto header = At<Elf64_Ehdr>(0, 1);
+    if (header.empty() ||
+        std::memcmp(header[0].e_ident, ELFMAG, SELFMAG) != 0 ||
+        header[0].e_ident[EI_CLASS] != ELFCLASS64 ||
+        header[0].e_phentsize != sizeof(Elf64_Phdr) ||
+        header[0].e_shentsize != sizeof(Elf64_Shdr)) {
       return;
     }
+    const auto segments = At<Elf64_Phdr>(header[0].e_phoff, header[0].e_phnum);
     const auto segment = absl::c_find_if(segments, [&](const Elf64_Phdr& load) {
       return load.p_type == PT_LOAD && load.p_offset <= text.offset &&
              text.offset < load.p_offset + load.p_filesz;
@@ -215,13 +217,17 @@ class ElfFile {
     if (segment == segments.end()) {
       return;
     }
+    _sections = At<Elf64_Shdr>(header[0].e_shoff, header[0].e_shnum);
     _bias = text.begin - (segment->p_vaddr + (text.offset - segment->p_offset));
     _valid = true;
   }
 
+  ElfFile(const ElfFile&) = delete;
+  ElfFile& operator=(const ElfFile&) = delete;
+
   ~ElfFile() {
-    if (_fd >= 0) {
-      close(_fd);
+    if (!_file.empty()) {
+      munmap(const_cast<char*>(_file.data()), _file.size());
     }
   }
 
@@ -235,12 +241,9 @@ class ElfFile {
       return {};
     }
     const auto& strtab = _sections[symtab->sh_link];
-    std::vector<Elf64_Sym> symbols(symtab->sh_size / sizeof(Elf64_Sym));
-    std::string names(strtab.sh_size, '\0');
-    if (!ReadAt(_fd, symbols.data(), symbols.size(), symtab->sh_offset) ||
-        !ReadAt(_fd, names.data(), names.size(), strtab.sh_offset)) {
-      return {};
-    }
+    const auto symbols =
+      At<Elf64_Sym>(symtab->sh_offset, symtab->sh_size / sizeof(Elf64_Sym));
+    const auto names = At<char>(strtab.sh_offset, strtab.sh_size);
     std::string lines;
     for (const auto& symbol : symbols) {
       const uint64_t at = symbol.st_value + _bias;
@@ -259,11 +262,35 @@ class ElfFile {
   }
 
  private:
-  int _fd;
-  std::vector<Elf64_Shdr> _sections;
+  template<typename T>
+  std::span<const T> At(uint64_t offset, uint64_t count) const noexcept {
+    if (offset > _file.size() || count > (_file.size() - offset) / sizeof(T)) {
+      return {};
+    }
+    return {reinterpret_cast<const T*>(_file.data() + offset), count};
+  }
+
+  std::string_view _file;
+  std::span<const Elf64_Shdr> _sections;
   uint64_t _bias = 0;
   bool _valid = false;
 };
+
+bool WriteFile(const std::string& path, std::string_view data) {
+  const int fd =
+    open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0644);
+  if (fd < 0) {
+    return false;
+  }
+  while (!data.empty()) {
+    const auto written = write(fd, data.data(), data.size());
+    if (written <= 0) {
+      break;
+    }
+    data.remove_prefix(static_cast<size_t>(written));
+  }
+  return close(fd) == 0 && data.empty();
+}
 
 void LinkPerfMap(const std::string& exe, const Mapping& text) {
   struct stat file{};
@@ -271,8 +298,7 @@ void LinkPerfMap(const std::string& exe, const Mapping& text) {
   if (!elf.Valid() || stat(exe.c_str(), &file) != 0) {
     return;
   }
-  const auto path =
-    absl::StrFormat("irs-perf-%x-", std::hash<std::string>{}(exe));
+  const auto path = absl::StrCat("irs-perf-", absl::ComputeCrc32c(exe), "-");
   const auto build = absl::StrFormat("%s%x-%x-%x-", path, file.st_ino,
                                      file.st_size, file.st_mtim.tv_sec);
   const auto cached = absl::StrFormat("/tmp/%s%x.map", build, elf.Bias());
@@ -291,8 +317,8 @@ void LinkPerfMap(const std::string& exe, const Mapping& text) {
       return;
     }
     const auto temp = absl::StrFormat("%s.%d", cached, getpid());
-    std::ofstream{temp, std::ios::binary} << lines;
-    if (std::rename(temp.c_str(), cached.c_str()) != 0) {
+    if (!WriteFile(temp, lines) ||
+        std::rename(temp.c_str(), cached.c_str()) != 0) {
       std::filesystem::remove(temp, ignored);
       return;
     }
@@ -509,14 +535,12 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
 ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
   ExecutableRemap remap;
 #if defined(__linux__)
-  if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE");
-      env != nullptr && *env != '\0') {
+  if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE"); env && *env) {
     remap_text = std::string_view{env} != "0";
   }
   const char* perf_map = std::getenv("IRS_PERF_MAP");
   [[maybe_unused]] const bool write_perf_map =
-    perf_map != nullptr && *perf_map != '\0' &&
-    std::string_view{perf_map} != "0";
+    perf_map && *perf_map && std::string_view{perf_map} != "0";
   const auto exe = ExecutablePath();
   const auto mappings = ExecutableMappings(exe);
   if (mappings.empty()) {

@@ -18,12 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
 #include <iresearch/utils/bitpack.hpp>
 #include <iresearch/utils/cpu_features.hpp>
 #include <random>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -86,7 +89,8 @@ void CheckRows() {
     [&]<unsigned J>(bitpack::Row<Word, kLanes>& row) IRS_FORCE_INLINE {
       std::memcpy(&row, values.data() + J * kLanes, sizeof(row));
     });
-  ASSERT_EQ(0, std::memcmp(expected.data(), packed.data(), expected.size()));
+  ASSERT_TRUE(
+    absl::c_equal(expected, std::span{packed}.first(expected.size())));
   ASSERT_EQ(0xa5, packed.back());
   std::vector<Word> unpacked(kValues);
   bitpack::UnpackRows<Word, kLanes, W>(

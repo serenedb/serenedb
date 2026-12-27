@@ -4,10 +4,10 @@ control substitution on
 
 # description: DISTINCT comparisons produce Boolean MARK results for NULL keys
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 statement ok
 CREATE OR REPLACE TABLE distinct_probe(a INTEGER);
@@ -120,4 +120,4 @@ NULL	f
 endloop
 
 statement ok
-SET debug_disable_optimizer=false;
+PRAGMA enable_optimizer;

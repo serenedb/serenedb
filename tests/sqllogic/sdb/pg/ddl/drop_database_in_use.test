@@ -44,8 +44,12 @@ COMMIT;
 
 
 connection reader
-statement error Table with name "diu_db.public.t" does not exist
+statement error
 SELECT count(*) AS n FROM diu_db.public.t;
+----
+db error: ERROR: relation "diu_db.public.t" does not exist
+DETAIL: There is no database or server "diu_db" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection default
@@ -85,6 +89,7 @@ DROP DATABASE melstroi_stream;
 ----
 db error: ERROR: database "melstroi_stream" is being accessed by other users
 DETAIL: There is 1 other session using the database.
+HINT: Processes: <slt:ignore>.
 
 
 connection donsimon database=melstroi_stream
@@ -140,7 +145,7 @@ connection goshandr
 statement error
 COMMIT;
 ----
-db error: ERROR: database "papich_vods" was dropped by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "vod"
 
 
 connection goshandr

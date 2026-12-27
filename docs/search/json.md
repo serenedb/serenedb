@@ -2,8 +2,9 @@
 redirect_from:
     - /docs/sql/indexes/inverted/json
     - /docs/cookbook/search/json-search
-title: Search JSON
-description: "Make JSON searchable: cast it to VARIANT and index typed sub-fields, nested fields and arrays, then run full-text, exact-match and range queries on them. Index raw JSON text with ->> when the column must stay JSON."
+title: "Index and search JSON fields with SQL"
+sidebar_label: Search JSON
+description: "Cast JSON to VARIANT and index its sub-fields, nested fields and arrays, then run full-text, exact-match and range queries on them in SQL."
 sidebar_position: 11
 split: headings
 ---
@@ -11,7 +12,7 @@ split: headings
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-# Search JSON
+# Index and search JSON fields with SQL
 
 Semi-structured JSON documents are indexed and searched the same way as relational columns — by putting their sub-fields into an [inverted index](./index.md). You list the extraction expression of each JSON field you want to search in the index and cast it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. The only real decision is the storage type: keep the data as raw `JSON` text, or convert it to the shredded [`VARIANT`](../reference/sql/types/variant.md) type.
 
@@ -137,7 +138,7 @@ When the column must stay `JSON`, index a [JSON extraction expression](../refere
 
 <SqlLogicTest id="search/json/example_004" />
 
-A JSON `null` value is not SQL `NULL`. `(doc -> 'k') IS NULL` matches only rows where `k` is missing, because `->` returns the JSON value `null` when `k` holds one; `doc ->> 'k' IS NULL` matches both, because `->>` returns SQL `NULL` for a JSON `null`. A cast of a JSON `null` to a number or a `BOOLEAN` is SQL `NULL` as well: `(doc -> 'k')::INTEGER IS NULL` matches rows where `k` is missing or holds `null`, and `NOT ((doc -> 'k')::INTEGER = 42)` matches neither. An index on the expression answers all of these the same way as the table does.
+A JSON `null` value is not SQL `NULL`. `doc -> 'k' IS NULL` matches only rows where `k` is missing, because `->` returns the JSON value `null` when `k` holds one; `doc ->> 'k' IS NULL` matches both, because `->>` returns SQL `NULL` for a JSON `null`. A cast of a JSON `null` to a number or a `BOOLEAN` is SQL `NULL` as well: `(doc -> 'k')::INTEGER IS NULL` matches rows where `k` is missing or holds `null`, and `NOT ((doc -> 'k')::INTEGER = 42)` matches neither. An index on the expression answers all of these the same way as the table does.
 
 With a dictionary, an index on a `->` extraction keeps each value as the JSON kind it has: a number, a string, a boolean or `null`. It answers a cast of the extraction to `DOUBLE` or `BOOLEAN` directly: `(doc -> 'k')::DOUBLE` compares number values and `(doc -> 'k')::BOOLEAN` compares `true` and `false`, while a value of another kind matches neither, even where the cast on the table converts it, as it does the string `"42"`. A comparison of any other cast, such as `::INTEGER`, `::REAL`, `::DATE` or `::VARCHAR`, and of the extraction itself, is checked on each row with the cast's own rules, so it gives the table's answer but does not narrow the search; `@@` still searches the string values through the index. To search such a cast through the index, index the cast expression itself, `((doc -> 'k')::INTEGER)`:
 

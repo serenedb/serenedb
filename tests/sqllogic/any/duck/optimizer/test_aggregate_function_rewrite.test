@@ -38,7 +38,7 @@ SELECT SUM(i + 1), SUM(i + 2), SUM(i + 3), SUM(i + 4) FROM integer_nulls;
 
 # check that we did the rewrite using explain
 statement ok
-pragma explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 # the rewrite needs the cardinality of the CTE definition, so it only fires when the sum provably
 # fits in an int64
@@ -80,4 +80,4 @@ SELECT
 FROM range(100);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;

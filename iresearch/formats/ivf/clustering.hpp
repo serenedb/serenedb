@@ -27,7 +27,6 @@
 #include <span>
 #include <vector>
 
-#include "faiss/VectorTransform.h"
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 
@@ -48,12 +47,20 @@ enum class ClusteringAlgo {
   FlatSuperKMeans,
 };
 
+void MatrixQr(int m, int n, float* a);
+
 std::vector<float> MakeRotation(uint32_t d, uint32_t seed);
 
 bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
                      ClusteringAlgo algo = ClusteringAlgo::Auto);
 
-faiss::PCAMatrix TrainPcaRotation(const float* data, size_t n, uint32_t d);
+std::vector<float> TrainPcaRotation(const float* data, size_t n, uint32_t d);
+
+void ApplyRotation(const float* rotation, size_t d, size_t n, const float* in,
+                   float* out);
+
+void ApplyRotationTransposed(const float* rotation, size_t d, size_t n,
+                             const float* in, float* out);
 
 void RotateVector(const float* rotation, const float* in, float* out,
                   uint32_t d);

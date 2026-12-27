@@ -20,12 +20,16 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <limits>
-#include <pcg_random.hpp>
+#include <span>
 
+#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -177,7 +181,9 @@ struct BqLloyd {
 };
 
 BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
-  absl::c_sort(col);
+  ordering::RadixSortInPlace(std::span{col}, ordering::OneWord{[](float value) {
+                               return duckdb::Radix::EncodeFloat(value);
+                             }});
   const size_t n = col.size();
   std::vector<double> prefix(n + 1, 0.0);
   for (size_t i = 0; i < n; ++i) {
@@ -523,7 +529,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
   uint64_t _count = 0;
   std::vector<float> _sample;
   uint64_t _seen = 0;
-  pcg32 _rng{kBqSampleSeed};
+  absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
   bool _ready = false;
   bool _normalized = true;
   std::vector<double> _cell_count;

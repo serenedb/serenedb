@@ -37,9 +37,6 @@ insert into my_datalake.default_${__DATABASE__}.month_partitioned_date values
 (3002,DATE '2025-12-31','C12-02',44.28);
 
 statement ok
-SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 set enable_logging=true
 
 statement ok

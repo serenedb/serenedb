@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-
 # description: Run queries that reference the same table multiple times while doing checkpoints
 
 skipif postgres
@@ -23,9 +20,8 @@ statement count 1000
 INSERT INTO orders SELECT * FROM orders LIMIT 1000
 
 onlyif threadid=0
-query
+statement ok
 CHECKPOINT
-----
 
 endloop
 

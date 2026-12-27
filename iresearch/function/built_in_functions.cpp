@@ -1,262 +1,320 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/function/built_in_functions.hpp"
 
-#include "iresearch/catalog/catalog.hpp"
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
-#include "iresearch/parser/parsed_data/create_aggregate_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_collation_info.hpp"
-#include "iresearch/parser/parsed_data/create_copy_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_macro_info.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_scalar_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_table_function_info.hpp"
-#include "iresearch/parser/parsed_data/create_window_function_info.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/main/profiler/metrics_manager.hpp"
-#include "iresearch/main/secret/secret_manager.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
+
+#include <type_traits>
+
+#include "catalog/builtin_text.hpp"
+#include "iresearch/function/default_types.hpp"
+#include "iresearch/function/function_list.hpp"
+#include "iresearch/function/scalar/string_functions.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/pg/catalog/oids.hpp"
+#include "iresearch/utils/assert.hpp"
 
 namespace duckdb {
+namespace {
 
-BuiltinFunctions::BuiltinFunctions(CatalogTransaction transaction, Catalog &catalog)
-    : transaction(transaction), catalog(catalog) {
+namespace catalog = sdb::catalog;
+
+using catalog::Kind;
+
+constexpr auto kPgCatalog =
+  static_cast<catalog::Oid>(irs::pg::kPgCatalogSchema);
+
+Identifier BuiltinName(const Identifier& name) {
+  const std::string& text = name.GetIdentifierName();
+  SDB_ASSERT(!text.empty());
+  return text.contains(' ') ? name : Identifier{absl::AsciiStrToLower(text)};
 }
 
-BuiltinFunctions::BuiltinFunctions(DatabaseInstance &db)
-    : BuiltinFunctions(CatalogTransaction::GetSystemTransaction(db), Catalog::GetSystemCatalog(db)) {
+LogicalType TypeNamed(std::string_view name) {
+  if (name.ends_with("[]")) {
+    return LogicalType::LIST(TypeNamed(name.substr(0, name.size() - 2)));
+  }
+  const auto* definition = FindDefaultType(name);
+  SDB_ASSERT(definition);
+  return definition->type;
 }
 
-BuiltinFunctions::~BuiltinFunctions() {
+std::unique_ptr<ConstantExpression> LiteralOf(std::string_view text) {
+  if (text.starts_with('\'')) {
+    return ConstantExpression::String(
+      std::string{text.substr(1, text.size() - 2)});
+  }
+  if (text == "true" || text == "false") {
+    return ConstantExpression::Boolean(text == "true");
+  }
+  return ConstantExpression::Number(text);
 }
 
-DatabaseInstance &BuiltinFunctions::GetDatabaseInstance() const {
-	return catalog.GetDatabase();
+}  // namespace
+
+BuiltinFunctions::BuiltinFunctions(catalog::Builtins& builtins)
+  : _state{std::make_shared<State>(State{.builtins = builtins})},
+    _schema{kPgCatalog} {}
+
+const std::shared_ptr<catalog::Definition>* BuiltinFunctions::FindEntry(
+  Kind kind, std::string_view name) const {
+  const auto it = _state->entries.find(name);
+  if (it == _state->entries.end()) {
+    return nullptr;
+  }
+  const auto entry = absl::c_find_if(it->second, [&](const Entry& each) {
+    return each.schema == _schema && each.kind == kind;
+  });
+  return entry == it->second.end() ? nullptr : &entry->definition;
 }
 
-static void AsBuiltin(Catalog &catalog, CreateInfo &info) {
-	info.internal = true;
-	auto &name = info.GetQualifiedName();
-	if (name.Schema() == DEFAULT_SCHEMA) {
-		info.SetQualifiedName(QualifiedName(name.Catalog(), *catalog.GetDefaultSchema(), name.Name()));
-	}
+template<typename D>
+D* BuiltinFunctions::Find(std::string_view name) const {
+  const auto* entry = FindEntry(D::kKind, name);
+  return entry ? static_cast<D*>(entry->get()) : nullptr;
 }
 
-void BuiltinFunctions::AddFunction(ScalarFunction function) {
-	ScalarFunctionSet set {function.name};
-	set.AddFunction(std::move(function));
-	AddFunction(std::move(set));
+template<typename D, typename Set>
+D& BuiltinFunctions::Merge(Set functions) {
+  const auto name = BuiltinName(functions.name);
+  auto* definition = Find<D>(name);
+  if (!definition) {
+    auto added = std::make_shared<D>();
+    definition = added.get();
+    definition->functions.name = name;
+    Add(D::kKind, name, std::move(added));
+  }
+  for (auto& function : functions.functions) {
+    definition->required |= function->required_capability;
+    if (function->name != name) {
+      auto renamed =
+        std::make_shared<std::remove_cvref_t<decltype(*function)>>(*function);
+      renamed->name = name;
+      function = std::move(renamed);
+    }
+  }
+  if (!definition->functions.Merge(std::move(functions))) {
+    throw InternalException(
+      "A function %s with the same parameters is already registered", name);
+  }
+  return *definition;
 }
 
-void BuiltinFunctions::AddFunction(ScalarFunctionSet function) {
-	CreateScalarFunctionInfo info(std::move(function));
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	AddFunction(std::move(info));
+catalog::ScalarFunctionDefinition& BuiltinFunctions::AddFunction(
+  ScalarFunction function) {
+  return AddFunction(ScalarFunctionSet{std::move(function)});
 }
 
-void BuiltinFunctions::AddFunction(CreateScalarFunctionInfo info) {
-	D_ASSERT(!info.functions.name.empty());
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
+catalog::ScalarFunctionDefinition& BuiltinFunctions::AddFunction(
+  ScalarFunctionSet functions) {
+  return Merge<catalog::ScalarFunctionDefinition>(std::move(functions));
 }
 
-void BuiltinFunctions::AddFunction(AggregateFunction function) {
-	AggregateFunctionSet set {function.name};
-	set.AddFunction(std::move(function));
-	AddFunction(std::move(set));
+catalog::AggregateDefinition& BuiltinFunctions::AddFunction(
+  AggregateFunction function) {
+  return AddFunction(AggregateFunctionSet{std::move(function)});
 }
 
-void BuiltinFunctions::AddFunction(AggregateFunctionSet function) {
-	CreateAggregateFunctionInfo info(std::move(function));
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	AddFunction(std::move(info));
+catalog::AggregateDefinition& BuiltinFunctions::AddFunction(
+  AggregateFunctionSet functions) {
+  return Merge<catalog::AggregateDefinition>(std::move(functions));
 }
 
-void BuiltinFunctions::AddFunction(CreateAggregateFunctionInfo info) {
-	D_ASSERT(!info.functions.name.empty());
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
+catalog::WindowFunctionDefinition& BuiltinFunctions::AddFunction(
+  WindowFunction function) {
+  return AddFunction(WindowFunctionSet{std::move(function)});
 }
 
-void BuiltinFunctions::AddFunction(CreateWindowFunctionInfo info) {
-	D_ASSERT(!info.functions.name.empty());
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
+catalog::WindowFunctionDefinition& BuiltinFunctions::AddFunction(
+  WindowFunctionSet functions) {
+  return Merge<catalog::WindowFunctionDefinition>(std::move(functions));
 }
 
-void BuiltinFunctions::AddFunction(TableFunction function) {
-	TableFunctionSet set {function.name};
-	set.AddFunction(std::move(function));
-	AddFunction(std::move(set));
+catalog::TableFunctionDefinition& BuiltinFunctions::AddFunction(
+  TableFunction function) {
+  return AddFunction(TableFunctionSet{std::move(function)});
 }
 
-void BuiltinFunctions::AddFunction(TableFunctionSet function) {
-	D_ASSERT(!function.name.empty());
-	CreateTableFunctionInfo info(std::move(function));
-	info.on_conflict = OnCreateConflict::ALTER_ON_CONFLICT;
-	AddFunction(std::move(info));
+catalog::TableFunctionDefinition& BuiltinFunctions::AddFunction(
+  TableFunctionSet functions) {
+  return Merge<catalog::TableFunctionDefinition>(std::move(functions));
 }
 
-void BuiltinFunctions::AddFunction(CreateTableFunctionInfo info) {
-	D_ASSERT(!info.functions.name.empty());
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
+catalog::PragmaFunctionDefinition& BuiltinFunctions::AddFunction(
+  PragmaFunction function) {
+  return AddFunction(PragmaFunctionSet{std::move(function)});
 }
 
-void BuiltinFunctions::AddFunction(PragmaFunction function) {
-	D_ASSERT(!function.name.empty());
-	PragmaFunctionSet set {function.name};
-	set.AddFunction(std::move(function));
-	AddFunction(std::move(set));
-}
-
-void BuiltinFunctions::AddFunction(PragmaFunctionSet function) {
-	D_ASSERT(!function.name.empty());
-	CreatePragmaFunctionInfo info(std::move(function));
-	AsBuiltin(catalog, info);
-	catalog.CreatePragmaFunction(transaction, info);
-}
-
-void BuiltinFunctions::AddFunction(const std::string &name, PragmaFunctionSet functions) {
-	CreatePragmaFunctionInfo info(Identifier(name), std::move(functions));
-	AsBuiltin(catalog, info);
-	catalog.CreatePragmaFunction(transaction, info);
-}
-
-void BuiltinFunctions::AddFunction(CreateSecretFunction function) {
-	D_ASSERT(!function.secret_type.empty());
-	DBConfig::GetConfig(catalog.GetDatabase())
-	    .secret_manager->RegisterSecretFunction(std::move(function), OnCreateConflict::ERROR_ON_CONFLICT);
+catalog::PragmaFunctionDefinition& BuiltinFunctions::AddFunction(
+  PragmaFunctionSet functions) {
+  return Merge<catalog::PragmaFunctionDefinition>(std::move(functions));
 }
 
 void BuiltinFunctions::AddFunction(CopyFunction function) {
-	CreateCopyFunctionInfo info(std::move(function));
-	AsBuiltin(catalog, info);
-	catalog.CreateCopyFunction(transaction, info);
+  const auto name = BuiltinName(function.name);
+  function.name = name;
+  if (auto* format = Find<catalog::CopyFormatDefinition>(name)) {
+    format->function = std::move(function);
+    return;
+  }
+  Add(Kind::CopyFormat, name,
+      std::make_shared<catalog::CopyFormatDefinition>(
+        catalog::CopyFormatDefinition{.function = std::move(function)}));
 }
 
-void BuiltinFunctions::AddFunction(CreateMacroInfo &info) {
-	AsBuiltin(catalog, info);
-	catalog.CreateFunction(transaction, info);
+catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
+  const BuiltinMacro& macro) {
+  using Type = catalog::FunctionDefinition::Type;
+  auto definition = std::make_shared<catalog::BuiltinMacroDefinition>();
+  const bool is_scalar = macro.query.empty();
+  definition->type = is_scalar ? Type::ScalarMacro : Type::TableMacro;
+  definition->body = std::string{is_scalar ? macro.expression : macro.query};
+  definition->parameters.reserve(macro.parameters.size());
+  for (const auto& parameter : macro.parameters) {
+    auto& added = definition->parameters.emplace_back();
+    added.name = parameter.name;
+    if (const auto* own = FindEntry(Kind::Type, parameter.type)) {
+      added.type =
+        static_cast<const catalog::BuiltinTypeDefinition&>(**own).type;
+    } else if (!parameter.type.empty()) {
+      added.type = TypeNamed(parameter.type);
+    }
+    if (!parameter.default_value.empty()) {
+      added.default_value = LiteralOf(parameter.default_value);
+    }
+  }
+  auto& added = *definition;
+  Add(Kind::Function, macro.name, std::move(definition));
+  return added;
 }
 
-void BuiltinFunctions::AddCollation(CreateCollationInfo &info) {
-	AsBuiltin(catalog, info);
-	info.on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
-	catalog.CreateCollation(transaction, info);
-
-	CreateScalarFunctionInfo function(info.function);
-	AsBuiltin(catalog, function);
-	function.on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
-	catalog.CreateFunction(transaction, function);
+void BuiltinFunctions::AddView(std::string_view name, std::string_view query,
+                               bool superuser_only) {
+  auto view = std::make_shared<catalog::ViewDefinition>();
+  view->query = catalog::ViewQuery{query};
+  view->rule = _state->builtins.NewOid();
+  _state->builtins.AddView(
+    {
+      .parent = _schema,
+      .kind = Kind::View,
+      .name = std::string{name},
+    },
+    std::move(view), superuser_only);
 }
 
-void BuiltinFunctions::AddCollation(std::string name, ScalarFunction function, bool combinable,
+void BuiltinFunctions::AddAlias(std::string_view alias, std::string_view name) {
+  const auto& source = GetFunction(name);
+  auto functions = source.functions;
+  functions.SetName(alias);
+  auto descriptions = source.descriptions;
+  auto& added = AddFunction(std::move(functions));
+  added.descriptions = std::move(descriptions);
+  added.alias_of = name;
+}
+
+catalog::ScalarFunctionDefinition* BuiltinFunctions::FindFunction(
+  std::string_view name) const {
+  return Find<catalog::ScalarFunctionDefinition>(name);
+}
+
+catalog::ScalarFunctionDefinition& BuiltinFunctions::GetFunction(
+  std::string_view name) const {
+  auto* function = FindFunction(name);
+  SDB_ASSERT(function);
+  return *function;
+}
+
+catalog::AggregateDefinition* BuiltinFunctions::FindAggregate(
+  std::string_view name) const {
+  return Find<catalog::AggregateDefinition>(name);
+}
+
+catalog::TableFunctionDefinition& BuiltinFunctions::GetTableFunction(
+  std::string_view name) const {
+  auto* function = Find<catalog::TableFunctionDefinition>(name);
+  SDB_ASSERT(function);
+  return *function;
+}
+
+void BuiltinFunctions::AddType(std::string_view name, LogicalType type,
+                               catalog::Oid oid,
+                               bind_logical_type_function_t bind) {
+  auto definition = std::make_shared<catalog::BuiltinTypeDefinition>();
+  definition->type = std::move(type);
+  definition->constructors.name = name;
+  definition->constructors.AddFunction(
+    bind ? TypeConstructor::Unchecked(name, bind)
+         : TypeConstructor::Identity(name));
+  Add(Kind::Type, name, std::move(definition), oid);
+}
+
+void BuiltinFunctions::AddCollation(std::string_view name,
+                                    ScalarFunction function, bool combinable,
                                     bool not_required_for_equality) {
-	CreateCollationInfo info(Identifier(std::move(name)), std::move(function), combinable, not_required_for_equality);
-	AsBuiltin(catalog, info);
-	catalog.CreateCollation(transaction, info);
+  Add(
+    Kind::Collation, name,
+    std::make_shared<catalog::CollationDefinition>(catalog::CollationDefinition{
+      .function = std::move(function),
+      .combinable = combinable,
+      .not_required_for_equality = not_required_for_equality,
+    }));
 }
 
-optional_ptr<CatalogEntry> BuiltinFunctions::TryGetEntry(const Identifier &name, CatalogType type) {
-	D_ASSERT(!name.empty());
-	auto &schema = catalog.GetSchema(transaction, *catalog.GetDefaultSchema());
-	return schema.GetEntry(transaction, type, name);
+void BuiltinFunctions::Add(Kind kind, std::string_view name,
+                           std::shared_ptr<catalog::Definition> definition,
+                           catalog::Oid oid) {
+  _state->entries[name].push_back(
+    {.schema = _schema, .kind = kind, .definition = definition});
+  _state->builtins.Add(_schema, kind, std::string{name}, std::move(definition),
+                       oid);
 }
 
-optional_ptr<CatalogEntry> BuiltinFunctions::TryGetFunction(const Identifier &name) {
-	return TryGetEntry(name, CatalogType::SCALAR_FUNCTION_ENTRY);
+void BuiltinFunctions::Close() {
+  for (const auto& [name, entries] : _state->entries) {
+    for (const auto& entry : entries) {
+      if (catalog::IsBuiltinFunction(entry.kind)) {
+        irs::Resolve<catalog::BuiltinFunctionAxis>(entry.kind, [&]<typename D> {
+          static_cast<D&>(*entry.definition).functions.Pin();
+        });
+      }
+    }
+  }
+  _state->builtins.Close();
 }
 
-ScalarFunctionCatalogEntry &BuiltinFunctions::GetFunction(const Identifier &name) {
-	auto entry = TryGetFunction(name);
-	if (!entry) {
-		throw InvalidInputException("Function with name %s not found", name);
-	}
-	return entry->Cast<ScalarFunctionCatalogEntry>();
+void RegisterDefaultFunctions(BuiltinFunctions& builtins) {
+  RegisterDefaultTypes(builtins);
+  RegisterInternalFunctions(builtins);
+  RegisterTableFunctions(builtins);
+  RegisterReadFunctions(builtins);
+  RegisterArrowFunctions(builtins);
+  RegisterCopyFunctions(builtins);
+  RegisterPragmaFunctions(builtins);
+  RegisterSystemFunctions(builtins);
+  RegisterDefaultMacros(builtins);
+  RegisterCoordinateSystems(builtins);
+  builtins.AddCollation("nocase", LowerFun::GetFunction(), true);
+  builtins.AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
+  builtins.AddCollation("nfc", NFCNormalizeFun::GetFunction());
 }
 
-optional_ptr<CatalogEntry> BuiltinFunctions::TryGetTableFunction(const Identifier &name) {
-	return TryGetEntry(name, CatalogType::TABLE_FUNCTION_ENTRY);
-}
-
-TableFunctionCatalogEntry &BuiltinFunctions::GetTableFunction(const Identifier &name) {
-	auto entry = TryGetTableFunction(name);
-	if (!entry) {
-		throw InvalidInputException("Table function with name %s not found", name);
-	}
-	return entry->Cast<TableFunctionCatalogEntry>();
-}
-
-optional_ptr<CatalogEntry> BuiltinFunctions::TryGetAggregateFunction(const Identifier &name) {
-	return TryGetEntry(name, CatalogType::AGGREGATE_FUNCTION_ENTRY);
-}
-
-AggregateFunctionCatalogEntry &BuiltinFunctions::GetAggregateFunction(const Identifier &name) {
-	auto entry = TryGetAggregateFunction(name);
-	if (!entry) {
-		throw InvalidInputException("Aggregate function with name %s not found", name);
-	}
-	return entry->Cast<AggregateFunctionCatalogEntry>();
-}
-
-void BuiltinFunctions::AddFunctionOverload(ScalarFunction function) {
-	auto &scalar_function = GetFunction(function.name);
-	scalar_function.functions.AddFunction(scalar_function.FinalizeFunction(std::move(function)));
-}
-
-void BuiltinFunctions::AddFunctionOverload(ScalarFunctionSet functions) { // NOLINT
-	D_ASSERT(!functions.name.empty());
-	auto &scalar_function = GetFunction(functions.name);
-	for (auto &function : functions.functions) {
-		function = scalar_function.FinalizeFunction(*function);
-	}
-	for (auto &function : functions.functions) {
-		scalar_function.functions.AddFunction(std::move(function));
-	}
-}
-
-void BuiltinFunctions::AddFunctionOverload(AggregateFunction function) {
-	auto &aggregate_function = GetAggregateFunction(function.name);
-	aggregate_function.FinalizeFunction(function);
-	aggregate_function.functions.AddFunction(std::move(function));
-}
-
-void BuiltinFunctions::AddType(std::string type_name, LogicalType type, bind_logical_type_function_t bind_modifiers) {
-	D_ASSERT(!type_name.empty());
-	CreateTypeInfo info(std::move(type_name), std::move(type), bind_modifiers);
-	info.temporary = true;
-	info.internal = true;
-	auto &name = info.GetQualifiedName();
-	info.SetQualifiedName(QualifiedName(name.Catalog(), *catalog.GetDefaultSchema(), name.Name()));
-	catalog.CreateType(transaction, info);
-}
-
-void BuiltinFunctions::AddSecretType(SecretType secret_type) {
-	DBConfig::GetConfig(catalog.GetDatabase()).secret_manager->RegisterSecretType(secret_type);
-}
-
-void BuiltinFunctions::AddCastFunction(const LogicalType &source, const LogicalType &target,
-                                       bind_cast_function_t bind_function, int64_t implicit_cast_cost) {
-	DBConfig::GetConfig(catalog.GetDatabase())
-	    .GetCastFunctions()
-	    .RegisterCastFunction(source, target, bind_function, implicit_cast_cost);
-}
-
-void BuiltinFunctions::AddCastFunction(const LogicalType &source, const LogicalType &target, BoundCastInfo function,
-                                       int64_t implicit_cast_cost) {
-	DBConfig::GetConfig(catalog.GetDatabase())
-	    .GetCastFunctions()
-	    .RegisterCastFunction(source, target, std::move(function), implicit_cast_cost);
-}
-
-void BuiltinFunctions::AddCombineTypesRule(CombineTypesRule rule) {
-	DBConfig::GetConfig(catalog.GetDatabase()).GetCastFunctions().RegisterCombineTypesRule(rule);
-}
-
-void BuiltinFunctions::AddMetric(MetricInfo info) {
-	MetricsManager::Get(catalog.GetDatabase()).RegisterMetric(std::move(info));
-}
-
-} // namespace duckdb
+}  // namespace duckdb

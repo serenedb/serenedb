@@ -1,0 +1,17 @@
+control substitution on
+
+# Windows con: is unavailable on these hosts. A real FIFO exercises the
+# same rule that COPY must write to the pipe without replacing it by a file.
+system ok
+mkfifo "$__TEST_DIR__/rows.csv"
+
+system async ok
+timeout "$((15 * ${SDB_SLOWDOWN:-1}))s" grep -qx 42 "$__TEST_DIR__/rows.csv"
+
+statement ok
+COPY (SELECT 42) TO '${__TEST_DIR__}/rows.csv' (FORMAT CSV, HEADER false);
+
+wait
+
+system ok
+test -p "$__TEST_DIR__/rows.csv"

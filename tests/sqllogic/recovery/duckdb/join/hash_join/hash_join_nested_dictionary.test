@@ -247,17 +247,11 @@ statement ok
 SET threads=1;
 
 statement ok
-SET debug_enable_caching_operators=false;
+SET sdb_faults = 'disable_caching_operators';
 
 # Representation checks require the nested payload on the build side.
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side';
-
-statement ok
-CREATE MACRO check_nested_activation() AS
-    NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer')
-    AND current_setting('debug_verify_vector') = 'NONE';
 
 statement ok
 CREATE TABLE coverage_build AS
@@ -271,7 +265,7 @@ SELECT i, CASE WHEN i // current_setting('standard_vector_size')::BIGINT % 3 = 1
 FROM range(greatest(300, 3 * current_setting('standard_vector_size')::BIGINT)) t(i);
 
 query
-SELECT NOT check_nested_activation() OR bool_and(
+SELECT bool_and(
            (vector_type(b.vals) = 'DICTIONARY_VECTOR') =
            (p.i // current_setting('standard_vector_size')::BIGINT % 3 <> 1)),
        count(*) FILTER (WHERE list_sort(b.vals) IS DISTINCT FROM CASE WHEN p.k = 0 THEN range(5) ELSE [11, 12] END)
@@ -280,7 +274,7 @@ FROM coverage_probe p JOIN coverage_build b USING (k);
 true	0
 
 query
-SELECT NOT check_nested_activation() OR bool_and(
+SELECT bool_and(
            (vector_type(b.vals) = 'DICTIONARY_VECTOR') =
            (p.i // current_setting('standard_vector_size')::BIGINT % 3 <> 1)),
        count(*) FILTER (WHERE list_sort(b.vals) IS DISTINCT FROM CASE WHEN p.k = 0 THEN range(5) ELSE [11, 12] END)
@@ -290,7 +284,7 @@ true	0
 
 # Matched FULL-join chunks can emit dictionaries while unmatched probe rows remain NULL.
 query
-SELECT NOT check_nested_activation() OR bool_or(vector_type(b.vals) = 'DICTIONARY_VECTOR'),
+SELECT bool_or(vector_type(b.vals) = 'DICTIONARY_VECTOR'),
        count(*) FILTER (WHERE b.vals IS DISTINCT FROM
            CASE WHEN p.k = 0 THEN range(5) WHEN p.k = 1 THEN [11, 12] ELSE NULL END)
 FROM (SELECT * FROM coverage_probe UNION ALL SELECT -1, 3) p
@@ -314,14 +308,14 @@ SET disabled_optimizers='join_order,build_side_probe_side';
 
 # Fully covered chunks would emit dictionaries if the allocation limit had not rejected them.
 query
-SELECT NOT check_nested_activation() OR bool_and(vector_type(b.vals) = 'FLAT_VECTOR')
+SELECT bool_and(vector_type(b.vals) = 'FLAT_VECTOR')
 FROM budget_probe p JOIN budget_build b USING (k);
 ----
 true
 
 # ARRAY dictionaries have a slow per-array hashing path.
 query
-SELECT NOT check_nested_activation() OR bool_and(vector_type(b.arr) = 'FLAT_VECTOR'),
+SELECT bool_and(vector_type(b.arr) = 'FLAT_VECTOR'),
        count(*) FILTER (WHERE b.arr IS DISTINCT FROM [p.k, p.k + 1]::BIGINT[2])
 FROM coverage_probe p JOIN coverage_build b USING (k);
 ----
@@ -329,7 +323,7 @@ true	0
 
 # Unique LEFT joins share the same coverage gate.
 query
-SELECT NOT check_nested_activation() OR bool_and(
+SELECT bool_and(
            (vector_type(b.vals) = 'DICTIONARY_VECTOR') =
            (p.i // current_setting('standard_vector_size')::BIGINT % 3 <> 1)),
        count(*) FILTER (WHERE b.vals IS DISTINCT FROM CASE WHEN p.k = 0 THEN range(5) ELSE [11, 12] END)
@@ -343,7 +337,7 @@ CREATE TABLE large_build AS
 SELECT i AS k, [i, NULL] AS vals FROM range(current_setting('standard_vector_size')::BIGINT + 1) t(i);
 
 query
-SELECT NOT check_nested_activation() OR bool_and(vector_type(b.vals) = 'FLAT_VECTOR'),
+SELECT bool_and(vector_type(b.vals) = 'FLAT_VECTOR'),
        count(*) FILTER (WHERE b.vals IS DISTINCT FROM [p.i % (current_setting('standard_vector_size')::BIGINT + 1), NULL])
 FROM range(2 * (current_setting('standard_vector_size')::BIGINT + 1)) p(i)
 JOIN large_build b ON p.i % (current_setting('standard_vector_size')::BIGINT + 1) = b.k;

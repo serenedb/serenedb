@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// reader/struct_column_reader.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,25 +17,28 @@
 namespace duckdb {
 
 class StructColumnReader : public ColumnReader {
-public:
-	static constexpr const PhysicalType TYPE = PhysicalType::STRUCT;
+ public:
+  static constexpr const PhysicalType TYPE = PhysicalType::STRUCT;
 
-public:
-	StructColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema,
-	                   std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
+ public:
+  StructColumnReader(
+    const ParquetReader& reader, const ParquetColumnSchema& schema,
+    std::vector<std::unique_ptr<ColumnReader>> child_readers_p);
 
-	std::vector<std::unique_ptr<ColumnReader>> child_readers;
+  std::vector<std::unique_ptr<ColumnReader>> child_readers;
 
-public:
-	void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows, const ArenaSpan<ColumnChunk> &columns,
-	                    ThriftFileTransport &transport_p) override;
+ public:
+  void InitializeRead(idx_t row_group_idx_p, idx_t row_group_num_rows,
+                      const ArenaSpan<ColumnChunk>& columns,
+                      ThriftFileTransport& transport_p) override;
 
-	idx_t Read(ColumnReaderInput &input, Vector &result) override;
+  idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
-	void Skip(idx_t num_values) override;
-	idx_t GroupRowsAvailable() override;
-	uint64_t TotalCompressedSize() override;
-	void RegisterPrefetch(ThriftFileTransport &transport, bool allow_merge) override;
+  void Skip(idx_t num_values) override;
+  idx_t GroupRowsAvailable() override;
+  uint64_t TotalCompressedSize() override;
+  void RegisterPrefetch(ThriftFileTransport& transport,
+                        bool allow_merge) override;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

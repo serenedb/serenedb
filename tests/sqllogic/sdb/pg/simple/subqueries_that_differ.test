@@ -1,0 +1,113 @@
+statement ok
+CREATE TABLE se_g (k int);
+
+
+statement ok
+INSERT INTO se_g VALUES (1);
+
+
+statement ok
+CREATE TABLE se_r (rn int, v int);
+
+
+statement ok
+INSERT INTO se_r VALUES (1, 10), (2, 20);
+
+
+statement ok
+CREATE TABLE se_x (x int);
+
+
+statement ok
+INSERT INTO se_x VALUES (1), (1), (2);
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT x FROM se_x GROUP BY ALL) s) AS own FROM se_g GROUP BY (SELECT count(*) FROM (SELECT x FROM se_x) s);
+----
+own
+2
+
+
+query
+SELECT (SELECT cls FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES CLASSIFIER() AS cls ONE ROW PER MATCH PATTERN (a | b) DEFINE a AS v = 10, b AS v = 30)) AS own FROM se_g GROUP BY (SELECT cls FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES CLASSIFIER() AS cls ONE ROW PER MATCH PATTERN (a | b) DEFINE b AS v = 10, a AS v = 30));
+----
+own
+a
+
+
+query
+SELECT (SELECT p FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES FIRST(v) AS p, LAST(v) AS q ONE ROW PER MATCH PATTERN (a+) DEFINE a AS true)) AS own FROM se_g GROUP BY (SELECT p FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES FIRST(v) AS q, LAST(v) AS p ONE ROW PER MATCH PATTERN (a+) DEFINE a AS true));
+----
+own
+10
+
+
+query
+SELECT (SELECT p FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES FIRST(v) AS a, LAST(v) AS b ONE ROW PER MATCH PATTERN (a+) DEFINE a AS true) AS m (p, q)) AS own FROM se_g GROUP BY (SELECT p FROM se_r MATCH_RECOGNIZE(ORDER BY rn MEASURES FIRST(v) AS a, LAST(v) AS b ONE ROW PER MATCH PATTERN (a+) DEFINE a AS true) AS m (q, p));
+----
+own
+10
+
+
+query
+SELECT (SELECT "1_a" FROM se_r PIVOT (sum(v) AS a, max(-v) AS b FOR rn IN (1))) AS own FROM se_g GROUP BY (SELECT "1_a" FROM se_r PIVOT (sum(v) AS b, max(-v) AS a FOR rn IN (1)));
+----
+own
+10
+
+
+query
+SELECT (SELECT p FROM se_r PIVOT (sum(v) FOR rn IN (1, 2)) AS t (p, q)) AS own FROM se_g GROUP BY (SELECT p FROM se_r PIVOT (sum(v) FOR rn IN (1, 2)) AS t (q, p));
+----
+own
+10
+
+
+query
+SELECT to_json(ROW(1, 2)::STRUCT(a INT, b INT)) AS own FROM se_g GROUP BY to_json(ROW(1, 2)::STRUCT(b INT, a INT));
+----
+own
+{"a":1,"b":2}
+
+
+query
+SELECT (WITH RECURSIVE n (c, d) AS (SELECT 1, 5 UNION ALL SELECT c + 1, d + 1 FROM n WHERE c < 2) SELECT max(c) FROM n) AS own FROM se_g GROUP BY (WITH RECURSIVE n (d, c) AS (SELECT 1, 5 UNION ALL SELECT d + 1, c + 1 FROM n WHERE d < 2) SELECT max(c) FROM n);
+----
+own
+2
+
+
+statement ok
+CREATE FUNCTION regexp_matches(a text, b text) RETURNS text LANGUAGE sql AS 'SELECT ''own''::text';
+
+
+statement ok
+SET search_path = public, pg_catalog;
+
+
+query
+SELECT 'x' ~ 'x' AS own FROM se_g GROUP BY regexp_matches('x', 'x');
+----
+own
+t
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP FUNCTION public.regexp_matches(text, text);
+
+
+statement ok
+DROP TABLE se_x;
+
+
+statement ok
+DROP TABLE se_r;
+
+
+statement ok
+DROP TABLE se_g;

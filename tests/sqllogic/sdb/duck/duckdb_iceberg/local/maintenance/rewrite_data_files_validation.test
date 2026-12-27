@@ -1,31 +1,34 @@
-show-column-names false
-control comparemode duckdb
-
 # description: bind-time validation for iceberg_rewrite_data_files parameters
 
 statement error
 SELECT * FROM iceberg_rewrite_data_files('bad');
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: relation "bad" does not exist<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_rewrite_data_files('a.b');
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: relation "a.b" does not exist<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_rewrite_data_files('a.b.c.d');
 ----
-<slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
+db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 
 
-statement error has an empty component
+statement error
 SELECT * FROM iceberg_rewrite_data_files('.b.c');
+----
+db error: ERROR: invalid name syntax
 
-statement error has an empty component
+
+statement error
 SELECT * FROM iceberg_rewrite_data_files('a..c');
+----
+db error: ERROR: invalid name syntax
+
 
 statement error 'target_file_size_bytes' must be >= 100 bytes
 SELECT * FROM iceberg_rewrite_data_files('a.b.c', target_file_size_bytes => 0);
@@ -64,16 +67,25 @@ SELECT * FROM iceberg_rewrite_data_files(
     max_file_size_bytes => 500
 );
 ----
-<slt:ignore>'min_file_size_bytes' (1000) must be <= 'max_file_size_bytes' (500)<slt:ignore>
+db error: ERROR: iceberg_rewrite_data_files: 'min_file_size_bytes' (1000) must be <= 'max_file_size_bytes' (500)
 
 
-statement error Catalog "cat" does not exist
+statement error
 SELECT * FROM iceberg_rewrite_data_files(
     'cat.sch.tbl',
     target_file_size_bytes => '256MiB',
     min_input_files => 3,
     rewrite_all => false
 );
+----
+db error: ERROR: relation "cat.sch.tbl" does not exist
+DETAIL: There is no database or server "cat" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
-statement error Catalog "cat" does not exist
+
+statement error
 SELECT * FROM iceberg_rewrite_data_files('cat.sch.tbl');
+----
+db error: ERROR: relation "cat.sch.tbl" does not exist
+DETAIL: There is no database or server "cat" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.

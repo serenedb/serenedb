@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/functions/ai
-title: AI Functions
-description: "Call an LLM from SQL to classify or extract text and to create embeddings for vector search. Use OpenAI, Ollama or another OpenAI-compatible provider."
+title: "AI functions in SQL: ai_embed, ai_classify"
+sidebar_label: AI Functions
+description: "Call an LLM from SQL: ai_embed makes embeddings, ai_classify, ai_extract and ai_generate handle text. Works with OpenAI, Ollama or compatible APIs."
 split: headings
 sidebar_position: 18
 ---
@@ -10,12 +11,14 @@ sidebar_position: 18
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
-AI functions call an external model provider from SQL. They cover three kinds of work:
+Yes, you can call a language model directly from SQL in SereneDB: `ai_embed`, `ai_classify`, `ai_extract`, `ai_generate` and the other `ai_*` functions run inside a query and send each row's text to OpenAI, Ollama or another OpenAI-compatible provider. They cover these kinds of work:
 
 - **Text with a chat model**: [`ai_generate`](#ai_generate) answers a prompt, [`ai_classify`](#ai_classify) picks a label, [`ai_classify_labels`](#ai_classify_labels) picks every label that applies, [`ai_extract`](#ai_extract) pulls out a value or a JSON object, [`ai_filter`](#ai_filter) decides whether a condition holds, [`ai_score`](#ai_score) rates how well a text meets criteria, [`ai_rerank`](#ai_rerank) rates how relevant a document is to a search query, [`ai_translate`](#ai_translate) translates and [`ai_redact`](#ai_redact) masks personal information.
 - **Aggregates with a chat model**: [`ai_agg`](#ai_agg) answers an instruction over all the values in a group, and [`ai_summarize_agg`](#ai_agg) summarizes them.
 - **Embeddings**: [`ai_embed`](#ai_embed) turns text into a vector for [vector search](../../../search/vector-search.md), and [`ai_similarity`](#ai_similarity) compares two texts by the cosine similarity of their embeddings.
 - **Typed decisions**: [`ai_system_one`](#ai_system_one) asks a Jev decision model a yes/no, multiple-choice or rating question and returns calibrated probabilities instead of prose.
+
+To store and search the embeddings, see [vector search](../../../search/vector-search.md); for a retrieval pipeline built on them, see [Vector Database for RAG](https://serenedb.com/use-cases/rag-database).
 
 <DocCallout type="attention">
 
@@ -29,6 +32,8 @@ The functions read the provider's endpoint and API key from a [secret](../statem
 
 - **`TYPE openai`** is used by every `ai_*` function. It names the OpenAI wire protocol, not a vendor, so it reaches OpenAI itself, any hosted provider with an OpenAI-compatible endpoint, such as OpenRouter or Google Gemini (see [endpoint URLs](#endpoint-urls)), and locally hosted models served by [Ollama](https://ollama.com/), vLLM, LM Studio, LiteLLM or llama.cpp.
 - **`TYPE typesafe`** is used by `ai_system_one`. It reaches the hosted [TypeSafe](https://typesafe.ai/) Jev API, or a self-hosted [Kev](https://github.com/jaredpalmer/kev) server, which serves the same API from open models.
+
+Model names on this page, such as `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `gemini-3.8-flash` and `text-embedding-3-small`, are examples. Providers retire models, so check your provider's model list before you use one. Every chat request carries `max_tokens` and `temperature`, so the chat model has to accept both: many of OpenAI's reasoning models reject them.
 
 For OpenAI itself, an `api_key` is all you need:
 
@@ -106,7 +111,7 @@ CREATE SECRET gemini (
     chat_path '/chat/completions',
     embeddings_path '/embeddings',
     api_key '⟨...⟩',
-    model 'gemini-2.5-flash'
+    model 'gemini-3.8-flash'
 );
 ```
 
@@ -122,7 +127,9 @@ Each call names its secret with `secret_name`. When it doesn't, the function use
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/default_secret" hideResult />
 
-A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which a restart [resets](../../settings.md#change-a-setting): create the secret with `CREATE PERSISTENT SECRET` and set the default again after each start.
+A role that is not a superuser can use only the secret that the setting names: it leaves out `secret_name` or names that secret, and another secret fails with `permission denied for secret`. Only a superuser can change these settings, and a value that `ALTER ROLE ... SET` gives such a role is skipped at its login with a warning. A superuser sets the default for every role with `SET GLOBAL`, which takes only the name of a [persistent secret](../../../data/object-storage/credentials.md#persistent-secrets). A restart [resets](../../settings.md#change-a-setting) it, so set the default again after each start.
+
+A view, a generated column and everything else that is stored can name only a persistent secret as well.
 
 ## Common parameters {#parameters}
 
@@ -200,6 +207,8 @@ When the second argument is a JSON object, each key names a field and each value
 `ai_rerank(query, document)` rates how relevant `document` is to the search `query` and returns a `DOUBLE` between 0, not relevant, and 1, answers the query exactly. `query` must be a constant. Use it to reorder the top candidates of a cheaper search, such as [vector search](../../../search/vector-search.md):
 
 <SqlLogicTest id="reference/sql/functions/ai_ollama/rerank" />
+
+Several documents can get the same score, so the `id` after it keeps the order stable.
 
 [Reranking](../../../search/recipes/ranking/reranking.md) shows how to rerank BM25 and hybrid search results, pass the query text from an application and choose a model.
 
@@ -327,7 +336,7 @@ Because each call is a request, materialize results you reuse, for example in a 
 
 ### Classify rows as they are written {#ai_system_one_on_write}
 
-A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`:
+A stored generated column calls `ai_system_one` when a row is inserted, and again when an `UPDATE` changes a column that its expression reads. The answer is stored with the row, so queries read it without sending requests, and an `UPDATE` of any other column sends none. The expression is bound when the table is created and by every statement that computes it, so pass `secret_name` in the expression instead of relying on `sdb_ai_system_one_default_secret`. The secret has to be [persistent](../../../data/object-storage/credentials.md#persistent-secrets), because every session that writes the table uses it:
 
 <SqlLogicTest id="reference/sql/functions/ai_kev/generated_column" />
 
@@ -391,6 +400,7 @@ Because `name` is also full-text indexed in the same index, you can pair a lexic
 ## See also
 
 - [Vector Search](../../../search/vector-search.md): IVF indexing and the `<->` operator
+- [Vector Database for RAG](https://serenedb.com/use-cases/rag-database): hybrid retrieval with access filters for a RAG pipeline
 - [Hybrid Search](../../../search/hybrid-search.md): combine full-text filters with vector ranking
 - [CREATE SECRET](../statements/create-secret.md): configure the provider
 - [Secrets Manager](../../../data/object-storage/credentials.md): secret types and scopes

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/worker_slots.h"
+#include "replication/worker_slots.hpp"
 
 #include <absl/time/time.h>
 
@@ -26,7 +26,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/log.hpp>
 
-#include "replication/settings.h"
+#include "replication/settings.hpp"
 
 namespace sdb::replication {
 namespace {

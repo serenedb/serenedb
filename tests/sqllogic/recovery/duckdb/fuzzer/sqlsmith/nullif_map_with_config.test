@@ -15,7 +15,7 @@ statement ok
 SET default_block_size = 262144;
 
 statement ok
-SET max_memory = '1234kb';
+SET memory_limit = '1234kb';
 
 statement ok
 CREATE DATABASE issue5232;
@@ -54,7 +54,7 @@ statement ok
 SET default_block_size = 16384;
 
 statement ok
-SET max_memory = '1234kb';
+SET memory_limit = '1234kb';
 
 statement ok
 CREATE DATABASE issue5232_small;

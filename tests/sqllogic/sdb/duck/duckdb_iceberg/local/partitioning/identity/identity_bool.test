@@ -1,17 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
+# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
+
 query rowsort
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool');
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool', allow_moved_paths = true);
 ----
-0	67890	purchase
-1	12345	click
+partition_col	user_id	event_type
+f	67890	purchase
+t	12345	click
 
 query
-select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool') WHERE partition_col = True;
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool', allow_moved_paths = true) WHERE partition_col = True;
 ----
+user_id
 12345

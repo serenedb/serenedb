@@ -1,0 +1,174 @@
+control substitution on
+
+# A macro and a function with a text body are exported as they were written. The
+# import looks their names up with the path of the export, and nothing that
+# calls them is made before what they name.
+
+statement ok
+CREATE DATABASE eit_src;
+
+
+statement ok
+USE eit_src;
+
+
+statement ok
+CREATE SCHEMA apart;
+
+
+statement ok
+SET search_path = public, apart;
+
+
+statement ok
+CREATE TABLE apart.far (a INT);
+
+
+statement ok
+INSERT INTO far VALUES (3), (4);
+
+
+statement ok
+CREATE TABLE near (a INT);
+
+
+statement ok
+CREATE MACRO near_rows() AS TABLE SELECT * FROM near;
+
+
+statement ok
+CREATE MACRO far_sum(x) AS (SELECT sum(a) + x FROM far);
+
+
+statement ok
+CREATE FUNCTION near_max() RETURNS INT LANGUAGE sql AS 'SELECT max(a) FROM near';
+
+
+statement ok
+CREATE MACRO twice(x) AS x * 2;
+
+
+statement ok
+CREATE MACRO four_times(x) AS twice(twice(x));
+
+
+statement ok
+CREATE TABLE checked (v INT DEFAULT four_times(1), CHECK (four_times(v) < 100));
+
+
+statement ok
+INSERT INTO checked VALUES (DEFAULT), (5);
+
+
+statement ok
+CREATE VIEW seen AS SELECT a, near_max() AS near_max, far_sum(a) AS far FROM near_rows();
+
+
+statement ok
+CREATE FUNCTION near_twice() RETURNS INT RETURN near_max() * 2;
+
+
+# What the texts name is younger from here on than what calls them.
+
+statement ok
+DROP TABLE near;
+
+
+statement ok
+DROP MACRO twice;
+
+
+statement ok
+CREATE TABLE near (a INT);
+
+
+statement ok
+INSERT INTO near VALUES (1), (2);
+
+
+statement ok
+CREATE MACRO twice(x) AS x * 2;
+
+
+query
+SELECT * FROM seen ORDER BY a;
+----
+a	near_max	far
+1	2	8
+2	2	9
+
+
+query
+SELECT near_twice() AS near_twice, (SELECT sum(four_times(v)) FROM checked) AS four_times;
+----
+near_twice	four_times
+4	36
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_texts';
+
+
+query
+SELECT line FROM (SELECT unnest(string_split(content, chr(10))) AS line FROM read_text('${__TEST_DIR__}/export_import_texts/schema.sql')) WHERE line LIKE 'SET search_path%' OR line LIKE 'CREATE MACRO%' ORDER BY line;
+----
+line
+CREATE MACRO public.far_sum (x) AS (SELECT sum(a) + x FROM far);
+CREATE MACRO public.four_times (x) AS twice(twice(x));
+CREATE MACRO public.near_rows () AS TABLE SELECT * FROM near;
+CREATE MACRO public.twice (x) AS x * 2;
+SET search_path TO 'public', 'apart';
+
+
+statement ok
+CREATE DATABASE eit_dst;
+
+
+statement ok
+USE eit_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_import_texts';
+
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
+
+
+statement ok
+SET search_path = public, apart;
+
+
+query
+SELECT * FROM seen ORDER BY a;
+----
+a	near_max	far
+1	2	8
+2	2	9
+
+
+statement ok
+INSERT INTO checked VALUES (DEFAULT);
+
+
+query
+SELECT near_twice() AS near_twice, (SELECT sum(four_times(v)) FROM checked) AS four_times;
+----
+near_twice	four_times
+4	52
+
+
+statement ok
+USE postgres;
+
+
+statement ok
+DROP DATABASE eit_dst;
+
+
+statement ok
+DROP DATABASE eit_src;

@@ -3,50 +3,32 @@ redirect_from:
     - /docs/sql/query_syntax/unnest
 title: "SQL unnest function: turn an array into rows"
 sidebar_label: Unnesting
-description: "unnest turns an array into rows, in the select list or in FROM with LATERAL. Number the rows, unnest several arrays at once and turn structs into columns."
+description: "unnest turns an array into rows: an array literal, or an array column with CROSS JOIN UNNEST. Number elements, unnest arrays side by side, unpack structs."
 sidebar_position: 6
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-`unnest` turns an array into rows, one row for each element:
+`unnest` turns an array into one row per element. Unnest an array literal:
 
 <SqlLogicTest id="reference/sql/select/unnest/array_to_rows" />
 
-For an array column, put `unnest` in `FROM` after the table. Many examples on this page use this table:
+For an array column, join the table with `unnest` in `FROM`. Many examples on this page use this table:
 
 <SqlLogicTest id="reference/sql/select/unnest/orders" />
 
-This query joins each order with the elements of its own array:
+`CROSS JOIN unnest(products)` joins each order with the elements of its own array. A comma, `JOIN ... ON true` and the [other spellings](#unnest-a-column-in-from) return the same rows:
 
 <SqlLogicTest id="reference/sql/select/unnest/from_table" />
 
 Cleo's order has no products, so it isn't in the result. A [`LEFT JOIN`](#keep-rows-with-an-empty-array) keeps it.
 
-The argument can be an array, a [list](../types/arrays-and-lists.md) or a [fixed-size array](../types/arrays-and-lists.md) with elements of any type. A multirange gives one row for each of its ranges.
+The argument can be an array, a [list](../types/arrays-and-lists.md) or a [fixed-size array](../types/arrays-and-lists.md) with elements of any type. A multirange gives one row for each of its ranges. To change an array without turning it into rows, use the [list and array functions](../functions/lists-and-arrays.md).
 
-<a id="examples"></a>
+<a id="lateral-unnest-join-a-table-with-its-arrays"></a>
 
-<a id="unnesting-lists"></a>
-
-## unnest in the select list
-
-`unnest` also works in the select list. The other columns are repeated for each element, and an expression can use the element:
-
-<SqlLogicTest id="reference/sql/select/unnest/select_list" />
-
-In `WHERE`, in `VALUES` and inside an aggregate function, `unnest` is an error:
-
-<SqlLogicTest id="reference/sql/select/unnest/not_supported_error" />
-
-Move it to `FROM`. The element is then a column that every part of the query can use:
-
-<SqlLogicTest id="reference/sql/select/unnest/filter_and_group" />
-
-To find the orders with a certain product, test the array with [`ANY`](../expressions/operators.md#any-some-and-all): `WHERE 'pen' = ANY(products)`.
-
-## LATERAL unnest: join a table with its arrays
+## Unnest a column in FROM
 
 In `FROM`, `unnest` can read the columns of the tables before it. This is a [lateral join](./joins.md#lateral-joins):
 
@@ -54,11 +36,17 @@ In `FROM`, `unnest` can read the columns of the tables before it. This is a [lat
 
 `AS p(product, quantity)` names the result `p` and its columns `product` and `quantity`. For a single array, `AS product` is enough to name the column.
 
-The keyword `LATERAL` is optional, and a comma can replace `CROSS JOIN`. These forms return the same rows:
+Every join that can read the table before it works with `unnest`, and the keyword `LATERAL` is optional in each of them. These are all the spellings, and what each does with Cleo's empty array:
 
-- `FROM orders CROSS JOIN LATERAL unnest(products) AS product`
-- `FROM orders CROSS JOIN unnest(products) AS product`
-- `FROM orders, unnest(products) AS product`
+| Spelling | A row with an empty or `NULL` array |
+| --- | --- |
+| `FROM orders CROSS JOIN [LATERAL] unnest(products) AS product` | left out |
+| `FROM orders, [LATERAL] unnest(products) AS product` | left out |
+| `FROM orders [INNER] JOIN [LATERAL] unnest(products) AS product ON true` | left out |
+| `FROM orders LEFT [OUTER] JOIN [LATERAL] unnest(products) AS product ON true` | kept, with `NULL` for `product` |
+| `SELECT id, unnest(products) AS product FROM orders`, in the [select list](#unnest-in-the-select-list) | left out |
+
+`JOIN` and `LEFT JOIN` need an `ON` clause. A condition other than `true` keeps only the elements that meet it, such as `ON product <> 'pen'`. `RIGHT JOIN` and `FULL JOIN` with `unnest` are an error, because `unnest` reads a column of the table on the left.
 
 ### Keep rows with an empty array
 
@@ -84,7 +72,9 @@ In the select list, [`generate_subscripts`](../functions/lists-and-arrays.md#gen
 
 `row_number()` in the same select list numbers the rows of the table, so all elements of one array get the same number.
 
-## Unnest several arrays at once
+<a id="unnest-several-arrays-at-once"></a>
+
+## Unnest several arrays side by side
 
 With several arrays, `unnest` returns a column for each of them. The first elements make the first row, the second elements make the second row:
 
@@ -99,6 +89,26 @@ Several calls in one select list, such as `SELECT unnest(products), unnest(quant
 Several calls in `FROM` return every combination of the elements:
 
 <SqlLogicTest id="reference/sql/select/unnest/combinations" />
+
+<a id="examples"></a>
+
+<a id="unnesting-lists"></a>
+
+## unnest in the select list
+
+`unnest` also works in the select list. The other columns are repeated for each element, and an expression can use the element:
+
+<SqlLogicTest id="reference/sql/select/unnest/select_list" />
+
+In `WHERE`, in `VALUES` and inside an aggregate function, `unnest` is an error:
+
+<SqlLogicTest id="reference/sql/select/unnest/not_supported_error" />
+
+Move it to `FROM`. The element is then a column that every part of the query can use:
+
+<SqlLogicTest id="reference/sql/select/unnest/filter_and_group" />
+
+To find the orders with a certain product, test the array with [`ANY`](../expressions/operators.md#any-some-and-all): `WHERE 'pen' = ANY(products)`.
 
 ## Insert many rows from arrays
 
@@ -139,6 +149,10 @@ In the select list, `recursive := true` makes both the rows and a column for eac
 <SqlLogicTest id="reference/sql/select/unnest/all_fields" />
 
 These columns can't be used by name in `WHERE` or `ORDER BY` of the same query. The example sorts them by position. The form with `FROM` has no such limit, and `AS l(line)` with `line.*` returns all fields there.
+
+For an array of a [composite type](../statements/create-type.md), `unnest` in `FROM` returns a column for each field, and the alias stands for the whole value:
+
+<SqlLogicTest id="reference/sql/select/unnest/composite_type" />
 
 ## Unnest nested lists {#recursive-unnest}
 
@@ -195,7 +209,7 @@ To change or sort the elements of an array, a [list function](../functions/lists
 ## Differences from PostgreSQL
 
 - For a nested array such as `ARRAY[[1, 2], [3, 4]]`, PostgreSQL returns the four numbers. SereneDB returns the two inner arrays. `recursive := true` returns the numbers.
-- For an array of a composite type, `unnest` in `FROM` returns one column with the whole value. PostgreSQL returns a column for each field.
+- An array of structs without a type of their own, such as `[{'a': 1}]`, gives one column with the whole value in `FROM`. PostgreSQL refuses such an array without a list of column definitions.
 - The columns of `unnest` with several arrays are named `unnest1`, `unnest2` and so on. In PostgreSQL, each of them is named `unnest`.
 - `unnest` with several arrays also works in the select list. PostgreSQL allows it only in `FROM`.
 - PostgreSQL accepts `INSERT INTO ... VALUES (unnest(...))`. In SereneDB it is an error. Use `INSERT INTO ... SELECT unnest(...)`.

@@ -17,3 +17,15 @@ SELECT @ -5 + -6;
 ----
 ?column?
 11
+
+statement ok
+CREATE FUNCTION cpo_add(a int, b int) RETURNS int LANGUAGE sql AS 'SELECT a + b';
+
+query
+SELECT cpo_add(1, b:=~5) AS inverted, cpo_add(1, b:=@ -5) AS absolute, cpo_add(a:=-1, b:=+5) AS signed;
+----
+inverted	absolute	signed
+-5	6	4
+
+statement ok
+DROP FUNCTION cpo_add(int, int);

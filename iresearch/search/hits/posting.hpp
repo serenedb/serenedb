@@ -145,7 +145,7 @@ class Posting : public Root, public irs::detail::PostingBatch<InputType, true> {
                const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args, IndexFeatures layout,
                bool bounds) {
-    SDB_ASSERT(!IsInline(meta), "an inline posting has its own root");
+    SDB_ASSERT(!IsInline(meta));
     this->OpenList(meta, doc_in, layout, bounds);
     this->MakeScore(segment, field, args);
   }

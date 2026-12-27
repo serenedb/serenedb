@@ -113,7 +113,7 @@ class TestReadFromStdin(object):
             ShellTest(shell)
             .input_file(f'{TEST_RESOURCES}/duckdb/data/csv/split_part.csv')
             .statement("""
-                FROM read_csv('/dev/stdin') select split_part(C1, ',', 2) as res;
+                FROM read_csv('/dev/stdin') select split_part("C1", ',', 2) as res;
             """)
             .add_argument(
                 '-csv',

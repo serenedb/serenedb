@@ -48,6 +48,12 @@ select CONCAT('1', '2', '3', '4', '5', '6', '7', '8', '9', '0')
 ----
 1234567890
 
+# results on both sides of the longest inlined string
+query
+SELECT count(*), count(*) FILTER (WHERE left(s, i) || substring(s, i + 1, j) = left(s, i + j)), sum(strlen(left(s, i) || substring(s, i + 1, j))) FROM (SELECT 'abcdéfghijklmnoprstuvwxyzß0123456789' AS s), range(16) a(i), range(16) b(j)
+----
+256	256	4096
+
 # concat a long string
 query
 select '1234567890' || '1234567890', '1234567890' || NULL

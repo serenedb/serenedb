@@ -12,12 +12,12 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*integers.*
 
 query
-EXPLAIN ANALYSE SELECT SUM(i) FROM integers
+EXPLAIN ANALYSE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*integers.*
 
@@ -58,15 +58,15 @@ EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM (SELECT * FROM integers i1, in
 analyzed_plan	<REGEX>:.*"type": "CROSS_PRODUCT".*
 
 query
-EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM integers;
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT SUM(i) FROM integers WHERE i > 1;
 ----
 analyzed_plan	<REGEX>:.*"sql": ".*SELECT SUM\(i\) FROM integers.*".*
 
 statement ok
-PRAGMA enable_profiling='json'
+SET enable_profiling='json'
 
 statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test.json'
+SET profiling_output='${__TEST_DIR__}/test.json'
 
 statement ok
 SELECT 42
@@ -79,10 +79,10 @@ SELECT * FROM read_csv('${__TEST_DIR__}/test.json', columns={'json': 'VARCHAR'},
 ----
 
 statement ok
-PRAGMA enable_profiling='json'
+SET enable_profiling='json'
 
 query
-EXPLAIN ANALYZE SELECT SUM(i) FROM integers
+EXPLAIN ANALYZE SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.*"extra_info".*integers.*:.*
 
@@ -90,30 +90,30 @@ statement ok
 PRAGMA disable_profiling
 
 statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test_2.json'
+SET profiling_output='${__TEST_DIR__}/test_2.json'
 
 query rowsort json_output
 SELECT * FROM read_csv('${__TEST_DIR__}/test.json', columns={'json': 'VARCHAR'}, sep='🦆');
 ----
 
 query
-EXPLAIN (ANALYZE, FORMAT graphviz) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT graphviz) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+EXPLAIN_ANALYZE.*
 
 query
-EXPLAIN (ANALYZE, FORMAT html) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT html) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+"name":"EXPLAIN_ANALYZE".*
 
 query
-EXPLAIN (ANALYZE, FORMAT mermaid) SELECT SUM(i) FROM integers
+EXPLAIN (ANALYZE, FORMAT mermaid) SELECT SUM(i) FROM integers WHERE i > 1
 ----
 analyzed_plan	<REGEX>:.+\*\*EXPLAIN_ANALYZE\*\*.*
 
 # Make sure that EXPLAIN ANALYZE still works when no output is specified
 statement ok
-PRAGMA enable_profiling = 'no_output';
+SET enable_profiling = 'no_output';
 
 query
 EXPLAIN ANALYZE SELECT 42;

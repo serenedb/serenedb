@@ -50,7 +50,7 @@ select * from person;
 ----
 0	(Bob,happy)	5
 
-statement error Column with name "c" already exists!
+statement error (Column with name "c" already exists!|column "c" of relation "person" already exists)
 ALTER TABLE person ADD COLUMN c STRUCT(
     name text,
     current_mood mood
@@ -59,19 +59,19 @@ ALTER TABLE person ADD COLUMN c STRUCT(
 statement error Adding generated columns after table creation is not supported yet
 ALTER TABLE unit ADD COLUMN total_profit INTEGER GENERATED ALWAYS AS (price * amount_sold) VIRTUAL;
 
-statement error Table with name test2 does not exist!
+statement error (Table with name test2 does not exist!|relation "test2" does not exist)
 ALTER TABLE test2 DROP s.s2.v1;
 
-statement error Table with name tbl does not exist!
+statement error (Table with name tbl does not exist!|relation "tbl" does not exist)
 ALTER TABLE tbl SET PARTITIONED BY (i);
 
-statement error Sequence with name seq does not exist!
+statement error (Sequence with name seq does not exist!|relation "seq" does not exist)
 ALTER SEQUENCE seq OWNED BY tbl1;
 
-statement error Table with name integers does not exist!
+statement error (Table with name integers does not exist!|relation "integers" does not exist)
 ALTER TABLE integers ALTER j TYPE BIGINT;
 
-statement error Table with name data does not exist!
+statement error (Table with name data does not exist!|relation "data" does not exist)
 ALTER TABLE data ALTER COLUMN value SET NOT NULL;
 
 onlyif duckdb
@@ -83,22 +83,22 @@ skipif duckdb
 statement error
 ALTER TABLE T_1 ADD COLUMN b INTEGER DEFAULT 2;
 
-statement error Table with name alter_test does not exist!
+statement error (Table with name alter_test does not exist!|relation "alter_test" does not exist)
 ALTER TABLE alter_test ADD PRIMARY KEY(a);
 
-statement error Table with name tbl_alter_column does not exist!
+statement error (Table with name tbl_alter_column does not exist!|relation "tbl_alter_column" does not exist)
 ALTER TABLE tbl_alter_column ALTER COLUMN drop_def DROP DEFAULT;
 
 statement error
 ALTER VIEW new_database.s1.v1 RENAME TO v2;
 ----
-<slt:ignore>View with name "new_database.s1.v1" does not exist because schema "new_database.s1" does not exist.<slt:ignore>
+<REGEX>:.*(View with name "new_database\.s1\.v1" does not exist because schema "new_database\.s1" does not exist\.|relation "new_database\.s1\.v1" does not exist).*
 
 
-statement error Table with name t0 does not exist!
+statement error (Table with name t0 does not exist!|relation "t0" does not exist)
 ALTER TABLE t0 DROP COLUMN rowid;
 
-statement error Table with name aliens does not exist!
+statement error (Table with name aliens does not exist!|relation "aliens" does not exist)
 ALTER TABLE aliens ADD COLUMN iq_level intelligence;
 
 statement error

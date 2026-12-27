@@ -9,8 +9,9 @@ select 'abc'::text;
 statement error
 select 'abc'::main.text;
 ----
-db error: ERROR: Type with name text does not exist!
-Did you mean "pg_catalog.text"?
+db error: ERROR: type "main.text" does not exist
+DETAIL: There is no schema, server or database "main" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 # serened's types are in pg_catalog, as PostgreSQL's are
@@ -21,11 +22,11 @@ select 'abc'::pg_catalog.text;
 statement ok
 select 'abc'::pg_catalog.char;
 
-# a deeper qualification is read as a nested schema path
+# serened has no schemas in schemas, as PostgreSQL has none
 statement error
 select cast(1 as ${__DATABASE__}.public.bla.text);
 ----
-<REGEX>:.*does not exist.*
+db error: ERROR: improper qualified name (too many dotted names): <slt:ignore>.public.bla.text
 
 
 foreach type boolean varchar tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double decimal(4,1) decimal(9,4) decimal(18,6) decimal(38,10)

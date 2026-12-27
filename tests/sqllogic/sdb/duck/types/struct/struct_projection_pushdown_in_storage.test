@@ -19,7 +19,7 @@ INSERT INTO test_structs VALUES
 	('test', {'a': NULL, 'b': NULL, 'c': NULL});
 
 statement ok
-pragma explain_output = optimized_only
+SET explain_output = optimized_only
 
 # The 'struct_extract' expression is entirely removed
 statement ok

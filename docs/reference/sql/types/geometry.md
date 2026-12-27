@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/geometry
-title: Geometry
+title: "GEOMETRY type: store spatial shapes"
+sidebar_label: Geometry
 description: "Store spatial shapes in GEOMETRY columns. Cast them from WKT or WKB, keep Z and M coordinates, and set a coordinate reference system such as OGC:CRS84."
 split: headings
 sidebar_position: 13
@@ -29,21 +30,21 @@ The `GEOMETRY` type follows the data model of the [Simple Features](https://en.w
 | **MultiPolygon**       | Several Polygons.                                                                                                                                                                            |
 | **GeometryCollection** | Geometries of different types in one value, such as points mixed with lines and polygons. A collection can also hold other geometry collections.                                             |
 
-As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. This table holds one geometry of each of the seven types:
+As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. Casts, `COPY`, query parameters and strings in JSON read the same WKT as [`ST_GeomFromText`](../functions/geometry.md#st_geomfromtext-function), in any letter case, and drop an `SRID=4326;` in front of it. This table holds one geometry of each of the seven types:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_001" />
 
-A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format. The cast to `BLOB` gives the same bytes as [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function), and a `BLOB` that isn't valid WKB fails to cast to `GEOMETRY`.
+A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format. The cast to `BLOB` gives the same bytes as [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function), and a `BLOB` that isn't valid WKB fails to cast to `GEOMETRY`. That includes WKB whose parts have different dimensions, and WKB with a part that its type can't hold, such as a line in a `MULTIPOINT`.
 
 <SqlLogicTest id="reference/sql/types/geometry/example_013" />
 
-A PostgreSQL client gets geometries as hexadecimal WKB, both in query results as text and in the output of `COPY`. A two-dimensional geometry comes in the form PostGIS sends. A geometry with `Z` or `M` coordinates comes as ISO WKB, which marks those coordinates in the type code; PostGIS's EWKB marks them with flag bits instead. SereneDB reads hexadecimal WKB in any of these forms wherever it reads WKT, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
+A PostgreSQL client gets geometries as hexadecimal WKB, both in query results as text and in the output of `COPY`. A two-dimensional geometry comes in the form PostGIS sends. A geometry with `Z` or `M` coordinates comes as ISO WKB, which marks those coordinates in the type code; PostGIS's EWKB marks them with flag bits instead. A string with hexadecimal WKB in any of these forms casts to `GEOMETRY` as WKT does, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
 
 <SqlLogicTest id="reference/sql/types/geometry/hex_wkb" />
 
 ## Multi-Dimensional Geometries
 
-Most shapes have two dimensions, such as `X` and `Y`, or `longitude` and `latitude`. A `GEOMETRY` value can also have vertices with a third coordinate, `Z` for elevation or `M` for a "measure", or with both.
+Most shapes have two dimensions, such as `X` and `Y`, or `longitude` and `latitude`. A `GEOMETRY` value can also have vertices with a third coordinate, `Z` for elevation or `M` for a "measure", or with both. In WKT, `Z`, `M` or `ZM` after the type says which; in a text without them, three coordinates are `X`, `Y` and `Z`, four are `X`, `Y`, `Z` and `M`, and `EMPTY` counts as two.
 
 Every vertex of a `GEOMETRY` value has the same dimensions: when one vertex has `X`, `Y` and `Z`, all the other vertices of that geometry have `X`, `Y` and `Z` too. One geometry can't mix 2D and 3D vertices. The same holds for the parts of a collection, such as a `MULTIPOINT` or a `GEOMETRYCOLLECTION`: all of them have the same vertex dimensions.
 
@@ -65,7 +66,9 @@ SereneDB keeps statistics on a `GEOMETRY` column: the bounding box of its geomet
 
 <SqlLogicTest id="reference/sql/types/geometry/example_005" />
 
-A `WHERE` clause that tests the column against a constant geometry uses the bounding boxes to skip the parts of the table that can't match. The `&&` operator, which tests whether the bounding boxes of two geometries intersect, does so. Spatial predicates such as `ST_Intersects`, `ST_Within` and `ST_DWithin` do so too. The containment predicates, such as `ST_Contains` and `ST_Within`, skip nothing when the column is their second argument. A condition on a computed value, such as `ST_Distance(geom, point) < 5` or a test of the geometry type, reads the whole table. `EXPLAIN ANALYZE` shows how many segments of the table a scan read.
+A `nan` coordinate leaves that axis of the bounding box unbounded: `stats()` shows it as `-Infinity` to `Infinity`.
+
+A `WHERE` clause that tests the column against a constant geometry uses the bounding boxes to skip the parts of the table that can't match. Along an unbounded axis nothing is skipped. The `&&` operator, which tests whether the bounding boxes of two geometries intersect, does so. Spatial predicates such as `ST_Intersects`, `ST_Within` and `ST_DWithin` do so too. The containment predicates, such as `ST_Contains` and `ST_Within`, skip nothing when the column is their second argument. A condition on a computed value, such as `ST_Distance(geom, point) < 5` or a test of the geometry type, reads the whole table. `EXPLAIN ANALYZE` shows how many segments of the table a scan read.
 
 ## Coordinate Reference Systems
 
@@ -105,7 +108,7 @@ SQL has no statement that defines a custom CRS, and a database can't store a cus
 
 ### Working with Geometries in Different Coordinate Reference Systems
 
-With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
+With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. The `&&` operator compares bounding boxes without this check. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
 
 SereneDB records and checks the CRS, but it doesn't convert coordinates from one CRS to another, so there is no `ST_Transform`. Load geometries in the CRS you want to work in.
 

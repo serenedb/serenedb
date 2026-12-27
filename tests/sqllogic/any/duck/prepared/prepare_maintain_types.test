@@ -13,13 +13,19 @@ statement error Overflow
 execute v1('1665');
 
 # explicit casts force the type to be used
-statement error No function matches the given name and argument types
+statement error (No function matches the given name and argument types|cannot be coerced to the expected type)
 execute v1('1665'::VARCHAR);
 
+onlyif duckdb
 query
 execute v1(1665::BIGINT);
 ----
 184815
+
+# the parameter keeps its type, as in PostgreSQL
+skipif duckdb
+statement error Overflow
+execute v1(1665::BIGINT);
 
 statement error Overflow
 execute v1(1665::SHORT);

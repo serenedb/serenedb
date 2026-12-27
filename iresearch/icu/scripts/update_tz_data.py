@@ -6,11 +6,11 @@ that is currently checked in, because the useful part of an update is knowing wh
 and when. That is what a regression test for the update has to be written against, and the IANA
 release notes do not say it in terms of the zones this extension actually carries.
 
-Usage (from the extension/icu directory):
+Usage:
 
-    python3 scripts/update_tz_data.py 2026d              # update to 2026d and report
-    python3 scripts/update_tz_data.py 2026d --dry-run    # report only, write nothing
-    python3 scripts/update_tz_data.py 2026d --from 2026b # compare against something else
+    python3 iresearch/icu/scripts/update_tz_data.py 2026d              # update to 2026d and report
+    python3 iresearch/icu/scripts/update_tz_data.py 2026d --dry-run    # report only, write nothing
+    python3 iresearch/icu/scripts/update_tz_data.py 2026d --from 2026b # compare against something else
 
 The version is the IANA release: the year followed by a sequential lowercase letter. Either
 argument can also be a path to a local ``zoneinfo64.txt``.
@@ -24,9 +24,11 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import generate_tz_data as gen
+import generate_tz_data as gen  # noqa: E402
+from generator import Stamp, from_root  # noqa: E402
 
-GENERATED = os.path.join("datetime", "generated", "tz_data.cpp")
+GENERATED = from_root("iresearch", "icu", "datetime", "generated", "tz_data.cpp")
+STAMP = Stamp(__file__, [gen.__file__], [GENERATED])
 
 
 def load(source):
@@ -140,7 +142,7 @@ def compare(old, new):
         else:
             print("  %-34s from %s UTC, now %s%s" % (name, when(first[0]), describe(first), note))
     print("")
-    print("Write a test for one of the above in test/sql/timezone/test_icu_timezone.test:")
+    print("Write a test for one of the above in tests/sqllogic/any/duck/timezone/test_icu_timezone.test:")
     name, first, _ = changed[0]
     if first is not None and first[0] is not None:
         stamp = when(first[0]).split(" ")[0]
@@ -157,6 +159,8 @@ def compare(old, new):
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:
+        return STAMP.check()
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("version", help="the IANA release to update to, or a local zoneinfo64.txt")
     parser.add_argument(
@@ -164,10 +168,6 @@ def main():
     )
     parser.add_argument("--dry-run", action="store_true", help="report only, do not write")
     args = parser.parse_args()
-
-    if not os.path.exists(os.path.dirname(GENERATED)):
-        sys.stderr.write("run this from the extension/icu directory\n")
-        return 1
 
     previous = args.previous or current_version()
     new = load(args.version)
@@ -186,12 +186,11 @@ def main():
     windows_zones = gen.parse_windows_zones(gen.strip_comments(windows_text))
     with open(GENERATED, "w", encoding="utf-8") as handle:
         handle.write(gen.generate(version, zones, rules, windows_zones))
+    STAMP.write()
     print("wrote %s (%s)" % (GENERATED, version))
     print("")
     print("Now rebuild and run the time zone tests:")
-    print("    make release && ./build/release/test/unittest 'test/sql/timezone/*'")
-    print("test_icu_datetime_sweep.test hashes every zone, so it will need its expected")
-    print("value updated for any release that moves a zone.")
+    print("    scripts/ci/test.py --build-dir build --suite sqllogic --test 'sqllogic:*:sdb/duck/any/timezone/*'")
     return 0
 
 

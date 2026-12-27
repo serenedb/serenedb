@@ -56,6 +56,39 @@ target_sources(
         index/term_dict_walk.cpp
         piece_fields.cpp
         posting/block_codec.cpp
+        posting/block_index.cpp
+        posting/block_io.cpp
+        posting/reader.cpp
+)
+sdb_instantiation_axis(
+    IRS_NUMERIC_BITS
+    "b8 U=uint8_t"
+    "b16 U=uint16_t"
+    "b32 U=uint32_t"
+    "b64 U=uint64_t"
+)
+sdb_instantiate(
+    iresearch
+    DIR column/codecs/numeric
+    PREFIX block_kernels
+    NAMESPACE irs::codecs::numeric
+    INCLUDE iresearch/formats/column/codecs/numeric/numeric_block_kernels.hpp
+    CALL
+        "template const PackBlockKernel<@BITS.U@>* const kPackBlocks<@BITS.U@>;
+template const UnpackBlockKernel<@BITS.U@>* const kUnpackBlocks<@BITS.U@>;"
+    AXES BITS=IRS_NUMERIC_BITS
+)
+sdb_instantiate(
+    iresearch
+    DIR posting
+    PREFIX block_encode
+    NAMESPACE irs::block_codec
+    INCLUDE iresearch/formats/posting/block_encode.hpp
+    CALL
+        "template uint32_t EncodeDelta<true>(const doc_id_t*, uint32_t, doc_id_t, byte_type*, const EncodeOptions&) noexcept;
+template uint32_t EncodeDelta<false>(const doc_id_t*, uint32_t, doc_id_t, byte_type*, const EncodeOptions&) noexcept;
+template uint32_t EncodeValues<true>(const uint32_t*, uint32_t, byte_type*, const EncodeOptions&) noexcept;
+template uint32_t EncodeValues<false>(const uint32_t*, uint32_t, byte_type*, const EncodeOptions&) noexcept;"
 )
 
 add_library_unity(
@@ -85,6 +118,7 @@ add_library_unity(
     row_lexer.cpp
     row_ranges.cpp
     row_remote.cpp
+    shapefile.cpp
     text_rows.cpp
     utf8_validation.cpp
     value_codecs.cpp
@@ -114,12 +148,18 @@ target_sources(
         ivf/clustering.cpp
         ivf/ivf_reader.cpp
         ivf/ivf_writer.cpp
+        ivf/kmeans.cpp
+        ivf/knn.cpp
         ivf/quantizer.cpp
         ivf/quantizers/bq.cpp
+        ivf/quantizers/fast_scan.cpp
         ivf/quantizers/osq.cpp
         ivf/quantizers/panorama.cpp
         ivf/quantizers/pq.cpp
+        ivf/quantizers/pq_codebook.cpp
         ivf/quantizers/rabitq.cpp
         ivf/quantizers/scalar.cpp
+        ivf/quantizers/scalar_codec.cpp
         ivf/quantizers/tq.cpp
+        ivf/random.cpp
 )

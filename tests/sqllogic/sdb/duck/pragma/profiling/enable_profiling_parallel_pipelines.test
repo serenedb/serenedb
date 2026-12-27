@@ -6,7 +6,7 @@ control substitution on
 # description: enable_profiling() and disable_profiling() run beside the other pipelines of their query
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/enable_profiling_parallel_pipelines.txt'
+SET profiling_output = '${__TEST_DIR__}/enable_profiling_parallel_pipelines.txt'
 
 statement ok
 SET threads = 4
@@ -29,4 +29,14 @@ SELECT count(*) FROM (SELECT * FROM disable_profiling() UNION ALL SELECT true FR
 query
 SELECT current_setting('enable_profiling')
 ----
-NULL
+(empty)
+
+query
+SELECT count(*) FROM (SELECT * FROM enable_profiling() UNION ALL SELECT sum(i) OVER (PARTITION BY i % 7 ORDER BY i) >= 0 FROM range(100000) t(i))
+----
+100000
+
+query
+SELECT count(*) FROM (SELECT * FROM disable_profiling() UNION ALL SELECT sum(i) OVER (PARTITION BY i % 7 ORDER BY i) >= 0 FROM range(100000) t(i))
+----
+100000

@@ -18,14 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/curve.h"
+#include "connector/functions/curve.hpp"
 
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
-#include "connector/curve_index.h"
+#include "connector/curve_index.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -45,9 +46,9 @@ std::unique_ptr<duckdb::FunctionData> CurveBind(
 
 void CurveFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                    duckdb::Vector& result) {
-  const auto& spec = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<CurveSpec>();
+  const auto& spec = irs::utils::downCast<CurveSpec>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   EncodeCurveCodes(spec, args, result);
 }
 
@@ -58,13 +59,14 @@ const CurveSpec* TryGetCurveSpec(const duckdb::Expression& expression) {
       duckdb::ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  const auto& function = expression.Cast<duckdb::BoundFunctionExpression>();
+  const auto& function =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expression);
   const auto& definition = function.Function().GetDefinition();
   if (!definition || definition->GetBindCallback() != CurveBind ||
       !function.BindInfo()) {
     return nullptr;
   }
-  return &function.BindInfo()->Cast<CurveSpec>();
+  return &irs::utils::downCast<CurveSpec>(*function.BindInfo());
 }
 
 void RegisterCurveFunctions(duckdb::BuiltinFunctions& loader) {

@@ -18,7 +18,7 @@ CALL enable_logging('PhysicalOperator')
 
 # force external so we can see the external log message being added
 statement ok
-set debug_force_external=true
+SET sdb_faults = 'force_external'
 
 statement ok
 set threads=1

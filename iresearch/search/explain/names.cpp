@@ -51,23 +51,25 @@ const bstring* TermNames::Find(const TermReader& reader,
   if (it == _names.end()) {
     return nullptr;
   }
-  const auto unique = [&](bool exact) -> std::pair<bool, const bstring*> {
+  struct Match {
+    const bstring* name = nullptr;
+    bool ambiguous = false;
+  };
+  const auto match = [&](bool exact) -> Match {
     const bstring* found = nullptr;
     for (const auto& name : it->second) {
       if (exact && name.positions != positions) {
         continue;
       }
       if (found && *found != name.term) {
-        return {true, nullptr};
+        return {.ambiguous = true};
       }
       found = &name.term;
     }
-    return {static_cast<bool>(found), found};
+    return {.name = found};
   };
-  if (const auto [matched, found] = unique(true); matched) {
-    return found;
-  }
-  return unique(false).second;
+  const auto exact = match(true);
+  return exact.name || exact.ambiguous ? exact.name : match(false).name;
 }
 
 }  // namespace irs::explain

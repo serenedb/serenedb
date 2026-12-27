@@ -8,12 +8,10 @@ create table A as select 1 as "X", 2 as "Y";
 statement ok
 create table B as select 1 as "X", 3 as "Z";
 
-# serened folds the unquoted X to x, and a has only "X": a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 select * from A join B using(X);
 ----
-db error: ERROR: Column "x" does not exist on left side of join!
-
+1	2	3
 
 query
 select * from A join B using("X");
@@ -35,19 +33,15 @@ create table A as select 1 as "X", 2 as "Y";
 statement ok
 create table B as select 1 as X, 3 as "Z";
 
-# serened folds the unquoted X to x, and a has only "X": a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 select * from A join B using(X);
 ----
-db error: ERROR: Column "x" does not exist on left side of join!
+1	2	3
 
-
-# as above
-statement error
+query
 select * from A join B using(X);
 ----
-db error: ERROR: Column "x" does not exist on left side of join!
-
+1	2	3
 
 # using clause with many different case variations on the same name
 # serened folded the unquoted A to a when it created the table, and a quoted name matches only its own case, so this drops a by its folded name
@@ -73,86 +67,64 @@ create table D as select 1 as "HElLo", 5 as x4;
 statement ok
 create table E as select 1 as "heLLo", 6 as x5;
 
-# a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 SELECT * FROM a JOIN b USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3
 
-
-# as above
-statement error
+query
 SELECT * FROM a JOIN b USING (hello, "HELLO");
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3
 
-
-# as above
-statement error
+query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4
 
-
-# as above
-statement error
+query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING ("HELLO")
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4
 
-
-# as above
-statement error
+query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello) JOIN d USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4	5
 
-
-# a quoted name matches only its own case in serened, so a has no column "HELLO" (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 SELECT * FROM a JOIN b USING ("HELLO") JOIN c USING ("HeLLo") JOIN d USING (hello)
 ----
-db error: ERROR: Column "HELLO" does not exist on left side of join!
-
+1	2	3	4	5
 
 # full outer join
-# a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+query
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello) JOIN d USING (hello) JOIN e USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4	5	6
 
-
-# as above
-statement error
+query
 SELECT * FROM a FULL OUTER JOIN b USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3
 
-
-# as above
-statement error
+query
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4
 
-
-# as above
-statement error
+query
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello) FULL OUTER JOIN d USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1	2	3	4	5
 
-
-# as above
-statement error
+query
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello) FULL OUTER JOIN d USING (hello) FULL OUTER JOIN e USING (hello)
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
-
+1	2	3	4	5	6
 
 # natural join
-# a quoted name matches only its own case in serened, so the tables share no column and every row joins every row (docs/reference/sql/identifiers-and-keywords.md)
+# the names of a natural join match exactly, as in PostgreSQL, so the tables share no column and every row joins every row (docs/reference/sql/identifiers-and-keywords.md)
 query
 SELECT * FROM a NATURAL JOIN b
 ----
@@ -183,7 +155,7 @@ SELECT * FROM (a NATURAL JOIN b NATURAL JOIN c) NATURAL JOIN (d NATURAL JOIN e)
 1	2	1	3	1	4	1	5	1	6
 
 # natural full outer join
-# a quoted name matches only its own case in serened, so the tables share no column and every row joins every row (docs/reference/sql/identifiers-and-keywords.md)
+# the names of a natural join match exactly, as in PostgreSQL, so the tables share no column and every row joins every row (docs/reference/sql/identifiers-and-keywords.md)
 query
 SELECT * FROM a NATURAL FULL OUTER JOIN b
 ----
@@ -241,8 +213,14 @@ SELECT * FROM (SELECT 1 "hello", 2 "HeLlO") t1 JOIN (SELECT 1 "hello", 2 "HeLlO"
 1	2	2
 
 # ambiguous using column reference
-# a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+# serened means the column in lower case, the joined one of a and b, when several differ only in case (docs/reference/sql/identifiers-and-keywords.md)
+query
 SELECT hello FROM (a JOIN b USING (hello)), (d JOIN e USING (hello))
 ----
-db error: ERROR: Column "hello" does not exist on right side of join!
+1
+
+statement error
+SELECT hello FROM (b JOIN c USING (hello)), (d JOIN e USING (hello))
+----
+db error: ERROR: column reference "hello" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.

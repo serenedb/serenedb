@@ -77,6 +77,7 @@ Positions in a list start at 1.
 | [`array_value(arg, ...)`](#array_valuearg-) | Builds an `ARRAY` from the arguments. |
 | [`array_where(value_list, mask_list)`](#list_wherevalue_list-mask_list) | Same as `list_where`. |
 | [`array_zip(list_1, ..., list_n[, truncate])`](#list_ziplist_1--list_n-truncate) | Same as `list_zip`. |
+| [`cardinality(list)`](#cardinalitylist) | The number of elements of the innermost lists. |
 | [`char_length(list)`](#lengthlist) | Same as `length`. |
 | [`character_length(list)`](#lengthlist) | Same as `length`. |
 | [`concat(value, ...)`](#concatvalue-) | Joins strings or lists, skipping `NULL` arguments. |
@@ -231,6 +232,12 @@ For a nested list, the values of all levels are joined as one sequence. An inner
 Joins the elements of a list or array into one string, with a comma and no space between them.
 
 <SqlLogicTest id="reference/sql/functions/lists-and-arrays/array_to_string_comma_default" />
+
+### `cardinality(list)`
+
+Returns the number of elements in the list. The elements of the lists inside it are counted instead of those lists. For the elements of the list itself, use [`length`](#lengthlist).
+
+<SqlLogicTest id="reference/sql/functions/lists-and-arrays/cardinality" />
 
 ### `concat(value, ...)`
 
@@ -771,6 +778,8 @@ When a name inside a lambda could mean more than one thing, it is looked up in t
 - the parameters of the outer lambda
 - column names
 - macro parameters
+
+A name with a dot follows the same order: `x.a` is the field `a` of a parameter `x` that has one, and otherwise the column `a` of a table `x`.
 
 In the query below, `x` in the inner lambda is the inner parameter, and the table column is reached through its table name:
 

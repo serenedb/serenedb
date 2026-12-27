@@ -22,7 +22,6 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -42,6 +41,7 @@
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_info.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -142,7 +142,6 @@ IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
 struct BindContext {
   duckdb::ClientContext& client;
   absl::FunctionRef<bool(const duckdb::Expression&)> row_alone;
-  duckdb::optional_ptr<const duckdb::SchemaCatalogEntry> schema;
 };
 
 struct MakeContext {
@@ -255,7 +254,7 @@ inline BlockTraits ComputeBlockTraits(const duckdb::UnifiedVectorFormat& fmt,
   if (wanted.ascii && !known.ascii) {
     known.ascii =
       ForEachValidRow(fmt, count, [&](uint32_t, uint32_t idx) IRS_FORCE_INLINE {
-        return classify::IsAsciiValue(data[idx].GetData(), data[idx].GetSize());
+        return utf8_utils::IsAscii(data[idx].GetData(), data[idx].GetSize());
       });
   }
   return known;
@@ -264,7 +263,7 @@ inline BlockTraits ComputeBlockTraits(const duckdb::UnifiedVectorFormat& fmt,
 IRS_FORCE_INLINE inline BlockTraits ComputeValueTraits(
   const duckdb::string_t& value, BlockTraits wanted, BlockTraits known) {
   if (wanted.ascii && !known.ascii) {
-    known.ascii = classify::IsAsciiValue(value.GetData(), value.GetSize());
+    known.ascii = utf8_utils::IsAscii(value.GetData(), value.GetSize());
   }
   return known;
 }

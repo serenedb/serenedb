@@ -70,8 +70,23 @@ statement ok
 CREATE SECRET rss_shared (TYPE openai, base_url 'http://127.0.0.1:9');
 
 
+statement error
+SET GLOBAL sdb_ai_text_default_secret = 'rss_shared';
+----
+db error: ERROR: persistent secret "rss_shared" does not exist
+HINT: A secret belongs to its session unless it was created with CREATE PERSISTENT SECRET.
+
+
 statement ok
-CREATE SECRET rss_private (TYPE openai, base_url 'http://127.0.0.1:9');
+DROP SECRET rss_shared;
+
+
+statement ok
+CREATE PERSISTENT SECRET rss_shared (TYPE openai, base_url 'http://127.0.0.1:9');
+
+
+statement ok
+CREATE PERSISTENT SECRET rss_private (TYPE openai, base_url 'http://127.0.0.1:9');
 
 
 statement ok
@@ -103,7 +118,7 @@ HINT: Only roles with the SUPERUSER attribute may use a secret other than the se
 
 
 statement ok
-CREATE SECRET rss_model (TYPE openai, base_url 'http://rss_user:rss_url_password@127.0.0.1:9', model 'm');
+CREATE PERSISTENT SECRET rss_model (TYPE openai, base_url 'http://rss_user:rss_url_password@127.0.0.1:9', model 'm');
 
 
 statement ok

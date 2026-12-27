@@ -23,7 +23,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-PRAGMA default_null_order='postgres'
+SET default_null_order='postgres'
 
 loop i 1 9
 

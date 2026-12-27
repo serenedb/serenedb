@@ -26,8 +26,8 @@
 #include <algorithm>
 #include <iresearch/pg/protocol.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
-#include <utf8proc.hpp>
-#include <utf8proc_wrapper.hpp>
+#include <iresearch/utils/utf8_grapheme.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <vector>
 
 namespace irs::pg {
@@ -108,8 +108,11 @@ int CharWidth(std::string_view text, size_t at, size_t length) {
   }
   int size = static_cast<int>(length);
   const auto codepoint =
-    duckdb::Utf8Proc::UTF8ToCodepoint(text.data() + at, size, length);
-  return codepoint >= 0 && duckdb::utf8proc_charwidth(codepoint) == 2 ? 2 : 1;
+    irs::utf8_utils::Utf8ToCodepoint(text.data() + at, size, length);
+  return codepoint >= 0 &&
+             irs::utf8_utils::CharWidth(static_cast<uint32_t>(codepoint)) == 2
+           ? 2
+           : 1;
 }
 
 int TextWidth(std::string_view text) {
@@ -256,6 +259,14 @@ void WriteEmptyFrame(duckdb::message::Buffer& out, char type) {
 void WriteSslRequest(duckdb::message::Buffer& out) {
   WriteUntypedFrame(out, [](Writer& w) {
     absl::big_endian::Store32(w.Alloc(kInt32), NEGOTIATE_SSL_CODE);
+  });
+}
+
+void WriteCancelRequest(duckdb::message::Buffer& out,
+                        std::string_view backend_key) {
+  WriteUntypedFrame(out, [&](Writer& w) {
+    absl::big_endian::Store32(w.Alloc(kInt32), CANCEL_REQUEST_CODE);
+    w.Write(backend_key);
   });
 }
 

@@ -18,11 +18,15 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
+#include <absl/strings/ascii.h>
+#include <absl/strings/charset.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/time/time.h>
 #include <llhttp.h>
@@ -40,9 +44,10 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/network/stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <thread>
 
 namespace irs::http {
@@ -67,6 +72,29 @@ struct Url {
   std::string_view target;
 };
 
+constexpr auto kUrlBytes =
+  absl::CharSet::AsciiPrintable() & ~absl::CharSet(" \"<>");
+
+bool IsUrlByte(char c) { return kUrlBytes.contains(c); }
+
+bool SplitsRequestLine(char c) {
+  return absl::ascii_iscntrl(c) || absl::ascii_isspace(c);
+}
+
+void AppendTarget(std::string& head, std::string_view target) {
+  while (true) {
+    const auto plain = static_cast<size_t>(
+      absl::c_find_if_not(target, IsUrlByte) - target.begin());
+    absl::StrAppend(&head, target.substr(0, plain));
+    if (plain == target.size()) {
+      return;
+    }
+    absl::StrAppendFormat(&head, "%%%02X",
+                          static_cast<unsigned char>(target[plain]));
+    target.remove_prefix(plain + 1);
+  }
+}
+
 bool ParseUrl(std::string_view url, Url& out) {
   const auto scheme_end = url.find("://");
   if (scheme_end == std::string_view::npos) {
@@ -89,6 +117,9 @@ bool ParseUrl(std::string_view url, Url& out) {
   out.target = out.target.substr(0, out.target.find('#'));
   if (const auto at = out.authority.rfind('@'); at != std::string_view::npos) {
     out.authority.remove_prefix(at + 1);
+  }
+  if (absl::c_any_of(out.authority, SplitsRequestLine)) {
+    return false;
   }
   auto host = out.authority;
   std::string_view port;
@@ -153,6 +184,34 @@ bool Credential(std::string_view name) noexcept {
          absl::EqualsIgnoreCase(name, "Host");
 }
 
+constexpr std::string_view kUserAgent = "User-Agent";
+
+bool IsUserAgent(std::string_view name) noexcept {
+  return absl::EqualsIgnoreCase(name, kUserAgent);
+}
+
+std::optional<std::string_view> SentUserAgent(std::span<const Header> headers,
+                                              const Options& options) {
+  for (const auto& header : headers) {
+    if (IsUserAgent(header.name)) {
+      return header.value;
+    }
+  }
+  for (const auto& [name, value] : options.extra_headers) {
+    if (IsUserAgent(name)) {
+      return value;
+    }
+  }
+  if (options.user_agent.empty()) {
+    return std::nullopt;
+  }
+  return options.user_agent;
+}
+
+bool IsSent(std::string_view name, bool foreign) noexcept {
+  return !name.empty() && !IsUserAgent(name) && (!foreign || !Credential(name));
+}
+
 bool Secret(std::string_view name) noexcept {
   static constexpr std::string_view kSecrets[] = {
     "Authorization",
@@ -210,16 +269,13 @@ std::string RedactUrl(std::string_view url) {
 
 void LogConnection(const Options& options, std::string_view type,
                    const Url& url) {
-  auto* logger = options.logger.get();
-  if (logger == nullptr || !logger->LogEnabled() ||
-      !logger->ShouldLog(duckdb::HTTPFSInfoLogType::NAME,
-                         duckdb::HTTPFSInfoLogType::LEVEL)) {
-    return;
+  if (options.logger) {
+    DUCKDB_LOG_INTERNAL(
+      options.logger, duckdb::HTTPFSInfoLogType::NAME,
+      duckdb::HTTPFSInfoLogType::LEVEL,
+      absl::StrCat(R"({"type":")", type, R"(","host":")", url.scheme, "://",
+                   url.authority, R"("})"));
   }
-  logger->WriteLog(duckdb::HTTPFSInfoLogType::NAME,
-                   duckdb::HTTPFSInfoLogType::LEVEL,
-                   absl::StrCat(R"({"type":")", type, R"(","host":")",
-                                url.scheme, "://", url.authority, R"("})"));
 }
 
 bool SameOrigin(const Url& lhs, std::string_view next) {
@@ -285,7 +341,7 @@ std::chrono::milliseconds RetryBudget::Delay(bool throttled,
   const auto wait =
     std::min(static_cast<double>(_wait.count()) *
                std::pow(static_cast<double>(_backoff), exponent),
-             static_cast<double>(std::numeric_limits<int64_t>::max()));
+             absl::ToDoubleMilliseconds(kLongestTimeout));
   std::chrono::milliseconds sleep{static_cast<int64_t>(wait)};
   if (throttled) {
     sleep = std::min(sleep, kThrottleMaxWait);
@@ -541,35 +597,32 @@ void Connection::WriteHead(const Url& url, Method method,
   if (absolute) {
     absl::StrAppend(&head, url.scheme, "://", url.authority);
   }
-  absl::StrAppend(&head, url.target.empty() ? "/" : url.target,
-                  " HTTP/1.1\r\n");
+  if (!url.target.starts_with('/')) {
+    head += '/';
+  }
+  AppendTarget(head, url.target);
+  head += " HTTP/1.1\r\n";
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  bool has_agent = false;
-  for (const auto& header : headers) {
-    if (header.name.empty() || (foreign && Credential(header.name))) {
-      continue;
+  const auto add = [&](std::string_view name, std::string_view value) {
+    if (!IsSent(name, foreign)) {
+      return;
     }
-    absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
-                    header.value, "\r\n");
-    has_host = has_host || absl::EqualsIgnoreCase(header.name, "Host");
-    has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
+    absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
+    has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
+    has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
     has_authorization =
-      has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
-    has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
+      has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
+  };
+  for (const auto& header : headers) {
+    add(header.name, header.value);
   }
   for (const auto& [name, value] : options.extra_headers) {
-    if ((!foreign || !Credential(name)) &&
-        std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
+    if (absl::c_none_of(headers, [&](const Header& header) {
           return absl::EqualsIgnoreCase(header.name, name);
         })) {
-      absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
-      has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
-      has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
-      has_authorization =
-        has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
-      has_agent = has_agent || absl::EqualsIgnoreCase(name, "User-Agent");
+      add(name, value);
     }
   }
   if (!has_host) {
@@ -582,8 +635,9 @@ void Connection::WriteHead(const Url& url, Method method,
     absl::StrAppend(&head, "Authorization: Bearer ", options.bearer_token,
                     "\r\n");
   }
-  if (!has_agent && !options.user_agent.empty()) {
-    absl::StrAppend(&head, "User-Agent: ", options.user_agent, "\r\n");
+  if (const auto agent = SentUserAgent(headers, options)) {
+    absl::StrAppend(&head, kUserAgent, agent->empty() ? ":" : ": ", *agent,
+                    "\r\n");
   }
   if (body_size != 0 || method == Method::Put || method == Method::Post ||
       method == Method::Patch) {
@@ -695,6 +749,9 @@ size_t Connection::TakeBuffered(std::span<char> into) noexcept {
 bool Connection::Finish() {
   reusable = false;
   _left = 0;
+  if (!Execute()) {
+    return false;
+  }
   if (const auto finished = llhttp_finish(&_parser);
       (finished != HPE_OK && finished != HPE_PAUSED) || !_message_done) {
     error = "Connection closed before the end of the body";
@@ -885,7 +942,7 @@ Exchange::Exchange(const Request& request, const Options& options)
 }
 
 Exchange::~Exchange() {
-  Abort();
+  Drop(false);
   if (_account) {
     _account->interrupts.Unlisten(*this);
   }
@@ -943,11 +1000,6 @@ void Exchange::Drop(bool keep) noexcept {
   }
 }
 
-void Exchange::Abort() noexcept {
-  Drop(false);
-  _finished = true;
-}
-
 bool Exchange::Attempt() {
   _result = {};
   _attempt_started = Clock::now();
@@ -975,7 +1027,8 @@ bool Exchange::Attempt() {
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
         LogConnection(_options, "connection_cache_miss", url);
-        Adopt(std::make_unique<Connection>(Runtime::Get().IoPool().Next()));
+        Adopt(
+          std::make_unique<Connection>(AsyncRuntime::Get().IoPool().Next()));
         _connection->key = std::move(key);
         if (!_connection->Open(url, _options)) {
           _result.error = std::move(_connection->error);
@@ -1008,14 +1061,16 @@ bool Exchange::Attempt() {
       if (written && connection.ReadHead(_method == Method::Head)) {
         break;
       }
-      if (!fresh && connection.stream.BytesReceived() == received_before) {
+      const bool unsent = connection.stream.BytesSent() == sent_before;
+      if (!fresh && connection.stream.BytesReceived() == received_before &&
+          (unsent || !_request.once)) {
         key = std::move(connection.key);
         Drop(false);
         continue;
       }
       _result.error = connection.error.empty() ? connection.stream.Error()
                                                : std::move(connection.error);
-      _result.unsent = connection.stream.BytesSent() == sent_before;
+      _result.unsent = unsent;
       Drop(false);
       return false;
     }
@@ -1069,15 +1124,15 @@ bool Exchange::Next() {
     _head.reset();
     if (!Attempt()) {
       Log();
-      if ((_method != Method::Post || _result.unsent) &&
-          _budget.Allows(false) && Retry(false, {})) {
+      if ((Repeatable() || _result.unsent) && _budget.Allows(false) &&
+          Retry(false, {})) {
         continue;
       }
       break;
     }
     const auto status = _head->status;
     const bool throttled = status == 429 || status == 503;
-    if (IsRetryable(status) && _method != Method::Post &&
+    if (IsRetryable(status) && Repeatable() &&
         (!throttled || _options.retry_throttled) && _budget.Allows(throttled)) {
       const std::string retry_after{
         _head->headers.Find("Retry-After").value_or("")};
@@ -1120,9 +1175,9 @@ ptrdiff_t Exchange::ReadBody(std::span<char> into) {
   return _connection->ReadBody(into);
 }
 
-bool Exchange::Done() {
+bool Exchange::Done(bool keep) {
   Log();
-  Drop(true);
+  Drop(keep);
   _finished = true;
   return true;
 }
@@ -1139,7 +1194,7 @@ void Exchange::Fail() {
 
 bool Exchange::Failed() {
   Fail();
-  if (_method == Method::Post || !_budget.Allows(false) || !Retry(false, {})) {
+  if (!Repeatable() || !_budget.Allows(false) || !Retry(false, {})) {
     return false;
   }
   _finished = false;
@@ -1156,10 +1211,9 @@ Result Exchange::Finish() {
 }
 
 bool Exchange::Logged() const {
-  auto* logger = _options.logger.get();
-  return logger != nullptr && logger->LogEnabled() &&
-         logger->ShouldLog(duckdb::HTTPLogType::NAME,
-                           duckdb::HTTPLogType::LEVEL);
+  return _options.logger &&
+         _options.logger->ShouldLog(duckdb::HTTPLogType::NAME,
+                                    duckdb::HTTPLogType::LEVEL);
 }
 
 void Exchange::Log() {
@@ -1200,9 +1254,13 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
-       for (const auto& header : _request.headers) {
-         add(header.name,
-             Secret(header.name) ? std::string_view{"REDACTED"} : header.value);
+       for (const auto& [name, value] : _request.headers) {
+         if (IsSent(name, _foreign)) {
+           add(name, Secret(name) ? "REDACTED" : value);
+         }
+       }
+       if (const auto agent = SentUserAgent(_request.headers, _options)) {
+         add(kUserAgent, *agent);
        }
      })},
     {"start_time",
@@ -1345,6 +1403,7 @@ Response Fetch(const Request& request, const Options& options) {
     throw duckdb::InterruptException();
   }
   response.status = result.status;
+  response.unsent = result.unsent;
   response.error = std::move(result.error);
   return response;
 }

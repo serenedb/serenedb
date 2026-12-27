@@ -17,7 +17,7 @@ CREATE TABLE tbl (
 	x INTEGER
 );
 ----
-<REGEX>:.*Circular dependency.*
+<REGEX>:.*(Circular dependency|cannot use generated column "gcol1" in column generation expression).*
 
 
 statement ok
@@ -51,4 +51,4 @@ CREATE TABLE circular (
 	x INTEGER,
 );
 ----
-<REGEX>:.*Circular dependency.*
+<REGEX>:.*(Circular dependency|cannot use generated column "a" in column generation expression).*

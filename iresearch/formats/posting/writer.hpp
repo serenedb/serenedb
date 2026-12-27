@@ -445,7 +445,7 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
 
   if (!single) {
     out.WriteVarint<uint32_t>(first);
-    out.WriteVarint<uint32_t>(meta.last - meta.first - (meta.docs_count - 1));
+    out.WriteVarint<uint32_t>(static_cast<uint32_t>(Holes(meta)));
     if (bounds) {
       out.WriteVarint<uint32_t>(meta.best_freq);
       out.WriteVarint<uint32_t>(meta.best_norm);
@@ -481,13 +481,9 @@ inline void PostingsWriter::Encode(duckdb::WriteStream& out,
 }
 
 inline void PostingsWriter::BeginTerm(PostingRecord& record) {
+  SDB_ASSERT(record == PostingRecord{});
   _index.Reset();
-  record.meta.best_freq = 0;
-  record.meta.best_norm = 0;
-  record.meta.index = 0;
   record.meta.doc_start = _doc_out.Position();
-  record.pos.pos_extent = 0;
-  record.pos.pay_extent = 0;
   if (IsSubsetOf(IndexFeatures::Pos, _features)) {
     record.pos.pos_start = _pos_out.Position();
     if (IsSubsetOf(IndexFeatures::Offs, _features)) {

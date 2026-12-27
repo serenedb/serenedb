@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test querying a table with enums that were previously defined
@@ -22,15 +17,17 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
-query rowsort
-SELECT * FROM pg_enumarraytypes
+# Each array has a distinct length. Use it to compare the same enum column before and after the rewrite.
+query
+SELECT * FROM pg_enumarraytypes ORDER BY length(enum_col) NULLS FIRST
 ----
+enum_col
 NULL
 {}
-{foo,bar,baz,NULL}
-{foo,bar,baz}
-{foo,bar}
 {foo}
+{foo,bar}
+{foo,bar,baz}
+{foo,bar,baz,NULL}
 
 statement ok
 BEGIN
@@ -44,12 +41,13 @@ INSERT INTO pg_enumarraytypes VALUES ([]), (['foo']), (['foo', 'bar']), (['foo',
 statement ok
 COMMIT
 
-query rowsort
-SELECT * FROM pg_enumarraytypes
+query
+SELECT * FROM pg_enumarraytypes ORDER BY length(enum_col) NULLS FIRST
 ----
+enum_col
 NULL
 {}
-{foo,bar,baz,NULL}
-{foo,bar,baz}
-{foo,bar}
 {foo}
+{foo,bar}
+{foo,bar,baz}
+{foo,bar,baz,NULL}

@@ -48,7 +48,7 @@ class IndexAdoptTest : public TestBase {
     TestBase::SetUp();
     _path = test_dir() / "adopt";
     std::filesystem::create_directories(_path);
-    _dir.emplace(irs::Runtime::Get().Db(), _path.string());
+    _dir.emplace(_path.string());
   }
 
   void TearDown() override {

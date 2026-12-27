@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test partial precomputation of aggregates (count_star, min, max)
@@ -16,7 +13,7 @@ USE db
 
 # 4 row groups: [0-2047], [2048-4095], [4096-6143], [6144-8191], j = i * 2
 statement ok
-CREATE TABLE t AS (SELECT * FROM range(8192) _(i), LATERAL (SELECT (i * 2) AS j));
+CREATE TABLE t AS (SELECT * FROM range(8192) _(i), LATERAL (SELECT (i * 2) AS j) ORDER BY i);
 
 # Reopen to clear version info
 statement ok
@@ -47,59 +44,66 @@ SET explain_output_format = 'CLI'
 query
 EXPLAIN SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048
 ----
+explain_key	explain_value
 physical_plan	<!REGEX>:.*UNGROUPED_AGGREGATE.*
 
 query
 SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048
 ----
+count	min	max
 6144	2048	8191
 
-mode skip "This optimization is currently disabled due to issues with rowgroup reordering"
 # Partial precompute: PROJECTION merges precomputed constants with aggregate results
 query
 EXPLAIN SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048 AND j > 5000
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*COALESCE.*least.*UNGROUPED_AGGREGATE.*
-
-mode unskip
 
 query
 SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048 AND j > 5000
 ----
+count	min	max
 5691	2501	8191
 
 # Individual aggregates with partial precompute
 query
 SELECT min(i) FROM t WHERE i >= 2048 AND j > 5000
 ----
+min
 2501
 
 query
 SELECT max(i) FROM t WHERE i >= 2048 AND j > 5000
 ----
+max
 8191
 
 query
 SELECT count(*) FROM t WHERE i >= 2048 AND j > 5000
 ----
+count
 5691
 
 # Different filter boundary
 query
 SELECT count(*), min(i), max(i) FROM t WHERE i >= 4096 AND j > 9000
 ----
+count	min	max
 3691	4501	8191
 
 # Filter without row-group-aligned boundary
 query
 SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
 ----
+count	min	max
 5691	2501	8191
 
 # Filter that excludes all data
 query
 SELECT count(*), min(i), max(i) FROM t WHERE i > 99999
 ----
+count	min	max
 0	NULL	NULL
 
 # Index scan disabled during partial precompute
@@ -118,13 +122,10 @@ SET disabled_optimizers='statistics_propagation'
 statement ok
 RESET disabled_optimizers
 
-mode skip "This optimization is currently disabled due to issues with rowgroup reordering"
-
-mode unskip
-
 query
 SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
 ----
+count	min	max
 5691	2501	8191
 
 onlyif duckdb
@@ -135,4 +136,5 @@ SET index_scan_percentage = 0.001
 query
 EXPLAIN SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048 AND j > 5000 GROUP BY i % 10
 ----
+explain_key	explain_value
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*

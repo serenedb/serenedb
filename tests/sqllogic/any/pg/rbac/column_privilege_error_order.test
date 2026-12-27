@@ -87,7 +87,7 @@ skipif postgres
 statement error
 SELECT * FROM cpo_t, cpo_hidden;
 ----
-db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
+db error: ERROR: relation "cpo_hidden" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -101,7 +101,7 @@ skipif postgres
 statement error
 SELECT * FROM cpo_hidden, cpo_t;
 ----
-db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
+db error: ERROR: relation "cpo_hidden" does not exist<slt:ignore>
 
 
 statement ok
@@ -119,7 +119,7 @@ skipif postgres
 statement error
 INSERT INTO cpo_t (b) SELECT x FROM cpo_hidden;
 ----
-db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
+db error: ERROR: relation "cpo_hidden" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -133,7 +133,7 @@ skipif postgres
 statement error
 UPDATE cpo_t SET b = (SELECT x FROM cpo_hidden);
 ----
-db error: ERROR: Table with name cpo_hidden does not exist!<slt:ignore>
+db error: ERROR: relation "cpo_hidden" does not exist<slt:ignore>
 
 
 onlyif postgres

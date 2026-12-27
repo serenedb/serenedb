@@ -6,8 +6,22 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INT UNIQUE, c1 DATE);
 
+onlyif duckdb
 statement ok
 ALTER TABLE t0 ALTER c1 TYPE INT;
+
+# serened, as PostgreSQL, takes no value of a DATE as an INT unless the statement says how
+skipif duckdb
+statement error
+ALTER TABLE t0 ALTER c1 TYPE INT;
+----
+db error: ERROR: column "c1" cannot be cast automatically to type integer
+HINT: You might need to specify "USING c1::integer".
+
+
+skipif duckdb
+statement ok
+ALTER TABLE t0 ALTER c1 TYPE INT USING NULL;
 
 statement ok
 INSERT INTO t0(c0) VALUES(-1);

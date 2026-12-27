@@ -15,16 +15,16 @@ DROP ROLE IF EXISTS chopa_dat_courier;
 
 
 query
-SELECT oid, datname, datdba::regrole::text AS owner, pg_encoding_to_char(encoding) AS encoding,
+SELECT oid >= 262144 AS stored, datname, datdba::regrole::text AS owner, pg_encoding_to_char(encoding) AS encoding,
        datlocprovider, datistemplate, datallowconn, datconnlimit, dattablespace
 FROM pg_database WHERE datname = 'postgres';
 ----
-oid	datname	owner	encoding	datlocprovider	datistemplate	datallowconn	datconnlimit	dattablespace
-5	postgres	postgres	UTF8	c	f	t	-1	1663
+stored	datname	owner	encoding	datlocprovider	datistemplate	datallowconn	datconnlimit	dattablespace
+t	postgres	postgres	UTF8	c	f	t	-1	1663
 
 
 query
-SELECT datname FROM pg_database WHERE oid = 5;
+SELECT datname FROM pg_database WHERE oid = (SELECT max(oid) FROM pg_database WHERE datname = 'postgres');
 ----
 datname
 postgres

@@ -3,7 +3,7 @@ control substitution on
 # Columns whose ClickHouse comparison/ordering semantics differ from DuckDB's
 # must not change the result -- a wrongly pushed predicate can silently EXCLUDE
 # rows, and a local re-check cannot recover rows that never crossed the wire:
-#   * FILTERS on such columns are kept local (ClickHouseComparisonUnsafe):
+#   * FILTERS on such columns are kept local:
 #     Float NaN (DuckDB: NaN greater than everything, NaN = NaN; ClickHouse:
 #     IEEE, so `f > x` would drop NaN rows) and Enum (compared by label locally
 #     but by ordinal remotely; an unknown label ABORTS the remote query).

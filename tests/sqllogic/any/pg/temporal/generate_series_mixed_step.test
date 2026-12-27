@@ -1,0 +1,49 @@
+# generate_series takes its direction from the sign of the whole step, not of each of its fields.
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT ts FROM generate_series(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL '1 month -1 day') AS t(ts) ORDER BY ts;
+----
+ts
+2024-01-01 00:00:00
+2024-01-31 00:00:00
+2024-02-28 00:00:00
+
+
+query
+SELECT ts FROM generate_series(TIMESTAMP '2024-03-01', TIMESTAMP '2024-01-01', INTERVAL '-1 month 1 day') AS t(ts) ORDER BY ts DESC;
+----
+ts
+2024-03-01 00:00:00
+2024-02-02 00:00:00
+2024-01-03 00:00:00
+
+
+query
+SELECT ts FROM generate_series(TIMESTAMPTZ '2024-01-01 00:00:00+00', TIMESTAMPTZ '2024-01-01 03:00:00+00', INTERVAL '1 day -23 hours') AS t(ts) ORDER BY ts;
+----
+ts
+2024-01-01 00:00:00+00
+2024-01-01 01:00:00+00
+2024-01-01 02:00:00+00
+2024-01-01 03:00:00+00
+
+
+query
+SELECT count(*) AS n FROM generate_series(TIMESTAMP '2024-03-01', TIMESTAMP '2024-01-01', INTERVAL '1 month -1 day') AS t(ts);
+----
+n
+0
+
+
+statement error
+SELECT * FROM generate_series(TIMESTAMP '2024-01-01', TIMESTAMP '2024-03-01', INTERVAL '1 month -30 days') AS t(ts);
+----
+<REGEX>:.*(step size cannot equal zero|interval cannot be 0).*
+
+
+statement ok
+RESET TimeZone;

@@ -22,11 +22,8 @@ BEGIN;
 
 
 connection s2
-statement error
+statement ok
 CREATE INDEX icr_art_b ON icr_art (b);
-----
-db error: ERROR: table "icr_art" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -36,7 +33,7 @@ COMMIT;
 
 connection s2
 statement ok
-ROLLBACK;
+COMMIT;
 
 
 connection s1
@@ -50,21 +47,13 @@ ALTER TABLE icr_inv RENAME COLUMN b TO c;
 
 
 connection s2
-statement error
+statement ok
 CREATE INDEX icr_inv_b ON icr_inv USING inverted (b);
-----
-db error: ERROR: table "icr_inv" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
 statement ok
 ROLLBACK;
-
-
-connection s2
-statement ok
-CREATE INDEX icr_inv_b ON icr_inv USING inverted (b);
 
 
 query
@@ -80,10 +69,11 @@ b
 
 
 query
-SELECT indexname FROM pg_indexes WHERE tablename IN ('icr_art', 'icr_inv') ORDER BY indexname;
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename IN ('icr_art', 'icr_inv') ORDER BY indexname;
 ----
-indexname
-icr_inv_b
+indexname	indexdef
+icr_art_b	CREATE INDEX icr_art_b ON public.icr_art USING inverted (c)
+icr_inv_b	CREATE INDEX icr_inv_b ON public.icr_inv USING inverted (b)
 
 
 statement ok
@@ -137,6 +127,7 @@ query
 SELECT indexname FROM pg_indexes WHERE tablename IN ('icr_art', 'icr_inv') ORDER BY indexname;
 ----
 indexname
+icr_art_b
 icr_art_c
 icr_inv_b
 icr_inv_id
@@ -161,11 +152,8 @@ ALTER TABLE icr_st RENAME COLUMN b TO c;
 
 
 connection s2
-statement error
+statement ok
 CREATE INDEX icr_st_b ON icr_st USING inverted (b);
-----
-db error: ERROR: table "icr_st" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -184,11 +172,8 @@ CREATE INDEX icr_st2_b ON icr_st2 USING inverted (b);
 
 
 connection s2
-statement error
+statement ok
 ALTER TABLE icr_st2 RENAME COLUMN b TO c;
-----
-db error: ERROR: table "icr_st2" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -205,7 +190,7 @@ rel	attname
 icr_st	id
 icr_st	c
 icr_st2	id
-icr_st2	b
+icr_st2	c
 
 
 query
@@ -213,6 +198,11 @@ SELECT indexname FROM pg_indexes WHERE tablename IN ('icr_st', 'icr_st2') ORDER 
 ----
 indexname
 icr_st2_b
+icr_st_b
+
+
+statement ok
+INSERT INTO icr_st VALUES (1, 'alpha');
 
 
 statement ok
@@ -220,7 +210,7 @@ INSERT INTO icr_st2 VALUES (1, 'alpha');
 
 
 query
-SELECT id FROM icr_st2 WHERE b @@ 'alpha';
+SELECT (SELECT id FROM icr_st WHERE c @@ 'alpha') AS st, (SELECT id FROM icr_st2 WHERE c @@ 'alpha') AS st2;
 ----
-id
-1
+st	st2
+1	1

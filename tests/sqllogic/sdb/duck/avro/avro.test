@@ -162,7 +162,7 @@ NULL
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro'));
 ----
-avro_schema	UNION(u0 STRUCT("data" BLOB), u1 STRUCT(fatal BOOLEAN, "name" VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT(bytesScanned BIGINT, totalBytes BIGINT), u3 STRUCT(totalBytes BIGINT))
+avro_schema	UNION(u0 STRUCT(data BLOB), u1 STRUCT(fatal BOOLEAN, name VARCHAR, description VARCHAR, "position" BIGINT), u2 STRUCT("bytesScanned" BIGINT, "totalBytes" BIGINT), u3 STRUCT("totalBytes" BIGINT))
 
 # serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say, with a BLOB in PostgreSQL's hex format
 query rowsort
@@ -175,7 +175,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/query_small.avro')
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro'));
 ----
-events	STRUCT(cookie_id VARCHAR, tstamp BIGINT, edge VARCHAR, changes UNION(u0 STRUCT(daystamp VARCHAR, context VARCHAR, "type" ENUM('ADX', 'RETARGET'), count INTEGER), u1 STRUCT(operation ENUM('ADD', 'REPLACE', 'UPDATE', 'REMOVE'), association_id VARCHAR, network VARCHAR, segments INTEGER[])))[]
+events	STRUCT(cookie_id VARCHAR, tstamp BIGINT, edge VARCHAR, changes UNION(u0 STRUCT(daystamp VARCHAR, context VARCHAR, type ENUM('ADX', 'RETARGET'), count INTEGER), u1 STRUCT(operation ENUM('ADD', 'REPLACE', 'UPDATE', 'REMOVE'), association_id VARCHAR, network VARCHAR, segments INTEGER[])))[]
 visitor	STRUCT(cookie_id VARCHAR, segments STRUCT(id INTEGER, expiration BIGINT)[], edges MAP(VARCHAR, BIGINT), behaviors MAP(VARCHAR, MAP(VARCHAR, INTEGER)), birthdate BIGINT, association_ids MAP(VARCHAR, VARCHAR))
 
 # serened prints a MAP as an array of (key, value) records, so an empty one is {}, and sends a UNION value as the text a cast to TEXT gives, as its docs say
@@ -253,7 +253,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reuse-2.avro')
 query
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/union.avro'));
 ----
-event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, "data" VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, updatedData VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
+event	UNION(u0 STRUCT(id VARCHAR, "timestamp" BIGINT, data VARCHAR), u1 STRUCT(id VARCHAR, "timestamp" BIGINT, "updatedData" VARCHAR), u2 STRUCT(id VARCHAR, "timestamp" BIGINT))
 
 # serened sends a UNION value to the client as the text a cast to TEXT gives, as its docs say
 query rowsort

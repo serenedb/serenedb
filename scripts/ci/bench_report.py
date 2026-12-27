@@ -25,6 +25,7 @@ HISTORY_DAYS = 60
 SLOWER = 1.15
 SLOWER_ROWS = 40
 SLOWER_MIN_ROWS = 10
+PART_MARKS = {"hot": "\N{FIRE}", "cold": "\N{SNOWFLAKE}\N{VARIATION SELECTOR-16}", "time": ""}
 RUN = {"id": "SDB_RUN_ID", "sha": "SDB_SHA", "pr": "SDB_PR", "branch": "SDB_BRANCH"}
 IMDS = "http://169.254.169.254/latest"
 UPTIME = Path("/proc/uptime")
@@ -373,9 +374,9 @@ def slower(args):
         shown = f", the {rows} slowest below" if len(cells) > rows else ""
         count = f"{len(cells)} {'query' if len(cells) == 1 else 'queries'}"
         lines += [f"<details><summary>{name}: {count} slower than {bar} against {other}{shown}</summary>\n",
-                  "| query | | " + " | ".join(machines) + " |", "| --- | --- |" + " ---: |" * len(machines)]
+                  "| query | " + " | ".join(machines) + " |", "| --- |" + " ---: |" * len(machines)]
         for (q, part), by in sorted(cells.items(), key=lambda kv: -max(r for r, _ in kv[1].values()))[:rows]:
-            lines.append(md_row(query_cell(named[q]), part,
+            lines.append(md_row(f"{query_cell(named[q])} {PART_MARKS.get(part, part)}".rstrip(),
                                 *(f"{number(by[m][0], 'x')}{by[m][1]}" if m in by else "" for m in machines)))
         lines += ["", "</details>", ""]
     if lines:

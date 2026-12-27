@@ -293,6 +293,8 @@ class JoinHashTable {
     //! Scan the hashtable for matches of the specified keys, setting the
     //! found_match[] array to true or false for every tuple
     void ScanKeyMatches(DataChunk& keys, DataChunk& probe_data);
+    idx_t MarkMatches(DataChunk& keys, DataChunk& probe_data);
+    void MatchDecidingRows(DataChunk& keys, DataChunk& probe_data);
     template<bool MATCH>
     void NextSemiOrAntiJoin(DataChunk& keys, DataChunk& left,
                             DataChunk& result);
@@ -562,9 +564,6 @@ class JoinHashTable {
   //! Number of hash entries, direct-directory slots or bitmap words to
   //! initialize.
   idx_t capacity = DConstants::INVALID_INDEX;
-  optional_ptr<const JoinChainRule> GetChainRule() const {
-    return chain_rule && !chain_values_have_null ? &*chain_rule : nullptr;
-  }
   //! The total tuple size
   idx_t tuple_size;
   //! Next pointer offset in tuple, also used for the position of the hash,
@@ -582,7 +581,7 @@ class JoinHashTable {
   //! ht
   bool insert_duplicate_keys = true;
   std::optional<JoinChainRule> chain_rule;
-  bool chain_values_have_null = false;
+  LongJoinChains long_chains;
   //! Bitmask for getting relevant bits from the hashes to determine the
   //! position
   uint64_t bitmask = DConstants::INVALID_INDEX;
@@ -645,6 +644,8 @@ class JoinHashTable {
   //! positions.
   idx_t AdvancePointers(Vector& pointers, SelectionVector& out_sel,
                         const SelectionVector& sel, idx_t count) const;
+  void FindDecidingRows(std::span<const data_ptr_t> reached,
+                        std::span<JoinChainRule::Rows> deciding);
   //! Mark selected build rows after all join predicates have matched.
   void MarkMatchedRows(Vector& pointers, const SelectionVector& sel,
                        idx_t count) const;

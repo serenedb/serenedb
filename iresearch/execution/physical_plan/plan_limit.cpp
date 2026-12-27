@@ -9,9 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
-#include "iresearch/execution/operator/aggregate/physical_limited_distinct.hpp"
-#include "iresearch/execution/operator/aggregate/physical_partitioned_aggregate.hpp"
 #include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 #include "iresearch/execution/operator/helper/physical_limit_percent.hpp"
@@ -22,6 +21,7 @@
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -31,14 +31,11 @@ namespace duckdb {
 
 static optional_ptr<PhysicalTableScan> FindUnfilteredScan(
   PhysicalOperator& plan) {
-  std::reference_wrapper<PhysicalOperator> current = plan;
-  while (current.get().type == PhysicalOperatorType::PROJECTION) {
-    current = current.get().children[0];
-  }
-  if (current.get().type != PhysicalOperatorType::TABLE_SCAN) {
+  auto& child = PhysicalProjection::InputOf(plan);
+  if (child.type != PhysicalOperatorType::TABLE_SCAN) {
     return nullptr;
   }
-  auto& scan = downCast<PhysicalTableScan>(current.get());
+  auto& scan = downCast<PhysicalTableScan>(child);
   if (scan.table_filters && scan.table_filters->HasFilters()) {
     return nullptr;
   }
@@ -74,111 +71,45 @@ bool UseBatchLimit(PhysicalOperator& child_node, BoundLimitNode& limit_val,
 #endif
 }
 
-static bool CanUseLimitedDistinct(const PhysicalHashAggregate& hash_aggregate) {
-  if (hash_aggregate.grouped_aggregate_data.groups.empty()) {
-    return false;
+static void BoundByKeys(GroupedAggregateData& data) {
+  auto& group_limit = data.group_limit;
+  for (idx_t group = 0; group < data.groups.size(); group++) {
+    if (!irs::IsEncodedKey(data.groups[group]->GetReturnType())) {
+      group_limit.AddColumn(group, OrderType::ASCENDING,
+                            OrderByNullType::NULLS_LAST);
+    }
   }
-  if (hash_aggregate.grouping_sets.size() != 1) {
-    return false;
-  }
-  if (!hash_aggregate.grouped_aggregate_data.GetGroupingFunctions().empty()) {
-    return false;
-  }
-  if (!hash_aggregate.grouped_aggregate_data.aggregates.empty()) {
-    return false;
-  }
-  if (hash_aggregate.groupings[0].ReturnsTopGroups()) {
-    return false;
-  }
-  return true;
+  group_limit.by_hash = group_limit.columns.empty();
 }
 
 static void TrySetGroupLimit(ClientContext& context, PhysicalOperator& plan,
                              idx_t limit) {
+  if (auto& child = PhysicalProjection::InputOf(plan);
+      child.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
+    downCast<PhysicalPerfectHashAggregate>(child).LimitGroups(limit);
+    return;
+  }
   auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
   if (!aggregate) {
     return;
   }
   auto& data = aggregate->grouped_aggregate_data;
-  if (!data.group_limit.limit.IsValid() &&
-      !GroupedAggregateData::LimitCutsGroups(
-        context, limit, aggregate->estimated_cardinality)) {
+  auto& group_limit = data.group_limit;
+  const auto has_aggregates = !data.aggregates.empty();
+  if (group_limit.stays_above ||
+      (!group_limit.limit.IsValid() &&
+       !GroupedAggregateData::LimitCutsGroups(
+         context, limit, aggregate->estimated_cardinality))) {
     return;
   }
-  data.group_limit.limit = limit;
-  if (limit != 0 && GroupedAggregateData::SortKeysMatchValues(data.groups)) {
-    aggregate->FuseTopN(0);
+  group_limit.limit = limit;
+  if (limit == 0 || !has_aggregates) {
+    return;
   }
-}
-
-static PhysicalOperator& CreateLimitedDistinct(
-  PhysicalPlanGenerator& generator, PhysicalOperator& aggregate,
-  std::vector<std::unique_ptr<Expression>>& groups, idx_t limit) {
-  D_ASSERT(aggregate.children.size() == 1);
-  auto& limited = generator.Make<PhysicalLimitedDistinct>(
-    aggregate.types, std::move(groups), limit, aggregate.estimated_cardinality);
-  limited.children.push_back(aggregate.children[0]);
-  return limited;
-}
-
-static bool HasFewerGroups(const PhysicalOperator& aggregate, idx_t limit) {
-  return aggregate.estimated_cardinality <= limit / 2 &&
-         aggregate.children[0].get().estimated_cardinality >=
-           STANDARD_VECTOR_SIZE;
-}
-
-static PhysicalOperator* TryLimitGroups(PhysicalPlanGenerator& generator,
-                                        PhysicalOperator& plan, idx_t limit) {
-  switch (plan.type) {
-    case PhysicalOperatorType::HASH_GROUP_BY: {
-      auto& aggregate = downCast<PhysicalHashAggregate>(plan);
-      if (!CanUseLimitedDistinct(aggregate)) {
-        return nullptr;
-      }
-      return &CreateLimitedDistinct(
-        generator, aggregate, aggregate.grouped_aggregate_data.groups, limit);
-    }
-    case PhysicalOperatorType::PERFECT_HASH_GROUP_BY: {
-      auto& aggregate = downCast<PhysicalPerfectHashAggregate>(plan);
-      if (!aggregate.aggregates.empty() || aggregate.max_groups < limit) {
-        return nullptr;
-      }
-      if (HasFewerGroups(aggregate, limit)) {
-        aggregate.stop_after_groups = limit;
-        return nullptr;
-      }
-      return &CreateLimitedDistinct(generator, aggregate, aggregate.groups,
-                                    limit);
-    }
-    case PhysicalOperatorType::PARTITIONED_AGGREGATE: {
-      auto& aggregate = downCast<PhysicalPartitionedAggregate>(plan);
-      if (!aggregate.aggregates.empty() || HasFewerGroups(aggregate, limit)) {
-        return nullptr;
-      }
-      return &CreateLimitedDistinct(generator, aggregate, aggregate.groups,
-                                    limit);
-    }
-    default:
-      return nullptr;
+  if (!group_limit.filter) {
+    BoundByKeys(data);
   }
-}
-
-static PhysicalOperator* TryCreateLimitedDistinct(
-  PhysicalPlanGenerator& generator, PhysicalOperator& plan, idx_t limit) {
-  if (plan.type != PhysicalOperatorType::PROJECTION) {
-    return TryLimitGroups(generator, plan, limit);
-  }
-  auto& projection = downCast<PhysicalProjection>(plan);
-  D_ASSERT(projection.children.size() == 1);
-  auto limited = TryLimitGroups(generator, projection.children[0].get(), limit);
-  if (!limited) {
-    return nullptr;
-  }
-  auto& new_projection = generator.Make<PhysicalProjection>(
-    projection.types, std::move(projection.select_list),
-    projection.estimated_cardinality);
-  new_projection.children.push_back(*limited);
-  return &new_projection;
+  aggregate->TryFuseTopN(context, 0);
 }
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
@@ -192,7 +123,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
     }
   }
   auto& plan = CreatePlan(*op.children[0]);
-  auto* limit_child = &plan;
   auto total_limit = op.TotalRows();
   if (op.offset_val.Type() != LimitNodeType::UNSET &&
       !PreserveInsertionOrder(plan)) {
@@ -210,19 +140,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
     if (auto scan = FindUnfilteredScan(plan)) {
       scan->row_limit = total_limit;
     }
-    // Create the child plan first, then rewrite safe GROUP BY aggregates into
-    // LIMITED_DISTINCT. The LIMIT node still stays on top to enforce the actual
-    // LIMIT/OFFSET semantics.
-    auto* limited_plan =
-      total_limit.GetIndex() <=
-          GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS
-        ? TryCreateLimitedDistinct(*this, plan, total_limit.GetIndex())
-        : nullptr;
-    if (limited_plan) {
-      limit_child = limited_plan;
-    } else {
-      TrySetGroupLimit(context, plan, total_limit.GetIndex());
-    }
+    TrySetGroupLimit(context, plan, total_limit.GetIndex());
   }
 
   switch (op.limit_val.Type()) {
@@ -235,23 +153,23 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
       return limit;
     }
     default: {
-      if (!PreserveInsertionOrder(*limit_child)) {
+      if (!PreserveInsertionOrder(plan)) {
         // use parallel streaming limit if insertion order is not important
         auto& limit = Make<PhysicalStreamingLimit>(
           op.types, std::move(op.limit_val), std::move(op.offset_val),
           op.estimated_cardinality, true);
-        limit.children.push_back(*limit_child);
+        limit.children.push_back(plan);
         return limit;
       }
 
       // maintaining insertion order is important
-      if (UseBatchIndex(*limit_child) &&
-          UseBatchLimit(*limit_child, op.limit_val, op.offset_val)) {
+      if (UseBatchIndex(plan) &&
+          UseBatchLimit(plan, op.limit_val, op.offset_val)) {
         // source supports batch index: use parallel batch limit
         auto& limit = Make<PhysicalLimit>(op.types, std::move(op.limit_val),
                                           std::move(op.offset_val),
                                           op.estimated_cardinality);
-        limit.children.push_back(*limit_child);
+        limit.children.push_back(plan);
         return limit;
       }
 
@@ -259,7 +177,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalLimit& op) {
       auto& limit = Make<PhysicalStreamingLimit>(
         op.types, std::move(op.limit_val), std::move(op.offset_val),
         op.estimated_cardinality, false);
-      limit.children.push_back(*limit_child);
+      limit.children.push_back(plan);
       return limit;
     }
   }

@@ -35,19 +35,27 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     std::vector<std::unique_ptr<Expression>> aggregates,
     std::vector<std::unique_ptr<Expression>> groups,
     const std::vector<std::unique_ptr<BaseStatistics>>& group_stats,
-    std::vector<idx_t> required_bits, idx_t estimated_cardinality);
+    std::vector<idx_t> required_bits, GroupLimit group_limit,
+    idx_t estimated_cardinality);
 
   //! The groups
   std::vector<std::unique_ptr<Expression>> groups;
   //! The aggregates that have to be computed
   std::vector<std::unique_ptr<Expression>> aggregates;
+  //! How many groups the operators above take, and by which key if not just any
+  GroupLimit group_limit;
+
+  bool LimitSavesRows(idx_t limit) const;
+  void LimitGroups(idx_t limit);
+  void LimitGroups(idx_t limit, idx_t column, OrderModifiers order);
+  bool StopsAtLimit() const {
+    return aggregates.empty() && group_limit.TakesFirstGroups();
+  }
 
  public:
   // Source interface
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
-  std::unique_ptr<LocalSourceState> GetLocalSourceState(
-    ExecutionContext& context, GlobalSourceState& gstate) const override;
   ProgressData GetProgress(ClientContext& context,
                            GlobalSourceState& gstate) const override;
   void SourceFinished(ClientContext& context,
@@ -56,7 +64,6 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
                                    OperatorSourceInput& input) const override;
 
   bool IsSource() const override { return true; }
-  bool ParallelSource() const override { return true; }
   OrderPreservationType SourceOrder() const override {
     return OrderPreservationType::NO_ORDER;
   }
@@ -67,6 +74,9 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
                       OperatorSinkInput& input) const override;
   SinkCombineResultType Combine(ExecutionContext& context,
                                 OperatorSinkCombineInput& input) const override;
+  SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
+                            ClientContext& context,
+                            OperatorSinkFinalizeInput& input) const override;
 
   std::unique_ptr<LocalSinkState> GetLocalSinkState(
     ExecutionContext& context) const override;
@@ -80,6 +90,10 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     Allocator& allocator, ClientContext& context) const;
 
   bool IsSink() const override { return true; }
+  PipelineSourceConsumption GetSourceConsumption() const override {
+    return StopsAtLimit() ? PipelineSourceConsumption::MAY_STOP_EARLY
+                          : PipelineSourceConsumption::ALL_INPUT;
+  }
 
   bool ParallelSink() const override { return true; }
   PipelineExternalInputSupport GetExternalInputSupport() const override {
@@ -87,7 +101,9 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   }
 
   bool SinkOrderDependent() const override { return false; }
-  void LimitGroups(GroupLimit limit);
+  bool ResultDependsOnOrder() const override {
+    return AggregateObject::AnyDependsOnOrder(aggregates);
+  }
 
  public:
   //! The group types
@@ -100,12 +116,13 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   std::vector<Value> group_minima;
   //! The number of bits we need to completely cover each of the groups
   std::vector<idx_t> required_bits;
-  idx_t max_groups = 0;
-  idx_t stop_after_groups = 0;
-  bool removes_duplicates = false;
-  GroupLimit group_limit;
 
   reference_map_t<const Expression, size_t> filter_indexes;
+
+ private:
+  idx_t Slots() const {
+    return idx_t(1) << absl::c_accumulate(required_bits, idx_t(0));
+  }
 };
 
 }  // namespace duckdb

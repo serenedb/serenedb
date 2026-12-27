@@ -8,6 +8,7 @@ add_library_unity(
   pair_dependent_join.cpp
   pair_dependent_full_outer_join.cpp
   rewrite_correlated_expressions.cpp
+  unseen_empty_rows.cpp
 )
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}

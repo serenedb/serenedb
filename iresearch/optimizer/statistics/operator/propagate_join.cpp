@@ -140,10 +140,7 @@ void StatisticsPropagator::PropagateStatistics(
     const auto stats_left = PropagateExpression(condition.LeftReference());
     const auto stats_right = PropagateExpression(condition.RightReference());
     if (stats_left && stats_right) {
-      if ((condition.GetComparisonType() ==
-             ExpressionType::COMPARE_DISTINCT_FROM ||
-           condition.GetComparisonType() ==
-             ExpressionType::COMPARE_NOT_DISTINCT_FROM) &&
+      if (ComparisonAcceptsNulls(condition.GetComparisonType()) &&
           stats_left->CanHaveNull() && stats_right->CanHaveNull()) {
         // null values are equal in this join, and both sides can have null
         // values nothing to do here
@@ -214,8 +211,7 @@ void StatisticsPropagator::PropagateStatistics(
         stats_right) {
       comparison = ExpressionType::COMPARE_EQUAL;
     }
-    if (comparison == ExpressionType::COMPARE_DISTINCT_FROM ||
-        comparison == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(comparison)) {
       continue;
     }
     switch (join.join_type) {

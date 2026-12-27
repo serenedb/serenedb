@@ -23,7 +23,6 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -177,9 +176,7 @@ JoinHashTable::JoinHashTable(ClientContext& context_p,
     }
 
     null_values_are_equal.push_back(
-      condition.GetComparisonType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-      condition.GetComparisonType() ==
-        ExpressionType::COMPARE_NOT_DISTINCT_FROM);
+      ComparisonAcceptsNulls(condition.GetComparisonType()));
 
     condition_types.push_back(type);
   }
@@ -247,14 +244,11 @@ void JoinHashTable::FinishInitWithLayout(
   tuple_size = offsets[condition_types.size() + build_types.size()];
   pointer_offset = offsets.back();
   chain_rule.reset();
-  chain_values_have_null = false;
   if ((join_type == JoinType::SEMI || join_type == JoinType::ANTI ||
        join_type == JoinType::MARK) &&
       !residual_predicate && non_equality_predicates.size() == 1) {
-    const auto column = non_equality_predicate_columns[0];
-    chain_rule = JoinChainRule::Create(non_equality_predicates[0],
-                                       condition_types[column].InternalType(),
-                                       offsets[column], pointer_offset);
+    chain_rule = JoinChainRule::Create(non_equality_predicates[0], *layout_ptr,
+                                       non_equality_predicate_columns[0]);
   }
 
   data_collection = std::make_unique<TupleDataCollection>(
@@ -282,8 +276,6 @@ void JoinHashTable::Merge(JoinHashTable& other) {
   {
     absl::MutexLock guard(data_lock);
     data_collection->Combine(*other.data_collection);
-    chain_values_have_null =
-      chain_values_have_null || other.chain_values_have_null;
     if (perfect_hash_candidate) {
       D_ASSERT(other.perfect_hash_candidate);
       perfect_hash_candidate->MergeBounds(*other.perfect_hash_candidate);
@@ -1136,17 +1128,6 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState& append_state,
   if (added_count == 0) {
     return;
   }
-  if (chain_rule && !chain_values_have_null) {
-    const auto& values =
-      append_state.chunk_state.vector_data[non_equality_predicate_columns[0]]
-        .unified;
-    for (idx_t i = 0; values.validity.CanHaveNull() && i < added_count &&
-                      !chain_values_have_null;
-         i++) {
-      chain_values_have_null = !values.validity.RowIsValidUnsafe(
-        values.sel->get_index(current_sel->get_index(i)));
-    }
-  }
 
   // hash the keys and obtain an entry in the list
   // note that we only hash the keys used in the equality comparison
@@ -1267,18 +1248,6 @@ static inline data_ptr_t InsertRowToEntry(std::atomic<ht_entry_t>& entry,
     return nullptr;
   }
 }
-template<typename T>
-static void InsertRowByRule(std::atomic<ht_entry_t>& entry,
-                            const data_ptr_t row, const hash_t salt,
-                            const JoinChainRule& rule) {
-  const ht_entry_t desired(salt, row);
-  auto head = entry.load(std::memory_order_acquire);
-  while (rule.Link<T>(row, head.GetPointer()) &&
-         !entry.compare_exchange_weak(head, desired, std::memory_order_acq_rel,
-                                      std::memory_order_acquire)) {
-  }
-}
-
 static inline void PerformKeyComparison(
   JoinHashTable::InsertState& state, JoinHashTable& ht,
   const TupleDataCollection& data_collection, Vector& row_locations,
@@ -1322,18 +1291,7 @@ static inline void InsertMatchesAndIncrementMisses(
   }
 
   // Insert the rows that match
-  if (const auto rule_of_chains = ht.GetChainRule()) {
-    const auto& rule = *rule_of_chains;
-    VisitPhysicalType<true>(rule.GetType(), [&]<typename T>() {
-      for (idx_t i = 0; i < key_match_count; i++) {
-        const auto entry_index =
-          state.keys_to_compare_sel.get_index(state.key_match_sel.get_index(i));
-        InsertRowByRule<T>(entries.get()[ht_offsets[entry_index]],
-                           lhs_row_locations[entry_index],
-                           hash_salts[entry_index], rule);
-      }
-    });
-  } else if (ht.insert_duplicate_keys) {
+  if (ht.insert_duplicate_keys) {
     const auto pointer_offset = ht.pointer_offset;
     for (idx_t i = 0; i < key_match_count; i++) {
       const auto need_compare_idx = state.key_match_sel.get_index(i);
@@ -1802,6 +1760,7 @@ bool JoinHashTable::TryInitializePerfectHashTable() {
 }
 
 void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
+  long_chains.Clear();
   if (perfect_hash_table) {
     hash_map.Reset();
     capacity = perfect_hash_table->EntryCount();
@@ -1912,16 +1871,11 @@ void JoinHashTable::Finalize(
     if (prefix_range_states) {
       key_filter_scratch = std::make_unique<KeyFilterBuildScratch>(*this);
     }
-    const auto rule = GetChainRule();
     bool has_chains = false;
     do {
       auto& chunk_state = iterator.GetChunkState();
-      has_chains |=
-        rule
-          ? perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr,
-                                       pointer_offset, *rule)
-          : perfect_hash_table->Insert(chunk_state.row_locations, *layout_ptr,
-                                       pointer_offset, parallel);
+      has_chains |= perfect_hash_table->Insert(
+        chunk_state.row_locations, *layout_ptr, pointer_offset, parallel);
       if (prefix_range_states) {
         InsertPrefixRangeChunk(chunk_state, iterator.GetCurrentChunkCount(),
                                *prefix_range_states, *key_filter_scratch,
@@ -2596,6 +2550,21 @@ idx_t JoinHashTable::AdvancePointers(Vector& pointers, SelectionVector& out_sel,
   });
 }
 
+void JoinHashTable::FindDecidingRows(
+  const std::span<const data_ptr_t> reached,
+  const std::span<JoinChainRule::Rows> deciding) {
+  const auto offset = pointer_offset;
+  const auto links =
+    materialized_dictionary ? materialized_dictionary->Links() : nullptr;
+  irs::Resolve(links, [&]<bool DICTIONARY> {
+    long_chains.FindDeciding(reached, deciding, [&](const data_ptr_t row) {
+      return chain_rule->FindDeciding(row, [&](const data_ptr_t current) {
+        return NextInChain<DICTIONARY>(current, offset, links);
+      });
+    });
+  });
+}
+
 void ScanStructure::AdvancePointers(const SelectionVector& sel,
                                     idx_t sel_count) {
   count = ht.AdvancePointers(pointers, sel_vector, sel, sel_count);
@@ -2876,19 +2845,53 @@ void ScanStructure::ScanKeyMatches(DataChunk& keys, DataChunk& probe_data) {
   // indicating whether or not the tuple has a match Start with the scan
   // selection
 
-  while (this->count > 0) {
-    // resolve the equality_predicates for the current set of pointers
-    idx_t match_count = ResolvePredicates(
-      keys, probe_data, chain_match_sel_vector, &chain_no_match_sel_vector);
-    idx_t no_match_count = this->count - match_count;
-
-    // mark each of the matches as found
-    for (idx_t i = 0; i < match_count; i++) {
-      found_match[chain_match_sel_vector.get_index(i)] = true;
-    }
+  static constexpr idx_t MOST_STEPS = 256;
+  for (idx_t step = 1; this->count > 0; step++) {
+    const auto no_match_count = MarkMatches(keys, probe_data);
     // continue searching for the ones where we did not find a match yet
     AdvancePointers(chain_no_match_sel_vector, no_match_count);
+    if (step == MOST_STEPS && this->count > 0 && ht.chain_rule) {
+      MatchDecidingRows(keys, probe_data);
+    }
   }
+}
+
+idx_t ScanStructure::MarkMatches(DataChunk& keys, DataChunk& probe_data) {
+  // resolve the equality_predicates for the current set of pointers
+  const auto match_count = ResolvePredicates(
+    keys, probe_data, chain_match_sel_vector, &chain_no_match_sel_vector);
+
+  // mark each of the matches as found
+  for (idx_t i = 0; i < match_count; i++) {
+    found_match[chain_match_sel_vector.get_index(i)] = true;
+  }
+  return this->count - match_count;
+}
+
+void ScanStructure::MatchDecidingRows(DataChunk& keys, DataChunk& probe_data) {
+  const auto rows = FlatVector::GetDataMutable<data_ptr_t>(pointers);
+  std::vector<sel_t> probes(this->count);
+  std::vector<data_ptr_t> reached(this->count);
+  for (idx_t i = 0; i < this->count; i++) {
+    probes[i] = sel_vector.get_index(i);
+    reached[i] = rows[probes[i]];
+  }
+  std::vector<JoinChainRule::Rows> deciding(this->count);
+  ht.FindDecidingRows(reached, deciding);
+  for (const auto row :
+       {&JoinChainRule::Rows::first, &JoinChainRule::Rows::second}) {
+    this->count = 0;
+    for (idx_t i = 0; i < probes.size(); i++) {
+      if (deciding[i].*row && !found_match[probes[i]]) {
+        rows[probes[i]] = deciding[i].*row;
+        sel_vector.set_index(this->count++, probes[i]);
+      }
+    }
+    if (this->count != 0) {
+      MarkMatches(keys, probe_data);
+    }
+  }
+  this->count = 0;
 }
 
 template<bool MATCH>

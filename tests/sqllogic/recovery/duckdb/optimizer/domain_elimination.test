@@ -497,7 +497,7 @@ EXPLAIN SELECT x, z,
 FROM range(1000000) o(x), range(1000000) p(z)
 WHERE x < 10 AND z < 10;
 ----
-logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: SEMI.*Join Type: SEMI.*
+logical_opt	<REGEX>:.*CTE Name: __correlated.*CTE Name: __correlated.*Join Type: RIGHT_SEMI.*Join Type: RIGHT_SEMI.*
 
 query
 EXPLAIN SELECT x, z,
@@ -795,16 +795,11 @@ SELECT count(DISTINCT order_id), sum(cost) FROM selected_orders o, selected_dim 
 statement ok
 SET disabled_optimizers='';
 
-# Q 22: NOT EXISTS is one anti join, without a set of keys to restrict orders first
+# Q 22: the selected keys should still restrict the NOT EXISTS evidence side
 query
 EXPLAIN SELECT cntrycode, count(*) AS numcust, sum(c_acctbal) AS totacctbal FROM (SELECT substring(c_phone FROM 1 FOR 2) AS cntrycode, c_acctbal FROM customer WHERE substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17') AND c_acctbal > (SELECT avg(c_acctbal) FROM customer WHERE c_acctbal > 0.00 AND substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17')) AND NOT EXISTS (SELECT * FROM orders WHERE o_custkey = c_custkey)) AS custsale GROUP BY cntrycode ORDER BY cntrycode;
 ----
-logical_opt	<REGEX>:.*Join Type: (RIGHT_)?ANTI.*
-
-query
-EXPLAIN SELECT cntrycode, count(*) AS numcust, sum(c_acctbal) AS totacctbal FROM (SELECT substring(c_phone FROM 1 FOR 2) AS cntrycode, c_acctbal FROM customer WHERE substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17') AND c_acctbal > (SELECT avg(c_acctbal) FROM customer WHERE c_acctbal > 0.00 AND substring(c_phone FROM 1 FOR 2) IN ('13', '31', '23', '29', '30', '18', '17')) AND NOT EXISTS (SELECT * FROM orders WHERE o_custkey = c_custkey)) AS custsale GROUP BY cntrycode ORDER BY cntrycode;
-----
-logical_opt	<!REGEX>:.*__correlated.*
+logical_opt	<REGEX>:.*__correlated.*Join Type: (RIGHT_)?ANTI.*Join Type: (SEMI|RIGHT_SEMI).*o_custkey = c_custkey.*
 
 # Delimiter CTE fanout should stay runnable with grouped build-side consumers
 query

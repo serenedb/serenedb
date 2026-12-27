@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/operator/logical_order.hpp"
 
 namespace duckdb {
 
@@ -23,8 +24,10 @@ class PartitionedExecution {
                        std::unique_ptr<LogicalOperator>& root);
 
  public:
-  void Optimize(std::unique_ptr<LogicalOperator>& op,
-                optional_ptr<const LogicalOperator> limit = nullptr);
+  void Optimize(std::unique_ptr<LogicalOperator>& op);
+  static bool SplitsWithin(ClientContext& context, LogicalOrder& order,
+                           idx_t rows);
+  static bool CanSplit(ClientContext& context, LogicalOperator& op);
 
  private:
   Optimizer& optimizer;

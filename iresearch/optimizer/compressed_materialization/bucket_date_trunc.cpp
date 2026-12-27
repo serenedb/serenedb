@@ -483,10 +483,6 @@ void CompressedMaterialization::BucketDateTruncGroups(
       !aggregate.grouping_functions.empty()) {
     return;
   }
-  if (aggregate.removes_duplicates && !aggregate.expressions.empty() &&
-      aggregate.group_limit.drops_most_groups) {
-    return;
-  }
   auto& groups = aggregate.groups;
   auto& group_stats = aggregate.group_stats;
   if (groups.empty() || group_stats.size() != groups.size()) {
@@ -653,6 +649,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
       groups.erase(groups.begin() + NumericCast<int64_t>(group_idx - 1));
       group_stats.erase(group_stats.begin() +
                         NumericCast<int64_t>(group_idx - 1));
+      aggregate.group_limit.RemoveGroup(group_idx - 1);
     }
   }
   if (!aggregate.grouping_sets.empty()) {
@@ -672,13 +669,6 @@ void CompressedMaterialization::BucketDateTruncGroups(
     if (!removed[col_idx]) {
       kept_position[col_idx] = kept++;
     }
-  }
-  auto& group_limit = aggregate.group_limit;
-  group_limit.drops_most_groups = false;
-  if (group_limit.filter && removed[group_limit.filter_column]) {
-    group_limit = GroupLimit();
-  } else if (group_limit.filter) {
-    group_limit.filter_column = kept_position[group_limit.filter_column];
   }
   for (idx_t col_idx = 0; col_idx < old_bindings.size(); col_idx++) {
     if (removed[col_idx] ||

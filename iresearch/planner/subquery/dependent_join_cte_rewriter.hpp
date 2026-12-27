@@ -49,6 +49,7 @@ class DependentJoinCTERewriter {
   Binder& binder;
   bool eliminate_domains;
   std::vector<TableIndex> generated_dedup_cte_indexes;
+  irs::containers::FlatHashSet<TableIndex> partial_dedup_cte_indexes;
   std::set<TableIndex> marker_indexes;
   std::set<TableIndex> preserve_marker_indexes;
   std::set<TableIndex> preserve_nested_marker_indexes;

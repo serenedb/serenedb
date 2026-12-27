@@ -332,7 +332,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                 TABLE_SCAN (est=50000, rows=0, time=0.000000s) Table: srf_big; Projections: k, v
                   Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 0 of 1
                   Column Filter:
-                    Column {Field: k; Check: (k <= 299) AND (k IN (NULL::BIGINT))}
+                    Column {Field: k; Check: (k <= 299) AND (k IN (NULL::BIGINT)) AND (k IN (NULL::BIGINT))}
                 PERFECT_HASH_GROUP_BY (est=70, rows=0, time=0.000000s) Groups: #0
                   CTE_SCAN (est=140, rows=0, time=0.000000s) CTE Index: 24
             CTE_SCAN (est=140, rows=0, time=0.000000s) CTE Index: 24
@@ -969,6 +969,38 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
           Column Filter:
             Column {Field: id; Check: id < 97}
+
+
+# The outer rows filter the inner ones also when the subquery reads the CTE they come from.
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) WITH c AS (SELECT k, v FROM srf_outer WHERE id < 5) SELECT sum(x) FROM (SELECT (SELECT sum(b.v) FROM srf_big b WHERE b.k = c.k AND b.v > (SELECT min(d.v) FROM c d)) AS x FROM c) q;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    CTE (est=1, rows=0, time=0.000000s) CTE Name: c; Table Index: 0; Execution Mode: HYBRID_FANOUT; Fanout Mode: DIRECT; Consumers: 1; Direct Consumers: 1; Buffered Consumers: 0; Chunk Storage: NONE; Order Mode: UNORDERED; Materialized Consumers: 1
+      TABLE_SCAN (est=140, rows=5, time=0.000000s) Table: srf_outer; Projections: k, v
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+        Column Filter:
+          Column {Field: id; Check: id < 5}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: sum(#0)
+        PROJECTION (est=165, rows=5, time=0.000000s) Projections: x
+          HASH_JOIN (est=165, rows=5, time=0.000000s) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+            PERFECT_HASH_GROUP_BY (est=1184, rows=5, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+              PROJECTION (est=2368, rows=247, time=0.000000s) Projections: k, v
+                NESTED_LOOP_JOIN (est=2368, rows=247, time=0.000000s) Join Type: INNER; Conditions: v > SUBQUERY
+                  TABLE_SCAN (est=50000, rows=247, time=0.000000s) Table: srf_big; Projections: k, v
+                    Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                    Column Filter:
+                      And
+                        Column {Field: k; Check: (k <= 299) AND optional: k IN PRF(k)}
+                        Column {Field: v; Check: v > 0}
+                  UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: min(#0)
+                    PROJECTION (est=140, rows=5, time=0.000000s) Projections: v
+                      CTE_SCAN (est=140, rows=5, time=0.000000s) CTE Index: 0; CTE Mode: DIRECT; Consumer: 0
+            CTE_SCAN (est=140, rows=5, time=0.000000s) CTE Index: 0
 
 
 statement ok

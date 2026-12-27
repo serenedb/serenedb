@@ -41,6 +41,7 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/operator/logical_unnest.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -1025,9 +1026,9 @@ static void CollectReadCTEs(const LogicalOperator& op,
                             irs::containers::FlatHashSet<TableIndex>& ctes) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     const auto cte_index = downCast<LogicalCTERef>(op).cte_index;
-    const auto definition = cte_definitions.find(cte_index);
-    if (ctes.insert(cte_index).second && definition != cte_definitions.end()) {
-      CollectReadCTEs(*definition->second, cte_definitions, ctes);
+    const auto cte = cte_definitions.find(cte_index);
+    if (cte != cte_definitions.end() && ctes.insert(cte_index).second) {
+      CollectReadCTEs(*cte->second->children[0], cte_definitions, ctes);
     }
   }
   for (auto& child : op.children) {
@@ -1035,23 +1036,23 @@ static void CollectReadCTEs(const LogicalOperator& op,
   }
 }
 
-bool JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(
+bool JoinFilterPushdownOptimizer::SelectsOuterRows(
   const LogicalComparisonJoin& join, const cte_definitions_t& cte_definitions) {
-  if (cte_definitions.empty() ||
-      absl::c_none_of(join.conditions, [](const JoinCondition& condition) {
-        return condition.IsComparison() &&
-               condition.GetComparisonType() ==
-                 ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-      })) {
+  if (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) {
     return false;
   }
-  irs::containers::FlatHashSet<TableIndex> left_ctes;
-  irs::containers::FlatHashSet<TableIndex> right_ctes;
-  CollectReadCTEs(*join.children[0], cte_definitions, left_ctes);
-  CollectReadCTEs(*join.children[1], cte_definitions, right_ctes);
-  return absl::c_any_of(left_ctes, [&](TableIndex cte_index) {
-    return right_ctes.contains(cte_index);
-  });
+  auto& rows = SourceOfRows(*join.children[0]);
+  if (rows.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+    return false;
+  }
+  const auto cte_index = downCast<LogicalCTERef>(rows).cte_index;
+  const auto cte = cte_definitions.find(cte_index);
+  if (cte == cte_definitions.end() || !cte->second->holds_outer_rows) {
+    return false;
+  }
+  irs::containers::FlatHashSet<TableIndex> read_ctes;
+  CollectReadCTEs(*join.children[1], cte_definitions, read_ctes);
+  return read_ctes.contains(cte_index);
 }
 
 static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
@@ -1119,7 +1120,8 @@ bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
 
 void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   LogicalComparisonJoin& join) {
-  const auto can_pushdown = CanGenerateJoinFilters(join);
+  const auto can_pushdown =
+    CanGenerateJoinFilters(join) && !SelectsOuterRows(join, cte_definitions);
   const auto can_collect_probe_bounds =
     join.conditions.size() == 1 && join.conditions[0].IsComparison() &&
     join.conditions[0].GetComparisonType() == ExpressionType::COMPARE_EQUAL &&
@@ -1135,8 +1137,6 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   PhysicalComparisonJoin::ReorderConditions(join.conditions);
   auto pushdown_info = std::make_unique<JoinFilterPushdownInfo>();
 
-  const bool probe_has_build_keys =
-    JoinsRowsWithTheirKeys(join, cte_definitions);
   std::vector<JoinFilterPushdownColumn> pushdown_columns;
   for (idx_t cond_idx = 0; cond_idx < join.conditions.size(); cond_idx++) {
     auto& cond = join.conditions[cond_idx];
@@ -1149,11 +1149,7 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
       case ExpressionType::COMPARE_LESSTHANOREQUALTO:
       case ExpressionType::COMPARE_GREATERTHAN:
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        break;
       case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-        if (probe_has_build_keys) {
-          continue;
-        }
         break;
       default:
         continue;
@@ -1279,8 +1275,8 @@ void JoinFilterPushdownOptimizer::VisitOperator(LogicalOperator& op) {
     return;
   }
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    cte_definitions.emplace(downCast<LogicalCTE>(op).table_index,
-                            op.children[0].get());
+    auto& cte = downCast<LogicalMaterializedCTE>(op);
+    cte_definitions.emplace(cte.table_index, &cte);
   }
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     // comparison join - try to generate join filters (if possible)

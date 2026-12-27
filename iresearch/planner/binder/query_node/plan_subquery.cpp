@@ -12,6 +12,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iterator>
 
 #include "connector/functions/search.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
@@ -40,6 +41,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
@@ -735,6 +737,19 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
   return value;
 }
 
+std::vector<ColumnBinding> FindStrictColumns(
+  const Expression& value, const std::vector<ColumnBinding>& columns) {
+  std::vector<ColumnBinding> result;
+  absl::c_copy_if(
+    columns, std::back_inserter(result), [&](const ColumnBinding& column) {
+      return ExpressionBecomesNull(
+        value, [&](const BoundColumnRefExpression& colref) {
+          return colref.Depth() == 0 && colref.Binding() == column;
+        });
+    });
+  return result;
+}
+
 }  // namespace
 
 static std::unique_ptr<Expression> PlanCorrelatedSubquery(
@@ -742,9 +757,11 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
   std::unique_ptr<LogicalOperator>& root,
   std::unique_ptr<LogicalOperator> plan) {
   auto& correlated_columns = expr.GetBinder()->correlated_columns;
+  const auto read_columns = correlated_columns.size();
   auto value = expr.GetSubqueryType() == SubqueryType::SCALAR
                  ? PullUpValue(binder.context, expr, *plan, correlated_columns)
                  : nullptr;
+  const bool reads_unkeyed_columns = correlated_columns.size() != read_columns;
   if (value &&
       plan->children[0]->type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
     return value;
@@ -781,8 +798,13 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
 
       // We have to store all information required to perform UNNESTING later.
       dependent_join->any_join = false;
+      dependent_join->reads_unkeyed_columns = reads_unkeyed_columns;
 
-      auto plan_column = plan->GetColumnBindings().back();
+      const auto plan_columns = plan->GetColumnBindings();
+      const auto plan_column = plan_columns.back();
+      dependent_join->strict_columns =
+        value ? FindStrictColumns(*value, plan_columns)
+              : std::vector<ColumnBinding>{plan_column};
       dependent_join->AddChild(std::move(plan));
       root = std::move(dependent_join);
       if (value) {
@@ -1709,7 +1731,6 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   // Store all information required to perform UNNESTING later.
   dependent_join->deduplicate = deduplicate;
   dependent_join->any_join = false;
-  dependent_join->propagate_null_values = join_type != JoinType::INNER;
   dependent_join->condition = std::move(condition);
   dependent_join->AddChild(std::move(right));
   return std::move(dependent_join);

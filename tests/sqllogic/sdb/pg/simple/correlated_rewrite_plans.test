@@ -64,10 +64,16 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT length(md5(i.t)) + o.w FROM crp_wi
 ----
 QUERY PLAN
 PROJECTION (est=50) Projections: id, (#2 + CAST(w AS BIGINT))
-  HASH_JOIN (est=50) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  CTE (est=50) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: id, k, w
-    PROJECTION (est=300000) Projections: length(md5(t)), k
-      IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, t; Column Filter: (k <= 98)
+    HASH_JOIN (est=50) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+      CTE_SCAN (est=50) CTE Index: 17
+      PROJECTION (est=25) Projections: length(md5(t)), k
+        HASH_JOIN (est=25) Join Type: INNER; Conditions: k = k
+          IRESEARCH_SCAN (est=300000) Table: crp_wide; Projections: k, t; Column Filter: (k <= 98)
+          PERFECT_HASH_GROUP_BY (est=25) Groups: #0
+            PROJECTION (est=50) Projections: #[0.1]
+              CTE_SCAN (est=50) CTE Index: 17
 
 
 query
@@ -253,7 +259,7 @@ EXPLAIN (FORMAT compact) SELECT part FROM read_parquet('${__TEST_DIR__}/crp_part
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
-  LIMITED_DISTINCT Groups: #0; Limit: 3
+  PARTITIONED_AGGREGATE (est=12642) Groups: #0
     READ_PARQUET (est=20000) Function: READ_PARQUET; Projections: part
 
 

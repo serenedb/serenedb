@@ -16,6 +16,7 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
+#include "iresearch/planner/operator/logical_materialized_cte.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
@@ -28,7 +29,7 @@ enum class EqualityPropagation : uint8_t {
 };
 
 using cte_definitions_t =
-  irs::containers::FlatHashMap<TableIndex, const LogicalOperator*>;
+  irs::containers::FlatHashMap<TableIndex, const LogicalMaterializedCTE*>;
 
 //! The JoinFilterPushdownOptimizer links comparison joins to data sources to
 //! enable dynamic execution-time filter pushdown
@@ -60,8 +61,8 @@ class JoinFilterPushdownOptimizer : public LogicalOperatorVisitor {
   static bool IsFiltering(
     const LogicalOperator& op,
     reference_map_t<const LogicalOperator, bool>& filtering);
-  static bool JoinsRowsWithTheirKeys(const LogicalComparisonJoin& join,
-                                     const cte_definitions_t& cte_definitions);
+  static bool SelectsOuterRows(const LogicalComparisonJoin& join,
+                               const cte_definitions_t& cte_definitions);
 
  private:
   void CollectCTEFilters(LogicalOperator& op);

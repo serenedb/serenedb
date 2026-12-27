@@ -103,8 +103,7 @@ static bool FilterRejectsNull(const Expression& filter, const Expression& expr,
            IsNullWith(*op.GetChildren()[0], expr, through_expressions);
   }
   if (!BoundComparisonExpression::IsComparison(filter) ||
-      filter.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
-      filter.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      ComparisonAcceptsNulls(filter.GetExpressionType())) {
     return false;
   }
   auto& comparison = downCast<BoundFunctionExpression>(filter);

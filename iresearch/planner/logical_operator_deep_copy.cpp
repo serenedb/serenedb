@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/list.hpp"
@@ -48,9 +49,8 @@ bool DependsOnlyOnRows(const Expression& expression) {
          (absl::c_linear_search(EXACT, name) &&
           absl::c_all_of(aggregate.GetChildren(),
                          [](const std::unique_ptr<Expression>& child) {
-                           return BoundComparisonExpression::
-                             EqualityPreservesValueRepresentation(
-                               child->GetReturnType());
+                           return !TypeVisitor::EqualValuesCanDiffer(
+                             child->GetReturnType());
                          }));
 }
 

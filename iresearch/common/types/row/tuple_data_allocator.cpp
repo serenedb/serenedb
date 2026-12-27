@@ -15,7 +15,6 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types/row/tuple_data_segment.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -269,10 +268,10 @@ void TupleDataAllocator::ReleasePreviousBlocks(TupleDataPinState& pin_state,
   release(segment.pinned_heap_handles, pin_state.heap_handles, heap_blocks);
 }
 
-void TupleDataAllocator::InitializeChunkState(
-  TupleDataSegment& segment, TupleDataPinState& pin_state,
-  TupleDataChunkState& chunk_state, idx_t chunk_idx, bool init_heap,
-  optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
+void TupleDataAllocator::InitializeChunkState(TupleDataSegment& segment,
+                                              TupleDataPinState& pin_state,
+                                              TupleDataChunkState& chunk_state,
+                                              idx_t chunk_idx, bool init_heap) {
   D_ASSERT(this == segment.allocator.get());
   D_ASSERT(chunk_idx < segment.ChunkCount());
   auto& chunk = *segment.chunks[chunk_idx];
@@ -293,7 +292,7 @@ void TupleDataAllocator::InitializeChunkState(
   }
 
   InitializeChunkStateInternal(pin_state, chunk_state, init_heap,
-                               chunk_state.chunk_parts, sort_key_payload_state);
+                               chunk_state.chunk_parts);
   FlatVector::SetSize(chunk_state.row_locations, chunk.count);
 
   chunk_state.chunk_lock = &chunk.lock.get();
@@ -321,49 +320,10 @@ static inline void InitializeHeapSizes(const data_ptr_t row_locations[],
 #endif
 }
 
-template<SortKeyType SORT_KEY_TYPE>
-void TemplatedSortKeySetPayload(const data_ptr_t row_locations[],
-                                const idx_t offset, const idx_t count,
-                                TupleDataChunkState& sort_key_chunk_state) {
-  using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-  const auto sort_keys =
-    FlatVector::GetData<SORT_KEY* const>(sort_key_chunk_state.row_locations);
-
-  absl::MutexLock guard(*sort_key_chunk_state.chunk_lock);
-  if (sort_keys[offset]->GetPayload() == row_locations[offset]) {
-    return;  // Still the same
-  }
-
-  // Changed: set new pointers
-  for (idx_t i = offset; i < offset + count; i++) {
-    sort_keys[i]->SetPayload(row_locations[i]);
-  }
-}
-
-void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset,
-                       const idx_t count,
-                       const SortKeyPayloadState& sort_key_payload_state) {
-  switch (sort_key_payload_state.sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                 \
-  case SortKeyType::SORT_KEY_TYPE:                          \
-    TemplatedSortKeySetPayload<SortKeyType::SORT_KEY_TYPE>( \
-      row_locations, offset, count,                         \
-      sort_key_payload_state.sort_key_chunk_state);         \
-    break;
-    DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-    default:
-      throw NotImplementedException(
-        "SortKeySetPayload for %s",
-        magic_enum::enum_name(sort_key_payload_state.sort_key_type));
-  }
-}
-
 void TupleDataAllocator::InitializeChunkStateInternal(
   TupleDataPinState& pin_state, TupleDataChunkState& chunk_state,
   const bool init_heap,
-  std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts,
-  optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
+  std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts) {
   const auto row_locations =
     FlatVector::GetDataMutable<data_ptr_t>(chunk_state.row_locations);
   const auto heap_sizes =
@@ -381,15 +341,6 @@ void TupleDataAllocator::InitializeChunkStateInternal(
     const auto base_row_ptr = GetRowPointer(pin_state, part);
     for (idx_t i = 0; i < next; i++) {
       row_locations[offset + i] = base_row_ptr + i * row_width;
-    }
-
-    if (sort_key_payload_state) {
-      D_ASSERT(
-        !layout.IsSortKeyLayout());  // This must be the payload collection
-      // SortKeySetPayload() guards sort-key payload mutations with the sort-key
-      // chunk lock. Avoid nesting part.lock with that lock, which can introduce
-      // lock-order inversions.
-      SortKeySetPayload(row_locations, offset, next, *sort_key_payload_state);
     }
 
     if (layout.AllConstant()) {  // Can't have a heap
@@ -425,6 +376,7 @@ void TupleDataAllocator::InitializeChunkStateInternal(
           RecomputeHeapPointers(
             old_heap_ptrs, *ConstantVector::ZeroSelectionVector(),
             row_locations, new_heap_ptrs, offset, next, layout, 0);
+          VerifyStrings(layout, row_locations, offset, next, 0);
           base_heap_ptr.store(new_base_heap_ptr, std::memory_order_release);
         }
       }
@@ -446,77 +398,48 @@ void TupleDataAllocator::InitializeChunkStateInternal(
   D_ASSERT(offset <= STANDARD_VECTOR_SIZE);
 }
 
-static inline void VerifyStrings(const TupleDataLayout& layout,
-                                 const LogicalTypeId type_id,
-                                 const data_ptr_t row_locations[],
-                                 const idx_t col_idx,
-                                 const idx_t base_col_offset,
-                                 const idx_t col_offset, const idx_t offset,
-                                 const idx_t count) {
+void TupleDataAllocator::VerifyStrings(const TupleDataLayout& layout,
+                                       const data_ptr_t row_locations[],
+                                       const idx_t offset, const idx_t count,
+                                       const idx_t base_col_offset) {
 #ifdef D_ASSERT_IS_ENABLED
-  if (type_id != LogicalTypeId::VARCHAR) {
-    return;
-  }
-  idx_t entry_idx;
-  idx_t idx_in_entry;
-  ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
-  for (idx_t i = 0; i < count; i++) {
-    const auto& row_location = row_locations[offset + i] + base_col_offset;
-    const auto valid = layout.CannotHaveNull() ||
-                       ValidityBytes::RowIsValid(
-                         ValidityBytes(row_location, layout.ColumnCount())
-                           .GetValidityEntryUnsafe(entry_idx),
-                         idx_in_entry);
-    if (valid) {
-      auto recomputed_string = Load<string_t>(row_location + col_offset);
-      recomputed_string.Verify();
+  for (const auto& col_idx : layout.GetVariableColumns()) {
+    const auto& type = layout.GetTypes()[col_idx];
+    const auto col_offset = layout.GetOffsets()[col_idx];
+    if (type.InternalType() == PhysicalType::STRUCT) {
+      VerifyStrings(layout.GetStructLayout(col_idx), row_locations, offset,
+                    count, base_col_offset + col_offset);
+      continue;
+    }
+    if (type.id() != LogicalTypeId::VARCHAR) {
+      continue;
+    }
+    idx_t entry_idx;
+    idx_t idx_in_entry;
+    ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
+    for (idx_t i = 0; i < count; i++) {
+      const auto& row_location = row_locations[offset + i] + base_col_offset;
+      const auto valid = layout.CannotHaveNull() ||
+                         ValidityBytes::RowIsValid(
+                           ValidityBytes(row_location, layout.ColumnCount())
+                             .GetValidityEntryUnsafe(entry_idx),
+                           idx_in_entry);
+      if (valid) {
+        Load<string_t>(row_location + col_offset).Verify();
+      }
     }
   }
 #endif
 }
 
-template<SortKeyType SORT_KEY_TYPE>
-void SortKeyRecomputeHeapPointers(Vector& old_heap_ptrs,
-                                  const SelectionVector& old_heap_sel,
-                                  const data_ptr_t row_locations[],
-                                  Vector& new_heap_ptrs, const idx_t offset,
-                                  const idx_t count) {
-  using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-  auto sort_keys = reinterpret_cast<SORT_KEY* const*>(row_locations);
-
-  const auto old_heap_locations =
-    FlatVector::GetData<data_ptr_t>(old_heap_ptrs);
-
-  UnifiedVectorFormat new_heap_data;
-  new_heap_ptrs.ToUnifiedFormat(new_heap_data);
-  const auto new_heap_locations =
-    UnifiedVectorFormat::GetData<data_ptr_t>(new_heap_data);
-  const auto& new_heap_sel = *new_heap_data.sel;
-
-  if (!old_heap_sel.IsSet() && !new_heap_sel.IsSet()) {
-    // Fast path
-    for (idx_t i = 0; i < count; i++) {
-      const auto idx = offset + i;
-      const auto& old_heap_ptr = old_heap_locations[idx];
-      const auto& new_heap_ptr = new_heap_locations[idx];
-
-      auto& sort_key = *sort_keys[idx];
-      const auto diff = sort_key.GetData() - old_heap_ptr;
-      sort_keys[idx]->SetData(new_heap_ptr + diff);
-    }
-  } else {
-    for (idx_t i = 0; i < count; i++) {
-      const auto idx = offset + i;
-      const auto& old_heap_ptr =
-        old_heap_locations[old_heap_sel.get_index(idx)];
-      const auto& new_heap_ptr =
-        new_heap_locations[new_heap_sel.get_index(idx)];
-
-      auto& sort_key = *sort_keys[idx];
-      const auto diff = sort_key.GetData() - old_heap_ptr;
-      sort_keys[idx]->SetData(new_heap_ptr + diff);
-    }
-  }
+static inline void MoveHeapPointer(const data_ptr_t location,
+                                   const data_ptr_t old_heap,
+                                   const data_ptr_t new_heap) {
+  const auto address = Load<uintptr_t>(location);
+  const auto old_base = reinterpret_cast<uintptr_t>(old_heap);
+  D_ASSERT(address >= old_base);
+  Store<uintptr_t>(reinterpret_cast<uintptr_t>(new_heap) + (address - old_base),
+                   location);
 }
 
 void TupleDataAllocator::RecomputeHeapPointers(
@@ -524,26 +447,6 @@ void TupleDataAllocator::RecomputeHeapPointers(
   const data_ptr_t row_locations[], Vector& new_heap_ptrs, const idx_t offset,
   const idx_t count, const TupleDataLayout& layout,
   const idx_t base_col_offset) {
-  if (layout.IsSortKeyLayout()) {
-    switch (layout.GetSortKeyType()) {
-      case SortKeyType::NO_PAYLOAD_VARIABLE_32:
-        SortKeyRecomputeHeapPointers<SortKeyType::NO_PAYLOAD_VARIABLE_32>(
-          old_heap_ptrs, old_heap_sel, row_locations, new_heap_ptrs, offset,
-          count);
-        break;
-      case SortKeyType::PAYLOAD_VARIABLE_32:
-        SortKeyRecomputeHeapPointers<SortKeyType::PAYLOAD_VARIABLE_32>(
-          old_heap_ptrs, old_heap_sel, row_locations, new_heap_ptrs, offset,
-          count);
-        break;
-      default:
-        throw NotImplementedException(
-          "SortKeyRecomputeHeapPointers for %s",
-          magic_enum::enum_name(layout.GetSortKeyType()));
-    }
-    return;
-  }
-
   const auto old_heap_locations =
     FlatVector::GetData<data_ptr_t>(old_heap_ptrs);
 
@@ -586,16 +489,10 @@ void TupleDataAllocator::RecomputeHeapPointers(
 
           const auto string_location = row_location + col_offset;
           if (Load<uint32_t>(string_location) > string_t::INLINE_LENGTH) {
-            const auto string_ptr_location =
-              string_location + string_t::HEADER_SIZE;
-            const auto string_ptr = Load<data_ptr_t>(string_ptr_location);
-            const auto diff = string_ptr - old_heap_ptr;
-            D_ASSERT(diff >= 0);
-            Store<data_ptr_t>(new_heap_ptr + diff, string_ptr_location);
+            MoveHeapPointer(string_location + string_t::HEADER_SIZE,
+                            old_heap_ptr, new_heap_ptr);
           }
         }
-        VerifyStrings(layout, type.id(), row_locations, col_idx,
-                      base_col_offset, col_offset, offset, count);
         break;
       }
       case PhysicalType::LIST:
@@ -617,11 +514,8 @@ void TupleDataAllocator::RecomputeHeapPointers(
           const auto& new_heap_ptr =
             new_heap_locations[new_heap_sel.get_index(idx)];
 
-          const auto& list_ptr_location = row_location + col_offset;
-          const auto list_ptr = Load<data_ptr_t>(list_ptr_location);
-          const auto diff = list_ptr - old_heap_ptr;
-          D_ASSERT(diff >= 0);
-          Store<data_ptr_t>(new_heap_ptr + diff, list_ptr_location);
+          MoveHeapPointer(row_location + col_offset, old_heap_ptr,
+                          new_heap_ptr);
         }
         break;
       }

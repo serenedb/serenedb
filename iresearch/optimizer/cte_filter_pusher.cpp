@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/cte_join_filter_pusher.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
@@ -223,8 +224,7 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
 //! which a function can tell from 0.0
 static bool EqualMeansIdentical(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return BoundComparisonExpression::EqualityPreservesValueRepresentation(
-      expr.GetReturnType());
+    return !TypeVisitor::EqualValuesCanDiffer(expr.GetReturnType());
   }
   bool result = expr.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA;
   ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {

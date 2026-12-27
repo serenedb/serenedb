@@ -24,7 +24,6 @@
 #include <bit>
 #include <new>
 
-#include "iresearch/common/type_util.hpp"
 #include "iresearch/common/types/row/key_type_axis.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/ht_entry.hpp"
@@ -192,28 +191,6 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     });
   }
 
-  bool Insert(const Vector& rows, const TupleDataLayout& layout,
-              idx_t pointer_offset, const JoinChainRule& rule) final {
-    D_ASSERT(GetType() == Type::ROWS);
-    const auto directory = GetAtomicEntries().data();
-    bool has_chains = false;
-    VisitPhysicalType<true>(rule.GetType(), [&]<typename V>() {
-      VisitSlots(rows, layout, [&](const idx_t slot, const data_ptr_t row) {
-        Store<uint64_t>(0, row + pointer_offset);
-        uint64_t head = 0;
-        while (!directory[slot].compare_exchange_weak(
-          head, cast_pointer_to_uint64(row), std::memory_order_acq_rel,
-          std::memory_order_acquire)) {
-          if (head != 0 && !rule.Link<V>(row, cast_uint64_to_pointer(head))) {
-            break;
-          }
-        }
-        has_chains |= head != 0;
-      });
-    });
-    return has_chains;
-  }
-
   void GetRowPointers(const Vector& keys,
                       optional_ptr<const SelectionVector> sel, idx_t& count,
                       Vector& pointers, SelectionVector& matches) const final {
@@ -322,11 +299,14 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
  private:
   using Slots = std::array<uint32_t, STANDARD_VECTOR_SIZE>;
 
-  template<typename OP>
-  void VisitSlots(const Vector& rows, const TupleDataLayout& layout,
-                  OP&& op) const {
+  template<bool BITMAP, bool PARALLEL>
+  bool InsertRows(const Vector& rows, const TupleDataLayout& layout,
+                  const idx_t pointer_offset) {
     const auto key_offset = layout.GetOffsets()[0];
     const auto column_count = layout.ColumnCount();
+    const auto directory = GetEntries().data();
+    const auto atomic_directory = GetAtomicEntries().data();
+    bool has_chains = false;
     for (auto entry : rows.Values<data_ptr_t>()) {
       const auto row = entry.GetValue();
       const auto valid =
@@ -337,35 +317,23 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
       const auto slot =
         valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
       D_ASSERT(slot <= domain_size);
-      op(slot, row);
+      if constexpr (BITMAP) {
+        const auto mask = uint64_t{1} << (slot % 64);
+        if constexpr (PARALLEL) {
+          SetBitShared(atomic_directory[slot / 64], mask);
+        } else {
+          directory[slot / 64] |= mask;
+        }
+      } else {
+        const auto pointer = cast_pointer_to_uint64(row);
+        const auto previous = PARALLEL
+                                ? atomic_directory[slot].exchange(
+                                    pointer, std::memory_order_relaxed)
+                                : std::exchange(directory[slot], pointer);
+        Store<uint64_t>(previous, row + pointer_offset);
+        has_chains |= previous != 0;
+      }
     }
-  }
-
-  template<bool BITMAP, bool PARALLEL>
-  bool InsertRows(const Vector& rows, const TupleDataLayout& layout,
-                  const idx_t pointer_offset) {
-    const auto directory = GetEntries().data();
-    const auto atomic_directory = GetAtomicEntries().data();
-    bool has_chains = false;
-    VisitSlots(rows, layout,
-               [&](const idx_t slot, const data_ptr_t row) IRS_FORCE_INLINE {
-                 if constexpr (BITMAP) {
-                   const auto mask = uint64_t{1} << (slot % 64);
-                   if constexpr (PARALLEL) {
-                     SetBitShared(atomic_directory[slot / 64], mask);
-                   } else {
-                     directory[slot / 64] |= mask;
-                   }
-                 } else {
-                   const auto pointer = cast_pointer_to_uint64(row);
-                   const auto previous =
-                     PARALLEL ? atomic_directory[slot].exchange(
-                                  pointer, std::memory_order_relaxed)
-                              : std::exchange(directory[slot], pointer);
-                   Store<uint64_t>(previous, row + pointer_offset);
-                   has_chains |= previous != 0;
-                 }
-               });
     return has_chains;
   }
 

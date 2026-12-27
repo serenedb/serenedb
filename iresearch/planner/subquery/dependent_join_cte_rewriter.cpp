@@ -19,6 +19,7 @@
 
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -1149,29 +1150,28 @@ static bool DoesNotObserveKeys(const Expression& expression,
 }
 
 static bool OnlyConditionsReadKeys(
+  JoinType join_type,
   const std::vector<std::reference_wrapper<LogicalOperator>>& path,
   std::vector<ColumnBinding> keys,
   const std::vector<ColumnBinding>& correlated_keys) {
-  const auto key_count = keys.size();
   for (idx_t path_idx = path.size(); path_idx > 0; path_idx--) {
     auto& op = path[path_idx - 1].get();
-    std::vector<ColumnBinding> forwarded;
     const auto outputs = op.GetColumnBindings();
+    std::vector<ColumnBinding> derived;
     for (idx_t index = 0; index < op.expressions.size(); index++) {
-      ColumnBinding binding;
-      if (op.type == LogicalOperatorType::LOGICAL_PROJECTION &&
-          GetBoundColumnRefBinding(*op.expressions[index], binding) &&
-          FindBindingIndex(keys, binding).IsValid()) {
-        forwarded.push_back(outputs[index]);
-      } else if (!DoesNotObserveKeys(*op.expressions[index], keys)) {
+      if (DoesNotObserveKeys(*op.expressions[index], keys)) {
+        continue;
+      }
+      if (op.type != LogicalOperatorType::LOGICAL_PROJECTION) {
         return false;
       }
+      derived.push_back(outputs[index]);
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
-      keys = std::move(forwarded);
+      keys = std::move(derived);
     }
   }
-  return keys.size() == key_count &&
+  return join_type != JoinType::SINGLE ||
          absl::c_all_of(keys, [&](const ColumnBinding& key) {
            return FindBindingIndex(correlated_keys, key).IsValid();
          });
@@ -1189,8 +1189,7 @@ static bool CanSubstituteKeys(
   bool only_floating = true;
   for (idx_t index = 0; index < domain.output_expressions.size(); index++) {
     const auto& type = domain.output_expressions[index]->GetReturnType();
-    if (!BoundComparisonExpression::EqualityPreservesValueRepresentation(
-          type)) {
+    if (TypeVisitor::EqualValuesCanDiffer(type)) {
       keys.push_back(domain.output_bindings[index]);
       only_floating = only_floating && type.IsFloating();
     }
@@ -1407,9 +1406,8 @@ struct GeneratedDomainReplacement {
       auto& base_expression =
         left_index.IsValid() ? condition.GetRHS() : condition.GetLHS();
       ColumnBinding base_binding;
-      if ((!keys_unobserved &&
-           !BoundComparisonExpression::EqualityPreservesValueRepresentation(
-             domain_expression.GetReturnType())) ||
+      if ((!keys_unobserved && TypeVisitor::EqualValuesCanDiffer(
+                                 domain_expression.GetReturnType())) ||
           !GetBoundColumnRefBinding(base_expression, base_binding) ||
           !bindings.TryAdd(ReplacementBinding(
             domain.output_bindings[domain_index], base_binding,
@@ -1453,10 +1451,7 @@ struct GeneratedDomainReplacement {
     }
     if (!all_equality) {
       for (auto& condition : conditions) {
-        if (condition.GetComparisonType() ==
-              ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
-            condition.GetComparisonType() ==
-              ExpressionType::COMPARE_DISTINCT_FROM) {
+        if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
           continue;
         }
         auto& base_expression =
@@ -1647,7 +1642,8 @@ class GeneratedDedupRefEliminator {
     LogicalOperator& rewrite_root,
     const irs::containers::FlatHashSet<const LogicalOperator*>&
       unique_scalar_joins,
-    bool preserve_evidence_side, bool preserve_nested_evidence_side);
+    bool reads_unkeyed_columns, bool preserve_evidence_side,
+    bool preserve_nested_evidence_side);
 
   idx_t Remove(BindingReplacementGraph& exported_replacements);
 
@@ -1680,6 +1676,7 @@ class GeneratedDedupRefEliminator {
   LogicalOperator& rewrite_root;
   const irs::containers::FlatHashSet<const LogicalOperator*>&
     unique_scalar_joins;
+  const bool reads_unkeyed_columns;
   bool preserve_evidence_side;
   bool preserve_nested_evidence_side;
   std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>>
@@ -1694,7 +1691,8 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
   LogicalOperator& rewrite_root,
   const irs::containers::FlatHashSet<const LogicalOperator*>&
     unique_scalar_joins,
-  bool preserve_evidence_side, bool preserve_nested_evidence_side)
+  bool reads_unkeyed_columns, bool preserve_evidence_side,
+  bool preserve_nested_evidence_side)
   : binder(binder),
     correlated_op(correlated_op),
     correlated_join(downCast<LogicalComparisonJoin>(*correlated_op)),
@@ -1703,6 +1701,7 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
     dedup_ref_count(CountCTERefs(*correlated_op->children[1], dedup_cte_index)),
     rewrite_root(rewrite_root),
     unique_scalar_joins(unique_scalar_joins),
+    reads_unkeyed_columns(reads_unkeyed_columns),
     preserve_evidence_side(preserve_evidence_side),
     preserve_nested_evidence_side(preserve_nested_evidence_side) {
   consumer_path.emplace_back(correlated_join, 1);
@@ -2015,7 +2014,8 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
       correlated_condition.LeftReference()->Copy(),
       correlated_condition.RightReference()->Copy(), comparison);
   }
-  if (!OnlyConditionsReadKeys(path, std::move(unequal_keys), correlated_keys)) {
+  if (!OnlyConditionsReadKeys(join_type, path, std::move(unequal_keys),
+                              correlated_keys)) {
     return false;
   }
   correlated_join.conditions = std::move(rewritten_conditions);
@@ -2079,6 +2079,14 @@ static bool ComparesColumns(const JoinCondition& condition) {
   return condition.IsComparison() &&
          GetBoundColumnRefBinding(condition.GetLHS(), column) &&
          GetBoundColumnRefBinding(condition.GetRHS(), column);
+}
+
+static bool JoinsOnDomainState(const std::vector<JoinCondition>& conditions) {
+  return absl::c_all_of(conditions, [](const JoinCondition& condition) {
+    return condition.IsComparison() &&
+           condition.GetComparisonType() ==
+             ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+  });
 }
 
 bool GeneratedDedupRefEliminator::RewriteJoin(
@@ -2170,7 +2178,10 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
   if (action == GeneratedDomainAction::PRESERVE && has_inequality) {
     return false;
   }
-  if ((filters_domain || !absl::c_all_of(conditions, ComparesColumns)) &&
+  const bool reads_other_columns =
+    reads_unkeyed_columns && (filter || !JoinsOnDomainState(conditions));
+  if ((filters_domain || reads_other_columns ||
+       !absl::c_all_of(conditions, ComparesColumns)) &&
       (action == GeneratedDomainAction::PRESERVE || has_inequality ||
        !CanCompareEveryRow(*join_op->children[1 - domain_side], conditions,
                            1 - domain_side, filters_domain))) {
@@ -2250,6 +2261,7 @@ class GeneratedDomainJoinEliminator {
   GeneratedDomainJoinEliminator(
     Binder& binder, std::unique_ptr<LogicalOperator>& rewrite_root,
     const std::vector<TableIndex>& generated_dedup_cte_indexes,
+    const irs::containers::FlatHashSet<TableIndex>& partial_dedup_cte_indexes,
     const std::set<TableIndex>& preserve_marker_indexes);
 
   bool Rewrite();
@@ -2291,6 +2303,7 @@ class GeneratedDomainJoinEliminator {
   Binder& binder;
   std::unique_ptr<LogicalOperator>& rewrite_root;
   irs::containers::NodeHashSet<TableIndex> generated_dedup_ctes;
+  const irs::containers::FlatHashSet<TableIndex>& partial_dedup_ctes;
   const std::set<TableIndex>& preserve_marker_indexes;
   irs::containers::NodeHashMap<TableIndex, std::reference_wrapper<LogicalCTE>>
     ctes;
@@ -2300,11 +2313,13 @@ class GeneratedDomainJoinEliminator {
 GeneratedDomainJoinEliminator::GeneratedDomainJoinEliminator(
   Binder& binder, std::unique_ptr<LogicalOperator>& rewrite_root,
   const std::vector<TableIndex>& generated_dedup_cte_indexes,
+  const irs::containers::FlatHashSet<TableIndex>& partial_dedup_cte_indexes,
   const std::set<TableIndex>& preserve_marker_indexes)
   : binder(binder),
     rewrite_root(rewrite_root),
     generated_dedup_ctes(generated_dedup_cte_indexes.begin(),
                          generated_dedup_cte_indexes.end()),
+    partial_dedup_ctes(partial_dedup_cte_indexes),
     preserve_marker_indexes(preserve_marker_indexes) {}
 
 void GeneratedDomainJoinEliminator::CollectCTEs(LogicalOperator& op) {
@@ -2460,10 +2475,16 @@ bool GeneratedDomainJoinEliminator::RemoveGeneratedDedupJoin(
     // generated CTE away in the cleanup pass.
     return false;
   }
+  if (partial_dedup_ctes.contains(dedup_ref->cte_ref->cte_index) &&
+      !JoinsOnDomainState(comparison_join.conditions)) {
+    return false;
+  }
 
   GeneratedDomainReplacement replacement;
+  const bool keys_unobserved =
+    comparison_join.join_type == JoinType::SEMI && dedup_ref->filters.empty();
   if (!replacement.Analyze(comparison_join.conditions, *dedup_ref,
-                           GeneratedDomainAction::REMOVE) ||
+                           GeneratedDomainAction::REMOVE, keys_unobserved) ||
       !replacement.all_equality ||
       RewriteCapturesErrors(*rewrite_root, *join, dedup_ref->output_bindings,
                             replacement.outputs)) {
@@ -3024,6 +3045,7 @@ DependentJoinCTERewriter::MaterializeDomain(
   D_ASSERT(dependent_join->IsFlattened());
   const auto dedup_cte_index = dependent_join->domain_index;
   const auto domain_columns = std::move(dependent_join->domain_columns);
+  const bool reads_unkeyed_columns = dependent_join->reads_unkeyed_columns;
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
@@ -3034,7 +3056,7 @@ DependentJoinCTERewriter::MaterializeDomain(
         .StartTimerInternal(DOMAIN_ELIMINATION_PROFILER_KEY);
     GeneratedDedupRefEliminator eliminator(
       binder, plan, dedup_cte_index, domain_columns, *rewrite_root,
-      unique_scalar_joins, preserve_evidence_side,
+      unique_scalar_joins, reads_unkeyed_columns, preserve_evidence_side,
       preserve_nested_evidence_side);
     dedup_ref_count = eliminator.Remove(result.replacements);
     if (SingleJoinRHSIsDeduplicated(join)) {
@@ -3092,6 +3114,9 @@ DependentJoinCTERewriter::MaterializeDomain(
     return result;
   }
   generated_dedup_cte_indexes.push_back(dedup_cte_index);
+  if (reads_unkeyed_columns) {
+    partial_dedup_cte_indexes.insert(dedup_cte_index);
+  }
   auto left_bindings = plan->children[0]->GetColumnBindings();
   std::vector<idx_t> dedup_column_indices;
   dedup_column_indices.reserve(domain_columns.size());
@@ -3155,6 +3180,7 @@ DependentJoinCTERewriter::MaterializeDomain(
     Identifier(absl::StrCat("__correlated_rows_", cte_index.index)), cte_index,
     left_column_count, std::move(cte_source), std::move(dedup_cte),
     CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
+  cte->holds_outer_rows = true;
   if (can_restrict_input) {
     cte->filter_dependency = std::make_unique<CTEFilterDependency>(
       left_cte_ref_index, dedup_child_index);
@@ -3179,8 +3205,7 @@ static optional_ptr<const Expression> GetProtectedExistenceKey(
       downCast<BoundColumnRefExpression>(key).Depth() != 0 ||
       key.GetReturnType().IsNested() ||
       !StringType::GetCollation(key.GetReturnType()).empty() ||
-      !BoundComparisonExpression::EqualityPreservesValueRepresentation(
-        key.GetReturnType())) {
+      TypeVisitor::EqualValuesCanDiffer(key.GetReturnType())) {
     return nullptr;
   }
   return key;
@@ -3358,7 +3383,8 @@ void DependentJoinCTERewriter::Rewrite(std::unique_ptr<LogicalOperator>& plan) {
       QueryProfiler::Get(binder.context)
         .StartTimerInternal(DOMAIN_ELIMINATION_PROFILER_KEY);
     GeneratedDomainJoinEliminator eliminator(
-      binder, plan, generated_dedup_cte_indexes, preserve_marker_indexes);
+      binder, plan, generated_dedup_cte_indexes, partial_dedup_cte_indexes,
+      preserve_marker_indexes);
     eliminator.Rewrite();
   }
 }

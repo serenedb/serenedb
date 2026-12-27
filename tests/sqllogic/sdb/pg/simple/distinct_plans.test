@@ -26,7 +26,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev LIMIT 3;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
-  LIMITED_DISTINCT Groups: #0; Limit: 3
+  PERFECT_HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 3
     IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
 
@@ -35,7 +35,7 @@ EXPLAIN (FORMAT compact) SELECT kind FROM ev GROUP BY kind LIMIT 3;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
-  LIMITED_DISTINCT Groups: #0; Limit: 3
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Group Limit: 3
     IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
 
@@ -44,7 +44,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT name FROM ev LIMIT 3;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
-  LIMITED_DISTINCT Groups: #0; Limit: 3
+  HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 3
     IRESEARCH_SCAN (est=500000) Table: ev; Projections: name
 
 
@@ -61,8 +61,9 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=500000) Groups: #0; Top: 3; Order By: #0 DESC
-  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
+TOP_N (est=3) Top: 3; Order By: day DESC
+  PERFECT_HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: Dynamic Filter (day >= ?)
 
 
 query
@@ -186,7 +187,7 @@ EXPLAIN (FORMAT compact) SELECT kind FROM ev GROUP BY kind LIMIT 3;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 3
-  LIMITED_DISTINCT Groups: #0; Limit: 3
+  PERFECT_HASH_GROUP_BY (est=7) Groups: #0; Group Limit: 3
     IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
 
@@ -198,7 +199,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev LIMIT 7;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 7
-  LIMITED_DISTINCT Groups: #0; Limit: 7
+  PERFECT_HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 7
     IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
 
@@ -209,7 +210,7 @@ EXPLAIN (FORMAT compact) SELECT DISTINCT kind FROM ev WHERE day = 5 LIMIT 7;
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 7
-  LIMITED_DISTINCT Groups: #0; Limit: 7
+  PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Group Limit: 7
     IRESEARCH_SCAN (est=1000) Table: ev; Projections: kind; Column Filter: (day = 5)
 
 
@@ -396,8 +397,9 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day FROM ev ORDER BY day DESC NULLS FIRST LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=500000) Groups: #0; Top: 3; Order By: #0 DESC
-  IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: ((day IS NULL) OR Dynamic Filter (day >= ?))
+TOP_N (est=3) Top: 3; Order By: day DESC
+  PERFECT_HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 3
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day; Column Filter: optional: ((day IS NULL) OR Dynamic Filter (day >= ?))
 
 
 statement ok
@@ -427,18 +429,20 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT day, kind + 1 AS next FROM ev ORDER BY day, next LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=500000) Groups: #0, #1; Top: 3; Order By: #0 ASC, #1 ASC
-  PROJECTION (est=500000) Projections: day, next
-    IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
+TOP_N (est=3) Top: 3; Order By: day ASC, next ASC
+  PERFECT_HASH_GROUP_BY (est=500000) Groups: #0, #1; Group Limit: 3
+    PROJECTION (est=500000) Projections: day, next
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: day, kind; Column Filter: optional: Dynamic Filter (day <= ?)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT kind + 1 AS next, day + 1 AS day, count(*) AS n FROM ev GROUP BY 1, 2 ORDER BY 1, 2 LIMIT 3;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: count_star(); Top: 3; Order By: #0 ASC, #1 ASC
-  PROJECTION (est=500000) Projections: next, day
-    IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
+TOP_N (est=3) Top: 3; Order By: next ASC, day ASC
+  PERFECT_HASH_GROUP_BY (est=250000) Groups: #0, #1; Aggregates: count_star()
+    PROJECTION (est=500000) Projections: next, day
+      IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind, day
 
 
 query
@@ -505,8 +509,9 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT id FROM ev ORDER BY id LIMIT 6000;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=500000) Groups: #0; Top: 6000; Order By: #0 ASC
-  IRESEARCH_SCAN (est=500000) Table: ev; Projections: id; Column Filter: optional: Dynamic Filter (id <= ?)
+TOP_N (est=6000) Top: 6000; Order By: id ASC
+  HASH_GROUP_BY (est=500000) Groups: #0; Group Limit: 6000
+    IRESEARCH_SCAN (est=500000) Table: ev; Projections: id; Column Filter: optional: Dynamic Filter (id <= ?)
 
 
 # The columns that DISTINCT ON only carries are stored in as few bytes as their values need.

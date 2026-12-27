@@ -19,6 +19,7 @@ enum class CollationType {
   ALL_COLLATIONS,
   COMBINABLE_COLLATIONS,
   EQUALITY_COLLATIONS,
+  SORT_KEY_COLLATIONS,
 };
 
 }  // namespace duckdb

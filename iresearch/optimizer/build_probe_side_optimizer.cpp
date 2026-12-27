@@ -356,11 +356,8 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
   }
 
   if (swap && op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = downCast<LogicalComparisonJoin>(op);
-    swap =
-      (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) ||
-      !JoinFilterPushdownOptimizer::JoinsRowsWithTheirKeys(join,
-                                                           cte_definitions);
+    swap = !JoinFilterPushdownOptimizer::SelectsOuterRows(
+      downCast<LogicalComparisonJoin>(op), cte_definitions);
   }
   if (swap) {
     FlipChildren(op);
@@ -500,8 +497,8 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     return;
   }
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    cte_definitions.emplace(downCast<LogicalCTE>(op).table_index,
-                            op.children[0].get());
+    auto& cte = downCast<LogicalMaterializedCTE>(op);
+    cte_definitions.emplace(cte.table_index, &cte);
   }
 
   VisitOperatorChildren(op);

@@ -453,14 +453,14 @@ CTE (est=5) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIP
       CTE_SCAN (est=2) CTE Index: 20
     PROJECTION (est=5) Projections: #1, #0
       HASH_JOIN (est=5) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
-        HASH_JOIN (est=5) Join Type: SEMI; Conditions: #1 IS NOT DISTINCT FROM #2, x >= (y + (#1 * 4))
-          CROSS_PRODUCT
-            IRESEARCH_SCAN (est=2) Table: ajc_v; Projections: x
-            CTE_SCAN (est=1) CTE Index: 16
+        HASH_JOIN (est=5) Join Type: RIGHT_SEMI; Conditions: #2 IS NOT DISTINCT FROM #1, (y + (#1 * 4)) <= x
           PROJECTION (est=5) Projections: #0, k, k
             CROSS_PRODUCT
               IRESEARCH_SCAN (est=5) Table: ajc_r; Projections: y
               CTE_SCAN (est=1) CTE Index: 16
+          CROSS_PRODUCT
+            IRESEARCH_SCAN (est=2) Table: ajc_v; Projections: x
+            CTE_SCAN (est=1) CTE Index: 16
         CTE_SCAN (est=2) CTE Index: 20
 
 

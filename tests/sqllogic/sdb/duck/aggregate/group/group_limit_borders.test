@@ -1,0 +1,333 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET explain_output = 'PHYSICAL_ONLY'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+query
+EXPLAIN SELECT k, count(*) FROM range(210000) r(k) GROUP BY k ORDER BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 200000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(210000) r(k) GROUP BY k ORDER BY k LIMIT 200001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(210000) r(k), range(100) s(i) GROUP BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 200000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(210000) r(k), range(100) s(i) GROUP BY k LIMIT 200001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+statement ok
+SET threads = 2
+
+query
+EXPLAIN SELECT k, count(*) FROM range(420000) r(k) GROUP BY k ORDER BY k LIMIT 400000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 400000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(420000) r(k) GROUP BY k ORDER BY k LIMIT 400001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(420000) r(k), range(50) s(i) GROUP BY k LIMIT 400000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 400000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(420000) r(k), range(50) s(i) GROUP BY k LIMIT 400001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+foreach threads 8 32
+
+statement ok
+SET threads = ${threads}
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k) GROUP BY k ORDER BY k LIMIT 1000000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1000000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k) GROUP BY k ORDER BY k LIMIT 1000001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k), range(20) s(i) GROUP BY k ORDER BY k LIMIT 999000 OFFSET 1000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit: 1000000|Top: 999000).*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k), range(20) s(i) GROUP BY k ORDER BY k LIMIT 999001 OFFSET 1000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k), range(20) s(i) GROUP BY k LIMIT 1000000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1000000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(1050000) r(k), range(20) s(i) GROUP BY k LIMIT 1000001
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM range(500000) r(k), range(10) s(i) GROUP BY k ORDER BY c DESC LIMIT 400000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 400000.*
+
+endloop
+
+statement ok
+SET threads = 1
+
+query
+EXPLAIN SELECT k, count(*) FROM range(2000000) r(k), range(10) s(i) GROUP BY k ORDER BY k LIMIT 1330000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1330000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(2000000) r(k), range(10) s(i) GROUP BY k ORDER BY k LIMIT 1340000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+foreach threads 1 2
+
+statement ok
+SET threads = ${threads}
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 2650000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 2650000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 2680000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+endloop
+
+foreach threads 2 8 32
+
+statement ok
+SET threads = ${threads}
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k ORDER BY k LIMIT 1990000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1990000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k ORDER BY k LIMIT 2010000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k ORDER BY k LIMIT 1250000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1250000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k ORDER BY k LIMIT 1280000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+endloop
+
+foreach threads 8 32
+
+statement ok
+SET threads = ${threads}
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 1990000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1990000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k), range(10) s(i) GROUP BY k LIMIT 2010000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k LIMIT 1250000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): 1250000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM range(4000000) r(k) GROUP BY k LIMIT 1280000
+----
+physical_plan	<!REGEX>:.*HASH_GROUP_BY.*(Group Limit|Top): .*
+
+endloop
+
+statement ok
+SET threads = 8
+
+query
+SELECT count(*), min(k), max(k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM range(400000) r(k), range(10) s(i) GROUP BY k ORDER BY k DESC LIMIT 105000) q
+----
+105000	295000	399999	10	10
+
+query
+SELECT count(*), min(k), max(k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM range(400000) r(k), range(10) s(i) GROUP BY k ORDER BY k DESC LIMIT 106000) q
+----
+106000	294000	399999	10	10
+
+statement ok
+CREATE TABLE stored_in_order AS SELECT range AS k FROM range(1000000) ORDER BY k
+
+statement ok
+CREATE TABLE stored_out_of_order AS SELECT (range * 7919) % 1000003 AS k FROM range(1000000)
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k ORDER BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*Group Limit: 200000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_out_of_order GROUP BY k ORDER BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*Group Limit: 200000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*Group Limit: 200000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k LIMIT 300000
+----
+physical_plan	<!REGEX>:.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_out_of_order GROUP BY k LIMIT 210000
+----
+physical_plan	<REGEX>:.*Group Limit: 210000.*Dynamic Filter.*
+
+query
+SELECT count(*), min(k), max(k) FROM (SELECT k, count(*) FROM stored_in_order GROUP BY k ORDER BY k DESC LIMIT 200000) q
+----
+200000	800000	999999
+
+query
+SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k LIMIT 110000) q
+----
+110000	110000	1	1
+
+statement ok
+CREATE TABLE long_in_order AS SELECT range AS k FROM range(4000000) ORDER BY k
+
+statement ok
+CREATE TABLE long_out_of_order AS SELECT (range * 7919) % 4000037 AS k FROM range(4000000)
+
+query
+EXPLAIN SELECT k, count(*) FROM long_in_order GROUP BY k LIMIT 300000
+----
+physical_plan	<REGEX>:.*Group Limit: 300000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT k, count(*) FROM long_in_order GROUP BY k LIMIT 1200000
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query
+EXPLAIN SELECT k, count(*) FROM long_out_of_order GROUP BY k LIMIT 1200000
+----
+physical_plan	<REGEX>:.*Group Limit: 1200000.*Dynamic Filter.*
+
+query
+SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_in_order GROUP BY k LIMIT 1200000) q
+----
+1200000	1200000	1	1
+
+query
+SELECT count(*), count(DISTINCT k), min(c), max(c) FROM (SELECT k, count(*) AS c FROM long_out_of_order GROUP BY k LIMIT 1200000) q
+----
+1200000	1200000	1	1
+
+query
+SELECT count(*), sum(c) = (SELECT count(*) FROM long_out_of_order WHERE k // 2 < 1100000), min(w), max(w) FROM (SELECT k // 2 AS w, count(*) AS c FROM long_out_of_order GROUP BY w ORDER BY w LIMIT 1100000) q
+----
+1100000	t	0	1099999
+
+query
+SELECT count(*), sum(c) = (SELECT count(*) FROM long_out_of_order WHERE k // 2 IN (SELECT w FROM (SELECT DISTINCT k // 2 AS w FROM long_out_of_order) d WHERE w < 1100000)), max(c) FROM (SELECT k // 2 AS w, count(*) AS c FROM long_out_of_order WHERE k < 2200000 GROUP BY w LIMIT 1100000) q
+----
+1100000	t	2
+
+statement ok
+SET threads = 1
+
+query
+EXPLAIN SELECT k, count(*) FROM long_in_order GROUP BY k LIMIT 1700000
+----
+physical_plan	<REGEX>:.*Group Limit: 1700000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT k, count(*) FROM long_in_order GROUP BY k LIMIT 1890000
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+statement ok
+SET threads = 8
+
+statement ok
+INSERT INTO stored_in_order SELECT CASE WHEN range = 0 THEN NULL ELSE range * 10 END FROM range(100000)
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k ORDER BY k LIMIT 200000
+----
+physical_plan	<REGEX>:.*Group Limit: 200000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM stored_in_order GROUP BY k ORDER BY k NULLS FIRST LIMIT 200000
+----
+physical_plan	<REGEX>:.*Group Limit: 200000.*
+
+query
+SELECT count(*), count(k), min(k), max(k), sum(c) FROM (SELECT k, count(*) AS c FROM stored_in_order GROUP BY k ORDER BY k NULLS FIRST LIMIT 200000) q
+----
+200000	199999	0	199998	219999
+
+statement ok
+CREATE TABLE counted AS SELECT least(range % 100000, (range * 31) % 70001) * 1000003 AS k FROM range(400000)
+
+statement ok
+CREATE TABLE places AS SELECT k, c, row_number() OVER (ORDER BY c DESC, k) AS place FROM (SELECT k, count(*) AS c FROM counted GROUP BY k) q
+
+foreach threads 1 8
+
+statement ok
+SET threads = ${threads}
+
+foreach limit 100 400 1500 1600 6000 7000 30000
+
+query
+SELECT count(*) = ${limit}, max(p.place) = ${limit}, count(*) FILTER (WHERE q.c <> p.c) FROM (SELECT k, count(*) AS c FROM counted GROUP BY k ORDER BY c DESC, k LIMIT ${limit}) q JOIN places p ON p.k = q.k
+----
+t	t	0
+
+endloop
+
+endloop

@@ -66,7 +66,8 @@ optional_ptr<LogicalGet> LogicalGet::TopNConsumer(
     return nullptr;
   }
   auto& get = downCast<LogicalGet>(source.get());
-  if (!get.function.consume_top_n || !get.bind_data ||
+  if (!get.bind_data || !get.function.finds_top_n ||
+      !get.function.finds_top_n(*get.bind_data) ||
       get.extra_info.sample_options) {
     // the Top-N of a sample is taken from the sampled rows - a scan that
     // samples cannot produce it

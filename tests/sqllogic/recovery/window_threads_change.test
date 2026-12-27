@@ -1,0 +1,92 @@
+statement ok
+SET GLOBAL threads = 2;
+
+
+statement ok
+CREATE TABLE steps AS SELECT i, (i * 7919) % 1000003 AS v FROM range(1000000) t(i);
+
+
+statement ok
+CREATE TABLE sums AS SELECT 'before' AS run, sum(c) AS c FROM (SELECT sum(DISTINCT v % 5000) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
+
+
+statement ok
+CREATE TABLE ranks AS SELECT 'before' AS run, sum(r) AS r FROM (SELECT rank(ORDER BY v) OVER (ORDER BY i ROWS 1000 PRECEDING) AS r FROM steps);
+
+
+statement ok
+SET sdb_faults = 'pause_window_tree_build';
+
+
+connection runner
+statement async ok
+INSERT INTO sums SELECT 'during', sum(c) FROM (SELECT sum(DISTINCT v % 5000) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_window_tree_build:parked';
+
+
+connection default
+statement ok
+SET GLOBAL threads = 64;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_window_tree_build:release';
+
+
+connection runner
+wait
+
+
+connection default
+statement ok
+SET GLOBAL threads = 2;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_window_tree_build';
+
+
+connection runner
+statement async ok
+INSERT INTO ranks SELECT 'during', sum(r) FROM (SELECT rank(ORDER BY v) OVER (ORDER BY i ROWS 1000 PRECEDING) AS r FROM steps);
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_window_tree_build:parked';
+
+
+connection default
+statement ok
+SET GLOBAL threads = 64;
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_window_tree_build:release';
+
+
+connection runner
+wait
+
+
+connection default
+query
+SELECT count(*), count(DISTINCT c) FROM sums;
+----
+count	count
+2	1
+
+
+connection default
+query
+SELECT count(*), count(DISTINCT r) FROM ranks;
+----
+count	count
+2	1

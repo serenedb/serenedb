@@ -20,75 +20,58 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <optional>
+#include <span>
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/types.hpp"
+#include "iresearch/common/type_util.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 class JoinChainRule {
  public:
+  struct Rows {
+    data_ptr_t first = nullptr;
+    data_ptr_t second = nullptr;
+  };
+
   static std::optional<JoinChainRule> Create(ExpressionType comparison,
-                                             PhysicalType type,
-                                             idx_t value_offset,
-                                             idx_t pointer_offset) {
-    switch (type) {
+                                             const TupleDataLayout& layout,
+                                             idx_t column) {
+    switch (layout.GetTypes()[column].InternalType()) {
       case PhysicalType::LIST:
       case PhysicalType::STRUCT:
       case PhysicalType::ARRAY:
-        return {};
+        return std::nullopt;
       default:
         break;
     }
     switch (comparison) {
       case ExpressionType::COMPARE_LESSTHAN:
       case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        return JoinChainRule(Keep::GREATEST, type, value_offset,
-                             pointer_offset);
+        return JoinChainRule(Keep::GREATEST, layout, column);
       case ExpressionType::COMPARE_GREATERTHAN:
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return JoinChainRule(Keep::SMALLEST, type, value_offset,
-                             pointer_offset);
+        return JoinChainRule(Keep::SMALLEST, layout, column);
       case ExpressionType::COMPARE_NOTEQUAL:
+        return JoinChainRule(Keep::TWO_DIFFERENT, layout, column);
       case ExpressionType::COMPARE_DISTINCT_FROM:
-        return JoinChainRule(Keep::TWO_DIFFERENT, type, value_offset,
-                             pointer_offset);
+        return JoinChainRule(Keep::TWO_DISTINCT, layout, column);
       default:
-        return {};
+        return std::nullopt;
     }
   }
 
-  PhysicalType GetType() const { return type; }
-
-  template<typename T>
-  bool Link(const data_ptr_t row, const data_ptr_t head) const {
-    const auto value = Load<T>(row + value_offset);
-    const auto kept = Load<T>(head + value_offset);
-    uint64_t next = 0;
-    switch (keep) {
-      case Keep::GREATEST:
-        if (!GreaterThan::Operation<T>(value, kept)) {
-          return false;
-        }
-        break;
-      case Keep::SMALLEST:
-        if (!GreaterThan::Operation<T>(kept, value)) {
-          return false;
-        }
-        break;
-      case Keep::TWO_DIFFERENT:
-        if (Load<uint64_t>(head + pointer_offset) != 0 ||
-            Equals::Operation<T>(value, kept)) {
-          return false;
-        }
-        next = cast_pointer_to_uint64(head);
-        break;
-    }
-    Store<uint64_t>(next, row + pointer_offset);
-    return true;
+  template<typename NEXT>
+  Rows FindDeciding(const data_ptr_t row, NEXT&& next) const {
+    return VisitPhysicalType<true>(
+      type, [&]<typename T>() { return FindDeciding<T>(row, next); });
   }
 
  private:
@@ -96,19 +79,111 @@ class JoinChainRule {
     GREATEST,
     SMALLEST,
     TWO_DIFFERENT,
+    TWO_DISTINCT,
   };
 
-  JoinChainRule(Keep keep, PhysicalType type, idx_t value_offset,
-                idx_t pointer_offset)
-    : value_offset(value_offset),
-      pointer_offset(pointer_offset),
-      type(type),
-      keep(keep) {}
+  JoinChainRule(Keep keep, const TupleDataLayout& layout, idx_t column)
+    : column_count(layout.ColumnCount()),
+      column(column),
+      value_offset(layout.GetOffsets()[column]),
+      type(layout.GetTypes()[column].InternalType()),
+      keep(keep),
+      can_have_null(layout.CanHaveNull()) {}
 
+  bool IsValid(const data_ptr_t row) const {
+    return !can_have_null || TupleDataLayout::ValidityBytes(row, column_count)
+                               .RowIsValidUnsafe(column);
+  }
+
+  template<typename T, typename NEXT>
+  Rows FindDeciding(data_ptr_t row, NEXT& next) const {
+    Rows rows;
+    T kept{};
+    bool is_kept_valid = true;
+    for (; row; row = next(row)) {
+      const bool is_valid = IsValid(row);
+      if (!is_valid && keep != Keep::TWO_DISTINCT) {
+        continue;
+      }
+      const auto value = is_valid ? Load<T>(row + value_offset) : T{};
+      if (!rows.first) {
+        rows.first = row;
+        kept = value;
+        is_kept_valid = is_valid;
+        continue;
+      }
+      switch (keep) {
+        case Keep::GREATEST:
+        case Keep::SMALLEST:
+          if (keep == Keep::GREATEST ? GreaterThan::Operation<T>(value, kept)
+                                     : GreaterThan::Operation<T>(kept, value)) {
+            rows.first = row;
+            kept = value;
+          }
+          break;
+        case Keep::TWO_DIFFERENT:
+        case Keep::TWO_DISTINCT:
+          if (is_valid != is_kept_valid ||
+              (is_valid && !Equals::Operation<T>(value, kept))) {
+            rows.second = row;
+            return rows;
+          }
+          break;
+      }
+    }
+    return rows;
+  }
+
+  idx_t column_count;
+  idx_t column;
   idx_t value_offset;
-  idx_t pointer_offset;
   PhysicalType type;
   Keep keep;
+  bool can_have_null;
+};
+
+class LongJoinChains {
+ public:
+  void Clear() {
+    const absl::MutexLock guard{lock};
+    chains.clear();
+  }
+
+  template<typename FIND>
+  void FindDeciding(const std::span<const data_ptr_t> reached,
+                    const std::span<JoinChainRule::Rows> deciding,
+                    FIND&& find) {
+    irs::containers::FlatHashMap<data_ptr_t, JoinChainRule::Rows> added;
+    {
+      const absl::ReaderMutexLock guard{lock};
+      for (idx_t i = 0; i < reached.size(); i++) {
+        const auto known = chains.find(reached[i]);
+        if (known == chains.end()) {
+          added.try_emplace(reached[i]);
+        } else {
+          deciding[i] = known->second;
+        }
+      }
+    }
+    if (added.empty()) {
+      return;
+    }
+    for (auto& [row, rows] : added) {
+      rows = find(row);
+    }
+    for (idx_t i = 0; i < reached.size(); i++) {
+      if (const auto found = added.find(reached[i]); found != added.end()) {
+        deciding[i] = found->second;
+      }
+    }
+    const absl::MutexLock guard{lock};
+    chains.insert(added.begin(), added.end());
+  }
+
+ private:
+  absl::Mutex lock;
+  irs::containers::FlatHashMap<data_ptr_t, JoinChainRule::Rows> chains
+    ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

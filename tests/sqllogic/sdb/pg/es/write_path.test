@@ -610,3 +610,50 @@ CALL es_drop_index('slt_es_json');
 ----
 acknowledged
 t
+
+
+# an _id in an action line can be a number, whose text is the id
+statement ok
+CALL es_create_index('slt_es_ids', '{"mappings":{"properties":{"n":{"type":"long"}}}}');
+
+
+statement count 3
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":7}}
+{"n":1}
+{"create":{"_id": 12345678901234567890123 }}
+{"n":2}
+{"index":{"_id":"-0.50"}}
+{"n":3}
+');
+
+
+query
+SELECT _id, n FROM es.slt_es_ids ORDER BY n;
+----
+_id	n
+7	1
+12345678901234567890123	2
+-0.50	3
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":7x}}
+{"n":1}
+');
+----
+db error: ERROR: Malformed action/metadata line [1]: _id must be a scalar
+
+
+statement error
+INSERT INTO es.slt_es_ids SELECT * FROM es_bulk('slt_es_ids', '{"index":{"_id":[7]}}
+{"n":1}
+');
+----
+db error: ERROR: Malformed action/metadata line [1]: _id must be a scalar
+
+
+query
+CALL es_drop_index('slt_es_ids');
+----
+acknowledged
+t

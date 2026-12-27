@@ -414,10 +414,11 @@ std::string_view ReadActionString(duckdb::ArenaAllocator* arena,
                                   std::string_view before, bool id) {
   const auto token = value.raw_json_token();
   if (id && !token.empty() && token.front() != '"') {
-    simdjson::ondemand::number number;
-    bool flag;
-    if (value.get_number().get(number) == simdjson::SUCCESS ||
-        value.get_bool().get(flag) == simdjson::SUCCESS) {
+    using JsonType = simdjson::ondemand::json_type;
+    JsonType type;
+    if (value.type().get(type) == simdjson::SUCCESS &&
+        (type == JsonType::number || type == JsonType::boolean) &&
+        IsJson(value)) {
       return token.substr(0, token.find_first_of(" \t\r"));
     }
   }

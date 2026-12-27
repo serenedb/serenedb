@@ -1725,6 +1725,27 @@ def test_bulk_partial_conflicts(conn, index):
             for key in "xyzq"] == [3, 2, 4, 6]
 
 
+def test_bulk_takes_a_number_as_id(conn, index):
+    payload = (
+        '{"index":{"_id":7}}\n{"title":"seven"}\n'
+        '{"create":{"_id": 12345678901234567890123 }}\n{"title":"many"}\n'
+        '{"index":{"_id":"8"}}\n{"title":"eight"}\n'
+        '{"index":{"_id":-7.50}}\n{"title":"fraction"}\n'
+        '{"index":{"_id":1e400}}\n{"title":"huge"}\n'
+    )
+    status, body = _bulk(conn, index, payload)
+    assert status == 200, body
+    ids = ["7", "12345678901234567890123", "8", "-7.50", "1e400"]
+    assert [next(iter(item.values()))["_id"] for item in body["items"]] == ids
+    for key, title in zip(ids, ["seven", "many", "eight", "fraction", "huge"]):
+        status, body = _request(conn, "GET", f"/{index}/_doc/{key}")
+        assert status == 200
+        assert body["_source"] == {"title": title}
+    status, body = _bulk(conn, index, '{"delete":{"_id":12345678901234567890123}}\n'
+                                      '{"update":{"_id":7}}\n{"doc":{"title":"new"}}\n')
+    assert [next(iter(item.values()))["status"] for item in body["items"]] == [200, 200]
+
+
 BROKEN_VALUES = ["undefined", "NaN", "nulll", "01", "[tru]", "[1,]", "[1 2]", '{"a": [1,,2]}',
                  '{"a" 1}', "[Infinity]", r'{"a": "\x"}',
                  "12345678901234567890123x", "[-12345678901234567890123.]"]
@@ -1782,6 +1803,9 @@ def test_bulk_errors(conn, index):
         ('{"index":{"_index":2}}\n{"f":1}\n', "illegal_argument_exception"),
         ('{"index":{"_id":[]}}\n{}\n', "illegal_argument_exception"),
         ('{"index":{"_id":nope}}\n{}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":[7]}}\n{"f":1}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":7x}}\n{"f":1}\n', "illegal_argument_exception"),
+        ('{"index":{"_id":12345678901234567890123x}}\n{}\n', "illegal_argument_exception"),
         ('{"index":{}}\n{}', "illegal_argument_exception"),
         ('{"index":{},"create":{}}\n{}\n', "illegal_argument_exception"),
         ('{"index":[]}\n{}\n', "illegal_argument_exception"),

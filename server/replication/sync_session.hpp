@@ -34,6 +34,7 @@
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -85,8 +86,8 @@ struct SyncTable {
 };
 
 void CheckTargetColumns(const catalog::PublishedTable& table,
-                        const std::vector<std::string>& missing,
-                        const std::vector<std::string>& generated);
+                        std::span<const std::string> missing,
+                        std::span<const std::string> generated);
 
 class ScopedJob {
  public:

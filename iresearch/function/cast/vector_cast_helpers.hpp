@@ -14,6 +14,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
+#include <span>
+
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
@@ -66,6 +68,14 @@ struct VectorTryCastOperator {
       return output;
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
+  }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorTryCastData&)
+    requires requires { OP::Batch(input, count, result); }
+  {
+    return OP::Batch(input, count, result);
   }
 };
 
@@ -134,6 +144,16 @@ struct VectorDecimalCastOperator {
         "Failed to cast decimal value", mask, idx, data.vector_cast_data);
     }
     return result_value;
+  }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorDecimalCastData& data)
+    requires requires {
+      OP::Batch(input, count, result, data.width, data.scale);
+    }
+  {
+    return OP::Batch(input, count, result, data.width, data.scale);
   }
 };
 
@@ -205,6 +225,12 @@ struct IntegerToDecimalOperator {
     }
     return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx,
                                                 data.cast_data);
+  }
+
+  template<typename INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    IntegerToDecimalData<int64_t>& data) {
+    return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
   }
 };
 
@@ -443,9 +469,9 @@ struct VectorStringToArray {
 
 struct VectorStringToStruct {
   static bool SplitStruct(
-    const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
+    const string_t& input, std::span<Vector> varchar_vectors, idx_t& row_idx,
     string_map_t<idx_t>& child_names, Vector& key_strings,
-    std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
+    std::span<const std::reference_wrapper<ValidityMask>> child_masks);
   static bool StringToNestedTypeCastLoop(
     const Vector& source, const string_t* source_data,
     ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,

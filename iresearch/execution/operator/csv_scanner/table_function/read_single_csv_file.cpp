@@ -11,6 +11,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
@@ -73,7 +74,7 @@ struct ReadSingleCSVFileLocalState : public LocalTableFunctionState {
 };
 
 static void VerifyColumnOptions(const CSVReaderOptions& options,
-                                const std::vector<Identifier>& schema) {
+                                std::span<const Identifier> schema) {
   CopyColumnMask(options.force_not_null_columns, schema, "force_not_null",
                  CopyDialectKind::DUCKDB_CSV);
   CopyColumnMask(options.force_null_columns, schema, "force_null",
@@ -82,7 +83,7 @@ static void VerifyColumnOptions(const CSVReaderOptions& options,
 
 static void ApplyColumnOption(const CopyColumns& columns,
                               const Identifier& option,
-                              const std::vector<Identifier>& names,
+                              std::span<const Identifier> names,
                               std::vector<bool>& flags) {
   auto mask =
     CopyColumnMask(columns, names, option, CopyDialectKind::DUCKDB_CSV, false);
@@ -91,7 +92,7 @@ static void ApplyColumnOption(const CopyColumns& columns,
   }
 }
 
-static void ReplaceNullTypes(std::vector<LogicalType>& types) {
+static void ReplaceNullTypes(std::span<LogicalType> types) {
   for (auto& type : types) {
     if (type.id() == LogicalTypeId::SQLNULL) {
       type = LogicalType::VARCHAR;
@@ -100,7 +101,7 @@ static void ReplaceNullTypes(std::vector<LogicalType>& types) {
 }
 
 static void ApplyColumnOptions(CSVReaderOptions& options,
-                               const std::vector<Identifier>& names) {
+                               std::span<const Identifier> names) {
   ApplyColumnOption(options.force_not_null_columns, "force_not_null", names,
                     options.force_not_null);
   ApplyColumnOption(options.force_null_columns, "force_null", names,
@@ -532,6 +533,7 @@ static bool ClaimNextPart(ReadSingleCSVFileGlobalState& gstate,
   if (!gstate.scan->Claim(lstate.range)) {
     if (gstate.scan->AllFinished()) {
       FinishFile(gstate);
+      SDB_PARK_ONCE_ON_FAILURE("pause_csv_scan_finished");
     }
     return false;
   }

@@ -120,10 +120,9 @@ class MergeJoinGlobalState : public GlobalSinkState {
                        const PhysicalPiecewiseMergeJoin& op)
     : op(op) {
     const auto& rhs = op.children[1].get();
-    std::vector<BoundOrderByNode> rhs_order;
-    rhs_order.emplace_back(op.rhs_orders[0].Copy());
     table = std::make_unique<GlobalSortedTable>(
-      client, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
+      client, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
+      rhs.estimated_cardinality);
     ResetState(client);
   }
 

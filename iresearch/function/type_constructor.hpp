@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,7 +82,7 @@ struct BindLogicalTypeInput {
 
   optional_ptr<ClientContext> context;
   const LogicalType& base_type;
-  const std::vector<TypeArgument>& modifiers;
+  std::span<const TypeArgument> modifiers;
   QueryLocation query_location;
 };
 

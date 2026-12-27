@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
@@ -72,7 +74,7 @@ struct IcebergDeleteScanResult {
 struct IcebergDeleteFileScanner {
   static IcebergDeleteScanResult ScanFiles(
     const IcebergDeleteExecutionContext& context,
-    const std::vector<IcebergDeleteScanEntry>& entries);
+    std::span<const IcebergDeleteScanEntry> entries);
 };
 
 //! Materialized delete contents and synchronization for executing planned
@@ -83,7 +85,7 @@ class IcebergDeleteExecutionState {
   IcebergDeletePlan ProcessDeletes(
     const IcebergDeleteExecutionContext& context,
     const std::string& data_file_path,
-    const std::vector<IcebergDeleteFile>& descriptors);
+    std::span<const IcebergDeleteFile> descriptors);
   std::shared_ptr<IcebergDeleteData> GetExistingPositionalDeleteData(
     std::string_view file_path) const;
 

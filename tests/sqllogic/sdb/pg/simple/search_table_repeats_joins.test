@@ -88,7 +88,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=2000, rows=572, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=300000, rows=572, time=0.000000s) Groups: #0; Counted Groups: #0
+          HASH_GROUP_BY (est=2000, rows=572, time=0.000000s) Groups: #0; Counted Groups: #0
             PROJECTION (est=300000, rows=572, time=0.000000s) Projections: CAST(#0 AS SMALLINT)
               HASH_GROUP_BY (est=300000, rows=572, time=0.000000s) Groups: #0
                 HASH_JOIN (est=300000, rows=85800, time=0.000000s) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0
@@ -117,7 +117,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=2374477, rows=3750, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=20000000, rows=3750, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          HASH_GROUP_BY (est=2374477, rows=3750, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
             PROJECTION (est=20000000, rows=3759, time=0.000000s) Projections: CAST(k AS SMALLINT), CAST(w AS TINYINT)
               CROSS_PRODUCT (rows=3759, time=0.000000s)
                 TABLE_SCAN (est=50000, rows=1253, time=0.000000s) Table: rep_join_runs; Projections: k
@@ -128,7 +128,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
                     Column {Field: w; Check: w < 3}
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=18999, rows=16, time=0.000000s) Projections: 42
-          HASH_GROUP_BY (est=629960, rows=16, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+          HASH_GROUP_BY (est=18999, rows=16, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
             PROJECTION (est=629960, rows=393, time=0.000000s) Projections: CAST(g AS TINYINT), CAST(w AS SMALLINT)
               IE_JOIN (est=629960, rows=393, time=0.000000s) Join Type: INNER; Conditions: k >= CAST(low AS BIGINT), k < CAST(high AS BIGINT)
                 TABLE_SCAN (est=50000, rows=1254, time=0.000000s) Table: rep_join_runs; Projections: k, g

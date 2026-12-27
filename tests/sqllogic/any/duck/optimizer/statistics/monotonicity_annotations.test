@@ -81,21 +81,42 @@ SELECT count(*) FROM d WHERE INTERVAL 1 MONTH + x = TIMESTAMP '2000-02-29';
 ----
 2
 
-# truncating years before the common era rounds towards zero
+# truncating years before the common era rounds towards zero in DuckDB, and to the first year of the century as in PostgreSQL here
 statement ok
 CREATE TABLE b AS SELECT * FROM (VALUES (TIMESTAMP '0151-06-01 (BC)'), (TIMESTAMP '0050-01-01')) t(x);
 
+onlyif duckdb
 query
 SELECT count(*) FROM b WHERE date_trunc('century', x) >= TIMESTAMP '0101-01-01 (BC)';
 ----
 2
 
+skipif duckdb
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x) >= TIMESTAMP '0101-01-01 (BC)';
+----
+1
+
+onlyif duckdb
 query
 SELECT count(*) FROM b WHERE date_trunc('century', x) = TIMESTAMP '0101-01-01 (BC)';
 ----
 1
 
+skipif duckdb
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x) = TIMESTAMP '0101-01-01 (BC)';
+----
+0
+
+onlyif duckdb
 query
 SELECT count(*) FROM b WHERE date_trunc('century', x::DATE) < DATE '0001-01-01';
 ----
 2
+
+skipif duckdb
+query
+SELECT count(*) FROM b WHERE date_trunc('century', x::DATE) < DATE '0001-01-01';
+----
+1

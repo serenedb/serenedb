@@ -525,3 +525,82 @@ s	n	lo	hi	bytes	shortest
 
 statement ok
 DROP TABLE sbd_late CASCADE;
+
+
+# Names longer than the stored bounds, and numbers with NULLs between them: every block of either holds one value. Updates in place change single names to one of the same length and to NULL.
+statement ok
+CREATE TABLE sbd_owned (id INTEGER, owner TEXT, rank INTEGER, n INTEGER) WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+INSERT INTO sbd_owned
+SELECT i, 'the owner of part ' || (i // 8192), CASE WHEN i >= 8192 AND i % 1000 = 500 THEN NULL ELSE 5 END, i % 1000
+FROM range(24576) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbd_owned;
+
+
+query
+SELECT column_name, start, compression FROM pragma_storage_info('sbd_owned')
+WHERE segment_type <> 'VALIDITY' AND column_name IN ('owner', 'rank') ORDER BY column_name, start;
+----
+column_name	start	compression
+owner	0	Constant
+owner	8192	Constant
+owner	16384	Constant
+rank	0	Constant
+rank	8192	Constant
+rank	16384	Constant
+
+
+query
+SELECT owner, count(*) AS rows, sum(n) AS total, min(n) AS lo, max(n) AS hi FROM sbd_owned GROUP BY owner ORDER BY owner;
+----
+owner	rows	total	lo	hi
+the owner of part 0	8192	4014336	0	999
+the owner of part 1	8192	4051200	0	999
+the owner of part 2	8192	4088064	0	999
+
+
+query
+SELECT rank, count(*) AS rows, sum(n) AS total, min(n) AS lo, max(n) AS hi FROM sbd_owned GROUP BY rank ORDER BY rank;
+----
+rank	rows	total	lo	hi
+5	24559	12145100	0	999
+NULL	17	8500	500	500
+
+
+query
+SELECT owner, rank, count(*) AS rows, sum(n) AS total FROM sbd_owned GROUP BY owner, rank ORDER BY owner, rank;
+----
+owner	rank	rows	total
+the owner of part 0	5	8192	4014336
+the owner of part 1	5	8184	4047200
+the owner of part 1	NULL	8	4000
+the owner of part 2	5	8183	4083564
+the owner of part 2	NULL	9	4500
+
+
+statement ok
+UPDATE sbd_owned SET owner = 'the owner of part 7' WHERE id = 5123;
+
+
+statement ok
+UPDATE sbd_owned SET owner = NULL WHERE id = 10321;
+
+
+query
+SELECT owner, count(*) AS rows, sum(n) AS total, min(n) AS lo, max(n) AS hi FROM sbd_owned GROUP BY owner ORDER BY owner;
+----
+owner	rows	total	lo	hi
+the owner of part 0	8191	4014213	0	999
+the owner of part 1	8191	4050879	0	999
+the owner of part 2	8192	4088064	0	999
+the owner of part 7	1	123	123	123
+NULL	1	321	321	321
+
+
+statement ok
+DROP TABLE sbd_owned;

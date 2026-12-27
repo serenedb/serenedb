@@ -144,11 +144,13 @@ BlockRead BlockSummary::Decide(size_t block) {
   if (deleted && deleted->CountInRange(begin, end) != 0) {
     return Reject(block, end);
   }
-  if (groups == GroupKeys::Groups::Unknown &&
-      !_keys.Look(begin, end, meta, _wait)) {
-    return Reject(block, _keys.KnownEnd());
+  if (groups == GroupKeys::Groups::Unknown) {
+    if (!_keys.Look(begin, end, meta, _wait)) {
+      return Reject(block, _keys.KnownEnd());
+    }
+  } else {
+    _wait.Shorten(end - begin);
   }
-  _wait = {};
   if (_counts && begin < _unit_end) {
     ++_counts->answered;
   }

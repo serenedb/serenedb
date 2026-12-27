@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -43,6 +44,12 @@ struct SummaryWork {
     void Fail(uint64_t row, uint64_t rows) noexcept {
       pause = 2 * pause + rows;
       next = row + pause;
+    }
+
+    void Shorten(uint64_t rows) noexcept {
+      rows = std::min(rows, pause);
+      pause -= rows;
+      next -= rows;
     }
 
     uint64_t pause = 0;

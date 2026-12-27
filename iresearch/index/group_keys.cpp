@@ -50,23 +50,43 @@ bool OneValue(const duckdb::BaseStatistics& stats) {
   return duckdb::StatisticsPropagator::TryInferConstantBounds(stats, value);
 }
 
+bool Some(duckdb::optional_idx count) {
+  return count.IsValid() && count.GetIndex() != 0;
+}
+
+bool SeveralLengths(const duckdb::BaseStatistics& stats) {
+  const auto shortest = StringStats::MinStringLength(stats);
+  return shortest.IsValid() && StringStats::HasMaxStringLength(stats) &&
+         shortest.GetIndex() != StringStats::MaxStringLength(stats);
+}
+
 bool SeveralValues(const duckdb::BaseStatistics& stats) {
   switch (stats.GetStatsType()) {
     case duckdb::StatisticsType::NUMERIC_STATS:
       return NumericStats::HasMinMax(stats) && !NumericStats::IsConstant(stats);
     case duckdb::StatisticsType::STRING_STATS:
-      return StringStats::HasMinMax(stats) &&
-             StringStats::Min(stats) != StringStats::Max(stats);
+      return SeveralLengths(stats) ||
+             (StringStats::HasMinMax(stats) &&
+              StringStats::Min(stats) != StringStats::Max(stats));
     default:
       return false;
   }
 }
 
 Groups GroupsOf(const duckdb::BaseStatistics& stats) {
-  if (stats.CanHaveNoNull() && SeveralValues(stats)) {
+  const bool null_and_value =
+    Some(stats.NullCount()) && Some(stats.ValueCount());
+  if (null_and_value || (stats.CanHaveNoNull() && SeveralValues(stats))) {
     return Groups::Several;
   }
   return OneValue(stats) ? Groups::One : Groups::Unknown;
+}
+
+Groups GroupsOf(const ColumnReader& column, const ColumnBlockMeta& block) {
+  const bool one_value =
+    !column.Patched() && !block.statistics.CanHaveNull() &&
+    block.codec->type == duckdb::CompressionType::COMPRESSION_CONSTANT;
+  return one_value ? Groups::One : GroupsOf(block.statistics);
 }
 
 }  // namespace
@@ -123,7 +143,7 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
     auto& [window, groups] = _blocks[i];
     if (begin < window.begin || begin >= window.end) {
       window = _columns[i]->Locate(begin, window);
-      groups = GroupsOf(_columns[i]->DataBlocks()[window.block].statistics);
+      groups = GroupsOf(*_columns[i], _columns[i]->DataBlocks()[window.block]);
       _proved.reset();
     }
     first = std::max(first, window.begin);
@@ -160,6 +180,7 @@ bool GroupKeys::Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
   }
   const auto spent = _spent;
   if (OneGroup(begin, end)) {
+    wait = {};
     return true;
   }
   if (_spent != spent) {

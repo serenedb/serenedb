@@ -328,7 +328,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
             Dynamic Column {Field: tenant; Check: optional: Dynamic Filter (tenant <= ?)}
 
 
-# The bounds of these keys are cut off and prove nothing, so the scan looks at the keys themselves.
+# The bounds of these keys are cut off. A block that is stored as one value is one group all the same; in the others the scan looks at the keys themselves.
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT owner, min(id), max(id), sum(octet_length(url)) FROM sbx GROUP BY owner;
 ----
@@ -337,7 +337,7 @@ QUERY (time=0.0000s)
 RESULT_COLLECTOR (rows=0, time=0.000000s)
   EXPLAIN_ANALYZE (rows=0, time=0.000000s)
     HASH_GROUP_BY (est=41426, rows=4, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1), sum_no_overflow(#2)
-      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 34 of 40; Compared Keys: 64,512
+      TABLE_SCAN (est=65536, rows=65536, time=0.000000s) Table: sbx; Projections: owner, id, octet_length(url); Answered Blocks: 34 of 40; Compared Keys: 23,552
         Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
@@ -1099,6 +1099,79 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 statement ok
 DROP TABLE sbx_tiny;
+
+
+# Every second row group has one odd row. A NULL or a name of another length shows in its statistics; for a name of the same length the scan has to look, and the row groups without an odd row don't make it look more often.
+statement ok
+CREATE TABLE sbx_odd (id INTEGER, tenant INTEGER, owner TEXT, rival TEXT, n INTEGER) WITH (compaction_interval = 0, row_group_size = 8192);
+
+
+statement ok
+INSERT INTO sbx_odd
+SELECT i, CASE WHEN odd THEN NULL ELSE 1 END, CASE WHEN odd THEN 'the owner of nothing' ELSE 'the owner of tenant 1' END,
+       CASE WHEN odd THEN 'the owner of tenant 2' ELSE 'the owner of tenant 1' END, i % 100
+FROM (SELECT i, i % 16384 = 16000 AS odd FROM range(262144) r(i)) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbx_odd;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT tenant, sum(n) FROM sbx_odd GROUP BY tenant;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=1, rows=2, time=0.000000s) Projections: CAST(#0 AS INTEGER), sum(n)
+      PERFECT_HASH_GROUP_BY (est=1, rows=2, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+        PROJECTION (est=262144, rows=262144, time=0.000000s) Projections: CAST(tenant AS TINYINT), n
+          TABLE_SCAN (est=262144, rows=262144, time=0.000000s) Table: sbx_odd; Projections: tenant, n; Answered Blocks: 16 of 32
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT owner, sum(n) FROM sbx_odd GROUP BY owner;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=165706, rows=2, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+      TABLE_SCAN (est=262144, rows=262144, time=0.000000s) Table: sbx_odd; Projections: owner, n; Answered Blocks: 16 of 32
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT rival, sum(n) FROM sbx_odd GROUP BY rival;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=165706, rows=2, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+      TABLE_SCAN (est=262144, rows=262144, time=0.000000s) Table: sbx_odd; Projections: rival, n; Answered Blocks: 16 of 32; Compared Keys: 57,344
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+SELECT 'tenant' AS key, tenant::TEXT AS value, count(*) AS rows, sum(n) AS total FROM sbx_odd GROUP BY tenant
+UNION ALL SELECT 'owner', owner, count(*), sum(n) FROM sbx_odd GROUP BY owner
+UNION ALL SELECT 'rival', rival, count(*), sum(n) FROM sbx_odd GROUP BY rival
+ORDER BY key, value;
+----
+key	value	rows	total
+owner	the owner of nothing	16	780
+owner	the owner of tenant 1	262128	12974116
+rival	the owner of tenant 1	262128	12974116
+rival	the owner of tenant 2	16	780
+tenant	1	262128	12974116
+tenant	NULL	16	780
+
+
+statement ok
+DROP TABLE sbx_odd;
 
 
 statement ok

@@ -244,7 +244,7 @@ bool AzureFileSystem::TryRemoveFile(
 }
 
 void AzureFileSystem::RemoveFiles(
-  const std::vector<std::string>& paths,
+  std::span<const std::string> paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   struct Batch {
     std::shared_ptr<AzureStore> store;

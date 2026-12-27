@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/bound_iceberg_manifest_list_entry.hpp"
 #include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
 
@@ -31,8 +33,8 @@ struct IcebergDeletePlanningContext {
   const IcebergTableMetadata& metadata;
   const IcebergTableSchema& schema;
   const IcebergTableFilters& table_filters;
-  const std::vector<BoundIcebergManifestListEntry>& data_manifests;
-  const std::vector<BoundIcebergManifestListEntry>& delete_manifests;
+  std::span<const BoundIcebergManifestListEntry> data_manifests;
+  std::span<const BoundIcebergManifestListEntry> delete_manifests;
   const std::vector<bool>& delete_manifest_matches;
   IcebergScanPlanProvider& provider;
 };

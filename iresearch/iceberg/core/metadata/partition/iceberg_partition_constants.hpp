@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
 
 namespace duckdb {
@@ -27,7 +29,7 @@ struct IcebergPartitionConstants {
 
   //! The last spec field for a source wins, including non-identity transforms.
   static irs::containers::NodeHashMap<int32_t, Value> Resolve(
-    int32_t spec_id, const std::vector<IcebergPartitionInfo>& partition_values,
+    int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
     const IcebergTableMetadata& metadata, const IcebergTableSchema& schema);
 };
 

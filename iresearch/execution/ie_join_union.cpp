@@ -143,7 +143,7 @@ void IEJoinUnion::ExtractColumn(const SortedTable& table, const idx_t col_idx,
 }
 
 idx_t IEJoinUnion::FirstUnmatched(const SortedTable& l2,
-                                  const std::vector<JoinCondition>& conditions,
+                                  std::span<const JoinCondition> conditions,
                                   const idx_t row) {
   if (row == l2.Count() ||
       !IsStrictComparison(conditions[1].GetComparisonType())) {
@@ -160,7 +160,7 @@ idx_t IEJoinUnion::FirstUnmatched(const SortedTable& l2,
 
 irs::DynamicBitset IEJoinUnion::MarkRange(
   const SortedTable& l2, IEJoinColumn& p,
-  const std::vector<JoinCondition>& conditions, const ChunkRange& range) {
+  std::span<const JoinCondition> conditions, const ChunkRange& range) {
   irs::DynamicBitset marked{l2.Count()};
   IEJoinColumn::Cursor positions(p);
   const auto end = FirstUnmatched(l2, conditions, l2.BlockStart(range.second));
@@ -175,7 +175,7 @@ irs::DynamicBitset IEJoinUnion::MarkRange(
 
 IEJoinUnion::IEJoinUnion(SortedTable& l2, IEJoinColumn& li, IEJoinColumn& p,
                          irs::DynamicBitset marked,
-                         const std::vector<JoinCondition>& conditions,
+                         std::span<const JoinCondition> conditions,
                          const ChunkRange& chunks)
   : b(std::move(marked)),
     n(l2.BlockStart(chunks.second)),
@@ -289,7 +289,7 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t>& lsel,
 
 void IEJoinUnion::InitializeTables(ClientContext& client,
                                    const PhysicalComparisonJoin& op,
-                                   const std::vector<JoinCondition>& conditions,
+                                   std::span<const JoinCondition> conditions,
                                    const idx_t count,
                                    std::unique_ptr<SortedTable>& l1,
                                    std::unique_ptr<SortedTable>& l2) {

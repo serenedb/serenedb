@@ -44,6 +44,16 @@ def test_command(shell):
     result = test.run()
     result.check_stdout("42")
 
+def test_no_stdin(shell):
+    test = (
+        ShellTest(shell)
+        .statement("SELECT 'from stdin'")
+        .add_argument("-cmd", "SELECT 'from the option'", "-no-stdin")
+    )
+    result = test.run()
+    result.check_stdout("from the option")
+    result.check_not_exist("from stdin")
+
 def test_command_unterminated_block_comment(shell):
     test = ShellTest(shell).add_argument("-c", "SELECT 1/*;")
     result = test.run()
@@ -51,14 +61,13 @@ def test_command_unterminated_block_comment(shell):
     assert result.stdout == ""
     result.check_stderr('Parser Error: unterminated /* comment at or near "/*;"')
 
-@pytest.mark.skip(reason="the version text is SereneDB's own")
 def test_version(shell):
     test = (
         ShellTest(shell)
         .add_argument("-version")
     )
     result = test.run()
-    result.check_stdout("v")
+    result.check_stdout("SereneDB ")
 
 def test_secrets_are_shown_only_with_unredacted(shell):
     query = "SELECT secret_string FROM sdb_secrets(redact=false)"

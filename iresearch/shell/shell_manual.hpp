@@ -16,6 +16,7 @@
 // Examples sections. Used by the `.manual` command.
 
 #include <functional>
+#include <span>
 
 #include "iresearch/shell/shell_state.hpp"
 
@@ -77,7 +78,7 @@ struct ManualStyle {
 //! structural elements and `highlighter`, if set, syntax-highlights the
 //! examples. Returns the page text.
 std::string RenderManualPage(
-  const std::vector<ManualItem>& items, idx_t content_width,
+  std::span<const ManualItem> items, idx_t content_width,
   const ManualStyle& style = ManualStyle(),
   const ManualHighlighter& highlighter = ManualHighlighter());
 

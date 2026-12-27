@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/common.hpp"
@@ -35,14 +36,14 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
                            const std::string& function,
                            std::vector<Identifier>& names,
                            std::vector<LogicalType>& types);
-std::vector<idx_t> ParseColumnsOrdered(const std::vector<Value>& set,
-                                       const std::vector<Identifier>& names,
+std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name);
 std::vector<idx_t> ParseColumnsOrdered(const Value& value,
-                                       const std::vector<Identifier>& names,
+                                       std::span<const Identifier> names,
                                        const Identifier& option_name);
 std::vector<BoundOrderByNode> ParseOrderByColumns(
-  Binder& binder, const std::vector<Value>& set,
+  Binder& binder, std::span<const Value> set,
   const BoundStatement& bound_statement);
 
 }  // namespace duckdb

@@ -901,10 +901,10 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
       continue;
     }
 
-    //! Allocate for the new data, use the same size as source
+    //! Allocate for the new data
     auto& blob_data = variant_data.blob_data[row];
-    auto original_data = variant.GetData(row);
-    blob_data = StringVector::EmptyString(data, original_data.GetSize());
+    const auto max_size = VariantNormalizer::MaxBlobSize(variant, row);
+    blob_data = StringVector::EmptyString(data, max_size);
 
     auto& keys_list_entry = variant_data.keys_data[row];
     keys_list_entry.offset = ListVector::GetListSize(keys);
@@ -940,8 +940,7 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
       VariantVisitor<VariantNormalizer>::Visit(variant, row, value_index, 0,
                                                normalizer_state);
     }
-    blob_data.SetSizeAndFinalize(normalizer_state.blob_size,
-                                 original_data.GetSize());
+    blob_data.SetSizeAndFinalize(normalizer_state.blob_size, max_size);
     keys_list_entry.length = normalizer_state.keys_size;
     children_list_entry.length = normalizer_state.children_size;
     values_list_entry.length = normalizer_state.values_size;

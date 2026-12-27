@@ -11,8 +11,6 @@
 
 // This file contains the vectorized hash implementations
 
-#include <absl/base/optimization.h>
-
 #include <algorithm>
 #include <atomic>
 
@@ -28,6 +26,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/cache_line.hpp"
 
 namespace duckdb {
 namespace {
@@ -601,8 +600,7 @@ const Vector& TextHashes::Get(const Vector& texts,
   for (idx_t i = 0; i < count; i++) {
     const auto entry = entry_of(i);
     if (std::atomic_ref(known[entry]).load(std::memory_order_acquire) == 0) {
-      __builtin_prefetch(strings[entry].GetData());
-      __builtin_prefetch(strings[entry].GetData() + ABSL_CACHELINE_SIZE);
+      irs::PrefetchTwoLines(strings[entry].GetData());
       knows_all = false;
     }
   }

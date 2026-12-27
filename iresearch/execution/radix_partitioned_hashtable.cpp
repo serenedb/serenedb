@@ -16,6 +16,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <bit>
+#include <span>
 
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
@@ -34,6 +35,7 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/cache_line.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "pdqsort.h"
 
@@ -1274,6 +1276,34 @@ bool MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   return true;
 }
 
+static bool LieApart(const std::span<const string_t> texts) {
+  const char* end = nullptr;
+  int apart = 0;
+  for (const auto& text : texts) {
+    if (!text.IsInlined()) {
+      const auto data = text.GetData();
+      apart += data < end || data > end + sizeof(irs::CacheLine) ? 1 : -1;
+      end = data + text.GetSize();
+    }
+  }
+  return apart > 0;
+}
+
+static void PrefetchTextsApart(const DataChunk& chunk) {
+  for (const auto& vector : chunk.data) {
+    if (vector.GetType().InternalType() != PhysicalType::VARCHAR ||
+        vector.GetVectorType() != VectorType::FLAT_VECTOR) {
+      continue;
+    }
+    const auto texts = FlatVector::GetData<string_t>(vector);
+    if (LieApart({texts, std::min<idx_t>(chunk.size(), 16)})) {
+      for (idx_t i = 0; i < chunk.size(); i++) {
+        irs::PrefetchTwoLines(texts[i].GetData());
+      }
+    }
+  }
+}
+
 void RadixPartitionedHashTable::Sink(ExecutionContext& context,
                                      DataChunk& chunk, OperatorSinkInput& input,
                                      DataChunk& payload_input,
@@ -1302,6 +1332,7 @@ void RadixPartitionedHashTable::Sink(ExecutionContext& context,
 
   auto& group_chunk = lstate.group_chunk;
   PopulateGroupChunk(group_chunk, chunk);
+  PrefetchTextsApart(group_chunk);
   if (gstate.pruning) {
     gstate.pruning->CheckSigns(payload_input);
   }

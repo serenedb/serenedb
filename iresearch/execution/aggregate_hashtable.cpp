@@ -36,6 +36,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/cache_line.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -802,6 +803,41 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
   return new_group_count;
 }
 
+static bool RarelyRepeatsCachedTexts(const Vector& input) {
+  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+    return false;
+  }
+  const auto& entry = downCast<DictionaryBuffer>(input.Buffer()).GetEntry();
+  const auto texts = entry.cached_texts.lock();
+  return texts && input.size() * texts->VectorCount() < 2 * entry.data.size();
+}
+
+void GroupedAggregateHashTable::PrefetchTexts(const DataChunk& groups,
+                                              const data_ptr_t group_rows[],
+                                              const idx_t count) {
+  const auto& rows = state.group_compare_vector;
+  for (idx_t column = 0; column < groups.ColumnCount(); column++) {
+    if (!RarelyRepeatsCachedTexts(groups.data[column])) {
+      continue;
+    }
+    const auto& format =
+      partitioned_append.chunk_state.vector_data[column].unified;
+    const auto texts = UnifiedVectorFormat::GetData<string_t>(format);
+    const auto offset = layout_ptr->GetOffsets()[column];
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows.get_index_unsafe(i);
+      __builtin_prefetch(texts + format.sel->get_index(row));
+      __builtin_prefetch(group_rows[row] + offset);
+    }
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows.get_index_unsafe(i);
+      const auto group_text = Load<string_t>(group_rows[row] + offset);
+      irs::PrefetchTwoLines(texts[format.sel->get_index(row)].GetData());
+      irs::PrefetchTwoLines(group_text.GetData());
+    }
+  }
+}
+
 static void SliceDictionary(Vector& result, Vector& input,
                             const SelectionVector& entries, const idx_t count) {
   auto entry = downCast<DictionaryBuffer>(input.BufferMutable()).GetEntryPtr();
@@ -1550,6 +1586,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
         const auto& entry = entries[ht_offsets[index]];
         addresses[index] = entry.GetPointer();
       }
+
+      PrefetchTexts(groups, addresses, need_compare_count);
 
       // Perform group comparisons
       row_matcher.Match(state.group_chunk,

@@ -31,6 +31,11 @@ struct ABSL_CACHELINE_ALIGNED CacheLine {
   unsigned char data[ABSL_CACHELINE_SIZE];
 };
 
+inline void PrefetchTwoLines(const char* data) {
+  __builtin_prefetch(data);
+  __builtin_prefetch(data + sizeof(CacheLine));
+}
+
 inline std::unique_ptr<CacheLine[]> MakeCacheLines(size_t bytes) {
   return std::make_unique_for_overwrite<CacheLine[]>(
     (bytes + sizeof(CacheLine) - 1) / sizeof(CacheLine));

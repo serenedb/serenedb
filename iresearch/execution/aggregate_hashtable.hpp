@@ -412,6 +412,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! Destroy the HT
   void Destroy();
 
+  void PrefetchTexts(const DataChunk& groups, const data_ptr_t group_rows[],
+                     idx_t count);
+
   //! Initializes the PartitionedTupleData
   void InitializePartitionedData();
   void AppendGroups(const SelectionVector& sel, idx_t count);

@@ -87,6 +87,11 @@ duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
   return ArrayOf(text, count);
 }
 
+std::string_view SentBefore(std::string_view sql,
+                            std::string_view sent) noexcept {
+  return sent.substr(0, sent.size() - sql.size());
+}
+
 }  // namespace
 
 PostgresConnection::PostgresConnection(duckdb::ClientContext& context,
@@ -187,14 +192,32 @@ irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
   });
 }
 
-void PostgresConnection::CopyOut(std::string_view sql) {
-  Do(sql, [&](std::string_view sent) { return _wire.StartCopyOut(sent); });
+irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
+                                            std::string_view select) {
+  irs::pg::Result described;
   _copies_out = true;
+  Do(sql, [&](std::string_view sent) {
+    return _wire.StartCopyOut(sql, {
+                                     .before = SentBefore(sql, sent),
+                                     .select = select,
+                                     .described = &described,
+                                   });
+  });
+  return described;
 }
 
-void PostgresConnection::CopyIn(std::string_view sql) {
-  Do(sql, [&](std::string_view sent) { return _wire.StartCopyIn(sent); });
+irs::pg::Result PostgresConnection::CopyIn(std::string_view sql,
+                                           std::string_view select) {
+  irs::pg::Result described;
   _copies_out = false;
+  Do(sql, [&](std::string_view sent) {
+    return _wire.StartCopyIn(sql, {
+                                    .before = SentBefore(sql, sent),
+                                    .select = select,
+                                    .described = &described,
+                                  });
+  });
+  return described;
 }
 
 uint64_t PostgresConnection::EndCopyIn(std::string_view sql) {

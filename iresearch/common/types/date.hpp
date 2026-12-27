@@ -63,7 +63,7 @@ struct date_t {  // NOLINT
   }  // NOLINT
 
   inline bool IsFinite() const {
-    return *this != infinity() && *this != ninfinity();
+    return *this > ninfinity() && *this < infinity();
   }
 };
 
@@ -119,14 +119,8 @@ class Date {
   //! Convert an infinite temporal object to a string
   template<typename T>
   static inline std::string ToInfinity(const T& t) {
-    if (t == T::infinity()) {
-      return PINF.str;
-    } else if (t == T::ninfinity()) {
-      return NINF.str;
-    } else {
-      D_ASSERT(!t.IsFinite());
-      return std::string();
-    }
+    D_ASSERT(!t.IsFinite());
+    return t == T::infinity() ? PINF.str : NINF.str;
   }
   //! Convert a date object to a string in the format "YYYY-MM-DD"
   static std::string ToString(date_t date);

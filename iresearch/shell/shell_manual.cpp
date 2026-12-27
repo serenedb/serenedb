@@ -299,7 +299,7 @@ struct ContentGroup {
 //! space-separated, independently colored (via `colorize`) token so the list
 //! can be word-wrapped safely.
 std::string FormatRefs(
-  const std::vector<idx_t>& numbers,
+  std::span<const idx_t> numbers,
   const std::function<std::string(const std::string&)>& colorize) {
   std::string result;
   std::string_view separator;
@@ -332,7 +332,7 @@ std::string FormatRefs(
 //! returns the grouping key for an item (empty to skip it); the group's first
 //! member carries the shared content.
 std::vector<ContentGroup> GroupBy(
-  const std::vector<NumberedItem>& items,
+  std::span<const NumberedItem> items,
   const std::function<std::string(const ManualItem&)>& key) {
   std::vector<ContentGroup> groups;
   for (auto& entry : items) {
@@ -357,14 +357,13 @@ std::vector<ContentGroup> GroupBy(
 
 //! Group items by their (identical) description text.
 std::vector<ContentGroup> GroupByDescription(
-  const std::vector<NumberedItem>& items) {
+  std::span<const NumberedItem> items) {
   return GroupBy(items,
                  [](const ManualItem& item) { return item.description; });
 }
 
 //! Group items by their (identical) example list, keyed on the joined examples.
-std::vector<ContentGroup> GroupByExamples(
-  const std::vector<NumberedItem>& items) {
+std::vector<ContentGroup> GroupByExamples(std::span<const NumberedItem> items) {
   return GroupBy(items, [](const ManualItem& item) {
     // join with a separator that cannot appear inside a single example to key
     // the group
@@ -437,7 +436,7 @@ std::string BuildSignature(const ManualItem& item, const ManualStyle& style) {
 
 }  // namespace
 
-std::string RenderManualPage(const std::vector<ManualItem>& items,
+std::string RenderManualPage(std::span<const ManualItem> items,
                              idx_t content_width, const ManualStyle& style,
                              const ManualHighlighter& highlighter) {
   if (content_width < 24) {
@@ -559,7 +558,7 @@ std::string RenderManualPage(const std::vector<ManualItem>& items,
     auto example_groups = GroupByExamples(numbered);
     // a single group covering every item applies to all of them, so its
     // reference is redundant
-    auto covers_all = [&](const std::vector<ContentGroup>& groups) {
+    auto covers_all = [&](std::span<const ContentGroup> groups) {
       return groups.size() == 1 && groups[0].numbers.size() == numbered.size();
     };
     bool description_refs =

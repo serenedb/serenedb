@@ -24,6 +24,8 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/relax.hpp>
+#include <span>
 
 namespace irs::pg {
 
@@ -36,7 +38,7 @@ constexpr int64_t kSpinWhilePushedWithin = 1'000'000;
 constexpr int64_t kSpinFor = 250'000;
 constexpr int kRelaxesPerCheck = 32;
 
-void Wake(const std::vector<duckdb::InterruptState>& waiters) {
+void Wake(std::span<const duckdb::InterruptState> waiters) {
   for (const auto& waiter : waiters) {
     waiter.Callback();
   }
@@ -46,14 +48,6 @@ int64_t SteadyNanos() noexcept {
   return std::chrono::duration_cast<std::chrono::nanoseconds>(
            std::chrono::steady_clock::now().time_since_epoch())
     .count();
-}
-
-void Relax() noexcept {
-#if defined(__x86_64__) || defined(__i386__)
-  __builtin_ia32_pause();
-#elif defined(__aarch64__)
-  asm volatile("yield");
-#endif
 }
 
 }  // namespace
@@ -255,7 +249,7 @@ bool CopyInBatches::SpinForPush(Lock& lock) {
   bool changed = false;
   do {
     for (int i = 0; i < kRelaxesPerCheck; ++i) {
-      Relax();
+      irs::Relax();
     }
     changed = _changes.load(std::memory_order_acquire) != seen;
   } while (!changed && SteadyNanos() < deadline);

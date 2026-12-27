@@ -1,0 +1,103 @@
+# count(t.*) of a table of the outer query belongs to the outer query, as count(t.id) does.
+statement ok
+CREATE TABLE cos_a (id INT NOT NULL, note TEXT);
+
+
+statement ok
+CREATE TABLE cos_x (id INT);
+
+
+statement ok
+INSERT INTO cos_a VALUES (1, 'a'), (2, NULL), (3, 'c');
+
+
+statement ok
+INSERT INTO cos_x VALUES (2);
+
+
+query
+SELECT (SELECT count(a.*)) AS n FROM cos_a a;
+----
+n
+3
+
+
+query
+SELECT (SELECT count(a.*) FROM cos_x x WHERE x.id = 2) AS n FROM cos_a a;
+----
+n
+3
+
+
+query
+SELECT (SELECT count(a.*) FROM cos_x x WHERE x.id = 5) AS n FROM cos_a a;
+----
+n
+NULL
+
+
+query
+SELECT a.id % 2 AS k, (SELECT count(a.*)) AS n, (SELECT count(a.*) FILTER (WHERE a.id > 1)) AS later FROM cos_a a GROUP BY k ORDER BY k;
+----
+k	n	later
+0	1	1
+1	2	1
+
+
+# the rows that an outer join adds aren't counted
+query
+SELECT (SELECT count(x.*)) AS n FROM cos_a a LEFT JOIN cos_x x ON x.id = a.id;
+----
+n
+1
+
+
+# a column of the subquery keeps the aggregate there
+query
+SELECT (SELECT count(a.*) FILTER (WHERE x.id = 2) FROM cos_x x) AS n FROM cos_a a;
+----
+n
+1
+1
+1
+
+
+query
+SELECT (SELECT count(a.*) OVER ()) AS n FROM cos_a a;
+----
+n
+1
+1
+1
+
+
+query
+SELECT (SELECT count(a.*) FROM cos_x a) AS n FROM cos_a a;
+----
+n
+1
+1
+1
+
+
+statement ok
+CREATE VIEW cos_v AS SELECT (SELECT count(a.*)) AS n FROM cos_a a;
+
+
+statement ok
+ALTER TABLE cos_a RENAME COLUMN note TO text;
+
+
+query
+SELECT n FROM cos_v;
+----
+n
+3
+
+
+statement ok
+DROP VIEW cos_v;
+
+
+statement ok
+DROP TABLE cos_a, cos_x;

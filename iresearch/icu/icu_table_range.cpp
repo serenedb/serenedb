@@ -35,7 +35,7 @@ struct ICUTableRange {
         estimate(other.estimate) {}
 
     explicit ICURangeBindData(ClientContext& context,
-                              const std::vector<Value>& inputs)
+                              std::span<const Value> inputs)
       : cal_setting("gregorian") {
       context.TryGetCurrentSetting("TimeZone", tz_setting);
       context.TryGetCurrentSetting("Calendar", cal_setting);

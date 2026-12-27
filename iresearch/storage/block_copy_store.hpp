@@ -75,7 +75,7 @@ class BlockCopyStore {
   //! Removes the copy [name]: its bytes are no longer those of the file they
   //! were read from
   void Remove(const BlockCopyName& name);
-  void MakeRoom(idx_t bytes);
+  bool TryMakeRoom(idx_t bytes);
   //! The disk space the copies take
   idx_t Bytes() const;
 
@@ -97,11 +97,11 @@ class BlockCopyStore {
   void HoldLocked(Entries::iterator entry);
   //! Forgets [entry], whose file the caller removes
   void EraseLocked(Entries::iterator entry);
-  //! Removes the copies no block holds, least recently used first, while [fits]
-  //! is false. Files are removed under the lock, so a removal never takes the
-  //! file of a later write of the same name
-  template<typename FITS>
-  void MakeRoomLocked(FITS&& fits);
+  //! Removes the copies no block holds, least recently used first, until
+  //! [reserves] is true; false when none is left. Files are removed under the
+  //! lock, so a removal never takes the file of a later write of the same name
+  template<typename RESERVES>
+  bool MakeRoomLocked(const RESERVES& reserves);
 
   TemporaryFileManager& files;
   const std::string temp_directory;

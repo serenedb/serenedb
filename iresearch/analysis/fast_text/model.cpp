@@ -97,21 +97,6 @@ float StdLog(float x) noexcept {
   return static_cast<float>(std::log(static_cast<double>(x) + 1e-5));
 }
 
-bool Greater(const std::pair<float, int32_t>& lhs,
-             const std::pair<float, int32_t>& rhs) noexcept {
-  return lhs.first > rhs.first;
-}
-
-void Push(int32_t k, float score, int32_t id,
-          std::vector<std::pair<float, int32_t>>& heap) {
-  heap.emplace_back(score, id);
-  absl::c_push_heap(heap, Greater);
-  if (heap.size() > static_cast<size_t>(k)) {
-    absl::c_pop_heap(heap, Greater);
-    heap.pop_back();
-  }
-}
-
 float Norm(const float* x, int64_t size) noexcept {
   float sum = 0;
   for (int64_t i = 0; i < size; ++i) {
@@ -579,33 +564,17 @@ float Model::Sigmoid(float x) const noexcept {
     (x + kMaxSigmoid) * kSigmoidTableSize / kMaxSigmoid / 2))];
 }
 
-void Model::FindKBest(int32_t k, float threshold,
-                      const std::vector<float>& output,
-                      std::vector<std::pair<float, int32_t>>& heap) const {
-  for (size_t i = 0; i < output.size(); ++i) {
-    if (output[i] < threshold) {
-      continue;
-    }
-    const float score = StdLog(output[i]);
-    if (heap.size() == static_cast<size_t>(k) && score < heap.front().first) {
-      continue;
-    }
-    Push(k, score, static_cast<int32_t>(i), heap);
-  }
-}
-
-void Model::Dfs(int32_t k, float threshold, int32_t node, float score,
-                const float* hidden,
-                std::vector<std::pair<float, int32_t>>& heap) const {
+void Model::Dfs(float threshold, int32_t node, float score, const float* hidden,
+                Best& best) const {
   if (score < StdLog(threshold)) {
     return;
   }
-  if (heap.size() == static_cast<size_t>(k) && score < heap.front().first) {
+  if (best.Full() && score < best.Worst().score) {
     return;
   }
   const auto& [left, right] = _tree[static_cast<size_t>(node)];
   if (left == -1 && right == -1) {
-    Push(k, score, node, heap);
+    best.Push({score, node});
     return;
   }
   float f = _output.DotRow(hidden, node - _nlabels);
@@ -613,9 +582,9 @@ void Model::Dfs(int32_t k, float threshold, int32_t node, float score,
     throw std::runtime_error("Encountered NaN.");
   }
   f = static_cast<float>(1. / (1 + std::exp(-f)));
-  Dfs(k, threshold, left, score + StdLog(static_cast<float>(1.0 - f)), hidden,
-      heap);
-  Dfs(k, threshold, right, score + StdLog(f), hidden, heap);
+  Dfs(threshold, left, score + StdLog(static_cast<float>(1.0 - f)), hidden,
+      best);
+  Dfs(threshold, right, score + StdLog(f), hidden, best);
 }
 
 void Model::Predict(std::string_view text, int32_t k, float threshold,
@@ -632,11 +601,10 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
   }
   scratch.hidden.resize(static_cast<size_t>(_dim));
   Average(scratch.ids.data(), scratch.ids.size(), scratch.hidden.data());
-  auto& heap = scratch.heap;
-  heap.clear();
-  heap.reserve(static_cast<size_t>(k) + 1);
+  auto& best = scratch.best;
+  best.Restart(static_cast<size_t>(k));
   if (_loss == Loss::kHs) {
-    Dfs(k, threshold, 2 * _nlabels - 2, 0.0f, scratch.hidden.data(), heap);
+    Dfs(threshold, 2 * _nlabels - 2, 0.0f, scratch.hidden.data(), best);
   } else {
     auto& output = scratch.output;
     output.resize(static_cast<size_t>(_nlabels));
@@ -663,11 +631,14 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
         x = Sigmoid(x);
       }
     }
-    FindKBest(k, threshold, output, heap);
+    for (size_t i = 0; i < output.size(); ++i) {
+      if (output[i] >= threshold) {
+        best.Push({StdLog(output[i]), static_cast<int32_t>(i)});
+      }
+    }
   }
-  absl::c_sort_heap(heap, Greater);
-  predictions.reserve(heap.size());
-  for (const auto& [score, label] : heap) {
+  predictions.reserve(best.Size());
+  for (const auto& [score, label] : best.Finish()) {
     predictions.push_back({.probability = std::exp(score), .label = label});
   }
 }
@@ -700,24 +671,17 @@ void Model::Nearest(std::string_view word, int32_t k, Scratch& scratch,
   similarities.resize(static_cast<size_t>(_nwords));
   InnerProducts(query, _word_vectors.data(), static_cast<size_t>(_dim),
                 static_cast<size_t>(_nwords), similarities.data());
-  auto& heap = scratch.heap;
-  heap.clear();
-  heap.reserve(static_cast<size_t>(k) + 1);
+  auto& best = scratch.best;
+  best.Restart(static_cast<size_t>(k));
   for (int32_t i = 0; i < _nwords; ++i) {
-    if (i == id) {
-      continue;
-    }
     const float similarity = similarities[static_cast<size_t>(i)] / query_norm;
-    if (heap.size() == static_cast<size_t>(k) &&
-        similarity < heap.front().first) {
-      continue;
+    if (i != id && !std::isnan(similarity)) {
+      best.Push({similarity, i});
     }
-    Push(k, similarity, i, heap);
   }
-  absl::c_sort_heap(heap, Greater);
-  neighbors.reserve(heap.size());
-  for (const auto& [similarity, id] : heap) {
-    neighbors.push_back({.similarity = similarity, .word = id});
+  neighbors.reserve(best.Size());
+  for (const auto& [similarity, neighbor] : best.Finish()) {
+    neighbors.push_back({.similarity = similarity, .word = neighbor});
   }
 }
 

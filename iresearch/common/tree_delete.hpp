@@ -26,12 +26,14 @@ namespace duckdb {
 
 class Expression;
 class LogicalOperator;
+struct LogicalTypeInfo;
 class ParsedExpression;
 class QueryNode;
 class TableRef;
 
 void DeleteTree(Expression* node) noexcept;
 void DeleteTree(LogicalOperator* node) noexcept;
+void DeleteTree(const LogicalTypeInfo* node) noexcept;
 void DeleteTree(ParsedExpression* node) noexcept;
 void DeleteTree(QueryNode* node) noexcept;
 void DeleteTree(TableRef* node) noexcept;

@@ -23,6 +23,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/decimal.hpp"
 #include "iresearch/common/types/geometry.hpp"
@@ -1706,6 +1707,7 @@ LogicalType LogicalType::VARCHAR_COLLATION(
 // List Type
 //===--------------------------------------------------------------------===//
 const LogicalType& ListType::GetChildType(const LogicalType& type) {
+  StackDepth::Check();
   if (type.id() != LogicalTypeId::LIST && type.id() != LogicalTypeId::MAP) {
     throw InternalException(
       "ListType::GetChildType called on a non-LIST type: %s", type.ToString());
@@ -1724,6 +1726,7 @@ LogicalType LogicalType::LIST(const LogicalType& child) {
 //===--------------------------------------------------------------------===//
 const child_list_t<LogicalType>& StructType::GetChildTypes(
   const LogicalType& type) {
+  StackDepth::Check();
   if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::TUPLE &&
       type.id() != LogicalTypeId::UNION &&
       type.id() != LogicalTypeId::VARIANT) {
@@ -2019,6 +2022,7 @@ bool LogicalType::IsAggregateState() const {
 //===--------------------------------------------------------------------===//
 
 const LogicalType& ArrayType::GetChildType(const LogicalType& type) {
+  StackDepth::Check();
   D_ASSERT(type.id() == LogicalTypeId::ARRAY);
   auto& info = type.GetTypeInfo();
   return downCast<ArrayTypeInfo>(info).child_type;

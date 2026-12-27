@@ -98,14 +98,8 @@ LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type) noexcept
 LogicalTypeInfo::~LogicalTypeInfo() {}
 
 LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo& other)
-  : type(other.type), nested_levels(other.nested_levels) {
+  : type(other.type) {
   other.CopyBaseInfo(*this);
-}
-
-void LogicalTypeInfo::NestAbove(const LogicalType& child) {
-  nested_levels =
-    std::max(nested_levels, child.GetTypeInfo().nested_levels + 1);
-  StackDepth::CheckLevels(nested_levels);
 }
 
 std::unique_ptr<LogicalTypeInfo> LogicalTypeInfo::Copy() const {
@@ -148,6 +142,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
   if (type != other.type) {
     return false;
   }
+  StackDepth::Check();
   return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
          EqualsInternal(&other);
 }
@@ -201,11 +196,12 @@ std::unique_ptr<LogicalTypeInfo> StringTypeInfo::Copy() const {
 //===--------------------------------------------------------------------===//
 // List Type Info
 //===--------------------------------------------------------------------===//
+ListTypeInfo::ListTypeInfo()
+  : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO) {}
+
 ListTypeInfo::ListTypeInfo(LogicalType child_type_p)
   : LogicalTypeInfo(LogicalTypeInfoType::LIST_TYPE_INFO),
-    child_type(std::move(child_type_p)) {
-  NestAbove(child_type);
-}
+    child_type(std::move(child_type_p)) {}
 
 bool ListTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ListTypeInfo>(*other_p);
@@ -219,13 +215,12 @@ std::unique_ptr<LogicalTypeInfo> ListTypeInfo::Copy() const {
 //===--------------------------------------------------------------------===//
 // Struct Type Info
 //===--------------------------------------------------------------------===//
+StructTypeInfo::StructTypeInfo()
+  : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO) {}
+
 StructTypeInfo::StructTypeInfo(child_list_t<LogicalType> child_types_p)
   : LogicalTypeInfo(LogicalTypeInfoType::STRUCT_TYPE_INFO),
-    child_types(std::move(child_types_p)) {
-  for (auto& child : child_types) {
-    NestAbove(child.second);
-  }
-}
+    child_types(std::move(child_types_p)) {}
 
 bool StructTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<StructTypeInfo>(*other_p);
@@ -425,9 +420,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Copy() const {
 ArrayTypeInfo::ArrayTypeInfo(LogicalType child_type_p, uint32_t size_p)
   : LogicalTypeInfo(LogicalTypeInfoType::ARRAY_TYPE_INFO),
     child_type(std::move(child_type_p)),
-    size(size_p) {
-  NestAbove(child_type);
-}
+    size(size_p) {}
 
 bool ArrayTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
   auto& other = downCast<ArrayTypeInfo>(*other_p);

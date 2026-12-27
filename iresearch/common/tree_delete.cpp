@@ -21,6 +21,7 @@
 #include "iresearch/common/tree_delete.hpp"
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/types.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_node.hpp"
 #include "iresearch/parser/tableref.hpp"
@@ -30,8 +31,8 @@ namespace duckdb {
 namespace {
 
 struct PendingDelete {
-  void* node;
-  void (*destroy)(void* node);
+  const void* node;
+  void (*destroy)(const void* node);
 };
 
 thread_local std::vector<PendingDelete>* pending_deletes = nullptr;
@@ -52,12 +53,12 @@ void DeleteIteratively(PendingDelete entry) noexcept {
 }
 
 template<typename NODE>
-void Destroy(void* node) noexcept {
-  delete static_cast<NODE*>(node);
+void Destroy(const void* node) noexcept {
+  delete static_cast<const NODE*>(node);
 }
 
 template<typename NODE>
-void DeleteNode(NODE* node) noexcept {
+void DeleteNode(const NODE* node) noexcept {
   if (!StackDepth::Exceeded()) {
     delete node;
     return;
@@ -70,6 +71,8 @@ void DeleteNode(NODE* node) noexcept {
 void DeleteTree(Expression* node) noexcept { DeleteNode(node); }
 
 void DeleteTree(LogicalOperator* node) noexcept { DeleteNode(node); }
+
+void DeleteTree(const LogicalTypeInfo* node) noexcept { DeleteNode(node); }
 
 void DeleteTree(ParsedExpression* node) noexcept { DeleteNode(node); }
 

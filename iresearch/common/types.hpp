@@ -24,6 +24,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/tree_delete.hpp"
 
 namespace duckdb {
 
@@ -304,7 +305,6 @@ struct LogicalTypeInfo {
   //! Atomic intrusive ref-count. This comes after the other members to avoid
   //! extra padding.
   mutable std::atomic<uint32_t> ref_count{0};
-  uint32_t nested_levels = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
@@ -318,7 +318,6 @@ struct LogicalTypeInfo {
  protected:
   // copy  constructor (protected)
   LogicalTypeInfo(const LogicalTypeInfo& other);
-  void NestAbove(const LogicalType& child);
 
  public:
   LogicalTypeInfo& operator=(const LogicalTypeInfo& other) = delete;
@@ -338,7 +337,7 @@ struct LogicalTypeInfo {
     auto previous = ref_count.fetch_sub(1, std::memory_order_acq_rel);
     D_ASSERT(previous > 0);
     if (previous == 1) {
-      delete this;
+      DeleteTree(this);
     }
   }
 

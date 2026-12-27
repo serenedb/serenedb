@@ -36,7 +36,6 @@
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>
 #include <iresearch/common/operator/decimal_cast_operators.hpp>
-#include <iresearch/common/stack_depth.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/cast_helpers.hpp>

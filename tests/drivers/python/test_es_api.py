@@ -11819,3 +11819,18 @@ def test_bool_prefix_takes_a_completed_word_whole(client, letters, field, text, 
 def test_bool_prefix_of_one_word_ignores_minimum_should_match(client, letters, field, text, ids):
     assert _ids(client, letters, {"match_bool_prefix": {
         field: {"query": text, "minimum_should_match": 2}}}) == ids
+
+
+@pytest.mark.parametrize("fields", [["l", "s"], ["s", "l"]])
+@pytest.mark.parametrize("kind, text, options, ids", [
+    ("simple_query_string", "42 jump", {"default_operator": "and"}, "2"),
+    ("simple_query_string", "42 brown", {}, "1234"),
+    ("simple_query_string", '"42"', {}, "234"),
+    ("simple_query_string", "4*", {"analyze_wildcard": True}, "234"),
+    ("query_string", "42", {}, "234"),
+    ("query_string", "+42 +jump", {}, "2"),
+    ("query_string", '"42"', {}, "234"),
+    ("query_string", "4*", {"analyze_wildcard": True}, "234"),
+])
+def test_query_string_words_of_some_fields(client, letters, fields, kind, text, options, ids):
+    assert _ids(client, letters, {kind: {"query": text, "fields": fields, **options}}) == ids

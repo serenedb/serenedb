@@ -3394,11 +3394,18 @@ class QueryStringClause {
         })) {
       return {std::string{text}};
     }
-    auto words = Analyze(_scope, targets.front().first.search_dictionary, text);
-    if (words.empty() || (kind == Kind::Text && targets.size() == 1)) {
-      return words;
+    for (const auto& [field, boost] : targets) {
+      const auto dictionary =
+        kind == Kind::Phrase ? field.quote_dictionary : field.search_dictionary;
+      auto words = Analyze(_scope, dictionary, text);
+      if (words.empty()) {
+        continue;
+      }
+      return kind == Kind::Text && targets.size() == 1
+               ? words
+               : std::vector{std::string{text}};
     }
-    return {std::string{text}};
+    return {};
   }
 
   // The operator of a text such as ">=5", which one named field compares with.

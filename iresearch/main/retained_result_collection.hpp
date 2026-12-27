@@ -233,8 +233,7 @@ struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
 }  // namespace result_format_detail
 
 //! The concrete RetainedResultCollection a format's retained data is stored in,
-//! reached from the handle by
-//! RetainedResultCollection::Cast<RetainedCollectionOf<FORMAT>>()
+//! reached from the handle by downCast<RetainedCollectionOf<FORMAT>>()
 template<typename FORMAT>
 using RetainedCollectionOf =
   typename result_format_detail::CollectionOf<FORMAT>::type;

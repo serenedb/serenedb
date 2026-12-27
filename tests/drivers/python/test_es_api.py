@@ -8,6 +8,7 @@ wholesale when no Elasticsearch endpoint is configured (SDB_DRV_ES_PORT).
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import datetime
 import json
@@ -3790,6 +3791,39 @@ def test_requests_during_an_open_switch(conn, generations, end):
     assert count in ((1,) if end == "COMMIT" else (7, 8))
     if end == "COMMIT":
         assert _request(conn, "GET", f"/{old}")[0] == 404
+
+
+CHANGES_INDEX = ("ALTER TABLE es.{} ADD COLUMN added bigint",)
+DROPS_INDEX = ("DROP TABLE es.{}",)
+
+
+@contextlib.contextmanager
+def _held(*statements):
+    with psycopg.connect(**conn_kwargs()) as pg:
+        for statement in statements:
+            pg.execute(statement)
+        yield pg
+
+
+@pytest.mark.parametrize("statements, end, kept", [
+    (DROPS_INDEX, "commit", False), (CHANGES_INDEX + DROPS_INDEX, "commit", False),
+    (CHANGES_INDEX, "commit", True), (CHANGES_INDEX + DROPS_INDEX, "rollback", True)])
+def test_a_wait_ends_with_the_change(conn, fresh_indices, statements, end, kept):
+    """Requests that wait for a transaction go on when it ends, also when it drops the index."""
+    name = fresh_indices("wait_ends")
+    mapping = {"properties": {"t": {"type": "text"}}}
+    for method, path, body, dropped in (
+            ("PUT", "_mapping", {"properties": {"z": {"type": "long"}}}, 404), ("PUT", "_doc/9", {"new": "x"}, 201)):
+        _request(conn, "DELETE", f"/{name}")
+        assert _request(conn, "PUT", f"/{name}", {"mappings": mapping})[0] == 200
+        with _held(*(statement.format(name) for statement in statements)) as pg, \
+                ThreadPoolExecutor(1) as pool:
+            waiting = pool.submit(lambda: _request(_connect(), method, f"/{name}/{path}", body))
+            with pytest.raises(TimeoutError):
+                waiting.result(1)
+            getattr(pg, end)()
+            status, answer = waiting.result(5)
+        assert status == ((200 if path == "_mapping" else 201) if kept else dropped), answer
 
 
 def test_first_indices_of_a_server_at_once(tmp_path):

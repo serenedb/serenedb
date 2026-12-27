@@ -25,6 +25,7 @@
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -40,7 +41,7 @@ bool Execute(const BoundOperatorExpression& expr, Vector& left, idx_t count,
     owned.reserve(children.size());
   }
   for (idx_t i = 1; i < children.size(); i++) {
-    auto& value = children[i]->Cast<BoundConstantExpression>().GetValue();
+    auto& value = downCast<BoundConstantExpression>(*children[i]).GetValue();
     if (value.IsNull()) {
       has_null = true;
       continue;

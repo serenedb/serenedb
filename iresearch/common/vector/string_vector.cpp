@@ -15,6 +15,7 @@
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/immutable_strings.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
@@ -207,7 +208,7 @@ VectorStringBuffer& StringVector::GetStringBuffer(Vector& vector) {
     [[unlikely]] {
     InitializeStringBuffer(vector);
   }
-  return vector.BufferMutable().Cast<VectorStringBuffer>();
+  return downCast<VectorStringBuffer>(vector.BufferMutable());
 }
 
 ArenaAllocator& StringVector::GetStringAllocator(Vector& vector) {

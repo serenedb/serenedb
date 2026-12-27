@@ -46,8 +46,11 @@ bool ExpressionBecomesNull(
 }
 
 NotNullExpressionAnalyzer::NotNullExpressionAnalyzer(
-  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p)
-  : context(context_p), plan_root(plan_root_p) {}
+  ClientContext& context_p, optional_ptr<LogicalOperator> plan_root_p,
+  bool through_expressions)
+  : context(context_p),
+    plan_root(plan_root_p),
+    through_expressions(through_expressions) {}
 
 static bool GetColumnRefBinding(const Expression& expr,
                                 ColumnBinding& binding) {
@@ -62,20 +65,21 @@ static bool GetColumnRefBinding(const Expression& expr,
   return true;
 }
 
-static bool IsNullWith(const Expression& expr, const Expression& operand) {
+static bool IsNullWith(const Expression& expr, const Expression& operand,
+                       bool through_expressions) {
   return Expression::Equals(expr, operand) ||
-         (expr.PropagatesNullValues() &&
+         (through_expressions && expr.PropagatesNullValues() &&
           ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
-            return IsNullWith(child, operand);
+            return IsNullWith(child, operand, through_expressions);
           }));
 }
 
-static bool FilterRejectsNull(const Expression& filter,
-                              const Expression& expr) {
+static bool FilterRejectsNull(const Expression& filter, const Expression& expr,
+                              bool through_expressions) {
   if (filter.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(filter);
     for (auto& child : conjunction.GetChildren()) {
-      if (FilterRejectsNull(*child, expr)) {
+      if (FilterRejectsNull(*child, expr, through_expressions)) {
         return true;
       }
     }
@@ -87,7 +91,7 @@ static bool FilterRejectsNull(const Expression& filter,
       return false;
     }
     for (auto& child : conjunction.GetChildren()) {
-      if (!FilterRejectsNull(*child, expr)) {
+      if (!FilterRejectsNull(*child, expr, through_expressions)) {
         return false;
       }
     }
@@ -95,7 +99,8 @@ static bool FilterRejectsNull(const Expression& filter,
   }
   if (filter.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
     auto& op = downCast<BoundOperatorExpression>(filter);
-    return !op.GetChildren().empty() && IsNullWith(*op.GetChildren()[0], expr);
+    return !op.GetChildren().empty() &&
+           IsNullWith(*op.GetChildren()[0], expr, through_expressions);
   }
   if (!BoundComparisonExpression::IsComparison(filter) ||
       filter.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM ||
@@ -103,8 +108,10 @@ static bool FilterRejectsNull(const Expression& filter,
     return false;
   }
   auto& comparison = downCast<BoundFunctionExpression>(filter);
-  return IsNullWith(BoundComparisonExpression::Left(comparison), expr) ||
-         IsNullWith(BoundComparisonExpression::Right(comparison), expr);
+  return IsNullWith(BoundComparisonExpression::Left(comparison), expr,
+                    through_expressions) ||
+         IsNullWith(BoundComparisonExpression::Right(comparison), expr,
+                    through_expressions);
 }
 
 static bool JoinOutputPreservesChildNonNullability(JoinType join_type,
@@ -153,7 +160,8 @@ optional_ptr<LogicalCTE> NotNullExpressionAnalyzer::FindCTE(
 bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
                                           const Expression& expr,
                                           std::vector<TableIndex>& seen_ctes) {
-  if (BoundCastExpression::IsCast(expr) && !expr.CanThrow()) {
+  if (through_expressions && BoundCastExpression::IsCast(expr) &&
+      !expr.CanThrow()) {
     auto& cast = downCast<BoundFunctionExpression>(expr);
     if (!BoundCastExpression::IsTryCast(cast) &&
         IsNotNull(op, BoundCastExpression::Child(cast), seen_ctes)) {
@@ -182,7 +190,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_FILTER: {
       auto& filter = downCast<LogicalFilter>(op);
       for (auto& filter_expr : filter.expressions) {
-        if (FilterRejectsNull(*filter_expr, expr)) {
+        if (FilterRejectsNull(*filter_expr, expr, through_expressions)) {
           return true;
         }
       }
@@ -236,7 +244,7 @@ bool NotNullExpressionAnalyzer::IsNotNull(LogicalOperator& op,
         auto filter_expr =
           get.table_filters.GetFilterByColumnIndex(binding.column_index)
             .ToExpression(*column_expr);
-        if (FilterRejectsNull(*filter_expr, expr)) {
+        if (FilterRejectsNull(*filter_expr, expr, through_expressions)) {
           return true;
         }
       }

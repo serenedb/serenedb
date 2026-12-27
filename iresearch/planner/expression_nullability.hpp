@@ -37,7 +37,8 @@ bool ExpressionBecomesNull(
 class NotNullExpressionAnalyzer {
  public:
   explicit NotNullExpressionAnalyzer(
-    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr);
+    ClientContext& context, optional_ptr<LogicalOperator> plan_root = nullptr,
+    bool through_expressions = true);
 
   bool IsNotNull(LogicalOperator& op, const Expression& expr);
 
@@ -49,6 +50,7 @@ class NotNullExpressionAnalyzer {
  private:
   ClientContext& context;
   optional_ptr<LogicalOperator> plan_root;
+  const bool through_expressions;
 };
 
 }  // namespace duckdb

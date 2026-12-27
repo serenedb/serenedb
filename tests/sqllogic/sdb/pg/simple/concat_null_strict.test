@@ -51,11 +51,12 @@ query
 EXPLAIN (FORMAT compact) SELECT o.k, (SELECT max(i.s) || 'x' FROM concat_inner i WHERE i.k = o.k) AS m FROM concat_outer o;
 ----
 QUERY PLAN
-HASH_JOIN (est=5) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
-  IRESEARCH_SCAN (est=5) Table: concat_outer; Projections: k
-  PROJECTION (est=2) Projections: (max(s) || 'x'), k
-    PERFECT_HASH_GROUP_BY (est=2) Groups: #0; Aggregates: max(#1)
-      IRESEARCH_SCAN (est=10) Table: concat_inner; Projections: k, s
+PROJECTION (est=5) Projections: k, m
+  HASH_JOIN (est=5) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
+    PROJECTION (est=5) Projections: (max(s) || 'x'), k
+      PERFECT_HASH_GROUP_BY (est=5) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=10) Table: concat_inner; Projections: k, s
+    IRESEARCH_SCAN (est=5) Table: concat_outer; Projections: k
 
 
 statement ok

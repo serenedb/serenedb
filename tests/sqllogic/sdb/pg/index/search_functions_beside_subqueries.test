@@ -255,7 +255,7 @@ CREATE TABLE sbs_w(id INT PRIMARY KEY, note TEXT, s FLOAT4);
 
 
 query
-INSERT INTO sbs_w SELECT q.id, ts_highlight(q.note), BM25(q.tableoid) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.author = q.author AND t.id < q.id) AND NOT EXISTS (SELECT 1 FROM sbs_t t WHERE t.id = q.id) RETURNING id, note, s > 0 AS scored;
+WITH w AS (INSERT INTO sbs_w SELECT q.id, ts_highlight(q.note), BM25(q.tableoid) FROM sbs_idx q WHERE q.note @@ ts_phrase('fox') AND EXISTS (SELECT 1 FROM sbs_t t WHERE t.author = q.author AND t.id < q.id) AND NOT EXISTS (SELECT 1 FROM sbs_t t WHERE t.id = q.id) RETURNING id, note, s > 0 AS scored) SELECT * FROM w ORDER BY id;
 ----
 id	note	scored
 39	red <b>fox</b> 39	t

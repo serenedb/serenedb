@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
+
 #include "catalog/definition.hpp"
 #include "connector/relation_plan.hpp"
 #include "connector/table_columns.hpp"
@@ -39,28 +41,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-std::optional<UpperBound> GetUpperBound(const Expression& condition) {
-  if (!BoundComparisonExpression::IsComparison(condition) ||
-      condition.GetExpressionType() !=
-        ExpressionType::COMPARE_LESSTHANOREQUALTO) {
-    return std::nullopt;
-  }
-  auto& comparison = downCast<BoundFunctionExpression>(condition);
-  auto& column = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
-  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      constant.GetReturnType() != LogicalType::BIGINT) {
-    return std::nullopt;
-  }
-  auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull() || value.GetValue<int64_t>() < 0) {
-    return std::nullopt;
-  }
-  return UpperBound{downCast<BoundColumnRefExpression>(column).Binding(),
-                    NumericCast<idx_t>(value.GetValue<int64_t>())};
-}
 
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   std::vector<column_binding_set_t> result;
@@ -101,6 +81,27 @@ std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
 
 namespace {
 
+std::optional<ColumnBinding> GetColumnAtMostOne(const Expression& condition) {
+  if (!BoundComparisonExpression::IsComparison(condition) ||
+      condition.GetExpressionType() !=
+        ExpressionType::COMPARE_LESSTHANOREQUALTO) {
+    return std::nullopt;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(condition);
+  auto& column = BoundComparisonExpression::Left(comparison);
+  auto& constant = BoundComparisonExpression::Right(comparison);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
+      constant.GetReturnType() != LogicalType::BIGINT) {
+    return std::nullopt;
+  }
+  auto& value = downCast<BoundConstantExpression>(constant).GetValue();
+  if (value.IsNull() || value.GetValue<int64_t>() != 1) {
+    return std::nullopt;
+  }
+  return downCast<BoundColumnRefExpression>(column).Binding();
+}
+
 bool TraceThroughProjection(const LogicalProjection& projection,
                             ColumnBinding& column) {
   if (column.table_index != projection.table_index) {
@@ -117,9 +118,8 @@ bool TraceThroughProjection(const LogicalProjection& projection,
 void CollectColumnsAtMostOne(const LogicalFilter& filter,
                              std::vector<ColumnBinding>& columns) {
   for (auto& expression : filter.expressions) {
-    if (const auto bound = GetUpperBound(*expression);
-        bound && bound->value == 1) {
-      columns.push_back(bound->column);
+    if (const auto column = GetColumnAtMostOne(*expression)) {
+      columns.push_back(*column);
     }
   }
 }
@@ -225,13 +225,13 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys) {
   }
 }
 
-bool EndsInWindow(const LogicalOperator& op) {
+const LogicalOperator& SourceOfRows(const LogicalOperator& op) {
   std::reference_wrapper<const LogicalOperator> current = op;
   while (current.get().type == LogicalOperatorType::LOGICAL_PROJECTION ||
          current.get().type == LogicalOperatorType::LOGICAL_FILTER) {
     current = *current.get().children[0];
   }
-  return current.get().type == LogicalOperatorType::LOGICAL_WINDOW;
+  return current;
 }
 
 bool PlanReturnsExactlyOneRow(const LogicalOperator& op) {

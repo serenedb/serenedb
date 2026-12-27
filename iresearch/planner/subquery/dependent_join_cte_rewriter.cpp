@@ -19,6 +19,7 @@
 
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
@@ -466,7 +467,8 @@ static bool PushFilterIntoDependentJoinInput(
 
   bool changed = false;
   auto& join = downCast<LogicalDependentJoin>(input.get());
-  if (!projections.empty() && PropagatesBuildSide(join.join_type)) {
+  if (!projections.empty() && join.join_type != JoinType::INNER &&
+      join.join_type != JoinType::LEFT) {
     return false;
   }
   for (auto& projection : projections) {
@@ -518,61 +520,6 @@ static bool IsPlainInnerJoin(const LogicalOperator& op) {
           !op.HasProjectionMap());
 }
 
-static bool LeadsToDependentJoin(const LogicalOperator& op) {
-  StackDepth::Check();
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    return true;
-  }
-  return (op.type == LogicalOperatorType::LOGICAL_PROJECTION ||
-          op.type == LogicalOperatorType::LOGICAL_FILTER ||
-          IsPlainInnerJoin(op)) &&
-         absl::c_any_of(op.children, [](const auto& child) {
-           return LeadsToDependentJoin(*child);
-         });
-}
-
-static bool PushFilterBelowInnerJoin(std::unique_ptr<LogicalOperator>& plan) {
-  auto& filter = downCast<LogicalFilter>(*plan);
-  auto& join = *filter.children[0];
-  if (filter.HasProjectionMap() || !IsPlainInnerJoin(join) ||
-      !LeadsToDependentJoin(join)) {
-    return false;
-  }
-  LogicalFilter::SplitPredicates(filter.expressions);
-  bool changed = false;
-  for (auto& child : join.children) {
-    if (!LeadsToDependentJoin(*child)) {
-      continue;
-    }
-    const auto child_bindings = child->GetColumnBindings();
-    const auto reads_only_child = [&](const Expression& expr) {
-      bool reads_child = false;
-      bool reads_other = false;
-      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-        expr, [&](const BoundColumnRefExpression& column) {
-          const bool from_child =
-            column.Depth() == 0 &&
-            FindBindingIndex(child_bindings, column.Binding()).IsValid();
-          (from_child ? reads_child : reads_other) = true;
-        });
-      return reads_child && !reads_other;
-    };
-    std::erase_if(filter.expressions, [&](std::unique_ptr<Expression>& expr) {
-      if (expr->IsVolatile() || expr->CanThrow() || expr->HasSubquery() ||
-          ExpressionBarrier::Contains(*expr) || !reads_only_child(*expr)) {
-        return false;
-      }
-      AddFilterToOperator(child, std::move(expr));
-      changed = true;
-      return true;
-    });
-  }
-  if (filter.expressions.empty()) {
-    plan = std::move(filter.children[0]);
-  }
-  return changed;
-}
-
 static bool PushFiltersIntoDependentJoinInputs(
   std::unique_ptr<LogicalOperator>& plan) {
   bool changed = false;
@@ -581,9 +528,6 @@ static bool PushFiltersIntoDependentJoinInputs(
   }
   if (plan->type == LogicalOperatorType::LOGICAL_FILTER) {
     changed = PushFilterIntoDependentJoinInput(plan) || changed;
-  }
-  if (plan->type == LogicalOperatorType::LOGICAL_FILTER) {
-    changed = PushFilterBelowInnerJoin(plan) || changed;
   }
   return changed;
 }
@@ -722,16 +666,18 @@ static bool HasScanSelection(const LogicalGet& get) {
   return false;
 }
 
-static bool IsExistenceJoin(const LogicalOperator& op) {
-  const auto join_type = downCast<LogicalComparisonJoin>(op).join_type;
-  return join_type == JoinType::SEMI || join_type == JoinType::ANTI;
+static bool FiltersByMark(const LogicalOperator& op) {
+  auto& join = downCast<LogicalComparisonJoin>(op);
+  return (join.join_type == JoinType::SEMI ||
+          join.join_type == JoinType::ANTI) &&
+         join.mark_index.IsValid();
 }
 
 static bool NodeHasSelection(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-      return IsExistenceJoin(op);
+      return FiltersByMark(op);
     case LogicalOperatorType::LOGICAL_GET:
       return HasScanSelection(downCast<LogicalGet>(op));
     case LogicalOperatorType::LOGICAL_FILTER:
@@ -773,12 +719,12 @@ static bool HasDomainSelection(
       break;
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-      if (IsExistenceJoin(op)) {
+      if (FiltersByMark(op)) {
         return true;
       }
       break;
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
-      if (!ignore_marker_filters && IsExistenceJoin(op)) {
+      if (!ignore_marker_filters && FiltersByMark(op)) {
         return true;
       }
       break;
@@ -827,7 +773,13 @@ static bool HasEvidenceSide(JoinType join_type) {
   }
 }
 
-static bool ContainsSubqueryJoin(LogicalOperator& op) {
+static bool ContainsSubqueryJoin(
+  const LogicalOperator& op,
+  const irs::containers::FlatHashSet<const LogicalOperator*>&
+    unique_scalar_joins) {
+  if (unique_scalar_joins.contains(&op)) {
+    return true;
+  }
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(op);
@@ -843,12 +795,9 @@ static bool ContainsSubqueryJoin(LogicalOperator& op) {
         break;
     }
   }
-  for (auto& child : op.children) {
-    if (ContainsSubqueryJoin(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return absl::c_any_of(op.children, [&](const auto& child) {
+    return ContainsSubqueryJoin(*child, unique_scalar_joins);
+  });
 }
 
 static bool NestedJoinUsesAdditionalCorrelation(
@@ -1357,6 +1306,21 @@ static bool CanSubstituteKeys(
           }
         }
         break;
+      case LogicalOperatorType::LOGICAL_UNION: {
+        if (!only_floating && !downCast<LogicalSetOperation>(op).setop_all) {
+          return false;
+        }
+        const auto inputs = op.children[entry->second]->GetColumnBindings();
+        const auto outputs = op.GetColumnBindings();
+        for (auto& key : keys) {
+          const auto column = FindBindingIndex(inputs, key);
+          if (!column.IsValid()) {
+            return false;
+          }
+          key = outputs[column.GetIndex()];
+        }
+        break;
+      }
       default:
         return false;
     }
@@ -1661,11 +1625,18 @@ class ComputedOperands {
   std::vector<std::unique_ptr<Expression>> expressions;
 };
 
-enum class EvidenceDomainPreservation {
-  NONE,
-  PRESERVE,
-  SIMPLE_NEGATED_FILTER,
-};
+static bool ColumnsAreUnique(
+  LogicalOperator& op,
+  const std::vector<std::unique_ptr<Expression>>& columns) {
+  std::vector<ColumnBinding> keys;
+  for (auto& column : columns) {
+    ColumnBinding binding;
+    if (GetBoundColumnRefBinding(*column, binding)) {
+      keys.push_back(binding);
+    }
+  }
+  return KeysAreUnique(op, std::move(keys));
+}
 
 class GeneratedDedupRefEliminator {
  public:
@@ -1674,8 +1645,9 @@ class GeneratedDedupRefEliminator {
     TableIndex dedup_cte_index,
     const std::vector<std::unique_ptr<Expression>>& domain_columns,
     LogicalOperator& rewrite_root,
-    EvidenceDomainPreservation evidence_preservation,
-    bool preserve_nested_evidence_side);
+    const irs::containers::FlatHashSet<const LogicalOperator*>&
+      unique_scalar_joins,
+    bool preserve_evidence_side, bool preserve_nested_evidence_side);
 
   idx_t Remove(BindingReplacementGraph& exported_replacements);
 
@@ -1694,9 +1666,9 @@ class GeneratedDedupRefEliminator {
   bool RewriteJoin(std::unique_ptr<LogicalOperator>& join,
                    BindingReplacementGraph& replacements,
                    GeneratedDomainAction action);
-  bool CanRemoveNegatedMembership(
-    LogicalOperator& input, const GeneratedDomainRef& domain,
-    const std::vector<JoinCondition>& conditions) const;
+  bool CanCompareEveryRow(const LogicalOperator& base,
+                          const std::vector<JoinCondition>& conditions,
+                          idx_t base_side, bool filters_domain) const;
 
  private:
   Binder& binder;
@@ -1706,7 +1678,9 @@ class GeneratedDedupRefEliminator {
   const std::vector<std::unique_ptr<Expression>>& domain_columns;
   idx_t dedup_ref_count;
   LogicalOperator& rewrite_root;
-  EvidenceDomainPreservation evidence_preservation;
+  const irs::containers::FlatHashSet<const LogicalOperator*>&
+    unique_scalar_joins;
+  bool preserve_evidence_side;
   bool preserve_nested_evidence_side;
   std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>>
     consumer_path;
@@ -1718,8 +1692,9 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
   TableIndex dedup_cte_index,
   const std::vector<std::unique_ptr<Expression>>& domain_columns,
   LogicalOperator& rewrite_root,
-  EvidenceDomainPreservation evidence_preservation,
-  bool preserve_nested_evidence_side)
+  const irs::containers::FlatHashSet<const LogicalOperator*>&
+    unique_scalar_joins,
+  bool preserve_evidence_side, bool preserve_nested_evidence_side)
   : binder(binder),
     correlated_op(correlated_op),
     correlated_join(downCast<LogicalComparisonJoin>(*correlated_op)),
@@ -1727,7 +1702,8 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
     domain_columns(domain_columns),
     dedup_ref_count(CountCTERefs(*correlated_op->children[1], dedup_cte_index)),
     rewrite_root(rewrite_root),
-    evidence_preservation(evidence_preservation),
+    unique_scalar_joins(unique_scalar_joins),
+    preserve_evidence_side(preserve_evidence_side),
     preserve_nested_evidence_side(preserve_nested_evidence_side) {
   consumer_path.emplace_back(correlated_join, 1);
   const auto published = correlated_join.GetColumnBindings();
@@ -1831,7 +1807,6 @@ GeneratedDedupRefEliminator::GetGeneratedDedupRef(LogicalOperator& op,
 
 static bool ComputesAggregates(const LogicalOperator& op) {
   return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
-         !op.expressions.empty() &&
          !downCast<LogicalAggregate>(op).removes_duplicates;
 }
 
@@ -1951,7 +1926,10 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
        join_type != JoinType::SEMI && join_type != JoinType::SINGLE)) {
     return false;
   }
-  if (absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
+  const bool decides_mark =
+    join_type == JoinType::MARK || FiltersByMark(correlated_join);
+  if ((decides_mark || join_type == JoinType::SINGLE) &&
+      absl::c_none_of(join_conditions, [](const JoinCondition& condition) {
         return condition.IsEquality();
       })) {
     return false;
@@ -1994,7 +1972,9 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     return false;
   }
 
-  NotNullExpressionAnalyzer nullability(binder.context, rewrite_root);
+  constexpr bool THROUGH_EXPRESSIONS = false;
+  NotNullExpressionAnalyzer nullability(binder.context, rewrite_root,
+                                        THROUGH_EXPRESSIONS);
   std::vector<JoinCondition> rewritten_conditions;
   rewritten_conditions.reserve(correlated_conditions.size());
   std::vector<ColumnBinding> unequal_keys;
@@ -2020,8 +2000,9 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
     if (!is_equality) {
       if (comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
           (comparison != ExpressionType::COMPARE_NOTEQUAL ||
-           !nullability.IsNotNull(*correlated_join.children[0],
-                                  correlated_condition.GetLHS()))) {
+           (decides_mark &&
+            !nullability.IsNotNull(*correlated_join.children[0],
+                                   correlated_condition.GetLHS())))) {
         return false;
       }
       unequal_keys.push_back(traced_bindings[condition_idx]);
@@ -2041,46 +2022,63 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   return true;
 }
 
-bool GeneratedDedupRefEliminator::CanRemoveNegatedMembership(
-  LogicalOperator& input, const GeneratedDomainRef& domain,
-  const std::vector<JoinCondition>& conditions) const {
-  if (evidence_preservation !=
-        EvidenceDomainPreservation::SIMPLE_NEGATED_FILTER ||
-      dedup_ref_count != 1 || domain.has_projection ||
-      !domain.filters.empty() ||
-      input.type != LogicalOperatorType::LOGICAL_GET) {
-    return false;
-  }
-  auto& get = downCast<LogicalGet>(input);
-  // Bare native scans are a conservative scope restriction. Broader inputs may
-  // have evaluation effects or benefit from keeping the domain restriction.
-  if (!get.GetTable() || !get.children.empty() || !get.expressions.empty() ||
-      get.table_filters.HasFilters() || get.dynamic_filters ||
-      get.has_pushed_projection || get.extra_info.sample_options) {
-    return false;
-  }
-  for (auto& condition : conditions) {
-    if (!condition.IsEquality()) {
-      return false;
-    }
-  }
-  // Direct projections are safe on newly exposed rows. Keep domain pruning for
-  // other operators, where it can protect evaluation semantics and reduce work.
+bool GeneratedDedupRefEliminator::CanCompareEveryRow(
+  const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
+  idx_t base_side, bool filters_domain) const {
+  bool under_aggregate = false;
   for (idx_t index = 1; index < consumer_path.size(); index++) {
-    auto& consumer = consumer_path[index].first.get();
-    if (consumer.type != LogicalOperatorType::LOGICAL_PROJECTION ||
-        consumer.children.size() != 1 || consumer_path[index].second != 0) {
-      return false;
+    auto& [consumer, child_idx] = consumer_path[index];
+    auto& op = consumer.get();
+    switch (op.type) {
+      case LogicalOperatorType::LOGICAL_PROJECTION:
+      case LogicalOperatorType::LOGICAL_FILTER:
+        break;
+      case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+        under_aggregate = true;
+        break;
+      case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+        if (!GetGeneratedDedupRef(*op.children[1 - child_idx], false, true)) {
+          return false;
+        }
+        break;
+      default:
+        return false;
     }
-    for (auto& expression : consumer.expressions) {
-      if (expression->GetExpressionClass() !=
-            ExpressionClass::BOUND_COLUMN_REF &&
-          expression->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+  }
+  const bool passes_runtime_filter =
+    absl::c_all_of(conditions, [&](const JoinCondition& condition) {
+      JoinFilterPushdownColumn column;
+      return JoinFilterPushdownUtil::PushdownJoinFilterExpression(
+        base_side == 0 ? condition.GetLHS() : condition.GetRHS(), column);
+    });
+  if (!passes_runtime_filter &&
+      (under_aggregate ||
+       SourceOfRows(base).type != LogicalOperatorType::LOGICAL_GET)) {
+    return false;
+  }
+  switch (correlated_join.join_type) {
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+      return true;
+    case JoinType::SINGLE:
+      if (!under_aggregate) {
         return false;
       }
-    }
+      [[fallthrough]];
+    case JoinType::INNER:
+    case JoinType::LEFT:
+      return !filters_domain &&
+             ColumnsAreUnique(*correlated_join.children[0], domain_columns);
+    default:
+      return false;
   }
-  return true;
+}
+
+static bool ComparesColumns(const JoinCondition& condition) {
+  ColumnBinding column;
+  return condition.IsComparison() &&
+         GetBoundColumnRefBinding(condition.GetLHS(), column) &&
+         GetBoundColumnRefBinding(condition.GetRHS(), column);
 }
 
 bool GeneratedDedupRefEliminator::RewriteJoin(
@@ -2111,7 +2109,7 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
   auto domain = left_domain ? std::move(left_domain) : std::move(right_domain);
   std::vector<JoinCondition> conditions;
   std::vector<bool> consumed;
-  std::vector<idx_t> domain_filter_indices;
+  bool filters_domain = false;
   if (filter) {
     filter->SplitPredicates();
     consumed.resize(filter->expressions.size(), false);
@@ -2123,12 +2121,12 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
           ChildContainsBindings(*join_op->children[domain_side], bindings)) {
         // Predicate motion and domain removal can expose expressions to
         // additional rows.
-        if (domain_filter_indices.empty() &&
+        if (!filters_domain &&
             !CanEvaluateUnmatchedRows(*correlated_join.children[1])) {
           return false;
         }
         domain->filters.push_back(expression.Copy());
-        domain_filter_indices.push_back(index);
+        filters_domain = true;
         consumed[index] = true;
         continue;
       }
@@ -2166,20 +2164,17 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
       conditions.push_back(condition.Copy());
     }
   }
-  if (action == GeneratedDomainAction::PRESERVE &&
-      absl::c_any_of(conditions, [](const JoinCondition& condition) {
-        return !condition.IsEquality();
-      })) {
+  const bool has_inequality = absl::c_any_of(
+    conditions,
+    [](const JoinCondition& condition) { return !condition.IsEquality(); });
+  if (action == GeneratedDomainAction::PRESERVE && has_inequality) {
     return false;
   }
-  if (action == GeneratedDomainAction::PRESERVE &&
-      join_op->expressions.empty() &&
-      absl::c_all_of(consumed, [](bool value) { return value; }) &&
-      CanRemoveNegatedMembership(*join_op->children[1 - domain_side], *domain,
-                                 conditions)) {
-    // The outer NOT EXISTS does not need this membership test. Analyze below
-    // still checks key coverage, NULL handling and representation safety.
-    action = GeneratedDomainAction::REMOVE;
+  if ((filters_domain || !absl::c_all_of(conditions, ComparesColumns)) &&
+      (action == GeneratedDomainAction::PRESERVE || has_inequality ||
+       !CanCompareEveryRow(*join_op->children[1 - domain_side], conditions,
+                           1 - domain_side, filters_domain))) {
+    return false;
   }
   auto& base = join_op->children[1 - domain_side];
   ComputedOperands computed;
@@ -2188,9 +2183,6 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
   const bool keys_unobserved =
     CanSubstituteKeys(*domain, *op, consumer_path, unpublished_bindings);
   if (!replacement.Analyze(conditions, *domain, action, keys_unobserved)) {
-    return false;
-  }
-  if (!domain_filter_indices.empty() && !replacement.all_equality) {
     return false;
   }
   if (RewriteCapturesErrors(rewrite_root, *op, domain->output_bindings,
@@ -2206,12 +2198,6 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
     auto join = std::make_unique<LogicalComparisonJoin>(JoinType::INNER);
     join->conditions = std::move(conditions);
     join->children = std::move(join_op->children);
-    if (action == GeneratedDomainAction::PRESERVE) {
-      for (auto index : domain_filter_indices) {
-        AddFilterToOperator(join->children[domain_side],
-                            std::move(filter->expressions[index]));
-      }
-    }
     std::vector<std::unique_ptr<Expression>> remaining;
     for (idx_t index = 0; index < consumed.size(); index++) {
       if (!consumed[index]) {
@@ -2242,10 +2228,9 @@ idx_t GeneratedDedupRefEliminator::Remove(
   auto preserve_selected_domain = HasDomainSelection(
     *correlated_join.children[0], marker_indexes, false, domain_columns);
   auto selected_evidence_side =
-    preserve_selected_domain &&
-    evidence_preservation != EvidenceDomainPreservation::NONE &&
+    preserve_selected_domain && preserve_evidence_side &&
     HasEvidenceSide(correlated_join.join_type) &&
-    (!ContainsSubqueryJoin(*correlated_join.children[0]) ||
+    (!ContainsSubqueryJoin(*correlated_join.children[0], unique_scalar_joins) ||
      (preserve_nested_evidence_side &&
       HasSingleEqualityJoinCondition(correlated_join)));
   auto old_right_bindings = correlated_join.children[1]->GetColumnBindings();
@@ -2292,6 +2277,7 @@ class GeneratedDomainJoinEliminator {
     irs::containers::NodeHashSet<TableIndex>& seen_ctes) const;
 
   bool ContainsRecursiveCTERef(LogicalOperator& op) const;
+  bool DefinesGeneratedDomain(const LogicalOperator& op) const;
 
   bool RemoveGeneratedDedupJoin(std::unique_ptr<LogicalOperator>& join,
                                 BindingReplacementGraph& replacements,
@@ -2418,6 +2404,13 @@ GeneratedDomainJoinEliminator::GetGeneratedDomainRef(
     return result;
   };
   return ReadGeneratedDomainRef(op, resolve, true, true);
+}
+
+bool GeneratedDomainJoinEliminator::DefinesGeneratedDomain(
+  const LogicalOperator& op) const {
+  return op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
+         generated_dedup_ctes.contains(
+           downCast<LogicalMaterializedCTE>(op).table_index);
 }
 
 bool GeneratedDomainJoinEliminator::ContainsRecursiveCTERef(
@@ -2555,7 +2548,7 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
         join.join_type == JoinType::MARK &&
         preserve_marker_indexes.find(join.mark_index) !=
           preserve_marker_indexes.end();
-      if ((join.join_type == JoinType::ANTI ||
+      if (((join.join_type == JoinType::ANTI && !FiltersByMark(join)) ||
            join.join_type == JoinType::RIGHT_ANTI || preserve_mark_evidence) &&
           IsEvidenceSide(*op, child_idx)) {
         child_under_evidence_side = true;
@@ -2563,11 +2556,16 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
     }
 
     bool child_negated_marker_filter_above = false;
-    if (op->type == LogicalOperatorType::LOGICAL_FILTER && child_idx == 0 &&
-        child->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-      auto& filter = downCast<LogicalFilter>(*op);
+    if (child->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
       auto& join = downCast<LogicalComparisonJoin>(*child);
-      child_negated_marker_filter_above = FilterNegatesMarker(filter, join);
+      if (FiltersByMark(join)) {
+        child_negated_marker_filter_above =
+          join.join_type == JoinType::ANTI && !DefinesGeneratedDomain(*op);
+      } else if (op->type == LogicalOperatorType::LOGICAL_FILTER &&
+                 child_idx == 0) {
+        child_negated_marker_filter_above =
+          FilterNegatesMarker(downCast<LogicalFilter>(*op), join);
+      }
     }
 
     BindingReplacementGraph child_replacements;
@@ -2792,6 +2790,7 @@ class OuterRowsInPlaceOfKeys {
   std::unique_ptr<LogicalOperator> TryRewrite(
     BindingReplacementGraph& replacements) {
     if (join.join_type != JoinType::INNER || !JoinsOnKeysOnly() ||
+        !ColumnsAreUnique(*join.children[0], key_columns) ||
         !FindKeys(join.children[1]) || !has_equality) {
       return nullptr;
     }
@@ -3033,27 +3032,20 @@ DependentJoinCTERewriter::MaterializeDomain(
     auto domain_elimination_timer =
       QueryProfiler::Get(binder.context)
         .StartTimerInternal(DOMAIN_ELIMINATION_PROFILER_KEY);
-    auto preservation = preserve_evidence_side
-                          ? EvidenceDomainPreservation::PRESERVE
-                          : EvidenceDomainPreservation::NONE;
-    // Keep multi-key cases outside this exception; projected and nested marker
-    // uses stay protected.
-    if (preserve_evidence_side &&
-        (join.join_type == JoinType::ANTI ||
-         join.join_type == JoinType::MARK) &&
-        HasSingleEqualityJoinCondition(join) &&
-        !preserve_nested_evidence_side &&
-        !preserve_marker_indexes.contains(join.mark_index)) {
-      preservation = EvidenceDomainPreservation::SIMPLE_NEGATED_FILTER;
-    }
     GeneratedDedupRefEliminator eliminator(
       binder, plan, dedup_cte_index, domain_columns, *rewrite_root,
-      preservation, preserve_nested_evidence_side);
+      unique_scalar_joins, preserve_evidence_side,
+      preserve_nested_evidence_side);
     dedup_ref_count = eliminator.Remove(result.replacements);
     if (SingleJoinRHSIsDeduplicated(join)) {
+      if (SourceOfRows(*join.children[1]).type !=
+          LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+        unique_scalar_joins.insert(&join);
+      }
       if (null_rejecting_filter_above) {
         join.join_type = JoinType::INNER;
-      } else if (!EndsInWindow(*join.children[1])) {
+      } else if (SourceOfRows(*join.children[1]).type !=
+                 LogicalOperatorType::LOGICAL_WINDOW) {
         join.join_type = JoinType::LEFT;
       }
     }
@@ -3258,7 +3250,7 @@ DependentJoinCTERewriter::RewriteDependentJoins(
   }
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);
-    if (join.join_type == JoinType::ANTI) {
+    if (join.join_type == JoinType::ANTI && FiltersByMark(join)) {
       preserve_evidence_side = true;
     } else if (join.join_type == JoinType::MARK &&
                preserve_marker_indexes.contains(join.mark_index)) {

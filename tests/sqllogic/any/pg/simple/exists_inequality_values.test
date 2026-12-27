@@ -322,6 +322,65 @@ count	count
 1	0
 
 
+# A condition on the outer key itself.
+
+query
+SELECT o.k, o.w, count(*) FROM eiv_pairs_outer o WHERE EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND o.k > 17) GROUP BY o.k, o.w ORDER BY o.k, o.w;
+----
+k	w	count
+18	180	150
+19	190	150
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE NOT EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND i.v = o.w AND o.w > 30);
+----
+count	sum
+600	8990
+
+
+query
+SELECT o.k, EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND i.v = o.w AND o.w > 170) AS e, count(*) FROM eiv_pairs_outer o WHERE o.k > 15 GROUP BY 1, 2 ORDER BY 1, 2;
+----
+k	e	count
+16	f	150
+17	f	150
+18	t	150
+19	t	150
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE o.k < 3 OR EXISTS (SELECT 1 FROM eiv_pairs_inner i WHERE i.k = o.k AND o.k > 16);
+----
+count	sum
+900	85490
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE o.w <> ALL (SELECT i.v FROM eiv_pairs_inner i WHERE i.k = o.k AND o.k > 16);
+----
+count	sum
+2550	203990
+
+
+query
+SELECT count(*), sum(w) FROM eiv_pairs_outer o WHERE o.w NOT IN (SELECT i.v FROM eiv_pairs_inner i WHERE i.k = o.k AND o.k = 1);
+----
+count	sum
+2850	283500
+
+
+query
+SELECT o.k, (o.w = ANY (SELECT i.v FROM eiv_pairs_inner i WHERE i.k = o.k AND o.k < 2)) AS a, count(*) FROM eiv_pairs_outer o WHERE o.k < 4 GROUP BY 1, 2 ORDER BY 1, 2;
+----
+k	a	count
+0	t	150
+1	t	149
+1	NULL	1
+2	f	150
+3	f	150
+
+
 statement ok
 DROP TABLE eiv_pairs_outer;
 

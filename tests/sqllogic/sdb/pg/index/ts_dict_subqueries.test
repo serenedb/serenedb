@@ -22,7 +22,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM (SELECT cat FROM (SELECT author, cat FROM tds_idx) a) b;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=2) Groups: #0
+HASH_GROUP_BY (est=4) Groups: #0
   IRESEARCH_SCAN (est=4) Index: tds_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
 
 
@@ -188,7 +188,7 @@ query
 EXPLAIN (FORMAT compact) SELECT * FROM (SELECT DISTINCT cat FROM tds_idx) q WHERE q.cat @@ ts_any(ARRAY['a', 'b', 'c'], 2) OR q.cat = 'd';
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=3) Groups: #0
+HASH_GROUP_BY (est=80) Groups: #0
   IRESEARCH_SCAN (est=80) Index: tds_idx; Lookup: search; Projections: cat
     Index Filter:
       Or

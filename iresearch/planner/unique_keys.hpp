@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <optional>
 #include <vector>
 
 #include "iresearch/planner/column_binding.hpp"
@@ -32,18 +31,11 @@ class Expression;
 class LogicalGet;
 class LogicalOperator;
 
-struct UpperBound {
-  ColumnBinding column;
-  idx_t value;
-};
-
-std::optional<UpperBound> GetUpperBound(const Expression& condition);
-
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys);
 
-bool EndsInWindow(const LogicalOperator& op);
+const LogicalOperator& SourceOfRows(const LogicalOperator& op);
 
 bool PlanReturnsExactlyOneRow(const LogicalOperator& op);
 

@@ -11,8 +11,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <span>
-
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
@@ -20,8 +18,6 @@
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
-#include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
 #include "iresearch/planner/operator/logical_expression_get.hpp"
@@ -31,8 +27,6 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-static constexpr idx_t MIN_SPAN_OF_KEYS = 1024;
 
 static idx_t CapMinMaxDistinctCount(uint64_t distinct_count,
                                     idx_t base_table_cardinality) {
@@ -199,8 +193,8 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(
         }
         cardinality_after_filters =
           std::min(cardinality_after_filters,
-                   InspectTableFilter(context, base_table_cardinality,
-                                      entry.Filter(), *column_statistics));
+                   InspectTableFilter(base_table_cardinality, entry.Filter(),
+                                      *column_statistics));
       }
       if (!ExpressionFilter::IsOptionalFilter(entry.Filter())) {
         has_non_optional_filters = true;
@@ -290,18 +284,7 @@ RelationStats RelationStatisticsHelper::ExtractColumnDataGetStats(
   return result;
 }
 
-static idx_t CountValues(ClientContext& context, const Expression& expr,
-                         const BaseStatistics& column_stats,
-                         idx_t column_values) {
-  const auto stats = ExpressionFilter::TryGetExpressionStatistics(
-    context, expr, std::span(&column_stats, 1));
-  const auto values =
-    stats ? GetMinMaxDistinctCount(*stats, column_values) : idx_t(0);
-  return values == 0 ? column_values : values;
-}
-
-static idx_t InspectFilterExpression(ClientContext& context, idx_t cardinality,
-                                     const Expression& expr,
+static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,
                                      BaseStatistics& base_stats) {
   auto cardinality_after_filters = cardinality;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
@@ -320,54 +303,33 @@ static idx_t InspectFilterExpression(ClientContext& context, idx_t cardinality,
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(expr);
     for (auto& child : conjunction.GetChildren()) {
-      cardinality_after_filters = std::min(
-        cardinality_after_filters,
-        InspectFilterExpression(context, cardinality, *child, base_stats));
+      cardinality_after_filters =
+        std::min(cardinality_after_filters,
+                 InspectFilterExpression(cardinality, *child, base_stats));
     }
     return cardinality_after_filters;
   }
-  const auto distinct_count =
-    GetDistinctCountFromStats(base_stats, cardinality);
-  const auto column_count = distinct_count.distinct_count;
-  if (column_count == 0) {
-    return cardinality;
-  }
-  if (expr.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& children = downCast<BoundOperatorExpression>(expr).GetChildren();
-    const auto listed = children.size() - 1;
-    const auto values =
-      CountValues(context, *children[0], base_stats, column_count);
-    const bool is_selective = static_cast<double>(listed) <
-                              static_cast<double>(values) *
-                                RelationStatisticsHelper::DEFAULT_SELECTIVITY;
-    const bool is_counted =
-      distinct_count.source != DistinctCountSource::MIN_MAX ||
-      values >= MIN_SPAN_OF_KEYS;
-    return is_selective && is_counted
-             ? (cardinality * listed + values - 1) / values
-             : cardinality;
-  }
-  if (!BoundComparisonExpression::IsComparison(expr) ||
-      expr.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
-    return cardinality;
+  if (!BoundComparisonExpression::IsComparison(expr)) {
+    return cardinality_after_filters;
   }
   auto& comparison = downCast<BoundFunctionExpression>(expr);
-  auto& left = BoundComparisonExpression::Left(comparison);
-  const auto values = CountValues(
-    context,
-    left.IsFoldable() ? BoundComparisonExpression::Right(comparison) : left,
-    base_stats, column_count);
-  return (cardinality + values - 1) / values;
+  if (comparison.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
+    return cardinality_after_filters;
+  }
+  auto column_count =
+    GetDistinctCountFromStats(base_stats, cardinality).distinct_count;
+  if (column_count > 0) {
+    cardinality_after_filters = (cardinality + column_count - 1) / column_count;
+  }
+  return cardinality_after_filters;
 }
 
-idx_t RelationStatisticsHelper::InspectTableFilter(ClientContext& context,
-                                                   idx_t cardinality,
+idx_t RelationStatisticsHelper::InspectTableFilter(idx_t cardinality,
                                                    const TableFilter& filter,
                                                    BaseStatistics& base_stats) {
   auto& expr_filter = ExpressionFilter::GetExpressionFilter(
     filter, "RelationStatisticsHelper::InspectTableFilter");
-  return InspectFilterExpression(context, cardinality, *expr_filter.expr,
-                                 base_stats);
+  return InspectFilterExpression(cardinality, *expr_filter.expr, base_stats);
 }
 
 }  // namespace duckdb

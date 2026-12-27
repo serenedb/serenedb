@@ -15,6 +15,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -51,6 +52,7 @@ class DependentJoinCTERewriter {
   std::set<TableIndex> marker_indexes;
   std::set<TableIndex> preserve_marker_indexes;
   std::set<TableIndex> preserve_nested_marker_indexes;
+  irs::containers::FlatHashSet<const LogicalOperator*> unique_scalar_joins;
 };
 
 }  // namespace duckdb

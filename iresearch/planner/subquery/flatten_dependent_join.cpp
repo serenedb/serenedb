@@ -1339,27 +1339,68 @@ static bool ExpressionCanThrowOnNullInput(
   return can_throw;
 }
 
+static std::function<bool(const BoundColumnRefExpression&)> ReadsOutputOf(
+  LogicalOperator& input) {
+  const auto output = input.GetColumnBindings();
+  return [columns = column_binding_set_t(output.begin(), output.end())](
+           const BoundColumnRefExpression& column) {
+    return column.Depth() == 0 && columns.contains(column.Binding());
+  };
+}
+
 //! Whether every expression of the operator is NULL for an input row whose
 //! columns are all NULL, without side effects. Such an expression is not
 //! volatile, NULL when the columns of the child are, and unable to throw on
 //! that input
 static bool ExpressionsBecomeNull(ClientContext& context, LogicalOperator& op,
                                   LogicalOperator& null_input) {
-  const auto reads = [](LogicalOperator& input) {
-    const auto output = input.GetColumnBindings();
-    return [columns = column_binding_set_t(output.begin(), output.end())](
-             const BoundColumnRefExpression& column) {
-      return column.Depth() == 0 && columns.contains(column.Binding());
-    };
-  };
-  const auto becomes_null = reads(null_input);
-  const auto is_input = reads(*op.children[0]);
+  const auto becomes_null = ReadsOutputOf(null_input);
+  const auto is_input = ReadsOutputOf(*op.children[0]);
   return absl::c_all_of(
     op.expressions, [&](const std::unique_ptr<Expression>& expr) {
       return !expr->IsVolatile() &&
              ExpressionBecomesNull(*expr, becomes_null) &&
              !ExpressionCanThrowOnNullInput(context, *expr, is_input);
     });
+}
+
+static bool ComparisonBecomesNull(
+  const JoinCondition& condition, const Expression& side,
+  const std::function<bool(const BoundColumnRefExpression&)>& becomes_null) {
+  return condition.IsComparison() &&
+         condition.GetComparisonType() !=
+           ExpressionType::COMPARE_DISTINCT_FROM &&
+         condition.GetComparisonType() !=
+           ExpressionType::COMPARE_NOT_DISTINCT_FROM &&
+         ExpressionBecomesNull(side, becomes_null);
+}
+
+static bool JoinRejectsNullRows(LogicalOperator& op) {
+  auto& join = downCast<LogicalComparisonJoin>(op);
+  return join.join_type == JoinType::INNER &&
+         absl::c_any_of(
+           join.conditions,
+           [reads =
+              ReadsOutputOf(*op.children[0])](const JoinCondition& condition) {
+             return ComparisonBecomesNull(condition, condition.GetLHS(), reads);
+           }) &&
+         absl::c_any_of(
+           join.conditions, [reads = ReadsOutputOf(*op.children[1])](
+                              const JoinCondition& condition) {
+             return ComparisonBecomesNull(condition, condition.GetRHS(), reads);
+           });
+}
+
+static bool FilterRejectsNullRows(LogicalOperator& filter) {
+  auto& product = *filter.children[0];
+  return product.type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
+         absl::c_all_of(product.children, [&](const auto& child) {
+           return absl::c_any_of(
+             filter.expressions,
+             [reads = ReadsOutputOf(*child)](const auto& expr) {
+               return ExpressionBecomesNull(*expr, reads);
+             });
+         });
 }
 
 optional_idx FlattenDependentJoins::FindSideOfOneRow(
@@ -1382,7 +1423,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownProjection(
   std::reference_wrapper<LogicalOperator> null_input = *plan->children[0];
   for (auto side = FindSideOfOneRow(null_input); side.IsValid();
        side = FindSideOfOneRow(null_input)) {
-    one_row_products.push_back(null_input);
+    null_rejecting_products.push_back(null_input);
     null_input = *null_input.get().children[1 - side.GetIndex()];
   }
   propagate_null_values =
@@ -2475,11 +2516,13 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
   }
   switch (plan->type) {
     case LogicalOperatorType::LOGICAL_FILTER: {
-      for (auto& expr : plan->expressions) {
-        if (expr->IsVolatile() || expr->CanThrow()) {
-          propagate_null_values = false;
-          break;
-        }
+      if (absl::c_any_of(plan->expressions, [](const auto& expr) {
+            return expr->IsVolatile() || expr->CanThrow();
+          })) {
+        propagate_null_values = false;
+      } else if (FilterRejectsNullRows(*plan)) {
+        null_rejecting_products.push_back(*plan->children[0]);
+        propagate_null_values = true;
       }
       return PushDownChild(plan, propagate_null_values, std::move(state));
     }
@@ -2508,7 +2551,7 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
       // a single row.
       propagate_null_values =
         propagate_null_values &&
-        absl::c_any_of(one_row_products,
+        absl::c_any_of(null_rejecting_products,
                        [&](const std::reference_wrapper<LogicalOperator>& op) {
                          return RefersToSameObject(op.get(), *plan);
                        });
@@ -2521,9 +2564,11 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
       return DecorrelateSubtree(plan, false, std::move(state));
     }
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
-    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN: {
       return PushDownJoin(plan, false, std::move(state));
+    }
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
+      return PushDownJoin(plan, JoinRejectsNullRows(*plan), std::move(state));
     }
     case LogicalOperatorType::LOGICAL_LIMIT: {
       return PushDownLimit(plan, propagate_null_values, std::move(state));

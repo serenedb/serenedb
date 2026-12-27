@@ -120,7 +120,7 @@ class FlattenDependentJoins {
   bool deduplicate;
   bool any_join;
   bool per_outer_row = false;
-  std::vector<std::reference_wrapper<LogicalOperator>> one_row_products;
+  std::vector<std::reference_wrapper<LogicalOperator>> null_rejecting_products;
   optional_ptr<FlattenDependentJoins> parent;
   mutable reference_map_t<LogicalOperator, SubtreeAccess> access_cache;
   void AppendCorrelatedColumns(

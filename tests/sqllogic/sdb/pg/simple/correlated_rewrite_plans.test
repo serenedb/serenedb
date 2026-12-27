@@ -83,7 +83,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT length(a.s), b.v FROM crp_outer a JOIN crp_inner b ON b.k = a.k;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=427) Groups: #0, #1
+PERFECT_HASH_GROUP_BY (est=150000) Groups: #0, #1
   PROJECTION (est=150000) Projections: #1, v
     HASH_JOIN (est=150000) Join Type: INNER; Conditions: k = k
       IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: k, v; Column Filter: (k <= 98)
@@ -112,10 +112,10 @@ CTE (est=50) CTE Name: __correlated_rows_21; Table Index: 21; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 21
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: price IS NOT DISTINCT FROM price
       CTE_SCAN (est=50) CTE Index: 21
-      PROJECTION (est=25) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
+      PROJECTION (est=921) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, price
         CROSS_PRODUCT
-          HASH_JOIN (est=25) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
-            HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star()
+          HASH_JOIN (est=921) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM price
+            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
               PROJECTION (est=3684) Projections: price
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: CAST(k AS DOUBLE) > (price * 1.2)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
@@ -137,10 +137,10 @@ CTE (est=50) CTE Name: __correlated_rows_22; Table Index: 22; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 22
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv
       CTE_SCAN (est=50) CTE Index: 22
-      PROJECTION (est=25) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
+      PROJECTION (est=921) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, iv
         CROSS_PRODUCT
-          HASH_JOIN (est=25) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
-            HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star()
+          HASH_JOIN (est=921) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv
+            HASH_GROUP_BY (est=1842) Groups: #0; Aggregates: count_star()
               PROJECTION (est=3684) Projections: iv
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: normalized_interval((('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > iv
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k
@@ -163,10 +163,10 @@ CTE (est=50) CTE Name: __correlated_rows_23; Table Index: 23; Execution Mode: PI
         CTE_SCAN (est=50) CTE Index: 23
     HASH_JOIN (est=50) Join Type: SINGLE; Conditions: iv IS NOT DISTINCT FROM iv, ts IS NOT DISTINCT FROM ts, representation IS NOT DISTINCT FROM representation
       CTE_SCAN (est=50) CTE Index: 23
-      PROJECTION (est=907) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
+      PROJECTION (est=921) Projections: CASE  WHEN ((#3 IS NULL)) THEN (#7) ELSE count_star() END, iv, ts, representation
         CROSS_PRODUCT
-          HASH_JOIN (est=907) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
-            HASH_GROUP_BY (est=1815) Groups: #0, #1, #2; Aggregates: count_star()
+          HASH_JOIN (est=921) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM iv, #1 IS NOT DISTINCT FROM ts, #2 IS NOT DISTINCT FROM representation
+            HASH_GROUP_BY (est=1842) Groups: #0, #1, #2; Aggregates: count_star()
               PROJECTION (est=3684) Projections: iv, ts, representation
                 PIECEWISE_MERGE_JOIN (est=3684) Join Type: INNER; Conditions: ('2024-02-02 00:00:00'::TIMESTAMP + (('00:00:00'::INTERVAL + to_days(CAST(k AS BIGINT))) + '00:00:00'::INTERVAL)) > (ts + iv)
                   IRESEARCH_SCAN (est=2000) Table: crp_repeated; Projections: k

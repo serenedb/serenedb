@@ -13,11 +13,9 @@
 
 #include <math.h>
 
-#include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
-#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -137,76 +135,13 @@ idx_t RelationStatisticsHelper::EstimateDistinctCardinality(
   return input_cardinality > 0 ? std::max<idx_t>(result, 1) : 0;
 }
 
-static std::optional<idx_t> EstimateFirstRows(const LogicalWindow& window,
-                                              const Expression& condition,
-                                              const RelationStats& stats) {
-  const auto bound = GetUpperBound(condition);
-  if (!bound || bound->column.table_index != window.window_index) {
-    return std::nullopt;
-  }
-  auto& row_number = downCast<BoundWindowExpression>(
-    *window.expressions[bound->column.column_index]);
-  if (row_number.GetExpressionType() != ExpressionType::WINDOW_ROW_NUMBER) {
-    return std::nullopt;
-  }
-  std::vector<DistinctCount> distinct_counts;
-  for (auto& partition : row_number.Partitions()) {
-    if (partition->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      return std::nullopt;
-    }
-    auto column = stats.GetColumnStats(
-      downCast<BoundColumnRefExpression>(*partition).Binding());
-    if (!column) {
-      return std::nullopt;
-    }
-    distinct_counts.push_back(column->distinct_count);
-  }
-  const auto partitions =
-    distinct_counts.empty()
-      ? 1
-      : RelationStatisticsHelper::EstimateDistinctCardinality(
-          distinct_counts, stats.cardinality);
-  idx_t rows;
-  return TryMultiplyOperator::Operation(partitions, bound->value, rows)
-           ? std::min(rows, stats.cardinality)
-           : stats.cardinality;
-}
-
-idx_t RelationStatisticsHelper::EstimateFilterCardinality(
-  const LogicalOperator& input, const RelationStats& input_stats,
-  const std::vector<std::reference_wrapper<LogicalOperator>>& filters) {
-  auto cardinality = input_stats.cardinality;
-  bool has_other_conditions = false;
-  for (auto& filter : filters) {
-    for (auto& condition : filter.get().expressions) {
-      const auto rows = input.type == LogicalOperatorType::LOGICAL_WINDOW
-                          ? EstimateFirstRows(downCast<LogicalWindow>(input),
-                                              *condition, input_stats)
-                          : std::nullopt;
-      if (rows) {
-        cardinality = std::min(cardinality, *rows);
-      } else {
-        has_other_conditions = true;
-      }
-    }
-  }
-  if (cardinality == 0 || !has_other_conditions) {
-    return cardinality;
-  }
-  return std::max<idx_t>(
-    LossyNumericCast<idx_t>(static_cast<double>(cardinality) *
-                            DEFAULT_SELECTIVITY),
-    1);
-}
-
 std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
-  LogicalAggregate& aggregate, const RelationStats& child_stats) {
+  LogicalAggregate& aggregate, const RelationStats& child_stats,
+  bool counts_duplicates) {
   std::vector<DistinctCount> cardinality_counts;
   RelationColumnLookup child_columns(child_stats);
   auto grouping_sets = aggregate.grouping_sets;
-  auto max_groups = child_stats.cardinality;
-  if (grouping_sets.empty()) {
-    max_groups = EstimateDistinctCardinality({}, child_stats.cardinality);
+  if (aggregate.removes_duplicates && grouping_sets.empty()) {
     auto& all_groups = grouping_sets.emplace_back();
     for (auto group_idx :
          ProjectionIndex::GetIndexes(aggregate.groups.size())) {
@@ -235,11 +170,14 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
   }
 
   RelationStats result;
-  result.cardinality =
-    aggregate.groups.empty()
-      ? 1
-      : std::min(max_groups, EstimateDistinctCardinality(
-                               cardinality_counts, child_stats.cardinality));
+  if (aggregate.removes_duplicates && counts_duplicates) {
+    result.cardinality = child_stats.cardinality;
+  } else {
+    result.cardinality = aggregate.groups.empty()
+                           ? 1
+                           : EstimateDistinctCardinality(
+                               cardinality_counts, child_stats.cardinality);
+  }
   result.table_name = Identifier(aggregate.GetName());
   result.stats_initialized = true;
   auto bindings = aggregate.GetColumnBindings();
@@ -254,7 +192,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
         return {};
       }
       distinct_count = child_column->distinct_count;
-      if (distinct_count.source != DistinctCountSource::CARDINALITY) {
+      if (aggregate.removes_duplicates) {
         distinct_count.distinct_count =
           std::min(distinct_count.distinct_count, result.cardinality);
       }
@@ -265,10 +203,24 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractAggregationStats(
   }
   for (auto& expression : aggregate.expressions) {
     auto& binding = bindings[result.columns.size()];
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      ColumnStatsName(*expression, binding));
+    DistinctCount distinct_count(result.cardinality,
+                                 DistinctCountSource::CARDINALITY);
+    if (aggregate.removes_duplicates) {
+      auto& carried =
+        *downCast<BoundAggregateExpression>(*expression).GetChildren()[0];
+      const auto child_column =
+        carried.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF
+          ? child_columns.GetColumnStats(
+              downCast<BoundColumnRefExpression>(carried).Binding())
+          : nullptr;
+      if (child_column) {
+        distinct_count = child_column->distinct_count;
+        distinct_count.distinct_count =
+          std::min(distinct_count.distinct_count, result.cardinality);
+      }
+    }
+    result.columns.emplace_back(binding, distinct_count,
+                                ColumnStatsName(*expression, binding));
   }
   for (idx_t grouping_idx = 0;
        grouping_idx < aggregate.grouping_functions.size(); grouping_idx++) {

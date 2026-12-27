@@ -161,7 +161,7 @@ SELECT a.qty, b.n FROM c a JOIN c b USING (qty) LIMIT 5;
 QUERY PLAN
 PROJECTION (est=0) Projections: qty, n
   STREAMING_LIMIT (est=0) Limit: 5
-    HASH_JOIN (est=96000000) Join Type: INNER; Conditions: qty = qty
+    HASH_JOIN (est=11520000) Join Type: INNER; Conditions: qty = qty
       HASH_JOIN (est=24000) Join Type: INNER; Conditions: qty = id
         IRESEARCH_SCAN (est=200000) Table: fp_fact; Projections: qty; Column Filter: (qty <= 9)
         PERFECT_HASH_GROUP_BY (est=6) Groups: #0; Aggregates: count_star()
@@ -210,18 +210,16 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0)
           PROJECTION (est=5) Projections: CASE  WHEN ((#1 IS NULL)) THEN (#3) ELSE count_star() END, dim_id
             CROSS_PRODUCT
               HASH_JOIN (est=5) Join Type: RIGHT; Conditions: #0 IS NOT DISTINCT FROM dim_id
-                PERFECT_HASH_GROUP_BY (est=9999) Groups: #0; Aggregates: count_star()
-                  PROJECTION (est=19999) Projections: dim_id
-                    PERFECT_HASH_GROUP_BY (est=19999) Groups: #0, #1
-                      HASH_GROUP_BY (est=20000) Groups: #0, #1
-                        HASH_JOIN (est=20000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
-                          PROJECTION (est=20000) Projections: id, dim_id
-                            HASH_JOIN (est=20000) Join Type: SEMI; Conditions: id = dim_id
-                              IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id; Column Filter: (id = 40007)
-                              CTE_SCAN (est=5) CTE Index: 37
+                PERFECT_HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: count_star()
+                  PROJECTION (est=100000) Projections: dim_id
+                    HASH_GROUP_BY (est=100000) Groups: #0, #1
+                      HASH_GROUP_BY (est=100000) Groups: #0, #1
+                        HASH_JOIN (est=100000) Join Type: ANTI; Conditions: #0 IS NOT DISTINCT FROM #0, #1 IS NOT DISTINCT FROM #1
+                          IRESEARCH_SCAN (est=100000) Table: fp_dim; Projections: id, id; Column Filter: (id = 40007)
                           CROSS_PRODUCT
                             IRESEARCH_SCAN (est=10) Table: fp_kind; Projections: id
-                            CTE_SCAN (est=5) CTE Index: 37
+                            FILTER (est=5) Expression: (dim_id = 40007)
+                              CTE_SCAN (est=5) CTE Index: 37
                 CTE_SCAN (est=5) CTE Index: 37
               UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
                 EMPTY_RESULT

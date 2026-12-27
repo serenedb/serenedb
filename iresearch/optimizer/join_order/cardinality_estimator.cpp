@@ -12,8 +12,6 @@
 #include <absl/algorithm/container.h>
 #include <math.h>
 
-#include <span>
-
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/optional_idx.hpp"
@@ -106,70 +104,20 @@ struct RelationsSetToStats {
     : equivalent_relations(column_binding_set) {}
 
  public:
-  void Update(RelationIndex relation, const DistinctCount& distinct_count);
-  //! The distinct count to divide by when these two sets of relations are
-  //! joined
-  double GetJoinDistinctCount(const JoinRelationSet& left,
-                              const JoinRelationSet& right) const;
-
- private:
-  optional_idx GetDistinctCount(const JoinRelationSet& relations) const;
-
- public:
   //! Column binding sets that are equivalent in a join plan.
   column_binding_set_t equivalent_relations;
   DomainEstimate domain_estimate;
-  std::vector<std::pair<RelationIndex, DistinctCount>> distinct_counts;
   std::vector<std::reference_wrapper<JoinPredicate>> predicates;
   std::vector<std::string> column_names;
 };
-
-void RelationsSetToStats::Update(RelationIndex relation,
-                                 const DistinctCount& distinct_count) {
-  domain_estimate.Update(distinct_count);
-  distinct_counts.emplace_back(relation, distinct_count);
-}
-
-optional_idx RelationsSetToStats::GetDistinctCount(
-  const JoinRelationSet& relations) const {
-  const std::span members(relations.relations.get(), relations.count);
-  optional_idx result;
-  for (auto& [relation, distinct_count] : distinct_counts) {
-    if (distinct_count.source == DistinctCountSource::CARDINALITY ||
-        IsReliableDistinctCount(distinct_count.source) !=
-          domain_estimate.HasReliableDistinctCount() ||
-        !absl::c_linear_search(members, relation)) {
-      continue;
-    }
-    result = result.IsValid()
-               ? std::min(result.GetIndex(), distinct_count.distinct_count)
-               : distinct_count.distinct_count;
-  }
-  return result;
-}
-
-double RelationsSetToStats::GetJoinDistinctCount(
-  const JoinRelationSet& left, const JoinRelationSet& right) const {
-  const auto left_count = GetDistinctCount(left);
-  const auto right_count = GetDistinctCount(right);
-  if (!left_count.IsValid() || !right_count.IsValid()) {
-    return static_cast<double>(domain_estimate.GetDistinctCount());
-  }
-  return static_cast<double>(
-    std::max(left_count.GetIndex(), right_count.GetIndex()));
-}
 
 struct FilterInfoWithTotalDomains {
   FilterInfoWithTotalDomains(JoinPredicate& predicate,
                              RelationsSetToStats& relation_set_to_stats)
     : predicate(predicate),
-      relation_stats(relation_set_to_stats),
-      distinct_count(static_cast<double>(
-        relation_set_to_stats.domain_estimate.GetDistinctCount())) {}
+      domain_estimate(relation_set_to_stats.domain_estimate) {}
 
  public:
-  void SetJoinedRelations(const JoinRelationSet& left,
-                          const JoinRelationSet& right);
   double GetDistinctCount() const;
   bool HasReliableDistinctCount() const;
   idx_t GetReliableDistinctCount() const;
@@ -180,8 +128,7 @@ struct FilterInfoWithTotalDomains {
 
  public:
   std::reference_wrapper<JoinPredicate> predicate;
-  std::reference_wrapper<const RelationsSetToStats> relation_stats;
-  double distinct_count;
+  std::reference_wrapper<const DomainEstimate> domain_estimate;
 };
 
 struct Subgraph2Denominator {
@@ -264,21 +211,16 @@ CardinalityEstimator::CardinalityEstimator(
 
 CardinalityEstimator::~CardinalityEstimator() = default;
 
-void FilterInfoWithTotalDomains::SetJoinedRelations(
-  const JoinRelationSet& left, const JoinRelationSet& right) {
-  distinct_count = relation_stats.get().GetJoinDistinctCount(left, right);
-}
-
 double FilterInfoWithTotalDomains::GetDistinctCount() const {
-  return distinct_count;
+  return static_cast<double>(domain_estimate.get().GetDistinctCount());
 }
 
 bool FilterInfoWithTotalDomains::HasReliableDistinctCount() const {
-  return relation_stats.get().domain_estimate.HasReliableDistinctCount();
+  return domain_estimate.get().HasReliableDistinctCount();
 }
 
 idx_t FilterInfoWithTotalDomains::GetReliableDistinctCount() const {
-  return relation_stats.get().domain_estimate.GetReliableDistinctCount();
+  return domain_estimate.get().GetReliableDistinctCount();
 }
 
 ExpressionType FilterInfoWithTotalDomains::GetComparisonType() {
@@ -873,6 +815,7 @@ void CardinalityEstimator::ProcessDenominatorEdge(
   if (equality_class_index.IsValid()) {
     state.applied_equivalence_groups.insert(equality_class_index.GetIndex());
   }
+  RegisterEqualityJoinPair(edge, set_manager, state.join_pair_stats);
 
   auto edge_left_set = GetEdgeEndpoint(edge, set_manager, true);
   auto edge_right_set = GetEdgeEndpoint(edge, set_manager, false);
@@ -882,23 +825,6 @@ void CardinalityEstimator::ProcessDenominatorEdge(
 
   auto subgraph_connections =
     SubgraphsConnectedByEdge(edge, state.subgraphs, set_manager);
-  std::reference_wrapper<const JoinRelationSet> left_relations = *edge_left_set;
-  std::reference_wrapper<const JoinRelationSet> right_relations =
-    *edge_right_set;
-  for (auto subgraph_index : subgraph_connections) {
-    const auto& relations = *state.subgraphs.at(subgraph_index).relations;
-    const auto has_left = JoinRelationSet::IsSubset(relations, *edge_left_set);
-    const auto has_right =
-      JoinRelationSet::IsSubset(relations, *edge_right_set);
-    if (has_left && !has_right) {
-      left_relations = relations;
-    } else if (has_right && !has_left) {
-      right_relations = relations;
-    }
-  }
-  edge.SetJoinedRelations(left_relations, right_relations);
-  RegisterEqualityJoinPair(edge, set_manager, state.join_pair_stats);
-
   if (subgraph_connections.empty()) {
     CreateDenominatorSubgraph(edge, *edge_left_set, *edge_right_set, state);
   } else if (subgraph_connections.size() == 1) {
@@ -1143,7 +1069,7 @@ void CardinalityEstimator::UpdateTotalDomains(optional_ptr<JoinRelationSet> set,
       if (i_set.find(key) == i_set.end()) {
         continue;
       }
-      relation_to_tdom.Update(relation_id, distinct_count);
+      relation_to_tdom.domain_estimate.Update(distinct_count);
     }
   }
 }

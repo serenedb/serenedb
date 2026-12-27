@@ -558,8 +558,9 @@ bool RelationManager::ExtractRelations(
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& aggr = downCast<LogicalAggregate>(*op);
-      auto operator_stats =
-        RelationStatisticsHelper::ExtractAggregationStats(aggr, child_stats);
+      constexpr bool COUNTS_DUPLICATES = true;
+      auto operator_stats = RelationStatisticsHelper::ExtractAggregationStats(
+        aggr, child_stats, COUNTS_DUPLICATES);
       if (!operator_stats) {
         stats_complete = false;
         return false;
@@ -588,9 +589,11 @@ bool RelationManager::ExtractRelations(
       }
       // the extracted cardinality should be set for window
       window.SetEstimatedCardinality(operator_stats->cardinality);
-      operator_stats->cardinality =
-        RelationStatisticsHelper::EstimateFilterCardinality(
-          window, *operator_stats, datasource_filters);
+      if (!datasource_filters.empty()) {
+        operator_stats->cardinality = LossyNumericCast<idx_t>(
+          static_cast<double>(operator_stats->cardinality) *
+          RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+      }
       ModifyStatsIfLimit(limit_op.get(), child_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }

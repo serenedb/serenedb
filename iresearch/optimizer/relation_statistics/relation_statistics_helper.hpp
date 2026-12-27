@@ -34,8 +34,7 @@ class RelationStatisticsHelper {
   static constexpr double DEFAULT_SELECTIVITY = 0.2;
 
  public:
-  static idx_t InspectTableFilter(ClientContext& context, idx_t cardinality,
-                                  const TableFilter& filter,
+  static idx_t InspectTableFilter(idx_t cardinality, const TableFilter& filter,
                                   BaseStatistics& base_stats);
   static RelationStats ExtractGetStats(LogicalGet& get, ClientContext& context);
   static RelationStats ExtractDummyScanStats(LogicalDummyScan& dummy_scan,
@@ -52,7 +51,8 @@ class RelationStatisticsHelper {
   static std::optional<RelationStats> ExtractProjectionStats(
     LogicalProjection& projection, const RelationStats& child_stats);
   static std::optional<RelationStats> ExtractAggregationStats(
-    LogicalAggregate& aggregate, const RelationStats& child_stats);
+    LogicalAggregate& aggregate, const RelationStats& child_stats,
+    bool counts_duplicates = false);
   static std::optional<RelationStats> ExtractWindowStats(
     LogicalWindow& window, const RelationStats& child_stats);
   static RelationStats ExtractEmptyResultStats(LogicalEmptyResult& empty);
@@ -62,9 +62,6 @@ class RelationStatisticsHelper {
     const RelationStats& stats, LogicalOperator& op);
   static idx_t EstimateDistinctCardinality(
     const std::vector<DistinctCount>& distinct_counts, idx_t input_cardinality);
-  static idx_t EstimateFilterCardinality(
-    const LogicalOperator& input, const RelationStats& input_stats,
-    const std::vector<std::reference_wrapper<LogicalOperator>>& filters);
   static std::unique_ptr<BaseStatistics> GetColumnStatistics(
     LogicalGet& get, ClientContext& context, const ColumnIndex& column_id);
 

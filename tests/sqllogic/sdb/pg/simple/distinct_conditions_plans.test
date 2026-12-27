@@ -22,7 +22,7 @@ query
 EXPLAIN (FORMAT compact) SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3998;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=4) Groups: #0
+PERFECT_HASH_GROUP_BY (est=800) Groups: #0
   IRESEARCH_SCAN (est=800) Table: dcp; Projections: k; Column Filter: (v > 3998)
 
 
@@ -38,7 +38,7 @@ query
 EXPLAIN (FORMAT compact) SELECT k FROM (SELECT DISTINCT ON (k) k, v FROM dcp) q WHERE v > 3990 AND k + v > 3999 AND k < 3;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=4) Groups: #0
+PERFECT_HASH_GROUP_BY (est=160) Groups: #0
   PROJECTION (est=160) Projections: #0
     FILTER (est=160) Expression: ((k + #1) > 3999)
       IRESEARCH_SCAN (est=800) Table: dcp; Projections: k, v; Column Filter: (k < 3), (v > 3990)
@@ -80,9 +80,9 @@ query
 EXPLAIN (FORMAT compact) SELECT k, v FROM (SELECT DISTINCT ON (k) k, v FROM dcp ORDER BY k, v DESC) q WHERE v < 3999;
 ----
 QUERY PLAN
-ORDER_BY (est=0) Order By: k ASC
-  FILTER (est=0) Expression: (v < 3999)
-    PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: arg_max_nulls_last(#1, #1)
+ORDER_BY (est=800) Order By: k ASC
+  FILTER (est=800) Expression: (v < 3999)
+    PERFECT_HASH_GROUP_BY (est=4000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #1)
       IRESEARCH_SCAN (est=4000) Table: dcp; Projections: k, v
 
 

@@ -762,15 +762,15 @@ EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n FROM gsf_idx
 GROUP BY GROUPING SETS ((brand), (color), ())
 ----
 QUERY PLAN
-CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=5) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
   UNION
     PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1
       HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: brand
           CTE_SCAN (est=5) CTE Index: 7
-    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1
-      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: color
           CTE_SCAN (est=5) CTE Index: 7
     PROJECTION (est=1) Projections: NULL::VARCHAR, NULL::VARCHAR, #0
@@ -814,15 +814,15 @@ EXPLAIN (FORMAT compact) SELECT brand, color, count(*) AS n, GROUPING(brand) AS 
 GROUP BY GROUPING SETS ((brand), (color))
 ----
 QUERY PLAN
-CTE (est=3) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
+CTE (est=4) CTE Name: __grouping_sets_input_cte_7; Table Index: 7; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=5) Index: gsf_idx; Lookup: search; Projections: brand, color
   UNION
     PROJECTION (est=2) Projections: #0, NULL::VARCHAR, #1, 0
       HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: brand
           CTE_SCAN (est=5) CTE Index: 7
-    PROJECTION (est=1) Projections: NULL::VARCHAR, #0, #1, 1
-      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2) Projections: NULL::VARCHAR, #0, #1, 1
+      HASH_GROUP_BY (est=2) Groups: #0; Aggregates: count_star()
         PROJECTION (est=5) Projections: color
           CTE_SCAN (est=5) CTE Index: 7
 
@@ -1164,8 +1164,8 @@ EXPLAIN (FORMAT compact) SELECT array_agg(DISTINCT SeverityText) FROM fvw_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: array_agg(#0)
-  PROJECTION (est=1) Projections: __internal_decompress_string(#0)
-    HASH_GROUP_BY (est=1) Groups: #0
+  PROJECTION (est=2) Projections: __internal_decompress_string(#0)
+    HASH_GROUP_BY (est=2) Groups: #0
       PROJECTION (est=4) Projections: __internal_compress_string_ubigint(severitytext)
         IRESEARCH_SCAN (est=4) Index: fvw_idx; Projections: severitytext
 
@@ -1419,8 +1419,8 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx WHERE body @@ 'rare';
 ----
 QUERY PLAN
-PROJECTION (est=3625) Projections: __internal_decompress_string(#0)
-  HASH_GROUP_BY (est=3625) Groups: #0
+PROJECTION (est=4000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0
     PROJECTION (est=4000) Projections: __internal_compress_string_uhugeint(uniq)
       IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: uniq
         Index Filter:
@@ -1431,8 +1431,8 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx WHERE body @@ 'rare';
 ----
 QUERY PLAN
-PROJECTION (est=981) Projections: __internal_decompress_string(#0)
-  HASH_GROUP_BY (est=981) Groups: #0
+PROJECTION (est=4000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=4000) Groups: #0
     PROJECTION (est=4000) Projections: __internal_compress_string_ubigint(usr)
       IRESEARCH_SCAN (est=4000) Index: fdt_idx; Lookup: search; Projections: usr
         Index Filter:
@@ -1443,7 +1443,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT cat FROM fdt_idx WHERE body @@ 'rare';
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=12) Groups: #0
+HASH_GROUP_BY (est=20) Groups: #0
   IRESEARCH_SCAN (est=20) Index: fdt_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat
     Index Filter:
       Term {Field: body(string); Value: rare}
@@ -1453,8 +1453,8 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT uniq FROM fdt_idx;
 ----
 QUERY PLAN
-PROJECTION (est=12642) Projections: __internal_decompress_string(#0)
-  HASH_GROUP_BY (est=12642) Groups: #0
+PROJECTION (est=20000) Projections: __internal_decompress_string(#0)
+  HASH_GROUP_BY (est=20000) Groups: #0
     PROJECTION (est=20000) Projections: __internal_compress_string_uhugeint(uniq)
       IRESEARCH_SCAN (est=20000) Index: fdt_idx; Lookup: search; Projections: uniq
 
@@ -1463,7 +1463,7 @@ query
 EXPLAIN (FORMAT compact) SELECT DISTINCT usr FROM fdt_idx;
 ----
 QUERY PLAN
-HASH_GROUP_BY (est=632) Groups: #0
+HASH_GROUP_BY (est=1000) Groups: #0
   IRESEARCH_SCAN (est=1000) Index: fdt_idx; Lookup: search; TsDict: usr; Projections: sdb_inverted_index_term$usr
 
 

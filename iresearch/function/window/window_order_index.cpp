@@ -78,9 +78,6 @@ void WindowOrderIndex::Build(ExecutionContext& context,
     wavelet.Build(context.client, data, [&] {
       data.even.reset();
       data.odd.reset();
-      if (!KeepsPlaces()) {
-        data.counted.reset();
-      }
     });
   });
 }
@@ -205,9 +202,7 @@ void WindowOrderIndex::Finish() {
   ResolveIndex([&]<typename E> {
     auto& data = std::get<Places<E>>(places);
     data.even = std::make_unique_for_overwrite<E[]>(counted_count);
-    if (KeepsPlaces()) {
-      data.odd = std::make_unique_for_overwrite<E[]>(counted_count);
-    }
+    data.odd = std::make_unique_for_overwrite<E[]>(counted_count);
   });
 }
 
@@ -236,11 +231,10 @@ idx_t WindowOrderIndex::CountBefore(const WindowWavelet::Range& range,
              : wavelet.matrix.CountLess(range, place);
   }
   return ResolveIndex([&]<typename E> -> idx_t {
-    const auto counted = std::get<Places<E>>(places).AtLevel(0) + range.begin;
     const auto limit = static_cast<E>(place);
     E before = 0;
-    for (idx_t i = 0; i < count; ++i) {
-      before += counted[i] < limit;
+    for (const auto counted : Counted<E>(range)) {
+      before += counted < limit;
     }
     return before;
   });
@@ -253,9 +247,18 @@ std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(const SubFrames& frames,
   if (n >= count) {
     return {0, n + 1 - count};
   }
-  const auto place =
-    count == row_count ? n : wavelet.matrix.Select(ranges, frames.size(), n);
-  return {RowAt(place), 0};
+  if (count == row_count) {
+    return {RowAt(n), 0};
+  }
+  if (frames.size() == 1 && count <= kScannedRows) {
+    if (n == 0) {
+      return {RowAt(PlaceFrom(ranges[0], 0)), 0};
+    }
+    if (n == count - 1) {
+      return {RowAt(PlaceBelow(ranges[0], row_count)), 0};
+    }
+  }
+  return {RowAt(wavelet.matrix.Select(ranges, frames.size(), n)), 0};
 }
 
 std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
@@ -269,8 +272,12 @@ std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
   const auto count = range.end - range.begin;
   const bool is_behind = offset > 0;
   if ((offset == 1 || offset == -1) && count <= kScannedRows) {
-    return ResolveIndex(
-      [&]<typename E> { return NearestRow<E>(range, row, is_behind); });
+    const auto place = is_behind ? PlaceFrom(range, Place(row) + 1)
+                                 : PlaceBelow(range, Place(row));
+    if (place == DConstants::INVALID_INDEX) {
+      return std::nullopt;
+    }
+    return RowAt(place);
   }
   const auto counted = CountBefore(range, Place(row) + is_behind);
   const auto distance = is_behind ? static_cast<idx_t>(offset)
@@ -284,32 +291,29 @@ std::optional<idx_t> WindowOrderIndex::SelectFrom(const FrameBounds& frame,
   return RowAt(place);
 }
 
-template<typename E>
-std::optional<idx_t> WindowOrderIndex::NearestRow(
-  const WindowWavelet::Range& range, const idx_t row,
-  const bool is_behind) const {
-  static constexpr auto kNone = std::numeric_limits<E>::max();
-  const auto& data = std::get<Places<E>>(places);
-  const std::span counted(data.AtLevel(0) + range.begin,
-                          range.end - range.begin);
-  const E own = data.by_row[row];
-  E nearest;
-  if (is_behind) {
-    nearest = kNone;
-    for (const auto place : counted) {
-      nearest = std::min(nearest, place > own ? place : kNone);
+idx_t WindowOrderIndex::PlaceFrom(const WindowWavelet::Range& range,
+                                  const idx_t limit) const {
+  return ResolveIndex([&]<typename E> -> idx_t {
+    static constexpr auto kNone = std::numeric_limits<E>::max();
+    const auto from = static_cast<E>(limit);
+    E first = kNone;
+    for (const auto place : Counted<E>(range)) {
+      first = std::min(first, place >= from ? place : kNone);
     }
-  } else {
+    return first == kNone ? DConstants::INVALID_INDEX : first;
+  });
+}
+
+idx_t WindowOrderIndex::PlaceBelow(const WindowWavelet::Range& range,
+                                   const idx_t limit) const {
+  return ResolveIndex([&]<typename E> -> idx_t {
+    const auto below = static_cast<E>(limit);
     E end = 0;
-    for (const auto place : counted) {
-      end = std::max(end, place < own ? static_cast<E>(place + 1) : E(0));
+    for (const auto place : Counted<E>(range)) {
+      end = std::max(end, place < below ? static_cast<E>(place + 1) : E(0));
     }
-    nearest = end - 1;
-  }
-  if (nearest == kNone) {
-    return std::nullopt;
-  }
-  return data.rows[nearest];
+    return end == 0 ? DConstants::INVALID_INDEX : end - 1;
+  });
 }
 
 }  // namespace duckdb

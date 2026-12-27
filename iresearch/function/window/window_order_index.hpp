@@ -98,10 +98,7 @@ class WindowOrderIndex final : public WindowIndexSort {
       return counted ? counted.get() : by_row.get();
     }
     E* AfterLevel(const idx_t level) const {
-      if (level % 2 == 0) {
-        return even.get();
-      }
-      return odd ? odd.get() : counted.get();
+      return level % 2 == 0 ? even.get() : odd.get();
     }
 
     std::unique_ptr<E[]> rows;
@@ -110,6 +107,12 @@ class WindowOrderIndex final : public WindowIndexSort {
     std::unique_ptr<E[]> even;
     std::unique_ptr<E[]> odd;
   };
+
+  template<typename E>
+  std::span<const E> Counted(const WindowWavelet::Range& range) const {
+    return {std::get<Places<E>>(places).AtLevel(0) + range.begin,
+            range.end - range.begin};
+  }
 
   idx_t RowAt(const idx_t place) const {
     return ResolveIndex([&]<typename E> IRS_FORCE_INLINE -> idx_t {
@@ -138,9 +141,8 @@ class WindowOrderIndex final : public WindowIndexSort {
   template<typename E>
   void PlaceRows(idx_t place, std::span<const E> rows);
   idx_t CountBefore(const WindowWavelet::Range& range, idx_t place) const;
-  template<typename E>
-  std::optional<idx_t> NearestRow(const WindowWavelet::Range& range, idx_t row,
-                                  bool is_behind) const;
+  idx_t PlaceFrom(const WindowWavelet::Range& range, idx_t limit) const;
+  idx_t PlaceBelow(const WindowWavelet::Range& range, idx_t limit) const;
 
   const Use use;
   idx_t row_count = 0;

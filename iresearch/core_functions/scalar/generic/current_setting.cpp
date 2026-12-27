@@ -31,6 +31,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -44,21 +45,22 @@ struct SettingValue final : FunctionData {
     return std::make_unique<SettingValue>(value);
   }
   bool Equals(const FunctionData& other) const final {
-    return Value::NotDistinctFrom(value, other.Cast<SettingValue>().value);
+    return Value::NotDistinctFrom(value, downCast<SettingValue>(other).value);
   }
 
   Value value;
 };
 
 void BoundSetting(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& call = state.expr.Cast<BoundFunctionExpression>();
-  result.Reference(call.BindInfo()->Cast<SettingValue>().value,
+  const auto& call = downCast<BoundFunctionExpression>(state.expr);
+  result.Reference(downCast<SettingValue>(*call.BindInfo()).value,
                    count_t(args.size()));
 }
 
 void SettingOfRow(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& context = state.GetContext();
-  const auto* scope = state.expr.Cast<BoundFunctionExpression>().Scope().get();
+  const auto* scope =
+    downCast<BoundFunctionExpression>(state.expr).Scope().get();
   auto writer = FlatVector::Writer<string_t>(result, args.size());
   for (const auto name : args.data[0].Values<string_t>()) {
     if (!name.IsValid()) {

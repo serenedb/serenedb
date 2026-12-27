@@ -26,6 +26,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/segment_plan.h"
 
@@ -682,8 +683,8 @@ void LikeEscapeFunction(DataChunk& args, ExpressionState& state,
       !ConstantVector::IsNull(escape)) {
     auto escape_str = *ConstantVector::GetData<string_t>(escape);
     if (escape_str.GetSize() <= 1) {
-      auto& lstate =
-        ExecuteFunctionState::GetFunctionState(state)->Cast<LikeLocalState>();
+      auto& lstate = downCast<LikeLocalState>(
+        *ExecuteFunctionState::GetFunctionState(state));
       LikeMatchPatterns<INVERT, BYTES>(
         lstate, str, pattern, escape_str.GetSize() == 1,
         GetEscapeChar(escape_str, BYTES), result);
@@ -727,7 +728,7 @@ template<bool INVERT>
 void ILikeEscapeFunction(DataChunk& args, ExpressionState& state,
                          Vector& result) {
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ILikeLocalState>();
+    downCast<ILikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   auto& str_vec = args.data[0];
   auto& pattern_vec = args.data[1];
   auto& escape_vec = args.data[2];
@@ -757,7 +758,7 @@ void ILikeEscapeFunction(DataChunk& args, ExpressionState& state,
 template<bool INVERT, bool KNOWN_ASCII>
 void ILikeFunction(DataChunk& input, ExpressionState& state, Vector& result) {
   auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ILikeLocalState>();
+    downCast<ILikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
   auto& pattern_vec = input.data[1];
   string_t escape("\\", 1);
   string_t pattern;
@@ -793,14 +794,14 @@ std::unique_ptr<BaseStatistics> ILikePropagateStats(
 template<bool INVERT, bool BYTES>
 void RegularLikeFunction(DataChunk& input, ExpressionState& state,
                          Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   if (func_expr.BindInfo()) {
-    auto& matcher = func_expr.BindInfo()->Cast<LikeMatcher>();
+    auto& matcher = downCast<LikeMatcher>(*func_expr.BindInfo());
     // use fast like matcher
     MatchAll<INVERT>(matcher, input.data[0], result);
   } else {
     auto& lstate =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<LikeLocalState>();
+      downCast<LikeLocalState>(*ExecuteFunctionState::GetFunctionState(state));
     LikeMatchPatterns<INVERT, BYTES>(lstate, input.data[0], input.data[1], true,
                                      '\\', result);
   }
@@ -842,7 +843,7 @@ FilterPropagateResult PatternFilterPrune(
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
     auto& escape_value =
-      children[2]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*children[2]).GetValue();
     if (escape_value.IsNull() || StringValue::Get(escape_value).size() > 1) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
@@ -857,7 +858,8 @@ FilterPropagateResult PatternFilterPrune(
   if (!column_stats->CanHaveNoNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }
-  auto& pattern_value = children[1]->Cast<BoundConstantExpression>().GetValue();
+  auto& pattern_value =
+    downCast<BoundConstantExpression>(*children[1]).GetValue();
   if (pattern_value.IsNull()) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
   }

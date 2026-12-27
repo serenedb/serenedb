@@ -23,6 +23,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -202,7 +203,7 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
 
 static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
 
   if (cast_data.is_member_to_member) {
     auto result = std::make_unique<StructCastLocalState>();
@@ -230,7 +231,7 @@ static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
 static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   auto& selected_member_vector =
     UnionVector::GetMember(result, cast_data.tag_map[0]);
   auto member_cast_info = cast_data.member_casts[0].Copy();
@@ -267,8 +268,8 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
 
 static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
                                     CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<StructCastLocalState>(*parameters.local_state);
 
   auto source_member_count = UnionType::GetMemberCount(source.GetType());
   auto target_member_count = UnionType::GetMemberCount(result.GetType());
@@ -391,7 +392,7 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 static bool ToUnionCast(Vector& source, Vector& result, idx_t count,
                         CastParameters& parameters) {
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
 
   if (cast_data.is_member_to_member) {
     return UnionMemberToMemberCast(source, result, count, parameters);
@@ -414,7 +415,7 @@ BoundCastInfo DefaultCasts::ImplicitToUnionCast(BindCastInput& input,
 static bool UnionToVarcharCast(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
   // first cast all union members to varchar
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   Vector varchar_union(cast_data.type, count);
 
   ToUnionCast(source, varchar_union, count, parameters);

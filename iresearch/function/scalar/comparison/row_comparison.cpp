@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -55,7 +56,7 @@ struct RowComparisonData final : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    return type == other.Cast<RowComparisonData>().type;
+    return type == downCast<RowComparisonData>(other).type;
   }
 
   ExpressionType type;
@@ -99,7 +100,7 @@ bool EvaluatesForFree(const Expression& expr) {
 struct RowComparisonState final : public FunctionLocalState {
   RowComparisonState(ClientContext& context,
                      const BoundFunctionExpression& expr)
-    : type(expr.BindInfo()->Cast<RowComparisonData>().type),
+    : type(downCast<RowComparisonData>(*expr.BindInfo()).type),
       strict(type == ExpressionType::COMPARE_LESSTHAN ||
                  type == ExpressionType::COMPARE_LESSTHANOREQUALTO
                ? ExpressionType::COMPARE_LESSTHAN
@@ -205,8 +206,8 @@ void CompareRows(DataChunk& args, ExpressionState& state, uint64_t* holds,
   D_ASSERT(width != 0);
   const auto count = args.size();
   const auto words = (count + 63) / 64;
-  auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RowComparisonState>();
+  auto& lstate = downCast<RowComparisonState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
   alignas(64) uint64_t tied[ROW_MASK_WORDS];
   alignas(64) uint64_t ordered[ROW_MASK_WORDS];
@@ -286,8 +287,8 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
   const auto width = args.ColumnCount() / 2;
   D_ASSERT(width != 0);
   const auto count = args.size();
-  auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<RowComparisonState>();
+  auto& lstate = downCast<RowComparisonState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& executor = *state.root.executor;
   auto& tied_result = lstate.scratch.data[2];
   idx_t pair = 0;
@@ -412,7 +413,7 @@ std::unique_ptr<ParsedExpression> RowComparisonUnbind(
     (i < width ? left : right).push_back(std::move(input.children[i]));
   }
   return std::make_unique<ComparisonExpression>(
-    input.expression.BindInfo()->Cast<RowComparisonData>().type,
+    downCast<RowComparisonData>(*input.expression.BindInfo()).type,
     std::make_unique<FunctionExpression>("row", std::move(left)),
     std::make_unique<FunctionExpression>("row", std::move(right)));
 }
@@ -423,10 +424,10 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
     const auto begin = input.children.begin() + first;
     return absl::StrJoin(begin, begin + width, ", ", ToStringFormatter());
   };
-  return absl::StrCat(
-    "(ROW(", row(0), ") ",
-    ExpressionTypeToOperator(input.bind_data->Cast<RowComparisonData>().type),
-    " ROW(", row(width), "))");
+  return absl::StrCat("(ROW(", row(0), ") ",
+                      ExpressionTypeToOperator(
+                        downCast<RowComparisonData>(*input.bind_data).type),
+                      " ROW(", row(width), "))");
 }
 
 std::unique_ptr<FunctionData> RowComparisonBind(
@@ -438,7 +439,7 @@ void RowComparisonSerialize(Serializer& serializer,
                             const optional_ptr<FunctionData> bind_data,
                             const BoundScalarFunction& function) {
   serializer.WriteProperty(200, "comparison_type",
-                           bind_data->Cast<RowComparisonData>().type);
+                           downCast<RowComparisonData>(*bind_data).type);
 }
 
 std::unique_ptr<FunctionData> RowComparisonDeserialize(

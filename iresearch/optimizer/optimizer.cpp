@@ -121,8 +121,6 @@ void Optimizer::AddExpressionRules(ExpressionRewriter& rewriter) {
     std::make_unique<DatePartSimplificationRule>(rewriter));
   rewriter.rules.push_back(std::make_unique<MonotonePredicateRule>(rewriter));
   rewriter.rules.push_back(
-    std::make_unique<DateTruncSimplificationRule>(rewriter));
-  rewriter.rules.push_back(
     std::make_unique<ComparisonSimplificationRule>(rewriter));
   rewriter.rules.push_back(
     std::make_unique<RowComparisonSimplificationRule>(rewriter));

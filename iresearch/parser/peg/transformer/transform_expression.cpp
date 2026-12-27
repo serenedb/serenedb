@@ -23,7 +23,6 @@
 #include "iresearch/common/enums/subquery_type.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/optimizer/rule/date_trunc_simplification.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
@@ -53,6 +52,39 @@ namespace {
 
 bool HasQuotes(const MatcherToken& token) {
   return token.text.starts_with('"');
+}
+
+std::string_view IntervalFunction(DatePartSpecifier unit) {
+  switch (unit) {
+    case DatePartSpecifier::YEAR:
+      return "to_years";
+    case DatePartSpecifier::MONTH:
+      return "to_months";
+    case DatePartSpecifier::DAY:
+      return "to_days";
+    case DatePartSpecifier::DECADE:
+      return "to_decades";
+    case DatePartSpecifier::CENTURY:
+      return "to_centuries";
+    case DatePartSpecifier::MILLENNIUM:
+      return "to_millennia";
+    case DatePartSpecifier::MICROSECONDS:
+      return "to_microseconds";
+    case DatePartSpecifier::MILLISECONDS:
+      return "to_milliseconds";
+    case DatePartSpecifier::SECOND:
+      return "to_seconds";
+    case DatePartSpecifier::MINUTE:
+      return "to_minutes";
+    case DatePartSpecifier::HOUR:
+      return "to_hours";
+    case DatePartSpecifier::WEEK:
+      return "to_weeks";
+    case DatePartSpecifier::QUARTER:
+      return "to_quarters";
+    default:
+      return {};
+  }
 }
 
 }  // namespace
@@ -3397,7 +3429,7 @@ PEGTransformerFactory::TransformIntervalLiteral(
     interval_unit = *interval;
   }
   auto expr = std::move(interval_parameter);
-  auto func_name = DateTruncSimplificationRule::DatePartToFunc(interval_unit);
+  auto func_name = IntervalFunction(interval_unit);
   if (func_name.empty()) {
     expr =
       std::make_unique<CastExpression>(LogicalType::INTERVAL, std::move(expr));

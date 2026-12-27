@@ -61,4 +61,4 @@ analyzed_plan	<REGEX>:.*Column Filter[ \t\n│]*.*d >= '2025.*AND.*d <.*'2025.*$
 query
 explain analyze select * from test where date_trunc('day', d) is distinct from '2025-01-08';
 ----
-analyzed_plan	<REGEX>:.*Column Filter.*Check:[: \t\n│─]*\(d >= '2025.*OR.*\(d <[: \t\n│─]*'2025.*$
+analyzed_plan	<REGEX>:.*Column Filter.*Check:[: \t\n│─]*\(d < '2025.*OR.*\(d >=[: \t\n│─]*'2025.*$

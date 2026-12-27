@@ -83,11 +83,9 @@ BaseStatistics NumericStats::CreateEmpty(LogicalType type) {
       SetMin(result, Value::MaximumValue(result.GetType()));
       SetMax(result, Value::MinimumValue(result.GetType()));
     } else {
-      if constexpr (std::is_floating_point_v<T>) {
-        SetMin(result, std::numeric_limits<T>::quiet_NaN());
-      } else {
-        SetMin(result, NumericLimits<T>::Maximum());
-      }
+      SetMin(result, std::is_floating_point_v<T>
+                       ? std::numeric_limits<T>::quiet_NaN()
+                       : NumericLimits<T>::Maximum());
       SetMax(result, NumericLimits<T>::Minimum());
     }
   });

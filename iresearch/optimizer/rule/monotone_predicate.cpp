@@ -43,6 +43,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 
 namespace duckdb {
 
@@ -651,6 +652,27 @@ struct RangeBuilder {
     return Conjoin(std::move(result),
                    Key(ExpressionType::COMPARE_LESSTHAN, upper.key));
   }
+
+  std::unique_ptr<Expression> NullCheck(ExpressionType type) const {
+    return ExpressionFilter::CreateNullCheckExpression(input.Copy(), type);
+  }
+
+  std::unique_ptr<Expression> NullSafe(ExpressionType type,
+                                       const Boundary& lower,
+                                       const Boundary& upper) const {
+    const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
+    if (lower.none || (!upper.none && upper.key == lower.key)) {
+      return std::make_unique<BoundConstantExpression>(
+        Value::BOOLEAN(distinct));
+    }
+    if (!upper.none && upper.key == lower.key + 1) {
+      return Key(type, lower.key);
+    }
+    return distinct ? Disjoin(Outside(lower, upper),
+                              NullCheck(ExpressionType::OPERATOR_IS_NULL))
+                    : Conjoin(Between(lower, upper),
+                              NullCheck(ExpressionType::OPERATOR_IS_NOT_NULL));
+  }
 };
 
 struct Search {
@@ -705,6 +727,13 @@ struct Search {
   Domain domain;
   Evaluator evaluator;
 };
+
+bool IsDateTrunc(const Chain& chain) {
+  auto& func = chain.root.get().Cast<BoundFunctionExpression>();
+  return chain.path.size() == 1 && func.GetChildren().size() == 2 &&
+         NameIn(func.Function().GetName().GetIdentifierName(),
+                {"date_trunc", "datetrunc"});
+}
 
 class Rewriter {
  public:
@@ -803,9 +832,6 @@ class Rewriter {
         return Compare(positive ? ExpressionType::COMPARE_LESSTHAN
                                 : ExpressionType::COMPARE_GREATERTHAN,
                        input, infinity);
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-        return Compare(ExpressionType::COMPARE_GREATERTHANOREQUALTO, input,
-                       infinity);
       case ExpressionType::COMPARE_GREATERTHAN:
         return positive ? search.Builder().Empty()
                         : Compare(ExpressionType::COMPARE_GREATERTHAN, input,
@@ -814,11 +840,8 @@ class Rewriter {
         return positive
                  ? Compare(ExpressionType::COMPARE_LESSTHAN, input, infinity)
                  : search.Builder().Empty();
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        return Compare(ExpressionType::COMPARE_LESSTHANOREQUALTO, input,
-                       infinity);
       default:
-        return nullptr;
+        return Compare(type, input, infinity);
     }
   }
 
@@ -835,22 +858,26 @@ class Rewriter {
     } else if (!right->IsFoldable()) {
       return nullptr;
     }
-    switch (type) {
-      case ExpressionType::COMPARE_EQUAL:
-      case ExpressionType::COMPARE_NOTEQUAL:
-      case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      case ExpressionType::COMPARE_GREATERTHAN:
-      case ExpressionType::COMPARE_LESSTHAN:
-      case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-        break;
-      default:
-        return nullptr;
-    }
     auto search = Prepare(function.get());
     if (!search) {
       return nullptr;
     }
     Value constant;
+    const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
+    if (distinct || type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      if (!IsDateTrunc(search->chain)) {
+        return nullptr;
+      }
+      if (TryFoldConstant(context, constant_expr.get(), constant) &&
+          constant.IsNull()) {
+        return search->Builder().NullCheck(
+          distinct ? ExpressionType::OPERATOR_IS_NOT_NULL
+                   : ExpressionType::OPERATOR_IS_NULL);
+      }
+      if (filter_context && !distinct) {
+        type = ExpressionType::COMPARE_EQUAL;
+      }
+    }
     bool infinite = false;
     if (!Constant(constant_expr.get(), search->ResultType(), constant,
                   infinite)) {
@@ -881,6 +908,9 @@ class Rewriter {
         return builder.Between(bounds.lower, bounds.upper);
       case ExpressionType::COMPARE_NOTEQUAL:
         return builder.Outside(bounds.lower, bounds.upper);
+      case ExpressionType::COMPARE_DISTINCT_FROM:
+      case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
+        return builder.NullSafe(type, bounds.lower, bounds.upper);
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return builder.AtLeast(bounds.lower);
       case ExpressionType::COMPARE_GREATERTHAN:

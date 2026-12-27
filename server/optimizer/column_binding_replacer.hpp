@@ -83,6 +83,10 @@ class ColumnBindingReplacer : public LogicalOperatorVisitor {
   //! Add binding replacements by position
   void AddReplacements(const std::vector<ColumnBinding>& old_bindings,
                        const std::vector<ColumnBinding>& new_bindings);
+  //! Verify that no operator outside the replaced subtree still references a
+  //! replaced binding
+  void VerifyReplaced(LogicalOperator& root,
+                      LogicalOperator& replaced_subtree) const;
 
  protected:
   std::unique_ptr<Expression> VisitReplace(
@@ -178,9 +182,6 @@ class AncestorBindingReplacer {
   //! Update the bindings owned by the ancestor and return whether its output
   //! still carries a new binding
   bool Replace(LogicalOperator& ancestor);
-  //! Verify that no operator outside the replaced subtree still references a
-  //! replaced binding
-  void Verify(LogicalOperator& root, LogicalOperator& replaced_subtree) const;
 
  private:
   ColumnBindingReplacer& replacer;

@@ -1,0 +1,15 @@
+# Empty lists of unions as text.
+query
+SELECT CAST(CAST([]::INTEGER[] AS UNION(i INTEGER)[]) AS VARCHAR) || 'x' AS one, CAST(CAST([]::VARCHAR[] AS UNION(i INTEGER, s VARCHAR)[]) AS VARCHAR) || 'x' AS two, md5(CAST(CAST([]::INTEGER[] AS UNION(i INTEGER)[]) AS VARCHAR)) AS hash;
+----
+one	two	hash
+[]x	[]x	d751713988987e9331980363e24189ce
+
+
+query
+SELECT CAST(l AS VARCHAR) AS l FROM (VALUES ([]::UNION(i INTEGER)[]), ([1]::UNION(i INTEGER)[]), (NULL)) t(l);
+----
+l
+[]
+[1]
+NULL

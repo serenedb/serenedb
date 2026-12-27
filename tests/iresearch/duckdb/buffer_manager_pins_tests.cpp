@@ -104,8 +104,8 @@ void LoadBlock(BufferManager& buffers, BlockMemory& memory, data_t byte) {
 
 std::shared_ptr<BlockHandle> MakeCopyBlock(BufferManager& buffers,
                                            idx_t block) {
-  auto handle =
-    buffers.RegisterUnloadedMemory(kBlockSize, DestroyBufferUpon::KEEP_COPY);
+  auto handle = buffers.RegisterUnloadedMemory(
+    MemoryTag::EXTERNAL_FILE_CACHE, kBlockSize, DestroyBufferUpon::KEEP_COPY);
   LoadBlock(buffers, handle->GetMemory(), BlockByte(block));
   return handle;
 }

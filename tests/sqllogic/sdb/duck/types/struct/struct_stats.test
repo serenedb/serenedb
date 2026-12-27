@@ -9,11 +9,10 @@ SELECT s.child_stats.i.min, s.child_stats.j.min FROM (SELECT STATS({'i': 3, 'j':
 ----
 3	4
 
-# serened sends a VARIANT to the client as JSON
 query
-SELECT STATS(NULL::ROW(i INTEGER)).has_null
+SELECT STATS(NULL::ROW(i INTEGER)).value_count
 ----
-true
+0
 
 statement ok
 CREATE TABLE integers AS SELECT 3 i, 4 j

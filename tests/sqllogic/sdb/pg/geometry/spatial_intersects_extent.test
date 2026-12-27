@@ -19,7 +19,9 @@ pairs	intersect	unknown	different
 query error
 SELECT ST_Intersects_Extent('POINT(1 1)'::GEOMETRY('OGC:CRS84'), 'POINT(1 1)'::GEOMETRY('OGC:CRS83'));
 ----
-db error: ERROR: Cannot call function "st_intersects_extent" with geometries of different coordinate reference systems (CRS).<slt:ignore>
+db error: ERROR: Cannot call function "st_intersects_extent" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'OGC:CRS84' which is not compatible with 'OGC:CRS83'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
 
 
 query

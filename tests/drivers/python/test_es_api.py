@@ -6179,10 +6179,10 @@ def test_normalizers(conn, fresh_indices):
     for i, value in enumerate(("Caf\u00e9", "\u00c4")):
         assert _request(conn, "PUT", f"/{name}/_doc/{i}?refresh=true", dict.fromkeys(fields, value))[0] == 201
     with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
-        for value, term, ids in (("lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(lower(fold))", "cafe", "0"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "a", "1"),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(short, 3)))", "cafe", ""),
-                                 ("sdb_es_ascii_fold(lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
+        for value, term, ids in (("sdb_es_lower(low)", "caf\u00e9", "0"), ("sdb_es_ascii_fold(sdb_es_lower(fold))", "cafe", "0"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "a", "1"),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(short, 3)))", "cafe", ""),
+                                 ("sdb_es_ascii_fold(sdb_es_lower(sdb_es_keyword(t, 2147483647)))", "cafe", "0")):
             found = pg.execute(f"""SELECT _id, bm25(i.tableoid) FROM es."{name}$text" i WHERE ({value} = '{term}')::score('bm25()')""")
             assert "".join(row[0] for row in found.fetchall()) == ids
     _refused(_request(conn, "PUT", f"/{name}/_mapping", {"properties": {"low": {"type": "keyword"}}}),

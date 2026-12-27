@@ -113,7 +113,7 @@ std::string TextSql(std::string_view column, std::string_view subfield) {
 
 // Only a term of text has the score that Elasticsearch gives to a boolean.
 std::string BooleanSql(std::string_view column) {
-  return absl::StrCat("CAST(", Quoted(column), " AS text)");
+  return absl::StrCat(kEsBooleanFunction, "(", Quoted(column), ")");
 }
 
 // Of a `keyword`, empty = the column.

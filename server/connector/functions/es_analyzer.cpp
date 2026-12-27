@@ -311,7 +311,7 @@ std::map<std::string, std::string> ReadEsNormalizers(
 std::string EsNormalizedSql(std::string sql, std::string_view normalization) {
   for (const auto filter :
        absl::StrSplit(normalization, '_', absl::SkipEmpty())) {
-    sql = filter == "lowercase" ? absl::StrCat("lower(", sql, ")")
+    sql = filter == "lowercase" ? absl::StrCat("sdb_es_lower(", sql, ")")
                                 : absl::StrCat("sdb_es_ascii_fold(", sql, ")");
   }
   return sql;

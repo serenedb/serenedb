@@ -383,7 +383,8 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
                                field.ignore_above, ")");
   field.term = [&] {
     if (field.indexed && field.kind == FieldKind::Boolean) {
-      return absl::StrCat("(", field.column, "::VARCHAR)");
+      return absl::StrCat(connector::kEsBooleanFunction, "(", field.column,
+                          ")");
     }
     if (field.indexed && field.kind == FieldKind::Keyword &&
         field.ignore_above.empty() && field.column != SqlIdentifier(name)) {

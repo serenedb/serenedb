@@ -348,12 +348,9 @@ class ColFilterChain {
   duckdb::idx_t Apply(Col& f, uint64_t anchor, duckdb::idx_t span,
                       duckdb::SelectionVector& sel, duckdb::idx_t survivors,
                       duckdb::DataChunk* output);
-  duckdb::idx_t ApplyAgain(Col& f, bool speculative, duckdb::idx_t span,
+  duckdb::idx_t ApplyAgain(Col& f, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
                            duckdb::idx_t survivors, duckdb::DataChunk* output);
-  duckdb::idx_t ApplyFailed(std::span<Col* const> failed, duckdb::idx_t span,
-                            duckdb::SelectionVector& sel,
-                            duckdb::idx_t survivors, duckdb::DataChunk* output);
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,

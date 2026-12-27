@@ -351,62 +351,24 @@ void ColFilterChain::EndTrial() {
   SortFilters();
 }
 
-duckdb::idx_t ColFilterChain::ApplyAgain(Col& f, bool speculative,
-                                         duckdb::idx_t span,
+duckdb::idx_t ColFilterChain::ApplyAgain(Col& f, duckdb::idx_t span,
                                          duckdb::SelectionVector& sel,
                                          duckdb::idx_t survivors,
                                          duckdb::DataChunk* output) {
   auto& values = f.output_slots.empty() ? f.scratch->vector
                                         : output->data[f.output_slots.front()];
-  f.state->speculative = speculative;
+  f.state->speculative = false;
   if (!f.nested) {
     return codecs::FilterRows(sel, values, *f.state, span, survivors);
+  }
+  if (survivors == span) {
+    ListEveryRow(sel, span);
   }
   auto positions = PositionsIn(f.gathered, sel, survivors);
   const auto kept = codecs::FilterRows(positions, values, *f.state,
                                        f.gathered_count, survivors);
   for (duckdb::idx_t k = 0; k < kept; ++k) {
     sel.set_index(k, f.gathered.get_index(positions.get_index(k)));
-  }
-  return kept;
-}
-
-duckdb::idx_t ColFilterChain::ApplyFailed(std::span<Col* const> failed,
-                                          duckdb::idx_t span,
-                                          duckdb::SelectionVector& sel,
-                                          duckdb::idx_t survivors,
-                                          duckdb::DataChunk* output) {
-  for (auto* f : failed) {
-    f->trial->has_failed = true;
-  }
-  SortFilters();
-  if (survivors == 0) {
-    return 0;
-  }
-  if (survivors == span) {
-    ListEveryRow(sel, span);
-  }
-  if (failed.size() == 1) {
-    return ApplyAgain(*failed.front(), false, span, sel, survivors, output);
-  }
-  duckdb::idx_t kept = 0;
-  for (duckdb::idx_t i = 0; i < survivors; ++i) {
-    const auto row = sel.get_index(i);
-    const auto passes = [&](Col& f, bool speculative) {
-      duckdb::sel_t index = row;
-      duckdb::SelectionVector only{&index, 1};
-      return ApplyAgain(f, speculative, span, only, 1, output) != 0;
-    };
-    bool passed =
-      absl::c_all_of(failed, [&](Col* f) { return passes(*f, true); });
-    for (auto* f : failed) {
-      if (std::exchange(f->state->failed, false)) {
-        passed = passed && passes(*f, false);
-      }
-    }
-    if (passed) {
-      sel.set_index(kept++, row);
-    }
   }
   return kept;
 }
@@ -571,12 +533,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     SortFilters();
   }
   _offered += survivors;
-  std::vector<Col*> failed;
+  bool failed = false;
   for (duckdb::idx_t i = 0; i < _movable && survivors != 0; ++i) {
     auto& f = _cols[_order[i]];
     auto& state = *f.state;
-    state.speculative =
-      state.can_throw && (!failed.empty() || i + 1 < _movable);
+    state.speculative = state.can_throw && i + 1 < _movable;
     const auto offered = survivors;
     const bool timed = i == 0 && _on_trial;
     const auto begin = timed ? ThreadNanos() : 0;
@@ -586,12 +547,19 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       f.trial->offered += offered;
       f.trial->removed += offered - survivors;
     }
-    if (std::exchange(state.failed, false)) {
-      failed.push_back(&f);
-    }
+    failed |= state.failed;
   }
-  if (!failed.empty()) {
-    survivors = ApplyFailed(failed, span, sel, survivors, output);
+  if (failed) {
+    for (const auto i : std::span{_order}.first(_movable)) {
+      auto& f = _cols[i];
+      if (std::exchange(f.state->failed, false)) {
+        f.trial->has_failed = true;
+        if (survivors != 0) {
+          survivors = ApplyAgain(f, span, sel, survivors, output);
+        }
+      }
+    }
+    SortFilters();
   } else if (_on_trial &&
              _cols[_order.front()].trial->offered >= kRowsPerTrial) {
     EndTrial();

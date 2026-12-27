@@ -1,0 +1,90 @@
+# A parameter of a function can be a type alone, whatever the type looks like.
+
+statement ok
+CREATE SCHEMA pwn;
+
+statement ok
+SET search_path = pwn;
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+statement ok
+CREATE FUNCTION arrays(int[], pwn.mood[], int ARRAY) RETURNS int LANGUAGE sql AS $$ SELECT cardinality($1) + cardinality($2) + cardinality($3) $$;
+
+statement ok
+CREATE FUNCTION modifiers(numeric(10,2), varchar(10), char(3)) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text || ' ' || $2 || $3 $$;
+
+statement ok
+CREATE FUNCTION words(double precision, character varying, timestamp with time zone, timestamp without time zone, time without time zone, bit varying) RETURNS text LANGUAGE sql AS $$ SELECT concat_ws(', ', pg_typeof($1), pg_typeof($3), pg_typeof($4), pg_typeof($5), pg_typeof($6)) $$;
+
+statement ok
+CREATE FUNCTION qualified(pwn.mood, pg_catalog.int4) RETURNS text LANGUAGE sql AS $$ SELECT $1::text || $2 $$;
+
+statement ok
+CREATE FUNCTION modes(IN double precision, OUT int[], INOUT character varying) LANGUAGE sql AS $$ SELECT ARRAY[$1::int], $2 $$;
+
+statement ok
+CREATE FUNCTION mode_after(x IN double precision, y OUT double precision) LANGUAGE sql AS $$ SELECT x * 2 $$;
+
+statement ok
+CREATE FUNCTION defaults(int[] DEFAULT '{7}', double precision = 1.5) RETURNS double precision LANGUAGE sql AS $$ SELECT $1[1] + $2 $$;
+
+statement ok
+CREATE FUNCTION beside_names(a double precision, int[], b character varying(5)) RETURNS text LANGUAGE sql AS $$ SELECT concat(a, cardinality($2), b) $$;
+
+statement ok
+CREATE PROCEDURE done(int[], double precision) LANGUAGE sql AS $$ SELECT 1 $$;
+
+
+query
+SELECT arrays('{1,2}', '{ok}', '{3}') AS arrays, modifiers(1.25, 'x', 'abc') AS modifiers, qualified('ok', 7) AS qualified, defaults() AS defaults, defaults('{1}') AS one_default;
+----
+arrays	modifiers	qualified	defaults	one_default
+4	numeric xabc	ok7	8.5	2.5
+
+
+query
+SELECT words(1, 'x', '2020-01-01', '2020-01-01', '10:00', B'101') AS words, beside_names(1.5, '{1,2}', 'x') AS beside_names, mode_after(2) AS mode_after;
+----
+words	beside_names	mode_after
+double precision, timestamp with time zone, timestamp without time zone, time without time zone, bit varying	1.52x	4
+
+
+query
+SELECT p.proname AS name, pg_get_function_identity_arguments(p.oid) AS arguments
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'pwn' AND p.proname IN ('arrays', 'defaults', 'done', 'mode_after', 'qualified') ORDER BY name;
+----
+name	arguments
+arrays	integer[], mood[], integer[]
+defaults	integer[], double precision
+done	IN integer[], IN double precision
+mode_after	x double precision, OUT y double precision
+qualified	mood, integer
+
+
+statement ok
+DROP PROCEDURE done(int[], double precision);
+
+statement ok
+DROP FUNCTION words(double precision, character varying, timestamp with time zone, timestamp without time zone, time without time zone, bit varying);
+
+statement ok
+DROP FUNCTION modes(double precision, character varying);
+
+
+# The language can be a string.
+statement ok
+CREATE FUNCTION quoted_language() RETURNS int LANGUAGE 'sql' AS 'SELECT 1';
+
+statement error
+CREATE FUNCTION other_language() RETURNS int LANGUAGE 'no_such_language' AS 'SELECT 1';
+----
+<REGEX>:.*language "no_such_language" (does not exist|is not supported).*
+
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA pwn CASCADE;

@@ -18,14 +18,32 @@ namespace duckdb {
 //! Fold struct_extract(struct_pack(c0, c1, ...), key) to the bound child
 //! expression for `key`. This keeps table subscript forms (e.g. alias['col'])
 //! from materializing full-row structs, restoring column pruning for scans.
-class StructExtractStructPackFoldingRule : public Rule {
+class StructExtractStructPackFoldingRule final : public Rule {
  public:
-  explicit StructExtractStructPackFoldingRule(ExpressionRewriter& rewriter);
+  constexpr StructExtractStructPackFoldingRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  // a bracket subscript on a struct binds to the "array_extract" overload -
+  // fold both the same way
+  static constexpr std::string_view kFunctions[] = {"struct_extract",
+                                                    "array_extract"};
+  static constexpr std::string_view kStruct[] = {"struct_pack"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {.classes = Classes(ExpressionClass::BOUND_FUNCTION), .functions = kStruct},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

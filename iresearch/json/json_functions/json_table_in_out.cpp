@@ -471,8 +471,13 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
   // Set constant virtual columns ("json", "root", and "empty")
   if (gstate.json_column_index.IsValid()) {
     auto& json_vector = output.data[gstate.json_column_index.GetIndex()];
-    ConstantVector::Reference(json_vector, count_t(result.count), input.data[0],
-                              lstate.input_row, input.size());
+    json_vector.SetVectorType(VectorType::CONSTANT_VECTOR);
+    const auto document = input.data[0].Values<string_t>()[lstate.input_row];
+    if (document.IsValid()) {
+      ConstantVector::GetData<string_t>(json_vector)[0] = document.GetValue();
+      StringVector::AddHeapReference(json_vector, input.data[0]);
+    }
+    FlatVector::SetSize(json_vector, count_t(result.count));
   }
   if (gstate.root_column_index.IsValid()) {
     auto& root_vector = output.data[gstate.root_column_index.GetIndex()];

@@ -179,6 +179,7 @@ void ClaimLocation(Ownership& owners, Oid tablespace)
     return;
   }
   auto owner = LockOwner("tablespace location", path);
+  fs.SyncDirectory(path);
   RequireFree(owners, tablespace, path, owner.content);
   if (owner.content != content) {
     WriteOwner(owner, std::move(content));
@@ -598,16 +599,12 @@ void ReleaseDroppedLocations() {
   }
 }
 
-LockedOwner LockOwner(std::string_view what, const std::string& directory,
-                      bool durable) {
+LockedOwner LockOwner(std::string_view what, const std::string& directory) {
   auto& fs = StorageFileSystem();
   auto path = fs.JoinPath(directory, kOwnerFile);
   fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_WRITE |
                       duckdb::FileFlags::FILE_FLAGS_FILE_CREATE)
     ->Close();
-  if (durable) {
-    fs.SyncDirectory(directory);
-  }
   auto lock = FileLock::Take(path, FileLock::Mode::Exclusive);
   if (!lock.ok()) {
     THROW_SQL_ERROR(

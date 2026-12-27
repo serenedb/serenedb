@@ -39,6 +39,7 @@
 #include <system_error>
 #include <vector>
 
+#include "iresearch/common/helper.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/read_file.hpp"
 
@@ -63,7 +64,9 @@ extern "C" int JemallocControl(const char* name, void* old_value,
                                size_t* old_size, void* new_value,
                                size_t new_size) __asm__("mallctl")
   __attribute__((weak));
+#endif
 
+#if defined(__linux__)
 [[gnu::used, gnu::section(".data")]]
 #endif
 constinit irs::StartTable SdbStartTable{};
@@ -73,44 +76,101 @@ namespace {
 
 #if defined(__linux__)
 
-struct Segment {
+struct Mapping {
   uintptr_t begin = 0;
   uintptr_t end = 0;
   uint64_t offset = 0;
   bool exec = false;
 };
 
-struct Program {
-  uintptr_t bias = 0;
-  std::vector<Segment> segments;
-};
-
-Program LoadedProgram() {
-  Program program;
-  dl_iterate_phdr(
-    [](dl_phdr_info* info, size_t, void* to) {
-      auto& program = *static_cast<Program*>(to);
-      program.bias = info->dlpi_addr;
-      for (const auto& header : std::span{info->dlpi_phdr, info->dlpi_phnum}) {
-        if (header.p_type == PT_LOAD) {
-          const auto at = program.bias + header.p_vaddr;
-          const auto before = at % static_cast<uintptr_t>(getpagesize());
-          program.segments.push_back({.begin = at - before,
-                                      .end = at + header.p_filesz,
-                                      .offset = header.p_offset - before,
-                                      .exec = (header.p_flags & PF_X) != 0});
-        }
-      }
-      return 1;
-    },
-    &program);
-  return program;
-}
-
 std::string ExecutablePath() {
   std::error_code ec;
   auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
   return ec ? std::string{} : path.string();
+}
+
+std::vector<Mapping> ExecutableMappings() {
+  std::vector<Mapping> mappings;
+  dl_iterate_phdr(
+    [](dl_phdr_info* info, size_t, void* to) {
+      for (const auto& header : std::span{info->dlpi_phdr, info->dlpi_phnum}) {
+        if (header.p_type == PT_LOAD) {
+          const auto at = info->dlpi_addr + header.p_vaddr;
+          const auto before = at % static_cast<uintptr_t>(getpagesize());
+          static_cast<std::vector<Mapping>*>(to)->push_back(
+            {.begin = at - before,
+             .end = at + header.p_filesz,
+             .offset = header.p_offset - before,
+             .exec = (header.p_flags & PF_X) != 0});
+        }
+      }
+      return 1;
+    },
+    &mappings);
+  return mappings;
+}
+
+uintptr_t BlockAddress(uint16_t number) {
+  return reinterpret_cast<uintptr_t>(__executable_start) + number * kStartBlock;
+}
+
+Mapping UsedCode(const Mapping& text, const StartTable& table) {
+  if (table.count == 0) {
+    return text;
+  }
+  const auto begin = duckdb::AlignValueFloor<uintptr_t, kHugePage>(
+    BlockAddress(table.code_begin));
+  const auto end =
+    duckdb::AlignValue<uintptr_t, kHugePage>(BlockAddress(table.code_end));
+  return {.begin = std::max(begin, text.begin), .end = std::min(end, text.end)};
+}
+
+void AddBlocks(std::vector<Mapping>& blocks, const Mapping& mapping) {
+  for (auto at = mapping.begin; at < mapping.end;) {
+    const auto next = (at / kStartBlock + 1) * kStartBlock;
+    blocks.push_back({.begin = at, .end = std::min(next, mapping.end)});
+    at = next;
+  }
+}
+
+void ReadAhead(const Mapping& block) {
+  madvise(reinterpret_cast<void*>(block.begin), block.end - block.begin,
+          MADV_WILLNEED);
+}
+
+ABSL_ATTRIBUTE_NO_SANITIZE_ADDRESS
+void Populate(const Mapping& block) {
+  if (madvise(reinterpret_cast<void*>(block.begin), block.end - block.begin,
+              MADV_POPULATE_READ) == 0 ||
+      errno != EINVAL) {
+    return;
+  }
+  for (auto at = block.begin; at < block.end;
+       at += static_cast<uintptr_t>(getpagesize())) {
+    static_cast<void>(*reinterpret_cast<const volatile char*>(at));
+  }
+}
+
+long CountSleeps() {
+  rusage usage{};
+  getrusage(RUSAGE_THREAD, &usage);
+  return usage.ru_nvcsw;
+}
+
+void Read(std::span<const Mapping> blocks, const std::stop_token& stop) {
+  constexpr size_t kLeastAhead = 2;
+  constexpr size_t kMostAhead = 16;
+  auto ahead = kLeastAhead;
+  size_t asked = 0;
+  for (size_t i = 0; i < blocks.size() && !stop.stop_requested(); ++i) {
+    for (; asked < std::min(blocks.size(), i + ahead); ++asked) {
+      ReadAhead(blocks[asked]);
+    }
+    const auto sleeps = CountSleeps();
+    Populate(blocks[i]);
+    ahead = CountSleeps() == sleeps ? std::min(ahead + 1, kMostAhead)
+                                    : std::max(ahead - 1, kLeastAhead);
+  }
 }
 
 bool HugePagesAllowed() {
@@ -119,55 +179,52 @@ bool HugePagesAllowed() {
          prctl(PR_GET_THP_DISABLE, 0, 0, 0, 0) == 0;
 }
 
-uintptr_t RoundUpToHugePage(uintptr_t at) {
-  return (at + kHugePage - 1) / kHugePage * kHugePage;
+char* MapHugePages(size_t size) {
+  void* const memory = mmap(nullptr, size + kHugePage, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (memory == MAP_FAILED) {
+    return nullptr;
+  }
+  const auto before = -reinterpret_cast<uintptr_t>(memory) % kHugePage;
+  auto* const pages = static_cast<char*>(memory) + before;
+  munmap(memory, before);
+  munmap(pages + size, kHugePage - before);
+  madvise(pages, size, MADV_HUGEPAGE);
+  return pages;
 }
 
-long CountWaits() {
-  rusage usage{};
-  getrusage(RUSAGE_THREAD, &usage);
-  return usage.ru_nvcsw;
-}
-
-ABSL_ATTRIBUTE_NO_SANITIZE_ADDRESS
-void Populate(uintptr_t begin, uintptr_t end) {
-  if (madvise(reinterpret_cast<void*>(begin), end - begin,
-              MADV_POPULATE_READ) != 0 &&
-      errno == EINVAL) {
-    for (; begin < end; begin += static_cast<uintptr_t>(getpagesize())) {
-      static_cast<void>(*reinterpret_cast<const volatile char*>(begin));
+ExecutableRemap MoveToHugePages(const Mapping& code,
+                                const std::stop_token& stop) {
+  if (!HugePagesAllowed()) {
+    return {.stopped = "huge pages are switched off"};
+  }
+  auto at = duckdb::AlignValue<uintptr_t, kHugePage>(code.begin);
+  const auto end = duckdb::AlignValueFloor<uintptr_t, kHugePage>(code.end);
+  auto* copy = MapHugePages(end - at);
+  if (!copy) {
+    return {.stopped = std::generic_category().message(errno)};
+  }
+  ExecutableRemap remap;
+  while (at < end && !stop.stop_requested()) {
+    std::memcpy(copy, reinterpret_cast<const void*>(at), kHugePage);
+    __builtin___clear_cache(copy, copy + kHugePage);
+    if (mprotect(copy, kHugePage, PROT_READ | PROT_EXEC) != 0 ||
+        mremap(copy, kHugePage, kHugePage, MREMAP_MAYMOVE | MREMAP_FIXED,
+               reinterpret_cast<void*>(at)) == MAP_FAILED) {
+      remap.stopped = std::generic_category().message(errno);
+      break;
     }
+    remap.moved += kHugePage;
+    at += kHugePage;
+    copy += kHugePage;
   }
-}
-
-bool MoveToHugePage(uintptr_t code) {
-  auto* const pages =
-    static_cast<char*>(mmap(nullptr, 2 * kHugePage, PROT_READ | PROT_WRITE,
-                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
-  if (pages == MAP_FAILED) {
-    return false;
-  }
-  const auto before = -reinterpret_cast<uintptr_t>(pages) % kHugePage;
-  auto* const copy = pages + before;
-  if (before != 0) {
-    munmap(pages, before);
-  }
-  munmap(copy + kHugePage, kHugePage - before);
-  madvise(copy, kHugePage, MADV_HUGEPAGE);
-  std::memcpy(copy, reinterpret_cast<const void*>(code), kHugePage);
-  __builtin___clear_cache(copy, copy + kHugePage);
-  if (mprotect(copy, kHugePage, PROT_READ | PROT_EXEC) == 0 &&
-      mremap(copy, kHugePage, kHugePage, MREMAP_MAYMOVE | MREMAP_FIXED,
-             reinterpret_cast<void*>(code)) != MAP_FAILED) {
-    return true;
-  }
-  munmap(copy, kHugePage);
-  return false;
+  munmap(copy, end - at);
+  return remap;
 }
 
 class ElfFile {
  public:
-  explicit ElfFile(const std::string& path) {
+  ElfFile(const std::string& path, const Mapping& text) {
     const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
     if (fd < 0) {
       return;
@@ -185,10 +242,21 @@ class ElfFile {
     if (header.empty() ||
         std::memcmp(header[0].e_ident, ELFMAG, SELFMAG) != 0 ||
         header[0].e_ident[EI_CLASS] != ELFCLASS64 ||
+        header[0].e_phentsize != sizeof(Elf64_Phdr) ||
         header[0].e_shentsize != sizeof(Elf64_Shdr)) {
       return;
     }
+    const auto segments = At<Elf64_Phdr>(header[0].e_phoff, header[0].e_phnum);
+    const auto segment = absl::c_find_if(segments, [&](const Elf64_Phdr& load) {
+      return load.p_type == PT_LOAD && load.p_offset <= text.offset &&
+             text.offset < load.p_offset + load.p_filesz;
+    });
+    if (segment == segments.end()) {
+      return;
+    }
     _sections = At<Elf64_Shdr>(header[0].e_shoff, header[0].e_shnum);
+    _bias = text.begin - (segment->p_vaddr + (text.offset - segment->p_offset));
+    _valid = true;
   }
 
   ElfFile(const ElfFile&) = delete;
@@ -200,7 +268,10 @@ class ElfFile {
     }
   }
 
-  std::string PerfMap(const Segment& text, uintptr_t bias) const {
+  bool Valid() const noexcept { return _valid; }
+  uint64_t Bias() const noexcept { return _bias; }
+
+  std::string PerfMap(const Mapping& text) const {
     const auto symtab = absl::c_find_if(
       _sections, [](const Elf64_Shdr& s) { return s.sh_type == SHT_SYMTAB; });
     if (symtab == _sections.end() || symtab->sh_link >= _sections.size()) {
@@ -212,7 +283,7 @@ class ElfFile {
     const auto names = At<char>(strtab.sh_offset, strtab.sh_size);
     std::string lines;
     for (const auto& symbol : symbols) {
-      const uint64_t at = symbol.st_value + bias;
+      const uint64_t at = symbol.st_value + _bias;
       if (ELF64_ST_TYPE(symbol.st_info) != STT_FUNC || symbol.st_size == 0 ||
           at < text.begin || at >= text.end || symbol.st_name >= names.size()) {
         continue;
@@ -238,6 +309,8 @@ class ElfFile {
 
   std::string_view _file;
   std::span<const Elf64_Shdr> _sections;
+  uint64_t _bias = 0;
+  bool _valid = false;
 };
 
 bool WriteFile(const std::string& path, std::string_view data) {
@@ -256,15 +329,16 @@ bool WriteFile(const std::string& path, std::string_view data) {
   return close(fd) == 0 && data.empty();
 }
 
-void LinkPerfMap(const std::string& exe, const Segment& text, uintptr_t bias) {
+void LinkPerfMap(const std::string& exe, const Mapping& text) {
   struct stat file{};
-  if (stat(exe.c_str(), &file) != 0) {
+  const ElfFile elf{exe, text};
+  if (!elf.Valid() || stat(exe.c_str(), &file) != 0) {
     return;
   }
   const auto path = absl::StrCat("irs-perf-", absl::ComputeCrc32c(exe), "-");
   const auto build = absl::StrFormat("%s%x-%x-%x-", path, file.st_ino,
                                      file.st_size, file.st_mtim.tv_sec);
-  const auto cached = absl::StrFormat("/tmp/%s%x.map", build, bias);
+  const auto cached = absl::StrFormat("/tmp/%s%x.map", build, elf.Bias());
   std::error_code ignored;
   for (const auto& entry :
        std::filesystem::directory_iterator{"/tmp", ignored}) {
@@ -275,7 +349,7 @@ void LinkPerfMap(const std::string& exe, const Segment& text, uintptr_t bias) {
     }
   }
   if (access(cached.c_str(), R_OK) != 0) {
-    const auto lines = ElfFile{exe}.PerfMap(text, bias);
+    const auto lines = elf.PerfMap(text);
     if (lines.empty()) {
       return;
     }
@@ -312,84 +386,47 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
 
 ExecutableRemap RemapExecutable(bool remap_text, const StartTable& table,
                                 std::stop_token stop) {
-  ExecutableRemap remap;
 #if defined(__linux__)
   if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE"); env && *env) {
     remap_text = std::string_view{env} != "0";
   }
-  const auto block = [](uintptr_t number) {
-    return reinterpret_cast<uintptr_t>(__executable_start) +
-           number * kStartBlock;
-  };
-  const auto ask = [](uintptr_t at) {
-    madvise(reinterpret_cast<void*>(at), kStartBlock, MADV_WILLNEED);
-  };
-  for (uint32_t i = table.common; i < table.count; ++i) {
-    ask(block(table.blocks[i]));
+  const char* perf_map = std::getenv("IRS_PERF_MAP");
+  const bool write_perf_map =
+    perf_map && *perf_map && std::string_view{perf_map} != "0";
+  for (uint32_t i = table.common_count; i < table.count; ++i) {
+    const auto block = BlockAddress(table.blocks[i]);
+    ReadAhead({.begin = block, .end = block + kStartBlock});
   }
-  const auto program = LoadedProgram();
-  const auto& text = *absl::c_find_if(program.segments, &Segment::exec);
-  auto begin = text.begin;
-  auto end = text.end;
-  if (table.count != 0) {
-    begin = std::max(begin, block(table.code_begin));
-    end = std::min(end, RoundUpToHugePage(block(table.code_end)));
-  }
-  auto ahead = 2 * kStartBlock;
-  const auto read = [&](uintptr_t from, uintptr_t until) {
-    auto at = from - (from - block(0)) % kStartBlock;
-    for (auto asked = at; at < until && !stop.stop_requested();
-         at += kStartBlock) {
-      for (; asked < std::min(until, at + ahead); asked += kStartBlock) {
-        ask(asked);
-      }
-      const auto waits = CountWaits();
-      Populate(std::max(from, at), std::min(until, at + kStartBlock));
-      ahead = CountWaits() == waits
-                ? std::min(ahead + kStartBlock, kHugePage)
-                : std::max(ahead - kStartBlock, 2 * kStartBlock);
-    }
-  };
+  const auto mappings = ExecutableMappings();
+  const auto& text = *absl::c_find_if(mappings, &Mapping::exec);
+  const auto code = UsedCode(text, table);
   if (table.count != 0 || remap_text) {
-    read(begin, end);
-    for (const auto& segment : program.segments) {
-      if (!segment.exec) {
-        read(segment.begin, segment.end);
+    std::vector<Mapping> blocks;
+    AddBlocks(blocks, code);
+    for (const auto& mapping : mappings) {
+      if (mapping.begin < text.begin) {
+        AddBlocks(blocks, mapping);
       }
     }
+    Read(blocks, stop);
   }
-  const auto exe = ExecutablePath();
-  if (!remap_text) {
-    remap.stopped = "switched off";
-  } else if (!HugePagesAllowed()) {
-    remap.stopped = "huge pages are switched off";
-  } else {
+  ExecutableRemap remap{.stopped = "switched off"};
+  if (remap_text) {
+    const auto exe = ExecutablePath();
     absl::debugging_internal::RegisterFileMappingHint(
       reinterpret_cast<const void*>(text.begin),
       reinterpret_cast<const void*>(text.end), text.offset, exe.c_str());
-    for (auto at = std::max(RoundUpToHugePage(text.begin),
-                            (begin + kStartBlock - 1) / kHugePage * kHugePage);
-         at + kHugePage <= end && remap.stopped.empty(); at += kHugePage) {
-      if (stop.stop_requested()) {
-        remap.stopped = "the server stops";
-      } else if (MoveToHugePage(at)) {
-        remap.moved += kHugePage;
-      } else {
-        remap.stopped = std::generic_category().message(errno);
-      }
+    remap = MoveToHugePages(code, stop);
+    if (remap.moved != 0 && write_perf_map) {
+      LinkPerfMap(exe, text);
     }
   }
   mlock2(reinterpret_cast<const void*>(text.begin), text.end - text.begin,
          MLOCK_ONFAULT);
-  const char* perf_map = std::getenv("IRS_PERF_MAP");
-  if (remap.moved != 0 && perf_map && *perf_map &&
-      std::string_view{perf_map} != "0") {
-    LinkPerfMap(exe, text, program.bias);
-  }
-#else
-  remap.stopped = "not supported on this platform";
-#endif
   return remap;
+#else
+  return {.stopped = "not supported on this platform"};
+#endif
 }
 
 }  // namespace irs

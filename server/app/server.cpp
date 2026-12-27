@@ -22,8 +22,8 @@
 #include "app/server.hpp"
 
 #include <absl/flags/flag.h>
+#include <absl/synchronization/notification.h>
 
-#include <atomic>
 #include <cstdlib>
 #include <exception>
 #include <iresearch/common/error_data.hpp>
@@ -90,30 +90,25 @@ int Serve() {
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   ParseOptions(argc, argv);
-  irs::ExecutableRemap remap;
-  std::atomic_flag remapped_or_log_open;
-  const auto log_remap = [&] {
-    if (remapped_or_log_open.test_and_set()) {
-      SDB_DEBUG(STARTUP, remap.moved >> 20,
-                " MB of machine code moved into huge pages",
-                remap.stopped.empty() ? "" : "; stopped: ", remap.stopped);
-    }
-  };
+  absl::Notification log_opened;
   std::jthread load_code{[&](std::stop_token stop) {
-    remap = irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
-                                 SdbStartTable, std::move(stop));
-    log_remap();
+    const auto remap = irs::RemapExecutable(
+      absl::GetFlag(FLAGS_remap_executable), SdbStartTable, std::move(stop));
+    log_opened.WaitForNotification();
+    SDB_DEBUG(STARTUP, remap.moved >> 20,
+              " MB of machine code moved into huge pages",
+              remap.stopped.empty() ? "" : "; stopped: ", remap.stopped);
   }};
   const std::jthread build_grammar{[] { duckdb::CompiledGrammar::Base(); }};
   duckdb::RegisterBuiltins(false);
   irs::AsyncRuntime runtime{&server::query::ConfigureServer};
+  log_opened.Notify();
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
   duckdb::SetupModules();
   runtime.Files().RegisterSubSystem(
     std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
-  log_remap();
   auto rc = EXIT_FAILURE;
   try {
     irs::CrashHandler::installCrashHandler();

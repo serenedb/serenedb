@@ -53,7 +53,7 @@ fi
 declare -A parallel_pid=() parallel_log=()
 for name in "${parallel[@]}"; do
 	test_file="${SCRIPT_DIR}/${name}.py"
-	mine "$name" || continue
+	mine "$name" && [[ -f "$test_file" ]] || continue
 	parallel_log[$name]="$(mktemp)"
 	python3 -m pytest "${pytest_args[@]}" \
 		--junitxml="${JUNIT}/tests-drivers-python-${name}-junit.xml" \
@@ -62,8 +62,9 @@ for name in "${parallel[@]}"; do
 done
 
 for driver in "${drivers[@]}"; do
+	# D1 ships psycopg3 only; psycopg2 and asyncpg are present in D3.
 	test_file="${SCRIPT_DIR}/test_${driver}.py"
-	mine "test_${driver}" || continue
+	mine "test_${driver}" && [[ -f "$test_file" ]] || continue
 	echo "[python][$driver] running"
 	if ! python3 -m pytest "${pytest_args[@]}" \
 		--junitxml="${JUNIT}/tests-drivers-python-${driver}-junit.xml" \
@@ -74,7 +75,7 @@ done
 
 for extra in "${extras[@]}"; do
 	test_file="${SCRIPT_DIR}/${extra}.py"
-	mine "$extra" || continue
+	mine "$extra" && [[ -f "$test_file" ]] || continue
 	echo "[python][$extra] running"
 	python3 -m pytest "${pytest_args[@]}" \
 		--junitxml="${JUNIT}/tests-drivers-python-${extra}-junit.xml" \

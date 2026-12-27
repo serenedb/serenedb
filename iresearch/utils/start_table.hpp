@@ -29,7 +29,7 @@ inline constexpr uintptr_t kStartBlock = 128 << 10;
 struct StartTable {
   uint16_t code_begin;
   uint16_t code_end;
-  uint16_t common;
+  uint16_t common_count;
   uint16_t count;
   uint16_t blocks[1020];
 };

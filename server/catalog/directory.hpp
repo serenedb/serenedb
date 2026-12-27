@@ -120,8 +120,7 @@ struct LockedOwner {
   std::string content;
 };
 
-LockedOwner LockOwner(std::string_view what, const std::string& directory,
-                      bool durable = true);
+LockedOwner LockOwner(std::string_view what, const std::string& directory);
 void WriteOwner(LockedOwner& owner, std::string content);
 
 }  // namespace sdb::catalog

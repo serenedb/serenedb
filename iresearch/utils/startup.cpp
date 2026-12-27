@@ -62,7 +62,7 @@ long Syscall(long number, long first, long second, long third) {
 }
 
 void ReadCommonBlocks() {
-  for (uint16_t i = 0; i < SdbStartTable.common; ++i) {
+  for (uint16_t i = 0; i < SdbStartTable.common_count; ++i) {
     const auto* block =
       __executable_start + SdbStartTable.blocks[i] * kStartBlock;
     Syscall(SYS_madvise, reinterpret_cast<long>(block), kStartBlock,

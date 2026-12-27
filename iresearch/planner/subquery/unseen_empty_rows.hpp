@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
@@ -27,10 +29,12 @@ namespace duckdb {
 class ClientContext;
 class LogicalAggregate;
 class LogicalDependentJoin;
+class LogicalOperator;
 
 using aggregate_set_t = irs::containers::FlatHashSet<const LogicalAggregate*>;
 
-aggregate_set_t FindAggregatesWithUnseenEmptyRow(ClientContext& context,
-                                                 LogicalDependentJoin& join);
+aggregate_set_t FindAggregatesWithUnseenEmptyRow(
+  ClientContext& context, LogicalDependentJoin& join,
+  absl::FunctionRef<bool(LogicalOperator&)> is_correlated);
 
 }  // namespace duckdb

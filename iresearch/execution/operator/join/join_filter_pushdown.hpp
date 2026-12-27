@@ -152,6 +152,7 @@ struct JoinFilterPushdownInfo {
   //! Whether the build side has a filter -> we might be able to push down a
   //! bloom filter into the probe side
   bool build_side_has_filter;
+  bool probe_side_has_groups = false;
 
  public:
   //! Bound replicated prefix-range build state independently of the radix
@@ -209,7 +210,8 @@ struct JoinFilterPushdownInfo {
                          const ClientContext& context,
                          const PhysicalComparisonJoin& op,
                          const ExpressionType& cmp,
-                         optional_ptr<JoinHashTable> ht = nullptr) const;
+                         optional_ptr<JoinHashTable> ht,
+                         bool is_filtering) const;
 };
 
 }  // namespace duckdb

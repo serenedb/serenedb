@@ -59,6 +59,7 @@ class LogicalMaterializedCTE : public LogicalCTE {
   //! pushdown. Deliberately not serialized.
   std::unique_ptr<CTEFilterDependency> filter_dependency;
   bool holds_outer_rows = false;
+  bool selected_by_subquery = false;
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;

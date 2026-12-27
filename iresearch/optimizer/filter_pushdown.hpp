@@ -118,7 +118,7 @@ class FilterPushdown {
     std::unique_ptr<LogicalOperator> op);
   std::unique_ptr<LogicalOperator> PushdownRecursiveCTE(
     std::unique_ptr<LogicalOperator> op);
-  void SimplifyNullSafeConditions(LogicalComparisonJoin& join);
+  void SimplifyNullSafeSemiJoinConditions(LogicalComparisonJoin& join);
   //! Push down a LogicalSecureView op
   std::unique_ptr<LogicalOperator> PushdownSecureView(
     std::unique_ptr<LogicalOperator> op);

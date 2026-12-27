@@ -51,6 +51,7 @@ struct AggregateHTScanState {
 
 class GroupRuns {
  public:
+  DataChunk& Reduce(DataChunk& chunk);
   void Hash(DataChunk& groups, Vector& hashes);
 
   idx_t count = 0;

@@ -463,6 +463,11 @@ bool RelationManager::AddRelationWithChildren(
   return AddRelation(input_op, parent, *operator_stats);
 }
 
+static bool RemovesDuplicates(const LogicalOperator& op) {
+  return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+         downCast<LogicalAggregate>(op).removes_duplicates;
+}
+
 static bool PassesThrough(const LogicalOperator& op) {
   return op.children.size() == 1 && !OperatorNeedsRelation(op.type) &&
          !OperatorIsNonReorderable(op.type);
@@ -733,7 +738,8 @@ bool RelationManager::ExtractRelations(
       RelationStats child_stats;
       // optimize the child and copy the stats
       auto child_optimizer = optimizer.CreateChildOptimizer();
-      child_optimizer.counts_duplicates = &input_op != op.get();
+      child_optimizer.counts_duplicates =
+        &input_op != op.get() && RemovesDuplicates(*op->children[0]);
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& proj = downCast<LogicalProjection>(*op);
       // Projection can create columns so we need to add them here

@@ -26,7 +26,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM crp_outer o WHERE EXISTS (SELECT 1
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=10) Join Type: RIGHT_SEMI; Conditions: k = k, w != w
-    IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: v, k; Column Filter: (k <= 98)
+    IRESEARCH_SCAN (est=300000) Table: crp_inner; Projections: v, k
     IRESEARCH_SCAN (est=50) Table: crp_outer; Projections: k, w
 
 

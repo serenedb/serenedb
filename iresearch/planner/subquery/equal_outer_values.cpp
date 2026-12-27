@@ -105,6 +105,12 @@ bool HasSeveralRepresentations(const LogicalType& type) {
   });
 }
 
+bool EqualColumnsCanDiffer(const LogicalType& type) {
+  return HasSeveralRepresentations(type) ||
+         TypeVisitor::Contains(
+           type, [](const LogicalType& child) { return child.IsFloating(); });
+}
+
 bool TellsEqualValuesApart(IsOuterColumn is_outer, const LogicalOperator& plan,
                            optional_ptr<const Expression> condition) {
   return TellsApart(plan, is_outer) ||

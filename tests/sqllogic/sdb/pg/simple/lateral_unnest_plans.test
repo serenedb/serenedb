@@ -8,15 +8,22 @@ statement ok
 CREATE TABLE lup AS SELECT i AS id, i % 10 AS few, 'a,b,' || i % 10 AS tags, [i, 3] AS l FROM range(5000) r(i);
 
 
-# A lateral unnest runs over the outer rows themselves.
+# A list that costs much is computed once per distinct outer value when these repeat.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(range(t.few)) u(x);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  UNNEST
+  CTE (est=5000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+    PROJECTION (est=5000) Projections: 42
+      HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+        CTE_SCAN (est=5000) CTE Index: 18
+        INOUT_FUNCTION (est=2500) Name: unnest
+          PROJECTION (est=2500) Projections: range(few), few
+            HASH_GROUP_BY (est=2500) Groups: #0
+              CTE_SCAN (est=5000) CTE Index: 18
 
 
 query
@@ -26,7 +33,27 @@ count
 22500
 
 
-# With a condition on the values it runs once per distinct outer value when these repeat, because few of its rows are joined back.
+# Without a condition on the values the unnest of a lateral subquery runs over the outer rows themselves.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    PROJECTION (est=2500) Projections: 42
+      UNNEST
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+
+
+query
+SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u;
+----
+count
+22500
+
+
+# A condition on the values reaches the lists, also from outside of a CTE or a DISTINCT.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(range(t.few)) u(x) WHERE x = 3;
@@ -126,6 +153,58 @@ SELECT count(*) FROM lup t, LATERAL (SELECT unnest(range(t.few)) AS x) u WHERE x
 ----
 count
 3000
+
+
+query
+EXPLAIN (FORMAT compact) WITH q AS (SELECT t.id, u.x FROM lup t, unnest(range(t.few)) u(x)) SELECT count(*) FROM q WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=5000) Projections: 42
+    PROJECTION (est=5000) Projections: 42
+      CTE (est=5000) CTE Name: __correlated_rows_26; Table Index: 26; Execution Mode: PIPELINE_DEPENDENT
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+        PROJECTION (est=5000) Projections: 42
+          HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+            CTE_SCAN (est=5000) CTE Index: 26
+            PROJECTION (est=500) Projections: #1
+              FILTER (est=500) Expression: (x = 3)
+                INOUT_FUNCTION (est=0) Name: unnest
+                  PROJECTION (est=2500) Projections: range(few), few
+                    HASH_GROUP_BY (est=2500) Groups: #0
+                      CTE_SCAN (est=5000) CTE Index: 26
+
+
+query
+WITH q AS (SELECT t.id, u.x FROM lup t, unnest(range(t.few)) u(x)) SELECT count(*) FROM q WHERE x = 3;
+----
+count
+3000
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT t.few, u.x FROM lup t, unnest(range(t.few)) u(x)) q WHERE x = 3;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  PROJECTION (est=4508) Projections: 42
+    HASH_GROUP_BY (est=4508) Groups: #0, #1
+      CTE (est=5000) CTE Name: __correlated_rows_27; Table Index: 27; Execution Mode: PIPELINE_DEPENDENT
+        IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
+        HASH_JOIN (est=5000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
+          CTE_SCAN (est=5000) CTE Index: 27
+          FILTER (est=500) Expression: (x = 3)
+            INOUT_FUNCTION (est=0) Name: unnest
+              PROJECTION (est=2500) Projections: range(few), few
+                HASH_GROUP_BY (est=2500) Groups: #0
+                  CTE_SCAN (est=5000) CTE Index: 27
+
+
+query
+SELECT count(*) FROM (SELECT DISTINCT t.few, u.x FROM lup t, unnest(range(t.few)) u(x)) q WHERE x = 3;
+----
+count
+6
 
 
 # Nothing is known about how often a text repeats.

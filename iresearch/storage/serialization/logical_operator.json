@@ -665,6 +665,11 @@
         "name": "holds_outer_rows",
         "type": "bool",
         "serialize_skip": true
+      },
+      {
+        "name": "selected_by_subquery",
+        "type": "bool",
+        "serialize_skip": true
       }
     ]
   },

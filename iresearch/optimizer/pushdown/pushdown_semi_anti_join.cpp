@@ -10,7 +10,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/optimizer/filter_pushdown.hpp"
-#include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -21,28 +20,6 @@
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
-
-void FilterPushdown::SimplifyNullSafeConditions(LogicalComparisonJoin& join) {
-  D_ASSERT(join.join_type == JoinType::SEMI ||
-           join.join_type == JoinType::ANTI);
-  NotNullExpressionAnalyzer analyzer(GetContext());
-  for (auto& cond : join.conditions) {
-    if (!cond.IsComparison() ||
-        cond.GetComparisonType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
-      continue;
-    }
-    // A null-safe equality of a SEMI or ANTI join is equivalent to regular
-    // equality if either join key is known not to be NULL. Regular equality
-    // unlocks the existing runtime-filter infrastructure.
-    if (!analyzer.IsNotNull(*join.children[0], cond.GetLHS()) &&
-        !analyzer.IsNotNull(*join.children[1], cond.GetRHS())) {
-      continue;
-    }
-    cond =
-      JoinCondition(cond.LeftReference()->Copy(), cond.RightReference()->Copy(),
-                    ExpressionType::COMPARE_EQUAL);
-  }
-}
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   std::unique_ptr<LogicalOperator> op) {
@@ -85,8 +62,12 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
         break;
     }
   }
-  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    SimplifyNullSafeConditions(downCast<LogicalComparisonJoin>(*op));
+  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+      join.join_type == JoinType::SEMI) {
+    auto& comparison_join = downCast<LogicalComparisonJoin>(*op);
+    if (comparison_join.mark_index.IsValid()) {
+      SimplifyNullSafeSemiJoinConditions(comparison_join);
+    }
   }
   return op;
 }

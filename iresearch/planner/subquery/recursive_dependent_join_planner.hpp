@@ -14,7 +14,6 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
-#include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -55,7 +54,6 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
   void PlanJoinSubqueries(LogicalJoin& join, std::unique_ptr<Expression>& expr,
                           JoinSide uncorrelated_side);
   bool NeedsPlanning(LogicalOperator& op);
-  void CollectFilteredColumns(const LogicalOperator& op);
   void RegisterCTEs(LogicalOperator& op);
   std::unique_ptr<Expression> VisitReplace(
     BoundSubqueryExpression& expr,
@@ -64,7 +62,6 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
   std::unique_ptr<LogicalOperator> root;
   Binder& binder;
   reference_map_t<LogicalOperator, bool> needs_planning;
-  column_binding_set_t filtered_columns;
 };
 
 }  // namespace duckdb

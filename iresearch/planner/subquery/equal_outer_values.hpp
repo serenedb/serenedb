@@ -32,6 +32,7 @@ struct ColumnBinding;
 struct LogicalType;
 
 bool HasSeveralRepresentations(const LogicalType& type);
+bool EqualColumnsCanDiffer(const LogicalType& type);
 
 using IsOuterColumn = absl::FunctionRef<bool(const ColumnBinding&)>;
 

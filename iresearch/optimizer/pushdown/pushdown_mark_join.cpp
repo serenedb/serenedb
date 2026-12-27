@@ -11,12 +11,35 @@
 
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/planner/expression_nullability.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 using Filter = FilterPushdown::Filter;
+
+void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
+  LogicalComparisonJoin& join) {
+  D_ASSERT(join.join_type == JoinType::SEMI);
+  NotNullExpressionAnalyzer analyzer(GetContext());
+  for (auto& cond : join.conditions) {
+    if (!cond.IsComparison() ||
+        cond.GetComparisonType() != ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      continue;
+    }
+    // Once a MARK join is reduced to SEMI, a null-safe equality is equivalent
+    // to regular equality if either join key is known not to be NULL. Regular
+    // equality unlocks the existing runtime-filter infrastructure.
+    if (!analyzer.IsNotNull(*join.children[0], cond.GetLHS()) &&
+        !analyzer.IsNotNull(*join.children[1], cond.GetRHS())) {
+      continue;
+    }
+    cond =
+      JoinCondition(cond.LeftReference()->Copy(), cond.RightReference()->Copy(),
+                    ExpressionType::COMPARE_EQUAL);
+  }
+}
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   std::unique_ptr<LogicalOperator> op,
@@ -100,8 +123,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   }
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
-  if (join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI) {
-    SimplifyNullSafeConditions(comp_join);
+  if (join.join_type == JoinType::SEMI) {
+    SimplifyNullSafeSemiJoinConditions(comp_join);
   }
   return PushFinalFilters(std::move(op));
 }

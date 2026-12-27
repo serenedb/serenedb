@@ -1292,7 +1292,8 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
     }
   }
   pushdown_info->build_side_has_filter =
-    IsFiltering(*join.children[1], filtering) ||
+    IsFiltering(*join.children[1], filtering);
+  pushdown_info->probe_side_has_groups =
     CTEInlining::EndsInAggregate(*join.children[0]);
 
   // set up the filter pushdown in the join itself

@@ -47,7 +47,10 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   void VisitExpression(std::unique_ptr<Expression>* expression) override {};
 
  private:
+  bool HasFewOuterRows(const LogicalComparisonJoin& subquery_join) const;
   bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
+  void CollectSelectingJoins(const LogicalOperator& op);
+  bool CanFlip(const LogicalComparisonJoin& join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);
   bool ContainsActiveRecursiveReference(const LogicalOperator& op) const;
@@ -63,6 +66,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   std::vector<ColumnBinding> preferred_on_probe_side;
   std::vector<TableIndex> active_recursive_cte_indexes;
   cte_definitions_t cte_definitions;
+  reference_set_t<const LogicalOperator> selecting_joins;
   reference_map_t<const LogicalOperator, bool> filtering;
 };
 

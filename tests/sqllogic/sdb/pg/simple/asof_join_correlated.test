@@ -456,7 +456,7 @@ CTE (est=5) CTE Name: __correlated_rows_20; Table Index: 20; Execution Mode: PIP
       CTE_SCAN (est=2) CTE Index: 20
     PROJECTION (est=5) Projections: #1, #0
       HASH_JOIN (est=5) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
-        HASH_JOIN (est=5) Join Type: RIGHT_SEMI; Conditions: #2 IS NOT DISTINCT FROM #1, (y + (#1 * 4)) <= x
+        HASH_JOIN (est=5) Join Type: RIGHT_SEMI; Conditions: #2 = #1, (y + (#1 * 4)) <= x
           PROJECTION (est=5) Projections: #0, k, k
             CROSS_PRODUCT
               IRESEARCH_SCAN (est=5) Table: ajc_r; Projections: y

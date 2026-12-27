@@ -168,11 +168,11 @@ class StatisticsPropagator {
     JoinType join_type, std::unique_ptr<NodeStatistics> left,
     std::unique_ptr<NodeStatistics> right);
   //! Creates and pushes down a filter based on join statistics
-  void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator>& child,
+  bool CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator>& child,
                                  std::unique_ptr<Expression>& expr,
                                  const BaseStatistics& stats_before,
                                  const BaseStatistics& stats_after,
-                                 bool narrows_statistics = true);
+                                 double max_kept_share);
 
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);

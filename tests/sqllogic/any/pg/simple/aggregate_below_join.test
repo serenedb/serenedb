@@ -1560,6 +1560,81 @@ id	m	id
 6	20	2
 
 
+query
+SELECT o.id, l.id, l.c FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.c FROM abj_q q LEFT JOIN (SELECT max(i.v) AS m, count(i.v)::INT AS c FROM abj_i i WHERE i.k = o.k) a ON q.id = a.c WHERE a.c IS NULL) l ON true ORDER BY o.id, l.id;
+----
+id	id	c
+1	0	NULL
+1	1	NULL
+2	1	NULL
+2	2	NULL
+3	0	NULL
+3	1	NULL
+4	1	NULL
+4	2	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	1	NULL
+
+
+query
+SELECT o.id, l.id, l.m FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.m FROM abj_q q LEFT JOIN (SELECT max(i.k) AS m FROM abj_i i WHERE i.k = o.k) a ON q.id = a.m) l ON true ORDER BY o.id, l.id;
+----
+id	id	m
+1	0	NULL
+1	1	1
+1	2	NULL
+2	0	NULL
+2	1	NULL
+2	2	2
+3	0	NULL
+3	1	NULL
+3	2	NULL
+4	0	NULL
+4	1	NULL
+4	2	NULL
+5	0	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	1	1
+6	2	NULL
+
+
+query
+SELECT o.id, l.id, l.m FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.m FROM (SELECT max(i.k) AS m FROM abj_i i WHERE i.k = o.k) a RIGHT JOIN abj_q q ON q.id = a.m WHERE a.m IS NULL) l ON true ORDER BY o.id, l.id;
+----
+id	id	m
+1	0	NULL
+1	2	NULL
+2	0	NULL
+2	1	NULL
+3	0	NULL
+3	1	NULL
+3	2	NULL
+4	0	NULL
+4	1	NULL
+4	2	NULL
+5	0	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	2	NULL
+
+
+query
+SELECT o.id, (SELECT a.m FROM (SELECT q.id FROM abj_q q WHERE q.id < 2) q LEFT JOIN (SELECT max(i.v) AS m, count(i.v)::INT AS c FROM abj_i i WHERE i.k = o.k) a ON q.id = a.c WHERE a.c IS NULL AND q.id = 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
 # A subquery beside the aggregate can fail for an outer row that matches nothing, and so can the value.
 
 statement ok
@@ -1601,7 +1676,7 @@ id	r
 6	-18
 
 
-# A subquery above the aggregate runs only for the keys of the outer rows: it would fail for the inner key 7.
+# Subqueries and values above the aggregate are computed only for the keys of the outer rows: they would fail for the inner key 7.
 
 statement ok
 CREATE TABLE abj_s(k INT, v INT);
@@ -1637,6 +1712,75 @@ id	x
 4	NULL
 5	NULL
 6	7
+
+
+statement ok
+CREATE TABLE abj_t(k INT, v INT, w INT, z INT);
+
+
+statement ok
+INSERT INTO abj_t VALUES (1, 10, 1, 5), (3, 20, 2, 4), (7, 1000, NULL, 0);
+
+
+query
+SELECT o.id, (SELECT max(t.v) / count(t.w) FROM abj_t t WHERE t.k = o.k) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	10
+2	NULL
+3	20
+4	NULL
+5	NULL
+6	10
+
+
+query
+SELECT o.id, (SELECT max(t.v) FROM abj_t t WHERE t.k = o.k HAVING max(t.v) / count(t.w) > 15) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	20
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, q.a FROM abj_o o JOIN LATERAL (SELECT 100 / max(t.z) AS a FROM abj_t t WHERE t.k = o.k) q ON q.a > 5 ORDER BY o.id;
+----
+id	a
+1	20
+3	25
+6	20
+
+
+query
+SELECT o.id, (SELECT q.m + o.id FROM (SELECT 100 / max(t.z) AS m FROM abj_t t WHERE t.k = o.k) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	21
+2	NULL
+3	28
+4	NULL
+5	NULL
+6	26
+
+
+query
+SELECT o.id, (WITH a AS (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) SELECT max(b.x) FROM (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM a) b) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+statement ok
+DROP TABLE abj_t;
 
 
 statement ok

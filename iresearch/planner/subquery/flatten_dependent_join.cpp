@@ -456,9 +456,11 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(
     FlattenDependentJoins child_flatten(binder, op.correlated_columns,
                                         op.deduplicate, this);
     child_flatten.per_outer_row = per_outer_row || op.right_per_outer_row;
-    child_flatten.unseen_empty_rows =
-      FindAggregatesWithUnseenEmptyRow(binder.context, op);
     child_flatten.AddReplacementAliases(outer_state.replacement_graph);
+    child_flatten.unseen_empty_rows = FindAggregatesWithUnseenEmptyRow(
+      binder.context, op, [&](LogicalOperator& subtree) {
+        return child_flatten.RequiresDomain(subtree);
+      });
 
     std::vector<std::unique_ptr<LogicalOperator>> detached_ctes;
     while (plan->children[1]->type ==

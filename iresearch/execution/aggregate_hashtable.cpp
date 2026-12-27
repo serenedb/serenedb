@@ -1136,17 +1136,20 @@ idx_t GroupRuns::Select(DataChunk& chunk) {
   return runs;
 }
 
-void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   count = Select(chunk);
   if (count == chunk.size()) {
-    chunk.Hash(hashes);
-    return;
+    return chunk;
   }
   if (groups.ColumnCount() == 0) {
     groups.InitializeEmpty(chunk.GetTypes());
   }
   groups.Slice(chunk, starts, count);
-  groups.Hash(hashes);
+  return groups;
+}
+
+void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
+  Reduce(chunk).Hash(hashes);
 }
 
 idx_t GroupedAggregateHashTable::AddChunk(DataChunk& groups, DataChunk& payload,

@@ -199,6 +199,12 @@ bool RejectsRow(const LogicalJoin& join, const EmptyRow& row) {
     });
 }
 
+void AddRepeater(LogicalOperator& other, EmptyRow& row) {
+  if (!ReturnsAtMostOneRow(other)) {
+    row.repeaters.emplace_back(other);
+  }
+}
+
 void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
                  const bool keeps_unmatched_row, EmptyRow& row) {
   if (ReturnsAtMostOneRow(other)) {
@@ -271,8 +277,9 @@ std::optional<ColumnBinding> FindColumnSortedLast(const LogicalLimit& limit,
 
 class EmptyRowTracer {
  public:
-  EmptyRowTracer(ClientContext& context, LogicalDependentJoin& join)
-    : context(context), join(join) {
+  EmptyRowTracer(ClientContext& context, LogicalDependentJoin& join,
+                 absl::FunctionRef<bool(LogicalOperator&)> is_correlated)
+    : context(context), join(join), is_correlated(is_correlated) {
     Collect(*join.children[1]);
   }
 
@@ -292,8 +299,9 @@ class EmptyRowTracer {
                reached_rows_t& reached) const;
   bool CanThrow(const Expression& expr, const EmptyRow& row) const;
   bool AnyCanThrow(LogicalOperator& op, const EmptyRow& row) const;
-  bool SubqueryCanThrow(LogicalOperator& subquery) const;
-  bool FeedsFailingSubquery(idx_t position) const;
+  bool PropagatesNullValues(LogicalProjection& projection) const;
+  bool PropagatesNullValues(idx_t position) const;
+  bool ConsumersCanFail(idx_t position) const;
   Effect Publish(LogicalOperator& op, EmptyRow& row) const;
   Effect Pass(LogicalOperator& op, idx_t child, EmptyRow& row) const;
   Effect PassFilter(LogicalFilter& filter, EmptyRow& row) const;
@@ -310,6 +318,7 @@ class EmptyRowTracer {
 
   ClientContext& context;
   LogicalDependentJoin& join;
+  absl::FunctionRef<bool(LogicalOperator&)> is_correlated;
   std::vector<Node> nodes;
   irs::containers::NodeHashMap<TableIndex, std::vector<idx_t>> cte_readers;
 };
@@ -360,7 +369,8 @@ aggregate_set_t EmptyRowTracer::FindUnseen() const {
     }
     auto& aggregate = downCast<LogicalAggregate>(op);
     auto row = RowOverNoInput(aggregate);
-    if (row && !FeedsFailingSubquery(position) &&
+    if (row && PropagatesNullValues(position) &&
+        !(join.reads_unkeyed_columns && ConsumersCanFail(position)) &&
         IsUnseen(position, std::move(*row))) {
       result.insert(&aggregate);
     }
@@ -468,31 +478,100 @@ bool EmptyRowTracer::AnyCanThrow(LogicalOperator& op,
   return result;
 }
 
-bool EmptyRowTracer::SubqueryCanThrow(LogicalOperator& subquery) const {
-  return AnyCanThrow(subquery, {}) ||
-         absl::c_any_of(subquery.children, [&](const auto& child) {
-           return SubqueryCanThrow(*child);
-         });
+bool AreNullWithoutRows(const LogicalAggregate& aggregate) {
+  return absl::c_all_of(
+    aggregate.expressions, [](const std::unique_ptr<Expression>& expr) {
+      return !expr->IsVolatile() &&
+             downCast<BoundAggregateExpression>(*expr).IsNullWithoutRows();
+    });
 }
 
-bool EmptyRowTracer::FeedsFailingSubquery(const idx_t position) const {
-  std::reference_wrapper<const Node> node = nodes[position];
-  while (node.get().consumer.IsValid()) {
-    const bool is_left = node.get().child == 0;
-    node = nodes[node.get().consumer.GetIndex()];
-    auto& op = node.get().op.get();
-    const bool is_dependent =
-      op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
-    if (!is_left || (!is_dependent &&
-                     op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
-      continue;
+bool EmptyRowTracer::PropagatesNullValues(LogicalProjection& projection) const {
+  auto& input = *projection.children[0];
+  EmptyRow row;
+  const auto columns = input.GetColumnBindings();
+  row.nulls.insert(columns.begin(), columns.end());
+  return input.type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN &&
+         absl::c_all_of(projection.expressions,
+                        [&](const std::unique_ptr<Expression>& expr) {
+                          return !expr->IsVolatile() && row.IsNull(*expr) &&
+                                 !CanThrow(*expr, row);
+                        });
+}
+
+bool EmptyRowTracer::PropagatesNullValues(idx_t position) const {
+  if (join.any_join || !AreNullWithoutRows(downCast<LogicalAggregate>(
+                         nodes[position].op.get()))) {
+    return false;
+  }
+  while (nodes[position].consumer.IsValid()) {
+    const auto child = nodes[position].child;
+    position = nodes[position].consumer.GetIndex();
+    auto& op = nodes[position].op.get();
+    switch (op.type) {
+      case LogicalOperatorType::LOGICAL_FILTER:
+        if (absl::c_any_of(op.expressions,
+                           [](const std::unique_ptr<Expression>& expr) {
+                             return expr->IsVolatile() || expr->CanThrow();
+                           })) {
+          return false;
+        }
+        break;
+      case LogicalOperatorType::LOGICAL_PROJECTION:
+        if (!PropagatesNullValues(downCast<LogicalProjection>(op))) {
+          return false;
+        }
+        break;
+      case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+        auto& aggregate = downCast<LogicalAggregate>(op);
+        if (aggregate.removes_duplicates) {
+          return true;
+        }
+        if (!AreNullWithoutRows(aggregate)) {
+          return false;
+        }
+        break;
+      }
+      case LogicalOperatorType::LOGICAL_ORDER_BY: {
+        const auto consumer = nodes[position].consumer;
+        if (!consumer.IsValid() || nodes[consumer.GetIndex()].op.get().type !=
+                                     LogicalOperatorType::LOGICAL_LIMIT) {
+          return true;
+        }
+        break;
+      }
+      case LogicalOperatorType::LOGICAL_UNION:
+      case LogicalOperatorType::LOGICAL_EXCEPT:
+      case LogicalOperatorType::LOGICAL_INTERSECT:
+      case LogicalOperatorType::LOGICAL_GET:
+        return true;
+      case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
+        return false;
+      case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
+        if (child == 1 && is_correlated(*op.children[0])) {
+          return false;
+        }
+        break;
+      case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
+        if (child == 1) {
+          return false;
+        }
+        break;
+      default:
+        break;
     }
-    auto& subquery_join = downCast<LogicalComparisonJoin>(op);
-    auto& subquery = *op.children[1];
-    if ((subquery_join.join_type == JoinType::SINGLE &&
-         !ReturnsAtMostOneRow(subquery) &&
-         (is_dependent || !MatchesAtMostOneRow(subquery_join))) ||
-        (is_dependent && SubqueryCanThrow(subquery))) {
+  }
+  return join.join_type != JoinType::INNER &&
+         (join.join_type != JoinType::SINGLE || !join.strict_columns.empty());
+}
+
+bool EmptyRowTracer::ConsumersCanFail(idx_t position) const {
+  while (nodes[position].consumer.IsValid()) {
+    position = nodes[position].consumer.GetIndex();
+    auto& op = nodes[position].op.get();
+    if ((op.type != LogicalOperatorType::LOGICAL_PROJECTION &&
+         op.type != LogicalOperatorType::LOGICAL_FILTER) ||
+        AnyCanThrow(op, {})) {
       return true;
     }
   }
@@ -656,7 +735,7 @@ Effect EmptyRowTracer::PassOuterJoin(LogicalJoin& op, const idx_t child,
     if (is_single && !row.IsSingle()) {
       return Effect::SHOWS;
     }
-    AddRepeater(op, other, keeps_row, row);
+    AddRepeater(other, row);
     return Publish(op, row);
   }
   if (op.join_type == JoinType::OUTER) {
@@ -752,9 +831,7 @@ Effect EmptyRowTracer::Pass(LogicalOperator& op, const idx_t child,
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
       return Publish(op, row);
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-      if (auto& other = *op.children[1 - child]; !ReturnsAtMostOneRow(other)) {
-        row.repeaters.emplace_back(other);
-      }
+      AddRepeater(*op.children[1 - child], row);
       return Publish(op, row);
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
@@ -768,9 +845,10 @@ Effect EmptyRowTracer::Pass(LogicalOperator& op, const idx_t child,
 
 }  // namespace
 
-aggregate_set_t FindAggregatesWithUnseenEmptyRow(ClientContext& context,
-                                                 LogicalDependentJoin& join) {
-  return EmptyRowTracer(context, join).FindUnseen();
+aggregate_set_t FindAggregatesWithUnseenEmptyRow(
+  ClientContext& context, LogicalDependentJoin& join,
+  absl::FunctionRef<bool(LogicalOperator&)> is_correlated) {
+  return EmptyRowTracer(context, join, is_correlated).FindUnseen();
 }
 
 }  // namespace duckdb

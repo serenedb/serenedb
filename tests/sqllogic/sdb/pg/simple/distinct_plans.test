@@ -88,6 +88,40 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
 
 
+# As the input of a join a DISTINCT counts as its groups, whatever stands above the join.
+
+statement ok
+CREATE TABLE ev_some AS SELECT i AS id, i % 500 AS day FROM range(5000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT e.id + 1 AS next FROM (SELECT DISTINCT day FROM ev) s JOIN ev_some e ON e.day = s.day ORDER BY e.id DESC LIMIT 10;
+----
+QUERY PLAN
+PROJECTION (est=5000) Projections: next
+  TOP_N (est=10) Top: 10; Order By: id DESC
+    HASH_JOIN (est=5000) Join Type: INNER; Conditions: day = CAST(day AS BIGINT)
+      IRESEARCH_SCAN (est=5000) Table: ev_some; Projections: day, id; Column Filter: optional: Dynamic Filter (id > ?)
+      PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+        IRESEARCH_SCAN (est=500000) Table: ev; Projections: day
+
+
+query
+EXPLAIN (FORMAT compact) CREATE TABLE ev_copy AS SELECT e.id + 1 AS next FROM (SELECT DISTINCT day FROM ev) s JOIN ev_some e ON e.day = s.day;
+----
+QUERY PLAN
+CREATE_TABLE_AS
+  PROJECTION (est=5000) Projections: next
+    HASH_JOIN (est=5000) Join Type: INNER; Conditions: day = CAST(day AS BIGINT)
+      IRESEARCH_SCAN (est=5000) Table: ev_some; Projections: day, id
+      PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+        IRESEARCH_SCAN (est=500000) Table: ev; Projections: day
+
+
+statement ok
+DROP TABLE ev_some;
+
+
 # Rows that a join repeats do not matter under a DISTINCT or an aggregate that ignores them, so the join goes.
 
 query

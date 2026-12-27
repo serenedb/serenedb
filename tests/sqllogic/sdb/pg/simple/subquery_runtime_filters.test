@@ -62,7 +62,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
   PROJECTION (est=100000) Projections: x
     HASH_JOIN (est=100000) Join Type: RIGHT; Conditions: few_k IS NOT DISTINCT FROM few_k
       PERFECT_HASH_GROUP_BY (est=25000) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: (k <= 399)
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
       IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
 
 
@@ -106,7 +106,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         TABLE_SCAN (est=4000, rows=4000, time=0.000000s) Table: srf_many; Projections: few_k, low
           Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
         PROJECTION (est=800, rows=1956, time=0.000000s) Projections: 42
-          HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: SEMI; Conditions: low IS NOT DISTINCT FROM low, few_k IS NOT DISTINCT FROM few_k
+          HASH_JOIN (est=800, rows=1956, time=0.000000s) Join Type: SEMI; Conditions: low = low, few_k = few_k
             CTE_SCAN (est=4000, rows=4000, time=0.000000s) CTE Index: 18
             PROJECTION (est=100000, rows=621, time=0.000000s) Projections: low, few_k
               HASH_JOIN (est=100000, rows=621, time=0.000000s) Join Type: INNER; Conditions: k = few_k, v < low
@@ -435,7 +435,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
     HASH_JOIN (est=4000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
       IRESEARCH_SCAN (est=4000) Table: srf_null_outer; Projections: k
       PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v; Column Filter: ((k >= 1) AND (k <= 399))
+        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v
 
 
 query
@@ -454,7 +454,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
     HASH_JOIN (est=4000) Join Type: LEFT; Conditions: few_k IS NOT DISTINCT FROM k
       IRESEARCH_SCAN (est=4000) Table: srf_many; Projections: few_k
       PERFECT_HASH_GROUP_BY (est=999) Groups: #0; Aggregates: sum_no_overflow(#1)
-        IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v; Column Filter: (k <= 399)
+        IRESEARCH_SCAN (est=50000) Table: srf_null_big; Projections: k, v
 
 
 query
@@ -499,7 +499,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
         HASH_JOIN (est=1400) Join Type: INNER; Conditions: k = id
           IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: k; Column Filter: ((k >= 100) AND (k <= 250))
           IRESEARCH_SCAN (est=140) Table: srf_outer; Projections: id; Column Filter: ((id >= 100) AND (id <= 250))
-      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: k, v; Column Filter: ((k >= 100) AND (k <= 250))
+      IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: k, v
 
 
 query
@@ -546,7 +546,7 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   CTE (est=2000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=10000) Table: srf_big; Projections: name, k, v; Column Filter: (id < 50)
     PROJECTION (est=2000) Projections: 42
-      HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v IS NOT DISTINCT FROM v, k IS NOT DISTINCT FROM k, name IS NOT DISTINCT FROM name
+      HASH_JOIN (est=2000) Join Type: SEMI; Conditions: v = v, k = k, name = name
         FILTER (est=10000) Expression: (k <= 250)
           CTE_SCAN (est=10000) CTE Index: 18
         PROJECTION (est=999) Projections: #1, #2, #3
@@ -684,6 +684,42 @@ SELECT count(*), sum(b.v) FROM srf_big b JOIN (SELECT k, avg(v) AS mean FROM srf
 ----
 count	sum
 9968	720554
+
+
+# The scan below groups gets the range of the keys beside the filter for single keys, which turns itself off when it lets most rows pass.
+
+statement ok
+CREATE TABLE srf_dense AS SELECT i AS id, i % 600 AS k FROM range(1100) r(i);
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*), sum(g.s) FROM srf_dense o LEFT JOIN (SELECT k, sum(v) AS s FROM srf_big GROUP BY k) g ON g.k = o.k;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star(), sum(#0)
+      PROJECTION (est=1100, rows=1100, time=0.000000s) Projections: s
+        HASH_JOIN (est=1100, rows=1100, time=0.000000s) Join Type: RIGHT; Conditions: k = k
+          PERFECT_HASH_GROUP_BY (est=1000, rows=600, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1)
+            TABLE_SCAN (est=50000, rows=30000, time=0.000000s) Table: srf_big; Projections: k, v
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: k; Check: optional: (k >= 0) AND optional: (k <= 599) AND optional: k IN PRF(k)}
+          TABLE_SCAN (est=1100, rows=1100, time=0.000000s) Table: srf_dense; Projections: k
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+
+query
+SELECT count(*), sum(g.s) FROM srf_dense o LEFT JOIN (SELECT k, sum(v) AS s FROM srf_big GROUP BY k) g ON g.k = o.k;
+----
+count	sum
+1100	2638940
+
+
+statement ok
+DROP TABLE srf_dense;
 
 
 # The outer side holds all three groups of k3.
@@ -919,7 +955,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Column Filter:
             Column {Field: status; Check: status = 'new'}
         PROJECTION (est=28, rows=70, time=0.000000s) Projections: 42
-          HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM v, big_id IS NOT DISTINCT FROM big_id
+          HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: ANTI; Conditions: v = v, big_id = big_id
             CTE_SCAN (est=140, rows=70, time=0.000000s) CTE Index: 18
             PROJECTION (est=70, rows=0, time=0.000000s) Projections: v, big_id
               HASH_JOIN (est=70, rows=0, time=0.000000s) Join Type: INNER; Conditions: id = big_id, v > v

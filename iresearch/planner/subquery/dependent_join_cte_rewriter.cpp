@@ -19,7 +19,6 @@
 
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -39,6 +38,7 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -674,6 +674,15 @@ static bool FiltersByMark(const LogicalOperator& op) {
          join.mark_index.IsValid();
 }
 
+static bool IsSelectedBySubquery(const LogicalOperator& rows) {
+  std::reference_wrapper<const LogicalOperator> op = rows;
+  while (op.get().type == LogicalOperatorType::LOGICAL_FILTER) {
+    op = *op.get().children[0];
+  }
+  return op.get().type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+         downCast<LogicalComparisonJoin>(op.get()).mark_index.IsValid();
+}
+
 static bool NodeHasSelection(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
@@ -1189,7 +1198,7 @@ static bool CanSubstituteKeys(
   bool only_floating = true;
   for (idx_t index = 0; index < domain.output_expressions.size(); index++) {
     const auto& type = domain.output_expressions[index]->GetReturnType();
-    if (TypeVisitor::EqualValuesCanDiffer(type)) {
+    if (EqualColumnsCanDiffer(type)) {
       keys.push_back(domain.output_bindings[index]);
       only_floating = only_floating && type.IsFloating();
     }
@@ -1375,6 +1384,16 @@ static std::unique_ptr<Expression> CreateIsNotNull(
   return result;
 }
 
+static bool RejectsNull(const Expression& filter, const Expression& column) {
+  if (!BoundComparisonExpression::IsComparison(filter) ||
+      ComparisonAcceptsNulls(filter.GetExpressionType())) {
+    return false;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(filter);
+  return BoundComparisonExpression::Left(comparison).Equals(column) ||
+         BoundComparisonExpression::Right(comparison).Equals(column);
+}
+
 struct GeneratedDomainReplacement {
   BindingReplacementGraph bindings;
   std::vector<std::unique_ptr<Expression>> outputs;
@@ -1406,8 +1425,8 @@ struct GeneratedDomainReplacement {
       auto& base_expression =
         left_index.IsValid() ? condition.GetRHS() : condition.GetLHS();
       ColumnBinding base_binding;
-      if ((!keys_unobserved && TypeVisitor::EqualValuesCanDiffer(
-                                 domain_expression.GetReturnType())) ||
+      if ((!keys_unobserved &&
+           EqualColumnsCanDiffer(domain_expression.GetReturnType())) ||
           !GetBoundColumnRefBinding(base_expression, base_binding) ||
           !bindings.TryAdd(ReplacementBinding(
             domain.output_bindings[domain_index], base_binding,
@@ -1480,6 +1499,12 @@ struct GeneratedDomainReplacement {
       if (comparison->GetExpressionType() == ExpressionType::COMPARE_EQUAL &&
           left.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
           !left.GetReturnType().IsNested() && left.Equals(right)) {
+        if (absl::c_any_of(filters,
+                           [&](const std::unique_ptr<Expression>& filter) {
+                             return RejectsNull(*filter, left);
+                           })) {
+          continue;
+        }
         comparison = CreateIsNotNull(left.Copy());
       }
       filters.push_back(std::move(comparison));
@@ -2074,6 +2099,18 @@ bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   }
 }
 
+static bool ComparesColumnWithConstant(const Expression& expression) {
+  if (!BoundComparisonExpression::IsComparison(expression)) {
+    return false;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(expression);
+  auto& left = BoundComparisonExpression::Left(comparison);
+  auto& right = BoundComparisonExpression::Right(comparison);
+  ColumnBinding column;
+  return (GetBoundColumnRefBinding(left, column) && right.IsFoldable()) ||
+         (GetBoundColumnRefBinding(right, column) && left.IsFoldable());
+}
+
 static bool ComparesColumns(const JoinCondition& condition) {
   ColumnBinding column;
   return condition.IsComparison() &&
@@ -2129,8 +2166,9 @@ bool GeneratedDedupRefEliminator::RewriteJoin(
           ChildContainsBindings(*join_op->children[domain_side], bindings)) {
         // Predicate motion and domain removal can expose expressions to
         // additional rows.
-        if (!filters_domain &&
-            !CanEvaluateUnmatchedRows(*correlated_join.children[1])) {
+        if (!ComparesColumnWithConstant(expression) ||
+            (!filters_domain &&
+             !CanEvaluateUnmatchedRows(*correlated_join.children[1]))) {
           return false;
         }
         domain->filters.push_back(expression.Copy());
@@ -3107,6 +3145,7 @@ DependentJoinCTERewriter::MaterializeDomain(
         .GetIndex());
   }
 
+  const bool selected_by_subquery = IsSelectedBySubquery(*plan->children[0]);
   auto left_column_count = left_bindings.size();
   auto cte_source_bindings = left_bindings;
   auto cte_source = LogicalProjection::CreateIdentity(
@@ -3161,6 +3200,7 @@ DependentJoinCTERewriter::MaterializeDomain(
     left_column_count, std::move(cte_source), std::move(dedup_cte),
     CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
   cte->holds_outer_rows = true;
+  cte->selected_by_subquery = selected_by_subquery;
   if (can_restrict_input) {
     cte->filter_dependency = std::make_unique<CTEFilterDependency>(
       left_cte_ref_index, dedup_child_index);
@@ -3185,7 +3225,7 @@ static optional_ptr<const Expression> GetProtectedExistenceKey(
       downCast<BoundColumnRefExpression>(key).Depth() != 0 ||
       key.GetReturnType().IsNested() ||
       !StringType::GetCollation(key.GetReturnType()).empty() ||
-      TypeVisitor::EqualValuesCanDiffer(key.GetReturnType())) {
+      EqualColumnsCanDiffer(key.GetReturnType())) {
     return nullptr;
   }
   return key;

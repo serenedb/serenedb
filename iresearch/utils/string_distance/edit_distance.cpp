@@ -1509,9 +1509,7 @@ class PairRun {
       }
       probe = column + kProbeColumns;
       const int64_t row = column - shift;
-      if (row <= static_cast<int64_t>(first * kWordBits)) {
-        continue;
-      }
+      SDB_ASSERT(row > static_cast<int64_t>(first * kWordBits));
       uint64_t count = above;
       size_t block = first;
       for (auto left = static_cast<size_t>(row) - first * kWordBits; left != 0;

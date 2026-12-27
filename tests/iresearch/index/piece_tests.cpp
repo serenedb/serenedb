@@ -733,7 +733,12 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
   }
   ASSERT_LT(1000, terms.size());
 
+  const std::shared_ptr<const RegexpAcceptor> patterns[]{
+    std::make_shared<const RegexpAcceptor>(
+      ViewCast<byte_type>(std::string_view{".*b"})),
+  };
   size_t found = 0;
+  size_t found_with_pattern = 0;
   const auto check = [&](const auto& acceptor) {
     using Matched = std::vector<std::pair<std::string, byte_type>>;
     Matched expected;
@@ -751,7 +756,7 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
       walked.emplace_back(ViewCast<char>(it->value()), payload->value[0]);
     }
     EXPECT_EQ(expected, walked);
-    found += walked.size();
+    return walked.size();
   };
   for (size_t round = 0; round != 200; ++round) {
     const auto target = draw(0, 5);
@@ -769,17 +774,20 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
       ViewCast<byte_type>(std::string_view{target}), unit);
     const auto check_both = [&]<typename A>(const std::shared_ptr<A>& any) {
       any->Visit([&]<typename Typed>(const Typed& typed) {
-        check(typed);
-        if (const auto dfa = FuzzyConjunctionOf<Typed>::Make(
-              std::shared_ptr<const Typed>{any, &typed})) {
-          check(*dfa);
+        const std::shared_ptr<const Typed> shared{any, &typed};
+        found += check(typed);
+        if (const auto dfa = FuzzyConjunctionOf<Typed>::Make(shared)) {
+          found += check(*dfa);
         }
+        found_with_pattern +=
+          check(FuzzyConjunctionOf<Typed>{patterns, shared});
       });
     };
     check_both(fuzzy);
     check_both(MakeLevenshteinPrefixAcceptor(fuzzy));
   }
   EXPECT_LT(1000, found);
+  EXPECT_LT(100, found_with_pattern);
 }
 
 TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {

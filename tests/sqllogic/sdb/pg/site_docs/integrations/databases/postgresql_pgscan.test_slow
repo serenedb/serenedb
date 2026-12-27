@@ -216,6 +216,56 @@ FROM products;
 products
 4
 
+# DOCS_TEST: search
+
+# DOCS_TEST_RAW
+#| CREATE TEXT SEARCH DICTIONARY english AS
+#|     split_text(case := 'lower') | stem_words('en')
+#|     WITH (frequency, position, norm);
+#|
+#| CREATE VIEW products_view AS
+#| SELECT * FROM pg.shop.products;
+#|
+#| CREATE INDEX products_idx ON products_view
+#|     USING inverted (id, name english);
+#|
+#| SELECT id, name, price
+#| FROM products_idx
+#| WHERE name @@ websearch_to_tsquery('gadgets')
+#| ORDER BY BM25(products_idx.tableoid) DESC;
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY english AS
+    split_text(case := 'lower') | stem_words('en')
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE VIEW products_view AS
+SELECT * FROM pg_${__DATABASE__}.s${__DATABASE__}_shop.products;
+
+statement ok
+CREATE INDEX products_idx ON products_view
+    USING inverted (id, name english);
+
+query
+SELECT id, name, price
+FROM products_idx
+WHERE name @@ websearch_to_tsquery('gadgets')
+ORDER BY BM25(products_idx.tableoid) DESC;
+----
+id	name	price
+2	gadget	19.99
+
+# DOCS_TEST_END
+
+statement ok
+DROP VIEW products_view CASCADE;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY english;
+
 # DOCS_TEST: publication
 
 statement ok

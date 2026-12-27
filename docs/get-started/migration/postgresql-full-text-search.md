@@ -99,7 +99,7 @@ Remove the configuration name from the query function and replace `ts_rank` with
 
 Write the query function in the `WHERE` clause, with a constant or a parameter as its text. A query that comes from the `FROM` clause or from a table column raises an error.
 
-For text that users type, `plainto_tsquery` is the safer choice. `websearch_to_tsquery` finds nothing when one of the words is a stop word or a lone sign such as `&`, which PostgreSQL skips.
+Stop words and lone signs such as `&` in the text of a query function are skipped, as in PostgreSQL. A query that has nothing else finds no rows.
 
 ### Replace `to_tsquery` operators
 

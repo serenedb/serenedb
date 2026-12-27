@@ -93,7 +93,7 @@ Only the columns the index needs are read from the files at build time — proje
 
 ## External databases
 
-The source does not have to be a file. An inverted index can be built over a table in a **PostgreSQL or ClickHouse database** — reached with [`CREATE SERVER`](../reference/sql/statements/create-server.md), or with [`ATTACH`](../reference/sql/statements/attach.md) for a view and an index that belong to the current session alone. Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine.
+The source does not have to be a file. An inverted index can be built over a table in a **PostgreSQL or ClickHouse database** — reached with [`CREATE SERVER`](../reference/sql/statements/create-server.md), or with [`ATTACH`](../reference/sql/statements/attach.md) for a view and an index that belong to the current session alone. Point a view at the remote table and index the view: the postings are built and stored in SereneDB, while the rows stay in the remote engine. The PostgreSQL page has a [complete example](../integrations/databases/postgresql.md#search).
 
 ```sql
 CREATE SERVER analytics FOREIGN DATA WRAPPER clickhouse_fdw

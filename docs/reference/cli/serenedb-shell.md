@@ -74,7 +74,7 @@ Results go to the standard output, errors and warnings to the standard error, so
 
 The shell speaks the same SQL as a SereneDB server: `/` between two integers truncates, unquoted identifiers fold to lower case, `COPY ... TO` writes a CSV header only with `HEADER`, `COPY ... FROM STDIN` and `COPY ... TO STDOUT` use the `text` format unless `FORMAT` names another, `SHOW <name>` prints a setting, `EXPLAIN` prints plans in the server's format, and a table that a view reads cannot be dropped without `CASCADE`. The PostgreSQL data types, their casts and the SQL functions that need no server, such as `to_char` and the AI functions, work the same way in both, and so do the settings they read: `extra_float_digits`, `bytea_output`, `xmloption` and the `sdb_ai_*` settings.
 
-Search works in the shell too: text search dictionaries, inverted indexes and `@@` queries run as they do on a server.
+Search works in the shell too: text search dictionaries, inverted indexes and `@@` queries run as they do on a server. They also search [a table that stays in PostgreSQL](../../integrations/databases/postgresql.md#search).
 
 The system catalogs `pg_catalog` and `information_schema`, jobs, and the settings of a session, such as `statement_timeout` and `DateStyle`, work as they do on a server.
 

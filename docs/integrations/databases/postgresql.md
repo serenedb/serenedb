@@ -166,6 +166,16 @@ The `remote` option of `ATTACH` and `CREATE SERVER` overrides the choice: `(TYPE
 
 To keep the copy in sync with PostgreSQL, [subscribe to a publication](#subscribe-to-a-postgresql-publication) instead.
 
+## Search a table that stays in PostgreSQL {#search}
+
+An [inverted index](../../search/index.md) on a view searches the text and the vectors of a PostgreSQL table. SereneDB stores the index and reads the rows it finds from PostgreSQL, where a role that can only read the table is enough. It works on a server and in the [SereneDB shell](../../reference/cli/serenedb-shell.md):
+
+<SqlLogicTest id="integrations/databases/postgresql_pgscan/search" />
+
+A column of pgvector's type `vector(n)` or `halfvec(n)` goes into the same index with `embedding hnsw (metric = 'cosine')`, see [vector search](../../search/vector-search.md).
+
+The index finds what the table had when it was built. `REINDEX INDEX products_idx` builds it again. In the shell it is kept in memory, and is gone when the shell ends. [External databases](../../search/files-and-data-lakes.md#external-databases) describes such an index in full.
+
 ## Subscribe to a PostgreSQL publication
 
 A subscription keeps SereneDB tables in sync with PostgreSQL tables. SereneDB copies the rows the tables hold when the subscription starts, then applies each change that commits on PostgreSQL.

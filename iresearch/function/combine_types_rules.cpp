@@ -27,10 +27,55 @@ static bool MatchesBase(const LogicalType& left, const LogicalType& right) {
   return (left.HasBase() || right.HasBase()) && left != right;
 }
 
+static bool IsUserDefined(const LogicalType& type) {
+  return type.IsNamed() &&
+         (type.Oid() == 0 || !sdb::catalog::IsBuiltin(type.Oid()));
+}
+
+static bool HaveSameKind(const LogicalType& left, const LogicalType& right) {
+  return left.id() == right.id() ||
+         (StructType::IsStruct(left.id()) && StructType::IsStruct(right.id()));
+}
+
+static bool HasNoTypeYet(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::SQLNULL:
+    case LogicalTypeId::UNKNOWN:
+    case LogicalTypeId::STRING_LITERAL:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static bool ReadsAsText(const LogicalType& type, const LogicalType& other) {
+  return type.id() == LogicalTypeId::ENUM && !HasNoTypeYet(other);
+}
+
 static bool CombineNamedTypes(LogicalTypeResolver& logical_type_resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result) {
-  result = left.IsNamed() ? left : right;
+  const bool same_kind = HaveSameKind(left, right);
+  const bool as_text =
+    !same_kind && (ReadsAsText(left, right) || ReadsAsText(right, left));
+  if (left == right || !(same_kind || as_text) ||
+      !(IsUserDefined(left) || IsUserDefined(right))) {
+    result = left.IsNamed() ? left : right;
+    return true;
+  }
+  if (!logical_type_resolver.Operation(left.WithoutName(), right.WithoutName(),
+                                       result)) {
+    return false;
+  }
+  if (as_text) {
+    return true;
+  }
+  for (const auto* type : {&left, &right}) {
+    if (type->IsNamed() && type->WithoutName() == result) {
+      result = *type;
+      break;
+    }
+  }
   return true;
 }
 
@@ -201,33 +246,33 @@ static bool CombineEqualMap(LogicalTypeResolver& logical_type_resolver,
 static bool CombineEqualUnion(LogicalTypeResolver& logical_type_resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result) {
-  const bool left_is_larger =
-    UnionType::GetMemberCount(left) >= UnionType::GetMemberCount(right);
-  const auto& larger = left_is_larger ? left : right;
-  const auto& other = left_is_larger ? right : left;
-  result = larger;
-  auto members = UnionType::CopyMemberTypes(larger);
-  const auto matches = MatchFields(larger, other);
-  bool differs = false;
-  for (idx_t i = 0; i < UnionType::GetMemberCount(other); i++) {
-    const auto& member_type = UnionType::GetMemberType(other, i);
-    const auto match = matches[i + 1];
+  const auto left_count = UnionType::GetMemberCount(left);
+  const auto right_count = UnionType::GetMemberCount(right);
+  const auto matches = MatchFields(left, right);
+  child_list_t<LogicalType> members;
+  members.reserve(left_count + right_count);
+  for (idx_t i = 0; i < left_count; i++) {
+    members.emplace_back(UnionType::GetMemberName(left, i),
+                         UnionType::GetMemberType(left, i));
+  }
+  for (idx_t i = 0; i < right_count; i++) {
+    const auto& match = matches[i + 1];
+    const auto& type = UnionType::GetMemberType(right, i);
     if (!match.IsValid()) {
-      members.emplace_back(UnionType::GetMemberName(other, i), member_type);
-      differs = true;
+      members.emplace_back(UnionType::GetMemberName(right, i), type);
       continue;
     }
+    LogicalType common;
     auto& member = members[match.GetIndex() - 1].second;
-    LogicalType combined;
-    if (!logical_type_resolver.Operation(member, member_type, combined)) {
-      return true;
+    if (!logical_type_resolver.Operation(member, type, common)) {
+      return false;
     }
-    differs |= combined != member;
-    member = std::move(combined);
+    member = std::move(common);
   }
-  if (differs && members.size() <= UnionType::MAX_UNION_MEMBERS) {
-    result = LogicalType::UNION(std::move(members));
+  if (members.size() > UnionType::MAX_UNION_MEMBERS) {
+    return false;
   }
+  result = LogicalType::UNION(std::move(members));
   return true;
 }
 

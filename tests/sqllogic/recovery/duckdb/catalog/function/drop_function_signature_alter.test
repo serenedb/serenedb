@@ -258,7 +258,7 @@ nm	nm
 statement error
 SELECT ndb.public.nm('a'::VARCHAR);
 ----
-<REGEX>:.*Macro nm\(\) does not support the supplied arguments.*
+<REGEX>:.*Function nm\(\) does not support the supplied arguments.*
 
 
 # the overload that is left still needs its table

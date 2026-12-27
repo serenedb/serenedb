@@ -101,6 +101,12 @@ The cast fails when the target lacks one of the members, even if no value holds 
 | `UNION(a INTEGER, b TEXT, c DATE)` | `UNION(a INTEGER, b TEXT)` | Fails, because the target has no `c` |
 | `UNION(a INTEGER, b TEXT, d DATE)` | `UNION(a INTEGER, b TEXT, c DATE)` | Fails, because the target has no `d` |
 
+### Combine two UNION types {#combining-unions}
+
+Where values of two `UNION` types meet, in a `UNION ALL`, a `CASE`, a `COALESCE` or a list, the result has the members of both types. Members of the same name become one, with a type that holds the values of both:
+
+<SqlLogicTest id="reference/sql/types/union/combine_types" />
+
 ### Cast a UNION to text or JSON {#to-text-and-json}
 
 Cast to text, a `UNION` value becomes the text of its member, without the tag. `to_json` and a cast to `JSON` give an object with the tag as its key:
@@ -116,8 +122,6 @@ There is no cast from a `UNION` to the type of one of its members, because a val
 <SqlLogicTest id="reference/sql/types/union/to_member_type" />
 
 [Read the member](#read-a-member) with a dot or `union_extract` to get its value.
-
-Two `UNION` types in one column, for example of the queries of a `UNION ALL`, combine to a type with the members of both. A member that both have gets a type that fits both, such as `BIGINT` for `INTEGER` and `BIGINT`.
 
 ## Compare and sort UNION values {#comparison-and-sorting}
 

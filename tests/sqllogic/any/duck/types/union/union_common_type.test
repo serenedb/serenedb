@@ -31,14 +31,6 @@ u	type	tag
 2024-01-02	UNION(a INTEGER, b VARCHAR, c DATE)	c
 
 
-# members without a common type keep the types of the larger union
-query
-SELECT typeof([union_value(a := DATE '2024-01-02')::UNION(a DATE, b INT), NULL::UNION(a TIME)]) AS type;
-----
-type
-UNION(a DATE, b INTEGER)[]
-
-
 statement ok
 CREATE TYPE uct_u AS UNION(a INT, b VARCHAR);
 

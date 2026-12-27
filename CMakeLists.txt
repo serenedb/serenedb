@@ -254,7 +254,7 @@ option(
 
 option(
     SDB_REMAP_EXECUTABLE
-    "default of the server's --remap_executable, which copies its machine code into huge pages at startup; on in Release builds"
+    "default of the server's --remap_executable, which moves the machine code it uses into huge pages while it starts; on in Release builds"
     ${SDB_RELEASE_DEFAULT}
 )
 

@@ -50,7 +50,6 @@
 #include <link.h>
 #include <sys/mman.h>
 #include <sys/prctl.h>
-#include <sys/resource.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #endif
@@ -151,25 +150,14 @@ void Populate(const Mapping& block) {
   }
 }
 
-long CountSleeps() {
-  rusage usage{};
-  getrusage(RUSAGE_THREAD, &usage);
-  return usage.ru_nvcsw;
-}
-
 void Read(std::span<const Mapping> blocks, const std::stop_token& stop) {
-  constexpr size_t kLeastAhead = 2;
-  constexpr size_t kMostAhead = 16;
-  auto ahead = kLeastAhead;
+  constexpr size_t kAhead = 4;
   size_t asked = 0;
   for (size_t i = 0; i < blocks.size() && !stop.stop_requested(); ++i) {
-    for (; asked < std::min(blocks.size(), i + ahead); ++asked) {
+    for (; asked < std::min(blocks.size(), i + kAhead); ++asked) {
       ReadAhead(blocks[asked]);
     }
-    const auto sleeps = CountSleeps();
     Populate(blocks[i]);
-    ahead = CountSleeps() == sleeps ? std::min(ahead + 1, kMostAhead)
-                                    : std::max(ahead - 1, kLeastAhead);
   }
 }
 

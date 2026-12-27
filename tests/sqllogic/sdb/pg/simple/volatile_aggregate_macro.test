@@ -113,6 +113,59 @@ differ
 t
 
 
+# Window keys whose volatile call is hidden: in a macro, in a macro that shares its name with a built-in function, in a view.
+statement ok
+CREATE MACRO volatile_aggregate_macro_key() AS sum(random());
+
+
+query
+SELECT bool_and(r = rank_by_m) AS same_order FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, volatile_aggregate_macro_key() AS m, rank() OVER (ORDER BY volatile_aggregate_macro_key()) AS r FROM generate_series(1, 20) g GROUP BY g) x) y;
+----
+same_order
+t
+
+
+statement ok
+CREATE MACRO abs(a, b) AS sum(random()) + a + b;
+
+
+query
+SELECT bool_and(r = rank_by_m) AS same_order FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, abs(1, 2) AS m, rank() OVER (ORDER BY abs(1, 2)) AS r FROM generate_series(1, 20) g GROUP BY g) x) y;
+----
+same_order
+t
+
+
+query
+SELECT bool_and(r = d) AS same_order FROM (SELECT rank() OVER (ORDER BY abs(-1), abs(1, 2)) AS r, dense_rank() OVER (ORDER BY abs(-1), abs(1, 2)) AS d FROM generate_series(1, 20) g GROUP BY g) x;
+----
+same_order
+t
+
+
+statement ok
+CREATE VIEW volatile_aggregate_macro_v AS SELECT g, sum(random()) AS m, rank() OVER (ORDER BY sum(random())) AS r FROM generate_series(1, 20) g GROUP BY g;
+
+
+query
+SELECT bool_and(r = rank_by_m) AS same_order FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM volatile_aggregate_macro_v) y;
+----
+same_order
+t
+
+
+statement ok
+DROP VIEW volatile_aggregate_macro_v;
+
+
+statement ok
+DROP MACRO abs;
+
+
+statement ok
+DROP MACRO volatile_aggregate_macro_key;
+
+
 statement ok
 DROP MACRO volatile_aggregate_macro_noise;
 

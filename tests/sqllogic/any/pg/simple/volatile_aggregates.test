@@ -144,6 +144,20 @@ t
 
 
 query
+SELECT bool_and(r = rank_by_m) AS same_order FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, abs(sum(abs(random()) + 1)) AS m, rank() OVER (ORDER BY abs(sum(abs(random()) + 1))) AS r FROM generate_series(1, 20) g GROUP BY g) x) y;
+----
+same_order
+t
+
+
+query
+SELECT bool_and(r = rank_by_m) AS same_order FROM (SELECT r, rank() OVER (ORDER BY m) AS rank_by_m FROM (SELECT g, CASE WHEN max(g) > 0 THEN round(sum(random())::numeric, 9) END AS m, rank() OVER (ORDER BY CASE WHEN max(g) > 0 THEN round(sum(random())::numeric, 9) END) AS r FROM generate_series(1, 20) g GROUP BY g) x) y;
+----
+same_order
+t
+
+
+query
 SELECT rank() OVER (ORDER BY sum(random())) AS r FROM generate_series(1, 20) g GROUP BY g ORDER BY sum(random()) LIMIT 5;
 ----
 r

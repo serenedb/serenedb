@@ -28,6 +28,7 @@
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/icu/icu_scalar_fast.hpp"
+#include "iresearch/icu/icu_zone_lut_casts.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -447,6 +448,12 @@ struct ICUStrptime : public ICUDateFunc {
                                    parameters);
       return std::nullopt;
     } else if (!has_offset) {
+      const auto& lut =
+        downCast<BindData>(*downCast<CastData>(*parameters.cast_data).info).lut;
+      timestamp_tz_t instant;
+      if (!tz.GetSize() && lut && ICUZoneCasts::Try(*lut, us, instant)) {
+        return instant;
+      }
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto calendar = cal.get();
 

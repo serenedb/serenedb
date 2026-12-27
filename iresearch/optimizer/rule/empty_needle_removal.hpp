@@ -16,25 +16,55 @@
 namespace duckdb {
 
 // Simplifies string functions with a foldable empty-string argument.
-class EmptyNeedleRemovalRule : public Rule {
+class EmptyNeedleRemovalRule final : public Rule {
  public:
-  explicit EmptyNeedleRemovalRule(ExpressionRewriter& rewriter);
+  constexpr EmptyNeedleRemovalRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"prefix", "contains",
+                                                    "suffix", "||"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::SomeInAnyOrder,
+  };
 };
 
 // Simplifies replace(input, needle, needle) to input.
-class NoopReplaceRemovalRule : public Rule {
+class NoopReplaceRemovalRule final : public Rule {
  public:
-  explicit NoopReplaceRemovalRule(ExpressionRewriter& rewriter);
+  constexpr NoopReplaceRemovalRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr std::string_view kFunctions[] = {"replace"};
+  static constexpr ExpressionPattern kArguments[] = {
+    {},
+    {},
+    {},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_FUNCTION),
+    .functions = kFunctions,
+    .children = kArguments,
+    .match = ExpressionPattern::Children::All,
+  };
 };
 
 }  // namespace duckdb

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <string>
-#include <string_view>
 
 namespace sdb::lifecycle {
 
@@ -33,8 +32,6 @@ bool HandoverRequested() noexcept;
 
 void WaitForShutdown() noexcept;
 
-void SetServerDirArg(std::string_view arg);
-
-std::string ResolveServerDir(std::string flag_value);
+std::string ResolveServerDir(std::string dir);
 
 }  // namespace sdb::lifecycle

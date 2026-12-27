@@ -76,13 +76,19 @@ FROM (SELECT 1 b, 4 z) c CROSS JOIN (SELECT 3 z) d
 ----
 4
 
-statement error Column "z" was selected but was not found
+statement error
 SELECT COLUMNS([x FOR x IN c.*] || ['z'])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 z) d
+----
+<REGEX>:(?s).*Column "z" was selected but was not found.*
 
-statement error resulted in an empty set of columns
+
+statement error
 SELECT COLUMNS([x FOR x IN c.* IF x LIKE 'z'])
 FROM (SELECT 1 b) c CROSS JOIN (SELECT 2 z) d
+----
+<REGEX>:(?s).*resulted in an empty set of columns.*
+
 
 # Struct fields must not select unrelated top-level columns with the same name.
 query

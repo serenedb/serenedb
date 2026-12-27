@@ -139,7 +139,7 @@ connection c_bob2 user=dgrc_bob password=dgrc_bob_pw
 statement error
 SELECT count(*) FROM dgrc_clickclack;
 ----
-db error: ERROR: Table with name dgrc_clickclack does not exist!<slt:ignore>
+db error: ERROR: relation "dgrc_clickclack" does not exist<slt:ignore>
 
 
 # Cleanup.

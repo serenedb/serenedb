@@ -709,7 +709,7 @@ bool NumericStep(std::string_view name, idx_t child_index, const Value &constant
 		info.scale *= std::fabs(factor);
 		info.offset *= std::fabs(factor);
 		int64_t multiple = 0;
-		if (!integral_constant || integer == NumericLimits<int64_t>::Minimum() ||
+		if (!integral_constant || integer == std::numeric_limits<int64_t>::min() ||
 		    !TryMultiplyOperator::Operation(info.multiple_of, std::abs(integer), multiple)) {
 			multiple = 1;
 		}
@@ -894,8 +894,8 @@ private:
 			}
 			if (value.type().id() == LogicalTypeId::TIMESTAMP_TZ) {
 				const auto instant = std::clamp(value.GetValue<timestamp_tz_t>().value,
-				                                NumericLimits<int64_t>::Minimum() + Interval::MICROS_PER_DAY,
-				                                NumericLimits<int64_t>::Maximum() - Interval::MICROS_PER_DAY);
+				                                std::numeric_limits<int64_t>::min() + Interval::MICROS_PER_DAY,
+				                                std::numeric_limits<int64_t>::max() - Interval::MICROS_PER_DAY);
 				first = std::min(first, instant);
 				last = std::max(last, instant);
 			}
@@ -906,8 +906,8 @@ private:
 
 	bool KeepsBucketsApart(int64_t min_bucket, int64_t max_bucket) const {
 		const ICUDateFunc::BindData session(context);
-		auto first = NumericLimits<int64_t>::Maximum();
-		auto last = NumericLimits<int64_t>::Minimum();
+		auto first = std::numeric_limits<int64_t>::max();
+		auto last = std::numeric_limits<int64_t>::min();
 		if (!session.lut || !TryAddInstants(min_bucket, first, last) || !TryAddInstants(max_bucket, first, last) ||
 		    first > last) {
 			return false;
@@ -1132,10 +1132,8 @@ std::unique_ptr<BucketRewrite> CoordinateBucketRewrite(ClientContext &context, E
 	std::vector<std::unique_ptr<Expression>> arguments;
 	arguments.push_back(std::make_unique<BoundConstantExpression>(Value(DateTruncPartName(period))));
 	arguments.push_back(input.Copy());
-	FunctionBinder binder(context);
 	ErrorData error;
-	auto truncation =
-	    binder.BindScalarFunction(Identifier(DEFAULT_SCHEMA), Identifier("date_trunc"), std::move(arguments), error);
+	auto truncation = FunctionBinder(context).BindScalarFunction("date_trunc", std::move(arguments), error);
 	if (!truncation || truncation->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
 		return nullptr;
 	}

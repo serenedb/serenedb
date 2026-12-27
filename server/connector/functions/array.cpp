@@ -34,6 +34,7 @@
 #include <iresearch/common/types/string_copy.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/formats/text_rows.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -65,7 +66,7 @@ int32_t CountListDepth(const duckdb::LogicalType& type) {
   while (t->id() == duckdb::LogicalTypeId::LIST) {
     ++depth;
     t = &duckdb::ListType::GetChildType(*t);
-    if (t->HasAlias()) {
+    if (t->IsNamed()) {
       break;
     }
   }
@@ -407,6 +408,29 @@ std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   function.GetArguments()[0] = type;
   function.SetReturnType(type);
   return nullptr;
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowTrimCount(uint64_t length) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+    ERR_MSG("number of elements to trim must be between 0 and ", length));
+}
+
+void TrimArrayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  duckdb::ListVector::GetChildMutable(result).Reference(
+    duckdb::ListVector::GetChild(args.data[0]));
+  duckdb::BinaryExecutor::Execute<duckdb::list_entry_t, int64_t,
+                                  duckdb::list_entry_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::list_entry_t array, int64_t count) {
+      const auto trimmed = static_cast<uint64_t>(count);
+      if (trimmed > array.length) [[unlikely]] {
+        ThrowTrimCount(array.length);
+      }
+      array.length -= trimmed;
+      return array;
+    });
 }
 
 constexpr duckdb::idx_t kMaxSelectable =
@@ -866,13 +890,13 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   while (const auto* element = ElementOf(*type)) {
     type = element;
     ++depth;
-    if (type->HasAlias()) {
+    if (type->IsNamed()) {
       break;
     }
   }
   auto& function = input.GetBoundFunction();
   duckdb::LogicalType values{duckdb::LogicalType::VARCHAR};
-  if (!type->HasAlias()) {
+  if (!type->IsNamed()) {
     switch (type->id()) {
       case duckdb::LogicalTypeId::TINYINT:
       case duckdb::LogicalTypeId::SMALLINT:
@@ -896,8 +920,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
     std::vector<std::unique_ptr<duckdb::Expression>> lists;
     lists.push_back(std::move(array));
     array = duckdb::FunctionBinder{context}.BindScalarFunction(
-      duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{"flatten"},
-      std::move(lists));
+      "flatten", std::move(lists));
   }
   auto flat = duckdb::LogicalType::LIST(std::move(values));
   array =
@@ -908,9 +931,7 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
 
 }  // namespace
 
-void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
-
+void RegisterPgArrayFunctions(duckdb::BuiltinFunctions& loader) {
   auto list_any = duckdb::LogicalType::LIST(duckdb::LogicalType::ANY);
 
   duckdb::ScalarFunction array_ndims{
@@ -966,6 +987,17 @@ void RegisterPgArrayFunctions(duckdb::DatabaseInstance& db) {
       set.AddFunction(std::move(function));
     }
     loader.AddFunction(set);
+  }
+
+  {
+    const auto array =
+      duckdb::LogicalType::LIST(duckdb::LogicalType::TEMPLATE("T"));
+    duckdb::ScalarFunction function{"trim_array",
+                                    {array, duckdb::LogicalType::BIGINT},
+                                    array,
+                                    TrimArrayFunction};
+    function.SetFallible();
+    loader.AddFunction(std::move(function));
   }
 
   for (auto function : {

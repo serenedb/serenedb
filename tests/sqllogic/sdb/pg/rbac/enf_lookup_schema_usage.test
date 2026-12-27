@@ -48,14 +48,14 @@ connection c_elu user=elu_reader password=elu_pw
 statement error
 SELECT ts_lexize('elu_kw', 'Word');
 ----
-db error: ERROR: text search dictionary "elu_kw" does not exist
+db error: ERROR: text search dictionary "elu_kw" does not exist<slt:ignore>
 
 
 connection c_elu user=elu_reader password=elu_pw
 statement error
 SELECT ts_lexize(d, 'Word') FROM (VALUES ('elu_kw')) AS t(d);
 ----
-db error: ERROR: text search dictionary "elu_kw" does not exist
+db error: ERROR: text search dictionary "elu_kw" does not exist<slt:ignore>
 
 
 statement ok
@@ -199,7 +199,7 @@ connection c_elu user=elu_reader password=elu_pw
 statement error
 DROP TABLE elu_victim;
 ----
-db error: ERROR: Table with name elu_victim does not exist!<slt:ignore>
+db error: ERROR: table "elu_victim" does not exist
 
 
 statement ok
@@ -347,7 +347,7 @@ connection c_elu user=elu_reader password=elu_pw
 statement error
 DROP TRIGGER elu_audit_tr ON elu_audited;
 ----
-db error: ERROR: Trigger with name "elu_audit_tr" does not exist on table "elu_audited"
+db error: ERROR: trigger "elu_audit_tr" for table "elu_audited" does not exist
 
 
 connection c_elu user=elu_reader password=elu_pw

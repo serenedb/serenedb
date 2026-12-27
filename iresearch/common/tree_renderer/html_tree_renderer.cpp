@@ -2,7 +2,6 @@
 
 #include "iresearch/main/query_profiler.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/common/tree_renderer/html_template.hpp"
@@ -14,6 +13,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -68,7 +68,7 @@ static const char *ClassifyKind(const std::string &name, bool is_leaf,
 static int64_t ParseCardinality(std::string_view text) {
 	int64_t result = 0;
 	if (fast_float::from_chars(text.data(), text.data() + text.size(), result).ec == std::errc::result_out_of_range) {
-		return text.starts_with('-') ? NumericLimits<int64_t>::Minimum() : NumericLimits<int64_t>::Maximum();
+		return text.starts_with('-') ? std::numeric_limits<int64_t>::min() : std::numeric_limits<int64_t>::max();
 	}
 	return result;
 }

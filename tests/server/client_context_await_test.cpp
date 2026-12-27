@@ -26,7 +26,6 @@
 #include <future>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 
 namespace sdb {
 namespace {
@@ -35,8 +34,8 @@ constexpr auto kJoin = std::chrono::seconds(10);
 constexpr auto kBlocked = std::chrono::milliseconds(50);
 
 TEST(ClientContextAwaitTest, AnInterruptEndsEveryWaitOfTheQuery) {
-  auto connection = irs::Runtime::Get().CreateConnection();
-  auto& context = *connection->context;
+  duckdb::Connection connection;
+  auto& context = *connection.context;
   const auto wait = [&] {
     absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
     context.Await([] { return false; });
@@ -54,8 +53,8 @@ TEST(ClientContextAwaitTest, AnInterruptEndsEveryWaitOfTheQuery) {
 }
 
 TEST(ClientContextAwaitTest, AnInterruptAfterSuppressInterruptsLeavesTheWait) {
-  auto connection = irs::Runtime::Get().CreateConnection();
-  auto& context = *connection->context;
+  duckdb::Connection connection;
+  auto& context = *connection.context;
   context.SuppressInterrupts();
   std::atomic<bool> done = false;
   auto wait = std::async(std::launch::async, [&] {

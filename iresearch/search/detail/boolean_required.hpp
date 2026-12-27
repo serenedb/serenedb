@@ -145,7 +145,7 @@ Result<Family> MakeConjunction(
             must.size(),
             [&](size_t i) -> uint64_t { return CookieOf(must[i]).docs_count; },
             segment.Docs())) {
-        if (auto folded = MakeBitset<Family, P>({.must = must}, segment, ctx)) {
+        if (auto folded = MakeBitset<Family>({.must = must}, segment, ctx)) {
           return folded;
         }
       }
@@ -154,7 +154,7 @@ Result<Family> MakeConjunction(
         return windowed;
       }
       if (!must_filters.empty()) {
-        if (auto folded = MakeBitset<Family, P>(
+        if (auto folded = MakeBitset<Family>(
               {.must = must, .must_filters = must_filters}, segment, ctx)) {
           return folded;
         }
@@ -182,8 +182,8 @@ Result<Family> MakeConjunction(
   }
   if constexpr (!kScoredPlan<Family, Ctx>) {
     if (must.size() + must_filters.size() > 1) {
-      if (auto folded = MakeConjunctionBitset<LeadNode::ptr, P>(
-            must, must_filters, nullptr, segment, nullptr)) {
+      if (auto folded = MakeConjunctionBitset<LeadNode::ptr>(
+            must, must_filters, segment, nullptr)) {
         return Family::template MakeSparse<lead::Erased, utils::Empty,
                                            probe::Erased, utils::Empty>(
           ctx, merge, score, std::forward_as_tuple(std::move(folded)),

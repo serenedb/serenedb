@@ -685,18 +685,36 @@ db error: ERROR: Referenced column "price" not found in FROM clause!
 Candidate bindings: "lines"
 
 
+# DOCS_TEST: composite_type
+
+# DOCS_TEST_BODY
+
 statement ok
-CREATE TYPE unnest_docs_line AS (product TEXT, price NUMERIC(8, 2));
+CREATE TYPE invoice_line AS (product TEXT, price NUMERIC(8, 2));
+
+query
+SELECT product, price, line
+FROM unnest(ARRAY[
+    ROW('pen', 1.50)::invoice_line,
+    ROW('desk', 120.00)::invoice_line
+]) AS line
+ORDER BY price;
+----
+product	price	line
+pen	1.50	(pen,1.50)
+desk	120.00	(desk,120.00)
+
+# DOCS_TEST_END
 
 query
 SELECT *
-FROM unnest(ARRAY[ROW('pen', 1.50)::unnest_docs_line]) AS line;
+FROM unnest([{'a': 1}]) AS line;
 ----
 line
-(pen,1.50)
+(1)
 
 statement ok
-DROP TYPE unnest_docs_line;
+DROP TYPE invoice_line;
 
 # DOCS_TEST: nested_lists
 

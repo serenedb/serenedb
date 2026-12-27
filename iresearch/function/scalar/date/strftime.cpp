@@ -16,13 +16,6 @@ namespace duckdb {
 StrpTimeFormat::StrpTimeFormat() {
 }
 
-StrpTimeFormat::StrpTimeFormat(const std::string &format_string) {
-	if (format_string.empty()) {
-		return;
-	}
-	StrTimeFormat::ParseFormatSpecifier(format_string, *this);
-}
-
 namespace {
 
 struct StrfTimeBindData : public FunctionData {
@@ -313,34 +306,6 @@ ScalarFunctionSet StrfTimeFun::GetFunctions() {
 	    .AddParameter("format", LogicalType::VARCHAR)
 	    .AddParameter("data", LogicalType::TIMESTAMP_NS);
 	strftime.AddFunction(ts_ns_format_data);
-
-	ScalarFunction ts_tz_data_format({}, LogicalType::VARCHAR, StrfTimeFunctionTimestamp<false>,
-	                                 StrfTimeBindFunction<false>);
-	ts_tz_data_format.GetSignature()
-	    .AddParameter("data", LogicalType::TIMESTAMP_TZ)
-	    .AddParameter("format", LogicalType::VARCHAR);
-	strftime.AddFunction(ts_tz_data_format);
-
-	ScalarFunction ts_tz_format_data({}, LogicalType::VARCHAR, StrfTimeFunctionTimestamp<true>,
-	                                 StrfTimeBindFunction<true>);
-	ts_tz_format_data.GetSignature()
-	    .AddParameter("format", LogicalType::VARCHAR)
-	    .AddParameter("data", LogicalType::TIMESTAMP_TZ);
-	strftime.AddFunction(ts_tz_format_data);
-
-	ScalarFunction ts_tz_ns_data_format({}, LogicalType::VARCHAR, StrfTimeFunctionTimestampNS<false>,
-	                                    StrfTimeBindFunction<false>);
-	ts_tz_ns_data_format.GetSignature()
-	    .AddParameter("data", LogicalType::TIMESTAMP_TZ_NS)
-	    .AddParameter("format", LogicalType::VARCHAR);
-	strftime.AddFunction(ts_tz_ns_data_format);
-
-	ScalarFunction ts_tz_ns_format_data({}, LogicalType::VARCHAR, StrfTimeFunctionTimestampNS<true>,
-	                                    StrfTimeBindFunction<true>);
-	ts_tz_ns_format_data.GetSignature()
-	    .AddParameter("format", LogicalType::VARCHAR)
-	    .AddParameter("data", LogicalType::TIMESTAMP_TZ_NS);
-	strftime.AddFunction(ts_tz_ns_format_data);
 
 	// throws for unsupported format specifiers
 	strftime.SetFallible();

@@ -1,5 +1,6 @@
 #include <array>
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/marked_name.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/parser/peg/tokenizer/tokenizer.hpp"
@@ -300,6 +301,9 @@ static IRS_NO_INLINE void TokenizeUnicodeSpaceOrWord(TokenizerBehavior &behavior
 		last_pos = i + length;
 		i = last_pos - 1;
 		return;
+	}
+	if (IsMarkedName(sql.substr(i))) {
+		behavior.OnMarkedName(i);
 	}
 	auto end = i + 1;
 	while (end < sql.size() && (word_characters[static_cast<uint8_t>(sql[end])] ||
@@ -749,6 +753,9 @@ void TokenizerBehavior::OnStatementEnd(idx_t pos) {
 }
 
 void TokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
+}
+
+void TokenizerBehavior::OnMarkedName(idx_t start) {
 }
 
 void TokenizerBehavior::OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos) {

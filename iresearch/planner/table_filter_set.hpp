@@ -36,7 +36,6 @@ public:
 	std::unique_ptr<TableFilterSet> Copy() const;
 
 	void Serialize(Serializer &serializer) const;
-	static TableFilterSet Deserialize(Deserializer &deserializer);
 
 public:
 	class TableFilterIteratorEntry {
@@ -75,8 +74,8 @@ public:
 			++entry.iterator;
 			return *this;
 		}
-		bool operator!=(const TableFilterIterator &other) const {
-			return entry.iterator != other.entry.iterator;
+		bool operator==(const TableFilterIterator &other) const {
+			return entry.iterator == other.entry.iterator;
 		}
 		T &operator*() {
 			return entry;

@@ -111,21 +111,6 @@ const ExceptionType &ErrorData::Type() const {
 	return this->type;
 }
 
-void ErrorData::Merge(const ErrorData &other) {
-	if (!other.HasError()) {
-		return;
-	}
-	if (!HasError()) {
-		*this = other;
-		return;
-	}
-	if (Exception::InvalidatesDatabase(other.Type()) || other.type == ExceptionType::INTERNAL) {
-		// inherit severe types
-		type = other.type;
-	}
-	absl::StrAppend(&final_message, "\n\n", other.Message());
-}
-
 void ErrorData::ConvertErrorToJSON() {
 	if (!raw_message.empty() && raw_message[0] == '{') {
 		// empty or already JSON

@@ -64,8 +64,7 @@ enum class StrTimeSpecifier : uint8_t {
 
 struct StrTimeFormat {
 public:
-	virtual ~StrTimeFormat() {
-	}
+	virtual ~StrTimeFormat() = default;
 
 	DUCKDB_API static std::string ParseFormatSpecifier(const std::string &format_string, StrTimeFormat &format);
 
@@ -165,8 +164,8 @@ public:
 	};
 
 public:
-	bool operator!=(const StrpTimeFormat &other) const {
-		return format_specifier != other.format_specifier;
+	bool operator==(const StrpTimeFormat &other) const {
+		return format_specifier == other.format_specifier;
 	}
 	DUCKDB_API static bool TryParse(const std::string &format, const std::string &text, ParseResult &result);
 
@@ -181,18 +180,12 @@ public:
 	DUCKDB_API bool TryParseTimestamp(string_t str, timestamp_t &result, std::string &error_message) const;
 	DUCKDB_API bool TryParseTimestampNS(string_t str, timestamp_ns_t &result, std::string &error_message) const;
 
-	void Serialize(Serializer &serializer) const;
-	static StrpTimeFormat Deserialize(Deserializer &deserializer);
-
 protected:
 	static std::string FormatStrpTimeError(std::string_view input, optional_idx position);
 	DUCKDB_API void AddFormatSpecifier(std::string preceding_literal, StrTimeSpecifier specifier) override;
 	int NumericSpecifierWidth(StrTimeSpecifier specifier);
 	int32_t TryParseCollection(const char *data, idx_t &pos, idx_t size, const string_t collection[],
 	                           idx_t collection_count) const;
-
-private:
-	explicit StrpTimeFormat(const std::string &format_string);
 };
 
 } // namespace duckdb

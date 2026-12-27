@@ -15,9 +15,6 @@
 namespace duckdb {
 
 class LogicalExplain : public LogicalOperator {
-	explicit LogicalExplain(ExplainType explain_type)
-	    : LogicalOperator(LogicalOperatorType::LOGICAL_EXPLAIN), explain_type(explain_type) {};
-
 public:
 	static constexpr const LogicalOperatorType TYPE = LogicalOperatorType::LOGICAL_EXPLAIN;
 
@@ -35,13 +32,10 @@ public:
 	bool allow_unsupported_sql = false;
 
 public:
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-
 	std::unique_ptr<LogicalOperator> CreateSQLResult(ClientContext &context, TableIndex table_index);
 
 	idx_t EstimateCardinality(ClientContext &context) override;
-	bool SupportSerialization() const override;
+	bool SupportSerialization() const final { return false; }
 
 protected:
 	void ResolveTypes() override;

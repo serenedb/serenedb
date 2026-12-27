@@ -343,9 +343,6 @@ public:
 	bool operator==(const block_iterator_t &other) const {
 		return block_or_chunk_idx == other.block_or_chunk_idx && tuple_idx == other.tuple_idx;
 	}
-	bool operator!=(const block_iterator_t &other) const {
-		return block_or_chunk_idx != other.block_or_chunk_idx || tuple_idx != other.tuple_idx;
-	}
 	bool operator<(const block_iterator_t &other) const {
 		return block_or_chunk_idx == other.block_or_chunk_idx ? tuple_idx < other.tuple_idx
 		                                                      : block_or_chunk_idx < other.block_or_chunk_idx;

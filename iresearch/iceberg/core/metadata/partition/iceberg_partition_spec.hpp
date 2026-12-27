@@ -55,15 +55,12 @@ public:
 	bool IsUnpartitioned() const;
 	bool IsPartitioned() const;
 	optional_ptr<const IcebergPartitionSpecField> TryGetFieldBySourceId(idx_t source_id) const;
-	JSONMutableValue ToJSON(JSONWriter &writer) const;
+	rest_api_objects::PartitionSpec ToRESTObject() const;
 	std::string FieldsToJSONString() const;
 	const std::vector<IcebergPartitionSpecField> &GetFields() const;
 	//! Spec compatibility: ordered source IDs, full transforms, and field names must match.
 	//! Spec IDs and partition field IDs are ignored, like Java's PartitionSpec.compatibleWith.
 	bool Equals(const IcebergPartitionSpec &other) const;
-
-private:
-	JSONMutableValue FieldsToJSON(JSONWriter &writer) const;
 
 public:
 	int32_t spec_id;

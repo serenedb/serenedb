@@ -17,7 +17,7 @@ BoundReferenceExpression::BoundReferenceExpression(LogicalType type, storage_t i
 
 std::string BoundReferenceExpression::ToString() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat("#", index, " (", return_type.ToString(), ")");
 	}
 #endif

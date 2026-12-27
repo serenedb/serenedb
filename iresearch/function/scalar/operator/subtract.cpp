@@ -1,10 +1,11 @@
 #include "iresearch/common/operator/subtract.hpp"
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/interval.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -146,7 +147,7 @@ hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t righ
 
 template <>
 dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
-	if (right.micros == NumericLimits<int64_t>::Minimum()) {
+	if (right.micros == std::numeric_limits<int64_t>::min()) {
 		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;
@@ -155,7 +156,7 @@ dtime_t SubtractTimeOperator::Operation(dtime_t left, interval_t right) {
 
 template <>
 dtime_tz_t SubtractTimeOperator::Operation(dtime_tz_t left, interval_t right) {
-	if (right.micros == NumericLimits<int64_t>::Minimum()) {
+	if (right.micros == std::numeric_limits<int64_t>::min()) {
 		ThrowIntervalMicrosRange();
 	}
 	right.micros = -right.micros;

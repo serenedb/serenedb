@@ -39,13 +39,7 @@ public:
 		return internal_vector.empty();
 	}
 
-	bool operator==(const IndexVector<T, INDEX_TYPE> &other) const {
-		return internal_vector == other.internal_vector;
-	}
-
-	bool operator!=(const IndexVector<T, INDEX_TYPE> &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const IndexVector &other) const = default;
 
 	void reserve(idx_t size) { // NOLINT: match stl API
 		internal_vector.reserve(size);

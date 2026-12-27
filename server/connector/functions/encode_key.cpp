@@ -38,8 +38,7 @@ void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 }  // namespace
 
-void RegisterKeyEncodingFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterKeyEncodingFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction func{"sdb_encode_key",
                               {duckdb::LogicalType::ANY},
                               duckdb::LogicalType::BLOB,

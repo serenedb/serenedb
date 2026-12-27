@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 

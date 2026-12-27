@@ -17,6 +17,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
@@ -28,7 +29,6 @@ namespace duckdb {
 class BlockManager;
 class BufferHandle;
 class BufferManager;
-class DatabaseInstance;
 class BlockHandle;
 class InterruptListeners;
 struct EvictionQueue;
@@ -51,9 +51,7 @@ struct BlockCopyName {
 	bool IsSet() const {
 		return high != 0 || low != 0;
 	}
-	bool operator==(const BlockCopyName &other) const {
-		return high == other.high && low == other.low;
-	}
+	bool operator==(const BlockCopyName &other) const = default;
 	//! 32 hex digits
 	DUCKDB_API std::string ToString() const;
 	//! Parses what ToString returns, and nothing else

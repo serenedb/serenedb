@@ -1,11 +1,13 @@
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/parser/parsed_expression.hpp"
+
+#include <absl/algorithm/container.h>
+
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
-#include "iresearch/parser/expression_util.hpp"
 
 namespace duckdb {
 
@@ -59,7 +61,14 @@ bool ParsedExpression::Equals(const std::unique_ptr<ParsedExpression> &left, con
 
 bool ParsedExpression::ListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
                                   const std::vector<std::unique_ptr<ParsedExpression>> &right) {
-	return ExpressionUtil::ListEquals(left, right);
+	return absl::c_equal(left, right, [](const auto &a, const auto &b) { return a->Equals(*b); });
+}
+
+bool ParsedExpression::NamedListEquals(const std::vector<std::unique_ptr<ParsedExpression>> &left,
+                                       const std::vector<std::unique_ptr<ParsedExpression>> &right) {
+	return absl::c_equal(left, right, [](const auto &a, const auto &b) {
+		return a->Equals(*b) && (a->GetAlias() == b->GetAlias() || a->GetColumnName() == b->GetColumnName());
+	});
 }
 
 } // namespace duckdb

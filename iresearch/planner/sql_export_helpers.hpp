@@ -19,19 +19,6 @@
 
 namespace duckdb {
 struct SQLExportHelpers {
-	template <class ARGUMENT>
-	static std::unique_ptr<FunctionExpression> SystemFunction(Identifier name, std::vector<ARGUMENT> arguments) {
-		return FunctionExpression::Builtin(name, std::move(arguments));
-	}
-
-	template <class ARGUMENT>
-	static std::unique_ptr<FunctionExpression> Function(const QualifiedName &name, std::vector<ARGUMENT> arguments) {
-		if (name.Path().size() == 1) {
-			return FunctionExpression::Builtin(name.Name(), std::move(arguments));
-		}
-		return std::make_unique<FunctionExpression>(name, std::move(arguments));
-	}
-
 	static LogicalPlanVerificationPath ChildPath(
 	    const LogicalPlanVerificationPath &path, idx_t ordinal,
 	    LogicalPlanVerificationPathComponentType type = LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD) {
@@ -57,7 +44,7 @@ struct SQLExportHelpers {
 	static std::unique_ptr<ParsedExpression> OrderExpression(const LogicalType &type,
 	                                                    std::unique_ptr<ParsedExpression> expression) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
-			if (type.HasAlias()) {
+			if (type.IsNamed()) {
 				expression = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(expression));
 			}
 			return std::make_unique<CollateExpression>("C", std::move(expression));

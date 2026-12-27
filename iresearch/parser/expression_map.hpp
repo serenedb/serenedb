@@ -14,6 +14,7 @@
 #include "iresearch/planner/expression.hpp"
 
 namespace duckdb {
+
 class Expression;
 
 template <class T>

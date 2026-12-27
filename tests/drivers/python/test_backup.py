@@ -544,6 +544,33 @@ def test_backup_restores_rows_held_only_in_the_log(tmp_path: Path) -> None:
         restored.stop()
 
 
+def test_a_restored_sequence_goes_on_behind_its_values(tmp_path: Path) -> None:
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    copy = tmp_path / "copy"
+    try:
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("CREATE SEQUENCE s")
+            assert conn.execute("SELECT nextval('s'), nextval('s')").fetchone() == (1, 2)
+            conn.execute("SELECT pg_backup_start('sequence')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+    finally:
+        source.stop()
+
+    (copy / "backup_label").write_text(label)
+    restored = Serened(SERENED_BIN, datadir=str(copy),
+                       log_path=str(tmp_path / "restored.log"))
+    try:
+        restored.start()
+        with _connect(restored) as conn:
+            (value,) = conn.execute("SELECT nextval('s')").fetchone()
+        assert value > 2
+    finally:
+        restored.stop()
+
+
 @pytest.mark.faults
 def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
     copy = _retained_backup(tmp_path)
@@ -558,6 +585,43 @@ def test_backup_without_its_snapshot_refuses_to_boot(tmp_path: Path) -> None:
         assert (copy / "backup_label").is_file()
     finally:
         restored.stop()
+
+
+def test_a_backup_is_not_restored_over_the_log_of_another_server(tmp_path: Path) -> None:
+    wal = tmp_path / "wal"
+    copy = tmp_path / "copy"
+    other = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                    extra_args=(f"--wal_directory={wal}",),
+                    log_path=str(tmp_path / "other.log"))
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     log_path=str(tmp_path / "source.log"))
+    restored = Serened(SERENED_BIN, datadir=str(copy),
+                       extra_args=(f"--wal_directory={wal}",),
+                       log_path=str(tmp_path / "restored.log"))
+    try:
+        other.start()
+        with _connect(other) as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            conn.execute("INSERT INTO t VALUES (1)")
+        assert other.graceful_stop() == 0
+        source.start()
+        with _connect(source) as conn:
+            conn.execute("SELECT pg_backup_start('other')")
+            _copy_tree(Path(source.datadir), copy, random.Random(0))
+            (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        (copy / "backup_label").write_text(label)
+
+        before = {path.name: path.read_bytes() for path in wal.iterdir()}
+        with pytest.raises(RuntimeError, match="belongs to the server"):
+            restored.start()
+        assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
+
+        other.start()
+        with _connect(other) as conn:
+            assert conn.execute("SELECT a FROM t").fetchall() == [(1,)]
+    finally:
+        for server in (restored, source, other):
+            server.stop()
 
 
 def _failed_checkpoint_state(server: Serened) -> tuple[Counter, Counter, int]:

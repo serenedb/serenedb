@@ -13,8 +13,8 @@ target_sources(
         fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
-        jaro_winkler.cpp
         number_of_cores.cpp
+        levenshtein_acceptor.cpp
         levenshtein_default_pdp.cpp
         levenshtein_utils.cpp
         log.cpp
@@ -28,6 +28,12 @@ target_sources(
         registry.cpp
         remap_executable.cpp
         startup.cpp
+        string_distance/edit_costs.cpp
+        string_distance/edit_distance.cpp
+        string_distance/hamming.cpp
+        string_distance/jaccard.cpp
+        string_distance/jaro.cpp
+        string_distance/weighted_distance.cpp
         utf8_grapheme.cpp
         utf8_utils.cpp
         wildcard_utils.cpp
@@ -57,6 +63,5 @@ target_sources(
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp
         geo/wkb.cpp
-        settings.cpp
         snowball_stemmer.cpp
 )

@@ -14,6 +14,7 @@
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
@@ -28,8 +29,7 @@ CacheValidationInfo ExternalFileCacheUtil::GetValidationInfo(FileHandle &handle)
 }
 
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFileInfo &info,
-                                                                  optional_ptr<ClientContext> client_context,
-                                                                  DatabaseInstance &db) {
+                                                                  optional_ptr<ClientContext> client_context) {
 	// First check if explicitly set in OpenFileInfo options (per-file override).
 	bool validate_cache;
 	if (info.extended_info != nullptr &&
@@ -43,7 +43,7 @@ CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(const OpenFile
 	}
 
 	// No client context, fall back to database config.
-	return Settings::Get<ValidateExternalFileCacheSetting>(db);
+	return Settings::Get<ValidateExternalFileCacheSetting>(irs::Runtime::Get().Config());
 }
 
 } // namespace duckdb

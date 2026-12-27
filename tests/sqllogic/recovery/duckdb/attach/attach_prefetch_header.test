@@ -10,10 +10,10 @@ statement ok
 CREATE DATABASE db1;
 
 statement ok
-CREATE TABLE db1.integers AS SELECT range AS i FROM range(10000);
+CREATE TABLE db1.public.integers AS SELECT range AS i FROM range(10000);
 
 statement ok
-CREATE TABLE db1.strings AS SELECT 'v' || range::VARCHAR AS s FROM range(1000);
+CREATE TABLE db1.public.strings AS SELECT 'v' || range::VARCHAR AS s FROM range(1000);
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -25,15 +25,15 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT COUNT(*) FROM db1.integers
+SELECT COUNT(*) FROM db1.public.integers
 ----
 10000
 
 statement ok
-INSERT INTO db1.integers VALUES (10000)
+INSERT INTO db1.public.integers VALUES (10000)
 
 query
-SELECT COUNT(*) FROM db1.integers
+SELECT COUNT(*) FROM db1.public.integers
 ----
 10001
 

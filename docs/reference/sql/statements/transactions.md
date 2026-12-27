@@ -24,6 +24,12 @@ To start a transaction, run:
 
 <SqlLogicTest id="reference/sql/statements/transactions/example_001" />
 
+`BEGIN` takes the modes of the transaction, separated by commas or spaces: its [isolation level](#isolation-level), and `READ ONLY` or `READ WRITE`. A read-only transaction refuses every change:
+
+<SqlLogicTest id="reference/sql/statements/transactions/example_006" />
+
+`SET TRANSACTION` takes the same modes for a transaction that has begun but hasn't run a query, and `SET SESSION CHARACTERISTICS AS TRANSACTION` for the later transactions of the session. `DEFERRABLE` is accepted and changes nothing.
+
 ### Committing a Transaction
 
 You can commit a transaction to make it visible to other transactions and to write it to persistent storage (if using SereneDB in persistent mode).
@@ -51,7 +57,7 @@ A statement that fails inside a transaction aborts the whole transaction: every 
 
 ## Multi-Statement Transactions
 
-When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to `PRAGMA` commands that decompose into multiple internal operations, such as `COPY FROM DATABASE`.
+When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to a single statement that does the work of many, such as `COPY FROM DATABASE` or `IMPORT DATABASE`.
 
 The whole batch is parsed before its first statement runs, so a syntax error anywhere in it runs none of them. Each statement is then analyzed only after the previous ones ran: `CREATE TABLE t (v INTEGER); ALTER TABLE t ADD COLUMN id SERIAL;` adds the serial column to the table the first statement created.
 
@@ -59,7 +65,7 @@ The whole batch is parsed before its first statement runs, so a syntax error any
 
 A transaction can write to several databases of the same server, including DDL in each of them and cluster-wide objects such as roles and databases (`CREATE ROLE`, `CREATE DATABASE`, `GRANT`). The commit is atomic across all of them: after a crash, either every database has the transaction's changes or none has.
 
-A database attached with `ATTACH` keeps its own file and commits on its own, so a transaction that writes to it cannot write to any other database.
+A transaction that writes to a foreign server, made with [`CREATE SERVER`](./create-server.md) or attached with [`ATTACH`](./attach.md), can't write to anything else: neither to the databases of this server nor to a second foreign server. The statement that tries it fails with `cannot write to two servers in one transaction`. Temporary objects of the session don't count, and a transaction can read from all of them.
 
 ## Isolation Level
 
@@ -67,7 +73,7 @@ SereneDB's concurrency model guarantees snapshot isolation. Transactions that vi
 
 Two of [PostgreSQL's transaction isolation levels](https://www.postgresql.org/docs/current/transaction-iso.html) exist:
 
--   `REPEATABLE READ`, the default: the transaction reads one snapshot, taken by its first statement that reads or writes a table, to its end.
+-   `REPEATABLE READ`, the default: the transaction reads one snapshot to its end, taken by its first query or change. `SET` and `SHOW` of a setting take none.
 -   `READ COMMITTED`: each statement sees the data committed before it started, and the transaction's own changes. From the transaction's first DDL statement on, it keeps one snapshot to its end.
 
 Pick one with `BEGIN ISOLATION LEVEL READ COMMITTED`. `SERIALIZABLE` is refused with `transaction isolation level "serializable" is not supported`.
@@ -76,9 +82,11 @@ Two transactions that update or delete the same row conflict: the first to commi
 
 An `INSERT ... ON CONFLICT`, an `INSERT OR REPLACE` or a `MERGE` that inserts a key another transaction committed after the statement's snapshot fails the same way, at the statement or at its `COMMIT`, so a retry sees the row and takes the conflict path. A plain `INSERT` of a key another transaction committed fails with the duplicate key error, which a retry would hit again.
 
-`ALTER TABLE` and `DROP TABLE` wait for the commits that are already writing the table to finish, then change it. A transaction that wrote to the table but commits only after the change fails at `COMMIT` with a serialization failure; PostgreSQL would have made the `ALTER TABLE` wait for that transaction instead.
+`ALTER TABLE` and `DROP TABLE` wait for the commits that are already writing the table to finish, then change it. A transaction that wrote to the table but commits only after the change fails at `COMMIT` with a serialization failure when the table is gone or its rows lack a column that the change added; a `DELETE`, and rows that have every column, are committed, after a check against the constraints that the change added. PostgreSQL would have made the `ALTER TABLE` wait for that transaction instead. [Rewrites and concurrent changes](./alter-table.md#rewrites-and-concurrent-changes) has the details.
 
-A transaction that creates, replaces or drops an index of a table, or alters or drops the table, holds the table until it commits or rolls back. Such a change from another transaction meanwhile fails at once with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends (see [Concurrent changes](./create-index.md#concurrent-changes)). `COMMENT ON COLUMN` does not hold the table.
+A transaction that changes the indexes, the columns or the constraints of a table, or drops the table, holds it until the transaction commits or rolls back. Such a change from another transaction meanwhile fails at once with `table "<name>" is being changed by another transaction`; retry it once the first transaction ends. [Concurrent changes](./create-index.md#concurrent-changes) lists what holds a table. A rename, `SET (...)`, `OWNER TO`, `SET SCHEMA`, `GRANT`, `REVOKE` or `COMMENT` does not.
+
+Two transactions that change the same object, such as its name, its owner or its privileges, conflict in the same way: the first to commit wins, and the other fails with `could not serialize access due to concurrent update of "<name>"`, at the latest at its `COMMIT`. A transaction also fails when it uses an object that another one dropped meanwhile, or drops one that another began to use.
 
 ## Example
 

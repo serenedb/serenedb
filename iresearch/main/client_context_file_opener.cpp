@@ -1,92 +1,55 @@
-#include "iresearch/main/client_context_file_opener.hpp"
-#include "iresearch/catalog/catalog_transaction.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/main/database.hpp"
+#include "iresearch/main/client_context_file_opener.hpp"
+
 #include "iresearch/common/file_opener.hpp"
+#include "iresearch/logging/logger.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/logging/log_manager.hpp"
+#include "iresearch/main/config.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace duckdb {
 
-SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(const Identifier &key, Value &result) {
-	return context.TryGetFileSetting(key, result);
+Logger& ClientContextFileOpener::GetLogger() const {
+  return context.GetLogger();
 }
 
-Logger &ClientContextFileOpener::GetLogger() const {
-	return Logger::Get(context);
+SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(
+  const Identifier& key, Value& result) {
+  return context.TryGetFileSetting(key, result);
 }
 
-// LCOV_EXCL_START
-SettingLookupResult ClientContextFileOpener::TryGetCurrentSetting(const Identifier &key, Value &result,
-                                                                  FileOpenerInfo &) {
-	return context.TryGetFileSetting(key, result);
+FileSystem& ClientFileSystem::GetFileSystem() const {
+  return *irs::Runtime::Get().Config().file_system;
 }
 
-optional_ptr<DatabaseInstance> ClientContextFileOpener::TryGetDatabase() {
-	return context.db.get();
+optional_ptr<ClientContext> FileOpener::TryGetClientContext(
+  optional_ptr<FileOpener> opener) {
+  return opener ? opener->TryGetClientContext() : nullptr;
 }
 
-std::unique_ptr<CatalogTransaction> FileOpener::TryGetCatalogTransaction(optional_ptr<FileOpener> opener) {
-	if (!opener) {
-		return nullptr;
-	}
-	auto context = opener->TryGetClientContext();
-	if (context) {
-		return std::make_unique<CatalogTransaction>(CatalogTransaction::GetSystemCatalogTransaction(*context));
-	}
-
-	auto db = opener->TryGetDatabase();
-	if (db) {
-		return std::make_unique<CatalogTransaction>(CatalogTransaction::GetLatestCommittedTransaction(*db));
-	}
-	return nullptr;
+SettingLookupResult FileOpener::TryGetCurrentSetting(
+  optional_ptr<FileOpener> opener, const Identifier& key, Value& result) {
+  return opener ? opener->TryGetCurrentSetting(key, result)
+                : SettingLookupResult{};
 }
 
-optional_ptr<ClientContext> FileOpener::TryGetClientContext(optional_ptr<FileOpener> opener) {
-	if (!opener) {
-		return nullptr;
-	}
-	return opener->TryGetClientContext();
-}
-
-optional_ptr<DatabaseInstance> FileOpener::TryGetDatabase(optional_ptr<FileOpener> opener) {
-	if (!opener) {
-		return nullptr;
-	}
-	return opener->TryGetDatabase();
-}
-
-optional_ptr<SecretManager> FileOpener::TryGetSecretManager(optional_ptr<FileOpener> opener) {
-	if (!opener) {
-		return nullptr;
-	}
-
-	auto db = opener->TryGetDatabase();
-	if (!db) {
-		return nullptr;
-	}
-
-	return &db->GetSecretManager();
-}
-
-SettingLookupResult FileOpener::TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &key,
-                                                     Value &result) {
-	if (!opener) {
-		return SettingLookupResult();
-	}
-	return opener->TryGetCurrentSetting(key, result);
-}
-
-SettingLookupResult FileOpener::TryGetCurrentSetting(optional_ptr<FileOpener> opener, const Identifier &key,
-                                                     Value &result, FileOpenerInfo &info) {
-	if (!opener) {
-		return SettingLookupResult();
-	}
-	return opener->TryGetCurrentSetting(key, result, info);
-}
-
-SettingLookupResult FileOpener::TryGetCurrentSetting(const Identifier &key, Value &result, FileOpenerInfo &info) {
-	return TryGetCurrentSetting(key, result);
-}
-// LCOV_EXCL_STOP
-} // namespace duckdb
+}  // namespace duckdb

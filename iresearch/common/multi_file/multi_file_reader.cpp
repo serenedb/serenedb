@@ -1,6 +1,8 @@
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/function/partition_stats.hpp"
 
+#include "iresearch/common/bind_helpers.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/hive_partitioning.hpp"
 #include "iresearch/formats/copy_options.hpp"
@@ -22,7 +24,11 @@
 #include <absl/container/btree_map.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include "iresearch/common/multi_file/file_columns.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -30,15 +36,12 @@ constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILENAME;
 constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER;
 constexpr column_t MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX;
 constexpr int32_t MultiFileReader::ORDINAL_FIELD_ID;
-constexpr int32_t MultiFileReader::FILENAME_FIELD_ID;
 constexpr int32_t MultiFileReader::ROW_ID_FIELD_ID;
 constexpr int32_t MultiFileReader::LAST_UPDATED_SEQUENCE_NUMBER_ID;
 
-MultiFileReaderGlobalState::~MultiFileReaderGlobalState() {
-}
+MultiFileReaderGlobalState::~MultiFileReaderGlobalState() = default;
 
-MultiFileReader::~MultiFileReader() {
-}
+MultiFileReader::~MultiFileReader() = default;
 
 std::unique_ptr<MultiFileReader> MultiFileReader::Create(const BoundTableFunction &table_function) {
 	std::unique_ptr<MultiFileReader> res;
@@ -56,8 +59,7 @@ std::unique_ptr<MultiFileReader> MultiFileReader::Copy() const {
 	return CreateDefault(function_name.GetIdentifierName());
 }
 
-MultiFileBindData::~MultiFileBindData() {
-}
+MultiFileBindData::~MultiFileBindData() = default;
 
 std::unique_ptr<FunctionData> MultiFileBindData::Copy() const {
 	auto result = std::make_unique<MultiFileBindData>();
@@ -240,7 +242,7 @@ static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool 
 	if (fields[1].first != "type") {
 		throw InvalidInputException("'schema' expects the second field of the struct to be called 'type'");
 	}
-	if (fields[1].second.id() != LogicalTypeId::VARCHAR) {
+	if (fields[1].second.id() != LogicalTypeId::VARCHAR && fields[1].second.id() != LogicalTypeId::TYPE) {
 		throw InvalidInputException("'schema' expects the 'type' field to be of type VARCHAR, not %s",
 		                            magic_enum::enum_name(fields[1].second.id()));
 	}
@@ -308,8 +310,11 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	VerifySchemaDefinitionType(column_def.type(), false);
 
 	const auto &children = StructValue::GetChildren(column_def);
-	auto type = TransformStringToLogicalType(StringValue::Get(children[1]), context);
-	MultiFileColumnDefinition result(StringValue::Get(children[0]), type);
+	auto type = TypeOfOption(context, children[1]);
+	if (!type) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("'schema' 'type' cannot be NULL"));
+	}
+	MultiFileColumnDefinition result(StringValue::Get(children[0]), *type);
 	result.identifier = map_entry[0];
 	std::string error_message;
 	auto default_value = children[2].TryCastAs(context, result.type, &error_message);
@@ -429,15 +434,14 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 		// verify that all the children of the struct value are VARCHAR
 		auto &children = StructValue::GetChildren(val);
 		for (idx_t i = 0; i < children.size(); i++) {
-			const Value &child = children[i];
-			if (child.type().id() != LogicalType::VARCHAR) {
-				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided",
-				                            StructType::GetChildName(val.type(), i), child.type().ToString());
+			auto &name = StructType::GetChildName(val.type(), i);
+			auto type = TypeOfOption(context, children[i]);
+			if (!type) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("hive_types: \"", name, "\" must be a VARCHAR, instead: '",
+				                        children[i].type().ToString(), "' was provided"));
 			}
-			// for every child of the struct, get the logical type
-			LogicalType transformed_type = TransformStringToLogicalType(child.ToString(), context);
-			const std::string &name = StructType::GetChildName(val.type(), i).GetIdentifierName();
-			options.hive_types_schema[name] = transformed_type;
+			options.hive_types_schema[name] = std::move(*type);
 		}
 		D_ASSERT(!options.hive_types_schema.empty());
 	} else if (key == "schema") {
@@ -505,7 +509,7 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
                                   std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
 	// Add the file_row_number column - it is read from the row number virtual column of the reader
 	if (options.file_row_number) {
-		if (StringUtil::CIFind(names, "file_row_number") != DConstants::INVALID_INDEX) {
+		if (absl::c_linear_search(names, "file_row_number")) {
 			throw BinderException("Option file_row_number adds column \"file_row_number\", but a column with this "
 			                      "name is also in the file");
 		}
@@ -557,16 +561,10 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 			}
 		}
 
-		if (!options.hive_types_schema.empty()) {
-			// verify that all hive_types are existing partitions
-			options.VerifyHiveTypesArePartitions(partitions);
-		}
-
 		for (auto &part : partitions) {
 			idx_t hive_partitioning_index;
-			auto lookup = absl::c_find_if(names, [&](const Identifier &col_name) { return col_name == part.first; });
-			if (lookup != names.end()) {
-				auto idx = NumericCast<idx_t>(lookup - names.begin());
+			if (const auto known = FindName(names, part.first)) {
+				const idx_t idx = known.position;
 				if (bind_data.filename_idx == idx) {
 					throw BinderException(
 					    "Option filename adds column \"%s\", but a hive partition column with this "
@@ -644,18 +642,12 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
                                    const std::vector<MultiFileColumnDefinition> &global_columns,
                                    const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                    optional_ptr<MultiFileReaderGlobalState> global_state) {
-	// create a map of name -> column index
-	auto &local_columns = reader_data.reader->GetColumns();
 	auto &file = reader_data.reader->file;
-	case_insensitive_map_t<idx_t> name_map;
+	std::optional<FileColumns> file_columns;
 	// a column a file lacks is read as NULL when the schema is a union of the files - a schema given up front instead
 	// says what such a column is read as, which the column mapper takes care of
-	const bool missing_columns_are_null = file_options.SchemaIsUnion() && file_options.schema.empty();
-	if (missing_columns_are_null) {
-		for (idx_t col_idx = 0; col_idx < local_columns.size(); col_idx++) {
-			auto &column = local_columns[col_idx];
-			name_map[column.name.GetIdentifierName()] = col_idx;
-		}
+	if (file_options.SchemaIsUnion() && file_options.schema.empty()) {
+		file_columns.emplace(reader_data.reader->GetColumns(), global_columns);
 	}
 	absl::btree_map<std::string, std::string> hive_partitions;
 	bool hive_partitions_parsed = false;
@@ -673,17 +665,12 @@ void MultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, const Multi
 		if (IsVirtualColumn(column_id)) {
 			continue;
 		}
-		if (missing_columns_are_null) {
+		if (file_columns) {
 			auto &column = global_columns[column_id];
-			auto &name = column.name;
-			auto &type = column.type;
-
-			auto entry = name_map.find(name.GetIdentifierName());
-			bool not_present_in_file = entry == name_map.end();
-			if (not_present_in_file) {
+			if (!file_columns->Find(column).IsValid()) {
 				// we need to project a column with name \"global_name\" - but it does not exist in the current file
 				// push a NULL value of the specified type
-				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : type;
+				auto &constant_type = col_id.HasType() ? col_id.GetScanType() : column.type;
 				reader_data.constant_map.Add(global_idx, Value(constant_type));
 				continue;
 			}
@@ -1088,26 +1075,26 @@ FileGlobInput MultiFileReader::GetGlobInput(TableFunctionMultiFileWrapper &inter
 HivePartitioningIndex::HivePartitioningIndex(std::string value_p, idx_t index) : value(std::move(value_p)), index(index) {
 }
 
-void UnionByName::CombineUnionTypes(const std::vector<std::string> &col_names, const std::vector<LogicalType> &sql_types,
-                                    std::vector<LogicalType> &union_col_types, std::vector<Identifier> &union_col_names,
-                                    identifier_map_t<idx_t> &union_names_map) {
-	D_ASSERT(col_names.size() == sql_types.size());
-
-	for (idx_t col = 0; col < col_names.size(); ++col) {
-		Identifier col_name(col_names[col]);
-		auto union_find = union_names_map.find(col_name);
-
-		if (union_find != union_names_map.end()) {
-			// given same name , union_col's type must compatible with col's type
-			auto &current_type = union_col_types[union_find->second];
-			auto compatible_type = LogicalType::DefaultForceMaxLogicalType(current_type, sql_types[col]);
-			union_col_types[union_find->second] = compatible_type;
-		} else {
-			union_names_map[col_name] = union_col_names.size();
-			union_col_names.emplace_back(col_name);
-			union_col_types.emplace_back(sql_types[col]);
-		}
-	}
+void UnionByName::CombineUnionTypes(const std::vector<std::string>& col_names,
+                                    const std::vector<LogicalType>& sql_types,
+                                    std::vector<LogicalType>& union_col_types,
+                                    std::vector<Identifier>& union_col_names,
+                                    NameIndex& union_names) {
+  SDB_ASSERT(col_names.size() == sql_types.size());
+  const std::vector<std::string_view> names{col_names.begin(), col_names.end()};
+  const auto matches = union_names.Match(names);
+  for (idx_t i = 0; i < names.size(); ++i) {
+    const auto known =
+      matches[i] ? matches[i] : union_names.FindExactly(names[i]);
+    if (known) {
+      auto& type = union_col_types[known.position];
+      type = LogicalType::DefaultForceMaxLogicalType(type, sql_types[i]);
+      continue;
+    }
+    const auto& name = union_col_names.emplace_back(names[i]);
+    union_names.Add(name, union_col_names.size() - 1);
+    union_col_types.push_back(sql_types[i]);
+  }
 }
 
 bool MultiFileOptions::AutoDetectHivePartitioningInternal(MultiFileList &files, ClientContext &context) {
@@ -1188,6 +1175,9 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 	if (hp_explicitly_disabled && ht_enabled) {
 		throw InvalidInputException("cannot disable hive_partitioning when hive_types is enabled");
 	}
+	if (ht_enabled) {
+		FindHiveTypes(HivePartitioning::Parse(files.GetFirstFile().path));
+	}
 	if (ht_enabled && auto_detect_hive_partitioning && !hive_partitioning) {
 		// hive_types flag implies hive_partitioning
 		hive_partitioning = true;
@@ -1200,12 +1190,23 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 		AutoDetectHiveTypesInternal(files, context);
 	}
 }
-void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const {
-	for (auto &hive_type : hive_types_schema) {
-		if (partitions.find(hive_type.first) == partitions.end()) {
-			throw InvalidInputException("Unknown hive_type: \"%s\" does not appear to be a partition", hive_type.first);
-		}
-	}
+void MultiFileOptions::FindHiveTypes(
+  const absl::btree_map<std::string, std::string>& partitions) {
+  identifier_map_t<LogicalType> found;
+  for (auto& [written, type] : hive_types_schema) {
+    const auto partition =
+      FindListed(partitions, written, [](const auto& known) -> std::string_view {
+        return known.first;
+      });
+    if (!partition) {
+      throw InvalidInputException(
+        "Unknown hive_type: %s does not appear to be a partition", written);
+    }
+    if (!found.try_emplace(Identifier{partition.name}, std::move(type)).second) {
+      ThrowListedTwice(partition.name, "HIVE_TYPES");
+    }
+  }
+  hive_types_schema = std::move(found);
 }
 LogicalType MultiFileOptions::GetHiveLogicalType(std::string_view hive_partition_column) const {
 	if (!hive_types_schema.empty()) {
@@ -1234,7 +1235,7 @@ bool MultiFileOptions::TrySetMaximumSampleFiles(const Value &val) {
 	}
 	auto sample_files = val.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
 	if (sample_files == -1) {
-		maximum_sample_files = NumericLimits<idx_t>::Maximum();
+		maximum_sample_files = std::numeric_limits<idx_t>::max();
 		return true;
 	}
 	if (sample_files <= 0) {

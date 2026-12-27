@@ -421,10 +421,10 @@ std::string Timestamp::ToString(timestamp_t timestamp) {
 }
 
 date_t Timestamp::GetDate(timestamp_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::infinity())) {
+	if (timestamp == timestamp_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_t::ninfinity())) {
+	if (timestamp == timestamp_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::MICROS_PER_DAY -
@@ -432,10 +432,10 @@ date_t Timestamp::GetDate(timestamp_t timestamp) {
 }
 
 date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::infinity())) {
+	if (timestamp == timestamp_ns_t::infinity()) [[unlikely]] {
 		return date_t::infinity();
 	}
-	if (DUCKDB_UNLIKELY(timestamp == timestamp_ns_t::ninfinity())) {
+	if (timestamp == timestamp_ns_t::ninfinity()) [[unlikely]] {
 		return date_t::ninfinity();
 	}
 	return date_t(UnsafeNumericCast<int32_t>((timestamp.value + (timestamp.value < 0)) / Interval::NANOS_PER_DAY -
@@ -463,7 +463,7 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz, timestamp_t &res
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t &out_date, dtime_t &out_time) {
-	if (DUCKDB_UNLIKELY(!timestamp.IsFinite())) {
+	if (!timestamp.IsFinite()) [[unlikely]] {
 		throw ConversionException("Date out of range in timestamp conversion");
 	}
 	int64_t days = 0;
@@ -493,10 +493,10 @@ timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {
 }
 
 timestamp_t Timestamp::FromEpochNanoSecondsPossiblyInfinite(int64_t ns) {
-	if (ns == NumericLimits<int64_t>::Maximum()) {
+	if (ns == std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::infinity();
 	}
-	if (ns == -NumericLimits<int64_t>::Maximum()) {
+	if (ns == -std::numeric_limits<int64_t>::max()) {
 		return timestamp_t::ninfinity();
 	}
 	return timestamp_t(ns / Interval::NANOS_PER_MICRO);

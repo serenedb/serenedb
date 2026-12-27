@@ -35,7 +35,7 @@ template <class DST>
 struct TryCastTimestampPart {
 	template <class SRC, class DST>
 	static bool Operation(SRC input, DST &result, CastParameters &parameters) {
-		if (DUCKDB_LIKELY(TryCast::Operation(input, result, parameters.strict))) {
+		if (TryCast::Operation(input, result, parameters.strict)) [[likely]] {
 			return true;
 		}
 		return TimestampPartFailure<DST>(parameters);
@@ -47,7 +47,7 @@ bool TimeOfDayCast(Vector &source, Vector &result, idx_t count, CastParameters &
 	bool all_converted = true;
 	UnaryExecutor::Execute<SRC, DST>(source, result, count, [&](SRC input) -> std::optional<DST> {
 		DST output;
-		if (DUCKDB_LIKELY(TryCast::Operation(input, output, parameters.strict))) {
+		if (TryCast::Operation(input, output, parameters.strict)) [[likely]] {
 			return output;
 		}
 		if (input.IsFinite()) {

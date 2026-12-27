@@ -2,7 +2,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"

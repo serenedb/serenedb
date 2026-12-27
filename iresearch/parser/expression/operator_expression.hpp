@@ -11,6 +11,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include <vector>
 
@@ -87,7 +89,7 @@ public:
 		case ExpressionType::OPERATOR_IS_NOT_NULL:
 			return absl::StrCat("(", children[0]->ToString(), " IS NOT NULL)");
 		case ExpressionType::ARRAY_EXTRACT:
-			return absl::StrCat(children[0]->ToString(), "[", children[1]->ToString(), "]");
+			return absl::StrCat(SubscriptedToString(*children[0]), "[", children[1]->ToString(), "]");
 		case ExpressionType::ARRAY_SLICE: {
 			const bool has_step = children.size() == 4;
 			const auto begin = children[1]->ToString();
@@ -100,18 +102,8 @@ public:
 			if (IsEmptySliceBound(end)) {
 				end_text = has_step ? "-" : "";
 			}
-			return absl::StrCat(children[0]->ToString(), "[", begin_text, ":", end_text, has_step ? ":" : "",
+			return absl::StrCat(SubscriptedToString(*children[0]), "[", begin_text, ":", end_text, has_step ? ":" : "",
 			                    has_step ? children[3]->ToString() : "", "]");
-		}
-		case ExpressionType::STRUCT_EXTRACT: {
-			if (children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-				return {};
-			}
-			const auto child_string = children[1]->ToString();
-			D_ASSERT(child_string.size() >= 3);
-			D_ASSERT(child_string[0] == '\'' && child_string[child_string.size() - 1] == '\'');
-			const auto field = std::string_view(child_string).substr(1, child_string.size() - 2);
-			return absl::StrCat("(", children[0]->ToString(), ").", SQLIdentifier::ToString(field));
 		}
 		case ExpressionType::ARRAY_CONSTRUCTOR:
 			return absl::StrCat("(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
@@ -121,6 +113,12 @@ public:
 	}
 
 private:
+	static std::string SubscriptedToString(const BaseExpression &value) {
+		const auto text = value.ToString();
+		const bool is_open = value.GetExpressionClass() == ExpressionClass::COLLATE || text.starts_with('-');
+		return is_open ? absl::StrCat("(", text, ")") : text;
+	}
+
 	std::vector<std::unique_ptr<ParsedExpression>> children;
 };
 

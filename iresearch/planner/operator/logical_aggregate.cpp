@@ -87,7 +87,7 @@ std::vector<TableIndex> LogicalAggregate::GetTableIndex() const {
 
 std::string LogicalAggregate::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", group_index.index, ", #", aggregate_index.index, ", #",
 		                    groupings_index.index);
 	}

@@ -454,7 +454,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PrepareDependentJoi
 		// only push the dependent join to the left side, if there is correlation.
 		if (RequiresDomain(op)) {
 			auto old_left_bindings = op.children[0]->GetColumnBindings();
-			if (GetSubtreeAccess(*op.children[0]).correlated) {
+			if (op.left_per_outer_row ? RequiresDomain(*op.children[0]) : GetSubtreeAccess(*op.children[0]).correlated) {
 				result = PushDownCorrelatedNode(op.children[0], propagate_null_values, std::move(result.bindings));
 			} else {
 				result = AttachDomainToIndependentSubtree(op.children[0], propagate_null_values);
@@ -1245,9 +1245,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(std::
 		auto limit_val = limit.limit_val.GetConstantValue();
 		if (limit.offset_val.Type() == LimitNodeType::CONSTANT_VALUE &&
 		    !TryAddOperator::Operation(limit_val, limit.offset_val.GetConstantValue(), limit_val)) {
-			limit_val = NumericLimits<idx_t>::Maximum();
+			limit_val = std::numeric_limits<idx_t>::max();
 		}
-		limit_val = std::min<idx_t>(limit_val, idx_t(NumericLimits<int64_t>::Maximum()));
+		limit_val = std::min<idx_t>(limit_val, idx_t(std::numeric_limits<int64_t>::max()));
 		auto upper_bound = std::make_unique<BoundConstantExpression>(int64_t(limit_val));
 		condition = BoundComparisonExpression::Create(ExpressionType::COMPARE_LESSTHANOREQUALTO, row_num_ref->Copy(),
 		                                              std::move(upper_bound));

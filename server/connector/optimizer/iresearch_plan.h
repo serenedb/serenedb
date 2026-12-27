@@ -38,7 +38,6 @@ namespace duckdb {
 
 class BoundFunctionExpression;
 class ClientContext;
-class DatabaseInstance;
 class LogicalGet;
 struct FunctionData;
 
@@ -112,7 +111,7 @@ std::unique_ptr<duckdb::Expression> ColumnFormOf(
   std::unique_ptr<duckdb::Expression> conjunct);
 
 std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
-  const connector::ScanBindData& scan, const catalog::IndexTokenizers& dicts,
+  const connector::ScanBindData& scan, duckdb::ClientContext& context,
   connector::ColumnId col_id, bool column_stored);
 
 }  // namespace sdb::optimizer

@@ -26,9 +26,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/formats/format_utils.hpp>
-#include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/type_limits.hpp>
 
@@ -36,8 +33,7 @@ namespace irs::tests {
 
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name) {
-  return std::make_unique<ColWriter>(::irs::Runtime::Get().Db(),
-                                     dir.Tracker(segment_name));
+  return std::make_unique<ColWriter>(dir.Tracker(segment_name));
 }
 
 std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
@@ -47,7 +43,6 @@ std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
   }
   auto meta = dir.ReadMeta(segment_name);
   return std::make_unique<SegmentReader>(
-    dir.Db(),
     format_utils::OpenInput(dir.Fs(), dir.Root(),
                             FileName(segment_name, kColFile),
                             dir.Written(segment_name).Size(kColFile), {},
@@ -60,8 +55,7 @@ SegmentReader OpenColReader(const ::tests::IndexDir& dir,
   auto meta = dir.Has(FileName(segment_name, irs::kSegFile))
                 ? dir.ReadMeta(segment_name)
                 : SegmentMeta{};
-  return SegmentReader{dir.Db(),
-                       format_utils::OpenInput(
+  return SegmentReader{format_utils::OpenInput(
                          dir.Fs(), dir.Root(), FileName(segment_name, kColFile),
                          dir.Written(segment_name).Size(kColFile), {},
                          duckdb::MappedFileAccess::SEQUENTIAL),

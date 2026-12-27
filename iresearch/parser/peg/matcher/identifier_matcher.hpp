@@ -9,15 +9,12 @@ public:
 	static constexpr MatcherType TYPE = MatcherType::VARIABLE;
 
 public:
-	IdentifierMatcher(SuggestionState suggestion_type, keyword_categories_t identifier_mask, bool takes_path_literals)
+	IdentifierMatcher(SuggestionState suggestion_type, keyword_categories_t identifier_mask)
 	    : AtomicMatcher(TYPE), suggestion_type(suggestion_type), token_type(GetTokenType(suggestion_type)),
-	      identifier_mask(identifier_mask), takes_path_literals(takes_path_literals) {
+	      identifier_mask(identifier_mask) {
 	}
 
 	bool CanStartWith(const GrammarSymbol &symbol) const override {
-		if (symbol.token_class == TokenClass::PLAIN_STRING) {
-			return takes_path_literals;
-		}
 		return symbol.token_class == TokenClass::WORD &&
 		       (!symbol.literal.IsKeyword() || symbol.literal.HasAnyFlags(identifier_mask));
 	}
@@ -93,18 +90,13 @@ public:
 
 private:
 	static std::string_view IdentifierText(MatchState &state, std::string_view text) {
-		const auto quote = text.front();
-		// a single-quoted token in a table or file-name position is a path, so it is never folded
-		if (quote == '"' || quote == '\'') {
-			return state.allocator->Unquote(text.substr(1, text.size() - 2), quote);
-		}
-		return state.FoldIdentifier(text);
+		return text.starts_with('"') ? state.allocator->Unquote(text.substr(1, text.size() - 2), '"')
+		                             : state.allocator->Lower(text);
 	}
 
 	const SuggestionState suggestion_type;
 	const TokenType token_type;
 	const keyword_categories_t identifier_mask;
-	const bool takes_path_literals;
 };
 
 } // namespace duckdb

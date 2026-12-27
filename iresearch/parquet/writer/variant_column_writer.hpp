@@ -14,6 +14,7 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -47,7 +48,7 @@ public:
 	}
 
 public:
-	case_insensitive_map_t<VariantAnalyzeData> fields;
+	irs::containers::NodeHashMap<std::string, VariantAnalyzeData> fields;
 };
 
 struct ArrayAnalyzeData {
@@ -63,8 +64,7 @@ struct VariantAnalyzeSchemaState : public ParquetAnalyzeSchemaState {
 public:
 	VariantAnalyzeSchemaState() {
 	}
-	~VariantAnalyzeSchemaState() override {
-	}
+	~VariantAnalyzeSchemaState() override = default;
 
 public:
 	VariantAnalyzeData analyze_data;

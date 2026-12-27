@@ -1,6 +1,7 @@
 #pragma once
 
 #include "iresearch/spatial/geometry/bbox.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/string_type.hpp"
 
 #include <cstddef>
@@ -24,7 +25,7 @@ struct Serde {
 	static void DeserializePrepared(sgl::prepared_geometry &result, ArenaAllocator &arena, const char *buffer,
 	                                size_t buffer_size);
 
-	static uint32_t TryGetBounds(const string_t &blob, Box2D<float> &bbox);
+	static uint32_t TryGetBounds(const string_t &blob, Box2D<float> &bbox, NanOrdinate nan_ordinate);
 };
 
 } // namespace duckdb

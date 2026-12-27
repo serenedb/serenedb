@@ -37,7 +37,7 @@ struct DateTruncFast {
 					return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 				}
 			}
-			if (DUCKDB_UNLIKELY(!Value::IsFinite(input))) {
+			if (!Value::IsFinite(input)) [[unlikely]] {
 				return Cast::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 			}
 			return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);

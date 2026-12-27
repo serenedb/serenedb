@@ -34,14 +34,14 @@ skipif postgres
 statement error
 GRANT EXECUTE ON FUNCTION lower(text) TO bg_user;
 ----
-db error: ERROR: Cannot alter entry "lower" because it is an internal system entry
+db error: ERROR: permission denied for function lower
 
 
 skipif postgres
 statement error
 REVOKE EXECUTE ON FUNCTION lower(text) FROM PUBLIC;
 ----
-db error: ERROR: Cannot alter entry "lower" because it is an internal system entry
+db error: ERROR: permission denied for function lower
 
 
 onlyif postgres
@@ -58,7 +58,7 @@ skipif postgres
 statement error
 GRANT USAGE ON TYPE int4 TO bg_user;
 ----
-db error: ERROR: Cannot alter entry "int4" because it is an internal system entry
+db error: ERROR: permission denied for type int4
 
 
 onlyif postgres
@@ -75,7 +75,7 @@ skipif postgres
 statement error
 GRANT SELECT ON pg_catalog.pg_authid TO bg_user;
 ----
-db error: ERROR: Cannot alter entry "pg_authid" because it is an internal system entry
+db error: ERROR: permission denied: "pg_authid" is a system catalog
 
 
 onlyif postgres
@@ -92,7 +92,7 @@ skipif postgres
 statement error
 GRANT SELECT (rolname) ON pg_catalog.pg_authid TO bg_user;
 ----
-db error: ERROR: Cannot alter entry "pg_authid" because it is an internal system entry
+db error: ERROR: permission denied: "pg_authid" is a system catalog
 
 
 onlyif postgres
@@ -109,7 +109,7 @@ skipif postgres
 statement error
 GRANT USAGE ON SCHEMA information_schema TO bg_user;
 ----
-db error: ERROR: Cannot alter entry "information_schema" because it is an internal system entry
+db error: ERROR: permission denied for schema information_schema
 
 
 statement ok

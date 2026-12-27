@@ -6,7 +6,11 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INT, c1 INT UNIQUE);
 
-statement error
+onlyif duckdb
+statement error Cannot drop column
 ALTER TABLE t0 DROP c1;
-----
-<REGEX>:.*Cannot drop column.*
+
+# SereneDB drops the key with its column, as PostgreSQL does
+skipif duckdb
+statement ok
+ALTER TABLE t0 DROP c1;

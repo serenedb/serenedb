@@ -26,7 +26,7 @@ struct AggregateRewriteSource {
 	DUCKDB_API static AggregateRewriteSource Input();
 	DUCKDB_API static AggregateRewriteSource Stage(idx_t stage_index);
 
-	bool operator==(const AggregateRewriteSource &other) const;
+	bool operator==(const AggregateRewriteSource &other) const = default;
 
 	AggregateRewriteSourceType type;
 	idx_t stage_index;

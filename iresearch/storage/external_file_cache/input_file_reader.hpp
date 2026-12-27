@@ -144,7 +144,7 @@ private:
 		FilePin pin;
 		//! The block a reader that goes on in order enters next; the maximum before the first one it enters since
 		//! it named its end
-		idx_t next = NumericLimits<idx_t>::Maximum();
+		idx_t next = std::numeric_limits<idx_t>::max();
 		//! Whether the reader's user reads in every block up to the end it named
 		bool scans = false;
 	};

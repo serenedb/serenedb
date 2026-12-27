@@ -3,7 +3,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 
 #include <absl/algorithm/container.h>
 

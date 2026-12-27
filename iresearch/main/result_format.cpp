@@ -1,22 +1,18 @@
 #include "iresearch/main/result_format.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/main/retained_result_collection.hpp"
 
 namespace duckdb {
 
-ResultFormatGlobalState::~ResultFormatGlobalState() {
-}
+ResultFormatGlobalState::~ResultFormatGlobalState() = default;
 
-ResultFormatLocalState::~ResultFormatLocalState() {
-}
+ResultFormatLocalState::~ResultFormatLocalState() = default;
 
-ResultFormat::~ResultFormat() {
-}
+ResultFormat::~ResultFormat() = default;
 
 bool ResultFormat::NameEquals(const char *name) const {
-	return StringUtil::Equals(Name(), name);
+	return std::string_view {Name()} == name;
 }
 
 //===--------------------------------------------------------------------===//

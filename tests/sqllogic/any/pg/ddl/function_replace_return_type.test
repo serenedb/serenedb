@@ -6,21 +6,11 @@ statement ok
 CREATE TABLE frt_table (id int, d int DEFAULT frt_used());
 
 
-onlyif postgres
 statement error
 CREATE OR REPLACE FUNCTION frt_used() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
 ----
 db error: ERROR: cannot change return type of existing function
 HINT: Use DROP FUNCTION frt_used() first.
-
-
-skipif postgres
-statement error
-CREATE OR REPLACE FUNCTION frt_used() RETURNS text LANGUAGE sql AS 'SELECT ''x''';
-----
-db error: ERROR: Cannot alter entry "frt_used" because there are entries that depend on it.
-table "frt_table" depends on macro function "frt_used".
-Drop the dependent entries first and recreate them after the change.
 
 
 statement ok

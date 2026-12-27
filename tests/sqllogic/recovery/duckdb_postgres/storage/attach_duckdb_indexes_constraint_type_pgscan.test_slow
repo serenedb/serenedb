@@ -18,13 +18,13 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
 statement ok
-DROP TABLE IF EXISTS s.constraint_type_tbl
+DROP TABLE IF EXISTS s.public.constraint_type_tbl
 
 statement ok
-CREATE TABLE s.constraint_type_tbl(i INTEGER)
+CREATE TABLE s.public.constraint_type_tbl(i INTEGER)
 
 statement ok
-CREATE INDEX constraint_type_idx ON s.constraint_type_tbl(i)
+CREATE INDEX constraint_type_idx ON s.public.constraint_type_tbl(i)
 
 query
 SELECT count(*) FROM sdb_indexes() WHERE database_name = 's' AND index_name = 'constraint_type_idx'
@@ -37,7 +37,7 @@ SELECT is_unique, is_primary FROM sdb_indexes() WHERE database_name = 's' AND in
 f	f
 
 statement ok
-DROP INDEX s.constraint_type_idx
+DROP INDEX s.public.constraint_type_idx
 
 statement ok
-DROP TABLE s.constraint_type_tbl
+DROP TABLE s.public.constraint_type_tbl

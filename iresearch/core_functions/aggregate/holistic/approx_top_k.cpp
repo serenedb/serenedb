@@ -6,6 +6,7 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
 #include <absl/algorithm/container.h>
+#include <bit>
 #include <span>
 
 namespace duckdb {
@@ -82,7 +83,7 @@ struct InternalApproxTopKState {
 		values.reserve(capacity);
 
 		// we scale the filter based on the amount of values we are monitoring
-		idx_t filter_size = NextPowerOfTwo(capacity * FILTER_RATIO);
+		idx_t filter_size = std::bit_ceil(capacity * FILTER_RATIO);
 		filter_mask = filter_size - 1;
 		filter.resize(filter_size);
 	}
@@ -97,7 +98,7 @@ struct InternalApproxTopKState {
 		value.size = UnsafeNumericCast<uint32_t>(input.str.GetSize());
 		if (value.size > value.capacity) {
 			// need to re-allocate for this value
-			value.capacity = NextPowerOfTwo(value.size);
+			value.capacity = std::bit_ceil(idx_t {value.size});
 			value.dataptr = char_ptr_cast(allocator.Allocate(value.capacity));
 		}
 		// copy over the data

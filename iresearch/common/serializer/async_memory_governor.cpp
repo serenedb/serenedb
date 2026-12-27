@@ -74,7 +74,7 @@ void ManagedAsyncMemoryGovernor::UpdateReservation(idx_t current_pending_bytes) 
 
 idx_t ManagedAsyncMemoryGovernor::BackpressureBudget() const {
 	if (!memory_state) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	auto reservation = std::min(memory_state->GetReservation(), max_pending_bytes);
 	// If TMM only grants a tiny reservation, do not retain an async backlog. This makes low-memory execution

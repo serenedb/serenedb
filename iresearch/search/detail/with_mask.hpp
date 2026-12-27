@@ -60,35 +60,6 @@ bool OnlyMask(std::span<const Term> terms,
          filters.front()->Kind() == QueryKind::DocsMask;
 }
 
-template<typename Make>
-decltype(auto) ResolveExcludePins(std::span<const QueryBuilder::ptr> filters,
-                                  const SegmentView& segment, Make&& make) {
-  const auto* doc = SegmentDoc(segment);
-  if (!SplitMask(filters).masked) {
-    return ResolvePinsFrom<Pins<Pin<MaskedAxis, false>>, InputAxis>(
-      std::forward_as_tuple(doc), std::forward<Make>(make));
-  }
-  return ResolvePinsFrom<Pins<Pin<MaskedAxis, true>>, DocsMaskAxis, InputAxis>(
-    std::forward_as_tuple(DocsMaskOf{segment.Deleted()}, doc),
-    std::forward<Make>(make));
-}
-
-template<typename P, typename Result, typename Unmasked, typename Make>
-Result ResolveMask(bool masked, const SegmentView& segment, Unmasked&& unmasked,
-                   Make&& make) {
-  if constexpr (P::template Pinned<MaskedAxis>(false)) {
-    SDB_ASSERT(!masked);
-    return unmasked();
-  } else if constexpr (P::template Pinned<MaskedAxis>(true)) {
-    SDB_ASSERT(masked);
-    return ResolveDocsMask<P>(segment, make);
-  } else if (masked) {
-    return ResolveDocsMask<P>(segment, make);
-  } else {
-    return unmasked();
-  }
-}
-
 template<DocsMaskType Mask>
 IRS_FORCE_INLINE doc_id_t NextLiveBefore(Mask& mask, doc_id_t doc,
                                          doc_id_t end) noexcept {

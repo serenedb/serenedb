@@ -1,10 +1,7 @@
-#include "iresearch/duckdb.hpp"
-
 #include "iresearch/avro/avro_copy.hpp"
 #include "iresearch/avro/avro_metadata.hpp"
-#include "iresearch/main/config.hpp"
-#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/avro/read_avro.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 #include "iresearch/main/builtins.hpp"
 
 namespace duckdb {

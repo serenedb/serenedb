@@ -10,6 +10,7 @@
 
 #include "iresearch/parser/literal.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/reference.hpp"
 
 #include <utility>
 
@@ -32,6 +33,9 @@ public:
 	explicit ConstantExpression(const Value &value) = delete;
 
 	const Literal &GetLiteral() const {
+		return literal;
+	}
+	Literal &GetLiteralMutable() {
 		return literal;
 	}
 
@@ -61,6 +65,10 @@ public:
 
 	void Serialize(Serializer &serializer) const override;
 	static std::unique_ptr<ParsedExpression> Deserialize(Deserializer &deserializer);
+
+	ObjectMark Reference() const {
+		return {.oid = literal.named_oid, .builtin = literal.named_builtin};
+	}
 
 private:
 	ConstantExpression();

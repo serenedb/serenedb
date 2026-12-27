@@ -22,6 +22,9 @@ struct SelectBindState;
 //! The ORDER binder is responsible for binding an expression within the ORDER BY clause of a SQL statement
 class OrderBinder {
 public:
+	static constexpr std::string_view kPosition = "position";
+	static constexpr std::string_view kItem = "item";
+
 	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectBindState &bind_state);
 	OrderBinder(std::vector<std::reference_wrapper<Binder>> binders, SelectNode &node, SelectBindState &bind_state);
 
@@ -42,7 +45,7 @@ public:
 
 private:
 	std::unique_ptr<Expression> CreateProjectionReference(ParsedExpression &expr, const idx_t index);
-	std::unique_ptr<Expression> BindConstant(ParsedExpression &expr);
+	std::unique_ptr<Expression> CreateTarget(ParsedExpression &expr, std::string_view collation) const;
 	optional_idx TryGetProjectionReference(ParsedExpression &expr) const;
 
 private:

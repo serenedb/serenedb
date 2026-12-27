@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
 #include <iresearch/pg/types/mapping.hpp>
 
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
+
+using sdb::catalog::Object;
+using sdb::catalog::SequenceDefinition;
 
 namespace sdb::pg {
 namespace {
@@ -33,41 +33,42 @@ constexpr SystemIndex kSequenceIndexes[] = {
 };
 
 struct Sequence {
-  const duckdb::SequenceCatalogEntry& entry;
-  mutable std::optional<duckdb::SequenceData> data;
-
-  const duckdb::SequenceData& Data() const {
-    if (!data) {
-      data.emplace(entry.GetData());
-    }
-    return *data;
-  }
+  const Object& object;
+  const SequenceDefinition& sequence;
 };
+
+template<auto Field>
+constexpr auto kField = [](const Sequence& row) { return row.sequence.*Field; };
 
 class PgSequence final : public SystemTableScan<kPgSequenceSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kSequenceTypes, SystemSchemas::Skip, kSequenceIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kSequences,
+    .indexes = kSequenceIndexes,
+  }};
 
   static constexpr auto kSequence = Shape<kSql, const Sequence>(
-    Col<"seqrelid">([](const auto& row) { return row.entry.oid; }),
-    Col<"seqtypid">([](const auto&) { return irs::pg::kInt8; }),
-    Col<"seqstart">([](const auto& row) { return row.Data().start_value; }),
-    Col<"seqincrement">([](const auto& row) { return row.Data().increment; }),
-    Col<"seqmax">([](const auto& row) { return row.Data().max_value; }),
-    Col<"seqmin">([](const auto& row) { return row.Data().min_value; }),
-    Col<"seqcache">([](const auto& row) { return row.Data().cache; }),
-    Col<"seqcycle">([](const auto& row) { return row.Data().cycle; }));
+    Col<"seqrelid">([](const auto& row) { return row.object.header.oid; }),
+    Col<"seqtypid">([](const auto& row) {
+      return irs::pg::CatalogTypeOid(row.sequence.type);
+    }),
+    Col<"seqstart">(kField<&SequenceDefinition::start>),
+    Col<"seqincrement">(kField<&SequenceDefinition::increment>),
+    Col<"seqmax">(kField<&SequenceDefinition::max>),
+    Col<"seqmin">(kField<&SequenceDefinition::min>),
+    Col<"seqcache">(kField<&SequenceDefinition::cache>),
+    Col<"seqcycle">(kField<&SequenceDefinition::cycle>));
 
-  void Row(duckdb::SequenceCatalogEntry& sequence) {
-    Emit<kSequence>({sequence, {}});
+  void Row(const Object& object, const SequenceDefinition& sequence) {
+    Emit<kSequence>({object, sequence});
   }
 };
 
 }  // namespace
 
-SystemTable gPgSequence = SystemTableOf<PgSequence>();
+constinit const SystemTable gPgSequence = SystemTableOf<PgSequence>();
 
 }  // namespace sdb::pg

@@ -120,8 +120,8 @@ public:
 	//! Scratch selections reused across FilterSelection calls: the result is
 	//! repointed into the caller's selection, which is always consumed before
 	//! this filter runs again.
-	buffer_ptr<SelectionData> result_scratch;
-	buffer_ptr<SelectionData> chunk_scratch;
+	std::shared_ptr<SelectionData> result_scratch;
+	std::shared_ptr<SelectionData> chunk_scratch;
 	bool can_cache_result = false;
 };
 

@@ -1,0 +1,168 @@
+statement ok
+CREATE TABLE ifv (a int, g int GENERATED ALWAYS AS (a * 2) STORED, c int DEFAULT 5, d int DEFAULT 6);
+
+
+query
+INSERT INTO ifv VALUES (1) RETURNING *;
+----
+a	g	c	d
+1	2	5	6
+
+
+query
+INSERT INTO ifv VALUES (1, DEFAULT) RETURNING *;
+----
+a	g	c	d
+1	2	5	6
+
+
+query
+INSERT INTO ifv VALUES (1, DEFAULT, 3) RETURNING *;
+----
+a	g	c	d
+1	2	3	6
+
+
+query rowsort
+INSERT INTO ifv VALUES (1, DEFAULT, 3), (2, DEFAULT, DEFAULT) RETURNING *;
+----
+a	g	c	d
+1	2	3	6
+2	4	5	6
+
+
+query
+INSERT INTO ifv VALUES (1, DEFAULT, 3, 4) RETURNING *;
+----
+a	g	c	d
+1	2	3	4
+
+
+query
+INSERT INTO ifv SELECT 1 RETURNING *;
+----
+a	g	c	d
+1	2	5	6
+
+
+statement error
+INSERT INTO ifv SELECT 1, 2, 3, 4;
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "g"
+DETAIL: Column "g" is a generated column.
+
+
+statement error
+INSERT INTO ifv VALUES (1, 2, 3, 4);
+----
+db error: ERROR: cannot insert a non-DEFAULT value into column "g"
+DETAIL: Column "g" is a generated column.
+
+
+statement error (INSERT has more expressions than target columns|table "ifv" has 4 columns but 5 values were supplied)
+INSERT INTO ifv VALUES (1, DEFAULT, 3, 4, 5);
+
+
+statement error (INSERT has more expressions than target columns|table "ifv" has 4 columns but 5 values were supplied)
+INSERT INTO ifv SELECT 1, 2, 3, 4, 5;
+
+
+statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+INSERT INTO ifv (a, c) VALUES (1);
+
+
+statement error VALUES lists must all be the same length
+INSERT INTO ifv VALUES (1), (2, DEFAULT);
+
+
+statement count 1
+MERGE INTO ifv USING (VALUES (50)) AS s (x) ON ifv.a = s.x WHEN NOT MATCHED THEN INSERT VALUES (s.x);
+
+
+statement count 1
+MERGE INTO ifv USING (VALUES (51)) AS s (x) ON ifv.a = s.x WHEN NOT MATCHED THEN INSERT VALUES (s.x, DEFAULT, 3);
+
+
+statement error (INSERT has more expressions than target columns|table "ifv" has 4 columns but 5 values were supplied)
+MERGE INTO ifv USING (VALUES (52)) AS s (x) ON ifv.a = s.x WHEN NOT MATCHED THEN INSERT VALUES (s.x, DEFAULT, 3, 4, 5);
+
+
+query
+SELECT * FROM ifv WHERE a >= 50 ORDER BY a;
+----
+a	g	c	d
+50	100	5	6
+51	102	3	6
+
+
+statement ok
+CREATE TABLE ifv_key (k int PRIMARY KEY, a int, g int GENERATED ALWAYS AS (a * 2) STORED, z int DEFAULT 9);
+
+
+query
+INSERT INTO ifv_key VALUES (1) ON CONFLICT DO NOTHING RETURNING *;
+----
+k	a	g	z
+1	NULL	NULL	9
+
+
+query
+INSERT INTO ifv_key VALUES (1, 4) ON CONFLICT (k) DO UPDATE SET a = excluded.a, z = excluded.z + 1 RETURNING *;
+----
+k	a	g	z
+1	4	8	10
+
+
+query
+INSERT INTO ifv_key SELECT 1, 5 ON CONFLICT (k) DO UPDATE SET a = excluded.a RETURNING *;
+----
+k	a	g	z
+1	5	10	10
+
+
+query
+INSERT INTO ifv_key SELECT 2, 6 RETURNING *;
+----
+k	a	g	z
+2	6	12	9
+
+
+statement ok
+PREPARE ifv_insert (int) AS INSERT INTO ifv_key VALUES ($1) RETURNING *;
+
+
+query
+EXECUTE ifv_insert(3);
+----
+k	a	g	z
+3	NULL	NULL	9
+
+
+statement ok
+ALTER TABLE ifv_key ADD COLUMN late int DEFAULT 7;
+
+
+statement ok
+DEALLOCATE ifv_insert;
+
+
+query
+INSERT INTO ifv_key VALUES (4, 8) RETURNING *;
+----
+k	a	g	z	late
+4	8	16	9	7
+
+
+statement ok
+CREATE TABLE ifv_required (a int, b int NOT NULL);
+
+
+statement error
+INSERT INTO ifv_required VALUES (1);
+----
+db error: ERROR: null value in column "b" of relation "ifv_required" violates not-null constraint
+DETAIL: Failing row contains (1, null).
+
+
+statement ok
+DROP TABLE ifv, ifv_key, ifv_required;

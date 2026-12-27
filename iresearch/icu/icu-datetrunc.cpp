@@ -10,8 +10,9 @@
 #include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "catalog/transaction.h"
 #include "iresearch/function/scalar/date_trunc_fast.hpp"
-#include "iresearch/transaction/meta_transaction.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -166,11 +167,11 @@ struct ICUDateTrunc : public ICUDateFunc {
 		DatePartSpecifier part;
 		if (!part_value || part_value->IsNull() || !TryGetDatePartSpecifier(StringValue::Get(*part_value), part) ||
 		    IsCalendarUnit(info->zone.get(), part)) {
-			bound_function.SetArgProperties({});
+			bound_function.DropArgProperties();
 			return info;
 		}
 		if (DateTrunc::CoversMinutes(part)) {
-			bound_function.SetArgProperties({});
+			bound_function.DropArgProperties();
 			bound_function.SetStatisticsCallback(Statistics(part));
 		}
 		return info;
@@ -248,8 +249,7 @@ ICUDateFunc::part_trunc_t ICUDateFunc::TruncationFactory(DatePartSpecifier type)
 }
 
 timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar *calendar, ExpressionState &state) {
-	const timestamp_tz_t current_timestamp(MetaTransaction::Get(state.GetContext()).start_timestamp);
-	auto current_micros = SetTime(calendar, current_timestamp);
+	auto current_micros = SetTime(calendar, state.GetContext().Transaction().Start());
 	ICUDateTrunc::TruncDay(calendar, current_micros);
 	return GetTime(calendar);
 }

@@ -5,6 +5,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -141,24 +142,10 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input,
 	auto tag_map = std::vector<union_tag_t>(source_member_count);
 	auto member_casts = std::vector<BoundCastInfo>();
 
+	const auto matches = MatchFields(target, source);
 	for (idx_t source_idx = 0; source_idx < source_member_count; source_idx++) {
-		auto &source_member_type = UnionType::GetMemberType(source, source_idx);
-		auto &source_member_name = UnionType::GetMemberName(source, source_idx);
-
-		bool found = false;
-		for (idx_t target_idx = 0; target_idx < UnionType::GetMemberCount(target); target_idx++) {
-			auto &target_member_name = UnionType::GetMemberName(target, target_idx);
-
-			// found a matching member
-			if (source_member_name == target_member_name) {
-				auto &target_member_type = UnionType::GetMemberType(target, target_idx);
-				tag_map[source_idx] = static_cast<union_tag_t>(target_idx);
-				member_casts.push_back(input.GetCastFunction(source_member_type, target_member_type));
-				found = true;
-				break;
-			}
-		}
-		if (!found) {
+		const auto match = matches[source_idx + 1];
+		if (!match.IsValid()) {
 			// Try casting source to a member of target, but if it fails
 			// use our error message.
 			try {
@@ -167,9 +154,14 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input,
 			};
 			// no matching member tag found in the target set
 			throw ConversionException(absl::StrCat("Type ", source.ToString(), " can't be cast as ", target.ToString(),
-			                                       ". The member ", SQLQuotedIdentifier::ToString(source_member_name),
+			                                       ". The member ",
+			                                       SQLQuotedIdentifier::ToString(UnionType::GetMemberName(source, source_idx)),
 			                                       " is not present in target union"));
 		}
+		const auto target_idx = match.GetIndex() - 1;
+		tag_map[source_idx] = static_cast<union_tag_t>(target_idx);
+		member_casts.push_back(input.GetCastFunction(UnionType::GetMemberType(source, source_idx),
+		                                             UnionType::GetMemberType(target, target_idx)));
 	}
 
 	return std::make_unique<UnionMemberBoundCastData>(tag_map, std::move(member_casts), target);

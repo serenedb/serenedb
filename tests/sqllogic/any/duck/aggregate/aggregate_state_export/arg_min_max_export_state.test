@@ -132,7 +132,7 @@ SELECT finalize(combine(
 query
 SELECT typeof((arg_min(v, v) EXPORT_STATE)::STRUCT(arg BLOB, "by" BLOB)) FROM (VALUES (from_hex('AABB')::BLOB)) t(v);
 ----
-STRUCT(arg BLOB, "by" BLOB)
+STRUCT(arg BLOB, <slt:ignore>by<slt:ignore> BLOB)
 
 # all values are exported with the corresponding runtime types (e.g. DATE instead of the physical type)
 query

@@ -124,8 +124,8 @@ MultiFileListIterationHelper::MultiFileListIterator &MultiFileListIterationHelpe
 	return *this;
 }
 
-bool MultiFileListIterationHelper::MultiFileListIterator::operator!=(const MultiFileListIterator &other) const {
-	return file_list != other.file_list || file_scan_data.current_file_idx != other.file_scan_data.current_file_idx;
+bool MultiFileListIterationHelper::MultiFileListIterator::operator==(const MultiFileListIterator &other) const {
+	return file_list == other.file_list && file_scan_data.current_file_idx == other.file_scan_data.current_file_idx;
 }
 
 const OpenFileInfo &MultiFileListIterationHelper::MultiFileListIterator::operator*() const {
@@ -138,8 +138,7 @@ const OpenFileInfo &MultiFileListIterationHelper::MultiFileListIterator::operato
 MultiFileList::MultiFileList() {
 }
 
-MultiFileList::~MultiFileList() {
-}
+MultiFileList::~MultiFileList() = default;
 
 void MultiFileList::InitializeScan(MultiFileListScanData &iterator) const {
 	iterator.current_file_idx = 0;

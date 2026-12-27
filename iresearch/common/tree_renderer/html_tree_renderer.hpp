@@ -25,8 +25,7 @@ class HTMLTreeRenderer : public TreeRenderer {
 public:
 	explicit HTMLTreeRenderer() {
 	}
-	~HTMLTreeRenderer() override {
-	}
+	~HTMLTreeRenderer() override = default;
 
 public:
 	void Render(const ProfilingNode &op, BaseTreeRenderer &ss) override;

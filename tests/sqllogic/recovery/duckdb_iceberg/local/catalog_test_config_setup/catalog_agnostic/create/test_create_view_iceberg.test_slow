@@ -151,17 +151,8 @@ col_a	col_b
 statement ok
 use ${__DATABASE__}.public;
 
-statement error
-alter database my_datalake set alias to renamed_datalake;
-----
-db error: ERROR: renaming a database is not supported
-
-
 statement ok
-detach my_datalake;
-
-statement ok
-ATTACH '' AS renamed_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+alter server my_datalake rename to renamed_datalake;
 
 # USE paths are session state; update the active path after renaming its catalog.
 # The new alias still points to the original test namespace.
@@ -179,17 +170,8 @@ col_a	col_b
 statement ok
 use ${__DATABASE__}.public;
 
-statement error
-alter database renamed_datalake set alias to my_datalake;
-----
-db error: ERROR: renaming a database is not supported
-
-
 statement ok
-detach renamed_datalake;
-
-statement ok
-ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+alter server renamed_datalake rename to my_datalake;
 
 statement ok
 use my_datalake.default_${__DATABASE__};

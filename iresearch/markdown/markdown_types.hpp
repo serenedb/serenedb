@@ -1,7 +1,7 @@
 #pragma once
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 

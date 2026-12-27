@@ -184,11 +184,10 @@ static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const 
 		if (!le) {
 			throw InvalidInputException("Only little-endian WKB is supported");
 		}
-		const auto meta = reader.Read<uint32_t>();
-		const auto type = static_cast<sgl::geometry_type>((meta & 0x0000FFFF) % 1000);
-		const auto flag = (meta & 0x0000FFFF) / 1000;
-		const auto has_z = (flag & 0x01) != 0;
-		const auto has_m = (flag & 0x02) != 0;
+		const WKBTypeCode type_code(reader.Read<uint32_t>());
+		const auto type = static_cast<sgl::geometry_type>(type_code.type_id);
+		const auto has_z = HasZ(type_code.GetVertexType());
+		const auto has_m = HasM(type_code.GetVertexType());
 
 		geom->set_type(type);
 		geom->set_z(has_z);
@@ -289,9 +288,9 @@ void Serde::DeserializePrepared(sgl::prepared_geometry &result, ArenaAllocator &
 	DeserializeInternal<sgl::prepared_geometry>(result, arena, buffer, buffer_size);
 }
 
-uint32_t Serde::TryGetBounds(const string_t &blob, Box2D<float> &bbox) {
+uint32_t Serde::TryGetBounds(const string_t &blob, Box2D<float> &bbox, NanOrdinate nan_ordinate) {
 	GeometryExtent extent = GeometryExtent::Empty();
-	const auto count = Geometry::GetExtent(blob, extent);
+	const auto count = Geometry::GetExtent(blob, extent, nan_ordinate);
 	if (count == 0) {
 		return 0;
 	}

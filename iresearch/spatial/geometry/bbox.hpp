@@ -79,13 +79,7 @@ struct Box {
 		return (min + max) / 2;
 	}
 
-	bool operator==(const Box &other) const {
-		return min == other.min && max == other.max;
-	}
-
-	bool operator!=(const Box &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const Box &other) const = default;
 };
 
 template <class T>

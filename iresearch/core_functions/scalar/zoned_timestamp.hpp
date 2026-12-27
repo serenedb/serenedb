@@ -138,11 +138,11 @@ private:
 	}
 
 	static int64_t NextDay(int64_t instant) {
-		return std::min(instant, NumericLimits<int64_t>::Maximum() - Interval::MICROS_PER_DAY) + Interval::MICROS_PER_DAY;
+		return std::min(instant, std::numeric_limits<int64_t>::max() - Interval::MICROS_PER_DAY) + Interval::MICROS_PER_DAY;
 	}
 
 	static int64_t PreviousDay(int64_t instant) {
-		return std::max(instant, NumericLimits<int64_t>::Minimum() + Interval::MICROS_PER_DAY) - Interval::MICROS_PER_DAY;
+		return std::max(instant, std::numeric_limits<int64_t>::min() + Interval::MICROS_PER_DAY) - Interval::MICROS_PER_DAY;
 	}
 
 	LocalTimes first;

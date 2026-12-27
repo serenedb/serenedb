@@ -10,6 +10,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -72,7 +74,7 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
                     AllocatedData &data, idx_t file_size, idx_t padding, idx_t max_size) {
 	const bool until_end = file_size == 0 || handle.GetFileCompressionType().IsCompressed() || handle.IsPipe();
-	idx_t capacity = until_end ? std::max<idx_t>(NextPowerOfTwo(file_size), ROW_STREAM_READ_BYTES) : file_size;
+	idx_t capacity = until_end ? std::max<idx_t>(std::bit_ceil(file_size), ROW_STREAM_READ_BYTES) : file_size;
 	GrowAllocatedData(allocator, data, 0, capacity, padding);
 	idx_t size = 0;
 	while ((size < capacity || until_end) && size <= max_size) {
@@ -448,7 +450,7 @@ RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const std:
                    optional_ptr<std::atomic<idx_t>> bytes_read)
     : host_stream(HostStream(context, *manager.file_handle, path, utf8)) {
 	stream = host_stream || !manager.HasKnownBufferRanges();
-	size = stream ? NumericLimits<idx_t>::Maximum() : manager.file_handle->FileSize();
+	size = stream ? std::numeric_limits<idx_t>::max() : manager.file_handle->FileSize();
 	if (host_stream) {
 		return;
 	}

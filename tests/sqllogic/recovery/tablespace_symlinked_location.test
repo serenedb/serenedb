@@ -1,0 +1,73 @@
+control substitution on
+
+# A tablespace can sit on the location of a dropped one under another path. After
+# a crash only what the dropped one left is removed.
+
+system ok
+mkdir -p $__TEST_DIR__/tsl_real && ln -sfn $__TEST_DIR__/tsl_real $__TEST_DIR__/tsl_link
+
+
+statement ok
+CREATE TABLESPACE tsl_first LOCATION '${__TEST_DIR__}/tsl_real';
+
+
+statement ok
+DROP TABLESPACE tsl_first;
+
+
+statement ok retry 40 backoff 250ms
+CREATE TABLESPACE tsl_second LOCATION '${__TEST_DIR__}/tsl_link';
+
+
+statement ok
+CREATE TABLE tsl_t (i INT) TABLESPACE tsl_second;
+
+
+statement ok
+INSERT INTO tsl_t VALUES (1);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) tsl_t;
+
+
+skipif pg-wire-extended
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+skipif pg-wire-extended
+statement error connection closed
+SELECT 1;
+
+
+onlyif pg-wire-extended
+statement error connection closed
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT i FROM tsl_t;
+----
+i
+1
+
+
+connection after_crash
+statement ok
+INSERT INTO tsl_t VALUES (2);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) tsl_t;
+
+
+connection after_crash
+query
+SELECT i FROM tsl_t ORDER BY i;
+----
+i
+1
+2

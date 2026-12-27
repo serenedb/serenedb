@@ -1,0 +1,146 @@
+# The arguments of a routine that writes are computed once, whatever they are.
+statement ok
+CREATE TABLE wra (a INT, b TEXT);
+
+
+statement ok
+CREATE SEQUENCE wra_s;
+
+
+statement ok
+CREATE PROCEDURE wra_one(x TEXT) LANGUAGE SQL AS $$ INSERT INTO wra VALUES (1, x); $$;
+
+
+statement ok
+CALL wra_one(substring(random()::numeric(20, 15)::text, 1, 1));
+
+
+query
+SELECT a, b FROM wra;
+----
+a	b
+1	0
+
+
+statement ok
+CREATE PROCEDURE wra_add(x INT, y INT) LANGUAGE SQL AS $$ UPDATE wra SET a = a + y WHERE a = x $$;
+
+
+statement ok
+CALL wra_add(1, nextval('wra_s')::INT);
+
+
+statement ok
+CALL wra_add(2, nextval('wra_s')::INT * 100);
+
+
+query
+SELECT a FROM wra;
+----
+a
+202
+
+
+statement ok
+CREATE FUNCTION wra_put(x INT) RETURNS INT LANGUAGE SQL AS $$ INSERT INTO wra VALUES (x, x::text) RETURNING a $$;
+
+
+query
+SELECT wra_put(nextval('wra_s')::INT) AS a;
+----
+a
+3
+
+
+query
+SELECT * FROM wra_put(nextval('wra_s')::INT) AS a;
+----
+a
+4
+
+
+query
+SELECT wra_put(nextval('wra_s')::INT) + wra_put(nextval('wra_s')::INT) AS a;
+----
+a
+11
+
+
+query
+SELECT wra_put((SELECT count(*)::INT FROM wra) + 100) AS a;
+----
+a
+105
+
+
+statement ok
+CREATE FUNCTION wra_rows(x INT, y INT) RETURNS TABLE (p INT, q TEXT) LANGUAGE SQL AS $$ INSERT INTO wra VALUES (x, 'r'), (x + y, 'r') RETURNING a, b $$;
+
+
+query
+SELECT * FROM wra_rows(nextval('wra_s')::INT, 10) ORDER BY p;
+----
+p	q
+7	r
+17	r
+
+
+statement ok
+CREATE FUNCTION wra_with(x INT) RETURNS INT LANGUAGE SQL AS $$ WITH new AS (INSERT INTO wra VALUES (x, 'w') RETURNING a) SELECT a * 2 FROM new $$;
+
+
+query
+SELECT wra_with(nextval('wra_s')::INT) AS a;
+----
+a
+16
+
+
+statement ok
+DROP FUNCTION wra_with(INT);
+
+
+query
+SELECT a, b FROM wra ORDER BY a;
+----
+a	b
+3	3
+4	4
+5	5
+6	6
+7	r
+8	w
+17	r
+105	105
+202	0
+
+
+query
+SELECT currval('wra_s') AS a;
+----
+a
+8
+
+
+statement ok
+DROP FUNCTION wra_rows(INT, INT);
+
+
+statement ok
+DROP FUNCTION wra_put(INT);
+
+
+statement ok
+DROP PROCEDURE wra_add(INT, INT);
+
+
+statement ok
+DROP PROCEDURE wra_one(TEXT);
+
+
+statement ok
+DROP SEQUENCE wra_s;
+
+
+statement ok
+DROP TABLE wra;

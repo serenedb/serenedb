@@ -27,6 +27,7 @@
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -35,6 +36,10 @@
 #include <yaclib/coro/coro.hpp>
 #include <yaclib/coro/task.hpp>
 
+#include "catalog/oid.h"
+#include "catalog/role_graph.h"
+#include "catalog/version.h"
+#include "network/credentials.h"
 #include "network/pg/hba.h"
 #include "network/pg/ident_map.h"
 #include "network/pg/oauth.h"
@@ -65,13 +70,32 @@ hba::Decision DecideLogin(const hba::Ruleset& ruleset, const LoginPeer& peer,
                           hba::HostLookup& host);
 
 struct RoleLogin {
-  uint64_t oid = 0;
+  catalog::Oid oid = 0;
   bool can_login = false;
   bool password_expired = false;
   int64_t valid_until = std::numeric_limits<int64_t>::max();
 };
 
 RoleLogin ReadRoleLogin(std::string_view user);
+
+std::optional<Credential> CredentialOf(std::string_view user);
+
+irs::pg::ScramVerifier MockScram(std::string_view user);
+
+class LoginMark final {
+ public:
+  LoginMark();
+
+  void Keep(catalog::Oid role);
+  bool IsCurrent();
+
+ private:
+  uint64_t _rules;
+  catalog::Tick _commit;
+  catalog::VersionPtr _stored;
+  catalog::ObjectPtr _role;
+  std::shared_ptr<const catalog::RoleGraph> _roles;
+};
 
 enum class LoginStatus : uint8_t {
   kOk,

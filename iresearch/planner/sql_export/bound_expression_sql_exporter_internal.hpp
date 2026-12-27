@@ -12,7 +12,6 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/parser/qualified_name.hpp"
 
 namespace duckdb {
 
@@ -57,35 +56,11 @@ public:
 	static LogicalPlanVerificationFunctionIdentity DefinitionFunctionIdentity(const FUNCTION &definition,
 	                                                                          const std::vector<LogicalType> &arguments,
 	                                                                          const LogicalType &return_type) {
-		LogicalPlanVerificationFunctionIdentity identity;
-		identity.catalog = definition.GetCatalogName().GetIdentifierName();
-		identity.schema = definition.GetSchemaName().GetIdentifierName();
-		identity.name = definition.GetName().GetIdentifierName();
-		identity.arguments = arguments;
-		identity.return_type = return_type;
-		return identity;
-	}
-
-	template <class FUNCTION>
-	static std::optional<QualifiedName> RebindableFunctionName(const FUNCTION &definition) {
-		auto name = definition.GetQualifiedName();
-		if (name.Catalog().empty() || (name.Catalog() == Identifier::SystemCatalog() &&
-		                               (name.Schema().empty() || name.Schema() == Identifier::DefaultSchema() ||
-		                                name.Schema() == Identifier("pg_catalog")))) {
-			return QualifiedName(name.Name());
-		}
-		if (name.Schema().empty()) {
-			name = QualifiedName(name.Catalog(), Identifier::DefaultSchema(), name.Name());
-		}
-		if (name.Path().empty()) {
-			return {};
-		}
-		for (auto &component : name.Path()) {
-			if (component.empty()) {
-				return {};
-			}
-		}
-		return name;
+		return {
+		    .name = definition.GetName().GetIdentifierName(),
+		    .arguments = arguments,
+		    .return_type = return_type,
+		};
 	}
 
 	static LogicalType SQLCastType(const LogicalType &type);

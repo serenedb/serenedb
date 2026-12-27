@@ -19,6 +19,7 @@
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"
+#include <bit>
 #include <memory>
 #include <optional>
 #include "iresearch/common/vector/dictionary_vector.hpp"
@@ -46,7 +47,7 @@ public:
 	explicit DictionaryOwnershipCache(idx_t column_count) : column_count(column_count) {
 	}
 
-	const buffer_ptr<DictionaryEntry> &GetEntry(idx_t column, const buffer_ptr<DictionaryEntry> &entry);
+	const std::shared_ptr<DictionaryEntry> &GetEntry(idx_t column, const std::shared_ptr<DictionaryEntry> &entry);
 	void Reset();
 
 	SelectionVector &GetNullSelection(idx_t count) {
@@ -59,7 +60,7 @@ public:
 private:
 	const idx_t column_count;
 	//! Allocated once on first use; resetting owners does not invalidate references to these slots.
-	std::unique_ptr<buffer_ptr<DictionaryEntry>[]> entries;
+	std::unique_ptr<std::shared_ptr<DictionaryEntry>[]> entries;
 	SelectionVector null_selection;
 };
 
@@ -110,7 +111,7 @@ struct DictSurvivingColumn {
 	//! Byte width of the narrowed dict-index slot (1/2/4), 0 when the column is stored at native width
 	uint8_t index_width = 0;
 	//! Self-owned copy of the upstream dictionary plus one trailing NULL slot; set iff narrowed
-	buffer_ptr<DictionaryEntry> entry;
+	std::shared_ptr<DictionaryEntry> entry;
 	//! Id of the upstream dictionary the column was narrowed against; later chunks must carry the same id
 	std::string upstream_id;
 
@@ -573,11 +574,11 @@ private:
 	//! Constant-vector variant of Probe. Returns false if the LHS keys are not a constant vector.
 	bool TryProbeConstant(ScanStructure &scan_structure, DataChunk &keys, TupleDataChunkState &key_state,
 	                      ProbeState &probe_state);
-	void ResolveProbeKeys(ScanStructure &scan, DataChunk &keys, ProbeState &state, array_ptr<uint64_t> results,
+	void ResolveProbeKeys(ScanStructure &scan, DataChunk &keys, ProbeState &state, std::span<uint64_t> results,
 	                      const SelectionVector &result_sel);
 	template <bool CONSTANT>
 	void ExpandProbeResults(ScanStructure &scan, DataChunk &keys, TupleDataChunkState &key_state,
-	                        array_ptr<const uint64_t> results, const SelectionVector &result_sel);
+	                        std::span<const uint64_t> results, const SelectionVector &result_sel);
 
 	bool UseSalt() const;
 
@@ -607,7 +608,7 @@ private:
 		return reinterpret_cast<std::atomic<ht_entry_t> *>(hash_map.get());
 	}
 
-	idx_t SelectBuildMatches(array_ptr<const data_ptr_t> rows, idx_t &offset, array_ptr<data_ptr_t> result,
+	idx_t SelectBuildMatches(std::span<const data_ptr_t> rows, idx_t &offset, std::span<data_ptr_t> result,
 	                         bool matched) const;
 
 	struct MaterializedDictionary {
@@ -615,7 +616,7 @@ private:
 			return reinterpret_cast<const data_ptr_t *>(next_pointers.get());
 		}
 
-		std::vector<buffer_ptr<DictionaryEntry>> columns;
+		std::vector<std::shared_ptr<DictionaryEntry>> columns;
 		//! Original chain links, indexed by the dictionary position embedded in each row.
 		AllocatedData next_pointers;
 		bool has_nested = false;
@@ -652,7 +653,7 @@ private:
 	//! Used only by the global hash table of a single-key join.
 	std::shared_ptr<BloomFilter> recycled_bloom_filter;
 	//! Per-column bitmap budget for multi-key joins, shared with the other runtime filters.
-	idx_t bloom_filter_budget = NumericLimits<idx_t>::Maximum();
+	idx_t bloom_filter_budget = std::numeric_limits<idx_t>::max();
 
 	//! Prefix-range filters, indexed by key column
 	std::vector<std::unique_ptr<PrefixRangeFilter>> prefix_range_filters;
@@ -738,7 +739,7 @@ public:
 
 	//! Capacity of the pointer table given the ht count
 	idx_t PointerTableCapacity(idx_t count) const {
-		const auto capacity = NextPowerOfTwo(LossyNumericCast<idx_t>(static_cast<double>(count) * load_factor));
+		const auto capacity = std::bit_ceil(LossyNumericCast<idx_t>(static_cast<double>(count) * load_factor));
 		return std::max<idx_t>(capacity, MINIMUM_CAPACITY);
 	}
 	//! Size of the pointer table (in bytes)
@@ -793,7 +794,7 @@ public:
 
 	//! Choose a bounded, exact integer bitmap for this join. A scan may subsequently adopt the filter.
 	void TryInitializeExactProbeFilter(idx_t estimated_probe_count, const Value &min, const Value &max);
-	void MarkPrefixRangeFilterPublished(idx_t key_idx);
+	void EnsurePrefixRangeFilterPublished(idx_t key_idx);
 	void InitializePrefixRangeFilter(idx_t key_idx, const Value &min, const Value &max, idx_t max_bits);
 
 	optional_ptr<PrefixRangeFilter> GetPrefixRangeFilter(idx_t key_idx) {

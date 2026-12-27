@@ -1,0 +1,88 @@
+control substitution on
+
+statement ok
+CREATE TABLE dcrr_t (x INT, k INT PRIMARY KEY, y INT)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE dcrr_two (x INT, k INT PRIMARY KEY)
+  WITH (compaction_interval = 0);
+
+
+statement count 2
+INSERT INTO dcrr_t VALUES (1, 10, 100), (2, 20, 200);
+
+
+statement count 2
+INSERT INTO dcrr_two VALUES (1, 10), (2, 20);
+
+
+statement ok
+ALTER TABLE dcrr_t DROP COLUMN x;
+
+
+statement ok
+ALTER TABLE dcrr_two DROP COLUMN x;
+
+
+statement count 1
+INSERT INTO dcrr_t VALUES (30, 300);
+
+
+statement count 1
+INSERT INTO dcrr_two VALUES (30);
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT k, y FROM dcrr_t ORDER BY k;
+----
+k	y
+10	100
+20	200
+30	300
+
+
+connection after_crash
+query
+SELECT k FROM dcrr_two ORDER BY k;
+----
+k
+10
+20
+30
+
+
+connection after_crash
+statement error
+INSERT INTO dcrr_t VALUES (30, 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "dcrr_t_pkey"
+DETAIL: Key (k)=(30) already exists.
+
+
+connection after_crash
+statement error
+INSERT INTO dcrr_two VALUES (10);
+----
+db error: ERROR: duplicate key value violates unique constraint "dcrr_two_pkey"
+DETAIL: Key (k)=(10) already exists.
+
+
+connection after_crash
+statement count 1
+INSERT INTO dcrr_t VALUES (300, 1);
+
+
+connection after_crash
+statement count 1
+INSERT INTO dcrr_two VALUES (1);

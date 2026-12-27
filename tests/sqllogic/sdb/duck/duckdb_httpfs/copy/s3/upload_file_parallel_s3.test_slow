@@ -75,7 +75,7 @@ query
 SELECT
     sum(l_extendedprice * l_discount) AS revenue
 FROM
-    "s3://test-bucket/${__DATABASE__}/multipart/export_large_${threadid}.parquet"
+    's3://test-bucket/${__DATABASE__}/multipart/export_large_${threadid}.parquet'
 WHERE
     l_shipdate >= CAST('1994-01-01' AS date)
     AND l_shipdate < CAST('1995-01-01' AS date)
@@ -132,7 +132,7 @@ query
 SELECT
     sum(l_extendedprice * l_discount) AS revenue
 FROM
-    "s3://test-bucket/${__DATABASE__}/multipart/export_small_${threadid}.parquet"
+    's3://test-bucket/${__DATABASE__}/multipart/export_small_${threadid}.parquet'
 WHERE
     l_shipdate >= CAST('1994-01-01' AS date)
     AND l_shipdate < CAST('1995-01-01' AS date)

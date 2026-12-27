@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/enums/query_result_memory_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
@@ -67,6 +67,7 @@ public:
 
 public:
 	DUCKDB_API ColumnDataCollection &Get();
+	std::unique_ptr<ColumnDataCollection> Take();
 	//! The next chunk, scanned with DISALLOW_ZERO_COPY; null at the end and forever after. Never changes
 	//! the stored data
 	DUCKDB_API std::unique_ptr<DataChunk> FetchRaw();
@@ -84,16 +85,13 @@ private:
 
 namespace result_format_detail {
 
-template <class...>
-using void_t_helper = void;
-
 //! Defaults to vector<unique_ptr<T>> unless the format declares its own C
 template <class FORMAT, class = void>
 struct PayloadsOf {
 	using type = std::vector<std::unique_ptr<typename FORMAT::T>>;
 };
 template <class FORMAT>
-struct PayloadsOf<FORMAT, void_t_helper<typename FORMAT::C>> {
+struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
 	using type = typename FORMAT::C;
 };
 
@@ -220,7 +218,7 @@ struct CollectionOf {
 	using type = DefaultRetainedCollection<FORMAT>;
 };
 template <class FORMAT>
-struct CollectionOf<FORMAT, void_t_helper<typename FORMAT::Collection>> {
+struct CollectionOf<FORMAT, std::void_t<typename FORMAT::Collection>> {
 	using type = typename FORMAT::Collection;
 };
 

@@ -11,10 +11,10 @@ statement ok
 CREATE DATABASE ${dbname};
 
 statement ok
-create table ${dbname}.${dbname}(foo bigint)
+create table ${dbname}.public.${dbname}(foo bigint)
 
 statement ok
-insert into ${dbname}.${dbname} select sum(i) from range(1000000) t(i)
+insert into ${dbname}.public.${dbname} select sum(i) from range(1000000) t(i)
 
 statement maybe there are other write transactions
 checkpoint ${dbname}

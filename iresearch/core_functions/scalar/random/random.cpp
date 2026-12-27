@@ -5,6 +5,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -32,7 +33,7 @@ struct ExtractTimestampUuidOperator {
 		// UUID v7 begins with a 48 bit big-endian Unix Epoch timestamp with millisecond granularity.
 		int64_t upper = input.upper;
 		// flip the top byte
-		upper ^= NumericLimits<int64_t>::Minimum();
+		upper ^= std::numeric_limits<int64_t>::min();
 		int64_t unix_ts_milli = upper;
 		unix_ts_milli = unix_ts_milli >> 16;
 
@@ -77,7 +78,7 @@ void RandomFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 std::unique_ptr<FunctionLocalState> RandomInitLocalState(ExpressionState &state, const BoundFunctionExpression &expr,
                                                     FunctionData *bind_data) {
-	auto &random_engine = RandomEngine::Get(state.GetContext());
+	auto &random_engine = state.GetContext().random_engine;
 	absl::MutexLock guard(random_engine.lock);
 	return std::make_unique<RandomLocalState>(random_engine.NextRandomInteger64());
 }

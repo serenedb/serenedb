@@ -19,7 +19,6 @@
 
 namespace duckdb {
 
-class IcebergTableSchemaVersion;
 struct IcebergScanPlanContext;
 
 //! Plans Iceberg data-file scans independently of DuckDB's MultiFileReader API.
@@ -27,20 +26,14 @@ struct IcebergScanPlanContext;
 //! provider and manifest read state but own their pruning, ordering, and cursors.
 class IcebergScanPlanner {
 public:
-	IcebergScanPlanner(ClientContext &context, std::shared_ptr<IcebergScanInfo> scan_info, const std::string &path,
-	                   const IcebergOptions &options);
+	IcebergScanPlanner(ClientContext &context, std::shared_ptr<const IcebergScanInfo> scan_info);
 	~IcebergScanPlanner();
 
 	std::unique_ptr<IcebergScanPlanner> CreateView(IcebergTableFilters filters) const;
 
-	void SetTable(IcebergTableSchemaVersion &table);
-	optional_ptr<IcebergTableSchemaVersion> GetTable() const;
-	void SetScanInfo(std::shared_ptr<IcebergScanInfo> scan_info);
-	void SetOptions(const IcebergOptions &options);
 	void SetScanOrder(std::unique_ptr<RowGroupOrderOptions> options);
 	void SortFilesByPath();
-	void DisableServerSidePlanning();
-	void RequireRowIds();
+	void NoteReadColumns(const std::vector<ColumnIndex> &columns) const;
 
 	const IcebergTableFilters &Filters() const;
 
@@ -49,7 +42,6 @@ public:
 	ClientContext &GetContext() const;
 	const std::string &GetPath() const;
 	const IcebergOptions &GetOptions() const;
-	bool HasScanInfo() const;
 	const IcebergSnapshotScanInfo &GetSnapshot() const;
 
 	std::optional<IcebergFileScanTask> GetScanTask(idx_t file_id) const;
@@ -60,7 +52,7 @@ public:
 	idx_t GetTotalFileCount() const;
 	std::unique_ptr<NodeStatistics> GetCardinality() const;
 	void GetStatistics(std::vector<PartitionStatistics> &result) const;
-	IcebergPartition GetPartitionForDataFile(const std::string &file_path) const;
+	IcebergPartition GetPartitionForDataFile(std::string_view file_path) const;
 
 private:
 	explicit IcebergScanPlanner(std::shared_ptr<IcebergScanPlanState> shared_state);

@@ -5,8 +5,8 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/main/client_context.hpp"
 
 namespace duckdb {
 
@@ -26,8 +26,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalSample &op) {
 
 	auto &plan = CreatePlan(*op.children[0]);
 	if (!op.sample_options->seed.IsValid()) {
-		auto &random_engine = RandomEngine::Get(context);
-		op.sample_options->SetSeed(random_engine.NextRandomInteger());
+		op.sample_options->SetSeed(context.random_engine.NextRandomInteger());
 	}
 
 	switch (op.sample_options->method) {

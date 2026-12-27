@@ -367,7 +367,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM prim_types_idx WHERE (content->'val') IS
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: prim_types_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: "(\\"content\\" -> 'val')(null)"; Value: }
+    Term {Field: (content -> 'val')(null); Value: }
 
 query
 SELECT id FROM prim_types WHERE (content->'val') IS NOT NULL ORDER BY id;
@@ -449,7 +449,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: "(\\"content\\" -> 'val')(numeric)"; Value: 42}
+    Term {Field: (content -> 'val')(numeric); Value: 42}
 
 
 query
@@ -464,7 +464,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM num_str_split_idx WHERE (content->'val')
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: num_str_split_idx; Lookup: search; Projections: id
   Index Filter:
-    Term {Field: "(\\"content\\" -> 'val')(bool)"; Value: true}
+    Term {Field: (content -> 'val')(bool); Value: true}
 
 query
 SELECT id FROM num_str_split_idx WHERE content->>'val' = '42' ORDER BY id;
@@ -670,7 +670,7 @@ statement error
 CREATE INDEX dup_expr_err_idx ON dup_expr_err
 USING inverted(id, (content->'v') verbatim_dict, (content->'v') en_text);
 ----
-db error: ERROR: Expression '("content" -> 'v')' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed expression. Stack `included(...)` on the same expression instead, or remove the duplicate.
+db error: ERROR: Expression '(content -> 'v')' is listed more than once with a tokenizer opclass; the catalog stores a single tokenizer per indexed expression. Stack `included(...)` on the same expression instead, or remove the duplicate.
 
 
 # --- #> and #>> operators ------------------------------------------------

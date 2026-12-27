@@ -1,5 +1,7 @@
 control substitution on
 
+# An attachment belongs to its session: no other one sees it, whoever it is.
+
 statement ok
 DROP ROLE IF EXISTS eaw_reader;
 
@@ -32,15 +34,33 @@ a
 
 
 connection c_eaw user=eaw_reader password=eaw_pw
-statement error Table with name "eaw_side_\w+\.eaw_\w+\.eaw_t" does not exist because schema "eaw_side_\w+\.eaw_\w+" does not exist\.
+statement error
 SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
 connection c_eaw user=eaw_reader password=eaw_pw
-statement error Table with name "eaw_side_\w+\.eaw_\w+\.eaw_t" does not exist because schema "eaw_side_\w+\.eaw_\w+" does not exist\.
+statement error
 INSERT INTO eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t VALUES (2);
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
 
 
+connection other
+statement error
+SELECT a FROM eaw_side_${__DATABASE__}.eaw_${__DATABASE__}.eaw_t;
+----
+db error: ERROR: relation "eaw_side_<slt:ignore>.eaw_t" does not exist
+DETAIL: There is no database or server "eaw_side_<slt:ignore>" here.
+HINT: An attached database belongs to the session that attached it. CREATE SERVER makes one that all sessions see.
+
+
+connection default
 statement ok
 DROP SCHEMA eaw_side_${__DATABASE__}.eaw_${__DATABASE__} CASCADE;
 

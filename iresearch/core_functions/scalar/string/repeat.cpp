@@ -100,7 +100,7 @@ static std::unique_ptr<BaseStatistics> RepeatStringStats(ClientContext &, Functi
 	                     input_size, NumericCast<uint64_t>(count), result_size)) {
 		return nullptr;
 	}
-	if (result_size > string_t::MAX_STRING_SIZE || result_size > NumericLimits<uint32_t>::Maximum()) {
+	if (result_size > string_t::MAX_STRING_SIZE || result_size > std::numeric_limits<uint32_t>::max()) {
 		return nullptr;
 	}
 	auto result = StringStats::CreateUnknown(input.expr.GetReturnType());

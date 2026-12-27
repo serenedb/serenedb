@@ -38,7 +38,7 @@ bool IntegerMember(const JSONNode &object, std::string_view key, int64_t &value)
 		return true;
 	}
 	if (member->type == JSONValueType::UNSIGNED_INTEGER &&
-	    member->unsigned_integer <= static_cast<uint64_t>(NumericLimits<int64_t>::Maximum())) {
+	    member->unsigned_integer <= static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
 		value = static_cast<int64_t>(member->unsigned_integer);
 		return true;
 	}
@@ -47,8 +47,8 @@ bool IntegerMember(const JSONNode &object, std::string_view key, int64_t &value)
 
 void SetFieldId(const JSONNode &object, std::string_view key, AvroType &type) {
 	int64_t id;
-	if (IntegerMember(object, key, id) && id >= NumericLimits<int32_t>::Minimum() &&
-	    id < NumericLimits<int32_t>::Maximum()) {
+	if (IntegerMember(object, key, id) && id >= std::numeric_limits<int32_t>::min() &&
+	    id < std::numeric_limits<int32_t>::max()) {
 		type.field_id = static_cast<int32_t>(id);
 	}
 }

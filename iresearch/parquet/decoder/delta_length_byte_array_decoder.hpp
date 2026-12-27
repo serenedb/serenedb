@@ -10,7 +10,6 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/parquet/parquet_dbp_decoder.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
 #include <memory>

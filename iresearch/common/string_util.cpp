@@ -11,7 +11,7 @@
 #include "iresearch/common/swar.hpp"
 #include "fast_float/fast_float.h"
 #include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/utils/jaro_winkler.hpp"
+#include "iresearch/utils/string_distance.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -26,6 +26,7 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <algorithm>
+#include <bit>
 #include <cctype>
 #include <cstdint>
 #include <memory>
@@ -42,18 +43,6 @@ uint8_t StringUtil::GetHexValue(char c) {
 		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
 	}
 	return static_cast<uint8_t>(absl::HexDigitValue(c));
-}
-
-bool StringUtil::Equals(std::string_view s1, const char *s2) {
-	if (!s2) {
-		return false;
-	}
-	for (size_t i = 0; i < s1.size(); i++) {
-		if (s1[i] != s2[i] || s2[i] == '\0') {
-			return false;
-		}
-	}
-	return s2[s1.size()] == '\0';
 }
 
 idx_t StringUtil::ToUnsigned(std::string_view str) {
@@ -327,7 +316,7 @@ std::string StringUtil::TryParseFormattedBytes(const std::string &arg, idx_t &re
 	}
 
 	// Make sure the result is not greater than `idx_t` max value
-	constexpr double max_value = static_cast<double>(NumericLimits<idx_t>::Maximum());
+	constexpr double max_value = static_cast<double>(std::numeric_limits<idx_t>::max());
 	const double double_multiplier = static_cast<double>(multiplier);
 
 	// double(idx_max) rounds up to 2^64, so the product itself has to be strictly below it
@@ -398,15 +387,6 @@ bool StringUtil::CILessThan(std::string_view s1, std::string_view s2) {
 	return r != 0 ? r < 0 : s1.size() < s2.size();
 }
 
-idx_t StringUtil::CIFind(const std::vector<Identifier> &vector, const Identifier &search_string) {
-	for (idx_t i = 0; i < vector.size(); i++) {
-		if (vector[i] == search_string) {
-			return i;
-		}
-	}
-	return DConstants::INVALID_INDEX;
-}
-
 std::vector<std::string> StringUtil::Split(std::string_view str, char delimiter) {
 	std::vector<std::string> result = absl::StrSplit(str, delimiter);
 	// getline semantics: interior empty fields are kept, but an empty input yields no field at all and a
@@ -429,7 +409,7 @@ std::vector<std::string> StringUtil::TopNStrings(std::vector<std::pair<std::stri
 	if (scores.empty()) {
 		return std::vector<std::string>();
 	}
-	absl::c_sort(scores, [](const std::pair<std::string, double> &a, const std::pair<std::string, double> &b) -> bool {
+	absl::c_stable_sort(scores, [](const std::pair<std::string, double> &a, const std::pair<std::string, double> &b) -> bool {
 		if (a.second != b.second) {
 			return a.second > b.second;
 		}
@@ -467,92 +447,39 @@ std::vector<std::string> StringUtil::TopNStrings(const std::vector<std::pair<std
 	return TopNStrings(std::move(normalized_scores), n, NormalizeScore(threshold, max_score));
 }
 
-struct LevenshteinArray {
-	LevenshteinArray(idx_t len1, idx_t len2) : len1(len1) {
-		dist = std::make_unique<idx_t[]>(len1 * len2);
-	}
-
-	idx_t &Score(idx_t i, idx_t j) {
-		return dist[GetIndex(i, j)];
-	}
-
-private:
-	idx_t len1;
-	std::unique_ptr<idx_t[]> dist;
-
-	idx_t GetIndex(idx_t i, idx_t j) {
-		return j * len1 + i;
-	}
-};
-
-// adapted from https://en.wikibooks.org/wiki/Algorithm_Implementation/Strings/Levenshtein_distance#C++
-idx_t StringUtil::LevenshteinDistance(std::string_view s1_p, std::string_view s2_p, idx_t not_equal_penalty) {
-	auto s1 = absl::AsciiStrToLower(s1_p);
-	auto s2 = absl::AsciiStrToLower(s2_p);
-	idx_t len1 = s1.size();
-	idx_t len2 = s2.size();
-	if (len1 == 0) {
-		return len2;
-	}
-	if (len2 == 0) {
-		return len1;
-	}
-	LevenshteinArray array(len1 + 1, len2 + 1);
-	array.Score(0, 0) = 0;
-	for (idx_t i = 0; i <= len1; i++) {
-		array.Score(i, 0) = i;
-	}
-	for (idx_t j = 0; j <= len2; j++) {
-		array.Score(0, j) = j;
-	}
-	for (idx_t i = 1; i <= len1; i++) {
-		for (idx_t j = 1; j <= len2; j++) {
-			// d[i][j] = std::min({ d[i - 1][j] + 1,
-			//                      d[i][j - 1] + 1,
-			//                      d[i - 1][j - 1] + (s1[i - 1] == s2[j - 1] ? 0 : 1) });
-			auto equal = s1[i - 1] == s2[j - 1] ? 0 : not_equal_penalty;
-			idx_t adjacent_score1 = array.Score(i - 1, j) + 1;
-			idx_t adjacent_score2 = array.Score(i, j - 1) + 1;
-			idx_t adjacent_score3 = array.Score(i - 1, j - 1) + equal;
-
-			idx_t t = std::min<idx_t>(adjacent_score1, adjacent_score2);
-			array.Score(i, j) = std::min<idx_t>(t, adjacent_score3);
-		}
-	}
-	return array.Score(len1, len2);
-}
-
-idx_t StringUtil::SimilarityScore(std::string_view s1, std::string_view s2) {
-	return LevenshteinDistance(s1, s2, 3);
-}
-
-double StringUtil::SimilarityRating(std::string_view s1, std::string_view s2) {
-	return irs::JaroWinklerSimilarity(s1, s2);
-}
-
 std::vector<std::string> StringUtil::TopNLevenshtein(const std::vector<std::string> &strings, std::string_view target, idx_t n,
                                            idx_t threshold) {
 	std::vector<std::pair<std::string, idx_t>> scores;
 	scores.reserve(strings.size());
+	idx_t best = std::numeric_limits<idx_t>::max();
 	for (const std::string_view str : strings) {
-		scores.emplace_back(str, SimilarityScore(str.substr(0, target.size()), target));
+		const idx_t limit = std::max(best, threshold);
+		const idx_t score =
+		    irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower, str.substr(0, target.size()), target, limit);
+		if (score <= limit) {
+			scores.emplace_back(str, score);
+			best = std::min(best, score);
+		}
 	}
 	return TopNStrings(scores, n, threshold);
-}
-
-std::vector<std::string> StringUtil::TopNJaroWinkler(const std::vector<std::string> &strings, const Identifier &target, idx_t n,
-                                           double threshold) {
-	return TopNJaroWinkler(strings, absl::AsciiStrToLower(target.GetIdentifierName()), n, threshold);
 }
 
 std::vector<std::string> StringUtil::TopNJaroWinkler(const std::vector<std::string> &strings, std::string_view target, idx_t n,
                                            double threshold) {
+	const auto lower_target = absl::AsciiStrToLower(target);
 	std::vector<std::pair<std::string, double>> scores;
 	scores.reserve(strings.size());
-	for (auto &str : strings) {
-		scores.emplace_back(str, SimilarityRating(str, target));
+	double best = 0;
+	for (const std::string_view str : strings) {
+		const double cutoff = std::min(best, threshold);
+		const double score = irs::JaroSimilarity(irs::JaroMetric::JaroWinkler, irs::TextUnit::Character,
+		                                         absl::AsciiStrToLower(str), lower_target, cutoff);
+		if (score >= cutoff) {
+			scores.emplace_back(str, score);
+			best = std::max(best, score);
+		}
 	}
-	return TopNStrings(scores, n, threshold);
+	return TopNStrings(std::move(scores), n, threshold);
 }
 
 std::string StringUtil::CandidatesMessage(const std::vector<std::string> &candidates, std::string_view candidate) {
@@ -762,10 +689,12 @@ void StringUtil::URLEncodeBuffer(const char *input, idx_t input_size, char *outp
 }
 
 std::string StringUtil::URLEncode(std::string_view input, bool encode_slash) {
-	idx_t result_size = URLEncodeSize(input.data(), input.size(), encode_slash);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLEncodeBuffer(input.data(), input.size(), result_data.get(), encode_slash);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLEncodeSize(input.data(), input.size(), encode_slash), [&](char *data, size_t n) {
+		URLEncodeBuffer(input.data(), input.size(), data, encode_slash);
+		return n;
+	});
+	return result;
 }
 
 template <class OP>
@@ -806,10 +735,11 @@ void StringUtil::SkipBOM(const char *buffer_ptr, const idx_t &buffer_size, idx_t
 }
 
 std::string StringUtil::URLDecode(std::string_view input, bool plus_to_space) {
-	idx_t result_size = URLDecodeSize(input.data(), input.size(), plus_to_space);
-	auto result_data = std::make_unique<char[]>(result_size);
-	URLDecodeBuffer(input.data(), input.size(), result_data.get(), plus_to_space);
-	return std::string(result_data.get(), result_size);
+	std::string result;
+	result.resize_and_overwrite(URLDecodeSize(input.data(), input.size(), plus_to_space),
+	                            [](char *, size_t n) { return n; });
+	URLDecodeBuffer(input.data(), input.size(), result.data(), plus_to_space);
+	return result;
 }
 
 } // namespace duckdb

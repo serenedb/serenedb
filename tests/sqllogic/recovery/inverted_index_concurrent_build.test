@@ -32,6 +32,7 @@ statement error
 CREATE OR REPLACE INDEX cb_x ON cb USING inverted (body, id);
 ----
 db error: ERROR: table "cb" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 

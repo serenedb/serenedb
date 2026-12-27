@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
@@ -9,6 +9,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/parallel/pipeline.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
@@ -30,7 +31,7 @@ PhysicalLimit::PhysicalLimit(PhysicalPlan &physical_plan, std::vector<LogicalTyp
 class LimitGlobalState : public GlobalSinkState {
 public:
 	explicit LimitGlobalState(ClientContext &context, const PhysicalLimit &op)
-	    : data(context, op.types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
+	    : data(op.types, &BufferManager::GetBufferManager(context)) {
 		limit = 0;
 		offset = 0;
 	}
@@ -65,13 +66,13 @@ private:
 	absl::Mutex rows_lock;
 	absl::btree_map<idx_t, idx_t> batch_rows ABSL_GUARDED_BY(rows_lock);
 	idx_t known_rows ABSL_GUARDED_BY(rows_lock) = 0;
-	std::atomic<idx_t> last_batch {NumericLimits<idx_t>::Maximum()};
+	std::atomic<idx_t> last_batch {std::numeric_limits<idx_t>::max()};
 };
 
 class LimitLocalState : public LocalSinkState {
 public:
 	explicit LimitLocalState(ClientContext &context, const PhysicalLimit &op)
-	    : current_offset(0), data(context, op.types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR) {
+	    : current_offset(0), data(op.types, &BufferManager::GetBufferManager(context)) {
 		PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
 	}
 

@@ -1,4 +1,3 @@
-#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/parser/expression/between_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
@@ -19,6 +18,7 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression &expr, idx_t depth
 		const auto compare = [&](ExpressionType type, const ParsedExpression &bound) {
 			auto comparison = std::make_unique<ComparisonExpression>(type, expr.Input().Copy(), bound.Copy());
 			comparison->SetQueryLocation(expr.GetQueryLocation());
+			comparison->scope = expr.scope;
 			return comparison;
 		};
 		std::unique_ptr<ParsedExpression> bounds = std::make_unique<ConjunctionExpression>(

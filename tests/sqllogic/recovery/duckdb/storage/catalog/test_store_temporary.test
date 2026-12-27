@@ -11,7 +11,7 @@ statement ok
 CREATE TABLE persistent (i INTEGER)
 
 statement ok
-CREATE TEMPORARY TABLE temp.a (i INTEGER)
+CREATE TEMPORARY TABLE pg_temp.a (i INTEGER)
 
 # insert values, delete them, etc
 statement ok
@@ -21,7 +21,7 @@ statement ok
 DELETE FROM a
 
 statement ok
-DELETE FROM temp.a
+DELETE FROM pg_temp.a
 
 # check schema
 statement error
@@ -48,10 +48,10 @@ statement ok
 DROP VIEW v2
 
 statement ok
-INSERT INTO temp.a VALUES (43)
+INSERT INTO pg_temp.a VALUES (43)
 
 statement ok
-UPDATE temp.a SET i = 44
+UPDATE pg_temp.a SET i = 44
 
 statement ok
 UPDATE a SET i = 45

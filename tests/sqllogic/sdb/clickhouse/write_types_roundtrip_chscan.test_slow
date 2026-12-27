@@ -1,10 +1,9 @@
 control substitution on
 
 # INSERT -> SELECT type round-trips through the ClickHouse write path. For each
-# DuckDB type the connector can map to a ClickHouse column (see
-# LogicalTypeToClickHouseType), this creates a fresh CH table with that column
-# type plus a BIGINT PRIMARY KEY, INSERTs representative values (negatives, zero,
-# min/max-ish, empty/unicode strings, a NULL through a Nullable column) and
+# type that a ClickHouse column can have, this creates a fresh CH table with that
+# column type plus a BIGINT PRIMARY KEY, INSERTs representative values (negatives,
+# zero, min/max-ish, empty/unicode strings, a NULL through a Nullable column) and
 # asserts they come back unchanged.
 #
 # Notes baked into the expectations:

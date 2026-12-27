@@ -26,6 +26,7 @@
 #include "fmt/format.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -361,27 +362,6 @@ private:
 	std::exception_ptr error;
 };
 
-class CopyFileLifecycleTaskFinishGuard {
-public:
-	explicit CopyFileLifecycleTaskFinishGuard(CopyFileLifecycleExecutor &lifecycle_p) : lifecycle(lifecycle_p) {
-	}
-
-	~CopyFileLifecycleTaskFinishGuard() {
-		Finish();
-	}
-
-	void Finish() {
-		if (!finished) {
-			lifecycle.FinishTask();
-			finished = true;
-		}
-	}
-
-private:
-	CopyFileLifecycleExecutor &lifecycle;
-	bool finished = false;
-};
-
 template <class FUNC>
 class CopyFileLifecycleTask : public BaseExecutorTask {
 public:
@@ -405,7 +385,9 @@ public:
 public:
 	void ExecuteTask() override {
 		settled = true;
-		CopyFileLifecycleTaskFinishGuard finish_guard(lifecycle);
+		absl::Cleanup finish = [&] {
+			lifecycle.FinishTask();
+		};
 		try {
 			task();
 			if (!job->IsFinished()) {
@@ -421,7 +403,9 @@ public:
 	void Cancel() override {
 		// the task is retired without running - settle the job, WaitForJob spins until it is finished
 		settled = true;
-		CopyFileLifecycleTaskFinishGuard finish_guard(lifecycle);
+		absl::Cleanup finish = [&] {
+			lifecycle.FinishTask();
+		};
 		if (job->IsFinished()) {
 			return;
 		}
@@ -1597,37 +1581,31 @@ void CheckDirectory(FileSystem &fs, const std::string &file_path, CopyOverwriteM
 	}
 }
 
-struct PhysicalCopyToFileColumnStatsMapData {
+template <typename T, typename ToValue>
+static Value SortedMap(const irs::containers::FlatHashMap<std::string, T> &map, const LogicalType &type,
+                       ToValue to_value) {
+	std::vector<const std::pair<const std::string, T> *> entries;
+	entries.reserve(map.size());
+	for (const auto &entry : map) {
+		entries.push_back(&entry);
+	}
+	absl::c_sort(entries, [](const auto *a, const auto *b) { return a->first < b->first; });
 	std::vector<Value> keys;
 	std::vector<Value> values;
-};
-
-static PhysicalCopyToFileColumnStatsMapData
-CreateColumnStatistics(const case_insensitive_map_t<case_insensitive_map_t<Value>> &column_statistics) {
-	PhysicalCopyToFileColumnStatsMapData result;
-
-	//! Use a map to make sure the result has a consistent ordering
-	std::map<std::string, Value> stats;
-	for (auto &entry : column_statistics) {
-		std::map<std::string, Value> per_column_stats;
-		for (auto &stats_entry : entry.second) {
-			per_column_stats.emplace(stats_entry.first, stats_entry.second);
-		}
-		std::vector<Value> stats_keys;
-		std::vector<Value> stats_values;
-		for (auto &stats_entry : per_column_stats) {
-			stats_keys.emplace_back(stats_entry.first);
-			stats_values.emplace_back(std::move(stats_entry.second));
-		}
-		auto map_value =
-		    Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::move(stats_keys), std::move(stats_values));
-		stats.emplace(entry.first, std::move(map_value));
+	keys.reserve(entries.size());
+	values.reserve(entries.size());
+	for (const auto *entry : entries) {
+		keys.emplace_back(entry->first);
+		values.push_back(to_value(entry->second));
 	}
-	for (auto &entry : stats) {
-		result.keys.emplace_back(entry.first);
-		result.values.emplace_back(std::move(entry.second));
-	}
-	return result;
+	return Value::MAP(LogicalType::VARCHAR, type, std::move(keys), std::move(values));
+}
+
+static Value ColumnStatistics(const CopyFunctionFileStatistics &statistics) {
+	const auto of_column = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
+	return SortedMap(statistics.column_statistics, of_column, [](const auto &column) {
+		return SortedMap(column, LogicalType::VARCHAR, std::identity {});
+	});
 }
 
 //===--------------------------------------------------------------------===//
@@ -3912,11 +3890,7 @@ void PhysicalCopyToFile::ReturnStatistics(DataChunk &chunk, CopyToFileInfo &info
 	chunk.data[2].Append(Value::UBIGINT(file_stats.file_size_bytes));
 	// footer size bytes BIGINT
 	chunk.data[3].Append(file_stats.footer_size_bytes);
-	// column statistics map(varchar, map(varchar, varchar))
-	auto column_stats = CreateColumnStatistics(file_stats.column_statistics);
-	auto map_val_type = LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
-	chunk.data[4].Append(
-	    Value::MAP(LogicalType::VARCHAR, map_val_type, std::move(column_stats.keys), std::move(column_stats.values)));
+	chunk.data[4].Append(ColumnStatistics(file_stats));
 
 	// partition_keys map(varchar, varchar)
 	chunk.data[5].Append(info.partition_keys);
@@ -4009,7 +3983,7 @@ SinkResultType PhysicalCopyToFile::Sink(ExecutionContext &context, DataChunk &ch
 		// if we are only writing the file when there are rows to write we need to initialize here
 		gstate.Initialize();
 	}
-	auto &progress_callback = ClientConfig::GetConfig(context.client).sink_progress_callback;
+	auto &progress_callback = context.client.config.sink_progress_callback;
 	if (partition_output) {
 		auto result =
 		    gstate.partitioned_copy->Sink(context, chunk, *lstate.partitioned_copy_local_state, input.interrupt_state);

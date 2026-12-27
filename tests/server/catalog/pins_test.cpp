@@ -39,17 +39,6 @@ namespace {
 using Segments = std::vector<uint64_t>;
 using Files = std::vector<std::string>;
 
-std::span<uint8_t> Whole(std::span<uint8_t> payload) { return payload; }
-
-std::vector<std::vector<uint8_t>> Keep(
-  std::span<const std::span<uint8_t>> parts) {
-  std::vector<std::vector<uint8_t>> kept;
-  for (const auto part : parts) {
-    kept.emplace_back(part.begin(), part.end());
-  }
-  return kept;
-}
-
 TEST(PinsTest, ASegmentIsHeldWhileAPinListsIt) {
   Pins pins;
   EXPECT_TRUE(pins.Empty());
@@ -123,10 +112,10 @@ TEST(PinsTest, LoadReadsEveryPinAndDropsTheUnfinishedAndSessionOnes) {
   const auto fs = duckdb::FileSystem::CreateLocal();
   {
     Log log{*fs, (root / "wal").string(), (root / "snapshot").string()};
-    log.Replay([](std::span<uint8_t>, duckdb::StorageVersion) { return false; },
-               &Whole);
+    log.Replay(
+      [](std::span<uint8_t>, duckdb::StorageVersion) { return false; });
     const Segments segments{5, 6};
-    log.WriteSnapshot(0, 0, segments, {}, &Whole, &Keep, false);
+    log.WriteSnapshot(0, 0, segments, {}, false);
     log.Pin((backups / "nightly").string());
     log.Pin((backups / absl::StrCat(kSessionPinPrefix, 7)).string());
   }

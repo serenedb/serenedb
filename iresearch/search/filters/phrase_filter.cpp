@@ -838,7 +838,7 @@ bool ByPhraseOptions::LowerParts() {
                                              e->provider,
                                              e->with_transpositions,
                                              e->starts_with,
-                                             e->bytes,
+                                             e->unit,
                                              prefix,
                                              term,
                                              max_terms};

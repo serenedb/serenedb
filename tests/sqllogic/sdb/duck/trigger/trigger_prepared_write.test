@@ -1,0 +1,61 @@
+# A prepared write follows the triggers that its table has when it runs, and a trigger doesn't change the names that
+# RETURNING gives.
+
+statement ok
+CREATE TABLE tpw_t (a INTEGER);
+
+
+statement ok
+CREATE TABLE tpw_log (what TEXT);
+
+
+statement ok
+PREPARE tpw_insert AS INSERT INTO tpw_t VALUES ($1);
+
+
+statement ok
+EXECUTE tpw_insert(1);
+
+
+statement ok
+CREATE TRIGGER tpw_trigger AFTER INSERT ON tpw_t FOR EACH STATEMENT INSERT INTO tpw_log VALUES ('insert');
+
+
+statement ok
+EXECUTE tpw_insert(2);
+
+
+query
+SELECT (SELECT count(*) FROM tpw_t) AS written, (SELECT count(*) FROM tpw_log) AS fired;
+----
+written	fired
+2	1
+
+
+query
+INSERT INTO tpw_t VALUES (3) RETURNING a, a + 1, a AS b;
+----
+a	?column?	b
+3	4	3
+
+
+query
+INSERT INTO tpw_t AS x VALUES (4) RETURNING x.a, x.*;
+----
+a	a
+4	4
+
+
+statement ok
+DROP TRIGGER tpw_trigger ON tpw_t;
+
+
+statement ok
+EXECUTE tpw_insert(5);
+
+
+query
+SELECT (SELECT count(*) FROM tpw_t) AS written, (SELECT count(*) FROM tpw_log) AS fired;
+----
+written	fired
+5	3

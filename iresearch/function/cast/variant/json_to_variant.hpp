@@ -59,7 +59,7 @@ public:
 
 public:
 	std::vector<Member> members;
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
+	absl::flat_hash_map<string_t, idx_t, StringHash> positions;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being converted

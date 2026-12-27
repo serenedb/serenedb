@@ -84,11 +84,11 @@ CREATE JOB jr_kostya_steal AFTER 1 HOUR AS INSERT INTO jr_kostya_log SELECT 2, a
 statement error
 EXECUTE JOB jr_kostya_steal;
 ----
-db error: ERROR: Table with name jr_secrets does not exist!<slt:ignore>
+db error: ERROR: relation "jr_secrets" does not exist<slt:ignore>
 
 
 query
-SELECT last_status, starts_with(last_error, 'Table with name jr_secrets does not exist!') AS missing
+SELECT last_status, starts_with(last_error, 'relation "jr_secrets" does not exist') AS missing
 FROM sdb_jobs()
 WHERE database_name = current_database() AND job_name = 'jr_kostya_steal';
 ----
@@ -106,7 +106,7 @@ count
 statement error
 CREATE VIEW jr_kostya_run WITH (security_invoker=true) AS SELECT * FROM execute_job('jr_kostya_job');
 ----
-db error: ERROR: Table Function with name execute_job does not exist!<slt:ignore>
+db error: ERROR: function "execute_job" does not exist<slt:ignore>
 
 
 statement ok
@@ -120,25 +120,25 @@ SET ROLE jr_clickclack;
 statement error
 EXECUTE JOB jr_kostya_job;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement error
 ALTER JOB jr_kostya_job SUSPEND;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement error
 ALTER JOB jr_kostya_job SET SCHEDULE EVERY 1 SECOND;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement error
 ALTER JOB jr_kostya_job RENAME TO jr_clickclack_job;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement error
@@ -150,13 +150,13 @@ db error: ERROR: must be owner of job jr_kostya_job<slt:ignore>
 statement error
 DROP JOB jr_kostya_job;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement error
 ALTER JOB jr_kostya_job OWNER TO jr_clickclack;
 ----
-db error: ERROR: Job with name jr_kostya_job does not exist!<slt:ignore>
+db error: ERROR: job "jr_kostya_job" does not exist<slt:ignore>
 
 
 statement ok
@@ -167,7 +167,7 @@ query
 SELECT body FROM sdb_jobs() WHERE database_name = current_database() AND job_name = 'jr_kostya_job';
 ----
 body
-INSERT INTO jr_kostya_log (VALUES (1, current_user))
+INSERT INTO jr_kostya_log VALUES (1, current_user)
 
 
 statement ok
@@ -200,7 +200,7 @@ ALTER JOB jr_kostya_job OWNER TO jr_clickclack;
 statement error
 EXECUTE JOB jr_kostya_job;
 ----
-db error: ERROR: Table with name jr_kostya_log does not exist!<slt:ignore>
+db error: ERROR: relation "jr_kostya_log" does not exist<slt:ignore>
 
 
 statement ok

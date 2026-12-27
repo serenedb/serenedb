@@ -10,7 +10,6 @@
 
 #include <utility>
 #include "iresearch/common/serializer/encoding_util.hpp"
-#include "iresearch/common/serializer/serialization_data.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 
@@ -21,11 +20,7 @@ public:
 	using List = TypedList<BinarySerializer>;
 	using Serializer::WriteValue;
 
-	explicit BinarySerializer(WriteStream &stream, SerializationOptions options_p = SerializationOptions())
-	    : stream(stream) {
-		options = std::move(options_p);
-		// Override the value set by the passed in SerializationOptions
-		options.serialize_enum_as_string = false;
+	explicit BinarySerializer(WriteStream &stream) : stream(stream) {
 	}
 
 private:
@@ -55,8 +50,8 @@ private:
 
 public:
 	template <class T>
-	static void Serialize(const T &value, WriteStream &stream, SerializationOptions options = SerializationOptions()) {
-		BinarySerializer serializer(stream, std::move(options));
+	static void Serialize(const T &value, WriteStream &stream) {
+		BinarySerializer serializer(stream);
 		serializer.OnObjectBegin();
 		value.Serialize(serializer);
 		serializer.OnObjectEnd();
@@ -112,9 +107,6 @@ public:
 private:
 	std::vector<DebugState> debug_stack;
 	WriteStream &stream;
-
-protected:
-	duckdb::SerializationData data;
 };
 
 } // namespace duckdb

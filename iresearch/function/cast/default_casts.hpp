@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/catalog/catalog_search_path.hpp"
+#include "catalog/scope.h"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/helper.hpp"
@@ -103,15 +103,13 @@ struct CastLocalStateParameters {
 	    : context(&context_p), cast_data(cast_data_p) {
 	}
 	CastLocalStateParameters(CastLocalStateParameters &parent, optional_ptr<BoundCastData> cast_data_p)
-	    : context(parent.context), cast_data(cast_data_p), bound_role(parent.bound_role),
-	      search_path(parent.search_path) {
+	    : context(parent.context), cast_data(cast_data_p), scope(parent.scope) {
 	}
 
 	optional_ptr<ClientContext> context;
 	//! The bound cast data (if any)
 	optional_ptr<BoundCastData> cast_data;
-	optional_idx bound_role;
-	optional_ptr<const std::vector<CatalogSearchEntry>> search_path;
+	const sdb::catalog::RunScope *scope = nullptr;
 };
 
 typedef bool (*cast_function_t)(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
@@ -210,6 +208,7 @@ struct BindCastInput {
 	CastFunctionSet &function_set;
 	optional_ptr<BindCastInfo> info;
 	optional_ptr<ClientContext> context;
+	optional_ptr<Binder> binder;
 	QueryLocation query_location;
 
 public:
@@ -220,8 +219,11 @@ struct DefaultCasts {
 	DUCKDB_API static BoundCastInfo GetDefaultCastFunction(BindCastInput &input, const LogicalType &source,
 	                                                       const LogicalType &target);
 
+	static BoundCastInfo Reinterpreting(BoundCastInfo cast);
+
 	DUCKDB_API static BoundCastInfo StringToListCast(BindCastInput &input, const LogicalType &target,
 	                                                 char array_delimiter);
+	static BoundCastInfo BlobToGeoCast(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 
 	DUCKDB_API static bool NopCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
 	DUCKDB_API static bool TryVectorNullCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters);
@@ -261,7 +263,6 @@ private:
 	static BoundCastInfo VariantCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo UUIDCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo GeoCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target);
-	static BoundCastInfo BlobToGeoCast(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo TypeCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo BignumCastSwitch(BindCastInput &input, const LogicalType &source, const LogicalType &target);
 	static BoundCastInfo ImplicitToUnionCast(BindCastInput &input, const LogicalType &source,

@@ -1,139 +1,155 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/main/settings.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/catalog/role_graph.hpp"
-#include "iresearch/main/setting_info.hpp"
+#include <bit>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <type_traits>
+#include <vector>
+
+#include "catalog/role_graph.h"
+#include "catalog/scope.h"
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
-#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/output_type.hpp"
 #include "iresearch/common/enums/storage_block_prefetch.hpp"
 #include "iresearch/common/enums/thread_pin_mode.hpp"
-#include <optional>
+#include "iresearch/common/identifier.hpp"
+#include "iresearch/main/setting_info.hpp"
 #include "iresearch/parser/parsed_data/transaction_info.hpp"
+#include "iresearch/utils/fixed_string.hpp"
 
 namespace duckdb {
 
 struct Settings {
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_enum<typename OP::RETURN_TYPE>::value, typename OP::RETURN_TYPE>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return EnumFromString<typename OP::RETURN_TYPE>(StringValue::Get(result));
-		}
-		static const auto default_value = EnumFromString<typename OP::RETURN_TYPE>(OP::DefaultValue);
-		return default_value;
-	}
+  template<typename Setting, typename Source>
+  static typename Setting::RETURN_TYPE Get(const Source& source) {
+    using Type = typename Setting::RETURN_TYPE;
+    const auto& stored = Find(source, Setting::SettingIndex);
+    if constexpr (std::is_same_v<Type, std::string>) {
+      return stored.value.IsNull() ? std::string{Setting::DefaultValue}
+                                   : StringValue::Get(stored.value);
+    } else {
+      return static_cast<Type>(stored.number);
+    }
+  }
 
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, std::string>::value, std::string>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return StringValue::Get(result);
-		}
-		return OP::DefaultValue;
-	}
+  template<irs::utils::detail::FixedString Name, typename T, typename Source>
+  static T Get(const Source& source) {
+    static const auto kIndex = IndexOf(Name);
+    const auto& stored = Find(source, kIndex);
+    if constexpr (std::is_same_v<T, std::string>) {
+      return StringValue::Get(stored.value);
+    } else if constexpr (std::is_same_v<T, double>) {
+      return std::bit_cast<double>(stored.number);
+    } else {
+      return static_cast<T>(stored.number);
+    }
+  }
 
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, bool>::value, bool>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return BooleanValue::Get(result);
-		}
-		static constexpr bool default_value = std::string_view(OP::DefaultValue) == "true";
-		return default_value;
-	}
+  static uint32_t IndexOf(std::string_view name);
+  static const StoredSetting& Find(const RuntimeConfig& config, uint32_t index);
+  static const StoredSetting& Find(const ClientContext& context,
+                                   uint32_t index);
+  static SettingLookupResult Read(const ClientContext& context,
+                                  const ConfigurationOption& option,
+                                  Value& result);
+  static SettingLookupResult Read(const ClientContext& context,
+                                  const sdb::catalog::RunScope* scope,
+                                  const ConfigurationOption& option,
+                                  Value& result);
+  static Value StartValue(const ClientContext& context,
+                          const ConfigurationOption& option);
+  static Value ResetValue(const ClientContext& context,
+                          const ConfigurationOption& option);
+  static bool IsOfSession(const ClientContext& context,
+                          const ConfigurationOption& option,
+                          const Value& shown);
 
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, idx_t>::value, idx_t>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return UBigIntValue::Get(result);
-		}
-		static const idx_t default_value = StringUtil::ToUnsigned(OP::DefaultValue);
-		return default_value;
-	}
+  static SetScope ScopeOf(const ConfigurationOption& option,
+                          std::string_view name, SetScope scope);
+  static void CheckLock(const ClientContext& context, std::string_view name);
+  static void Change(ClientContext& context, std::string_view name,
+                     SetScope scope, const Value& value,
+                     const sdb::catalog::RoleAccess* check_as = nullptr);
+  static void SetAgain(ClientContext& context, std::string_view name,
+                       const Value& value);
+  static void Reset(ClientContext& context, std::string_view name,
+                    SetScope scope,
+                    const sdb::catalog::RoleAccess* check_as = nullptr);
+  static void ResetAll(ClientContext& context, SetScope scope, bool discard);
+  static void KeepAsDefault(ClientContext& context, std::string_view name);
+  static void Restore(ClientContext& context, std::string_view name,
+                      const Value& previous);
 
-	template <class OP, class SOURCE>
-	static typename std::enable_if<std::is_same<typename OP::RETURN_TYPE, int64_t>::value, int64_t>::type
-	Get(const SOURCE &source) {
-		Value result;
-		if (TryGetSettingInternal(source, OP::SettingIndex, result) && !result.IsNull()) {
-			return BigIntValue::Get(result);
-		}
-		static const int64_t default_value = StringUtil::ToSigned(OP::DefaultValue);
-		return default_value;
-	}
+  static Value FormatDisplayValue(ClientContext& context, const Value& value);
+  static std::optional<std::string> ShownText(ClientContext& context,
+                                              std::string_view name,
+                                              const Value& value);
+  static std::optional<std::string> FindText(
+    ClientContext& context, const sdb::catalog::RunScope* scope,
+    std::string_view name);
+  static std::string CurrentText(ClientContext& context,
+                                 const sdb::catalog::RunScope* scope,
+                                 std::string_view name);
+  static Identifier PathName(const std::vector<Identifier>& path);
+  static bool IsValidCustomName(std::string_view name);
+  static bool IsCustomName(std::string_view name);
 
-	template <class SOURCE>
-	static void Set(SOURCE &source, idx_t setting_index, SetScope scope, Value target_value) {
-		SetSettingInternal(source, setting_index, scope, std::move(target_value));
-	}
-
-	template <class OP, class SOURCE>
-	static void Set(SOURCE &source, SetScope scope, Value target_value) {
-		Set(source, OP::SettingIndex, scope, std::move(target_value));
-	}
-
-	//! Format a setting's Value as the text users see in SHOW / pg_settings.
-	//! PG-compliant: booleans render as "on"/"off", not "true"/"false".
-	DUCKDB_API static Value FormatDisplayValue(ClientContext &context, const Value &value);
-	DUCKDB_API static void ResolveCurrentValues(ClientContext &context, std::vector<std::string> &config);
-	static std::string_view ConfigKey(std::string_view entry) {
-		return entry.substr(0, entry.find('='));
-	}
-	static std::string_view ConfigValue(std::string_view entry) {
-		const auto separator = entry.find('=');
-		return separator == std::string_view::npos ? std::string_view() : entry.substr(separator + 1);
-	}
-	DUCKDB_API static void ApplyConfigChange(std::vector<std::string> &config, const std::vector<std::string> &set_config,
-	                                         const std::vector<std::string> &reset_config, bool reset_all_config);
-	DUCKDB_API static std::string ConfigNameToSQL(std::string_view name);
-	DUCKDB_API static std::string ConfigToSQL(std::string_view entry);
-	DUCKDB_API static Identifier PathName(const std::vector<Identifier> &path);
-	DUCKDB_API static bool IsValidCustomName(std::string_view name);
-	DUCKDB_API static void CheckCustomName(const Identifier &name);
-	DUCKDB_API static bool IsCustomName(const Identifier &name);
-	DUCKDB_API static std::optional<SettingAccess> GetAccess(ClientContext &context, const Identifier &name);
-	DUCKDB_API static void CheckValue(ClientContext &context, const Identifier &name, const Value &value);
-	DUCKDB_API static bool MayChange(const RoleAccess &role, const SettingAccess &access, SetScope scope);
-	DUCKDB_API static void CheckChange(const RoleAccess &role, const Identifier &name, const SettingAccess &access,
-	                                   SetScope scope);
-	DUCKDB_API static bool CanRead(const RoleAccess &role, const SettingAccess &access);
-	DUCKDB_API static void CheckRead(ClientContext &context, const Identifier &name, const RoleAccess &role);
-	DUCKDB_API static bool IsVisible(ClientContext &context, const RoleAccess &role, const Identifier &name);
-
-private:
-	static bool TryGetSettingInternal(const DatabaseInstance &db, idx_t setting_index, Value &result);
-	static bool TryGetSettingInternal(const DBConfig &config, idx_t setting_index, Value &result);
-	static bool TryGetSettingInternal(const ClientContext &context, idx_t setting_index, Value &result);
-
-	static void SetSettingInternal(DBConfig &config, idx_t setting_index, SetScope scope, Value target_value);
-	static void SetSettingInternal(ClientContext &context, idx_t setting_index, SetScope scope, Value target_value);
+  static std::optional<SettingAccess> GetAccess(std::string_view name);
+  [[noreturn]] static void ThrowUnrecognized(ClientContext& context,
+                                             std::string_view name);
+  static bool MayChange(const sdb::catalog::RoleAccess& role,
+                        const SettingAccess& access, SetScope scope);
+  static void CheckChange(const sdb::catalog::RoleAccess& role,
+                          std::string_view name, const SettingAccess& access,
+                          SetScope scope);
+  static bool CanRead(const sdb::catalog::RoleAccess& role,
+                      const SettingAccess& access);
+  static void CheckRead(const sdb::catalog::RoleAccess& role,
+                        std::string_view name);
+  static bool IsVisible(const sdb::catalog::RoleAccess& role,
+                        std::string_view name);
 };
 
-static constexpr idx_t SETTING_INDEX_BASE = __COUNTER__ + 1;
-
-#define NEXT_SETTING_INDEX() __COUNTER__ - SETTING_INDEX_BASE
+template<typename T>
+uint64_t SettingNumber(const Value& value) {
+  if constexpr (std::is_enum_v<T>) {
+    return static_cast<uint64_t>(EnumFromString<T>(StringValue::Get(value)));
+  } else if constexpr (std::is_same_v<T, double>) {
+    return std::bit_cast<uint64_t>(DoubleValue::Get(value));
+  } else {
+    return static_cast<uint64_t>(value.GetValueUnsafe<T>());
+  }
+}
 
 #include "iresearch/main/settings.gen.inc"
 
-} // namespace duckdb
+}  // namespace duckdb

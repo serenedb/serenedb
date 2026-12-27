@@ -1,10 +1,8 @@
 control substitution on
 
-# Constant column DEFAULTs are rendered into the ClickHouse CREATE TABLE, so a
-# partial INSERT (omitting the column) is filled server-side with the default
-# rather than NULL. Non-constant defaults (functions such as now()) are dropped
-# rather than mistranslated -- matching the postgres connector, which only
-# forwards defaults it can render safely.
+# Column DEFAULTs are part of the ClickHouse CREATE TABLE, so a partial INSERT
+# (omitting the column) is filled server-side with the default rather than NULL.
+# A constant is sent as a value, a function such as now() as it is written.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chdef (TYPE clickhouse);
@@ -30,8 +28,7 @@ id	status	qty	ratio
 1	active	7	1.5
 2	retired	99	3.25
 
-# A non-constant default (now()) is dropped: CREATE TABLE still succeeds and the
-# column carries no server-side default, so a partial INSERT leaves it NULL.
+# ClickHouse evaluates now() for each row that leaves the column out.
 statement ok
 DROP TABLE IF EXISTS chdef.default.dd_fn;
 
@@ -45,7 +42,27 @@ query
 SELECT id, (created IS NULL)::INTEGER AS created_is_null FROM chdef.default.dd_fn;
 ----
 id	created_is_null
-1	1
+1	0
+
+# Any constant is a value, not only a plain literal.
+statement ok
+DROP TABLE IF EXISTS chdef.default.dd_const;
+
+statement ok
+CREATE TABLE chdef.default.dd_const (id BIGINT PRIMARY KEY, a DATE DEFAULT '2020-01-02', b DATE DEFAULT DATE '2020-01-02', c INTEGER DEFAULT 1 + 1,
+  d TIMESTAMP DEFAULT TIMESTAMP '2020-01-02 03:04:05', e VARCHAR DEFAULT 'y'::VARCHAR);
+
+statement ok
+INSERT INTO chdef.default.dd_const (id) VALUES (1);
+
+query
+SELECT * FROM chdef.default.dd_const;
+----
+id	a	b	c	d	e
+1	2020-01-02	2020-01-02	2	2020-01-02 03:04:05	y
+
+statement ok
+DROP TABLE chdef.default.dd_const;
 
 statement ok
 DROP TABLE chdef.default.dd_ved;

@@ -147,7 +147,7 @@ CsvColumnCounter::CsvColumnCounter(std::shared_ptr<CSVBufferManager> buffer_mana
 		start = 0;
 	}
 	source = std::make_unique<CsvSniffSource>(*buffer_manager);
-	ranges = std::make_unique<RowRanges>(Allocator::Get(buffer_manager->context), *source, 0, NumericLimits<idx_t>::Maximum(),
+	ranges = std::make_unique<RowRanges>(Allocator::Get(buffer_manager->context), *source, 0, std::numeric_limits<idx_t>::max(),
 	                              DConstants::INVALID_INDEX);
 	window = std::make_unique<RowWindow>(*ranges);
 	window->StartViews(start);

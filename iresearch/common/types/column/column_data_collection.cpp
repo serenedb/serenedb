@@ -15,7 +15,6 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -69,10 +68,9 @@ ColumnDataCollection::ColumnDataCollection(Allocator &allocator_p, std::vector<L
 	allocator = std::make_shared<ColumnDataAllocator>(allocator_p);
 }
 
-ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types_p,
-                                           ColumnDataCollectionLifetime lifetime) {
+ColumnDataCollection::ColumnDataCollection(BufferManager &buffer_manager, std::vector<LogicalType> types_p) {
 	Initialize(std::move(types_p));
-	allocator = std::make_shared<ColumnDataAllocator>(buffer_manager, lifetime);
+	allocator = std::make_shared<ColumnDataAllocator>(buffer_manager);
 }
 
 ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> allocator_p, std::vector<LogicalType> types_p) {
@@ -81,8 +79,8 @@ ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> 
 }
 
 ColumnDataCollection::ColumnDataCollection(ClientContext &context, std::vector<LogicalType> types_p,
-                                           ColumnDataAllocatorType type, ColumnDataCollectionLifetime lifetime)
-    : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type, lifetime), std::move(types_p)) {
+                                           ColumnDataAllocatorType type)
+    : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type), std::move(types_p)) {
 }
 
 ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
@@ -90,8 +88,7 @@ ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
 	other.finished_append = true;
 }
 
-ColumnDataCollection::~ColumnDataCollection() {
-}
+ColumnDataCollection::~ColumnDataCollection() = default;
 
 void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
@@ -244,8 +241,8 @@ ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator++() {
 	return *this;
 }
 
-bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator!=(const ColumnDataChunkIterator &other) const {
-	return collection != other.collection || row_index != other.row_index;
+bool ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator==(const ColumnDataChunkIterator &other) const {
+	return collection == other.collection && row_index == other.row_index;
 }
 
 DataChunk &ColumnDataChunkIterationHelper::ColumnDataChunkIterator::operator*() const {
@@ -1018,7 +1015,6 @@ void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, ColumnData
 
 void ColumnDataCollection::InitializeScan(ColumnDataScanState &state, std::vector<column_t> column_ids,
                                           ColumnDataScanProperties properties) const {
-	state.db = allocator->GetDatabase();
 	state.chunk_index = 0;
 	state.segment_index = 0;
 	state.current_row_index = 0;
@@ -1133,7 +1129,7 @@ void ColumnDataCollection::ScanAtIndex(ColumnDataParallelScanState &state, Colum
 	lstate.current_chunk_state.properties = state.scan_state.properties;
 	segment.ReadChunk(chunk_index, lstate.current_chunk_state, result, state.scan_state.column_ids);
 	lstate.current_row_index = row_index;
-	result.Verify(state.scan_state.db);
+	result.Verify();
 }
 
 bool ColumnDataCollection::Scan(ColumnDataScanState &state, DataChunk &result) const {
@@ -1154,7 +1150,7 @@ bool ColumnDataCollection::Scan(ColumnDataScanState &state, DataChunk &result) c
 	auto &segment = *segments[segment_index];
 	state.current_chunk_state.properties = state.properties;
 	segment.ReadChunk(chunk_index, state.current_chunk_state, result, state.column_ids);
-	result.Verify(state.db);
+	result.Verify();
 	return true;
 }
 
@@ -1186,7 +1182,7 @@ bool ColumnDataCollection::Seek(idx_t seek_idx, ColumnDataScanState &state, Data
 	auto &segment = *segments[segment_index];
 	state.current_chunk_state.properties = state.properties;
 	segment.ReadChunk(chunk_index, state.current_chunk_state, result, state.column_ids);
-	result.Verify(state.db);
+	result.Verify();
 	return true;
 }
 

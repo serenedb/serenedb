@@ -9,3 +9,94 @@ query
 SELECT upper('hello'::str_alias)
 ----
 HELLO
+
+# A type over another one takes part in casts, comparisons and calls as that type does
+
+statement ok
+CREATE TYPE named_day AS DATE;
+
+statement ok
+CREATE TYPE named_day_too AS DATE;
+
+statement ok
+CREATE TABLE named_days (d named_day);
+
+statement ok
+CREATE TABLE plain_days (d DATE);
+
+statement ok
+INSERT INTO plain_days VALUES ('2020-01-01'), ('2021-06-15');
+
+statement ok
+INSERT INTO named_days SELECT d FROM plain_days;
+
+query
+SELECT count(*) FROM named_days n JOIN plain_days p ON n.d = p.d;
+----
+2
+
+query
+SELECT d FROM named_days WHERE d > DATE '2020-12-31';
+----
+2021-06-15
+
+query
+SELECT year(d) FROM named_days ORDER BY d;
+----
+2020
+2021
+
+query
+SELECT d FROM (SELECT d FROM named_days UNION ALL SELECT DATE '2022-01-01') q ORDER BY d;
+----
+2020-01-01
+2021-06-15
+2022-01-01
+
+query
+SELECT count(*) FROM named_days WHERE d = '2020-01-01'::named_day_too;
+----
+1
+
+query
+SELECT len([DATE '2020-01-01']::named_day[]);
+----
+1
+
+statement ok
+CREATE MACRO next_day(x named_day) AS x + 1;
+
+query
+SELECT next_day(d) FROM plain_days ORDER BY d;
+----
+2020-01-02
+2021-06-16
+
+statement ok
+CREATE TYPE named_value AS UNION(ms INTEGER, s VARCHAR);
+
+query
+SELECT union_extract(1::named_value, 'ms'), union_tag('x'::named_value), (1::named_value).ms;
+----
+1	s	1
+
+statement ok
+CREATE TYPE quantity AS INTEGER;
+
+query
+SELECT sum(x) FROM (SELECT 1::quantity AS x UNION ALL SELECT 2.5) q;
+----
+3.5
+
+statement ok
+CREATE TYPE document AS JSON;
+
+query
+SELECT '{"a": 1}'::document ->> 'a';
+----
+1
+
+query
+SELECT count(*) FROM (SELECT TRY_CAST('x' AS document) AS v) q WHERE v IS NULL;
+----
+1

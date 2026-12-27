@@ -2,7 +2,6 @@
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
-#include "iresearch/planner/operator/logical_prepare.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -195,9 +194,6 @@ bool WindowSelfJoinOptimizer::CanOptimize(const LogicalOperator &op) {
 std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::unique_ptr<LogicalOperator> op,
                                                                       ColumnBindingReplacer &replacer) {
 	StackDepth::Check();
-	if (op->type == LogicalOperatorType::LOGICAL_PREPARE) {
-		parameter_data = op->Cast<LogicalPrepare>().prepared->value_map;
-	}
 	if (op->type == LogicalOperatorType::LOGICAL_WINDOW) {
 		auto &window = op->Cast<LogicalWindow>();
 
@@ -223,15 +219,11 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::
 		auto &partitions = w_expr0.Partitions();
 
 		// --- Transformation ---
-		// try to copy the LHS
-		std::unique_ptr<LogicalOperator> copy_child;
 		// Reuse the LogicalOperatorDeepCopy from CTE inlining, as the copying requirements are similar (copying an
 		// operator subtree and replacing table indices)
-		LogicalOperatorDeepCopy deep_copy(optimizer.binder, parameter_data);
-		try {
-			copy_child = deep_copy.DeepCopy(window.children[0]);
-		} catch (std::exception &ex) {
-			// failed to copy the LHS - cannot run this optimizer
+		LogicalOperatorDeepCopy deep_copy(optimizer.binder);
+		auto copy_child = deep_copy.DeepCopy(*window.children[0]);
+		if (!copy_child) {
 			return op;
 		}
 

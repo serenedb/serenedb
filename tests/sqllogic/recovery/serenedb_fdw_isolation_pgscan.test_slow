@@ -86,8 +86,11 @@ servers
 statement ok
 CHECKPOINT;
 
-statement ok
+statement error
 FORCE CHECKPOINT sfi_copy;
+----
+db error: ERROR: database "sfi_copy" does not exist
+
 
 statement ok
 ANALYZE sfi_copy.public.sfi_big;
@@ -98,7 +101,8 @@ echo 7 > $__TEST_DIR__/sfi_rows.csv
 statement error
 COPY sfi_copy.public.sfi_big FROM '${__TEST_DIR__}/sfi_rows.csv';
 ----
-db error: ERROR: Cannot execute statement of type "COPY" on database "sfi_copy" which is attached in read-only mode!
+db error: ERROR: cannot write to foreign table "sfi_big"
+DETAIL: Its server reads the directory of another instance.
 
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION

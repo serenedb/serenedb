@@ -2,7 +2,7 @@ import collections
 import os
 import re
 
-from . import config
+from . import config, source
 from .common import (PG_CATALOG, REPO_ROOT, camel, cpp_bool, cpp_char,
                      cpp_str, oid)
 
@@ -199,9 +199,50 @@ def generate(gen):
     listed = {proc.oid for proc in procs}
     gen.write('pg_proc_identities.gen.inc', [
         f'{{{nsp}, {cpp_str(name)}, {cpp_char(kind)}, {cpp_str(argtypes)}, '
-        f'{oid}}},'
-        for nsp, name, kind, argtypes, oid in sorted(
+        f'{oid}, {setof}}},'
+        for nsp, name, kind, argtypes, oid, setof in sorted(
             (int(row['pronamespace']), row['proname'], row['prokind'],
-             row['proargtypes'], int(row['oid']))
+             row['proargtypes'], int(row['oid']),
+             oid(row['prorettype']) if row['proretset'] == 't' else 0)
             for row in gen.rows['pg_proc'] if int(row['oid']) not in listed)])
+    descriptions(gen, types)
+    operators(gen)
+    features(gen)
     return constants, by_oid
+
+
+def descriptions(gen, types):
+    described = {
+        'pg_type': {row.oid for row in types},
+        'pg_proc': {int(row['oid']) for row in gen.rows['pg_proc']},
+        'pg_namespace': {int(PG_CATALOG)},
+        'pg_am': {int(row['oid']) for row in gen.rows['pg_am']
+                  if row['amname'] in config.ACCESS_METHODS},
+        'pg_language': {int(row['oid']) for row in gen.rows['pg_language']
+                        if row['lanname'] in config.LANGUAGES},
+        'pg_collation': {int(row['oid']) for row in gen.rows['pg_collation']
+                         if row['collname'] in config.COLLATIONS},
+    }
+    classes = {gen.relations[name].oid: oids
+               for name, oids in described.items()}
+    gen.write('builtin_descriptions.gen.inc', [
+        f'{{{classid}, {objid}, {cpp_str(text)}}},'
+        for classid, objid, text in sorted(
+            (int(row['classoid']), int(row['objoid']), row['description'])
+            for row in gen.rows['pg_description'])
+        if objid in classes.get(classid, ())])
+
+
+def operators(gen):
+    gen.write('equality_operators.gen.inc', [
+        f'{{{left}, {right}, {operator}}},'
+        for left, right, operator in sorted(
+            (int(row['oprleft']), int(row['oprright']), int(row['oid']))
+            for row in gen.rows['pg_operator'] if row['oprname'] == '=')])
+
+
+def features(gen):
+    rows = [line.split('\t') for line in source.read(
+        'src', 'backend', 'catalog', 'sql_features.txt').splitlines()]
+    gen.write('sql_features.gen.inc', [
+        f'{{{", ".join(cpp_str(field) for field in row)}}},' for row in rows])

@@ -14,7 +14,7 @@
 #include "iresearch/common/winapi.hpp"
 
 namespace duckdb {
-struct DBConfig;
+struct RuntimeConfig;
 class Allocator;
 class ClientContext;
 class ExecutionContext;
@@ -166,10 +166,6 @@ public:
 
 	//! Verify that the DataChunk is in a consistent, not corrupt state. DEBUG
 	//! FUNCTION ONLY!
-	DUCKDB_API void Verify(DatabaseInstance &db);
-	DUCKDB_API void Verify(std::shared_ptr<DatabaseInstance> &db);
-	DUCKDB_API void Verify(ClientContext &context);
-	DUCKDB_API void Verify(optional_ptr<ClientContext> context);
 	DUCKDB_API void Verify();
 
 private:
@@ -180,7 +176,7 @@ private:
 	std::vector<VectorCache> vector_caches;
 
 private:
-	void VerifyInternal(DebugVerificationMode mode, optional_ptr<DatabaseInstance> db);
+	void VerifyInternal(DebugVerificationMode mode);
 	//! Derives the cardinality from the child vectors when no explicit count is set.
 	//! Kept out-of-line so that ::size() inlines down to a load and a branch.
 	DUCKDB_API idx_t DeriveSize() const;

@@ -293,7 +293,7 @@ TEST_F(LocalPathTest, ResolvesDirectoryAndFileSymlinks) {
   {
     // SereneDB uses a database directory. Export the original CTAS result to
     // give the link a regular file and keep the table local to this session.
-    duckdb::Connection connection{tests::Database()};
+    duckdb::Connection connection;
     auto created = connection.Query("CREATE TEMP TABLE tbl AS SELECT 42 i");
     ASSERT_FALSE(created->HasError()) << created->GetError();
     auto exported = connection.Query(absl::StrCat(

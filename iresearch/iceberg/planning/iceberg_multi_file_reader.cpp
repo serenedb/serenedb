@@ -1,14 +1,13 @@
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/function/function_binder.hpp"
 #include "iresearch/execution/execution_context.hpp"
+#include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -16,8 +15,8 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/iceberg_logging.hpp"
+#include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 #include "iresearch/iceberg/planning/pruning/iceberg_predicate.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_predicate_stats.hpp"
@@ -122,22 +121,14 @@ std::unique_ptr<MultiFileReader> IcebergMultiFileReader::CreateInstance(const Bo
 	return std::make_unique<IcebergMultiFileReader>(table.function_info);
 }
 
-std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
-                                                                 const FileGlobInput &glob_input) {
-	if (paths.size() != 1) {
-		throw BinderException("'iceberg_scan' only supports single path as input");
-	}
-
-	//! Scan initiated from a REST Catalog
-	auto scan_info = irs::utils::downCast<IcebergScanInfo>(function_info);
-	return std::make_shared<IcebergMultiFileList>(context, scan_info, paths[0], options);
+std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &,
+                                                                 const FileGlobInput &) {
+	return std::make_shared<IcebergMultiFileList>(context, irs::utils::downCast<IcebergScanInfo>(function_info));
 }
 
 bool IcebergMultiFileReader::Bind(MultiFileOptions &options, MultiFileList &files, std::vector<LogicalType> &return_types,
                                   std::vector<Identifier> &names, MultiFileReaderBindData &bind_data) {
-	auto &iceberg_multi_file_list = dynamic_cast<IcebergMultiFileList &>(files);
-
-	iceberg_multi_file_list.GetScanPlanner().SetOptions(this->options);
+	auto &iceberg_multi_file_list = files.Cast<IcebergMultiFileList>();
 	iceberg_multi_file_list.Bind(return_types, names);
 	// FIXME: apply final transformation for 'file_row_number' ???
 	auto &schema = iceberg_multi_file_list.GetScanPlanner().GetSchema().columns;
@@ -257,7 +248,7 @@ std::vector<IcebergEqualityDeleteReadColumn> IcebergMultiFileReader::AddEquality
 }
 
 static void ApplyFieldMapping(MultiFileColumnDefinition &col, const std::vector<IcebergFieldMapping> &mappings,
-                              const case_insensitive_map_t<idx_t> &fields, ClientContext &context,
+                              const irs::containers::NodeHashMap<std::string, idx_t> &fields, ClientContext &context,
                               optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
 	if (!col.identifier.IsNull()) {
 		return;
@@ -284,7 +275,7 @@ static void ApplyFieldMapping(MultiFileColumnDefinition &col, const std::vector<
 	}
 	auto &mapping = mappings[it->second];
 
-	if (mapping.field_id != NumericLimits<int32_t>::Maximum()) {
+	if (mapping.field_id != std::numeric_limits<int32_t>::max()) {
 		col.identifier = Value::INTEGER(mapping.field_id);
 	}
 
@@ -371,9 +362,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
 	ApplyPartitionConstants(partition_constants, reader_data, scan_columns, scan_column_ids);
 
 	std::vector<bool> accelerated_files;
-	Value fast_filter_setting;
-	if (context.TryGetCurrentSetting("iceberg_equality_delete_fast_filter", fast_filter_setting) &&
-	    fast_filter_setting.GetValue<bool>()) {
+	if (Settings::Get<IcebergEqualityDeleteFastFilterSetting>(context)) {
 		std::set<int32_t> local_field_ids;
 		for (auto &entry : CreateFieldIdMap(local_columns)) {
 			local_field_ids.insert(entry.first);
@@ -544,67 +533,15 @@ void IcebergMultiFileReader::FinalizeChunk(ClientContext &context, const MultiFi
 
 bool IcebergMultiFileReader::ParseOption(const Identifier &key, const Value &val, MultiFileOptions &options,
                                          ClientContext &context) {
-	auto &snapshot_lookup = this->options.snapshot_lookup;
-
-	if (key == "allow_moved_paths") {
-		this->options.allow_moved_paths = BooleanValue::Get(val);
-		return true;
-	}
-	if (key == "metadata_compression_codec") {
-		this->options.metadata_compression_codec = StringValue::Get(val);
-		return true;
-	}
-	if (key == "version") {
-		this->options.table_version = StringValue::Get(val.DefaultCastAs(LogicalType::VARCHAR));
-		this->options.version_explicitly_set = true;
-		return true;
-	}
-	if (key == "version_name_format") {
-		auto value = StringValue::Get(val);
-		auto string_substitutions = IcebergUtils::CountOccurrences(value, "%s");
-		if (string_substitutions != 2) {
-			throw InvalidInputException("'version_name_format' has to contain two occurrences of '%%s' in it, found %d",
-			                            string_substitutions);
-		}
-		this->options.version_name_format = value;
-		return true;
-	}
-	if (key == "snapshot_from_id") {
-		if (snapshot_lookup->GetSource() != SnapshotSource::LATEST) {
-			throw InvalidInputException("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
-		}
-		snapshot_lookup.emplace(IcebergSnapshotLookup::FromSnapshotId(val.GetValue<uint64_t>()));
-		return true;
-	}
-	if (key == "snapshot_from_timestamp") {
-		if (snapshot_lookup->GetSource() != SnapshotSource::LATEST) {
-			throw InvalidInputException("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
-		}
-		snapshot_lookup.emplace(IcebergSnapshotLookup::FromTimestamp(
-		    val.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>()));
-		return true;
-	}
-	return MultiFileReader::ParseOption(key, val, options, context);
+	return IcebergOptions::Takes(key) || MultiFileReader::ParseOption(key, val, options, context);
 }
 
 static std::unique_ptr<Expression> ConstructVirtualRowIdExpression(ClientContext &context, const LogicalType &type,
                                                               const Value &val, idx_t local_idx) {
-	auto row_id_expr = std::make_unique<BoundConstantExpression>(val);
-	auto file_row_number = std::make_unique<BoundReferenceExpression>(type, local_idx);
-
-	// generate the addition
 	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(std::move(row_id_expr));
-	children.push_back(std::move(file_row_number));
-
-	FunctionBinder binder(context);
-	ErrorData error;
-	auto function_expr =
-	    binder.BindScalarFunction(Identifier::DefaultSchema(), "+", std::move(children), error, true, nullptr);
-	if (error.HasError()) {
-		error.Throw();
-	}
-	return function_expr;
+	children.push_back(std::make_unique<BoundConstantExpression>(val));
+	children.push_back(std::make_unique<BoundReferenceExpression>(type, local_idx));
+	return BindBuiltinScalarExpression(context, "+", std::move(children));
 }
 
 MultiFileReaderVirtualColumnBinding IcebergMultiFileReader::GetVirtualColumnExpression(

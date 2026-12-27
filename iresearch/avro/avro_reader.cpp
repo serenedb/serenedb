@@ -20,7 +20,6 @@
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -65,7 +64,7 @@ constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
 
 [[gnu::always_inline]] inline int32_t ReadInt(const char *&pos, const char *end) {
 	const int64_t value = ReadLong(pos, end);
-	if (value < NumericLimits<int32_t>::Minimum() || value > NumericLimits<int32_t>::Maximum()) {
+	if (value < std::numeric_limits<int32_t>::min() || value > std::numeric_limits<int32_t>::max()) {
 		ThrowData("an int is out of range");
 	}
 	return static_cast<int32_t>(value);
@@ -94,7 +93,7 @@ inline idx_t ReadBranch(const AvroNode &node, const char *&pos, const char *end)
 }
 
 [[gnu::always_inline]] inline void StringRef(const char *pos, idx_t length, const char *end, string_t &out) {
-	if (length > NumericLimits<uint32_t>::Maximum()) {
+	if (length > std::numeric_limits<uint32_t>::max()) {
 		ThrowData("a string or bytes value is larger than 4 GiB");
 	}
 	MakeString(pos, length, end, out);
@@ -142,7 +141,7 @@ idx_t ReadBlockCount(const AvroNode &item, const char *&pos, const char *end, id
 	int64_t count = ReadLong(pos, end);
 	bytes = DConstants::INVALID_INDEX;
 	if (count < 0) {
-		if (count == NumericLimits<int64_t>::Minimum()) {
+		if (count == std::numeric_limits<int64_t>::min()) {
 			ThrowData("an array or map block count is out of range");
 		}
 		count = -count;
@@ -746,7 +745,7 @@ AvroNode AvroNode::Plan(const AvroType &type, Utf8Validation utf8_validation, bo
 
 static std::shared_ptr<CSVBufferManager> OpenAvroFile(ClientContext &context, const OpenFileInfo &file) {
 	CSVReaderOptions options;
-	const bool cached = CachingFileSystem::ShouldCacheFile(DatabaseInstance::GetDatabase(context), file.path) &&
+	const bool cached = CachingFileSystem::ShouldCacheFile(file.path) &&
 	                    (FileSystem::IsRemoteFile(file.path) || !FileSystem::GetFileSystem(context).IsPipe(file.path));
 	const auto caching = cached ? CachingMode::ALWAYS_CACHE : CachingMode::CACHE_REMOTE_ONLY;
 	return CSVBufferManager::Open(context, options, file, false,

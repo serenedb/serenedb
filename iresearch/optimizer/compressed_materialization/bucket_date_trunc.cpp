@@ -48,7 +48,7 @@ namespace {
 
 bool TryAddPerfectHashBits(const hugeint_t &min, const hugeint_t &max, idx_t &total_bits) {
 	uint64_t range = 0;
-	if (max < min || !Hugeint::TryCast(max - min, range) || range >= NumericLimits<int32_t>::Maximum()) {
+	if (max < min || !Hugeint::TryCast(max - min, range) || range >= std::numeric_limits<int32_t>::max()) {
 		return false;
 	}
 	total_bits += PerfectHashBudget::RequiredBits(UnsafeNumericCast<uint32_t>(range + 2));

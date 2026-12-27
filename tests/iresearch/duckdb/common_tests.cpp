@@ -29,9 +29,9 @@
 
 namespace {
 
-using duckdb::DBConfig;
 using duckdb::idx_t;
 using duckdb::RecursiveCTEMetricDistribution;
+using duckdb::RuntimeConfig;
 
 TEST(ChecksumTest, RepeatedInputAndZeroPosition) {
   int32_t values[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
@@ -75,7 +75,8 @@ TEST(RecursiveCteMetricsTest, MedianUpperBoundAtEveryBucketBoundary) {
 
 TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {
   for (const auto* input : {"", "abc", "nan"}) {
-    EXPECT_FALSE(DBConfig::ParseMemoryLimitSlurm(input).IsValid()) << input;
+    EXPECT_FALSE(RuntimeConfig::ParseMemoryLimitSlurm(input).IsValid())
+      << input;
   }
   constexpr idx_t kUnlimited = std::numeric_limits<int64_t>::max();
   struct Case {
@@ -95,7 +96,7 @@ TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {
     {"18446744073709548K", 18'446'744'073'709'547'520ULL},
   };
   for (const auto& [text, bytes] : kCases) {
-    const auto parsed = DBConfig::ParseMemoryLimitSlurm(text);
+    const auto parsed = RuntimeConfig::ParseMemoryLimitSlurm(text);
     ASSERT_TRUE(parsed.IsValid()) << text;
     EXPECT_EQ(parsed.GetIndex(), bytes) << text;
   }

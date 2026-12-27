@@ -22,50 +22,55 @@
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"
-#include "iresearch/parser/statement/insert_statement.hpp"
-#include "iresearch/parser/statement/update_statement.hpp"
-#include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/copy_statement.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
+#include "iresearch/parser/statement/visit_query.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
-#include "iresearch/parser/query_node/insert_query_node.hpp"
-#include "iresearch/parser/query_node/update_query_node.hpp"
-#include "iresearch/parser/query_node/delete_query_node.hpp"
+#include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/query_node/copy_query_node.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/match.h>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-static bool IsDMLCTEQueryNode(QueryNodeType type) {
-	return type == QueryNodeType::INSERT_QUERY_NODE || type == QueryNodeType::UPDATE_QUERY_NODE ||
-	       type == QueryNodeType::DELETE_QUERY_NODE;
+namespace {
+
+void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
+  switch (query_node.type) {
+    using enum QueryNodeType;
+    case COPY_QUERY_NODE:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Recursive CTEs with COPY statements are not supported"));
+    case INSERT_QUERY_NODE:
+    case UPDATE_QUERY_NODE:
+    case DELETE_QUERY_NODE:
+    case MERGE_QUERY_NODE:
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Recursive CTEs with DML statements are not supported"));
+    default:
+      break;
+  }
 }
 
-static void ValidateRecursiveCTEQueryNode(const QueryNode &query_node) {
-	if (query_node.type == QueryNodeType::COPY_QUERY_NODE) {
-		throw ParserException("Recursive CTEs with COPY statements are not supported");
-	}
-	if (IsDMLCTEQueryNode(query_node.type)) {
-		throw ParserException("Recursive CTEs with DML statements are not supported");
-	}
-}
+}  // namespace
 
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformSelectStatement(PEGTransformer &transformer,
                                                 std::unique_ptr<SelectStatement> select_statement_internal) {
-	if (!transformer.select_into_target) {
+	const auto into = transformer.TakeInto(*select_statement_internal->node);
+	if (!into) {
 		return std::move(select_statement_internal);
 	}
-	auto into_target = std::move(transformer.select_into_target);
-	auto info = std::make_unique<CreateTableInfo>(into_target->GetQualifiedName());
-	info->on_conflict = OnCreateConflict::ERROR_ON_CONFLICT;
-	info->query = std::move(select_statement_internal);
-	auto create_statement = std::make_unique<CreateStatement>();
-	create_statement->info = std::move(info);
-	return std::move(create_statement);
+	auto info = std::make_unique<CreateTableInfo>();
+	info->name = into->GetQualifiedName();
+	info->query = std::move(select_statement_internal->node);
+	return std::make_unique<CreateStatement>(std::move(info));
 }
 
 std::unique_ptr<SelectStatement>
@@ -75,16 +80,11 @@ PEGTransformerFactory::TransformSelectStatementInternal(PEGTransformer &transfor
 	std::optional<CommonTableExpressionMap> cte_map;
 	if (with_clause_opt.HasResult()) {
 		cte_map = transformer.Transform<CommonTableExpressionMap>(with_clause_opt.GetResult());
-		// the CTEs are visible while transforming the select statement and its result modifiers
-		transformer.stored_cte_map.push_back(*cte_map);
 	}
-	transformer.select_depth++;
 	auto select_statement = transformer.Transform<std::unique_ptr<SelectStatement>>(list_pr.GetChild(1));
 	std::vector<std::unique_ptr<ResultModifier>> result_modifiers;
 	transformer.TransformOptional(list_pr, 2, result_modifiers);
-	transformer.select_depth--;
 	if (cte_map) {
-		transformer.stored_cte_map.pop_back();
 		if (!select_statement->node->cte_map.map.empty()) {
 			throw ParserException(transformer.GetLocation(with_clause_opt.GetResult()),
 			                      "multiple WITH clauses not allowed");
@@ -238,20 +238,13 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformSimpleSelect(PE
 	transformer.TransformOptional(list_pr, 5, select_node->qualify);
 	transformer.TransformOptional(list_pr, 6, select_node->sample);
 	transformer.named_windows = outer_windows;
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(select_node);
-	return select_statement;
+	return std::make_unique<SelectStatement>(std::move(select_node));
 }
 
 FunctionArgument PEGTransformerFactory::TransformNamedFunctionArgument(PEGTransformer &transformer,
                                                                        Identifier named_parameter_name,
                                                                        std::unique_ptr<ParsedExpression> expression) {
-	expression->SetAlias(named_parameter_name);
-	// Distinguish "user wrote name := value" from "alias set for display"
-	// so the macro binder doesn't misclassify args whose alias is an
-	// auto-derived output label (e.g. ARRAY(subquery) sets alias="array").
-	expression->SetNamedParameter();
-	return FunctionArgument(std::move(named_parameter_name), std::move(expression));
+	return {std::move(named_parameter_name), std::move(expression)};
 }
 
 FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGTransformer &transformer,
@@ -259,29 +252,16 @@ FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGT
 	return FunctionArgument(std::move(expression));
 }
 
-MacroParameter PEGTransformerFactory::TransformNamedParameter(PEGTransformer &transformer,
-                                                              const Identifier &named_parameter_name,
-                                                              const std::optional<LogicalType> &type,
-                                                              std::unique_ptr<ParsedExpression> expression) {
-	MacroParameter parameter;
-	parameter.expression = std::move(expression);
-	parameter.name = named_parameter_name;
-	parameter.is_default = true;
-	if (type) {
-		parameter.type = *type;
-	}
-	return parameter;
-}
-
-static std::unique_ptr<BaseTableRef> MakeBaseTableRef(QualifiedName name) {
-	auto result = std::make_unique<BaseTableRef>();
-	result->SetQualifiedName(std::move(name));
-	return result;
+ParameterClause PEGTransformerFactory::TransformNamedParameter(PEGTransformer &transformer,
+                                                               const Identifier &named_parameter_name,
+                                                               const std::optional<LogicalType> &type,
+                                                               std::unique_ptr<ParsedExpression> expression) {
+	return {.name = named_parameter_name, .type = type, .value = std::move(expression)};
 }
 
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformUnqualifiedBaseTableName(PEGTransformer &transformer,
                                                                                   Identifier table_name) {
-	return MakeBaseTableRef(QualifiedName(std::move(table_name)));
+	return std::make_unique<BaseTableRef>(QualifiedName {std::move(table_name)});
 }
 
 Identifier PEGTransformerFactory::TransformSchemaQualification(PEGTransformer &transformer, Identifier schema_name) {
@@ -300,13 +280,13 @@ Identifier PEGTransformerFactory::TransformCatalogQualification(PEGTransformer &
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIdentifier(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_identifier) {
-	return QualifyName(catalog_qualification, reserved_schema_qualification, reserved_identifier);
+	return JoinParts(catalog_qualification, reserved_schema_qualification, reserved_identifier);
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedIdentifier(PEGTransformer &transformer,
                                                                        Identifier schema_qualification,
                                                                        Identifier reserved_identifier) {
-	return QualifiedName(Identifier(), std::move(schema_qualification), std::move(reserved_identifier));
+	return QualifiedName::FromParts({std::move(schema_qualification), std::move(reserved_identifier)});
 }
 
 static std::unique_ptr<TableRef> ApplyJoinOrPivot(std::unique_ptr<TableRef> source,
@@ -552,13 +532,20 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestValuesRef(PEGTr
 	return TransformValuesRef(transformer, table_alias_colon, std::move(values_clause), {}, {});
 }
 
+std::unique_ptr<ParsedExpression>
+PEGTransformerFactory::TransformTableFunctionCall(PEGTransformer &transformer,
+                                                  const QualifiedName &qualified_table_function,
+                                                  std::vector<FunctionArgument> table_function_arguments) {
+	return std::make_unique<FunctionExpression>(qualified_table_function, std::move(table_function_arguments));
+}
+
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableFunction(
-    PEGTransformer &transformer, const std::optional<bool> &lateral, QualifiedName qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality) {
+    PEGTransformer &transformer, const std::optional<bool> &lateral, std::unique_ptr<ParsedExpression> table_function_call,
+    const std::optional<bool> &with_ordinality) {
 	auto result = std::make_unique<TableFunctionRef>();
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(std::move(qualified_table_function), std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	return std::move(result);
 }
 
@@ -575,6 +562,13 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestBaseTableRef(
     std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
 	return TransformBaseTableRef(transformer, table_alias_colon, std::move(base_table_name), std::move(at_clause), {}, {},
 	                             std::move(sample_clause));
+}
+
+std::unique_ptr<TableRef>
+PEGTransformerFactory::TransformNearestFileRef(PEGTransformer &transformer,
+                                               const std::optional<Identifier> &table_alias_colon, std::string path,
+                                               std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+	return TransformFileTableRef(transformer, table_alias_colon, std::move(path), {}, std::move(sample_clause));
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestParensTableRef(
@@ -653,9 +647,9 @@ JoinType PEGTransformerFactory::TransformInnerJoin(PEGTransformer &transformer) 
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOpt(
-    PEGTransformer &transformer, const std::optional<bool> &lateral, QualifiedName qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality,
-    std::optional<TableAlias> table_alias, std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+    PEGTransformer &transformer, const std::optional<bool> &lateral, std::unique_ptr<ParsedExpression> table_function_call,
+    const std::optional<bool> &with_ordinality, std::optional<TableAlias> table_alias,
+    std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
 	if (lateral.value_or(false) && sample_clause) {
 		throw ParserException("TABLESAMPLE cannot be applied to a LATERAL table function");
 	}
@@ -663,7 +657,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOp
 
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(std::move(qualified_table_function), std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	SetTableAlias(*result, std::move(table_alias));
 	if (sample_clause) {
 		result->sample = std::move(*sample_clause);
@@ -672,13 +666,13 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionLateralOp
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableFunctionAliasColon(
-    PEGTransformer &transformer, const Identifier &table_alias_colon, QualifiedName qualified_table_function,
-    std::vector<FunctionArgument> table_function_arguments, const std::optional<bool> &with_ordinality,
+    PEGTransformer &transformer, const Identifier &table_alias_colon,
+    std::unique_ptr<ParsedExpression> table_function_call, const std::optional<bool> &with_ordinality,
     std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
 	auto result = std::make_unique<TableFunctionRef>();
 	result->with_ordinality =
 	    with_ordinality.value_or(false) ? OrdinalityType::WITH_ORDINALITY : OrdinalityType::WITHOUT_ORDINALITY;
-	result->function = std::make_unique<FunctionExpression>(std::move(qualified_table_function), std::move(table_function_arguments));
+	result->function = std::move(table_function_call);
 	result->alias = table_alias_colon;
 	if (sample_clause) {
 		result->sample = std::move(*sample_clause);
@@ -982,33 +976,25 @@ PEGTransformerFactory::TransformCTESelectBody(PEGTransformer &transformer,
 	return std::make_unique<SubqueryRef>(std::move(select_statement_internal));
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(PEGTransformer &transformer,
-                                                                std::unique_ptr<SQLStatement> statement) {
-	std::unique_ptr<QueryNode> query_node;
-	switch (statement->type) {
-	case StatementType::INSERT_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<InsertStatement>().node));
-		break;
-	case StatementType::UPDATE_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<UpdateStatement>().node));
-		break;
-	case StatementType::DELETE_STATEMENT:
-		query_node = irs::utils::downCast<QueryNode>(std::move(statement->Cast<DeleteStatement>().node));
-		break;
-	case StatementType::COPY_STATEMENT: {
-		auto &copy = statement->Cast<CopyStatement>();
-		if (copy.info->is_from) {
-			throw ParserException("COPY FROM cannot be used as a CTE body");
-		}
-		query_node = std::make_unique<CopyQueryNode>(std::move(copy.info));
-		break;
-	}
-	default:
-		throw ParserException("A CTE body must be a SELECT, INSERT, UPDATE, DELETE, or COPY TO statement");
-	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(query_node);
-	return std::make_unique<SubqueryRef>(std::move(select_statement));
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformCTEDMLBody(
+  PEGTransformer&, std::unique_ptr<SQLStatement> statement) {
+  auto body = std::make_unique<SelectStatement>();
+  if (statement->type == StatementType::COPY_STATEMENT) {
+    auto& info = statement->Cast<CopyStatement>().info;
+    if (info->is_from) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("COPY FROM cannot be used as a CTE body"));
+    }
+    body->node = std::make_unique<CopyQueryNode>(std::move(info));
+  } else {
+    VisitQuery(*statement, [&](auto& node) { body->node = std::move(node); });
+  }
+  if (!body->node) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("A CTE body must be a SELECT, INSERT, UPDATE, "
+                            "DELETE, MERGE, or COPY TO statement"));
+  }
+  return std::make_unique<SubqueryRef>(std::move(body));
 }
 
 bool PEGTransformerFactory::TransformMaterialized(PEGTransformer &transformer, const bool &has_result) {
@@ -1144,13 +1130,8 @@ std::unique_ptr<ResultModifier> PEGTransformerFactory::TransformFetchOnlyClause(
 }
 
 std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformTableStatement(PEGTransformer &transformer,
-                                                                           std::unique_ptr<BaseTableRef> base_table_name) {
-	auto result = std::make_unique<SelectStatement>();
-	auto node = std::make_unique<SelectNode>();
-	node->select_list.push_back(std::make_unique<StarExpression>());
-	node->from_table = std::move(base_table_name);
-	result->node = std::move(node);
-	return result;
+                                                                           std::unique_ptr<TableRef> target) {
+	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(target)));
 }
 
 std::unique_ptr<SelectStatement>
@@ -1207,10 +1188,9 @@ PEGTransformerFactory::TransformSelectClause(PEGTransformer &transformer, std::o
 	}
 	result->select_list = std::move(*target_list);
 	if (select_into_clause) {
-		if (transformer.select_depth > 1 || transformer.select_into_target) {
-			throw ParserException("SELECT ... INTO is not allowed here");
-		}
-		transformer.select_into_target = std::move(*select_into_clause);
+		transformer.RequireNoInto();
+		transformer.into = std::move(*select_into_clause);
+		transformer.into_of = result.get();
 	}
 	return result;
 }
@@ -1249,26 +1229,31 @@ PEGTransformerFactory::TransformDistinctOnTargets(PEGTransformer &transformer,
 	return expression;
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(PEGTransformer &transformer,
-                                                                   const std::optional<Identifier> &table_alias_colon,
-                                                                   const std::optional<bool> &lateral,
-                                                                   std::unique_ptr<TableRef> subquery_reference,
-                                                                   std::optional<TableAlias> table_alias,
-                                                                   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-	if (table_alias_colon && table_alias) {
-		throw ParserException("Table reference %s cannot have two aliases", subquery_reference->ToString());
-	}
-	if (lateral.value_or(false) && sample_clause) {
-		throw ParserException("TABLESAMPLE cannot be applied to a LATERAL subquery");
-	}
-	if (table_alias_colon) {
-		subquery_reference->alias = *table_alias_colon;
-	}
-	SetTableAlias(*subquery_reference, std::move(table_alias));
-	if (sample_clause) {
-		subquery_reference->sample = std::move(*sample_clause);
-	}
-	return subquery_reference;
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
+  PEGTransformer&, const std::optional<Identifier>& table_alias_colon,
+  const std::optional<bool>& lateral, std::unique_ptr<TableRef> subquery,
+  std::optional<TableAlias> table_alias,
+  std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+  if (table_alias_colon && table_alias) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Table reference ", subquery->ToString(),
+                            " cannot have two aliases"));
+  }
+  const bool is_lateral = lateral.value_or(false);
+  if (is_lateral && sample_clause) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("TABLESAMPLE cannot be applied to a LATERAL subquery"));
+  }
+  subquery->Cast<SubqueryRef>().lateral = is_lateral;
+  if (table_alias_colon) {
+    subquery->alias = *table_alias_colon;
+  }
+  SetTableAlias(*subquery, std::move(table_alias));
+  if (sample_clause) {
+    subquery->sample = std::move(*sample_clause);
+  }
+  return subquery;
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(PEGTransformer &transformer,
@@ -1298,6 +1283,29 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(PEGTransf
 		base_table_name->sample = std::move(*sample_clause);
 	}
 	return std::move(base_table_name);
+}
+
+std::unique_ptr<TableRef>
+PEGTransformerFactory::TransformFileTableRef(PEGTransformer &transformer,
+                                             const std::optional<Identifier> &table_alias_colon, std::string path,
+                                             const std::optional<TableAlias> &table_alias,
+                                             std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
+	auto result = std::make_unique<FileRef>(std::move(path));
+	if (table_alias_colon && table_alias) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Table reference ", result->ToString(), " cannot have two aliases"));
+	}
+	if (table_alias_colon) {
+		result->alias = *table_alias_colon;
+	}
+	if (table_alias) {
+		result->alias = table_alias->name;
+		result->column_name_alias = table_alias->column_name_alias;
+	}
+	if (sample_clause) {
+		result->sample = std::move(*sample_clause);
+	}
+	return result;
 }
 
 Identifier PEGTransformerFactory::TransformTableAliasColon(PEGTransformer &transformer,
@@ -1335,12 +1343,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(PEGTran
 	if (!table_alias_colon && !table_alias && !sample_clause) {
 		return table_ref;
 	}
-	auto select_statement = std::make_unique<SelectStatement>();
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	select_node->from_table = std::move(table_ref);
-	select_statement->node = std::move(select_node);
-	auto subquery = std::make_unique<SubqueryRef>(std::move(select_statement));
+	auto subquery =
+	    std::make_unique<SubqueryRef>(std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(table_ref))));
 	if (table_alias_colon) {
 		subquery->alias = *table_alias_colon;
 	}
@@ -1405,29 +1409,31 @@ PEGTransformerFactory::TransformUnpivotTargetList(PEGTransformer &transformer,
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformSchemaReservedTable(PEGTransformer &transformer,
                                                                              Identifier schema_qualification,
                                                                              Identifier reserved_table_name) {
-	return MakeBaseTableRef(
-	    QualifiedName(Identifier(), std::move(schema_qualification), std::move(reserved_table_name)));
+	return std::make_unique<BaseTableRef>(
+	    QualifiedName::FromParts({std::move(schema_qualification), std::move(reserved_table_name)}));
 }
 
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformCatalogReservedSchemaTable(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_table_name) {
-	return MakeBaseTableRef(QualifyName(catalog_qualification, reserved_schema_qualification, reserved_table_name));
+	return std::make_unique<BaseTableRef>(
+	    JoinParts(catalog_qualification, reserved_schema_qualification, reserved_table_name));
 }
 
-QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaTableFunctionName(
-    PEGTransformer &transformer, const Identifier &catalog_qualification,
-    const std::optional<std::vector<Identifier>> &schema_qualification, const Identifier &reserved_table_function_name) {
-	std::span<const Identifier> schemas;
-	if (schema_qualification) {
-		schemas = *schema_qualification;
-	}
-	return QualifyName(catalog_qualification, schemas, reserved_table_function_name);
+QualifiedName
+PEGTransformerFactory::TransformCatalogReservedSchemaTableFunctionName(
+  PEGTransformer& transformer, const Identifier& place,
+  const std::optional<std::vector<Identifier>>& schemas,
+  const Identifier& name) {
+  return JoinParts(place,
+                   schemas ? std::span<const Identifier>{*schemas}
+                           : std::span<const Identifier>{},
+                   name);
 }
 
-QualifiedName PEGTransformerFactory::TransformTableFunctionNameAsQualifiedName(PEGTransformer &transformer,
-                                                                               Identifier table_function_name) {
-	return QualifiedName(std::move(table_function_name));
+QualifiedName PEGTransformerFactory::TransformTableFunctionNameAsQualifiedName(
+  PEGTransformer&, Identifier name) {
+  return name;
 }
 
 std::vector<FunctionArgument>
@@ -1443,7 +1449,7 @@ TableAlias PEGTransformerFactory::TransformTableAliasAs(PEGTransformer &transfor
                                                         const QualifiedName &identifier_or_string_literal,
                                                         std::optional<std::vector<Identifier>> column_aliases) {
 	TableAlias result;
-	result.name = identifier_or_string_literal.Name();
+	result.name = identifier_or_string_literal.name;
 	if (column_aliases) {
 		result.column_name_alias = std::move(*column_aliases);
 	}
@@ -1743,12 +1749,7 @@ PEGTransformerFactory::TransformValuesClause(PEGTransformer &transformer,
 	result->alias = "valueslist";
 	result->values = std::move(values_expressions);
 
-	auto select_node = std::make_unique<SelectNode>();
-	select_node->from_table = std::move(result);
-	select_node->select_list.push_back(std::make_unique<StarExpression>());
-	auto select_statement = std::make_unique<SelectStatement>();
-	select_statement->node = std::move(select_node);
-	return select_statement;
+	return std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(result)));
 }
 
 std::vector<std::unique_ptr<ParsedExpression>>

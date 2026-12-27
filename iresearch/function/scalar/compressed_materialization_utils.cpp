@@ -8,7 +8,7 @@ namespace duckdb {
 
 ScalarFunction InternalCompressedMaterializationCastFun::GetFunction() {
 	auto function = CastFun::GetFunction();
-	function.SetQualifiedName(QualifiedName(Name));
+	function.SetName(Name);
 	function.SetBindCallback(CMUtils::Bind);
 	return function;
 }
@@ -28,8 +28,7 @@ CMExpressionType CMUtils::GetExpressionType(const BoundFunctionExpression &expre
 	if (function.GetBindCallback() != Bind) {
 		return CMExpressionType::NONE;
 	}
-	if (function.GetName() == InternalCompressedMaterializationCastFun::Name &&
-	    function.GetDeserializeCallback() == CastFun::GetFunction().GetDeserializeCallback()) {
+	if (function.GetName() == InternalCompressedMaterializationCastFun::Name) {
 		return CMExpressionType::CAST;
 	}
 	auto type = GetIntegralType(function);

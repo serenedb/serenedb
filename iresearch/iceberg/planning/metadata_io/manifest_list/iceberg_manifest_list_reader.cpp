@@ -14,8 +14,7 @@ namespace manifest_list {
 ManifestListReader::ManifestListReader(const AvroScan &scan) : BaseManifestReader(scan) {
 }
 
-ManifestListReader::~ManifestListReader() {
-}
+ManifestListReader::~ManifestListReader() = default;
 
 void ManifestListReader::Read() {
 	if (finished) {

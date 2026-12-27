@@ -72,11 +72,11 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 	int32_t raw_offset = 0;
 	int32_t dst_offset = 0;
 	datetime::TimeZoneTransition transition;
-	if (!tz.GetNextTransition(NumericLimits<int64_t>::Minimum(), true, transition)) {
+	if (!tz.GetNextTransition(std::numeric_limits<int64_t>::min(), true, transition)) {
 		tz.GetOffset(0, raw_offset, dst_offset);
 		fixed = true;
 		fixed_offset = int64_t(raw_offset + dst_offset) * Interval::MICROS_PER_MSEC;
-		const auto limit = NumericLimits<int64_t>::Maximum() - 1;
+		const auto limit = std::numeric_limits<int64_t>::max() - 1;
 		offset_min_input = -limit - std::min<int64_t>(fixed_offset, 0);
 		offset_max_input = limit - std::max<int64_t>(fixed_offset, 0);
 		resolve_min_wall = -limit + std::max<int64_t>(fixed_offset, 0);

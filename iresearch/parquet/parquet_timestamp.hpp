@@ -10,7 +10,6 @@
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/timestamp.hpp"

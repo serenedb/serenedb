@@ -16,7 +16,6 @@
 #include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/main/client_properties.hpp"
 #include "iresearch/main/result_unit.hpp"
 
 namespace duckdb {
@@ -58,11 +57,9 @@ public:
 	}
 };
 
-//! Captured on the client thread at submission, because a worker may not read settings while the query runs
 struct ResultFormatContext {
 	std::vector<LogicalType> types;
 	std::vector<Identifier> names;
-	ClientProperties client_properties;
 	ResultOrdering ordering = ResultOrdering::UNORDERED;
 };
 

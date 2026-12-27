@@ -4,7 +4,6 @@
 
 #include <array>
 
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
@@ -104,6 +103,7 @@ std::unique_ptr<TableRef> JoinRef::Copy() {
 	copy->ref_type = ref_type;
 	copy->using_columns = using_columns;
 	copy->is_implicit = is_implicit;
+	copy->left_per_outer_row = left_per_outer_row;
 	if (ranking_expression) {
 		copy->ranking_expression = ranking_expression->Copy();
 	}

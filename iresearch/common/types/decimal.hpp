@@ -8,10 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <cstring>
 #include <type_traits>
@@ -63,10 +64,11 @@ public:
 	template <class T>
 	static void EncodeBigEndian(const T &value, idx_t size, data_ptr_t out) {
 		if constexpr (std::is_same<T, hugeint_t>::value) {
-			const uint64_t bytes[] = {BSwapIfLE(static_cast<uint64_t>(value.upper)), BSwapIfLE(value.lower)};
+			const uint64_t bytes[] = {absl::big_endian::FromHost64(static_cast<uint64_t>(value.upper)),
+			                          absl::big_endian::FromHost64(value.lower)};
 			memcpy(out, const_data_ptr_cast(bytes) + sizeof(bytes) - size, size);
 		} else {
-			const auto bytes = BSwapIfLE(static_cast<uint64_t>(static_cast<int64_t>(value)));
+			const auto bytes = absl::big_endian::FromHost64(static_cast<uint64_t>(static_cast<int64_t>(value)));
 			memcpy(out, const_data_ptr_cast(&bytes) + sizeof(bytes) - size, size);
 		}
 	}
@@ -75,7 +77,7 @@ public:
 	static bool TryDecodeBigEndian(const_data_ptr_t bytes, idx_t size, T &result) {
 		const bool negative = size != 0 && (bytes[0] & 0x80) != 0;
 		if (size <= sizeof(int64_t)) {
-			uint64_t value = negative ? NumericLimits<uint64_t>::Maximum() : 0;
+			uint64_t value = negative ? std::numeric_limits<uint64_t>::max() : 0;
 			for (idx_t i = 0; i < size; i++) {
 				value = (value << 8) | bytes[i];
 			}
@@ -100,7 +102,7 @@ public:
 		if (skip && ((bytes[skip] & 0x80) != 0) != negative) {
 			return false;
 		}
-		uint64_t upper = negative ? NumericLimits<uint64_t>::Maximum() : 0;
+		uint64_t upper = negative ? std::numeric_limits<uint64_t>::max() : 0;
 		uint64_t lower = upper;
 		for (idx_t i = skip; i < size; i++) {
 			upper = (upper << 8) | (lower >> 56);

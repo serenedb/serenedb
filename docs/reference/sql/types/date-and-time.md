@@ -250,7 +250,7 @@ To count rows by hour, group by `date_trunc('hour', moment)` or `time_bucket(INT
 
 ## Calendars {#calendar-support}
 
-The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use for a `TIMESTAMPTZ`. Its default is `gregorian`, and only a superuser can change it. With `japanese`, the era is the number of the imperial era, and the year is the year in that era:
+The setting `Calendar` selects the calendar that `EXTRACT` and `date_trunc` use for a `TIMESTAMPTZ`. Its default is `gregorian`. With `japanese`, the era is the number of the imperial era, and the year is the year in that era:
 
 <SqlLogicTest id="reference/sql/types/date-and-time/calendar" />
 

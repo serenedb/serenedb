@@ -9,7 +9,7 @@
 #pragma once
 
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/bound_parameter_map.hpp"
+#include "iresearch/planner/expression/bound_parameter_data.hpp"
 
 namespace duckdb {
 
@@ -45,14 +45,9 @@ public:
 	std::unique_ptr<Expression> Copy() const override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
 
 protected:
 	hash_t NodeHash() const override;
-
-private:
-	BoundParameterExpression(bound_parameter_map_t &global_parameter_set, duckdb::Identifier identifier,
-	                         LogicalType return_type, std::shared_ptr<BoundParameterData> parameter_data);
 
 private:
 	duckdb::Identifier identifier;

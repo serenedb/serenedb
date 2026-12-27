@@ -52,6 +52,23 @@ id	s
 4	3.0000
 5	0.4900
 
+# An optional clause adds to the score of the rows it matches.
+query
+SELECT id, BM25(prj_idx.tableoid)::numeric(10, 4) AS s FROM prj_idx WHERE body @@ 'red' AND ((kind = 'x')::boost(2) OR TRUE) ORDER BY id;
+----
+id	s
+1	0.8118
+2	0.4030
+4	0.3218
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM prj_v WHERE body @@ 'red' AND ((kind = 'x')::boost(2) OR TRUE) ORDER BY id;
+----
+id	s
+1	0.8118
+2	0.4030
+4	0.3218
+
 query
 SELECT i AS id, r::numeric(10, 4) AS s FROM prj_nested WHERE (t = 'a')::score('constant(3)') OR (k = 'x')::boost(2) ORDER BY i;
 ----

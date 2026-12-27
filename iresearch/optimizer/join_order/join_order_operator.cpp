@@ -135,10 +135,7 @@ static bool ExpressionRejectsNulls(
            ExpressionBecomesNull(*op.GetChildren()[0], column_becomes_null);
   }
   if (BoundComparisonExpression::IsComparison(expression)) {
-    if (expression.GetExpressionType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        expression.GetExpressionType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(expression.GetExpressionType())) {
       return false;
     }
     auto& comparison = downCast<BoundFunctionExpression>(expression);
@@ -161,10 +158,7 @@ static bool PredicateRejectsNulls(
   };
   for (auto& condition : conditions) {
     if (condition.IsComparison()) {
-      if (condition.GetComparisonType() ==
-            ExpressionType::COMPARE_DISTINCT_FROM ||
-          condition.GetComparisonType() ==
-            ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
         continue;
       }
       if (ExpressionBecomesNull(condition.GetLHS(), column_becomes_null) ||

@@ -694,6 +694,11 @@ Identifier FieldName(const LogicalType& type, idx_t index) {
                                      : StructType::GetChildName(type, index);
 }
 
+const LogicalType* CollatedElementOf(const LogicalType& type) {
+  return type.id() == LogicalTypeId::MAP ? &ListType::GetChildType(type)
+                                         : ElementOf(type);
+}
+
 void ExtractCollations(const LogicalType& source, const LogicalType& target,
                        Collations& collations) {
   if (source.IsNamed() || target.IsNamed()) {
@@ -704,18 +709,21 @@ void ExtractCollations(const LogicalType& source, const LogicalType& target,
       MergeCollation(collations.collation, StringType::GetCollation(source));
       return;
     case LogicalTypeId::LIST:
+    case LogicalTypeId::MAP:
     case LogicalTypeId::ARRAY: {
-      const auto& element = *ElementOf(source);
-      const auto* target_element = ElementOf(target);
+      const auto& element = *CollatedElementOf(source);
+      const auto* target_element = CollatedElementOf(target);
       ExtractCollations(element, target_element ? *target_element : element,
                         collations);
       return;
     }
     case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      const auto& type = StructType::IsStruct(target) && target.HasParameters()
-                           ? target
-                           : source;
+    case LogicalTypeId::TUPLE:
+    case LogicalTypeId::UNION: {
+      const bool has_fields =
+        (StructType::IsStruct(target) || target.id() == LogicalTypeId::UNION) &&
+        target.HasParameters();
+      const auto& type = has_fields ? target : source;
       const auto matches = MatchFields(type, source);
       for (idx_t i = 0; i < matches.size(); ++i) {
         if (!matches[i].IsValid()) {
@@ -746,18 +754,26 @@ LogicalType WithCollations(const LogicalType& type,
     case LogicalTypeId::LIST:
       return LogicalType::LIST(
         WithCollations(ListType::GetChildType(type), collations));
+    case LogicalTypeId::MAP:
+      return LogicalType::MAP(
+        WithCollations(ListType::GetChildType(type), collations));
     case LogicalTypeId::ARRAY:
       return LogicalType::ARRAY(
         WithCollations(ArrayType::GetChildType(type), collations),
         ArrayType::GetSize(type));
     case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
+    case LogicalTypeId::TUPLE:
+    case LogicalTypeId::UNION: {
       auto fields = StructType::GetChildTypes(type);
       for (idx_t i = 0; i < fields.size(); ++i) {
         const auto found = collations.fields.find(FieldName(type, i));
         if (found != collations.fields.end()) {
           fields[i].second = WithCollations(fields[i].second, *found->second);
         }
+      }
+      if (type.id() == LogicalTypeId::UNION) {
+        fields.erase(fields.begin());
+        return LogicalType::UNION(std::move(fields));
       }
       return StructType::IsUnnamed(type)
                ? LogicalType::TUPLE(std::move(fields))

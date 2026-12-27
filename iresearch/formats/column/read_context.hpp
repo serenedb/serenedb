@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/internal/block_manager.hpp"
+#include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -40,7 +41,6 @@
 
 namespace irs {
 
-class ColumnReader;
 class SegmentReader;
 
 bool StreamsFrames(const duckdb::LogicalType& type);
@@ -87,11 +87,9 @@ class ReadContext final : public BlockManager {
 
   using FirstTouches = containers::FlatHashSet<const std::atomic<bool>*>;
 
-  FirstTouches& PairScans(const ColumnReader& column) {
-    return _pairs[&column];
-  }
-  FirstTouches* PairedTouches(const ColumnReader& column) noexcept {
-    const auto pair = _pairs.find(&column);
+  void PairScans(field_id column) { _pairs[column].clear(); }
+  FirstTouches* PairedTouches(field_id column) noexcept {
+    const auto pair = _pairs.find(column);
     return pair == _pairs.end() ? nullptr : &pair->second;
   }
 
@@ -123,7 +121,7 @@ class ReadContext final : public BlockManager {
   duckdb::InputFileReader _in;
   duckdb::MemoryMappedFile* _mapping = nullptr;
   containers::FlatHashMap<uint64_t, uint64_t> _sizes;
-  containers::NodeHashMap<const ColumnReader*, FirstTouches> _pairs;
+  containers::NodeHashMap<field_id, FirstTouches> _pairs;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;

@@ -250,7 +250,7 @@ bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {
   }
   keys.SetChildCardinality(2);
   duckdb::GroupRuns runs;
-  return runs.Find(keys, 1).has_value();
+  return runs.Find(keys, 1);
 }
 
 GroupKeys::KeyScan& GroupKeys::Scan() {
@@ -298,9 +298,10 @@ void GroupKeys::ReadMore() {
     _starts.push_back(begin);
   }
   duckdb::GroupRuns runs;
-  const auto found = runs.Find(keys, count);
-  for (uint64_t run = 1; run < found.value_or(count); ++run) {
-    _starts.push_back(begin + (found ? runs.Starts()[run] : run));
+  const bool found = runs.Find(keys, count);
+  const auto groups = found ? runs.count : count;
+  for (uint64_t run = 1; run < groups; ++run) {
+    _starts.push_back(begin + (found ? runs.starts.get_index(run) : run));
   }
   _read_end = end;
   _spent += count;

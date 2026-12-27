@@ -378,7 +378,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
         ERR_MSG("materialising real columns from this view-backed inverted "
                 "index is not yet supported -- view body must be a simple "
                 "`SELECT * FROM <reader>(literal_args)` over a recognised "
-                "fast-path source (read_parquet/csv/json/...)"));
+                "fast-path source (read_parquet/csv/json/...)"),
+        ERR_HINT("A table on another server needs a primary key, or the index "
+                 "WITH (key_columns = '...')."));
     }
   }
   const auto where = state->ClaimedWhere();
@@ -549,6 +551,7 @@ void IResearchScanFunction(duckdb::ClientContext& context,
   }
   const bool reorder = !g.output_projection_ids.empty();
   auto& base = irs::utils::downCast<ScanLocalState>(*data.local_state);
+  base.bound_keeper = data.bound_keeper;
   if (reorder) {
     if (base.scan_chunk.ColumnCount() == 0) {
       base.scan_chunk.Initialize(context, g.projected_types);
@@ -641,6 +644,10 @@ void IResearchSetScanOrder(
       .skipped_groups = options->row_group_offset,
       .skipped_null_groups = options->leading_null_group_offset,
       .row_limit = options->row_limit,
+      .group_limit = options->group_limit,
+      .single_key = options->single_order_key,
+      .keeps_any_groups = options->keeps_any_groups,
+      .cost_above = options->cost_above,
     };
   };
   if (options->row_group_offset != 0 ||
@@ -696,6 +703,11 @@ void IResearchSetPartitionsToScan(
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
   bd.partitions_to_scan.emplace(partition_indices.begin(),
                                 partition_indices.end());
+}
+
+bool IResearchFindsTopN(const duckdb::FunctionData& bind_data) {
+  const auto& score = irs::utils::downCast<ScanBindData>(bind_data).score;
+  return score.top_k || score.top_k_expr;
 }
 
 bool IResearchConsumeTopN(duckdb::ClientContext&,
@@ -822,6 +834,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.pushdown_remaining_filter = &optimizer::IResearchPushdownRemainingFilter;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;
+  func.finds_top_n = &IResearchFindsTopN;
   func.consume_top_n = &IResearchConsumeTopN;
   func.supports_pushdown_extract = &IResearchSupportsPushdownExtract;
   func.supports_pushdown_filter = &IResearchSupportsPushdownFilter;

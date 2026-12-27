@@ -374,7 +374,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
   slot.touched = &_touched[block];
-  slot.paired_touches = ctx.PairedTouches(*this);
+  slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();
   segment->block = ctx.RegisterColBlock(m.file_offset, m.byte_size);
@@ -597,9 +597,6 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
     s.st.previous_states.emplace_back(std::move(s.st.scan_state));
   }
   const auto block = s.window.block;
-  if (s.projected) {
-    s.ctx->PairScans(*this).erase(&_touched[block]);
-  }
   auto& segment =
     *s.segments.emplace_back(Open(block, *s.ctx, SourceOf(block, s), &s));
   ShareState(s, segment);

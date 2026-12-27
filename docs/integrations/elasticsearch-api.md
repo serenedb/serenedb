@@ -849,7 +849,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
 - A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Date math such as `now-30d` fails with `400`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
-- Every clause, also `match_all` and `bool`, takes a `boost` of `0` or more, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
+- Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
 - Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
 - A text without a single word, such as `"..."`, matches nothing in a full-text clause.
 - On an `ip` field `term`, `terms`, `match` and `query_string` also take a network such as `10.0.0.0/8` or `2001:db8::/32`, the bounds of a `range` only addresses.
@@ -1070,7 +1070,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | Type | Parameters | Result |
 |---|---|---|
 | `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest. A date is a `key` in epoch milliseconds and a boolean `1` or `0`, both with a `key_as_string` |
-| `date_histogram` | `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
+| `date_histogram` | a `date` or `date_nanos` `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
 | `stats` | the same `field` | `count`, `min`, `max`, `avg` and `sum`, for dates and booleans also `min_as_string` and so on |
 | `filter` | a query | `doc_count`, the number of documents that match it as well |
@@ -1211,7 +1211,7 @@ Errors use the Elasticsearch envelope:
 | 404 | `aliases_not_found_exception` | an alias to remove does not exist |
 | 404 | `resource_not_found_exception` | `_source/<id>` for a missing document |
 | 404 | `document_missing_exception` | an update for a missing document without an upsert |
-| 404 | `search_context_missing_exception` | a scroll ID that does not decode |
+| 404 | `search_context_missing_exception` | a scroll ID that does not decode, or asks for more hits than the index returns at once |
 | 409 | `version_conflict_engine_exception` | a create-only write uses an existing ID |
 | 429 | `es_rejected_execution_exception` | the role or the listener's database has reached its `CONNECTION LIMIT`; other writers kept changing the same documents or the mapping; an SQL transaction that drops the index stayed open for 10 seconds |
 | 500 | `exception` | any other failure |

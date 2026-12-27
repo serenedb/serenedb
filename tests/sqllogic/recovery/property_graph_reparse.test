@@ -574,16 +574,41 @@ statement ok
 SET sdb_faults = 'verify_statement_reparse';
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]- <-[f]-(b) COLUMNS (a.id));
+query
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]- <-[f]-(b) COLUMNS (a.id AS a, e.id AS e, f.id AS f, b.id AS b)) ORDER BY a, e;
 ----
-db error: ERROR: edge pattern must be preceded by a vertex pattern
+a	e	f	b
+1	10	10	1
+1	11	10	1
+2	10	11	2
+2	11	11	2
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)<-[e]- -[f]->(b) COLUMNS (a.id));
+query
+SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)<-[e]- -[f]->(b) COLUMNS (a.id AS a, e.id AS e, f.id AS f, b.id AS b)) ORDER BY a;
 ----
-db error: ERROR: edge pattern must be preceded by a vertex pattern
+a	e	f	b
+1	11	11	1
+2	10	10	2
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (rp_g2 MATCH <-[e]- <-[f]-, -> <-(a), (a)(b)-> - COLUMNS (1 AS one));
+----
+count
+8
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH ANY SHORTEST (a)-[e WHERE e.weight * 8 >= a.age]->+-[f WHERE f.weight > e2.weight]->(b)(c)-[e2]->
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	1	1
+2	1	2
 
 
 statement ok

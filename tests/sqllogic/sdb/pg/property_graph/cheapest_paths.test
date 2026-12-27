@@ -263,10 +263,22 @@ db error: ERROR: the cost of an edge must not be null
 
 
 statement error
-SELECT * FROM GRAPH_TABLE (cp_g MATCH p = ANY CHEAPEST (a)-[r IS road COST r.km - 3]->*(b) COLUMNS (path_cost(p)));
+SELECT * FROM GRAPH_TABLE (cp_g MATCH p = ANY CHEAPEST (a)-[r IS road COST r.km - 1]->*(b) COLUMNS (path_cost(p)));
 ----
 db error: ERROR: the cost of an edge must not be negative
-DETAIL: The cost is -2.
+DETAIL: The cost is -1.
+
+
+query
+SELECT * FROM GRAPH_TABLE (cp_g MATCH p = ANY CHEAPEST (a WHERE a.id = 1)-[r IS road COST r.km - 1]->*(b)
+    COLUMNS (b.name, path_cost(p)))
+ORDER BY name;
+----
+name	path_cost
+a	0
+b	0
+c	1
+d	4
 
 
 statement error
@@ -302,7 +314,7 @@ db error: ERROR: COST needs the path search prefix ANY CHEAPEST
 statement error
 SELECT * FROM GRAPH_TABLE (cp_g MATCH ANY CHEAPEST (a)-[r IS road COST a.id]->*(b) COLUMNS (b.name));
 ----
-db error: ERROR: non-local element variable reference is not supported
+db error: ERROR: COST cannot refer to variable "a" outside its edge pattern
 
 
 statement error

@@ -45,10 +45,11 @@ bob
 cyd
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS "Person" WHERE q.name = 'ann')-[k]->(q) COLUMNS (p.name));
+query
+SELECT * FROM GRAPH_TABLE (social MATCH ("P" IS "Person" WHERE q.name = 'bob')-[k]->(q) COLUMNS (p.name));
 ----
-db error: ERROR: non-local element variable reference is not supported
+Name
+ann
 
 
 query

@@ -235,7 +235,7 @@ db error: ERROR: path variable "a" has the name of an element variable
 statement error
 SELECT * FROM GRAPH_TABLE (pf_g MATCH p = (a WHERE path_length(p) > 1)-[x]->(b) COLUMNS (a.id));
 ----
-db error: ERROR: non-local element variable reference is not supported
+db error: ERROR: path variable "p" cannot be used inside its own path pattern
 
 
 statement error

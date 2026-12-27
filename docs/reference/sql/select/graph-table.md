@@ -103,7 +103,7 @@ and `path_prefix` is:
 [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ]
 ```
 
-A path pattern alternates vertex and edge patterns, and starts and ends with a vertex:
+A path pattern is a sequence of vertex and edge patterns:
 
 | Pattern | Matches |
 |---|---|
@@ -113,11 +113,21 @@ A path pattern alternates vertex and edge patterns, and starts and ends with a v
 | `-[ e IS label WHERE condition ]-` | an edge in either direction |
 | `->`, `<-`, `-` | an edge without a variable, label or condition |
 
+A vertex pattern can be left out at both ends of a path and between two edges, where any vertex matches: `->` is every edge, and `(a)-> ->(b)` two steps. Put a space between two arrows in a row. How many followers everyone has:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_019" />
+
+Vertex patterns next to each other match the same vertex, so `(v IS person)(w WHERE w.age > 30)` is one person over 30, bound to both variables.
+
 Every part inside the brackets is optional. `IS` takes a [label expression](#label-expressions), and a colon works in its place: `(v:person)`. Without one, a pattern matches every vertex, or every edge.
 
 `v.p` reads property `p` of the element bound to `v`. When the label expression names labels the element must have, `p` must be a property of one of them. Otherwise, as without `IS` or with `IS !archived`, `p` must be a property of some element the pattern can match. An element that has no property `p` gives `NULL`. Variables, labels and properties are found by the [rules for names in queries](../identifiers-and-keywords.md#columns-in-queries), and a parameter of a lambda hides a variable of the same name.
 
-A `WHERE` inside an element pattern refers only to that element's own variable. The `WHERE` after the pattern refers to any of its variables. Both, and the `COLUMNS`, can refer to columns of tables listed earlier in the `FROM` clause.
+A `WHERE` inside an element pattern can refer to other elements too. The follows that came after the one before them:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_020" />
+
+Only [quantified parts and patterns with a path search prefix](#paths) limit which variables a `WHERE` inside them can use. The `WHERE` after the patterns refers to any variable. Every `WHERE`, and the `COLUMNS`, can also refer to columns of tables listed earlier in the `FROM` clause.
 
 A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions) after the function.
 
@@ -167,9 +177,13 @@ A quantifier after an edge pattern repeats the edge, and a quantifier after a pa
 | `+` | 1 or more |
 | `?` | 0 or 1 |
 
-`(a)-[e]->{1,3}(b)` matches paths of one, two or three edges from `a` to `b`. `(a) ((x)-[e]->(y) WHERE y.city = 'Berlin'){2} (b)` matches two steps that each end in Berlin. A parenthesized part without a quantifier only groups, and its `WHERE` refers to the variables inside it. With zero repetitions the vertices on both sides of the quantifier are the same vertex, so `(a)-[e]->{0,2}(b)` also matches every `a` as its own `b`, and `(a IS people)-[e]->?(b IS cities)` never does.
+`(a)-[e]->{1,3}(b)` matches paths of one, two or three edges from `a` to `b`. `(a) ((x)-[e]->(y) WHERE y.city = 'Berlin'){2} (b)` matches two steps that each end in Berlin. A parenthesized part without a quantifier only groups, and can have a `WHERE` too. With zero repetitions the vertices on both sides of the quantifier are the same vertex, so `(a)-[e]->{0,2}(b)` also matches every `a` as its own `b`, and `(a IS people)-[e]->?(b IS cities)` never does.
 
 A variable inside a quantifier stands for a different element on every repetition. Outside its quantified part it can appear only inside an aggregate function, which reads all its repetitions: `count(e.*)` is the number of repetitions, and `sum(e.weight)`, `min(e.since)` or `count(DISTINCT e.label)` aggregate the property over them. The variables of a `?` are the exception: they are read directly, and are `NULL` without a repetition.
+
+A `WHERE` inside a quantified part tests every repetition. It can refer to the elements of that repetition and to elements outside that have no quantifier, and it can't contain an aggregate function. Whom does Bob reach through people who live outside his city:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_021" />
 
 Without a prefix a pattern returns every path, and each path is one row. A path may revisit vertices and edges, so the number of paths can grow very fast with the upper bound. A prefix selects among the paths that connect the same first and last vertex:
 
@@ -197,7 +211,7 @@ The mode follows the prefix, before `GROUP`: `ANY SHORTEST TRAIL`, `SHORTEST 2 A
 
 A quantifier without an upper bound (`*`, `+`, `{n,}`) needs a path search prefix, a path mode other than `WALK`, or the match mode `DIFFERENT EDGES`.
 
-A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTEST (a)-[e WHERE e.weight < 10]->*(b)` finds the shortest path among those that use only light edges, and `ANY SHORTEST ((a)-[e]->{1,10}(b) WHERE sum(e.weight) < 10)` the shortest among those whose weight is under 10. The `WHERE` after the pattern filters the selected paths: `ANY SHORTEST (a)-[e]->*(b) WHERE sum(e.weight) < 10` returns the shortest path of each pair, and only where its weight is under 10.
+A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTEST (a)-[e WHERE e.weight < 10]->*(b)` finds the shortest path among those that use only light edges, and `ANY SHORTEST ((a)-[e]->{1,10}(b) WHERE sum(e.weight) < 10)` the shortest among those whose weight is under 10. Such a `WHERE` can refer only to the variables of its own path pattern. The `WHERE` after the pattern filters the selected paths: `ANY SHORTEST (a)-[e]->*(b) WHERE sum(e.weight) < 10` returns the shortest path of each pair, and only where its weight is under 10.
 
 A quantified part that a `WHERE` inside the pattern aggregates over needs an upper bound, a path mode other than `WALK`, or the match mode `DIFFERENT EDGES`. Every path through that part is checked, so such a query gets slower fast as the upper bound grows.
 
@@ -226,7 +240,7 @@ The shortest way by road from Berlin to every city, in kilometres:
 
 <SqlLogicTest id="reference/sql/select/graph-table/example_014" />
 
-`COST` takes any numeric expression over the edge's own variable and the columns of tables listed earlier in the `FROM` clause. The cost of an edge must be finite and neither negative nor `NULL`: a search that reads such an edge fails. An edge pattern without `COST` costs nothing, and a pattern with `ANY CHEAPEST` needs at least one with it.
+`COST` takes any numeric expression over the edge's own variable and the columns of tables listed earlier in the `FROM` clause. The cost of an edge must be finite and neither negative nor `NULL`: a search that reaches an edge with another cost fails, unless a `WHERE` excludes the edge. An edge pattern without `COST` costs nothing, and a pattern with `ANY CHEAPEST` needs at least one with it.
 
 ### One prefix for several patterns
 
@@ -292,7 +306,7 @@ The element tables are checked against the current user, also when `GRAPH_TABLE`
 
 - Of the variables of a pattern with a path search prefix, other patterns can use only those of its first and last vertex.
 - An edge variable that appears in several places must connect the same two vertex variables.
-- A path variable can be used only in the functions above.
+- A path variable can be used only in the functions above, and not inside a quantified part.
 - A quantified part of a path can't contain another quantifier.
 - A variable inside a quantified part can't appear in another element pattern.
 - An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part or to the parameters of a lambda around it.

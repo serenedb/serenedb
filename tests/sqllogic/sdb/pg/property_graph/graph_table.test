@@ -408,13 +408,13 @@ a	outer_id	customer_name	product_name	list_type
 statement error
 SELECT x1.a, g.* FROM x1, GRAPH_TABLE (myshop MATCH (x1 IS customers)-[IS customer_orders]->(o IS orders WHERE o.order_id = x1.a) COLUMNS (x1.name AS customer_name, x1.customer_id AS cid, o.order_id)) g; -- error
 ----
-db error: ERROR: non-local element variable reference is not supported
+db error: ERROR: property "a" does not exist
 
 
 statement error
 SELECT x1.a, g.* FROM x1, GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US' AND c.customer_id = x1.a)-[IS customer_orders]->(x1 IS orders) COLUMNS (c.name AS customer_name, c.customer_id AS cid, x1.order_id)) g; -- error
 ----
-db error: ERROR: non-local element variable reference is not supported
+db error: ERROR: property "a" does not exist
 
 
 statement ok
@@ -663,40 +663,48 @@ SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers) COLUMNS (generate_serie
 db error: ERROR: set-returning functions in GRAPH_TABLE COLUMNS are not supported
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (g1 MATCH ()() COLUMNS (1 as one));
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH ()() COLUMNS (1 as one));
 ----
-db error: ERROR: adjacent vertex patterns are not supported
+count
+9
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (g1 MATCH -> COLUMNS (1 AS one));
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH -> COLUMNS (1 AS one));
 ----
-db error: ERROR: path pattern cannot start with an edge pattern
+count
+5
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (g1 MATCH ()-[]- COLUMNS (1 AS one));
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH ()-[]- COLUMNS (1 AS one));
 ----
-db error: ERROR: path pattern cannot end with an edge pattern
+count
+10
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (g1 MATCH ()-> ->() COLUMNS (1 AS one));
+query
+SELECT count(*) FROM GRAPH_TABLE (g1 MATCH ()-> ->() COLUMNS (1 AS one));
 ----
-db error: ERROR: edge pattern must be preceded by a vertex pattern
+count
+1
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[WHERE a.vprop1 = 10]->(c) COLUMNS (a.vname AS aname, c.vname AS cname));
+query
+SELECT * FROM GRAPH_TABLE (g1 MATCH (a)-[WHERE a.vprop1 = 10]->(c) COLUMNS (a.vname AS aname, c.vname AS cname)) ORDER BY cname;
 ----
-db error: ERROR: non-local element variable reference is not supported
+aname	cname
+v11	v22
+v11	v31
+v11	v33
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (g1 MATCH (WHERE b.eprop1 = 10001)-[b]->(c) COLUMNS (b.ename AS bname, c.vname AS cname));
 ----
-db error: ERROR: non-local element variable reference is not supported
+bname	cname
+e121	v22
 
 
 query rowsort

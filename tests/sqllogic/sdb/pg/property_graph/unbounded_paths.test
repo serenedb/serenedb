@@ -1285,13 +1285,21 @@ a	b	xs	ys
 statement error
 SELECT * FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a)-[x WHERE count(x.*) > 2]->{1,12}(b) COLUMNS (a.id));
 ----
-db error: ERROR: "*" not allowed here
+db error: ERROR: aggregate functions are not allowed in a WHERE clause inside a quantified pattern
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a)-[x]->{1,12}(b WHERE sum(x.w) > 2) COLUMNS (a.id));
+query
+SELECT *
+FROM GRAPH_TABLE (up_g MATCH ANY SHORTEST (a)-[x]->{1,12}(b WHERE sum(x.w) > 2)
+    COLUMNS (a.id AS a, b.id AS b, count(x.*) AS n, sum(x.w) AS total))
+ORDER BY a, b;
 ----
-db error: ERROR: non-local element variable reference is not supported
+a	b	n	total
+1	3	1	8
+1	4	2	12
+2	4	2	6
+3	4	1	4
+4	4	1	16
 
 
 statement ok

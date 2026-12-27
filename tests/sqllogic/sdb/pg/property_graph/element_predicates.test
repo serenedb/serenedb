@@ -460,10 +460,14 @@ SELECT * FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b) COLUMNS (list(
 db error: ERROR: an aggregate function over the element variables of a quantified pattern cannot refer to element variables outside it
 
 
-statement error
-SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e WHERE x IS SOURCE OF e]->(y) COLUMNS (x.id));
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e WHERE x IS SOURCE OF e]-(y) COLUMNS (x.id AS x, y.id AS y)) ORDER BY x, y;
 ----
-db error: ERROR: non-local element variable reference is not supported
+x	y
+1	2
+1	5
+2	1
+2	5
 
 
 statement error

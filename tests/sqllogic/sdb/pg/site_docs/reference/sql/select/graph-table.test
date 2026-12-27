@@ -397,3 +397,57 @@ ORDER BY km_there;
 km_there	km_back
 640	1080
 1080	640
+
+# DOCS_TEST: example_019
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, count(*) AS followers
+FROM GRAPH_TABLE (social
+    MATCH ->(p)
+    COLUMNS (p.name)
+)
+GROUP BY name
+ORDER BY name;
+----
+name	followers
+Ann	2
+Bob	1
+Cid	1
+Dee	1
+
+# DOCS_TEST: example_020
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[f]->(b)-[g WHERE g.since > f.since]->(c)
+    COLUMNS (a.name AS first, b.name AS second, c.name AS third)
+)
+ORDER BY first, second, third;
+----
+first	second	third
+Ann	Bob	Ann
+Ann	Bob	Cid
+Bob	Cid	Dee
+Cid	Dee	Ann
+
+# DOCS_TEST: example_021
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Bob') ((x)-[f]->(y) WHERE y.city <> a.city)+ (b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops, reached;
+----
+reached	hops
+Ann	1
+Cid	1
+Dee	2

@@ -2,6 +2,7 @@ show-column-names false
 
 control substitution on
 
+# nested lists are read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold ragged ones
 # description: The element of a list that a name-keyed schema declares is read from the file and cast to the declared type
 
 skipif postgres
@@ -54,7 +55,7 @@ SELECT lst FROM read_parquet('${__TEST_DIR__}/list_child_types.parquet', schema 
 
 
 statement error
-SELECT ll FROM read_parquet('${__TEST_DIR__}/list_child_types.parquet', schema = MAP {
+SELECT ll::TEXT FROM read_parquet('${__TEST_DIR__}/list_child_types.parquet', schema = MAP {
 	'll': {name: 'll', type: 'INTEGER[]', default_value: NULL, children: MAP {
 		'element': {name: 'element', type: 'INTEGER', default_value: 7, children: NULL}}}});
 ----
@@ -104,7 +105,7 @@ FROM (SELECT tags, unnest(tags) AS t FROM read_parquet('${TEST_RESOURCES}/duckdb
 16	128	8
 
 query
-SELECT id, phoneNumbers FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/repeated_no_annotation.parquet', schema = MAP {
+SELECT id, phoneNumbers::TEXT FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/repeated_no_annotation.parquet', schema = MAP {
 	'id': {name: 'id', type: 'INTEGER', default_value: NULL, children: NULL},
 	'phoneNumbers': {name: 'phoneNumbers', type: 'STRUCT(phone STRUCT(number BIGINT, kind VARCHAR)[])', default_value: NULL, children: MAP {
 		'phone': {name: 'phone', type: 'STRUCT(number BIGINT, kind VARCHAR)[]', default_value: NULL, children: MAP {
@@ -115,14 +116,14 @@ SELECT id, phoneNumbers FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet
 ----
 1	NULL
 2	NULL
-3	({})
-4	("{""(5555555555,)""}")
-5	("{""(1111111111,home)""}")
-6	("{""(1111111111,home)"",""(2222222222,)"",""(3333333333,mobile)""}")
+3	{'phone': []}
+4	{'phone': [{'number': 5555555555, 'kind': NULL}]}
+5	{'phone': [{'number': 1111111111, 'kind': home}]}
+6	{'phone': [{'number': 1111111111, 'kind': home}, {'number': 2222222222, 'kind': NULL}, {'number': 3333333333, 'kind': mobile}]}
 
 # legacy two-level lists, nested
 query
-SELECT id, int_array, int_array_Array FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet', schema = MAP {
+SELECT id, int_array::TEXT, int_array_Array::TEXT FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet', schema = MAP {
 	'id': {name: 'id', type: 'BIGINT', default_value: NULL, children: NULL},
 	'int_array': {name: 'int_array', type: 'INTEGER[]', default_value: NULL, children: MAP {
 		'element': {name: 'element', type: 'INTEGER', default_value: NULL, children: NULL}}},
@@ -131,21 +132,21 @@ SELECT id, int_array, int_array_Array FROM read_parquet('${TEST_RESOURCES}/duckd
 			'element': {name: 'element', type: 'INTEGER', default_value: NULL, children: NULL}}}}}
 }) ORDER BY id;
 ----
-1	{1,2,3}	{{1,2},{3,4}}
-2	{NULL,1,2,NULL,3,NULL}	{{NULL,1,2,NULL},{3,NULL,4},{},NULL}
-3	{}	{NULL}
-4	NULL	{}
+1	[1, 2, 3]	[[1, 2], [3, 4]]
+2	[NULL, 1, 2, NULL, 3, NULL]	[[NULL, 1, 2, NULL], [3, NULL, 4], [], NULL]
+3	[]	[NULL]
+4	NULL	[]
 5	NULL	NULL
 6	NULL	NULL
-7	NULL	{NULL,{5,6}}
+7	NULL	[NULL, [5, 6]]
 
 query
-SELECT id, int_array, int_array_Array FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet' ORDER BY id;
+SELECT id, int_array::TEXT, int_array_Array::TEXT FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/nullable.impala.parquet' ORDER BY id;
 ----
-1	{1,2,3}	{{1,2},{3,4}}
-2	{NULL,1,2,NULL,3,NULL}	{{NULL,1,2,NULL},{3,NULL,4},{},NULL}
-3	{}	{NULL}
-4	NULL	{}
+1	[1, 2, 3]	[[1, 2], [3, 4]]
+2	[NULL, 1, 2, NULL, 3, NULL]	[[NULL, 1, 2, NULL], [3, NULL, 4], [], NULL]
+3	[]	[NULL]
+4	NULL	[]
 5	NULL	NULL
 6	NULL	NULL
-7	NULL	{NULL,{5,6}}
+7	NULL	[NULL, [5, 6]]

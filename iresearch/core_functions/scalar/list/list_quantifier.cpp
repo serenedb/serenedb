@@ -21,6 +21,7 @@
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -38,8 +39,7 @@ LogicalType BindQuantifierLambda(ClientContext&,
 }
 
 std::string QuantifierToString(FunctionToStringInput& input) {
-  return input.GetChild(1)
-    .Cast<BoundLambdaExpression>()
+  return downCast<BoundLambdaExpression>(input.GetChild(1))
     .LambdaExpr()
     ->ToString();
 }

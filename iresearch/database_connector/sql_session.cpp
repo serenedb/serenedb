@@ -34,6 +34,7 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -273,8 +274,8 @@ void SetRowCount(const SqlRead& read, uint64_t rows, duckdb::DataChunk& out) {
 catalog::RemoteObject SqlSession::Planned(catalog::RemoteCall&,
                                           const duckdb::SQLStatement& create,
                                           const catalog::RemotePath& target) {
-  const auto& table = create.Cast<duckdb::CreateStatement>()
-                        .info->Cast<duckdb::CreateTableInfo>();
+  const auto& table = irs::utils::downCast<duckdb::CreateTableInfo>(
+    *irs::utils::downCast<duckdb::CreateStatement>(create).info);
   catalog::RemoteObject planned{.path = target};
   planned.columns.reserve(table.columns.size());
   for (const auto& column : table.columns) {

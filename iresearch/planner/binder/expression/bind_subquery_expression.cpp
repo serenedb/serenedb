@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ static void ExtractSubqueryChildren(
     // not a function
     return;
   }
-  auto& function = child->Cast<BoundFunctionExpression>();
+  auto& function = downCast<BoundFunctionExpression>(*child);
   if (function.Function().GetName() != "row") {
     // not "ROW"
     return;
@@ -88,13 +89,13 @@ static optional_ptr<std::unique_ptr<ParsedExpression>> UnnestedParameter(
   if (node.type != QueryNodeType::SELECT_NODE) {
     return nullptr;
   }
-  auto& select = node.Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(node);
   if (select.select_list.size() != 1 ||
       select.select_list[0]->GetExpressionClass() !=
         ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  auto& unnest = select.select_list[0]->Cast<FunctionExpression>();
+  auto& unnest = downCast<FunctionExpression>(*select.select_list[0]);
   if (unnest.FunctionName() != "unnest" || unnest.GetArguments().size() != 1) {
     return nullptr;
   }

@@ -24,6 +24,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -115,7 +116,7 @@ PhysicalCTEConsumerSource::GetGlobalSourceState(
 std::unique_ptr<LocalSourceState>
 PhysicalCTEConsumerSource::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate) const {
-  gstate.Cast<CTEConsumerGlobalSourceState>().StartScan();
+  downCast<CTEConsumerGlobalSourceState>(gstate).StartScan();
   return std::make_unique<CTEConsumerLocalSourceState>(
     exchange->GetScanState());
 }
@@ -123,8 +124,8 @@ PhysicalCTEConsumerSource::GetLocalSourceState(
 SourceResultType PhysicalCTEConsumerSource::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<CTEConsumerGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<CTEConsumerLocalSourceState>();
+  auto& gstate = downCast<CTEConsumerGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<CTEConsumerLocalSourceState>(input.local_state);
   return gstate.exchange->Scan(gstate.consumer_idx, chunk, *lstate.scan_state,
                                lstate.exchange_batch_index,
                                input.batch_index_state, input.interrupt_state);
@@ -135,7 +136,7 @@ OperatorPartitionData PhysicalCTEConsumerSource::GetPartitionData(
   LocalSourceState& lstate_p,
   const OperatorPartitionInfo& partition_info) const {
   D_ASSERT(SupportsPartitioning(partition_info));
-  auto& lstate = lstate_p.Cast<CTEConsumerLocalSourceState>();
+  auto& lstate = downCast<CTEConsumerLocalSourceState>(lstate_p);
   D_ASSERT(lstate.exchange_batch_index.IsValid());
   return OperatorPartitionData(lstate.exchange_batch_index.GetIndex());
 }
@@ -158,25 +159,25 @@ bool PhysicalCTEConsumerSource::ParallelSource() const {
 
 ProgressData PhysicalCTEConsumerSource::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<CTEConsumerGlobalSourceState>();
+  auto& state = downCast<CTEConsumerGlobalSourceState>(gstate);
   return state.scan_progress.Update(
     state.exchange->ScanProgress(state.consumer_idx, estimated_cardinality));
 }
 
 void PhysicalCTEConsumerSource::SourceFinished(
   ClientContext& context, GlobalSourceState& gstate) const {
-  gstate.Cast<CTEConsumerGlobalSourceState>().Unregister();
+  downCast<CTEConsumerGlobalSourceState>(gstate).Unregister();
 }
 
 void PhysicalCTEConsumerSource::LocalSourceFinished(
   ExecutionContext& context, GlobalSourceState& gstate,
   LocalSourceState& lstate_p) const {
-  auto& lstate = lstate_p.Cast<CTEConsumerLocalSourceState>();
+  auto& lstate = downCast<CTEConsumerLocalSourceState>(lstate_p);
   if (lstate.scan_finished) {
     return;
   }
   lstate.scan_finished = true;
-  gstate.Cast<CTEConsumerGlobalSourceState>().FinishScan(*lstate.scan_state);
+  downCast<CTEConsumerGlobalSourceState>(gstate).FinishScan(*lstate.scan_state);
 }
 
 InsertionOrderPreservingMap<std::string>
@@ -353,8 +354,8 @@ std::unique_ptr<LocalSinkState> PhysicalCTE::GetLocalSinkState(
 
 SinkResultType PhysicalCTE::Sink(ExecutionContext& context, DataChunk& chunk,
                                  OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<CTEGlobalState>();
-  auto& lstate = input.local_state.Cast<CTELocalState>();
+  auto& gstate = downCast<CTEGlobalState>(input.global_state);
+  auto& lstate = downCast<CTELocalState>(input.local_state);
   SinkResultType result = SinkResultType::NEED_MORE_INPUT;
   if (lstate.execution_mode != CTEExecutionMode::MATERIALIZED) {
     D_ASSERT(gstate.exchange);
@@ -393,8 +394,8 @@ SinkResultType PhysicalCTE::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkNextBatchType PhysicalCTE::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
-  auto& gstate = input.global_state.Cast<CTEGlobalState>();
-  auto& lstate = input.local_state.Cast<CTELocalState>();
+  auto& gstate = downCast<CTEGlobalState>(input.global_state);
+  auto& lstate = downCast<CTELocalState>(input.local_state);
   if (lstate.execution_mode == CTEExecutionMode::MATERIALIZED) {
     return SinkNextBatchType::READY;
   }
@@ -406,8 +407,8 @@ SinkNextBatchType PhysicalCTE::NextBatch(
 
 SinkNextBatchType PhysicalCTE::UpdateMinBatchIndex(
   ExecutionContext&, OperatorSinkNextBatchInput& input) const {
-  auto& gstate = input.global_state.Cast<CTEGlobalState>();
-  auto& lstate = input.local_state.Cast<CTELocalState>();
+  auto& gstate = downCast<CTEGlobalState>(input.global_state);
+  auto& lstate = downCast<CTELocalState>(input.local_state);
   if (lstate.execution_mode == CTEExecutionMode::MATERIALIZED) {
     return SinkNextBatchType::READY;
   }
@@ -419,7 +420,7 @@ SinkNextBatchType PhysicalCTE::UpdateMinBatchIndex(
 
 SinkCombineResultType PhysicalCTE::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& lstate = input.local_state.Cast<CTELocalState>();
+  auto& lstate = downCast<CTELocalState>(input.local_state);
   if (lstate.execution_mode != CTEExecutionMode::MATERIALIZED) {
     D_ASSERT(lstate.exchange_state);
     auto result = exchange->FinishLocal(
@@ -430,7 +431,7 @@ SinkCombineResultType PhysicalCTE::Combine(
   }
   if (lstate.execution_mode != CTEExecutionMode::STREAMING_FANOUT &&
       lstate.combine_state == CTECombineState::PENDING) {
-    auto& gstate = input.global_state.Cast<CTEGlobalState>();
+    auto& gstate = downCast<CTEGlobalState>(input.global_state);
     if (lstate.use_batch_index) {
       D_ASSERT(lstate.lhs_batches);
       gstate.MergeBatches(*lstate.lhs_batches);
@@ -447,7 +448,7 @@ SinkCombineResultType PhysicalCTE::Combine(
 SinkFinalizeType PhysicalCTE::Finalize(Pipeline& pipeline, Event& event,
                                        ClientContext& context,
                                        OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<CTEGlobalState>();
+  auto& gstate = downCast<CTEGlobalState>(input.global_state);
   gstate.FinalizeBatches();
   if (exchange && UseStreamingExchange()) {
     gstate.exchange->Finish();
@@ -720,7 +721,7 @@ InsertionOrderPreservingMap<std::string> PhysicalCTE::ParamsToString() const {
 ProgressData PhysicalCTE::GetSinkProgress(
   ClientContext& context, GlobalSinkState& gstate,
   const ProgressData source_progress) const {
-  auto& state = gstate.Cast<CTEGlobalState>();
+  auto& state = downCast<CTEGlobalState>(gstate);
   if (state.exchange) {
     return state.exchange->SinkProgress(source_progress, estimated_cardinality);
   }

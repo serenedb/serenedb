@@ -43,14 +43,14 @@ class SharedObjectCache {
   //! lock (building can be slow).
   template<std::derived_from<ObjectCacheEntry> T, typename Build>
   std::shared_ptr<T> GetOrBuild(std::string_view key, Build&& build) {
-    return irs::utils::downCast<T>(GetOrBuildInternal(
+    return downCast<T>(GetOrBuildInternal(
       {irs::Type<T>::id(), key}, [&] { return std::forward<Build>(build)(); }));
   }
 
   //! Return the live entry interned under T's (type, key), or nullptr.
   template<std::derived_from<ObjectCacheEntry> T>
   std::shared_ptr<T> Get(std::string_view key) {
-    return irs::utils::downCast<T>(GetInternal({irs::Type<T>::id(), key}));
+    return downCast<T>(GetInternal({irs::Type<T>::id(), key}));
   }
 
   //! Number of live entries.

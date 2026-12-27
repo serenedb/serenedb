@@ -52,6 +52,7 @@
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -73,7 +74,7 @@ bool IsTheSameForEveryRow(const Expression& expression) {
     case ExpressionClass::BOUND_LAMBDA_REF:
       return false;
     case ExpressionClass::BOUND_SUBQUERY:
-      return !expression.Cast<BoundSubqueryExpression>().IsCorrelated();
+      return !downCast<BoundSubqueryExpression>(expression).IsCorrelated();
     default:
       return ExpressionIterator::AllChild(expression, IsTheSameForEveryRow);
   }
@@ -81,7 +82,7 @@ bool IsTheSameForEveryRow(const Expression& expression) {
 
 bool ReadsElement(const Expression& expression, ColumnBinding element) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    return expression.Cast<BoundColumnRefExpression>().Binding() == element;
+    return downCast<BoundColumnRefExpression>(expression).Binding() == element;
   }
   return ExpressionIterator::AnyChild(expression, [&](const Expression& child) {
     return ReadsElement(child, element);
@@ -144,7 +145,7 @@ std::unique_ptr<Expression> SpellOut(std::unique_ptr<Expression>& predicate,
   };
   if (IsMembership(expr)) {
     auto& operands =
-      predicate->Cast<BoundFunctionExpression>().GetChildrenMutable();
+      downCast<BoundFunctionExpression>(*predicate).GetChildrenMutable();
     auto result = std::make_unique<BoundOperatorExpression>(
       is_any ? ExpressionType::COMPARE_IN : ExpressionType::COMPARE_NOT_IN,
       LogicalType::BOOLEAN);
@@ -230,7 +231,8 @@ void ExpressionBinder::CastUnknownArray(
   std::unique_ptr<ParsedExpression>& array, const LogicalType& compared_to) {
   const bool is_literal =
     array->GetExpressionClass() == ExpressionClass::CONSTANT &&
-    array->Cast<ConstantExpression>().GetLiteral().kind == LiteralKind::STRING;
+    downCast<ConstantExpression>(*array).GetLiteral().kind ==
+      LiteralKind::STRING;
   const auto is_unknown_parameter = [&] {
     auto parameters = binder.GetParameters();
     if (!parameters ||
@@ -238,7 +240,7 @@ void ExpressionBinder::CastUnknownArray(
       return false;
     }
     const auto type = parameters->GetReturnType(
-      array->Cast<ParameterExpression>().Identifier());
+      downCast<ParameterExpression>(*array).Identifier());
     return type.IsUnknown() || type.id() == LogicalTypeId::STRING_LITERAL;
   };
   if (!is_literal && !is_unknown_parameter()) {

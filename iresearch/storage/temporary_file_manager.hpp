@@ -21,6 +21,8 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_compression.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
@@ -110,6 +112,7 @@ struct TemporaryFileIndex {
   idx_t alloc_size = DEFAULT_BLOCK_ALLOC_SIZE;
   idx_t stored_size = DEFAULT_BLOCK_ALLOC_SIZE;
   idx_t written_size = DEFAULT_BLOCK_ALLOC_SIZE;
+  TemporaryCompression::Codec codec = TemporaryCompression::Codec::NONE;
 };
 
 //===--------------------------------------------------------------------===//
@@ -243,63 +246,12 @@ class TemporaryFileMap {
 };
 
 //===--------------------------------------------------------------------===//
-// TemporaryFileCompressionLevel/TemporaryFileCompressionAdaptivity
-//===--------------------------------------------------------------------===//
-enum class TemporaryCompressionLevel : int {
-  ZSTD_MINUS_FIVE = -5,
-  ZSTD_MINUS_THREE = -3,
-  ZSTD_MINUS_ONE = -1,
-  UNCOMPRESSED = 0,
-  ZSTD_ONE = 1,
-  ZSTD_THREE = 3,
-  ZSTD_FIVE = 5,
-};
-
-class TemporaryFileCompressionAdaptivity {
- public:
-  TemporaryFileCompressionAdaptivity();
-
- public:
-  //! Get the compression level to use based on current write times
-  TemporaryCompressionLevel GetCompressionLevel();
-  //! Update write time for given compression level
-  void Update(TemporaryCompressionLevel level, const TimePoint& time_before);
-
- private:
-  //! Convert from level to index into write time array and back
-  static TemporaryCompressionLevel IndexToLevel(idx_t index);
-  static idx_t LevelToIndex(TemporaryCompressionLevel level);
-  //! Min/max compression levels
-  static TemporaryCompressionLevel MinimumCompressionLevel();
-  static TemporaryCompressionLevel MaximumCompressionLevel();
-
- private:
-  //! The value to initialize the atomic write counters to
-  static constexpr int64_t INITIAL_NS = 50000;
-  //! How many compression levels we adapt between
-  static constexpr idx_t LEVELS = 6;
-  //! Bias towards compressed writes: we only choose uncompressed if it is more
-  //! than 2x faster than compressed
-  static constexpr double DURATION_RATIO_THRESHOLD = 2.0;
-  //! Probability to deviate from the current best write behavior (1 in 20)
-  static constexpr double COMPRESSION_DEVIATION = 0.5;
-  //! Weight to use for moving weighted average
-  static constexpr int64_t WEIGHT = 16;
-
-  //! Random engine to (sometimes) randomize compression
-  RandomEngine random_engine;
-  //! Duration of the last uncompressed write
-  int64_t last_uncompressed_write_ns;
-  //! Duration of the last compressed writes
-  int64_t last_compressed_writes_ns[LEVELS];
-};
-
-//===--------------------------------------------------------------------===//
 // TemporaryFileManager
 //===--------------------------------------------------------------------===//
 class TemporaryFileManager {
   friend struct BlockIndexManager;
   friend class TemporaryFileHandle;
+  friend class TemporaryRunFile;
 
  public:
   TemporaryFileManager(const std::string& temp_directory_p,
@@ -310,8 +262,8 @@ class TemporaryFileManager {
  private:
   struct CompressionResult {
     TemporaryBufferSize size;
-    TemporaryCompressionLevel level;
-    idx_t compressed_size;
+    idx_t written_size;
+    TemporaryCompression::Codec codec;
   };
 
  public:
@@ -327,8 +279,9 @@ class TemporaryFileManager {
   //! size classes
   static bool FitsGroupedFiles(const FileBuffer& buffer);
   //! Create/Read/Update/Delete operations for temporary buffers
-  idx_t WriteTemporaryBuffer(QueryContext context, block_id_t block_id,
-                             FileBuffer& buffer, idx_t stored_size);
+  idx_t WriteTemporaryBuffer(QueryContext context, MemoryTag tag,
+                             block_id_t block_id, FileBuffer& buffer,
+                             idx_t stored_size);
   bool HasTemporaryBuffer(block_id_t block_id);
   //! Reads the buffer [id], which stays in the file when [keep]
   std::unique_ptr<FileBuffer> ReadTemporaryBuffer(
@@ -336,6 +289,9 @@ class TemporaryFileManager {
     std::unique_ptr<FileBuffer> reusable_buffer, idx_t* eviction_size,
     bool keep);
   idx_t DeleteTemporaryBuffer(block_id_t id);
+
+  std::unique_ptr<TemporaryRunFile> CreateRunFile(
+    std::atomic<idx_t>& evicted_data);
 
   //! Get the list of temporary files and their sizes
   std::vector<TemporaryFileInformation> GetTemporaryFiles();
@@ -348,16 +304,16 @@ class TemporaryFileManager {
   idx_t GetTotalUsedSpaceInBytes() const;
   //! Register temporary file size growth
   void IncreaseSizeOnDisk(idx_t amount);
-  void ReserveSizeOnDisk(idx_t amount);
+  bool TryIncreaseSizeOnDisk(idx_t amount);
+  idx_t Room() const;
   //! Register temporary file size decrease
   void DecreaseSizeOnDisk(idx_t amount);
   void SetCopies(optional_ptr<BlockCopyStore> copies);
 
  private:
-  //! Compress buffer, write it in compressed_buffer and return the size/level
-  CompressionResult CompressBuffer(
-    TemporaryFileCompressionAdaptivity& compression_adaptivity,
-    FileBuffer& buffer, idx_t size, AllocatedData& compressed_buffer);
+  static CompressionResult CompressBuffer(TemporaryCompression::Codec codec,
+                                          FileBuffer& buffer, idx_t size,
+                                          AllocatedData& compressed_buffer);
 
   //! Create file name for given size/index
   std::string CreateTemporaryFileName(
@@ -384,6 +340,8 @@ class TemporaryFileManager {
   absl::Mutex manager_lock;
   //! The set of active temporary file handles
   TemporaryFileMap files;
+  irs::containers::FlatHashSet<const TemporaryRunFile*> run_files;
+  std::atomic<idx_t> next_run_file{0};
   //! Map of block_id -> temporary file position
   irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
   //! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
@@ -394,12 +352,43 @@ class TemporaryFileManager {
   //! The max amount of disk space that can be used
   std::atomic<idx_t> max_swap_space;
   optional_ptr<BlockCopyStore> copies;
-  //! How many compression adaptivities we have so that threads don't all share
-  //! the same one
-  static constexpr idx_t COMPRESSION_ADAPTIVITIES = 64;
-  //! Class that oversees when/how much to compress
-  std::array<TemporaryFileCompressionAdaptivity, COMPRESSION_ADAPTIVITIES>
-    compression_adaptivities;
+  TemporaryCompression block_compression{TemporaryCompression::Codec::NONE};
+  TemporaryCompression run_compression{TemporaryCompression::Codec::LZ4};
+};
+
+class TemporaryRunFile {
+ public:
+  struct Range {
+    idx_t offset;
+    idx_t stored_size;
+    idx_t size;
+    TemporaryCompression::Codec codec;
+
+    bool IsCompressed() const {
+      return codec != TemporaryCompression::Codec::NONE;
+    }
+  };
+
+  TemporaryRunFile(TemporaryFileManager& manager,
+                   std::unique_ptr<FileHandle> handle,
+                   std::atomic<idx_t>& evicted_data);
+  ~TemporaryRunFile();
+
+  Range Append(QueryContext context, data_ptr_t bytes, idx_t size,
+               AllocatedData& compressed);
+  void Read(QueryContext context, const Range& range, data_ptr_t to,
+            AllocatedData& compressed) const;
+  void HintRead(const Range& range) const;
+
+  TemporaryFileInformation GetTemporaryFile() const;
+
+ private:
+  static constexpr idx_t LEAST_SAVED = 8;
+
+  TemporaryFileManager& manager;
+  std::unique_ptr<FileHandle> handle;
+  std::atomic<idx_t>& evicted_data;
+  std::atomic<idx_t> stored{0};
 };
 
 //===--------------------------------------------------------------------===//

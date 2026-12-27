@@ -24,12 +24,16 @@
 
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
+#include <span>
 
+#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -511,7 +515,10 @@ void InitLine(std::span<const float> sorted, uint32_t k, float* cent) {
 void TrainLine(const float* x, size_t n, uint32_t k, uint32_t niter,
                float* cent) {
   std::vector<float> sorted(x, x + n);
-  absl::c_sort(sorted);
+  ordering::RadixSortInPlace(std::span{sorted},
+                             ordering::OneWord{[](float value) {
+                               return duckdb::Radix::EncodeFloat(value);
+                             }});
   InitLine(sorted, k, cent);
   std::vector<double> prefix(n + 1);
   for (size_t i = 0; i < n; ++i) {

@@ -230,9 +230,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 }
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(
-  idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+  MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
   const BlockCopyName& copy_name) {
-  constexpr auto tag = MemoryTag::EXTERNAL_FILE_CACHE;
   auto result = std::make_shared<BlockHandle>(
     *temp_block_manager, ++temporary_id, tag, FileBufferTypeOf(tag),
     destroy_buffer_upon, GetAllocSize(block_size));
@@ -753,7 +752,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
   if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
     idx_t eviction_size =
       temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(
-        context, block_id, buffer, stored_size);
+        context, tag, block_id, buffer, stored_size);
     buffer_pool.evicted_data_per_tag[uint8_t(tag)].fetch_add(
       eviction_size, std::memory_order_relaxed);
     buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(
@@ -828,7 +827,11 @@ bool StandardBufferManager::TryWriteTemporaryCopy(
       temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
     return false;
   }
-  WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+  try {
+    WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+  } catch (const OutOfMemoryException&) {
+    return false;
+  }
   copy_bytes.fetch_add(size, std::memory_order_relaxed);
   return true;
 }
@@ -963,6 +966,21 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory& memory) {
     temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(
       NumericCast<idx_t>(metadata->file_size));
   }
+}
+
+std::unique_ptr<TemporaryRunFile> StandardBufferManager::CreateTemporaryRunFile(
+  MemoryTag tag) {
+  RequireTemporaryDirectory();
+  return temporary_directory.handle->GetTempFile().CreateRunFile(
+    buffer_pool.evicted_data_per_tag[uint8_t(tag)]);
+}
+
+idx_t StandardBufferManager::RoomOnDisk() {
+  if (!HasTemporaryDirectory()) {
+    return 0;
+  }
+  RequireTemporaryDirectory();
+  return temporary_directory.handle->GetTempFile().Room();
 }
 
 bool StandardBufferManager::HasTemporaryDirectory() const {

@@ -19,6 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <atomic>
+#include <barrier>
 #include <cstddef>
 #include <cstdint>
 #include <iresearch/index/merge/merge_memory.hpp>
@@ -28,6 +30,7 @@
 #include <limits>
 #include <random>
 #include <span>
+#include <thread>
 #include <tuple>
 #include <vector>
 
@@ -694,6 +697,42 @@ TEST(MergeMemoryTest, GrowthAsksTheStatementForMore) {
   memory.Detach();
   EXPECT_FALSE(memory.TryHold(1));
   EXPECT_EQ(0, state->GetRemainingSize());
+}
+
+TEST(MergeMemoryTest, ThreadsThatAskAtOnceAllGetMemory) {
+  constexpr size_t kThreads = 4;
+  constexpr size_t kRounds = 5000;
+  constexpr uint64_t kBytes = 100;
+  const MergeSession session{1};
+  auto& context = session.Context();
+  const auto state =
+    duckdb::TemporaryMemoryManager::Get(context).Register(context);
+  irs::MergeMemory memory;
+  memory.Attach(context, *state);
+  std::atomic<size_t> refused{0};
+  std::barrier asking{kThreads, [&]() noexcept { memory.Request(1); }};
+  std::barrier asked{kThreads};
+  std::vector<std::thread> threads;
+  for (size_t thread = 0; thread != kThreads; ++thread) {
+    threads.emplace_back([&] {
+      for (size_t round = 0; round != kRounds; ++round) {
+        asking.arrive_and_wait();
+        const bool is_held = memory.TryHold(kBytes);
+        asked.arrive_and_wait();
+        if (is_held) {
+          memory.Release(kBytes);
+        } else {
+          ++refused;
+        }
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  EXPECT_EQ(0, refused.load());
+  EXPECT_EQ(0, memory.Held());
+  EXPECT_LE(kThreads * kBytes, memory.Peak());
 }
 
 }  // namespace

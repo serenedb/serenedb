@@ -1,7 +1,6 @@
 control substitution on
 
-# SYSTEM draws once per input chunk. Two-row Arrow batches preserve the
-# original chunk boundaries on a server built with larger vectors.
+# SYSTEM with a seed keeps or drops 2,048 rows at once, also when they arrive in batches of two.
 statement ok
 SET threads = 1;
 
@@ -24,7 +23,7 @@ query
 SELECT count(*) AS sampled, min(x) AS first_x FROM read_arrow('${__TEST_DIR__}/sample.arrow') TABLESAMPLE SYSTEM (25 PERCENT) REPEATABLE (42);
 ----
 sampled	first_x
-24952	12
+20480	12288
 
 endloop
 

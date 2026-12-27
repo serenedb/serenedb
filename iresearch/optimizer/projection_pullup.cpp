@@ -16,6 +16,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
@@ -161,9 +162,19 @@ void ProjectionPullup::ClearProjectionMapsAbove() {
   }
 }
 
+static bool RemovesDuplicates(const LogicalOperator& op) {
+  return op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY &&
+         downCast<LogicalAggregate>(op).removes_duplicates;
+}
+
 void ProjectionPullup::PullUpColrefProjection(
   std::unique_ptr<LogicalOperator>& op, LogicalProjection& proj,
   std::vector<ColumnBinding>& proj_bindings) {
+  if (RemovesDuplicates(*proj.children[0])) {
+    ProjectionPullup next(optimizer, root, path);
+    next.Optimize(proj.children[0]);
+    return;
+  }
   ColumnBindingReplacer replacer;
   for (idx_t i = 0; i < proj.expressions.size(); i++) {
     auto& colref = downCast<BoundColumnRefExpression>(*proj.expressions[i]);

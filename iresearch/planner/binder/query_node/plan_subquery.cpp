@@ -27,7 +27,6 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
@@ -1222,27 +1221,6 @@ static bool ComputesExpensively(const Expression& list) {
                            ExpressionHeuristics::EXPENSIVE;
 }
 
-static bool MayRepeat(ClientContext& context, LogicalOperator& rows,
-                      const column_binding_set_t& columns) {
-  static constexpr idx_t MIN_ROWS_PER_VALUE = 8;
-  RelationStatsExtractor extractor(context);
-  const auto stats = extractor.Extract(rows);
-  if (!stats) {
-    return true;
-  }
-  idx_t values = 1;
-  for (auto& column : stats->columns) {
-    if (!columns.contains(column.binding)) {
-      continue;
-    }
-    if (column.distinct_count.source == DistinctCountSource::CARDINALITY) {
-      return true;
-    }
-    values = std::max(values, column.distinct_count.distinct_count);
-  }
-  return stats->cardinality / values >= MIN_ROWS_PER_VALUE;
-}
-
 //! An inner lateral join whose right side unnests a list that is computed from
 //! the left row alone
 //!     DEPENDENT_JOIN(left, GET unnest -> PROJECTION(list) -> DUMMY_SCAN)
@@ -1285,7 +1263,7 @@ static BindingReplacementGraph PlanLateralUnnest(
   bool has_projection = false;
   bool can_throw = false;
   bool is_expensive = false;
-  column_binding_set_t read_columns;
+  std::vector<ColumnBinding> read_columns;
   idx_t operator_count = 0;
   std::reference_wrapper<LogicalOperator> current = *join.children[1];
   while (current.get().type != LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
@@ -1326,7 +1304,7 @@ static BindingReplacementGraph PlanLateralUnnest(
       ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
         *expr, [&](const BoundColumnRefExpression& column) {
           if (column.Depth() == 1) {
-            read_columns.insert(column.Binding());
+            read_columns.push_back(column.Binding());
           }
         });
     }
@@ -1353,7 +1331,7 @@ static BindingReplacementGraph PlanLateralUnnest(
   }
 
   if (is_expensive && join.deduplicate &&
-      MayRepeat(binder.context, *join.children[0], read_columns)) {
+      !KeysAreUnique(*join.children[0], std::move(read_columns))) {
     return replacements;
   }
 

@@ -208,12 +208,9 @@ bool IsRecreatableByLateMaterialization(const Expression& expr) {
 
 }  // namespace
 
-TopNWindowElimination::TopNWindowElimination(
-  ClientContext& context_p, Optimizer& optimizer,
-  optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>> stats_p)
-  : context(context_p), optimizer(optimizer), stats(stats_p) {
-  D_ASSERT(stats);
-}
+TopNWindowElimination::TopNWindowElimination(ClientContext& context,
+                                             Optimizer& optimizer)
+  : context(context), optimizer(optimizer) {}
 
 std::unique_ptr<LogicalOperator> TopNWindowElimination::Optimize(
   std::unique_ptr<LogicalOperator> op) {
@@ -1008,8 +1005,7 @@ TopNWindowElimination::ExtractOptimizerParameters(
   }
   NotNullExpressionAnalyzer analyzer(context);
   for (const auto& column_ref : column_references) {
-    const auto& column_stats = stats->find(column_ref.first);
-    if ((column_stats == stats->end() || column_stats->second->CanHaveNull()) &&
+    if (!window.never_null_inputs.contains(column_ref.first) &&
         (column_ref.second.bindings.empty() ||
          !analyzer.IsNotNull(*window.children[0],
                              column_ref.second.bindings.front()))) {

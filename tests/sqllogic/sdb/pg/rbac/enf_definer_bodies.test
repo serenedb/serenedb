@@ -521,11 +521,12 @@ CTE CTE Name: __correlated_rows_34; Table Index: 34; Execution Mode: PIPELINE_DE
   CTE CTE Name: __correlated_rows_28; Table Index: 28; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=2) Table: edb_who; Projections: s
     PROJECTION Projections: #0
-      HASH_JOIN Join Type: INNER; Conditions: s IS NOT DISTINCT FROM s
-        CTE_SCAN (est=2) CTE Index: 28
-        SECURE_VIEW View: edb_token; Filters: (CAST(SUBQUERY AS INTEGER) > 0)
+      FILTER Expression: (CAST(SUBQUERY AS INTEGER) > 0)
+        HASH_JOIN Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
+          CTE_SCAN (est=2) CTE Index: 28
+          SECURE_VIEW View: edb_token
   HASH_JOIN Join Type: SINGLE; Conditions: s IS NOT DISTINCT FROM s
-    CTE_SCAN (est=2) CTE Index: 34
+    CTE_SCAN (est=1) CTE Index: 34
     SECURE_VIEW View: edb_token
 
 

@@ -22,6 +22,9 @@ using Filter = FilterPushdown::Filter;
 void FilterPushdown::SimplifyNullSafeSemiJoinConditions(
   LogicalComparisonJoin& join) {
   D_ASSERT(join.join_type == JoinType::SEMI);
+  if (join.looks_up_outer_rows) {
+    return;
+  }
   NotNullExpressionAnalyzer analyzer(GetContext());
   for (auto& cond : join.conditions) {
     if (!cond.IsComparison() ||

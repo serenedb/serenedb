@@ -16,6 +16,8 @@
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/stack_depth.hpp"
@@ -26,6 +28,7 @@
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
@@ -730,7 +733,8 @@ static bool LooksUpOuterRows(
     return false;
   }
   auto& join = downCast<LogicalComparisonJoin>(op);
-  if (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI) {
+  if (join.join_type != JoinType::SEMI && join.join_type != JoinType::ANTI &&
+      join.join_type != JoinType::MARK) {
     return false;
   }
   auto& rows = SourceOfRows(*join.children[0]);
@@ -1763,8 +1767,8 @@ class GeneratedDedupRefEliminator {
     LogicalOperator& rewrite_root,
     const irs::containers::FlatHashSet<const LogicalOperator*>&
       unique_scalar_joins,
-    bool reads_unkeyed_columns, bool preserve_evidence_side,
-    bool preserve_nested_evidence_side);
+    bool reads_unkeyed_columns, bool can_throw_above,
+    bool preserve_evidence_side, bool preserve_nested_evidence_side);
 
   idx_t Remove(BindingReplacementGraph& exported_replacements);
 
@@ -1799,6 +1803,7 @@ class GeneratedDedupRefEliminator {
   const irs::containers::FlatHashSet<const LogicalOperator*>&
     unique_scalar_joins;
   const bool reads_unkeyed_columns;
+  const bool can_throw_above;
   bool preserve_evidence_side;
   bool preserve_nested_evidence_side;
   std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>>
@@ -1813,7 +1818,7 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
   LogicalOperator& rewrite_root,
   const irs::containers::FlatHashSet<const LogicalOperator*>&
     unique_scalar_joins,
-  bool reads_unkeyed_columns, bool preserve_evidence_side,
+  bool reads_unkeyed_columns, bool can_throw_above, bool preserve_evidence_side,
   bool preserve_nested_evidence_side)
   : binder(binder),
     correlated_op(correlated_op),
@@ -1824,6 +1829,7 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
     rewrite_root(rewrite_root),
     unique_scalar_joins(unique_scalar_joins),
     reads_unkeyed_columns(reads_unkeyed_columns),
+    can_throw_above(can_throw_above),
     preserve_evidence_side(preserve_evidence_side),
     preserve_nested_evidence_side(preserve_nested_evidence_side) {
   consumer_path.emplace_back(correlated_join, 1);
@@ -2145,11 +2151,35 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   return true;
 }
 
+static bool CanThrowByItself(const BoundAggregateExpression& aggregate) {
+  static constexpr std::array<std::string_view, 10> NEVER_THROW = {
+    "any_value", "bool_and", "bool_or", "count", "count_star",
+    "first",     "last",     "max",     "min",   "sum_no_overflow"};
+  const std::string_view name =
+    aggregate.Function().GetName().GetIdentifierName();
+  if (aggregate.GetChildren().size() < 2 &&
+      absl::c_linear_search(NEVER_THROW, name)) {
+    return false;
+  }
+  if ((name != "sum" && name != "avg") || aggregate.GetChildren().size() != 1) {
+    return true;
+  }
+  const auto& type = aggregate.GetChildren()[0]->GetReturnType();
+  const bool is_decimal_average =
+    name == "avg" && type.id() == LogicalTypeId::DECIMAL;
+  return is_decimal_average || !TypeIsNumeric(type.InternalType()) ||
+         GetTypeIdSize(type.InternalType()) > sizeof(int64_t);
+}
+
 static bool ComputesWhatCanThrow(const LogicalOperator& op) {
   bool can_throw = false;
   LogicalOperatorVisitor::EnumerateExpressions(
     op, [&](const std::unique_ptr<Expression>* expression) {
-      can_throw = can_throw || (*expression)->CanThrow();
+      can_throw =
+        can_throw || (*expression)->CanThrow() ||
+        ((*expression)->GetExpressionClass() ==
+           ExpressionClass::BOUND_AGGREGATE &&
+         CanThrowByItself(downCast<BoundAggregateExpression>(**expression)));
     });
   return can_throw;
 }
@@ -2157,6 +2187,9 @@ static bool ComputesWhatCanThrow(const LogicalOperator& op) {
 bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
   idx_t base_side, bool filters_domain, bool compares_keys) const {
+  if (can_throw_above || ComputesWhatCanThrow(correlated_join)) {
+    return false;
+  }
   bool under_aggregate = false;
   for (idx_t index = 1; index < consumer_path.size(); index++) {
     auto& [consumer, child_idx] = consumer_path[index];
@@ -3176,6 +3209,11 @@ DependentJoinCTERewriter::MaterializeDomain(
   const auto dedup_cte_index = dependent_join->domain_index;
   const auto domain_columns = std::move(dependent_join->domain_columns);
   const bool reads_unkeyed_columns = dependent_join->reads_unkeyed_columns;
+  const bool can_throw_above =
+    absl::c_any_of(throwing_consumers, [&](Expression& expression) {
+      return ExpressionReferencesChild(expression,
+                                       *dependent_join->children[1]);
+    });
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
@@ -3186,8 +3224,8 @@ DependentJoinCTERewriter::MaterializeDomain(
         .StartTimerInternal(DOMAIN_ELIMINATION_PROFILER_KEY);
     GeneratedDedupRefEliminator eliminator(
       binder, plan, dedup_cte_index, domain_columns, *rewrite_root,
-      unique_scalar_joins, reads_unkeyed_columns, preserve_evidence_side,
-      preserve_nested_evidence_side);
+      unique_scalar_joins, reads_unkeyed_columns, can_throw_above,
+      preserve_evidence_side, preserve_nested_evidence_side);
     dedup_ref_count = eliminator.Remove(result.replacements);
     if (join.join_type == JoinType::SINGLE && MatchesAtMostOneRow(join)) {
       const bool is_grouped =
@@ -3196,8 +3234,9 @@ DependentJoinCTERewriter::MaterializeDomain(
       if (!is_grouped) {
         unique_scalar_joins.insert(&join);
       }
-      if (filter_above == NullRejection::COMPARISON ||
-          (is_grouped && filter_above == NullRejection::NULL_TEST)) {
+      const bool selects_lookups =
+        filter_above == NullRejection::COMPARISON && !can_throw_above;
+      if (is_grouped ? filter_above != NullRejection::NONE : selects_lookups) {
         join.join_type = JoinType::INNER;
       } else if (is_grouped) {
         join.join_type = JoinType::LEFT;
@@ -3358,6 +3397,19 @@ static bool CanShareMarkDomain(const LogicalDependentJoin& upper,
            lower_key->GetReturnType());
 }
 
+static bool HoldsConditions(LogicalOperatorType type) {
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_FILTER:
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
+      return true;
+    default:
+      return false;
+  }
+}
+
 DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::RewriteDependentJoins(
   std::unique_ptr<LogicalOperator>& plan,
@@ -3378,6 +3430,19 @@ DependentJoinCTERewriter::RewriteDependentJoins(
       *join.children[0], join.domain_columns);
     has_non_subquery_selection = HasDomainSelection(
       *join.children[0], marker_indexes, true, join.domain_columns);
+  }
+  std::vector<std::reference_wrapper<Expression>> hidden_consumers;
+  if (plan->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    std::swap(hidden_consumers, throwing_consumers);
+  }
+  const auto consumer_count = throwing_consumers.size();
+  if (HoldsConditions(plan->type)) {
+    LogicalOperatorVisitor::EnumerateExpressions(
+      *plan, [&](std::unique_ptr<Expression>* expression) {
+        if ((*expression)->CanThrow()) {
+          throwing_consumers.emplace_back(**expression);
+        }
+      });
   }
   for (idx_t child_idx = 0; child_idx < plan->children.size(); child_idx++) {
     auto& child = plan->children[child_idx];
@@ -3404,6 +3469,11 @@ DependentJoinCTERewriter::RewriteDependentJoins(
     // that no longer resolve into it
     result.replacements.Merge(child_result.replacements.ScopedToBoundary(
       plan->children[child_idx]->GetColumnBindings()));
+  }
+  throwing_consumers.erase(throwing_consumers.begin() + consumer_count,
+                           throwing_consumers.end());
+  if (plan->type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    std::swap(hidden_consumers, throwing_consumers);
   }
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);

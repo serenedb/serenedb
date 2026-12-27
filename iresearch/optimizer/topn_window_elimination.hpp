@@ -45,10 +45,7 @@ struct TopNWindowEliminationParameters {
 
 class TopNWindowElimination : public BaseColumnPruner {
  public:
-  explicit TopNWindowElimination(
-    ClientContext& context, Optimizer& optimizer,
-    optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>>
-      stats_p);
+  TopNWindowElimination(ClientContext& context, Optimizer& optimizer);
 
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
@@ -119,7 +116,6 @@ class TopNWindowElimination : public BaseColumnPruner {
  private:
   ClientContext& context;
   Optimizer& optimizer;
-  optional_ptr<column_binding_map_t<std::unique_ptr<BaseStatistics>>> stats;
 };
 
 }  // namespace duckdb

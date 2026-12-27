@@ -184,6 +184,73 @@ id	last
 4	NULL
 
 
+# Nor does one that a filter above the subquery reads, or the condition of a join with it.
+
+query
+SELECT id FROM oe_keys o WHERE (SELECT max(i.s) FROM oe_typed i WHERE i.k = o.id)::int > 5 ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM oe_keys o WHERE 10 / (SELECT min(i.w) FROM oe_typed i WHERE i.k = o.id) = 5 ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id, l.last FROM oe_keys o LEFT JOIN LATERAL (SELECT max(i.s) AS last FROM oe_typed i WHERE i.k = o.id) l ON l.last::int = 20 ORDER BY id;
+----
+id	last
+1	NULL
+2	20
+4	NULL
+
+
+query
+SELECT id FROM oe_keys o, LATERAL (SELECT max(i.s) AS last FROM oe_typed i WHERE i.k = o.id) l WHERE l.last::int > 15 ORDER BY id;
+----
+id
+2
+
+
+statement ok
+CREATE TABLE oe_settings(id BIGINT PRIMARY KEY, s TEXT);
+
+
+statement ok
+INSERT INTO oe_settings SELECT i, CASE WHEN i = 7 THEN 'bad' ELSE (i % 5)::text END FROM generate_series(0, 9) r(i);
+
+
+query
+SELECT id FROM oe_outer o WHERE (SELECT i.s FROM oe_settings i WHERE i.id = o.k)::int > 3 ORDER BY id;
+----
+id
+4
+10
+16
+22
+28
+
+
+query
+SELECT id FROM oe_outer o WHERE (SELECT i.s FROM oe_inner i WHERE i.k = o.k ORDER BY i.id LIMIT 1)::int > 4 ORDER BY id;
+----
+id
+5
+11
+17
+23
+29
+
+
+statement ok
+DROP TABLE oe_settings;
+
+
 statement ok
 DROP TABLE oe_keys;
 

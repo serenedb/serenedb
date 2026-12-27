@@ -793,3 +793,59 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             HASH_GROUP_BY (est=300) Groups: #0, #1
               PROJECTION (est=600) Projections: #[1.2], #[1.1]
                 CTE_SCAN (est=600) CTE Index: 54
+
+
+# An uncorrelated subquery beside it changes nothing about that.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_outer o WHERE NOT EXISTS (SELECT 1 FROM skl_inner i WHERE lower(i.t) = 'k' || o.k) AND o.id NOT IN (SELECT v FROM skl_keyed);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=120) Expression: (NOT SUBQUERY)
+    HASH_JOIN (est=600) Join Type: MARK; Conditions: id = #0
+      CTE (est=600) CTE Name: __correlated_rows_26; Table Index: 26; Execution Mode: PIPELINE_DEPENDENT
+        IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: k, id
+        HASH_JOIN (est=600) Join Type: ANTI; Conditions: k IS NOT DISTINCT FROM k
+          CTE_SCAN (est=3000) CTE Index: 26
+          PROJECTION (est=1500000) Projections: k
+            HASH_JOIN (est=1500000) Join Type: INNER; Conditions: lower(t) = ('k' || CAST(k AS VARCHAR))
+              IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: t
+              PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+                PROJECTION (est=3000) Projections: #[0.0]
+                  CTE_SCAN (est=3000) CTE Index: 26
+      IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM skl_outer o WHERE NOT EXISTS (SELECT 1 FROM skl_inner i WHERE lower(i.t) = 'k' || o.k AND i.id < 7) AND o.id NOT IN (SELECT v FROM skl_keyed);
+----
+n	ids
+1888	2927699
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM skl_outer o WHERE EXISTS (SELECT 1 FROM skl_inner i WHERE i.k = o.k AND i.vi <> o.w) AND o.id IN (SELECT v FROM skl_keyed);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=5000) Join Type: RIGHT_SEMI; Conditions: #0 = id
+    IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v
+    CTE (est=600) CTE Name: __correlated_rows_26; Table Index: 26; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: k, w, id
+      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
+        FILTER (est=3000) Expression: (id <= 96)
+          CTE_SCAN (est=3000) CTE Index: 26
+        PROJECTION (est=904549) Projections: w, k
+          HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, CAST(vi AS BIGINT) != w
+            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, vi
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
+              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
+                CTE_SCAN (est=3000) CTE Index: 26
+
+
+query
+SELECT count(*) AS n, sum(o.id) AS ids FROM skl_outer o WHERE EXISTS (SELECT 1 FROM skl_inner i WHERE i.k = o.k AND i.vi <> o.w + 10) AND o.id IN (SELECT v FROM skl_keyed);
+----
+n	ids
+97	4656

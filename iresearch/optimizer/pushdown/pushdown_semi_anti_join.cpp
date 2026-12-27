@@ -65,8 +65,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSemiAntiJoin(
   if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
       join.join_type == JoinType::SEMI) {
     auto& comparison_join = downCast<LogicalComparisonJoin>(*op);
-    if (comparison_join.mark_index.IsValid() &&
-        !comparison_join.looks_up_outer_rows) {
+    if (comparison_join.mark_index.IsValid()) {
       SimplifyNullSafeSemiJoinConditions(comparison_join);
     }
   }

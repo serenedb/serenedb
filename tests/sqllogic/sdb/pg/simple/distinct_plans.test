@@ -563,11 +563,10 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(s), sum(n), max(t) FROM (S
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1), sum_no_overflow(#2), max(#3)
-  PROJECTION (est=43233) Projections: #1, #2, #3, #4
-    PROJECTION (est=43233) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
-      HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4)
-        PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
-          IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
+  PROJECTION (est=43233) Projections: CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
+    HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4)
+      PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
+        IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
 
 
 query
@@ -575,6 +574,37 @@ SELECT count(*) AS n, count(*) FILTER (WHERE EXISTS (SELECT 1 FROM ev_wide e WHE
 ----
 n	of_one_row
 50000	50000
+
+
+# Above the groups only the columns that the query reads get their own type back, of a GROUP BY as well.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(n) FROM (SELECT DISTINCT k, a, s, n, t FROM ev_wide) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1)
+  PROJECTION (est=100000) Projections: CAST(#1 AS BIGINT), CAST(#3 AS BIGINT)
+    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4
+      PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
+        IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), max(s) FROM (SELECT k, a, s, n, t FROM ev_wide GROUP BY k, a, s, n, t) q;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), max(#0)
+  PROJECTION (est=100000) Projections: __internal_decompress_string(#2)
+    HASH_GROUP_BY (est=100000) Groups: #0, #1, #2, #3, #4
+      PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
+        IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
+
+
+query
+SELECT count(*), sum(a), max(n), max(s), count(DISTINCT t) AS texts FROM (SELECT DISTINCT k, a, s, n, t FROM ev_wide) q;
+----
+count	sum	max	max	texts
+100000	9950000	99	s9	90
 
 
 # With several sort keys the columns are narrowed before the keys are joined into one.

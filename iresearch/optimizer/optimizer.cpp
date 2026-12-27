@@ -547,8 +547,7 @@ void Optimizer::RunBuiltInOptimizers() {
 
   // rewrite row_number window function + filter on row_number to aggregate
   RunOptimizer(OptimizerType::TOP_N_WINDOW_ELIMINATION, [&] {
-    TopNWindowElimination topn_window_elimination(context, *this,
-                                                  &statistics_map);
+    TopNWindowElimination topn_window_elimination(context, *this);
     plan = topn_window_elimination.Optimize(std::move(plan));
   });
 

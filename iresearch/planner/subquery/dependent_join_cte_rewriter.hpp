@@ -61,6 +61,7 @@ class DependentJoinCTERewriter {
   std::set<TableIndex> preserve_marker_indexes;
   std::set<TableIndex> preserve_nested_marker_indexes;
   irs::containers::FlatHashSet<const LogicalOperator*> unique_scalar_joins;
+  std::vector<std::reference_wrapper<Expression>> throwing_consumers;
 };
 
 }  // namespace duckdb

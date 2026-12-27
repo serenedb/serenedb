@@ -207,7 +207,7 @@ count
 6
 
 
-# Two columns whose values go together repeat as often as each of them.
+# So is one of two columns.
 
 statement ok
 CREATE TABLE lup_pairs AS SELECT i AS id, i % 50 AS a, i % 50 * 2 AS b FROM range(5000) r(i);
@@ -236,7 +236,7 @@ count	count
 5000	50
 
 
-# Nothing is known about how often a text repeats.
+# And one of a text.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(string_to_array(t.tags, ',')) u(x) WHERE x = '3';
@@ -263,20 +263,28 @@ count
 500
 
 
-# Outer values that differ, and lists that cost nothing, are not worth it.
+# Values that a key says are distinct, and lists that cost nothing, are not worth it.
+
+statement ok
+CREATE TABLE lup_keyed(id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO lup_keyed SELECT i FROM range(5000) r(i);
+
 
 query
-EXPLAIN (FORMAT compact) SELECT count(*) FROM lup t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
+EXPLAIN (FORMAT compact) SELECT count(*) FROM lup_keyed t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   FILTER (est=1000) Expression: (x = 3)
     UNNEST
-      IRESEARCH_SCAN (est=5000) Table: lup; Projections: id
+      IRESEARCH_SCAN (est=5000) Table: lup_keyed; Projections: id
 
 
 query
-SELECT count(*) FROM lup t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
+SELECT count(*) FROM lup_keyed t, unnest(range(t.id % 7, t.id % 7 + 3)) u(x) WHERE x = 3;
 ----
 count
 2143

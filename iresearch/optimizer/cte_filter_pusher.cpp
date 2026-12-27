@@ -20,6 +20,7 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ CTEFilterPusher::MaterializedCTEInfo::MaterializedCTEInfo(
   LogicalOperator& materialized_cte_p)
   : materialized_cte(materialized_cte_p),
     has_filter_dependency(
-      materialized_cte_p.Cast<LogicalMaterializedCTE>().filter_dependency !=
+      downCast<LogicalMaterializedCTE>(materialized_cte_p).filter_dependency !=
       nullptr) {}
 
 std::vector<std::reference_wrapper<LogicalOperator>>
@@ -67,7 +68,7 @@ static void CollectReferencedCTEs(
   const LogicalOperator& op,
   irs::containers::NodeHashSet<TableIndex>& referenced_ctes) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    referenced_ctes.insert(op.Cast<LogicalCTERef>().cte_index);
+    referenced_ctes.insert(downCast<LogicalCTERef>(op).cte_index);
   }
   for (auto& child : op.children) {
     CollectReferencedCTEs(*child, referenced_ctes);
@@ -153,7 +154,7 @@ void CTEFilterPusher::RefreshDefinition(
 
 void CTEFilterPusher::ClearDependencies(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    op.Cast<LogicalMaterializedCTE>().filter_dependency.reset();
+    downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
   }
   for (auto& child : op.children) {
     ClearDependencies(*child);
@@ -168,15 +169,15 @@ bool CTEFilterPusher::CanPushFilter(MaterializedCTEInfo& info) {
   if (filters.size() != 1 || !HasValidDependency(info)) {
     return false;
   }
-  auto& cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
+  auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
   D_ASSERT(filters[0].get().children[0]->type ==
            LogicalOperatorType::LOGICAL_CTE_REF);
-  auto& filtered_ref = filters[0].get().children[0]->Cast<LogicalCTERef>();
+  auto& filtered_ref = downCast<LogicalCTERef>(*filters[0].get().children[0]);
   return filtered_ref.table_index == cte.filter_dependency->row_scan;
 }
 
 bool CTEFilterPusher::HasValidDependency(const MaterializedCTEInfo& info) {
-  auto& cte = info.materialized_cte.Cast<LogicalMaterializedCTE>();
+  auto& cte = downCast<LogicalMaterializedCTE>(info.materialized_cte);
   return cte.filter_dependency &&
          cte.filter_dependency->MatchesConsumers(info.References());
 }
@@ -188,7 +189,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator& op) {
     auto value = std::make_unique<MaterializedCTEInfo>(op);
     auto& info = *value;
     if (cte_info_map
-          .try_emplace(op.Cast<LogicalMaterializedCTE>().table_index, &info)
+          .try_emplace(downCast<LogicalMaterializedCTE>(op).table_index, &info)
           .second) {
       ctes.push_back(std::move(value));
     }
@@ -201,7 +202,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_FILTER &&
       op.children[0]->type == LogicalOperatorType::LOGICAL_CTE_REF) {
     // We encountered a filtered CTE ref, update the according CTE info
-    auto& cte_ref = op.children[0]->Cast<LogicalCTERef>();
+    auto& cte_ref = downCast<LogicalCTERef>(*op.children[0]);
     auto it = cte_info_map.find(cte_ref.cte_index);
     if (it != cte_info_map.end()) {
       it->second->references.emplace(op_position, CTEReference{op, cte_ref});
@@ -211,7 +212,7 @@ void CTEFilterPusher::FindCandidates(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
     // We encountered a CTE ref without a filter on top, so we can't do the
     // optimization
-    auto& cte_ref = op.Cast<LogicalCTERef>();
+    auto& cte_ref = downCast<LogicalCTERef>(op);
     auto it = cte_info_map.find(cte_ref.cte_index);
     if (it != cte_info_map.end()) {
       it->second->references.emplace(op_position,
@@ -294,7 +295,7 @@ void CTEFilterPusher::PushFilterIntoCTE(MaterializedCTEInfo& info) {
   }
   std::unique_ptr<LogicalOperator> new_cte =
     std::make_unique<LogicalFilter>(std::move(cte_filter));
-  LogicalFilter::SplitPredicates(new_cte->Cast<LogicalFilter>().expressions);
+  LogicalFilter::SplitPredicates(downCast<LogicalFilter>(*new_cte).expressions);
 
   // Rewrite the operator expressions before adding the child op (children
   // should be rewritten already)

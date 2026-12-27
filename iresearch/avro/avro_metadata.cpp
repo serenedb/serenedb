@@ -14,6 +14,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -43,7 +44,7 @@ std::unique_ptr<FunctionData> AvroMetadataBind(
 
 std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<AvroMetadataBindData>();
+  auto& bind_data = downCast<AvroMetadataBindData>(*input.bind_data);
   auto result = std::make_unique<AvroMetadataGlobalState>();
   AvroSource source(context, OpenFileInfo(bind_data.file_path));
   result->metadata = std::move(source.header.metadata);
@@ -59,7 +60,7 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(
 
 void AvroMetadataFunction(ClientContext& context, TableFunctionInput& data_p,
                           DataChunk& output) {
-  auto& gstate = data_p.global_state->Cast<AvroMetadataGlobalState>();
+  auto& gstate = downCast<AvroMetadataGlobalState>(*data_p.global_state);
   const idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE,
                                       gstate.metadata.size() - gstate.offset);
   auto keys = FlatVector::Writer<string_t>(output.data[0], count);

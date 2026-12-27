@@ -17,6 +17,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -62,7 +63,7 @@ OperatorResultType PhysicalProjection::Execute(ExecutionContext& context,
                                                DataChunk& chunk,
                                                GlobalOperatorState& gstate,
                                                OperatorState& state_p) const {
-  auto& state = state_p.Cast<ProjectionState>();
+  auto& state = downCast<ProjectionState>(state_p);
   state.executor.Execute(input, chunk);
   return OperatorResultType::NEED_MORE_INPUT;
 }

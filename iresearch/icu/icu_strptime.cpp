@@ -30,6 +30,7 @@
 #include "iresearch/icu/icu_scalar_fast.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ struct ICUStrptime : public ICUDateFunc {
     std::vector<StrpTimeFormat> formats;
 
     bool Equals(const FunctionData& other_p) const override {
-      auto& other = other_p.Cast<ICUStrptimeBindData>();
+      auto& other = downCast<ICUStrptimeBindData>(other_p);
       if (formats.size() != other.formats.size()) {
         return false;
       }
@@ -172,10 +173,10 @@ struct ICUStrptime : public ICUDateFunc {
     const auto& str_arg = args.data[0];
     const auto& fmt_arg = args.data[1];
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<ICUStrptimeBindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<ICUStrptimeBindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR);
     UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
@@ -212,10 +213,10 @@ struct ICUStrptime : public ICUDateFunc {
     const auto& str_arg = args.data[0];
     const auto& fmt_arg = args.data[1];
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<ICUStrptimeBindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<ICUStrptimeBindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR);
 
@@ -394,7 +395,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimestampTZ(Vector& source, Vector& result, idx_t count,
                                    CastParameters& parameters) {
-    auto& cache = parameters.local_state->Cast<CalendarCacheState>();
+    auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
 
     bool all_converted = true;
     UnaryExecutor::Execute<string_t, timestamp_tz_t>(
@@ -408,7 +409,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimestampTZNS(Vector& source, Vector& result,
                                      idx_t count, CastParameters& parameters) {
-    auto& cache = parameters.local_state->Cast<CalendarCacheState>();
+    auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
 
     bool all_converted = true;
     UnaryExecutor::Execute<string_t, timestamp_tz_ns_t>(
@@ -437,9 +438,9 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimeTZ(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
-    auto& cache = parameters.local_state->Cast<CalendarCacheState>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
+    auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
     CalendarPtr cal(info.calendar->Copy());
     const auto& session_zone = cal->GetTimeZone();
     const auto today = LocalToday(session_zone, cal->GetTime());
@@ -609,8 +610,8 @@ struct ICUStrftime : public ICUDateFunc {
     const auto& src_arg = args.data[FORMAT_FIRST];
     const auto& fmt_arg = args.data[!FORMAT_FIRST];
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar(info.calendar->Copy());
     const auto tz_name = info.tz_setting.c_str();
 
@@ -696,8 +697,8 @@ struct ICUStrftime : public ICUDateFunc {
   template<typename T>
   static bool CastToVarchar(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = parameters.cast_data->Cast<CastData>();
-    auto& info = cast_data.info->Cast<BindData>();
+    auto& cast_data = downCast<CastData>(*parameters.cast_data);
+    auto& info = downCast<BindData>(*cast_data.info);
     const auto zone = info.zone.get();
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
       return CastOperation<T>(zone, input, result);

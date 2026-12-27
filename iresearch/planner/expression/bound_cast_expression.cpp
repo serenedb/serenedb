@@ -18,6 +18,7 @@
 #include "iresearch/planner/expression/bound_default_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ static std::unique_ptr<Expression> AddCastExpressionInternal(
   auto cast = BoundCastExpression::Create(std::move(expr), target_type,
                                           std::move(bound_cast), try_cast);
   if (binder) {
-    cast->Cast<BoundFunctionExpression>().SetScope(binder->GetRunScope());
+    downCast<BoundFunctionExpression>(*cast).SetScope(binder->GetRunScope());
   }
   return cast;
 }
@@ -56,7 +57,7 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   bool try_cast, CastBindSource bind_source, optional_ptr<Binder> binder) {
   D_ASSERT(expr);
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
-    auto& parameter = expr->Cast<BoundParameterExpression>();
+    auto& parameter = downCast<BoundParameterExpression>(*expr);
     if (!target_type.IsValid()) {
       // invalidate the parameter
       parameter.ParameterData()->return_type = LogicalType::INVALID;
@@ -97,7 +98,7 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
     return expr;
   } else if (expr->GetExpressionClass() == ExpressionClass::BOUND_DEFAULT) {
     D_ASSERT(target_type.IsValid());
-    auto& def = expr->Cast<BoundDefaultExpression>();
+    auto& def = downCast<BoundDefaultExpression>(*expr);
     def.SetReturnType(target_type);
   }
   if (!target_type.IsValid()) {
@@ -146,7 +147,7 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
   std::string name;
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
       irs::pg::IsRegLike(target_type)) {
-    const auto& value = expr->Cast<BoundConstantExpression>().GetValue();
+    const auto& value = downCast<BoundConstantExpression>(*expr).GetValue();
     if (!value.IsNull() &&
         value.type().InternalType() == PhysicalType::VARCHAR) {
       name = StringValue::Get(value);

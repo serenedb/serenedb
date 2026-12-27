@@ -21,6 +21,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ std::unique_ptr<FunctionData> VariantExtractBindData::Copy() const {
 }
 
 bool VariantExtractBindData::Equals(const FunctionData& other) const {
-  auto& bind_data = other.Cast<VariantExtractBindData>();
+  auto& bind_data = downCast<VariantExtractBindData>(other);
   return component == bind_data.component;
 }
 
@@ -49,7 +50,7 @@ static std::unique_ptr<BaseStatistics> VariantExtractPropagateStats(
   auto& child_stats = input.child_stats;
   auto& bind_data = input.bind_data;
 
-  auto& info = bind_data->Cast<VariantExtractBindData>();
+  auto& info = downCast<VariantExtractBindData>(*bind_data);
   auto& variant_stats = child_stats[0];
   const bool is_shredded = VariantStats::IsShredded(variant_stats);
   if (!is_shredded) {
@@ -336,8 +337,8 @@ static void VariantExtractFunction(DataChunk& input, ExpressionState& state,
   D_ASSERT(path.GetVectorType() == VectorType::CONSTANT_VECTOR);
   (void)path;
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<VariantExtractBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<VariantExtractBindData>(*func_expr.BindInfo());
   VariantUtils::VariantExtract(variant_vec, {info.component}, result, count);
 }
 

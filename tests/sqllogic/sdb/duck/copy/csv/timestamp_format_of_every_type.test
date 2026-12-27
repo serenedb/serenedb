@@ -1,19 +1,23 @@
 control substitution on
 
 
-# timestampformat reads a column of any timestamp type. A text it doesn't fit is read as without it.
+# timestampformat reads a column of any timestamp type. Next to TIMESTAMP, a text that it doesn't fit is read as without it.
 statement ok
 SET TimeZone = 'Europe/Berlin';
 
 
 statement ok
-COPY (SELECT * FROM (VALUES ('31/12/2024 23:30'), ('01/07/2025 08:00'), (NULL), ('2025-02-03 04:05:06')) t(t)) TO '${__TEST_DIR__}/timestamps.csv' (FORMAT csv, HEADER);
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30'), ('01/07/2025 08:00'), (NULL)) t(t)) TO '${__TEST_DIR__}/timestamps.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY (SELECT * FROM (VALUES ('31/12/2024 23:30'), ('01/07/2025 08:00'), (NULL), ('2025-02-03 04:05:06')) t(t)) TO '${__TEST_DIR__}/two_forms.csv' (FORMAT csv, HEADER);
 
 
 foreach type TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
 
 query
-SELECT t::TIMESTAMP AS t FROM read_csv('${__TEST_DIR__}/timestamps.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M') WHERE t IS NULL OR t <> '2025-02-03 04:05:06';
+SELECT t::TIMESTAMP AS t FROM read_csv('${__TEST_DIR__}/timestamps.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
 ----
 t
 2024-12-31 23:30:00
@@ -23,10 +27,30 @@ NULL
 endloop
 
 
+foreach type TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS
+
+query
+SELECT t::TIMESTAMP AS t FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+t
+2024-12-31 23:30:00
+2025-07-01 08:00:00
+NULL
+2025-02-03 04:05:06
+
+endloop
+
+
+statement error
+SELECT t FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': 'TIMESTAMP'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+----
+<REGEX>:(?s).*Could not convert string '2025-02-03 04:05:06' to TIMESTAMP.*
+
+
 foreach type TIMESTAMPTZ TIMESTAMPTZ_NS
 
 query
-SELECT t::TIMESTAMPTZ AS t, t = strptime('31/12/2024 23:30', '%d/%m/%Y %H:%M')::TIMESTAMPTZ AS as_strptime FROM read_csv('${__TEST_DIR__}/timestamps.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
+SELECT t::TIMESTAMPTZ AS t, t = strptime('31/12/2024 23:30', '%d/%m/%Y %H:%M')::TIMESTAMPTZ AS as_strptime FROM read_csv('${__TEST_DIR__}/two_forms.csv', columns = {'t': '${type}'}, header = true, timestampformat = '%d/%m/%Y %H:%M');
 ----
 t	as_strptime
 2024-12-31 23:30:00+01	t

@@ -1776,7 +1776,8 @@ static bool MustLeaveMemory(ClientContext& context,
 
 static void KeepWithinLimit(ClientContext& context,
                             RadixHTGlobalSinkState& gstate,
-                            RadixHTLocalSinkState& lstate) {
+                            RadixHTLocalSinkState& lstate,
+                            const idx_t rows_to_come) {
   auto& config = gstate.config;
   auto& ht = *lstate.ht;
   if (lstate.bounded_groups) {
@@ -1788,7 +1789,8 @@ static void KeepWithinLimit(ClientContext& context,
     ht.GetAggregateAllocator()->AllocationSize();
   const auto total_size =
     aggregate_allocator_size + ht.GetPartitionedData().SizeInBytes() +
-    GenerationBytes(lstate) + ht.Capacity() * sizeof(ht_entry_t);
+    GenerationBytes(lstate) +
+    ht.CapacityForChunk(rows_to_come) * sizeof(ht_entry_t);
   if (total_size > gstate.GetThreadLimit()) {
     // We're over the thread memory limit
     if (!gstate.external) {
@@ -1958,7 +1960,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
 
   // Check if we need to repartition
   const auto radix_bits_before = ht.GetRadixBits();
-  KeepWithinLimit(context, gstate, lstate);
+  KeepWithinLimit(context, gstate, lstate, STANDARD_VECTOR_SIZE);
   if (is_done) {
     MaybeRepartition(context, gstate, lstate, false);
   }
@@ -2120,7 +2122,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     const absl::MutexLock guard{gstate.lock};
     gstate.any_combined = true;
   }
-  KeepWithinLimit(context.client, gstate, lstate);
+  KeepWithinLimit(context.client, gstate, lstate, 0);
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;

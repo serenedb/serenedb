@@ -191,6 +191,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   idx_t Capacity() const;
   //! Threshold at which to resize the HT
   idx_t ResizeThreshold() const;
+  idx_t CapacityForChunk(idx_t chunk_size) const;
   static idx_t ResizeThreshold(idx_t capacity);
   static idx_t RoomyThreshold(idx_t capacity, idx_t cached_bytes);
 

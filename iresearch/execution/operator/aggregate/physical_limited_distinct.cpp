@@ -20,7 +20,6 @@
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -67,7 +66,7 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
   idx_t Count() const { return ht ? ht->Count() : 0; }
 
   std::atomic<bool> limit_reached = false;
-  irs::PairwiseMerge<irs::WeightedPart<GroupedAggregateHashTable>> merge;
+  irs::PairwiseMerge<std::unique_ptr<GroupedAggregateHashTable>> merge;
   std::unique_ptr<GroupedAggregateHashTable> ht;
 };
 
@@ -164,10 +163,18 @@ SinkCombineResultType PhysicalLimitedDistinct::Combine(
   auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
   auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
-  if (!gstate.limit_reached && lstate.ht->Count() > 0) {
-    gstate.merge.Add({std::move(lstate.ht)},
-                     irs::WeightedPart<GroupedAggregateHashTable>::Merge);
+  if (gstate.limit_reached || lstate.ht->Count() == 0) {
+    return SinkCombineResultType::FINISHED;
   }
+  gstate.merge.Add(std::move(lstate.ht), [&](auto& own, auto& waiting) {
+    if (own->Count() >= limit) {
+      return;
+    }
+    std::swap(own, waiting);
+    if (own->Count() < limit) {
+      own->Combine(*waiting);
+    }
+  });
   return SinkCombineResultType::FINISHED;
 }
 
@@ -176,7 +183,7 @@ SinkFinalizeType PhysicalLimitedDistinct::Finalize(
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
   if (!gstate.ht) {
-    gstate.ht = gstate.merge.Take().value;
+    gstate.ht = gstate.merge.Take();
   }
   return SinkFinalizeType::READY;
 }

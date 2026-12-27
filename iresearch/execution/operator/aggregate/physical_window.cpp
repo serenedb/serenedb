@@ -105,7 +105,10 @@ class WindowHashGroup {
   // The processing stage for this group
   WindowGroupStage GetStage() const { return stage; }
 
-  bool TryPrepareNextStage() {
+  bool TryPrepareNextStage(const WindowGroupStage finished) {
+    if (finished == WindowGroupStage::GETDATA || finished != GetStage()) {
+      return false;
+    }
     absl::MutexLock prepare_guard(lock);
     switch (stage.load()) {
       case WindowGroupStage::SORT:
@@ -1083,10 +1086,10 @@ SourceResultType WindowGlobalSourceState::AssignTask(
   const absl::Cleanup wake = [&] { CallbackAll(woken_tasks); };
   absl::MutexLock guard(lock);
   finished_hash_group = FinishTask(task);
-  const auto opened_tasks = OpenNextStage(task);
+  const auto tasks_for_others = OpenNextStage(task);
   const bool found = TryNextTask(task, task_local);
   woken_tasks =
-    HasMoreTasks() ? TakeBlockedTasks(opened_tasks) : TakeBlockedTasks();
+    HasMoreTasks() ? TakeBlockedTasks(tasks_for_others) : TakeBlockedTasks();
   if (found) {
     return SourceResultType::HAVE_MORE_OUTPUT;
   }
@@ -1167,7 +1170,8 @@ idx_t WindowGlobalSourceState::OpenNextStage(TaskPtr task) {
     return 0;
   }
   const auto& window_hash_group = window_hash_groups[task->group_idx];
-  if (!window_hash_group || !window_hash_group->TryPrepareNextStage()) {
+  if (!window_hash_group ||
+      !window_hash_group->TryPrepareNextStage(task->stage)) {
     return 0;
   }
   open_groups.emplace_back(task->group_idx);

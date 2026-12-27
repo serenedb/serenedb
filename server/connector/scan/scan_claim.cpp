@@ -490,13 +490,21 @@ bool ScanUnits::ClaimOrdered(const ScanGlobalState& g,
     if (OrderPruned(g, bound, best.key)) {
       continue;
     }
-    if (!_orders[best.index].sorted.TryCall([&] { SortRun(g, best); })) {
-      busy.push_back(best);
-    } else if (TakeUnit(best, cursor, range)) {
-      return_busy();
-      run = best.index;
-      return true;
+    auto& order = _orders[best.index];
+    if (order.sorted.Done()) {
+      if (TakeUnit(best, cursor, range)) {
+        return_busy();
+        run = best.index;
+        return true;
+      }
+      continue;
     }
+    if (!order.sorted.TryCall([&] { SortRun(g, best); })) {
+      busy.push_back(best);
+      continue;
+    }
+    runs.push({order.units.front().key, best.index});
+    return_busy();
   }
 }
 

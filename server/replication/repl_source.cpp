@@ -285,12 +285,17 @@ void BuildKey(std::string& key, std::span<const size_t> keys,
   }
 }
 
-void Touch(ReplBatch& batch, std::string_view key) {
-  message::Writer writer{batch.touched_keys};
-  auto* data = writer.Alloc(key.size());
-  std::memcpy(data, key.data(), key.size());
-  writer.Commit(false);
-  batch.touched.emplace(reinterpret_cast<const char*>(data), key.size());
+bool Touch(ReplBatch& batch, std::string_view key) {
+  bool added = false;
+  batch.touched.lazy_emplace(key, [&](const auto& construct) {
+    message::Writer writer{batch.touched_keys};
+    auto* data = writer.Alloc(key.size());
+    std::memcpy(data, key.data(), key.size());
+    writer.Commit(false);
+    construct(reinterpret_cast<const char*>(data), key.size());
+    added = true;
+  });
+  return added;
 }
 
 bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
@@ -316,10 +321,9 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
   }
   if (shape.op == 'D') {
     BuildKey(batch.old_key, keys, shape.cells);
-    if (batch.touched.contains(batch.old_key)) {
+    if (!Touch(batch, batch.old_key)) {
       return false;
     }
-    Touch(batch, batch.old_key);
     for (size_t j = 0; j < keys.size(); ++j) {
       DecodeCell(dctx, output.data[j], row, shape.cells[keys[j]], deser[j],
                  keys[j]);
@@ -330,14 +334,9 @@ bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
     shape.old_cells.empty() ? shape.cells : shape.old_cells;
   BuildKey(batch.old_key, keys, key_cells);
   BuildKey(batch.new_key, keys, shape.cells);
-  const bool same_key = batch.old_key == batch.new_key;
-  if (batch.touched.contains(batch.old_key) ||
-      (!same_key && batch.touched.contains(batch.new_key))) {
+  if (!Touch(batch, batch.old_key) ||
+      (batch.old_key != batch.new_key && !Touch(batch, batch.new_key))) {
     return false;
-  }
-  Touch(batch, batch.old_key);
-  if (!same_key) {
-    Touch(batch, batch.new_key);
   }
   const size_t nkeys = keys.size();
   for (size_t j = 0; j < nkeys; ++j) {

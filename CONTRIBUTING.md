@@ -113,7 +113,7 @@ A server starting from a cold disk should read only the code it uses, so the bui
 
 - **What you add is covered once something runs it:** a kind of statement as soon as an example of the docs has it, a search function as soon as it is in the script's `FILTERS`, a type or a codec as soon as `tests/sqllogic/generators/sdb/pg/simple/search_table_codec_types.py` lists it. A test of what many clients send belongs into `COMMON_TESTS`.
 - **A kernel is found by its name:** the training calls only the kernels for its own CPU and for the bit widths in its data, and the others join them by name. So a kernel for a CPU is named like the one it replaces plus `Avx512`, `512`, `Wide`, `Vnni`, `Sve` or `Dotprod`, and a bit width is an unsigned template parameter.
-- **The link tells how it went:** `a start reads 21 MB, the training used 48 of 161 MB of code`. More for a start means that a server reads more before it is ready.
+- **The link tells how it went:** `a start reads 22 MB, the training used 50 of 161 MB of code`. More for a start means that a server reads more before it is ready.
 - **It costs** a minute or two of every link, more on a machine that is busy with other builds, and about 2.5 GB of disk space beside the binary. It needs a machine that can run the binary and trace a process of its own (ptrace, which Docker allows by default); cross builds leave it off. A server of the training that runs for more than ten minutes is stopped, and what it called until then counts.
 - `-DSDB_ORDER_FUNCTIONS=OFF` links once. That binary behaves the same, but as a Release build it reads and moves all of its code at every start.
 - Two links of the same tree place a few functions differently, so their binaries are not identical.

@@ -31,36 +31,42 @@ query
 EXECUTE sps_rows;
 ----
 rows
+8,20,32,41,47
 
 
 query
 EXECUTE sps_rows;
 ----
 rows
+11,16,19,21,32
 
 
 query
 EXECUTE sps_scan;
 ----
 rows
+16274,36274,56274,76274,96274
 
 
 query
 EXECUTE sps_scan;
 ----
 rows
+1249,21249,41249,61249,81249
 
 
 query
 EXECUTE sps_filtered;
 ----
 rows
+24144,64144
 
 
 query
 EXECUTE sps_filtered;
 ----
 rows
+33612,73612
 
 
 # The same seed gives the same samples, also when the statement has to be planned again.
@@ -76,18 +82,21 @@ query
 EXECUTE sps_rows;
 ----
 rows
+8,20,32,41,47
 
 
 query
 EXECUTE sps_rows;
 ----
 rows
+11,16,19,21,32
 
 
 query
 EXECUTE sps_scan;
 ----
 rows
+16274,36274,56274,76274,96274
 
 
 # With REPEATABLE every execution takes the same rows.
@@ -99,12 +108,14 @@ query
 EXECUTE sps_repeatable;
 ----
 rows
+18,26,29,47,48
 
 
 query
 EXECUTE sps_repeatable;
 ----
 rows
+18,26,29,47,48
 
 
 # Within one execution a sample stays the same, two samples of one query differ.

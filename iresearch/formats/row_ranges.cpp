@@ -1086,7 +1086,7 @@ bool RowWindow::Waits() const {
          !ranges.source.Available(read_to);
 }
 
-void RowWindow::AppendParts(std::vector<RowView>& views) {
+void RowWindow::AppendParts(std::span<RowView> views) {
   for (auto& view : views) {
     if (view.size == 0) {
       continue;

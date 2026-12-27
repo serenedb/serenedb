@@ -37,6 +37,7 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 namespace {
@@ -123,13 +124,7 @@ char* WritePostgresTimestampTzFields(TimestampComponents fields,
   return WriteEra(year, out);
 }
 
-}  // namespace
-
-char* WritePostgresDate(date_t date, char* out) {
-  if (date.days >= CIVIL_FOUR_DIGIT_MIN_DAYS &&
-      date.days <= CIVIL_FOUR_DIGIT_MAX_DAYS) {
-    return out + FormatCivilDate(out, date.days);
-  }
+IRS_NO_INLINE char* WriteRareDate(date_t date, char* out) {
   if (!date.IsFinite()) {
     return out + DateToStringCast::Write(date, out);
   }
@@ -139,6 +134,16 @@ char* WritePostgresDate(date_t date, char* out) {
   Date::Convert(date, year, month, day);
   out += DateToStringCast::WriteFields(EraYear(year), month, day, out);
   return WriteEra(year, out);
+}
+
+}  // namespace
+
+char* WritePostgresDate(date_t date, char* out) {
+  if (date.days >= CIVIL_FOUR_DIGIT_MIN_DAYS &&
+      date.days <= CIVIL_FOUR_DIGIT_MAX_DAYS) {
+    return out + FormatCivilDate(out, date.days);
+  }
+  return WriteRareDate(date, out);
 }
 
 char* WritePostgresTimestamp(timestamp_t timestamp, char* out) {

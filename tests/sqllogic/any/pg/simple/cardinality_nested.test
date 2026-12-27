@@ -1,0 +1,52 @@
+# cardinality counts the elements of an array in all its dimensions
+query
+SELECT cardinality(ARRAY[[1,2],[3,4]]) AS two, cardinality(ARRAY[[[1],[2]],[[3],[4]]]) AS three, cardinality(ARRAY[1,NULL,3]) AS nulls, cardinality(ARRAY[[1,NULL],[NULL,4]]) AS nested_nulls;
+----
+two	three	nulls	nested_nulls
+4	4	3	4
+
+
+query
+SELECT cardinality('{}'::int[]) AS empty, cardinality('{}'::int[][]) AS nested_empty, cardinality(NULL::int[][]) AS is_null, cardinality('{{a,b,c}}'::text[][]) AS texts;
+----
+empty	nested_empty	is_null	texts
+0	0	NULL	3
+
+
+statement ok
+CREATE TABLE cardinality_nested (id int, a int[][]);
+
+
+statement ok
+INSERT INTO cardinality_nested VALUES (1, '{{1,2},{3,4}}'), (2, '{}'), (3, NULL), (4, '{{5,6,7}}'), (5, '{{8}}');
+
+
+query
+SELECT id, cardinality(a) FROM cardinality_nested ORDER BY id;
+----
+id	cardinality
+1	4
+2	0
+3	NULL
+4	3
+5	1
+
+
+query
+SELECT id FROM cardinality_nested WHERE cardinality(a) > 2 ORDER BY id DESC;
+----
+id
+4
+1
+
+
+# An array of rows isn't nested, whatever the rows hold
+query
+SELECT cardinality(ARRAY[(1,2),(3,4)]) AS rows, cardinality(ARRAY[ROW(ARRAY[1,2,3])]) AS row_of_array;
+----
+rows	row_of_array
+2	1
+
+
+statement ok
+DROP TABLE cardinality_nested;

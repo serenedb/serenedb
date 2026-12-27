@@ -21,8 +21,8 @@ void WindowIndexTree::BuildBlocks(const Blocks& blocks) {
   });
 }
 
-std::pair<idx_t, idx_t> WindowIndexTree::SelectNth(const SubFrames& frames,
-                                                   idx_t n) const {
+std::pair<idx_t, idx_t> WindowIndexTree::SelectNth(
+  std::span<const FrameBounds> frames, idx_t n) const {
   return ResolveTree([&](const auto& tree) -> std::pair<idx_t, idx_t> {
     const auto nth = tree.SelectNth(frames, n);
     if (nth.second) {

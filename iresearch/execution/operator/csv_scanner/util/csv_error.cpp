@@ -64,7 +64,7 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
     reject_tolerance, errors.back().error_message);
 }
 
-static idx_t EarliestOf(const std::vector<CSVError>& list) {
+static idx_t EarliestOf(std::span<const CSVError> list) {
   RangeFailure first;
   idx_t earliest = 0;
   for (idx_t i = 0; i < list.size(); i++) {
@@ -328,7 +328,7 @@ CSVError::CSVError(std::string error_message_p, CSVErrorType type_p,
 
 CSVError CSVError::ColumnTypesError(
   const identifier_map_t<idx_t>& sql_types_per_column,
-  const std::vector<Identifier>& names) {
+  std::span<const Identifier> names) {
   const NameIndex known{names};
   std::string missing;
   for (const auto& [written, _] : sql_types_per_column) {
@@ -427,9 +427,8 @@ CSVError CSVError::InvalidState(const CSVReaderOptions& options,
     byte_position, options, how_to_fix_it, current_path);
 }
 CSVError CSVError::HeaderSniffingError(
-  const CSVReaderOptions& options,
-  const std::vector<HeaderValue>& best_header_row, const idx_t column_count,
-  const std::string& delimiter) {
+  const CSVReaderOptions& options, std::span<const HeaderValue> best_header_row,
+  const idx_t column_count, const std::string& delimiter) {
   const bool header_set = options.dialect_options.header.IsSetByUser();
   const bool skip_set = options.dialect_options.skip_rows.IsSetByUser();
   return CSVError(

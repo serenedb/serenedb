@@ -12,6 +12,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -104,8 +105,8 @@ enum class PatternMemo : uint8_t {
 struct PatternMatcher {
   PatternMatcher(ClientContext& context, const PatternProgram& program,
                  const SymbolMatcher& symbol_matches,
-                 std::vector<idx_t>& classifiers,
-                 std::vector<uint8_t>& excluded_rows, PatternMemo memo);
+                 std::span<idx_t> classifiers, std::span<uint8_t> excluded_rows,
+                 PatternMemo memo);
 
   //! Anchors and row offsets only hold within one partition, so no record is
   //! carried over
@@ -157,8 +158,8 @@ struct PatternMatcher {
   ClientContext& context;
   const PatternProgram& program;
   const SymbolMatcher& symbol_matches;
-  std::vector<idx_t>& classifiers;
-  std::vector<uint8_t>& excluded_rows;
+  std::span<idx_t> classifiers;
+  std::span<uint8_t> excluded_rows;
   PatternMemo memo;
   idx_t row_count;
   idx_t steps = 0;

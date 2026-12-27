@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/common.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
@@ -48,8 +50,7 @@ struct QuantileValue {
 struct QuantileBindData : public FunctionData {
   explicit QuantileBindData(ClientContext& context);
   QuantileBindData(ClientContext& context, const Value& quantile_p);
-  QuantileBindData(ClientContext& context,
-                   const std::vector<Value>& quantiles_p);
+  QuantileBindData(ClientContext& context, std::span<const Value> quantiles_p);
   QuantileBindData(const QuantileBindData& other);
 
   std::unique_ptr<FunctionData> Copy() const override;

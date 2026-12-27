@@ -151,7 +151,7 @@ FROM pg_index i
 JOIN generate_series(1, array_length(i.indkey, 1)) AS gs(i)
     ON true
 LEFT JOIN pg_attribute a
-    ON i.indrelid = a.attrelid AND a.attnum = i.indkey[gs.i]
+    ON i.indrelid = a.attrelid AND a.attnum = i.indkey[gs.i - 1]
 WHERE i.indrelid = (SELECT oid FROM pg_class WHERE relname = 'explorer_t1')
 ORDER BY i.indexrelid, gs.i)
 ----

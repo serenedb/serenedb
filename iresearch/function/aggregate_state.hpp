@@ -133,6 +133,27 @@ struct AggregateFinalizeInputData : public AggregateInputData {
   std::unique_ptr<FunctionLocalState> owned_state;
 };
 
+void SetStateAddresses(Vector& addresses, data_ptr_t states, idx_t state_size,
+                       idx_t count);
+
+class AggregateStates {
+ public:
+  AggregateStates(const BoundAggregateFunction& function,
+                  optional_ptr<FunctionData> bind_data, Vector& addresses,
+                  idx_t count, ArenaAllocator& allocator);
+  ~AggregateStates();
+
+  AggregateStates(const AggregateStates&) = delete;
+  AggregateStates& operator=(const AggregateStates&) = delete;
+
+ private:
+  const BoundAggregateFunction& _function;
+  const optional_ptr<FunctionData> _bind_data;
+  Vector& _addresses;
+  const idx_t _count;
+  ArenaAllocator& _allocator;
+};
+
 struct AggregateUnaryInput {
   AggregateUnaryInput(AggregateInputData& input_p,
                       const ValidityMask& input_mask_p)

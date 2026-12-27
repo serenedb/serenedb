@@ -32,14 +32,25 @@ namespace duckdb {
 //!      AND (n2.n_name = 'GERMANY' OR n2.n_name = 'FRANCE')
 //! By adding this filter, we can reduce both sides of the join before
 //! performing the join on the original condition.
-class JoinDependentFilterRule : public Rule {
+class JoinDependentFilterRule final : public Rule {
  public:
-  explicit JoinDependentFilterRule(ExpressionRewriter& rewriter);
+  constexpr JoinDependentFilterRule() : Rule{kPattern} {}
 
-  std::unique_ptr<Expression> Apply(
-    LogicalOperator& op,
-    std::vector<std::reference_wrapper<Expression>>& bindings,
-    bool& changes_made, bool is_root) override;
+  std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
+                                    LogicalOperator& op,
+                                    ExpressionBindings& bindings,
+                                    bool& changes_made,
+                                    bool is_root) const final;
+
+ private:
+  static constexpr ExpressionPattern kPart[] = {
+    {.classes = Classes(ExpressionClass::BOUND_CONJUNCTION)},
+  };
+  static constexpr ExpressionPattern kPattern{
+    .classes = Classes(ExpressionClass::BOUND_CONJUNCTION),
+    .children = kPart,
+    .match = ExpressionPattern::Children::SomeInAnyOrder,
+  };
 };
 
 }  // namespace duckdb

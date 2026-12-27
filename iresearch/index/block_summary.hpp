@@ -66,7 +66,7 @@ class BlockSummary final : public BlockChoice {
 
 class Summaries {
  public:
-  Summaries(const SegmentView& segment, SummaryWork& work, ReadContext& ctx,
+  Summaries(const SegmentView& segment, SummaryWork& work,
             duckdb::ClientContext& context);
 
   BlockChoice* Add(const ColumnReader& column,
@@ -82,7 +82,6 @@ class Summaries {
   const SegmentView& _segment;
   SummaryWork& _work;
   const uint64_t _rows_before;
-  ReadContext& _ctx;
   duckdb::ClientContext& _context;
   std::optional<GroupKeys::Groups> _groups;
   bool _parts = false;

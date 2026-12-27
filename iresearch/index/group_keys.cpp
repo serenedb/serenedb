@@ -86,6 +86,11 @@ Groups GroupKeys::In(const SegmentView& segment, const SummaryScope& scope) {
 }
 
 struct GroupKeys::KeyScan {
+  explicit KeyScan(const SegmentReader& reader) : ctx{reader} {
+    ctx.SetCache({});
+  }
+
+  ReadContext ctx;
   std::vector<ColumnReader::ScanState> scans;
   std::vector<std::unique_ptr<ColumnReader::PointReader>> points;
   duckdb::DataChunk keys;
@@ -93,13 +98,11 @@ struct GroupKeys::KeyScan {
 };
 
 GroupKeys::GroupKeys(const SegmentView& segment, const SummaryWork& work,
-                     uint64_t rows_before, ReadContext& ctx,
-                     duckdb::ClientContext& context)
+                     uint64_t rows_before, duckdb::ClientContext& context)
   : _segment{segment},
     _scope{work.scope},
     _counts{work.counts},
     _rows_before{rows_before},
-    _ctx{ctx},
     _context{context},
     _blocks(_scope.keys.size()) {
   for (const auto& key : _scope.keys) {
@@ -177,7 +180,7 @@ bool GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
 
 bool GroupKeys::Pays(uint64_t begin, const ColumnBlockMeta& block,
                      const SummaryWork::Wait& wait) const {
-  const auto* file = _ctx.File();
+  const auto* file = _segment.Base().Reader().File();
   return _rows_before + begin >= wait.next ||
          (file && block.byte_size != 0 &&
           !file->IsResident(block.file_offset, 1));
@@ -234,7 +237,7 @@ bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {
 
 bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {
   _spent += STANDARD_VECTOR_SIZE;
-  auto& [scans, points, keys, last] = Scan();
+  auto& [ctx, scans, points, keys, last] = Scan();
   keys.Reset();
   for (size_t i = 0; i != _columns.size(); ++i) {
     points[i]->FetchRow(begin, keys.data[i], 0);
@@ -247,12 +250,14 @@ bool GroupKeys::SameEnds(uint64_t begin, uint64_t end) {
 
 GroupKeys::KeyScan& GroupKeys::Scan() {
   if (!_scan) {
-    _scan = std::make_unique<KeyScan>();
+    const auto& reader = _segment.Base().Reader();
+    _scan = std::make_unique<KeyScan>(reader);
     std::vector<duckdb::LogicalType> types;
     for (const auto* column : _columns) {
-      _scan->scans.push_back(column->InitScan(_ctx));
-      _scan->points.push_back(std::make_unique<ColumnReader::PointReader>(
-        _segment.Base().Reader(), *column));
+      _scan->scans.push_back(column->InitScan(_scan->ctx));
+      _scan->points.push_back(
+        std::make_unique<ColumnReader::PointReader>(reader, *column));
+      _scan->points.back()->SetCache({});
       types.push_back(column->Type());
     }
     _scan->keys.Initialize(duckdb::Allocator::DefaultAllocator(), types);
@@ -262,7 +267,7 @@ GroupKeys::KeyScan& GroupKeys::Scan() {
 }
 
 void GroupKeys::ReadMore() {
-  auto& [scans, points, keys, last] = Scan();
+  auto& [ctx, scans, points, keys, last] = Scan();
   const auto begin = _read_end;
   auto end = begin + STANDARD_VECTOR_SIZE;
   for (size_t i = 0; i != _columns.size(); ++i) {
@@ -273,7 +278,7 @@ void GroupKeys::ReadMore() {
   for (size_t i = 0; i != _columns.size(); ++i) {
     const auto& column = *_columns[i];
     if (column.GatherCursor(scans[i]) > begin) {
-      scans[i] = column.InitScan(_ctx);
+      scans[i] = column.InitScan(ctx);
     }
     column.Skip(scans[i], begin - column.GatherCursor(scans[i]));
     column.Scan(scans[i], keys.data[i], count);

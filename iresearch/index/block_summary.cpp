@@ -197,12 +197,8 @@ uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) const {
 }
 
 Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
-                     ReadContext& ctx, duckdb::ClientContext& context)
-  : _segment{segment},
-    _work{work},
-    _rows_before{work.rows},
-    _ctx{ctx},
-    _context{context} {
+                     duckdb::ClientContext& context)
+  : _segment{segment}, _work{work}, _rows_before{work.rows}, _context{context} {
   work.rows += segment.Docs();
 }
 
@@ -224,7 +220,7 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
     return nullptr;
   }
   if (!_keys) {
-    _keys.emplace(_segment, _work, _rows_before, _ctx, _context);
+    _keys.emplace(_segment, _work, _rows_before, _context);
     _columns.reserve(_work.waits.size());
   }
   SDB_ASSERT(_columns.size() < _columns.capacity());

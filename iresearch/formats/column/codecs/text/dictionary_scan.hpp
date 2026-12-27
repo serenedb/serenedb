@@ -784,7 +784,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
 
   bool SecondRead() {
     if (!second_read) {
-      second_read = SecondTouch(cache_slot);
+      second_read = cache_slot.cache && SecondTouch(cache_slot);
     }
     return *second_read;
   }

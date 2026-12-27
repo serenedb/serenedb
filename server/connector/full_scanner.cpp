@@ -80,7 +80,7 @@ FullScanner::FullScanner(
   _filters.Bind(segment, *_ctx, filters, *context, states);
 
   if (summary) {
-    _summaries.emplace(segment, *summary, *_ctx, *context);
+    _summaries.emplace(segment, *summary, *context);
   }
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {

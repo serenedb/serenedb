@@ -146,7 +146,8 @@ std::shared_ptr<ColumnPatch::Chunk> MergeChunk(const duckdb::LogicalType& type,
     chunk->stats = old->stats.Copy();
   }
   const duckdb::Vector added{values, values_at, values_at + rows.size()};
-  chunk->stats.Merge(ChunkStatistics(type, added, rows.size()));
+  chunk->stats.Merge(ChunkStatistics(type, added, rows.size()),
+                     duckdb::StatsMergeType::EXPAND_BOUNDS);
   chunk->bytes = ChunkBytes(*chunk);
   return chunk;
 }

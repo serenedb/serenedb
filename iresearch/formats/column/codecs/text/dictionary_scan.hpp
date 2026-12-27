@@ -1108,7 +1108,7 @@ struct Outputs {
     : strings{segment, std::move(handle)},
       column{segment.column},
       type{column.Type(segment.type)},
-      segment_bytes{duckdb::StringStats::TotalStringLength(segment.stats)} {}
+      segment_bytes{segment.stats.Sum()} {}
 
   auto& Strings() noexcept { return strings; }
 
@@ -1181,8 +1181,8 @@ struct Outputs {
 
   bool RowsHoldAllBytes(uint64_t rows) const noexcept {
     const auto& h = strings.entries.header;
-    return !segment_bytes.IsValid() ||
-           rows * segment_bytes.GetIndex() >= h.raw_bytes * h.row_count;
+    return !segment_bytes || rows * static_cast<uint64_t>(*segment_bytes) >=
+                               h.raw_bytes * h.row_count;
   }
 
   bool HeadsSave() const noexcept {
@@ -1382,7 +1382,7 @@ struct Outputs {
   Outputs<Leaf, ColumnOutput::Values> strings;
   ScanColumn column;
   duckdb::LogicalType type;
-  duckdb::optional_idx segment_bytes;
+  std::optional<duckdb::hugeint_t> segment_bytes;
   std::shared_ptr<duckdb::DictionaryEntry> derived;
   HeapReference heap_reference;
   std::vector<uint8_t> marks;

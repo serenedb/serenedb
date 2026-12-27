@@ -2023,7 +2023,10 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   }
 
   auto& ht = *lstate.ht;
-  ht.KeepTextHashes(groups);
+  if (!gstate.found_groups ||
+      op.group_limit.limit.GetIndex() > STANDARD_VECTOR_SIZE) {
+    ht.KeepTextHashes(groups);
+  }
   const auto limit_use = gstate.limit_use.load(std::memory_order_acquire);
   if (gstate.found_groups) {
     if (!lstate.found_groups) {

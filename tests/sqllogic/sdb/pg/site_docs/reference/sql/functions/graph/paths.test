@@ -1,0 +1,121 @@
+# DOCS_TEST: road_map
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE cities (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE roads (
+    id INTEGER PRIMARY KEY,
+    start_city TEXT REFERENCES cities (name),
+    end_city TEXT REFERENCES cities (name),
+    km INTEGER,
+    lanes INTEGER
+);
+
+statement ok
+INSERT INTO cities VALUES ('Berlin'), ('Hamburg'), ('Leipzig'), ('Munich'), ('Nuremberg'), ('Stuttgart');
+
+statement ok
+INSERT INTO roads VALUES
+    (1, 'Berlin', 'Hamburg', 289, 4),
+    (2, 'Berlin', 'Leipzig', 190, 3),
+    (3, 'Hamburg', 'Stuttgart', 655, 2),
+    (4, 'Hamburg', 'Munich', 791, 1),
+    (5, 'Leipzig', 'Nuremberg', 278, 2),
+    (6, 'Nuremberg', 'Munich', 170, 3),
+    (7, 'Nuremberg', 'Stuttgart', 207, 2),
+    (8, 'Stuttgart', 'Munich', 233, 2);
+
+statement ok
+CREATE PROPERTY GRAPH road_map
+    VERTEX TABLES (cities)
+    EDGE TABLES (
+        roads
+            SOURCE KEY (start_city) REFERENCES cities (name)
+            DESTINATION KEY (end_city) REFERENCES cities (name)
+    );
+
+# DOCS_TEST: shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (shortest_paths(road_map, sources := name = 'Berlin', weight := km)
+    MATCH (c)
+    COLUMNS (c.name, c.distance, c.previous_vertex -> 'key' ->> 'name' AS via)
+)
+ORDER BY distance;
+----
+name	distance	via
+Berlin	0	NULL
+Leipzig	190	Berlin
+Hamburg	289	Berlin
+Nuremberg	468	Leipzig
+Munich	638	Nuremberg
+Stuttgart	675	Nuremberg
+
+# DOCS_TEST: all_pairs_shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS start_city, target -> 'key' ->> 'name' AS end_city, distance
+FROM all_pairs_shortest_paths(road_map, weight := km, max_distance := 400)
+WHERE distance > 0
+ORDER BY distance;
+----
+start_city	end_city	distance
+Nuremberg	Munich	170
+Berlin	Leipzig	190
+Nuremberg	Stuttgart	207
+Stuttgart	Munich	233
+Leipzig	Nuremberg	278
+Berlin	Hamburg	289
+
+# DOCS_TEST: distance_measures
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM distance_measures(road_map, directed := false);
+----
+diameter	radius	average_distance	connected
+2	2	1.4666666666666666	t
+
+# DOCS_TEST: k_shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT path, string_agg(vertex -> 'key' ->> 'name', ' - ' ORDER BY position) AS way, max(distance) AS km
+FROM k_shortest_paths(road_map, source := name = 'Berlin', target := name = 'Munich', k := 3, weight := km)
+GROUP BY path
+ORDER BY path;
+----
+path	way	km
+1	Berlin - Leipzig - Nuremberg - Munich	638
+2	Berlin - Leipzig - Nuremberg - Stuttgart - Munich	908
+3	Berlin - Hamburg - Munich	1080
+
+# DOCS_TEST: minimum_spanning_forest
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (minimum_spanning_forest(road_map, weight := km)
+    MATCH (a)-[r WHERE r.in_forest]->(b)
+    COLUMNS (a.name AS start_city, b.name AS end_city, r.km)
+)
+ORDER BY km;
+----
+start_city	end_city	km
+Nuremberg	Munich	170
+Berlin	Leipzig	190
+Nuremberg	Stuttgart	207
+Leipzig	Nuremberg	278
+Berlin	Hamburg	289

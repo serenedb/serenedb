@@ -1,0 +1,510 @@
+statement ok
+CREATE TABLE person (id bigint PRIMARY KEY, name text, age int, team text);
+
+
+statement ok
+CREATE TABLE firm (code text PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE knows (id bigint PRIMARY KEY, a bigint REFERENCES person, b bigint REFERENCES person, since int, strength double precision);
+
+
+statement ok
+CREATE TABLE works (person bigint REFERENCES person, firm text REFERENCES firm, pay int, PRIMARY KEY (person, firm));
+
+
+statement ok
+INSERT INTO person VALUES
+    (1, 'ann', 30, 'x'), (2, 'bob', 40, 'x'), (3, 'cid', 25, 'x'), (4, 'dan', 60, 'y'),
+    (5, 'eve', 35, 'y'), (6, 'fay', 50, 'y'), (7, 'gus', 20, 'z');
+
+
+statement ok
+INSERT INTO firm VALUES ('acme', 'Acme'), ('bolt', 'Bolt'), ('core', 'Core');
+
+
+statement ok
+INSERT INTO knows VALUES
+    (1, 1, 2, 2001, 1), (2, 2, 3, 2002, 2), (3, 3, 1, 2003, 1.5), (4, 3, 4, 2004, 5),
+    (5, 4, 5, 2005, 1), (6, 5, 6, 2006, 1), (7, 6, 4, 2007, 2), (8, 1, 2, 2008, 0.5);
+
+
+statement ok
+INSERT INTO works VALUES (1, 'acme', 10), (2, 'acme', 20), (4, 'bolt', 30), (5, 'bolt', 40), (7, 'core', 50);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (person, firm)
+    EDGE TABLES (
+        knows SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id),
+        works SOURCE KEY (person) REFERENCES person (id) DESTINATION KEY (firm) REFERENCES firm (code)
+    );
+
+
+query
+SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(social, 0.5, 10) MATCH (p) COLUMNS (p.rank));
+----
+round
+0.134977
+
+
+query
+SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(social, iterations => 10, damping := 0.5) MATCH (p) COLUMNS (p.rank));
+----
+round
+0.134977
+
+
+query
+SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(social, 0.5, edge_labels := [knows, works], iterations := 10) MATCH (p) COLUMNS (p.rank));
+----
+round
+0.134977
+
+
+query
+SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(graph := social, damping := '0.5', iterations := 5 + 5) MATCH (p) COLUMNS (p.rank));
+----
+round
+0.134977
+
+
+statement ok
+PREPARE ranked (double precision) AS SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(social, $1, 10) MATCH (p) COLUMNS (p.rank));
+
+
+query
+EXECUTE ranked (0.5);
+----
+round
+0.134977
+
+
+query
+EXECUTE ranked (0.85);
+----
+round
+0.158255
+
+
+statement ok
+PREPARE reached (text, boolean) AS SELECT name, distance
+FROM GRAPH_TABLE (shortest_paths(social, sources := name = $1 OR $2, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance))
+WHERE distance > 0 ORDER BY name;
+
+
+query
+EXECUTE reached ('dan', false);
+----
+name	distance
+eve	1
+fay	2
+
+
+query
+EXECUTE reached ('dan', true);
+----
+name	distance
+
+
+query
+SELECT round(max(rank), 6) FROM GRAPH_TABLE (pagerank(social, (SELECT min(x) FROM (VALUES (0.5), (0.7)) AS v (x)), 10) MATCH (p) COLUMNS (p.rank));
+----
+round
+0.134977
+
+
+query
+SELECT max(rank) BETWEEN 0.1 AND 0.2 FROM GRAPH_TABLE (pagerank(social, 0.5 + random() / 100, 10) MATCH (p) COLUMNS (p.rank));
+----
+?column?
+t
+
+
+query
+SELECT * FROM GRAPH_TABLE (vote_rank(social, vertices := NULL, edge_labels := knows) MATCH (p IS person WHERE p.rank = 1) COLUMNS (p.name));
+----
+name
+ann
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := name = 'ann', edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.distance)
+) ORDER BY name;
+----
+name	distance
+ann	0
+bob	1
+cid	2
+dan	3
+eve	4
+fay	5
+gus	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := name = 'ann', edge_labels := knows, weight := strength)
+    MATCH (p IS person) COLUMNS (p.name, p.distance, p.previous_vertex, p.previous_edge)
+) ORDER BY name;
+----
+name	distance	previous_vertex	previous_edge
+ann	0	NULL	NULL
+bob	0.5	{"table":"person","key":{"id":1}}	{"table":"knows","key":{"id":8}}
+cid	2.5	{"table":"person","key":{"id":2}}	{"table":"knows","key":{"id":2}}
+dan	7.5	{"table":"person","key":{"id":3}}	{"table":"knows","key":{"id":4}}
+eve	8.5	{"table":"person","key":{"id":4}}	{"table":"knows","key":{"id":5}}
+fay	9.5	{"table":"person","key":{"id":5}}	{"table":"knows","key":{"id":6}}
+gus	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, age >= 50 OR title LIKE 'A%', directed := false, max_distance := 1)
+    MATCH (p) COLUMNS (coalesce(p.name, p.title) AS name, p.distance)
+) ORDER BY name;
+----
+name	distance
+Acme	0
+Bolt	1
+Core	NULL
+ann	1
+bob	1
+cid	1
+dan	0
+eve	1
+fay	0
+gus	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := person.age >= 50 OR firm.title = 'Acme', directed := false, max_distance := 1)
+    MATCH (p) COLUMNS (coalesce(p.name, p.title) AS name, p.distance)
+) ORDER BY name;
+----
+name	distance
+Acme	0
+Bolt	1
+Core	NULL
+ann	1
+bob	1
+cid	1
+dan	0
+eve	1
+fay	0
+gus	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := NULL, edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.distance)
+) ORDER BY name;
+----
+name	distance
+ann	NULL
+bob	NULL
+cid	NULL
+dan	NULL
+eve	NULL
+fay	NULL
+gus	NULL
+
+
+query
+SELECT count(rank), round(sum(rank), 6) FROM GRAPH_TABLE (personalized_pagerank(social, edge_labels := knows) MATCH (p IS person) COLUMNS (p.rank));
+----
+count	round
+7	1
+
+
+query
+SELECT count(rank), round(sum(rank), 6) FROM GRAPH_TABLE (personalized_pagerank(social, sources := NULL, edge_labels := knows) MATCH (p IS person) COLUMNS (p.rank));
+----
+count	round
+7	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := coalesce(knows.strength * 10, works.pay))
+    MATCH (p) COLUMNS (coalesce(p.name, p.title) AS name, p.weighted_in_degree, p.weighted_out_degree, p.weighted_degree)
+) ORDER BY name;
+----
+name	weighted_in_degree	weighted_out_degree	weighted_degree
+Acme	30	0	30
+Bolt	70	0	70
+Core	50	0	50
+ann	15	25	40
+bob	15	40	55
+cid	20	65	85
+dan	70	40	110
+eve	10	50	60
+fay	10	20	30
+gus	0	50	50
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := coalesce(strength * 10, pay))
+    MATCH (p IS firm) COLUMNS (p.title, p.weighted_degree)
+) ORDER BY title;
+----
+title	weighted_degree
+Acme	30
+Bolt	70
+Core	50
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform([1, 2, 3], lambda pay: pay * strength)), edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.weighted_degree)
+) ORDER BY name;
+----
+name	weighted_degree
+ann	18
+bob	21
+cid	51
+dan	48
+eve	12
+fay	18
+gus	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform([strength, 1], lambda x: x * 2)), edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.weighted_degree)
+) ORDER BY name;
+----
+name	weighted_degree
+ann	12
+bob	13
+cid	23
+dan	22
+eve	8
+fay	10
+gus	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform([1, 2], lambda "PAY": pay)), edge_labels := works)
+    MATCH (p IS firm) COLUMNS (p.title, p.weighted_degree)
+) ORDER BY title;
+----
+title	weighted_degree
+Acme	60
+Bolt	140
+Core	100
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform([1, 2], lambda "Strength": strength)), edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.weighted_degree)
+) ORDER BY name;
+----
+name	weighted_degree
+ann	6
+bob	7
+cid	17
+dan	16
+eve	4
+fay	6
+gus	0
+
+
+query
+SELECT count(weighted_degree) AS weighted, sum(weighted_degree) AS total
+FROM GRAPH_TABLE (degree(social, vertex_labels := NULL, edge_labels := NULL, weight := NULL) MATCH (p) COLUMNS (p.weighted_degree));
+----
+weighted	total
+10	26
+
+
+statement ok
+PREPARE untyped AS SELECT count(distance) AS reached
+FROM GRAPH_TABLE (shortest_paths(social, sources := $1, edge_labels := knows) MATCH (p IS person) COLUMNS (p.distance));
+
+
+query
+EXECUTE untyped (true);
+----
+reached
+7
+
+
+statement ok
+PREPARE chosen (boolean) AS SELECT count(distance) AS reached
+FROM GRAPH_TABLE (shortest_paths(social, sources := $1, edge_labels := knows) MATCH (p IS person) COLUMNS (p.distance));
+
+
+query
+EXECUTE chosen (true);
+----
+reached
+7
+
+
+query
+EXECUTE chosen (false);
+----
+reached
+0
+
+
+query
+SELECT round(modularity, 6) AS modularity FROM modularity(social, community := id <= 3, edge_labels := knows);
+----
+modularity
+0.375
+
+
+query
+SELECT round(modularity, 6) AS modularity FROM modularity(social, team, edge_labels := knows, resolution := 0.5);
+----
+modularity
+0.625
+
+
+statement ok
+CREATE TABLE config (name text, age int, factor double precision, minimum int);
+
+
+statement ok
+INSERT INTO config VALUES ('ann', 1, 2, 60), ('eve', 2, 3, 30);
+
+
+query
+SELECT c.name AS start, g.* FROM config AS c, GRAPH_TABLE (shortest_paths(social, sources := name = c.name, edge_labels := knows)
+    MATCH (p IS person WHERE p.distance > 0) COLUMNS (p.name, p.distance)
+) AS g ORDER BY start, distance;
+----
+start	name	distance
+ann	bob	1
+ann	cid	2
+ann	dan	3
+ann	eve	4
+ann	fay	5
+eve	fay	1
+eve	dan	2
+
+
+query
+SELECT c.name AS start, g.* FROM config AS c, GRAPH_TABLE (shortest_paths(social, sources := age >= minimum, edge_labels := knows)
+    MATCH (p IS person WHERE p.distance > 0) COLUMNS (p.name, p.distance)
+) AS g ORDER BY start, distance, name;
+----
+start	name	distance
+ann	eve	1
+ann	fay	2
+eve	cid	1
+
+
+query
+SELECT c.name AS start, round(m.modularity, 6) AS modularity FROM config AS c, modularity(social, community := id % (c.age + 1), edge_labels := knows) AS m
+ORDER BY start;
+----
+start	modularity
+ann	-0.21875
+eve	-0.328125
+
+
+query
+SELECT config.name AS start, g.* FROM config, GRAPH_TABLE (shortest_paths(social, sources := id = public.config.age, edge_labels := knows)
+    MATCH (p IS person WHERE p.distance = 1) COLUMNS (p.name, p.distance)
+) AS g ORDER BY start, name;
+----
+start	name	distance
+ann	bob	1
+eve	cid	1
+
+
+query
+SELECT since, g.* FROM (VALUES (1), (2)) AS years (since), GRAPH_TABLE (shortest_paths(social, sources := id = since, edge_labels := knows)
+    MATCH (p IS person WHERE p.distance = 1) COLUMNS (p.name, p.distance)
+) AS g ORDER BY since, name;
+----
+since	name	distance
+1	bob	1
+2	cid	1
+
+
+statement ok
+CREATE FUNCTION weighed_by(age double precision) RETURNS TABLE (person text, weight double precision) LANGUAGE sql AS $$
+    SELECT * FROM GRAPH_TABLE (degree(social, weight := strength * age, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.weighted_degree))
+$$;
+
+
+query
+SELECT * FROM weighed_by(10) ORDER BY person LIMIT 3;
+----
+person	weight
+ann	30
+bob	35
+cid	85
+
+
+statement ok
+CREATE FUNCTION reached_from(first_name text, name text) RETURNS TABLE (person text, distance double precision) LANGUAGE sql
+BEGIN ATOMIC
+    SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := name = first_name, edge_labels := knows)
+        MATCH (p IS person WHERE p.distance > 0) COLUMNS (p.name, p.distance));
+END;
+
+
+query
+SELECT * FROM reached_from('dan', 'nobody') ORDER BY person;
+----
+person	distance
+eve	1
+fay	2
+
+
+statement ok
+CREATE FUNCTION ranks_with(d double precision) RETURNS TABLE (person text, rank double precision) LANGUAGE sql AS $$
+    SELECT * FROM GRAPH_TABLE (pagerank(social, damping := d, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank))
+$$;
+
+
+query
+SELECT * FROM ranks_with(0.5) ORDER BY person;
+----
+person	rank
+ann	0.112821
+bob	0.133333
+cid	0.14359
+dan	0.194872
+eve	0.174359
+fay	0.164102
+gus	0.076923
+
+
+statement ok
+CREATE MACRO weighed(factor) AS TABLE
+    SELECT * FROM GRAPH_TABLE (degree(social, weight := strength * factor, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.weighted_degree));
+
+
+query
+SELECT * FROM weighed(10) ORDER BY name;
+----
+name	weighted_degree
+ann	30
+bob	35
+cid	85
+dan	80
+eve	20
+fay	30
+gus	0
+
+
+query
+SELECT * FROM weighed(100) ORDER BY name LIMIT 1;
+----
+name	weighted_degree
+ann	300
+
+
+query
+SELECT * FROM GRAPH_TABLE (fast_random_projection(social, dimensions := 4, iteration_weights := [1, 0.5], edge_labels := knows)
+    MATCH (p IS person WHERE p.name = 'gus') COLUMNS (p.name, p.embedding)
+);
+----
+name	embedding
+gus	{0,0,0,0}

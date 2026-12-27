@@ -1,0 +1,301 @@
+statement ok
+CREATE TABLE mixed_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE mixed_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO mixed_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO mixed_e VALUES (1, 1, 2, 5), (2, 1, 2, 2), (3, 2, 1, 1), (4, 2, 2, 1), (5, 2, 3, 3), (6, 3, 4, 1), (7, 3, 4, 1), (8, 4, 2, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH mixed
+    VERTEX TABLES (mixed_v)
+    EDGE TABLES (mixed_e SOURCE KEY (src) REFERENCES mixed_v (id) DESTINATION KEY (dst) REFERENCES mixed_v (id));
+
+
+statement ok
+CREATE TABLE cliques_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE cliques_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO cliques_v VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+
+
+statement ok
+INSERT INTO cliques_e VALUES (1, 1, 2, 3), (2, 2, 3, 2), (3, 3, 1, 4), (4, 1, 4, 5), (5, 4, 2, 2), (6, 3, 4, 3), (7, 5, 6, 2), (8, 6, 7, 4), (9, 7, 5, 3), (10, 5, 8, 2), (11, 8, 6, 5), (12, 7, 8, 3), (13, 4, 5, 1), (14, 8, 9, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH cliques
+    VERTEX TABLES (cliques_v)
+    EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
+
+
+statement ok
+CREATE TABLE plan_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE plan_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO plan_v VALUES (1), (2), (3), (4), (5), (6), (7);
+
+
+statement ok
+INSERT INTO plan_e VALUES (1, 1, 2, 3), (2, 1, 3, 2), (3, 2, 4, 4), (4, 3, 4, 1), (5, 3, 5, 7), (6, 4, 6, 2), (7, 5, 6, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH plan
+    VERTEX TABLES (plan_v)
+    EDGE TABLES (plan_e SOURCE KEY (src) REFERENCES plan_v (id) DESTINATION KEY (dst) REFERENCES plan_v (id));
+
+
+statement ok
+ALTER TABLE cliques_v ADD COLUMN embedding float[];
+
+
+statement ok
+UPDATE cliques_v SET embedding = p.embedding FROM (VALUES (1, [1, 0]), (2, [0, 1]), (3, [3, 4]), (4, [4, 3]), (5, NULL), (6, [-1, 0]), (7, [1, 0]), (8, [2, 1]), (9, [0, -2])) AS p (id, embedding) WHERE p.id = cliques_v.id;
+
+
+statement ok
+ALTER PROPERTY GRAPH cliques ALTER VERTEX TABLE cliques_v ALTER LABEL cliques_v ADD PROPERTIES (embedding);
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(mixed)
+ORDER BY source, target;
+----
+source	target	similarity
+1	4	1
+4	1	1
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(cliques, top_k := 1, directed := false)
+ORDER BY source, target;
+----
+source	target	similarity
+1	2	0.5
+2	1	0.5
+3	1	0.5
+4	1	0.4
+5	6	0.4
+6	7	0.5
+7	6	0.5
+8	6	0.4
+9	6	0.333333
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(cliques, metric := 'overlap', directed := true)
+ORDER BY source, target;
+----
+source	target	similarity
+1	3	0.5
+1	4	0.5
+3	1	0.5
+4	1	0.5
+4	7	0.5
+5	7	0.5
+5	8	0.5
+7	4	0.5
+7	5	0.5
+8	5	0.5
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(plan, metric := 'cosine', directed := false)
+ORDER BY source, target;
+----
+source	target	similarity
+1	4	0.816497
+1	5	0.5
+2	3	0.816497
+2	6	0.5
+3	2	0.816497
+3	6	0.816497
+4	1	0.816497
+4	5	0.816497
+5	1	0.5
+5	4	0.816497
+6	2	0.5
+6	3	0.816497
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(plan, metric := 'common_neighbors', directed := false)
+ORDER BY source, target;
+----
+source	target	similarity
+1	4	2
+1	5	1
+2	3	2
+2	6	1
+3	2	2
+3	6	2
+4	1	2
+4	5	2
+5	1	1
+5	4	2
+6	2	1
+6	3	2
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(cliques, top_k := 1000, min_similarity := 0.6, directed := false)
+ORDER BY source, target;
+----
+source	target	similarity
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM k_nearest_neighbors(cliques, top_k := 2)
+ORDER BY source, target;
+----
+source	target	distance
+1	7	0
+1	8	0.105573
+2	3	0.2
+2	4	0.4
+3	4	0.04
+3	8	0.105573
+4	3	0.04
+4	8	0.01613
+6	2	1
+6	9	1
+7	1	0
+7	8	0.105573
+8	1	0.105573
+8	4	0.01613
+9	1	1
+9	6	1
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM k_nearest_neighbors(cliques, top_k := 1, metric := 'euclidean')
+ORDER BY source, target;
+----
+source	target	distance
+1	7	0
+2	1	1.414214
+3	4	1.414214
+4	3	1.414214
+6	2	1.414214
+7	1	0
+8	1	1.414214
+9	1	2.236068
+
+
+query
+SELECT * FROM GRAPH_TABLE (fast_random_projection(plan, dimensions := 3, directed := false)
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+id	embedding
+1	{-0.4745,-0.4446,-0.3475}
+2	{-0.3482,-0.634,-0.6823}
+3	{-0.5774,-0.4226,-0.5774}
+4	{-0.5774,-0.4226,-0.5774}
+5	{-0.6442,-0.3136,-0.6996}
+6	{-0.6804,-0.3069,-0.4308}
+7	{0,0,0}
+
+
+query
+SELECT * FROM GRAPH_TABLE (fast_random_projection(mixed, dimensions := 2, iteration_weights := [0.5, 1.0], self_influence := 0.3, normalization_strength := 0.5, directed := false, seed := 5, weight := weight)
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+id	embedding
+1	{-1.2039,-0.4278}
+2	{-0.7386,-1.1719}
+3	{-0.7307,-1.4827}
+4	{-0.7184,-1.4956}
+5	{0.3,0}
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(cliques, top_k := 0)
+ORDER BY source, target;
+----
+db error: ERROR: top_k must be at least 1
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM k_nearest_neighbors(cliques, top_k := 0)
+ORDER BY source, target;
+----
+db error: ERROR: top_k must be at least 1
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(similarity, 6) AS similarity
+FROM node_similarity(cliques, metric := 'dice')
+ORDER BY source, target;
+----
+db error: ERROR: metric must be jaccard, overlap, cosine or common_neighbors
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM k_nearest_neighbors(cliques, metric := 'manhattan')
+ORDER BY source, target;
+----
+db error: ERROR: metric must be cosine or euclidean
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (fast_random_projection(plan, dimensions := 0)
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+db error: ERROR: dimensions must be at least 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (fast_random_projection(plan, iteration_weights := [])
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+db error: ERROR: iteration_weights must have at least one entry
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (fast_random_projection(plan, iteration_weights := [1, NULL])
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+db error: ERROR: iteration_weights must not contain NULL
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (fast_random_projection(plan, weight := -weight)
+    MATCH (v) COLUMNS (v.id, list_transform(v.embedding, lambda x: round(x, 4)) AS embedding)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative

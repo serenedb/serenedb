@@ -134,8 +134,10 @@ path_length	vertices	x
 2	{"{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"a\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"b\\"}}","{\\"table\\":\\"v2\\",\\"key\\":{\\"x\\":\\"c\\"}}"}	c
 
 
-statement error
-from weakly_connected_component(g2, v2, e2);
+query
+SELECT DISTINCT * FROM GRAPH_TABLE (connected_components(g2, vertex_labels := v2, edge_labels := e2) MATCH (v) COLUMNS (v.x, v.component)) ORDER BY x;
 ----
-db error: ERROR: function "weakly_connected_component" does not exist
-HINT: Did you mean "poly_contain_pt"?
+x	component
+a	1
+b	1
+c	1

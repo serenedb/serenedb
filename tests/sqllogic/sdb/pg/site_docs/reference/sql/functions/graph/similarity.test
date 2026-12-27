@@ -1,0 +1,102 @@
+# DOCS_TEST: social
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE films (title TEXT PRIMARY KEY, embedding FLOAT[]);
+
+statement ok
+CREATE TABLE knows (
+    one TEXT REFERENCES people (name),
+    other TEXT REFERENCES people (name),
+    PRIMARY KEY (one, other)
+);
+
+statement ok
+CREATE TABLE likes (
+    person TEXT REFERENCES people (name),
+    film TEXT REFERENCES films (title),
+    PRIMARY KEY (person, film)
+);
+
+statement ok
+INSERT INTO people VALUES ('Ann'), ('Bob'), ('Cid'), ('Dee'), ('Eve');
+
+statement ok
+INSERT INTO films VALUES
+    ('Alien', [0.9, 0.1]), ('Brazil', [0.4, 0.7]), ('Casablanca', [0.1, 0.9]), ('Dune', [0.8, 0.3]);
+
+statement ok
+INSERT INTO knows VALUES ('Ann', 'Bob'), ('Ann', 'Cid'), ('Bob', 'Dee'), ('Cid', 'Dee'), ('Dee', 'Eve');
+
+statement ok
+INSERT INTO likes VALUES
+    ('Ann', 'Alien'), ('Ann', 'Brazil'), ('Ann', 'Dune'), ('Bob', 'Alien'), ('Bob', 'Dune'),
+    ('Cid', 'Casablanca'), ('Dee', 'Brazil'), ('Dee', 'Casablanca'), ('Eve', 'Alien'), ('Eve', 'Brazil');
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people, films)
+    EDGE TABLES (
+        knows
+            SOURCE KEY (one) REFERENCES people (name)
+            DESTINATION KEY (other) REFERENCES people (name),
+        likes
+            SOURCE KEY (person) REFERENCES people (name)
+            DESTINATION KEY (film) REFERENCES films (title)
+    );
+
+# DOCS_TEST: node_similarity
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS person, target -> 'key' ->> 'name' AS similar_to, round(similarity, 2) AS similarity
+FROM node_similarity(social, edge_labels := likes, top_k := 1)
+ORDER BY similarity DESC, person;
+----
+person	similar_to	similarity
+Ann	Bob	0.67
+Bob	Ann	0.67
+Eve	Ann	0.67
+Cid	Dee	0.5
+Dee	Cid	0.5
+
+# DOCS_TEST: fast_random_projection
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS person, target -> 'key' ->> 'name' AS similar_to, round(distance, 2) AS distance
+FROM k_nearest_neighbors(
+    fast_random_projection(social, edge_labels := likes, dimensions := 256, directed := false, result := taste),
+    embedding := taste,
+    vertex_labels := people,
+    top_k := 1
+)
+ORDER BY person;
+----
+person	similar_to	distance
+Ann	Bob	0.04
+Bob	Ann	0.04
+Cid	Dee	0.12
+Dee	Cid	0.12
+Eve	Ann	0.04
+
+# DOCS_TEST: k_nearest_neighbors
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'title' AS film, target -> 'key' ->> 'title' AS similar_to, round(distance, 3) AS distance
+FROM k_nearest_neighbors(social, vertex_labels := films, top_k := 1)
+ORDER BY film;
+----
+film	similar_to	distance
+Alien	Dune	0.031
+Brazil	Casablanca	0.082
+Casablanca	Brazil	0.082
+Dune	Alien	0.031

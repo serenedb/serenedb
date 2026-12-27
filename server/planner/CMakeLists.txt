@@ -5,6 +5,7 @@ target_sources(
         binder/tableref/graph_table_ref.cpp
         client_types.cpp
         column_origin.cpp
+        graph_calls.cpp
         index/equality_deletes.cpp
         index/expression.cpp
         index/form.cpp

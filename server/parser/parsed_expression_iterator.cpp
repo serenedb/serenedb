@@ -193,6 +193,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
           self(element.path);
         }
       };
+      for (auto& function : graph.functions) {
+        expr_callback(function);
+      }
       for (auto& path : graph.path_patterns) {
         enumerate(path.elements);
       }

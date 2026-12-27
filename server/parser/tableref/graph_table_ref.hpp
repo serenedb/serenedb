@@ -37,13 +37,22 @@
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/reference.hpp"
 #include "server/parser/tableref.hpp"
+#include "server/parser/tableref/table_function.hpp"
 
 namespace duckdb {
+
+class ColumnRefExpression;
+class FunctionExpression;
 
 constexpr std::string_view kIsLabeled = "__is_labeled";
 constexpr std::string_view kIsSourceOf = "__is_source_of";
 constexpr std::string_view kIsDestinationOf = "__is_destination_of";
 constexpr std::string_view kPropertyExists = "property_exists";
+constexpr std::string_view kGraphArgument = "graph";
+constexpr std::string_view kVertexLabelsArgument = "vertex_labels";
+constexpr std::string_view kEdgeLabelsArgument = "edge_labels";
+constexpr std::string_view kWeightArgument = "weight";
+constexpr std::string_view kResultArgument = "result";
 
 enum class GraphElementPatternKind : uint8_t {
   VERTEX = 1,
@@ -203,6 +212,14 @@ class GraphTableRef final : public TableRef {
 
   GraphTableRef() : TableRef{TYPE} {}
 
+  static const ColumnRefExpression* FindGraphName(
+    const FunctionExpression& call);
+  static std::unique_ptr<GraphTableRef> OfCall(const TableFunctionRef& call);
+
+  void SetSource(std::unique_ptr<ParsedExpression> source);
+  bool IsCall() const noexcept { return path_patterns.empty(); }
+  Identifier AliasOrDefault() const;
+
   std::string ToString() const final;
   bool Equals(const TableRef& other) const final;
   std::unique_ptr<TableRef> Copy() final;
@@ -210,6 +227,7 @@ class GraphTableRef final : public TableRef {
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 
   QualifiedName graph_name;
+  std::vector<std::unique_ptr<ParsedExpression>> functions;
   GraphMatchMode match_mode = GraphMatchMode::REPEATABLE_ELEMENTS;
   std::vector<GraphPathPattern> path_patterns;
   GraphPathPrefix keep;

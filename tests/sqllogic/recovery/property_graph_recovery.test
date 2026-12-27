@@ -83,6 +83,14 @@ CREATE VIEW pgr_labels AS SELECT * FROM GRAPH_TABLE (pgr_renamed
 
 
 statement ok
+CREATE VIEW pgr_calls AS SELECT g.*, density
+FROM GRAPH_TABLE (
+    shortest_paths(pgr_renamed, sources := node.name = 'a', edge_labels := [heavy], weight := heavy.w3, result := [far, before, via])
+    MATCH (a IS node) COLUMNS (a.name, a.far)
+) AS g, density(pgr_checkpointed, directed := false);
+
+
+statement ok
 CREATE PROPERTY GRAPH pgr_fresh VERTEX TABLES (pgr_vertex AS fv KEY (id));
 
 
@@ -157,6 +165,15 @@ a	b	t
 
 connection after_crash
 query
+SELECT * FROM pgr_calls ORDER BY name;
+----
+name	far	density
+a	0	1
+b	21	1
+
+
+connection after_crash
+query
 SELECT kind, count(*) AS parts, count(p.oid) AS kept FROM pgr_oids o LEFT JOIN pgr_parts p USING (kind, oid) GROUP BY kind ORDER BY kind;
 ----
 kind	parts	kept
@@ -185,6 +202,7 @@ property w3 of label heavy of edge pgr_e of property graph pgr_renamed depends o
 view pgr_view depends on property w3 of property graph pgr_renamed
 view pgr_paths depends on property w3 of property graph pgr_renamed
 view pgr_labels depends on property w3 of property graph pgr_renamed
+view pgr_calls depends on property w3 of property graph pgr_renamed
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -196,4 +214,5 @@ db error: ERROR: cannot drop property graph pgr_renamed because other objects de
 DETAIL: view pgr_view depends on property graph pgr_renamed
 view pgr_paths depends on property graph pgr_renamed
 view pgr_labels depends on property graph pgr_renamed
+view pgr_calls depends on property graph pgr_renamed
 HINT: Use DROP ... CASCADE to drop the dependent objects too.

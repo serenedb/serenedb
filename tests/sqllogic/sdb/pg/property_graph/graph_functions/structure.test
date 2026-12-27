@@ -1,0 +1,96 @@
+statement ok
+CREATE TABLE mixed_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE mixed_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO mixed_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO mixed_e VALUES (1, 1, 2, 5), (2, 1, 2, 2), (3, 2, 1, 1), (4, 2, 2, 1), (5, 2, 3, 3), (6, 3, 4, 1), (7, 3, 4, 1), (8, 4, 2, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH mixed
+    VERTEX TABLES (mixed_v)
+    EDGE TABLES (mixed_e SOURCE KEY (src) REFERENCES mixed_v (id) DESTINATION KEY (dst) REFERENCES mixed_v (id));
+
+
+statement ok
+CREATE TABLE cliques_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE cliques_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO cliques_v VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+
+
+statement ok
+INSERT INTO cliques_e VALUES (1, 1, 2, 3), (2, 2, 3, 2), (3, 3, 1, 4), (4, 1, 4, 5), (5, 4, 2, 2), (6, 3, 4, 3), (7, 5, 6, 2), (8, 6, 7, 4), (9, 7, 5, 3), (10, 5, 8, 2), (11, 8, 6, 5), (12, 7, 8, 3), (13, 4, 5, 1), (14, 8, 9, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH cliques
+    VERTEX TABLES (cliques_v)
+    EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
+
+
+query
+SELECT round(density, 6) AS density
+FROM density(mixed);
+----
+density
+0.4
+
+
+query
+SELECT round(density, 6) AS density
+FROM density(cliques, directed := false);
+----
+density
+0.388889
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(cliques)
+    MATCH ()-[e]->() COLUMNS (e.id, e.is_bridge)
+) ORDER BY id;
+----
+id	is_bridge
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f
+9	f
+10	f
+11	f
+12	f
+13	t
+14	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(mixed)
+    MATCH ()-[e]->() COLUMNS (e.id, e.is_bridge)
+) ORDER BY id;
+----
+id	is_bridge
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f

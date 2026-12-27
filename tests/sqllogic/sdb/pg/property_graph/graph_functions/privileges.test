@@ -1,0 +1,208 @@
+control substitution on
+
+
+statement ok
+DROP ROLE IF EXISTS gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+CREATE ROLE gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA gfpriv_data;
+
+
+statement ok
+CREATE TABLE gfpriv_data.people (id int PRIMARY KEY, name text, salary int);
+
+
+statement ok
+CREATE TABLE gfpriv_data.knows (src int, dst int, since int, PRIMARY KEY (src, dst));
+
+
+statement ok
+CREATE TABLE gfpriv_data.secrets (code text PRIMARY KEY, what text);
+
+
+statement ok
+CREATE TABLE gfpriv_data.keeps (person int, secret text, PRIMARY KEY (person, secret));
+
+
+statement ok
+INSERT INTO gfpriv_data.people VALUES (1, 'ann', 100), (2, 'bob', 200), (3, 'cid', 300);
+
+
+statement ok
+INSERT INTO gfpriv_data.knows VALUES (1, 2, 2020), (2, 3, 2021);
+
+
+statement ok
+INSERT INTO gfpriv_data.secrets VALUES ('s', 'where the gold is');
+
+
+statement ok
+INSERT INTO gfpriv_data.keeps VALUES (3, 's');
+
+
+statement ok
+CREATE PROPERTY GRAPH gfpriv_g
+    VERTEX TABLES (gfpriv_data.people, gfpriv_data.secrets)
+    EDGE TABLES (
+        gfpriv_data.knows SOURCE KEY (src) REFERENCES people (id) DESTINATION KEY (dst) REFERENCES people (id),
+        gfpriv_data.keeps SOURCE KEY (person) REFERENCES people (id) DESTINATION KEY (secret) REFERENCES secrets (code)
+    );
+
+
+statement ok
+SET ROLE gfpriv_reader_${__DATABASE__};
+
+
+statement error
+SELECT * FROM density(gfpriv_g);
+----
+db error: ERROR: relation "gfpriv_g" does not exist
+HINT: Did you mean "pg_trigger"?
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT SELECT ON PROPERTY GRAPH gfpriv_g TO gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT (id, name) ON gfpriv_data.people TO gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+GRANT SELECT (src, dst) ON gfpriv_data.knows TO gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gfpriv_reader_${__DATABASE__};
+
+
+statement error
+SELECT * FROM density(gfpriv_g);
+----
+db error: ERROR: permission denied for table secrets
+
+
+statement error
+SELECT * FROM density(gfpriv_g, edge_labels := keeps);
+----
+db error: ERROR: permission denied for table secrets
+
+
+query
+SELECT * FROM density(gfpriv_g, edge_labels := knows);
+----
+density
+0.3333333333333333
+
+
+query
+SELECT * FROM density(gfpriv_g, vertex_labels := people);
+----
+density
+0.3333333333333333
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(gfpriv_g, sources := name = 'ann', edge_labels := knows)
+    MATCH (p IS people) COLUMNS (p.name, p.distance)
+) ORDER BY name;
+----
+name	distance
+ann	0
+bob	1
+cid	2
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(gfpriv_g, sources := name = 'ann', edge_labels := knows)
+    MATCH (p) COLUMNS (p.distance)
+);
+----
+db error: ERROR: permission denied for table secrets
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(gfpriv_g, sources := people.salary = 100, edge_labels := knows)
+    MATCH (p IS people) COLUMNS (p.name, p.distance)
+);
+----
+db error: ERROR: permission denied for table people
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(gfpriv_g, sources := name = 'ann', edge_labels := knows, weight := since)
+    MATCH (p IS people) COLUMNS (p.name, p.distance)
+);
+----
+db error: ERROR: permission denied for table knows
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE VIEW gfpriv_density AS SELECT * FROM density(gfpriv_g, edge_labels := knows);
+
+
+statement ok
+CREATE VIEW gfpriv_all AS SELECT * FROM density(gfpriv_g);
+
+
+statement ok
+CREATE FUNCTION gfpriv_as_owner() RETURNS TABLE (density double precision) LANGUAGE sql SECURITY DEFINER
+BEGIN ATOMIC
+    SELECT * FROM density(gfpriv_g);
+END;
+
+
+statement ok
+GRANT SELECT ON gfpriv_density, gfpriv_all TO gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+REVOKE SELECT ON PROPERTY GRAPH gfpriv_g FROM gfpriv_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE gfpriv_reader_${__DATABASE__};
+
+
+statement error
+SELECT * FROM density(gfpriv_g, edge_labels := knows);
+----
+db error: ERROR: relation "gfpriv_g" does not exist
+HINT: Did you mean "gfpriv_all"?
+
+
+query
+SELECT * FROM gfpriv_density;
+----
+density
+0.3333333333333333
+
+
+statement error
+SELECT * FROM gfpriv_all;
+----
+db error: ERROR: permission denied for table secrets
+
+
+query
+SELECT * FROM gfpriv_as_owner();
+----
+density
+0.25
+
+
+statement ok
+RESET ROLE;

@@ -42,11 +42,26 @@ db error: ERROR: function "summarize_property_graph" does not exist
 HINT: Did you mean "summary"?
 
 
-statement error
-SELECT count(*) FROM pagerank(pg_quoted, person, knows);
+query
+SELECT * FROM GRAPH_TABLE (pagerank(pg_quoted, vertex_labels := person, edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p."from", p."Name Value", round(p.rank, 6) AS rank)
+) ORDER BY "from";
 ----
-db error: ERROR: function "pagerank" does not exist
-HINT: Did you mean "age"?
+from	Name Value	rank
+1	Alice	0.19758
+2	Bob	0.281551
+3	Carol	0.520869
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(pg_quoted, sources := "from" = 1 AND person."Name Value" = 'Alice', result := ["far away", "from which", "by"])
+    MATCH (p IS person) COLUMNS (p."from", p."far away", p."from which" -> 'key' ->> 'from' AS "before", p."by" -> 'key' ->> 'source key' AS "through")
+) ORDER BY "from";
+----
+from	far away	before	through
+1	0	NULL	NULL
+2	1	1	1
+3	1	1	1
 
 
 query

@@ -28,8 +28,12 @@
 #include <string_view>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
 
 namespace duckdb {
 namespace {
@@ -108,6 +112,35 @@ bool PathEquals(const std::vector<GraphElementPattern>& left,
                 const std::vector<GraphElementPattern>& right) {
   return absl::c_equal(
     left, right, [](const auto& a, const auto& b) { return a.Equals(b); });
+}
+
+std::string SourceToString(const GraphTableRef& table) {
+  auto source = table.graph_name.ToString();
+  for (const auto& function : table.functions) {
+    const auto& call = downCast<FunctionExpression>(*function);
+    const auto& name = call.GetQualifiedName();
+    source = absl::StrCat(
+      call.IsBuiltin() ? name.ToBuiltinString() : name.ToString(), "(", source,
+      call.GetArguments().empty() ? "" : ", ",
+      absl::StrJoin(call.GetArguments(), ", ",
+                    [](std::string* out, const FunctionArgument& argument) {
+                      absl::StrAppend(out, argument.ToString());
+                    }),
+      ")");
+  }
+  return source;
+}
+
+const FunctionArgument* FindGraphArgument(
+  const std::vector<FunctionArgument>& arguments) {
+  if (!arguments.empty() && !arguments.front().HasName()) {
+    return &arguments.front();
+  }
+  const auto found =
+    absl::c_find_if(arguments, [](const FunctionArgument& argument) {
+      return absl::EqualsIgnoreCase(argument.GetName(), kGraphArgument);
+    });
+  return found == arguments.end() ? nullptr : &*found;
 }
 
 std::string OperandToString(const GraphLabelExpression& operand) {
@@ -227,9 +260,71 @@ std::string GraphTableRows::ToString() const {
   return result;
 }
 
+const ColumnRefExpression* GraphTableRef::FindGraphName(
+  const FunctionExpression& call) {
+  const auto* graph = FindGraphArgument(call.GetArguments());
+  if (!graph) {
+    return nullptr;
+  }
+  const auto& argument = graph->GetExpression();
+  switch (argument.GetExpressionClass()) {
+    case ExpressionClass::COLUMN_REF:
+      return &downCast<ColumnRefExpression>(argument);
+    case ExpressionClass::FUNCTION:
+      return FindGraphName(downCast<FunctionExpression>(argument));
+    default:
+      return nullptr;
+  }
+}
+
+std::unique_ptr<GraphTableRef> GraphTableRef::OfCall(
+  const TableFunctionRef& call) {
+  auto result = std::make_unique<GraphTableRef>();
+  call.CopyProperties(*result);
+  result->SetSource(call.function->Copy());
+  return result;
+}
+
+void GraphTableRef::SetSource(std::unique_ptr<ParsedExpression> source) {
+  const auto& written = downCast<FunctionExpression>(*source);
+  const auto* graph = FindGraphName(written);
+  if (!graph) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("the first argument of ", written.FunctionName(),
+              " must be a property graph"),
+      ERR_HINT("Write the name of a property graph or a call of a graph "
+               "function that gives properties to its elements."),
+      CURSOR_POS(written.GetQueryLocation().CursorPosition()));
+  }
+  graph_name = QualifiedName::FromParts(graph->ColumnNames());
+  while (source->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    auto& arguments =
+      downCast<FunctionExpression>(*source).GetArgumentsMutable();
+    const auto position =
+      arguments.begin() + (FindGraphArgument(arguments) - arguments.data());
+    auto next = std::move(position->GetExpressionMutable());
+    arguments.erase(position);
+    functions.push_back(std::exchange(source, std::move(next)));
+  }
+  absl::c_reverse(functions);
+}
+
+Identifier GraphTableRef::AliasOrDefault() const {
+  if (!alias.empty()) {
+    return alias;
+  }
+  return IsCall()
+           ? downCast<FunctionExpression>(*functions.back()).FunctionName()
+           : Identifier{"graph_table"};
+}
+
 std::string GraphTableRef::ToString() const {
+  if (IsCall()) {
+    return BaseToString(SourceToString(*this), column_name_alias);
+  }
   auto result = absl::StrCat(
-    "GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
+    "GRAPH_TABLE (", SourceToString(*this), " MATCH ",
     match_mode == GraphMatchMode::DIFFERENT_EDGES ? "DIFFERENT EDGES " : "",
     absl::StrJoin(
       path_patterns, ", ", [](std::string* out, const GraphPathPattern& path) {
@@ -271,6 +366,7 @@ bool GraphTableRef::Equals(const TableRef& other_ref) const {
   }
   const auto& other = downCast<GraphTableRef>(other_ref);
   return graph_name == other.graph_name && match_mode == other.match_mode &&
+         ParsedExpression::ListEquals(functions, other.functions) &&
          absl::c_equal(
            path_patterns, other.path_patterns,
            [](const auto& a, const auto& b) { return a.Equals(b); }) &&
@@ -282,6 +378,7 @@ bool GraphTableRef::Equals(const TableRef& other_ref) const {
 std::unique_ptr<TableRef> GraphTableRef::Copy() {
   auto copy = std::make_unique<GraphTableRef>();
   copy->graph_name = graph_name;
+  copy->functions = irs::utils::CopyOf(functions);
   copy->match_mode = match_mode;
   copy->path_patterns = irs::utils::CopyOf(path_patterns);
   copy->keep = keep;

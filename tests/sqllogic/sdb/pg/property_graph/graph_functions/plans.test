@@ -1,0 +1,67 @@
+statement ok
+CREATE TABLE gfpl_person (id int PRIMARY KEY, name text, community int);
+
+
+statement ok
+CREATE TABLE gfpl_firm (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE gfpl_knows (id int PRIMARY KEY, a int, b int, strength double precision);
+
+
+statement ok
+CREATE TABLE gfpl_works (id int PRIMARY KEY, p int, f int);
+
+
+statement ok
+CREATE PROPERTY GRAPH gfpl_g
+    VERTEX TABLES (gfpl_person LABEL person, gfpl_firm LABEL firm)
+    EDGE TABLES (
+        gfpl_knows SOURCE KEY (a) REFERENCES gfpl_person (id) DESTINATION KEY (b) REFERENCES gfpl_person (id) LABEL knows,
+        gfpl_works SOURCE KEY (p) REFERENCES gfpl_person (id) DESTINATION KEY (f) REFERENCES gfpl_firm (id) LABEL works
+    );
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+show-column-names false
+control comparemode duckdb
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (pagerank(gfpl_g) MATCH (p IS person) COLUMNS (p.name));
+----
+physical_plan	<!REGEX>:.*(CTE|WINDOW|gfpl_knows|gfpl_works|gfpl_firm).*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (pagerank(gfpl_g) MATCH (p IS person) COLUMNS (p.name, p.rank));
+----
+physical_plan	<REGEX>:.*REC_CTE ─.*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (pagerank(gfpl_g) MATCH (a IS person)-[k IS knows]->(b IS person) WHERE a.rank > 0.1 COLUMNS (a.rank AS a, b.rank AS b));
+----
+physical_plan	<!REGEX>:.*REC_CTE ─.*REC_CTE ─.*
+
+
+query
+EXPLAIN SELECT * FROM density(gfpl_g, edge_labels := knows);
+----
+physical_plan	<!REGEX>:.*(gfpl_works|gfpl_firm).*
+
+
+query
+EXPLAIN SELECT * FROM density(gfpl_g, vertex_labels := firm);
+----
+physical_plan	<!REGEX>:.*(gfpl_person|gfpl_knows|gfpl_works).*
+
+
+query
+EXPLAIN SELECT * FROM modularity(gfpl_g, vertex_labels := person);
+----
+physical_plan	<!REGEX>:.*(gfpl_works|gfpl_firm).*

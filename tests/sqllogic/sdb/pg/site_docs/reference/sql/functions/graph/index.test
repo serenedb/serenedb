@@ -1,0 +1,184 @@
+# DOCS_TEST: pagerank
+
+statement ok
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, city TEXT);
+
+statement ok
+CREATE TABLE firms (title TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE writes (
+    sender INTEGER REFERENCES people (id),
+    receiver INTEGER REFERENCES people (id),
+    messages INTEGER,
+    PRIMARY KEY (sender, receiver)
+);
+
+statement ok
+CREATE TABLE works_for (
+    person INTEGER REFERENCES people (id),
+    firm TEXT REFERENCES firms (title),
+    PRIMARY KEY (person, firm)
+);
+
+statement ok
+INSERT INTO people VALUES
+    (1, 'Ann', 'Berlin'), (2, 'Bob', 'Paris'), (3, 'Cid', 'Berlin'),
+    (4, 'Dee', 'Rome'), (5, 'Eve', 'Paris'), (6, 'Fay', 'Rome');
+
+statement ok
+INSERT INTO firms VALUES ('Acme'), ('Globex');
+
+statement ok
+INSERT INTO writes VALUES
+    (1, 2, 12), (2, 1, 9), (2, 3, 7), (3, 1, 5), (3, 4, 1),
+    (4, 5, 8), (5, 6, 6), (6, 4, 10), (6, 5, 3);
+
+statement ok
+INSERT INTO works_for VALUES
+    (1, 'Acme'), (2, 'Acme'), (3, 'Acme'), (4, 'Globex'), (5, 'Globex'), (6, 'Globex');
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people LABEL person, firms LABEL firm)
+    EDGE TABLES (
+        writes
+            SOURCE KEY (sender) REFERENCES people (id)
+            DESTINATION KEY (receiver) REFERENCES people (id),
+        works_for
+            SOURCE KEY (person) REFERENCES people (id)
+            DESTINATION KEY (firm) REFERENCES firms (title)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (pagerank(social, edge_labels := writes)
+    MATCH (p IS person)
+    COLUMNS (p.name, round(p.rank, 3) AS rank)
+)
+ORDER BY rank DESC;
+----
+name	rank
+Eve	0.279
+Fay	0.262
+Dee	0.167
+Bob	0.114
+Ann	0.105
+Cid	0.073
+
+# DOCS_TEST: bridges
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (bridges(social, edge_labels := writes)
+    MATCH (a)-[w IS writes WHERE w.is_bridge]->(b)
+    COLUMNS (a.name AS sender, b.name AS receiver)
+);
+----
+sender	receiver
+Cid	Dee
+
+# DOCS_TEST: density
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM density(social, edge_labels := writes);
+----
+density
+0.3
+
+# DOCS_TEST: node_similarity
+
+# DOCS_TEST_BODY
+
+query
+SELECT source, target, similarity
+FROM node_similarity(social, edge_labels := writes)
+ORDER BY similarity DESC, source ->> 'key'
+LIMIT 2;
+----
+source	target	similarity
+{"table":"people","key":{"id":4}}	{"table":"people","key":{"id":6}}	0.5
+{"table":"people","key":{"id":6}}	{"table":"people","key":{"id":4}}	0.5
+
+# DOCS_TEST: node_similarity_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT a.name, b.name AS similar_to, round(similarity, 3) AS similarity
+FROM node_similarity(social, edge_labels := writes)
+    JOIN people AS a ON a.id = (source -> 'key' ->> 'id')::INTEGER
+    JOIN people AS b ON b.id = (target -> 'key' ->> 'id')::INTEGER
+WHERE a.id < b.id
+ORDER BY similarity DESC, a.name;
+----
+name	similar_to	similarity
+Dee	Fay	0.5
+Bob	Cid	0.333
+Cid	Fay	0.333
+
+# DOCS_TEST: modularity
+
+# DOCS_TEST_BODY
+
+query
+SELECT round(modularity, 3) AS modularity
+FROM modularity(louvain(social, edge_labels := writes), edge_labels := writes);
+----
+modularity
+0.395
+
+# DOCS_TEST: outer_names
+
+# DOCS_TEST_BODY
+
+query
+SELECT start.name AS from_person, found.name AS to_person, found.distance
+FROM (VALUES ('Ann'), ('Dee')) AS start (name),
+    GRAPH_TABLE (shortest_paths(social, sources := name = start.name, edge_labels := writes)
+        MATCH (p IS person WHERE p.distance > 0)
+        COLUMNS (p.name, p.distance)
+    ) AS found
+ORDER BY from_person, distance, to_person;
+----
+from_person	to_person	distance
+Ann	Bob	1
+Ann	Cid	2
+Ann	Dee	3
+Ann	Eve	4
+Ann	Fay	5
+Dee	Eve	1
+Dee	Fay	2
+
+# DOCS_TEST: result
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (
+    shortest_paths(
+        shortest_paths(social, sources := name = 'Ann', edge_labels := writes, result := [from_ann, ann_vertex, ann_edge]),
+        sources := name = 'Dee',
+        edge_labels := writes,
+        result := [from_dee, dee_vertex, dee_edge]
+    )
+    MATCH (p IS person)
+    COLUMNS (p.name, p.from_ann, p.from_dee)
+)
+ORDER BY name;
+----
+name	from_ann	from_dee
+Ann	0	NULL
+Bob	1	NULL
+Cid	2	NULL
+Dee	3	0
+Eve	4	1
+Fay	5	2

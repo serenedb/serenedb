@@ -132,7 +132,7 @@ SELECT property_graph, property_graph_catalog, property_graph_schema, is_vertex_
 FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
@@ -150,49 +150,49 @@ SELECT table_name, source_table_catalog, source_table_schema, source_table, sour
 FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 SELECT table_name, properties FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 SELECT count(*) FROM describe_property_graph('main.g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 FROM describe_property_graph('s.g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 FROM describe_property_graph('nope');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 FROM describe_property_graph(NULL);
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
 FROM describe_property_graph();
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement error
@@ -200,7 +200,7 @@ SELECT property_graph, table_schema, table_name, source_fk, properties FROM desc
 WHERE NOT is_vertex_table;
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement ok
@@ -222,7 +222,7 @@ statement error
 FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 statement ok
@@ -233,7 +233,7 @@ statement error
 SELECT count(*) FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 query
@@ -251,7 +251,7 @@ statement error
 FROM describe_property_graph('g');
 ----
 db error: ERROR: function "describe_property_graph" does not exist
-HINT: Did you mean "error"?
+HINT: Did you mean "density"?
 
 
 query

@@ -213,7 +213,8 @@ struct ListedFunction : ListedObject {
 };
 
 const FunctionDefinition* SqlFunctionOf(const ListedFunction& row) {
-  return row.object->If<FunctionDefinition>();
+  const auto* graph = row.object->If<catalog::GraphFunctionDefinition>();
+  return (graph ? *graph->signature : *row.object).If<FunctionDefinition>();
 }
 
 bool ReturnsTable(const ListedFunction& row) {
@@ -350,7 +351,7 @@ std::optional<std::string> VariadicTypeOf(const ListedFunction& row) {
 }
 
 std::optional<std::string> BodyOf(const ListedFunction& row) {
-  const auto* function = SqlFunctionOf(row);
+  const auto* function = row.object->If<FunctionDefinition>();
   if (!function) {
     return std::nullopt;
   }
@@ -383,6 +384,8 @@ std::string_view TypeOfFunction(const ListedFunction& row) {
       return "table";
     case Kind::PragmaFunction:
       return "pragma";
+    case Kind::GraphFunction:
+      return "graph";
     default:
       break;
   }
@@ -473,30 +476,29 @@ void AddFunction(const ListedObject& object,
     });
     return;
   }
-  std::span<const catalog::FunctionDescription> description;
+  auto& row = rows.emplace_back(object);
   if (catalog::IsBuiltin(header.oid)) {
-    description = {&static_cast<const catalog::BuiltinMacroDefinition&>(
-                      *object.object->definition)
-                      .description,
-                   1};
+    row.descriptions = {
+      &static_cast<const catalog::BuiltinMacroDefinition*>(SqlFunctionOf(row))
+         ->description,
+      1};
   }
-  rows.push_back({object, nullptr, description});
 }
 
 CatalogRows<ListedFunction> ListFunctions(ClientContext& context,
                                           TableFunctionInitInput& input) {
   auto listed = ListCatalog(context, input);
   std::vector<ListedFunction> rows;
-  for (const auto& function :
-       ListObjects(context, listed, NameSet::Functions,
-                   {Kind::ScalarFunction, Kind::Aggregate, Kind::WindowFunction,
-                    Kind::TableFunction, Kind::Function})) {
-    AddFunction(function, rows);
-  }
-  for (const auto& pragma :
-       ListObjects(context, listed, NameSet::Pragmas, {Kind::PragmaFunction})) {
-    AddFunction(pragma, rows);
-  }
+  const auto list = [&](NameSet set, std::initializer_list<Kind> kinds) {
+    for (const auto& function : ListObjects(context, listed, set, kinds)) {
+      AddFunction(function, rows);
+    }
+  };
+  list(NameSet::Functions,
+       {Kind::ScalarFunction, Kind::Aggregate, Kind::WindowFunction,
+        Kind::TableFunction, Kind::Function});
+  list(NameSet::Pragmas, {Kind::PragmaFunction});
+  list(NameSet::GraphFunctions, {Kind::GraphFunction});
   return {std::move(listed), std::move(rows)};
 }
 

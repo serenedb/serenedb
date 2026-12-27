@@ -181,7 +181,7 @@ class Walk {
     } else {
       duckdb::StackDepth::Check();
       if constexpr (std::is_same_v<Visitor, ReplacingTreeVisitor>) {
-        _visitor.enter(*node);
+        _visitor.enter(node);
       }
       Children(*node);
       _visitor.relation(node);
@@ -246,6 +246,7 @@ class Walk {
       }
       case GRAPH_TABLE: {
         auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
+        Expressions(graph.functions);
         for (auto& path : graph.path_patterns) {
           Elements(path.elements);
         }

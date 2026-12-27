@@ -890,12 +890,18 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
-  const auto enter = [&](TableRef& node) {
-    if (node.type != TableReferenceType::GRAPH_TABLE) {
-      return;
-    }
-    if (auto& columns = _answers[node.node].arguments; !columns.empty()) {
-      downCast<GraphTableRef>(node).columns = std::move(columns);
+  const auto enter = [&](std::unique_ptr<TableRef>& node) {
+    if (node->type == TableReferenceType::TABLE_FUNCTION) {
+      const auto& call = downCast<TableFunctionRef>(*node);
+      if (_answers[call.function->node].reference.builtin ==
+          sdb::catalog::Kind::GraphFunction) {
+        node = GraphTableRef::OfCall(call);
+      }
+    } else if (node->type == TableReferenceType::GRAPH_TABLE) {
+      auto& columns = _answers[node->node].arguments;
+      if (!columns.empty()) {
+        downCast<GraphTableRef>(*node).columns = std::move(columns);
+      }
     }
   };
   const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {

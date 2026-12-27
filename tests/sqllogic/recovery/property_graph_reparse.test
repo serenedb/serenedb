@@ -161,6 +161,26 @@ SET sdb_faults = 'verify_statement_reparse';
 
 
 query
+SELECT * FROM GRAPH_TABLE (
+    shortest_paths(rp_g2, sources := adult.id = 1 OR title = 'x y', weight := rp_e.weight * 2, max_distance := NULL,
+        vertex_labels := [adult, extra], edge_labels := rp_e, result := [far, "be Fore", via])
+    MATCH (a IS adult) COLUMNS (a.name, a.far, a."be Fore" -> 'key' ->> 'id' AS before)
+)
+ORDER BY name;
+----
+name	far	before
+a	0	NULL
+b	10	1
+
+
+query
+SELECT value FROM modularity(label_propagation(rp_g2, iterations := 1 + 1, result := grp), community := grp, directed => false) AS m (value);
+----
+value
+-0.5
+
+
+query
 SELECT * FROM GRAPH_TABLE (rp_g2
     MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
     WHERE a.age < 100
@@ -395,6 +415,26 @@ SET sdb_faults = 'verify_statement_copy';
 
 
 query
+SELECT * FROM GRAPH_TABLE (
+    shortest_paths(rp_g2, sources := adult.id = 1 OR title = 'x y', weight := rp_e.weight * 2, max_distance := NULL,
+        vertex_labels := [adult, extra], edge_labels := rp_e, result := [far, "be Fore", via])
+    MATCH (a IS adult) COLUMNS (a.name, a.far, a."be Fore" -> 'key' ->> 'id' AS before)
+)
+ORDER BY name;
+----
+name	far	before
+a	0	NULL
+b	10	1
+
+
+query
+SELECT value FROM modularity(label_propagation(rp_g2, iterations := 1 + 1, result := grp), community := grp, directed => false) AS m (value);
+----
+value
+-0.5
+
+
+query
 SELECT * FROM GRAPH_TABLE (rp_g2
     MATCH (a IS person|adult WHERE a.age > 0)<-[e IS rp_e]-(b IS adult)-[f IS rp_e]-(c IS adult)
     WHERE a.age < 100
@@ -470,6 +510,26 @@ SET sdb_faults = '-verify_statement_copy';
 
 statement ok
 SET sdb_faults = 'verify_statement_serialize';
+
+
+query
+SELECT * FROM GRAPH_TABLE (
+    shortest_paths(rp_g2, sources := adult.id = 1 OR title = 'x y', weight := rp_e.weight * 2, max_distance := NULL,
+        vertex_labels := [adult, extra], edge_labels := rp_e, result := [far, "be Fore", via])
+    MATCH (a IS adult) COLUMNS (a.name, a.far, a."be Fore" -> 'key' ->> 'id' AS before)
+)
+ORDER BY name;
+----
+name	far	before
+a	0	NULL
+b	10	1
+
+
+query
+SELECT value FROM modularity(label_propagation(rp_g2, iterations := 1 + 1, result := grp), community := grp, directed => false) AS m (value);
+----
+value
+-0.5
 
 
 query

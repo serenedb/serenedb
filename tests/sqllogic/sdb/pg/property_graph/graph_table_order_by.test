@@ -82,6 +82,20 @@ optional	any_shortest	shortest_one	trail
 6	3	3	4
 
 
+query
+SELECT (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH DIFFERENT EDGES (a)-[e]->(b)<-[f]-(c) COLUMNS (b.id))) AS different_edges,
+    (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH (a)-[e]->+(b) KEEP SIMPLE COLUMNS (b.id))) AS simple,
+    (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH (a)-[e]->(b) ONE ROW PER VERTEX (v) COLUMNS (1 AS one))) AS vertices,
+    (SELECT count(*) FROM GRAPH_TABLE (degree(ob_g) MATCH (a WHERE a.degree > 1) COLUMNS (a.id))) AS busy
+ORDER BY (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH (a)-[e]->(b)<-[f]-(c) COLUMNS (b.id))),
+    (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH (a)-[e]->+(b) KEEP ACYCLIC COLUMNS (b.id))),
+    (SELECT count(*) FROM GRAPH_TABLE (ob_g MATCH (a)-[e]->(b) ONE ROW PER MATCH COLUMNS (1 AS one))),
+    (SELECT count(*) FROM GRAPH_TABLE (degree(ob_g, vertex_labels := ob_v) MATCH (a WHERE a.degree > 1) COLUMNS (a.id)));
+----
+different_edges	simple	vertices	busy
+2	4	6	3
+
+
 statement ok
 DROP PROPERTY GRAPH ob_g;
 

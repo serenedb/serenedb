@@ -1,0 +1,580 @@
+statement ok
+CREATE TABLE person (id bigint PRIMARY KEY, name text, age int, team text);
+
+
+statement ok
+CREATE TABLE firm (code text PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE knows (id bigint PRIMARY KEY, a bigint REFERENCES person, b bigint REFERENCES person, since int, strength double precision);
+
+
+statement ok
+CREATE TABLE works (person bigint REFERENCES person, firm text REFERENCES firm, pay int, PRIMARY KEY (person, firm));
+
+
+statement ok
+INSERT INTO person VALUES
+    (1, 'ann', 30, 'x'), (2, 'bob', 40, 'x'), (3, 'cid', 25, 'x'), (4, 'dan', 60, 'y'),
+    (5, 'eve', 35, 'y'), (6, 'fay', 50, 'y'), (7, 'gus', 20, 'z');
+
+
+statement ok
+INSERT INTO firm VALUES ('acme', 'Acme'), ('bolt', 'Bolt'), ('core', 'Core');
+
+
+statement ok
+INSERT INTO knows VALUES
+    (1, 1, 2, 2001, 1), (2, 2, 3, 2002, 2), (3, 3, 1, 2003, 1.5), (4, 3, 4, 2004, 5),
+    (5, 4, 5, 2005, 1), (6, 5, 6, 2006, 1), (7, 6, 4, 2007, 2), (8, 1, 2, 2008, 0.5);
+
+
+statement ok
+INSERT INTO works VALUES (1, 'acme', 10), (2, 'acme', 20), (4, 'bolt', 30), (5, 'bolt', 40), (7, 'core', 50);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (person, firm)
+    EDGE TABLES (
+        knows SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id),
+        works SOURCE KEY (person) REFERENCES person (id) DESTINATION KEY (firm) REFERENCES firm (code)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (pagerank(social, edge_labels := knows)
+    MATCH (p IS person)
+    COLUMNS (p.name, round(p.rank, 6) AS rank)
+) ORDER BY name;
+----
+name	rank
+ann	0.062873
+bob	0.077833
+cid	0.090548
+dan	0.26233
+eve	0.247371
+fay	0.234655
+gus	0.02439
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(social, edge_labels := knows)
+    MATCH (a)-[k IS knows WHERE k.is_bridge]->(b)
+    COLUMNS (a.name AS a, b.name AS b)
+) ORDER BY a;
+----
+a	b
+cid	dan
+
+
+query
+SELECT * FROM density(social);
+----
+density
+0.14444444444444443
+
+
+query
+SELECT * FROM density(social) AS d (share) WHERE share > 0.1;
+----
+share
+0.14444444444444443
+
+
+query
+SELECT d.*, density.density FROM density(social) AS d, density(social, edge_labels := knows);
+----
+density	density
+0.14444444444444443	0.19047619047619047
+
+
+query
+SELECT * FROM density(social) JOIN LATERAL density(social, edge_labels := knows) AS d USING (density);
+----
+density
+
+
+query
+SELECT * FROM node_similarity(social, edge_labels := works) ORDER BY source::text, target::text;
+----
+source	target	similarity
+{"table":"person","key":{"id":1}}	{"table":"person","key":{"id":2}}	1
+{"table":"person","key":{"id":2}}	{"table":"person","key":{"id":1}}	1
+{"table":"person","key":{"id":4}}	{"table":"person","key":{"id":5}}	1
+{"table":"person","key":{"id":5}}	{"table":"person","key":{"id":4}}	1
+
+
+query
+SELECT * FROM k_shortest_paths(social, source := name = 'ann', target := name = 'fay', k := 2, edge_labels := knows)
+ORDER BY path, position;
+----
+path	position	vertex	edge	distance
+1	0	{"table":"person","key":{"id":1}}	NULL	0
+1	1	{"table":"person","key":{"id":2}}	{"table":"knows","key":{"id":1}}	1
+1	2	{"table":"person","key":{"id":3}}	{"table":"knows","key":{"id":2}}	2
+1	3	{"table":"person","key":{"id":4}}	{"table":"knows","key":{"id":4}}	3
+1	4	{"table":"person","key":{"id":5}}	{"table":"knows","key":{"id":5}}	4
+1	5	{"table":"person","key":{"id":6}}	{"table":"knows","key":{"id":6}}	5
+2	0	{"table":"person","key":{"id":1}}	NULL	0
+2	1	{"table":"person","key":{"id":2}}	{"table":"knows","key":{"id":8}}	1
+2	2	{"table":"person","key":{"id":3}}	{"table":"knows","key":{"id":2}}	2
+2	3	{"table":"person","key":{"id":4}}	{"table":"knows","key":{"id":4}}	3
+2	4	{"table":"person","key":{"id":5}}	{"table":"knows","key":{"id":5}}	4
+2	5	{"table":"person","key":{"id":6}}	{"table":"knows","key":{"id":6}}	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, edge_labels := knows)
+    MATCH (p IS person)
+    COLUMNS (p.name, p.in_degree, p.out_degree, p.degree)
+) ORDER BY name;
+----
+name	in_degree	out_degree	degree
+ann	1	2	3
+bob	2	1	3
+cid	1	2	3
+dan	2	1	3
+eve	1	1	2
+fay	1	1	2
+gus	0	0	0
+
+
+query
+SELECT count(*) FROM random_graph(vertices := 10, edges := 7);
+----
+count
+7
+
+
+query
+SELECT round(sum(rank), 6) FROM GRAPH_TABLE (PageRank(Social) MATCH (p) COLUMNS (p.Rank));
+----
+round
+1
+
+
+query
+SELECT round(sum(rank), 6) FROM GRAPH_TABLE (pg_catalog.pagerank(public.social) MATCH (p) COLUMNS (p.rank));
+----
+round
+1
+
+
+query
+SELECT * FROM pg_catalog.density(public.social);
+----
+density
+0.14444444444444443
+
+
+statement ok
+CREATE TEMP PROPERTY GRAPH people
+    VERTEX TABLES (person)
+    EDGE TABLES (knows SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id));
+
+
+query
+SELECT * FROM density(people), density(pg_temp.people) AS d;
+----
+density	density
+0.19047619047619047	0.19047619047619047
+
+
+statement ok
+DROP PROPERTY GRAPH people;
+
+
+query
+SELECT * FROM GRAPH_TABLE (pagerank(social, edge_labels := knows)
+    MATCH (a WHERE a.rank < 0.1)-[k IS knows]->(b)
+    WHERE b.rank > a.rank
+    COLUMNS (a.name AS a, b.name AS b, round(b.rank - a.rank, 6) AS rise)
+) ORDER BY a, b;
+----
+a	b	rise
+ann	bob	0.014959
+ann	bob	0.014959
+bob	cid	0.012716
+cid	dan	0.171782
+
+
+query
+SELECT * FROM GRAPH_TABLE (core_number(social, edge_labels := knows)
+    MATCH (a WHERE a.name = 'ann')-[k IS knows]->{1,3}(b WHERE b.core = 2)
+    COLUMNS (b.name, count(k.id) AS steps)
+) ORDER BY name, steps;
+----
+name	steps
+ann	3
+ann	3
+bob	1
+bob	1
+cid	2
+cid	2
+dan	3
+dan	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (core_number(social, edge_labels := knows)
+    MATCH ((a)-[k IS knows]->(b) WHERE a.core < 3){2} (c WHERE c.name = 'dan')
+    COLUMNS (sum(a.core) AS total, listagg(a.name, '-') AS names)
+) ORDER BY names;
+----
+total	names
+4	bob-cid
+4	eve-fay
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(social, edge_labels := knows)
+    MATCH p = ANY SHORTEST (a WHERE a.name = 'ann')-[k IS knows]->*(b WHERE b.degree >= 2)
+    COLUMNS (b.name, b.degree, path_length(p) AS steps)
+) ORDER BY name;
+----
+name	degree	steps
+ann	3	0
+bob	3	1
+cid	3	2
+dan	3	3
+eve	2	4
+fay	2	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(social, edge_labels := knows)
+    MATCH ANY SHORTEST (a WHERE a.name = 'ann')-[k IS knows WHERE k.is_bridge IS NOT NULL]->+(b)
+    COLUMNS (b.name, count(k.id) FILTER (WHERE k.is_bridge) AS bridges)
+) ORDER BY name;
+----
+name	bridges
+ann	0
+bob	0
+cid	0
+dan	1
+eve	1
+fay	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(social, edge_labels := knows)
+    MATCH ANY CHEAPEST (a WHERE a.name = 'ann')-[k IS knows COST CASE WHEN k.is_bridge THEN 10 ELSE 1 END]->+(b)
+    COLUMNS (b.name, count(k.id) AS steps, sum(CASE WHEN k.is_bridge THEN 10 ELSE 1 END) AS cost)
+) ORDER BY name;
+----
+name	steps	cost
+ann	3	3
+bob	1	1
+cid	2	2
+dan	3	12
+eve	4	13
+fay	5	14
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(social, edge_labels := knows)
+    MATCH (a WHERE a.name = 'ann')-[k IS knows]->{2}(b)
+    ONE ROW PER VERTEX (v)
+    COLUMNS (element_number(v) AS n, v.name, v.triangles)
+) ORDER BY n, name;
+----
+n	name	triangles
+1	ann	1
+1	ann	1
+3	bob	1
+3	bob	1
+5	cid	1
+5	cid	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(social, edge_labels := knows)
+    MATCH (p WHERE p.name = 'ann')
+    COLUMNS (p.*)
+);
+----
+id	name	age	team	triangles	code	title
+1	ann	30	x	1	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(social, edge_labels := knows)
+    MATCH (p WHERE p.name = 'ann')
+    COLUMNS (*)
+);
+----
+id	name	age	team	triangles	code	title
+1	ann	30	x	1	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(social, edge_labels := knows)
+    MATCH (p)
+    COLUMNS (coalesce(p.name, p.title) AS name, p.triangles, property_exists(p, triangles) AS has_triangles)
+) ORDER BY name;
+----
+name	triangles	has_triangles
+Acme	NULL	f
+Bolt	NULL	f
+Core	NULL	f
+ann	1	t
+bob	1	t
+cid	1	t
+dan	1	t
+eve	1	t
+fay	1	t
+gus	0	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(degree(social, edge_labels := knows, result := [d_in, d_out, d, w_in, w_out, w]), edge_labels := knows)
+    MATCH (p IS person)
+    COLUMNS (p.name, p.d, p.triangles)
+) ORDER BY name;
+----
+name	d	triangles
+ann	3	1
+bob	3	1
+cid	3	1
+dan	3	1
+eve	2	1
+fay	2	1
+gus	0	0
+
+
+query
+SELECT round(modularity, 6) AS modularity FROM modularity(louvain(social, edge_labels := knows), edge_labels := knows);
+----
+modularity
+0.375
+
+
+query
+SELECT round(modularity, 6) AS modularity FROM modularity(social, community := team, edge_labels := knows);
+----
+modularity
+0.375
+
+
+query
+SELECT * FROM GRAPH_TABLE (conductance(louvain(social, edge_labels := knows), edge_labels := knows)
+    MATCH (p IS person)
+    COLUMNS (p.name, p.community, round(p.conductance, 6) AS conductance)
+) ORDER BY name;
+----
+name	community	conductance
+ann	1	0.142857
+bob	1	0.142857
+cid	1	0.142857
+dan	4	0.142857
+eve	4	0.142857
+fay	4	0.142857
+gus	7	NULL
+
+
+statement ok
+CREATE TABLE ranks AS
+SELECT * FROM GRAPH_TABLE (pagerank(social) MATCH (p IS person) COLUMNS (p.id, p.rank));
+
+
+statement ok
+INSERT INTO ranks SELECT * FROM GRAPH_TABLE (pagerank(social) MATCH (p IS person) COLUMNS (p.id + 100 AS id, p.rank));
+
+
+statement ok
+UPDATE ranks SET rank = (SELECT density FROM density(social)) WHERE id > 105;
+
+
+statement ok
+DELETE FROM ranks WHERE id IN (SELECT id FROM GRAPH_TABLE (core_number(social, edge_labels := knows) MATCH (p IS person WHERE p.core = 2) COLUMNS (p.id)));
+
+
+query
+SELECT id, round(rank, 6) AS rank FROM ranks ORDER BY id;
+----
+id	rank
+7	0.044331
+101	0.079295
+102	0.089265
+103	0.082269
+104	0.157113
+105	0.111104
+106	0.144444
+107	0.144444
+
+
+query
+WITH d AS (SELECT * FROM density(social)) SELECT count(*) FROM d, d AS e;
+----
+count
+1
+
+
+query
+SELECT p.name,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest_paths(social, sources := id = p.id, edge_labels := knows)
+        MATCH (v IS person WHERE v.distance > 0) COLUMNS (v.id))) AS reached
+FROM person AS p ORDER BY name;
+----
+name	reached
+ann	5
+bob	5
+cid	5
+dan	2
+eve	2
+fay	2
+gus	0
+
+
+query
+SELECT name FROM person AS p
+WHERE EXISTS (SELECT 1 FROM GRAPH_TABLE (shortest_paths(social, sources := id = p.id, edge_labels := knows)
+    MATCH (v IS person WHERE v.distance = 5) COLUMNS (v.id)));
+----
+name
+ann
+
+
+query
+SELECT name, rank() OVER (ORDER BY rank DESC) AS place
+FROM GRAPH_TABLE (pagerank(social, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.rank))
+ORDER BY place;
+----
+name	place
+dan	1
+eve	2
+fay	3
+cid	4
+bob	5
+ann	6
+gus	7
+
+
+query
+SELECT team, max(core) AS core
+FROM GRAPH_TABLE (core_number(social, edge_labels := knows) MATCH (p IS person) COLUMNS (p.team, p.core))
+GROUP BY team ORDER BY team;
+----
+team	core
+x	2
+y	2
+z	0
+
+
+statement ok
+CREATE FUNCTION density(x int) RETURNS int LANGUAGE sql AS 'SELECT x + 1';
+
+
+query
+SELECT density(1);
+----
+density
+2
+
+
+query
+SELECT * FROM density(1);
+----
+density
+2
+
+
+query
+SELECT * FROM public.density(1);
+----
+density
+2
+
+
+query
+SELECT * FROM density(social);
+----
+density
+0.14444444444444443
+
+
+statement ok
+CREATE FUNCTION pagerank(x int) RETURNS TABLE (y int) LANGUAGE sql AS 'SELECT x + 1';
+
+
+query
+SELECT * FROM pagerank(1);
+----
+y
+2
+
+
+query
+SELECT round(sum(rank), 6) FROM GRAPH_TABLE (pagerank(social) MATCH (p) COLUMNS (p.rank));
+----
+round
+1
+
+
+query
+SELECT p.id, d.density FROM person AS p, density(p.age) AS d ORDER BY id LIMIT 2;
+----
+id	density
+1	31
+2	41
+
+
+statement ok
+CREATE MACRO triangle_count(x) AS TABLE SELECT x.name AS name;
+
+
+query
+SELECT t.name FROM person, triangle_count(person) AS t ORDER BY name LIMIT 2;
+----
+name
+ann
+bob
+
+
+statement ok
+DROP MACRO TABLE triangle_count;
+
+
+statement ok
+DROP FUNCTION density(int), pagerank(int);
+
+
+statement ok
+CREATE TABLE density (density int);
+
+
+query
+SELECT count(*) FROM density;
+----
+count
+0
+
+
+query
+SELECT * FROM density(social);
+----
+density
+0.14444444444444443
+
+
+statement ok
+DROP TABLE density;
+
+
+query
+SELECT function_name, function_type, return_type, parameters, parameter_types, internal, macro_definition IS NULL AS no_text
+FROM sdb_functions() WHERE function_name IN ('density', 'louvain', 'shortest_paths') ORDER BY function_name;
+----
+function_name	function_type	return_type	parameters	parameter_types	internal	no_text
+density	graph	DOUBLE	{graph,directed,vertex_labels,edge_labels}	{NULL,BOOLEAN,NULL,NULL}	t	t
+louvain	graph	STRUCT(community BIGINT, levels BIGINT[])	{graph,resolution,tolerance,directed,vertex_labels,edge_labels,weight,result}	{NULL,DOUBLE,DOUBLE,BOOLEAN,NULL,NULL,DOUBLE,NULL}	t	t
+shortest_paths	graph	STRUCT(distance DOUBLE, previous_vertex JSON, previous_edge JSON)	{graph,sources,directed,max_distance,vertex_labels,edge_labels,weight,result}	{NULL,BOOLEAN,BOOLEAN,DOUBLE,NULL,NULL,DOUBLE,NULL}	t	t
+
+
+query
+SELECT count(*) FROM pg_proc WHERE proname IN ('pagerank', 'density', 'node_similarity');
+----
+count
+0

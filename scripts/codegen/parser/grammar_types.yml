@@ -1974,6 +1974,9 @@ AlterPropertyGraphInfo:
 GraphTableRef:
   type: "std::unique_ptr<GraphTableRef>"
   rules:
+    - GraphTableSource
+    - GraphTableCall
+    - GraphTableName
     - GraphPattern
 
 GraphTableRows:

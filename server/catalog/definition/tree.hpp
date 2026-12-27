@@ -37,7 +37,7 @@ struct TreeVisitor {
 };
 
 struct ReplacingTreeVisitor : TreeVisitor {
-  absl::FunctionRef<void(duckdb::TableRef&)> enter;
+  absl::FunctionRef<void(std::unique_ptr<duckdb::TableRef>&)> enter;
   absl::FunctionRef<void(std::unique_ptr<duckdb::ParsedExpression>&)> replace;
 };
 

@@ -3,7 +3,8 @@ from sqllogic_gen import Test
 t = Test("What the server prints for a view, a trigger, a macro or a constraint is read back with the same "
          "meaning: the same session runs what pg_get_viewdef prints, and EXPORT and IMPORT make the same "
          "definitions with the same answers. The same after columns, tables and functions got names that an alias, "
-         "another column, the parameter of a lambda or a variable of a graph pattern in a definition has already, and "
+         "another column, the parameter of a lambda, a variable of a graph pattern or a property that an argument of a "
+         "graph function reads in a definition has already, and "
          "after tables got more columns or were replaced by ones that have the columns in another order. A whole row "
          "has the columns of now, so only the views with one are compared with each other.")
 t.control("substitution on")
@@ -253,6 +254,10 @@ SELECT * FROM query_table('t1')
 SELECT q.id FROM t AS x, u, GRAPH_TABLE (g MATCH (x IS p) WHERE x.id < b COLUMNS (x.id)) AS q
 SELECT x.n, q.id FROM t, (SELECT k AS n FROM u) AS x, GRAPH_TABLE (g MATCH (n IS p WHERE n.id > 1) COLUMNS (n.id)) AS q
 (p, n) SELECT a AS x, (SELECT max(q.i) FROM GRAPH_TABLE (g MATCH (x IS p) COLUMNS (x.id AS i)) AS q) FROM t
+SELECT w, y.id, y.distance FROM u, t, GRAPH_TABLE (shortest_paths(g, sources := id < b) MATCH (k) COLUMNS (k.id, k.distance)) AS y
+SELECT q.c, u.w FROM u, GRAPH_TABLE (connected_components(g, vertex_labels := p, result := k) MATCH (w IS p WHERE w.k < u.k) COLUMNS (w.k AS c)) AS q
+SELECT w, density FROM u, density(g, directed := false)
+SELECT modularity, a FROM t, modularity(connected_components(g), community := p.id % 2 + component)
 """
 
 WHOLE_ROWS = """
@@ -277,7 +282,7 @@ CAUGHT_TABLES = [
     "INSERT INTO s2.t VALUES (1, 7)",
     "CREATE TABLE p (id int PRIMARY KEY)",
     "INSERT INTO p VALUES (1), (15), (25)",
-    "CREATE PROPERTY GRAPH g VERTEX TABLES (p)",
+    "CREATE PROPERTY GRAPH g VERTEX TABLES (p PROPERTIES (id, id + 1 AS n, id + 2 AS q, id + 3 AS a))",
     "CREATE FUNCTION pair(n int) RETURNS TABLE (x int, y int) LANGUAGE sql AS 'SELECT n, n + 1'",
     "CREATE FUNCTION upto(n int) RETURNS SETOF int LANGUAGE sql AS 'SELECT generate_series(1, n)'",
     "CREATE MACRO twice(n) AS TABLE SELECT i, i * 2 AS j FROM range(n) r(i)",
@@ -316,6 +321,7 @@ RENAMES = [
         "ALTER TABLE u RENAME COLUMN k TO w",
         "ALTER TABLE s2.t RENAME COLUMN z TO b",
         "ALTER FUNCTION twice RENAME TO pair9",
+        "ALTER FUNCTION pair(int) RENAME TO density",
         "ALTER FUNCTION upto(int) SET SCHEMA s2",
     ],
 ]

@@ -1,0 +1,407 @@
+statement ok
+CREATE TABLE mixed_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE mixed_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO mixed_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO mixed_e VALUES (1, 1, 2, 5), (2, 1, 2, 2), (3, 2, 1, 1), (4, 2, 2, 1), (5, 2, 3, 3), (6, 3, 4, 1), (7, 3, 4, 1), (8, 4, 2, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH mixed
+    VERTEX TABLES (mixed_v)
+    EDGE TABLES (mixed_e SOURCE KEY (src) REFERENCES mixed_v (id) DESTINATION KEY (dst) REFERENCES mixed_v (id));
+
+
+statement ok
+CREATE TABLE cliques_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE cliques_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO cliques_v VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+
+
+statement ok
+INSERT INTO cliques_e VALUES (1, 1, 2, 3), (2, 2, 3, 2), (3, 3, 1, 4), (4, 1, 4, 5), (5, 4, 2, 2), (6, 3, 4, 3), (7, 5, 6, 2), (8, 6, 7, 4), (9, 7, 5, 3), (10, 5, 8, 2), (11, 8, 6, 5), (12, 7, 8, 3), (13, 4, 5, 1), (14, 8, 9, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH cliques
+    VERTEX TABLES (cliques_v)
+    EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
+
+
+statement ok
+CREATE TABLE debts_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE debts_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO debts_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO debts_e VALUES (1, 1, 2, 4), (2, 1, 3, 2), (3, 3, 2, -1), (4, 2, 4, 2), (5, 4, 5, -3), (6, 3, 4, 5);
+
+
+statement ok
+CREATE PROPERTY GRAPH debts
+    VERTEX TABLES (debts_v)
+    EDGE TABLES (debts_e SOURCE KEY (src) REFERENCES debts_v (id) DESTINATION KEY (dst) REFERENCES debts_v (id));
+
+
+statement ok
+CREATE TABLE plan_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE plan_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO plan_v VALUES (1), (2), (3), (4), (5), (6), (7);
+
+
+statement ok
+INSERT INTO plan_e VALUES (1, 1, 2, 3), (2, 1, 3, 2), (3, 2, 4, 4), (4, 3, 4, 1), (5, 3, 5, 7), (6, 4, 6, 2), (7, 5, 6, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH plan
+    VERTEX TABLES (plan_v)
+    EDGE TABLES (plan_e SOURCE KEY (src) REFERENCES plan_v (id) DESTINATION KEY (dst) REFERENCES plan_v (id));
+
+
+statement ok
+CREATE TABLE arbitrage_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE arbitrage_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO arbitrage_v VALUES (1), (2), (3), (4);
+
+
+statement ok
+INSERT INTO arbitrage_e VALUES (1, 1, 2, 1), (2, 2, 3, -3), (3, 3, 1, 1), (4, 3, 4, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH arbitrage
+    VERTEX TABLES (arbitrage_v)
+    EDGE TABLES (arbitrage_e SOURCE KEY (src) REFERENCES arbitrage_v (id) DESTINATION KEY (dst) REFERENCES arbitrage_v (id));
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(mixed, sources := id = 1, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	0	NULL	NULL
+2	2	1	2
+3	5	2	5
+4	6	3	6
+5	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(mixed, sources := id = 3, max_distance := 3, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	NULL	NULL	NULL
+2	3	4	8
+3	0	NULL	NULL
+4	1	3	6
+5	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(cliques, sources := id IN (2, 9), directed := false)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	1	2	1
+2	0	NULL	NULL
+3	1	2	2
+4	1	2	5
+5	2	8	10
+6	2	8	11
+7	2	8	12
+8	1	9	14
+9	0	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(debts, sources := id = 1, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+id	distance	previous_vertex	previous_edge
+1	0	NULL	NULL
+2	1	3	3
+3	2	1	2
+4	3	2	4
+5	0	4	5
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM all_pairs_shortest_paths(mixed, max_distance := 4, weight := weight)
+ORDER BY source, target;
+----
+source	target	distance
+1	1	0
+1	2	2
+2	1	1
+2	2	0
+2	3	3
+2	4	4
+3	1	4
+3	2	3
+3	3	0
+3	4	1
+4	1	3
+4	2	2
+4	4	0
+5	5	0
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM all_pairs_shortest_paths(debts, weight := weight)
+ORDER BY source, target;
+----
+source	target	distance
+1	1	0
+1	2	1
+1	3	2
+1	4	3
+1	5	0
+2	2	0
+2	4	2
+2	5	-1
+3	2	-1
+3	3	0
+3	4	1
+3	5	-2
+4	4	0
+4	5	-3
+5	5	0
+
+
+query
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM all_pairs_shortest_paths(plan, directed := false, max_distance := 1)
+ORDER BY source, target;
+----
+source	target	distance
+1	1	0
+1	2	1
+1	3	1
+2	1	1
+2	2	0
+2	4	1
+3	1	1
+3	3	0
+3	4	1
+3	5	1
+4	2	1
+4	3	1
+4	4	0
+4	6	1
+5	3	1
+5	5	0
+5	6	1
+6	4	1
+6	5	1
+6	6	0
+7	7	0
+
+
+query
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(cliques, source := id = 1, target := id = 9, k := 3)
+ORDER BY path, position;
+----
+path	position	vertex	edge	distance
+1	0	1	NULL	0
+1	1	4	4	1
+1	2	5	13	2
+1	3	8	10	3
+1	4	9	14	4
+2	0	1	NULL	0
+2	1	2	1	1
+2	2	3	2	2
+2	3	4	6	3
+2	4	5	13	4
+2	5	8	10	5
+2	6	9	14	6
+3	0	1	NULL	0
+3	1	4	4	1
+3	2	5	13	2
+3	3	6	7	3
+3	4	7	8	4
+3	5	8	12	5
+3	6	9	14	6
+
+
+query
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(mixed, source := id = 1, target := id = 4, k := 5, weight := weight)
+ORDER BY path, position;
+----
+path	position	vertex	edge	distance
+1	0	1	NULL	0
+1	1	2	2	2
+1	2	3	5	5
+1	3	4	6	6
+2	0	1	NULL	0
+2	1	2	2	2
+2	2	3	5	5
+2	3	4	7	6
+3	0	1	NULL	0
+3	1	2	1	5
+3	2	3	5	8
+3	3	4	6	9
+4	0	1	NULL	0
+4	1	2	1	5
+4	2	3	5	8
+4	3	4	7	9
+
+
+query
+SELECT * FROM GRAPH_TABLE (minimum_spanning_forest(cliques, weight := weight)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_forest)
+) ORDER BY id;
+----
+id	in_forest
+1	t
+2	t
+3	f
+4	f
+5	t
+6	f
+7	t
+8	f
+9	t
+10	t
+11	f
+12	f
+13	t
+14	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (minimum_spanning_forest(mixed)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_forest)
+) ORDER BY id;
+----
+id	in_forest
+1	t
+2	f
+3	f
+4	f
+5	t
+6	t
+7	f
+8	f
+
+
+query
+SELECT diameter, radius, round(average_distance, 6) AS average_distance, connected
+FROM distance_measures(mixed);
+----
+diameter	radius	average_distance	connected
+3	0	1.75	f
+
+
+query
+SELECT diameter, radius, round(average_distance, 6) AS average_distance, connected
+FROM distance_measures(cliques, directed := false);
+----
+diameter	radius	average_distance	connected
+4	2	2.055556	t
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(arbitrage, sources := id = 1, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+db error: ERROR: the sources reach a negative cycle
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(plan, sources := id = 1, weight := CASE WHEN id = 1 THEN '-Infinity' ELSE weight END)
+    MATCH (v) COLUMNS (v.id, round(v.distance, 6) AS distance, (v.previous_vertex -> 'key' ->> 'id')::int AS previous_vertex, (v.previous_edge -> 'key' ->> 'id')::int AS previous_edge)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be -Infinity
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM all_pairs_shortest_paths(arbitrage, weight := weight)
+ORDER BY source, target;
+----
+db error: ERROR: the graph has a negative cycle
+
+
+statement error
+SELECT (source -> 'key' ->> 'id')::int AS source, (target -> 'key' ->> 'id')::int AS target, round(distance, 6) AS distance
+FROM all_pairs_shortest_paths(plan, weight := CASE WHEN id = 1 THEN '-Infinity' ELSE weight END)
+ORDER BY source, target;
+----
+db error: ERROR: edge weights must not be -Infinity
+
+
+statement error
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(plan, source := id = 1, target := id = 6, k := 0)
+ORDER BY path, position;
+----
+db error: ERROR: k must be at least 1
+
+
+statement error
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(plan, source := id IN (1, 2), target := id = 6, k := 1)
+ORDER BY path, position;
+----
+db error: ERROR: source must hold for exactly one vertex
+
+
+statement error
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(plan, source := id = 1, target := id = 99, k := 1)
+ORDER BY path, position;
+----
+db error: ERROR: target must hold for exactly one vertex
+
+
+statement error
+SELECT path, position, (vertex -> 'key' ->> 'id')::int AS vertex, (edge -> 'key' ->> 'id')::int AS edge, round(distance, 6) AS distance
+FROM k_shortest_paths(debts, source := id = 1, target := id = 5, k := 1, weight := weight)
+ORDER BY path, position;
+----
+db error: ERROR: edge weights must not be negative

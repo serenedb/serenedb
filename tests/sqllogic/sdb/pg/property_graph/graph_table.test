@@ -1551,7 +1551,7 @@ statement error
 SELECT sname, out_degree(sname) FROM GRAPH_TABLE (g1 MATCH (src IS vl1) COLUMNS (src.vname AS sname));
 ----
 db error: ERROR: function "out_degree" does not exist
-HINT: Did you mean "degrees"?
+HINT: Did you mean "degree"?
 
 
 query rowsort

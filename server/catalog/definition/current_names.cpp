@@ -46,6 +46,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/kind.hpp"
+#include "server/catalog/lookup.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/static_strings.hpp"
 #include "server/parser/common_table_expression_info.hpp"
@@ -147,6 +148,7 @@ struct Use {
   const Scope* home = nullptr;
   Item* item = nullptr;
   const Item* hidden = nullptr;
+  Item* graph = nullptr;
   const void* parameter_of = nullptr;
   std::string_view output;
   size_t time = 0;
@@ -306,11 +308,15 @@ struct GraphVariables {
     for (const auto& path : graph.path_patterns) {
       paths.insert(path.variable);
     }
+    for (const auto& call : graph.functions) {
+      ForEachReference(*call,
+                       [&](const auto& reference) { free.insert(&reference); });
+    }
   }
 
   bool Catch(const duckdb::ColumnRefExpression& reference) const {
     const auto& names = reference.ColumnNames();
-    return names.size() <= 2 &&
+    return names.size() <= 2 && !free.contains(&reference) &&
            (names.size() == 2 ? elements : paths).contains(names.front());
   }
 
@@ -322,7 +328,17 @@ struct GraphVariables {
 
   duckdb::identifier_set_t elements;
   duckdb::identifier_set_t paths;
+  irs::containers::FlatHashSet<const duckdb::ColumnRefExpression*> free;
 };
+
+const FunctionDefinition& SignatureOf(const duckdb::ParsedExpression& call) {
+  const auto& name =
+    irs::utils::downCast<duckdb::FunctionExpression>(call).FunctionName();
+  return Builtins::Get()
+    .Find(Kind::GraphFunction, name)
+    ->As<GraphFunctionDefinition>()
+    .signature->As<FunctionDefinition>();
+}
 
 void ForEachNameArgument(const duckdb::ParsedExpression& node,
                          const auto& each) {
@@ -430,6 +446,7 @@ class CurrentNames final {
   void Read(const duckdb::ColumnRefExpression& reference);
   void Read(const duckdb::StarExpression& star);
   void Read(const duckdb::TableRef& node);
+  void ReadCalls(const duckdb::GraphTableRef& graph);
   void Read(const duckdb::BaseTableRef& table);
   void Read(const duckdb::JoinRef& join);
   void Close(const duckdb::TableRef& source);
@@ -1049,6 +1066,7 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
       break;
     case GRAPH_TABLE: {
       const auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
+      ReadCalls(graph);
       const GraphVariables variables{graph};
       const auto read = [&](const duckdb::ParsedExpression& expression) {
         ForEachNameArgument(expression,
@@ -1067,13 +1085,16 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
         return variables.Catch(reference);
       });
       Shown shown;
-      shown.names.reserve(graph.columns.size());
+      if (graph.IsCall()) {
+        for (const auto& result : SignatureOf(*graph.functions.back()).result) {
+          shown.names.push_back(result.name);
+        }
+      }
       for (const auto& column : graph.columns) {
         shown.names.push_back(Keep(column->GetColumnName()));
       }
-      Show(AddItem(&node,
-                   node.alias.empty() ? Identifier{"graph_table"} : node.alias),
-           shown, node.column_name_alias);
+      Show(AddItem(&node, graph.AliasOrDefault()), shown,
+           node.column_name_alias);
       return;
     }
     default:
@@ -1081,6 +1102,63 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
   }
   Show(AddItem(&node, node.alias), Shown{.is_open = true},
        node.column_name_alias);
+}
+
+void CurrentNames::ReadCalls(const duckdb::GraphTableRef& graph) {
+  if (graph.functions.empty()) {
+    return;
+  }
+  auto& known = _items.emplace_back();
+  for (const auto& property : _view.Find(graph.reference.oid)
+                                ->As<PropertyGraphDefinition>()
+                                .properties) {
+    known.names.insert(property.name);
+  }
+  irs::containers::FlatHashSet<std::string_view> results;
+  for (const auto& function : graph.functions) {
+    const auto& arguments =
+      irs::utils::downCast<duckdb::FunctionExpression>(*function)
+        .GetArguments();
+    const auto& signature = SignatureOf(*function);
+    const auto places =
+      PlacesOf(signature, duckdb::WrittenArguments{arguments, 1});
+    std::vector<std::string_view> given;
+    for (size_t i = 1; i != signature.parameters.size(); ++i) {
+      const auto place = (*places)[i];
+      if (place == kOmittedArgument) {
+        continue;
+      }
+      const std::string_view parameter = signature.parameters[i].name;
+      const bool is_result = parameter == duckdb::kResultArgument;
+      const bool is_name = is_result ||
+                           parameter == duckdb::kVertexLabelsArgument ||
+                           parameter == duckdb::kEdgeLabelsArgument;
+      ForEachReference(
+        arguments[place - 1].GetExpression(), [&](const auto& reference) {
+          auto& use = AddUse(reference);
+          const std::string_view name =
+            reference.GetColumnName().GetIdentifierName();
+          if (is_result) {
+            given.push_back(name);
+          }
+          if (is_name ||
+              (reference.column != 0
+                 ? absl::c_linear_search(graph.parts, reference.column)
+                 : results.contains(name))) {
+            use.parameter_of = function.get();
+          } else {
+            use.graph = &known;
+          }
+        });
+    }
+    if (given.empty()) {
+      for (const auto& result : signature.result) {
+        given.push_back(result.name);
+      }
+    }
+    results.insert(given.begin(), given.end());
+    known.names.insert(given.begin(), given.end());
+  }
 }
 
 void CurrentNames::Read(const duckdb::BaseTableRef& table) {
@@ -1450,6 +1528,9 @@ std::string_view CurrentNames::NameOf(const Use& use) const {
 
 Item* CurrentNames::CatcherOf(const Use& use, std::string_view name,
                               bool is_new) const {
+  if (use.graph && use.graph->names.contains(name)) {
+    return use.graph;
+  }
   const bool has_fields = use.reference->ColumnNames().size() > 1;
   auto time = use.time;
   for (const auto* scope = use.scope; scope;

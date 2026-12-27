@@ -1,0 +1,294 @@
+statement ok
+CREATE TABLE mixed_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE mixed_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO mixed_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO mixed_e VALUES (1, 1, 2, 5), (2, 1, 2, 2), (3, 2, 1, 1), (4, 2, 2, 1), (5, 2, 3, 3), (6, 3, 4, 1), (7, 3, 4, 1), (8, 4, 2, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH mixed
+    VERTEX TABLES (mixed_v)
+    EDGE TABLES (mixed_e SOURCE KEY (src) REFERENCES mixed_v (id) DESTINATION KEY (dst) REFERENCES mixed_v (id));
+
+
+statement ok
+CREATE TABLE cliques_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE cliques_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO cliques_v VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+
+
+statement ok
+INSERT INTO cliques_e VALUES (1, 1, 2, 3), (2, 2, 3, 2), (3, 3, 1, 4), (4, 1, 4, 5), (5, 4, 2, 2), (6, 3, 4, 3), (7, 5, 6, 2), (8, 6, 7, 4), (9, 7, 5, 3), (10, 5, 8, 2), (11, 8, 6, 5), (12, 7, 8, 3), (13, 4, 5, 1), (14, 8, 9, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH cliques
+    VERTEX TABLES (cliques_v)
+    EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
+
+
+query
+SELECT * FROM GRAPH_TABLE (connected_components(mixed)
+    MATCH (v) COLUMNS (v.id, v.component)
+) ORDER BY id;
+----
+id	component
+1	1
+2	1
+3	1
+4	1
+5	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (louvain(cliques)
+    MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+id	community	levels
+1	1	{1}
+2	1	{1}
+3	1	{1}
+4	1	{1}
+5	5	{5}
+6	5	{5}
+7	5	{5}
+8	5	{5}
+9	5	{5}
+
+
+query
+SELECT * FROM GRAPH_TABLE (louvain(cliques, directed := false, resolution := 2.0, weight := weight)
+    MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+id	community	levels
+1	1	{1}
+2	1	{1}
+3	1	{1}
+4	1	{1}
+5	5	{5}
+6	5	{5}
+7	5	{5}
+8	8	{8}
+9	8	{8}
+
+
+query
+SELECT * FROM GRAPH_TABLE (label_propagation(cliques)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	1
+2	1
+3	1
+4	1
+5	5
+6	5
+7	5
+8	5
+9	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (label_propagation(mixed, iterations := 1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+id	community
+1	2
+2	1
+3	4
+4	3
+5	5
+
+
+query
+SELECT round(modularity, 6) AS modularity
+FROM modularity(cliques, community := id % 3, weight := weight);
+----
+modularity
+-0.177778
+
+
+query
+SELECT round(modularity, 6) AS modularity
+FROM modularity(cliques, community := id % 3, resolution := 0.5);
+----
+modularity
+-0.02551
+
+
+query
+SELECT round(modularity, 6) AS modularity
+FROM modularity(cliques, community := id % 3, directed := false, weight := weight);
+----
+modularity
+-0.180988
+
+
+query
+SELECT * FROM GRAPH_TABLE (conductance(cliques, community := id % 3, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.conductance, 6) AS conductance)
+) ORDER BY id;
+----
+id	conductance
+1	0.69697
+2	0.870968
+3	1
+4	0.69697
+5	0.870968
+6	1
+7	0.69697
+8	0.870968
+9	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (core_number(cliques)
+    MATCH (v) COLUMNS (v.id, v.core)
+) ORDER BY id;
+----
+id	core
+1	3
+2	3
+3	3
+4	3
+5	3
+6	3
+7	3
+8	3
+9	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (core_number(mixed)
+    MATCH (v) COLUMNS (v.id, v.core)
+) ORDER BY id;
+----
+id	core
+1	1
+2	2
+3	2
+4	2
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(cliques)
+    MATCH (v) COLUMNS (v.id, v.triangles)
+) ORDER BY id;
+----
+id	triangles
+1	3
+2	3
+3	3
+4	3
+5	3
+6	3
+7	3
+8	3
+9	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (triangle_count(mixed)
+    MATCH (v) COLUMNS (v.id, v.triangles)
+) ORDER BY id;
+----
+id	triangles
+1	0
+2	1
+3	1
+4	1
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (local_clustering_coefficient(cliques)
+    MATCH (v) COLUMNS (v.id, round(v.coefficient, 6) AS coefficient)
+) ORDER BY id;
+----
+id	coefficient
+1	0.5
+2	0.5
+3	0.5
+4	0.25
+5	0.25
+6	0.5
+7	0.5
+8	0.25
+9	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (local_clustering_coefficient(cliques, directed := false)
+    MATCH (v) COLUMNS (v.id, round(v.coefficient, 6) AS coefficient)
+) ORDER BY id;
+----
+id	coefficient
+1	1
+2	1
+3	1
+4	0.5
+5	0.5
+6	1
+7	1
+8	0.5
+9	0
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (louvain(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (conductance(cliques, community := id % 3, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, round(v.conductance, 6) AS conductance)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (louvain(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (louvain(cliques, resolution := -1)
+    MATCH (v) COLUMNS (v.id, v.community, v.levels)
+) ORDER BY id;
+----
+db error: ERROR: resolution must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (label_propagation(cliques, iterations := -1)
+    MATCH (v) COLUMNS (v.id, v.community)
+) ORDER BY id;
+----
+db error: ERROR: iterations must not be negative

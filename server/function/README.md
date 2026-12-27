@@ -15,6 +15,7 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `aggregate/variant` | over VARIANT |
 | `ai` | calls to language and embedding models |
 | `builtin` | all functions, types and macros every database starts with: their list, and registering them |
+| `graph` | algorithms over the vertices and edges of a graph: paths, ranks, communities |
 | `pragma` | PRAGMA |
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |

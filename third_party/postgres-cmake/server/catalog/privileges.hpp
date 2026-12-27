@@ -151,6 +151,8 @@ constexpr KindRights MakeKindRights(Kind kind) {
       return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "function", 0, Kind::TableFunction, Level::None, false, true};
     case Kind::PragmaFunction:
       return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "function", 0, Kind::PragmaFunction, Level::None, false, true};
+    case Kind::GraphFunction:
+      return {AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, AclMode::NoRights, "function", 0, Kind::GraphFunction, Level::None, false, true};
     case Kind::None:
     case Kind::Membership:
     case Kind::Setting:

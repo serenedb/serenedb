@@ -19,6 +19,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/meta/enum_util.hpp"
+#include "server/parser/expression/conjunction.hpp"
+#include "server/parser/expression/operator.hpp"
 #include "server/parser/info/alter_property_graph.hpp"
 #include "server/parser/info/create_property_graph.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -340,12 +342,27 @@ PEGTransformerFactory::TransformAlterLabelDropProperties(
   return result;
 }
 
+std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphTableCall(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> call) {
+  auto result = std::make_unique<GraphTableRef>();
+  result->SetSource(std::move(call));
+  return result;
+}
+
+std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphTableName(
+  PEGTransformer& transformer, const QualifiedName& graph) {
+  auto result = std::make_unique<GraphTableRef>();
+  result->graph_name = graph;
+  return result;
+}
+
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformGraphTableRef(
-  PEGTransformer& transformer, const QualifiedName& graph,
+  PEGTransformer& transformer, std::unique_ptr<GraphTableRef> source,
   std::unique_ptr<GraphTableRef> pattern, std::optional<GraphTableRows> rows,
   std::vector<std::unique_ptr<ParsedExpression>> columns,
   std::optional<TableAlias> alias) {
-  pattern->graph_name = graph;
+  pattern->graph_name = std::move(source->graph_name);
+  pattern->functions = std::move(source->functions);
   pattern->rows = std::move(rows).value_or(GraphTableRows{});
   pattern->columns = std::move(columns);
   SetTableAlias(*pattern, std::move(alias));

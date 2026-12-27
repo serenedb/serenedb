@@ -52,6 +52,7 @@
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/catalog/types/oids.hpp"
+#include "server/planner/graph_calls.hpp"
 #include "server/remote/source.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
@@ -1272,6 +1273,7 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
     case Relations:
     case Types:
     case Functions:
+    case GraphFunctions:
     case Dictionaries:
     case Jobs:
     case Collations: {
@@ -1283,6 +1285,9 @@ std::string Search::Suggestions(NameSet set, std::string_view written,
           const auto schema = in.schema->header.oid;
           searched.insert(schema);
           Compare(*in.version, schema, set, lowered, near);
+          if (set == Functions) {
+            Compare(*in.version, schema, GraphFunctions, lowered, near);
+          }
         }
         if (!_name.place.empty()) {
           place = in.place;
@@ -1405,6 +1410,11 @@ void Search::ThrowMissing(NameSet set) {
     if (reason.hint.empty()) {
       reason.hint = kAttachmentHint;
     }
+  } else if (const auto* graph = set == NameSet::Functions
+                                   ? Find(NameSet::GraphFunctions)
+                                   : nullptr) {
+    reason.hint =
+      duckdb::HintToCall(*graph->As<GraphFunctionDefinition>().function);
   } else {
     reason.hint = Suggestions(set, _name.name.GetIdentifierName(), false);
   }

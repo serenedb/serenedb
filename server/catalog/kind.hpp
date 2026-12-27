@@ -63,6 +63,7 @@ enum class Kind : uint8_t {
   Language = 75,
   AccessMethod = 76,
   SystemTable = 77,
+  GraphFunction = 78,
 };
 
 constexpr bool IsLogged(Kind kind) noexcept {
@@ -109,6 +110,7 @@ enum class NameSet : uint8_t {
   Wrappers = 23,
   Languages = 24,
   AccessMethods = 25,
+  GraphFunctions = 26,
 };
 
 NameSet SetOf(Kind kind) noexcept;

@@ -1,0 +1,670 @@
+statement ok
+CREATE TABLE person (id bigint PRIMARY KEY, name text, age int, team text);
+
+
+statement ok
+CREATE TABLE firm (code text PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE knows (id bigint PRIMARY KEY, a bigint REFERENCES person, b bigint REFERENCES person, since int, strength double precision);
+
+
+statement ok
+CREATE TABLE works (person bigint REFERENCES person, firm text REFERENCES firm, pay int, PRIMARY KEY (person, firm));
+
+
+statement ok
+INSERT INTO person VALUES (1, 'ann', 30, 'x'), (2, 'bob', 40, 'x'), (3, 'cid', NULL, 'y');
+
+
+statement ok
+INSERT INTO firm VALUES ('acme', 'Acme');
+
+
+statement ok
+INSERT INTO knows VALUES (1, 1, 2, 2001, 1), (2, 2, 3, 2002, NULL);
+
+
+statement ok
+INSERT INTO works VALUES (1, 'acme', 10);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (person LABEL person LABEL named PROPERTIES (name), firm)
+    EDGE TABLES (
+        knows SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id),
+        works SOURCE KEY (person) REFERENCES person (id) DESTINATION KEY (firm) REFERENCES firm (code)
+    );
+
+
+statement error
+SELECT * FROM pagerank(social);
+----
+db error: ERROR: pagerank gives properties to the vertices of a graph and returns no rows
+HINT: Read the properties that it gives with a pattern: GRAPH_TABLE (pagerank(...) MATCH ... COLUMNS (...)).
+
+
+statement error
+SELECT * FROM bridges(social);
+----
+db error: ERROR: bridges gives properties to the edges of a graph and returns no rows
+HINT: Read the properties that it gives with a pattern: GRAPH_TABLE (bridges(...) MATCH ... COLUMNS (...)).
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (density(social) MATCH (p) COLUMNS (p.name));
+----
+db error: ERROR: density returns rows and gives no properties to a graph
+HINT: Call it in FROM: SELECT * FROM density(...).
+
+
+statement error
+SELECT * FROM modularity(density(social));
+----
+db error: ERROR: density returns rows and gives no properties to a graph
+HINT: Call it in FROM: SELECT * FROM density(...).
+
+
+statement error
+SELECT pagerank(1);
+----
+db error: ERROR: function "pagerank" does not exist
+HINT: Read the properties that it gives with a pattern: GRAPH_TABLE (pagerank(...) MATCH ... COLUMNS (...)).
+
+
+statement error
+SELECT density('social');
+----
+db error: ERROR: function "density" does not exist
+HINT: Call it in FROM: SELECT * FROM density(...).
+
+
+statement error
+SELECT name FROM person WHERE density(social) > 1;
+----
+db error: ERROR: function "density" does not exist
+HINT: Call it in FROM: SELECT * FROM density(...).
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (page_rank(social) MATCH (p) COLUMNS (p.name));
+----
+db error: ERROR: graph function "page_rank" does not exist
+HINT: Did you mean "pagerank"?
+
+
+statement error
+SELECT * FROM densty(social);
+----
+db error: ERROR: function "densty" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (public.pagerank(social) MATCH (p) COLUMNS (p.name));
+----
+db error: ERROR: graph function "public.pagerank" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (upper(social) MATCH (p) COLUMNS (p.name));
+----
+db error: ERROR: graph function "upper" does not exist
+HINT: Did you mean "pagerank"?
+
+
+statement error
+SELECT * FROM density();
+----
+db error: ERROR: the first argument of density must be a property graph
+HINT: Write the name of a property graph or a call of a graph function that gives properties to its elements.
+
+
+statement error
+SELECT * FROM density('social');
+----
+db error: ERROR: the first argument of density must be a property graph
+HINT: Write the name of a property graph or a call of a graph function that gives properties to its elements.
+
+
+statement error
+SELECT * FROM density(1);
+----
+db error: ERROR: the first argument of density must be a property graph
+HINT: Write the name of a property graph or a call of a graph function that gives properties to its elements.
+
+
+statement error
+SELECT * FROM density((SELECT 1));
+----
+db error: ERROR: the first argument of density must be a property graph
+HINT: Write the name of a property graph or a call of a graph function that gives properties to its elements.
+
+
+statement error
+SELECT * FROM density(directed := false, social);
+----
+db error: ERROR: the first argument of density must be a property graph
+HINT: Write the name of a property graph or a call of a graph function that gives properties to its elements.
+
+
+statement error
+SELECT * FROM density(person);
+----
+db error: ERROR: "person" is not a property graph
+
+
+statement error
+SELECT * FROM density(nothing);
+----
+db error: ERROR: relation "nothing" does not exist
+HINT: Did you mean "pg_settings"?
+
+
+statement error
+SELECT * FROM density(nowhere.social);
+----
+db error: ERROR: relation "nowhere.social" does not exist
+DETAIL: There is no schema, server or database "nowhere" here.
+HINT: Did you mean "social"?
+
+
+statement error
+SELECT * FROM density(social) WITH ORDINALITY;
+----
+db error: ERROR: WITH ORDINALITY is not supported for graph functions
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social) MATCH (p));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damp := 0.5) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Function pagerank() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	pagerank(graph, damping DOUBLE := 0.85, iterations BIGINT := 100, tolerance DOUBLE := 1e-6, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL, weight DOUBLE := NULL, result := NULL)
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, 0.5, damping := 0.5) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Function pagerank() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	pagerank(graph, damping DOUBLE := 0.85, iterations BIGINT := 100, tolerance DOUBLE := 1e-6, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL, weight DOUBLE := NULL, result := NULL)
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := 0.5, damping := 0.6) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Function "pagerank"() has named argument repeated "damping"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, 0.5, 10, 0.1, true, person, knows, strength, r, 1) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Function pagerank() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	pagerank(graph, damping DOUBLE := 0.85, iterations BIGINT := 100, tolerance DOUBLE := 1e-6, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL, weight DOUBLE := NULL, result := NULL)
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := 'x') MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Could not convert string 'x' to DOUBLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := [0.5]) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Function pagerank() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	pagerank(graph, damping DOUBLE := 0.85, iterations BIGINT := 100, tolerance DOUBLE := 1e-6, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL, weight DOUBLE := NULL, result := NULL)
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := NULL) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: argument damping of pagerank cannot be NULL
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := NULL::double precision) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: argument damping of pagerank cannot be NULL
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := (SELECT NULL::double precision)) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: argument damping of pagerank cannot be NULL
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := 1.5) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: damping must be between 0 and 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := age) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Referenced column "age" was not found because the FROM clause is missing
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := v) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Referenced column "v" was not found because the FROM clause is missing
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := sum(0.1)) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: Aggregate functions are not supported here
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, damping := unnest([0.5])) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: UNNEST not supported here
+
+
+statement error
+SELECT * FROM density(social, directed := vertex.v = 1);
+----
+db error: ERROR: Referenced table "vertex" not found!
+
+
+statement error
+SELECT * FROM density(social, weight := strength);
+----
+db error: ERROR: Function density() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	density(graph, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL)
+
+
+statement error
+SELECT * FROM density(social, result := r);
+----
+db error: ERROR: Function density() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	density(graph, directed BOOLEAN := true, vertex_labels := NULL, edge_labels := NULL)
+
+
+statement error
+SELECT * FROM density(social, edge_labels := person);
+----
+db error: ERROR: no edge of property graph "social" has label "person"
+
+
+statement error
+SELECT * FROM density(social, vertex_labels := knows);
+----
+db error: ERROR: no vertex of property graph "social" has label "knows"
+
+
+statement error
+SELECT * FROM density(social, vertex_labels := [person, nothing]);
+----
+db error: ERROR: no vertex of property graph "social" has label "nothing"
+
+
+statement error
+SELECT * FROM density(social, edge_labels := 'knows');
+----
+db error: ERROR: edge_labels must be a name or a list of names
+HINT: Names are written without quotes: edge_labels := a or edge_labels := [a, b].
+
+
+statement error
+SELECT * FROM density(social, edge_labels := ['knows']);
+----
+db error: ERROR: edge_labels must be a name or a list of names
+HINT: Names are written without quotes: edge_labels := a or edge_labels := [a, b].
+
+
+statement error
+SELECT * FROM density(social, edge_labels := social.knows);
+----
+db error: ERROR: edge_labels must be a name or a list of names
+HINT: Names are written without quotes: edge_labels := a or edge_labels := [a, b].
+
+
+statement error
+SELECT * FROM density(social, edge_labels := knows || works);
+----
+db error: ERROR: edge_labels must be a name or a list of names
+HINT: Names are written without quotes: edge_labels := a or edge_labels := [a, b].
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := nothing) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: property "nothing" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := age) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: no edge that degree reads has property "age"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := works.strength) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: no edge that degree reads has label "works" with property "strength"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := pay, edge_labels := knows) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: no edge that degree reads has property "pay"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := nothing.strength) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: Referenced table "nothing" not found!
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := strength) MATCH (p) COLUMNS (p.weighted_degree));
+----
+db error: ERROR: the weight of an edge cannot be NULL or NaN
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := coalesce(strength, 'NaN'), edge_labels := knows) MATCH (p) COLUMNS (p.weighted_degree));
+----
+db error: ERROR: the weight of an edge cannot be NULL or NaN
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := 'x') MATCH (p) COLUMNS (p.weighted_degree));
+----
+db error: ERROR: Could not convert string 'x' to DOUBLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := sum(strength)) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: aggregate functions are not allowed in weight
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := row_number() OVER ()) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: window functions are not allowed in weight
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := unnest([1, 2])) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: set-returning functions are not allowed in weight
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := (SELECT 1)) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: the argument weight of degree cannot contain a subquery
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := *) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: the argument weight of degree cannot contain "*"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (degree(social, weight := #1) MATCH (p) COLUMNS (p.degree));
+----
+db error: ERROR: the argument weight of degree cannot contain a positional reference
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: Function shortest_paths() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	shortest_paths(graph, sources BOOLEAN, directed BOOLEAN := true, max_distance DOUBLE := NULL, vertex_labels := NULL, edge_labels := NULL, weight DOUBLE := NULL, result := NULL)
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := 5) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: argument sources of shortest_paths must be type boolean, not type integer
+HINT: Pick vertices with a condition over their properties, such as sources := id = 1.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := 'ann') MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: argument sources of shortest_paths must be type boolean, not type text
+HINT: Pick vertices with a condition over their properties, such as sources := id = 1.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (personalized_pagerank(social, sources := age) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: argument sources of personalized_pagerank must be type boolean, not type integer
+HINT: Pick vertices with a condition over their properties, such as sources := id = 1.
+
+
+statement error
+SELECT * FROM (VALUES (1)) AS cfg (first), GRAPH_TABLE (shortest_paths(social, sources := cfg.first) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: argument sources of shortest_paths must be type boolean, not type integer
+HINT: Pick vertices with a condition over their properties, such as sources := id = 1.
+
+
+statement error
+SELECT * FROM k_shortest_paths(social, source := id = 1, target := name, k := 1);
+----
+db error: ERROR: argument target of k_shortest_paths must be type boolean, not type text
+HINT: Pick vertices with a condition over their properties, such as target := id = 1.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := strength > 1) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: no vertex that shortest_paths reads has property "strength"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := id IN (SELECT 1)) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: the argument sources of shortest_paths cannot contain a subquery
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := count(*) > 1) MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: aggregate functions are not allowed in sources
+
+
+statement error
+SELECT * FROM k_shortest_paths(social, source := true, target := name = 'ann', k := 1);
+----
+db error: ERROR: source must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM k_shortest_paths(social, source := name = 'ann', target := name = 'nobody', k := 1);
+----
+db error: ERROR: target must hold for exactly one vertex
+
+
+statement error
+SELECT * FROM modularity(social);
+----
+db error: ERROR: modularity needs the community of the vertices
+DETAIL: No vertex that it reads has a property "community".
+HINT: Say what it is with the argument community.
+
+
+statement error
+SELECT * FROM modularity(social, community := nothing);
+----
+db error: ERROR: property "nothing" does not exist
+
+
+statement error
+SELECT * FROM k_nearest_neighbors(social);
+----
+db error: ERROR: k_nearest_neighbors needs the embedding of the vertices
+DETAIL: No vertex that it reads has a property "embedding".
+HINT: Say what it is with the argument embedding.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, result := name) MATCH (p) COLUMNS (p.name));
+----
+db error: ERROR: property graph "social" already has a property "name"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, result := [r, s]) MATCH (p) COLUMNS (p.r));
+----
+db error: ERROR: result needs 1 name, but has 2
+DETAIL: pagerank gives the property rank.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := id = 1, result := r) MATCH (p) COLUMNS (p.r));
+----
+db error: ERROR: result needs 3 names, but has 1
+DETAIL: shortest_paths gives the properties distance, previous_vertex, previous_edge.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := id = 1, result := [r, r, s]) MATCH (p) COLUMNS (p.r));
+----
+db error: ERROR: property graph "social" already has a property "r"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, result := 'r') MATCH (p) COLUMNS (p.r));
+----
+db error: ERROR: result must be a name or a list of names
+HINT: Names are written without quotes: result := a or result := [a, b].
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(pagerank(social)) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: property graph "social" already has a property "rank"
+HINT: Give the result of pagerank other names: result := pagerank_rank.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (hubs_and_authorities(hubs_and_authorities(social)) MATCH (p) COLUMNS (p.hub));
+----
+db error: ERROR: property graph "social" already has a property "hub"
+HINT: Give the results of hubs_and_authorities other names: result := [hubs_and_authorities_hub, hubs_and_authorities_authority].
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social) MATCH ()-[k]->() COLUMNS (k.rank));
+----
+db error: ERROR: property "rank" for element variable "k" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social, edge_labels := knows) MATCH (f IS firm) COLUMNS (f.rank));
+----
+db error: ERROR: property "rank" for element variable "f" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(social) MATCH (p) COLUMNS (p.nothing));
+----
+db error: ERROR: property "nothing" does not exist
+
+
+statement ok
+CREATE TABLE crew (id bigint PRIMARY KEY, nick text);
+
+
+statement ok
+CREATE TABLE guests (id bigint PRIMARY KEY, nick text);
+
+
+statement ok
+ALTER PROPERTY GRAPH social ADD VERTEX TABLES (crew LABEL "Crew" PROPERTIES (nick AS "Nick"), guests LABEL "cRew" PROPERTIES (nick AS "nIck"));
+
+
+statement error
+SELECT * FROM density(social, vertex_labels := crew);
+----
+db error: ERROR: column reference "crew" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := nick = 'ann') MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: column reference "nick" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := crew."Nick" = 'ann') MATCH (p) COLUMNS (p.distance));
+----
+db error: ERROR: column reference "crew" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+query
+SELECT * FROM density(social, vertex_labels := "Crew");
+----
+density
+0
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := "Crew"."Nick" = 'ann' OR "nIck" = 'bob', vertex_labels := ["Crew", "cRew"]) MATCH (p) COLUMNS (p.distance));
+----
+distance
+NULL
+NULL
+NULL
+NULL
+
+
+statement ok
+CREATE TABLE member (id int PRIMARY KEY, community int, hub int);
+
+
+statement ok
+CREATE TABLE club (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE membership (id int PRIMARY KEY, member int REFERENCES member, club int REFERENCES club);
+
+
+statement ok
+CREATE PROPERTY GRAPH clubs
+    VERTEX TABLES (member, club)
+    EDGE TABLES (membership SOURCE KEY (member) REFERENCES member (id) DESTINATION KEY (club) REFERENCES club (id));
+
+
+statement error
+SELECT * FROM modularity(clubs, vertex_labels := club);
+----
+db error: ERROR: modularity needs the community of the vertices
+DETAIL: No vertex that it reads has a property "community".
+HINT: Say what it is with the argument community.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (hubs_and_authorities(clubs) MATCH (p) COLUMNS (p.authority));
+----
+db error: ERROR: property graph "clubs" already has a property "hub"
+HINT: Give the results of hubs_and_authorities other names: result := [hubs_and_authorities_hub, authority].

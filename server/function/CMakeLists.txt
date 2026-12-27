@@ -24,6 +24,12 @@ target_sources(
         ai/system_one.cpp
         ai/text_functions.cpp
         builtin/modules.cpp
+        graph/centrality.cpp
+        graph/communities.cpp
+        graph/generators.cpp
+        graph/paths.cpp
+        graph/similarity.cpp
+        graph/structure.cpp
         lambda_functions.cpp
         builtin/register.cpp
         scalar/generic/edge_cost.cpp

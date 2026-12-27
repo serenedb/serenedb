@@ -1,0 +1,60 @@
+# DOCS_TEST: network
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE machines (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE cables (
+    id INTEGER PRIMARY KEY,
+    one TEXT REFERENCES machines (name),
+    other TEXT REFERENCES machines (name)
+);
+
+statement ok
+INSERT INTO machines VALUES
+    ('gateway'), ('switch 1'), ('switch 2'), ('web 1'), ('web 2'), ('data 1'), ('data 2'), ('backup');
+
+statement ok
+INSERT INTO cables VALUES
+    (1, 'gateway', 'switch 1'), (2, 'gateway', 'switch 2'), (3, 'gateway', 'backup'),
+    (4, 'switch 1', 'web 1'), (5, 'switch 1', 'web 2'), (6, 'web 1', 'web 2'),
+    (7, 'switch 2', 'data 1'), (8, 'switch 2', 'data 2'), (9, 'data 1', 'data 2');
+
+statement ok
+CREATE PROPERTY GRAPH network
+    VERTEX TABLES (machines)
+    EDGE TABLES (
+        cables
+            SOURCE KEY (one) REFERENCES machines (name)
+            DESTINATION KEY (other) REFERENCES machines (name)
+    );
+
+# DOCS_TEST: bridges
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (bridges(network)
+    MATCH (a)-[c WHERE c.is_bridge]->(b)
+    COLUMNS (a.name AS one, b.name AS other)
+)
+ORDER BY one, other;
+----
+one	other
+gateway	backup
+gateway	switch 1
+gateway	switch 2
+
+# DOCS_TEST: density
+
+# DOCS_TEST_BODY
+
+query
+SELECT round(density, 3) AS density
+FROM density(network, directed := false);
+----
+density
+0.321

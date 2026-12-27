@@ -85,14 +85,21 @@ A path variable names the path, and functions read it. The people on the shortes
 ## Syntax
 
 ```sql
-GRAPH_TABLE ( graph_name
+GRAPH_TABLE ( graph
     MATCH [ match_mode ] path_pattern [, ...] [ KEEP path_prefix ] [ WHERE condition ]
     [ rows_clause ]
     COLUMNS ( { expression [ AS column_name ] | [ variable. ]* } [, ...] )
 ) [ [ AS ] alias ]
 ```
 
-where `path_pattern` is:
+where `graph` is the name of a property graph or a call of a [graph function](#graph-functions):
+
+```sql
+graph_name
+graph_function ( graph [, argument ...] )
+```
+
+`path_pattern` is:
 
 ```sql
 [ path_variable = ] [ path_prefix ] element_pattern [ ... ]
@@ -343,9 +350,15 @@ Every way from Berlin to Munich that takes no road twice:
 
 An `element_id` identifies the element within its graph, so two of them are equal exactly when they stand for the same vertex or edge.
 
+## Graph functions
+
+A [graph function](../functions/graph/index.md) runs an algorithm over the graph and gives what it finds to the vertices or the edges as a property, which the pattern reads like any other. [`pagerank`](../functions/graph/centrality.md#pagerank) gives every vertex a `rank`: the more edges lead to it from vertices of high rank, the higher. Whom does Bob follow, the highest rank first:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_026" />
+
 ## Privileges
 
-A query with `GRAPH_TABLE` needs `SELECT` on the graph and `SELECT` on the columns of the element tables it reads: the columns behind the properties it uses, and the key columns that join its edges to their vertices. An element whose properties the query doesn't use needs `SELECT` on at least one column of its table. Reading the element tables doesn't require `USAGE` on their schemas.
+A query with `GRAPH_TABLE` needs `SELECT` on the graph and `SELECT` on the columns of the element tables it reads: the columns behind the properties it uses, and the key columns that join its edges to their vertices. An element whose properties the query doesn't use needs `SELECT` on at least one column of its table. A graph function needs it on the key columns of all vertices and edges that take part, and on the columns behind the properties in its arguments. Reading the element tables doesn't require `USAGE` on their schemas.
 
 The element tables are checked against the current user, also when `GRAPH_TABLE` is inside a view. The graph is checked like any table a view reads: against the view's owner, unless the view is `security_invoker`. A view over a graph therefore lets a role query the graph without `SELECT` on it, but not read element tables the role can't read itself.
 

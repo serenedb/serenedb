@@ -1,0 +1,431 @@
+statement ok
+CREATE TABLE customer (region text, number int, name text, PRIMARY KEY (region, number));
+
+
+statement ok
+CREATE TABLE shop (code uuid PRIMARY KEY, name text, city text);
+
+
+statement ok
+CREATE TABLE buys (region text, number int, shop uuid, day date, amount numeric(10, 2), PRIMARY KEY (region, number, shop, day));
+
+
+statement ok
+CREATE TABLE refers (from_region text, from_number int, to_region text, to_number int, PRIMARY KEY (from_region, from_number, to_region, to_number));
+
+
+statement ok
+INSERT INTO customer VALUES ('eu', 1, 'ann'), ('eu', 2, 'bob'), ('us', 1, 'cid');
+
+
+statement ok
+INSERT INTO shop VALUES
+    ('00000000-0000-0000-0000-000000000001', 'one', 'Rome'),
+    ('00000000-0000-0000-0000-000000000002', 'two', 'Oslo');
+
+
+statement ok
+INSERT INTO buys VALUES
+    ('eu', 1, '00000000-0000-0000-0000-000000000001', '2026-01-01', 9.5),
+    ('eu', 1, '00000000-0000-0000-0000-000000000001', '2026-01-02', 1.5),
+    ('eu', 2, '00000000-0000-0000-0000-000000000001', '2026-01-01', 3),
+    ('us', 1, '00000000-0000-0000-0000-000000000002', '2026-01-01', 7),
+    ('xx', 9, '00000000-0000-0000-0000-000000000002', '2026-01-01', 100),
+    ('eu', 2, '00000000-0000-0000-0000-000000000009', '2026-01-01', 100);
+
+
+statement ok
+INSERT INTO refers VALUES ('eu', 1, 'us', 1), ('eu', 2, 'eu', 1), ('eu', 2, 'zz', 5);
+
+
+statement ok
+CREATE PROPERTY GRAPH trade
+    VERTEX TABLES (
+        customer LABEL party PROPERTIES (name) LABEL customer,
+        shop LABEL party PROPERTIES (name) LABEL shop
+    )
+    EDGE TABLES (
+        buys SOURCE KEY (region, number) REFERENCES customer (region, number) DESTINATION KEY (shop) REFERENCES shop (code)
+            LABEL link PROPERTIES (amount) LABEL buys PROPERTIES (amount, day),
+        refers SOURCE KEY (from_region, from_number) REFERENCES customer (region, number) DESTINATION KEY (to_region, to_number) REFERENCES customer (region, number)
+            LABEL link PROPERTIES (1::numeric(10, 2) AS amount) LABEL refers NO PROPERTIES
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, weight := amount)
+    MATCH (p IS party) COLUMNS (element_id(p) AS id, p.name, p.in_degree, p.out_degree, p.weighted_degree)
+) ORDER BY id::text;
+----
+id	name	in_degree	out_degree	weighted_degree
+{"table":"customer","key":{"region":"eu","number":1}}	ann	1	3	13
+{"table":"customer","key":{"region":"eu","number":2}}	bob	0	2	4
+{"table":"customer","key":{"region":"us","number":1}}	cid	1	1	8
+{"table":"shop","key":{"code":"00000000-0000-0000-0000-000000000001"}}	one	3	0	14
+{"table":"shop","key":{"code":"00000000-0000-0000-0000-000000000002"}}	two	1	0	7
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, edge_labels := buys)
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	2
+bob	1
+cid	1
+one	3
+two	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, edge_labels := refers)
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	2
+bob	1
+cid	1
+one	NULL
+two	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, vertex_labels := customer)
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	2
+bob	1
+cid	1
+one	NULL
+two	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, vertex_labels := party, edge_labels := [buys, link, buys])
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	4
+bob	2
+cid	2
+one	3
+two	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, vertex_labels := [customer, shop], edge_labels := refers)
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	2
+bob	1
+cid	1
+one	0
+two	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(trade, vertex_labels := shop, edge_labels := refers)
+    MATCH (p) COLUMNS (p.name, p.degree)
+) ORDER BY name;
+----
+name	degree
+ann	NULL
+bob	NULL
+cid	NULL
+one	0
+two	0
+
+
+query
+SELECT * FROM density(trade), density(trade, edge_labels := buys) AS b, density(trade, vertex_labels := customer) AS c, density(trade, vertex_labels := []) AS n;
+----
+density	density	density	density
+0.3	0.2	0.3333333333333333	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(trade)
+    MATCH (a)-[e]->(b) COLUMNS (element_id(e) AS id, a.name AS a, b.name AS b, e.is_bridge)
+) ORDER BY id::text;
+----
+id	a	b	is_bridge
+{"table":"buys","key":{"region":"eu","number":1,"shop":"00000000-0000-0000-0000-000000000001","day":"2026-01-01"}}	ann	one	f
+{"table":"buys","key":{"region":"eu","number":1,"shop":"00000000-0000-0000-0000-000000000001","day":"2026-01-02"}}	ann	one	f
+{"table":"buys","key":{"region":"eu","number":2,"shop":"00000000-0000-0000-0000-000000000001","day":"2026-01-01"}}	bob	one	f
+{"table":"buys","key":{"region":"us","number":1,"shop":"00000000-0000-0000-0000-000000000002","day":"2026-01-01"}}	cid	two	t
+{"table":"refers","key":{"from_region":"eu","from_number":1,"to_region":"us","to_number":1}}	ann	cid	t
+{"table":"refers","key":{"from_region":"eu","from_number":2,"to_region":"eu","to_number":1}}	bob	ann	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(trade, sources := customer.name = 'bob')
+    MATCH (p) COLUMNS (p.name, p.distance, p.previous_vertex, p.previous_edge)
+) ORDER BY distance, name;
+----
+name	distance	previous_vertex	previous_edge
+bob	0	NULL	NULL
+ann	1	{"table":"customer","key":{"region":"eu","number":2}}	{"table":"refers","key":{"from_region":"eu","from_number":2,"to_region":"eu","to_number":1}}
+one	1	{"table":"customer","key":{"region":"eu","number":2}}	{"table":"buys","key":{"region":"eu","number":2,"shop":"00000000-0000-0000-0000-000000000001","day":"2026-01-01"}}
+cid	2	{"table":"customer","key":{"region":"eu","number":1}}	{"table":"refers","key":{"from_region":"eu","from_number":1,"to_region":"us","to_number":1}}
+two	3	{"table":"customer","key":{"region":"us","number":1}}	{"table":"buys","key":{"region":"us","number":1,"shop":"00000000-0000-0000-0000-000000000002","day":"2026-01-01"}}
+
+
+query
+SELECT * FROM all_pairs_shortest_paths(trade, max_distance := 1) WHERE distance > 0 ORDER BY source::text, target::text;
+----
+source	target	distance
+{"table":"customer","key":{"region":"eu","number":1}}	{"table":"customer","key":{"region":"us","number":1}}	1
+{"table":"customer","key":{"region":"eu","number":1}}	{"table":"shop","key":{"code":"00000000-0000-0000-0000-000000000001"}}	1
+{"table":"customer","key":{"region":"eu","number":2}}	{"table":"customer","key":{"region":"eu","number":1}}	1
+{"table":"customer","key":{"region":"eu","number":2}}	{"table":"shop","key":{"code":"00000000-0000-0000-0000-000000000001"}}	1
+{"table":"customer","key":{"region":"us","number":1}}	{"table":"shop","key":{"code":"00000000-0000-0000-0000-000000000002"}}	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (connected_components(trade) MATCH (p) COLUMNS (p.name, p.component)) ORDER BY name;
+----
+name	component
+ann	1
+bob	1
+cid	1
+one	1
+two	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (connected_components(trade, edge_labels := buys) MATCH (p) COLUMNS (p.name, p.component)) ORDER BY name;
+----
+name	component
+ann	1
+bob	1
+cid	3
+one	1
+two	3
+
+
+statement ok
+CREATE VIEW large_buys AS SELECT * FROM buys WHERE amount > 2;
+
+
+statement ok
+CREATE VIEW romans AS SELECT * FROM shop WHERE city = 'Rome';
+
+
+statement ok
+CREATE PROPERTY GRAPH part_of_trade
+    VERTEX TABLES (customer, romans KEY (code) LABEL shop)
+    EDGE TABLES (
+        large_buys KEY (region, number, shop, day)
+            SOURCE KEY (region, number) REFERENCES customer (region, number)
+            DESTINATION KEY (shop) REFERENCES romans (code)
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(part_of_trade) MATCH (p) COLUMNS (p.name, p.in_degree, p.out_degree)) ORDER BY name;
+----
+name	in_degree	out_degree
+ann	0	1
+bob	0	1
+cid	0	0
+one	2	0
+
+
+query
+SELECT * FROM density(part_of_trade);
+----
+density
+0.16666666666666666
+
+
+statement ok
+CREATE TABLE lone (id int PRIMARY KEY);
+
+
+statement ok
+CREATE PROPERTY GRAPH no_edges VERTEX TABLES (lone);
+
+
+query
+SELECT * FROM density(no_edges);
+----
+density
+0
+
+
+query
+SELECT * FROM modularity(no_edges, community := id);
+----
+modularity
+NULL
+
+
+query
+SELECT * FROM node_similarity(no_edges);
+----
+source	target	similarity
+
+
+query
+SELECT * FROM GRAPH_TABLE (pagerank(no_edges) MATCH (p) COLUMNS (p.id, p.rank));
+----
+id	rank
+
+
+statement ok
+INSERT INTO lone VALUES (3), (4);
+
+
+query
+SELECT * FROM density(no_edges);
+----
+density
+0
+
+
+query
+SELECT * FROM GRAPH_TABLE (pagerank(no_edges, weight := 2) MATCH (p) COLUMNS (p.id, p.rank)) ORDER BY id;
+----
+id	rank
+3	0.5
+4	0.5
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(no_edges) MATCH (p) COLUMNS (p.id)) ORDER BY id;
+----
+id
+3
+4
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(no_edges) MATCH ()-[e]->() COLUMNS (e.is_bridge));
+----
+is_bridge
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (pagerank(no_edges, weight := km) MATCH (p) COLUMNS (p.id, p.rank));
+----
+db error: ERROR: property "km" does not exist
+
+
+statement ok
+CREATE PROPERTY GRAPH nothing;
+
+
+query
+SELECT * FROM density(nothing);
+----
+density
+0
+
+
+query
+SELECT * FROM node_similarity(nothing);
+----
+source	target	similarity
+
+
+query
+SELECT * FROM distance_measures(nothing);
+----
+diameter	radius	average_distance	connected
+NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM modularity(nothing, community := 1);
+----
+modularity
+NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (louvain(nothing) MATCH (p) COLUMNS (1 AS one));
+----
+one
+
+
+statement ok
+CREATE TABLE vertex (v bigint PRIMARY KEY, e bigint);
+
+
+statement ok
+CREATE TABLE edge (e bigint PRIMARY KEY, src bigint, dst bigint, weight double precision);
+
+
+statement ok
+INSERT INTO vertex VALUES (10, 1), (20, 2), (30, 3);
+
+
+statement ok
+INSERT INTO edge VALUES (5, 10, 20, 2), (6, 20, 30, 3), (7, 30, 30, 4);
+
+
+statement ok
+CREATE PROPERTY GRAPH plain_names
+    VERTEX TABLES (vertex)
+    EDGE TABLES (edge SOURCE KEY (src) REFERENCES vertex (v) DESTINATION KEY (dst) REFERENCES vertex (v));
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(degree(plain_names, weight := weight), sources := v = 10, weight := weight)
+    MATCH (v) COLUMNS (v.v, v.e, v.degree, v.weighted_degree, v.distance)
+) ORDER BY v;
+----
+v	e	degree	weighted_degree	distance
+10	1	1	2	0
+20	2	2	5	2
+30	3	3	11	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (minimum_spanning_forest(plain_names, weight := edge.weight)
+    MATCH (a)-[e]->(b) COLUMNS (e.e, e.src, e.dst, e.in_forest)
+) ORDER BY e;
+----
+e	src	dst	in_forest
+5	10	20	t
+6	20	30	t
+7	30	30	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (degree(bridges(plain_names), weight := CASE WHEN is_bridge THEN 100 ELSE weight END)
+    MATCH (v) COLUMNS (v.v, v.weighted_degree)
+) ORDER BY v;
+----
+v	weighted_degree
+10	100
+20	200
+30	108
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(degree(plain_names), sources := degree = 3)
+    MATCH (v) COLUMNS (v.v, v.distance)
+) ORDER BY v;
+----
+v	distance
+10	NULL
+20	NULL
+30	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest_paths(bridges(plain_names), sources := v = 10, edge_labels := edge)
+    MATCH (a)-[e]->(b WHERE b.distance > a.distance) COLUMNS (a.v AS a, b.v AS b, e.is_bridge)
+) ORDER BY a;
+----
+a	b	is_bridge
+10	20	t
+20	30	t

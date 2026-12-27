@@ -181,6 +181,11 @@
         "name": "rows",
         "type": "GraphTableRows",
         "default": "GraphTableRows()"
+      },
+      {
+        "id": 210,
+        "name": "functions",
+        "type": "std::vector<ParsedExpression*>"
       }
     ]
   },

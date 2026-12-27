@@ -65,11 +65,16 @@ EDGE TABLES (
 
 
 connection con2
-statement error
-select * from local_clustering_coefficient(pg_all_properties, student, knows);
+query
+SELECT * FROM GRAPH_TABLE (local_clustering_coefficient(pg_all_properties, vertex_labels := student, edge_labels := knows)
+    MATCH (s IS student) COLUMNS (s.id, s.coefficient)
+) ORDER BY id;
 ----
-db error: ERROR: function "local_clustering_coefficient" does not exist
-HINT: Did you mean "log"?
+id	coefficient
+0	0.5
+1	0.5
+2	0.5
+3	0.5
 
 
 connection con2

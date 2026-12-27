@@ -231,6 +231,8 @@ NameSet SetOf(Kind kind) noexcept {
       return NameSet::CopyFormats;
     case Kind::PragmaFunction:
       return NameSet::Pragmas;
+    case Kind::GraphFunction:
+      return NameSet::GraphFunctions;
     case Kind::CoordinateSystem:
       return NameSet::CoordinateSystems;
     case Kind::SecretType:
@@ -285,6 +287,8 @@ std::string_view NounOf(Kind kind) noexcept {
       return "trigger";
     case Kind::PragmaFunction:
       return "pragma";
+    case Kind::GraphFunction:
+      return "graph function";
     case Kind::CopyFormat:
       return "COPY format";
     case Kind::Collation:

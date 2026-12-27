@@ -1,0 +1,175 @@
+# DOCS_TEST: social
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+CREATE TABLE writes (
+    sender INTEGER REFERENCES people (id),
+    receiver INTEGER REFERENCES people (id),
+    messages INTEGER,
+    PRIMARY KEY (sender, receiver)
+);
+
+statement ok
+INSERT INTO people VALUES (1, 'Ann'), (2, 'Bob'), (3, 'Cid'), (4, 'Dee'), (5, 'Eve'), (6, 'Fay'), (7, 'Gus');
+
+statement ok
+INSERT INTO writes VALUES
+    (1, 2, 12), (2, 3, 7), (3, 1, 5), (3, 4, 1),
+    (4, 5, 8), (5, 6, 6), (6, 4, 10), (7, 4, 2);
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people)
+    EDGE TABLES (
+        writes
+            SOURCE KEY (sender) REFERENCES people (id)
+            DESTINATION KEY (receiver) REFERENCES people (id)
+    );
+
+# DOCS_TEST: connected_components
+
+# DOCS_TEST_BODY
+
+query
+SELECT component, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (connected_components(social)
+    MATCH (p)
+    COLUMNS (p.component, p.name)
+)
+GROUP BY component
+ORDER BY members;
+----
+component	members
+1	Ann, Bob, Cid, Dee, Eve, Fay, Gus
+
+# DOCS_TEST: louvain
+
+# DOCS_TEST_BODY
+
+query
+SELECT community, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (louvain(social, weight := messages)
+    MATCH (p)
+    COLUMNS (p.community, p.name)
+)
+GROUP BY community
+ORDER BY members;
+----
+community	members
+1	Ann, Bob, Cid
+4	Dee, Eve, Fay, Gus
+
+# DOCS_TEST: label_propagation
+
+# DOCS_TEST_BODY
+
+query
+SELECT community, string_agg(name, ', ' ORDER BY name) AS members
+FROM GRAPH_TABLE (label_propagation(social)
+    MATCH (p)
+    COLUMNS (p.community, p.name)
+)
+GROUP BY community
+ORDER BY members;
+----
+community	members
+1	Ann, Bob, Cid
+3	Dee, Eve, Fay, Gus
+
+# DOCS_TEST: core_number
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (core_number(social)
+    MATCH (p)
+    COLUMNS (p.name, p.core)
+)
+ORDER BY name;
+----
+name	core
+Ann	2
+Bob	2
+Cid	2
+Dee	2
+Eve	2
+Fay	2
+Gus	1
+
+# DOCS_TEST: modularity
+
+# DOCS_TEST_BODY
+
+query
+SELECT 'louvain' AS division, round(modularity, 3) AS modularity
+FROM modularity(louvain(social, weight := messages), weight := messages)
+UNION ALL
+SELECT 'odd and even', round(modularity, 3)
+FROM modularity(social, community := id % 2, weight := messages);
+----
+division	modularity
+louvain	0.48
+odd and even	-0.204
+
+# DOCS_TEST: conductance
+
+# DOCS_TEST_BODY
+
+query
+SELECT DISTINCT community, round(conductance, 3) AS conductance
+FROM GRAPH_TABLE (conductance(louvain(social, weight := messages), weight := messages)
+    MATCH (p)
+    COLUMNS (p.community, p.conductance)
+)
+ORDER BY community;
+----
+community	conductance
+1	0.02
+4	0.02
+
+# DOCS_TEST: triangle_count
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (triangle_count(social)
+    MATCH (p)
+    COLUMNS (p.name, p.triangles)
+)
+ORDER BY name;
+----
+name	triangles
+Ann	1
+Bob	1
+Cid	1
+Dee	1
+Eve	1
+Fay	1
+Gus	0
+
+# DOCS_TEST: local_clustering_coefficient
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (local_clustering_coefficient(social, directed := false)
+    MATCH (p)
+    COLUMNS (p.name, round(p.coefficient, 3) AS coefficient)
+)
+ORDER BY name;
+----
+name	coefficient
+Ann	1
+Bob	1
+Cid	0.333
+Dee	0.167
+Eve	1
+Fay	1
+Gus	0

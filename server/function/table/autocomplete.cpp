@@ -73,7 +73,9 @@ namespace catalog = sdb::catalog;
 using Candidates = std::vector<AutoCompleteCandidate>;
 
 bool ReturnsTable(const catalog::Object& function) {
-  if (function.header.kind == catalog::Kind::TableFunction) {
+  const auto kind = function.header.kind;
+  if (kind == catalog::Kind::TableFunction ||
+      kind == catalog::Kind::GraphFunction) {
     return true;
   }
   const auto* routine = function.If<catalog::FunctionDefinition>();
@@ -275,8 +277,9 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
 
   void AddFunctions(Candidates& found, SuggestionState state,
                     bool returns_table, int32_t bonus = 0) {
-    ForEachObject(
-      catalog::NameSet::Functions, [&](const catalog::Object& function) {
+    for (const auto set :
+         {catalog::NameSet::Functions, catalog::NameSet::GraphFunctions}) {
+      ForEachObject(set, [&](const catalog::Object& function) {
         const auto& name = function.header.name;
         if (ReturnsTable(function) != returns_table ||
             StringUtil::CharacterIsOperator(name.front()) ||
@@ -286,6 +289,7 @@ class SessionCatalogProvider final : public AutoCompleteCatalogProvider {
         found.emplace_back(name, state,
                            catalog::IsBuiltin(function.header.oid) ? 0 : bonus);
       });
+    }
   }
 
   ClientContext& _context;

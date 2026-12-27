@@ -529,3 +529,19 @@ FROM GRAPH_TABLE (social
 ----
 name	city	since
 Bob	Paris	2024-01-10
+
+# DOCS_TEST: example_026
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (pagerank(social)
+    MATCH (a WHERE a.name = 'Bob')-[f]->(b)
+    COLUMNS (b.name, round(b.rank, 3) AS rank)
+)
+ORDER BY rank DESC;
+----
+name	rank
+Ann	0.328
+Cid	0.172

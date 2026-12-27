@@ -48,6 +48,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/names.hpp"
+#include "server/catalog/statement/describe.hpp"
 #include "server/catalog/statement/drop.hpp"
 #include "server/parser/common_table_expression_info.hpp"
 #include "server/parser/expression/case.hpp"
@@ -79,8 +80,10 @@
 #include "server/planner/definition_recorder.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/planner/graph_calls.hpp"
 #include "server/planner/graph_table_resolution.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/planner/routine_body.hpp"
 
 namespace duckdb {
 namespace {
@@ -131,31 +134,34 @@ class FunctionFinder final : public ExpressionBinder {
 class GraphTablePlanner {
  public:
   GraphTablePlanner(Binder& binder, Binder& tables, std::string_view graph_name,
-                    const PropertyGraphDefinition& graph, GraphTableRef& ref)
-    : _binder{binder},
-      _tables{tables},
-      _context{binder.context},
-      _graph_name{graph_name},
-      _graph{graph},
-      _elements{graph.elements},
-      _ref{ref} {}
+                    GraphCalls& calls, GraphTableRef& ref)
+    : GraphTablePlanner{binder, tables, graph_name, calls, calls.Graph(), ref} {
+  }
 
   std::unique_ptr<QueryNode> Plan() {
+    auto rows = PlanCalls();
+    if (_ref.IsCall()) {
+      return WithShared(std::move(rows));
+    }
     Prepare();
     auto paths = Queries([](const Route&) { return true; });
     if (!_groups.empty() && _binder.GetRecorder()) {
       BindEmptyQuery();
     }
-    auto query = paths ? std::move(paths) : EmptyQuery();
+    auto query = paths ? std::move(paths) : WithShared(EmptyQuery());
     return _rows.empty() ? std::move(query) : EachRow(std::move(query));
   }
 
   void Resolve() {
     _resolving = true;
-    Plan();
+    if (!_ref.IsCall()) {
+      Plan();
+    }
   }
 
   std::vector<Oid> TakeParts() {
+    absl::c_move(_calls.TakeParts(), std::back_inserter(_parts));
+    std::erase_if(_parts, [&](Oid part) { return _calls.FindResult(part); });
     irs::containers::SortUnique(_parts);
     return std::move(_parts);
   }
@@ -171,7 +177,7 @@ class GraphTablePlanner {
   };
 
   struct KeyLayout {
-    bool IsTagged() const noexcept { return tables.size() > 1; }
+    bool IsTagged() const noexcept { return tables.size() != 1; }
 
     std::vector<idx_t> tables;
     std::vector<idx_t> offsets;
@@ -350,6 +356,25 @@ class GraphTablePlanner {
     bool interior;
   };
 
+  struct InputSpec {
+    const GraphCall& call;
+    const KeyLayout& vertices;
+    const KeyLayout& edges;
+    bool edge;
+  };
+
+  struct Result {
+    KeyLayout layout;
+    Identifier name;
+  };
+
+  struct ResultRead {
+    bool operator==(const ResultRead&) const = default;
+
+    idx_t position;
+    idx_t call;
+  };
+
   using Extension = absl::FunctionRef<std::unique_ptr<SelectNode>(
     std::unique_ptr<TableRef> walked, const Identifier* closure)>;
 
@@ -362,21 +387,47 @@ class GraphTablePlanner {
     TABLE,
     SELECTION,
     STEP,
+    INPUT,
   };
 
-  GraphTablePlanner(const GraphTablePlanner& parent, GraphTableRef& ref,
-                    Part part, const ClosureSpec* spec = nullptr)
+  GraphTablePlanner(Binder& binder, Binder& tables, std::string_view graph_name,
+                    GraphCalls& calls, const PropertyGraphDefinition& graph,
+                    GraphTableRef& ref)
+    : _binder{binder},
+      _tables{tables},
+      _context{binder.context},
+      _graph_name{graph_name},
+      _calls{calls},
+      _graph{graph},
+      _elements{graph.elements},
+      _ref{ref} {}
+
+  GraphTablePlanner(const GraphTablePlanner& parent,
+                    const PropertyGraphDefinition& graph, GraphTableRef& ref,
+                    Part part)
     : GraphTablePlanner{parent._binder, parent._tables, parent._graph_name,
-                        parent._graph, ref} {
+                        parent._calls,  graph,          ref} {
+    _root = parent._root;
     _part = part;
-    _spec = spec;
     _resolving = parent._resolving;
     _generated = parent._generated;
   }
 
+  GraphTablePlanner(const GraphTablePlanner& parent, GraphTableRef& ref,
+                    Part part, const ClosureSpec* spec = nullptr)
+    : GraphTablePlanner{parent, parent._graph, ref, part} {
+    _spec = spec;
+  }
+
+  GraphTablePlanner(const GraphTablePlanner& parent, GraphTableRef& ref,
+                    const InputSpec& input)
+    : GraphTablePlanner{parent, *input.call.graph, ref, Part::INPUT} {
+    _input = &input;
+  }
+
   template<typename... Parts>
   static Identifier Hidden(const Parts&... parts) {
-    return Identifier{absl::StrCat(kHiddenColumn, "graph_", parts...)};
+    return GraphColumn(parts...);
   }
 
   template<typename... Parts>
@@ -652,9 +703,329 @@ class GraphTablePlanner {
     if (queries.empty()) {
       return nullptr;
     }
-    auto query = Union(std::move(queries));
+    return WithShared(Union(std::move(queries)));
+  }
+
+  std::unique_ptr<QueryNode> WithShared(std::unique_ptr<QueryNode> query) {
     query->cte_map = std::move(_shared);
     return query;
+  }
+
+  std::vector<idx_t> TablesOf(const GraphCall& call, bool edge) const {
+    std::vector<idx_t> tables;
+    for (idx_t i = 0; i < _elements.size(); ++i) {
+      if (call.takes_part[i] && _elements[i].edge == edge) {
+        tables.push_back(i);
+      }
+    }
+    return tables;
+  }
+
+  static std::unique_ptr<ParsedExpression> Number(std::string_view table,
+                                                  const KeyLayout& layout) {
+    auto window = Window("row_number");
+    for (auto& key : Columns(table, KeyColumns("k", layout))) {
+      window->OrderByMutable().emplace_back(
+        OrderType::ASCENDING, OrderByNullType::NULLS_LAST, std::move(key));
+    }
+    return window;
+  }
+
+  static void AddKeyOf(SelectNode& node, std::string_view table,
+                       const KeyLayout& layout) {
+    for (const auto& name : KeyColumns("k", layout)) {
+      Add(node, std::make_unique<ColumnRefExpression>(name, Hidden(table)),
+          name);
+    }
+  }
+
+  static std::unique_ptr<ParsedExpression> SameKey(std::string_view table,
+                                                   std::string_view side,
+                                                   std::string_view keyed,
+                                                   const KeyLayout& layout) {
+    auto left = Columns(table, KeyColumns(side, layout));
+    auto right = Columns(keyed, KeyColumns("k", layout));
+    for (idx_t i = 0; i < left.size(); ++i) {
+      left[i] = Same(layout.mixed, std::move(left[i]), std::move(right[i]));
+    }
+    return ConjunctionExpression::Conjoin(std::move(left));
+  }
+
+  static void AddNoKey(SelectNode& node, std::string_view side,
+                       const KeyLayout& layout) {
+    if (layout.IsTagged()) {
+      Add(node, NullOf(LogicalType::INTEGER), Hidden(side, "t"));
+    }
+    for (idx_t s = 0; s < layout.slots.size(); ++s) {
+      Add(node, NullOf(layout.slots[s]), Hidden(side, s));
+    }
+  }
+
+  std::unique_ptr<TableRef> InputRows(const InputSpec& input) {
+    GraphTableRef rows;
+    auto& elements = rows.path_patterns.emplace_back().elements;
+    const auto add_element = [&](GraphElementPatternKind kind,
+                                 std::string_view name) {
+      auto& element = elements.emplace_back();
+      element.kind = kind;
+      element.variable = Hidden(name);
+    };
+    const auto add_value = [&](const ParsedExpression& value, Identifier name) {
+      rows.columns.push_back(value.Copy());
+      rows.columns.back()->SetAlias(std::move(name));
+    };
+    if (input.edge) {
+      add_element(GraphElementPatternKind::VERTEX, "a");
+      add_element(GraphElementPatternKind::EDGE_RIGHT, "e");
+      add_element(GraphElementPatternKind::VERTEX, "b");
+      if (input.call.weight) {
+        add_value(*input.call.weight, Hidden("weight"));
+      }
+    } else {
+      add_element(GraphElementPatternKind::VERTEX, "v");
+      const auto& values = input.call.inputs;
+      for (idx_t i = 0; i < values.size(); ++i) {
+        if (values[i]) {
+          add_value(*values[i], Hidden("x", i));
+        }
+      }
+    }
+    GraphTablePlanner planner{*this, rows, input};
+    planner.Prepare();
+    auto query = planner.Queries([&](const Route& route) {
+      const auto& path = planner._paths.front();
+      const auto& order = input.edge ? path.edge_order : path.vertex_order;
+      return static_cast<bool>(input.call.takes_part[route[order.front()]]);
+    });
+    if (!input.edge) {
+      CheckConditions(input.call, planner.TypesOf(*planner.EmptyQuery()));
+    }
+    if (!query) {
+      auto none = planner.EmptyQuery();
+      AddNoKey(*none, "k", input.edge ? input.edges : input.vertices);
+      if (input.edge) {
+        AddNoKey(*none, "n", input.vertices);
+        AddNoKey(*none, "f", input.vertices);
+      }
+      query = std::move(none);
+    }
+    _generated = planner._generated;
+    return Derived(std::move(query), Hidden("rows"));
+  }
+
+  void CheckConditions(const GraphCall& call,
+                       const std::vector<LogicalType>& types) const {
+    const auto& function = call.Function();
+    idx_t column = 0;
+    for (idx_t i = 0; i < call.inputs.size(); ++i) {
+      if (!call.inputs[i]) {
+        continue;
+      }
+      const auto& type = types[column++];
+      const auto& input = function.inputs.begin()[i];
+      if (input.kind == GraphInputKind::PROPERTY ||
+          type.id() == LogicalTypeId::BOOLEAN ||
+          type.id() == LogicalTypeId::SQLNULL ||
+          type.id() == LogicalTypeId::UNKNOWN) {
+        continue;
+      }
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("argument ", input.name, " of ", function.name,
+                " must be type boolean, not type ",
+                sdb::catalog::TypeName(_binder.GetLookup(), type)),
+        ERR_HINT("Pick vertices with a condition over their properties, such "
+                 "as ",
+                 input.name, " := id = 1."),
+        CURSOR_POS(call.inputs[i]->GetQueryLocation().CursorPosition()));
+    }
+  }
+
+  static std::unique_ptr<ParsedExpression> InputValue(const GraphCall& call,
+                                                      idx_t number) {
+    if (!call.inputs[number]) {
+      return NullOf(LogicalType::BOOLEAN);
+    }
+    auto value = Of("rows", "x", number);
+    const auto& input = call.Function().inputs.begin()[number];
+    return input.kind == GraphInputKind::PROPERTY
+             ? std::move(value)
+             : Choose(std::move(value), ConstantExpression::Boolean(true),
+                      ConstantExpression::Boolean(false));
+  }
+
+  Identifier ShareVertices(const InputSpec& input) {
+    auto node = std::make_unique<SelectNode>();
+    Add(*node, Number("rows", input.vertices), Hidden("v"));
+    AddKeyOf(*node, "rows", input.vertices);
+    for (idx_t i = 0; i < input.call.inputs.size(); ++i) {
+      Add(*node, InputValue(input.call, i), Hidden("x", i));
+    }
+    node->from_table = InputRows(input);
+    return Share(std::move(node), CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
+  }
+
+  static std::unique_ptr<ParsedExpression> CheckedWeight() {
+    auto weight = Of("rows", "weight");
+    return Choose(
+      Differ(Call("isnan", weight->Copy()), ConstantExpression::Boolean(false)),
+      Call("error", ConstantExpression::String(
+                      "the weight of an edge cannot be NULL or NaN")),
+      std::move(weight));
+  }
+
+  Identifier ShareEdges(const InputSpec& input, const Identifier& vertices) {
+    auto node = std::make_unique<SelectNode>();
+    Add(*node, Number("rows", input.edges), Hidden("e"));
+    Add(*node, Of("near", "v"), Hidden("src"));
+    Add(*node, Of("far", "v"), Hidden("dst"));
+    Add(*node,
+        input.call.weight
+          ? CheckedWeight()
+          : std::make_unique<CastExpression>(LogicalType::DOUBLE,
+                                             ConstantExpression::Integer(1)),
+        Hidden("weight"));
+    AddKeyOf(*node, "rows", input.edges);
+    auto from = InputRows(input);
+    const auto join = [&](std::string_view side, std::string_view alias) {
+      from = Join(std::move(from), Named(QualifiedName{vertices}, alias),
+                  List(SameKey("rows", side, alias, input.vertices)),
+                  JoinType::INNER);
+    };
+    join("n", "near");
+    join("f", "far");
+    node->from_table = std::move(from);
+    return Share(std::move(node), CTEMaterialize::CTE_MATERIALIZE_ALWAYS);
+  }
+
+  std::unique_ptr<ParsedExpression> KeyedId(std::string_view table,
+                                            const KeyLayout& layout) const {
+    auto choice = std::make_unique<CaseExpression>();
+    for (const auto number : layout.tables) {
+      const auto& element = _elements[number];
+      auto key =
+        Columns(table, "k", layout.offsets[number], element.key.size());
+      auto& check = choice->CaseChecksMutable().emplace_back();
+      check.when_expr = layout.IsTagged()
+                          ? Equal(Of(table, "k", "t"), Tag(number))
+                          : IsNotNull(key.front()->Copy());
+      check.then_expr = JsonId(element, std::move(key));
+    }
+    if (layout.tables.empty()) {
+      return NullOf(LogicalType::JSON());
+    }
+    choice->ElseMutable() = ConstantExpression::Null();
+    return choice;
+  }
+
+  std::unique_ptr<SelectNode> ResultRows(const InputSpec& input,
+                                         const Identifier& vertices,
+                                         const Identifier& edges,
+                                         const Identifier& rows) const {
+    const auto& function = input.call.Function();
+    const auto& results =
+      input.call.definition->signature->As<sdb::catalog::FunctionDefinition>()
+        .result;
+    const auto element = [&](bool edge, std::string_view alias) {
+      return Named(QualifiedName{edge ? edges : vertices}, alias);
+    };
+    const auto number = [](bool edge) { return edge ? "e" : "v"; };
+    auto node = std::make_unique<SelectNode>();
+    auto from = Named(QualifiedName{rows}, "rows");
+    const auto column = [](std::string_view name) {
+      return std::make_unique<ColumnRefExpression>(Identifier{name},
+                                                   Hidden("rows"));
+    };
+    const bool gives_properties = function.GivesProperties();
+    if (gives_properties) {
+      const bool edge = input.call.GivesTo(true);
+      from =
+        Join(element(edge, "elements"), std::move(from),
+             List(Equal(Of("elements", number(edge)), column(number(edge)))),
+             JoinType::INNER);
+      AddKeyOf(*node, "elements", edge ? input.edges : input.vertices);
+    }
+    for (idx_t i = 0; i < results.size(); ++i) {
+      const auto& result = function.results.begin()[i];
+      std::unique_ptr<ParsedExpression> value = column(result.Column());
+      if (result.IsElement()) {
+        const bool edge = result.type == GraphFunctionResult::kEdge;
+        const auto alias = absl::StrCat("element", i);
+        from = Join(std::move(from), element(edge, alias),
+                    List(Equal(std::move(value), Of(alias, number(edge)))),
+                    function.kind == GraphFunctionKind::PAIR ? JoinType::INNER
+                                                             : JoinType::LEFT);
+        value = KeyedId(alias, edge ? input.edges : input.vertices);
+      } else {
+        value =
+          std::make_unique<CastExpression>(results[i].type, std::move(value));
+      }
+      Add(*node, std::move(value),
+          gives_properties ? Hidden("r", i) : Identifier{result.name});
+    }
+    node->from_table = std::move(from);
+    return node;
+  }
+
+  Identifier ShareBody(GraphCall& call, const Identifier& vertices,
+                       const Identifier& edges) {
+    const auto& body = *call.definition->body;
+    auto placed = _binder.PlaceInBody(body, RoutineBody::Of(body).query->Copy(),
+                                      std::move(call.arguments),
+                                      /*takes_names=*/false,
+                                      /*values_apart=*/true);
+    if (placed.values) {
+      Share(placed.values->alias, std::move(placed.values->subquery->node));
+    }
+    CommonTableExpressionMap read;
+    const auto add = [&](std::string_view name, const Identifier& relation,
+                         std::unique_ptr<SelectNode> node) {
+      node->from_table = Named(QualifiedName{relation}, "rows");
+      auto info = std::make_unique<CommonTableExpressionInfo>();
+      info->query_node = std::move(node);
+      info->materialized = CTEMaterialize::CTE_MATERIALIZE_NEVER;
+      read.map.insert(Identifier{name}, std::move(info));
+    };
+    auto vertex = std::make_unique<SelectNode>();
+    Add(*vertex, Of("rows", "v"), Identifier{"v"});
+    idx_t number = 0;
+    for (const auto& input : call.Function().inputs) {
+      Add(*vertex, Of("rows", "x", number++), Identifier{input.name});
+    }
+    add("vertex", vertices, std::move(vertex));
+    auto edge = std::make_unique<SelectNode>();
+    for (const std::string_view column : {"e", "src", "dst", "weight"}) {
+      Add(*edge, Of("rows", column), Identifier{column});
+    }
+    add("edge", edges, std::move(edge));
+    placed.node->cte_map.PutFirst(std::move(read));
+    return Share(std::move(placed.node));
+  }
+
+  std::unique_ptr<QueryNode> PlanCalls() {
+    std::unique_ptr<QueryNode> rows;
+    for (auto& call : _calls.Calls()) {
+      const auto vertices = LayOut(TablesOf(call, false));
+      const auto edges = LayOut(TablesOf(call, true));
+      const auto& result = _results.emplace_back(Result{
+        .layout = call.GivesTo(true) ? edges : vertices, .name = Fresh()});
+      if (_resolving) {
+        continue;
+      }
+      InputSpec input{
+        .call = call, .vertices = vertices, .edges = edges, .edge = false};
+      const auto vertex = ShareVertices(input);
+      input.edge = true;
+      const auto edge = ShareEdges(input, vertex);
+      const auto body = ShareBody(call, vertex, edge);
+      auto query = ResultRows(input, vertex, edge, body);
+      if (call.Function().GivesProperties()) {
+        Share(result.name, std::move(query));
+      } else {
+        rows = std::move(query);
+      }
+    }
+    return rows;
   }
 
   void ResolveFactor(PathFactor& factor) {
@@ -1488,7 +1859,7 @@ class GraphTablePlanner {
     if (element.cost) {
       ResolveReferences(element.cost, &element, false);
       if (!_resolving) {
-        CheckCost(*element.cost);
+        CheckPlainExpression(_binder, *element.cost, "COST");
       }
     }
     if (element.where_clause) {
@@ -1597,23 +1968,6 @@ class GraphTablePlanner {
                      "elements without a quantifier."));
       }
     });
-  }
-
-  void CheckCost(const ParsedExpression& cost) {
-    ExpressionBinder probe{_binder, _context};
-    if (probe.HasAggregate(cost)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
-                      ERR_MSG("aggregate functions are not allowed in COST"));
-    }
-    if (probe.HasWindowFunction(cost)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
-                      ERR_MSG("window functions are not allowed in COST"));
-    }
-    if (probe.HasSetReturningFunction(cost)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("set-returning functions are not allowed in COST"));
-    }
   }
 
   void DeclarePath(const Identifier& variable) {
@@ -3421,19 +3775,24 @@ class GraphTablePlanner {
   std::unique_ptr<ParsedExpression> ElementId(idx_t position,
                                               const std::vector<idx_t>& path,
                                               Outputs& outputs) {
-    const auto& element = _elements[path[position]];
-    std::vector<std::unique_ptr<ParsedExpression>> key;
-    key.reserve(element.key.size() * 2);
-    for (const auto column : element.key) {
-      key.push_back(ConstantExpression::String(
-        ColumnName(element, column).GetIdentifierName()));
-      key.push_back(KeyReference(position, path, outputs, column));
+    return JsonId(_elements[path[position]], KeyOf(position, path, outputs));
+  }
+
+  std::unique_ptr<ParsedExpression> JsonId(
+    const GraphElement& element,
+    std::vector<std::unique_ptr<ParsedExpression>> key) const {
+    std::vector<std::unique_ptr<ParsedExpression>> fields;
+    fields.reserve(key.size() * 2);
+    for (size_t i = 0; i != key.size(); ++i) {
+      fields.push_back(ConstantExpression::String(
+        ColumnName(element, element.key[i]).GetIdentifierName()));
+      fields.push_back(std::move(key[i]));
     }
-    return Call(
-      "json_object", ConstantExpression::String("table"),
-      ConstantExpression::String(std::string{element.alias}),
-      ConstantExpression::String("key"),
-      FunctionExpression::Builtin(Identifier{"json_object"}, std::move(key)));
+    return Call("json_object", ConstantExpression::String("table"),
+                ConstantExpression::String(std::string{element.alias}),
+                ConstantExpression::String("key"),
+                FunctionExpression::Builtin(Identifier{"json_object"},
+                                            std::move(fields)));
   }
 
   std::unique_ptr<ParsedExpression> IsEnd(idx_t vertex, idx_t edge,
@@ -3679,6 +4038,9 @@ class GraphTablePlanner {
     if (!property) {
       return NullOf(graph_property.type);
     }
+    if (!property->expression) {
+      return ResultValue(position, graph_property.oid);
+    }
     const auto& factor = _factors[position];
     const auto& element = _elements[path[position]];
     if (property->expression->GetExpressionClass() ==
@@ -3696,6 +4058,25 @@ class GraphTablePlanner {
     const auto output = Output(outputs[position], graph_property.oid,
                                graph_property.oid, *expression);
     return std::make_unique<ColumnRefExpression>(output, factor.alias);
+  }
+
+  std::unique_ptr<ParsedExpression> ResultValue(idx_t position, Oid property) {
+    const auto& result = *_calls.FindResult(property);
+    const ResultRead read{.position = position, .call = result.call};
+    if (!absl::c_linear_search(_result_reads, read)) {
+      _result_reads.push_back(read);
+    }
+    return std::make_unique<ColumnRefExpression>(Hidden("r", result.column),
+                                                 ResultAlias(read));
+  }
+
+  Identifier ResultAlias(const ResultRead& read) const {
+    return Identifier{
+      absl::StrCat(_factors[read.position].alias, "_result", read.call)};
+  }
+
+  const Result& ResultOf(const ResultRead& read) const {
+    return _root->_results[read.call];
   }
 
   void ReplaceProperties(std::unique_ptr<ParsedExpression>& expression,
@@ -5002,15 +5383,20 @@ class GraphTablePlanner {
     state.name = Share(std::move(node));
   }
 
-  void Share(const Identifier& name, std::unique_ptr<QueryNode> query) {
+  void Share(
+    const Identifier& name, std::unique_ptr<QueryNode> query,
+    CTEMaterialize materialized = CTEMaterialize::CTE_MATERIALIZE_DEFAULT) {
     auto info = std::make_unique<CommonTableExpressionInfo>();
     info->query_node = std::move(query);
+    info->materialized = materialized;
     _shared.map.insert(Identifier{name}, std::move(info));
   }
 
-  Identifier Share(std::unique_ptr<QueryNode> query) {
+  Identifier Share(
+    std::unique_ptr<QueryNode> query,
+    CTEMaterialize materialized = CTEMaterialize::CTE_MATERIALIZE_DEFAULT) {
     auto name = Fresh();
-    Share(name, std::move(query));
+    Share(name, std::move(query), materialized);
     return name;
   }
 
@@ -5275,6 +5661,9 @@ class GraphTablePlanner {
         add(SharedRef(restriction.keys, restriction.alias));
       }
     }
+    for (const auto& read : _result_reads) {
+      add(SharedRef(ResultOf(read).name, ResultAlias(read)));
+    }
     node->from_table = std::move(from);
     _key_sources = std::move(sources);
     return node;
@@ -5296,6 +5685,7 @@ class GraphTablePlanner {
                                         const std::vector<bool>& active,
                                         Outputs& outputs, Items items) {
     const bool whole = IsWhole(active);
+    _result_reads.clear();
     std::vector<std::unique_ptr<ParsedExpression>> conditions;
     const auto add = [&](const ParsedExpression& condition) {
       if (whole || !StartFilter(condition, active).empty()) {
@@ -5359,6 +5749,11 @@ class GraphTablePlanner {
     }
     auto node = std::make_unique<SelectNode>();
     items(*node, outputs);
+    for (const auto& read : _result_reads) {
+      MatchKey(ResultAlias(read), "k", ResultOf(read).layout,
+               path[read.position], KeyOf(read.position, path, outputs),
+               conditions);
+    }
     node->where_clause = ConjunctionExpression::Conjoin(std::move(conditions));
     return node;
   }
@@ -5402,6 +5797,19 @@ class GraphTablePlanner {
     }
     if (_spec) {
       AddStepEnds(node, path, outputs);
+    }
+    if (_input) {
+      const auto& pattern = _paths.front();
+      const auto start = pattern.vertex_order.front();
+      if (_input->edge) {
+        AddKey(node, _input->edges, "k", pattern.edge_order.front(), path,
+               outputs);
+        AddKey(node, _input->vertices, "n", start, path, outputs);
+        AddKey(node, _input->vertices, "f", pattern.vertex_order.back(), path,
+               outputs);
+      } else {
+        AddKey(node, _input->vertices, "k", start, path, outputs);
+      }
     }
   }
 
@@ -5545,11 +5953,16 @@ class GraphTablePlanner {
   Binder& _tables;
   ClientContext& _context;
   std::string_view _graph_name;
+  GraphCalls& _calls;
   const PropertyGraphDefinition& _graph;
   const std::vector<GraphElement>& _elements;
   GraphTableRef& _ref;
+  const GraphTablePlanner* _root = this;
   Part _part = Part::TABLE;
   const ClosureSpec* _spec = nullptr;
+  const InputSpec* _input = nullptr;
+  std::vector<Result> _results;
+  std::vector<ResultRead> _result_reads;
   std::vector<PathPattern> _paths;
   std::vector<Selection> _selections;
   std::vector<Restriction> _ends;
@@ -5590,6 +6003,7 @@ void ResolveGraphTable(ClientContext& context, const GraphTableRef& ref,
   const auto binder = Binder::CreateBinder(context);
   const auto definition = sdb::catalog::WithoutGone(binder->View(), graph);
   GraphTableRef copy;
+  copy.functions = irs::utils::CopyOf(ref.functions);
   copy.match_mode = ref.match_mode;
   copy.keep = ref.keep;
   copy.path_patterns = irs::utils::CopyOf(ref.path_patterns);
@@ -5597,8 +6011,9 @@ void ResolveGraphTable(ClientContext& context, const GraphTableRef& ref,
   copy.rows = ref.rows;
   copy.columns = irs::utils::CopyOf(ref.columns);
   copy.reference = ref.reference;
-  GraphTablePlanner{*binder, *binder, graph.header.name, *definition, copy}
-    .Resolve();
+  GraphCalls calls{*binder, graph.header.name, *definition, copy,
+                   /*only_names=*/true};
+  GraphTablePlanner{*binder, *binder, graph.header.name, calls, copy}.Resolve();
 }
 
 BoundStatement Binder::Bind(GraphTableRef& ref) {
@@ -5629,16 +6044,16 @@ BoundStatement Binder::Bind(GraphTableRef& ref) {
   }
   auto& tables = inside ? *inside : *this;
   const auto definition = sdb::catalog::WithoutGone(tables.View(), graph);
-  GraphTablePlanner planner{*this, tables, graph.header.name, *definition, ref};
+  GraphCalls calls{*this, graph.header.name, *definition, ref,
+                   /*only_names=*/false};
+  GraphTablePlanner planner{*this, tables, graph.header.name, calls, ref};
   auto statement = std::make_unique<SelectStatement>();
   statement->node = planner.Plan();
   RecordRelation(ref.node, relation, FullNameOf(View(), relation), {});
   if (auto recorder = GetRecorder(); recorder && !local->directory) {
     recorder->Parts(ref.node, planner.TakeParts());
   }
-  SubqueryRef subquery{std::move(statement), ref.alias.empty()
-                                               ? Identifier{"graph_table"}
-                                               : ref.alias};
+  SubqueryRef subquery{std::move(statement), ref.AliasOrDefault()};
   subquery.column_name_alias = ref.column_name_alias;
   subquery.lateral = true;
   return Bind(subquery);

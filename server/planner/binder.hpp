@@ -738,6 +738,11 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const {
     return std::span{active_binders}.subspan(outside_body);
   }
+  UnfoldedQuery PlaceInBody(
+    const sdb::catalog::Object& function, std::unique_ptr<QueryNode> body,
+    std::vector<std::unique_ptr<ParsedExpression>> arguments, bool takes_names,
+    bool values_apart);
+
   bool KnowsFurtherOut(const Identifier& name) const;
   bool KnowsFurtherOut(const ColumnRefExpression& column) const;
   bool KnowsTableFurtherOut(const QualifiedNameView& table) const;
@@ -967,6 +972,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   UnfoldedQuery UnfoldRoutine(
     TableFunctionRef& ref,
     std::span<const sdb::catalog::Object* const> overloads);
+  bool CallsGraphFunction(const FunctionExpression& call,
+                          const FoundFunctions& found) const;
   BoundStatement BindRoutine(
     TableFunctionRef& ref,
     std::span<const sdb::catalog::Object* const> overloads);

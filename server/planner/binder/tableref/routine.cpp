@@ -202,6 +202,29 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   return child->BindNode(*node);
 }
 
+UnfoldedQuery Binder::PlaceInBody(
+  const Object& function, std::unique_ptr<QueryNode> body,
+  std::vector<std::unique_ptr<ParsedExpression>> arguments, bool takes_names,
+  bool values_apart) {
+  auto& body_scope = ScopeOf(function);
+  UnfoldedQuery result{
+    .function = &function, .scope = body_scope, .node = std::move(body)};
+  ExpressionBinder binder{*this, context};
+  const auto parameters = BindParameters(function, arguments);
+  auto site = GetCallSite();
+  result.values = binder.BindTableMacroArguments(
+    body_scope, *result.node, *parameters, arguments, site, takes_names,
+    RoutineBody::Of(function).writes);
+  if (result.values && values_apart) {
+    ReadFrom(result.values->alias, arguments);
+    site = {};
+  }
+  binder.macro_binding = parameters.get();
+  const auto inside = Inside(body_scope);
+  PlaceArguments(binder, *result.node, site);
+  return result;
+}
+
 UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
                                     std::span<const Object* const> overloads) {
   auto& call = downCast<FunctionExpression>(*ref.function);
@@ -228,9 +251,8 @@ UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
 
   auto& body_scope = ScopeOf(function);
   const auto& body = RoutineBody::Of(function);
-  UnfoldedQuery result{.function = &function, .scope = body_scope};
   ExpressionBinder binder{*this, context};
-  auto& node = result.node;
+  std::unique_ptr<QueryNode> node;
   if (body.query) {
     node = body.query->Copy();
     if (body.expression) {
@@ -263,29 +285,17 @@ UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
     }
   }
 
-  auto& arguments = chosen.arguments;
-  const auto parameters = BindParameters(function, arguments);
-  auto site = GetCallSite();
-  auto values = binder.BindTableMacroArguments(
-    body_scope, *node, *parameters, arguments, site,
-    TakesNames(definition, body_scope), body.writes);
-  if (values && body.writes) {
-    ReadFrom(values->alias, arguments);
-    result.values = std::move(values);
-    site = {};
-  }
-  binder.macro_binding = parameters.get();
-  {
-    const auto inside = Inside(body_scope);
-    PlaceArguments(binder, *node, site);
-  }
-  if (values) {
+  auto result =
+    PlaceInBody(function, std::move(node), std::move(chosen.arguments),
+                TakesNames(definition, body_scope), body.writes);
+  if (result.values && !body.writes) {
     const Identifier rows{"0_macro_body"};
-    node = RowsBeside(std::move(values), TableOf(std::move(node), rows), rows,
-                      ref.in_select_list);
+    result.node = RowsBeside(std::move(result.values),
+                             TableOf(std::move(result.node), rows), rows,
+                             ref.in_select_list);
   }
   if (body.query && !definition.result.empty()) {
-    node = WithResultNames(std::move(node), definition, name);
+    result.node = WithResultNames(std::move(result.node), definition, name);
   }
   return result;
 }

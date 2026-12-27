@@ -6,7 +6,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-A property graph shows tables and views you already have as a graph: every row of a vertex table is a vertex, every row of an edge table is an edge that joins two vertices. The graph keeps no rows of its own, so it always reflects the current contents of its tables. Query it with [`GRAPH_TABLE`](../select/graph-table.md).
+A property graph shows tables and views you already have as a graph: every row of a vertex table is a vertex, every row of an edge table is an edge that joins two vertices. The graph keeps no rows of its own, so it always reflects the current contents of its tables. Query it with [`GRAPH_TABLE`](../select/graph-table.md), and run algorithms over it with [graph functions](../functions/graph/index.md).
 
 ## Examples
 

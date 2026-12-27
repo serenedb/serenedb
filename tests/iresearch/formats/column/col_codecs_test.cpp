@@ -792,7 +792,7 @@ TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
                 verdicts.Accept(listed, matches, entries);
                 break;
               case Kind::Lazy: {
-                verdicts.Defer(entries);
+                verdicts.Defer(entries, true);
                 const auto pending = verdicts.Unfiltered(codes, rows, count);
                 duckdb::SelectionVector resolved{STANDARD_VECTOR_SIZE};
                 duckdb::idx_t resolved_count = 0;
@@ -802,6 +802,8 @@ TEST(ColTextKernelsTest, DictionaryFiltersKeepTheRowsOfAcceptedCodes) {
                   }
                 }
                 verdicts.AcceptPending(resolved, resolved_count);
+                ASSERT_EQ(verdicts.Lazy(), pending.size() != entries);
+                ASSERT_EQ(verdicts.Matches(), resolved_count);
                 break;
               }
             }

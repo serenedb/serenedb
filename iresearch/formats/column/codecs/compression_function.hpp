@@ -327,6 +327,7 @@ struct DecompressionFunction {
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
+  bool filters_only_selected = false;
 };
 
 using OutputFunctions = std::array<const DecompressionFunction*,

@@ -53,6 +53,7 @@
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
@@ -379,7 +380,7 @@ struct EditCostsData final : FunctionData {
   }
 
   bool Equals(const FunctionData& other) const final {
-    return costs == other.Cast<EditCostsData>().costs;
+    return costs == downCast<EditCostsData>(other).costs;
   }
 
   irs::EditCosts costs;
@@ -389,8 +390,8 @@ template<typename F>
 void ForEachCosts(const ExpressionState& state, const irs::DistanceBatch& batch,
                   const Arguments& arguments, idx_t first, idx_t end, F&& f) {
   if (const auto& bound =
-        state.expr.Cast<BoundFunctionExpression>().BindInfo()) {
-    f(Edits{bound->Cast<EditCostsData>().costs}, batch);
+        downCast<BoundFunctionExpression>(state.expr).BindInfo()) {
+    f(Edits{downCast<EditCostsData>(*bound).costs}, batch);
     return;
   }
   const auto costs_at = [&](idx_t row) {
@@ -643,7 +644,7 @@ struct DistanceCheckData final : FunctionData {
   }
 
   bool Equals(const FunctionData& other) const final {
-    const auto& check = other.Cast<DistanceCheckData>();
+    const auto& check = downCast<DistanceCheckData>(other);
     return function == check.function && comparison == check.comparison;
   }
 
@@ -751,9 +752,8 @@ void ReadReaches(const DataChunk& args, const irs::DistanceBatch& batch,
 template<typename OnNull>
 void ComputeAnswers(DataChunk& args, ExpressionState& state, bool* answers,
                     OnNull&& on_null) {
-  const auto& check = state.expr.Cast<BoundFunctionExpression>()
-                        .BindInfo()
-                        ->Cast<DistanceCheckData>();
+  const auto& check = downCast<DistanceCheckData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
   const Condition condition{check};
   const auto& measure = *check.function.measure;
   WithValidRows(
@@ -831,7 +831,7 @@ idx_t SelectClose(DataChunk& args, ExpressionState& state,
 }
 
 std::string CheckToString(FunctionToStringInput& input) {
-  const auto& check = input.bind_data->Cast<DistanceCheckData>();
+  const auto& check = downCast<DistanceCheckData>(*input.bind_data);
   const std::string bound = input.GetChild(kStrings).ToString();
   return absl::StrCat(
     "(", check.function.Name(), "(", input.GetChild(0).ToString(), ", ",
@@ -841,7 +841,7 @@ std::string CheckToString(FunctionToStringInput& input) {
 }
 
 std::unique_ptr<ParsedExpression> UnbindCheck(FunctionUnbindInput& input) {
-  const auto& check = input.expression.BindInfo()->Cast<DistanceCheckData>();
+  const auto& check = downCast<DistanceCheckData>(*input.expression.BindInfo());
   auto bound = std::move(input.children[kStrings]);
   input.children.pop_back();
   return std::make_unique<ComparisonExpression>(
@@ -858,7 +858,7 @@ std::unique_ptr<FunctionData> BindCheck(BindScalarFunctionInput&) {
 void SerializeCheck(Serializer& serializer,
                     const optional_ptr<FunctionData> bind_data,
                     const BoundScalarFunction&) {
-  const auto& check = bind_data->Cast<DistanceCheckData>();
+  const auto& check = downCast<DistanceCheckData>(*bind_data);
   serializer.WriteProperty(200, "function_name", check.function.Name());
   serializer.WriteProperty(201, "comparison_type", check.comparison);
 }
@@ -893,7 +893,7 @@ CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
     }
     const auto* const costs =
       call.BindInfo()
-        ? irs::NamedCosts(call.BindInfo()->Cast<EditCostsData>().costs)
+        ? irs::NamedCosts(downCast<EditCostsData>(*call.BindInfo()).costs)
         : nullptr;
     return CheckedFunction{
       .measure = FindMeasure([&](const CheckedMeasure& measure) {
@@ -910,7 +910,7 @@ CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
   }
   const auto& limit = *children[kStrings];
   return IsConstant(limit) &&
-             limit.Cast<BoundConstantExpression>().GetValue().IsNull()
+             downCast<BoundConstantExpression>(limit).GetValue().IsNull()
            ? function
            : CheckedFunction{};
 }
@@ -928,13 +928,13 @@ std::unique_ptr<Expression> TryCheck(ExpressionType comparison,
   const bool is_cast = BoundCastExpression::IsCast(*side) &&
                        HoldsEveryDistance(side->GetReturnType());
   auto& expr = is_cast ? *BoundCastExpression::ChildMutable(
-                           side->Cast<BoundFunctionExpression>())
+                           downCast<BoundFunctionExpression>(*side))
                        : *side;
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION ||
       bound->IsVolatile()) {
     return nullptr;
   }
-  auto& call = expr.Cast<BoundFunctionExpression>();
+  auto& call = downCast<BoundFunctionExpression>(expr);
   const auto function = CheckedFunctionOf(call);
   if (!function.measure || (is_cast && function.similarity)) {
     return nullptr;

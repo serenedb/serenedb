@@ -25,6 +25,7 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {
@@ -90,7 +91,7 @@ template<typename Hash, typename RESULT_TYPE, typename WRITE>
 void Execute(DataChunk& args, ExpressionState& state, Vector& result,
              WRITE write) {
   auto& local =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState<Hash>>();
+    downCast<LocalState<Hash>>(*ExecuteFunctionState::GetFunctionState(state));
   const auto& input = args.data[0];
   const auto count = args.size();
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {

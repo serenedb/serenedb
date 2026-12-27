@@ -44,8 +44,8 @@ SELECT count(*) FROM (SELECT DISTINCT v FROM t);
 query
 SELECT list(id ORDER BY id) FROM t GROUP BY v ORDER BY ALL;
 ----
-[1, 2]
-[3]
+{1,2}
+{3}
 
 query
 SELECT count(*) FROM t a JOIN t b ON a.v = b.v;
@@ -55,12 +55,12 @@ SELECT count(*) FROM t a JOIN t b ON a.v = b.v;
 query
 SELECT list(id ORDER BY v, id) FROM t;
 ----
-[3, 1, 2]
+{3,1,2}
 
 query
 SELECT list(id ORDER BY v DESC, id) FROM t;
 ----
-[1, 2, 3]
+{1,2,3}
 
 query
 SELECT count(*) FILTER (WHERE a.v < b.v), count(*) FILTER (WHERE a.v = b.v) FROM t a, t b;
@@ -72,6 +72,20 @@ query
 SELECT octet_length(variant_comparator(v)) FROM t WHERE id = 1;
 ----
 350001
+
+query
+SELECT a = b AS equal, a < b AS less FROM (SELECT '[[{}, 1], {"": 2}]'::JSON::VARIANT AS a, '[[{"": 1}, {}, 2]]'::JSON::VARIANT AS b);
+----
+f	t
+
+query
+SELECT v FROM (VALUES ('{"a": 1}'::JSON::VARIANT), ('{}'), ('{"": 1}'), ('{"": 0}'), ('{"": 0, "a": 1}')) t(v) ORDER BY v;
+----
+{}
+{"":0}
+{"":0,"a":1}
+{"":1}
+{"a":1}
 
 # the walks that do recurse say so instead of overflowing the stack
 statement error
@@ -97,4 +111,4 @@ query
 SELECT count(DISTINCT v), list(n ORDER BY v, n) FROM (VALUES (1, range(100000)), (2, range(100000)), (3, range(99999)),
 	(4, range(1, 100000))) t(n, l), LATERAL (SELECT l::VARIANT AS v);
 ----
-3	[3, 1, 2, 4]
+3	{3,1,2,4}

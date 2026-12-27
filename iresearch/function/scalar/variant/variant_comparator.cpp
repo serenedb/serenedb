@@ -54,6 +54,7 @@ namespace {
 //! byte constants for the comparator encoding
 constexpr data_t STRING_DELIMITER = 0;
 constexpr data_t LIST_DELIMITER = 0;
+constexpr data_t OBJECT_ENTRY = 1;
 constexpr data_t BLOB_ESCAPE_CHARACTER = 1;
 
 data_t GetVariantTypeRank(const VariantLogicalType type_id) {
@@ -243,6 +244,7 @@ bool EncodeChildren(SINK& sink, std::vector<OpenValue>& open) {
     std::get<VariantObjectIterator>(children).OrderedEntries();
   while (next != entries.size()) {
     const auto& entry = entries[next++];
+    sink.Write(OBJECT_ENTRY);
     VariantEncodeString(sink, entry.key, true);
     if (EncodeVariantNode(entry.value, sink, open)) {
       return false;

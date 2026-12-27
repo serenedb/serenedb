@@ -59,16 +59,23 @@ CREATE UNIQUE INDEX gcp_kept_idx ON gcp_kept ((#2 * 2)) WHERE #3 > 0;
 query
 SELECT pg_get_expr(adbin, adrelid) AS value FROM pg_attrdef WHERE adrelid = 'gcp_kept'::regclass ORDER BY adnum;
 ----
+value
+(b * 10)
+(b * 100)
 
 
 query
 SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'gcp_kept_b';
 ----
+def
+CHECK ((b > 0))
 
 
 query
 SELECT pg_get_indexdef('gcp_kept_idx'::regclass) AS def;
 ----
+def
+CREATE UNIQUE INDEX gcp_kept_idx ON public.gcp_kept USING inverted (((b * 2))) WHERE (x > 0)
 
 
 statement ok
@@ -82,21 +89,35 @@ INSERT INTO gcp_kept (b, x) VALUES (4, 5);
 query
 SELECT b, x, c, s FROM gcp_kept ORDER BY b;
 ----
+b	x	c	s
+2	3	20	200
+4	5	40	400
 
 
 statement error
 INSERT INTO gcp_kept (b, x) VALUES (-4, 5);
 ----
+db error: ERROR: new row for relation "gcp_kept" violates check constraint "gcp_kept_b"
+DETAIL: Failing row contains (-4, 5, virtual, -400).
+
 
 
 statement error
 INSERT INTO gcp_kept (b, x) VALUES (4, 6);
 ----
+db error: ERROR: duplicate key value violates unique constraint "gcp_kept_idx"
+DETAIL: Key ((b * 2))=(8) already exists.
+
 
 
 statement error
 ALTER TABLE gcp_kept DROP COLUMN b;
 ----
+db error: ERROR: cannot drop column b of table gcp_kept because other objects depend on it
+DETAIL: column s of table gcp_kept depends on column b of table gcp_kept
+column c of table gcp_kept depends on column b of table gcp_kept
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 
 statement ok

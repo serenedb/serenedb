@@ -324,8 +324,9 @@ class Value {
   //! Returns true if the values are not distinct from each other, following SQL
   //! semantics for NOT DISTINCT FROM.
   static bool NotDistinctFrom(const Value& lvalue, const Value& rvalue);
+  bool HasSameData(const Value& other) const;
   bool IsSame(const Value& other) const {
-    return type_.IsSame(other.type_) && NotDistinctFrom(*this, other);
+    return type_.IsSame(other.type_) && HasSameData(other);
   }
 
   friend std::ostream& operator<<(std::ostream& out, const Value& val) {

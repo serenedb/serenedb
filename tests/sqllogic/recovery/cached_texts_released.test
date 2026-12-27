@@ -63,7 +63,15 @@ statement ok
 PREPARE ctd_first AS SELECT b.t FROM (SELECT i FROM ctd WHERE i < 1000) a FULL JOIN ctd b ON a.i = b.i LIMIT 1;
 
 
-foreach kind group keys distinct sets inner left right full semi having exists first
+statement ok
+PREPARE ctd_recursive AS WITH RECURSIVE r(i, t) AS (SELECT 0::BIGINT, NULL::TEXT UNION ALL SELECT b.i, b.t FROM r JOIN ctd b ON b.i = r.i + 1 WHERE r.i < 5) SELECT count(*), max(t) FROM r;
+
+
+statement ok
+PREPARE ctd_subquery AS SELECT count(*) FROM ctd a WHERE a.i < 20000 AND (SELECT count(*) FROM (SELECT 1 FROM ctd b WHERE b.i < 10 AND b.t < a.t UNION ALL SELECT 1 FROM ctd c WHERE c.i < 10 AND c.t < a.t)) > 0;
+
+
+foreach kind group keys distinct sets inner left right full semi having exists first recursive subquery
 
 loop run 0 3
 

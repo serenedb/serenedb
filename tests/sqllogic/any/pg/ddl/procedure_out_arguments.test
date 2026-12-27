@@ -1,0 +1,119 @@
+# CALL has an argument for every parameter, also for an OUT one, whose argument isn't read.
+
+statement ok
+CREATE SCHEMA poa;
+
+statement ok
+SET search_path = poa;
+
+statement ok
+CREATE PROCEDURE after(IN a int, OUT b int) LANGUAGE sql AS $$ SELECT a + 1 $$;
+
+statement ok
+CREATE PROCEDURE before(OUT b int, IN a int DEFAULT 5) LANGUAGE sql AS $$ SELECT a + 1 $$;
+
+statement ok
+CREATE PROCEDURE several(IN a text, OUT b text, OUT c int) LANGUAGE sql AS $$ SELECT a || '!', length(a) $$;
+
+statement ok
+CREATE PROCEDURE both_ways(INOUT a int, OUT b text) LANGUAGE sql AS $$ SELECT a + 1, 'x'::text $$;
+
+
+query
+CALL after(1, NULL);
+----
+b
+2
+
+
+query
+CALL after(1, 5 / 0);
+----
+b
+2
+
+
+query
+CALL after(b => NULL, a => 7);
+----
+b
+8
+
+
+query
+CALL before(NULL);
+----
+b
+6
+
+
+query
+CALL before(NULL, 7);
+----
+b
+8
+
+
+query
+CALL several('abc', NULL, NULL);
+----
+b	c
+abc!	3
+
+
+query
+CALL several('y', c => NULL, b => NULL);
+----
+b	c
+y!	1
+
+
+query
+CALL both_ways(1, NULL);
+----
+a	b
+2	x
+
+
+statement error
+CALL after(1, 2, 3);
+----
+<REGEX>:.*(procedure after\(integer, integer, integer\) does not exist|does not support the supplied arguments).*
+
+
+# The number of its arguments, and its types with and without the OUT ones.
+query
+SELECT pronargs AS arguments, 'poa.after(int)'::regprocedure::oid = p.oid AS is_it FROM pg_proc p WHERE p.proname = 'after' AND p.pronamespace = 'poa'::regnamespace;
+----
+arguments	is_it
+1	t
+
+
+statement ok
+COMMENT ON PROCEDURE after(int, int) IS 'with the OUT one';
+
+query
+SELECT obj_description('poa.after(int)'::regprocedure, 'pg_proc') AS comment;
+----
+comment
+with the OUT one
+
+
+statement ok
+COMMENT ON PROCEDURE after(IN a int, OUT b int) IS 'with modes';
+
+statement ok
+DROP PROCEDURE after(int, int);
+
+statement ok
+DROP PROCEDURE before(int);
+
+statement ok
+DROP PROCEDURE several(IN text, OUT text, OUT int);
+
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA poa CASCADE;

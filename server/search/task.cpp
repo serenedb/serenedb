@@ -526,7 +526,7 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released) {
   queue.next.store(queue.pending.front().tick, std::memory_order_release);
   metrics::Set(metrics::Gauge::CleanupPending,
                static_cast<int64_t>(queue.pending.size()));
-  catalog::Transactions::Get().GarbageQueued();
+  catalog::Transactions::Get().GarbageQueued(released);
 }
 
 bool ReleasedPending() noexcept {

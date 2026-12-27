@@ -147,7 +147,7 @@ struct StageUnit {
   size_t unit = 0;
 };
 
-struct MergeParts {
+struct PartCounts {
   uint64_t done = 0;
   uint64_t planned = 0;
 };
@@ -168,7 +168,7 @@ class MergeStages {
            (_work && _work->Running());
   }
 
-  MergeParts Parts() const noexcept {
+  PartCounts Parts() const noexcept {
     // Relaxed loads of two counters: the plan of a part may read stale
     // after its finish, so clamp to keep done <= planned.
     const auto done = _parts_done.load(std::memory_order_relaxed);

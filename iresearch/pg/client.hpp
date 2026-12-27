@@ -110,6 +110,12 @@ struct Parameters {
   std::span<const int16_t> formats;
 };
 
+struct CopyCheck {
+  std::string_view before;
+  std::string_view select;
+  Result* described = nullptr;
+};
+
 enum class CopyStatus : uint8_t {
   Data,
   Done,
@@ -159,7 +165,7 @@ class Connection {
                int16_t result_format, Result& result);
   bool Describe(std::string_view sql, Result& result);
 
-  bool StartCopyOut(std::string_view sql);
+  bool StartCopyOut(std::string_view sql, const CopyCheck& check = {});
   bool StartCopyBoth(std::string_view sql);
   CopyStatus NextCopyData(std::string_view& data, Deadline until);
   CopyStatus NextCopyPiece(std::string_view& piece, Deadline until,
@@ -171,7 +177,7 @@ class Connection {
   }
   void UsePool(duckdb::message::ChunkPool* pool) noexcept { _in.UsePool(pool); }
 
-  bool StartCopyIn(std::string_view sql);
+  bool StartCopyIn(std::string_view sql, const CopyCheck& check = {});
   bool PutCopyData(std::string_view data);
   duckdb::message::Buffer& SendBuffer() noexcept { return _out; }
   bool FlushBacklog();
@@ -191,7 +197,8 @@ class Connection {
   Outcome CheckSession(const ConnInfo& conninfo, const ConnHost& host);
   void Configure(const ConnInfo& conninfo);
   bool Begin();
-  bool StartCopy(std::string_view sql, char expected);
+  bool StartCopy(std::string_view sql, char expected,
+                 const CopyCheck& check = {});
   template<typename Wait>
   network::Stream::Status Watch(Deadline until, Wait&& wait);
   bool Send();

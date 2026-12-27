@@ -23,9 +23,8 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <utility>
 
@@ -56,7 +55,7 @@ std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
   if (keys.empty() || rows < 2) {
     return {};
   }
-  duckdb::RowSort sort{types, std::move(modifiers), rows};
+  KeyColumns sort{types, modifiers, rows, KeyColumns::TextOwner::Caller};
   duckdb::DataChunk chunk;
   chunk.InitializeEmpty(types);
   for (uint64_t first = 0, c = 0; first < rows; ++c) {
@@ -72,37 +71,26 @@ std::vector<uint32_t> FlushOrder(std::span<const SortKey> spec,
     first += n;
   }
   std::vector<uint32_t> new2old(rows);
-  sort.Sort(new2old);
+  KeyColumns::Sorter{sort}.Sort(0, rows, new2old.data());
   return new2old;
 }
 
 uint64_t FlushOrderBytes(std::span<const SortKey> spec,
                          const ColWriter& columns, uint64_t rows) noexcept {
-  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
   if (rows < 2) {
     return 0;
   }
-  bool keyed = false;
-  duckdb::idx_t width = 0;
-  uint64_t key_bytes = 0;
+  KeyFootprint keys;
   for (const auto& key : spec) {
-    const auto* column = columns.StagedColumn(key.column);
-    if (!column) {
-      continue;
+    if (const auto* column = columns.StagedColumn(key.column)) {
+      const auto& type = column->Type();
+      keys.AddColumn(type, type.IsNested() ? column->StagedBytes() : 0);
     }
-    keyed = true;
-    const auto column_width =
-      duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
-    width = width == kVariable || column_width == kVariable
-              ? kVariable
-              : width + column_width;
-    key_bytes += column->StagedBytes();
   }
-  if (!keyed) {
+  if (keys.row_bytes == 0) {
     return 0;
   }
-  return rows * sizeof(uint32_t) +
-         duckdb::RowSort::Bytes(width, rows, key_bytes);
+  return keys.ArrayBytes(rows) + keys.SortBytes(rows) + rows * sizeof(uint32_t);
 }
 
 void DocOrder::MaskRows(DocumentMaskBuilder& mask, uint32_t from,

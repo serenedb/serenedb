@@ -1054,7 +1054,6 @@ TEST_F(SortedMergeTest, UnsortedInputsSkipAFullyDeletedWindow) {
 
 TEST_F(SortedMergeTest, AVariableWidthKeyMakesTheSortFootprintVariable) {
   constexpr irs::field_id kMissing = kFirstColumn + 64;
-  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
   AddSegment(Keys(0, 1, 500));
   const auto inputs = Snapshot();
   ASSERT_EQ(1, inputs.size());
@@ -1064,18 +1063,22 @@ TEST_F(SortedMergeTest, AVariableWidthKeyMakesTheSortFootprintVariable) {
   const auto text = footprint({{.column = kText}});
   const auto bigint = footprint({{.column = kBigint}});
   const auto fixed = footprint({{.column = kBigint}, {.column = kDouble}});
-  EXPECT_EQ(kVariable, text.key_width);
-  EXPECT_NE(kVariable, fixed.key_width);
-  EXPECT_LT(bigint.key_width, fixed.key_width);
+  EXPECT_TRUE(text.keys.has_text);
+  EXPECT_FALSE(fixed.keys.has_text);
+  EXPECT_LT(bigint.keys.row_bytes, fixed.keys.row_bytes);
   for (const auto& both :
        {footprint({{.column = kText}, {.column = kBigint}}),
         footprint({{.column = kBigint}, {.column = kText}})}) {
-    EXPECT_EQ(kVariable, both.key_width);
-    EXPECT_EQ(text.key_bytes + bigint.key_bytes, both.key_bytes);
+    EXPECT_TRUE(both.keys.has_text);
+    EXPECT_EQ(text.keys.row_bytes + bigint.keys.row_bytes,
+              both.keys.row_bytes);
+    EXPECT_EQ(text.keys.text_bytes + bigint.keys.text_bytes,
+              both.keys.text_bytes);
   }
   const auto missing = footprint({{.column = kMissing}, {.column = kBigint}});
-  EXPECT_EQ(bigint.key_width, missing.key_width);
-  EXPECT_EQ(bigint.key_bytes, missing.key_bytes);
+  EXPECT_FALSE(missing.keys.has_text);
+  EXPECT_EQ(bigint.keys.row_bytes, missing.keys.row_bytes);
+  EXPECT_EQ(bigint.keys.text_bytes, missing.keys.text_bytes);
   EXPECT_EQ(inputs[0]->Docs(), missing.rows);
 }
 
@@ -1154,6 +1157,23 @@ TEST_F(SortedMergeTest, KeysNoInputHasKeepTheInputOrder) {
   EXPECT_EQ("", FirstDifference(ExpectedMerge(inputs), Dump(*merged)));
 }
 
+TEST_F(SortedMergeTest, AnEmptyMaskDeletesNothing) {
+  AddSegment(Keys(0, 2, 500));
+  AddSegment(Keys(1, 2, 500));
+  const auto inputs = Snapshot();
+  const auto masked = WithEmptyMask(*inputs.front());
+  ASSERT_NE(nullptr, masked->Deleted());
+  ASSERT_EQ(500, masked->LiveDocs());
+  const std::vector<const irs::SegmentView*> with_mask{masked.get(),
+                                                       inputs.back()};
+  const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, with_mask, spec);
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, with_mask, spec));
+}
+
 TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   AddSegment(Keys(0, 2, 100), true);
   AddSegment(Keys(1, 2, 100));
@@ -1178,6 +1198,25 @@ TEST_F(SortedMergeTest, FullyDeletedInputsAddNoRows) {
   ASSERT_TRUE(PreparePlan(plan, 1));
   EXPECT_EQ(0, plan.Docs());
   EXPECT_TRUE(ExecutePlan(plan));
+}
+
+TEST_F(SortedMergeTest, AKeyThatOnlyADeletedInputHasSortsAsNull) {
+  AddSegment(Keys(0, 2, 100));
+  AddSegment(Keys(1, 2, 10), false, false);
+  AddSegment(Keys(0, 2, 10), false, false);
+  auto inputs = Snapshot();
+  const auto with_key = absl::c_find_if(
+    inputs, [](const auto* input) { return input->LiveDocs() == 100; });
+  ASSERT_NE(inputs.end(), with_key);
+  const auto deleted = AllDeleted(**with_key);
+  *with_key = deleted.get();
+  const std::vector<irs::SortKey> spec{{.column = kDouble},
+                                       {.column = kBigint}};
+  const auto out = MemoryDir();
+  auto& plan = MakePlan(out, inputs, spec);
+  ASSERT_TRUE(PreparePlan(plan, 1));
+  ASSERT_TRUE(ExecutePlan(plan));
+  EXPECT_EQ("", MergedDifference(out, inputs, spec));
 }
 
 TEST_F(SortedMergeTest, LargeInputsSpanWindowsAndCheckpoints) {

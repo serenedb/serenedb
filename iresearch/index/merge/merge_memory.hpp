@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -88,14 +87,18 @@ class MergeMemory {
   }
 
   bool TryHold(uint64_t bytes) {
-    if (Reserve(bytes)) {
-      return true;
+    while (!Reserve(bytes)) {
+      if (!_state) {
+        return false;
+      }
+      const bool is_raised =
+        _state->RaiseReservation(*_context, Used() + bytes);
+      SetReservation(_state->GetReservation());
+      if (!is_raised) {
+        return false;
+      }
     }
-    if (!_state) {
-      return false;
-    }
-    Request(std::max<uint64_t>(Used() + bytes, _state->GetRemainingSize()));
-    return Reserve(bytes);
+    return true;
   }
 
   void Release(uint64_t bytes) noexcept {

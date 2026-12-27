@@ -335,6 +335,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | set_bit        | Yes           |                           |
 | set_byte       | Yes           |                           |
 | sha224         | Yes           |                           |
+| sha256         | Yes           | For a text it returns the hash as hex text; cast the text to `bytea`. |
 | sha384         | Yes           |                           |
 | sha512         | Yes           |                           |
 | substr         | Yes           |                           |
@@ -431,7 +432,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 |--------------|---------------|---------|
 | enum_first   | Partial       | Returns `text` |
 | enum_last    | Partial       | Returns `text` |
-| enum_range   | Partial       | Returns `text[]`. The form with two arguments is `enum_range_boundary(first, last)` |
+| enum_range   | Partial       | Returns `text[]` |
 
 #### Geometric
 

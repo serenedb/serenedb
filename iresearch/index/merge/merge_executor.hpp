@@ -58,7 +58,7 @@ class MergeStatement {
 
   [[nodiscard]] bool Finish();
 
-  MergeParts Parts() const noexcept { return _run.stages.Parts(); }
+  PartCounts Parts() const noexcept { return _run.stages.Parts(); }
 
   size_t Threads() const noexcept { return _run.threads; }
 

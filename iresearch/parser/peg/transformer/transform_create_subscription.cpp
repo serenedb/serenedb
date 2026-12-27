@@ -21,6 +21,7 @@
 #include "iresearch/parser/parsed_data/alter_object_info.hpp"
 #include "iresearch/parser/parsed_data/create_subscription_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -67,7 +68,7 @@ std::unique_ptr<AlterInfo>
 PEGTransformerFactory::TransformAlterSubscriptionStmt(
   PEGTransformer& transformer, const QualifiedName& name,
   std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterSubscriptionInfo>().target =
+  downCast<AlterSubscriptionInfo>(*action).target =
     TargetOf(ObjectType::Subscription, false, name);
   return action;
 }

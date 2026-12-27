@@ -40,6 +40,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -203,22 +204,28 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportInternal(
   StackDepth::Check();
   switch (expression.GetExpressionClass()) {
     case ExpressionClass::BOUND_CONSTANT:
-      return ExportConstant(expression.Cast<BoundConstantExpression>(), path);
+      return ExportConstant(downCast<BoundConstantExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_COLUMN_REF:
-      return ExportColumnRef(expression.Cast<BoundColumnRefExpression>(), path);
+      return ExportColumnRef(downCast<BoundColumnRefExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_REF:
-      return ExportReference(expression.Cast<BoundReferenceExpression>(), path);
+      return ExportReference(downCast<BoundReferenceExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_FUNCTION:
-      return ExportFunction(expression.Cast<BoundFunctionExpression>(), path);
+      return ExportFunction(downCast<BoundFunctionExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_CONJUNCTION:
-      return ExportConjunction(expression.Cast<BoundConjunctionExpression>(),
+      return ExportConjunction(downCast<BoundConjunctionExpression>(expression),
                                path);
     case ExpressionClass::BOUND_CASE:
-      return ExportCase(expression.Cast<BoundCaseExpression>(), path);
+      return ExportCase(downCast<BoundCaseExpression>(expression), path);
     case ExpressionClass::BOUND_OPERATOR:
-      return ExportOperator(expression.Cast<BoundOperatorExpression>(), path);
+      return ExportOperator(downCast<BoundOperatorExpression>(expression),
+                            path);
     case ExpressionClass::BOUND_AGGREGATE:
-      return ExportAggregate(expression.Cast<BoundAggregateExpression>(), path);
+      return ExportAggregate(downCast<BoundAggregateExpression>(expression),
+                             path);
     case ExpressionClass::BOUND_DEFAULT:
     case ExpressionClass::BOUND_PARAMETER:
     case ExpressionClass::BOUND_SUBQUERY:

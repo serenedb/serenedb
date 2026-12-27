@@ -50,6 +50,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -380,7 +381,7 @@ BoundStatement Binder::BindNode(MergeQueryNode& node, bool inserts_checked) {
   auto merge = std::make_unique<LogicalMergeInto>(
     target.relation, GetRunScope(), GenerateTableIndex());
   merge->return_chunk = !node.returning_list.empty();
-  const auto& get = scan.plan->Cast<LogicalGet>();
+  const auto& get = downCast<LogicalGet>(*scan.plan);
   std::vector<std::unique_ptr<Expression>> projected;
   const MergeRows rows{
     .target = target,

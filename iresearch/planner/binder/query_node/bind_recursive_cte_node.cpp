@@ -30,6 +30,7 @@
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -104,7 +105,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                               "direct call to an aggregate function.",
                               expr->ToString());
       }
-      auto& bound_ref = bound_expr->Cast<BoundColumnRefExpression>();
+      auto& bound_ref = downCast<BoundColumnRefExpression>(*bound_expr);
 
       auto column_index = bound_ref.Binding().column_index;
       if (payload_references.contains(column_index)) {
@@ -121,7 +122,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       key_references.insert(column_index);
       key_targets.push_back(std::move(bound_expr));
     } else if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
-      auto& func_expr = expr->Cast<FunctionExpression>();
+      auto& func_expr = downCast<FunctionExpression>(*expr);
 
       if (func_expr.Filter()) {
         throw BinderException(
@@ -201,8 +202,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                                 "In USING KEY, an aggregate must either have a "
                                 "column reference or an alias.");
         }
-        aggregate_idx = bound_children[0]
-                          ->Cast<BoundColumnRefExpression>()
+        aggregate_idx = downCast<BoundColumnRefExpression>(*bound_children[0])
                           .Binding()
                           .column_index;
       }
@@ -374,7 +374,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         std::make_unique<BoundColumnRefExpression>(
           LogicalType::INTEGER,
           ColumnBinding(setop_index, ProjectionIndex(internal_types.size()))));
-      payload->Cast<BoundAggregateExpression>().GetOrderBysMutable() =
+      downCast<BoundAggregateExpression>(*payload).GetOrderBysMutable() =
         std::move(order_bys);
     }
 
@@ -385,7 +385,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     irs::containers::NodeHashMap<ProjectionIndex, ProjectionIndex>
       collated_group_bindings;
     for (idx_t group_idx = 0; group_idx < key_targets.size(); group_idx++) {
-      auto& group = key_targets[group_idx]->Cast<BoundColumnRefExpression>();
+      auto& group = downCast<BoundColumnRefExpression>(*key_targets[group_idx]);
       const auto column_index = group.Binding().column_index;
       const auto group_type = group.GetReturnType();
       auto uncollated_group = key_targets[group_idx]->Copy();

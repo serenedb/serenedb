@@ -22,6 +22,7 @@
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -43,7 +44,7 @@ struct LTTBBindData : FunctionData {
     return std::make_unique<LTTBBindData>(n);
   }
   bool Equals(const FunctionData& other_p) const override {
-    return n == other_p.Cast<LTTBBindData>().n;
+    return n == downCast<LTTBBindData>(other_p).n;
   }
 };
 
@@ -198,7 +199,7 @@ auto LTTBFinalize(Vector& vec, AggregateFinalizeInputData& data, Vector& result,
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
 
   const auto states = vec.Values<LTTBState*>();
-  const auto& bdata = data.bind_data->Cast<LTTBBindData>();
+  const auto& bdata = downCast<LTTBBindData>(*data.bind_data);
 
   const auto n = bdata.n;
   const auto struct_type = ListType::GetChildType(result.GetType());
@@ -404,7 +405,7 @@ auto LTTBBind(BindAggregateFunctionInput& input)
 
 auto LTTBSerialize(Serializer& ser, const optional_ptr<FunctionData> bdata,
                    const BoundAggregateFunction&) -> void {
-  auto& bind_data = bdata->Cast<LTTBBindData>();
+  auto& bind_data = downCast<LTTBBindData>(*bdata);
   ser.WriteProperty<idx_t>(100, "n", bind_data.n);
 }
 
@@ -432,7 +433,7 @@ auto LTTBStateLayout(AggregateLayoutInput& input) -> AggregateStateLayout {
   layout.field = BuildStateField<ST>();
   AggregateStateField::PopulateListFunctions(layout.type, layout.field);
   if (function.GetArguments().size() == 3) {
-    auto& bind_data = input.bind_data->Cast<LTTBBindData>();
+    auto& bind_data = downCast<LTTBBindData>(*input.bind_data);
     layout.constant_parameters.emplace(
       2, Value::BIGINT(NumericCast<int64_t>(bind_data.n)));
   }

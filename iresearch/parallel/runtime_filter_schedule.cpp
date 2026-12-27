@@ -25,6 +25,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,7 @@ static optional_ptr<PhysicalComparisonJoin> RuntimeFilterProducer(
     case PhysicalOperatorType::HASH_JOIN:
     case PhysicalOperatorType::NESTED_LOOP_JOIN:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN: {
-      auto& join = sink->Cast<PhysicalComparisonJoin>();
+      auto& join = downCast<PhysicalComparisonJoin>(*sink);
       return join.filter_pushdown && !join.filter_pushdown->probe_info.empty()
                ? &join
                : nullptr;
@@ -52,7 +53,7 @@ static bool IsSmallBuild(const PhysicalOperator& op) {
   // Membership joins do not expand the probe side.
   bool membership_join = false;
   if (op.type == PhysicalOperatorType::HASH_JOIN) {
-    const auto join_type = op.Cast<PhysicalComparisonJoin>().join_type;
+    const auto join_type = downCast<PhysicalComparisonJoin>(op).join_type;
     membership_join = join_type == JoinType::MARK ||
                       join_type == JoinType::SEMI ||
                       join_type == JoinType::ANTI;
@@ -194,7 +195,7 @@ void AddRuntimeFilterDependencies(PipelineSchedule& schedule) {
         pipeline.HasSourceState() || pipeline.IsExternalInput()) {
       continue;
     }
-    auto& scan = source->Cast<PhysicalTableScan>();
+    auto& scan = downCast<PhysicalTableScan>(*source);
     if (!scan.dynamic_filters ||
         scan.function.global_initialization ==
           TableFunctionInitialization::INITIALIZE_ON_SCHEDULE) {

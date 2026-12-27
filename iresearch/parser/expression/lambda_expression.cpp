@@ -24,19 +24,20 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
 
 const ColumnRefExpression& LambdaParameter(const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
-      expr.Cast<ColumnRefExpression>().IsQualified()) {
+      downCast<ColumnRefExpression>(expr).IsQualified()) {
     throw BinderException(
       "Invalid lambda parameters! Parameters must be unqualified "
       "comma-separated names like x "
       "or x, y.");
   }
-  return expr.Cast<ColumnRefExpression>();
+  return downCast<ColumnRefExpression>(expr);
 }
 
 void RenameReferences(ParsedExpression& expr,
@@ -44,7 +45,7 @@ void RenameReferences(ParsedExpression& expr,
                       const Identifier& from, const Identifier& to) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::COLUMN_REF: {
-      auto& column = expr.Cast<ColumnRefExpression>();
+      auto& column = downCast<ColumnRefExpression>(expr);
       if (column.resolved) {
         return;
       }
@@ -57,7 +58,7 @@ void RenameReferences(ParsedExpression& expr,
       return;
     }
     case ExpressionClass::LAMBDA: {
-      auto& lambda = expr.Cast<LambdaExpression>();
+      auto& lambda = downCast<LambdaExpression>(expr);
       auto names = lambda.ParameterNames();
       if (names.contains(from)) {
         return;
@@ -103,8 +104,8 @@ std::vector<std::reference_wrapper<const ColumnRefExpression>>
 LambdaExpression::ExtractColumnRefExpressions() const {
   std::vector<std::reference_wrapper<const ColumnRefExpression>> column_refs;
   if (Left().GetExpressionClass() == ExpressionClass::FUNCTION &&
-      Left().Cast<FunctionExpression>().FunctionName() == "row") {
-    for (auto& child : Left().Cast<FunctionExpression>().GetArguments()) {
+      downCast<FunctionExpression>(Left()).FunctionName() == "row") {
+    for (auto& child : downCast<FunctionExpression>(Left()).GetArguments()) {
       column_refs.emplace_back(LambdaParameter(child.GetExpression()));
     }
   }

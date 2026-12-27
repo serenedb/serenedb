@@ -22,6 +22,7 @@
 #include "iresearch/function/cast/cast_statistics.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -362,7 +363,7 @@ static BoundCastInfo MapCastFunction(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target) {
   D_ASSERT(input.info);
-  auto& map_info = input.info->Cast<MapCastInfo>();
+  auto& map_info = downCast<MapCastInfo>(*input.info);
   auto entry = map_info.GetEntry(source, target);
   if (entry) {
     if (entry->bind_function) {

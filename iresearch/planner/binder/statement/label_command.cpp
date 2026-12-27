@@ -43,7 +43,7 @@ std::unique_ptr<GlobalSinkState> LabelCommand::Begin(ClientContext&) const {
 }
 
 void LabelCommand::Take(GlobalSinkState& state, DataChunk& chunk) const {
-  auto& taken = irs::utils::downCast<Labels>(state);
+  auto& taken = downCast<Labels>(state);
   UnifiedVectorFormat format;
   chunk.data[0].ToUnifiedFormat(format);
   const auto* values = UnifiedVectorFormat::GetData<string_t>(format);
@@ -61,7 +61,7 @@ void LabelCommand::Take(GlobalSinkState& state, DataChunk& chunk) const {
 
 std::span<const std::string_view> LabelCommand::LabelsOf(
   const GlobalSinkState& taken) {
-  return irs::utils::downCast<Labels>(taken).in_order;
+  return downCast<Labels>(taken).in_order;
 }
 
 }  // namespace duckdb

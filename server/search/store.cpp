@@ -443,20 +443,25 @@ bool Store::AwaitClaim(absl::Duration timeout) {
   absl::MutexLock lock{&_commit_mutex};
   const auto free = [this] {
     _commit_mutex.AssertHeld();
-    return _claimed.transaction == 0;
+    return _claimed.transaction == 0 || IsDropped();
   };
   return _commit_mutex.AwaitWithTimeout(absl::Condition{&free}, timeout);
 }
 
 void Store::EndClaim(Tick transaction) noexcept {
+  if (IsDropped()) {
+    // Wakes AwaitClaim. A commit or a merge that holds the lock does it when it
+    // is done, a drop doesn't wait for it.
+    if (_commit_mutex.TryLock()) {
+      _commit_mutex.Unlock();
+    }
+    return;
+  }
   absl::MutexLock lock{&_commit_mutex};
   if (_claimed.transaction != transaction) {
     return;
   }
   _claimed = {};
-  if (IsDropped()) {
-    return;
-  }
   if (auto committed = LockedLayout()->WithoutAdded()) {
     SetLayout(std::move(committed));
   }

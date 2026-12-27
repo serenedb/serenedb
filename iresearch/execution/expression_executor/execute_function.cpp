@@ -83,17 +83,6 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
-  switch (ErrorData(ex).Type()) {
-    case ExceptionType::INTERRUPT:
-    case ExceptionType::FATAL:
-    case ExceptionType::OUT_OF_MEMORY:
-      return true;
-    default:
-      return false;
-  }
-}
-
 bool ExecuteFunctionState::TryExecuteDictionaryExpression(
   const BoundFunctionExpression& expr, DataChunk& args, ExpressionState& state,
   Vector& result) {
@@ -173,7 +162,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
       }
     } catch (std::exception& ex) {
       args.SetChildCardinality(args.size());
-      if (IsSystemError(ex)) {
+      if (Exception::IsSystemError(ErrorData(ex).Type())) {
         throw;
       }
       failed_input_dictionary_id = input_dictionary_id;

@@ -219,13 +219,13 @@ db error: ERROR: minhash: num_hashes must be >= 1, got -3
 statement error
 SELECT minhash(['a'], NULL::INTEGER);
 ----
-db error: ERROR: minhash: num_hashes must not be NULL
+db error: ERROR: Argument #2 in function "minhash" must not be NULL
 
 
 statement error
 SELECT minhash(['a'], n) FROM (VALUES (2)) AS t(n);
 ----
-db error: ERROR: minhash: num_hashes must be a constant
+db error: ERROR: Argument #2 in function "minhash" must be a constant expression
 
 
 # --- Composes with any dictionary through ts_lexize ---

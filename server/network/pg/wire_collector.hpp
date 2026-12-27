@@ -44,6 +44,12 @@ class PreparedStatementData;
 
 namespace sdb::network::pg {
 
+struct RowShape {
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
+  bool returns_rows = false;
+};
+
 // Per-execution contract between the session and the wire collector: the
 // session arms a pointer to this in the ConnectionContext before PendingQuery
 // (the get_result_collector hook reads it while the executor is initialized,
@@ -91,6 +97,7 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  const RowShape* described = nullptr;
   bool engaged = false;
   std::vector<irs::pg::VarFormat> formats;
   irs::pg::SerializationContext proto;
@@ -131,6 +138,7 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
+    described = nullptr;
     engaged = false;
     proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;

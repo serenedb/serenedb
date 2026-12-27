@@ -564,7 +564,7 @@ statement error
 SELECT regexp_extract('2024-03-15', body, ['year'])
 FROM messages;
 ----
-db error: ERROR: "regexp_extract" with LIST of group names requires a constant pattern
+db error: ERROR: The "regex" argument in function "regexp_extract" must be a constant expression
 
 
 # DOCS_TEST: regexp_extract_all

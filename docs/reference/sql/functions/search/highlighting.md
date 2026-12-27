@@ -61,7 +61,7 @@ By default (`HighlightAll = false`) SereneDB picks the best-scoring passage arou
 
   <SqlLogicTest id="sql/functions/full_text_search/ts_highlight_fragments" />
 
-- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression.
+- **Validation.** `offsets` must have an even length and be sorted ascending by `start`, and each `start` must be `≤ end` and within the document — malformed pairs are rejected. Unknown option keys raise an error with a "did you mean" suggestion, and `options` must be a constant expression or a query parameter.
 
 #### `ts_highlight(column [, options])` — virtual-column form {#virtual-column}
 

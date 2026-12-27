@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -30,8 +32,8 @@ using Filter = FilterPushdown::Filter;
 namespace {
 
 bool CanPushdownFilter(
-  const std::vector<column_binding_set_t>& window_exprs_partition_bindings,
-  const std::vector<ColumnBinding>& bindings) {
+  std::span<const column_binding_set_t> window_exprs_partition_bindings,
+  std::span<const ColumnBinding> bindings) {
   auto filter_on_all_partitions = true;
   for (auto& partition_binding_set : window_exprs_partition_bindings) {
     auto filter_on_binding_set = true;

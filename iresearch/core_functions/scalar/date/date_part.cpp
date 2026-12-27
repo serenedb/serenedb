@@ -12,6 +12,7 @@
 #include <absl/strings/ascii.h>
 
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/exception.hpp"
@@ -918,7 +919,7 @@ struct DatePart {
     }
 
     template<typename P>
-    static inline P HasPartValue(const std::vector<P>& part_values,
+    static inline P HasPartValue(std::span<const P> part_values,
                                  DatePartSpecifier part) {
       auto idx = size_t(part);
       if (IsBigintDatepart(part)) {
@@ -928,13 +929,11 @@ struct DatePart {
       }
     }
 
-    using bigint_vec = std::vector<int64_t*>;
-    using double_vec = std::vector<double*>;
-
     template<typename TA>
-    static inline void Operation(bigint_vec& bigint_values,
-                                 double_vec& double_values, const TA& input,
-                                 const idx_t idx, const part_mask_t mask) {
+    static inline void Operation(std::span<int64_t* const> bigint_values,
+                                 std::span<double* const> double_values,
+                                 const TA& input, const idx_t idx,
+                                 const part_mask_t mask) {
       int64_t* bigint_data;
       // YMD calculations
       int32_t yyyy = 1970;
@@ -1985,10 +1984,10 @@ DatePart::PropagateZonedStatistics<DatePart::TimezoneMinuteOperator>(
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_t& input, const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_t& input, const idx_t idx,
+  const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2039,11 +2038,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_ns_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_ns_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2094,11 +2092,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const dtime_tz_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const dtime_tz_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & TIME) {
     const auto micros =
@@ -2152,11 +2149,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const timestamp_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const timestamp_t& input,
+  const idx_t idx, const part_mask_t mask) {
   D_ASSERT(input.IsFinite());
   date_t d;
   dtime_t t;
@@ -2185,11 +2181,10 @@ void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
 }
 
 template<>
-void DatePart::StructOperator::Operation(bigint_vec& bigint_values,
-                                         double_vec& double_values,
-                                         const interval_t& input,
-                                         const idx_t idx,
-                                         const part_mask_t mask) {
+void DatePart::StructOperator::Operation(
+  std::span<int64_t* const> bigint_values,
+  std::span<double* const> double_values, const interval_t& input,
+  const idx_t idx, const part_mask_t mask) {
   int64_t* part_data;
   if (mask & YMD) {
     const auto mm = input.months % Interval::MONTHS_PER_YEAR;
@@ -2740,8 +2735,8 @@ struct StructDatePart {
                               size_t(DatePartSpecifier::BEGIN_BIGINT);
     const auto DOUBLE_COUNT = size_t(DatePartSpecifier::BEGIN_INVALID) -
                               size_t(DatePartSpecifier::BEGIN_DOUBLE);
-    DatePart::StructOperator::bigint_vec bigint_values(BIGINT_COUNT, nullptr);
-    DatePart::StructOperator::double_vec double_values(DOUBLE_COUNT, nullptr);
+    std::vector<int64_t*> bigint_values(BIGINT_COUNT, nullptr);
+    std::vector<double*> double_values(DOUBLE_COUNT, nullptr);
     const auto part_mask = DatePart::StructOperator::GetMask(info.part_codes);
 
     auto& child_entries = StructVector::GetEntries(result);

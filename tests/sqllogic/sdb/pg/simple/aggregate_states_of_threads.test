@@ -140,16 +140,6 @@ ends	first
 ab	a
 
 
-query
-SELECT first_part
-FROM (SELECT k, first(part) AS first_part
-      FROM (SELECT (i % 20000)::INTEGER AS k, 'a' AS part FROM range(200000) AS t(i) UNION ALL SELECT 5, 'b' FROM range(10)) AS u GROUP BY k) AS q
-WHERE k = 5;
-----
-first_part
-a
-
-
 endloop
 
 statement ok

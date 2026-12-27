@@ -15,10 +15,9 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cctype>
-#include <cstdint>
 #include <cstring>
-#include <limits>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
@@ -125,10 +124,10 @@ bool Time::TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
 // microseconds and Z are optional
 // ISO 8601
 
-bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos, bool negative) {
-  int32_t min = -1, sec = -1, micros = -1;
+bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
+                           dtime_t& result, bool strict,
+                           optional_ptr<int32_t> nanos) {
+  int32_t hour = -1, min = -1, sec = -1, micros = -1;
   pos = 0;
   if (nanos) {
     *nanos = 0;
@@ -153,14 +152,10 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  constexpr auto kMostHours =
-    std::numeric_limits<int64_t>::max() / Interval::MICROS_PER_HOUR;
-  int64_t hour = 0;
+  constexpr int32_t kTooManyHours = 99;
+  hour = 0;
   for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
-    hour = hour * 10 + (buf[pos] - '0');
-    if (hour > kMostHours) {
-      return false;
-    }
+    hour = std::min(hour * 10 + (buf[pos] - '0'), kTooManyHours);
   }
 
   if (pos >= len) {
@@ -237,29 +232,15 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  const auto total =
-    static_cast<uint64_t>(hour * Interval::MICROS_PER_HOUR) +
-    static_cast<uint64_t>(Time::FromTime(0, min, sec, micros).value);
-  constexpr uint64_t kMost = std::numeric_limits<int64_t>::max();
-  if (total > (negative ? kMost + 1 : kMost)) {
-    return false;
-  }
-  result = dtime_t(static_cast<int64_t>(negative ? -total : total));
+  result = Time::FromTime(hour, min, sec, micros);
   return true;
-}
-
-bool Time::TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos, bool negative) {
-  return Time::TryConvertInternal(buf, len, pos, result, strict, nanos,
-                                  negative);
 }
 
 bool Time::TryConvertTime(const char* buf, idx_t len, idx_t& pos,
                           dtime_t& result, bool strict,
                           optional_ptr<int32_t> nanos) {
-  if (!Time::TryConvertInternal(buf, strict ? len : FieldsEnd(buf, len), pos,
-                                result, strict, nanos)) {
+  if (!Time::TryConvertClock(buf, strict ? len : FieldsEnd(buf, len), pos,
+                             result, strict, nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t timestamp;
@@ -300,8 +281,8 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
   has_offset = false;
   zone = string_t(nullptr, 0);
   local.reset();
-  if (!Time::TryConvertInternal(buf, FieldsEnd(buf, len), pos, time_part, false,
-                                nanos)) {
+  if (!Time::TryConvertClock(buf, FieldsEnd(buf, len), pos, time_part, false,
+                             nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t parsed;
@@ -329,7 +310,7 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Interval parsing accepts larger hour counts, but we must limit ourselves to
+  // The clock can be past the end of the day, but we must limit ourselves to
   // <= 24:00:00
   if (time_part.value > Interval::MICROS_PER_DAY) {
     return false;

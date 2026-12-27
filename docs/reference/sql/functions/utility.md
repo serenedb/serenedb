@@ -75,9 +75,9 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`typeof(expression)`](#typeofexpression)                                                            | The name of the type of the expression's result. |
 | [`uuid()`](#uuid)                                                                                    | A random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
 | [`uuidv4()`](#uuidv4)                                                                                | A random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
-| [`uuidv7()`](#uuidv7)                                                                                | A version 7 UUID, which starts with the time it was made, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. |
-| [`uuid_extract_timestamp(uuidv7)`](#uuid_extract_timestampuuidv7)                                    | The time stored in a version 7 UUID, as `TIMESTAMP WITH TIME ZONE`. |
-| [`uuid_extract_version(uuid)`](#uuid_extract_versionuuid)                                            | The version of a UUID, `4` or `7`. |
+| [`uuidv7([shift])`](#uuidv7shift)                                                                    | A version 7 UUID, which starts with the time it was made, or that time plus `shift`, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. |
+| [`uuid_extract_timestamp(uuid)`](#uuid_extract_timestampuuid)                                        | The time stored in a UUID of version 1 or 7, as `TIMESTAMP WITH TIME ZONE`. |
+| [`uuid_extract_version(uuid)`](#uuid_extract_versionuuid)                                            | The version of a UUID, such as `4` or `7`. |
 | [`version()`](#version)                                                                              | The SereneDB version of the server. |
 
 ### Setup {#setup}
@@ -397,21 +397,21 @@ Returns a random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv4" />
 
-#### `uuidv7()`
+#### `uuidv7([shift])` {#uuidv7shift}
 
-Returns a version 7 UUID, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. It begins with the time it was made, and the rest is random.
+Returns a version 7 UUID, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. It begins with the time it was made, and the rest is random. With `shift`, an `INTERVAL`, it begins with that time plus `shift`: `uuidv7(INTERVAL '-1 day')`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv7" />
 
-#### `uuid_extract_timestamp(uuidv7)`
+#### `uuid_extract_timestamp(uuid)`
 
-Returns the time stored in a version 7 UUID as a `TIMESTAMP WITH TIME ZONE`.
+Returns the time stored in a UUID of version 1 or 7 as a `TIMESTAMP WITH TIME ZONE`. The result is `NULL` for the other versions, which store no time.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuid_extract_timestamp" />
 
 #### `uuid_extract_version(uuid)`
 
-Returns the version of a UUID: `4` or `7`.
+Returns the version of a UUID, such as `4` or `7`, and `NULL` if the UUID doesn't have the standard layout, such as the one that has only zeros.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuid_extract_version" />
 

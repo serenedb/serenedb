@@ -94,6 +94,7 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
     //! Whether or not to push casts into the cast map
     return false;
   }
+  virtual bool UseExpressionMap() const { return false; }
   //! Adds a virtual column to be projected at the end
   virtual void AddVirtualColumn(column_t virtual_column_id) {
     throw InternalException("Reader %s does not support AddVirtualColumn",

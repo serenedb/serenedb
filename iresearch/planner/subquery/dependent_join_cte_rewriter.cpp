@@ -2144,6 +2144,15 @@ bool GeneratedDedupRefEliminator::RemoveInequalityJoinConditions(
   return true;
 }
 
+static bool ComputesWhatCanThrow(const LogicalOperator& op) {
+  bool can_throw = false;
+  LogicalOperatorVisitor::EnumerateExpressions(
+    op, [&](const std::unique_ptr<Expression>* expression) {
+      can_throw = can_throw || (*expression)->CanThrow();
+    });
+  return can_throw;
+}
+
 bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   const LogicalOperator& base, const std::vector<JoinCondition>& conditions,
   idx_t base_side, bool filters_domain, bool compares_keys) const {
@@ -2151,6 +2160,9 @@ bool GeneratedDedupRefEliminator::CanCompareEveryRow(
   for (idx_t index = 1; index < consumer_path.size(); index++) {
     auto& [consumer, child_idx] = consumer_path[index];
     auto& op = consumer.get();
+    if (ComputesWhatCanThrow(op)) {
+      return false;
+    }
     switch (op.type) {
       case LogicalOperatorType::LOGICAL_PROJECTION:
       case LogicalOperatorType::LOGICAL_FILTER:

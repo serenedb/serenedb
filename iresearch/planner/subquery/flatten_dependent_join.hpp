@@ -29,6 +29,8 @@ class LogicalDependentJoin;
 class LogicalExpressionGet;
 class LogicalJoin;
 
+bool ReadsText(const Expression& expr);
+
 //! The FlattenDependentJoins class is responsible for pushing the dependent
 //! join down into the plan to create a flattened subquery
 class FlattenDependentJoins {

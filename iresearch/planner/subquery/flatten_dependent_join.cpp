@@ -1792,15 +1792,12 @@ static bool BecomesAggregate(const LogicalLimit& limit,
          limit.limit_val.GetConstantValue() < MIN_MAX_N_MAX_VALUE;
 }
 
-static bool ReadsText(const Expression& expr) {
-  bool reads_text = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& column) {
-      reads_text = reads_text ||
-                   (column.Depth() == 0 &&
-                    !TypeIsConstantSize(column.GetReturnType().InternalType()));
+bool ReadsText(const Expression& expr) {
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    expr, [](const BoundColumnRefExpression& column) {
+      return column.Depth() == 0 &&
+             !TypeIsConstantSize(column.GetReturnType().InternalType());
     });
-  return reads_text;
 }
 
 static bool ReturnsInputs(const Expression& expr) {

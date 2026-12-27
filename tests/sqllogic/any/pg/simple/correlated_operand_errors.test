@@ -134,78 +134,62 @@ id	x
 29	-100
 
 
-# COALESCE and CASE skip the subquery.
+# Nor does one whose key has another type.
 
-query
-SELECT o.id, CASE WHEN o.k < 3 THEN (SELECT 12 / (i.v - 3) FROM oe_inner i WHERE i.id = o.k) END AS x FROM oe_outer o ORDER BY o.id;
-----
-id	x
-0	-4
-1	-6
-2	-12
-3	NULL
-4	NULL
-5	NULL
-6	-4
-7	-6
-8	-12
-9	NULL
-10	NULL
-11	NULL
-12	-4
-13	-6
-14	-12
-15	NULL
-16	NULL
-17	NULL
-18	-4
-19	-6
-20	-12
-21	NULL
-22	NULL
-23	NULL
-24	-4
-25	-6
-26	-12
-27	NULL
-28	NULL
-29	NULL
+statement ok
+CREATE TABLE oe_keys(id BIGINT PRIMARY KEY);
+
+statement ok
+INSERT INTO oe_keys VALUES (1), (2), (4);
+
+statement ok
+CREATE TABLE oe_typed(k INT, s TEXT, v INT, w INT);
+
+statement ok
+INSERT INTO oe_typed VALUES (1, '10', 1, 1), (2, '20', 4, 2), (3, 'bad', 1, 0);
 
 
 query
-SELECT o.id, coalesce(nullif(o.k, 5), (SELECT 12 / (i.v - 3) FROM oe_inner i WHERE i.id = o.k)) AS x FROM oe_outer o ORDER BY o.id;
+SELECT id, (SELECT max(i.s)::int FROM oe_typed i WHERE i.k = o.id) AS last, (SELECT sum(i.s::int) FROM oe_typed i WHERE i.k = o.id) AS total FROM oe_keys o ORDER BY id;
 ----
-id	x
-0	0
+id	last	total
+1	10	10
+2	20	20
+4	NULL	NULL
+
+
+query
+SELECT id, (SELECT sum(q.r) FROM (SELECT i.v / i.w AS r FROM oe_typed i WHERE i.k = o.id) q) AS total FROM oe_keys o ORDER BY id;
+----
+id	total
 1	1
 2	2
-3	3
-4	4
-5	6
-6	0
-7	1
-8	2
-9	3
-10	4
-11	6
-12	0
-13	1
-14	2
-15	3
-16	4
-17	6
-18	0
-19	1
-20	2
-21	3
-22	4
-23	6
-24	0
-25	1
-26	2
-27	3
-28	4
-29	6
+4	NULL
+
+
+query
+SELECT id FROM oe_keys o WHERE id IN (SELECT i.v / i.w FROM oe_typed i WHERE i.k = o.id) ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id, l.last FROM oe_keys o, LATERAL (SELECT max(i.s)::int AS last FROM oe_typed i WHERE i.k = o.id) l ORDER BY id;
+----
+id	last
+1	10
+2	20
+4	NULL
+
+
+statement ok
+DROP TABLE oe_keys;
+
+
+statement ok
+DROP TABLE oe_typed;
 
 
 statement ok

@@ -161,6 +161,32 @@ SELECT count(*) FROM r;
 ----
 0
 
+# It restricts the producer all the same, which keeps the rows it fails for.
+statement ok
+CREATE TABLE cte_kinds AS SELECT i AS src, i + 1 AS dst, CASE WHEN i % 50 = 0 THEN 'bad' ELSE (i % 10)::VARCHAR END AS kind FROM range(100) t(i);
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE
+  edges AS MATERIALIZED (SELECT * FROM cte_kinds),
+  walk AS (
+    SELECT src, dst FROM edges WHERE kind::INT = 7 AND src BETWEEN 1 AND 40
+    UNION ALL
+    SELECT w.src, x.dst FROM walk w JOIN (SELECT * FROM edges WHERE kind::INT = 7) x ON x.src = w.dst)
+SELECT count(*) FROM walk;
+----
+logical_opt	<REGEX>:(?s).*TRY[^\n]*CAST\(kind AS INTEGER\) = 7[^\n]*\n[^\n]*Table: cte_kinds.*
+
+query
+WITH RECURSIVE
+  edges AS MATERIALIZED (SELECT * FROM cte_kinds WHERE kind <> 'bad' OR kind IS NULL),
+  walk AS (
+    SELECT src, dst FROM edges WHERE kind::INT IN (6, 7)
+    UNION ALL
+    SELECT w.src, x.dst FROM walk w JOIN (SELECT * FROM edges WHERE kind::INT = 7) x ON x.src = w.dst)
+SELECT count(*), sum(dst) FROM walk;
+----
+30	1580
+
 statement ok
 CREATE TABLE cte_strings(s VARCHAR);
 

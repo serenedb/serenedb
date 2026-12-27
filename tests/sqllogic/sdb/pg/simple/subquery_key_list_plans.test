@@ -592,9 +592,9 @@ query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.v) * 2 - min(i.id) * 3 FROM skl_inner i WHERE i.k = o.k HAVING max(i.v) > 3) FROM skl_outer o;
 ----
 QUERY PLAN
-PROJECTION (est=300000) Projections: id, ((max(v) * 2) - (min(id) * 3))
-  HASH_JOIN (est=300000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
-    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+HASH_JOIN (est=3000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+  PROJECTION (est=2000) Projections: ((max(v) * 2) - (min(id) * 3)), k
     FILTER (est=2000) Expression: (max(v) > 3)
       PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1), min(#2)
         IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, v, id
@@ -604,29 +604,26 @@ query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT max(i.t)::DATE FROM skl_inner i WHERE i.k = o.k HAVING max(i.t) <> '') FROM skl_outer o;
 ----
 QUERY PLAN
-PROJECTION (est=3000) Projections: id, CASE  WHEN (#0) THEN (CAST(max(t) AS DATE)) ELSE #1 END
-  HASH_JOIN (est=3000) Join Type: RIGHT; Conditions: k IS NOT DISTINCT FROM k
-    PROJECTION (est=2000) Projections: (#0 IS NULL), struct_extract(#0, 1), max(t), k
-      PROJECTION (est=2000) Projections: "TRY(\\"row\\"(CAST(max(t) AS DATE))), max(t), k"
-        PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
-          IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, t
-    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+HASH_JOIN (est=3000) Join Type: LEFT; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+  PROJECTION (est=2000) Projections: CAST(max(t) AS DATE), k
+    PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
+      IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, t
 
 
 query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT s.m + l.v FROM (SELECT max(i.v) AS m FROM skl_inner i WHERE i.k = o.k) s, (SELECT v FROM skl_keyed ORDER BY v LIMIT 1) l) FROM skl_outer o;
 ----
 QUERY PLAN
-PROJECTION (est=3000) Projections: id, (m + v)
-  HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
-    PROJECTION (est=10000) Projections: m, v, k
-      CROSS_PRODUCT
-        PROJECTION (est=10000) Projections: m, k
-          PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
-            IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, v
-        TOP_N (est=1) Top: 1; Order By: v ASC
-          IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v; Column Filter: optional: Dynamic Filter (v < ?)
+HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+  PROJECTION (est=10000) Projections: (m + v), k
+    CROSS_PRODUCT
+      PROJECTION (est=10000) Projections: m, k
+        PERFECT_HASH_GROUP_BY (est=10000) Groups: #0; Aggregates: max(#1)
+          IRESEARCH_SCAN (est=20000) Table: skl_inner; Projections: k, v
+      TOP_N (est=1) Top: 1; Order By: v ASC
+        IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v; Column Filter: optional: Dynamic Filter (v < ?)
 
 
 # The list stays where work above the aggregate could fail for a key that no outer row has.

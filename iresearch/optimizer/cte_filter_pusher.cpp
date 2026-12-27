@@ -21,7 +21,9 @@
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -147,22 +149,36 @@ static std::unique_ptr<Expression> Combine(
   return result;
 }
 
+static bool IsRepeatable(const std::unique_ptr<Expression>& expr) {
+  return !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
+}
+
+static std::unique_ptr<Expression> KeepFailingRows(
+  std::unique_ptr<Expression> filter) {
+  auto attempt = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_TRY, LogicalType::BOOLEAN);
+  attempt->GetChildrenMutable().push_back(BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(filter),
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
+  return BoundComparisonExpression::Create(
+    ExpressionType::COMPARE_DISTINCT_FROM, std::move(attempt),
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
+}
+
 static std::unique_ptr<Expression> CopyConjuncts(
   const LogicalOperator& filter, ColumnBindingReplacer& replacer,
-  bool can_be_skipped) {
-  const auto is_repeatable = [](const std::unique_ptr<Expression>& expr) {
-    return !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
-  };
-  // Dropping a conjunct must not expose errors it previously short-circuited.
-  const bool can_expose_errors =
-    can_be_skipped || !absl::c_all_of(filter.expressions, is_repeatable);
+  bool can_expose_errors) {
   std::vector<std::unique_ptr<Expression>> conjuncts;
   for (auto& expr : filter.expressions) {
-    if (!is_repeatable(expr) || (can_expose_errors && expr->CanThrow())) {
+    if (!IsRepeatable(expr)) {
       continue;
     }
-    conjuncts.push_back(expr->Copy());
-    replacer.VisitExpression(&conjuncts.back());
+    auto conjunct = expr->Copy();
+    replacer.VisitExpression(&conjunct);
+    if (can_expose_errors && conjunct->CanThrow()) {
+      conjunct = KeepFailingRows(std::move(conjunct));
+    }
+    conjuncts.push_back(std::move(conjunct));
   }
   return conjuncts.empty()
            ? nullptr
@@ -192,6 +208,13 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
     return;
   }
 
+  // Dropping a conjunct must not expose errors it previously short-circuited.
+  const bool can_expose_errors =
+    absl::c_any_of(consumers, [](const Consumer& consumer) {
+      return consumer.filter &&
+             (consumer.can_be_skipped ||
+              !absl::c_all_of((*consumer.filter)->expressions, IsRepeatable));
+    });
   const auto cte_bindings = cte.children[0]->GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> alternatives;
   for (auto& consumer : consumers) {
@@ -200,7 +223,7 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
     }
     auto replacer = ReplaceByPosition(consumer.ref.get(), cte_bindings);
     auto conjuncts =
-      CopyConjuncts(**consumer.filter, replacer, consumer.can_be_skipped);
+      CopyConjuncts(**consumer.filter, replacer, can_expose_errors);
     if (!conjuncts) {
       return;
     }

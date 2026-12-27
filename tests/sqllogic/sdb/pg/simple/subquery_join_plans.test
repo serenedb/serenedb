@@ -264,19 +264,18 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp
 
 
-# An expensive value is computed once per inner row. It can fail there, so an outer row that finds it computes it again.
+# An expensive value is computed once per inner row.
 
 query
 EXPLAIN (FORMAT compact) SELECT w.id, (SELECT k.name::date FROM sj_keyed k WHERE k.id = w.grp) AS day FROM sj_wide w;
 ----
 QUERY PLAN
-PROJECTION (est=300) Projections: id, CASE  WHEN (#0) THEN (CAST(name AS DATE)) ELSE #1 END
+PROJECTION (est=300) Projections: id, day
   HASH_JOIN (est=300) Join Type: RIGHT; Conditions: grp IS NOT DISTINCT FROM grp
-    PROJECTION (est=200000) Projections: (#0 IS NULL), struct_extract(#0, 1), name, grp
-      PROJECTION (est=200000) Projections: "TRY(\\"row\\"(CAST(name AS DATE))), name, grp"
-        IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
-          Index Filter:
-            Granular Range {Field: id(numeric); Range: <=9}
+    PROJECTION (est=200000) Projections: CAST(name AS DATE), grp
+      IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: <=9}
     IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp
 
 
@@ -1019,20 +1018,66 @@ CTE (est=400) CTE Name: __correlated_rows_37; Table Index: 37; Execution Mode: P
 
 
 
-# An expensive value of both sides that can fail is computed once per key, not for every outer row.
+# So is one of both sides.
 
 query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT regexp_replace(k.name, f.ref::TEXT, '') FROM sj_keyed k WHERE k.id = f.ref) AS v FROM sj_few f;
 ----
 QUERY PLAN
-PROJECTION (est=2000) Projections: id, CASE  WHEN (#3) THEN (CASE  WHEN (#0) THEN (regexp_replace(name, CAST(ref AS VARCHAR), '')) ELSE #1 END) ELSE NULL::VARCHAR END
+PROJECTION (est=2000) Projections: id, v
   HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: ref IS NOT DISTINCT FROM ref
-    PROJECTION (est=200000) Projections: (#0 IS NULL), struct_extract(#0, 1), name, true, ref
-      PROJECTION (est=200000) Projections: "TRY(\\"row\\"(regexp_replace(name, CAST(ref AS VARCHAR), ''))), name, ref"
+    PROJECTION (est=200000) Projections: regexp_replace(name, CAST(ref AS VARCHAR), ''), ref
+      IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+        Index Filter:
+          Granular Range {Field: id(numeric); Range: <=13993}
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
+
+
+# A value that chooses between texts, or computes something expensive only for some outer rows, stays in the subquery with its condition.
+
+query
+EXPLAIN (FORMAT compact) SELECT w.id, (SELECT CASE WHEN w.ref > 1000 THEN k.name ELSE k.id::TEXT END FROM sj_keyed k WHERE k.id = w.grp) AS label FROM sj_wide w;
+----
+QUERY PLAN
+CTE (est=300) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp, ref
+  HASH_JOIN (est=300) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref, grp IS NOT DISTINCT FROM grp
+    CTE_SCAN (est=300) CTE Index: 17
+    PROJECTION (est=150) Projections: CASE  WHEN ((ref > 1000)) THEN (name) ELSE CAST(id AS VARCHAR) END, ref, grp
+      HASH_JOIN (est=150) Join Type: INNER; Conditions: id = grp
         IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
           Index Filter:
-            Granular Range {Field: id(numeric); Range: <=13993}
-    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
+            Granular Range {Field: id(numeric); Range: <=9}
+        PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+          PROJECTION (est=300) Projections: #[0.2], #[0.1]
+            CTE_SCAN (est=300) CTE Index: 17
+
+
+query
+EXPLAIN (FORMAT compact) SELECT w.id, (SELECT CASE WHEN w.ref > 1000 THEN md5(k.name) END FROM sj_keyed k WHERE k.id = w.grp) AS hash FROM sj_wide w;
+----
+QUERY PLAN
+CTE (est=300) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: id, grp, ref
+  HASH_JOIN (est=300) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref, grp IS NOT DISTINCT FROM grp
+    CTE_SCAN (est=300) CTE Index: 17
+    PROJECTION (est=150) Projections: CASE  WHEN ((ref > 1000)) THEN (md5(name)) ELSE NULL::VARCHAR END, ref, grp
+      HASH_JOIN (est=150) Join Type: INNER; Conditions: id = grp
+        IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
+          Index Filter:
+            Granular Range {Field: id(numeric); Range: <=9}
+        PERFECT_HASH_GROUP_BY (est=150) Groups: #0, #1
+          PROJECTION (est=300) Projections: #[0.2], #[0.1]
+            CTE_SCAN (est=300) CTE Index: 17
+
+
+query
+SELECT count(*) AS n, count(label) AS labels, max(label) AS last, count(hash) AS hashes FROM (
+  SELECT (SELECT CASE WHEN w.ref > 1000 THEN k.name ELSE k.id::TEXT END FROM sj_keyed k WHERE k.id = w.grp) AS label,
+         (SELECT CASE WHEN w.ref > 1000 THEN md5(k.name) END FROM sj_keyed k WHERE k.id = w.grp) AS hash FROM sj_wide w) q;
+----
+n	labels	last	hashes
+300	300	name 9	157
 
 
 # So is one that counts floating-point values below a join: a count doesn't depend on the order of the rows.

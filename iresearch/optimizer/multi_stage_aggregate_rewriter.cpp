@@ -103,7 +103,7 @@ static std::unique_ptr<BoundAggregateExpression> CreateFinalAggregate(
   const BoundAggregateExpression& source, const DistinctAggregateSet& set,
   TableIndex input_table, idx_t input_column_offset, idx_t order_column_offset,
   optional_idx filter_column_offset = optional_idx()) {
-  auto result = irs::utils::downCast<BoundAggregateExpression>(source.Copy());
+  auto result = downCast<BoundAggregateExpression>(source.Copy());
   result->GetAggregateTypeMutable() = AggregateType::NON_DISTINCT;
   result->GetChildrenMutable().clear();
   for (idx_t child_idx = 0; child_idx < source.GetChildren().size();
@@ -180,7 +180,7 @@ static BranchResult CreateDistinctBranch(
   const column_binding_map_t<ColumnBinding>& input_replacements) {
   const idx_t group_count = aggr.groups.size();
   auto& source_aggregate =
-    aggr.expressions[set.source_index]->Cast<BoundAggregateExpression>();
+    downCast<BoundAggregateExpression>(*aggr.expressions[set.source_index]);
 
   std::vector<std::unique_ptr<Expression>> distinct_groups;
   distinct_groups.reserve(group_count + source_aggregate.GetChildren().size() +
@@ -229,7 +229,7 @@ static BranchResult CreateDistinctBranch(
     group_count + source_aggregate.GetChildren().size();
   for (auto aggregate_idx : set.aggregate_indices) {
     auto& aggregate =
-      aggr.expressions[aggregate_idx]->Cast<BoundAggregateExpression>();
+      downCast<BoundAggregateExpression>(*aggr.expressions[aggregate_idx]);
     final_aggregates.push_back(
       CreateFinalAggregate(aggregate, set, distinct_group_index, group_count,
                            order_column_offset, filter_column_offset));
@@ -717,7 +717,7 @@ bool MultiStageAggregateRewriter::ShouldRewrite(
     optional_ptr<const BaseStatistics> child_statistics;
     if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
       auto entry =
-        statistics->find(child->Cast<BoundColumnRefExpression>().Binding());
+        statistics->find(downCast<BoundColumnRefExpression>(*child).Binding());
       if (entry != statistics->end()) {
         child_statistics = entry->second.get();
       }
@@ -736,7 +736,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
       op->children.size() != 1) {
     return false;
   }
-  auto& aggr = op->Cast<LogicalAggregate>();
+  auto& aggr = downCast<LogicalAggregate>(*op);
   if (aggr.grouping_sets.size() > 1 || aggr.expressions.empty()) {
     return false;
   }
@@ -760,7 +760,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
       return false;
     }
-    auto& aggregate = expr->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expr);
     if (rewrite_distinct && aggregate.IsDistinct()) {
       has_rewrite = true;
       continue;
@@ -783,7 +783,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
        aggregate_idx++) {
     auto& expr = aggr.expressions[aggregate_idx];
-    auto& aggregate = expr->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*expr);
     if (rewrite_candidates[aggregate_idx]) {
       AggregateRewriteInput rewrite_input(optimizer, aggr, aggregate);
       auto rewrite = aggregate.Function().GetRewriteCallback()(rewrite_input);
@@ -810,7 +810,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
     bool found_match = false;
     for (auto& set : distinct_sets) {
       auto& other =
-        aggr.expressions[set.source_index]->Cast<BoundAggregateExpression>();
+        downCast<BoundAggregateExpression>(*aggr.expressions[set.source_index]);
       if (Expression::ListEquals(aggregate.GetChildren(),
                                  other.GetChildren()) &&
           Expression::Equals(aggregate.GetFilter(), other.GetFilter())) {

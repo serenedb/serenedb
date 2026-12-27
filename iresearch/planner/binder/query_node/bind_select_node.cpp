@@ -57,6 +57,7 @@
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -161,7 +162,7 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
     std::unique_ptr<BoundResultModifier> bound_modifier;
     switch (mod->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& distinct = mod->Cast<DistinctModifier>();
+        auto& distinct = downCast<DistinctModifier>(*mod);
         auto bound_distinct = std::make_unique<BoundDistinctModifier>();
         bound_distinct->distinct_type = distinct.distinct_on_targets.empty()
                                           ? DistinctType::DISTINCT
@@ -196,14 +197,14 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& order = mod->Cast<OrderModifier>();
+        auto& order = downCast<OrderModifier>(*mod);
         auto bound_order = std::make_unique<BoundOrderModifier>();
         D_ASSERT(!order.orders.empty());
         auto& order_binders = order_binder.GetBinders();
         if (order.orders.size() == 1 &&
             order.orders[0].expression->GetExpressionType() ==
               ExpressionType::STAR) {
-          auto& star = order.orders[0].expression->Cast<StarExpression>();
+          auto& star = downCast<StarExpression>(*order.orders[0].expression);
           if (star.ExcludeList().empty() && star.ReplaceList().empty() &&
               !star.Expression()) {
             // ORDER BY ALL
@@ -275,7 +276,7 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
         break;
       }
       case ResultModifierType::LIMIT_MODIFIER:
-        bound_modifier = BindLimit(order_binder, mod->Cast<LimitModifier>());
+        bound_modifier = BindLimit(order_binder, downCast<LimitModifier>(*mod));
         break;
       default:
         throw InternalException("Unsupported result modifier");
@@ -311,7 +312,7 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(
   const std::vector<Identifier>& names,
   const std::vector<LogicalType>& sql_types,
   const SelectBindState& bind_state) {
-  auto& constant = expr->Cast<BoundConstantExpression>();
+  auto& constant = downCast<BoundConstantExpression>(*expr);
   switch (constant.GetValue().type().id()) {
     case LogicalTypeId::UBIGINT: {
       // index
@@ -365,7 +366,7 @@ static void AssignReturnType(std::unique_ptr<Expression>& expr,
   if (expr->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return;
   }
-  auto& bound_colref = expr->Cast<BoundColumnRefExpression>();
+  auto& bound_colref = downCast<BoundColumnRefExpression>(*expr);
   bound_colref.SetReturnType(sql_types[bound_colref.Binding().column_index]);
 }
 
@@ -376,7 +377,7 @@ void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
   for (auto& bound_mod : result.modifiers) {
     switch (bound_mod->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& distinct = bound_mod->Cast<BoundDistinctModifier>();
+        auto& distinct = downCast<BoundDistinctModifier>(*bound_mod);
         auto& targets = distinct.target_distincts;
         if (distinct.distinct_type == DistinctType::DISTINCT) {
           targets.reserve(names.size());
@@ -399,7 +400,7 @@ void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
         break;
       }
       case ResultModifierType::LIMIT_MODIFIER: {
-        auto& limit = bound_mod->Cast<BoundLimitModifier>();
+        auto& limit = downCast<BoundLimitModifier>(*bound_mod);
         AssignReturnType(limit.limit_val.GetExpression(), table_index, names,
                          sql_types, bind_state);
         AssignReturnType(limit.offset_val.GetExpression(), table_index, names,
@@ -407,7 +408,7 @@ void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& order = bound_mod->Cast<BoundOrderModifier>();
+        auto& order = downCast<BoundOrderModifier>(*bound_mod);
         bool order_by_all = false;
         for (auto& order_node : order.orders) {
           auto& expr = order_node.expression;
@@ -469,14 +470,14 @@ BoundStatement Binder::BindNode(SelectNode& statement) {
 void Binder::BindWhereStarExpression(std::unique_ptr<ParsedExpression>& expr) {
   // expand any expressions in the upper AND recursively
   if (expr->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    auto& conj = expr->Cast<ConjunctionExpression>();
+    auto& conj = downCast<ConjunctionExpression>(*expr);
     for (auto& child : conj.GetChildrenMutable()) {
       BindWhereStarExpression(child);
     }
     return;
   }
   if (expr->GetExpressionType() == ExpressionType::STAR) {
-    auto& star = expr->Cast<StarExpression>();
+    auto& star = downCast<StarExpression>(*expr);
     if (!star.IsColumns()) {
       throw ParserException(
         "STAR expression is not allowed in the WHERE clause. Use COLUMNS(*) "
@@ -496,12 +497,12 @@ void Binder::BindWhereStarExpression(std::unique_ptr<ParsedExpression>& expr) {
 
 void Binder::NormalizeFilterStarExpression(ParsedExpression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& function = expr.Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(expr);
     if (function.Filter()) {
       BindWhereStarExpression(function.FilterMutable());
     }
   } else if (expr.GetExpressionClass() == ExpressionClass::WINDOW) {
-    auto& window = expr.Cast<WindowExpression>();
+    auto& window = downCast<WindowExpression>(expr);
     if (window.Filter()) {
       BindWhereStarExpression(window.FilterMutable());
     }
@@ -520,14 +521,14 @@ void Binder::NormalizeFilterStarExpressions(SelectNode& statement) {
   for (auto& modifier : statement.modifiers) {
     switch (modifier->type) {
       case ResultModifierType::DISTINCT_MODIFIER: {
-        auto& distinct = modifier->Cast<DistinctModifier>();
+        auto& distinct = downCast<DistinctModifier>(*modifier);
         for (auto& target : distinct.distinct_on_targets) {
           NormalizeFilterStarExpression(*target);
         }
         break;
       }
       case ResultModifierType::ORDER_MODIFIER: {
-        auto& order = modifier->Cast<OrderModifier>();
+        auto& order = downCast<OrderModifier>(*modifier);
         for (auto& order_node : order.orders) {
           NormalizeFilterStarExpression(*order_node.expression);
         }
@@ -552,7 +553,7 @@ static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
     return;
   }
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    auto& colref = expr->Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(*expr);
     if (colref.Depth() == 0 &&
         colref.Binding().table_index == node.lateral_index) {
       auto& source =
@@ -613,7 +614,7 @@ IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
       if (positional) {
         result.names[i] =
           bind_context.GetColumnDisplayName(*bind_context.PositionToColumn(
-            expr->Cast<PositionalReferenceExpression>()));
+            downCast<PositionalReferenceExpression>(*expr)));
       } else {
         result.names[i] =
           bind_context.ShownName(*expr, std::move(result.names[i]));
@@ -622,7 +623,7 @@ IRS_NO_INLINE std::vector<bool> Binder::NameSelectList(
     if (!from_star && GetRecorder() && expr->node == 0 &&
         expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
       if (auto source =
-            bind_context.SourceOf(expr->Cast<ColumnRefExpression>());
+            bind_context.SourceOf(downCast<ColumnRefExpression>(*expr));
           source.node != 0) {
         sources.resize(statement.select_list.size());
         source.name = result.names[i];
@@ -670,7 +671,7 @@ IRS_NO_INLINE void Binder::QualifyGroups(SelectNode& statement,
     if (group.GetExpressionType() != ExpressionType::COLUMN_REF) {
       return false;
     }
-    auto& column = group.Cast<ColumnRefExpression>();
+    auto& column = downCast<ColumnRefExpression>(group);
     auto& name = column.GetColumnName();
     if (column.IsQualified() || bind_context.Knows(name)) {
       return false;
@@ -824,7 +825,7 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
           "UNNEST of struct cannot be combined with GROUP BY ALL");
       }
 
-      auto& expanded = expr->Cast<BoundExpandedExpression>();
+      auto& expanded = downCast<BoundExpandedExpression>(*expr);
       auto& struct_expressions = expanded.GetChildrenMutable();
       if (struct_expressions.empty()) {
         throw BinderException("UNNEST of an empty struct is not supported");

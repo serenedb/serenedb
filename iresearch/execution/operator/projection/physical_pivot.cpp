@@ -16,6 +16,7 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -29,7 +30,7 @@ PhysicalPivot::PhysicalPivot(PhysicalPlan& physical_plan,
   children.push_back(child);
   // extract the empty aggregate expressions
   for (auto& aggr_expr : bound_pivot.aggregates) {
-    auto& aggr = aggr_expr->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
     // for each aggregate, initialize an empty aggregate state and finalize it
     // immediately
     AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());

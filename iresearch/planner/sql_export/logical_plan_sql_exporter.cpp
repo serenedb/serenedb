@@ -32,6 +32,7 @@
 #include "iresearch/planner/sql_export/bound_expression_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/sql_export_helpers.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,7 @@ static LogicalPlanVerificationIssue UnsupportedOperator(
 static std::optional<Value> ConstantSQLInput(const Expression& expression,
                                              LogicalOperator& input) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return expression.Cast<BoundConstantExpression>().GetValue();
+    return downCast<BoundConstantExpression>(expression).GetValue();
   }
   if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
     return ConstantSQLInput(*wrapped, input);
@@ -57,13 +58,13 @@ static std::optional<Value> ConstantSQLInput(const Expression& expression,
       input.children.size() != 1) {
     return {};
   }
-  auto& column = expression.Cast<BoundColumnRefExpression>();
+  auto& column = downCast<BoundColumnRefExpression>(expression);
   if (column.Depth() != 0) {
     return {};
   }
   switch (input.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = input.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(input);
       if (column.Binding().table_index != projection.table_index) {
         return {};
       }
@@ -72,7 +73,7 @@ static std::optional<Value> ConstantSQLInput(const Expression& expression,
         *input.children[0]);
     }
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = input.Cast<LogicalAggregate>();
+      auto& aggregate = downCast<LogicalAggregate>(input);
       auto index = column.Binding().column_index;
       if (column.Binding().table_index != aggregate.group_index) {
         return {};
@@ -101,7 +102,7 @@ static LogicalPlanSQLExportResult EnsureSQLProjection(
       result.GetValue().query->type != QueryNodeType::SELECT_NODE) {
     return result;
   }
-  auto& select = result.GetValue().query->Cast<SelectNode>();
+  auto& select = downCast<SelectNode>(*result.GetValue().query);
   if (select.select_list.empty()) {
     // SQL needs a SELECT expression even when the logical relation only carries
     // row counts.
@@ -127,7 +128,7 @@ static LogicalPlanSQLExportResult ApplyOutputNames(
     return result;
   }
   if (result.GetValue().query->type == QueryNodeType::SELECT_NODE) {
-    auto& select = result.GetValue().query->Cast<SelectNode>();
+    auto& select = downCast<SelectNode>(*result.GetValue().query);
     D_ASSERT(select.select_list.size() == output_names.size());
     for (idx_t i = 0; i < output_names.size(); i++) {
       select.select_list[i]->SetAlias(output_names[i]);
@@ -258,7 +259,8 @@ LogicalPlanSQLExportContext::ExportExpression(
   std::unique_ptr<Expression> restored;
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE &&
       op.children.size() == 1) {
-    auto& arguments = expression.Cast<BoundAggregateExpression>().GetChildren();
+    auto& arguments =
+      downCast<BoundAggregateExpression>(expression).GetChildren();
     for (idx_t i = 0; i < arguments.size(); i++) {
       if (arguments[i]->GetExpressionClass() ==
           ExpressionClass::BOUND_CONSTANT) {
@@ -270,7 +272,7 @@ LogicalPlanSQLExportContext::ExportExpression(
         if (!restored) {
           restored = expression.Copy();
         }
-        restored->Cast<BoundAggregateExpression>().GetChildrenMutable()[i] =
+        downCast<BoundAggregateExpression>(*restored).GetChildrenMutable()[i] =
           std::make_unique<BoundConstantExpression>(*value);
       }
     }

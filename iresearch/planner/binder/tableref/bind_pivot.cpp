@@ -47,6 +47,7 @@
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_pivotref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -72,7 +73,7 @@ static Identifier LabelOf(const ParsedExpression& aggregate) {
   ParsedExpressionIterator::VisitExpressionClass(
     aggregate, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
       for (const std::string_view name :
-           child.Cast<ColumnRefExpression>().ColumnNames()) {
+           downCast<ColumnRefExpression>(child).ColumnNames()) {
         const auto lower = absl::AsciiStrToLower(name);
         if (SQLIdentifier::ToString(lower) == lower) {
           unquoted.emplace_back(SQLQuotedIdentifier::ToString(name), name);
@@ -158,7 +159,7 @@ static void VisitPivotAggregates(Binder& binder,
                                  std::unique_ptr<ParsedExpression>& expr,
                                  const Visit& visit) {
   if (expr->GetExpressionType() == ExpressionType::FUNCTION) {
-    auto& function = expr->Cast<FunctionExpression>();
+    auto& function = downCast<FunctionExpression>(*expr);
     const auto found = binder.FindFunctions(function);
     if (!found) {
       binder.GetLookup().GetFunctions(
@@ -188,7 +189,7 @@ static void ExtractPivotAggregateExpression(
   std::vector<std::reference_wrapper<FunctionExpression>>& aggregates) {
   VisitPivotAggregates(
     binder, expr, [&](std::unique_ptr<ParsedExpression>& aggregate) {
-      aggregates.push_back(aggregate->Cast<FunctionExpression>());
+      aggregates.push_back(downCast<FunctionExpression>(*aggregate));
     });
 }
 
@@ -223,7 +224,7 @@ static std::vector<Identifier> ColumnsIn(
       throw InternalException(
         "Unexpected child of pivot source - not a ColumnRef");
     }
-    names.push_back(column->Cast<ColumnRefExpression>().GetColumnName());
+    names.push_back(downCast<ColumnRefExpression>(*column).GetColumnName());
   }
   return names;
 }
@@ -530,7 +531,7 @@ void ExtractPivotAggregates(
     }
     op = *op.get().children[0];
   }
-  auto& aggr_op = op.get().Cast<LogicalAggregate>();
+  auto& aggr_op = downCast<LogicalAggregate>(op.get());
   for (auto& aggr : aggr_op.expressions) {
     if (aggr->GetAlias() == "__collated_group") {
       continue;
@@ -655,7 +656,7 @@ static bool TryExtractUnpivotList(
   std::vector<std::unique_ptr<ParsedExpression>>& columns) {
   switch (expr.GetExpressionType()) {
     case ExpressionType::COLUMN_REF: {
-      if (expr.Cast<ColumnRefExpression>().IsQualified()) {
+      if (downCast<ColumnRefExpression>(expr).IsQualified()) {
         return false;
       }
       auto& column = columns.emplace_back(expr.Copy());
@@ -664,7 +665,7 @@ static bool TryExtractUnpivotList(
     }
     case ExpressionType::VALUE_CONSTANT: {
       Identifier name(
-        expr.Cast<ConstantExpression>().GetLiteral().ToValue().ToString());
+        downCast<ConstantExpression>(expr).GetLiteral().ToValue().ToString());
       if (name.empty()) {
         throw BinderException("UNPIVOT - empty column name not supported");
       }
@@ -672,7 +673,7 @@ static bool TryExtractUnpivotList(
       return true;
     }
     case ExpressionType::FUNCTION: {
-      auto& function = expr.Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(expr);
       return function.FunctionName() == "row" &&
              !function.GetArguments().empty() &&
              absl::c_all_of(
@@ -689,7 +690,7 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression>& expr,
                             std::vector<Value>& values, Binder& binder) {
   switch (expr->GetExpressionType()) {
     case ExpressionType::COLUMN_REF: {
-      auto& colref = expr->Cast<ColumnRefExpression>();
+      auto& colref = downCast<ColumnRefExpression>(*expr);
       if (colref.MacroParameter().IsValid()) {
         BindPivotConstantInList(expr, values, binder);
         break;
@@ -702,7 +703,7 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression>& expr,
       values.emplace_back(colref.GetColumnName());
     } break;
     case ExpressionType::FUNCTION: {
-      auto& function = expr->Cast<FunctionExpression>();
+      auto& function = downCast<FunctionExpression>(*expr);
       if (function.FunctionName() == "row") {
         for (auto& child : function.GetArgumentsMutable()) {
           BindPivotInList(child.GetExpressionMutable(), values, binder);
@@ -1080,7 +1081,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
         continue;
       }
       aggregate.GetArgumentsMutable() =
-        std::move(counted->Cast<FunctionExpression>().GetArgumentsMutable());
+        std::move(downCast<FunctionExpression>(*counted).GetArgumentsMutable());
       for (auto& argument : aggregate.GetArgumentsMutable()) {
         computed.emplace_back(argument.GetExpressionMutable());
       }
@@ -1208,7 +1209,7 @@ static void ExtractUnpivotColumns(
   const ParsedExpression& expr,
   std::vector<std::reference_wrapper<const ColumnRefExpression>>& columns) {
   if (expr.GetExpressionType() == ExpressionType::COLUMN_REF) {
-    columns.push_back(expr.Cast<ColumnRefExpression>());
+    columns.push_back(downCast<ColumnRefExpression>(expr));
     return;
   }
   if (expr.GetExpressionType() == ExpressionType::SUBQUERY) {
@@ -1280,7 +1281,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
         "Unexpected child of pivot source - not a ColumnRef");
     }
     if (handled_columns.erase(
-          col_expr->Cast<ColumnRefExpression>().GetColumnName()) == 0) {
+          downCast<ColumnRefExpression>(*col_expr).GetColumnName()) == 0) {
       // not handled - add to the set of regularly selected columns
       select_names.push_back(col_expr->GetName());
       select_node->select_list.push_back(std::move(col_expr));

@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_recursive_cte.hpp"
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -187,7 +188,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
       return LogicalPlanSQLExportResult::Failure(exported);
     }
     key_columns.insert(
-      key->Cast<BoundColumnRefExpression>().Binding().column_index);
+      downCast<BoundColumnRefExpression>(*key).Binding().column_index);
     query->key_targets.push_back(std::move(exported.GetValue()));
   }
   if (!cte.key_targets.empty()) {
@@ -197,7 +198,7 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
       }
       auto ordinal = expression_ordinal++;
       auto& aggregate =
-        expressions[ordinal].get().Cast<BoundAggregateExpression>();
+        downCast<BoundAggregateExpression>(expressions[ordinal].get());
       const bool has_order =
         aggregate.GetOrderBys() && !aggregate.GetOrderBys()->orders.empty();
       const bool has_modifiers =
@@ -240,7 +241,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(
       LogicalPlanSQLExportHelpers::CreateFields(*op.children[0], child_path);
     if (fields.IsSuccess() && child_fields.IsSuccess() &&
         LogicalPlanSQLExportHelpers::IsIdentityProjection(
-          op.Cast<LogicalProjection>(), child_fields.GetValue())) {
+          downCast<LogicalProjection>(op), child_fields.GetValue())) {
       ancestors.push_back(op);
       auto exported = ExportNamedProducer(*op.children[0], child_path, name);
       ancestors.pop_back();
@@ -255,7 +256,7 @@ LogicalPlanSQLExportContext::ExportNamedProducer(
   }
   ancestors.push_back(op);
   auto exported =
-    op.Cast<LogicalRecursiveCTE>().ExportSQLDefinition(*this, path, name);
+    downCast<LogicalRecursiveCTE>(op).ExportSQLDefinition(*this, path, name);
   ancestors.pop_back();
   if (exported.HasError()) {
     return LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>::Failure(
@@ -283,7 +284,8 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ToSQL(
     return recursive;
   }
   auto info = std::make_unique<CommonTableExpressionInfo>();
-  info->aliases = recursive.GetValue().query->Cast<RecursiveCTENode>().aliases;
+  info->aliases =
+    downCast<RecursiveCTENode>(*recursive.GetValue().query).aliases;
   info->query_node = std::move(recursive.GetValue().query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_NEVER;
   auto select =

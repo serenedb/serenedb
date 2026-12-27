@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,7 +43,7 @@ struct NullIfBindData final : public FunctionData {
   }
 
   bool Equals(const FunctionData& other) const override {
-    return collation->Equals(*other.Cast<NullIfBindData>().collation);
+    return collation->Equals(*downCast<NullIfBindData>(other).collation);
   }
 };
 
@@ -63,7 +64,7 @@ struct NullIfLocalState final : public FunctionLocalState {
       return nullptr;
     }
     return std::make_unique<NullIfLocalState>(
-      state, *bind_data->Cast<NullIfBindData>().collation,
+      state, *downCast<NullIfBindData>(*bind_data).collation,
       expr.GetChildren()[0]->GetReturnType());
   }
 
@@ -124,7 +125,7 @@ void NullIfFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   std::reference_wrapper<const Vector> right = args.data[1];
   auto local_state = ExecuteFunctionState::GetFunctionState(state);
   if (local_state) {
-    auto& collation = local_state->Cast<NullIfLocalState>();
+    auto& collation = downCast<NullIfLocalState>(*local_state);
     collation.collated.Reset();
     collation.Collate(args.data[0], count, collation.collated.data[0]);
     collation.Collate(args.data[1], count, collation.collated.data[1]);

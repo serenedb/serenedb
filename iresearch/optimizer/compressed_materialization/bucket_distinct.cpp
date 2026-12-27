@@ -25,18 +25,19 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 bool CompressedMaterialization::BucketDistinct(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& distinct = op->Cast<LogicalDistinct>();
+  auto& distinct = downCast<LogicalDistinct>(*op);
   if (distinct.distinct_type != DistinctType::DISTINCT || distinct.order_by ||
       distinct.children.size() != 1 ||
       distinct.children[0]->type != LogicalOperatorType::LOGICAL_PROJECTION) {
     return false;
   }
-  auto& projection = distinct.children[0]->Cast<LogicalProjection>();
+  auto& projection = downCast<LogicalProjection>(*distinct.children[0]);
   auto& targets = distinct.distinct_targets;
   if (targets.size() != projection.expressions.size() ||
       projection.children.size() != 1) {
@@ -48,7 +49,7 @@ bool CompressedMaterialization::BucketDistinct(
       return false;
     }
     const auto& binding =
-      targets[col_idx]->Cast<BoundColumnRefExpression>().Binding();
+      downCast<BoundColumnRefExpression>(*targets[col_idx]).Binding();
     if (binding.table_index != projection.table_index ||
         binding.column_index != col_idx) {
       return false;
@@ -86,7 +87,7 @@ bool CompressedMaterialization::BucketDistinct(
     return true;
   }
 
-  auto& restored = op->Cast<LogicalAggregate>();
+  auto& restored = downCast<LogicalAggregate>(*op);
   projection.expressions = std::move(restored.groups);
   projection.children[0] = std::move(restored.children[0]);
   op = std::move(original);

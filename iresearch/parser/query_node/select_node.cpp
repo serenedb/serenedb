@@ -16,6 +16,7 @@
 
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ optional_ptr<ExpressionListRef> SelectNode::GetValuesList() const {
     aggregate_handling == AggregateHandling::STANDARD_HANDLING &&
     select_list.size() == 1 && !select_list[0]->HasAlias() &&
     select_list[0]->Equals(StarExpression());
-  return is_list ? &from_table->Cast<ExpressionListRef>() : nullptr;
+  return is_list ? &downCast<ExpressionListRef>(*from_table) : nullptr;
 }
 
 std::string SelectNode::ToString() const {
@@ -59,7 +60,7 @@ std::string SelectNode::ToString() const {
       if (modifier->type != ResultModifierType::DISTINCT_MODIFIER) {
         return;
       }
-      auto& targets = modifier->Cast<DistinctModifier>().distinct_on_targets;
+      auto& targets = downCast<DistinctModifier>(*modifier).distinct_on_targets;
       absl::StrAppend(out, "DISTINCT ", targets.empty() ? "" : "ON (",
                       absl::StrJoin(targets, ", ", ToStringFormatter()),
                       targets.empty() ? "" : ") ");
@@ -119,7 +120,7 @@ bool SelectNode::Equals(const QueryNode* other_p) const {
   if (this == other_p) {
     return true;
   }
-  auto& other = other_p->Cast<SelectNode>();
+  auto& other = downCast<SelectNode>(*other_p);
 
   if (aggregate_handling != other.aggregate_handling) {
     return false;

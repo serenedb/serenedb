@@ -11,68 +11,90 @@
 
 #pragma once
 
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
-#include "iresearch/common/vector/flat_vector.hpp"
+#include <absl/functional/function_ref.h>
+#include <absl/synchronization/mutex.h>
+
+#include <limits>
+
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/execution/operator/join/physical_range_join.hpp"
+#include "iresearch/storage/buffer/buffer_handle.hpp"
+#include "iresearch/utils/containers/bit_tree.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
 
 namespace duckdb {
 
-template<typename T, typename VECTOR_TYPE = T>
-class IEJoinCursor {
+class IEJoinColumn {
  public:
-  explicit IEJoinCursor(ColumnDataCollection& collection)
-    : collection(collection) {
-    collection.InitializeScan(state);
-    collection.InitializeScanChunk(state, chunk);
+  static bool IsWide(const idx_t largest) {
+    return largest > idx_t(std::numeric_limits<int32_t>::max());
+  }
+  static idx_t BytesFor(const idx_t count, const idx_t largest) {
+    return count * (IsWide(largest) ? sizeof(int64_t) : sizeof(int32_t));
   }
 
-  //! The row count of the paged collection
-  idx_t size() const {  // NOLINT
-    return collection.Count();
-  }
+  void Initialize(ClientContext& client, idx_t count, idx_t largest,
+                  bool fits_in_memory);
 
-  //! Read a typed cell
-  const T& operator[](idx_t row_idx) {
-    auto index = Seek(row_idx);
-    const auto& source = chunk.data[0];
-    const auto data_ptr =
-      reinterpret_cast<const T*>(FlatVector::GetData<VECTOR_TYPE>(source));
-    return data_ptr[index];
-  }
+  class Cursor {
+   public:
+    explicit Cursor(IEJoinColumn& column)
+      : column(column),
+        is_wide(column.is_wide),
+        data(column.data.get()),
+        rows(data ? column.count : 0) {}
+
+    int64_t operator[](const idx_t row) {
+      if (row - first >= rows) {
+        Hold(row, column.Pin(row));
+      }
+      const auto at = row - first;
+      return is_wide ? Load<int64_t>(data + at * sizeof(int64_t))
+                     : Load<int32_t>(data + at * sizeof(int32_t));
+    }
+    void Set(const idx_t row, const int64_t value) {
+      if (row - first >= rows) {
+        Hold(row, column.PinToFill(row));
+      }
+      const auto at = row - first;
+      if (is_wide) {
+        Store<int64_t>(value, data + at * sizeof(int64_t));
+      } else {
+        Store<int32_t>(UnsafeNumericCast<int32_t>(value),
+                       data + at * sizeof(int32_t));
+      }
+    }
+
+   private:
+    void Hold(idx_t row, BufferHandle block);
+
+    IEJoinColumn& column;
+    const bool is_wide;
+    data_ptr_t data;
+    idx_t first = 0;
+    idx_t rows;
+    BufferHandle held;
+  };
 
  private:
-  //! Is the scan in range?
-  inline bool RowIsVisible(idx_t row_idx) const {
-    return (row_idx < state.next_row_index &&
-            state.current_row_index <= row_idx);
-  }
-  //! The offset of the row in the given state
-  inline sel_t RowOffset(idx_t row_idx) const {
-    D_ASSERT(RowIsVisible(row_idx));
-    return UnsafeNumericCast<sel_t>(row_idx - state.current_row_index);
-  }
-  //! Scan the next chunk
-  inline bool Scan() { return collection.Scan(state, chunk); }
-  //! Seek to the given row
-  inline idx_t Seek(idx_t row_idx) {
-    if (!RowIsVisible(row_idx)) {
-      collection.Seek(row_idx, state, chunk);
-    }
-    return RowOffset(row_idx);
-  }
+  BufferHandle Pin(idx_t row);
+  BufferHandle PinToFill(idx_t row);
 
-  //! The pageable data
-  const ColumnDataCollection& collection;
-  //! The state used for reading the collection
-  ColumnDataScanState state;
-  //! The data chunk read into
-  DataChunk chunk;
+  optional_ptr<ClientContext> context;
+  idx_t count = 0;
+  bool is_wide = false;
+  AllocatedData data;
+
+  idx_t rows_per_block = 0;
+  absl::Mutex lock;
+  std::vector<std::shared_ptr<BlockHandle>> blocks;
 };
 
 struct IEJoinUnion {
   using SortedTable = PhysicalRangeJoin::GlobalSortedTable;
   using ChunkRange = std::pair<idx_t, idx_t>;
+  using WriteIds =
+    absl::FunctionRef<void(idx_t row, const DataChunk& rows, Vector& ids)>;
 
   // Comparison utilities
   static bool IsStrictComparison(ExpressionType comparison) {
@@ -88,131 +110,88 @@ struct IEJoinUnion {
     }
   }
 
-  template<typename T>
-  static inline bool Compare(const T& lhs, const T& rhs, const bool strict) {
-    const bool less_than = lhs < rhs;
-    if (!less_than && !strict) {
-      return !(rhs < lhs);
-    }
-    return less_than;
-  }
+  static void AppendKey(ExecutionContext& context, InterruptState& interrupt,
+                        SortedTable& table, ExpressionExecutor& executor,
+                        SortedTable& marked, const ChunkRange& range,
+                        WriteIds write_ids);
 
-  static idx_t AppendKey(ExecutionContext& context, InterruptState& interrupt,
-                         SortedTable& table, ExpressionExecutor& executor,
-                         SortedTable& marked, int64_t increment, int64_t rid,
-                         const ChunkRange& range);
+  static void ExtractColumn(const SortedTable& table, idx_t col_idx,
+                            const ChunkRange& range, IEJoinColumn& column);
 
-  static std::unique_ptr<ColumnDataCollection> ExtractColumn(
-    SortedTable& table, idx_t col_idx, BufferManager& buffer_manager) {
-    auto& collection = *table.sorted->payload_data;
-    std::vector<column_t> scan_ids(1, col_idx);
-    TupleDataScanState scan_state;
-    collection.InitializeScan(scan_state, scan_ids);
-
-    DataChunk payload;
-    collection.InitializeScanChunk(scan_state, payload);
-
-    auto result = std::make_unique<ColumnDataCollection>(buffer_manager,
-                                                         payload.GetTypes());
-    ColumnDataAppendState append_state;
-    result->InitializeAppend(append_state);
-    while (collection.Scan(scan_state, payload)) {
-      result->Append(append_state, payload);
-    }
-
-    return result;
-  }
+  static idx_t FirstUnmatched(const SortedTable& l2,
+                              const std::vector<JoinCondition>& conditions,
+                              idx_t row);
+  static irs::DynamicBitset MarkRange(
+    const SortedTable& l2, IEJoinColumn& p,
+    const std::vector<JoinCondition>& conditions, const ChunkRange& range);
 
   class UnionIterator {
    public:
-    UnionIterator(SortedTable& table, bool strict)
-      : state(table.CreateIteratorState()), strict(strict) {}
+    explicit UnionIterator(SortedTable& table) : rows(*table.sorted) {}
 
-    inline idx_t GetIndex() const { return index; }
+    const irs::ordering::WordRow& operator*() { return rows.At(index); }
 
-    inline void SetIndex(idx_t i) { index = i; }
-
-    inline idx_t GetChunkIndex() const {
-      idx_t chunk_idx;
-      idx_t tuple_idx;
-      state->RandomAccess(chunk_idx, tuple_idx, index);
-      return chunk_idx;
-    }
-
-    inline void SetChunkIndex(idx_t chunk_idx) {
-      index = state->GetDivisor() * chunk_idx;
-    }
-
-    UnionIterator& operator++() {
-      ++index;
-      return *this;
-    }
-
-    void Repin() {
-      state->SetKeepPinned(true);
-      state->SetPinPayload(true);
-    }
-
-    std::unique_ptr<ExternalBlockIteratorState> state;
+    irs::SortedRows::Reader rows;
     idx_t index = 0;
-    const bool strict;
   };
 
-  IEJoinUnion(SortedTable& l2, ColumnDataCollection& li,
-              ColumnDataCollection& p,
+  IEJoinUnion(SortedTable& l2, IEJoinColumn& li, IEJoinColumn& p,
+              irs::DynamicBitset marked,
               const std::vector<JoinCondition>& conditions,
               const ChunkRange& chunks);
 
   static void InitializeTables(ClientContext& client,
                                const PhysicalComparisonJoin& op,
                                const std::vector<JoinCondition>& conditions,
-                               std::unique_ptr<SortedTable>& l1,
+                               idx_t count, std::unique_ptr<SortedTable>& l1,
                                std::unique_ptr<SortedTable>& l2);
 
   //! Start the current row.
   //! Returns false if there are no more rows to process
-  template<SortKeyType SORT_KEY_TYPE>
   bool NextRow();
-
-  //! NextRow pointer to member for the sort key type.
-  using next_row_t = bool (duckdb::IEJoinUnion::*)();
-  next_row_t next_row_func;
 
   //! Finish this row and move to the next one.
   //! Returns false if there are no more rows to process
   bool FinishRow() {
     ++i;
-    return (this->*next_row_func)();
+    return NextRow();
+  }
+
+  idx_t LeftRow() {
+    D_ASSERT(li[pos] > 0);
+    return UnsafeNumericCast<idx_t>(li[pos] - 1);
+  }
+  idx_t RightRow() {
+    D_ASSERT(li[j] < 0);
+    return UnsafeNumericCast<idx_t>(-li[j] - 1);
   }
 
   //! Inverted loop
   idx_t JoinBlocks(std::vector<idx_t>& lsel, std::vector<idx_t>& rsel);
+  idx_t MatchedRows(std::vector<idx_t>& lsel);
 
   //! B
-  std::vector<validity_t> bit_array;
-  ValidityMask bit_mask;
-  //! Bloom Filter
-  static constexpr idx_t BLOOM_CHUNK_BITS = 1024;
-  idx_t bloom_count;
-  std::vector<validity_t> bloom_array;
-  ValidityMask bloom_filter;
+  irs::BitTree b;
 
   //! Iteration state
   idx_t n;
   idx_t i;
   idx_t n_j;
   idx_t j;
-  std::unique_ptr<UnionIterator> op2;
-  std::unique_ptr<UnionIterator> off2;
-  int64_t lrid = std::numeric_limits<int64_t>::max();
+  const irs::RowFormat::Plan::Keys keys;
+  const bool strict;
+  UnionIterator op2;
+  UnionIterator off2;
+  idx_t pos = 0;
 
   //! ANTI JOIN bookmark
   idx_t anti_i;
 
   //! Li
-  IEJoinCursor<int64_t> li;
+  IEJoinColumn::Cursor li;
   //! P
-  IEJoinCursor<idx_t, int64_t> p;
+  IEJoinColumn::Cursor p;
+  IEJoinColumn::Cursor off2_p;
 };
 
 }  // namespace duckdb

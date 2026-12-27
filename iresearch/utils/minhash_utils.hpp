@@ -27,10 +27,13 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <iterator>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs {
 
@@ -59,10 +62,8 @@ class MinHash {
         absl::c_make_heap(_min_hashes);
       }
     } else {
-      absl::c_pop_heap(_min_hashes);
-      _dedup.erase(_min_hashes.back());
-      _min_hashes.back() = hash_value;
-      absl::c_push_heap(_min_hashes);
+      _dedup.erase(_min_hashes.front());
+      ordering::ReplaceWorst(std::span{_min_hashes}, hash_value, std::less<>{});
     }
   }
 

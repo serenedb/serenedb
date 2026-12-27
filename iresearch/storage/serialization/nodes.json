@@ -862,6 +862,12 @@
         "name": "single_order_key",
         "type": "bool",
         "default": "true"
+      },
+      {
+        "id": 16485,
+        "name": "group_limit",
+        "type": "optional_idx",
+        "default": "optional_idx()"
       }
     ]
   },

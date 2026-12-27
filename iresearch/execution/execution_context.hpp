@@ -20,6 +20,14 @@ class ClientContext;
 class ThreadContext;
 class Pipeline;
 
+class BoundKeeper {
+ public:
+  virtual void Tighten() = 0;
+
+ protected:
+  ~BoundKeeper() = default;
+};
+
 class ExecutionContext {
  public:
   ExecutionContext(ClientContext& client_p, ThreadContext& thread_p,
@@ -34,6 +42,7 @@ class ExecutionContext {
   //! Reference to the pipeline for this execution, can be used for example by
   //! operators determine caching strategy
   optional_ptr<Pipeline> pipeline;
+  optional_ptr<BoundKeeper> bound_keeper;
 };
 
 }  // namespace duckdb

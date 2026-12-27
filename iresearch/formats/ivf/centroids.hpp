@@ -35,6 +35,8 @@
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -113,15 +115,15 @@ struct CentroidsNode {
       }
     }
     const auto k = std::min<size_t>(beam, scored.size());
-    const auto mid = scored.begin() + k;
     const auto by_dist_desc = [](const Scored& l, const Scored& r) {
       return l.dist > r.dist;
     };
-    absl::c_nth_element(scored, mid, by_dist_desc);
-    std::sort(scored.begin(), mid, by_dist_desc);
-    for (auto it = scored.begin(); it != mid; ++it) {
-      starts.emplace_back(it->start);
-      sizes.emplace_back(it->count);
+    ordering::Select(scored.data(), scored.size(), k, by_dist_desc);
+    const auto best = std::span{scored}.first(k);
+    ordering::UnstableSort(best, by_dist_desc);
+    for (const Scored& each : best) {
+      starts.emplace_back(each.start);
+      sizes.emplace_back(each.count);
     }
     if (level == 0 || starts.empty()) {
       return;

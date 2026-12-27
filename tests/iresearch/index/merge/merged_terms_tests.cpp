@@ -214,8 +214,10 @@ TEST_F(TermMergeTest, AFinishedIterationHoldsNoTermBuffers) {
     }
   }
   const auto& meta = inputs.front()->Field(kTextField)->meta();
-  const auto widest = static_cast<int64_t>(irs::ReorderedPostings::BufferBytes(
-    2 * kDocs, 2 * kDocs, meta.index_features));
+  const auto widest =
+    static_cast<int64_t>(irs::ReorderedPostings::EntryBytes(
+                           2 * kDocs, 2 * kDocs, meta.index_features) +
+                         irs::ReorderedPostings::SpareBytes(2 * kDocs));
   const irs::MergeProgress progress = [] { return true; };
   const auto iterate =
     [&](irs::CompoundTermIterator<irs::ReorderedPostings>& terms) {

@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <list>
+#include <span>
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -168,7 +169,7 @@ struct IcebergMultiFileReader : public MultiFileReader {
     const std::vector<ColumnIndex>& global_column_ids,
     optional_ptr<TableFilterSet> table_filters, ClientContext& context,
     MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
-    const std::vector<IcebergFieldMapping>& mappings,
+    std::span<const IcebergFieldMapping> mappings,
     IcebergDeletePlan delete_plan,
     const irs::containers::NodeHashMap<int32_t, Value>& partition_constants);
 

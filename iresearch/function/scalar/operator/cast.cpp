@@ -265,26 +265,20 @@ bool BoundCastExpression::IsCast(const Expression& expr) {
          IsDefaultCast(cast);
 }
 
-static void StripAnnotations(std::unique_ptr<Expression>& expr) {
-  while (BoundCastExpression::IsCast(*expr)) {
-    auto& cast = downCast<BoundFunctionExpression>(*expr);
-    if (!BoundCastExpression::HasValidBindData(cast) ||
-        !BoundCastExpression::GetBoundCast(cast).annotates_predicate) {
-      break;
-    }
-    auto child = std::move(BoundCastExpression::ChildMutable(cast));
-    expr = std::move(child);
+static bool AnnotatesPredicate(const Expression& expr) {
+  if (!BoundCastExpression::IsCast(expr)) {
+    return false;
   }
-  ExpressionIterator::EnumerateChildren(*expr, StripAnnotations);
+  auto& cast = downCast<BoundFunctionExpression>(expr);
+  return BoundCastExpression::HasValidBindData(cast) &&
+         BoundCastExpression::GetBoundCast(cast).annotates_predicate;
 }
 
 bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {
-  if (!expr.CanThrow()) {
-    return false;
-  }
-  auto stripped = expr.Copy();
-  StripAnnotations(stripped);
-  return stripped->CanThrow();
+  return (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+          downCast<BoundFunctionExpression>(expr).NodeCanThrow() &&
+          !AnnotatesPredicate(expr)) ||
+         ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations);
 }
 
 const Expression& BoundCastExpression::Child(

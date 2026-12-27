@@ -159,6 +159,7 @@ class DefinitionRecorder final {
   void WriteNode(ParsedExpression& node);
   void WriteNode(std::unique_ptr<TableRef>& node);
   void WriteNode(QueryNode& node);
+  void WriteName(uint32_t node, Identifier& name) const;
   void WriteNames(uint32_t node, std::vector<Identifier>& columns) const;
   void WriteLabels(uint32_t node,
                    std::vector<GraphElementPattern>& elements) const;

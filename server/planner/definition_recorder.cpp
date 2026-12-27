@@ -381,23 +381,30 @@ void DefinitionRecorder::NameInList(uint32_t node,
   }
 }
 
+void DefinitionRecorder::WriteName(uint32_t node, Identifier& name) const {
+  const auto& listed = _answers[node].listed;
+  const auto known = absl::c_find_if(listed, [&](const SpelledColumn& other) {
+    return other.written.column == name;
+  });
+  if (known != listed.end()) {
+    name = known->found.column;
+  }
+}
+
 void DefinitionRecorder::WriteNames(uint32_t node,
                                     std::vector<Identifier>& columns) const {
-  const auto& listed = _answers[node].listed;
   for (auto& column : columns) {
-    const auto known = absl::c_find_if(listed, [&](const SpelledColumn& other) {
-      return other.written.column == column;
-    });
-    if (known != listed.end()) {
-      column = known->found.column;
-    }
+    WriteName(node, column);
   }
 }
 
 void DefinitionRecorder::WriteLabels(
   uint32_t node, std::vector<GraphElementPattern>& elements) const {
   for (auto& element : elements) {
-    WriteNames(node, element.labels);
+    if (element.labels) {
+      element.labels->VisitNames(
+        [&](Identifier& label) { WriteName(node, label); });
+    }
     WriteLabels(node, element.path);
   }
 }

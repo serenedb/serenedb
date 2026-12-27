@@ -353,6 +353,70 @@ start	hops	cost	vertices	name
 
 
 statement ok
+CREATE VIEW nd_predicates AS
+    SELECT q.*
+    FROM nd_w,
+         GRAPH_TABLE (nd_g
+             MATCH (nd_p IS nd_p)-[e IS nd_e]-(name)
+             WHERE nd_p.id < k AND nd_p IS LABELED nd_p AND nd_p IS SOURCE OF e AND NOT SAME(name, nd_p)
+                 AND property_exists(name, name) AND PROPERTY_EXISTS(nd_p, name) AND name.id >= y.f
+             COLUMNS (nd_p.id, name.name, ALL_DIFFERENT(name, nd_p))) q;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name) WHERE ((nd_p.id < k) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name, nd_p)) AND property_exists(name, name) AND property_exists(nd_p, name) AND (name.id >= (y).f)) COLUMNS (nd_p.id, name.name, all_different(name, nd_p))) AS q;
+
+
+query
+SELECT * FROM nd_predicates ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN y TO name;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name_1) WHERE ((nd_p.id < k) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name_1, nd_p)) AND property_exists(name_1, name) AND property_exists(nd_p, name) AND (name_1.id >= (name).f)) COLUMNS (nd_p.id, name_1.name, all_different(name_1, nd_p))) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_predicates'::regclass)) ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN k TO nd_p;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name_1) WHERE ((nd_p.id < nd_p) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name_1, nd_p)) AND property_exists(name_1, name) AND property_exists(nd_p, name) AND (name_1.id >= (name).f)) COLUMNS (nd_p.id, name_1.name, all_different(name_1, nd_p))) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_predicates'::regclass)) ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
 CREATE TABLE nd_l (id int, c text);
 
 

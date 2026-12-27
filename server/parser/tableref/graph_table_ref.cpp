@@ -63,10 +63,8 @@ void AppendElement(std::string& result, const GraphElementPattern& element) {
     absl::StrAppend(&result, SQLIdentifier::ToString(element.variable));
     separator = " ";
   }
-  if (!element.labels.empty()) {
-    absl::StrAppend(
-      &result, separator, "IS ",
-      absl::StrJoin(element.labels, "|", SQLIdentifierFormatter{}));
+  if (element.labels) {
+    absl::StrAppend(&result, separator, "IS ", element.labels->ToString());
     separator = " ";
   }
   if (element.kind == GraphElementPatternKind::NESTED_PATH) {
@@ -144,7 +142,37 @@ bool PathEquals(const std::vector<GraphElementPattern>& left,
     left, right, [](const auto& a, const auto& b) { return a.Equals(b); });
 }
 
+std::string OperandToString(const GraphLabelExpression& operand) {
+  return operand.kind == GraphLabelExpressionKind::NAME
+           ? operand.ToString()
+           : absl::StrCat("(", operand.ToString(), ")");
+}
+
 }  // namespace
+
+std::string GraphLabelExpression::ToString() const {
+  const auto join = [&](std::string_view separator) {
+    return absl::StrJoin(
+      children, separator,
+      [](std::string* out, const GraphLabelExpression& child) {
+        absl::StrAppend(out, child.kind == GraphLabelExpressionKind::NEGATION
+                               ? child.ToString()
+                               : OperandToString(child));
+      });
+  };
+  switch (kind) {
+    case GraphLabelExpressionKind::NAME:
+      return SQLIdentifier::ToString(name);
+    case GraphLabelExpressionKind::WILDCARD:
+      return "%";
+    case GraphLabelExpressionKind::NEGATION:
+      return absl::StrCat("!", OperandToString(children.front()));
+    case GraphLabelExpressionKind::CONJUNCTION:
+      return join("&");
+    case GraphLabelExpressionKind::DISJUNCTION:
+      return join("|");
+  }
+}
 
 GraphElementPattern GraphElementPattern::Copy() const {
   GraphElementPattern result;

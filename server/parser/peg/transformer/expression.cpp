@@ -984,6 +984,23 @@ std::vector<bool> PEGTransformerFactory::TransformNotExpression(
   return not_keyword;
 }
 
+static void AddOperand(ParsedExpression& test,
+                       std::unique_ptr<ParsedExpression> operand) {
+  auto& arguments = downCast<FunctionExpression>(test).GetArgumentsMutable();
+  arguments.insert(arguments.begin(), FunctionArgument(std::move(operand)));
+}
+
+static void AddOperands(ParsedExpression& test,
+                        const ParsedExpression& operand) {
+  if (test.GetExpressionClass() == ExpressionClass::FUNCTION) {
+    test.SetQueryLocation(operand.GetQueryLocation());
+    AddOperand(test, operand.Copy());
+    return;
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    test, [&](ParsedExpression& child) { AddOperands(child, operand); });
+}
+
 static std::unique_ptr<ParsedExpression> ApplyIsTest(
   std::unique_ptr<ParsedExpression> expr,
   std::unique_ptr<ParsedExpression> is_expr) {
@@ -1000,14 +1017,20 @@ static std::unique_ptr<ParsedExpression> ApplyIsTest(
       operator_expr->GetChildrenMutable().begin(), std::move(expr));
     return std::move(operator_expr);
   }
-  auto& document =
-    is_expr->GetExpressionType() == ExpressionType::OPERATOR_NOT
-      ? *downCast<OperatorExpression>(*is_expr).GetChildrenMutable()[0]
-      : *is_expr;
-  if (document.GetExpressionClass() == ExpressionClass::FUNCTION) {
-    auto& arguments =
-      downCast<FunctionExpression>(document).GetArgumentsMutable();
-    arguments.insert(arguments.begin(), FunctionArgument(std::move(expr)));
+  auto* test = is_expr.get();
+  while (test->GetExpressionType() == ExpressionType::OPERATOR_NOT) {
+    test = downCast<OperatorExpression>(*test).GetChildrenMutable()[0].get();
+  }
+  if (test->GetExpressionClass() == ExpressionClass::FUNCTION) {
+    AddOperand(*test, std::move(expr));
+    return is_expr;
+  }
+  if (test->GetExpressionClass() == ExpressionClass::CONJUNCTION) {
+    if (expr->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("IS LABELED needs an element variable"));
+    }
+    AddOperands(*test, *expr);
     return is_expr;
   }
   throw InternalException(

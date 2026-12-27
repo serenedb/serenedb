@@ -25,6 +25,7 @@
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/list.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/list.hpp"
@@ -115,6 +116,14 @@ BindResult ExpressionBinder::BindExpression(
           BinderException::Unsupported(function,
                                        "RUNNING and FINAL are only meaningful "
                                        "in the MEASURES of a MATCH_RECOGNIZE"));
+      }
+      if (function.FunctionName() == kIsLabeled ||
+          function.FunctionName() == kIsSourceOf ||
+          function.FunctionName() == kIsDestinationOf) {
+        return BindResult(BinderException::Unsupported(
+          function,
+          "IS LABELED, IS SOURCE OF and IS DESTINATION OF need element "
+          "variables of a GRAPH_TABLE"));
       }
       return forgets_texts(
         [&] { return BindExpression(function, depth, expr); });

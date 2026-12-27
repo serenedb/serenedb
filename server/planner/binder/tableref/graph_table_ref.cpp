@@ -216,8 +216,13 @@ class GraphTablePlanner {
   struct PathFactor {
     bool IsLink() const noexcept { return closure || selection.IsValid(); }
 
+    void Require(const std::optional<GraphLabelExpression>& labels) {
+      if (labels) {
+        label_expressions.push_back(*labels);
+      }
+    }
+
     GraphElementPatternKind kind = GraphElementPatternKind::VERTEX;
-    bool has_labels = false;
     bool closure = false;
     optional_idx selection;
     idx_t path = 0;
@@ -225,7 +230,7 @@ class GraphTablePlanner {
     Identifier variable;
     Identifier alias;
     Identifier table;
-    std::vector<Identifier> written_labels;
+    std::vector<GraphLabelExpression> label_expressions;
     std::vector<Oid> labels;
     std::vector<std::unique_ptr<ParsedExpression>> where_clauses;
     std::unique_ptr<ParsedExpression> cost;
@@ -852,6 +857,34 @@ class GraphTablePlanner {
     return absl::StartsWith(name, kHiddenColumn);
   }
 
+  const GraphLabel& UseLabel(const Identifier& written) {
+    const auto* found = LabelNamed(written);
+    if (!found) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("label \"", written, "\" does not exist in property graph \"",
+                _graph_name, "\""));
+    }
+    _parts.push_back(found->oid);
+    return *found;
+  }
+
+  const GraphProperty& UseProperty(const ColumnRefExpression& column) {
+    const auto& written = column.ColumnNames().back();
+    const auto match =
+      FindName(_graph.properties, written, &GraphProperty::name);
+    if (match.is_ambiguous) {
+      ThrowAmbiguousName(written, column.GetQueryLocation());
+    }
+    if (!match) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("property \"", written, "\" does not exist"));
+    }
+    const auto& property = _graph.properties[match.position];
+    _parts.push_back(property.oid);
+    return property;
+  }
+
   void ResolveProperty(ColumnRefExpression& column,
                        const GraphElementPattern* local) {
     auto& names = column.ColumnNamesMutable();
@@ -868,17 +901,7 @@ class GraphTablePlanner {
       return;
     }
     CheckLocal(local, *variable);
-    const auto match =
-      FindName(_graph.properties, names[1], &GraphProperty::name);
-    if (match.is_ambiguous) {
-      ThrowAmbiguousName(names[1], column.GetQueryLocation());
-    }
-    if (!match) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("property \"", names[1], "\" does not exist"));
-    }
-    _parts.push_back(_graph.properties[match.position].oid);
-    names = {*variable, Identifier{match.name}};
+    names = {*variable, Identifier{UseProperty(column).name}};
     if (auto recorder = _binder.GetRecorder()) {
       recorder->Name(column.node, 1, names[0]);
       recorder->Name(column.node, 0, names[1]);
@@ -945,6 +968,137 @@ class GraphTablePlanner {
     return true;
   }
 
+  static bool IsName(const FunctionArgument& argument) {
+    const auto& expression = argument.GetExpression();
+    return expression.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+           !downCast<ColumnRefExpression>(expression).IsQualified();
+  }
+
+  const Identifier* ElementIn(const FunctionArgument& argument) const {
+    return IsName(argument) ? FindVariable(downCast<ColumnRefExpression>(
+                                argument.GetExpression()))
+                            : nullptr;
+  }
+
+  bool NamesEdge(const Identifier& variable) const {
+    const auto names = [&](const GraphElementPattern& element) {
+      return element.IsEdge() && element.variable == variable;
+    };
+    return absl::c_any_of(_paths, [&](const PathPattern& path) {
+      return absl::c_any_of(
+        path.elements, [&](const GraphElementPattern& element) {
+          return names(element) || absl::c_any_of(element.path, names);
+        });
+    });
+  }
+
+  static std::unique_ptr<ParsedExpression> SameElement(
+    const Identifier& element, const Identifier& other,
+    std::string_view value = "id") {
+    return Equal(ColumnRefExpression::Resolved(Hidden("id"), element),
+                 ColumnRefExpression::Resolved(Hidden(value), other));
+  }
+
+  std::unique_ptr<ParsedExpression> PredicateOf(
+    const FunctionExpression& function, const GraphElementPattern* local) {
+    const auto& arguments = function.GetArguments();
+    const auto is = [&](std::string_view name) {
+      return absl::EqualsIgnoreCase(function.FunctionName(), name);
+    };
+    const auto element = [&](size_t at) -> const Identifier& {
+      const auto* variable = ElementIn(arguments[at]);
+      if (!variable) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                        ERR_MSG("\"", arguments[at].ToString(),
+                                "\" is not an element variable"));
+      }
+      CheckLocal(local, *variable);
+      if (auto recorder = _binder.GetRecorder()) {
+        recorder->Name(arguments[at].GetExpression().node, 0, *variable);
+      }
+      return *variable;
+    };
+    const auto test = [&](std::string_view kind, const auto& part) {
+      if (auto recorder = _binder.GetRecorder()) {
+        recorder->Name(arguments[1].GetExpression().node, 0,
+                       Identifier{part.name});
+      }
+      return ColumnRefExpression::Resolved(Hidden(kind, part.oid), element(0));
+    };
+    if (is(kIsLabeled) && arguments.size() == 1) {
+      return SameElement(element(0), element(0));
+    }
+    if (is(kIsLabeled) && arguments.size() == 2 &&
+        arguments[1].GetExpression().GetExpressionClass() ==
+          ExpressionClass::CONSTANT) {
+      const auto& label =
+        downCast<ConstantExpression>(arguments[1].GetExpression());
+      return test("labeled", UseLabel(Identifier{label.GetLiteral().text}));
+    }
+    if (is(kPropertyExists)) {
+      if (arguments.size() != 2 || !IsName(arguments[1])) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG(kPropertyExists,
+                                " needs an element variable and the name of a "
+                                "property"));
+      }
+      return test("exists", UseProperty(downCast<ColumnRefExpression>(
+                              arguments[1].GetExpression())));
+    }
+    if ((is(kIsSourceOf) || is(kIsDestinationOf)) && arguments.size() == 2) {
+      const auto& vertex = element(0);
+      const auto& edge = element(1);
+      if (NamesEdge(vertex) || !NamesEdge(edge)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+          ERR_MSG("IS SOURCE OF and IS DESTINATION OF need a vertex variable "
+                  "on the left and an edge variable on the right"));
+      }
+      return SameElement(vertex, edge,
+                         is(kIsSourceOf) ? "source" : "destination");
+    }
+    const bool same = is("same");
+    if (!same && !is("all_different")) {
+      return nullptr;
+    }
+    if (arguments.size() < 2) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG(same ? "same" : "all_different",
+                              " needs at least two element variables"));
+    }
+    std::vector<std::unique_ptr<ParsedExpression>> pairs;
+    for (size_t i = 1; i != arguments.size(); ++i) {
+      for (size_t j = same ? i - 1 : 0; j != i; ++j) {
+        auto pair = SameElement(element(j), element(i));
+        pairs.push_back(same ? std::move(pair) : Not(std::move(pair)));
+      }
+    }
+    return ConjunctionExpression::Conjoin(std::move(pairs));
+  }
+
+  bool ResolvePredicate(std::unique_ptr<ParsedExpression>& expression,
+                        const GraphElementPattern* local) {
+    const auto& function = downCast<FunctionExpression>(*expression);
+    const auto& arguments = function.GetArguments();
+    if (!function.GetQualifiedName().schema.empty() || arguments.empty() ||
+        !ElementIn(arguments.front())) {
+      return false;
+    }
+    auto predicate = PredicateOf(function, local);
+    if (!predicate) {
+      return false;
+    }
+    if (auto recorder = _binder.GetRecorder()) {
+      recorder->FoundInTree(function.node);
+    }
+    predicate->SetAlias(expression->GetAlias().empty() && !function.IsOperator()
+                          ? Identifier{absl::AsciiStrToLower(
+                              function.FunctionName().GetIdentifierName())}
+                          : expression->GetAlias());
+    expression = std::move(predicate);
+    return true;
+  }
+
   void ResolveReferences(std::unique_ptr<ParsedExpression>& expression,
                          const GraphElementPattern* local, bool select_target) {
     if (_part != Part::TABLE) {
@@ -977,6 +1131,7 @@ class GraphTablePlanner {
                         ERR_MSG("\"*\" not allowed here"));
       case ExpressionClass::FUNCTION:
         if (ResolveFunction(expression, local) ||
+            ResolvePredicate(expression, local) ||
             (!local &&
              CountsGroup(downCast<FunctionExpression>(*expression)))) {
           return;
@@ -1160,8 +1315,7 @@ class GraphTablePlanner {
     PathFactor vertex;
     if (position < path.elements.size() &&
         path.elements[position].kind == GraphElementPatternKind::VERTEX) {
-      vertex.written_labels = path.elements[position].labels;
-      vertex.has_labels = !vertex.written_labels.empty();
+      vertex.Require(path.elements[position].labels);
     }
     ResolveCandidates(vertex);
     return std::move(vertex.candidates);
@@ -1203,21 +1357,15 @@ class GraphTablePlanner {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("adjacent vertex patterns are not supported"));
       }
-      for (auto& label : element.labels) {
-        const auto* found = LabelNamed(label);
-        if (!found) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-            ERR_MSG("label \"", label, "\" does not exist in property graph \"",
-                    _graph_name, "\""));
-        }
-        Identifier name{found->name};
-        if (auto recorder = _binder.GetRecorder()) {
-          recorder->NameInList(_ref.node, QualifiedColumnName{label},
-                               QualifiedColumnName{name});
-        }
-        label = std::move(name);
-        _parts.push_back(found->oid);
+      if (element.labels) {
+        element.labels->VisitNames([&](Identifier& label) {
+          Identifier name{UseLabel(label).name};
+          if (auto recorder = _binder.GetRecorder()) {
+            recorder->NameInList(_ref.node, QualifiedColumnName{label},
+                                 QualifiedColumnName{name});
+          }
+          label = std::move(name);
+        });
       }
       if (element.where_clause) {
         ResolveReferences(element.where_clause, &element, false);
@@ -2071,8 +2219,7 @@ class GraphTablePlanner {
       auto& factor = _factors.emplace_back();
       factor.kind = kind;
       factor.variable = element.variable;
-      factor.has_labels = !element.labels.empty();
-      factor.written_labels = element.labels;
+      factor.Require(element.labels);
       return _factors.size() - 1;
     }
     if (found->kind != kind) {
@@ -2081,17 +2228,7 @@ class GraphTablePlanner {
                               Original(element.variable),
                               "\" but different element pattern types"));
     }
-    if (!found->has_labels) {
-      found->has_labels = !element.labels.empty();
-      found->written_labels = element.labels;
-    } else if (!element.labels.empty() &&
-               element.labels != found->written_labels) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("element patterns with same variable name \"",
-                              Original(element.variable),
-                              "\" but different label expressions are not "
-                              "supported"));
-    }
+    found->Require(element.labels);
     return static_cast<idx_t>(found - _factors.begin());
   }
 
@@ -2215,42 +2352,48 @@ class GraphTablePlanner {
   }
 
   void ResolveCandidates(PathFactor& factor) const {
-    std::vector<Oid> labels;
-    if (factor.has_labels) {
-      labels.reserve(factor.written_labels.size());
-      for (const auto& label : factor.written_labels) {
-        labels.push_back(LabelNamed(label)->oid);
-      }
-    } else {
-      labels = GraphLabels();
+    const auto accepted = [&](const auto& has_label) {
+      return absl::c_all_of(factor.label_expressions,
+                            [&](const GraphLabelExpression& expression) {
+                              return expression.Accepts(has_label);
+                            });
+    };
+    const bool edge = IsEdge(factor.kind);
+    std::vector<Oid> named;
+    for (const auto& expression : factor.label_expressions) {
+      expression.VisitNames([&](const Identifier& name) {
+        const auto label = LabelNamed(name)->oid;
+        if (absl::c_none_of(_elements, [&](const GraphElement& element) {
+              return element.edge == edge && LabelIn(element, label);
+            })) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+            ERR_MSG("no property graph element of type \"",
+                    edge ? "edge" : "vertex", "\" has label \"", name,
+                    "\" associated with it in property graph \"", _graph_name,
+                    "\""));
+        }
+        named.push_back(label);
+      });
     }
-    std::vector<idx_t> seen;
-    for (size_t at = 0; at != labels.size(); ++at) {
-      const auto label = labels[at];
+    const bool any = accepted([](const Identifier&) { return false; });
+    for (const auto label : any ? GraphLabels() : std::move(named)) {
       bool found = false;
       for (idx_t i = 0; i < _elements.size(); ++i) {
-        if (!LabelIn(_elements[i], label)) {
+        const auto& element = _elements[i];
+        if (element.edge != edge || !LabelIn(element, label) ||
+            !accepted([&](const Identifier& name) {
+              return LabelIn(element, LabelNamed(name)->oid) != nullptr;
+            })) {
           continue;
         }
-        if (!absl::c_linear_search(seen, i)) {
-          seen.push_back(i);
-          if (_elements[i].edge == IsEdge(factor.kind)) {
-            factor.candidates.push_back(i);
-            found = true;
-          }
-        } else if (absl::c_linear_search(factor.candidates, i)) {
-          found = true;
+        found = true;
+        if (!absl::c_linear_search(factor.candidates, i)) {
+          factor.candidates.push_back(i);
         }
       }
       if (found) {
         factor.labels.push_back(label);
-      } else if (factor.has_labels) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                        ERR_MSG("no property graph element of type \"",
-                                IsEdge(factor.kind) ? "edge" : "vertex",
-                                "\" has label \"", factor.written_labels[at],
-                                "\" associated with it in property graph \"",
-                                _graph_name, "\""));
       }
     }
   }
@@ -2562,6 +2705,92 @@ class GraphTablePlanner {
       FunctionExpression::Builtin(Identifier{"json_object"}, std::move(key)));
   }
 
+  std::unique_ptr<ParsedExpression> IsEnd(idx_t vertex, idx_t edge,
+                                          const GraphEndpoint& endpoint,
+                                          const std::vector<idx_t>& path,
+                                          Outputs& outputs) {
+    std::vector<std::unique_ptr<ParsedExpression>> conditions;
+    for (size_t i = 0; i != endpoint.key.size(); ++i) {
+      conditions.push_back(
+        Equal(KeyReference(vertex, path, outputs, endpoint.references[i]),
+              KeyReference(edge, path, outputs, endpoint.key[i])));
+    }
+    return ConjunctionExpression::Conjoin(std::move(conditions));
+  }
+
+  static const GraphEndpoint& EndNamed(const GraphElement& edge,
+                                       const Identifier& name) {
+    return name == Hidden("source") ? edge.source : edge.destination;
+  }
+
+  std::unique_ptr<ParsedExpression> EndId(idx_t edge, const Identifier& name,
+                                          const std::vector<idx_t>& path,
+                                          Outputs& outputs) {
+    const auto source = _factors[edge].source.GetIndex();
+    const auto destination = _factors[edge].destination.GetIndex();
+    const auto orientation = Orient(path, edge);
+    if (orientation.forward != orientation.reverse) {
+      return ElementId(orientation.forward == (name == Hidden("source"))
+                         ? source
+                         : destination,
+                       path, outputs);
+    }
+    return Choose(
+      IsEnd(source, edge, EndNamed(_elements[path[edge]], name), path, outputs),
+      ElementId(source, path, outputs), ElementId(destination, path, outputs));
+  }
+
+  std::unique_ptr<ParsedExpression> KeysMatch(
+    const ParsedExpression& expression, const std::vector<idx_t>& path,
+    Outputs& outputs) {
+    if (expression.GetExpressionType() != ExpressionType::COMPARE_EQUAL) {
+      return nullptr;
+    }
+    const auto& comparison = downCast<ComparisonExpression>(expression);
+    const auto is_element = [&](const ParsedExpression& side) {
+      const auto* variable = PropertyVariable(side);
+      return variable && !PathNamed(*variable).IsValid() &&
+             !_factors[FactorOf(*variable)].IsLink();
+    };
+    if (!is_element(comparison.Left()) || !is_element(comparison.Right()) ||
+        PropertyName(comparison.Left()) != Hidden("id")) {
+      return nullptr;
+    }
+    const auto left = FactorOf(*PropertyVariable(comparison.Left()));
+    const auto right = FactorOf(*PropertyVariable(comparison.Right()));
+    const auto& element = _elements[path[left]];
+    const auto& other = _elements[path[right]];
+    const auto& name = PropertyName(comparison.Right());
+    if (name == Hidden("source") || name == Hidden("destination")) {
+      const auto& endpoint = EndNamed(other, name);
+      return endpoint.element == element.oid
+               ? IsEnd(left, right, endpoint, path, outputs)
+               : ConstantExpression::Boolean(false);
+    }
+    if (name != Hidden("id")) {
+      return nullptr;
+    }
+    if (left == right || element.oid != other.oid) {
+      return ConstantExpression::Boolean(left == right);
+    }
+    auto conditions = KeyOf(left, path, outputs);
+    auto key = KeyOf(right, path, outputs);
+    for (size_t i = 0; i != key.size(); ++i) {
+      conditions[i] = Equal(std::move(conditions[i]), std::move(key[i]));
+    }
+    return ConjunctionExpression::Conjoin(std::move(conditions));
+  }
+
+  static bool Passes(const GraphElement& element, const Identifier& test) {
+    return absl::c_any_of(element.labels, [&](const GraphElementLabel& label) {
+      return test == Hidden("labeled", label.label) ||
+             absl::c_any_of(
+               label.properties, [&](const GraphLabelProperty& property) {
+                 return test == Hidden("exists", property.property);
+               });
+    });
+  }
+
   std::unique_ptr<ParsedExpression> ElementsOf(const PathPattern& pattern,
                                                bool edges,
                                                const std::vector<idx_t>& path,
@@ -2638,7 +2867,8 @@ class GraphTablePlanner {
     if (!IsComputed(name)) {
       return PropertyNamed(name).type;
     }
-    if (name == Hidden("id")) {
+    if (name == Hidden("id") || name == Hidden("source") ||
+        name == Hidden("destination")) {
       return LogicalType::JSON();
     }
     if (name == Hidden("length")) {
@@ -2647,7 +2877,11 @@ class GraphTablePlanner {
     if (name == Hidden("cost")) {
       return LogicalType::DOUBLE;
     }
-    return LogicalType::LIST(LogicalType::JSON());
+    if (name == Hidden("vertices") || name == Hidden("edges") ||
+        name == Hidden("ends")) {
+      return LogicalType::LIST(LogicalType::JSON());
+    }
+    return LogicalType::BOOLEAN;
   }
 
   std::unique_ptr<ParsedExpression> ValueOf(const Identifier& variable,
@@ -2661,9 +2895,16 @@ class GraphTablePlanner {
     if (_factors[position].IsLink()) {
       return LinkValue(position, name);
     }
-    return name == Hidden("id")
-             ? ElementId(position, path, outputs)
-             : PropertyReference(position, path, outputs, variable, name);
+    if (!IsComputed(name)) {
+      return PropertyReference(position, path, outputs, variable, name);
+    }
+    if (name == Hidden("id")) {
+      return ElementId(position, path, outputs);
+    }
+    if (name == Hidden("source") || name == Hidden("destination")) {
+      return EndId(position, name, path, outputs);
+    }
+    return ConstantExpression::Boolean(Passes(_elements[path[position]], name));
   }
 
   std::unique_ptr<ParsedExpression> PropertyReference(
@@ -2714,6 +2955,11 @@ class GraphTablePlanner {
 
   void ReplaceProperties(std::unique_ptr<ParsedExpression>& expression,
                          const std::vector<idx_t>& path, Outputs& outputs) {
+    if (auto matched = KeysMatch(*expression, path, outputs)) {
+      matched->SetAlias(expression->GetAlias());
+      expression = std::move(matched);
+      return;
+    }
     if (const auto* variable = PropertyVariable(*expression)) {
       const auto name = PropertyName(*expression);
       const auto variable_name = *variable;

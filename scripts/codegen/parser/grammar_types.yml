@@ -467,6 +467,8 @@ Expression:
     - IsTest
     - IsLiteral
     - IsDocument
+    - IsLabeled
+    - IsEdgeEnd
     - NotNull
     - NotNullKeyword
     - NotNullOperator
@@ -806,7 +808,6 @@ IdentifierVector:
     - PrivilegeColumns
     - ColumnAliases
     - GraphTableKeyClause
-    - IsLabelExpression
 
 RoleSpecList:
   type: "std::vector<RoleSpec>"
@@ -1421,6 +1422,9 @@ Bool:
     - BetweenSymmetry
     - BetweenSymmetric
     - BetweenAsymmetric
+    - EdgeEnd
+    - SourceEnd
+    - DestinationEnd
     - SampleUnit
     - DropBehavior
     - CascadeDropBehavior
@@ -1779,7 +1783,6 @@ IdentifierType:
     - ElementTableLabelClause
     - NamedLabel
     - DefaultLabel
-    - LabelDisjunct
     - ColId
     - ColIdOrString
     - TriggerTarget
@@ -1996,6 +1999,25 @@ GraphPathMode:
   type: "GraphPathMode"
   rules:
     - PathMode
+
+GraphLabelExpression:
+  type: "GraphLabelExpression"
+  rules:
+    - IsLabelExpression
+    - LabelExpression
+    - LabelDisjunct
+    - PlainLabelDisjunct
+    - NegatedLabelDisjunct
+    - LabelTerm
+    - LabelConjunct
+    - PlainLabelConjunct
+    - NegatedLabelConjunct
+    - LabelFactor
+    - LabelNegation
+    - LabelPrimary
+    - LabelWildcard
+    - ParenthesizedLabelExpression
+    - LabelName
 
 GraphElementPattern:
   type: "GraphElementPattern"

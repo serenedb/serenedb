@@ -20,9 +20,13 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
@@ -35,6 +39,11 @@
 #include "server/parser/tableref.hpp"
 
 namespace duckdb {
+
+constexpr std::string_view kIsLabeled = "__is_labeled";
+constexpr std::string_view kIsSourceOf = "__is_source_of";
+constexpr std::string_view kIsDestinationOf = "__is_destination_of";
+constexpr std::string_view kPropertyExists = "property_exists";
 
 enum class GraphElementPatternKind : uint8_t {
   VERTEX = 1,
@@ -79,6 +88,55 @@ struct GraphPatternQuantifier {
   bool questioned = false;
 };
 
+enum class GraphLabelExpressionKind : uint8_t {
+  NAME = 1,
+  WILDCARD = 2,
+  NEGATION = 3,
+  CONJUNCTION = 4,
+  DISJUNCTION = 5,
+};
+
+struct GraphLabelExpression {
+  bool operator==(const GraphLabelExpression& other) const = default;
+
+  template<typename Visitor>
+  void VisitNames(this auto& self, const Visitor& visitor) {
+    if (self.kind == GraphLabelExpressionKind::NAME) {
+      visitor(self.name);
+    }
+    for (auto& child : self.children) {
+      child.VisitNames(visitor);
+    }
+  }
+
+  template<typename HasLabel>
+  bool Accepts(const HasLabel& has_label) const {
+    const auto accepts = [&](const GraphLabelExpression& child) {
+      return child.Accepts(has_label);
+    };
+    switch (kind) {
+      case GraphLabelExpressionKind::NAME:
+        return has_label(name);
+      case GraphLabelExpressionKind::WILDCARD:
+        return true;
+      case GraphLabelExpressionKind::NEGATION:
+        return !accepts(children.front());
+      case GraphLabelExpressionKind::CONJUNCTION:
+        return absl::c_all_of(children, accepts);
+      case GraphLabelExpressionKind::DISJUNCTION:
+        return absl::c_any_of(children, accepts);
+    }
+  }
+
+  std::string ToString() const;
+  void Serialize(Serializer& serializer) const;
+  static GraphLabelExpression Deserialize(Deserializer& deserializer);
+
+  GraphLabelExpressionKind kind = GraphLabelExpressionKind::NAME;
+  Identifier name;
+  std::vector<GraphLabelExpression> children;
+};
+
 struct GraphElementPattern {
   bool IsEdge() const noexcept { return duckdb::IsEdge(kind); }
   bool IsQuantified() const noexcept { return min_count.IsValid(); }
@@ -91,7 +149,7 @@ struct GraphElementPattern {
   GraphElementPatternKind kind = GraphElementPatternKind::VERTEX;
   bool questioned = false;
   Identifier variable;
-  std::vector<Identifier> labels;
+  std::optional<GraphLabelExpression> labels;
   std::unique_ptr<ParsedExpression> where_clause;
   std::unique_ptr<ParsedExpression> cost;
   optional_idx min_count;

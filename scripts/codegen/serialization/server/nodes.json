@@ -836,6 +836,30 @@
     ]
   },
   {
+    "class": "GraphLabelExpression",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphLabelExpressionKind"
+      },
+      {
+        "id": 101,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "children",
+        "type": "std::vector<GraphLabelExpression>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
     "class": "GraphElementPattern",
     "includes": [
       "server/parser/tableref/graph_table_ref.hpp"
@@ -854,7 +878,7 @@
       {
         "id": 102,
         "name": "labels",
-        "type": "std::vector<Identifier>"
+        "type": "std::optional<GraphLabelExpression>"
       },
       {
         "id": 103,

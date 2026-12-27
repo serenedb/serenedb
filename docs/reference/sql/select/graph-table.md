@@ -107,15 +107,45 @@ A path pattern alternates vertex and edge patterns, and starts and ends with a v
 | `-[ e IS label WHERE condition ]-` | an edge in either direction |
 | `->`, `<-`, `-` | an edge without a variable, label or condition |
 
-Every part inside the brackets is optional. `IS a | b` matches elements that have label `a` or label `b`, and a colon works in place of `IS`: `(v:person)`. Without a label, a pattern matches every vertex, or every edge. Each label in the expression must be on at least one element of the pattern's kind.
+Every part inside the brackets is optional. `IS` takes a [label expression](#label-expressions), and a colon works in its place: `(v:person)`. Without one, a pattern matches every vertex, or every edge.
 
-`v.p` reads property `p` of the element bound to `v`. With a label expression, `p` must be a property of one of its labels. Without one, `p` must be a property somewhere in the graph. An element that has no property `p` gives `NULL`. Variables, labels and properties are found by the [rules for names in queries](../identifiers-and-keywords.md#columns-in-queries), and a parameter of a lambda hides a variable of the same name.
+`v.p` reads property `p` of the element bound to `v`. When the label expression names labels the element must have, `p` must be a property of one of them. Otherwise, as without `IS` or with `IS !archived`, `p` must be a property of some element the pattern can match. An element that has no property `p` gives `NULL`. Variables, labels and properties are found by the [rules for names in queries](../identifiers-and-keywords.md#columns-in-queries), and a parameter of a lambda hides a variable of the same name.
 
 A `WHERE` inside an element pattern refers only to that element's own variable. The `WHERE` after the pattern refers to any of its variables. Both, and the `COLUMNS`, can refer to columns of tables listed earlier in the `FROM` clause.
 
 A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions) after the function.
 
-Path patterns that share a variable match the same element there. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path search prefix and path mode, and the `WHERE` after the last one refers to the variables of all of them.
+Path patterns that share a variable match the same element there, and it satisfies the label expressions of all of them. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path search prefix and path mode, and the `WHERE` after the last one refers to the variables of all of them.
+
+### Label expressions
+
+| Expression | Elements it accepts |
+|---|---|
+| `a` | with label `a` |
+| `a \| b` | with label `a`, label `b` or both |
+| `a & b` | with both labels |
+| `!a` | without label `a` |
+| `%` | all, as every element has a label |
+
+`!` binds tighter than `&`, and `&` tighter than `|`. Parentheses group: `(a | b) & !c`. Put a space or parentheses between `%` and an operator next to it, as in `a | %`. Each label must be on at least one element of the pattern's kind.
+
+In this graph everyone is a `person`, and the two tables have a label of their own besides:
+
+```sql
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
+CREATE TABLE contractors (id INTEGER PRIMARY KEY, name TEXT, agency TEXT);
+CREATE TABLE offices (id INTEGER PRIMARY KEY, city TEXT);
+CREATE PROPERTY GRAPH staff
+    VERTEX TABLES (
+        employees LABEL person PROPERTIES (name) LABEL employee NO PROPERTIES,
+        contractors LABEL person PROPERTIES (name) LABEL contractor PROPERTIES (agency),
+        offices LABEL office PROPERTIES (city)
+    );
+```
+
+The people who aren't employees:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_015" />
 
 ## Paths
 
@@ -192,6 +222,23 @@ The shortest way by road from Berlin to every city, in kilometres:
 
 `COST` takes any numeric expression over the edge's own variable and the columns of tables listed earlier in the `FROM` clause. The cost of an edge must be finite and neither negative nor `NULL`: a search that reads such an edge fails. An edge pattern without `COST` costs nothing, and a pattern with `ANY CHEAPEST` needs at least one with it.
 
+## Element predicates
+
+| Predicate | True when |
+|---|---|
+| `v IS LABELED expression` | the element satisfies the [label expression](#label-expressions) |
+| `v IS SOURCE OF e` | edge `e` starts at vertex `v` |
+| `v IS DESTINATION OF e` | edge `e` ends at vertex `v` |
+| `SAME(v, w, ...)` | all the variables are bound to the same element |
+| `ALL_DIFFERENT(v, w, ...)` | no two of the variables are bound to the same element |
+| `PROPERTY_EXISTS(v, p)` | the element has property `p`, whatever its value |
+
+`IS NOT` negates the first three. The arguments are element variables and the name of a property, not expressions. The predicates work in `COLUMNS` and in every `WHERE`. They are `NULL` when a variable of a `?` has no element.
+
+`IS SOURCE OF` tells the direction of an edge matched without an arrow. Who is connected to Bob, and does Bob follow them:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_016" />
+
 ## Element and path functions
 
 | Function | Returns |
@@ -221,4 +268,3 @@ The element tables are checked against the current user, also when `GRAPH_TABLE`
 - A variable inside a quantified part can't appear in another element pattern.
 - An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part or to the parameters of a lambda around it.
 - `COLUMNS` can contain aggregate functions only over the variables of quantified parts, and no window or set-returning functions. No part of `GRAPH_TABLE` can contain a subquery.
-- Element patterns that share a variable must have the same label expression.

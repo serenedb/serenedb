@@ -179,7 +179,7 @@ NotKeyword <- 'NOT'
 # LEVEL 4
 IsExpression <- IsDistinctFromExpression IsExpressionContinuation*
 IsExpressionContinuation <- IsTest PredicateTails InPredicate* BetweenLikeOp? ComparisonExpressionTail* IsDistinctFromTail*
-IsTest <- IsLiteral / IsDocument / NotNull / IsNull
+IsTest <- IsLiteral / IsDocument / IsLabeled / IsEdgeEnd / NotNull / IsNull
 IsLiteral <- 'IS' 'NOT'? IsLiteralValue
 IsDocument <- 'IS' 'NOT'? 'DOCUMENT'
 IsLiteralValue <- TrueLiteral / FalseLiteral / NullLiteral / UnknownLiteral

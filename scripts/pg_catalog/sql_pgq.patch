@@ -693,22 +693,22 @@ index ebe8533..0a1189e 100644
 +G060	Bounded graph pattern quantifiers			YES	
 +G061	Unbounded graph pattern quantifiers			YES	
 +G070	Label expression: label disjunction			YES	SQL/PGQ required
-+G071	Label expression: label conjunction			NO	
-+G072	Label expression: label negation			NO	
++G071	Label expression: label conjunction			YES	
++G072	Label expression: label negation			YES	
 +G073	Label expression: individual label name			YES	SQL/PGQ required
-+G074	Label expression: wildcard label			NO	
-+G075	Parenthesized label expression			NO	
++G074	Label expression: wildcard label			YES	
++G075	Parenthesized label expression			YES	
 +G080	Simplified path pattern expression: basic defaulting			NO	
 +G081	Simplified path pattern expression: full overrides			NO	
 +G082	Simplified path pattern expression: basic overrides			NO	
 +G090	Property reference			YES	SQL/PGQ required
 +G100	ELEMENT_ID function			YES	
 +G110	IS DIRECTED predicate			NO	
-+G111	IS LABELED predicate			NO	
-+G112	IS SOURCE and IS DESTINATION predicate			NO	
-+G113	ALL_DIFFERENT predicate			NO	
-+G114	SAME predicate			NO	
-+G115	PROPERTY_EXISTS predicate			NO	
++G111	IS LABELED predicate			YES	
++G112	IS SOURCE and IS DESTINATION predicate			YES	
++G113	ALL_DIFFERENT predicate			YES	
++G114	SAME predicate			YES	
++G115	PROPERTY_EXISTS predicate			YES	
 +G120	Within-match aggregates			YES	
 +G800	PATH_NAME function			NO	
 +G801	ELEMENT_NUMBER function			NO	

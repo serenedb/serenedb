@@ -107,7 +107,7 @@ B	VU
 C	UvA
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->(b:Person), (a:School) COLUMNS (a.name));
 ----
-db error: ERROR: element patterns with same variable name "a" but different label expressions are not supported
+name

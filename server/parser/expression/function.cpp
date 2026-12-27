@@ -35,6 +35,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 
 namespace duckdb {
 namespace {
@@ -70,6 +71,8 @@ constexpr OperatorFunction kOperatorFunctions[]{
   {.symbol = "RUNNING",
    .function = MATCH_RECOGNIZE_RUNNING_MARKER,
    .operands = 1},
+  {.symbol = "IS SOURCE OF", .function = kIsSourceOf},
+  {.symbol = "IS DESTINATION OF", .function = kIsDestinationOf},
 };
 
 constexpr std::string_view kSyntaxOnly[]{"greatest", "least", "nullif", "row",
@@ -111,8 +114,28 @@ std::string SimilarToString(const std::vector<FunctionArgument>& operands) {
                       ")");
 }
 
+std::string LabeledToString(const std::vector<FunctionArgument>& operands) {
+  const bool has_label =
+    operands.size() == 2 && operands[1].GetExpression().GetExpressionClass() ==
+                              ExpressionClass::CONSTANT;
+  if (!has_label && operands.size() != 1) {
+    return {};
+  }
+  return absl::StrCat(
+    "(", operands[0].ToString(), " IS LABELED ",
+    has_label ? SQLIdentifier::ToString(
+                  downCast<ConstantExpression>(operands[1].GetExpression())
+                    .GetLiteral()
+                    .text)
+              : "%",
+    ")");
+}
+
 std::string AsOperator(const FunctionExpression& call) {
   const auto& arguments = call.GetArguments();
+  if (call.FunctionName() == kIsLabeled) {
+    return LabeledToString(arguments);
+  }
   if (call.FunctionName() == kSimilarFunction) {
     return SimilarToString(arguments);
   }

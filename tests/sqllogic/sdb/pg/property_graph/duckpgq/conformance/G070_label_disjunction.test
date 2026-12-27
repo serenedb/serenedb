@@ -267,13 +267,15 @@ name
 Oliver
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH (p:Person)-[r:ActedIn]->(m:Movie|Studio), (q:Person)-[s:Directed]->(m:Movie)
     COLUMNS (p.name)
 )
 ----
-db error: ERROR: element patterns with same variable name "m" but different label expressions are not supported
+name
+Charlie
+Michael
 
 
 statement ok

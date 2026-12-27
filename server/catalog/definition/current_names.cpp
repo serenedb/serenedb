@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -322,19 +323,26 @@ struct GraphVariables {
   duckdb::identifier_set_t paths;
 };
 
-const duckdb::ColumnRefExpression* ElementArgument(
-  const duckdb::ParsedExpression& node) {
+void ForEachNameArgument(const duckdb::ParsedExpression& node,
+                         const auto& each) {
   if (node.GetExpressionType() != duckdb::ExpressionType::FUNCTION) {
-    return nullptr;
+    return;
   }
   const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(node);
-  if (call.reference || call.GetArguments().size() != 1) {
-    return nullptr;
+  if (call.reference) {
+    return;
   }
-  const auto& argument = call.GetArguments()[0].GetExpression();
-  return argument.GetExpressionType() == duckdb::ExpressionType::COLUMN_REF
-           ? &irs::utils::downCast<duckdb::ColumnRefExpression>(argument)
-           : nullptr;
+  bool names_property = false;
+  for (const auto& argument : call.GetArguments()) {
+    if (argument.GetExpression().GetExpressionType() ==
+        duckdb::ExpressionType::COLUMN_REF) {
+      each(irs::utils::downCast<duckdb::ColumnRefExpression>(
+             argument.GetExpression()),
+           names_property);
+    }
+    names_property =
+      absl::EqualsIgnoreCase(call.FunctionName(), duckdb::kPropertyExists);
+  }
 }
 
 void Rename(Identifier& name,
@@ -1042,11 +1050,15 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
       const auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
       const GraphVariables variables{graph};
       const auto read = [&](const duckdb::ParsedExpression& expression) {
-        const auto* argument = ElementArgument(expression);
-        if (argument &&
-            variables.elements.contains(argument->ColumnNames().front())) {
-          AddUse(*argument).parameter_of = &graph;
-        }
+        ForEachNameArgument(expression,
+                            [&](const auto& argument, bool names_property) {
+                              if (names_property) {
+                                AddUse(argument).parameter_of = &expression;
+                              } else if (variables.elements.contains(
+                                           argument.ColumnNames().front())) {
+                                AddUse(argument).parameter_of = &graph;
+                              }
+                            });
       };
       VisitTree(graph, TreeReader{read, [](const duckdb::TableRef&) {},
                                   [](const duckdb::QueryNode&) {}});

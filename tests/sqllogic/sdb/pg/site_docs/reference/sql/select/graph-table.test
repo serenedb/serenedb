@@ -307,3 +307,61 @@ Leipzig	190	1
 Hamburg	290	1
 Nuremberg	470	2
 Munich	640	3
+
+# DOCS_TEST: example_015
+
+statement ok
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+CREATE TABLE contractors (id INTEGER PRIMARY KEY, name TEXT, agency TEXT);
+
+statement ok
+CREATE TABLE offices (id INTEGER PRIMARY KEY, city TEXT);
+
+statement ok
+INSERT INTO employees VALUES (1, 'Ann'), (2, 'Bob');
+
+statement ok
+INSERT INTO contractors VALUES (1, 'Eve', 'Northside');
+
+statement ok
+INSERT INTO offices VALUES (1, 'Berlin');
+
+statement ok
+CREATE PROPERTY GRAPH staff
+    VERTEX TABLES (
+        employees LABEL person PROPERTIES (name) LABEL employee NO PROPERTIES,
+        contractors LABEL person PROPERTIES (name) LABEL contractor PROPERTIES (agency),
+        offices LABEL office PROPERTIES (city)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (staff
+    MATCH (p IS person & !employee)
+    COLUMNS (p.name)
+)
+ORDER BY name;
+----
+name
+Eve
+
+# DOCS_TEST: example_016
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (bob WHERE bob.name = 'Bob')-[f]-(other)
+    COLUMNS (other.name, bob IS SOURCE OF f AS bob_follows)
+)
+ORDER BY name, bob_follows;
+----
+name	bob_follows
+Ann	f
+Ann	t
+Cid	t

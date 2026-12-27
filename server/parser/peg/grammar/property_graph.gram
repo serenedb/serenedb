@@ -86,9 +86,27 @@ OnlyEdgeCost <- EdgeCost
 DescribedEdge <- ElementPatternFiller EdgeCost?
 EdgeCost <- 'COST' Expression
 ElementPatternFiller <- ColId? IsLabelExpression? WhereClause?
-IsLabelExpression <- LabelIntroducer ColId LabelDisjunct*
+IsLabelExpression <- LabelIntroducer LabelExpression
 LabelIntroducer <- 'IS' / ':'
-LabelDisjunct <- '|' ColId
+LabelExpression <- LabelTerm LabelDisjunct*
+LabelDisjunct <- PlainLabelDisjunct / NegatedLabelDisjunct
+PlainLabelDisjunct <- '|' LabelTerm
+NegatedLabelDisjunct <- '|!' LabelPrimary LabelConjunct*
+LabelTerm <- LabelFactor LabelConjunct*
+LabelConjunct <- PlainLabelConjunct / NegatedLabelConjunct
+PlainLabelConjunct <- '&' LabelFactor
+NegatedLabelConjunct <- '&!' LabelPrimary
+LabelFactor <- LabelNegation / LabelPrimary
+LabelNegation <- '!' LabelPrimary
+LabelPrimary <- LabelWildcard / ParenthesizedLabelExpression / LabelName
+LabelWildcard <- '%'
+ParenthesizedLabelExpression <- '(' LabelExpression ')'
+LabelName <- ColId
+IsLabeled <- 'IS' 'NOT'? 'LABELED' LabelExpression
+IsEdgeEnd <- 'IS' 'NOT'? EdgeEnd 'OF' ColId
+EdgeEnd <- SourceEnd / DestinationEnd
+SourceEnd <- 'SOURCE'
+DestinationEnd <- 'DESTINATION'
 GraphPatternQuantifier <- GraphStarQuantifier / GraphPlusQuantifier / GraphQuestionQuantifier / GraphBoundedQuantifier
 GraphStarQuantifier <- '*'
 GraphPlusQuantifier <- '+'

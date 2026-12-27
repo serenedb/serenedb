@@ -76,6 +76,13 @@ CREATE VIEW pgr_paths AS SELECT * FROM GRAPH_TABLE (pgr_renamed
 
 
 statement ok
+CREATE VIEW pgr_labels AS SELECT * FROM GRAPH_TABLE (pgr_renamed
+    MATCH (a IS (node|!node)&!(!node))-[e IS heavy&link]-(b IS %)
+    WHERE a IS LABELED node|(node&!node) AND a IS SOURCE OF e AND ALL_DIFFERENT(a, b)
+    COLUMNS (a.name AS an, b.name AS bn, PROPERTY_EXISTS(e, w3)));
+
+
+statement ok
 CREATE PROPERTY GRAPH pgr_fresh VERTEX TABLES (pgr_vertex AS fv KEY (id));
 
 
@@ -142,6 +149,14 @@ cost	vertices	element_id	cn
 
 connection after_crash
 query
+SELECT * FROM pgr_labels;
+----
+an	bn	property_exists
+a	b	t
+
+
+connection after_crash
+query
 SELECT kind, count(*) AS parts, count(p.oid) AS kept FROM pgr_oids o LEFT JOIN pgr_parts p USING (kind, oid) GROUP BY kind ORDER BY kind;
 ----
 kind	parts	kept
@@ -169,6 +184,7 @@ property w2 of label heavy of edge pgr_e of property graph pgr_checkpointed depe
 property w3 of label heavy of edge pgr_e of property graph pgr_renamed depends on column wt of table pgr_e
 view pgr_view depends on property w3 of property graph pgr_renamed
 view pgr_paths depends on property w3 of property graph pgr_renamed
+view pgr_labels depends on property w3 of property graph pgr_renamed
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -179,4 +195,5 @@ DROP PROPERTY GRAPH pgr_renamed;
 db error: ERROR: cannot drop property graph pgr_renamed because other objects depend on it
 DETAIL: view pgr_view depends on property graph pgr_renamed
 view pgr_paths depends on property graph pgr_renamed
+view pgr_labels depends on property graph pgr_renamed
 HINT: Use DROP ... CASCADE to drop the dependent objects too.

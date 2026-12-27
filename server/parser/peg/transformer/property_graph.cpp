@@ -43,6 +43,66 @@ std::unique_ptr<AlterPropertyGraphInfo> MakeAlter(
   return result;
 }
 
+GraphLabelExpression Negated(GraphLabelExpression expression) {
+  GraphLabelExpression result{.kind = GraphLabelExpressionKind::NEGATION};
+  result.children.push_back(std::move(expression));
+  return result;
+}
+
+GraphLabelExpression Combined(
+  GraphLabelExpressionKind kind, GraphLabelExpression first,
+  std::optional<std::vector<GraphLabelExpression>> others) {
+  if (!others) {
+    return first;
+  }
+  GraphLabelExpression result{.kind = kind};
+  result.children.push_back(std::move(first));
+  result.children.append_range(std::move(*others));
+  return result;
+}
+
+std::unique_ptr<ParsedExpression> MakePredicate(
+  std::string_view name,
+  std::vector<std::unique_ptr<ParsedExpression>> arguments) {
+  auto result = std::make_unique<FunctionExpression>(Identifier{name},
+                                                     std::move(arguments));
+  result->IsOperatorMutable() = true;
+  return result;
+}
+
+std::unique_ptr<ParsedExpression> LabelTest(
+  const GraphLabelExpression& labels) {
+  std::vector<std::unique_ptr<ParsedExpression>> children;
+  children.reserve(labels.children.size());
+  for (const auto& child : labels.children) {
+    children.push_back(LabelTest(child));
+  }
+  switch (labels.kind) {
+    case GraphLabelExpressionKind::NAME:
+      children.push_back(
+        ConstantExpression::String(labels.name.GetIdentifierName()));
+      [[fallthrough]];
+    case GraphLabelExpressionKind::WILDCARD:
+      return MakePredicate(kIsLabeled, std::move(children));
+    case GraphLabelExpressionKind::NEGATION:
+      return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                                  std::move(children));
+    case GraphLabelExpressionKind::CONJUNCTION:
+      return std::make_unique<ConjunctionExpression>(
+        ExpressionType::CONJUNCTION_AND, std::move(children));
+    case GraphLabelExpressionKind::DISJUNCTION:
+      return std::make_unique<ConjunctionExpression>(
+        ExpressionType::CONJUNCTION_OR, std::move(children));
+  }
+}
+
+std::unique_ptr<ParsedExpression> NegatedIf(
+  bool negated, std::unique_ptr<ParsedExpression> test) {
+  return negated ? std::make_unique<OperatorExpression>(
+                     ExpressionType::OPERATOR_NOT, std::move(test))
+                 : std::move(test);
+}
+
 PropertyGraphElement MakeElement(
   PropertyGraphElementKind kind, const QualifiedName& table,
   const std::optional<Identifier>& alias,
@@ -488,29 +548,85 @@ GraphElementPattern PEGTransformerFactory::TransformDescribedEdge(
 
 GraphElementPattern PEGTransformerFactory::TransformElementPatternFiller(
   PEGTransformer& transformer, const std::optional<Identifier>& variable,
-  std::optional<std::vector<Identifier>> labels,
+  std::optional<GraphLabelExpression> labels,
   std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
   GraphElementPattern result;
   if (variable) {
     result.variable = *variable;
   }
-  if (labels) {
-    result.labels = std::move(*labels);
-  }
+  result.labels = std::move(labels);
   if (where_clause) {
     result.where_clause = std::move(*where_clause);
   }
   return result;
 }
 
-std::vector<Identifier> PEGTransformerFactory::TransformIsLabelExpression(
-  PEGTransformer& transformer, const Identifier& label,
-  std::optional<std::vector<Identifier>> disjuncts) {
-  std::vector<Identifier> result{label};
-  if (disjuncts) {
-    result.append_range(std::move(*disjuncts));
-  }
-  return result;
+GraphLabelExpression PEGTransformerFactory::TransformLabelExpression(
+  PEGTransformer& transformer, GraphLabelExpression term,
+  std::optional<std::vector<GraphLabelExpression>> disjuncts) {
+  return Combined(GraphLabelExpressionKind::DISJUNCTION, std::move(term),
+                  std::move(disjuncts));
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformNegatedLabelDisjunct(
+  PEGTransformer& transformer, GraphLabelExpression primary,
+  std::optional<std::vector<GraphLabelExpression>> conjuncts) {
+  return Combined(GraphLabelExpressionKind::CONJUNCTION,
+                  Negated(std::move(primary)), std::move(conjuncts));
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformLabelTerm(
+  PEGTransformer& transformer, GraphLabelExpression factor,
+  std::optional<std::vector<GraphLabelExpression>> conjuncts) {
+  return Combined(GraphLabelExpressionKind::CONJUNCTION, std::move(factor),
+                  std::move(conjuncts));
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformNegatedLabelConjunct(
+  PEGTransformer& transformer, GraphLabelExpression primary) {
+  return Negated(std::move(primary));
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformLabelNegation(
+  PEGTransformer& transformer, GraphLabelExpression primary) {
+  return Negated(std::move(primary));
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformLabelWildcard(
+  PEGTransformer& transformer) {
+  return {.kind = GraphLabelExpressionKind::WILDCARD};
+}
+
+GraphLabelExpression PEGTransformerFactory::TransformLabelName(
+  PEGTransformer& transformer, const Identifier& name) {
+  return {.name = name};
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsLabeled(
+  PEGTransformer& transformer, const bool& negated,
+  GraphLabelExpression labels) {
+  transformer.AddDepth(1);
+  return NegatedIf(negated, LabelTest(labels));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsEdgeEnd(
+  PEGTransformer& transformer, const bool& negated, const bool& source,
+  const Identifier& edge) {
+  transformer.AddDepth(1);
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.push_back(std::make_unique<ColumnRefExpression>(edge));
+  return NegatedIf(negated,
+                   MakePredicate(source ? kIsSourceOf : kIsDestinationOf,
+                                 std::move(arguments)));
+}
+
+bool PEGTransformerFactory::TransformSourceEnd(PEGTransformer& transformer) {
+  return true;
+}
+
+bool PEGTransformerFactory::TransformDestinationEnd(
+  PEGTransformer& transformer) {
+  return false;
 }
 
 GraphPatternQuantifier PEGTransformerFactory::TransformGraphStarQuantifier(

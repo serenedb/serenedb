@@ -176,6 +176,18 @@ b	5	1	2
 
 
 query rowsort
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person&!rp_w|(!(rp_w| %)))-[e IS !follows]-(b:%)
+    WHERE a IS NOT LABELED rp_w|(extra&!adult) AND a IS SOURCE OF e AND b IS NOT SOURCE OF e
+        AND ALL_DIFFERENT(a, b) AND NOT SAME(b, a) AND PROPERTY_EXISTS(b, title)
+    COLUMNS (a.name));
+----
+name
+a
+b
+
+
+query rowsort
 SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a)-[e]->{1,3}(b) COLUMNS (a.id));
 ----
 id
@@ -384,6 +396,18 @@ a	b	cost	vertices	element_id	hops	c
 2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
 
 
+query rowsort
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person&!rp_w|(!(rp_w| %)))-[e IS !follows]-(b:%)
+    WHERE a IS NOT LABELED rp_w|(extra&!adult) AND a IS SOURCE OF e AND b IS NOT SOURCE OF e
+        AND ALL_DIFFERENT(a, b) AND NOT SAME(b, a) AND PROPERTY_EXISTS(b, title)
+    COLUMNS (a.name));
+----
+name
+a
+b
+
+
 statement ok
 SET sdb_faults = '-verify_statement_copy';
 
@@ -420,6 +444,18 @@ a	b	cost	vertices	element_id	hops	c
 1	2	10	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
 2	1	14	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}"}	{"table":"rp_e","key":{"id":11}}	1	2
 2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
+
+
+query rowsort
+SELECT * FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS person&!rp_w|(!(rp_w| %)))-[e IS !follows]-(b:%)
+    WHERE a IS NOT LABELED rp_w|(extra&!adult) AND a IS SOURCE OF e AND b IS NOT SOURCE OF e
+        AND ALL_DIFFERENT(a, b) AND NOT SAME(b, a) AND PROPERTY_EXISTS(b, title)
+    COLUMNS (a.name));
+----
+name
+a
+b
 
 
 statement ok

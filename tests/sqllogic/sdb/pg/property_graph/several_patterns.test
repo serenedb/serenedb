@@ -730,10 +730,10 @@ SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->(b), (k)-[l IS knows]->(
 db error: ERROR: element patterns with same variable name "k" but different element pattern types
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (sp_g MATCH (a IS person)-[k IS knows]->(b), (a IS company) COLUMNS (a.id));
 ----
-db error: ERROR: element patterns with same variable name "a" but different label expressions are not supported
+id
 
 
 statement ok

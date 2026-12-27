@@ -17,6 +17,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ static bool HasMultipleBindings(const Expression& expr) {
 bool FilterStatisticsOptimizer::HasMultiBindingFilter(
   const LogicalOperator& op) const {
   if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
-    for (auto& expr : op.Cast<LogicalFilter>().expressions) {
+    for (auto& expr : downCast<LogicalFilter>(op).expressions) {
       if (HasMultipleBindings(*expr)) {
         return true;
       }

@@ -33,6 +33,7 @@
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -96,7 +97,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   std::unique_ptr<LogicalOperator> op,
   irs::containers::NodeHashSet<TableIndex>& left_bindings,
   irs::containers::NodeHashSet<TableIndex>& right_bindings) {
-  auto& join = op->Cast<LogicalJoin>();
+  auto& join = downCast<LogicalJoin>(*op);
   FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
   FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
   // for a comparison join we create a FilterCombiner that checks if we can push
@@ -107,7 +108,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
      op->type == LogicalOperatorType::LOGICAL_ASOF_JOIN);
   if (isComparison) {
     // add all comparison conditions
-    auto& comparison_join = op->Cast<LogicalComparisonJoin>();
+    auto& comparison_join = downCast<LogicalComparisonJoin>(*op);
     for (auto& cond : comparison_join.conditions) {
       if (cond.IsComparison()) {
         filter_combiner.AddFilter(BoundComparisonExpression::Create(
@@ -185,7 +186,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   bool has_unsatisfiable_condition = false;
 
   if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& comparison_join = join.Cast<LogicalComparisonJoin>();
+    auto& comparison_join = downCast<LogicalComparisonJoin>(join);
     for (auto& cond : comparison_join.conditions) {
       if (!cond.IsComparison()) {
         if (AddFilter(cond.GetJoinExpression().Copy()) ==
@@ -196,7 +197,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
       }
     }
   } else if (op->type == LogicalOperatorType::LOGICAL_ANY_JOIN) {
-    auto& any_join = join.Cast<LogicalAnyJoin>();
+    auto& any_join = downCast<LogicalAnyJoin>(join);
     if (AddFilter(any_join.condition->Copy()) == FilterResult::UNSATISFIABLE) {
       has_unsatisfiable_condition = true;
     }

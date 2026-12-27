@@ -78,5 +78,3 @@ SELECT '{"a":1}'::JSON::MAP(DATE, INT);
 ----
 db error: ERROR: invalid date field format: "a", expected format is (YYYY-MM-DD)
  If this error occurred during read_json, line/object number information is approximate
-
-

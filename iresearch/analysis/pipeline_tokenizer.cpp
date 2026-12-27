@@ -54,7 +54,8 @@ constexpr TokenTraits Chain(TokenTraits chain,
                             const TokenTraits& stage) noexcept {
   chain.keyword &= stage.keyword;
   chain.unique &= stage.unique;
-  chain.offsets &= stage.offsets;
+  chain.offsets &= stage.offsets && (stage.unique || !chain.rewrites);
+  chain.rewrites |= stage.rewrites;
   chain.stable &= stage.stable;
   chain.keeps_ascii &= stage.keeps_ascii;
   chain.explicit_pos |= stage.explicit_pos;

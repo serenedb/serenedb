@@ -275,9 +275,11 @@ TEST(SqlTokenizerTest, userMacroRejected) {
 TEST(SqlTokenizerTest, traits) {
   const auto traits = tests::MakeBound(Sql("upper(input)"))->Traits();
   ASSERT_FALSE(traits.explicit_pos);
-  ASSERT_FALSE(traits.offsets);
+  ASSERT_TRUE(traits.offsets);
   ASSERT_FALSE(traits.keyword);
   ASSERT_TRUE(traits.unique);
+  ASSERT_FALSE(
+    tests::MakeBound(Sql("string_split(input, ',')"))->Traits().offsets);
 }
 
 TEST(SqlTokenizerTest, traits_unique_by_mode) {

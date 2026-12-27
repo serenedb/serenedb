@@ -43,7 +43,7 @@ A lambda parameter may appear any number of times. Nothing else is in scope, so 
 - `sql: functions in the expression must be immutable` — `random()`, `now()` and the like. The same value has to produce the same tokens every time.
 - `sql: <message>` — any other expression SQL refuses here: an unknown column, a call whose argument types no overload of the function accepts, an aggregate, a window function. The expression follows the rules of a `CHECK` constraint, so some of these messages mention check constraints.
 
-The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags), and an expression that returns a scalar also supports `OFFSET`: its token covers the value it was made of, so in a [`pipeline`](./pipeline.md) it keeps the offsets of the token before it. `OFFSET` is rejected with `Unsupported index features are specified: offset` when the expression returns a list, because its elements carry no offsets back into the source value.
+The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags), and an expression that returns a scalar also supports `OFFSET`: its token covers the value it was made of, so in a [`pipeline`](./pipeline.md) it keeps the offsets of the token before it. A later step that splits its result, such as [`generate_ngrams`](../../functions/search/tokenizers/generate-ngrams.md), makes `OFFSET` unavailable again. `OFFSET` is rejected with `Unsupported index features are specified: offset` when the expression returns a list, because its elements carry no offsets back into the source value.
 
 ## Tokenization
 

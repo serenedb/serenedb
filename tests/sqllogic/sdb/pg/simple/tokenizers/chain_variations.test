@@ -427,6 +427,21 @@ CREATE TEXT SEARCH DICTIONARY feat_union AS [split_text_csv(','), lower()] WITH 
 statement error Unsupported index features
 CREATE TEXT SEARCH DICTIONARY feat_bad AS split_text_csv(',') | string_split(' ') WITH (frequency, position, offset);
 
+statement error Unsupported index features
+CREATE TEXT SEARCH DICTIONARY feat_bad AS split_text_csv(',') | (lambda x: x || ' zz') | split_text() WITH (frequency, position, offset);
+
+statement error Unsupported index features
+CREATE TEXT SEARCH DICTIONARY feat_bad AS split_text() | upper() | generate_ngrams(2, 2) WITH (frequency, position, offset);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY feat_filtered_offset AS split_text_csv(',') | upper() | remove_stopwords(['RED']) | lower() WITH (frequency, position, offset);
+
+query
+SELECT ts_offsets('feat_filtered_offset', 'red,green', ts_phrase('green')) AS offsets;
+----
+offsets
+{4,9}
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY feat_sql_offset AS split_text_csv(',') | (lambda x: x || '!') WITH (frequency, position, offset);
 

@@ -46,6 +46,8 @@ struct TokenTraits {
   bool store = false;
   bool stable = false;
   bool keeps_ascii = false;
+  // The offsets are right for a whole term, but not for a part of it.
+  bool rewrites = false;
 
   bool operator==(const TokenTraits&) const = default;
 };

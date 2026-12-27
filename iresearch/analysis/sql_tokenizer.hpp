@@ -88,7 +88,8 @@ class SqlTokenizer final : public Tokenizer, private util::Noncopyable {
   static TokenizerOptions Bind(Options def, const duckdb::LogicalType& input,
                                BindContext& ctx);
   static TokenTraits ResolveTraits(const Options& options) noexcept {
-    return {.unique = !options.list, .offsets = !options.list};
+    return {
+      .unique = !options.list, .offsets = !options.list, .rewrites = true};
   }
   static ptr Make(const Options& options, const MakeContext& ctx);
 

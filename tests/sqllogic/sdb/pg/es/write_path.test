@@ -47,6 +47,33 @@ SELECT length(_id) AS len FROM es.slt_es_w WHERE _id NOT IN ('a', 'b');
 len
 20
 
+# A field given twice: the last value is stored, also when it is null.
+statement count 5
+INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"t1"}}
+{"n":1,"n":null}
+{"index":{"_id":"t2"}}
+{"n":null,"n":2}
+{"index":{"_id":"t3"}}
+{"n":3,"n":""}
+{"index":{"_id":"t4"}}
+{"n":4,"\u006e":null}
+{"index":{"_id":"t5"}}
+{"n":4,"n":5}
+');
+
+query
+SELECT _id, n FROM es.slt_es_w WHERE _id LIKE 't_' ORDER BY _id;
+----
+_id	n
+t1	NULL
+t2	2
+t3	NULL
+t4	NULL
+t5	5
+
+statement count 5
+DELETE FROM es.slt_es_w WHERE _id LIKE 't_';
+
 statement error duplicate key value violates unique constraint "slt_es_w_pkey"
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'a', '{"n":1}');
 

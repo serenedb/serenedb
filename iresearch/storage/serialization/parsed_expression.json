@@ -282,7 +282,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConjunctionExpression",
@@ -299,7 +300,8 @@
     ],
     "constructor": [
       "type"
-    ]
+    ],
+    "verify": "VerifyType"
   },
   {
     "class": "ConstantExpression",
@@ -591,7 +593,8 @@
         "serialize_skip": true,
         "hash_skip": true
       }
-    ]
+    ],
+    "verify": "VerifyChild"
   },
   {
     "class": "WindowExpression",
@@ -733,7 +736,8 @@
           "function_name"
         ]
       }
-    ]
+    ],
+    "verify": "VerifyOffsets"
   },
   {
     "class": "TypeExpression",

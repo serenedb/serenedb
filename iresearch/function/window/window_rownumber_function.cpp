@@ -156,8 +156,8 @@ struct WindowRowNumberExecutor {
     return std::make_unique<WindowRowNumberStreamingState>();
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
     downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(),
                                                             result);
   }

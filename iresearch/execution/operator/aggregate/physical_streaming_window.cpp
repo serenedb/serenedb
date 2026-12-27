@@ -176,7 +176,7 @@ class StreamingWindowState : public OperatorState {
       }
     }
     if (lead_count) {
-      delayed_capacity = lead_count + STANDARD_VECTOR_SIZE;
+      const auto delayed_capacity = lead_count + STANDARD_VECTOR_SIZE;
       delayed.Initialize(client, input.GetTypes(), delayed_capacity);
       shifted.Initialize(client, input.GetTypes(), delayed_capacity);
     }
@@ -197,8 +197,6 @@ class StreamingWindowState : public OperatorState {
   Allocator& allocator;
   //! The number of rows ahead to buffer for LEAD
   idx_t lead_count = 0;
-  //! The full capacity of the delayed chunk
-  idx_t delayed_capacity = 0;
   //! A buffer for delayed input
   DataChunk delayed;
   //! A buffer for shifting delayed input
@@ -391,8 +389,8 @@ void PhysicalStreamingWindow::ExecuteFunctions(
         context, output, result);
     } else if (wexpr.WindowFunction() &&
                wexpr.WindowFunction()->HasStreamingDataCallback()) {
-      wexpr.WindowFunction()->GetStreamingData(
-        context, output, delayed, state.delayed_capacity, result, fstate);
+      wexpr.WindowFunction()->GetStreamingData(context, output, delayed, result,
+                                               fstate);
     } else {
       throw NotImplementedException(
         "GetStreamingData for %s",

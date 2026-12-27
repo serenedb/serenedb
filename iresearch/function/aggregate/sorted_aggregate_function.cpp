@@ -322,10 +322,10 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
     if (count <= state_count) {
       return;
     }
-    agg_memory.resize(count * state_size);
+    agg_memory = std::make_unique_for_overwrite<data_t[]>(count * state_size);
     auto* pointers = FlatVector::GetDataMutable<data_ptr_t>(agg_states);
     for (idx_t i = 0; i < count; ++i) {
-      pointers[i] = agg_memory.data() + i * state_size;
+      pointers[i] = agg_memory.get() + i * state_size;
     }
     state_count = count;
   }
@@ -348,7 +348,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
   //! The states of the inner aggregate
   const idx_t state_size;
   idx_t state_count = 0;
-  std::vector<data_t> agg_memory;
+  std::unique_ptr<data_t[]> agg_memory;
   Vector agg_states;
   AggregateRuns runs;
   SelectionVector order;
@@ -360,16 +360,16 @@ class SortedGroupFinalizer {
  public:
   SortedGroupFinalizer(AggregateFinalizeInputData& input,
                        VectorType states_type, Vector& result, idx_t offset)
-    : bind(downCast<SortedAggregateBindData>(*input.bind_data)),
-      state(downCast<SortedAggregateFinalizeState>(*input.local_state)),
-      callbacks(bind.function.GetCallbacks()),
-      inner_input(bind.function, bind.bind_info.get(), input.allocator,
-                  state.inner_local_state.get()),
-      states_type(states_type),
-      result(result),
-      next_result(offset) {
-    state.runs.Clear();
-    state.rows.Reset();
+    : _bind(downCast<SortedAggregateBindData>(*input.bind_data)),
+      _state(downCast<SortedAggregateFinalizeState>(*input.local_state)),
+      _callbacks(_bind.function.GetCallbacks()),
+      _inner_input(_bind.function, _bind.bind_info.get(), input.allocator,
+                   _state.inner_local_state.get()),
+      _states_type(states_type),
+      _result(result),
+      _next_result(offset) {
+    _state.runs.Clear();
+    _state.rows.Reset();
   }
 
   ~SortedGroupFinalizer() { DestroyStates(); }
@@ -381,99 +381,100 @@ class SortedGroupFinalizer {
       SinkLarge(list);
       return;
     }
-    if (!rows_left.empty()) {
+    if (!_rows_left.empty()) {
       FinalizeLarge();
     }
-    if (small_groups == STANDARD_VECTOR_SIZE ||
-        state.runs.Rows() + rows > STANDARD_VECTOR_SIZE) {
+    if (_small_groups == STANDARD_VECTOR_SIZE ||
+        _state.runs.Rows() + rows > STANDARD_VECTOR_SIZE) {
       FinalizeChunk();
     }
     if (rows) {
-      auto& functions = bind.buffered_funcs;
-      functions.InitializeScan(list, state.scan);
-      functions.scan_data(functions, state.scan, rows, state.rows.data[0],
-                          state.runs.Rows());
-      state.runs.Add(
-        FlatVector::GetData<data_ptr_t>(state.agg_states)[small_groups], rows);
+      auto& functions = _bind.buffered_funcs;
+      functions.InitializeScan(list, _state.scan);
+      functions.scan_data(functions, _state.scan, rows, _state.rows.data[0],
+                          _state.runs.Rows());
+      _state.runs.Add(
+        FlatVector::GetData<data_ptr_t>(_state.agg_states)[_small_groups],
+        rows);
     }
-    ++small_groups;
+    ++_small_groups;
   }
 
   void Finish() {
     FinalizeChunk();
-    if (!rows_left.empty()) {
+    if (!_rows_left.empty()) {
       FinalizeLarge();
     }
   }
 
  private:
   void CreateStates(idx_t count) {
-    AggregateStateInput input(bind.function, bind.bind_info.get());
-    callbacks.GetStateInitCallback()(
-      input, FlatVector::GetDataMutable<data_ptr_t>(state.agg_states), count);
-    created_states = count;
+    AggregateStateInput input(_bind.function, _bind.bind_info.get());
+    _callbacks.GetStateInitCallback()(
+      input, FlatVector::GetDataMutable<data_ptr_t>(_state.agg_states), count);
+    _created_states = count;
   }
 
   void DestroyStates() {
-    const auto count = std::exchange(created_states, 0);
-    if (count && callbacks.HasStateDestructorCallback()) {
-      callbacks.GetStateDestructorCallback()(state.agg_states, inner_input,
-                                             count);
+    const auto count = std::exchange(_created_states, 0);
+    if (count && _callbacks.HasStateDestructorCallback()) {
+      _callbacks.GetStateDestructorCallback()(_state.agg_states, _inner_input,
+                                              count);
     }
   }
 
   void FinalizeStates() {
-    const auto count = created_states;
-    state.agg_states.SetVectorType(states_type);
+    const auto count = _created_states;
+    _state.agg_states.SetVectorType(_states_type);
     absl::Cleanup restore = [&] {
-      state.agg_states.SetVectorType(VectorType::FLAT_VECTOR);
+      _state.agg_states.SetVectorType(VectorType::FLAT_VECTOR);
     };
-    callbacks.GetStateFinalizeCallback()(state.agg_states, inner_input, result,
-                                         count, next_result);
+    _callbacks.GetStateFinalizeCallback()(_state.agg_states, _inner_input,
+                                          _result, count, _next_result);
     DestroyStates();
-    next_result += count;
+    _next_result += count;
   }
 
   void FinalizeChunk() {
-    if (!small_groups) {
+    if (!_small_groups) {
       return;
     }
-    CreateStates(std::exchange(small_groups, 0));
-    auto& runs = state.runs;
+    CreateStates(std::exchange(_small_groups, 0));
+    auto& runs = _state.runs;
     if (const auto rows = runs.Rows()) {
-      auto& columns = StructVector::GetEntries(state.rows.data[0]);
+      auto& columns = StructVector::GetEntries(_state.rows.data[0]);
       for (auto& column : columns) {
         FlatVector::SetSize(column, count_t(rows));
       }
-      auto& arguments = state.arguments;
+      auto& arguments = _state.arguments;
       const bool reordered = runs.Runs() != rows && SortRuns(columns, rows);
       for (column_t i = 0; i < arguments.ColumnCount(); ++i) {
         if (reordered) {
-          arguments.data[i].Slice(columns[i], state.order, rows);
+          arguments.data[i].Slice(columns[i], _state.order, rows);
         } else {
           arguments.data[i].Reference(columns[i]);
         }
       }
-      runs.Update(bind.function, inner_input, arguments.data.data(),
+      runs.Update(_bind.function, _inner_input, arguments.data.data(),
                   arguments.ColumnCount());
       runs.Clear();
-      state.rows.Reset();
+      _state.rows.Reset();
     }
     FinalizeStates();
   }
 
   bool SortRuns(const std::vector<Vector>& columns, idx_t rows) {
-    for (idx_t i = 0; i < bind.order_cols.size(); ++i) {
-      state.order_columns.data[i].Reference(columns[bind.order_cols[i]]);
+    for (idx_t i = 0; i < _bind.order_cols.size(); ++i) {
+      _state.order_columns.data[i].Reference(columns[_bind.order_cols[i]]);
     }
-    state.order_columns.SetChildCardinality(rows);
-    state.sort_keys.Reset();
+    _state.order_columns.SetChildCardinality(rows);
+    _state.sort_keys.Reset();
     CreateSortKeyHelpers::CreateSortKey(
-      state.order_columns, bind.order_modifiers, state.sort_keys.data[0]);
-    const auto* keys = FlatVector::GetData<string_t>(state.sort_keys.data[0]);
+      _state.order_columns, _bind.order_modifiers, _state.sort_keys.data[0]);
+    const auto* keys = FlatVector::GetData<string_t>(_state.sort_keys.data[0]);
     constexpr auto kKeyBytes = string_t::INLINE_LENGTH;
     static_assert(kKeyBytes == sizeof(uint64_t) + sizeof(uint32_t));
-    auto* sorted = state.sort_rows.data();
+    auto* sorted = _state.sort_rows.data();
     bool longer = false;
     for (idx_t row = 0; row < rows; ++row) {
       const auto* key = keys[row].GetData();
@@ -495,9 +496,9 @@ class SortedGroupFinalizer {
       return order != 0 ? order < 0 : row_of(left) < row_of(right);
     };
     bool moved = false;
-    for (idx_t run = 0; run < state.runs.Runs(); ++run) {
-      auto* begin = sorted + state.runs.Start(run);
-      auto* end = sorted + state.runs.Start(run + 1);
+    for (idx_t run = 0; run < _state.runs.Runs(); ++run) {
+      auto* begin = sorted + _state.runs.Start(run);
+      auto* end = sorted + _state.runs.Start(run + 1);
       if (longer ? !std::is_sorted(begin, end, less)
                  : !std::is_sorted(begin, end)) {
         longer ? std::sort(begin, end, less) : std::sort(begin, end);
@@ -505,106 +506,108 @@ class SortedGroupFinalizer {
       }
     }
     if (moved) {
-      std::transform(sorted, sorted + rows, state.order.data(), row_of);
+      std::transform(sorted, sorted + rows, _state.order.data(), row_of);
     }
     return moved;
   }
 
   void SinkLarge(const LinkedList& list) {
-    auto& sort = *bind.sort;
-    if (rows_left.empty()) {
-      state.InitializeSort(bind);
-      global_sink = sort.GetGlobalSinkState(bind.context);
-      local_sink = sort.GetLocalSinkState(state.context);
+    auto& sort = *_bind.sort;
+    if (_rows_left.empty()) {
+      _state.InitializeSort(_bind);
+      _global_sink = sort.GetGlobalSinkState(_bind.context);
+      _local_sink = sort.GetLocalSinkState(_state.context);
     }
-    auto& prefixed = state.prefixed;
+    auto& prefixed = _state.prefixed;
     std::fill_n(FlatVector::GetDataMutable<uint16_t>(prefixed.data[0]),
                 STANDARD_VECTOR_SIZE,
-                UnsafeNumericCast<uint16_t>(rows_left.size()));
-    rows_left.push_back(list.total_capacity);
-    sunk_rows += list.total_capacity;
+                UnsafeNumericCast<uint16_t>(_rows_left.size()));
+    _rows_left.push_back(list.total_capacity);
+    _sunk_rows += list.total_capacity;
 
-    auto& rows = state.rows;
-    auto& functions = bind.buffered_funcs;
-    functions.InitializeScan(list, state.scan);
-    OperatorSinkInput sink{*global_sink, *local_sink, state.interrupt};
-    while (const auto count = functions.Scan(state.scan, rows.data[0])) {
+    auto& rows = _state.rows;
+    auto& functions = _bind.buffered_funcs;
+    functions.InitializeScan(list, _state.scan);
+    OperatorSinkInput sink{*_global_sink, *_local_sink, _state.interrupt};
+    while (const auto count = functions.Scan(_state.scan, rows.data[0])) {
       FlatVector::SetSize(prefixed.data[0], count_t(count));
       auto& columns = StructVector::GetEntries(rows.data[0]);
       for (column_t i = 0; i < columns.size(); ++i) {
         prefixed.data[i + 1].Reference(columns[i]);
         FlatVector::SetSize(prefixed.data[i + 1], count_t(count));
       }
-      sort.Sink(state.context, prefixed, sink);
+      sort.Sink(_state.context, prefixed, sink);
       rows.Reset();
     }
-    if (sunk_rows >= bind.threshold ||
-        rows_left.size() > std::numeric_limits<uint16_t>::max()) {
+    if (_sunk_rows >= _bind.threshold ||
+        _rows_left.size() > std::numeric_limits<uint16_t>::max()) {
       FinalizeLarge();
     }
   }
 
   void FinalizeLarge() {
-    auto& sort = *bind.sort;
-    OperatorSinkCombineInput combine{*global_sink, *local_sink,
-                                     state.interrupt};
-    sort.Combine(state.context, combine);
-    OperatorSinkFinalizeInput finalize{*global_sink, state.interrupt};
-    sort.Finalize(bind.context, finalize);
-    auto global_source = sort.GetGlobalSourceState(bind.context, *global_sink);
-    auto local_source = sort.GetLocalSourceState(state.context, *global_source);
-    OperatorSourceInput source{*global_source, *local_source, state.interrupt};
+    auto& sort = *_bind.sort;
+    OperatorSinkCombineInput combine{*_global_sink, *_local_sink,
+                                     _state.interrupt};
+    sort.Combine(_state.context, combine);
+    OperatorSinkFinalizeInput finalize{*_global_sink, _state.interrupt};
+    sort.Finalize(_bind.context, finalize);
+    auto global_source =
+      sort.GetGlobalSourceState(_bind.context, *_global_sink);
+    auto local_source =
+      sort.GetLocalSourceState(_state.context, *global_source);
+    OperatorSourceInput source{*global_source, *local_source, _state.interrupt};
 
-    auto& scanned = state.scanned;
-    auto& arguments = state.arguments;
-    auto& runs = state.runs;
-    auto* const inner = FlatVector::GetData<data_ptr_t>(state.agg_states)[0];
+    auto& scanned = _state.scanned;
+    auto& arguments = _state.arguments;
+    auto& runs = _state.runs;
+    auto* const inner = FlatVector::GetData<data_ptr_t>(_state.agg_states)[0];
     idx_t group = 0;
     CreateStates(1);
     for (;;) {
       scanned.Reset();
-      if (sort.GetData(state.context, scanned, source) ==
+      if (sort.GetData(_state.context, scanned, source) ==
           SourceResultType::FINISHED) {
         break;
       }
       for (idx_t consumed = 0; consumed < scanned.size();) {
-        if (!rows_left[group]) {
+        if (!_rows_left[group]) {
           FinalizeStates();
           CreateStates(1);
           ++group;
         }
         const auto count =
-          std::min(rows_left[group], scanned.size() - consumed);
+          std::min(_rows_left[group], scanned.size() - consumed);
         for (column_t i = 0; i < arguments.ColumnCount(); ++i) {
           arguments.data[i].Slice(scanned.data[i], consumed, consumed + count);
         }
         runs.Clear();
         runs.Add(inner, count);
-        runs.Update(bind.function, inner_input, arguments.data.data(),
+        runs.Update(_bind.function, _inner_input, arguments.data.data(),
                     arguments.ColumnCount());
         consumed += count;
-        rows_left[group] -= count;
+        _rows_left[group] -= count;
       }
     }
     runs.Clear();
     FinalizeStates();
-    rows_left.clear();
-    sunk_rows = 0;
+    _rows_left.clear();
+    _sunk_rows = 0;
   }
 
-  const SortedAggregateBindData& bind;
-  SortedAggregateFinalizeState& state;
-  const AggregateFunctionCallbacks& callbacks;
-  AggregateFinalizeInputData inner_input;
-  const VectorType states_type;
-  Vector& result;
-  idx_t next_result;
-  idx_t small_groups = 0;
-  idx_t created_states = 0;
-  std::vector<idx_t> rows_left;
-  idx_t sunk_rows = 0;
-  std::unique_ptr<GlobalSinkState> global_sink;
-  std::unique_ptr<LocalSinkState> local_sink;
+  const SortedAggregateBindData& _bind;
+  SortedAggregateFinalizeState& _state;
+  const AggregateFunctionCallbacks& _callbacks;
+  AggregateFinalizeInputData _inner_input;
+  const VectorType _states_type;
+  Vector& _result;
+  idx_t _next_result;
+  idx_t _small_groups = 0;
+  idx_t _created_states = 0;
+  std::vector<idx_t> _rows_left;
+  idx_t _sunk_rows = 0;
+  std::unique_ptr<GlobalSinkState> _global_sink;
+  std::unique_ptr<LocalSinkState> _local_sink;
 };
 
 struct SortedAggregateFunction {

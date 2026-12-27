@@ -34,7 +34,9 @@ namespace duckdb {
 
 class AggregateRuns {
  public:
-  AggregateRuns() : _row_states{LogicalType::POINTER, STANDARD_VECTOR_SIZE} {}
+  AggregateRuns() : _row_states{LogicalType::POINTER, STANDARD_VECTOR_SIZE} {
+    _starts[0] = 0;
+  }
 
   idx_t Runs() const { return _runs; }
   idx_t Rows() const { return _starts[_runs]; }
@@ -86,7 +88,7 @@ class AggregateRuns {
 
  private:
   idx_t _runs = 0;
-  std::array<sel_t, STANDARD_VECTOR_SIZE + 1> _starts{};
+  std::array<sel_t, STANDARD_VECTOR_SIZE + 1> _starts;
   std::array<data_ptr_t, STANDARD_VECTOR_SIZE> _states;
   Vector _row_states;
   ClusteredAggrState _clustered;

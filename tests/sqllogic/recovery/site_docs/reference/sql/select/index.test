@@ -238,3 +238,20 @@ Neptune	ice giant	14
 Mercury	terrestrial	0
 Mars	terrestrial	2
 Jupiter	gas giant	95
+
+# DOCS_TEST: orderby_010
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SEQUENCE planet_rank;
+
+query
+SELECT planet, nextval('planet_rank') AS rank
+FROM planets
+ORDER BY moons DESC
+LIMIT 2;
+----
+planet	rank
+Jupiter	1
+Neptune	2

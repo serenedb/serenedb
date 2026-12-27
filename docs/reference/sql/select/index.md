@@ -429,6 +429,16 @@ Return 10% of the rows:
 
 <SqlLogicTest id="reference/sql/select/index/limit_004" />
 
+### Volatile Functions in the Select List
+
+A select-list expression that calls `nextval`, `setval` or `set_config`, whose calls change what later calls see, and that no `ORDER BY` or `DISTINCT ON` expression uses, runs after the sort and after `DISTINCT ON`, and only for the rows that `LIMIT` and `OFFSET` read: the rows an `OFFSET` skips and the rows the query returns. With `LIMIT 2`, `nextval` runs twice and numbers the returned rows in their order:
+
+<SqlLogicTest id="reference/sql/select/index/orderby_010" />
+
+With an `OFFSET`, when it or the `LIMIT` is not a constant, the expression runs for every row of the query. An expression that another select-list entry reads through its alias runs before the sort, for every row.
+
+Any other volatile function, such as `random()`, returns a value for every row of the result, and may also run for rows that `LIMIT`, `OFFSET` or `DISTINCT ON` drop.
+
 ### Limitations
 
 - In a correlated subquery, such as a `LATERAL` subquery, `LIMIT` and `OFFSET` take only literal values: a parameter, a subquery or a column of the outer query fails with `Non-constant limit not supported in correlated subquery` or `Correlated columns not supported in LIMIT/OFFSET`.

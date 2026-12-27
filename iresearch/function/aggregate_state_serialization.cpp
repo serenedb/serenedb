@@ -324,13 +324,24 @@ static void DeserializeField(const LogicalType& type,
 
       RecursiveUnifiedVectorFormat child_data;
       Vector::RecursiveToUnifiedFormat(*physical_child, child_data);
+      const auto elements_validity = logical_child.Validity();
+      const bool may_have_nulls =
+        field.reject_null_elements && elements_validity.CanHaveNull();
       for (idx_t i = 0; i < count; i++) {
         LinkedList linked_list;
         const auto entry = values[i];
         if (entry.IsValid()) {
+          const auto elements = entry.GetValue();
+          for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
+            if (!elements_validity.IsValid(elements.offset + at)) {
+              throw InvalidInputException(
+                "Invalid aggregate state - the list cannot contain NULL "
+                "values");
+            }
+          }
           // NULL inputs keep an empty linked list
           field.list_functions.AppendListEntry(allocator, linked_list,
-                                               child_data, entry.GetValue());
+                                               child_data, elements);
         }
         Store<LinkedList>(linked_list,
                           dest_buffer + i * stride + base + field.field_offset);

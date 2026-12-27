@@ -4,7 +4,7 @@ control substitution on
 
 statement ok
 COPY (SELECT * FROM (VALUES
-  (1, '[[1],[2, NULL]]', '{''a'': 1, ''b'': [1]}', '{k=1}', '[[1, 2]]', '{''a'': {''b'': 1}}'),
+  (1, '[[1, 3],[2, NULL]]', '{''a'': 1, ''b'': [1]}', '{k=1}', '[[1, 2]]', '{''a'': {''b'': 1}}'),
   (2, '[[a],[1]]', '{''a'': 1, ''b'': [1]}', '{k=1}', '[[1, 2]]', '{''a'': {''b'': 1}}'),
   (3, '[[1]]', '{''a'': x, ''b'': [1]}', '{k=1}', '[[1, 2]]', '{''a'': {''b'': 1}}'),
   (4, '[[1]]', '{''a'': 1, ''b'': [x]}', '{k=1}', '[[1, 2]]', '{''a'': {''b'': 1}}'),
@@ -31,6 +31,9 @@ SELECT id, lists, struct_of_list, map, arrays, structs
 FROM read_csv('${__TEST_DIR__}/nested_values.csv', ignore_errors = true, columns = {'id': 'INTEGER', 'lists': 'INTEGER[][]', 'struct_of_list': 'STRUCT(a INTEGER, b INTEGER[])', 'map': 'MAP(VARCHAR, INTEGER)', 'arrays': 'INTEGER[2][]', 'structs': 'STRUCT(a STRUCT(b INTEGER))'})
 ORDER BY id;
 ----
+id	lists	struct_of_list	map	arrays	structs
+1	{{1,3},{2,NULL}}	(1,{1})	{"(k,1)"}	{{1,2}}	("(1)")
+8	NULL	(,)	{"(k,)"}	{NULL}	()
 
 
 query
@@ -38,3 +41,8 @@ SELECT id, TRY_CAST(lists AS INTEGER[][]) AS lists, TRY_CAST(struct_of_list AS S
 FROM read_csv('${__TEST_DIR__}/nested_values.csv', all_varchar = true)
 WHERE id::INTEGER BETWEEN 2 AND 5 ORDER BY id;
 ----
+id	lists	struct_of_list	map
+2	{{NULL},{1}}	(1,{1})	{"(k,1)"}
+3	{{1}}	(,{1})	{"(k,1)"}
+4	{{1}}	(1,{NULL})	{"(k,1)"}
+5	{{1}}	(1,{1})	{"(k,)"}

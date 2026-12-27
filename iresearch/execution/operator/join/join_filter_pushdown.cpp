@@ -958,6 +958,16 @@ void JoinFilterPushdownInfo::FinalizeFilters(
   if (probe_info.empty()) {
     return;
   }
+  for (idx_t i = 0; i < join_condition.size(); i++) {
+    const auto comparison =
+      op.conditions[join_condition[i]].GetComparisonType();
+    if (comparison != ExpressionType::COMPARE_NOT_DISTINCT_FROM &&
+        comparison != ExpressionType::COMPARE_DISTINCT_FROM &&
+        final_min_max.data[i * 2].GetValue(0).IsNull()) {
+      RejectProbeRows(op);
+      return;
+    }
+  }
 
   FilterFinalizer finalizer{*this,
                             context,

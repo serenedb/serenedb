@@ -103,8 +103,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownMarkJoin(
   }
   left_pushdown.RewriteChild(*op, 0);
   right_pushdown.RewriteChild(*op, 1);
-  if (join.join_type == JoinType::SEMI) {
-    SimplifyNullSafeSemiJoinConditions(comp_join);
+  if (join.join_type == JoinType::SEMI || join.join_type == JoinType::ANTI) {
+    SimplifyNullSafeConditions(comp_join);
   }
   return PushFinalFilters(std::move(op));
 }

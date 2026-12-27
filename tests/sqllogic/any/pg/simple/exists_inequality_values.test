@@ -199,3 +199,71 @@ bytes	strings
 
 statement ok
 DROP TABLE xo, xi, xo_full, xi_full;
+
+
+# Text keys with a common prefix, few outer rows and many inner ones; some keys are NULL.
+
+statement ok
+CREATE TABLE eiv_text_outer(id INT, k TEXT, x INT);
+
+
+statement ok
+INSERT INTO eiv_text_outer SELECT i, CASE WHEN i % 11 = 0 THEN NULL ELSE 'key-' || ((i * 7919) % 12000) END, i % 89 FROM generate_series(1, 600) g(i);
+
+
+statement ok
+CREATE TABLE eiv_text_inner(id INT, k TEXT, v INT);
+
+
+statement ok
+INSERT INTO eiv_text_inner SELECT i, CASE WHEN i % 13 = 0 THEN NULL ELSE 'key-' || (i % 6000) END, i % 97 FROM generate_series(1, 12000) g(i);
+
+
+query
+SELECT count(*), sum(o.id) FROM eiv_text_outer o WHERE EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v < o.x);
+----
+count	sum
+120	33594
+
+
+query
+SELECT count(*), sum(o.id) FROM eiv_text_outer o WHERE NOT EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v >= o.x);
+----
+count	sum
+400	122484
+
+
+query
+SELECT count(*), sum(o.id) FROM eiv_text_outer o WHERE EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v <> o.x);
+----
+count	sum
+271	82082
+
+
+query
+SELECT count(*), sum(o.id) FROM eiv_text_outer o WHERE NOT EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v <> o.x);
+----
+count	sum
+329	98218
+
+
+query
+SELECT count(*), sum(o.id) FROM (SELECT id, k, x FROM eiv_text_outer ORDER BY id LIMIT 300) o WHERE EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v % 5 = 0 AND i.id > o.id);
+----
+count	sum
+56	8639
+
+
+query
+SELECT count(*), sum(o.id) FROM eiv_text_outer o WHERE EXISTS (SELECT 1 FROM eiv_text_inner i WHERE i.k = o.k AND i.v % 3 = o.x % 3 AND i.id > o.id);
+----
+count	sum
+173	52086
+
+
+statement ok
+DROP TABLE eiv_text_outer;
+
+
+statement ok
+DROP TABLE eiv_text_inner;

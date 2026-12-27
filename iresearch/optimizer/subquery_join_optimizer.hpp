@@ -61,13 +61,18 @@ class SubqueryJoinOptimizer : private LogicalOperatorVisitor {
   bool ReadsAllRows(LogicalOperator& op);
   bool RestrictBelowOuterJoin(std::unique_ptr<LogicalOperator>& op);
   bool HasSmallerOuterSide(LogicalComparisonJoin& join,
-                           JoinEstimates& estimates);
+                           JoinEstimates& estimates,
+                           bool groups_inner_rows = false);
+  bool SearchesOuterPairs(LogicalComparisonJoin& join,
+                          const JoinCondition& inequality,
+                          JoinEstimates& estimates);
   bool HasFewMatchingOuterRows(LogicalComparisonJoin& join,
                                JoinEstimates& estimates);
   bool IsNeverNull(LogicalComparisonJoin& join);
   optional_idx CountRepeatedKeys(LogicalComparisonJoin& join,
                                  const JoinCondition& inequality,
-                                 JoinEstimates& estimates);
+                                 JoinEstimates& estimates,
+                                 bool only_known = false);
   void ReduceInnerSide(LogicalComparisonJoin& join, JoinCondition& inequality,
                        idx_t key_count);
   void GroupInnerSide(std::unique_ptr<LogicalOperator>& op, idx_t inequality,

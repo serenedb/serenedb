@@ -322,3 +322,116 @@ PROJECTION (est=400) Projections: id, found
           PERFECT_HASH_GROUP_BY (est=200) Groups: #0
             PROJECTION (est=400) Projections: #[0.1]
               CTE_SCAN (est=400) CTE Index: 18
+
+
+# A runtime filter lets most texts with a common prefix pass, so they are reduced to the outer keys by a join before they are grouped.
+
+statement ok
+CREATE TABLE text_keys AS SELECT i AS id, 'key-' || ((i * 7919) % 30000) AS k, i % 89 AS x FROM range(1000) r(i);
+
+
+statement ok
+CREATE TABLE text_rows AS SELECT i AS id, 'key-' || i AS k, i % 97 AS v FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM text_keys o WHERE EXISTS (SELECT 1 FROM text_rows i WHERE i.k = o.k AND i.v < o.x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=200) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=1000) Table: text_keys; Projections: k, x
+    PROJECTION (est=200) Projections: 42
+      HASH_JOIN (est=200) Join Type: SEMI; Conditions: k = #0, x > #1
+        CTE_SCAN (est=1000) CTE Index: 17
+        FILTER (est=632) Expression: (#1 <= 88)
+          HASH_GROUP_BY (est=632) Groups: #0; Aggregates: min(#1); Having: min(#1) <= 88
+            PROJECTION (est=632) Projections: k, x
+              HASH_JOIN (est=632) Join Type: SEMI; Conditions: k = k
+                IRESEARCH_SCAN (est=20000) Table: text_rows; Projections: v, k
+                CTE_SCAN (est=1000) CTE Index: 17
+
+
+# With <> grouping pays only if the keys repeat a lot, which nobody counts for texts.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM text_keys o WHERE NOT EXISTS (SELECT 1 FROM text_rows i WHERE i.k = o.k AND i.v <> o.x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=200) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=1000) Table: text_keys; Projections: k, x
+    PROJECTION (est=200) Projections: 42
+      HASH_JOIN (est=200) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
+        CTE_SCAN (est=1000) CTE Index: 17
+        HASH_JOIN (est=250) Join Type: RIGHT_SEMI; Conditions: k = #1, x != #0
+          IRESEARCH_SCAN (est=20000) Table: text_rows; Projections: v, k
+          HASH_GROUP_BY (est=500) Groups: #0, #1
+            PROJECTION (est=1000) Projections: x, k
+              CTE_SCAN (est=1000) CTE Index: 17
+
+
+# A handful of outer rows are compared one by one.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM text_keys o WHERE o.id < 50 AND EXISTS (SELECT 1 FROM text_rows i WHERE i.k = o.k AND i.v < o.x);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=40) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=200) Table: text_keys; Projections: k, x; Column Filter: (id < 50)
+    PROJECTION (est=40) Projections: 42
+      HASH_JOIN (est=40) Join Type: SEMI; Conditions: x IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
+        CTE_SCAN (est=200) CTE Index: 17
+        HASH_JOIN (est=50) Join Type: RIGHT_SEMI; Conditions: k = #1, x < #0
+          IRESEARCH_SCAN (est=20000) Table: text_rows; Projections: v, k; Column Filter: (v <= 88)
+          HASH_GROUP_BY (est=100) Groups: #0, #1
+            PROJECTION (est=200) Projections: x, k
+              CTE_SCAN (est=200) CTE Index: 17
+
+
+# With about as many outer rows there is nothing to reduce.
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM text_rows o WHERE EXISTS (SELECT 1 FROM text_rows i WHERE i.k = o.k AND i.v < o.v);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=4000) Join Type: SEMI; Conditions: k = #0, v > #1
+    IRESEARCH_SCAN (est=20000) Table: text_rows; Projections: k, v
+    HASH_GROUP_BY (est=12642) Groups: #0; Aggregates: min(#1)
+      PROJECTION (est=20000) Projections: k, v
+        IRESEARCH_SCAN (est=20000) Table: text_rows; Projections: v, k
+
+
+# The search for the distinct outer keys doesn't group texts either.
+
+statement ok
+CREATE TABLE more_text_rows AS SELECT i AS id, 'key-' || i AS k, i % 97 AS v FROM range(120000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, EXISTS (SELECT 1 FROM more_text_rows i WHERE i.k = o.k AND i.v < o.x) AS e FROM text_keys o;
+----
+QUERY PLAN
+CTE (est=1000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=1000) Table: text_keys; Projections: id, k, x
+  HASH_JOIN (est=1000) Join Type: MARK; Conditions: x IS NOT DISTINCT FROM #0, k IS NOT DISTINCT FROM #1
+    CTE_SCAN (est=1000) CTE Index: 17
+    HASH_JOIN (est=250) Join Type: RIGHT_SEMI; Conditions: k = #1, x < #0
+      IRESEARCH_SCAN (est=120000) Table: more_text_rows; Projections: v, k; Column Filter: (v <= 88)
+      HASH_GROUP_BY (est=500) Groups: #0, #1
+        PROJECTION (est=1000) Projections: x, k
+          CTE_SCAN (est=1000) CTE Index: 17
+
+
+statement ok
+DROP TABLE more_text_rows;
+
+
+statement ok
+DROP TABLE text_keys;
+
+
+statement ok
+DROP TABLE text_rows;

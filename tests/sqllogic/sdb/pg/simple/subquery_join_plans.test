@@ -862,10 +862,8 @@ STREAMING_LIMIT (est=0) Limit: 3
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref, grp
     HASH_JOIN (est=2000) Join Type: MARK; Conditions: grp IS NOT DISTINCT FROM #0, ref IS NOT DISTINCT FROM #1
       CTE_SCAN (est=2000) CTE Index: 17
-      HASH_JOIN (est=500) Join Type: RIGHT_SEMI; Conditions: #0 = #1, #1 > #0
-        HASH_GROUP_BY (est=126424) Groups: #0; Aggregates: max(#1)
-          PROJECTION (est=200000) Projections: ref, grp
-            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
+      HASH_JOIN (est=500) Join Type: RIGHT_SEMI; Conditions: ref = #1, grp > #0
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
         PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
           PROJECTION (est=2000) Projections: grp, ref
             PROJECTION (est=2000) Projections: #1, #2
@@ -1123,7 +1121,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sjp_guess_outer o WHERE NOT EXISTS
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=400) Join Type: RIGHT_ANTI; Conditions: grp IS NOT DISTINCT FROM grp
+  HASH_JOIN (est=400) Join Type: RIGHT_ANTI; Conditions: grp = grp
     IRESEARCH_SCAN (est=5000) Table: sjp_guess_inner; Projections: grp
     IRESEARCH_SCAN (est=2000) Table: sjp_guess_outer; Projections: grp
 

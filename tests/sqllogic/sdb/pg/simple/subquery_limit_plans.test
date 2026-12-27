@@ -1,6 +1,10 @@
 # Plans of correlated subqueries with a limit, and of row numbers with a bound.
 
 statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
 CREATE TABLE slp_outer AS SELECT i AS id, i % 500 AS k FROM range(1000) r(i);
 
 statement ok
@@ -14,12 +18,10 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(e.body) FROM slp_events e WH
 ----
 QUERY PLAN
 HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-  PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-    IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-  PROJECTION (est=500) Projections: #0, CAST(k AS SMALLINT)
-    PROJECTION (est=500) Projections: upper(body), k
-      HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
-        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=500) Projections: upper(body), k
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
 
 
 query
@@ -27,12 +29,10 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT coalesce(lower(e.body) || '!', 'no
 ----
 QUERY PLAN
 HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-  PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-    IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-  PROJECTION (est=500) Projections: #0, CAST(k AS SMALLINT)
-    PROJECTION (est=500) Projections: COALESCE((lower(body) || '!'), 'none'), k
-      HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
-        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=500) Projections: COALESCE((lower(body) || '!'), 'none'), k
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
 
 
 query
@@ -40,14 +40,12 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(substring(e.body, 1, 4)) FRO
 ----
 QUERY PLAN
 HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-  PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-    IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-  PROJECTION (est=500) Projections: #0, CAST(k AS SMALLINT)
-    PROJECTION (est=20000) Projections: #1, #0
-      HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
-        PROJECTION (est=20000) Projections: k, #[8.0], #1
-          PROJECTION (est=20000) Projections: "upper(\\"substring\\"(body, 1, 4)), id, k"
-            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=500) Projections: #1, #0
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: "upper(\\"substring\\"(body, 1, 4)), id, k"
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
 
 
 query
@@ -55,14 +53,12 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT e.body LIKE '%7%' FROM slp_events 
 ----
 QUERY PLAN
 HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-  PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-    IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-  PROJECTION (est=500) Projections: #0, CAST(k AS SMALLINT)
-    PROJECTION (est=20000) Projections: #1, #0
-      HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
-        PROJECTION (est=20000) Projections: k, #[8.0], #1
-          PROJECTION (est=20000) Projections: contains(body, '7'), id, k
-            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=500) Projections: #1, #0
+    HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: contains(body, '7'), id, k
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
 
 
 query
@@ -70,33 +66,28 @@ EXPLAIN (FORMAT compact) SELECT o.id, (SELECT upper(e.body) FROM slp_events e WH
 ----
 QUERY PLAN
 HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-  PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-    IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-  PROJECTION (est=200) Projections: #0, CAST(k AS SMALLINT)
-    PROJECTION (est=200) Projections: #0, #1
-      FILTER (est=200) Expression: (limit_rownum > 1)
-        PROJECTION (est=20000) Projections: #1, #0, #2
-          PROJECTION (est=20000) Projections: #0, #[8.0], row_number
-            UNNEST
-              HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2, #3)
-                PROJECTION (est=20000) Projections: k, struct_pack(#[8.0], #[8.1]), #1, 2
-                  PROJECTION (est=20000) Projections: upper(body), id, k
-                    IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=200) Projections: #0, #1
+    FILTER (est=200) Expression: (limit_rownum > 1)
+      PROJECTION (est=20000) Projections: #1, #0, #2
+        PROJECTION (est=20000) Projections: #0, #[8.0], row_number
+          UNNEST
+            HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2, #3)
+              PROJECTION (est=20000) Projections: k, struct_pack(#[8.0], #[8.1]), #1, 2
+                PROJECTION (est=20000) Projections: upper(body), id, k
+                  IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
 
 
 query
 EXPLAIN (FORMAT compact) SELECT o.id, (SELECT coalesce(e.a, e.b) FROM slp_events e WHERE e.k = o.k ORDER BY e.id DESC LIMIT 1) AS v FROM slp_outer o;
 ----
 QUERY PLAN
-PROJECTION (est=1000) Projections: id, CAST(#1 AS BIGINT)
-  HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-    PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-      IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-    PROJECTION (est=500) Projections: CAST(#0 AS TINYINT), CAST(k AS SMALLINT)
-      PROJECTION (est=20000) Projections: #1, #0
-        PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
-          PROJECTION (est=20000) Projections: k, #[8.0], #1
-            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: a, id, k
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=500) Projections: #1, #0
+    PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: a, id, k
 
 
 # A limit that reads nothing of the outer row runs once.
@@ -108,19 +99,16 @@ QUERY PLAN
 CTE (est=1000) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
   IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
   HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
-    PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-      CTE_SCAN (est=1000) CTE Index: 17
-    PROJECTION (est=432) Projections: #0, CAST(k AS SMALLINT)
-      PROJECTION (est=432) Projections: (body || CAST(k AS VARCHAR)), k
-        CROSS_PRODUCT
-          PROJECTION (est=432) Projections: CAST(#0 AS BIGINT)
-            PERFECT_HASH_GROUP_BY (est=432) Groups: #0
-              PROJECTION (est=1000) Projections: CAST(#[0.1] AS SMALLINT)
-                CTE_SCAN (est=1000) CTE Index: 17
-          LOOKUP_JOIN (est=1) Key: rowid
-            TOP_N (est=1) Top: 1; Offset: 2; Order By: id DESC
-              IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id > ?)
-            IRESEARCH_SCAN (est=1) Index: slp_events; Projections: body
+    CTE_SCAN (est=1000) CTE Index: 17
+    PROJECTION (est=432) Projections: (body || CAST(k AS VARCHAR)), k
+      CROSS_PRODUCT
+        PERFECT_HASH_GROUP_BY (est=432) Groups: #0
+          PROJECTION (est=1000) Projections: #[0.1]
+            CTE_SCAN (est=1000) CTE Index: 17
+        LOOKUP_JOIN (est=1) Key: rowid
+          TOP_N (est=1) Top: 1; Offset: 2; Order By: id DESC
+            IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: id, rowid; Column Filter: optional: Dynamic Filter (id > ?)
+          IRESEARCH_SCAN (est=1) Index: slp_events; Projections: body
 
 
 # A window function below the limit becomes a join, and the tables around the subquery are still joined by their keys.
@@ -130,27 +118,20 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM slp_outer x, slp_events y, slp_out
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  PROJECTION (est=40000) Projections: 42
-    HASH_JOIN (est=40000) Join Type: INNER; Conditions: k = k
-      PROJECTION (est=20000) Projections: CAST(#0 AS SMALLINT)
-        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k
-      PROJECTION (est=1000) Projections: CAST(#0 AS SMALLINT)
-        HASH_JOIN (est=1000) Join Type: INNER; Conditions: SUBQUERY = k, id = id
-          PROJECTION (est=1000) Projections: #0, CAST(#1 AS BIGINT), CAST(#2 AS BIGINT)
-            HASH_JOIN (est=1000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
-              PROJECTION (est=1000) Projections: #0, CAST(#1 AS SMALLINT)
-                IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
-              PROJECTION (est=500) Projections: CAST(#1 AS TINYINT), CAST(k AS SMALLINT)
-                PERFECT_HASH_GROUP_BY (est=400000) Groups: #0; Aggregates: arg_min(#1, #2)
-                  PROJECTION (est=400000) Projections: k, #[25.2], id
-                    HASH_JOIN (est=400000) Join Type: INNER; Conditions: b IS NOT DISTINCT FROM #0, #0 IS NOT DISTINCT FROM #1
-                      IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, b, id
-                      PROJECTION (est=10000) Projections: #0, #1, CAST(#2 AS BIGINT)
-                        PROJECTION (est=10000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), CAST(#2 AS TINYINT)
-                          PERFECT_HASH_GROUP_BY (est=10000) Groups: #0, #1; Aggregates: max(#2)
-                            PROJECTION (est=20000) Projections: CAST(b AS TINYINT), CAST(#0 AS SMALLINT), a
-                              IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, a, b
-          IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k; Column Filter: (k <= 96)
+  HASH_JOIN (est=40000) Join Type: INNER; Conditions: k = k
+    IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k
+    HASH_JOIN (est=1000) Join Type: INNER; Conditions: SUBQUERY = k, id = id
+      HASH_JOIN (est=1000) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k
+        IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+        PROJECTION (est=500) Projections: #1, k
+          PERFECT_HASH_GROUP_BY (est=400000) Groups: #0; Aggregates: arg_min(#1, #2)
+            PROJECTION (est=400000) Projections: k, #[21.0], id
+              HASH_JOIN (est=400000) Join Type: INNER; Conditions: b IS NOT DISTINCT FROM #0, #0 IS NOT DISTINCT FROM #1
+                IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, b, id
+                PERFECT_HASH_GROUP_BY (est=10000) Groups: #0, #1; Aggregates: max(#2)
+                  PROJECTION (est=20000) Projections: b, #0, a
+                    IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, a, b
+      IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k; Column Filter: (k <= 96)
 
 
 # A bound of a row number becomes min or max also beside another condition.
@@ -186,17 +167,14 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(q.id) FROM (SELECT k, id, row_numb
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
   PROJECTION (est=14) Projections: id
-    PROJECTION (est=14) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT)
-      HASH_JOIN (est=14) Join Type: INNER; Conditions: id = k
-        PROJECTION (est=143) Projections: CAST(#0 AS SMALLINT)
-          FILTER (est=143) Expression: (id <= 499)
-            IRESEARCH_SCAN (est=143) Table: slp_outer; Projections: id; Column Filter: ((id % 7) = 1)
-        PROJECTION (est=100) Projections: CAST(#0 AS SMALLINT), CAST(#1 AS SMALLINT)
-          PROJECTION (est=100) Projections: #0, #1
-            FILTER (est=100) Expression: ((k % 7) = 1)
-              PROJECTION (est=20000) Projections: #0, #1, 1
-                PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: min(#1)
-                  IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, id
+    HASH_JOIN (est=14) Join Type: INNER; Conditions: id = k
+      FILTER (est=143) Expression: (id <= 499)
+        IRESEARCH_SCAN (est=143) Table: slp_outer; Projections: id; Column Filter: ((id % 7) = 1)
+      PROJECTION (est=100) Projections: #0, #1
+        FILTER (est=100) Expression: ((k % 7) = 1)
+          PROJECTION (est=20000) Projections: #0, #1, 1
+            PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: min(#1)
+              IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, id
 
 
 # A join with nothing on one side is empty, also when that side is sorted.

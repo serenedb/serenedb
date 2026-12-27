@@ -252,7 +252,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(l.id) FROM srf_long l WHERE l.id <
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
-  HASH_JOIN (est=4000) Join Type: ANTI; Conditions: id IS NOT DISTINCT FROM id
+  HASH_JOIN (est=4000) Join Type: ANTI; Conditions: id = id
     IRESEARCH_SCAN (est=20000) Table: srf_long; Projections: id; Column Filter: (id < 1000)
     IRESEARCH_SCAN (est=5000) Table: srf_short; Projections: id; Column Filter: (id <= 1000)
 
@@ -804,18 +804,23 @@ count
 100
 
 
-# Nothing says how often a text repeats, so the inner side keeps the smallest and the greatest value of each.
+# Nothing says how often a text repeats, so with <> the inner rows are compared as they are.
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM srf_outer o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.name = o.name AND b.v <> o.v);
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=140) Join Type: RIGHT_ANTI; Conditions: #0 = name, ((v != #1) OR (v != #2))
-    HASH_GROUP_BY (est=31606) Groups: #0; Aggregates: min(#1), max(#1)
-      PROJECTION (est=50000) Projections: name, v
-        IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, name
+  CTE (est=140) CTE Name: __correlated_rows_17; Table Index: 17; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=700) Table: srf_outer; Projections: name, v
+    PROJECTION (est=140) Projections: 42
+      HASH_JOIN (est=140) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM #0, name IS NOT DISTINCT FROM #1
+        CTE_SCAN (est=700) CTE Index: 17
+        HASH_JOIN (est=175) Join Type: RIGHT_SEMI; Conditions: name = #1, v != #0
+          IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: v, name
+          HASH_GROUP_BY (est=350) Groups: #0, #1
+            PROJECTION (est=700) Projections: v, name
+              CTE_SCAN (est=700) CTE Index: 17
 
 
 query
@@ -918,7 +923,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) 
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
   HASH_JOIN (est=8) Join Type: SEMI; Conditions: k = #0
-    HASH_JOIN (est=40) Join Type: ANTI; Conditions: v IS NOT DISTINCT FROM v
+    HASH_JOIN (est=40) Join Type: ANTI; Conditions: v = v
       ORDER_BY (est=200) Order By: k ASC
         FILTER (est=200) Expression: (k <= 899)
           PROJECTION (est=200) Projections: #0, #1
@@ -970,3 +975,94 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=20000) Projections: id
       IRESEARCH_SCAN (est=20000) Table: srf_dim; Projections: id
     IRESEARCH_SCAN (est=1500) Table: srf_picked; Projections: id; Column Filter: (id >= 5000)
+
+
+# When no outer row has a key, nothing of the large table is read.
+
+statement ok
+CREATE TABLE srf_open AS SELECT i AS id, CASE WHEN i % 10 = 0 THEN NULL ELSE i END AS big_id, i % 97 AS v, CASE WHEN i % 10 = 0 THEN 'new' ELSE 'done' END AS status FROM range(700) r(i);
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM srf_open o WHERE o.status = 'new' AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: big_id = big_id
+        TABLE_SCAN (est=50000, rows=0, time=0.000000s) Table: srf_big; Projections: id
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 0 of 1
+          Column Filter:
+            Column {Field: id; Check: (id >= 1) AND (id <= 699) AND (id IN (NULL::BIGINT))}
+        TABLE_SCAN (est=140, rows=70, time=0.000000s) Table: srf_open; Projections: big_id
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: status; Check: status = 'new'}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM srf_open o WHERE o.status = 'new' AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id AND b.v > o.v);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=28, rows=70, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: #0 = big_id, #1 > v
+        PERFECT_HASH_GROUP_BY (est=31606, rows=0, time=0.000000s) Groups: #0; Aggregates: max(#1)
+          PROJECTION (est=50000, rows=0, time=0.000000s) Projections: big_id, v
+            TABLE_SCAN (est=50000, rows=0, time=0.000000s) Table: srf_big; Projections: v, id
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 0 of 1
+              Column Filter:
+                Column {Field: id; Check: (id >= 1) AND (id <= 699) AND (id IN (NULL::BIGINT))}
+        TABLE_SCAN (est=140, rows=70, time=0.000000s) Table: srf_open; Projections: big_id, v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: status; Check: status = 'new'}
+
+
+# An anti join compares with = where one side is never NULL, so its runtime filter has the range of the keys.
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM srf_open o WHERE o.id < 50 AND NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.big_id);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=28, rows=5, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: big_id = big_id
+        TABLE_SCAN (est=50000, rows=45, time=0.000000s) Table: srf_big; Projections: id
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: id; Check: (id >= 1) AND (id <= 699) AND optional: id IN PRF(big_id)}
+        TABLE_SCAN (est=140, rows=50, time=0.000000s) Table: srf_open; Projections: big_id
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: id; Check: id < 50}
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT v, count(*) AS n FROM srf_open WHERE id < 97 GROUP BY v) o WHERE NOT EXISTS (SELECT 1 FROM srf_big b WHERE b.id = o.n);
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      HASH_JOIN (est=14, rows=0, time=0.000000s) Join Type: RIGHT_ANTI; Conditions: n = n
+        TABLE_SCAN (est=50000, rows=1, time=0.000000s) Table: srf_big; Projections: id
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Column Filter:
+            Column {Field: id; Check: id = 1}
+        PERFECT_HASH_GROUP_BY (est=74, rows=97, time=0.000000s) Groups: #0; Aggregates: count_star()
+          TABLE_SCAN (est=140, rows=97, time=0.000000s) Table: srf_open; Projections: v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Column {Field: id; Check: id < 97}
+
+
+statement ok
+DROP TABLE srf_open;

@@ -22,6 +22,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/published.hpp"
 
 namespace duckdb {
 
@@ -40,6 +41,7 @@ struct SelectivityOptionalFilterState final : public TableFilterState {
     SelectivityStats(idx_t n_vectors_to_check, float selectivity_threshold);
 
     void Update(idx_t accepted, idx_t processed);
+    void FilterChanged();
     bool IsActive() const;
     double GetSelectivity() const;
 
@@ -290,15 +292,17 @@ struct PrefixRangeFunctionData : public FunctionData {
 //! Runtime dynamic-filter state shared by internal tablefilter functions.
 struct DynamicFilterData {
  public:
-  DynamicFilterData(ExpressionType comparison_type, Value constant);
+  DynamicFilterData(ExpressionType comparison_type, LogicalType type);
 
-  absl::Mutex lock;
-  ExpressionType comparison_type;
-  Value constant;
-  std::atomic<idx_t> version = {0};
+  const ExpressionType comparison_type;
+  const LogicalType type;
 
+  const irs::Published<Value>& Constant() const { return constant; }
   void SetValue(Value val);
   void Reset();
+
+ private:
+  irs::Published<Value> constant;
 };
 
 //! FunctionData for dynamic filter internal function

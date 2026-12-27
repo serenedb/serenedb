@@ -91,7 +91,7 @@ int64_t NowMicros() {
     .count();
 }
 
-std::string PublicationList(const std::vector<std::string>& publications) {
+std::string PublicationList(std::span<const std::string> publications) {
   return absl::StrJoin(publications, ", ",
                        [](std::string* out, const std::string& publication) {
                          out->append(pg::QuoteLiteral(publication));
@@ -1256,7 +1256,7 @@ bool PgReplicationClient::RunBatch() {
   const auto& shape = _batch.shape;
   auto* statement = _stmts.Find(StmtKeyView{_batch.relid, shape});
   if (!statement) {
-    const auto names = [&](const std::vector<size_t>& indexes) {
+    const auto names = [&](std::span<const size_t> indexes) {
       std::vector<std::string> result;
       result.reserve(indexes.size());
       for (const auto i : indexes) {

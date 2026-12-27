@@ -29,6 +29,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "ts_common.hpp"
@@ -115,7 +116,7 @@ std::vector<WsToken> LexWebsearch(std::string_view text) {
 // Groups OR-chained atoms. Stray OR tokens (at start / end / between
 // other ORs) are silently dropped.
 std::vector<std::vector<WsToken>> GroupWebsearch(
-  const std::vector<WsToken>& tokens) {
+  std::span<const WsToken> tokens) {
   std::vector<std::vector<WsToken>> groups;
   size_t i = 0;
   while (i < tokens.size()) {
@@ -163,7 +164,7 @@ void ParseWebsearchQuery(std::string_view text,
     }
   };
 
-  auto emit_group = [&](const std::vector<WsToken>& group, BoolTarget into,
+  auto emit_group = [&](std::span<const WsToken> group, BoolTarget into,
                         const FilterContext& c) {
     if (group.size() == 1) {
       emit_atom(group[0], into, c);

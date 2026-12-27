@@ -56,7 +56,7 @@ void CollectReads(const duckdb::Expression& expr, std::vector<KeyRead>& reads);
 class KeyEncoder {
  public:
   KeyEncoder(duckdb::Allocator& allocator,
-             const std::vector<duckdb::LogicalType>& types);
+             std::span<const duckdb::LogicalType> types);
 
   void Encode(duckdb::DataChunk& input, duckdb::Vector& keys);
 

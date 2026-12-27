@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <span>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
@@ -183,9 +184,8 @@ int64_t MakeSample(std::vector<size_t>& sample, size_t n,
 
 class Builder {
  public:
-  Builder(int64_t param, const std::vector<size_t>& sample,
-          const size_t* lengths, const uint8_t* const* strings,
-          Counters& counters)
+  Builder(int64_t param, std::span<const size_t> sample, const size_t* lengths,
+          const uint8_t* const* strings, Counters& counters)
     : _param{param},
       _sample{sample},
       _lengths{lengths},
@@ -286,7 +286,7 @@ class Builder {
   }
 
   int64_t _param;
-  const std::vector<size_t>& _sample;
+  std::span<const size_t> _sample;
   const size_t* _lengths;
   const uint8_t* const* _strings;
   Counters& _counters;

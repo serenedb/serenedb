@@ -34,7 +34,7 @@ bool HasTerms(const FieldInverter* field) noexcept {
   return field && field->Log().Size() != 0;
 }
 
-std::span<const doc_id_t> SlotDocs(const std::vector<doc_id_t>& docs,
+std::span<const doc_id_t> SlotDocs(std::span<const doc_id_t> docs,
                                    const DocOrder& order,
                                    std::vector<doc_id_t>& remapped) {
   if (order.Empty()) {

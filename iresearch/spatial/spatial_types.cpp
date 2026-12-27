@@ -108,7 +108,7 @@ LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
 
 static std::unique_ptr<FunctionData> PropagateTypesInternal(
   ClientContext& context, BoundSimpleFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments) {
+  std::span<const std::unique_ptr<Expression>> arguments) {
   CoordinateReferenceSystem crs;
   auto found_crs = false;
 

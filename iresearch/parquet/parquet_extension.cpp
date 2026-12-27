@@ -442,7 +442,7 @@ static void ParquetWriteSink(ExecutionContext& context,
     // if the chunk collection exceeds a certain size (rows/bytes) we flush it
     // to the parquet file
     local_state.append_state.current_chunk_state.handles.clear();
-    global_state.writer->Flush(local_state.buffer, local_state.transform_data);
+    global_state.writer->Flush(local_state.buffer);
     local_state.buffer.InitializeAppend(local_state.append_state);
   }
 }
@@ -459,7 +459,7 @@ static void ParquetWriteCombine(ExecutionContext& context,
       local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes / 2) {
     // local state buffer is more than half of the row_group_size(_bytes), just
     // flush it
-    global_state.writer->Flush(local_state.buffer, local_state.transform_data);
+    global_state.writer->Flush(local_state.buffer);
     return;
   }
 
@@ -475,8 +475,7 @@ static void ParquetWriteCombine(ExecutionContext& context,
       auto owned_combine_buffer = std::move(global_state.combine_buffer);
       guard.unlock();
       // Lock free, of course
-      global_state.writer->Flush(*owned_combine_buffer,
-                                 local_state.transform_data);
+      global_state.writer->Flush(*owned_combine_buffer);
     }
     return;
   }
@@ -492,8 +491,7 @@ static void ParquetWriteFinalize(ClientContext& context,
   auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   // flush the combine buffer (if it's there)
   if (global_state.combine_buffer) {
-    global_state.writer->Flush(*global_state.combine_buffer,
-                               global_state.transform_data);
+    global_state.writer->Flush(*global_state.combine_buffer);
   }
 
   // finalize: write any additional metadata to the file here
@@ -527,9 +525,7 @@ static std::unique_ptr<PreparedBatchData> ParquetWritePrepareBatch(
   std::unique_ptr<ColumnDataCollection> collection) {
   auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   auto result = std::make_unique<ParquetWriteBatchData>();
-  std::unique_ptr<ParquetWriteTransformData> transform_data;
-  global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group,
-                                       transform_data);
+  global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group);
   return std::move(result);
 }
 

@@ -312,7 +312,7 @@ std::optional<std::string> ConstraintKeyText(
 }
 
 KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
-                       const std::vector<duckdb::LogicalType>& types)
+                       std::span<const duckdb::LogicalType> types)
   : _modifiers(types.size(), kKeyOrder) {
   std::vector<duckdb::LogicalType> intervals;
   for (size_t i = 0; i != types.size(); ++i) {

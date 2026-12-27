@@ -243,7 +243,7 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
   return std::make_unique<RemapItem>(input);
 }
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
   std::vector<MergeSource> sources;
   sources.reserve(inputs.size());
   for (const auto& input : inputs) {

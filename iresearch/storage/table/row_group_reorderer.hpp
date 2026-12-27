@@ -21,6 +21,7 @@
 #pragma once
 
 #include <functional>
+#include <span>
 
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
@@ -64,14 +65,14 @@ class RowGroupReorderer {
   //! partition i, nullptr when they are unknown
   static std::vector<idx_t> OrderPartitions(
     const RowGroupOrderOptions& options,
-    const std::vector<PartitionOrderStatistics>& statistics,
+    std::span<const PartitionOrderStatistics> statistics,
     const PartitionRowCount& row_count);
 
   static OffsetPruningResult GetOffsetAfterPruning(
     OrderByStatistics order_by, OrderType order_type,
     OrderByNullType null_order, const StorageIndex& column_idx,
     idx_t row_offset, bool single_order_key,
-    std::vector<PartitionStatistics>& stats);
+    std::span<PartitionStatistics> stats);
 };
 
 }  // namespace duckdb

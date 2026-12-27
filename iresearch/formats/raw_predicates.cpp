@@ -196,7 +196,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
   }
 }
 
-bool RawPasses(const std::vector<RawPredicate>& predicates, const char* value,
+bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
                idx_t size, bool null) {
   for (auto& predicate : predicates) {
     if (predicate.kind == RawPredicateKind::IS_NULL) {
@@ -235,7 +235,7 @@ RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p)
 RawContains::~RawContains() = default;
 
 std::shared_ptr<RawContains> RawContains::TryCreate(
-  const std::vector<RawPredicate>& predicates) {
+  std::span<const RawPredicate> predicates) {
   if (predicates.size() != 1) {
     return nullptr;
   }

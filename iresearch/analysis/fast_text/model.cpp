@@ -579,8 +579,7 @@ float Model::Sigmoid(float x) const noexcept {
     (x + kMaxSigmoid) * kSigmoidTableSize / kMaxSigmoid / 2))];
 }
 
-void Model::FindKBest(int32_t k, float threshold,
-                      const std::vector<float>& output,
+void Model::FindKBest(int32_t k, float threshold, std::span<const float> output,
                       std::vector<std::pair<float, int32_t>>& heap) const {
   for (size_t i = 0; i < output.size(); ++i) {
     if (output[i] < threshold) {

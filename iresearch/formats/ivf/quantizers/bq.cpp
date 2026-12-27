@@ -176,7 +176,7 @@ struct BqLloyd {
   std::array<float, 3> means{};
 };
 
-BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
+BqLloyd BqLloydCuts(std::span<float> col, uint32_t levels) {
   absl::c_sort(col);
   const size_t n = col.size();
   std::vector<double> prefix(n + 1, 0.0);
@@ -219,8 +219,8 @@ BqLloyd BqLloydCuts(std::vector<float>& col, uint32_t levels) {
   return out;
 }
 
-void BqFitQueryLevels(uint32_t levels, std::vector<int8_t>& q0,
-                      std::vector<int8_t>& q1) noexcept {
+void BqFitQueryLevels(uint32_t levels, std::span<int8_t> q0,
+                      std::span<int8_t> q1) noexcept {
   SDB_ASSERT(levels >= 2 && levels <= kBqMaxQueryLevels);
   std::array<uint32_t, kBqQueryBins> count{};
   for (const int8_t v : q0) {
@@ -693,7 +693,7 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
 
  private:
   static void Quantize(std::span<const float> w, float scale,
-                       std::vector<int8_t>& q) noexcept {
+                       std::span<int8_t> q) noexcept {
     constexpr int64_t kTop = kBqQueryTop;
     for (size_t k = 0; k < w.size(); ++k) {
       q[k] = static_cast<int8_t>(

@@ -119,7 +119,7 @@ void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
 }
 
 std::unique_ptr<duckdb::TableRef> MakeReplSrc(
-  const std::vector<std::string>& aliases) {
+  std::span<const std::string> aliases) {
   auto ref = std::make_unique<duckdb::TableFunctionRef>();
   ref->function = duckdb::FunctionExpression::Builtin(
     kReplicatedRows, std::vector<std::unique_ptr<duckdb::ParsedExpression>>{},
@@ -144,7 +144,7 @@ std::unique_ptr<duckdb::BaseTableRef> TargetTable(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildInsert(
-  const catalog::PublishedTable& table, const std::vector<std::string>& cols) {
+  const catalog::PublishedTable& table, std::span<const std::string> cols) {
   auto node = std::make_unique<duckdb::InsertQueryNode>();
   node->qualified_name = NameOf(table);
   irs::containers::ReserveMore(node->columns, cols.size());
@@ -172,7 +172,7 @@ std::unique_ptr<duckdb::ParsedExpression> Column(std::string_view name,
 }
 
 std::unique_ptr<duckdb::ParsedExpression> Match(
-  const std::vector<std::string>& keys, const std::vector<std::string>& sources,
+  std::span<const std::string> keys, std::span<const std::string> sources,
   std::string_view target, bool full) {
   const auto cmp = full ? duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM
                         : duckdb::ExpressionType::COMPARE_EQUAL;
@@ -186,8 +186,8 @@ std::unique_ptr<duckdb::ParsedExpression> Match(
 }
 
 std::unique_ptr<duckdb::TableRef> FirstMatches(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
-  const std::vector<std::string>& aliases) {
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
+  std::span<const std::string> aliases) {
   auto scan = TargetTable(table);
   scan->alias = "t";
   auto join = std::make_unique<duckdb::JoinRef>();
@@ -220,7 +220,7 @@ std::unique_ptr<duckdb::ParsedExpression> SameRow() {
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildDelete(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
   bool full) {
   auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = TargetTable(table);
@@ -238,8 +238,8 @@ std::unique_ptr<duckdb::SQLStatement> BuildDelete(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
-  const catalog::PublishedTable& table, const std::vector<std::string>& keys,
-  const std::vector<std::string>& sets, bool full) {
+  const catalog::PublishedTable& table, std::span<const std::string> keys,
+  std::span<const std::string> sets, bool full) {
   std::vector<std::string> key_aliases;
   std::vector<std::string> aliases;
   key_aliases.reserve(keys.size());
@@ -273,8 +273,8 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
   return stmt;
 }
 
-void BuildKey(std::string& key, const std::vector<size_t>& keys,
-              const std::vector<PgColumn>& cells) {
+void BuildKey(std::string& key, std::span<const size_t> keys,
+              std::span<const PgColumn> cells) {
   key.clear();
   for (const auto i : keys) {
     const auto& cell = cells[i];
@@ -294,7 +294,7 @@ void Touch(ReplBatch& batch, std::string_view key) {
 }
 
 bool DecodeRow(ReplBatch& batch, const PgOutputMessage& msg,
-               const std::vector<ColDeser>& deser,
+               std::span<const ColDeser> deser,
                irs::pg::DeserializeContext& dctx, duckdb::DataChunk& output,
                duckdb::idx_t row) {
   const auto relid = RowRelId(msg);
@@ -487,8 +487,7 @@ std::optional<uint32_t> RowRelId(const PgOutputMessage& msg) {
 
 namespace {
 
-void PresentColumns(const std::vector<PgColumn>& cells,
-                    std::vector<size_t>& out) {
+void PresentColumns(std::span<const PgColumn> cells, std::vector<size_t>& out) {
   for (size_t i = 0; i < cells.size(); ++i) {
     if (cells[i].kind != TupleColKind::Unchanged) {
       out.push_back(i);
@@ -562,8 +561,8 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
 
 std::unique_ptr<duckdb::SQLStatement> BuildReplStatement(
   char op, const catalog::PublishedTable& table,
-  const std::vector<std::string>& key_names,
-  const std::vector<std::string>& col_names, bool full) {
+  std::span<const std::string> key_names,
+  std::span<const std::string> col_names, bool full) {
   if (op == 'I') {
     return BuildInsert(table, col_names);
   }
@@ -675,7 +674,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
 }
 
 std::unique_ptr<duckdb::SQLStatement> BuildCopyFromStdin(
-  const catalog::PublishedTable& table, const std::vector<std::string>& columns,
+  const catalog::PublishedTable& table, std::span<const std::string> columns,
   bool binary) {
   auto statement = std::make_unique<duckdb::CopyStatement>();
   auto& info = *statement->info;

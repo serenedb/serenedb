@@ -152,7 +152,7 @@ static bool ExpressionRejectsNulls(
 }
 
 static bool PredicateRejectsNulls(
-  const std::vector<JoinCondition>& conditions,
+  std::span<const JoinCondition> conditions,
   const JoinRelationSet& null_relations,
   const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
     relation_mapping) {
@@ -296,7 +296,7 @@ static void SimplifyConflictRules(JoinOrderOperator& op,
 }
 
 void JoinOrderConflictDetector::Build(
-  std::vector<std::unique_ptr<JoinOrderOperator>>& operators,
+  std::span<std::unique_ptr<JoinOrderOperator>> operators,
   JoinRelationSetManager& set_manager,
   const irs::containers::NodeHashMap<TableIndex, RelationIndex>&
     relation_mapping,

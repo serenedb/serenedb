@@ -255,8 +255,8 @@ std::string Hit(std::string_view marker, const Choice& choice) {
                Command(choice.path)});
 }
 
-std::string Listing(std::string_view heading,
-                    const std::vector<Choice>& choices, size_t numbered = 0) {
+std::string Listing(std::string_view heading, std::span<const Choice> choices,
+                    size_t numbered = 0) {
   auto out = absl::StrCat(heading, "\n\n");
   for (const auto& choice : choices) {
     absl::StrAppend(&out, Hit(Numbered(++numbered), choice), "\n");
@@ -264,7 +264,7 @@ std::string Listing(std::string_view heading,
   return out;
 }
 
-std::vector<Choice> EntryChoices(const std::vector<Entry>& entries) {
+std::vector<Choice> EntryChoices(std::span<const Entry> entries) {
   std::vector<Choice> choices;
   choices.reserve(entries.size());
   absl::c_transform(entries, std::back_inserter(choices), EntryChoice);
@@ -606,7 +606,7 @@ class Session {
     const auto term = i < words.size()
                         ? argument.substr(words[i].data() - argument.data())
                         : std::string_view{""};
-    const auto with_flags = [&](const std::vector<std::string>& completions) {
+    const auto with_flags = [&](std::span<const std::string> completions) {
       std::vector<duckdb_shell::DocsCompletion> out;
       out.reserve(completions.size());
       for (const auto& completion : completions) {
@@ -692,7 +692,7 @@ class Session {
   }
 
   std::string RenderAll(const duckdb_shell::DocsRequest& request,
-                        const std::vector<Choice>& choices) {
+                        std::span<const Choice> choices) {
     std::vector<std::string> parts;
     std::vector<Choice> listed;
     for (const auto& choice : choices) {
@@ -731,7 +731,7 @@ class Session {
 
   std::string MatchingMenu(const duckdb_shell::DocsRequest& request,
                            std::string_view query,
-                           const std::vector<Entry>& hits) {
+                           std::span<const Entry> hits) {
     return Menu(request,
                 absl::StrCat("Documentation matching '",
                              connector::EscapeMarkdown(query), "':"),
@@ -740,7 +740,7 @@ class Session {
 
   std::string RenderCandidates(const duckdb_shell::DocsRequest& request,
                                std::string_view name,
-                               const std::vector<Entry>& similar) {
+                               std::span<const Entry> similar) {
     if (similar.empty()) {
       return absl::StrCat(
         "No documentation matches '", name,

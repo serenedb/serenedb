@@ -230,7 +230,7 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
 
 std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   duckdb::ClientContext&, const duckdb::LogicalGet& get,
-  const std::vector<duckdb::ProjectionIndex>& columns,
+  std::span<const duckdb::ProjectionIndex> columns,
   duckdb::TableIndex table_index) {
   duckdb::TableFunction function{"index_source", {}, nullptr};
   function.get_lookup_function = SourceGetLookupFunction;

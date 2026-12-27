@@ -176,3 +176,37 @@ n	groups	incomplete
 1	40000	0
 2	40000	0
 3	40000	0
+
+# Few groups with many rows, of which every thread soon knows nearly all
+
+statement ok
+CREATE TABLE few_keys WITH (row_group_size = 8192, compaction_interval = 0) AS
+SELECT (hash(i) % 3000)::BIGINT * 1000003 AS k, i % 7 AS v FROM range(1000000) r(i);
+
+statement ok
+CREATE TABLE by_few_keys AS SELECT k, count(*) AS c, sum(v) AS s FROM few_keys GROUP BY k;
+
+foreach rows 600 1000 2000
+
+query
+SELECT count(*) = ${rows} AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, max(f.k) = (${rows} - 1) * 1000003::BIGINT AS smallest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_keys GROUP BY k ORDER BY k LIMIT ${rows}) f JOIN by_few_keys t ON f.k = t.k;
+----
+has_all	incomplete	smallest
+t	0	t
+
+query
+SELECT count(*) = ${rows} AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete, min(f.k) = (3000 - ${rows}) * 1000003::BIGINT AS largest
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_keys GROUP BY k ORDER BY k DESC LIMIT ${rows}) f JOIN by_few_keys t ON f.k = t.k;
+----
+has_all	incomplete	largest
+t	0	t
+
+query
+SELECT count(*) = ${rows} AS has_all, count(DISTINCT f.k) = ${rows} AS are_distinct, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM few_keys GROUP BY k LIMIT ${rows}) f JOIN by_few_keys t ON f.k = t.k;
+----
+has_all	are_distinct	incomplete
+t	t	0
+
+endloop

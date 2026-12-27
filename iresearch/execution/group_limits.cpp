@@ -1281,7 +1281,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
     _own_rows{bound.limit, bound.boundary},
     _counter{bound.known_groups},
     _filter{allocator, bound},
-    _may_count_alone{parts == 1 && bound.limit <= STANDARD_VECTOR_SIZE},
+    _may_start_alone{parts == 1 && bound.limit <= STANDARD_VECTOR_SIZE},
     _most_uncounted{parts == 1 ? size_t{16} : 0},
     _batch_rows{std::clamp<size_t>(bound.limit / (kBatchesPerLimit * parts), 1,
                                    STANDARD_VECTOR_SIZE)},
@@ -1295,7 +1295,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
   constexpr size_t kFewThreads = 2;
   if (bound.is_by_hash) {
     StartCounting(Counting::ByHash);
-  } else if (threads == 1 || (threads <= kFewThreads && _may_count_alone)) {
+  } else if (threads == 1 || (threads <= kFewThreads && _may_start_alone)) {
     StartAlone();
   } else {
     StartCounting(Counting::InRanges);
@@ -1376,8 +1376,10 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
                                  duckdb::DataChunk& groups,
                                  duckdb::DataChunk& payload) {
   constexpr size_t kLeastRows = STANDARD_VECTOR_SIZE / 4;
-  if (_may_count_alone && _counting == Counting::InRanges && !_keeps_all &&
-      table.Count() == 0 && in_bound.CountOfRuns() >= kLeastRows &&
+  if (std::exchange(_may_start_alone, false) &&
+      _counting == Counting::InRanges && !_keeps_all &&
+      table.GetMaterializedCount() == 0 && !table.SkipsLookups() &&
+      in_bound.CountOfRuns() >= kLeastRows &&
       SeesAllGroupsSoon(in_bound.HashesOfRuns())) {
     StartAlone();
   }

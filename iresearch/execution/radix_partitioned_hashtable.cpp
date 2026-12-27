@@ -1443,7 +1443,10 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   }
 
   // Set any_combined, then check one last time whether we need to repartition
-  gstate.any_combined = true;
+  if (!gstate.any_combined) {
+    const absl::MutexLock guard{gstate.lock};
+    gstate.any_combined = true;
+  }
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;

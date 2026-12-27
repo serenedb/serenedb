@@ -2843,10 +2843,20 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
           tested.column = ScanColumn{ColumnOutput::NonZeroLength};
           tested.st.filter_only = true;
           tested.projected = column;
+          if (filtered && column.Derived()) {
+            r.Ctx().PairScans(kField);
+          }
+          size_t block = 0;
           for (uint64_t pos = 0; pos < strings.rows;
                pos += STANDARD_VECTOR_SIZE) {
             const auto span =
               std::min<uint64_t>(strings.rows - pos, STANDARD_VECTOR_SIZE);
+            while (col.DataBlockFirstRow(block + 1) <= pos) {
+              ++block;
+            }
+            const bool filters =
+              filtered &&
+              (block % 2 == 1 || pos + span > col.DataBlockFirstRow(block + 1));
             duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
             duckdb::idx_t hits = 0;
             for (duckdb::idx_t i = 0; i < span; ++i) {
@@ -2854,12 +2864,12 @@ TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
               hits += selection.taken(pos + i);
             }
             duckdb::Vector out{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
-            if (filtered && !column.Derived() && hits != 0) {
+            if (filters && !column.Derived() && hits != 0) {
               col.GatherFilter(state, pos, span, sel, hits, *not_empty,
                                *not_empty_state, irs::NullCheckKind::None, out);
               continue;
             }
-            if (filtered && hits != 0) {
+            if (filters && hits != 0) {
               duckdb::Vector lengths{duckdb::LogicalType::BIGINT,
                                      STANDARD_VECTOR_SIZE};
               hits = col.GatherFilter(tested, pos, span, sel, hits, *filled,

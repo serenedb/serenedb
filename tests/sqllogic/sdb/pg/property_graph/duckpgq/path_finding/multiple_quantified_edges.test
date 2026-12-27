@@ -1,0 +1,133 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE v(id INT); INSERT INTO v VALUES (1),(2),(3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE v(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO v VALUES (1),(2),(3);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE e(src INT, dst INT); INSERT INTO e VALUES (1,2),(2,3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE e(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO e VALUES (1,2),(2,3);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE e2(src INT, dst INT); INSERT INTO e2 VALUES (3,1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE e2(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO e2 VALUES (3,1);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (v KEY ("id") LABEL V)
+  EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (dst) REFERENCES v (id) LABEL E,
+               e2 KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (dst) REFERENCES v (id) LABEL E2);
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)<-[f:E]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]-{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E2]->{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)<-[e:E]-{1,2}(b:V) COLUMNS (a.id, b.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V)-[h:E]->{1,2}(d:V) COLUMNS (a.id, b.id, c.id, d.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]-{1,2}(b:V)-[f:E2]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
+----
+db error: ERROR: element pattern quantifier is not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]-{1,2}(b:V)<-[f:E]-{1,2}(c:V), (c:V)<-[h:E2]-{1,2}(d:V) COLUMNS (a.id, b.id, c.id, d.id));
+----
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH p = (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id, element_id(p), path_length(p)));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH p = (a:V)-[e:E]-{1,2}(b:V)-[f:E2]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id, vertices(p), path_length(p)));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH p = (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->(c:V)-[h:E]->{1,2}(d:V) COLUMNS (a.id, b.id, c.id, d.id, element_id(p)));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH p = (a:V WHERE a.id = 1)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V WHERE c.id = 1) COLUMNS (a.id, b.id, c.id, element_id(p)));
+----
+db error: ERROR: syntax error at or near "p"

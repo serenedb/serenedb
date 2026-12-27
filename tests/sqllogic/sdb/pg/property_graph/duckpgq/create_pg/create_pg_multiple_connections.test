@@ -1,0 +1,225 @@
+connection con1
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+connection con1
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+connection con1
+statement ok
+CREATE TABLE School(school_name VARCHAR, school_id BIGINT, school_kind BIGINT);
+
+
+connection con1
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter');
+
+
+connection con1
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (1,2, 14), (1,3, 15), (2,3, 16);
+
+
+connection con1
+statement error
+CREATE PROPERTY GRAPH pg_all_properties
+VERTEX TABLES (
+    Student KEY ("id"),
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+connection con1
+statement ok
+CREATE VIEW Hogeschool AS SELECT * FROM School WHERE school_kind = 1;
+
+
+connection con1
+statement ok
+CREATE VIEW University AS SELECT * FROM School WHERE school_kind = 2;
+
+
+connection con1
+statement ok
+CREATE PROPERTY GRAPH pg_all_properties
+VERTEX TABLES (
+    Student KEY (id),
+    Hogeschool KEY (school_name) LABEL School LABEL Hogeschool,
+    University KEY (school_name) LABEL School LABEL University
+    )
+EDGE TABLES (
+    know KEY (src, dst) SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    )
+
+
+connection con2
+statement error
+select * from local_clustering_coefficient(pg_all_properties, student, knows);
+----
+db error: ERROR: function "local_clustering_coefficient" does not exist
+HINT: Did you mean "log"?
+
+
+connection con2
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con2
+query
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+id	name
+0	Daniel
+1	Tavneet
+2	Gabor
+3	Peter
+
+
+connection con1
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con1
+query
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+id	name
+0	Daniel
+1	Tavneet
+2	Gabor
+3	Peter
+
+
+connection con3
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con3
+query
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+id	name
+0	Daniel
+1	Tavneet
+2	Gabor
+3	Peter
+
+
+connection con1
+statement ok
+DROP PROPERTY GRAPH pg_all_properties
+
+
+connection con3
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con3
+statement error
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+db error: ERROR: relation "pg_all_properties" does not exist
+HINT: Did you mean <slt:ignore>?
+
+
+connection con4
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con4
+statement error
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+db error: ERROR: relation "pg_all_properties" does not exist
+HINT: Did you mean <slt:ignore>?
+
+
+connection con2
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con2
+statement error
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+db error: ERROR: relation "pg_all_properties" does not exist
+HINT: Did you mean <slt:ignore>?
+
+
+connection con1
+statement error
+CREATE PROPERTY GRAPH pg_all_properties
+VERTEX TABLES (
+    Student KEY ("id"),
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    )
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+connection con1
+statement ok
+CREATE PROPERTY GRAPH pg_all_properties
+VERTEX TABLES (
+    Student KEY (id),
+    Hogeschool KEY (school_name) LABEL School LABEL Hogeschool,
+    University KEY (school_name) LABEL School LABEL University
+    )
+EDGE TABLES (
+    know KEY (src, dst) SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    )
+
+
+connection con2
+statement error
+from graph_table (pg_all_properties match (a:student))
+----
+db error: ERROR: syntax error at or near ")"
+
+
+connection con2
+query
+from graph_table (pg_all_properties match (a:student) columns (a.id, a.name)) order by id
+----
+id	name
+0	Daniel
+1	Tavneet
+2	Gabor
+3	Peter

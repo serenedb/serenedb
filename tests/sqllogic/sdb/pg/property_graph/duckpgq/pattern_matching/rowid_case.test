@@ -1,0 +1,59 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE v(id INT);
+INSERT INTO v VALUES (1),(2),(3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE v(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO v VALUES (1),(2),(3);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE e(src INT, dst INT);
+INSERT INTO e VALUES (1,2),(2,3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE e(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO e VALUES (1,2),(2,3);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (v KEY ("id") LABEL V)
+  EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (dst) REFERENCES v (id) LABEL E);
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V) COLUMNS (a.rowid)) ORDER BY 1;
+----
+db error: ERROR: property "rowid" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V) COLUMNS (a.ROWID)) ORDER BY 1;
+----
+db error: ERROR: property "rowid" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V)-[k:E]->(b:V) COLUMNS (a.RowId AS a_row, k.ROWID AS k_row)) ORDER BY ALL;
+----
+db error: ERROR: property "rowid" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (a:V) COLUMNS (a.ROWIDS));
+----
+db error: ERROR: property "rowids" does not exist

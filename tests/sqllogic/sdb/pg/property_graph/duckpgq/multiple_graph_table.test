@@ -1,0 +1,135 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id"),
+    School KEY ("name")
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id ),
+    studyAt KEY ("personid") SOURCE KEY ( personId ) REFERENCES Student ( id )
+            DESTINATION KEY ( SchoolId ) REFERENCES School ( id )
+    );
+
+
+statement error
+select a.id, b.id FROM GRAPH_TABLE(pg MATCH (a:student)) a, GRAPH_TABLE(pg MATCH (b:student)) b;
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+select unnamed_subquery.id, unnamed_subquery2.id FROM GRAPH_TABLE(pg MATCH (a:student)), GRAPH_TABLE(pg MATCH (b:student));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+select a.id, a.name, unnamed_subquery.b_id, unnamed_subquery.b_name, unnamed_subquery.C_id, unnamed_subquery.c_name
+FROM GRAPH_TABLE(pg MATCH (a:student)) a,
+    GRAPH_TABLE(pg
+        MATCH (b:student)-[r:know]->(c:student)
+        COLUMNS (b.id as b_id, b.name as b_name, c.name as c_name, c.id as c_id)
+    );
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement error
+select unnamed_subquery.id, unnamed_subquery2.id
+FROM GRAPH_TABLE(pg MATCH (a:student)), (select 1 as id);
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+CREATE TABLE cities (
+name VARCHAR,
+lat DECIMAL,
+lon DECIMAL
+);
+
+
+statement ok
+CREATE TABLE cities_are_adjacent (
+city1name VARCHAR,
+city2name VARCHAR
+);
+
+
+statement ok
+CREATE PROPERTY GRAPH citymap
+VERTEX TABLES (
+cities KEY ("name") LABEL city PROPERTIES (name,lat,lon)
+)
+EDGE TABLES (
+cities_are_adjacent KEY ("city1name") SOURCE KEY ( city1name ) REFERENCES cities ( name )
+DESTINATION KEY ( city2name ) REFERENCES cities ( name )
+LABEL adjacent
+);
+
+
+statement error
+select * from GRAPH_TABLE (citymap MATCH (s:city)-[r:adjacent]->(t:city)) g1, GRAPH_TABLE (citymap MATCH (s:city)-[r:adjacent]->(t:city)) g2;
+----
+db error: ERROR: syntax error at or near ")"

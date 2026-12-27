@@ -1,0 +1,94 @@
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+statement ok
+CREATE TABLE School(school_name VARCHAR, school_id BIGINT, school_kind BIGINT);
+
+
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter');
+
+
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (1,2, 14), (1,3, 15), (2,3, 16);
+
+
+statement error
+CREATE PROPERTY GRAPH pg_all_properties
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person,
+    School KEY ("school_name")  LABEL School IN School_kind (Hogeschool, University)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+    );
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement ok
+CREATE PROPERTY GRAPH pg_only_id
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES (id)
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+            LABEL Knows
+            PROPERTIES (src)
+    );
+
+
+query rowsort
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (p.id as id, p2.id as friend_id));
+----
+id	friend_id
+0	1
+0	2
+0	3
+1	2
+1	3
+2	3
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (p.id as id, p2.name as friend_name));
+----
+db error: ERROR: property "name" does not exist
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH p = any shortest (p:Person)-[k:Knows]->*(p2:Person) COLUMNS (p.id as id, p2.id as friend_id, vertices(p)));
+----
+db error: ERROR: syntax error at or near "p"
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (dst));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (src));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (k.*));
+----
+db error: ERROR: "*" is not supported here
+
+
+statement error
+FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (p.*, k.*));
+----
+db error: ERROR: "*" is not supported here

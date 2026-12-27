@@ -63,12 +63,13 @@ QueryTask UpdateAliases(RequestContext& ctx, std::string_view actions,
                         HttpResponseWriter& writer) {
   const auto sql =
     absl::StrCat("CALL sdb_es_update_aliases(", SqlLiteral(actions), ")");
+  auto wait_left = connector::kEsConflictWait;
   for (int attempt = 1;; ++attempt) {
     auto result = co_await ctx.RunQuery(sql, true);
     if (!result->HasError()) {
       co_return result;
     }
-    if (!RetriesConflict(ctx, *result, attempt, {})) {
+    if (!RetriesConflict(ctx, *result, attempt, {}, wait_left)) {
       WriteAliasError(writer, result->GetErrorObject());
       co_return nullptr;
     }

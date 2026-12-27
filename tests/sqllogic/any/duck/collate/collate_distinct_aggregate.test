@@ -163,7 +163,7 @@ SELECT list_sort(list(DISTINCT s COLLATE NOCASE)) FROM (VALUES ('x'), (NULL), ('
 
 # the default collation applies to arguments without an explicit COLLATE
 statement ok
-SET default_collation='nocase'
+SET SESSION default_collation='nocase'
 
 query
 SELECT count(DISTINCT s), len(list(DISTINCT s)), len(list(DISTINCT lower(s)))
@@ -182,7 +182,7 @@ SELECT list_sort(list(DISTINCT s)) FROM (VALUES ('x'), ('Z')) t(s)
 {x,Z}
 
 statement ok
-SET default_collation='binary'
+SET SESSION default_collation='binary'
 
 query
 SELECT count(DISTINCT s) FROM tbl

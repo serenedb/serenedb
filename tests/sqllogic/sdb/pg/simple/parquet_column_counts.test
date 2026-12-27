@@ -1,0 +1,98 @@
+control substitution on
+
+statement ok
+COPY (SELECT i AS k, CASE WHEN i % 4 <> 0 THEN i END AS n, CASE WHEN i % 5 <> 0 THEN 'v' || i END AS t, NULL::INTEGER AS none,
+    CASE WHEN i % 2 = 0 THEN {'a': CASE WHEN i % 3 <> 0 THEN i END} END AS s, CASE WHEN i % 7 <> 0 THEN [i, NULL] END AS l
+  FROM range(0, 5000) r(i)) TO '${__TEST_DIR__}/pcc_1.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048)
+
+statement ok
+COPY (SELECT i AS k, i AS n, NULL::TEXT AS t, i::INTEGER AS none, {'a': i} AS s, [i] AS l FROM range(5000, 6000) r(i)) TO '${__TEST_DIR__}/pcc_2.parquet' (FORMAT parquet)
+
+query
+EXPLAIN (FORMAT compact) SELECT count(*), count(k), count(n), count(t), count(none), min(n), max(k) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), count(k), count(n), count(t), count(none), min(n), max(k) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+count	count	count	count	count	min	max
+5000	5000	3750	4000	0	1	4999
+
+query
+EXPLAIN (FORMAT compact) SELECT count(s.a) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(s.a), count(s), count(l) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+count	count	count
+1666	2500	4285
+
+query
+SELECT count(n), sum(n), avg(n) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+count	sum	avg
+3750	9375000	2500
+
+query
+SELECT count(n) FROM '${__TEST_DIR__}/pcc_1.parquet' WHERE k >= 4000
+----
+count
+750
+
+query
+SELECT count(*), count(n), count(t), count(none), count(s.a) FROM '${__TEST_DIR__}/pcc_*.parquet'
+----
+count	count	count	count	count
+6000	4750	4000	1000	2666
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x), sum(x) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/nullable_dictionary_page_boundary.parquet'
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum(#0)
+  PARQUET_SCAN (est=6001) Function: PARQUET_SCAN; Projections: x
+
+query
+EXPLAIN (FORMAT compact) SELECT count(x) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/nullable_dictionary_page_boundary.parquet'
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
+  PARQUET_SCAN (est=6001) Function: PARQUET_SCAN; Projections: x
+
+query
+SELECT count(*), count(x) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/nullable_dictionary_page_boundary.parquet'
+----
+count	count
+6001	6001
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation'
+
+query
+SELECT count(*), count(k), count(n), count(t), count(none), min(n), max(k) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+count	count	count	count	count	min	max
+5000	5000	3750	4000	0	1	4999
+
+query
+SELECT count(s.a), count(s), count(l) FROM '${__TEST_DIR__}/pcc_1.parquet'
+----
+count	count	count
+1666	2500	4285
+
+query
+SELECT count(*), count(n), count(t), count(none), count(s.a) FROM '${__TEST_DIR__}/pcc_*.parquet'
+----
+count	count	count	count	count
+6000	4750	4000	1000	2666
+
+query
+SELECT count(*), count(x) FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/nullable_dictionary_page_boundary.parquet'
+----
+count	count
+6001	6001

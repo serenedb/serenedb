@@ -729,7 +729,7 @@ VACUUM (FLUSH_TABLE) df_u;
 
 query
 SELECT column_name, compression, start, count FROM pragma_storage_info('df_u')
-WHERE stats::TEXT LIKE '%has_no_null_: false%' AND start = 1 ORDER BY column_name;
+WHERE stats::TEXT LIKE '%''value_count'': 0}' AND start = 1 ORDER BY column_name;
 ----
 column_name	compression	start	count
 f	DICT_FSST	1	4095

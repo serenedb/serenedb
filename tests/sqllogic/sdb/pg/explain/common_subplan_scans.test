@@ -130,7 +130,7 @@ FROM (SELECT sum(octet_length(s)) AS n FROM css_b.texts) x, (SELECT sum(octet_le
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-  UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
     IRESEARCH_SCAN (est=3) Table: texts; Projections: octet_length(s)
   CROSS_PRODUCT
     CTE_SCAN (est=1) CTE Index: 20

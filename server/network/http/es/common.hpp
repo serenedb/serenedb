@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <chrono>
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -83,5 +85,7 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
                                         HttpResponseWriter& writer);
 
 std::string NumberSql(double value);
+
+int64_t TookMs(std::chrono::steady_clock::time_point start);
 
 }  // namespace sdb::network::http::es

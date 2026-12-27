@@ -16,6 +16,7 @@ target_sources(
         http/copy_response.cpp
         http/result_texts.cpp
         http/es/aliases.cpp
+        http/es/by_query.cpp
         http/es/common.cpp
         http/es/condition.cpp
         http/es/dsl.cpp

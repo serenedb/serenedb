@@ -25,6 +25,7 @@
 #include <absl/strings/str_format.h>
 #include <simdjson.h>
 
+#include <chrono>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -34,6 +35,12 @@
 #include "utils/json_builder.hpp"
 
 namespace sdb::network::http::es {
+
+int64_t TookMs(std::chrono::steady_clock::time_point start) {
+  return std::chrono::duration_cast<std::chrono::milliseconds>(
+           std::chrono::steady_clock::now() - start)
+    .count();
+}
 
 void AppendError(sdb::utils::JsonBuilder& sb, std::string_view type,
                  std::string_view reason) {

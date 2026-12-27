@@ -13,7 +13,7 @@ SELECT id, a FROM read_json('${__TEST_DIR__}/issue30624.json', schema = MAP {
 	'a': {name: 'a', type: 'STRUCT(x BIGINT, y BIGINT)', default_value: NULL}
 });
 ----
-1	{'x': 10, 'y': 20}
+1	(10,20)
 
 query
 SELECT id, a.y FROM read_json('${__TEST_DIR__}/issue30624.json', schema = MAP {

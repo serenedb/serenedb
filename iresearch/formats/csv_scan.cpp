@@ -793,6 +793,10 @@ void CsvScan::Prepare() {
   parse_slots.resize(global.columns.size());
   type_map_t<idx_t> type_decoder;
   std::vector<bool> type_shares_text;
+  const bool has_timestamp_format =
+    options.dialect_options.date_format.at(LogicalTypeId::TIMESTAMP)
+      .IsSetByUser() &&
+    !global.timestamp_format.Empty();
   for (idx_t i = 0; i < global.columns.size(); i++) {
     auto& column = global.columns[i];
     if (!NeedsFlushCast(column)) {
@@ -800,8 +804,14 @@ void CsvScan::Prepare() {
     }
     auto entry = type_decoder.try_emplace(column.type, type_decoders.size());
     if (entry.second) {
-      type_decoders.push_back(
-        MakeValueDecoder(global.context, column.type, options.rendering));
+      auto decoder =
+        MakeValueDecoder(global.context, column.type, options.rendering);
+      if (has_timestamp_format && IsCopyTimestampType(column.type.id())) {
+        decoder = WithTimestampFormat(global.context, column.type,
+                                      global.timestamp_format.format_specifier,
+                                      std::move(decoder));
+      }
+      type_decoders.push_back(std::move(decoder));
       type_shares_text.push_back(
         TypeVisitor::Contains(column.type, [](const LogicalType& type) {
           return type.InternalType() == PhysicalType::VARCHAR;

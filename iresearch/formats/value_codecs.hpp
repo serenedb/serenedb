@@ -44,5 +44,8 @@ ValueRendering ValueRenderingFromString(const std::string& name,
 std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext& context,
                                                const LogicalType& type,
                                                ValueRendering rendering);
+std::unique_ptr<ValueDecoder> WithTimestampFormat(
+  ClientContext& context, const LogicalType& type, const std::string& format,
+  std::unique_ptr<ValueDecoder> unformatted);
 
 }  // namespace duckdb

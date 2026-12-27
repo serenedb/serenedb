@@ -169,11 +169,11 @@ idx_t TasksFor(const idx_t elements) {
 
 class ListSortKeys {
  public:
-  explicit ListSortKeys(const ListSortBindData& info)
+  ListSortKeys(ClientContext& context, const ListSortBindData& info)
     : info(info),
       is_element(info.sort_key->GetExpressionClass() ==
                  ExpressionClass::BOUND_REF),
-      executor(info.context) {
+      executor(context) {
     if (!is_element) {
       executor.AddExpression(*info.sort_key);
       input.InitializeEmpty(info.types);
@@ -221,11 +221,11 @@ struct ListToSort {
 };
 
 struct ListSortLocalState : public FunctionLocalState {
-  explicit ListSortLocalState(const ListSortBindData& info)
-    : element_keys(info),
+  ListSortLocalState(ClientContext& context, const ListSortBindData& info)
+    : element_keys(context, info),
       keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0,
            irs::KeyColumns::TextOwner::Caller) {
-    key_chunk.Initialize(info.context, ListSortKeyTypes(info), {false, true});
+    key_chunk.Initialize(context, ListSortKeyTypes(info), {false, true});
   }
 
   std::vector<ListToSort> lists;
@@ -238,9 +238,10 @@ struct ListSortLocalState : public FunctionLocalState {
 };
 
 std::unique_ptr<FunctionLocalState> ListSortInitLocalState(
-  ExpressionState&, const BoundFunctionExpression&, FunctionData* bind_data) {
+  ExpressionState& state, const BoundFunctionExpression&,
+  FunctionData* bind_data) {
   return std::make_unique<ListSortLocalState>(
-    downCast<ListSortBindData>(*bind_data));
+    state.GetContext(), downCast<ListSortBindData>(*bind_data));
 }
 
 void SortShortLists(ListSortLocalState& lstate, const Vector& child,
@@ -282,18 +283,18 @@ void SortShortLists(ListSortLocalState& lstate, const Vector& child,
   }
 }
 
-void SortLongList(const ListSortBindData& info, const Vector& child,
-                  const ListToSort& list, sel_t* order) {
+void SortLongList(ClientContext& context, const ListSortBindData& info,
+                  const Vector& child, const ListToSort& list, sel_t* order) {
   const auto types = ListSortKeyTypes(info);
   const auto modifiers = ListSortKeyModifiers(info);
   const std::array<idx_t, 1> position{1};
-  irs::ParallelSort sort(info.context, types,
-                         {{0, modifiers[0]}, {1, modifiers[1]}}, position,
-                         list.length, irs::RowSorter::Reader::PassesRowsOn);
+  irs::ParallelSort sort(context, types, {{0, modifiers[0]}, {1, modifiers[1]}},
+                         position, list.length,
+                         irs::RowSorter::Reader::PassesRowsOn);
   sort.Append(TasksFor(list.length), [&](const idx_t task, const auto& append) {
-    ListSortKeys element_keys(info);
+    ListSortKeys element_keys(context, info);
     DataChunk rows;
-    rows.Initialize(info.context, types, {false, true});
+    rows.Initialize(context, types, {false, true});
     const auto end = std::min((task + 1) * ELEMENTS_PER_TASK, list.length);
     for (auto begin = task * ELEMENTS_PER_TASK; begin < end;
          begin += rows.size()) {
@@ -402,7 +403,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
   SortShortLists(lstate, child, order);
   for (const auto& list : lstate.lists) {
     if (list.IsLong()) {
-      SortLongList(info, child, list, order + list.begin);
+      SortLongList(state.GetContext(), info, child, list, order + list.begin);
     }
     const auto first =
       info.is_grade_up ? 1 : UnsafeNumericCast<sel_t>(list.offset);
@@ -412,7 +413,7 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
   }
 
   if (!info.is_grade_up) {
-    AppendElements(info.context, result, child, order, total);
+    AppendElements(state.GetContext(), result, child, order, total);
     return;
   }
   ListVector::Reserve(result, result_offset + total);

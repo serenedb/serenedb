@@ -179,8 +179,8 @@ TEST_F(PageResidencyTest, PollEndsTheEpochAfterAMajorFault) {
 TEST_F(PageResidencyTest, PollOnlyReportsTheCallingThreadsEvictions) {
   const auto poll = [](idx_t bytes) {
     bool evicted = false;
-    for (idx_t offset = 0; offset < bytes; offset += PageResidency::PAGE_SIZE) {
-      evicted |= PageResidency::Poll(PageResidency::PAGE_SIZE);
+    for (idx_t offset = 0; offset < bytes; offset += PageResidency::kPageSize) {
+      evicted |= PageResidency::Poll(PageResidency::kPageSize);
     }
     return evicted;
   };

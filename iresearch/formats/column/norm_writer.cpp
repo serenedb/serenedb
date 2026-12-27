@@ -31,6 +31,7 @@
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -319,12 +320,12 @@ void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
 void NormColumnWriter::Finalize() {
   SDB_ASSERT(!_open_region);
   FlushRowGroup();
-  _values = {};
-  _bases = {};
-  _direct = {};
-  _overflow_rows = {};
-  _overflow_values = {};
-  _staging = {};
+  containers::FreeMemory(_values);
+  containers::FreeMemory(_bases);
+  containers::FreeMemory(_direct);
+  containers::FreeMemory(_overflow_rows);
+  containers::FreeMemory(_overflow_values);
+  containers::FreeMemory(_staging);
 }
 
 }  // namespace irs

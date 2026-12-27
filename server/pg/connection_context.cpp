@@ -200,6 +200,10 @@ ConnectionContext::~ConnectionContext() {
   } catch (...) {
   }
   ConsumeNotices([](auto&) {});
+  LeaveRegistry();
+}
+
+void ConnectionContext::LeaveRegistry() {
   if (Listed()) {
     _progress->Detach();
     pg::ProgressRegistry::Instance().Unregister(_progress.get());

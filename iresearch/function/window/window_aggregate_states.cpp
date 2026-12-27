@@ -34,11 +34,14 @@ void WindowAggregateStates::Initialize(idx_t count) {
   statef->SetVectorType(VectorType::FLAT_VECTOR);
 }
 
-void WindowAggregateStates::Combine(WindowAggregateStates& target) {
+void WindowAggregateStates::Combine(const data_ptr_t target) {
+  D_ASSERT(GetCount() == 1);
+  Vector targets(LogicalType::POINTER, 1);
+  *FlatVector::GetDataMutable<data_ptr_t>(targets) = target;
+  FlatVector::SetSize(targets, count_t(1));
   AggregateInputData aggr_input_data(aggr, allocator,
                                      AggregateCombineType::ALLOW_DESTRUCTIVE);
-  aggr.function.GetStateCombineCallback()(*statef, *target.statef,
-                                          aggr_input_data, GetCount());
+  aggr.function.GetStateCombineCallback()(*statef, targets, aggr_input_data, 1);
 }
 
 void WindowAggregateStates::Finalize(Vector& result) {

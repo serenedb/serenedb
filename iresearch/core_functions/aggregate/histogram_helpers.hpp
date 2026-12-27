@@ -65,18 +65,18 @@ struct HistogramStringFunctor : HistogramStringFunctorBase {
 struct HistogramGenericFunctor : HistogramStringFunctorBase {
   template<typename T>
   static void HistogramFinalize(T value, Vector& result, idx_t offset) {
-    CreateSortKeyHelpers::DecodeSortKey(
-      value, result, offset,
-      OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+    CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
+                                        OrderModifiers());
   }
 
   static Vector CreateExtraState() { return Vector(LogicalType::BLOB); }
 
   static void PrepareData(const Vector& input, Vector& extra_state,
                           UnifiedVectorFormat& result) {
-    OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+    OrderModifiers modifiers;
     extra_state.Reserve(input.size());
-    CreateSortKeyHelpers::CreateSortKey(input, modifiers, extra_state);
+    CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers,
+                                             extra_state);
     input.Flatten();
     extra_state.Flatten();
     FlatVector::ValidityMutable(extra_state)

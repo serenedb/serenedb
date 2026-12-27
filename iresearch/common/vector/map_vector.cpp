@@ -11,7 +11,6 @@
 
 #include "iresearch/common/vector/map_vector.hpp"
 
-#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -36,18 +35,6 @@ const Vector& MapVector::GetValues(const Vector& vector) {
   return GetValues((Vector&)vector);
 }
 
-void MapVector::CreateKeySortKeys(const Vector& keys, Vector& result) {
-  const OrderModifiers modifiers(OrderType::ASCENDING,
-                                 OrderByNullType::NULLS_LAST);
-  if (!TypeVisitor::Contains(keys.GetType(), LogicalTypeId::INTERVAL)) {
-    CreateSortKeyHelpers::CreateSortKey(keys, modifiers, result);
-    return;
-  }
-  Vector normalized(keys.GetType(), keys.size());
-  CreateSortKeyHelpers::NormalizeIntervals(keys, normalized);
-  CreateSortKeyHelpers::CreateSortKey(normalized, modifiers, result);
-}
-
 MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
   : entries(lists.Values<list_entry_t>()),
     keys(keys),
@@ -63,7 +50,8 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
   if (check_duplicates) {
     if (!sort_keys) {
       sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      MapVector::CreateKeySortKeys(keys, *sort_key_data);
+      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
+                                          *sort_key_data);
       sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
     }
     seen.clear();

@@ -236,8 +236,7 @@ std::unique_ptr<Expression> ComparisonSimplificationRule::Apply(
     }
   }
   if (constant_value.IsNull() &&
-      !(expr.GetExpressionType() == ExpressionType::COMPARE_NOT_DISTINCT_FROM ||
-        expr.GetExpressionType() == ExpressionType::COMPARE_DISTINCT_FROM)) {
+      !ComparisonAcceptsNulls(expr.GetExpressionType())) {
     // comparison with constant NULL, return NULL
     return std::make_unique<BoundConstantExpression>(
       Value(LogicalType::BOOLEAN));

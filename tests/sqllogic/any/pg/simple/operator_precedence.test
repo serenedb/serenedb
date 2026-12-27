@@ -1,0 +1,117 @@
+# every operator without a precedence of its own applies from left to right
+
+
+query
+SELECT 6 & 3 # 1 & 1 AS and_xor_and, 1 # 2 | 3 AS xor_or, 2 # 3 << 1 AS xor_shift_left, 8 # 1 >> 1 AS xor_shift_right;
+----
+and_xor_and	xor_or	xor_shift_left	xor_shift_right
+1	3	2	4
+
+
+query
+SELECT 1 | 2 & 2 AS or_and, 7 & 3 | 8 AS and_or, 1 | 1 << 2 AS or_shift, 1 << 2 | 1 AS shift_or, 32 >> 1 << 2 >> 3 AS shifts;
+----
+or_and	and_or	or_shift	shift_or	shifts
+2	11	4	5	8
+
+
+query
+SELECT B'1100' # B'1010' & B'0110' AS bits;
+----
+bits
+0110
+
+
+query
+SELECT 5 & 3 + 1 AS after_plus, 2 + 1 << 2 AS plus_first, 12 # 10 * 2 AS after_times, 6 & 3 = 2 AS compared, 6 # 3 BETWEEN 4 AND 5 AS inside, 6 # 3 IN (5) AS listed;
+----
+after_plus	plus_first	after_times	compared	inside	listed
+4	12	24	t	t	t
+
+
+query
+SELECT 'a' || 'b' LIKE 'ab' AS liked, 'x' || (5 & 3) AS text_and_bits, 6 & 3 IS NULL AS missing;
+----
+liked	text_and_bits	missing
+t	x1	f
+
+
+query
+SELECT ~ 1 & 3 AS not_and, ~ 1 # 3 AS not_xor, 5 & ~ 1 | 1 AS inner_not, ~ 3 + 4 AS not_sum, 7 # ~ 1 + 1 AS xor_not_sum;
+----
+not_and	not_xor	inner_not	not_sum	xor_not_sum
+2	-3	5	-8	-6
+
+
+# a prefix operator takes the whole sum after it, written as OPERATOR(...) or not
+
+
+query
+SELECT @ -5 + -6 AS bare, OPERATOR(pg_catalog.@) -5 + -6 AS qualified, OPERATOR(@) -5 + -6 AS unqualified;
+----
+bare	qualified	unqualified
+11	11	11
+
+
+query
+SELECT |/ 16 + 9 AS bare, OPERATOR(pg_catalog.|/) 16 + 9 AS qualified, ~ 3 + 4 AS bare_not, OPERATOR(pg_catalog.~) 3 + 4 AS qualified_not;
+----
+bare	qualified	bare_not	qualified_not
+5	5	-8	-8
+
+
+query
+SELECT - 2 + 3 AS minus, OPERATOR(pg_catalog.-) 2 + 3 AS qualified_minus, - @ -5 + 2 AS minus_of_absolute, 10 - @ -5 + 2 AS subtracted;
+----
+minus	qualified_minus	minus_of_absolute	subtracted
+1	-5	-3	7
+
+
+query
+SELECT OPERATOR(pg_catalog.@) -5 & 4 AS then_and, 1 | OPERATOR(pg_catalog.@) -4 + -2 AS on_the_right, OPERATOR(pg_catalog.@) OPERATOR(pg_catalog.-) 3 * 2 AS twice;
+----
+then_and	on_the_right	twice
+4	7	6
+
+
+query
+SELECT 6 OPERATOR(pg_catalog.&) 3 OPERATOR(pg_catalog.#) 1 & 1 AS infix, 2 OPERATOR(pg_catalog.*) 3 + 4 AS qualified_times;
+----
+infix	qualified_times
+1	14
+
+
+statement ok
+CREATE VIEW opr_kept AS SELECT 6 & 3 # 1 & 1 AS bits, OPERATOR(pg_catalog.@) -5 + -6 AS absolute, 1 | 1 << 2 AS shifted;
+
+
+query
+SELECT * FROM opr_kept;
+----
+bits	absolute	shifted
+1	11	4
+
+
+statement ok
+DROP VIEW opr_kept;
+
+
+query
+SELECT ?| lseg '((0,0),(0,1))' AS vertical, - @ -5 AS nested;
+----
+vertical	nested
+t	-5
+
+
+query
+SELECT operator + 1 AS a_column FROM (VALUES (1)) t(operator);
+----
+a_column
+2
+
+
+query
+SELECT 2 * OPERATOR(pg_catalog.@) -4 + 1 AS after_times, -OPERATOR(pg_catalog.@) -4 AS after_minus, 3 + OPERATOR(pg_catalog.-) 4 * 2 AS after_plus;
+----
+after_times	after_minus	after_plus
+6	-4	-5

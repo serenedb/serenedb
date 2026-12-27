@@ -324,6 +324,9 @@ class Value {
   //! Returns true if the values are not distinct from each other, following SQL
   //! semantics for NOT DISTINCT FROM.
   static bool NotDistinctFrom(const Value& lvalue, const Value& rvalue);
+  bool IsSame(const Value& other) const {
+    return type_.IsSame(other.type_) && NotDistinctFrom(*this, other);
+  }
 
   friend std::ostream& operator<<(std::ostream& out, const Value& val) {
     out << val.ToString();
@@ -485,6 +488,8 @@ struct ListValue {
 struct ArrayValue {
   static const std::vector<Value>& GetChildren(const Value& value);
 };
+
+const std::vector<Value>& ListOrArrayChildren(const Value& value);
 
 struct UnionValue {
   static const Value& GetValue(const Value& value);

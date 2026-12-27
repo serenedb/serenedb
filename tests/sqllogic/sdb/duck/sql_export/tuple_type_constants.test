@@ -47,6 +47,7 @@ SELECT
 	{'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])},
 	typeof({'type': get_type(NULL::TUPLE(SMALLINT,VARCHAR)[])});
 ----
+{}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))	DECIMAL(13,4)	TYPE	TUPLE(SMALLINT, VARCHAR)	TYPE	TYPE	TYPE	NULL	TYPE	{SMALLINT,NULL}	TYPE[]	{}	TYPE[]	("TUPLE(SMALLINT, VARCHAR)[]")	STRUCT(type TYPE)
 
 
 # Keep the cast nodes visible for the SQL-form assertions.

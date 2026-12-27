@@ -21,13 +21,32 @@ Create table all_types_csv_1 as select * from read_csv_auto('${__TEST_DIR__}/sam
 statement ok
 Create table all_types_csv_2 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
 
+# the binary protocol can't hold the smallest DATE of test_all_types()
+skipif pg-wire-extended
 query rowsort result_1
 select * from all_types_csv_1;
 ----
 
+
+onlyif pg-wire-extended
+statement error
+select * from all_types_csv_1;
+----
+db error: ERROR: date out of range
+
+
+skipif pg-wire-extended
 query rowsort result_1
 select * from all_types_csv_2;
 ----
+
+
+onlyif pg-wire-extended
+statement error
+select * from all_types_csv_2;
+----
+db error: ERROR: date out of range
+
 
 statement ok
 copy (SELECT * from all_types) to '${__TEST_DIR__}/sample_all_types.parquet' (FORMAT PARQUET);

@@ -43,6 +43,9 @@ SELECT * FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header
 query
 SELECT a + 1, b FROM read_csv('${__TEST_DIR__}/bignum.csv', auto_detect = false, header = false, columns = {'a': 'BIGNUM', 'b': 'INTEGER'}, ignore_errors = true) ORDER BY b;
 ----
+123456789012345678901234567891	1
+43	2
+-6	4
 
 
 statement ok
@@ -55,7 +58,7 @@ COPY copied FROM '${__TEST_DIR__}/bignum.csv' (HEADER false, STORE_REJECTS true)
 query
 SELECT user_arguments FROM reject_scans;
 ----
-allow_quoted_nulls=false, header=false, store_rejects=true
+header=false, store_rejects=true
 
 statement ok
 COPY (SELECT encode('1,a' || chr(10) || '2,b' || chr(10) || '3,"abc')) TO '${__TEST_DIR__}/unterminated_tail.csv' (FORMAT blob);

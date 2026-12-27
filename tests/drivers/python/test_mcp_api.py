@@ -111,7 +111,7 @@ def test_initialized_notification_is_accepted(conn):
     response, body = post(
         conn, {"jsonrpc": "2.0", "method": "notifications/initialized"}
     )
-    assert response.status == 202
+    assert (response.status, response.reason) == (202, "Accepted")
     assert body is None
 
 
@@ -141,17 +141,20 @@ def test_unknown_method(conn):
     assert body["error"]["code"] == -32601
 
 
-def test_parse_error(conn):
-    response, body = post(conn, None, raw="{not json")
+@pytest.mark.parametrize("raw", ["{not json", "not json", "nul", "[1,", '"a', "1 2"])
+def test_parse_error(conn, raw):
+    response, body = post(conn, None, raw=raw)
     assert response.status == 400
     assert body["error"]["code"] == -32700
     assert body["id"] is None
 
 
-def test_batch_is_rejected(conn):
-    response, body = post(conn, None, raw="[]")
+@pytest.mark.parametrize("raw", ["[]", "[{}]", "true", "null", "123", '"text"'])
+def test_json_that_is_no_request_is_rejected(conn, raw):
+    response, body = post(conn, None, raw=raw)
     assert response.status == 400
     assert body["error"]["code"] == -32600
+    assert body["id"] is None
 
 
 def test_unknown_tool(conn):
@@ -401,6 +404,19 @@ def test_check_sql_plans_without_running(conn):
     assert not is_error and text.startswith("Valid. The plan:\n")
     text, is_error = call_tool(conn, "check_sql", {"sql": "SELECT ';' AS semi;"})
     assert not is_error and text.startswith("Valid.")
+
+
+@pytest.mark.parametrize("sql", [
+    "GRANT SELECT ON orders TO agent",
+    "REVOKE SELECT ON orders FROM agent",
+    "COMMENT ON TABLE orders IS 'x'",
+    "ANALYZE orders",
+    "DISCARD ALL",
+    "CREATE ROLE agent",
+])
+def test_check_sql_takes_a_statement_without_a_plan(conn, sql):
+    text, is_error = call_tool(conn, "check_sql", {"sql": sql})
+    assert not is_error and text.startswith("Valid"), text
 
 
 def test_check_sql_reports_the_server_error(conn):

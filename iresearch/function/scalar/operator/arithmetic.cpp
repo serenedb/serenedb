@@ -39,6 +39,7 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
@@ -1532,18 +1533,28 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
   }
 }
 
+std::optional<Value> TryGetDivisor(const BindScalarFunctionInput& input) {
+  const auto& divisor = *input.GetArguments()[1];
+  if (divisor.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+      divisor.GetReturnType().IsIntegral()) {
+    return downCast<BoundConstantExpression>(divisor).GetValue();
+  }
+  return input.TryGetConstant(1);
+}
+
 template<typename OP>
 void SetDivisionErrorMode(BindScalarFunctionInput& input) {
-  const auto divisor = input.TryGetConstant(1);
+  const auto divisor = TryGetDivisor(input);
   if (!divisor || divisor->IsNull() || *divisor == 0) {
     return;
   }
-  const auto& type = divisor->type();
+  auto& function = input.GetBoundFunction();
+  const auto& type = function.GetArguments()[1];
   if (std::is_same_v<OP, DivideOperator> && type.IsIntegral() &&
       type.IsSigned() && *divisor == -1) {
     return;
   }
-  input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
 }
 
 template<typename OP>

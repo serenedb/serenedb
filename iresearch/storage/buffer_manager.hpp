@@ -98,6 +98,7 @@ class BufferManager {
   //! Destroys the buffer of [memory], or once its last pin is gone when it is
   //! pinned, and the copy of it a temporary file keeps
   virtual void Discard(BlockMemory& memory) = 0;
+  virtual bool HasTemporaryCopy(const BlockMemory& memory) = 0;
 
   //! Returns the currently allocated memory.
   virtual idx_t GetUsedMemory() const = 0;
@@ -167,7 +168,7 @@ class BufferManager {
   virtual bool TryWriteTemporaryCopy(QueryContext context, MemoryTag tag,
                                      block_id_t block_id,
                                      const BlockCopyName& copy_name,
-                                     FileBuffer& buffer) = 0;
+                                     FileBuffer& buffer) noexcept = 0;
   //! Read a temporary buffer.
   virtual std::unique_ptr<FileBuffer> ReadTemporaryBuffer(
     QueryContext context, MemoryTag tag, BlockHandle& block,

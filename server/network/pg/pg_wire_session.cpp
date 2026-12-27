@@ -1143,6 +1143,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       throw;
     }
   };
+  auto options = _conn->context->GetParserOptions();
   auto statements = refusable([&] { return _conn->ExtractStatements(query); });
   if (statements.empty()) {
     WriteEmptyFrame(this->_send, PQ_MSG_EMPTY_QUERY_RESPONSE);
@@ -1154,6 +1155,12 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
   for (auto& statement : statements) {
     if (&statement != &statements.front()) {
       SDB_PARK_ONCE_ON_FAILURE("pause_between_statements");
+      if (const auto now = _conn->context->GetParserOptions(); now != options) {
+        options = now;
+        auto parsed = _conn->ExtractStatements(query);
+        const auto next = &statement - statements.data();
+        std::ranges::move(parsed.begin() + next, parsed.end(), &statement);
+      }
     }
     refusable([&] { RequireNotAborted(statement.get()); });
     if (_conn->context->HasActiveQuery() && !EndsBlock(statement.get())) {

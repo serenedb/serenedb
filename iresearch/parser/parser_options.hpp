@@ -29,6 +29,8 @@ class ClientContext;
 struct ParserOptions {
   bool integer_division = false;
   optional_ptr<ClientContext> context;
+
+  bool operator==(const ParserOptions&) const = default;
 };
 
 }  // namespace duckdb

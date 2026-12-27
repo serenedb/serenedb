@@ -24,6 +24,7 @@
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 #include "connector/column_id.hpp"
 #include "connector/index_source_factory.hpp"
@@ -39,7 +40,7 @@ namespace {
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   auto state = std::make_unique<ScanGlobalState>();
   InitScanState(*state, &context, bind, input);
   state->scan = &bind;
@@ -57,14 +58,14 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   duckdb::DataChunk tmp;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
-  std::vector<duckdb::idx_t> order;
+  irs::ordering::SortBuffer<irs::ordering::WordRow> rows;
   std::vector<irs::ScoreDoc> hits;
 };
 
 std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
-  const auto& g = global_state->Cast<ScanGlobalState>();
+  const auto& g = irs::utils::downCast<ScanGlobalState>(*global_state);
   auto state = std::make_unique<LookupLocalState>();
   state->tmp.Initialize(context.client, g.projected_types);
   state->fetched.Initialize(context.client, g.projected_types);
@@ -75,21 +76,20 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
                                           duckdb::TableFunctionInput& data,
                                           duckdb::DataChunk& input,
                                           duckdb::DataChunk& output) {
-  auto& g = data.global_state->Cast<ScanGlobalState>();
-  auto& l = data.local_state->Cast<LookupLocalState>();
+  auto& g = irs::utils::downCast<ScanGlobalState>(*data.global_state);
+  auto& l = irs::utils::downCast<LookupLocalState>(*data.local_state);
   const auto count = input.size();
   const auto addresses = input.data[0].Values<int64_t>();
-  l.order.resize(count);
-  absl::c_iota(l.order, 0);
-  absl::c_sort(l.order, [&](duckdb::idx_t a, duckdb::idx_t b) {
-    return addresses[a].GetValue() < addresses[b].GetValue();
-  });
+  auto* const rows = l.rows.Start(count);
+  for (duckdb::idx_t r = 0; r < count; ++r) {
+    rows[r] = {.word = static_cast<uint64_t>(addresses[r].GetValue()),
+               .row = r};
+  }
+  const auto order = l.rows.Sort(count, irs::ordering::kByWord);
   l.hits.resize(count);
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto address = addresses[l.order[r]].GetValue();
-    l.hits[r] = {
-      .doc = RowPositionDoc(static_cast<uint64_t>(address)),
-      .segment_idx = RowPositionIndex(static_cast<uint64_t>(address))};
+    l.hits[r] = {.doc = RowPositionDoc(order[r].word),
+                 .segment_idx = RowPositionIndex(order[r].word)};
   }
   if (g.remote) {
     PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
@@ -114,10 +114,11 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       l.index_source->Materialize(context.client, *l.pk, count, l.fetched);
     const auto survivors = l.index_source->Survivors();
     for (duckdb::idx_t r = 0; r < found; ++r) {
-      data.pk_survivors[r] = l.order[survivors[r]];
+      data.pk_survivors[r] = order[survivors[r]].row;
     }
   } else {
-    absl::c_copy(l.order, data.pk_survivors.begin());
+    absl::c_transform(order, data.pk_survivors.begin(),
+                      [](const auto& row) { return row.row; });
   }
   for (duckdb::idx_t c = 0; c < output.ColumnCount(); ++c) {
     output.data[c].Reference(l.fetched.data[g.output_projection_ids.empty()
@@ -131,7 +132,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
 duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> LookupToStringValue(
   duckdb::TableFunctionToStringInput& input) {
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   if (!bind.lookup.label.empty()) {
     result.insert("Lookup", bind.lookup.label);
   }
@@ -145,7 +146,7 @@ struct SourceLookupLocalState final : duckdb::LocalTableFunctionState {
 std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   auto state = std::make_unique<SourceLookupLocalState>();
   std::vector<duckdb::idx_t> columns;
   std::vector<duckdb::LogicalType> types;
@@ -174,7 +175,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> SourceLookupInitLocal(
 duckdb::OperatorResultType SourceLookupFunction(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInput& data,
   duckdb::DataChunk& input, duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<SourceLookupLocalState>();
+  auto& state = irs::utils::downCast<SourceLookupLocalState>(*data.local_state);
   input.Flatten();
   const auto found = state.source->Materialize(context.client, input.data[0],
                                                input.size(), output);
@@ -203,7 +204,7 @@ std::vector<duckdb::column_t> IResearchGetRowIdColumns(
 bool IResearchSupportsLookup(duckdb::ClientContext& context,
                              const duckdb::LogicalGet& get,
                              duckdb::TableFunctionLookupInfo& info) {
-  const auto& bind = get.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*get.bind_data);
   info.filters_rows = !bind.IsMatchAll();
   info.applies_limit = bind.score.HasTopK();
   if (bind.ts_dict.Active()) {

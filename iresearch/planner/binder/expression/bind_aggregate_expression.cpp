@@ -15,6 +15,7 @@
 
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/sql_identifier.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
@@ -29,11 +30,18 @@
 #include "iresearch/planner/expression_binder/base_select_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/query_node/bound_select_node.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-void FunctionalDependencies::Add(const Expression& expression) {
-  dependencies[expression.Hash()].emplace_back(expression);
+void FunctionalDependencies::AddValue(const Expression& expression) {
+  dependencies[expression.Hash()].push_back({expression, true});
+}
+
+void FunctionalDependencies::AddKey(const Expression& expression) {
+  const bool same_value =
+    !TypeVisitor::EqualValuesCanDiffer(expression.GetReturnType());
+  dependencies[expression.Hash()].push_back({expression, same_value});
 }
 
 void FunctionalDependencies::Remove(const Expression& expression) {
@@ -41,7 +49,7 @@ void FunctionalDependencies::Remove(const Expression& expression) {
   D_ASSERT(entry != dependencies.end());
   auto& candidates = entry->second;
   for (idx_t i = 0; i < candidates.size(); i++) {
-    if (RefersToSameObject(candidates[i].get(), expression)) {
+    if (RefersToSameObject(candidates[i].expression.get(), expression)) {
       candidates.erase(candidates.begin() + i);
       break;
     }
@@ -55,31 +63,33 @@ bool FunctionalDependencies::IsDependent(const Expression& expression) const {
   if (expression.IsVolatile()) {
     return false;
   }
-  bool dependent;
-  Visit(expression, dependent);
-  return dependent;
+  Dependence dependence;
+  Visit(expression, dependence);
+  return dependence.equal;
 }
 
 hash_t FunctionalDependencies::Visit(const Expression& expression,
-                                     bool& dependent) const {
+                                     Dependence& dependence) const {
   bool has_children = false;
-  bool children_dependent = true;
+  bool same_children = true;
   auto hash = expression.Hash([&](const Expression& child) {
     has_children = true;
-    bool child_dependent;
-    auto child_hash = Visit(child, child_dependent);
-    children_dependent = children_dependent && child_dependent;
+    Dependence child_dependence;
+    auto child_hash = Visit(child, child_dependence);
+    same_children = same_children && child_dependence.same_value;
     return child_hash;
   });
-  dependent = has_children ? children_dependent : expression.IsFoldable();
-  if (dependent) {
+  const bool is_computed =
+    has_children ? same_children : expression.IsFoldable();
+  dependence = {.equal = is_computed, .same_value = is_computed};
+  if (is_computed) {
     return hash;
   }
   auto entry = dependencies.find(hash);
   if (entry != dependencies.end()) {
-    for (auto& candidate : entry->second) {
-      if (expression.Equals(candidate.get())) {
-        dependent = true;
+    for (auto& known : entry->second) {
+      if (expression.Equals(known.expression)) {
+        dependence = {.equal = true, .same_value = known.same_value};
         break;
       }
     }
@@ -92,7 +102,7 @@ bool BaseSelectBinder::IsFunctionallyDependent(
   const std::vector<std::reference_wrapper<Expression>>& deps) {
   FunctionalDependencies dependencies;
   for (auto& dep : deps) {
-    dependencies.Add(dep.get());
+    dependencies.AddValue(dep.get());
   }
   return dependencies.IsDependent(*expr);
 }
@@ -176,7 +186,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
                                            idx_t depth) {
   auto count_star = binder.TryRewriteQualifiedCountStar(aggr, nullptr);
   if (count_star) {
-    return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
+    return BindAggregate(downCast<FunctionExpression>(*count_star), func,
+                         depth);
   }
   if (inside_try) {
     throw BinderException(
@@ -246,7 +257,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     for (auto& order : aggr.OrderByMutable()->orders) {
       if (order.expression->GetExpressionType() ==
           ExpressionType::VALUE_CONSTANT) {
-        auto& const_expr = order.expression->Cast<ConstantExpression>();
+        auto& const_expr = downCast<ConstantExpression>(*order.expression);
         if (const_expr.GetLiteral().kind != LiteralKind::INTEGER) {
           auto order_by_non_integer_literal =
             Settings::Get<OrderByNonIntegerLiteralSetting>(context);

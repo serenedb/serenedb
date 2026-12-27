@@ -116,9 +116,4 @@ struct ConfigurationOption {
   uint32_t index = 0;
 };
 
-struct ConfigurationAlias {
-  std::string_view alias;
-  std::string_view setting_name;
-};
-
 }  // namespace duckdb

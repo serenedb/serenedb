@@ -711,7 +711,9 @@ ParquetObjectIterator::ParquetObjectIterator(
       continue;
     }
     auto& name = view.field_names[i];
-    typed_keys.insert(name);
+    if (overlay) {
+      typed_keys.insert(name);
+    }
     ordered_entries.push_back(ParquetObjectEntry{
       string_t(name.c_str(), NumericCast<uint32_t>(name.size())), node});
   }

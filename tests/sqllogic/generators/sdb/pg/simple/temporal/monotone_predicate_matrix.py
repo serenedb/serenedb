@@ -41,6 +41,7 @@ RANGE_ENDS = (
      ("=", ">=", ">", "<", "<=", "<>"),
      ("TIMESTAMP '294247-01-01'", "TIMESTAMP '294247-01-05'", "TIMESTAMP '3000-01-01'", "TIMESTAMP '1000-01-01'",
       "TIMESTAMP '290300-01-01 BC'")),
+    (("d + 5",), ("=", ">=", "<", "<>"), ("DATE '5881580-07-10'",)),
 )
 SHAPES = (
     ("between day", "date_trunc('day', ts) BETWEEN TIMESTAMP '2025-01-15' AND TIMESTAMP '2025-01-20'"),

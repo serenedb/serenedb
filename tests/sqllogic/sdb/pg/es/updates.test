@@ -351,6 +351,53 @@ WHERE _id = 'long-document-id-' || (4096 - n);
 count
 4097
 
+query
+SELECT action, _id, result, error
+FROM sdb_es_apply_bulk('slt_updates_b', '{"index":{"_id":"numbers"}}
+{"a":1.0,"b":100.0,"c":0.1,"d":[1.0,18446744073709551616],"e":{"f":2.50},"g":-0.0}
+{"update":{"_id":"numbers"}}
+{"doc":{"a":1.00,"b":1E2,"c":0.1000000000000000055511151231257827,"d":[1.00,18446744073709551616],"e":{"f":2.5},"g":-0.00}}
+')
+ORDER BY ordinal;
+----
+action	_id	result	error
+index	numbers	created	NULL
+update	numbers	noop	NULL
+
+query
+SELECT _source FROM es.slt_updates_b WHERE _id = 'numbers';
+----
+_source
+{"a":1.0,"b":100.0,"c":0.1,"d":[1.0,18446744073709551616],"e":{"f":2.50},"g":-0.0}
+
+query
+SELECT ordinal, result
+FROM sdb_es_apply_bulk('slt_updates_b', '{"index":{"_id":"changed"}}
+{"i":1,"d":1.0,"z":0.0,"a":[1],"b":123456789012345678901234567890}
+{"update":{"_id":"changed"}}
+{"doc":{"i":1.0}}
+{"update":{"_id":"changed"}}
+{"doc":{"d":1}}
+{"update":{"_id":"changed"}}
+{"doc":{"z":-0.0}}
+{"update":{"_id":"changed"}}
+{"doc":{"a":[1.0]}}
+{"update":{"_id":"changed"}}
+{"doc":{"b":123456789012345678901234567891}}
+{"update":{"_id":"changed"}}
+{"doc":{"b":123456789012345678901234567891.0}}
+')
+ORDER BY ordinal;
+----
+ordinal	result
+1	created
+2	updated
+3	updated
+4	updated
+5	updated
+6	updated
+7	updated
+
 statement ok
 CALL es_drop_index('slt_updates');
 

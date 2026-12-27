@@ -47,6 +47,36 @@ SELECT length(_id) AS len FROM es.slt_es_w WHERE _id NOT IN ('a', 'b');
 len
 20
 
+# A field can't have two values. One after a null is stored, and one that
+# stands for null leaves none.
+statement count 2
+INSERT INTO es.slt_es_w SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"t1"}}
+{"n":null,"n":2}
+{"index":{"_id":"t2"}}
+{"n":3,"n":""}
+');
+
+query
+SELECT _id, n FROM es.slt_es_w WHERE _id LIKE 't_' ORDER BY _id;
+----
+_id	n
+t1	2
+t2	NULL
+
+control substitution on
+
+foreach document {"n":1,"n":null} {"n":4,"\u006e":null} {"n":4,"n":5}
+
+statement error Duplicate field 'n'
+INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 't3', '${document}');
+
+endloop
+
+control substitution off
+
+statement count 2
+DELETE FROM es.slt_es_w WHERE _id LIKE 't_';
+
 statement error duplicate key value violates unique constraint "slt_es_w_pkey"
 INSERT INTO es.slt_es_w SELECT * FROM es_doc('slt_es_w', 'a', '{"n":1}');
 

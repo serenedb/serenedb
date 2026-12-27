@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/strip.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 
 #include <cmath>
@@ -66,10 +67,24 @@ namespace {
 }
 
 template<typename T>
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
+}
+
+template<typename T>
 bool ParseText(std::string_view text, T& out) {
   return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
            text.data(), text.size(), text.data() + text.size(), '.', out)
-    .Ok();
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and
@@ -422,13 +437,16 @@ IRS_NO_INLINE void WriteWithOptions(const EsWriteBindData& bind,
     auto& vec = output.data[to.second.column];
     switch (WriteEsField(vec, row, value, read, bind.index, to.first,
                          to.second.options)) {
-      case EsWritten::Null:
-        break;
       case EsWritten::Value:
         SetWritten(to, vec, row);
         break;
       case EsWritten::Ignored:
         ignored.push_back(to.first);
+        [[fallthrough]];
+      case EsWritten::Null:
+        if (!to.second.options || !to.second.options->copied_to) {
+          duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
+        }
         break;
     }
   };
@@ -716,6 +734,8 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       WriteWithOptions(bind, *column, value, read, ignored, output, row);
     } else if (WriteField(vec, row, value, read, bind.index, column->first)) {
       SetWritten(*column, vec, row);
+    } else {
+      duckdb::FlatVector::ValidityMutable(vec).SetInvalid(row);
     }
   }
   if (!ignored.empty() && bind.ignored_column) [[unlikely]] {

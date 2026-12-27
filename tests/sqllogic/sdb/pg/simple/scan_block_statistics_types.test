@@ -341,6 +341,10 @@ statement ok
 DROP TABLE sbt_ends;
 
 
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+
 # Numbers of 128 bits: a sum that fits has parts that don't, in another order of the rows. The sum of deep is the smallest number there is, over a count that doesn't divide it.
 statement ok
 CREATE TABLE sbt_wide WITH (compaction_interval = 0, row_group_size = 2048) AS
@@ -359,36 +363,70 @@ VACUUM (FLUSH_TABLE) sbt_wide;
 query
 SELECT k, sum(huge) AS huge, sum(wide) AS wide, avg(wide) AS average, count(*) AS c FROM sbt_wide WHERE k < 2 GROUP BY k ORDER BY k;
 ----
+k	huge	wide	average	c
+0	0	0	0	2048
+1	0	0	0	2048
 
 
 query
 SELECT k, sum(deep) AS deep, count(deep) AS c FROM sbt_wide GROUP BY k ORDER BY k;
 ----
+k	deep	c
+0	-170141183460469231731687303715884105728	2047
+1	-170141183460469231731687303715884105728	2047
+2	-170141183460469231731687303715884105728	2047
 
 
 query
 SELECT k, sum(huge) AS huge, min(huge) AS lo, max(huge) AS hi, sum(wide) AS wide, min(wide) AS wlo, max(wide) AS whi FROM sbt_wide WHERE k < 2 GROUP BY k ORDER BY k;
 ----
+k	huge	lo	hi	wide	wlo	whi
+0	0	-170141183460469231731687303715884105727	170141183460469231731687303715884105727	0	-99999999999999999999999999999999999999	99999999999999999999999999999999999999
+1	0	-170141183460469231731687303715884105727	170141183460469231731687303715884105727	0	-99999999999999999999999999999999999999	99999999999999999999999999999999999999
 
 
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), sum(wide), sum(deep) FROM sbt_wide WHERE k < 2 GROUP BY k;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=2, time=0.000000s) Projections: CAST(#0 AS BIGINT), sum(huge), sum(wide), sum(deep)
+      PERFECT_HASH_GROUP_BY (est=3, rows=2, time=0.000000s) Groups: #0; Aggregates: sum(#1), sum(#2), sum(#3)
+        PROJECTION (est=1228, rows=4096, time=0.000000s) Projections: CAST(k AS TINYINT), huge, wide, deep
+          TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Table: sbt_wide; Projections: k, huge, wide, deep; Answered Blocks: 6 of 6
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Column {Field: k; Check: k < 2}
 
 
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), min(huge) FROM sbt_wide WHERE k < 2 GROUP BY k;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=2, time=0.000000s) Projections: CAST(#0 AS BIGINT), sum(huge), min(huge)
+      PERFECT_HASH_GROUP_BY (est=3, rows=2, time=0.000000s) Groups: #0; Aggregates: sum(#1), min(#1)
+        PROJECTION (est=1228, rows=4096, time=0.000000s) Projections: CAST(k AS TINYINT), huge
+          TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Table: sbt_wide; Projections: k, huge; Answered Blocks: 0 of 2
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+            Column Filter:
+              Column {Field: k; Check: k < 2}
 
 
 statement error
 SELECT k, sum(huge) FROM sbt_wide WHERE k = 2 GROUP BY k;
 ----
+db error: ERROR: Overflow in HUGEINT multiplication: 170141183460469231731687303715884105727 * 2048
 
 
 statement error
 SELECT k, sum(large) FROM sbt_wide GROUP BY k;
 ----
+db error: ERROR: Overflow in HUGEINT addition: 170141183460469231731687303715884105727 + 170141183460469231731687303715884105727
 
 
 statement ok
@@ -408,30 +446,66 @@ VACUUM (FLUSH_TABLE) sbt_narrow;
 statement error
 SELECT k, sum(v::SMALLINT) FROM sbt_narrow GROUP BY k;
 ----
+db error: ERROR: Type INT32 with value 40000 can't be cast because the value is out of range for the destination type INT16 when casting from source column v
 
 
 query
 SELECT k, sum(TRY_CAST(v AS SMALLINT)) AS tried, sum(v::BIGINT) AS wider, sum(v::NUMERIC(12, 2)) AS scaled, sum(v::DOUBLE) AS inexact FROM sbt_narrow GROUP BY k ORDER BY k;
 ----
+k	tried	wider	scaled	inexact
+0	100128	100128	100128.00	100128
+1	102432	142432	142432.00	142432
+2	100336	100336	100336.00	100336
 
 
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v::BIGINT), max(v::NUMERIC(12, 2)) FROM sbt_narrow GROUP BY k;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT), sum(CAST(v AS BIGINT)), max(CAST(v AS DECIMAL(12,2)))
+      PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: sum_no_overflow(#1), max(#2)
+        PROJECTION (est=6144, rows=6144, time=0.000000s) Projections: CAST(k AS TINYINT), CAST(v AS BIGINT), CAST(v AS DECIMAL(12,2))
+          TABLE_SCAN (est=6144, rows=6144, time=0.000000s) Table: sbt_narrow; Projections: k, v; Answered Blocks: 3 of 3
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(v::DOUBLE) FROM sbt_narrow GROUP BY k;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT), sum(CAST(v AS DOUBLE))
+      PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        PROJECTION (est=6144, rows=6144, time=0.000000s) Projections: CAST(k AS TINYINT), CAST(v AS DOUBLE)
+          TABLE_SCAN (est=6144, rows=6144, time=0.000000s) Table: sbt_narrow; Projections: k, v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 query
 EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(TRY_CAST(v AS SMALLINT)) FROM sbt_narrow GROUP BY k;
 ----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=3, rows=3, time=0.000000s) Projections: CAST(#0 AS BIGINT), sum(TRY_CAST(v AS SMALLINT))
+      PERFECT_HASH_GROUP_BY (est=3, rows=3, time=0.000000s) Groups: #0; Aggregates: sum(#1)
+        PROJECTION (est=6144, rows=6144, time=0.000000s) Projections: CAST(k AS TINYINT), TRY_CAST(v AS SMALLINT)
+          TABLE_SCAN (est=6144, rows=6144, time=0.000000s) Table: sbt_narrow; Projections: k, v
+            Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 
 statement ok
 DROP TABLE sbt_narrow;
+
+
+statement ok
+RESET profiling_renderer_settings;
 
 
 # Infinite days and times: only infinity, only minus infinity, both, infinity beside missing days, infinity beside others, and none.
@@ -458,6 +532,13 @@ VACUUM (COMPACT_TABLE) sbt_infinite;
 query
 SELECT k, min(day) AS d1, max(day) AS d2, min(moment) AS m1, max(moment) AS m2, count(day) AS c FROM sbt_infinite GROUP BY k ORDER BY k;
 ----
+k	d1	d2	m1	m2	c
+0	infinity	infinity	infinity	infinity	2048
+1	-infinity	-infinity	-infinity	-infinity	2048
+2	-infinity	infinity	-infinity	infinity	2048
+3	infinity	infinity	infinity	infinity	1024
+4	2026-01-01	infinity	2026-01-01 00:00:00	infinity	2048
+5	2026-01-01	2026-01-07	2026-01-01 00:00:00	2026-01-07 00:00:00	2048
 
 
 statement ok

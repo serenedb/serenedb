@@ -910,6 +910,18 @@ RESET disabled_optimizers;
 query
 SELECT part, count(*) AS groups, sum(s) AS s FROM sbs_keys_read GROUP BY part ORDER BY part;
 ----
+part	groups	s
+condition	8	4128705
+distinct	8	4128705
+filled	4	232113
+filter	8	1376280
+last	8	4128705
+list	8	4128705
+missing	4	4128705
+next	8	4128705
+only the key	8	4128705
+sum	8	4128705
+two	16	4128705
 
 
 query

@@ -28,6 +28,11 @@ VACUUM (FLUSH_TABLE) scc;
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg), count(code), count(tags), count(at) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg), count(code), count(tags), count(at)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), count(#2), count(#3), count(#4)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg, code, tags, at
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg IS NOT NULL, code IS NOT NULL, tags IS NOT NULL, at IS NOT NULL
 
 
 query
@@ -52,21 +57,41 @@ host	m	c	t	a	n
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg), avg(octet_length(msg)) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: "CAST(#0 AS INTEGER), count(msg), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#3 AS DOUBLE))"
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), sum_no_overflow(#2), count(#2)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg, octet_length(msg)
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, octet_length(msg)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, max(octet_length(msg)), count(msg) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), max(octet_length(msg)), count(msg)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: max(#1), count(#1)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), octet_length(msg)
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, octet_length(msg)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg), max(msg) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg), max(msg)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), max(#1)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg), sum(octet_length(msg)), sum(length(msg)) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg), sum(octet_length(msg)), sum(length(msg))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), sum_no_overflow(#2), sum_no_overflow(#3)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg, octet_length(msg), length(msg)
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
 
 
 query
@@ -90,27 +115,52 @@ host	c	longest
 query
 EXPLAIN (FORMAT compact) SELECT host, count(DISTINCT msg) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=2500) Projections: CAST(#0 AS INTEGER), #1
+  PERFECT_HASH_GROUP_BY (est=2500) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=5000) Projections: #0, __internal_decompress_string(#1)
+      HASH_GROUP_BY (est=5000) Groups: #0, #1
+        PROJECTION (est=10000) Projections: CAST(host AS TINYINT), __internal_compress_string_uhugeint(msg)
+          IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
 
 
 query
 EXPLAIN (FORMAT compact) SELECT msg, count(msg) FROM scc GROUP BY msg;
 ----
+QUERY PLAN
+HASH_GROUP_BY (est=6321) Groups: #0; Aggregates: count(#0)
+  IRESEARCH_SCAN (est=10000) Table: scc; Projections: msg
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg || 'x') FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count((msg || 'x'))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), (msg || 'x')
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg
 
 
 # A condition of the count needs its own columns.
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) FILTER (WHERE id > 100), count(msg) FILTER (WHERE code > 100) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg) FILTER (WHERE (id > CAST(100 AS INTEGER))), count(msg) FILTER (WHERE (code > CAST(100 AS INTEGER)))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1) FILTER (WHERE #2) Filter: #2, count(#1) FILTER (WHERE #3) Filter: #3
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), msg, (id > 100), (code > 100)
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, id, msg IS NOT NULL, code
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(code) FILTER (WHERE code > 100) FROM scc GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(code) FILTER (WHERE (code > CAST(100 AS INTEGER)))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1) FILTER (WHERE #1) Filter: #1
+    PROJECTION (est=10000) Projections: CAST(host AS TINYINT), code, (code > 100)
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, code
 
 
 query
@@ -126,21 +176,41 @@ host	a	b	c
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg IS NOT NULL AND id % 11 = 0 GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=1) Projections: CAST(#0 AS INTEGER), count(msg)
+  PERFECT_HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=1) Projections: CAST(host AS TINYINT)
+      IRESEARCH_SCAN (est=1) Table: scc; Projections: host; Column Filter: (msg IS NOT NULL), ((id % 11) = 0)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(code) FROM scc WHERE code IS NULL GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(code)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=2000) Projections: CAST(host AS TINYINT), code
+      IRESEARCH_SCAN (est=2000) Table: scc; Projections: code IS NOT NULL, host; Column Filter: (code IS NULL)
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg <> '' GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=2000) Projections: CAST(host AS TINYINT)
+      IRESEARCH_SCAN (est=2000) Table: scc; Projections: host; Column Filter: (msg != '')
 
 
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) FROM scc WHERE msg LIKE '%99%' GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(msg)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=2000) Projections: CAST(host AS TINYINT), msg
+      IRESEARCH_SCAN (est=2000) Table: scc; Projections: msg, host; Column Filter: contains(msg, '99')
 
 
 query
@@ -177,11 +247,23 @@ CREATE VIEW scc_view AS SELECT host AS h, msg AS m, code + 1 AS next FROM scc;
 query
 EXPLAIN (FORMAT compact) SELECT h, count(m), count(next) FROM scc_view GROUP BY h;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(m), count(next)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), count(#2)
+    PROJECTION (est=10000) Projections: CAST(h AS TINYINT), m, next
+      IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg IS NOT NULL, code
 
 
 query
 EXPLAIN (FORMAT compact) SELECT name, count(msg) FROM scc_hosts LEFT JOIN scc ON scc_hosts.host = scc.host AND scc.id > 0 GROUP BY name;
 ----
+QUERY PLAN
+PROJECTION (est=4) Projections: __internal_decompress_string(#0), #1
+  HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=2000) Projections: __internal_compress_string_ubigint(name), msg
+      HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: host = host
+        IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id > 0)
+        IRESEARCH_SCAN (est=4) Table: scc_hosts; Projections: host, name
 
 
 query
@@ -206,6 +288,13 @@ h	m	n
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) OVER (PARTITION BY host) FROM scc WHERE id < 5;
 ----
+QUERY PLAN
+HASH_JOIN (est=666666) Join Type: INNER; Conditions: host IS NOT DISTINCT FROM #0
+  IRESEARCH_SCAN (est=2000) Table: scc; Projections: host; Column Filter: (id < 5)
+  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
+    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count(#1)
+      PROJECTION (est=2000) Projections: CAST(host AS TINYINT), msg
+        IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id < 5)
 
 
 # Changed and deleted rows, rows of the own transaction, a column that older rows don't have.
@@ -297,6 +386,13 @@ CREATE INDEX scc_words ON scc USING inverted (msg scc_dict) INCLUDE (host, code,
 query
 EXPLAIN (FORMAT compact) SELECT host, count(code), count(tags) FROM scc_words WHERE msg @@ 'message' GROUP BY host;
 ----
+QUERY PLAN
+PROJECTION (est=4) Projections: CAST(#0 AS INTEGER), count(code), count(tags)
+  PERFECT_HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count(#1), count(#2)
+    PROJECTION (est=2180) Projections: CAST(host AS TINYINT), code, tags
+      IRESEARCH_SCAN (est=2180) Index: scc_words; Lookup: search; Projections: host, code IS NOT NULL, tags IS NOT NULL
+        Index Filter:
+          Term {Field: msg(string); Value: message}
 
 
 query
@@ -333,16 +429,31 @@ VACUUM (FLUSH_TABLE) scc_more;
 query
 EXPLAIN (FORMAT compact) SELECT k, count(pair) FROM scc_more GROUP BY k;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(pair)
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1)
+    PROJECTION (est=6144) Projections: CAST(k AS TINYINT), pair
+      IRESEARCH_SCAN (est=6144) Table: scc_more; Projections: k, pair IS NOT NULL
 
 
 query
 EXPLAIN (FORMAT compact) SELECT k, count(pair), max(pair.x), count(pair.y) FROM scc_more GROUP BY k;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(pair), max(struct_extract(pair, 'x')), count(struct_extract(pair, 'y'))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), max(#2), count(#3)
+    PROJECTION (est=6144) Projections: CAST(k AS TINYINT), pair, struct_extract(pair, 'x'), struct_extract(pair, 'y')
+      IRESEARCH_SCAN (est=6144) Table: scc_more; Projections: k, pair
 
 
 query
 EXPLAIN (FORMAT compact) SELECT k, count(kept), count(made) FROM scc_more GROUP BY k;
 ----
+QUERY PLAN
+PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(kept), count((code + 1))
+  PERFECT_HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count(#1), count(#2)
+    PROJECTION (est=6144) Projections: CAST(k AS TINYINT), kept, (code + 1)
+      IRESEARCH_SCAN (est=6144) Table: scc_more; Projections: k, kept IS NOT NULL, code
 
 
 query

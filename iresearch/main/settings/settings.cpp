@@ -75,7 +75,8 @@ void NoteChange(ClientContext& context, const ConfigurationOption& option,
 }
 
 void RunCallback(ClientContext& context, const ConfigurationOption& option,
-                 SetScope scope, Value& value, bool is_reset) {
+                 SetScope scope, Value& value, bool is_reset,
+                 bool only_checks = false) {
   if (option.set_callback) {
     SettingCallbackInfo info{
       .config = irs::Runtime::Get().Config(),
@@ -83,6 +84,7 @@ void RunCallback(ClientContext& context, const ConfigurationOption& option,
       .context = &context,
       .scope = scope,
       .is_reset = is_reset,
+      .only_checks = only_checks,
     };
     option.set_callback(info, value);
   }
@@ -133,10 +135,11 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
     name, Value{value.IsNull() ? std::string{} : value.ToString()});
 }
 
-void ResetOption(ClientContext& context, const ConfigurationOption& option,
+void ResetOption(ClientContext& context, const ConfigurationOption& named,
                  SetScope scope, bool with_all = false) {
+  const auto& option = StoredAs(named);
   if (scope == SetScope::GLOBAL) {
-    Settings::CheckLock(context, option.name);
+    Settings::CheckLock(context, named.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
     return;
   }
@@ -155,7 +158,7 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     return;
   }
   if (!is_default) {
-    Settings::CheckLock(context, option.name);
+    Settings::CheckLock(context, named.name);
   }
   if (has_default) {
     Store(context, option, scope, kept->second, /*is_reset=*/true);
@@ -303,9 +306,11 @@ void Settings::CheckLock(const ClientContext& context, std::string_view name) {
     return;
   }
   const auto* option = RuntimeConfig::GetOptionByName(name);
-  if (option && (option->name == SearchPathSetting::Name ||
-                 option->name == SchemaSetting::Name ||
-                 config.options.allowed_configs.contains(option->index))) {
+  const auto& allowed = config.options.allowed_configs;
+  if (option &&
+      (option->name == SearchPathSetting::Name ||
+       option->name == SchemaSetting::Name || allowed.contains(option->index) ||
+       allowed.contains(StoredAs(*option).index))) {
     return;
   }
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
@@ -340,6 +345,22 @@ void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
              absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
 }
 
+static Value StoredValue(ClientContext& context,
+                         const ConfigurationOption& option,
+                         const Value& value) {
+  auto input = Settings::ValueOf(context, option.name, option.type, value);
+  return option.to_stored ? option.to_stored(input) : input;
+}
+
+void Settings::Check(ClientContext& context, std::string_view name,
+                     const Value& value) {
+  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
+    auto input = StoredValue(context, *option, value);
+    RunCallback(context, StoredAs(*option), SetScope::SESSION, input,
+                /*is_reset=*/false, /*only_checks=*/true);
+  }
+}
+
 void Settings::Change(ClientContext& context, std::string_view name,
                       SetScope scope, const Value& value,
                       const sdb::catalog::RoleAccess* check_as) {
@@ -357,12 +378,9 @@ void Settings::Change(ClientContext& context, std::string_view name,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(name, " setting cannot be NULL"));
   }
-  auto input = ValueOf(context, option->name, option->type, value);
-  if (option->to_stored) {
-    input = option->to_stored(input);
-  }
+  auto input = StoredValue(context, *option, value);
   const auto& stored = StoredAs(*option);
-  CheckLock(context, stored.name);
+  CheckLock(context, option->name);
   if (scope == SetScope::GLOBAL) {
     irs::Runtime::Get().Config().SetOption(stored, input, &context);
   } else {
@@ -399,7 +417,7 @@ void Settings::Reset(ClientContext& context, std::string_view name,
     CheckChange(*check_as, name, option->access, scope);
   }
   RefuseInBlock(context, name, scope, "reset");
-  ResetOption(context, StoredAs(*option), scope);
+  ResetOption(context, *option, scope);
 }
 
 void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {

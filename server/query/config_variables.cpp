@@ -230,6 +230,9 @@ struct VariableDescription {
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
+  // The callback acts on the session, or reads an object that can still be
+  // created before the value is set
+  bool only_when_set = false;
 };
 
 struct NamedVariable {
@@ -1842,6 +1845,7 @@ constexpr NamedVariable kSettings[] = {
       .description = "Sets the current role.",
       .default_value = [] { return duckdb::Value{"none"}; },
       .set_callback = SetRoleCallback,
+      .only_when_set = true,
     },
   },
   {
@@ -1854,17 +1858,21 @@ constexpr NamedVariable kSettings[] = {
         [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
       .set_callback = SetSessionAuthCallback,
       .reset_callback = ResetSessionAuthCallback,
+      .only_when_set = true,
     },
   },
   {
     "request.jwt.claims",
     {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "The claims of the token the session logged in with, as JSON, "
-      "which such a session cannot change. Other sessions may set it.",
-      [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
-      SetJwtClaims,
+      .access = kUserSetting,
+      .type = LogicalTypeId::VARCHAR,
+      .description =
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
+      .default_value =
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
+      .set_callback = SetJwtClaims,
+      .only_when_set = true,
     },
   },
   {
@@ -1878,6 +1886,7 @@ constexpr NamedVariable kSettings[] = {
         "tablespace).",
       .default_value = [] { return duckdb::Value{""}; },
       .set_callback = SetDefaultTablespace,
+      .only_when_set = true,
     },
   },
   {
@@ -1960,7 +1969,7 @@ void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("parameter \"", name, "\" cannot be set locally"));
   }
-  if (!info.context) {
+  if (!info.context || (info.only_checks && setting.only_when_set)) {
     return;
   }
   if (info.is_reset && setting.reset_callback) {

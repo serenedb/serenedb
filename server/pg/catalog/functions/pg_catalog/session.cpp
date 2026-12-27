@@ -241,7 +241,8 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       duckdb::Settings::Reset(context, setting, scope, &caller);
     }
     SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
-    return duckdb::Settings::CurrentText(context, session.scope, setting);
+    return duckdb::Settings::FindText(context, session.scope, setting)
+      .value_or(std::string{});
   };
   if (absl::c_all_of(args.data, [](const duckdb::Vector& vector) {
         return vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;

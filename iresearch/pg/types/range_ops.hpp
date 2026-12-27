@@ -826,6 +826,9 @@ struct RangeCastState final : InputState {
   std::unique_ptr<duckdb::FunctionLocalState> element;
 };
 
+bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
+                  duckdb::idx_t index);
+
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters);
 

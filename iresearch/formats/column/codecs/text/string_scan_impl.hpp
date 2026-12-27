@@ -411,8 +411,7 @@ void Filter(const ColumnSegment&, ColumnScanState& state, idx_t vector_count,
             idx_t& sel_count, const duckdb::TableFilter& filter,
             duckdb::TableFilterState& filter_state) {
   utils::downCast<Scan>(*state.scan_state)
-    .Filter(result, state.GetPositionInSegment(), vector_count, sel, sel_count,
-            filter, filter_state);
+    .Filter(state, result, vector_count, sel, sel_count, filter, filter_state);
 }
 
 template<typename Scan>

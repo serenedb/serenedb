@@ -43,6 +43,7 @@
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/filter_memory.hpp"
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -85,6 +86,8 @@ class SegmentReader final {
   }
 
   uint64_t DecodedBytes(field_id id) const noexcept;
+
+  FilterMemory& Filters() const noexcept { return _filters; }
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
@@ -136,6 +139,7 @@ class SegmentReader final {
   containers::FlatHashMap<field_id, std::unique_ptr<HnswIndex>> _hnsw;
   containers::FlatHashMap<field_id, std::unique_ptr<CentroidsTree>> _centroids;
 #endif
+  mutable FilterMemory _filters;
 };
 
 void WriteSegmentColumns(duckdb::BinarySerializer& out,

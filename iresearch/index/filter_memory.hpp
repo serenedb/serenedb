@@ -1,0 +1,166 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <cstdint>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <memory>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/types.hpp"
+#include "iresearch/utils/shared.hpp"
+
+namespace irs {
+
+struct RowFilter {
+  field_id field = 0;
+  uint64_t hash = 0;
+  const duckdb::Expression* expr = nullptr;
+  std::span<const std::string_view> path;
+};
+
+class FilterMemory {
+ public:
+  static constexpr uint64_t kPieceRows = STANDARD_VECTOR_SIZE / 64;
+
+  using Pieces = std::shared_ptr<std::atomic<uint64_t>[]>;
+
+  static bool CameBefore(std::span<const RowFilter> filters) noexcept;
+
+  bool Recall(std::span<const RowFilter> filters, uint64_t rows,
+              std::vector<uint64_t>& pieces);
+  bool Remember(std::span<const RowFilter> filters, uint64_t rows,
+                Pieces& pieces) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+
+ private:
+  struct Filter {
+    field_id field;
+    uint64_t hash;
+    std::unique_ptr<duckdb::Expression> expr;
+    std::vector<std::string> path;
+  };
+
+  struct Entry {
+    bool FollowsFrom(std::span<const RowFilter> others) const;
+
+    std::vector<Filter> filters;
+    Pieces pieces;
+    uint64_t bytes = 0;
+  };
+
+  std::atomic<bool> _empty{true};
+  absl::Mutex _mutex;
+  std::vector<Entry> _entries ABSL_GUARDED_BY(_mutex);
+  uint64_t _bytes ABSL_GUARDED_BY(_mutex) = 0;
+};
+
+class EmptyRows {
+ public:
+  struct Others {
+    duckdb::idx_t offered = 0;
+    duckdb::idx_t kept = 0;
+  };
+
+  void Recall(FilterMemory& memory, std::span<const RowFilter> filters,
+              uint64_t rows, bool records);
+
+  FilterMemory* Records() const noexcept { return _records; }
+  bool Any() const noexcept { return _rows != 0; }
+  bool Hold(uint64_t begin, uint64_t end) const noexcept {
+    return Next(begin) >= end;
+  }
+
+  uint64_t SkipVectors(uint64_t row) const noexcept;
+  uint64_t CountOthers(uint64_t begin, uint64_t end) const noexcept;
+  Others KeepOthers(uint64_t anchor, duckdb::idx_t span,
+                    duckdb::SelectionVector& sel, duckdb::idx_t count) const;
+
+ private:
+  uint64_t Next(uint64_t row) const noexcept;
+  uint64_t CountPieces(uint64_t first, uint64_t last) const noexcept;
+
+  FilterMemory* _records = nullptr;
+  uint64_t _rows = 0;
+  std::vector<uint64_t> _pieces;
+};
+
+class EmptyRun {
+ public:
+  EmptyRun() = default;
+  EmptyRun(FilterMemory& memory, std::span<const RowFilter> filters,
+           uint64_t rows, bool slow) noexcept
+    : _memory{&memory},
+      _filters{filters},
+      _rows{rows},
+      _least{slow ? FilterMemory::kPieceRows : STANDARD_VECTOR_SIZE} {}
+
+  bool Records() const noexcept { return _memory != nullptr; }
+
+  IRS_FORCE_INLINE void Note(uint64_t anchor, duckdb::idx_t span,
+                             const duckdb::SelectionVector& sel,
+                             duckdb::idx_t passed) {
+    if (!_memory) {
+      return;
+    }
+    if (_end != anchor) {
+      _begin = anchor;
+    }
+    _end = anchor + span;
+    if (passed == span) {
+      _begin = _end;
+      return;
+    }
+    if (passed * _least < span) {
+      MarkGaps(anchor, sel, passed);
+      return;
+    }
+    MarkUntil(anchor + sel.get_index(0));
+    _begin = anchor + sel.get_index(passed - 1) + 1;
+    MarkUntil(_end);
+  }
+
+ private:
+  void MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
+                duckdb::idx_t passed);
+  void Mark(uint64_t end);
+  void MarkUntil(uint64_t end) {
+    if (end - _begin >= _least || end == _rows) {
+      Mark(end);
+    }
+  }
+
+  FilterMemory* _memory = nullptr;
+  std::span<const RowFilter> _filters;
+  uint64_t _rows = 0;
+  uint64_t _least = 0;
+  uint64_t _begin = 0;
+  uint64_t _end = 0;
+  FilterMemory::Pieces _pieces;
+};
+
+}  // namespace irs

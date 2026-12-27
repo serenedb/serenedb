@@ -21,6 +21,7 @@
 #include "iresearch/index/table_filter_iterator.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <array>
 #include <bit>
@@ -76,6 +77,22 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   }
   SDB_ASSERT(spec.extract_type);
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
+}
+
+std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs) {
+  std::vector<RowFilter> filters;
+  for (const auto& spec : specs) {
+    if (spec.lasting_hash != 0) {
+      filters.push_back({
+        .field = spec.field,
+        .hash = spec.lasting_hash,
+        .expr =
+          utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr.get(),
+        .path = spec.extract_path,
+      });
+    }
+  }
+  return filters;
 }
 
 void ColFilterLeaf::Prepare() {
@@ -157,12 +174,11 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
                           irs::ReadContext& ctx,
                           std::span<const ColFilterSpec> specs,
                           duckdb::ClientContext& context,
-                          ColFilterStateCache& states) {
+                          ColFilterStateCache& states, const EmptyRows* known) {
   _context = &context;
   _states = &states;
   _col_reader = &segment.Base().Reader();
-  _cols.clear();
-  _rows.clear();
+  Clear();
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -202,6 +218,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
     const bool list_like = type.id() == duckdb::LogicalTypeId::LIST ||
                            type.id() == duckdb::LogicalTypeId::MAP;
     const bool nested = spec.row_gather || extract || type.IsNested();
+    auto& state = states.State(context, *spec.filter);
     _cols.push_back(Col{
       .reader = reader,
       .field = spec.field,
@@ -212,13 +229,40 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
       .list_like = list_like,
       .nested = nested,
       .row_gather = spec.row_gather,
-      .state = &states.State(context, *spec.filter),
+      .lasting = spec.lasting_hash != 0,
+      .slow =
+        !utils::downCast<duckdb::ExpressionFilterState>(state).fast_executor,
+      .state = &state,
       .scan = reader->InitScan(ctx),
       .extract_path = spec.extract_path,
       .extract_type = spec.extract_type,
       .extract = std::move(extract),
     });
     _cols.back().scan.st.dynamic_filter = spec.is_dynamic;
+  }
+  if (!known) {
+    return;
+  }
+  _known = known->Any() ? known : nullptr;
+  auto* memory = known->Records();
+  if (!memory) {
+    return;
+  }
+  _lasting = LastingFilters(specs);
+  if (_lasting.empty()) {
+    return;
+  }
+  const bool slow = absl::c_any_of(
+    _cols, [](const Col& col) { return col.lasting && col.slow; });
+  _empty = {*memory, _lasting, segment.Docs(), slow};
+  if (_cols.size() == 1) {
+    return;
+  }
+  auto filter = _lasting.begin();
+  for (auto& col : _cols) {
+    if (col.lasting) {
+      col.empty = {*memory, {filter++, 1}, segment.Docs(), col.slow};
+    }
   }
 }
 
@@ -361,6 +405,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
+  const bool every_row = survivors == span;
+  bool lasting = every_row && _empty.Records();
+  auto rows_offered = span;
+  bool leaves_out = every_row && _known;
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -368,9 +416,22 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    if (leaves_out && f.slow) {
+      const auto others = _known->KeepOthers(anchor, span, sel, survivors);
+      rows_offered = others.offered;
+      survivors = others.kept;
+      leaves_out = false;
+    }
     if (survivors == 0) {
       break;
     }
+    const absl::Cleanup note = [&, offered = survivors] {
+      if (!f.lasting) {
+        lasting = lasting && survivors == offered;
+      } else if (offered == span) {
+        f.empty.Note(anchor, span, sel, survivors);
+      }
+    };
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
@@ -447,12 +508,20 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
+    if (_known && f.slow) {
+      f.scan.st.rows_offered = rows_offered;
+      f.scan.st.rows_to_come = std::max<uint64_t>(
+        rows_offered, _known->CountOthers(anchor, f.checked.end));
+    }
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.filter, *f.state, null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
     _adaptive->EndFilter(timing);
+  }
+  if (lasting) {
+    _empty.Note(anchor, span, sel, survivors);
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
 }
@@ -779,6 +848,10 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
+  if (_known) {
+    const auto next = _known->SkipVectors(row);
+    dead_end = next != row ? next : 0;
+  }
   for (auto& f : _cols) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;

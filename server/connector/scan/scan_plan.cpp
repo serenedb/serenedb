@@ -51,6 +51,7 @@
 #include "catalog/names.hpp"
 #include "connector/column_id.hpp"
 #include "connector/explain_output.hpp"
+#include "connector/index_expression.hpp"
 #include "connector/index_source_factory.hpp"
 #include "connector/offsets_writer.hpp"
 #include "connector/row_position.hpp"
@@ -199,6 +200,22 @@ void WrapScoreRefsWithEmit(std::unique_ptr<duckdb::Expression>& expr,
     });
 }
 
+bool HoldsRuntimeFilter(const duckdb::Expression& expr) {
+  return (expr.GetExpressionClass() ==
+            duckdb::ExpressionClass::BOUND_FUNCTION &&
+          duckdb::TableFilterFunctions::IsTableFilterFunction(
+            irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)
+              .Function())) ||
+         duckdb::ExpressionIterator::AnyChild(expr, HoldsRuntimeFilter);
+}
+
+uint64_t LastingHash(const duckdb::Expression& expr) {
+  const bool lasts = expr.IsConsistent() && !expr.CanThrow() &&
+                     !expr.HasParameter() && !HoldsRuntimeFilter(expr) &&
+                     ComputedFromRowAlone(expr);
+  return lasts ? expr.Hash() | 1 : 0;
+}
+
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
   const auto score_emit = bind_data.score.vector
@@ -262,6 +279,7 @@ void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
         cf.filter = per_row.get();
       }
       cf.null_check = DetectNullCheck(expr);
+      cf.lasting_hash = LastingHash(expr);
       cf.type = bind_data.columns.types[bind_index];
       if (proj_idx < state.projected_column_indexes.size()) {
         const auto& column_index = state.projected_column_indexes[proj_idx];

@@ -837,17 +837,24 @@ struct DictionaryScan final : SegmentScanState {
                       Codes(start, vector_count, sel, sel_count), sel_count);
   }
 
-  void Filter(duckdb::Vector& result, idx_t start, idx_t vector_count,
-              duckdb::SelectionVector& sel, idx_t& sel_count,
-              const duckdb::TableFilter& filter,
+  void Filter(const ColumnScanState& state, duckdb::Vector& result,
+              idx_t vector_count, duckdb::SelectionVector& sel,
+              idx_t& sel_count, const duckdb::TableFilter& filter,
               duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!entries.streams);
     const auto dict_count = entries.header.entry_count;
     const auto row_count = entries.header.row_count;
+    const auto start = state.GetPositionInSegment();
+    auto offered = state.rows_offered;
+    auto to_come = state.rows_to_come;
+    if (offered == 0) {
+      offered = vector_count;
+      to_come = row_count - start;
+    }
     const auto lone_limit = [&](uint64_t in_a_row) {
-      return in_a_row * vector_count / (kLoneEntryCost * (row_count - start));
+      return in_a_row * offered / (kLoneEntryCost * to_come);
     };
-    const bool dense = sel_count * 4 >= vector_count;
+    const bool dense = sel_count * 4 >= offered;
     const bool small = dict_count < kLazyFilterEntries;
     const bool every_entry = !filter_state.can_throw &&
                              (sel_count >= lone_limit(row_count) ||

@@ -105,6 +105,21 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
   }
 }
 
+bool RecordsEmptyRows(const ScanGlobalState& g,
+                      irs::ColFilterStateCache& states) {
+  std::vector<irs::RowFilter> filters;
+  bool fast = true;
+  for (const auto& cf : g.col_filters) {
+    if (cf.lasting_hash != 0) {
+      filters.push_back({.field = cf.field, .hash = cf.lasting_hash});
+      fast = fast && irs::utils::downCast<duckdb::ExpressionFilterState>(
+                       states.State(*g.client_context, *cf.filter))
+                       .fast_executor;
+    }
+  }
+  return !filters.empty() && (irs::FilterMemory::CameBefore(filters) || !fast);
+}
+
 void ClassifySegments(ScanGlobalState& g) {
   const auto start = g.profile ? duckdb::TimePoint::Now() : 0;
   absl::Cleanup classified = [&] {
@@ -123,11 +138,17 @@ void ClassifySegments(ScanGlobalState& g) {
   }
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
+  const bool records = RecordsEmptyRows(g, init_states);
+  g.known_empty.resize(g.total_segments);
   for (uint32_t si = 0; si < g.total_segments; ++si) {
-    ClassifySegmentColFilters(g.reader[si], g, g.col_filters, init_states, cls);
+    const auto& segment = g.reader[si];
+    ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
+      g.known_empty[si].Recall(segment.Base().Reader().Filters(),
+                               irs::LastingFilters(cls.active), segment.Docs(),
+                               records);
     }
   }
 }

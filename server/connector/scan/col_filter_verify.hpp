@@ -40,7 +40,8 @@ class ColFilterVerify : public irs::detail::TableFilter {
  public:
   void Begin(const irs::SegmentView& seg,
              std::span<const irs::ColFilterSpec> active,
-             duckdb::ClientContext& context, irs::ColFilterStateCache& states);
+             duckdb::ClientContext& context, irs::ColFilterStateCache& states,
+             const irs::EmptyRows* known = nullptr);
 
   bool Empty() const noexcept {
     return _chain.Empty() && _score_filter == nullptr;

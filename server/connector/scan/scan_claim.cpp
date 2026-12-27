@@ -650,8 +650,17 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   const auto live_count = [&](uint32_t seg) {
     const auto& segment = g.segments[seg];
-    return segment.skips ? static_cast<uint32_t>(live_rgs[seg].size())
-                         : segment.groups.Count();
+    if (segment.skips) {
+      return static_cast<uint32_t>(live_rgs[seg].size());
+    }
+    const auto& groups = segment.groups;
+    auto count = groups.Count();
+    if (const auto* known = g.KnownEmpty(seg); known && known->Any()) {
+      for (uint32_t rg = 0; rg != groups.Count(); ++rg) {
+        count -= known->Hold(groups.Begin(rg), groups.End(rg));
+      }
+    }
+    return count;
   };
   std::erase_if(g.segment_order,
                 [&](uint32_t seg) { return live_count(seg) == 0; });
@@ -830,8 +839,8 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
-    BuildRowGroupChecks(g, g.reader[unit.seg], l.seg_cls.active,
-                        *g.client_context, l.filter_states, l.rg_checks);
+    BuildRowGroupChecks(g, unit.seg, l.seg_cls.active, *g.client_context,
+                        l.filter_states, l.rg_checks);
   }
   if (l.rg_checks.Empty()) {
     return true;
@@ -848,12 +857,15 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
 
 }  // namespace
 
-void BuildRowGroupChecks(const ScanGlobalState& g,
-                         const irs::SegmentView& col_reader,
+void BuildRowGroupChecks(const ScanGlobalState& g, uint32_t seg,
                          std::span<const irs::ColFilterSpec> active,
                          duckdb::ClientContext& context,
                          irs::ColFilterStateCache& states,
                          RowGroupChecks& checks) {
+  const auto& col_reader = g.reader[seg];
+  if (const auto* known = g.KnownEmpty(seg); known && known->Any()) {
+    checks.known_empty = known;
+  }
   for (const auto& spec : active) {
     if (spec.is_score || spec.row_gather || !spec.row_fields.empty()) {
       continue;
@@ -915,7 +927,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
 
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end) {
-  return absl::c_none_of(std::span<RowGroupCheck>{checks.columns},
+  return !(checks.known_empty && checks.known_empty->Hold(begin, end)) &&
+         absl::c_none_of(std::span<RowGroupCheck>{checks.columns},
                          [&](RowGroupCheck& check) {
                            return RowGroupDead(check, begin, end);
                          }) &&

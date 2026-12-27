@@ -130,7 +130,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
             dead = true;
             break;
           }
-          BuildRowGroupChecks(g, sub, scratch.cls.active, scratch.context,
+          BuildRowGroupChecks(g, seg, scratch.cls.active, scratch.context,
                               scratch.states, scratch.checks);
           classified = true;
         }
@@ -302,7 +302,7 @@ void StartReadAhead(ScanGlobalState& g, ScanLocalState& l) {
     if (l.ahead_seg != seg || rg < l.ahead_from || rg > l.ahead_rg) {
       l.ahead_seg = seg;
       l.ahead_checks.Clear();
-      BuildRowGroupChecks(g, g.reader[seg], l.seg_cls.active, *g.client_context,
+      BuildRowGroupChecks(g, seg, l.seg_cls.active, *g.client_context,
                           l.filter_states, l.ahead_checks);
       l.ahead_live.clear();
       l.ahead_rg = rg;

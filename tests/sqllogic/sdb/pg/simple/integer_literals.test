@@ -68,3 +68,34 @@ statement error
 SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"1e400"'));
 ----
 db error: ERROR: Could not convert string '1e400' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0x1g"'));
+----
+db error: ERROR: Could not convert string '0x1g' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"-0o18"'));
+----
+db error: ERROR: Could not convert string '-0o18' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0b102"'));
+----
+db error: ERROR: Could not convert string '0b102' to Bignum
+
+
+statement error
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"0x12345678901234567890-"'));
+----
+db error: ERROR: Could not convert string '0x12345678901234567890-' to Bignum
+
+
+query
+SELECT x FROM json_execute_serialized_sql(replace(json_serialize_sql('SELECT 5 AS x'), '"text":"5"', '"text":"-0xF_f"'));
+----
+x
+-255

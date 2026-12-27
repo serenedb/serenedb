@@ -21,6 +21,7 @@
 #include <bit>
 #include <string_view>
 
+#include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
@@ -69,6 +70,18 @@ static uint32_t PrefixedIntegerDigitBits(std::string_view text) {
     default:
       return 0;
   }
+}
+
+static bool HasDigitsOfItsBase(std::string_view text) {
+  const auto digit_bits = text.empty() ? 0 : PrefixedIntegerDigitBits(text);
+  if (digit_bits == 0) {
+    return true;
+  }
+  text.remove_prefix(text[0] == '-' ? 3 : 2);
+  return absl::c_all_of(text, [digit_bits](char c) {
+    return c == '_' || (absl::ascii_isxdigit(c) &&
+                        absl::HexDigitValue(c) >> digit_bits == 0);
+  });
 }
 
 static inline const char* ReadPrefixedInteger(const char* pos, const char* end,
@@ -553,6 +566,10 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
       103, "named_oid", result.named_oid, 0);
   }
   if (result.kind == LiteralKind::INTEGER) {
+    if (!HasDigitsOfItsBase(result.text)) {
+      throw ConversionException("Could not convert string '%s' to Bignum",
+                                result.text);
+    }
     auto integer = Number(result.text);
     if (integer.kind == LiteralKind::INTEGER) {
       return integer;

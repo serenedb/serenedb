@@ -938,11 +938,15 @@ class Statement {
   std::string Sql() const {
     if (_levels.size() == 1) {
       const auto& level = _levels.front();
-      return level.depth == 0
-               ? Groups()
-               : absl::StrCat("WITH g AS ",
-                              _aggregates.size() > 1 ? "MATERIALIZED " : "",
-                              "(", Groups(), ") ", OuterSql(level));
+      if (level.depth == 0) {
+        return Groups();
+      }
+      if (IsPlainCount(level)) {
+        return CountSql(level);
+      }
+      return absl::StrCat("WITH g AS ",
+                          _aggregates.size() > 1 ? "MATERIALIZED " : "", "(",
+                          Groups(), ") ", OuterSql(level));
     }
     auto sql = absl::StrCat("WITH g AS MATERIALIZED (", Groups(), ")");
     std::string rows;
@@ -1308,6 +1312,32 @@ class Statement {
     return sql;
   }
 
+  // Only the documents of each key in one index.
+  bool IsPlainCount(const Level& level) const {
+    return _targets.size() == 1 && _aggregates.size() == 1 &&
+           _inputs.size() == 1 && level.agg->tests.empty() &&
+           level.agg->min_count <= 1;
+  }
+
+  // Without subqueries, which take time to plan.
+  std::string CountSql(const Level& level) const {
+    auto sql =
+      absl::StrCat("SELECT ", _inputs.front().front(), " AS ", Input(level.key),
+                   ", count(*) AS ", Aggregate(level.count));
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, ", sum(count(*)) OVER () AS t");
+    }
+    absl::StrAppend(&sql, Documents(0), " GROUP BY 1 ORDER BY ", level.order);
+    if (level.HasLimit()) {
+      absl::StrAppend(&sql, " LIMIT ", Limit(level));
+    }
+    return sql;
+  }
+
+  static int64_t Limit(const Level& level) {
+    return std::min<int64_t>(level.agg->size, kMaxBuckets + 1);
+  }
+
   // A level inside no other buckets with a key.
   std::string OuterSql(const Level& level) const {
     if (level.depth == 0) {
@@ -1322,8 +1352,7 @@ class Statement {
     absl::StrAppend(&sql, " FROM g", GroupsOf(level), " ORDER BY ",
                     level.order);
     if (level.HasLimit()) {
-      absl::StrAppend(&sql, " LIMIT ",
-                      std::min<int64_t>(level.agg->size, kMaxBuckets + 1));
+      absl::StrAppend(&sql, " LIMIT ", Limit(level));
     }
     return _levels.size() == 1
              ? sql

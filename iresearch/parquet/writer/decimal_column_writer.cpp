@@ -24,6 +24,7 @@
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ void FixedDecimalColumnWriter::WriteVector(WriteStream& temp_writer,
                                            idx_t chunk_start, idx_t chunk_end) {
   auto& mask = FlatVector::ValidityMutable(input_column);
   auto* ptr = FlatVector::GetData<hugeint_t>(input_column);
-  auto& stats = stats_p->Cast<FixedDecimalStatistics>();
+  auto& stats = downCast<FixedDecimalStatistics>(*stats_p);
 
   data_t temp_buffer[16];
   for (idx_t r = chunk_start; r < chunk_end; r++) {

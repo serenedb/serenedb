@@ -20,6 +20,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ static std::unique_ptr<BoundCastData> BindArrayToListCast(
 
 std::unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (!cast_data.child_cast_info.HasInitLocalState()) {
     return nullptr;
   }
@@ -72,7 +73,7 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
     return false;
   }
 
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
 
@@ -189,7 +190,7 @@ static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
 //------------------------------------------------------------------------------
 static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
 
   // FIXME: dont flatten
   source.Flatten();

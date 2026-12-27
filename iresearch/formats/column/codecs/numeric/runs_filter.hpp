@@ -28,6 +28,7 @@
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iterator>
 
 #include "iresearch/formats/column/filter_selection.hpp"
@@ -322,7 +323,7 @@ class RunsFilter {
                          uint64_t* mask,
                          duckdb::TableFilterState& filter_state) {
     const auto words = (count + 63) / 64;
-    auto& state = filter_state.Cast<duckdb::ExpressionFilterState>();
+    auto& state = utils::downCast<duckdb::ExpressionFilterState>(filter_state);
     if (auto* executor = state.fast_executor.get();
         executor != nullptr && executor->FiltersMasks()) {
       std::fill_n(mask, words, ~uint64_t{0});

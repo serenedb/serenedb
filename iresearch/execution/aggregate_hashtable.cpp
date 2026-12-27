@@ -1149,10 +1149,9 @@ static void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
                            });
 }
 
-static idx_t SelectRunStarts(DataChunk& groups, validity_t starts[],
-                             SelectionVector& run_starts) {
+static idx_t SelectRunStarts(DataChunk& groups, const idx_t count,
+                             validity_t starts[], SelectionVector& run_starts) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  const auto count = groups.size();
   if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
     return count;
   }
@@ -1204,11 +1203,15 @@ void ExpandRuns(Vector& vector, const sel_t* row_runs, idx_t count) {
 }
 
 idx_t GroupRuns::Select(DataChunk& chunk) {
+  static constexpr idx_t FIRST_ROWS = ValidityMask::BITS_PER_VALUE + 1;
   if (skip != 0) {
     skip--;
-    return chunk.size();
+    if (chunk.size() < FIRST_ROWS || absl::c_any_of(chunk.data, IsSlice) ||
+        SelectRunStarts(chunk, FIRST_ROWS, bits, starts) == FIRST_ROWS) {
+      return chunk.size();
+    }
   }
-  const auto runs = SelectRunStarts(chunk, bits, starts);
+  const auto runs = SelectRunStarts(chunk, chunk.size(), bits, starts);
   if (runs != chunk.size()) {
     backoff = 1;
     return runs;

@@ -826,6 +826,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double sunk_before = 0;
   double offered_before = 0;
   idx_t expected_groups = 0;
+  idx_t least_capacity = 0;
   idx_t grown_capacity = 0;
   double new_part_before_growth = 0;
   idx_t last_judgement = 0;
@@ -936,9 +937,11 @@ void RadixHTLocalSinkState::CreateTable(
 void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
+  least_capacity = local_sink_capacity;
   roomy_groups = 0;
   may_grow = true;
   grown_capacity = 0;
+  new_part_before_growth = 0;
   adapted = gstate.config.GrowsTables();
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
@@ -1040,18 +1043,7 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
   const auto sink_count = ht.GetSinkCount();
   D_ASSERT(sink_count >= RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
 
-  // Deduplicated count (affected by HT size)
-  const auto deduplicated_count = ht.GetMaterializedCount();
-  // Estimated unique count (unaffected by HT size)
-  const auto hll_count = UniqueCountBound(ht);
-
-  // Compute actual deduplicated percentage and potential deduplicated count
-  // (estimated by hll)
-  const auto deduplicated_percentage =
-    static_cast<double>(deduplicated_count) / static_cast<double>(sink_count);
-  const auto hll_percentage =
-    static_cast<double>(hll_count) / static_cast<double>(sink_count);
-  if (MostlyUnique(gstate, ht, hll_count)) {
+  if (MostlyUnique(gstate, ht, UniqueCountBound(ht))) {
     // Almost everything is unique, skip lookups, just append, defer
     // deduplication to GetData phase
     ht.SkipLookups();
@@ -1059,19 +1051,29 @@ void DecideAdaptation(RadixHTGlobalSinkState& gstate,
     return;
   }
 
-  const auto potential_increase_rate = deduplicated_percentage / hll_percentage;
-  if (potential_increase_rate >
-      CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD) {
+  // Deduplicated count of a HT that hasn't grown (affected by HT size)
+  const auto deduplicated_count =
+    lstate.new_part_before_growth == 0
+      ? static_cast<double>(ht.GetMaterializedCount())
+      : lstate.new_part_before_growth * static_cast<double>(sink_count);
+  // Estimated unique count (unaffected by HT size)
+  const auto hll_count =
+    std::min(static_cast<double>(ht.GetHLLUpperBound()), deduplicated_count);
+  if (deduplicated_count >
+      CAPACITY_INCREASE_DEDUPLICATION_RATE_THRESHOLD * hll_count) {
     // We could be deduplicating a lot better, increase HT capacity
     D_ASSERT(std::has_single_bit(RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD));
     const auto new_capacity =
-      std::min(GroupedAggregateHashTable::GetCapacityForCount(hll_count),
+      std::min(GroupedAggregateHashTable::GetCapacityForCount(
+                 LossyNumericCast<idx_t>(hll_count)),
                RadixHTLocalSinkState::ADAPTIVITY_THRESHOLD);
-    lstate.local_sink_capacity =
-      std::max(gstate.config.sink_capacity, new_capacity);
-    lstate.grown_capacity = 0;
-    lstate.AbandonTable();
-    ht.Resize(lstate.local_sink_capacity);
+    lstate.least_capacity = std::max(gstate.config.sink_capacity, new_capacity);
+    if (lstate.least_capacity > ht.Capacity()) {
+      lstate.local_sink_capacity = lstate.least_capacity;
+      lstate.grown_capacity = 0;
+      lstate.AbandonTable();
+      ht.Resize(lstate.local_sink_capacity);
+    }
   }
 }
 
@@ -1868,7 +1870,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
       if (shrinks) {
         lstate.grown_capacity = 0;
         lstate.expected_groups = 0;
-        lstate.local_sink_capacity = gstate.config.sink_capacity;
+        lstate.local_sink_capacity = lstate.least_capacity;
         ht.Resize(lstate.local_sink_capacity);
       }
     }

@@ -524,16 +524,12 @@ duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
     });
 }
 
-duckdb::optional_idx KeptByLimit(const ScanGlobalState& g) {
-  const auto& order = *g.Bind().scan_order;
-  return order.group_limit.IsValid() ? order.group_limit : order.row_limit;
-}
-
 bool GainsFromSiblings(const ScanGlobalState& g) {
   constexpr duckdb::idx_t kMostKept = duckdb::idx_t{1} << 17;
   constexpr duckdb::idx_t kCostly = 50;
   const auto& order = *g.Bind().scan_order;
-  const auto kept = KeptByLimit(g);
+  const auto& kept =
+    order.group_limit.IsValid() ? order.group_limit : order.row_limit;
   return !kept.IsValid() || kept.GetIndex() > kMostKept ||
          !duckdb::TypeIsConstantSize(g.order_type.InternalType()) ||
          std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
@@ -542,7 +538,7 @@ bool GainsFromSiblings(const ScanGlobalState& g) {
 bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   constexpr size_t kBlocksAsked = 8;
   constexpr double kFewRowsPerThread = 3;
-  constexpr duckdb::idx_t kMostKeptOfSibling = 5000;
+  constexpr duckdb::idx_t kMostGroupsOfSibling = 5000;
   if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
     return false;
   }
@@ -573,8 +569,9 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   }
   const double most_keys =
     std::exp2(8 * static_cast<double>(bytes) / static_cast<double>(rows));
-  const auto kept = KeptByLimit(g).GetIndex();
-  if (kept > kMostKeptOfSibling && most_keys > static_cast<double>(kept)) {
+  if (order.group_limit.IsValid() &&
+      order.group_limit.GetIndex() > kMostGroupsOfSibling &&
+      most_keys > static_cast<double>(order.group_limit.GetIndex())) {
     return true;
   }
   const auto table_rows = absl::c_accumulate(

@@ -39,3 +39,37 @@ numbers	texts
 t	t
 
 endloop
+
+# A fifth of the groups has most of the rows, and in between come rows whose groups never return.
+statement ok
+CREATE TABLE uneven AS
+SELECT CASE WHEN i BETWEEN 6000000 AND 6199999 THEN 1000000000000 + i
+            WHEN hash(i, 1) % 5 < 4 THEN (hash(i, 2) % 28000)::BIGINT * 1000003
+            ELSE (hash(i, 2) % 140000)::BIGINT * 1000003 END AS k, i % 7 AS v
+FROM range(12000000) r(i);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE uneven_by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM uneven GROUP BY k;
+
+foreach threads 3 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) = (SELECT count(*) FROM uneven_by_k) AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM uneven GROUP BY k) f JOIN uneven_by_k t ON f.k = t.k;
+----
+has_all	incomplete
+t	0
+
+query
+SELECT count(DISTINCT k) = (SELECT count(*) FROM uneven_by_k) AS numbers FROM uneven;
+----
+numbers
+t
+
+endloop

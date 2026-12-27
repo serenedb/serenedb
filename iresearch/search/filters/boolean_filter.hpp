@@ -76,6 +76,10 @@ inline bool SameField(const TermClause& lhs, const TermClause& rhs) noexcept {
   return lhs.field == rhs.field && lhs.dict == rhs.dict;
 }
 
+inline bool SamePosting(const TermClause& lhs, const TermClause& rhs) noexcept {
+  return SameField(lhs, rhs) && lhs.term == rhs.term;
+}
+
 struct TermPostingLess {
   bool operator()(const TermClause& lhs, const TermClause& rhs) const noexcept {
     return std::tie(lhs.field, lhs.dict, lhs.term) <
@@ -191,12 +195,12 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   bool Prefetch(const SegmentView& segment) const final;
 
+  bool Equals(const Filter& rhs, FilterComparison what) const noexcept final;
+
  protected:
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
                                           uint32_t threads) const final;
-
-  bool equals(const Filter& rhs) const noexcept final;
 
  private:
   Clauses _must;

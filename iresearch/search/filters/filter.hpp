@@ -203,6 +203,18 @@ class QueryBuilder {
   mutable uint32_t _profile_node = 0;
 };
 
+enum class FilterComparison : uint8_t {
+  Documents,
+  AllButOwnBoost,
+  Everything,
+};
+
+constexpr FilterComparison ComparisonOfChildren(
+  FilterComparison what) noexcept {
+  return what == FilterComparison::Documents ? what
+                                             : FilterComparison::Everything;
+}
+
 class Filter {
  public:
   using ptr = std::unique_ptr<Filter>;
@@ -210,7 +222,15 @@ class Filter {
   virtual ~Filter() = default;
 
   IRS_FORCE_INLINE bool operator==(const Filter& rhs) const noexcept {
-    return equals(rhs);
+    return Equals(rhs, FilterComparison::Everything);
+  }
+
+  virtual bool Equals(const Filter& rhs, FilterComparison what) const noexcept {
+    return type() == rhs.type() &&
+           (what == FilterComparison::Documents ||
+            (_scorer == rhs._scorer &&
+             (what == FilterComparison::AllButOwnBoost ||
+              _boost == rhs._boost)));
   }
 
   virtual QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
@@ -257,10 +277,6 @@ class Filter {
   virtual PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                                   StatsArena& stats,
                                                   uint32_t threads) const;
-
-  virtual bool equals(const Filter& rhs) const noexcept {
-    return type() == rhs.type();
-  }
 
  private:
   const Scorer* _scorer = nullptr;
@@ -309,10 +325,17 @@ class FilterWithOptions : public FilterWithType<typename Options::FilterType> {
   const options_type& options() const noexcept { return _options; }
   options_type* mutable_options() noexcept { return &_options; }
 
- protected:
-  bool equals(const Filter& rhs) const noexcept override {
-    return Filter::equals(rhs) &&
-           _options == irs::utils::downCast<FilterType>(rhs)._options;
+  bool Equals(const Filter& rhs,
+              FilterComparison what) const noexcept override {
+    if (!Filter::Equals(rhs, what)) {
+      return false;
+    }
+    const auto& other = irs::utils::downCast<FilterType>(rhs)._options;
+    if constexpr (requires { _options.Equals(other, what); }) {
+      return _options.Equals(other, what);
+    } else {
+      return _options == other;
+    }
   }
 
  private:
@@ -348,9 +371,8 @@ class FilterWithField : public FilterWithOptions<Options> {
     }
   }
 
- protected:
-  bool equals(const Filter& rhs) const noexcept final {
-    if (!FilterWithOptions<options_type>::equals(rhs)) {
+  bool Equals(const Filter& rhs, FilterComparison what) const noexcept final {
+    if (!FilterWithOptions<options_type>::Equals(rhs, what)) {
       return false;
     }
     const auto& r = irs::utils::downCast<FilterType>(rhs);

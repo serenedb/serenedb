@@ -78,9 +78,11 @@ struct ByNestedOptions {
 
   ScoreMergeType merge_type{ScoreMergeType::Sum};
 
-  bool operator==(const ByNestedOptions& rhs) const noexcept {
-    auto equal = [](const Filter* lhs, const Filter* rhs) noexcept {
-      return ((!lhs && !rhs) || (lhs && rhs && *lhs == *rhs));
+  bool Equals(const ByNestedOptions& rhs,
+              FilterComparison what) const noexcept {
+    auto equal = [&](const Filter* lhs, const Filter* rhs) noexcept {
+      return ((!lhs && !rhs) ||
+              (lhs && rhs && lhs->Equals(*rhs, ComparisonOfChildren(what))));
     };
 
     return match.index() == rhs.match.index() &&
@@ -92,7 +94,13 @@ struct ByNestedOptions {
                return true;
              },
              match) &&
-           merge_type == rhs.merge_type && equal(child.get(), rhs.child.get());
+           (what == FilterComparison::Documents ||
+            merge_type == rhs.merge_type) &&
+           equal(child.get(), rhs.child.get());
+  }
+
+  bool operator==(const ByNestedOptions& rhs) const noexcept {
+    return Equals(rhs, FilterComparison::Everything);
   }
 };
 

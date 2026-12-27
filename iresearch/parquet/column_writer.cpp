@@ -11,7 +11,7 @@
 
 #include "iresearch/parquet/column_writer.hpp"
 
-#include <cmath>
+#include <bit>
 #include <limits>
 #include <type_traits>
 #include <utility>
@@ -637,7 +637,11 @@ struct NumericLimits<double_na_equal> {
 
 template<>
 hash_t Hash(interval_exact_t val) {
-  return Hash<interval_t>(val);
+  const auto months_and_days =
+    static_cast<uint64_t>(static_cast<uint32_t>(val.months)) << 32 |
+    static_cast<uint32_t>(val.days);
+  return CombineHash(Hash<uint64_t>(months_and_days),
+                     Hash<int64_t>(val.micros));
 }
 
 template<>
@@ -654,18 +658,12 @@ hash_t Hash(ParquetUUIDTargetType val) {
 
 template<>
 hash_t Hash(float_na_equal val) {
-  if (std::isnan(val.val)) {
-    return Hash<float>(std::numeric_limits<float>::quiet_NaN());
-  }
-  return Hash<float>(val.val);
+  return Hash(std::bit_cast<uint32_t>(val.val));
 }
 
 template<>
 hash_t Hash(double_na_equal val) {
-  if (std::isnan(val.val)) {
-    return Hash<double>(std::numeric_limits<double>::quiet_NaN());
-  }
-  return Hash<double>(val.val);
+  return Hash(std::bit_cast<uint64_t>(val.val));
 }
 
 }  // namespace duckdb

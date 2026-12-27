@@ -47,7 +47,7 @@ VariantColumnWriter::AnalyzeSchemaInit() {
 
 static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
                                   UnifiedVariantVectorData& variant, idx_t row,
-                                  uint32_t values_index, idx_t depth) {
+                                  uint32_t values_index) {
   state.total_count++;
   if (!variant.RowIsValid(row)) {
     state.type_map[static_cast<uint8_t>(VariantLogicalType::VARIANT_NULL)]++;
@@ -57,10 +57,6 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
   auto type_id = variant.GetTypeId(row, values_index);
   state.type_map[static_cast<uint8_t>(type_id)]++;
 
-  if (depth >= kMaxShreddingDepth && (type_id == VariantLogicalType::OBJECT ||
-                                      type_id == VariantLogicalType::ARRAY)) {
-    return;
-  }
   if (type_id == VariantLogicalType::OBJECT) {
     if (!state.object_data) {
       state.object_data = std::make_unique<ObjectAnalyzeData>();
@@ -77,8 +73,7 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
 
       auto& key = variant.GetKey(row, child_key_index);
       auto& child_state = object_data.fields[key.AsView()];
-      AnalyzeSchemaInternal(child_state, variant, row, child_values_index,
-                            depth + 1);
+      AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
     }
   } else if (type_id == VariantLogicalType::ARRAY) {
     if (!state.array_data) {
@@ -91,8 +86,7 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
       auto child_values_index =
         variant.GetValuesIndex(row, i + nested_data.children_idx);
       auto& child_state = array_data.child;
-      AnalyzeSchemaInternal(child_state, variant, row, child_values_index,
-                            depth + 1);
+      AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
     }
   } else if (type_id == VariantLogicalType::DECIMAL) {
     auto decimal_data =
@@ -129,7 +123,7 @@ void VariantColumnWriter::AnalyzeSchema(ParquetAnalyzeSchemaState& state_p,
   UnifiedVariantVectorData variant(recursive_format);
 
   for (idx_t i = 0; i < count; i++) {
-    AnalyzeSchemaInternal(state.analyze_data, variant, i, 0, 0);
+    AnalyzeSchemaInternal(state.analyze_data, variant, i, 0);
   }
 }
 

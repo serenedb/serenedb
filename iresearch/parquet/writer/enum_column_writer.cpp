@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -52,21 +53,21 @@ class EnumColumnWriterState : public PrimitiveColumnWriterState {
                         duckdb_parquet::RowGroup& row_group, idx_t col_idx,
                         idx_t enum_count)
     : PrimitiveColumnWriterState(writer, row_group, col_idx),
-      seen_enum(enum_count, false) {}
+      seen(enum_count) {}
 
-  std::vector<bool> seen_enum;
+  std::vector<uint8_t> seen;
 };
 
 }  // namespace
 
 class EnumWriterPageState : public ColumnWriterPageState {
  public:
-  EnumWriterPageState(uint32_t bit_width, std::vector<bool>& seen_enum)
-    : encoder(bit_width), written_value(false), seen_enum(seen_enum) {}
+  EnumWriterPageState(uint32_t bit_width, std::span<uint8_t> seen)
+    : encoder(bit_width), written_value(false), seen(seen) {}
 
   RleBpEncoder encoder;
   bool written_value;
-  std::vector<bool>& seen_enum;
+  std::span<uint8_t> seen;
 };
 
 EnumColumnWriter::EnumColumnWriter(ParquetWriter& writer,
@@ -98,6 +99,7 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
                                          EnumWriterPageState& page_state) {
   auto& mask = FlatVector::ValidityMutable(input_column);
   auto* ptr = FlatVector::GetData<T>(input_column);
+  auto* const seen = page_state.seen.data();
   for (idx_t r = chunk_start; r < chunk_end; r++) {
     if (mask.RowIsValid(r)) {
       if (!page_state.written_value) {
@@ -108,7 +110,7 @@ void EnumColumnWriter::WriteEnumInternal(WriteStream& temp_writer,
         page_state.written_value = true;
       }
       page_state.encoder.WriteValue(temp_writer, ptr[r]);
-      page_state.seen_enum[ptr[r]] = true;
+      seen[ptr[r]] = 1;
     }
   }
 }
@@ -140,7 +142,7 @@ void EnumColumnWriter::WriteVector(WriteStream& temp_writer,
 std::unique_ptr<ColumnWriterPageState> EnumColumnWriter::InitializePageState(
   PrimitiveColumnWriterState& state, idx_t page_idx) {
   return std::make_unique<EnumWriterPageState>(
-    bit_width, downCast<EnumColumnWriterState>(state).seen_enum);
+    bit_width, downCast<EnumColumnWriterState>(state).seen);
 }
 
 void EnumColumnWriter::FlushPageState(WriteStream& temp_writer,
@@ -165,13 +167,12 @@ bool EnumColumnWriter::HasDictionary(PrimitiveColumnWriterState& state) {
 }
 
 idx_t EnumColumnWriter::DictionarySize(PrimitiveColumnWriterState& state_p) {
-  return absl::c_count(downCast<EnumColumnWriterState>(state_p).seen_enum,
-                       true);
+  return absl::c_count(downCast<EnumColumnWriterState>(state_p).seen, 1);
 }
 
 void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
                                        ColumnWriterStatistics* stats_p) {
-  const auto& seen_enum = downCast<EnumColumnWriterState>(state).seen_enum;
+  const auto& seen = downCast<EnumColumnWriterState>(state).seen;
   auto& stats = downCast<StringStatisticsState>(*stats_p);
   auto& enum_values = EnumType::GetValuesInsertOrder(Type());
   auto enum_count = EnumType::GetSize(Type());
@@ -181,7 +182,7 @@ void EnumColumnWriter::FlushDictionary(PrimitiveColumnWriterState& state,
     std::make_unique<MemoryStream>(BufferAllocator::Get(writer.GetContext()));
   for (idx_t r = 0; r < enum_count; r++) {
     D_ASSERT(!FlatVector::IsNull(enum_values, r));
-    if (seen_enum[r]) {
+    if (seen[r]) {
       stats.Update(string_values[r]);
       temp_writer->Write<uint32_t>(string_values[r].GetSize());
       temp_writer->WriteData(const_data_ptr_cast(string_values[r].GetData()),

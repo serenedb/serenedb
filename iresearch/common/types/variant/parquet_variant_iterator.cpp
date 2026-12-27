@@ -37,7 +37,7 @@ namespace {
 //! Throw if reading 'size' bytes starting at 'ptr' would read past the end of
 //! the value buffer
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
-  if (ptr > end || size > static_cast<idx_t>(end - ptr)) {
+  if (ptr + size > end) {
     throw IOException(
       "Data corruption detected, read of length_in_bytes (%d) would exceed "
       "buffer capacity",
@@ -45,14 +45,20 @@ void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
   }
 }
 
-//! Read a little-endian unsigned integer of 'size' bytes (without advancing),
-//! bounds-checked against 'end'
-idx_t ReadVarLE(idx_t size, const_data_ptr_t ptr, const_data_ptr_t end) {
-  D_ASSERT(size <= sizeof(idx_t));
-  CheckBinaryRead(ptr, size, end);
-  idx_t result = 0;
-  memcpy(&result, ptr, size);
-  return result;
+//! Read a little-endian unsigned integer of 1 to 4 bytes that is known to lie
+//! inside the value buffer
+idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
+  switch (size) {
+    case 1:
+      return *ptr;
+    case 2:
+      return Load<uint16_t>(ptr);
+    case 3:
+      return Load<uint16_t>(ptr) | static_cast<idx_t>(ptr[2]) << 16;
+    default:
+      D_ASSERT(size == 4);
+      return Load<uint32_t>(ptr);
+  }
 }
 
 //! Read a fixed-width little-endian value, bounds-checked against 'end'
@@ -90,8 +96,9 @@ struct BinaryObjectReader {
   }
 
   string_t Key(idx_t i) const {
-    auto field_id =
-      ReadVarLE(field_id_size, field_ids + (i * field_id_size), end);
+    D_ASSERT(i < count);
+    const auto field_id =
+      LoadVarLE(field_id_size, field_ids + (i * field_id_size));
     if (field_id >= metadata.strings.size()) {
       throw IOException("Corrupted VARIANT 'value' buffer");
     }
@@ -99,9 +106,9 @@ struct BinaryObjectReader {
     return string_t(key.c_str(), NumericCast<uint32_t>(key.size()));
   }
   const_data_ptr_t Child(idx_t i) const {
-    auto offset = ReadVarLE(field_offset_size,
-                            field_offsets + (i * field_offset_size), end);
-    auto child = values + offset;
+    D_ASSERT(i < count);
+    auto child = values + LoadVarLE(field_offset_size,
+                                    field_offsets + (i * field_offset_size));
     //! The child's header byte must be readable
     CheckBinaryRead(child, 1, end);
     return child;
@@ -428,17 +435,22 @@ ParquetVariantIterator::ParquetVariantIterator(Vector& metadata_vec)
 
 void ParquetVariantIterator::BeginRow(idx_t row) {
   current_row = row;
-  current_metadata.reset();
+  metadata_is_current = false;
 }
 
 const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
-  if (!current_metadata) {
+  if (!metadata_is_current) {
     const auto entry = metadata[current_row];
     if (!entry.IsValid()) {
       throw IOException("Data corruption detected, VARIANT metadata is NULL");
     }
-    current_metadata =
-      std::make_unique<VariantMetadata>(entry.GetValueUnsafe());
+    const auto& blob = entry.GetValueUnsafe();
+    if (!current_metadata ||
+        !blob.AsView().starts_with(current_metadata->metadata.AsView().substr(
+          0, current_metadata->total_size))) {
+      current_metadata.emplace(blob);
+    }
+    metadata_is_current = true;
   }
   return *current_metadata;
 }
@@ -516,10 +528,11 @@ ParquetVariantNode ParquetVariantIterator::Root(idx_t row) const {
 ParquetVariantNode ParquetVariantIterator::BinaryRoot() const {
   //! The metadata and the value share the same blob: the value bytes start
   //! right after the metadata
-  auto& variant_metadata = GetMetadata();
-  auto blob_start = const_data_ptr_cast(variant_metadata.metadata.GetData());
-  auto blob_end = blob_start + variant_metadata.metadata.GetSize();
-  auto value_start = blob_start + variant_metadata.total_size;
+  const auto metadata_size = GetMetadata().total_size;
+  const auto blob = metadata[current_row].GetValueUnsafe().AsView();
+  auto blob_start = const_data_ptr_cast(blob.data());
+  auto blob_end = blob_start + blob.size();
+  auto value_start = blob_start + metadata_size;
   //! The value's header byte must be readable
   CheckBinaryRead(value_start, 1, blob_end);
   return ParquetVariantNode::MakeBinary(*this, value_start, blob_end);
@@ -781,9 +794,8 @@ ParquetVariantNode ParquetArrayIterator::operator[](idx_t i) const {
   if (shredded) {
     return state.get().ResolveGroup(*element, base + i);
   }
-  auto offset = ReadVarLE(field_offset_size,
-                          field_offsets + (i * field_offset_size), binary_end);
-  auto child = values + offset;
+  auto child = values + LoadVarLE(field_offset_size,
+                                  field_offsets + (i * field_offset_size));
   //! The child's header byte must be readable
   CheckBinaryRead(child, 1, binary_end);
   return ParquetVariantNode::MakeBinary(state.get(), child, binary_end);

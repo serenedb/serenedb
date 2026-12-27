@@ -2,6 +2,7 @@
 
 #include <chrono>
 #include "iresearch/common/enums/cache_validation_mode.hpp"
+#include "iresearch/common/file_name_extensions.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/formats/row_input.hpp"
@@ -67,11 +68,14 @@ CachingFileHandle::CachingFileHandle(QueryContext context, CachingFileSystem &ca
       validate(ExternalFileCacheUtil::GetCacheValidationMode(path_p, context.GetClientContext(), caching_file_system_p.db)),
       position(0) {
 	// If caching is disabled, or if we must validate cache entries, we always have to open the file
-	if (!flags.Compression().IsUncompressed() || !CacheAllowed() || Validate() ||
-	    !ExternalFileCache::Get(db).TryGetFile(path.path, info)) {
+	const auto &mode = ReadCompression(path, flags);
+	const auto name_length = mode.IsAutoDetect() ? optional_idx(FileNameForRead(path.path, context).size()) : optional_idx();
+	if (mode.IsCompressed() || !CacheAllowed() || Validate() || !ExternalFileCache::Get(db).TryGetFile(path.path, info) ||
+	    (mode.IsAutoDetect() && info.auto_detected_name_length != name_length)) {
 		auto handle = GetFileHandle();
 		anonymous_input = handle->IsAnonymousInput();
 		cache_raw_bytes = handle->GetFileCompressionType().IsUncompressed() && !anonymous_input;
+		info.auto_detected_name_length = name_length;
 		// Snapshot the metadata with a single Stats call, avoiding repeated metadata lookups (e.g., fstat)
 		info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
 		info.can_seek = handle->CanSeek();

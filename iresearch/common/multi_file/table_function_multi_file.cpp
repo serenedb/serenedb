@@ -614,7 +614,7 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, cons
 	return values[0].DefaultCastAs(type);
 }
 
-void TableFunctionMultiFileWrapper::FinalizeCopyBind(TableFunctionFileReaderOptions &options,
+void TableFunctionMultiFileWrapper::FinalizeCopyBind(ClientContext &context, TableFunctionFileReaderOptions &options,
                                                      const std::vector<Identifier> &expected_names,
                                                      const std::vector<LogicalType> &expected_types) const {
 	// COPY takes its columns from the target table - read every file using those columns
@@ -624,7 +624,8 @@ void TableFunctionMultiFileWrapper::FinalizeCopyBind(TableFunctionFileReaderOpti
 	if (copy_rules) {
 		options.read_compression = copy_rules->options.compression;
 	} else {
-		options.read_compression = TakeReadCompression(options.named_parameters, settings.compression_is_file_compression);
+		options.read_compression = TakeReadCompression(options.named_parameters, settings.compression_is_file_compression,
+		                                               FileSystem::GetFileSystem(context));
 	}
 }
 

@@ -85,6 +85,7 @@ public:
 
 	//! The compression scheme provided by this filesystem, e.g. "gzip"
 	DUCKDB_API virtual FileCompressionType GetCompressionType() = 0;
+	DUCKDB_API virtual BlockCodec GetStreamCodec() const;
 	//! Whether this filesystem can decompress the given file - used to auto-detect compression from the file name.
 	//! Filesystems that do not override this do not participate in compression auto-detection.
 	DUCKDB_API bool CanHandleFile(const std::string &fpath) override;
@@ -102,9 +103,10 @@ public:
 	static FileCompressionType Detect(std::string_view prefix, bool at_eof, const FileCompressionType &candidate);
 	explicit FileStreamDecoder(std::string_view path) : path(path) {
 	}
-	void Start(const FileCompressionType &type);
+	void Start(CompressedFileSystem &fs);
+	void Start(const FileCompressionType &type, FileSystem &registry);
 	bool Detecting() const {
-		return detecting;
+		return registry != nullptr;
 	}
 	std::string_view Probe(std::string_view &input);
 	bool IsCompressed() const {
@@ -121,12 +123,12 @@ public:
 
 private:
 	std::optional<BlockStreamDecoder> decoder;
-	const char *name = nullptr;
+	std::string name;
 	std::string_view path;
 	std::string_view buffered;
 	char prefix[SIGNATURE_SIZE];
 	uint8_t size = 0;
-	bool detecting = false;
+	optional_ptr<FileSystem> registry;
 	bool drain = false;
 };
 

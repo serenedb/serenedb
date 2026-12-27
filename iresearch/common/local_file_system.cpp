@@ -290,6 +290,11 @@ public:
 		const auto file_type = Type();
 		return file_type == FileType::FILE_TYPE_FIFO || file_type == FileType::FILE_TYPE_CHARDEV;
 	}
+	//! Whether or not we can seek into the file
+	bool CanSeek() override {
+		absl::call_once(check_seek, [this] { seekable = lseek(fd, 0, SEEK_CUR) != -1; });
+		return seekable;
+	}
 	FileType Type();
 	FileMetadata Stats();
 
@@ -766,12 +771,6 @@ FileType UnixFileHandle::Type() {
 
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
 	return handle.Cast<UnixFileHandle>().Type();
-}
-
-bool LocalFileSystem::CanSeek(FileHandle &handle) {
-	auto &file = handle.Cast<UnixFileHandle>();
-	absl::call_once(file.check_seek, [&] { file.seekable = lseek(file.fd, 0, SEEK_CUR) != -1; });
-	return file.seekable;
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {
@@ -2138,10 +2137,6 @@ void LocalFileSystem::MoveFile(const std::string &source, const std::string &tar
 FileType LocalFileSystem::GetFileType(FileHandle &handle) {
 	const auto file_metadata = Stats(handle);
 	return file_metadata.file_type;
-}
-
-bool LocalFileSystem::CanSeek(FileHandle &handle) {
-	return GetFileType(handle) == FileType::FILE_TYPE_REGULAR;
 }
 
 FileMetadata LocalFileSystem::Stats(FileHandle &handle) {

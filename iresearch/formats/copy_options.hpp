@@ -177,18 +177,16 @@ std::string ParseDateFormatOption(LogicalTypeId type, const std::string &text);
 bool CopyOptionBool(const Value &value, const Identifier &key);
 bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key);
 std::string CopyOptionString(const Value &value, const Identifier &key);
-DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key = "file_compression",
-                                                         optional_ptr<FileSystem> codecs = nullptr);
+DUCKDB_API FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key, FileSystem &codecs);
 DUCKDB_API FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key,
-                                                         optional_ptr<FileSystem> codecs = nullptr);
+                                                         FileSystem &codecs);
 
 inline bool IsReadCompressionOption(const Identifier &key, bool alias) {
 	return key == "file_compression" || (alias && key == "compression");
 }
 
 template <bool consume = false, typename Options>
-std::optional<FileCompressionType> ParseReadCompression(Options &options, bool alias,
-                                                        optional_ptr<FileSystem> codecs = nullptr) {
+std::optional<FileCompressionType> ParseReadCompression(Options &options, bool alias, FileSystem &codecs) {
 	std::optional<FileCompressionType> mode;
 	auto parse = [&](const Identifier &key) {
 		auto it = options.find(key);
@@ -211,7 +209,7 @@ std::optional<FileCompressionType> ParseReadCompression(Options &options, bool a
 }
 
 template <typename Options>
-std::optional<FileCompressionType> TakeReadCompression(Options &options, bool alias, optional_ptr<FileSystem> codecs = nullptr) {
+std::optional<FileCompressionType> TakeReadCompression(Options &options, bool alias, FileSystem &codecs) {
 	return ParseReadCompression<true>(options, alias, codecs);
 }
 
@@ -241,7 +239,8 @@ InvalidInputException CopyError(std::string_view sqlstate, std::string_view mess
 [[noreturn]] void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
                                  std::string_view detail = {}, std::string_view hint = {});
 
-CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options);
+CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, optional_ptr<FileSystem> input_fs,
+                                         const identifier_map_t<std::vector<Value>> &options);
 
 void CheckCopyFormatOptions(const CopyFormatOptions &options, bool from);
 

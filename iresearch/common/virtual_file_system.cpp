@@ -83,10 +83,7 @@ optional_ptr<CompressedFileSystem> VirtualFileSystem::FindCompressionFileSystem(
 
 std::unique_ptr<FileHandle> VirtualFileSystem::OpenFileExtended(const OpenFileInfo &file, FileOpenFlags flags,
                                                            optional_ptr<FileOpener> opener) {
-	auto compression = flags.Compression();
-	if (!flags.OpenForWriting() && compression.IsAutoDetect()) {
-		compression = file.ReadCompression();
-	}
+	auto compression = flags.OpenForWriting() ? flags.Compression() : ReadCompression(file, flags);
 	// open the base file handle in UNCOMPRESSED mode
 	flags.SetCompression(FileCompressionType::UNCOMPRESSED);
 

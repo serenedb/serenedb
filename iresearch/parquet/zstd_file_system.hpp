@@ -29,6 +29,10 @@ public:
 		return FileCompressionType::ZSTD;
 	}
 
+	BlockCodec GetStreamCodec() const override {
+		return BlockCodec::ZSTD;
+	}
+
 	bool CanHandleFile(const std::string &fpath) override {
 		return IsFileCompressed(fpath, FileCompressionType::ZSTD);
 	}

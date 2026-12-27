@@ -24,6 +24,10 @@ public:
 		return FileCompressionType::GZIP;
 	}
 
+	BlockCodec GetStreamCodec() const override {
+		return BlockCodec::GZIP;
+	}
+
 	bool CanHandleFile(const std::string &fpath) override {
 		return IsFileCompressed(fpath, FileCompressionType::GZIP);
 	}

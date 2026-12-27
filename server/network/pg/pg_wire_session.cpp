@@ -1424,7 +1424,7 @@ yaclib::Task<> PgWireSession::RunCopyToStdout(
   const auto bound_info =
     sdb::connector::BindCopyOptions(*_connection_ctx, *copy.info);
   const auto options = duckdb::ParseCopyFormatOptions(
-    NativeCopyFormat(format), false, bound_info->options);
+    NativeCopyFormat(format), nullptr, bound_info->options);
   duckdb::CheckCopyFormatOptions(options, false);
   auto inner = ExtractCopyToQuery(copy);
   auto prepared = PrepareInternal(std::move(inner));
@@ -1547,7 +1547,10 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(
       batches.Fail(std::current_exception());
     }
   };
-  guarded([&] { decoder.Start(compression); });
+  guarded([&] {
+    decoder.Start(compression,
+                  duckdb::FileSystem::GetFileSystem(*_connection_ctx));
+  });
   const auto publish = [&]() -> yaclib::Task<> {
     if (!feeding()) {
       batches.Release(std::exchange(retained, {}));

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/common/multi_file/table_function_multi_file.hpp>
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/function/copy_function.hpp>
@@ -49,9 +50,10 @@ duckdb::FileCompressionType BindCopyFromStdin(
         binder->ResolveCopyFunction(info));
     }
   });
-  auto compression = duckdb::TakeReadCompression(info.options, alias);
+  auto& fs = duckdb::FileSystem::GetFileSystem(context);
+  auto compression = duckdb::TakeReadCompression(info.options, alias, fs);
   if (native) {
-    auto options = duckdb::ParseCopyFormatOptions(*native, true, info.options);
+    auto options = duckdb::ParseCopyFormatOptions(*native, fs, info.options);
     duckdb::CheckCopyFormatOptions(options, true);
   }
   return std::move(compression)

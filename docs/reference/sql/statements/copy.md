@@ -74,7 +74,7 @@ A statement that names the format, as `FORMAT csv` or `CSV`, reads the CSV diale
 
 For a signed URL, COPY infers the format and compression from the URL path. A URL ending in `/orders.parquet?sig=batch.csv` selects Parquet. The request to storage includes the full query string.
 
-`COPY FROM` accepts `FILE_COMPRESSION` with values `auto`, `gzip`, `zstd` and `none`. For a named file, `auto` checks the signature when the path ends in `.gz` or `.zst`. An explicit codec forces decompression. Use `none` to pass the original bytes to the selected format.
+`COPY FROM` accepts `FILE_COMPRESSION` with values `auto`, `gzip`, `zstd`, `none` or a codec registered by an extension. For a named file, `auto` checks the signature when the path ends in `.gz` or `.zst`. An explicit codec forces decompression. A registered codec must support streaming to work with `COPY FROM STDIN`. Use `none` to pass the original bytes to the selected format.
 
 For CSV, text and JSON input, `COMPRESSION` is an alias for `FILE_COMPRESSION`. If both are given, the codecs must agree. The JSON aliases `ndjson` and `jsonl` accept the same options.
 

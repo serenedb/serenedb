@@ -250,7 +250,7 @@ public:
 			}
 			throw NotImplementedException("Unsupported option for COPY FROM: %s", option_name);
 		}
-		interface->FinalizeCopyBind(*options, expected_names, expected_types);
+		interface->FinalizeCopyBind(context, *options, expected_names, expected_types);
 
 		return MultiFileBindInternal(context, std::move(multi_file_reader), std::move(file_list), expected_types,
 		                             expected_names, std::move(file_options), std::move(options), std::move(interface),

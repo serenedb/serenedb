@@ -28,6 +28,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
 
+#include "connector/copy_options.h"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 
@@ -63,7 +64,9 @@ TEST_F(FileCompressionTest, ShortSequentialReads) {
   class ShortReads : public LocalFileSystem {
    public:
     int reads = 0;
-    bool CanSeek(FileHandle&) override { return false; }
+    FileType GetFileType(FileHandle&) override {
+      return FileType::FILE_TYPE_FIFO;
+    }
     int64_t Read(FileHandle& handle, void* buffer, int64_t count) override {
       ++reads;
       return LocalFileSystem::Read(handle, buffer, std::min<int64_t>(1, count));
@@ -149,8 +152,8 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
       return FileCompressionType("registered_gzip");
     }
   };
-  auto db = tests::NewInstance();
-  auto& fs = db.instance->GetFileSystem();
+  auto& db = tests::Database();
+  auto& fs = db.GetFileSystem();
   fs.RegisterCompressionFilesystem(std::make_unique<RegisteredGzip>());
   auto write_gzip = [&](const std::string& filename, std::string data) {
     auto path = (test_dir() / filename).string();
@@ -170,6 +173,25 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   EXPECT_EQ(result, input);
 
   Connection connection{db};
+  CopyInfo info;
+  info.is_from = true;
+  info.format = "csv";
+  info.options["compression"] = {Value("registered_gzip")};
+  auto codec = sdb::connector::BindCopyFromStdin(*connection.context, info,
+                                                 CopyFormat::CSV);
+  EXPECT_TRUE(info.options.empty());
+  FileStreamDecoder decoder("STDIN");
+  decoder.Start(codec, fs);
+  std::ifstream raw(path, std::ios::binary);
+  std::string packed(std::istreambuf_iterator<char>{raw}, {});
+  std::string_view bytes(packed);
+  char decoded[32];
+  auto count = decoder.Decode(bytes, decoded);
+  EXPECT_EQ(std::string_view(decoded, count), input);
+  EXPECT_TRUE(decoder.Finish().empty());
+
+  auto created = connection.Query("CREATE TEMP TABLE imported(id INTEGER)");
+  ASSERT_FALSE(created->HasError()) << created->GetError();
   for (std::string option : {"compression", "file_compression"}) {
     for (std::string function : {"read_csv", "read_json"}) {
       auto name = write_gzip(function + option + ".data",
@@ -178,8 +200,16 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
                                     "', " + option + "='registered_gzip')");
       ASSERT_FALSE(query->HasError()) << query->GetError();
       EXPECT_EQ(query->Collection().GetValue(0, 0).GetValue<int64_t>(), 42);
+      auto format = function == "read_csv" ? "csv, header true" : "json";
+      auto copy =
+        connection.Query("COPY imported FROM '" + name + "' (FORMAT " + format +
+                         ", " + option + " 'registered_gzip')");
+      ASSERT_FALSE(copy->HasError()) << copy->GetError();
     }
   }
+  auto rows = connection.Query("SELECT count(*) FROM imported WHERE id = 42");
+  ASSERT_FALSE(rows->HasError()) << rows->GetError();
+  EXPECT_EQ(rows->Collection().GetValue(0, 0).GetValue<int64_t>(), 4);
   constexpr char header[] = "\x00\x00\x00\x0d\x0a\x09OSMHeader\x18\x02\x0a\x00";
   auto osm = write_gzip("empty.pbf", {header, sizeof(header) - 1});
   auto query = connection.Query("SELECT count(*) FROM ST_ReadOSM('" + osm +
@@ -195,7 +225,20 @@ TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
     "SET cache_local_files=true; "
     "SET validate_external_file_cache='NO_VALIDATION'");
   ASSERT_FALSE(settings->HasError()) << settings->GetError();
-  auto fs = CachingFileSystem::Get(*connection.context);
+  class CountOpens : public LocalFileSystem {
+   public:
+    int opens = 0;
+    std::unique_ptr<FileHandle> OpenFile(
+      const std::string& path, FileOpenFlags flags,
+      optional_ptr<FileOpener> opener) override {
+      ++opens;
+      return LocalFileSystem::OpenFile(path, flags, opener);
+    }
+  };
+  auto source = std::make_unique<CountOpens>();
+  auto& observed = *source;
+  VirtualFileSystem vfs(std::move(source));
+  CachingFileSystem fs(vfs, *db.instance);
   OpenFileInfo file((test_dir() / "plain.gz").string());
   std::ofstream(file.path) << "plain";
   auto flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
@@ -203,12 +246,31 @@ TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
   auto plain = open();
   EXPECT_TRUE(plain->CacheAllowed());
   plain->Read(5, 0);
+  open()->Read(5, 0);
+  EXPECT_EQ(observed.opens, 1);
   file.SetReadCompression(FileCompressionType::GZIP);
   auto compressed = open();
   EXPECT_FALSE(compressed->CanSeek());
   EXPECT_FALSE(compressed->CacheAllowed());
   file.SetReadCompression(FileCompressionType::UNCOMPRESSED);
   EXPECT_TRUE(open()->CacheAllowed());
+  EXPECT_EQ(observed.opens, 2);
+
+  file = OpenFileInfo((test_dir() / "compressed.gz").string());
+  auto writer = vfs.OpenFile(file, FileFlags::FILE_FLAGS_WRITE |
+                                     FileFlags::FILE_FLAGS_FILE_CREATE_NEW |
+                                     FileCompressionType::GZIP);
+  char text[] = "hello";
+  writer->Write(text, 5);
+  writer->Close();
+  file.SetReadCompression(FileCompressionType::UNCOMPRESSED);
+  open()->Read(2, 0);
+  file.SetReadCompression(FileCompressionType::AUTO_DETECT);
+  auto decoded = open();
+  EXPECT_FALSE(decoded->CacheAllowed());
+  char data[5];
+  ASSERT_EQ(decoded->ReadSequential(data, sizeof(data)), 5);
+  EXPECT_EQ(std::string_view(data, sizeof(data)), "hello");
 }
 
 TEST_F(FileCompressionTest, SeekabilityThroughCache) {

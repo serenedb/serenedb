@@ -122,7 +122,7 @@ std::unique_ptr<duckdb::FunctionData> BindCopyTo(
   const std::vector<duckdb::Identifier>& names,
   const std::vector<duckdb::LogicalType>& sql_types) {
   auto options =
-    duckdb::ParseCopyFormatOptions(Format, false, input.info.options);
+    duckdb::ParseCopyFormatOptions(Format, nullptr, input.info.options);
   duckdb::CheckCopyFormatOptions(options, false);
   duckdb::AppendCompressionExtension(input.file_extension, options.compression);
   auto formats = CopyFieldFormats(options, names);
@@ -134,7 +134,7 @@ template<duckdb::CopyFormat Format>
 std::vector<std::unique_ptr<duckdb::Expression>> SelectCopyTo(
   duckdb::CopyToSelectInput& input) {
   const auto options =
-    duckdb::ParseCopyFormatOptions(Format, false, input.options);
+    duckdb::ParseCopyFormatOptions(Format, nullptr, input.options);
   return CopyToSelect(input, options.date_format, options.timestamp_format,
                       options.rendering);
 }

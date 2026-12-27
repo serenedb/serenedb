@@ -396,7 +396,7 @@ std::unique_ptr<FunctionData> JSONCopyBindInternal(ClientContext &context, CopyF
 			throw InternalException("Unexpected COPY (FORMAT JSON) option %s", name);
 		}
 	}
-	const auto options = ParseCopyFormatOptions(CopyFormat::CSV, false, file_options);
+	const auto options = ParseCopyFormatOptions(CopyFormat::CSV, nullptr, file_options);
 	CheckCopyCompression(options.compression, options.compression_level);
 	result->compression = options.compression;
 	result->compression_level = options.compression_level;

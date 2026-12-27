@@ -496,7 +496,8 @@ public:
 	                     TableFunctionFileReaderOptions &options) const;
 	bool ParseOption(const Identifier &key, const Value &val, MultiFileOptions &file_options,
 	                 TableFunctionFileReaderOptions &options) const;
-	void FinalizeCopyBind(TableFunctionFileReaderOptions &options, const std::vector<Identifier> &expected_names,
+	void FinalizeCopyBind(ClientContext &context, TableFunctionFileReaderOptions &options,
+	                      const std::vector<Identifier> &expected_names,
 	                      const std::vector<LogicalType> &expected_types) const;
 	std::unique_ptr<TableFunctionData>
 	InitializeBindData(std::unique_ptr<TableFunctionFileReaderOptions> options) const;

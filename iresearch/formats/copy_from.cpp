@@ -1,6 +1,7 @@
 #include "iresearch/formats/copy_from.hpp"
 
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -57,7 +58,8 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(ClientContext &context, CopyF
 	input.tf.get_partition_data = nullptr;
 	input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
 	const bool infer_csv = format == CopyFormat::CSV && input.info.is_format_auto_detected;
-	auto options = infer_csv ? CopyFormatOptions{} : ParseCopyFormatOptions(format, true, input.info.options);
+	auto options = infer_csv ? CopyFormatOptions{}
+	                         : ParseCopyFormatOptions(format, FileSystem::GetFileSystem(context), input.info.options);
 	if (infer_csv || !options.foreign.empty()) {
 		auto info = input.info.Copy();
 		DuckDBDefaults(*info);

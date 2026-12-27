@@ -815,8 +815,7 @@ bool CopyOptionBool(const std::vector<Value> &values, const Identifier &key) {
 	return CopyOptionBool(values[0], key);
 }
 
-FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key,
-                                               optional_ptr<FileSystem> codecs) {
+FileCompressionType ParseFileCompressionOption(const Value &value, const Identifier &key, FileSystem &codecs) {
 	if (value.IsNull()) {
 		throw InvalidInputException("%s requires a non-NULL codec", key);
 	}
@@ -824,19 +823,17 @@ FileCompressionType ParseFileCompressionOption(const Value &value, const Identif
 	if (!type.IsCompressed() || type == FileCompressionType::GZIP || type == FileCompressionType::ZSTD) {
 		return type;
 	}
-	if (codecs) {
-		try {
-			if (codecs->GetCompressedFileSystem(type, {})) {
-				return type;
-			}
-		} catch (const NotImplementedException &) {
+	try {
+		if (codecs.GetCompressedFileSystem(type, {})) {
+			return type;
 		}
+	} catch (const NotImplementedException &) {
 	}
 	throw InvalidInputException("Unknown %s '%s'. Expected auto, none, gzip or zstd", key.GetIdentifierName(), type.ToString());
 }
 
 FileCompressionType ParseFileCompressionOption(const std::vector<Value> &values, const Identifier &key,
-                                               optional_ptr<FileSystem> codecs) {
+                                               FileSystem &codecs) {
 	if (values.size() != 1) {
 		throw InvalidInputException("%s requires one codec", key);
 	}
@@ -1090,7 +1087,9 @@ void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::st
 	throw CopyError(sqlstate, message, context, detail, hint);
 }
 
-CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options) {
+CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, optional_ptr<FileSystem> input_fs,
+                                         const identifier_map_t<std::vector<Value>> &options) {
+	const bool from = input_fs != nullptr;
 	const auto dialect = CopyDialect::ForPostgres(format, from);
 	CopyFormatOptions result;
 	result.format = format;
@@ -1106,7 +1105,7 @@ CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const ide
 		escape_set |= entry.first == "escape";
 	}
 	if (from && result.foreign.empty()) {
-		result.compression = ParseReadCompression(options, alias).value_or(FileCompressionType::AUTO_DETECT);
+		result.compression = ParseReadCompression(options, alias, *input_fs).value_or(FileCompressionType::AUTO_DETECT);
 	}
 	if (format == CopyFormat::CSV && !escape_set) {
 		result.escape = result.quote;

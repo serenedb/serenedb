@@ -90,6 +90,8 @@ void CheckBody(Binder& binder, const sdb::catalog::CatalogView& view,
                const sdb::catalog::Object& function);
 std::vector<LogicalType> BindAgain(ClientContext& context,
                                    const sdb::catalog::Object& object);
+std::vector<sdb::catalog::Oid> UsesOfText(ClientContext& context,
+                                          const sdb::catalog::Object& function);
 
 const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
 void ReferToTypes(Binder& binder, ParsedExpression& tree);

@@ -1,0 +1,226 @@
+control substitution on
+
+statement ok
+CREATE DATABASE xit_src_${__DATABASE__};
+
+
+statement ok
+USE xit_src_${__DATABASE__};
+
+
+statement ok
+CREATE FUNCTION added(x INT) RETURNS INT LANGUAGE sql IMMUTABLE RETURN x + 1;
+
+
+statement ok
+CREATE FUNCTION by_text(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT added(x)';
+
+
+statement ok
+CREATE MACRO by_macro(x) AS added(x) * 10;
+
+
+statement ok
+CREATE FUNCTION plus(x INT, y INT DEFAULT by_text(1)) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x + y';
+
+
+statement ok
+CREATE MACRO plus_macro(x, y := by_text(1)) AS x + y;
+
+
+statement ok
+CREATE DOMAIN above_zero AS INT CHECK (by_text(VALUE) > 1);
+
+
+statement ok
+CREATE TABLE made (
+  a INT CHECK (by_text(a) > 1),
+  b INT DEFAULT by_text(1),
+  c INT DEFAULT by_macro(1),
+  d INT GENERATED ALWAYS AS (by_text(a)) STORED,
+  e above_zero
+);
+
+
+statement ok
+CREATE INDEX made_i ON made USING inverted (by_text(a));
+
+
+statement ok
+CREATE VIEW called AS SELECT by_text(1) AS by_text, by_macro(1) AS by_macro;
+
+
+statement ok
+CREATE SEQUENCE later_s START 7;
+
+
+statement ok
+CREATE FUNCTION next_id() RETURNS BIGINT LANGUAGE sql AS 'SELECT nextval(''later_s'')';
+
+
+statement ok
+ALTER TABLE made ADD COLUMN id BIGINT;
+
+
+statement ok
+ALTER TABLE made ALTER COLUMN id SET DEFAULT next_id();
+
+
+statement ok
+CREATE TYPE later_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE FUNCTION usual() RETURNS TEXT LANGUAGE sql IMMUTABLE AS 'SELECT ''ok''::later_mood::text';
+
+
+statement ok
+ALTER TABLE made ADD COLUMN mood TEXT;
+
+
+statement ok
+ALTER TABLE made ALTER COLUMN mood SET DEFAULT usual();
+
+
+statement ok
+CREATE VIEW made_rows AS SELECT a FROM made;
+
+
+statement ok
+CREATE FUNCTION how_many() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM made_rows';
+
+
+statement ok
+CREATE FUNCTION twice_as_many() RETURNS BIGINT LANGUAGE sql RETURN how_many() * 2;
+
+
+statement ok
+CREATE VIEW counted AS SELECT how_many() AS n, twice_as_many() AS twice;
+
+
+statement ok
+CREATE FUNCTION rows_upto(n INT) RETURNS TABLE(a INT) LANGUAGE sql AS 'SELECT a FROM made_rows WHERE a <= n';
+
+
+statement ok
+CREATE VIEW first_rows AS SELECT * FROM rows_upto(2);
+
+
+statement ok
+DROP VIEW made_rows;
+
+
+statement ok
+CREATE VIEW made_rows AS SELECT a, d FROM made;
+
+
+statement ok
+CREATE INDEX made_rows_i ON made_rows USING inverted (a) INCLUDE (d);
+
+
+statement ok
+CREATE FUNCTION largest() RETURNS INT LANGUAGE sql AS 'SELECT max(d) FROM made_rows_i';
+
+
+statement ok
+CREATE VIEW indexed AS SELECT largest() AS largest;
+
+
+statement ok
+INSERT INTO made (a, e) VALUES (1, 1), (2, 2);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_order';
+
+
+statement ok
+CREATE DATABASE xit_dst_${__DATABASE__};
+
+
+statement ok
+USE xit_dst_${__DATABASE__};
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_import_order';
+
+
+statement ok
+INSERT INTO made (a) VALUES (3);
+
+
+query
+SELECT * FROM made ORDER BY a;
+----
+a	b	c	d	e	id	mood
+1	2	20	2	1	7	ok
+2	2	20	3	2	8	ok
+3	2	20	4	NULL	9	ok
+
+
+statement error
+INSERT INTO made (a) VALUES (0);
+----
+db error: ERROR: new row for relation "made" violates check constraint "made_a_check"
+DETAIL: Failing row contains (0, 2, 20, 1, null, 10, ok).
+
+
+statement error
+INSERT INTO made (a, e) VALUES (4, 0);
+----
+db error: ERROR: value for domain above_zero violates check constraint "above_zero_check"
+
+
+query
+SELECT * FROM called, counted, indexed;
+----
+by_text	by_macro	n	twice	largest
+2	20	3	6	3
+
+
+query
+SELECT plus(1), plus_macro(2);
+----
+plus	plus_macro
+3	4
+
+
+query
+SELECT * FROM first_rows ORDER BY a;
+----
+a
+1
+2
+
+
+statement ok
+CREATE TABLE gone(a INT);
+
+
+statement ok
+CREATE FUNCTION from_gone() RETURNS BIGINT LANGUAGE sql AS 'SELECT count(*) FROM gone';
+
+
+statement ok
+CREATE VIEW reads_gone AS SELECT from_gone() AS n;
+
+
+statement ok
+DROP TABLE gone;
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_import_order_gone';
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE xit_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE xit_dst_${__DATABASE__};

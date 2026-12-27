@@ -39,7 +39,9 @@ struct PlaceScript {
   std::string after_rows;
 };
 
-PlaceScript ScriptOf(const Printer& printer, const SearchPath& path, Oid place,
-                     absl::FunctionRef<bool(const Object&)> wanted);
+PlaceScript ScriptOf(
+  const Printer& printer, const SearchPath& path, Oid place,
+  absl::FunctionRef<bool(const Object&)> wanted,
+  absl::FunctionRef<std::vector<Oid>(const Object&)> uses_of_text);
 
 }  // namespace sdb::catalog

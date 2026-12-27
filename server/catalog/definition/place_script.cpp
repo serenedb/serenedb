@@ -123,7 +123,46 @@ bool BindsTexts(const Object& object) {
   }
 }
 
-std::vector<const Object*> InOrderOfUse(const CatalogView& view,
+class Needs final {
+ public:
+  Needs(const CatalogView& view,
+        absl::FunctionRef<std::vector<Oid>(const Object&)> uses_of_text)
+    : _view{view}, _uses_of_text{uses_of_text} {}
+
+  std::vector<Oid> Of(const Object& object) {
+    std::vector<Oid> needs;
+    const auto add = [&](Oid referenced) -> const Object* {
+      const auto& used = _view.Holding(referenced);
+      if (!used || IsMadeLater(object, used->header.oid)) {
+        return nullptr;
+      }
+      needs.push_back(used->header.oid);
+      return used.get();
+    };
+    for (const auto& use : UsesOf(object)) {
+      const auto* used = add(use.referenced);
+      if (used && IsText(*used)) {
+        absl::c_for_each(InText(*used), add);
+      }
+    }
+    return needs;
+  }
+
+ private:
+  const std::vector<Oid>& InText(const Object& function) {
+    const auto [it, is_new] = _in_text.try_emplace(function.header.oid);
+    if (is_new) {
+      it->second = _uses_of_text(function);
+    }
+    return it->second;
+  }
+
+  const CatalogView& _view;
+  absl::FunctionRef<std::vector<Oid>(const Object&)> _uses_of_text;
+  irs::containers::FlatHashMap<Oid, std::vector<Oid>> _in_text;
+};
+
+std::vector<const Object*> InOrderOfUse(Needs& needs,
                                         std::vector<const Object*> objects) {
   const auto place = [](const Object& object) {
     const auto& header = object.header;
@@ -141,7 +180,7 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
 
   struct Visited {
     const Object* object;
-    std::vector<Use> uses;
+    std::vector<Oid> needs;
     size_t next = 0;
   };
   std::vector<const Object*> ordered;
@@ -149,7 +188,7 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
   std::vector<Visited> stack;
   const auto visit = [&](Oid oid) {
     if (const auto it = left.find(oid); it != left.end()) {
-      stack.push_back({it->second, UsesOf(*it->second)});
+      stack.push_back({it->second, needs.Of(*it->second)});
       left.erase(it);
     }
   };
@@ -157,14 +196,11 @@ std::vector<const Object*> InOrderOfUse(const CatalogView& view,
     visit(object->header.oid);
     while (!stack.empty()) {
       auto& top = stack.back();
-      if (top.next == top.uses.size()) {
+      if (top.next == top.needs.size()) {
         ordered.push_back(top.object);
         stack.pop_back();
-        continue;
-      }
-      const auto& used = view.Holding(top.uses[top.next++].referenced);
-      if (used && !IsMadeLater(*top.object, used->header.oid)) {
-        visit(used->header.oid);
+      } else {
+        visit(top.needs[top.next++]);
       }
     }
   }
@@ -201,7 +237,7 @@ std::vector<const Object*> NeededBy(const CatalogView& view,
   return needed;
 }
 
-bool NeedsRows(const CatalogView& view, const Object& object,
+bool NeedsRows(const CatalogView& view, Needs& needs, const Object& object,
                const irs::containers::FlatHashSet<Oid>& late) {
   const auto& header = object.header;
   if (header.kind == Kind::Index &&
@@ -209,10 +245,8 @@ bool NeedsRows(const CatalogView& view, const Object& object,
     return true;
   }
   return !late.empty() && header.kind != Kind::Table &&
-         absl::c_any_of(UsesOf(object), [&](const Use& use) {
-           const auto& used = view.Holding(use.referenced);
-           return used && late.contains(used->header.oid);
-         });
+         absl::c_any_of(needs.Of(object),
+                        [&](Oid needed) { return late.contains(needed); });
 }
 
 bool DividesIntegers(const Object& object) {
@@ -240,10 +274,13 @@ std::string SetPath(std::string path) {
 
 }  // namespace
 
-PlaceScript ScriptOf(const Printer& printer, const SearchPath& path, Oid place,
-                     absl::FunctionRef<bool(const Object&)> wanted) {
+PlaceScript ScriptOf(
+  const Printer& printer, const SearchPath& path, Oid place,
+  absl::FunctionRef<bool(const Object&)> wanted,
+  absl::FunctionRef<std::vector<Oid>(const Object&)> uses_of_text) {
   const auto& view = printer.View();
-  const auto objects = InOrderOfUse(view, ObjectsOf(view, place, wanted));
+  Needs needs{view, uses_of_text};
+  const auto objects = InOrderOfUse(needs, ObjectsOf(view, place, wanted));
   const auto set_path = SetPath(ToString(path));
   PlaceScript script{
     .head = absl::StrCat(set_path, "SET check_function_bodies = false;\n",
@@ -265,7 +302,7 @@ PlaceScript ScriptOf(const Printer& printer, const SearchPath& path, Oid place,
       }
     } else if (const auto text = printer.Create(*object, Script::BeforeRows);
                !text.empty()) {
-      const bool is_late = NeedsRows(view, *object, late);
+      const bool is_late = NeedsRows(view, needs, *object, late);
       if (is_late) {
         late.insert(header.oid);
       }

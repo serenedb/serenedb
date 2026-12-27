@@ -118,9 +118,10 @@ class Exporter final {
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto& caller = _binder->GetLookup();
-    const auto script =
-      sdb::catalog::ScriptOf({caller, place}, *caller.Scope().path, place,
-                             [](const Object&) { return true; });
+    const auto script = sdb::catalog::ScriptOf(
+      {caller, place}, *caller.Scope().path, place,
+      [](const Object&) { return true; },
+      [&](const Object& function) { return UsesOfText(_context, function); });
     for (const auto* table : script.tables) {
       RequireKept(*table);
     }

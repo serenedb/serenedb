@@ -43,6 +43,7 @@
 #include "server/catalog/session.hpp"
 #include "server/function/scalar/string/like_matcher.hpp"
 #include "server/parser/options.hpp"
+#include "server/planner/stored_definition.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/shell/state.hpp"
@@ -229,6 +230,9 @@ Dumped LocalDump(duckdb::ClientContext& context, Patterns patterns) {
       return catalog::IsRelation(relation.header.kind) &&
              Match(patterns, view.Get(view.SchemaOf(relation)).header.name,
                    relation.header.name);
+    },
+    [&](const catalog::Object& function) {
+      return duckdb::UsesOfText(context, function);
     });
   Dumped dumped{
     .before_rows = std::move(script.before_rows),

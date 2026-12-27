@@ -703,6 +703,30 @@ std::vector<LogicalType> BindAgain(ClientContext& context,
   return {};
 }
 
+std::vector<sdb::catalog::Oid> UsesOfText(ClientContext& context,
+                                          const Object& function) {
+  auto typed =
+    std::make_shared<FunctionDefinition>(function.As<FunctionDefinition>());
+  for (auto& parameter : typed->parameters) {
+    if (!parameter.type) {
+      parameter.type = LogicalType::SQLNULL;
+    }
+  }
+  const auto binder = Binder::CreateBinder(context);
+  DefinitionRecorder recorder;
+  binder->Record(recorder);
+  binder->Scope().unchecked = true;
+  binder->Enter(binder->ScopeOf(function));
+  try {
+    binder->BindBody({.header = function.header, .definition = typed},
+                     PlainBody(*typed, typed->body));
+  } catch (const InterruptException&) {
+    throw;
+  } catch (const std::exception&) {
+  }
+  return recorder.Used();
+}
+
 const Object* FindBuiltinCall(const FunctionExpression& call) {
   const auto& name = call.GetQualifiedName();
   if (call.IsBuiltin()) {

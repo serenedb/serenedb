@@ -95,6 +95,8 @@ FunctionDefinition Rate() {
   return function;
 }
 
+std::vector<Oid> NothingUsed(const Object&) { return {}; }
+
 std::vector<ObjectPtr> Objects() {
   TypeDefinition mood;
   mood.type = Mood();
@@ -485,9 +487,10 @@ TEST_F(PrintTest, AScriptFillsAnIndexOverAViewFromTheRows) {
            reads(kPath, TableOf(*search, "public",
                                 {{.name = "id", .column = kPath}}))));
   const auto view = View();
-  const auto script =
-    ScriptOf({view, kShop}, ParseSearchPath("sales, public"), kShop,
-             [](const Object& object) { return object.header.oid >= kFiles; });
+  const auto script = ScriptOf(
+    {view, kShop}, ParseSearchPath("sales, public"), kShop,
+    [](const Object& object) { return object.header.oid >= kFiles; },
+    NothingUsed);
   EXPECT_EQ(script.head,
             "SET search_path TO 'sales', 'public';\n"
             "SET check_function_bodies = false;\n"
@@ -512,11 +515,45 @@ TEST_F(PrintTest, TextsComeFirstAndWhatMayCallThemLast) {
   const auto view = View();
   const auto script = ScriptOf(
     {view, kShop}, {}, kShop,
-    [](const Object& object) { return object.header.oid >= Stored(500); });
+    [](const Object& object) { return object.header.oid >= Stored(500); },
+    NothingUsed);
   EXPECT_EQ(script.before_rows,
             "CREATE MACRO public.two () AS 1 + 1;\n"
             "CREATE TABLE public.later(x INTEGER);\n"
             "CREATE VIEW public.v AS SELECT id FROM public.orders;\n");
+}
+
+TEST_F(PrintTest, WhatATextUsesComesBeforeItsCallers) {
+  constexpr auto kText = Stored(500);
+  constexpr auto kPart = Stored(503);
+  FunctionDefinition text;
+  text.type = FunctionDefinition::Type::ScalarMacro;
+  text.body = "part() + 1";
+  Put(Make(kText, kPublicSchemaOid, "total", std::move(text)));
+  TableDefinition caller;
+  caller.columns = {MakeColumn(Stored(502), "x")};
+  caller.columns.front().content = Column::Content::Default;
+  caller.columns.front().value = Call("total", kText, {});
+  Put(Make(Stored(501), kPublicSchemaOid, "caller", std::move(caller)));
+  FunctionDefinition part;
+  part.result = {{.type = LogicalType::INTEGER}};
+  part.body = duckdb::ConstantExpression::Integer(1);
+  Put(Make(kPart, kPublicSchemaOid, "part", std::move(part)));
+  const auto view = View();
+  const auto script = ScriptOf(
+    {view, kShop}, {}, kShop,
+    [](const Object& object) { return object.header.oid >= kText; },
+    [&](const Object& function) {
+      EXPECT_EQ(function.header.oid, kText);
+      return std::vector{kPart};
+    });
+  EXPECT_EQ(script.before_rows,
+            "CREATE MACRO public.total () AS part() + 1;\n"
+            "CREATE OR REPLACE FUNCTION public.part()\n"
+            " RETURNS integer\n"
+            " LANGUAGE sql\n"
+            "RETURN 1;\n"
+            "CREATE TABLE public.caller(x INTEGER DEFAULT(public.total()));\n");
 }
 
 TEST_F(PrintTest, ASubscriptionComesWithoutItsPassword) {
@@ -666,9 +703,10 @@ TEST_F(PrintTest, AJobComesAfterTheRowsAndKeepsItsPath) {
   EXPECT_EQ(Create(nightly), quoted);
   EXPECT_EQ(Create(nightly, Script::BeforeRows), "");
   const auto view = View();
-  const auto script =
-    ScriptOf({view, kShop}, ParseSearchPath("public"), kShop,
-             [](const Object& object) { return object.If<JobDefinition>(); });
+  const auto script = ScriptOf(
+    {view, kShop}, ParseSearchPath("public"), kShop,
+    [](const Object& object) { return object.If<JobDefinition>(); },
+    NothingUsed);
   EXPECT_EQ(script.before_rows, "");
   EXPECT_EQ(script.after_rows, "SET search_path TO 'sales', 'public';\n" +
                                  quoted + ";\nSET search_path TO 'public';\n");

@@ -86,6 +86,7 @@ struct JoinFilterExpressionPath {
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
   std::unique_ptr<Expression> input_expression;
   bool has_struct_extract = false;
+  bool passes_compression = false;
 };
 
 static void CopyJoinFilterExpression(const Expression& expr,
@@ -131,14 +132,17 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
           }
           path.has_struct_extract = true;
         } else {
+          const bool is_compression =
+            CMUtils::GetExpressionType(function) != CMExpressionType::NONE;
           const bool changes_form =
-            CMUtils::GetExpressionType(function) != CMExpressionType::NONE ||
+            is_compression ||
             (function.Function().GetName() == "variant_normalize" &&
              function.GetChildren().size() == 1);
           if (!changes_form || !PushdownJoinFilterExpressionInternal(
                                  *function.GetChildren()[0], path)) {
             return false;
           }
+          path.passes_compression = path.passes_compression || is_compression;
         }
       } else {
         const auto& source =
@@ -218,6 +222,8 @@ bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
     return false;
   }
   filter.probe_column_index = path.binding;
+  filter.passes_compression =
+    filter.passes_compression || path.passes_compression;
   if (storage_only) {
     filter.mode = JoinFilterPushdownMode::STORAGE_ONLY;
     filter.input_expression.reset();
@@ -1120,6 +1126,7 @@ bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
 
 void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   LogicalComparisonJoin& join) {
+  static constexpr idx_t MIN_SCANNED_ROWS_PER_TEXT_KEY = 32;
   const auto can_pushdown =
     CanGenerateJoinFilters(join) && !SelectsOuterRows(join, cte_definitions);
   const auto can_collect_probe_bounds =
@@ -1178,9 +1185,16 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
     pushdown_filter_targets = GetPushdownFilterTargets(
       *join.children[0], pushdown_columns, EqualityPropagation::ENABLED, true);
   }
+  auto& context = optimizer.GetContext();
+  const auto build_rows = join.children[1]->EstimateCardinality(context);
   for (auto& target : pushdown_filter_targets) {
+    const auto scanned_rows = target.get.EstimateCardinality(context);
     std::vector<JoinFilterPushdownColumn> get_columns;
     for (auto& column : target.columns) {
+      if (column.passes_compression &&
+          build_rows > scanned_rows / MIN_SCANNED_ROWS_PER_TEXT_KEY) {
+        continue;
+      }
       const auto comparison =
         join.conditions[pushdown_info->join_condition[column.join_filter_idx]]
           .GetComparisonType();
@@ -1231,7 +1245,6 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
     }
     // A join-local probe filter can use the build bounds even when pushdown
     // found no destination.
-    auto& context = optimizer.GetContext();
     if (!JoinFilterPushdownUtil::CanBuildProbeFilter(
           join.children[1]->EstimateCardinality(context),
           join.children[0]->EstimateCardinality(context))) {
@@ -1241,7 +1254,6 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   }
 
   // set up the min/max aggregates for each of the filters
-  auto& context = optimizer.GetContext();
   for (auto& join_condition : pushdown_info->join_condition) {
     for (const auto& aggr_name : {MinFun::Name, MaxFun::Name}) {
       FunctionBinder function_binder(context);

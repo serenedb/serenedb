@@ -378,7 +378,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
         ERR_MSG("materialising real columns from this view-backed inverted "
                 "index is not yet supported -- view body must be a simple "
                 "`SELECT * FROM <reader>(literal_args)` over a recognised "
-                "fast-path source (read_parquet/csv/json/...)"));
+                "fast-path source (read_parquet/csv/json/...)"),
+        ERR_HINT("A table on another server needs a primary key, or the index "
+                 "WITH (key_columns = '...')."));
     }
   }
   const auto where = state->ClaimedWhere();

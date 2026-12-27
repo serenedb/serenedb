@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <simdutf.h>
 
 #include <algorithm>
 #include <atomic>
@@ -117,16 +117,6 @@ RemoteSession& BeginUnnamed(duckdb::ClientContext& context,
   return session;
 }
 
-auto ForgetUnlessDone(Source& source, const RemoteObject& object) {
-  return absl::Cleanup{[&] {
-    if (object.path.empty()) {
-      source.Known().ForgetQuery(object.text);
-    } else {
-      source.Known().Forget(object.path);
-    }
-  }};
-}
-
 std::unique_ptr<duckdb::GlobalTableFunctionState> InitScan(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& data = DataOf(*input.bind_data);
@@ -145,7 +135,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitScan(
       columns.push_back(input.column_ids[position]);
     }
   }
-  auto failed = ForgetUnlessDone(state->source, *data.object);
+  absl::Cleanup failed = [&] {
+    ForgetRemote(context, state->source, *data.object);
+  };
   state->readers = session.Read(
     call, *data.object,
     {
@@ -188,7 +180,9 @@ void Scan(duckdb::ClientContext& context, duckdb::TableFunctionInput& input,
       RemoteChanged(SessionOf(context, data), {});
     }
   };
-  auto failed = ForgetUnlessDone(state.source, *data.object);
+  absl::Cleanup failed = [&] {
+    ForgetRemote(context, state.source, *data.object);
+  };
   const bool more = reader.rows->Next(output);
   std::move(failed).Cancel();
   if (!more) {
@@ -349,9 +343,12 @@ duckdb::OperatorResultType Fetch(duckdb::ExecutionContext& context,
   auto& fetched = irs::utils::downCast<FetchedState>(*input.local_state);
   auto& client = context.client;
   auto call = CallOf(client, ServerOf(client, *state.data));
-  const auto rows =
-    SessionOf(client, *state.data)
-      .Fetch(call, *state.data->object, {}, row_ids, state.columns);
+  auto& session = SessionOf(client, *state.data);
+  const auto& object = *state.data->object;
+  absl::Cleanup failed = [&] {
+    ForgetRemote(client, *session.State().source, object);
+  };
+  const auto rows = session.Fetch(call, object, {}, row_ids, state.columns);
   auto total = output.size();
   const auto note = [&](const duckdb::DataChunk& found) {
     const auto* positions =
@@ -370,6 +367,7 @@ duckdb::OperatorResultType Fetch(duckdb::ExecutionContext& context,
   };
   fetched.found.Reset();
   if (!rows->Next(fetched.found)) {
+    std::move(failed).Cancel();
     return duckdb::OperatorResultType::NEED_MORE_INPUT;
   }
   fetched.more.Reset();
@@ -388,6 +386,7 @@ duckdb::OperatorResultType Fetch(duckdb::ExecutionContext& context,
       more = rows->Next(fetched.more);
     }
   }
+  std::move(failed).Cancel();
   output.SetChildCardinality(total);
   return duckdb::OperatorResultType::NEED_MORE_INPUT;
 }
@@ -414,7 +413,7 @@ std::string_view StatementOf(std::string_view text,
   text = text.substr(0, text.find_last_not_of(" \t\n\v\f\r;") + 1);
   if (dialect.escape != remote::Escape::Double ||
       (!text.contains(';') &&
-       (text.empty() || absl::ascii_isascii(text.back())))) {
+       simdutf::validate_ascii(text.data(), text.size()))) {
     return text;
   }
   std::vector<duckdb::MatcherToken> tokens;

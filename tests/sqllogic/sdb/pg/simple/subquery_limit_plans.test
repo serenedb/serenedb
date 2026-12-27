@@ -141,10 +141,9 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(id) FROM (SELECT k, id, row_number
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
-  PROJECTION (est=4000) Projections: #1
-    FILTER (est=4000) Expression: ((k % 7) = 1)
-      PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: min(#1)
-        IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, id
+  PROJECTION (est=40) Projections: #1
+    PERFECT_HASH_GROUP_BY (est=40) Groups: #0; Aggregates: min(#1)
+      IRESEARCH_SCAN (est=40) Table: slp_events; Projections: k, id; Column Filter: ((k % 7) = 1)
 
 
 query
@@ -166,13 +165,10 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(q.id) FROM (SELECT k, id, row_numb
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
-  PROJECTION (est=4) Projections: id
-    HASH_JOIN (est=4) Join Type: INNER; Conditions: k = id
-      PROJECTION (est=4000) Projections: #0, #1
-        FILTER (est=4000) Expression: ((k % 7) = 1)
-          PROJECTION (est=20000) Projections: #0, #1, 1
-            PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: min(#1)
-              IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, id
+  PROJECTION (est=0) Projections: id
+    HASH_JOIN (est=0) Join Type: INNER; Conditions: k = id
+      PERFECT_HASH_GROUP_BY (est=40) Groups: #0; Aggregates: min(#1)
+        IRESEARCH_SCAN (est=40) Table: slp_events; Projections: k, id; Column Filter: ((k % 7) = 1)
       FILTER (est=1) Expression: (id <= 499)
         IRESEARCH_SCAN (est=1) Table: slp_outer; Projections: id; Column Filter: ((id % 7) = 1)
 

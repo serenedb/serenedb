@@ -51,6 +51,7 @@ struct JoinFilterPushdownColumn {
     result.probe_column_index = probe_column_index;
     result.storage_type = storage_type;
     result.mode = mode;
+    result.passes_compression = passes_compression;
     result.input_expression =
       input_expression ? input_expression->Copy() : nullptr;
     return result;
@@ -66,6 +67,7 @@ struct JoinFilterPushdownColumn {
   //! Whether runtime filters can reconstruct the pushed expression, or whether
   //! only storage-domain filters are safe
   JoinFilterPushdownMode mode = JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION;
+  bool passes_compression = false;
   //! Filter input over BoundReferenceExpression(0) in the existing scan
   //! projection's type.
   std::unique_ptr<Expression> input_expression;

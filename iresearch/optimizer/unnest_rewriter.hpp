@@ -58,6 +58,7 @@ class UnnestRewriterPlanUpdater : LogicalOperatorVisitor {
 //! by moving the UNNEST into the projection of the SELECT
 class UnnestRewriter {
  public:
+  explicit UnnestRewriter(ClientContext& context) : context(context) {}
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);
 
@@ -78,6 +79,7 @@ class UnnestRewriter {
   //! Store all LHS expressions of the LOGICAL_PROJECTION
   void GetLHSExpressions(LogicalOperator& op);
 
+  ClientContext& context;
   //! The columns of the correlated rows that the UNNEST reads through the
   //! distinct keys
   std::vector<ColumnBinding> domain_columns;

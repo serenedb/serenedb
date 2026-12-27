@@ -72,8 +72,6 @@ static bool SupportsPairDependentRewrite(JoinType join_type) {
     case JoinType::RIGHT:
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
     case JoinType::OUTER:
       return true;
     default:

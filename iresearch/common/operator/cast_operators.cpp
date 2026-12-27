@@ -1902,23 +1902,10 @@ bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
   // BLOB must be exactly 16 bytes for UUID
   if (input.GetSize() != 16) {
     HandleCastError::AssignError(
-      "BLOB must be exactly 16 bytes to convert to UUID", parameters);
-    return false;
-  }
-
-  auto data = const_data_ptr_cast(input.GetData());
-
-  // Use the utility function from BaseUUID
-  result = BaseUUID::FromBlob(data);
-
-  return true;
-}
-
-template<>
-bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
-                                  bool strict) {
-  // BLOB must be exactly 16 bytes for UUID
-  if (input.GetSize() != 16) {
+      absl::StrCat(
+        "invalid input length for type uuid: expected 16 bytes, got ",
+        input.GetSize()),
+      parameters);
     return false;
   }
 

@@ -49,6 +49,12 @@ IndexConfig::IndexConfig(std::vector<FormKey> index_keys, Fields index_fields)
     }
     const auto* entry = FindEntry(key.field);
     SDB_ASSERT(entry);
+    if (irs::field_limits::valid(key.column) && entry->IsTermDict()) {
+      auto& terms = _term_fields[key.column];
+      if (!absl::c_linear_search(terms, key.field)) {
+        terms.push_back(key.field);
+      }
+    }
     if (const auto& ann = entry->column_options.ann_info) {
       SDB_ASSERT(entry->IsStored());
       auto& ids = anns[ann->column_id];
@@ -166,6 +172,15 @@ const FormField* IndexConfig::FindEntry(irs::field_id field) const noexcept {
 irs::field_id IndexConfig::TermField(irs::field_id column) const noexcept {
   const auto it = _column_fields.find(column);
   return it == _column_fields.end() ? column : it->second;
+}
+
+std::span<const irs::field_id> IndexConfig::TermFields(
+  irs::field_id column) const noexcept {
+  const auto it = _term_fields.find(column);
+  if (it == _term_fields.end()) {
+    return {};
+  }
+  return it->second;
 }
 
 irs::field_id IndexConfig::ColumnOf(irs::field_id field) const noexcept {

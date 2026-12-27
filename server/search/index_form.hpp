@@ -40,6 +40,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -170,6 +171,9 @@ class IndexConfig final : public irs::IndexFieldOptions {
 
   const FormField* FindEntry(irs::field_id field) const noexcept;
   irs::field_id TermField(irs::field_id column) const noexcept;
+  // Every field with terms of the column, unlike `TermField`.
+  std::span<const irs::field_id> TermFields(
+    irs::field_id column) const noexcept;
   irs::field_id ColumnOf(irs::field_id field) const noexcept;
   const FormField* FindColumnInfo(irs::field_id column) const noexcept {
     return LookupField(TermField(column)).entry;
@@ -231,6 +235,8 @@ class IndexConfig final : public irs::IndexFieldOptions {
   std::shared_ptr<BoundKey[]> _bound_keys;
   irs::containers::FlatHashMap<irs::field_id, uint32_t> _field_keys;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _column_fields;
+  irs::containers::FlatHashMap<irs::field_id, std::vector<irs::field_id>>
+    _term_fields;
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _owners;
   irs::containers::FlatHashMap<irs::field_id, FieldTokenizer> _tokenizers;

@@ -18,8 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <gtest/gtest.h>
 
+#include <array>
 #include <iresearch/utils/type_limits.hpp>
 #include <string>
 #include <utility>
@@ -56,6 +58,7 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   constexpr irs::field_id kTerms = 20;
   constexpr irs::field_id kStored = 21;
   constexpr irs::field_id kBoth = 22;
+  constexpr irs::field_id kSecond = 23;
   constexpr auto kNone = irs::field_limits::invalid();
   const auto key = [](irs::field_id field, irs::field_id column,
                       std::string expression) {
@@ -75,6 +78,7 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   fields.emplace(kStored, FormField{.store_values = true});
   fields.emplace(kBoth,
                  FormField{.store_values = true, .term_dictionary = true});
+  fields.emplace(kSecond, FormField{.term_dictionary = true});
   const IndexConfig config{
     {
       key(kColumn, kColumn, ""),
@@ -82,6 +86,8 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
       key(kTerms, kNone, "e"),
       key(kStored, kNone, "e"),
       key(kBoth, kNone, "e"),
+      key(kStored, kColumn, ""),
+      key(kSecond, kColumn, ""),
     },
     std::move(fields),
   };
@@ -94,6 +100,9 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ(config.FindKey(99), nullptr);
   EXPECT_EQ(config.TermField(kColumn), kColumn);
   EXPECT_EQ(config.TermField(42), irs::field_id{42});
+  EXPECT_TRUE(
+    absl::c_equal(config.TermFields(kColumn), std::array{kColumn, kSecond}));
+  EXPECT_TRUE(config.TermFields(42).empty());
   EXPECT_EQ(config.ColumnOf(kColumn), kColumn);
   EXPECT_EQ(config.ColumnOf(kTerms), kTerms);
   EXPECT_EQ(config.FindFieldIdByExpression("e"), kTerms);

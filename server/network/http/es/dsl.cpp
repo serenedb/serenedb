@@ -196,16 +196,33 @@ void ForEachElement(JsonValue value, std::string_view what, F&& f) {
   }
 }
 
+// As Java reads it, except for hexadecimal digits.
 std::optional<double> ReadDouble(std::string_view text) {
-  absl::ConsumePrefix(&text, "+");
-  double value = 0;
-  const auto* const end = text.data() + text.size();
-  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
-  if (ec == std::errc::invalid_argument || ptr != end || std::isnan(value) ||
-      (ec == std::errc{} && std::isinf(value))) {
-    return std::nullopt;
+  text = absl::StripAsciiWhitespace(text);
+  const bool negative = absl::ConsumePrefix(&text, "-");
+  if (!negative) {
+    absl::ConsumePrefix(&text, "+");
   }
-  return value;
+  double value = 0;
+  if (text == "NaN") {
+    value = std::numeric_limits<double>::quiet_NaN();
+  } else if (text == "Infinity") {
+    value = std::numeric_limits<double>::infinity();
+  } else {
+    if (text.empty() ||
+        !(absl::ascii_isdigit(text.front()) || text.front() == '.')) {
+      return std::nullopt;
+    }
+    if (std::string_view{"dDfF"}.contains(text.back())) {
+      text.remove_suffix(1);
+    }
+    const auto* const end = text.data() + text.size();
+    const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
+    if (ec == std::errc::invalid_argument || ptr != end) {
+      return std::nullopt;
+    }
+  }
+  return negative ? -value : value;
 }
 
 enum class FieldKind : uint8_t {
@@ -816,8 +833,10 @@ enum class Scoring : uint8_t {
 constexpr double kMaxBoost = 1e30;
 
 double CheckedBoost(double boost) {
-  if (std::isinf(static_cast<float>(boost))) {
-    Fail("failed to create query: boost must be a positive float, got Infinity",
+  if (!std::isfinite(static_cast<float>(boost))) {
+    Fail(absl::StrCat(
+           "failed to create query: boost must be a positive float, got ",
+           std::isnan(boost) ? "NaN" : "Infinity"),
          "query_shard_exception");
   }
   if (boost > kMaxBoost) {
@@ -1093,7 +1112,7 @@ double ReadFactor(std::string_view text, std::string_view what) {
   if (!factor) {
     Fail(absl::StrCat("malformed boost in [", what, "]"));
   }
-  if (*factor < 0) {
+  if (std::signbit(*factor) && !std::isnan(*factor)) {
     Fail(absl::StrCat("negative [boost] are not allowed in [", what,
                       "], use a value between 0 and 1 to deboost"));
   }
@@ -1262,7 +1281,7 @@ Fuzziness ParseFuzziness(std::string_view text) {
 // A match cuts a fraction off instead.
 Fuzziness ReadEdits(std::string_view text) {
   if (const auto edits = ReadDouble(text);
-      edits && *edits != std::trunc(*edits)) {
+      edits && std::isfinite(*edits) && *edits != std::trunc(*edits)) {
     Fail(absl::StrCat("fuzziness needs to be one of 0.0, 1.0 or 2.0 but was ",
                       text),
          "query_shard_exception");
@@ -2751,8 +2770,11 @@ Clause TranslateGeoBox(JsonValue value, const Scope& scope) {
   }
   const auto side = [](const std::optional<double>& degrees,
                        std::string_view what) {
-    if (!degrees || std::isnan(*degrees)) {
-      Fail(absl::StrCat(what, " is invalid: NaN"));
+    if (!degrees || !std::isfinite(*degrees)) {
+      Fail(absl::StrCat(what, " is invalid: ",
+                        !degrees || std::isnan(*degrees) ? "NaN"
+                        : *degrees < 0                   ? "-Infinity"
+                                                         : "Infinity"));
     }
     return *degrees;
   };
@@ -4585,7 +4607,7 @@ void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
 
 float ReadMinScore(std::string_view text) {
   const auto bound = ReadDouble(text);
-  if (!bound || std::isinf(static_cast<float>(*bound))) {
+  if (!bound || !std::isfinite(static_cast<float>(*bound))) {
     Fail(absl::StrCat(
       "Failed to parse float parameter [min_score] with value [", text, "]"));
   }
@@ -4870,7 +4892,7 @@ struct Knn {
 
 double ReadKnnNumber(JsonValue value, std::string_view what) {
   const auto number = ReadDouble(Text(value, what));
-  if (!number || std::isinf(static_cast<float>(*number))) {
+  if (!number || !std::isfinite(static_cast<float>(*number))) {
     Fail(absl::StrCat("[knn] failed to parse field [", what, "]"),
          "x_content_parse_exception");
   }

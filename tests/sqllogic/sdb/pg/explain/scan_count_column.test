@@ -319,16 +319,22 @@ h	m	n
 1	2667	2500
 
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
 query
 EXPLAIN (FORMAT compact) SELECT host, count(msg) OVER (PARTITION BY host) FROM scc WHERE id < 5;
 ----
 QUERY PLAN
 HASH_JOIN (est=666666) Join Type: INNER; Conditions: host IS NOT DISTINCT FROM #0
   IRESEARCH_SCAN (est=2000) Table: scc; Projections: host; Column Filter: (id < 5)
-  PROJECTION (est=1000) Projections: CAST(#0 AS INTEGER), #1
-    PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count(#1)
-      PROJECTION (est=2000) Projections: CAST(host AS TINYINT), msg
-        IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id < 5)
+  PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: count(#1)
+    IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id < 5)
+
+
+statement ok
+RESET disabled_optimizers;
 
 
 # Changed and deleted rows, rows of the own transaction, a column that older rows don't have.

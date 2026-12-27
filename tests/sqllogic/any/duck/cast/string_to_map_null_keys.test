@@ -39,8 +39,11 @@ SELECT TRY_CAST('{1=2}' AS MAP("NULL", "NULL"))
 ----
 NULL
 
-statement error Map keys can not be NULL
+statement error
 SELECT CAST('{1=2}' AS MAP("NULL", "NULL"))
+----
+<REGEX>:(?s).*Map keys can not be NULL.*
+
 
 query rowsort
 SELECT TRY_CAST(x AS MAP("NULL", "NULL")) FROM (VALUES ('{1=1}'), ('{}'), (NULL)) t(x)

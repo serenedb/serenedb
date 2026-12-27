@@ -26,11 +26,17 @@ SELECT NULL !~~ 'a' ESCAPE '$', 'a' !~~ NULL ESCAPE '$', 'a' !~~ 'a' ESCAPE NULL
 NULL	NULL	NULL	NULL	NULL	NULL
 
 # NOT in front of an operator that is already negated is rejected, as without ESCAPE
-statement error already negated
+statement error
 SELECT 'abc' NOT !~~ 'a*bc' ESCAPE '*';
+----
+<REGEX>:(?s).*already negated.*
 
-statement error already negated
+
+statement error
 SELECT 'ABC' NOT !~~* 'a*bc' ESCAPE '*';
+----
+<REGEX>:(?s).*already negated.*
+
 
 # same errors as NOT LIKE ... ESCAPE
 statement ok

@@ -2,8 +2,11 @@ show-column-names false
 
 # description: array_value over arrays of different sizes raises a regular error
 
-statement error Cannot cast array of size 2 to array of size 3
+statement error
 SELECT array_value(array_value(1, 2), array_value(3, 4, 3));
+----
+<REGEX>:(?s).*Cannot cast array of size 2 to array of size 3.*
+
 
 statement ok
 CREATE TABLE t(a INT[2], b INT[3]);
@@ -11,8 +14,11 @@ CREATE TABLE t(a INT[2], b INT[3]);
 statement ok
 INSERT INTO t VALUES ([1, 2], [3, 4, 5]);
 
-statement error Cannot cast array of size 2 to array of size 3
+statement error
 SELECT array_value(a, b) FROM t;
+----
+<REGEX>:(?s).*Cannot cast array of size 2 to array of size 3.*
+
 
 query
 SELECT TRY(array_value(a, b)) FROM t;

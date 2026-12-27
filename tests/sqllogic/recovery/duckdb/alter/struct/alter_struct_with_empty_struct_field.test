@@ -46,8 +46,11 @@ CHECKPOINT;
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
-statement error connection closed
+statement error
 SELECT 1;
+----
+<REGEX>:(?s).*connection closed.*
+
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
@@ -87,8 +90,11 @@ SELECT remap_struct(x, {s: {}}, {s: ('s', {})}, NULL) AS r FROM (VALUES ({s: {a:
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
-statement error connection closed
+statement error
 SELECT 1;
+----
+<REGEX>:(?s).*connection closed.*
+
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;

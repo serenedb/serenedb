@@ -320,6 +320,10 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
       throw InvalidInputException(
         "Invalid approx_quantile state - the state fields cannot be NULL");
     }
+    if (std::isnan(min_entry.GetValue()) || std::isnan(max_entry.GetValue())) {
+      throw InvalidInputException(
+        "Invalid approx_quantile state - min and max cannot be NaN");
+    }
     if (count_entry.GetValue() != 0 && centroid_list.GetListLength() == 0) {
       throw InvalidInputException(
         "Invalid approx_quantile state - non-zero count requires at least one "

@@ -37,7 +37,8 @@ struct IcebergColumnDefinition {
   static LogicalType ParseDecimalType(std::string_view type_str);
   static Value ParsePrimitiveValue(
     const LogicalType& type,
-    const rest_api_objects::PrimitiveTypeValue& primitive_value);
+    const rest_api_objects::PrimitiveTypeValue& primitive_value,
+    std::string_view field_name);
   bool IsIcebergPrimitiveType() const;
 
   rest_api_objects::StructField ToRESTObject() const;

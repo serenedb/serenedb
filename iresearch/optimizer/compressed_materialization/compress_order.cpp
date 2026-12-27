@@ -12,12 +12,13 @@
 #include "iresearch/optimizer/compressed_materialization.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void CompressedMaterialization::CompressOrder(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& order = op->Cast<LogicalOrder>();
+  auto& order = downCast<LogicalOrder>(*op);
 
   // Find all bindings referenced by non-colref expressions in the order nodes
   // These are excluded from compression by projection
@@ -57,7 +58,7 @@ void CompressedMaterialization::CompressOrder(
 }
 
 void CompressedMaterialization::UpdateOrderStats(LogicalOperator& order) {
-  auto& compressed_order = order.Cast<LogicalOrder>();
+  auto& compressed_order = downCast<LogicalOrder>(order);
   for (idx_t order_node_idx = 0;
        order_node_idx < compressed_order.orders.size(); order_node_idx++) {
     auto& bound_order = compressed_order.orders[order_node_idx];
@@ -66,7 +67,7 @@ void CompressedMaterialization::UpdateOrderStats(LogicalOperator& order) {
         ExpressionType::BOUND_COLUMN_REF) {
       continue;
     }
-    auto& colref = order_expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(order_expression);
     auto it = statistics_map.find(colref.Binding());
     if (it != statistics_map.end() && it->second) {
       bound_order.stats = it->second->ToUnique();

@@ -27,6 +27,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_positional_join.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -89,7 +90,7 @@ static void PushFilterToChild(std::unique_ptr<LogicalOperator>& child,
     child = std::move(filter);
   }
 
-  auto& filter = child->Cast<LogicalFilter>();
+  auto& filter = downCast<LogicalFilter>(*child);
   filter.expressions.push_back(std::move(expr));
 }
 
@@ -173,7 +174,7 @@ static bool CreateJoinCondition(
   const irs::containers::NodeHashSet<TableIndex>& right_bindings,
   std::vector<JoinCondition>& conditions) {
   // comparison
-  auto& comparison = expr.Cast<BoundFunctionExpression>();
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
   auto& left_expr = BoundComparisonExpression::Left(comparison);
   auto& right_expr = BoundComparisonExpression::Right(comparison);
   auto left_side =
@@ -448,7 +449,7 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
 
 static void PlanMarkJoin(LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    auto& join = op.Cast<LogicalComparisonJoin>();
+    auto& join = downCast<LogicalComparisonJoin>(op);
     if (join.TryGetMarkJoinGroupTypes(join.mark_types)) {
       return;
     }
@@ -499,7 +500,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
     auto new_plan =
       PlanLateralJoin(std::move(left), std::move(right), ref.correlated_columns,
                       ref.type, std::move(ref.condition));
-    new_plan->Cast<LogicalDependentJoin>().left_per_outer_row =
+    downCast<LogicalDependentJoin>(*new_plan).left_per_outer_row =
       ref.left_per_outer_row;
     return new_plan;
   }
@@ -560,7 +561,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
     context, ref.type, ref.ref_type, std::move(left), std::move(right),
     std::move(ref.condition));
   if (ref.type == JoinType::MARK) {
-    result->Cast<LogicalJoin>().mark_index = ref.mark_index;
+    downCast<LogicalJoin>(*result).mark_index = ref.mark_index;
     PlanMarkJoin(*result);
   }
   return result;

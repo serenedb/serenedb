@@ -45,6 +45,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -546,7 +547,7 @@ void OperatorProfiler::FinishSource(const PhysicalOperator& phys_op,
                                     GlobalSourceState& gstate,
                                     LocalSourceState& lstate) {
   if (phys_op.type == PhysicalOperatorType::TABLE_SCAN) {
-    const auto& table_scan = phys_op.Cast<PhysicalTableScan>();
+    const auto& table_scan = downCast<PhysicalTableScan>(phys_op);
     auto& scan_metrics = GetOperatorMetrics(phys_op);
     table_scan.GetMetrics(context, gstate, lstate, scan_metrics);
   }
@@ -942,7 +943,7 @@ void QueryProfiler::WriteToFile(const char* path, std::string& info) const {
 std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(
   const PhysicalOperator& root_p, const idx_t depth) {
   if (root_p.type == PhysicalOperatorType::EXECUTE) {
-    return CreateTree(root_p.Cast<PhysicalExecute>().plan, depth);
+    return CreateTree(downCast<PhysicalExecute>(root_p).plan, depth);
   }
   if (OperatorRequiresProfiling(root_p.type)) {
     query_requires_profiling = true;
@@ -961,7 +962,7 @@ std::unique_ptr<ProfilingNode> QueryProfiler::CreateTree(
     std::make_pair(std::reference_wrapper<const PhysicalOperator>(root_p),
                    std::reference_wrapper<ProfilingNode>(*node)));
   if (root_p.type == PhysicalOperatorType::CTE_SCAN) {
-    auto& cte_scan = root_p.Cast<PhysicalColumnDataScan>();
+    auto& cte_scan = downCast<PhysicalColumnDataScan>(root_p);
     if (cte_scan.cte_source) {
       tree_map.insert(std::make_pair(
         std::reference_wrapper<const PhysicalOperator>(*cte_scan.cte_source),

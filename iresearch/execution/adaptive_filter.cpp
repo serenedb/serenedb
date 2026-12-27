@@ -15,6 +15,7 @@
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
 #include <vector>
 
@@ -72,15 +73,17 @@ AdaptiveFilter::AdaptiveFilter(const TableFilterSet& table_filters,
   right_random_border = 100 * (table_filters.FilterCount() - 1);
 }
 
-AdaptiveFilter::AdaptiveFilter(idx_t filter_count)
+AdaptiveFilter::AdaptiveFilter(idx_t filter_count, idx_t last_place)
   : warmup(true), observe_interval(10), execute_interval(20) {
-  D_ASSERT(filter_count > 1);
+  D_ASSERT(filter_count > 1 && last_place < filter_count);
   for (idx_t idx = 0; idx < filter_count; idx++) {
     permutation.push_back(idx);
     if (idx != filter_count - 1) {
       swap_likeliness.push_back(100);
     }
   }
+  std::rotate(permutation.begin() + last_place, permutation.end() - 1,
+              permutation.end());
   right_random_border = 100 * (filter_count - 1);
 }
 

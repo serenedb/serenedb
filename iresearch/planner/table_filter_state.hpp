@@ -90,6 +90,8 @@ struct TableFilterState {
   bool can_throw = false;
   //! Whether a pure cache plan is available for this filter.
   bool can_cache = false;
+  bool speculative = false;
+  bool failed = false;
   std::shared_ptr<TableFilterCacheIdentity> cache_identity;
 };
 

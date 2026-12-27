@@ -327,6 +327,10 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
+  void OrderFilters();
+  void LearnOrder(duckdb::idx_t count, duckdb::idx_t last_place);
+  bool OthersMayPay(duckdb::idx_t offered, duckdb::idx_t passed,
+                    duckdb::idx_t kept);
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
@@ -348,6 +352,11 @@ class ColFilterChain {
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.
   std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
+  duckdb::idx_t _learned = 0;
+  bool _failed = false;
+  bool _cheap_behind = false;
+  uint64_t _passed_ahead = 0;
+  uint64_t _removed_behind = 0;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

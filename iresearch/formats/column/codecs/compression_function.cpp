@@ -25,6 +25,7 @@
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <magic_enum/magic_enum.hpp>
@@ -92,14 +93,27 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
   if (values.GetVectorType() == duckdb::VectorType::FLAT_VECTOR) {
     duckdb::FlatVector::SetSize(values, count);
   }
-  if (sel_count != count) {
+  if (sel_count != count && !filter_state.speculative) {
     return FilterSelection(sel, values, filter_state, count, sel_count);
   }
-  duckdb::SelectionVector every_row;
-  FilterSelection(every_row, values, filter_state, count, sel_count);
+  duckdb::SelectionVector rows;
   if (sel_count != count) {
-    sel.Initialize(every_row);
+    rows.Initialize(sel);
   }
+  auto approved = sel_count;
+  const auto filter = [&] {
+    FilterSelection(rows, values, filter_state, count, approved);
+  };
+  if (!filter_state.speculative) {
+    filter();
+  } else if (!duckdb::ExpressionExecutor::Speculate(filter)) {
+    filter_state.failed = true;
+    return sel_count;
+  }
+  if (approved != sel_count) {
+    sel = std::move(rows);
+  }
+  sel_count = approved;
   return sel_count;
 }
 

@@ -27,6 +27,7 @@
 #include <cstring>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
+#include <iresearch/planner/expression/expression_barrier.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <numeric>
 
@@ -47,6 +48,8 @@ namespace irs {
 namespace {
 
 constexpr uint32_t kPointHeapFetches = 1024;
+constexpr duckdb::idx_t kManyRemoved = 16;
+constexpr duckdb::idx_t kCheapShare = 4;
 
 bool AllWordsSet(const uint64_t* words, duckdb::idx_t count) noexcept {
   for (duckdb::idx_t w = 0; w < count; ++w) {
@@ -255,24 +258,9 @@ void ColFilterChain::FinishBind() {
   if (!Empty() && !_sel_data) {
     _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   }
+  _learned = 0;
   if (_cols.size() > 1) {
-    absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
-      return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
-             duckdb::ExpressionHeuristics::Cost(*rhs.filter);
-    });
-  }
-  const bool can_reorder =
-    _cols.size() > 1 && absl::c_none_of(_cols, [](const Col& c) {
-      return c.expr->expr->CanThrow();
-    });
-  if (can_reorder) {
-    // The learned order survives rebinding onto the next segment as long as
-    // the active filter count is unchanged.
-    if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
-      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_cols.size());
-    }
-  } else {
-    _adaptive.reset();
+    OrderFilters();
   }
   _dense = nullptr;
   if (_rows.empty() && _cols.size() == 1) {
@@ -286,6 +274,57 @@ void ColFilterChain::FinishBind() {
     }
   }
   _point_reads = ClassifyPointReads();
+}
+
+void ColFilterChain::OrderFilters() {
+  const auto barrier = [](const Col& c) {
+    return duckdb::ExpressionBarrier::Contains(*c.expr->expr);
+  };
+  const auto infallible = [&](const Col& c) {
+    return !c.state->can_throw && !barrier(c);
+  };
+  const auto fallible = absl::c_find_if(
+    _cols, [&](const Col& c) { return c.state->can_throw && !barrier(c); });
+  duckdb::idx_t count = absl::c_count_if(_cols, infallible);
+  duckdb::idx_t place = std::count_if(_cols.begin(), fallible, infallible);
+  if (place == count || fallible->nested || _failed) {
+    place = count - 1;
+  } else {
+    ++count;
+    duckdb::idx_t cost_behind = 0;
+    for (auto c = fallible; c != _cols.end(); ++c) {
+      if (infallible(*c)) {
+        cost_behind += duckdb::ExpressionHeuristics::Cost(*c->filter);
+      }
+    }
+    _cheap_behind = cost_behind * kCheapShare <=
+                    duckdb::ExpressionHeuristics::Cost(*fallible->expr->expr);
+  }
+  absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
+    return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
+           duckdb::ExpressionHeuristics::Cost(*rhs.filter);
+  });
+  LearnOrder(count, place);
+}
+
+void ColFilterChain::LearnOrder(duckdb::idx_t count, duckdb::idx_t last_place) {
+  _learned = count < 2 ? 0 : count;
+  // The learned order survives rebinding onto the next segment as long as
+  // the active filter count is unchanged.
+  if (_learned != 0 &&
+      (!_adaptive || _adaptive->GetPermutation().size() != _learned)) {
+    _adaptive = std::make_unique<duckdb::AdaptiveFilter>(_learned, last_place);
+  }
+}
+
+bool ColFilterChain::OthersMayPay(duckdb::idx_t offered, duckdb::idx_t passed,
+                                  duckdb::idx_t kept) {
+  const auto removed = passed - kept;
+  _passed_ahead += passed;
+  _removed_behind += removed;
+  return removed * kManyRemoved >= offered ||
+         (_cheap_behind && (!_adaptive->RejectedSwap() ||
+                            _removed_behind * kCheapShare >= _passed_ahead));
 }
 
 template<bool Keep>
@@ -361,12 +400,27 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
   duckdb::AdaptiveFilterState timing;
-  if (_adaptive) {
+  if (_learned != 0) {
     timing = _adaptive->BeginFilter();
   }
+  const auto offered = survivors;
+  std::optional<duckdb::idx_t> passed_ahead;
+  Col* failed = nullptr;
+  const auto filter_failed = [&] {
+    if (failed && survivors != 0) {
+      auto& values = failed->output_slots.empty()
+                       ? failed->scratch->vector
+                       : output->data[failed->output_slots.front()];
+      failed->state->speculative = false;
+      codecs::FilterRows(sel, values, *failed->state, span, survivors);
+    }
+  };
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+    if (i == _learned) {
+      filter_failed();
+    }
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-    auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    auto& f = _cols[i < _learned ? _adaptive->GetPermutation()[i] : i];
     if (survivors == 0) {
       break;
     }
@@ -446,11 +500,26 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
+    f.state->speculative = f.state->can_throw && i + 1 < _learned;
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.filter, *f.state, null_check, target);
+    if (f.state->speculative) {
+      passed_ahead = survivors;
+    }
+    if (std::exchange(f.state->failed, false)) {
+      failed = &f;
+    }
+  }
+  if (_learned == _cols.size()) {
+    filter_failed();
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  if (_adaptive) {
+  if (failed) {
+    _failed = true;
+    LearnOrder(_learned - 1, _learned - 2);
+  } else if (_learned != 0 &&
+             (!passed_ahead || _adaptive->OnTrial() ||
+              OthersMayPay(offered, *passed_ahead, survivors))) {
     _adaptive->EndFilter(timing);
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);

@@ -83,7 +83,7 @@ bool ExecuteFunctionState::MayExecuteDictionaryExpression(
            VectorType::DICTIONARY_VECTOR;
 }
 
-static bool IsSystemError(const std::exception& ex) {
+bool ExpressionExecutor::IsSystemError(const std::exception& ex) {
   switch (ErrorData(ex).Type()) {
     case ExceptionType::INTERRUPT:
     case ExceptionType::FATAL:
@@ -152,7 +152,7 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
 
     // Loop over the dictionary, executing at most STANDARD_VECTOR_SIZE at a
     // time
-    try {
+    const bool executed = ExpressionExecutor::Speculate([&] {
       for (idx_t offset = 0; offset < input_dictionary_size;
            offset += STANDARD_VECTOR_SIZE) {
         const auto count =
@@ -171,15 +171,12 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
-    } catch (std::exception& ex) {
-      args.SetChildCardinality(args.size());
-      if (IsSystemError(ex)) {
-        throw;
-      }
+    });
+    args.SetChildCardinality(args.size());
+    if (!executed) {
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }
-    args.SetChildCardinality(args.size());
 
     output_dictionary = std::move(new_dictionary);
     current_input_dictionary_id = input_dictionary_id;

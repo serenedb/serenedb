@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <exception>
+
 #include "iresearch/common/enums/debug_vector_verification.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/planner/bound_tokens.hpp"
@@ -130,7 +132,21 @@ class ExpressionExecutor {
 
   optional_ptr<LazyColumns> lazy_columns;
 
+  static bool Speculate(auto&& evaluate) {
+    try {
+      evaluate();
+      return true;
+    } catch (const std::exception& ex) {
+      if (IsSystemError(ex)) {
+        throw;
+      }
+      return false;
+    }
+  }
+
  protected:
+  static bool IsSystemError(const std::exception& ex);
+
   void Initialize(const Expression& expr, ExpressionExecutorState& state);
 
   static std::unique_ptr<ExpressionState> InitializeState(

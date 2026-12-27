@@ -45,8 +45,6 @@ BaseStatistics StringStats::CreateUnknown(LogicalType type) {
   string_data.has_max_string_length = false;
   string_data.min_string_length = 0;
   string_data.has_min_string_length = false;
-  string_data.total_string_length = 0;
-  string_data.has_total_string_length = false;
   string_data.has_unicode = true;
   string_data.min_type = StringStatsType::NO_STATS;
   string_data.max_type = StringStatsType::NO_STATS;
@@ -61,8 +59,6 @@ BaseStatistics StringStats::CreateEmpty(LogicalType type) {
   string_data.has_max_string_length = true;
   string_data.min_string_length = std::numeric_limits<uint32_t>::max();
   string_data.has_min_string_length = true;
-  string_data.total_string_length = 0;
-  string_data.has_total_string_length = true;
   string_data.has_unicode = false;
   string_data.min_type = StringStatsType::EMPTY_STATS;
   string_data.max_type = StringStatsType::EMPTY_STATS;
@@ -138,12 +134,6 @@ optional_idx StringStats::MinStringLength(const BaseStatistics& stats) {
     return optional_idx();
   }
   return data.min_string_length;
-}
-
-optional_idx StringStats::TotalStringLength(const BaseStatistics& stats) {
-  auto& string_stats = GetDataUnsafe(stats);
-  return string_stats.has_total_string_length ? string_stats.total_string_length
-                                              : optional_idx();
 }
 
 bool StringStats::CanContainUnicode(const BaseStatistics& stats) {
@@ -403,10 +393,6 @@ void StringStats::Serialize(const BaseStatistics& stats,
   }
   // write the stats as a single packed field
   serializer.WriteProperty(206, "packed_field", field.GetData());
-  serializer.WritePropertyWithDefault(207, "total_string_length",
-                                      string_data.has_total_string_length
-                                        ? string_data.total_string_length
-                                        : optional_idx());
 }
 
 void StringStats::Deserialize(Deserializer& deserializer,
@@ -446,14 +432,6 @@ void StringStats::Deserialize(Deserializer& deserializer,
   } else {
     string_data.has_min_string_length = false;
   }
-  auto total_string_length = deserializer.ReadPropertyWithDefault<optional_idx>(
-    207, "total_string_length");
-  if (total_string_length.IsValid()) {
-    string_data.has_total_string_length = true;
-    string_data.total_string_length = total_string_length.GetIndex();
-  } else {
-    string_data.has_total_string_length = false;
-  }
 }
 
 void StringStats::FromConstant(BaseStatistics& stats, string_t value) {
@@ -472,8 +450,7 @@ void StringStats::FromConstant(BaseStatistics& stats, string_t value) {
   }
 
   // constants don't have a "total string length"
-  auto& string_stats = GetDataUnsafe(stats);
-  string_stats.has_total_string_length = false;
+  stats.SetSum(std::nullopt);
 }
 
 struct StringData {
@@ -593,8 +570,7 @@ void StringStats::MergeStats(BaseStatistics& stats, string_t& target,
 }
 
 void StringStats::Merge(BaseStatistics& stats,
-                        const StringStatsData& other_data,
-                        StatsMergeType merge_type) {
+                        const StringStatsData& other_data) {
   auto& string_data = GetDataUnsafe(stats);
 
   // merge min/max
@@ -611,21 +587,9 @@ void StringStats::Merge(BaseStatistics& stats,
     string_data.has_min_string_length && other_data.has_min_string_length;
   string_data.min_string_length = std::min<uint32_t>(
     string_data.min_string_length, other_data.min_string_length);
-  if (merge_type == StatsMergeType::EXPAND_BOUNDS) {
-    // when expanding bounds we cannot sum total_string_length -- the other side
-    // may overlap with our data
-    string_data.has_total_string_length = false;
-  } else {
-    string_data.has_total_string_length =
-      string_data.has_total_string_length && other_data.has_total_string_length;
-    if (string_data.has_total_string_length) {
-      string_data.total_string_length += other_data.total_string_length;
-    }
-  }
 }
 
-void StringStats::Merge(BaseStatistics& stats, const BaseStatistics& other,
-                        StatsMergeType merge_type) {
+void StringStats::Merge(BaseStatistics& stats, const BaseStatistics& other) {
   if (other.GetType().id() == LogicalTypeId::VALIDITY) {
     return;
   }
@@ -633,7 +597,7 @@ void StringStats::Merge(BaseStatistics& stats, const BaseStatistics& other,
     return;
   }
   auto& other_data = GetDataUnsafe(other);
-  Merge(stats, other_data, merge_type);
+  Merge(stats, other_data);
 }
 
 string_t ReadWriterStats(const data_t data[], idx_t size,
@@ -665,8 +629,6 @@ void StringStats::Merge(BaseStatistics& stats,
   other_data.max_string_length = stats_writer.max_string_length;
   other_data.has_min_string_length = true;
   other_data.min_string_length = stats_writer.min_string_length;
-  other_data.has_total_string_length = true;
-  other_data.total_string_length = stats_writer.total_string_length;
   Merge(stats, other_data);
 }
 
@@ -800,9 +762,9 @@ child_list_t<Value> StringStats::ToStruct(const BaseStatistics& stats) {
     result.emplace_back("max_string_length",
                         Value::UBIGINT(string_data.max_string_length));
   }
-  if (string_data.has_total_string_length) {
+  if (const auto sum = stats.Sum()) {
     result.emplace_back("total_string_length",
-                        Value::UBIGINT(string_data.total_string_length));
+                        Value::UBIGINT(Hugeint::Cast<uint64_t>(*sum)));
   }
   return result;
 }
@@ -875,8 +837,8 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
     // LCOV_EXCL_STOP
   }
   // this is not exhaustive but it's better than nothing
-  if (string_data.has_total_string_length &&
-      str_len_in_vector > string_data.total_string_length) {
+  if (const auto sum = stats.Sum();
+      sum && Hugeint::Convert(str_len_in_vector) > *sum) {
     throw InternalException(
       "Statistics mismatch: string length in vector exceeds total string "
       "length reported in stats",

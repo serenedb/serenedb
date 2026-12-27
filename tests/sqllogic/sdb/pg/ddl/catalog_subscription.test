@@ -69,6 +69,18 @@ db error: ERROR: binary requires a Boolean value
 
 
 statement error
+CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, create_tables = maybe);
+----
+db error: ERROR: create_tables requires a Boolean value
+
+
+statement error
+CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, binary = true, create_tables = true);
+----
+db error: ERROR: binary = true and create_tables = true are mutually exclusive options
+
+
+statement error
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (origin = 'bogus');
 ----
 db error: ERROR: unrecognized origin value: "bogus"

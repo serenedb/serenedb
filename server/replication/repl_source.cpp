@@ -67,16 +67,19 @@ namespace {
 constexpr uint64_t kBatchRows = 1 << 17;
 constexpr const char* kReplicatedRows = "repl_src";
 
-bool ReadTuple(std::string_view tuple, size_t columns,
+bool ReadTuple(std::string_view tuple, std::span<const RelColumn> columns,
                std::vector<PgColumn>& cells) {
   PgTupleReader reader{tuple};
-  if (reader.Count() != columns) {
+  if (reader.Count() != columns.size()) {
     return false;
   }
   cells.clear();
-  cells.reserve(columns);
-  while (reader.HasNext()) {
-    cells.push_back(reader.Next());
+  cells.reserve(columns.size());
+  for (const auto& column : columns) {
+    auto& cell = cells.emplace_back(reader.Next());
+    if (column.padded) {
+      cell.data = cell.data.substr(0, cell.data.find_last_not_of(' ') + 1);
+    }
   }
   return true;
 }
@@ -511,7 +514,7 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
   shape.old_cells.clear();
   shape.full = false;
   if (const auto* m = std::get_if<InsertMessage>(&msg)) {
-    if (!ReadTuple(m->new_tuple, columns, shape.cells)) {
+    if (!ReadTuple(m->new_tuple, rel.columns, shape.cells)) {
       return false;
     }
     shape.op = 'I';
@@ -522,7 +525,7 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
     return true;
   }
   if (const auto* m = std::get_if<DeleteMessage>(&msg)) {
-    if (!ReadTuple(m->old_tuple, columns, shape.cells)) {
+    if (!ReadTuple(m->old_tuple, rel.columns, shape.cells)) {
       return false;
     }
     shape.op = 'D';
@@ -535,8 +538,9 @@ bool ShapeRow(const PgOutputMessage& msg, const RelInfo& rel, RowShape& shape) {
     return !shape.keys.empty();
   }
   if (const auto* m = std::get_if<UpdateMessage>(&msg)) {
-    if (!ReadTuple(m->new_tuple, columns, shape.cells) ||
-        (m->has_old && !ReadTuple(m->old_tuple, columns, shape.old_cells))) {
+    if (!ReadTuple(m->new_tuple, rel.columns, shape.cells) ||
+        (m->has_old &&
+         !ReadTuple(m->old_tuple, rel.columns, shape.old_cells))) {
       return false;
     }
     shape.op = 'U';

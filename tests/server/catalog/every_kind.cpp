@@ -135,6 +135,7 @@ SubscriptionDefinition Subscription() {
     SubscriptionDefinition::SynchronousCommit::RemoteApply;
   subscription.binary = true;
   subscription.failover = true;
+  subscription.create_tables = true;
   return subscription;
 }
 

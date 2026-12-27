@@ -52,6 +52,8 @@ class Cursor {
     return result;
   }
 
+  std::string_view Bytes(size_t size) { return {Take(size), size}; }
+
   std::string_view Rest() {
     const auto rest = _buf.substr(_pos);
     _pos = _buf.size();
@@ -250,7 +252,12 @@ PgOutputMessage DecodePgOutput(std::string_view payload, bool in_stream) {
     }
     case 'M': {
       streamed_xid();
-      return LogicalMessage{.transactional = (c.Byte() & 1) != 0};
+      LogicalMessage m;
+      m.transactional = (c.Byte() & 1) != 0;
+      c.Int64();
+      m.prefix = c.String();
+      m.content = c.Bytes(c.Int32());
+      return m;
     }
     case 'S':
       return StreamStartMessage{.xid = c.Int32(),

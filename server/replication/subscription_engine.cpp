@@ -119,6 +119,7 @@ ReplicationTarget SubscriptionState::TargetOf(
     .binary = definition.binary,
     .streaming =
       definition.streaming != catalog::SubscriptionDefinition::Streaming::Off,
+    .create_tables = definition.create_tables,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
     .require_password = publisher.require_password,
@@ -331,7 +332,7 @@ void SubscriptionState::Serve() {
       absl::MutexLock lock{_run_mutex};
       _stats.Add(client->Conflicts());
       _client = nullptr;
-      restart = _restart;
+      restart = _restart || client->Followed();
       stopping = _stopping;
       if (((!restart && !stopping) || client->DisableRequested()) &&
           client->Connected()) {
@@ -343,7 +344,9 @@ void SubscriptionState::Serve() {
       }
       if (client->Transient()) {
         _transient_failures =
-          std::min(_transient_failures + 1, kMaxTransientDoublings);
+          client->Progressed()
+            ? 1
+            : std::min(_transient_failures + 1, kMaxTransientDoublings);
         delay = kTransientRetry * (1u << _transient_failures);
       } else {
         _transient_failures = 0;

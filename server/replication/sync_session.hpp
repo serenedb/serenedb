@@ -49,6 +49,8 @@
 #include "catalog/session.hpp"
 #include "network/cancel_registry.hpp"
 #include "pg/connection_context.hpp"
+#include "replication/pgoutput.hpp"
+#include "replication/publication.hpp"
 #include "replication/publisher_session.hpp"
 
 namespace sdb::replication {
@@ -66,6 +68,7 @@ struct ReplicationTarget {
     catalog::SubscriptionDefinition::Origin::Any;
   bool binary = false;
   bool streaming = false;
+  bool create_tables = false;
   bool disable_on_error = false;
   bool run_as_owner = false;
   bool require_password = false;
@@ -78,7 +81,10 @@ struct SyncTable {
   catalog::PublishedTable name;
   std::vector<std::string> columns;
   std::optional<std::string> row_filter;
+  std::vector<std::string> source;
+  const PublishedDefinition* published = nullptr;
   size_t position = 0;
+  catalog::Oid created = 0;
   catalog::Oid owner = 0;
   catalog::Oid local = 0;
   bool partitioned = false;
@@ -142,6 +148,8 @@ class SyncSession {
     const catalog::PublishedTable& name) const;
   void Advance(catalog::ProgressChange change) const;
   int64_t RunPrepared(duckdb::PreparedStatement& prepared);
+  void Truncate(std::span<const catalog::PublishedTable> tables,
+                const TruncateMessage& message, catalog::Oid owner);
   void UseRole(catalog::Oid table_owner);
 
   bool InBlock() const noexcept {

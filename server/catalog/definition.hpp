@@ -193,6 +193,7 @@ struct SubscriptionDefinition : Definition {
   bool password_required = true;
   bool run_as_owner = false;
   bool failover = false;
+  bool create_tables = false;
 };
 
 struct Column {

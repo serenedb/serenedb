@@ -119,6 +119,8 @@ struct OriginMessage {
 
 struct LogicalMessage {
   bool transactional = false;
+  std::string_view prefix;
+  std::string_view content;
 };
 
 struct StreamStartMessage {

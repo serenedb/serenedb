@@ -1,0 +1,800 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rct_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name IN (''rct_sub'', ''rct_later'')');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TYPE mood AS ENUM (''sad'', ''ok''); CREATE DOMAIN cents AS numeric(12, 2); CREATE DOMAIN credit AS cents; CREATE SCHEMA sales; CREATE TABLE customers (id int PRIMARY KEY, name varchar(20) NOT NULL, mood mood, balance credit, joined date); CREATE TABLE sales.orders (id bigint, region text, amount numeric(10, 2), placed timestamptz, tags text[], details jsonb, code uuid, PRIMARY KEY (region, id)); CREATE TABLE events (at timestamp, what text, hidden text); INSERT INTO customers VALUES (1, ''Ada'', ''ok'', 10.5, ''2026-01-02''), (2, ''Bob'', ''sad'', NULL, NULL); INSERT INTO sales.orders VALUES (1, ''eu'', 9.99, ''2026-01-02 03:04:05+00'', ''{a,b}'', ''{"n": 1}'', ''11111111-1111-1111-1111-111111111111''), (1, ''us'', 5, NULL, NULL, NULL, NULL); INSERT INTO events VALUES (''2026-01-01 00:00:00'', ''start'', ''secret''); CREATE PUBLICATION rct_pub FOR TABLE customers, sales.orders, events (at, what); END $$');
+
+
+statement error
+CREATE SUBSCRIPTION rct_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_pub;
+----
+db error: ERROR: relation "public.customers" does not exist
+
+
+statement error
+CREATE SUBSCRIPTION rct_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_pub WITH (create_tables = true, binary = true);
+----
+db error: ERROR: binary = true and create_tables = true are mutually exclusive options
+
+
+statement ok
+CREATE SUBSCRIPTION rct_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} options=''-c logical_decoding_work_mem=64kB''' PUBLICATION rct_pub WITH (create_tables = true);
+
+
+query ok retry 120 backoff 250ms
+SELECT srrelid::regclass::text AS name, srsubstate FROM pg_subscription_rel ORDER BY 1;
+----
+name	srsubstate
+customers	r
+events	r
+sales.orders	r
+
+
+query
+SELECT c.relname, a.attname, format_type(a.atttypid, a.atttypmod) AS type, a.attnotnull FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum > 0 WHERE c.relname IN ('customers', 'orders', 'events') AND c.relkind = 'r' ORDER BY c.relname, a.attnum;
+----
+relname	attname	type	attnotnull
+customers	id	integer	t
+customers	name	text	f
+customers	mood	text	f
+customers	balance	numeric(12,2)	f
+customers	joined	date	f
+events	at	timestamp without time zone	f
+events	what	text	f
+orders	id	bigint	t
+orders	region	text	t
+orders	amount	numeric(10,2)	f
+orders	placed	timestamp with time zone	f
+orders	tags	text[]	f
+orders	details	json	f
+orders	code	uuid	f
+
+
+query
+SELECT conrelid::regclass::text AS name, pg_get_constraintdef(oid) AS key FROM pg_constraint WHERE contype = 'p' ORDER BY 1;
+----
+name	key
+customers	PRIMARY KEY (id)
+sales.orders	PRIMARY KEY (region, id)
+
+
+query
+SELECT * FROM customers ORDER BY id;
+----
+id	name	mood	balance	joined
+1	Ada	ok	10.50	2026-01-02
+2	Bob	sad	NULL	NULL
+
+
+query
+SELECT id, region, amount, placed AT TIME ZONE 'UTC' AS placed, tags, details, code FROM sales.orders ORDER BY region;
+----
+id	region	amount	placed	tags	details	code
+1	eu	9.99	2026-01-02 03:04:05	{a,b}	{"n": 1}	11111111-1111-1111-1111-111111111111
+1	us	5.00	NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM events;
+----
+at	what
+2026-01-01 00:00:00	start
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'ALTER TYPE mood ADD VALUE ''happy''');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO customers VALUES (3, ''Cid'', ''happy'', 1, NULL); UPDATE customers SET balance = 20 WHERE id = 1; DELETE FROM customers WHERE id = 2; INSERT INTO events VALUES (''2026-01-02 00:00:00'', ''go'', ''secret''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, name, mood, balance FROM customers ORDER BY id;
+----
+id	name	mood	balance
+1	Ada	ok	20.00
+3	Cid	happy	1.00
+
+
+query
+SELECT count(*) AS n FROM events;
+----
+n
+2
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE products (sku text PRIMARY KEY, price int); INSERT INTO products VALUES (''a'', 1), (''b'', 2); ALTER PUBLICATION rct_pub ADD TABLE products; END $$');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO products VALUES (''c'', 3)');
+
+
+query ok retry 120 backoff 250ms
+SELECT srrelid::regclass::text AS name, srsubstate FROM pg_subscription_rel ORDER BY 1;
+----
+name	srsubstate
+customers	r
+events	r
+products	r
+sales.orders	r
+
+
+query
+SELECT * FROM products ORDER BY sku;
+----
+sku	price
+a	1
+b	2
+c	3
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE codes (code char(3) PRIMARY KEY, n int); INSERT INTO codes VALUES (''a'', 1), (''b'', 2), (''c'', 3); ALTER PUBLICATION rct_pub ADD TABLE codes; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT code, length(code) AS length, n FROM codes ORDER BY code;
+----
+code	length	n
+a	1	1
+b	1	2
+c	1	3
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO codes VALUES (''d'', 4); UPDATE codes SET n = 5 WHERE code = ''b''; UPDATE codes SET code = ''e'' WHERE code = ''a''; DELETE FROM codes WHERE code = ''c''; END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT code, length(code) AS length, n FROM codes ORDER BY code;
+----
+code	length	n
+b	1	5
+d	1	4
+e	1	1
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE one (id int PRIMARY KEY); CREATE TABLE two (id int PRIMARY KEY); INSERT INTO one VALUES (1); INSERT INTO two VALUES (2); ALTER PUBLICATION rct_pub ADD TABLE one, two; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT 'one' AS name, id FROM one UNION ALL SELECT 'two', id FROM two ORDER BY id;
+----
+name	id
+one	1
+two	2
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE codes RENAME TO renamed; UPDATE renamed SET n = 6 WHERE code = ''b''; ALTER TABLE renamed RENAME TO codes; ALTER TABLE one RENAME TO three; ALTER TABLE two RENAME TO one; ALTER TABLE three RENAME TO two; INSERT INTO one VALUES (22); INSERT INTO two VALUES (11); ALTER TABLE two RENAME TO three; ALTER TABLE one RENAME TO two; ALTER TABLE three RENAME TO one; END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT 'one' AS name, id FROM one UNION ALL SELECT 'two', id FROM two UNION ALL SELECT code, n FROM codes ORDER BY id, name;
+----
+name	id
+e	1
+one	1
+two	2
+d	4
+b	6
+one	11
+two	22
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE notes (id int PRIMARY KEY, note text); INSERT INTO notes VALUES (1, ''one''); ALTER PUBLICATION rct_pub ADD TABLE notes; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT srrelid::regclass::text AS name, srsubstate FROM pg_subscription_rel WHERE srrelid::regclass::text = 'notes';
+----
+name	srsubstate
+notes	r
+
+
+query
+SELECT * FROM notes;
+----
+id	note
+1	one
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE big (id int PRIMARY KEY, v text); ALTER PUBLICATION rct_pub ADD TABLE big; END $$');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO big SELECT g, repeat(''x'', 100) FROM generate_series(1, 20000) g');
+
+
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n, count(DISTINCT id) AS ids FROM big;
+----
+n	ids
+20000	20000
+
+
+statement ok
+CREATE ROLE rct_reader_${__DATABASE__};
+
+statement ok
+GRANT SELECT ON customers TO rct_reader_${__DATABASE__};
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'ALTER TABLE customers ADD COLUMN vip boolean DEFAULT true');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO customers VALUES (4, ''Dee'', NULL, NULL, NULL, false)');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, name, balance, vip FROM customers ORDER BY id;
+----
+id	name	balance	vip
+1	Ada	20.00	t
+3	Cid	1.00	t
+4	Dee	NULL	f
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE customers ALTER COLUMN id TYPE bigint, ALTER COLUMN joined TYPE text USING ''on '' || joined; INSERT INTO customers VALUES (5000000000, ''Eve'', NULL, NULL, ''never'', NULL); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, name, joined FROM customers ORDER BY id;
+----
+id	name	joined
+1	Ada	on 2026-01-02
+3	Cid	NULL
+4	Dee	NULL
+5000000000	Eve	never
+
+
+query
+SELECT format_type(atttypid, atttypmod) AS type FROM pg_attribute WHERE attrelid = 'customers'::regclass AND attname IN ('id', 'joined') ORDER BY attnum;
+----
+type
+bigint
+text
+
+
+query
+SELECT has_table_privilege('rct_reader_${__DATABASE__}', 'customers', 'SELECT') AS granted, pg_get_constraintdef(oid) AS key FROM pg_constraint WHERE conrelid = 'customers'::regclass AND contype = 'p';
+----
+granted	key
+t	PRIMARY KEY (id)
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TYPE mood RENAME VALUE ''ok'' TO ''fine''; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, mood FROM customers ORDER BY id;
+----
+id	mood
+1	fine
+3	happy
+4	NULL
+5000000000	NULL
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE customers DROP COLUMN balance; ALTER TABLE customers ADD COLUMN balance cents DEFAULT 7; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, balance FROM customers ORDER BY id;
+----
+id	balance
+1	7.00
+3	7.00
+4	7.00
+5000000000	7.00
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE customers ALTER COLUMN name TYPE varchar(20) USING lower(name); PERFORM pg_logical_emit_message(true, ''serenedb'', ''customers''::regclass::oid::text); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, name FROM customers ORDER BY id;
+----
+id	name
+1	ada
+3	cid
+4	dee
+5000000000	eve
+
+
+statement ok
+CREATE TABLE copied AS SELECT srsublsn AS lsn FROM pg_subscription_rel WHERE srrelid = 'customers'::regclass;
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE customers DROP COLUMN vip; INSERT INTO customers VALUES (6, ''Flo'', NULL, NULL, 1); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id, name, vip FROM customers ORDER BY id;
+----
+id	name	vip
+1	ada	t
+3	cid	t
+4	dee	f
+6	Flo	NULL
+5000000000	eve	NULL
+
+
+query
+SELECT srsublsn = lsn AS same FROM pg_subscription_rel, copied WHERE srrelid = 'customers'::regclass;
+----
+same
+t
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN DELETE FROM products WHERE sku = ''c''; ALTER TABLE products DROP CONSTRAINT products_pkey, ADD PRIMARY KEY (price); INSERT INTO products VALUES (''a'', 4); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT sku, price FROM products ORDER BY price;
+----
+sku	price
+a	1
+b	2
+a	4
+
+
+query
+SELECT pg_get_constraintdef(oid) AS key FROM pg_constraint WHERE conrelid = 'products'::regclass AND contype = 'p';
+----
+key
+PRIMARY KEY (price)
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub DROP TABLE products; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT count(*) AS n FROM pg_subscription_rel WHERE srrelid = 'products'::regclass;
+----
+n
+0
+
+
+query
+SELECT count(*) AS n FROM products;
+----
+n
+3
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN DELETE FROM products WHERE price = 1; UPDATE products SET sku = ''z'' WHERE price = 2; ALTER PUBLICATION rct_pub ADD TABLE products; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT sku, price FROM products ORDER BY price;
+----
+sku	price
+z	2
+a	4
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub DROP TABLE products; UPDATE products SET sku = ''y'' WHERE price = 2; ALTER PUBLICATION rct_pub ADD TABLE products; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT sku, price FROM products ORDER BY price;
+----
+sku	price
+y	2
+a	4
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN DROP TABLE notes; CREATE TABLE notes (id int PRIMARY KEY, note text); INSERT INTO notes VALUES (2, ''two''); ALTER PUBLICATION rct_pub ADD TABLE notes; END $$');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO notes VALUES (3, ''three'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM notes ORDER BY id;
+----
+id	note
+2	two
+3	three
+
+
+statement ok
+ALTER SUBSCRIPTION rct_sub DISABLE;
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'ALTER TABLE notes ADD COLUMN extra int');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO notes VALUES (4, ''four'', 4)');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'ALTER TABLE notes DROP COLUMN extra');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO notes VALUES (5, ''five'')');
+
+statement ok
+ALTER SUBSCRIPTION rct_sub ENABLE;
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM notes ORDER BY id;
+----
+id	note
+2	two
+3	three
+4	four
+5	five
+
+
+statement ok
+DROP TABLE notes;
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO notes VALUES (6, ''six'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT srsubstate FROM pg_subscription_rel WHERE srrelid::regclass::text = 'notes';
+----
+srsubstate
+r
+
+
+query
+SELECT count(*) AS n, max(note) FILTER (WHERE id = 6) AS last FROM notes;
+----
+n	last
+5	six
+
+
+statement ok
+ALTER SUBSCRIPTION rct_sub DISABLE;
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN UPDATE codes SET n = 0; ALTER TABLE codes ALTER COLUMN n TYPE text USING ''n'' || n; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+statement ok
+ALTER SUBSCRIPTION rct_sub ENABLE;
+
+
+query ok retry 120 backoff 250ms
+SELECT n, count(*) AS rows, min(code) AS code FROM codes GROUP BY n;
+----
+n	rows	code
+n0	3	b
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO codes VALUES (''z'', ''last'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT code, n FROM codes WHERE n = 'last';
+----
+code	n
+z	last
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE days (day int PRIMARY KEY, v text) PARTITION BY RANGE (day); CREATE TABLE days_1 PARTITION OF days FOR VALUES FROM (0) TO (10); INSERT INTO days VALUES (1, ''one''); ALTER PUBLICATION rct_pub ADD TABLE days; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1;
+----
+day	v
+1	one
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE days DETACH PARTITION days_1; UPDATE days_1 SET v = ''changed''; ALTER TABLE days ATTACH PARTITION days_1 FOR VALUES FROM (0) TO (10); CREATE TABLE days_2 PARTITION OF days FOR VALUES FROM (10) TO (20); INSERT INTO days VALUES (11, ''two''); PERFORM pg_logical_emit_message(true, ''serenedb'', ''days_1''::regclass::oid::text); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 UNION ALL SELECT * FROM days_2 ORDER BY day;
+----
+day	v
+1	changed
+11	two
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub SET (publish = ''insert''); PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO days VALUES (2, ''next'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 ORDER BY day;
+----
+day	v
+1	changed
+2	next
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DELETE FROM days WHERE day = 1');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO days VALUES (3, ''last'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 ORDER BY day;
+----
+day	v
+1	changed
+2	next
+3	last
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub SET (publish = ''insert, update, delete, truncate''); PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 ORDER BY day;
+----
+day	v
+2	next
+3	last
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub SET (publish = ''insert''); DELETE FROM days WHERE day = 2; ALTER PUBLICATION rct_pub SET (publish = ''insert, update, delete, truncate''); PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 ORDER BY day;
+----
+day	v
+3	last
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE days DETACH PARTITION days_1; UPDATE days_1 SET v = ''detached''; ALTER TABLE days ATTACH PARTITION days_1 FOR VALUES FROM (0) TO (10); PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM days_1 ORDER BY day;
+----
+day	v
+3	detached
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE SCHEMA rct_all; CREATE TABLE rct_all.moved (id int PRIMARY KEY); INSERT INTO rct_all.moved VALUES (1); CREATE PUBLICATION rct_schema FOR TABLES IN SCHEMA rct_all; END $$');
+
+statement ok
+ALTER SUBSCRIPTION rct_sub ADD PUBLICATION rct_schema;
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM rct_all.moved;
+----
+id
+1
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE rct_all.moved SET SCHEMA public; INSERT INTO moved VALUES (2); ALTER TABLE moved SET SCHEMA rct_all; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM rct_all.moved ORDER BY id;
+----
+id
+1
+2
+
+
+statement ok
+CREATE TABLE own (id BIGINT PRIMARY KEY, v TEXT, here TEXT DEFAULT 'here');
+
+statement ok
+INSERT INTO own VALUES (100, 'mine');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE own (id int PRIMARY KEY, v text); INSERT INTO own VALUES (1, ''theirs''); ALTER PUBLICATION rct_pub ADD TABLE own; END $$');
+
+
+statement error
+ALTER SUBSCRIPTION rct_sub REFRESH PUBLICATION;
+----
+db error: ERROR: relation "public.own" already exists with a different definition
+HINT: Drop the table, or run ALTER TABLE <slt:ignore>.public.own ALTER COLUMN id TYPE INTEGER;
+
+
+statement ok
+ALTER TABLE own ALTER COLUMN id TYPE INTEGER;
+
+
+statement error
+ALTER SUBSCRIPTION rct_sub REFRESH PUBLICATION;
+----
+db error: ERROR: relation "public.own" already has rows
+HINT: Drop or truncate the table to copy the published rows, or use copy_data = false to keep its rows.
+
+
+statement ok
+TRUNCATE own;
+
+statement ok
+ALTER SUBSCRIPTION rct_sub REFRESH PUBLICATION;
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM own ORDER BY id;
+----
+id	v	here
+1	theirs	here
+
+
+statement ok
+INSERT INTO own VALUES (100, 'mine');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN ALTER PUBLICATION rct_pub DROP TABLE own; DELETE FROM own; INSERT INTO own VALUES (2, ''later''); ALTER PUBLICATION rct_pub ADD TABLE own; PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); END $$');
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'INSERT INTO own VALUES (3, ''last'')');
+
+
+query ok retry 120 backoff 250ms
+SELECT * FROM own ORDER BY id;
+----
+id	v	here
+2	later	here
+3	last	here
+
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE later (id int PRIMARY KEY); INSERT INTO later VALUES (1); CREATE TABLE kept (id int PRIMARY KEY); INSERT INTO kept VALUES (1); CREATE PUBLICATION rct_later_pub FOR TABLE later, kept; END $$');
+
+statement ok
+CREATE TABLE kept AS SELECT 100 AS id;
+
+
+statement error
+CREATE SUBSCRIPTION rct_later CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_later_pub WITH (create_tables = true, copy_data = false);
+----
+db error: ERROR: relation "public.kept" already exists with a different definition
+HINT: Drop the table, or run ALTER TABLE <slt:ignore>.public.kept ADD PRIMARY KEY (id);
+
+
+statement ok
+ALTER TABLE kept ADD PRIMARY KEY (id);
+
+statement ok
+CREATE VIEW later AS SELECT 1 AS id;
+
+
+statement error
+CREATE SUBSCRIPTION rct_later CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_later_pub WITH (create_tables = true, copy_data = false);
+----
+db error: ERROR: cannot use relation "public.later" as logical replication target
+DETAIL: This operation is not supported for views.
+
+
+statement ok
+DROP VIEW later;
+
+statement ok
+CREATE SUBSCRIPTION rct_later CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_later_pub WITH (create_tables = true, copy_data = false);
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'DO $$ BEGIN INSERT INTO kept VALUES (2); INSERT INTO later VALUES (2); END $$');
+
+
+query ok retry 120 backoff 250ms
+SELECT id FROM later;
+----
+id
+2
+
+
+query
+SELECT id FROM kept ORDER BY id;
+----
+id
+2
+100
+
+
+statement error
+ALTER SUBSCRIPTION rct_later SET (create_tables = false);
+----
+db error: ERROR: unrecognized subscription parameter: "create_tables"
+
+
+statement error
+ALTER SUBSCRIPTION rct_sub SET (binary = true);
+----
+db error: ERROR: binary = true and create_tables = true are mutually exclusive options
+
+
+statement ok
+DROP SUBSCRIPTION rct_later;
+
+statement ok
+DROP SUBSCRIPTION rct_sub;
+
+statement ok
+TRUNCATE codes;
+
+statement ok
+CALL postgres_execute('rct_${__DATABASE__}', 'CREATE PUBLICATION rct_codes FOR TABLE codes');
+
+statement ok
+CREATE SUBSCRIPTION rct_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rct_codes WITH (create_tables = true);
+
+
+query ok retry 120 backoff 250ms
+SELECT code, length(code) AS length, n FROM codes ORDER BY code;
+----
+code	length	n
+b	1	n0
+d	1	n0
+e	1	n0
+z	1	last
+
+
+statement ok
+DROP SUBSCRIPTION rct_sub;
+
+
+query
+SELECT count(*) AS n FROM customers;
+----
+n
+5
+
+
+statement ok
+DROP TABLE customers;
+
+statement ok
+DROP ROLE rct_reader_${__DATABASE__};
+
+statement ok
+DETACH rct_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

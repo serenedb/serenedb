@@ -20,6 +20,7 @@
 
 #include "replication/sync_session.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -32,6 +33,7 @@
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -149,7 +151,8 @@ void SyncSession::RollbackBlock() {
 
 void SyncSession::BeginSync(SyncTable& table) {
   OpenBlock();
-  _conn->context->RunFunctionInTransaction([&] {
+  auto& context = *_conn->context;
+  const auto find = [&] -> const catalog::Object& {
     const auto& local = LookupTable(table.name);
     if (!local) {
       THROW_SQL_ERROR(
@@ -157,7 +160,23 @@ void SyncSession::BeginSync(SyncTable& table) {
         ERR_MSG("logical replication target relation \"", table.name.schema,
                 ".", table.name.name, "\" does not exist"));
     }
-    const auto& definition = local->As<catalog::TableDefinition>();
+    return *local;
+  };
+  context.RunFunctionInTransaction([&] {
+    const auto& header = find().header;
+    table.owner = header.owner;
+    table.local = header.oid;
+  });
+  if (table.local == table.created) {
+    Truncate({&table.name, 1}, {}, table.owner);
+    if (table.published) {
+      context.RunFunctionInTransaction([&] {
+        duckdb::AdjustTable(context, _target.subscription, *table.published);
+      });
+    }
+  }
+  context.RunFunctionInTransaction([&] {
+    const auto& definition = find().As<catalog::TableDefinition>();
     std::vector<std::string> missing;
     std::vector<std::string> generated;
     for (const auto& name : table.columns) {
@@ -169,20 +188,34 @@ void SyncSession::BeginSync(SyncTable& table) {
       }
     }
     CheckTargetColumns(table.name, missing, generated);
-    table.owner = local->header.owner;
-    table.local = local->header.oid;
   });
 }
 
+void SyncSession::Truncate(std::span<const catalog::PublishedTable> tables,
+                           const TruncateMessage& message, catalog::Oid owner) {
+  UseRole(owner);
+  auto prepared = _conn->Prepare(BuildTruncate(tables, message));
+  if (prepared->HasError()) {
+    prepared->GetErrorObject().Throw();
+  }
+  RunPrepared(*prepared);
+}
+
 bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
+  const auto is_padded = [&](std::string_view column) {
+    return table.published && table.local == table.created &&
+           IsPadded(*table.published, column);
+  };
   std::string columns = absl::StrJoin(
-    table.columns, ", ", [](std::string* out, const std::string& column) {
-      out->append(pg::QuoteIdentifier(column));
+    table.columns, ", ", [&](std::string* out, const std::string& column) {
+      absl::StrAppend(out, pg::QuoteIdentifier(column),
+                      is_padded(column) ? "::text" : "");
     });
   const auto name = absl::StrCat(pg::QuoteIdentifier(table.name.schema), ".",
                                  pg::QuoteIdentifier(table.name.name));
   std::string query;
-  if (table.row_filter || table.partitioned || table.generated) {
+  if (table.row_filter || table.partitioned || table.generated ||
+      absl::c_any_of(table.columns, is_padded)) {
     query = absl::StrCat("COPY (SELECT ", columns, " FROM ",
                          table.partitioned ? "" : "ONLY ", name);
     if (table.row_filter) {
@@ -327,7 +360,13 @@ bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
 
 bool SyncSession::CommitSync(const SyncTable& table, uint64_t lsn) {
   try {
-    Advance({.tables = {{.table = table.name, .position = lsn, .state = 'r'}}});
+    Advance({.tables = {{
+               .table = table.name,
+               .position = lsn,
+               .state = 'r',
+               .created = table.created,
+               .source = table.source,
+             }}});
   } catch (const std::exception& ex) {
     ApplyFailed(irs::pg::ToSqlError(ex));
     return false;

@@ -900,6 +900,7 @@ std::string SubscriptionText(const Printer& printer, const Object& object) {
            standard.password_required);
   add_flag("run_as_owner", subscription.run_as_owner, standard.run_as_owner);
   add_flag("failover", subscription.failover, standard.failover);
+  add_flag("create_tables", subscription.create_tables, standard.create_tables);
   return TextOf(info);
 }
 

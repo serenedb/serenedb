@@ -332,5 +332,27 @@ TEST(PgOutput, StreamedRelationCarriesXid) {
   EXPECT_TRUE(relation->columns[0].is_key);
 }
 
+TEST(PgOutput, LogicalMessage) {
+  for (const bool streamed : {false, true}) {
+    for (const bool transactional : {false, true}) {
+      Builder x;
+      x.Byte('M');
+      if (streamed) {
+        x.Int32(771);
+      }
+      x.Byte(transactional ? 1 : 0);
+      x.Int64(0x16B3728);
+      x.Str("serenedb");
+      x.Int32(4);
+      x.Int32(42);
+      auto msg = DecodePgOutput(x.b, streamed);
+      auto* logical = std::get_if<LogicalMessage>(&msg);
+      ASSERT_NE(logical, nullptr);
+      EXPECT_EQ(logical->transactional, transactional);
+      EXPECT_EQ(logical->prefix, "serenedb");
+    }
+  }
+}
+
 }  // namespace
 }  // namespace sdb::replication

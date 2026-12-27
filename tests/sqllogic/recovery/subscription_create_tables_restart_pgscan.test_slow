@@ -1,0 +1,147 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcr_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('rcr_${__DATABASE__}', 'SELECT pg_drop_replication_slot(slot_name) FROM pg_replication_slots WHERE slot_name = ''rcr_sub''');
+
+statement ok
+CALL postgres_execute('rcr_${__DATABASE__}', 'DO $$ BEGIN CREATE TABLE rcr_rows (id int PRIMARY KEY, v text); INSERT INTO rcr_rows SELECT g, ''first'' FROM generate_series(1, 1000) g; CREATE PUBLICATION rcr_pub FOR TABLE rcr_rows; END $$');
+
+statement ok
+CREATE SUBSCRIPTION rcr_sub CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rcr_pub WITH (slot_name = 'rcr_sub', create_tables = true);
+
+
+query ok retry 120 backoff 250ms
+SELECT srsubstate FROM pg_subscription_rel;
+----
+srsubstate
+r
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, count(DISTINCT id) AS ids FROM rcr_rows;
+----
+n	ids
+1000	1000
+
+
+connection after_crash
+statement ok
+ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcr_${__DATABASE__} (TYPE postgres);
+
+connection after_crash
+statement ok
+CREATE TABLE copied AS SELECT srsublsn AS lsn FROM pg_subscription_rel;
+
+connection after_crash
+statement ok
+CALL postgres_execute('rcr_${__DATABASE__}', 'DO $$ BEGIN PERFORM pg_logical_emit_message(true, ''serenedb'', ''''); INSERT INTO rcr_rows VALUES (1001, ''second''); END $$');
+
+
+connection after_crash
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n FROM rcr_rows;
+----
+n
+1001
+
+
+connection after_crash
+query
+SELECT srsublsn = lsn AS same FROM pg_subscription_rel, copied;
+----
+same
+t
+
+
+connection after_crash
+statement ok
+CALL postgres_execute('rcr_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE rcr_rows ADD COLUMN w int DEFAULT 7; INSERT INTO rcr_rows VALUES (1002, ''third'', 8); END $$');
+
+
+connection after_crash
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n, min(w) AS lo, max(w) AS hi FROM rcr_rows;
+----
+n	lo	hi
+1002	7	8
+
+
+connection after_crash
+statement ok
+FORCE CHECKPOINT;
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_checkpoint
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n FROM rcr_rows;
+----
+n
+1002
+
+
+connection after_checkpoint
+statement ok
+ATTACH IF NOT EXISTS 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS rcr_${__DATABASE__} (TYPE postgres);
+
+connection after_checkpoint
+statement ok
+CALL postgres_execute('rcr_${__DATABASE__}', 'DO $$ BEGIN ALTER TABLE rcr_rows ALTER COLUMN w TYPE text USING ''w'' || w; INSERT INTO rcr_rows VALUES (1003, ''fourth'', ''x''); END $$');
+
+
+connection after_checkpoint
+query ok retry 240 backoff 250ms
+SELECT count(*) AS n, min(w) AS lo, max(w) AS hi FROM rcr_rows;
+----
+n	lo	hi
+1003	w7	x
+
+
+connection after_checkpoint
+statement ok
+DROP SUBSCRIPTION rcr_sub;
+
+connection after_checkpoint
+statement ok
+DETACH rcr_${__DATABASE__};
+
+connection after_checkpoint
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+connection after_checkpoint
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+connection after_checkpoint
+statement ok
+DETACH pgdb_${__DATABASE__};

@@ -83,6 +83,10 @@ class PgReplicationClient final : public SyncSession {
   bool Streaming() const noexcept {
     return _streaming.load(std::memory_order_acquire);
   }
+  bool Followed() const noexcept { return _followed; }
+  bool Progressed() const noexcept {
+    return _flushed_lsn.load(std::memory_order_relaxed) > _target.start_lsn;
+  }
   uint64_t ReceivedLsn() const noexcept {
     return _received_lsn.load(std::memory_order_relaxed);
   }
@@ -103,6 +107,7 @@ class PgReplicationClient final : public SyncSession {
 
  private:
   void WaitStopped(std::chrono::steady_clock::duration timeout);
+  bool FollowPublication();
   bool SyncTables();
   std::string SyncSlotName() const;
   bool DescribeTables();
@@ -127,6 +132,10 @@ class PgReplicationClient final : public SyncSession {
   const RelInfo* Relation(uint32_t relation_id) const;
   void OnRelation(const RelationMessage& message);
   void CheckRelation(const RelInfo& relation) const;
+  bool IsOutdated(const PgOutputMessage& message);
+  const catalog::TableProgress* CopyOf(std::string_view relation) const;
+  bool CopyAgain(const catalog::TableProgress* table);
+  void CopyOutdated();
   bool MultipleUniqueConflicts(duckdb::ColumnDataCollection& rows);
   bool ApplyChanges(const RelInfo& relation) const;
   bool ApplyMessage(const PgOutputMessage& message);
@@ -175,6 +184,8 @@ class PgReplicationClient final : public SyncSession {
   message::ChunkPool _received{8};
   size_t _staging = 0;
 
+  Publication _publication;
+  bool _followed = false;
   std::vector<SyncTable> _sync_tables;
   irs::containers::FlatHashMap<std::pair<std::string_view, std::string_view>,
                                size_t>
@@ -196,6 +207,8 @@ class PgReplicationClient final : public SyncSession {
   uint64_t _max_sync_lsn = 0;
 
   irs::containers::NodeHashMap<uint32_t, RelInfo> _relations;
+  bool _outdated = false;
+  std::vector<catalog::TableProgress> _outdated_tables;
   uint64_t _final_lsn = 0;
   size_t _hold_commits = 0;
   std::vector<PgOutputMessage> _reordered;

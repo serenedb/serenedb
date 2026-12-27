@@ -4,6 +4,7 @@ target_sources(
         functions.cpp
         pgoutput.cpp
         pg_replication_client.cpp
+        publication.cpp
         publisher_session.cpp
         repl_source.cpp
         settings.cpp

@@ -28,10 +28,10 @@
 
 #include <array>
 #include <cstdint>
-#include <iterator>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -39,9 +39,18 @@
 #include "catalog/names.hpp"
 #include "catalog/progress.hpp"
 #include "catalog/rights.hpp"
+#include "catalog/scope.hpp"
 #include "catalog/statement/alter.hpp"
+#include "catalog/statement/table.hpp"
 #include "catalog/transaction.hpp"
+#include "connector/table_columns.hpp"
 #include "iresearch/common/postgres_bool.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/parsed_data/alter_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_schema_info.hpp"
+#include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/pg/client.hpp"
 #include "iresearch/pg/conninfo.hpp"
 #include "iresearch/pg/types/pg_lsn.hpp"
@@ -52,23 +61,37 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "pg/connection_context.hpp"
 #include "pg/sql_utils.hpp"
+#include "replication/publication.hpp"
 #include "replication/publisher_session.hpp"
 #include "replication/subscription_engine.hpp"
+#include "search/store.hpp"
 
 namespace duckdb {
 
 using sdb::catalog::AclMode;
-using sdb::catalog::Asked;
 using sdb::catalog::Change;
 using sdb::catalog::Check;
+using sdb::catalog::Constraint;
 using sdb::catalog::Kind;
+using sdb::catalog::NameSet;
+using sdb::catalog::NameView;
 using sdb::catalog::Object;
 using sdb::catalog::Oid;
+using sdb::catalog::ProgressValue;
 using sdb::catalog::PublishedTable;
 using sdb::catalog::RoleAccess;
+using sdb::catalog::RunScope;
 using sdb::catalog::SubscriptionDefinition;
+using sdb::catalog::TableDefinition;
 using sdb::catalog::TableProgress;
+using sdb::replication::Publication;
+using sdb::replication::PublicationList;
+using sdb::replication::PublicationQuery;
+using sdb::replication::PublishedColumn;
+using sdb::replication::PublishedDefinition;
 using sdb::replication::PublisherResult;
+using sdb::replication::ReadPublication;
+using sdb::replication::SortTables;
 
 namespace {
 
@@ -85,6 +108,7 @@ struct SubscriptionOptions {
   std::optional<bool> password_required;
   std::optional<bool> run_as_owner;
   std::optional<bool> failover;
+  std::optional<bool> create_tables;
   std::optional<std::string> slot_name;
   std::optional<SubscriptionDefinition::SynchronousCommit> synchronous_commit;
   std::optional<SubscriptionDefinition::Origin> origin;
@@ -109,6 +133,7 @@ enum class Allowed : uint32_t {
   Origin = 1 << 13,
   Failover = 1 << 14,
   Lsn = 1 << 15,
+  CreateTables = 1 << 16,
 };
 
 constexpr Allowed operator|(Allowed a, Allowed b) noexcept {
@@ -124,9 +149,9 @@ constexpr auto kSetOptions =
   Allowed::Streaming | Allowed::DisableOnError | Allowed::PasswordRequired |
   Allowed::RunAsOwner | Allowed::Origin | Allowed::Failover;
 
-constexpr auto kCreateOptions = kSetOptions | Allowed::Connect |
-                                Allowed::Enabled | Allowed::CreateSlot |
-                                Allowed::CopyData | Allowed::TwoPhase;
+constexpr auto kCreateOptions =
+  kSetOptions | Allowed::Connect | Allowed::Enabled | Allowed::CreateSlot |
+  Allowed::CopyData | Allowed::TwoPhase | Allowed::CreateTables;
 
 constexpr auto kPublicationOptions = Allowed::Refresh | Allowed::CopyData;
 
@@ -149,6 +174,7 @@ constexpr auto kBooleanOptions = std::to_array<BooleanOption>({
    &SubscriptionOptions::password_required},
   {"run_as_owner", Allowed::RunAsOwner, &SubscriptionOptions::run_as_owner},
   {"failover", Allowed::Failover, &SubscriptionOptions::failover},
+  {"create_tables", Allowed::CreateTables, &SubscriptionOptions::create_tables},
 });
 
 bool ParseBool(std::string_view option, const Value& value,
@@ -246,6 +272,13 @@ SubscriptionOptions ParseOptions(const sdb::catalog::Options& options,
   return result;
 }
 
+void RequireExclusive(bool conflict, std::string_view a, std::string_view b) {
+  if (conflict) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG(a, " and ", b, " are mutually exclusive options"));
+  }
+}
+
 void SetOptions(SubscriptionDefinition& definition,
                 const SubscriptionOptions& options) {
   definition.slot = options.slot_name.value_or(std::move(definition.slot));
@@ -261,6 +294,10 @@ void SetOptions(SubscriptionDefinition& definition,
   definition.run_as_owner =
     options.run_as_owner.value_or(definition.run_as_owner);
   definition.failover = options.failover.value_or(definition.failover);
+  definition.create_tables =
+    options.create_tables.value_or(definition.create_tables);
+  RequireExclusive(definition.binary && definition.create_tables,
+                   "binary = true", "create_tables = true");
 }
 
 void CheckServerFiles(const RoleAccess& role, std::string_view connection) {
@@ -331,13 +368,6 @@ void RequireConnected(const Object& subscription,
   }
 }
 
-std::string ListOf(const std::vector<std::string>& publications) {
-  return absl::StrJoin(publications, ", ",
-                       [](std::string* out, std::string_view publication) {
-                         out->append(sdb::pg::QuoteLiteral(publication));
-                       });
-}
-
 std::string OtherOriginsQuery(const SubscriptionDefinition& definition) {
   auto query = absl::StrCat(
     "SELECT DISTINCT P.pubname AS pubname\n"
@@ -349,7 +379,7 @@ std::string OtherOriginsQuery(const SubscriptionDefinition& definition) {
     "                   SELECT relid FROM pg_partition_tree(PS.srrelid))),\n"
     "     pg_class C JOIN pg_namespace N ON (N.oid = C.relnamespace)\n"
     "WHERE C.oid = GPT.relid AND P.pubname IN (",
-    ListOf(definition.publications), ")\n");
+    PublicationList(definition.publications), ")\n");
   for (const auto& table : definition.tables) {
     absl::StrAppend(
       &query, "AND NOT (N.nspname = ", sdb::pg::QuoteLiteral(table.schema),
@@ -437,46 +467,31 @@ void WarnOtherOrigins(ClientContext& context, const Object& subscription,
              "not come from other origins.")));
 }
 
-std::vector<PublishedTable> TablesOf(ClientContext& context,
-                                     const irs::pg::Result& rows) {
-  std::vector<PublishedTable> tables;
+Publication NamesOnly(const irs::pg::Result& rows) {
+  Publication publication;
   if (rows.Columns() < 2) {
-    return tables;
+    return publication;
   }
-  tables.reserve(rows.Rows());
+  publication.tables.reserve(rows.Rows());
   for (size_t row = 0; row != rows.Rows(); ++row) {
     if (!rows.IsNull(row, 0) && !rows.IsNull(row, 1)) {
-      tables.push_back(
-        {std::string{rows.Value(row, 0)}, std::string{rows.Value(row, 1)}});
+      publication.tables.push_back({.table = {
+                                      std::string{rows.Value(row, 0)},
+                                      std::string{rows.Value(row, 1)},
+                                    }});
     }
   }
-  absl::c_sort(tables);
-  if (const auto twice = absl::c_adjacent_find(tables); twice != tables.end()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("cannot use different column lists for table \"", twice->schema,
-              ".", twice->name, "\" in different publications"));
-  }
-  const auto lookup = sdb::catalog::SessionLookup(context);
-  for (const auto& [schema, name] : tables) {
-    const QualifiedName relation{Identifier{schema}, Identifier{name}};
-    if (!lookup.FindRelation(Asked{.name = relation})) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-        ERR_MSG("relation \"", schema, ".", name, "\" does not exist"));
-    }
-  }
-  return tables;
+  SortTables(publication.tables);
+  return publication;
 }
 
-std::vector<PublishedTable> FetchTables(ClientContext& context,
-                                        const Object& subscription,
-                                        bool copy_data) {
+Publication FetchPublication(ClientContext& context, const Object& subscription,
+                             bool copy_data) {
   const auto& definition = subscription.As<SubscriptionDefinition>();
-  const auto list = ListOf(definition.publications);
+  const auto list = PublicationList(definition.publications);
   irs::pg::Result publications;
-  irs::pg::Result tables;
   irs::pg::Result other_origins;
+  std::vector<irs::pg::Result> tables;
   bool listed = false;
   const auto result =
     Call(context, subscription, [&](irs::pg::Connection& publisher) {
@@ -492,8 +507,11 @@ std::vector<PublishedTable> FetchTables(ClientContext& context,
               definition.origin != SubscriptionDefinition::Origin::None ||
               publisher.Execute(OtherOriginsQuery(definition),
                                 &other_origins)) &&
-             publisher.Execute(TablesQuery(publisher.ServerVersion(), list),
-                               &tables);
+             publisher.Execute(definition.create_tables
+                                 ? PublicationQuery(definition.publications,
+                                                    publisher.ServerVersion())
+                                 : TablesQuery(publisher.ServerVersion(), list),
+                               tables);
     });
   RequireConnected(subscription, result);
   if (!result.ok) {
@@ -504,7 +522,8 @@ std::vector<PublishedTable> FetchTables(ClientContext& context,
   }
   WarnMissing(context, definition, publications);
   WarnOtherOrigins(context, subscription, other_origins);
-  return TablesOf(context, tables);
+  return definition.create_tables ? ReadPublication(tables)
+                                  : NamesOnly(tables.front());
 }
 
 void CreateSlot(ClientContext& context, const Object& subscription) {
@@ -588,13 +607,6 @@ struct NewSubscription {
   bool copy_data = true;
 };
 
-void RequireExclusive(bool conflict, std::string_view a, std::string_view b) {
-  if (conflict) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(a, " and ", b, " are mutually exclusive options"));
-  }
-}
-
 void CheckCreateOptions(SubscriptionOptions& options) {
   const bool enabled = options.enabled.value_or(false);
   const bool create_slot = options.create_slot.value_or(false);
@@ -625,15 +637,248 @@ void CheckCreateOptions(SubscriptionOptions& options) {
   require_false(options.create_slot, "create_slot");
 }
 
-std::vector<TableProgress> Started(std::vector<PublishedTable> tables,
-                                   bool copy_data) {
-  std::vector<TableProgress> started;
-  started.reserve(tables.size());
-  for (auto& table : tables) {
-    started.push_back(
-      {.table = std::move(table), .state = copy_data ? 'i' : 'r'});
+class LocalTables final {
+ public:
+  LocalTables(ClientContext& context, const Object& subscription)
+    : _context{context},
+      _place{subscription.header.parent},
+      _owner{
+        .names = {.place = _place},
+        .role = subscription.header.owner,
+        .role_database = _place,
+      } {}
+
+  const Object* Find(const PublishedTable& table) const {
+    const auto schema = FindSchema(table.schema);
+    const auto& version = _context.View().VersionOf(_place);
+    const auto oid =
+      schema == 0
+        ? Oid{0}
+        : version.Find(NameView{schema, NameSet::Relations, table.name});
+    return oid == 0 ? nullptr : version.Find(oid).get();
   }
-  return started;
+
+  Oid Create(const PublishedDefinition& published) const {
+    const auto& table = published.table;
+    if (FindSchema(table.schema) == 0) {
+      auto schema = std::make_unique<CreateSchemaInfo>();
+      schema->name = QualifiedName{Database(), {}, Identifier{table.schema}};
+      Run(CreateStatement{std::move(schema)});
+    }
+    auto info = std::make_unique<CreateTableInfo>();
+    info->name = NameOf(table);
+    info->columns.reserve(published.columns.size());
+    for (const auto& column : published.columns) {
+      info->columns.push_back(ColumnOf(column));
+    }
+    if (!published.key.empty()) {
+      info->constraints.push_back(KeyOf(published));
+    }
+    Run(CreateStatement{std::move(info)});
+    return Find(table)->header.oid;
+  }
+
+  Oid TakeOver(const Object& table, const PublishedDefinition& published,
+               bool copy_data) const {
+    const auto& [schema, name] = published.table;
+    if (table.header.kind != Kind::Table) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+        ERR_MSG("cannot use relation \"", schema, ".", name,
+                "\" as logical replication target"),
+        ERR_DETAIL(sdb::catalog::NotSupportedFor(table.header.kind)));
+    }
+    if (const auto info = Adjustment(table, published, true);
+        !info->actions.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+                      ERR_MSG("relation \"", schema, ".", name,
+                              "\" already exists with a different definition"),
+                      ERR_HINT("Drop the table, or run ", info->ToString()));
+    }
+    if (copy_data && table.running &&
+        table.RunningAs<sdb::search::Store>().LiveDocs() != 0) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+        ERR_MSG("relation \"", schema, ".", name, "\" already has rows"),
+        ERR_HINT("Drop or truncate the table to copy the published rows, or "
+                 "use copy_data = false to keep its rows."));
+    }
+    return table.header.oid;
+  }
+
+  void Adjust(const Object& table, const PublishedDefinition& published,
+              bool keep_rows) const {
+    auto info = Adjustment(table, published, keep_rows);
+    if (!info->actions.empty()) {
+      Run(AlterStatement{std::move(info)});
+    }
+  }
+
+ private:
+  std::unique_ptr<AlterTableInfo> Adjustment(
+    const Object& table, const PublishedDefinition& published,
+    bool keep_rows) const {
+    const auto& definition = table.As<TableDefinition>();
+    auto info = std::make_unique<AlterTableInfo>();
+    info->target.object = ObjectName{NameOf(published.table)};
+    auto& actions = info->actions;
+    const auto* key = sdb::connector::PrimaryKeyOf(definition);
+    if (!SameKey(definition, key, published)) {
+      if (key) {
+        actions.emplace_back(
+          AlterTableInfo::DropConstraint{.name = Identifier{key->name}});
+      }
+      if (!published.key.empty()) {
+        actions.emplace_back(
+          AlterTableInfo::AddConstraint{.constraint = KeyOf(published)});
+      }
+    }
+    for (const auto& column : published.columns) {
+      const auto* own = sdb::catalog::ColumnNamed(definition, column.name);
+      if (!own) {
+        actions.emplace_back(
+          AlterTableInfo::AddColumn{.column = ColumnOf(column)});
+      } else if (!own->type.EqualsIncludingCollation(column.type)) {
+        actions.emplace_back(AlterTableInfo::SetColumnType{
+          .column = {Identifier{column.name}},
+          .type = column.type,
+          .expression = keep_rows ? nullptr : ConstantExpression::Null(),
+        });
+      }
+    }
+    return info;
+  }
+
+  static ParsedColumn ColumnOf(const PublishedColumn& column) {
+    return {.name = Identifier{column.name}, .type = column.type};
+  }
+
+  static ParsedConstraint KeyOf(const PublishedDefinition& published) {
+    ParsedConstraint key;
+    key.type = Constraint::Type::Primary;
+    if (published.key_deferrable) {
+      key.check_mode = ConstraintCheckMode::DEFERRED;
+    }
+    key.columns.reserve(published.key.size());
+    for (const auto& column : published.key) {
+      key.columns.emplace_back(column);
+    }
+    return key;
+  }
+
+  static bool SameKey(const TableDefinition& table, const Constraint* key,
+                      const PublishedDefinition& published) {
+    if (!key) {
+      return published.key.empty();
+    }
+    return key->IsDeferred() == published.key_deferrable &&
+           absl::c_equal(
+             key->columns, published.key, [&](Oid oid, std::string_view name) {
+               const auto* column = sdb::catalog::ColumnNamed(table, name);
+               return column && column->oid == oid;
+             });
+  }
+
+  Oid FindSchema(std::string_view name) const {
+    return _context.View().VersionOf(_place).Find(
+      NameView{_place, NameSet::Schemas, name});
+  }
+
+  Identifier Database() const {
+    return Identifier{_context.View().Get(_place).header.name};
+  }
+
+  QualifiedName NameOf(const PublishedTable& table) const {
+    return {Database(), Identifier{table.schema}, Identifier{table.name}};
+  }
+
+  void Run(SQLStatement&& statement) const {
+    RunStatement(_context, &_owner, std::move(statement));
+  }
+
+  ClientContext& _context;
+  const Oid _place;
+  const RunScope _owner;
+};
+
+bool HoldsSameValues(const std::vector<std::string>& known,
+                     std::string_view part) {
+  return absl::c_any_of(known, [&](const std::string& was) {
+    return part == was || part.starts_with(absl::StrCat(was, ","));
+  });
+}
+
+std::vector<TableProgress> ChangedTables(ClientContext& context,
+                                         const Object& subscription,
+                                         const ProgressValue& progress,
+                                         const Publication& publication,
+                                         bool copy_data) {
+  const auto& definition = subscription.As<SubscriptionDefinition>();
+  const LocalTables local{context, subscription};
+  const auto is_own = [](const TableProgress* known, const Object* table) {
+    return known && table && known->created == table->header.oid;
+  };
+  const char state = copy_data ? 'i' : 'r';
+  std::vector<TableProgress> changed;
+  for (const auto& published : publication.tables) {
+    const auto& name = published.table;
+    const bool subscribed = absl::c_binary_search(definition.tables, name);
+    const auto* table = local.Find(name);
+    const auto* known = progress.Find(name);
+    if (!definition.create_tables) {
+      if (!table) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                        ERR_MSG("relation \"", name.schema, ".", name.name,
+                                "\" does not exist"));
+      }
+      if (!subscribed) {
+        changed.push_back({.table = name, .state = state});
+      }
+    } else if (!is_own(known, table)) {
+      changed.push_back({
+        .table = name,
+        .state = state,
+        .created = table ? local.TakeOver(*table, published, copy_data)
+                         : local.Create(published),
+        .source = published.source,
+      });
+    } else if (!subscribed || known->source != published.source) {
+      const bool same_rows =
+        subscribed && absl::c_all_of(published.source, [&](const auto& part) {
+          return HoldsSameValues(known->source, part);
+        });
+      if (!subscribed && !copy_data) {
+        local.Adjust(*table, published, true);
+      }
+      changed.push_back({
+        .table = name,
+        .position = same_rows ? known->position : 0,
+        .state = same_rows    ? known->state
+                 : subscribed ? 'i'
+                              : state,
+        .created = known->created,
+        .source = published.source,
+      });
+    }
+  }
+  if (progress.tables) {
+    for (const auto& known : *progress.tables) {
+      if (!publication.Find(known.table) &&
+          !is_own(&known, local.Find(known.table))) {
+        changed.push_back({.table = known.table, .gone = true});
+      }
+    }
+  }
+  return changed;
+}
+
+std::vector<PublishedTable> NamesOf(const Publication& publication) {
+  std::vector<PublishedTable> names;
+  names.reserve(publication.tables.size());
+  for (const auto& table : publication.tables) {
+    names.push_back(table.table);
+  }
+  return names;
 }
 
 void Subscribe(ClientContext& context, const NewSubscription& created) {
@@ -644,22 +889,22 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
   auto subscription = created.object;
   const auto oid = subscription.header.oid;
   std::vector<TableProgress> tables;
-  {
-    Change change{context};
-    CheckNewNames(change.View(), subscription);
-    CheckConnection(subscription.As<SubscriptionDefinition>().connection,
-                    created.must_use_password);
-    if (created.connect) {
-      auto definition = std::make_shared<SubscriptionDefinition>(
-        subscription.As<SubscriptionDefinition>());
-      definition->tables =
-        FetchTables(context, subscription, created.copy_data);
-      tables = Started(definition->tables, created.copy_data);
-      subscription.definition = std::move(definition);
-    }
-    change.PutNamed(std::move(subscription));
-    std::move(change).Apply();
+  CheckNewNames(context.View(), subscription);
+  CheckConnection(subscription.As<SubscriptionDefinition>().connection,
+                  created.must_use_password);
+  if (created.connect) {
+    const auto publication =
+      FetchPublication(context, subscription, created.copy_data);
+    tables =
+      ChangedTables(context, subscription, {}, publication, created.copy_data);
+    auto definition = std::make_shared<SubscriptionDefinition>(
+      subscription.As<SubscriptionDefinition>());
+    definition->tables = NamesOf(publication);
+    subscription.definition = std::move(definition);
   }
+  Change change{context};
+  change.PutNamed(std::move(subscription));
+  std::move(change).Apply();
   const auto& made = context.View().Get(oid);
   context.Transaction().Advance(
     made, {
@@ -678,19 +923,23 @@ void Subscribe(ClientContext& context, const NewSubscription& created) {
   }
 }
 
-void Refresh(ClientContext& context, const Object& subscription,
-             SubscriptionDefinition& definition, bool copy_data) {
-  auto tables = FetchTables(context, subscription, copy_data);
-  std::vector<PublishedTable> added;
-  absl::c_set_difference(tables, definition.tables, std::back_inserter(added));
-  std::vector<PublishedTable> gone;
-  absl::c_set_difference(definition.tables, tables, std::back_inserter(gone));
-  auto changed = Started(std::move(added), copy_data);
-  for (auto& table : gone) {
-    changed.push_back({.table = std::move(table), .gone = true});
+bool Follow(ClientContext& context, const Object& subscription,
+            const Publication& publication, bool copy_data) {
+  auto changed = ChangedTables(context, subscription,
+                               context.Transaction().ProgressOf(subscription),
+                               publication, copy_data);
+  if (changed.empty()) {
+    return false;
   }
   context.Transaction().Advance(subscription, {.tables = std::move(changed)});
-  definition.tables = std::move(tables);
+  return true;
+}
+
+void Refresh(ClientContext& context, const Object& subscription,
+             SubscriptionDefinition& definition, bool copy_data) {
+  const auto publication = FetchPublication(context, subscription, copy_data);
+  Follow(context, subscription, publication, copy_data);
+  definition.tables = NamesOf(publication);
 }
 
 void ChangePublications(SubscriptionDefinition& definition,
@@ -836,6 +1085,37 @@ void AlterSubscription(ClientContext& context, Oid oid,
 }
 
 }  // namespace
+
+bool FollowPublication(ClientContext& context, Oid subscription,
+                       const Publication& publication) {
+  const auto& found = context.View().Find(subscription);
+  if (!found) {
+    sdb::catalog::ThrowConcurrentUpdate();
+  }
+  const auto before = *found;
+  bool changed = Follow(context, before, publication, true);
+  auto names = NamesOf(publication);
+  if (names != before.As<SubscriptionDefinition>().tables) {
+    auto definition = std::make_shared<SubscriptionDefinition>(
+      before.As<SubscriptionDefinition>());
+    definition->tables = std::move(names);
+    Change change{context};
+    change.Put(before, std::move(definition));
+    std::move(change).Apply();
+    changed = true;
+  }
+  return changed;
+}
+
+void AdjustTable(ClientContext& context, Oid subscription,
+                 const PublishedDefinition& published) {
+  const auto& found = context.View().Find(subscription);
+  if (!found) {
+    sdb::catalog::ThrowConcurrentUpdate();
+  }
+  const LocalTables local{context, *found};
+  local.Adjust(*local.Find(published.table), published, false);
+}
 
 void CheckSubscription(Binder& binder, const Object& subscription) {
   RequirePassword(binder.CheckAs(),

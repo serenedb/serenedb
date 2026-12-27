@@ -530,10 +530,11 @@ TEST_F(PrintTest, ASubscriptionComesWithoutItsPassword) {
             "PUBLICATION orders, \"Others\" WITH (connect = false, slot_name = "
             "'feed')");
   subscription.connection = "postgres://a/shop";
+  subscription.create_tables = true;
   EXPECT_EQ(Create(Make(Stored(62), kShop, "feed", std::move(subscription))),
             "CREATE SUBSCRIPTION feed CONNECTION 'postgres://a/shop' "
-            "PUBLICATION orders, \"Others\" WITH (connect = false, slot_name = "
-            "'feed')");
+            "PUBLICATION orders, \"Others\" WITH (connect = false, "
+            "create_tables = true, slot_name = 'feed')");
 }
 
 TEST_F(PrintTest, AnInsertIntoARenamedTableKeepsItsName) {

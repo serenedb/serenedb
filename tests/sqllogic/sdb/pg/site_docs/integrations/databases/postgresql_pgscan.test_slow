@@ -252,29 +252,18 @@ statement ok
 DROP TABLE IF EXISTS pgdocs_orders;
 
 # DOCS_TEST_RAW
-#| CREATE TABLE orders (
-#|   id       INTEGER PRIMARY KEY,
-#|   customer TEXT,
-#|   total    DECIMAL(10, 2)
-#| );
-#|
 #| CREATE SUBSCRIPTION shop_sub
 #|   CONNECTION 'host=localhost port=5432 dbname=postgres user=replicator password=secret'
-#|   PUBLICATION shop_pub;
+#|   PUBLICATION shop_pub
+#|   WITH (create_tables = true);
 
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE pgdocs_orders (
-  id       INTEGER PRIMARY KEY,
-  customer TEXT,
-  total    DECIMAL(10, 2)
-);
-
-statement ok
 CREATE SUBSCRIPTION pgdocs_orders
   CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}'
-  PUBLICATION pgdocs_orders_pub;
+  PUBLICATION pgdocs_orders_pub
+  WITH (create_tables = true);
 
 # DOCS_TEST: new_row
 

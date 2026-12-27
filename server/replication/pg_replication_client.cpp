@@ -38,6 +38,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -78,6 +79,7 @@ constexpr size_t kOutboxMessages = 4096;
 constexpr size_t kMaxStatements = 1024;
 constexpr size_t kNotSent = std::numeric_limits<size_t>::max();
 constexpr int64_t kGroupMicros = 100000;
+constexpr std::string_view kFollowPrefix = "serenedb";
 
 int64_t SteadyMicros() {
   return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -89,13 +91,6 @@ int64_t NowMicros() {
   return std::chrono::duration_cast<std::chrono::microseconds>(
            std::chrono::system_clock::now().time_since_epoch())
     .count();
-}
-
-std::string PublicationList(std::span<const std::string> publications) {
-  return absl::StrJoin(publications, ", ",
-                       [](std::string* out, const std::string& publication) {
-                         out->append(pg::QuoteLiteral(publication));
-                       });
 }
 
 bool FiresForReplica(duckdb::TriggerFiring firing) {
@@ -170,7 +165,7 @@ void PgReplicationClient::RunClient() {
   if (!Interrupted() && Connect()) {
     _connected.store(true, std::memory_order_release);
     bool streaming = SetupApplyConnection();
-    if (streaming && !SyncTables()) {
+    if (streaming && !(FollowPublication() && SyncTables())) {
       _sync_failed.store(true, std::memory_order_release);
       streaming = false;
     }
@@ -192,12 +187,43 @@ void PgReplicationClient::RunClient() {
   _publisher.Close();
 }
 
+bool PgReplicationClient::FollowPublication() {
+  if (!_target.create_tables) {
+    return true;
+  }
+  try {
+    std::vector<irs::pg::Result> described;
+    if (!_publisher.Execute(
+          PublicationQuery(_target.publications, _publisher.ServerVersion()),
+          described)) {
+      Fail(_publisher.Error());
+      return false;
+    }
+    _publication = ReadPublication(described);
+    auto& context = *_conn->context;
+    context.RunFunctionInTransaction([&] {
+      _followed =
+        duckdb::FollowPublication(context, _target.subscription, _publication);
+    });
+    return !_followed;
+  } catch (const std::exception& ex) {
+    ApplyFailed(irs::pg::ToSqlError(ex));
+  }
+  return false;
+}
+
 bool PgReplicationClient::SyncTables() {
   _sync_tables.clear();
   for (size_t i = 0; i < _target.tables.size(); ++i) {
     const auto& table = _target.tables[i];
     if (table.state != 'r') {
-      _sync_tables.push_back({.name = table.table, .position = i});
+      _sync_tables.push_back({
+        .name = table.table,
+        .source = table.source,
+        .published = _publication.Find(table.table),
+        .position = i,
+        .created = table.created,
+      });
     }
   }
   if (_sync_tables.empty()) {
@@ -466,6 +492,9 @@ bool PgReplicationClient::StartReplication() {
   }
   if (streaming) {
     command.append(", streaming 'on'");
+  }
+  if (_target.create_tables) {
+    command.append(", messages 'true'");
   }
   if (version >= 16) {
     absl::StrAppend(&command, ", origin ",
@@ -908,12 +937,19 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
                 : std::string{message.namespace_name},
     .name = std::string{message.relation_name},
   };
+  info.described =
+    !_target.create_tables || _publication.view.Describes(message);
+  if (!info.described) {
+    info.copy = CopyOf(absl::StrCat(message.relation_id));
+  }
+  catalog::Oid created = 0;
   if (const auto it = _relation_index.find(std::pair{
         std::string_view{info.name.schema}, std::string_view{info.name.name}});
       it != _relation_index.end()) {
     const auto& synced = _target.tables[it->second];
     info.ready = synced.state == 'r';
     info.sync_lsn = synced.position;
+    created = synced.created;
   }
   _conn->context->RunFunctionInTransaction([&] {
     const auto& table = LookupTable(info.name);
@@ -923,6 +959,9 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
     const auto& view = _conn->context->View();
     const auto& definition = table->As<catalog::TableDefinition>();
     info.mapped = true;
+    info.created = table->header.oid == created;
+    const auto* published =
+      info.created ? _publication.Find(info.name) : nullptr;
     info.owner = table->header.owner;
     view.ForEachIn(table->header.oid, catalog::NameSet::Triggers,
                    [&](std::string_view, const catalog::ObjectPtr& trigger) {
@@ -933,8 +972,11 @@ void PgReplicationClient::OnRelation(const RelationMessage& message) {
     std::vector<size_t> sent(definition.columns.size(), kNotSent);
     for (const auto& remote : message.columns) {
       const auto position = info.columns.size();
-      auto& column = info.columns.emplace_back(
-        RelColumn{.name = std::string{remote.name}, .is_key = remote.is_key});
+      auto& column = info.columns.emplace_back(RelColumn{
+        .name = std::string{remote.name},
+        .is_key = remote.is_key,
+        .padded = published && IsPadded(*published, remote.name),
+      });
       const auto* local = catalog::ColumnNamed(definition, remote.name);
       if (!local) {
         info.missing_columns.push_back(column.name);
@@ -964,8 +1006,69 @@ void PgReplicationClient::CheckRelation(const RelInfo& relation) const {
                      relation.generated_columns);
 }
 
+const catalog::TableProgress* PgReplicationClient::CopyOf(
+  std::string_view relation) const {
+  const auto source = absl::StrCat(relation, " (");
+  const auto table = absl::c_find_if(_target.tables, [&](const auto& known) {
+    return known.created != 0 && known.state == 'r' &&
+           known.source.front().starts_with(source);
+  });
+  return table == _target.tables.end() ? nullptr : &*table;
+}
+
+bool PgReplicationClient::CopyAgain(const catalog::TableProgress* table) {
+  if (!table || _final_lsn < table->position) {
+    return false;
+  }
+  bool created = false;
+  _conn->context->RunFunctionInTransaction([&] {
+    const auto& local = LookupTable(table->table);
+    created = local && local->header.oid == table->created;
+  });
+  if (created) {
+    auto& outdated = _outdated_tables.emplace_back(*table);
+    outdated.position = 0;
+    outdated.state = 'i';
+  }
+  return created;
+}
+
+bool PgReplicationClient::IsOutdated(const PgOutputMessage& message) {
+  if (!_target.create_tables) {
+    return false;
+  }
+  if (const auto* logical = std::get_if<LogicalMessage>(&message)) {
+    return logical->transactional && logical->prefix == kFollowPrefix &&
+           (CopyAgain(CopyOf(logical->content)) ||
+            !_publication.view.Sees(_xid));
+  }
+  const auto is_outdated = [&](uint32_t relation_id) {
+    const auto* relation = Relation(relation_id);
+    return relation && !relation->described &&
+           (!_publication.view.Sees(_xid) || CopyAgain(relation->copy));
+  };
+  if (const auto* truncate = std::get_if<TruncateMessage>(&message)) {
+    return absl::c_any_of(truncate->relation_ids, is_outdated);
+  }
+  const auto relation_id = RowRelId(message);
+  return relation_id && is_outdated(*relation_id);
+}
+
+void PgReplicationClient::CopyOutdated() {
+  RollbackBlock();
+  if (!_outdated_tables.empty()) {
+    _conn->context->RunFunctionInTransaction(
+      [&] { Advance({.tables = std::move(_outdated_tables)}); });
+  }
+  SDB_INFO(REPLICATION, "subscription '", _target.name,
+           "' reads its publications again: transaction ", _xid,
+           " changed them");
+  _transient.store(true, std::memory_order_release);
+}
+
 bool PgReplicationClient::ApplyChanges(const RelInfo& relation) const {
-  return relation.ready && _final_lsn >= relation.sync_lsn;
+  return relation.ready && _final_lsn >= relation.sync_lsn &&
+         (relation.described || !relation.created);
 }
 
 bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
@@ -990,6 +1093,11 @@ bool PgReplicationClient::ApplyMessage(const PgOutputMessage& message) {
     return true;
   }
   if (_skipping) {
+    _stream.Advance();
+    return true;
+  }
+  _outdated = _outdated || IsOutdated(message);
+  if (_outdated) {
     _stream.Advance();
     return true;
   }
@@ -1044,11 +1152,17 @@ void PgReplicationClient::BeginTxn(const BeginMessage& message) {
 void PgReplicationClient::RollbackTxn() {
   SDB_ASSERT(_pending_txns == 0);
   _remote_txn = false;
+  _outdated = false;
+  _outdated_tables.clear();
   RollbackBlock();
 }
 
 bool PgReplicationClient::CommitTxn(const CommitMessage& message) {
   _remote_txn = false;
+  if (_outdated) {
+    CopyOutdated();
+    return false;
+  }
   const bool skipped = _skipping;
   _skipping = false;
   if (skipped) {
@@ -1141,9 +1255,9 @@ bool PgReplicationClient::Reorder(std::span<const PgOutputMessage> messages) {
       return false;
     }
     const auto* relation = Relation(*relation_id);
-    if (!relation || !relation->mapped || relation->triggers ||
-        !relation->ready || first_lsn < relation->sync_lsn ||
-        !relation->missing_columns.empty() ||
+    if (!relation || !relation->mapped || !relation->described ||
+        relation->triggers || !relation->ready ||
+        first_lsn < relation->sync_lsn || !relation->missing_columns.empty() ||
         !relation->generated_columns.empty()) {
       return false;
     }
@@ -1216,12 +1330,7 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   if (tables.empty()) {
     return;
   }
-  UseRole(owner);
-  auto prepared = _conn->Prepare(BuildTruncate(tables, message));
-  if (prepared->HasError()) {
-    prepared->GetErrorObject().Throw();
-  }
-  RunPrepared(*prepared);
+  Truncate(tables, message, owner);
 }
 
 std::string PgReplicationClient::ApplyContext() const {

@@ -179,9 +179,11 @@ The first copy of the rows needs PostgreSQL 15 or later. On PostgreSQL, create a
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/publication" />
 
-In SereneDB, create a table with the same schema, name and column names, then the subscription. The column types must hold the published values, and the table may have more columns:
+In SereneDB, create the subscription. With `create_tables = true` it creates the table too, with the same schema, name and columns:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/subscribe" />
+
+To choose the column types yourself, leave out `create_tables` and create the table before the subscription, with the same schema, name and column names. Its column types must hold the published values, and it may have more columns.
 
 A change that commits on PostgreSQL after that, such as this row, arrives in the SereneDB table:
 
@@ -205,7 +207,9 @@ A subscription belongs to the SereneDB database it is created in. Creating one n
 
 When a change fails to apply, for example on a duplicate key, SereneDB retries it every `wal_retrieve_retry_interval`, 5 seconds by default. With the `disable_on_error` option, the subscription is disabled instead. Fix the cause, then run `ALTER SUBSCRIPTION shop_sub ENABLE`. A superuser can skip the failed transaction with `ALTER SUBSCRIPTION ... SKIP`.
 
-PostgreSQL doesn't replicate schema changes. To add a column, add it to the SereneDB table first, then to the PostgreSQL table. A change with a column the SereneDB table lacks fails to apply until the column is added there.
+With `create_tables = true`, the subscription follows the publication. A table you add to the publication on PostgreSQL is created and copied with its first change, and a table the subscription created gets the columns you add on PostgreSQL. [Tables the subscription creates](../../reference/sql/statements/create-subscription.md#created-tables) lists what it follows.
+
+Without `create_tables`, the tables in SereneDB stay as you made them. To add a column, add it to the SereneDB table first, then to the PostgreSQL table. A change with a column the SereneDB table lacks fails to apply until the column is added there.
 
 To replicate one more table, add it to the publication on PostgreSQL and create it in SereneDB. Then run `ALTER SUBSCRIPTION shop_sub REFRESH PUBLICATION`, which copies its rows.
 

@@ -380,8 +380,17 @@ TEST(RecordTest, TheRecordsOfACatalogHoldItsWholeState) {
         true);
     } else if (object->header.kind == Kind::Origin ||
                object->header.kind == Kind::Subscription) {
-      object->running =
-        std::make_shared<Progress>(ProgressValue{.position = ++positions});
+      object->running = std::make_shared<Progress>(ProgressValue{
+        .position = ++positions,
+        .tables = std::make_shared<std::vector<TableProgress>>(
+          std::vector{TableProgress{
+            .table = {"public", "orders"},
+            .position = 7,
+            .state = 'r',
+            .created = kSequence,
+            .source = {"16385 (16390)", "id 23 -1 key 1"},
+          }}),
+      });
     }
     objects.push_back(std::move(object));
   }
@@ -418,8 +427,11 @@ TEST(RecordTest, TheRecordsOfACatalogHoldItsWholeState) {
       EXPECT_EQ(contents.counters.at(sequence->counter),
                 object->RunningAs<Counter>().Value());
     } else if (contents.progress.contains(object->header.oid)) {
-      EXPECT_EQ(contents.progress.at(object->header.oid).position,
-                object->RunningAs<Progress>().At(kCommit).position);
+      const auto& progress = contents.progress.at(object->header.oid);
+      const auto expected = object->RunningAs<Progress>().At(kCommit);
+      EXPECT_EQ(progress.position, expected.position);
+      ASSERT_TRUE(progress.tables);
+      EXPECT_EQ(*progress.tables, *expected.tables);
     }
   }
 }

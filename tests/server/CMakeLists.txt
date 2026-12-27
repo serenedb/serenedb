@@ -96,6 +96,7 @@ add_library(
     connector/pg_serialize_chunk_test.cpp
     connector/pg_serialize_record_test.cpp
     connector/pgoutput_test.cpp
+    connector/publication_test.cpp
     connector/reindex_removes_test.cpp
     connector/row_batches_test.cpp
     connector/row_position_deduplicator_test.cpp

@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <optional>
 
 #include "pg/catalog/tables/tables.hpp"
@@ -60,13 +62,17 @@ class PgSubscriptionRel final : public SystemTableScan<kPgSubscriptionRelSql> {
       return position == 0 ? std::nullopt : std::optional{position};
     }));
 
-  void Row(const Object& object, const catalog::SubscriptionDefinition&) {
+  void Row(const Object& object,
+           const catalog::SubscriptionDefinition& definition) {
     const auto progress = ProgressOf(Context(), object);
     if (!progress.tables) {
       return;
     }
     const auto& version = Version();
     for (const auto& table : *progress.tables) {
+      if (!absl::c_binary_search(definition.tables, table.table)) {
+        continue;
+      }
       const auto schema = version.Find(
         NameView{object.header.parent, NameSet::Schemas, table.table.schema});
       const auto relation =

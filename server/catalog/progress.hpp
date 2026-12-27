@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #include "catalog/definition.hpp"
@@ -43,6 +44,8 @@ struct TableProgress {
   uint64_t position = 0;
   char state = 'i';
   bool gone = false;
+  Oid created = 0;
+  std::vector<std::string> source;
 };
 
 struct ProgressValue {

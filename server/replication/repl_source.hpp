@@ -36,6 +36,7 @@
 
 #include "catalog/definition.hpp"
 #include "catalog/oid.hpp"
+#include "catalog/progress.hpp"
 #include "replication/pgoutput.hpp"
 #include "server/utils/message_buffer.hpp"
 
@@ -47,14 +48,18 @@ struct RelColumn {
   std::string name;
   duckdb::LogicalType type = duckdb::LogicalType::VARCHAR;
   bool is_key = false;
+  bool padded = false;
 };
 
 struct RelInfo {
   bool mapped = false;
   bool ready = false;
   bool triggers = false;
+  bool described = true;
+  bool created = false;
   catalog::Oid owner = 0;
   uint64_t sync_lsn = 0;
+  const catalog::TableProgress* copy = nullptr;
   catalog::PublishedTable name;
   std::vector<RelColumn> columns;
   std::vector<std::string> missing_columns;

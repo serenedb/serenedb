@@ -18,11 +18,13 @@ CREATE TABLE orders (id integer PRIMARY KEY, customer text, total numeric(10, 2)
 CREATE PUBLICATION shop_pub FOR TABLE orders;
 
 -- On SereneDB:
-CREATE TABLE orders (id INTEGER PRIMARY KEY, customer TEXT, total DECIMAL(10, 2));
 CREATE SUBSCRIPTION shop_sub
   CONNECTION 'host=pg.internal port=5432 dbname=shop user=replicator password=secret'
-  PUBLICATION shop_pub;
+  PUBLICATION shop_pub
+  WITH (create_tables = true);
 ```
+
+With `create_tables = true` the subscription [creates the published tables](#created-tables) and follows the publication as it changes. Without it, you create each table yourself before the subscription.
 
 Subscriptions belong to the database they are created in, and rows are applied to tables of that database.
 
@@ -47,7 +49,7 @@ GSSAPI and Kerberos authentication are not supported.
 
 The publisher may require `trust`, `password`, `md5` or `scram-sha-256` authentication. `sslmode` works like in libpq: `disable` never uses TLS; `allow` connects without TLS and tries again with TLS when the publisher rejects the connection; `prefer` (the default) tries TLS first and falls back to an unencrypted connection when the publisher does not offer TLS, the TLS handshake fails or the publisher rejects the TLS connection; `require`, `verify-ca` and `verify-full` only connect with TLS. The publisher's certificate is checked whenever a root certificate is available, from `sslrootcert` or `~/.postgresql/root.crt` (`system` means the system trust store); `verify-ca` and `verify-full` fail without one, and `verify-full` also checks the host name. With `sslrootcert=system` the default `sslmode` is `verify-full`, and a weaker `sslmode` is refused.
 
-`CREATE SUBSCRIPTION` connects to the publisher, reads the tables of its publications, and creates the replication slot before it returns, the same way PostgreSQL does. A publication that does not exist on the publisher is reported as a warning. Every published table must already exist locally under the same schema and table name, otherwise the statement fails; columns are matched by name.
+`CREATE SUBSCRIPTION` connects to the publisher, reads the tables of its publications, and creates the replication slot before it returns, the same way PostgreSQL does. A publication that does not exist on the publisher is reported as a warning. Unless `create_tables` is `true`, every published table must already exist locally under the same schema and table name, otherwise the statement fails; columns are matched by name.
 
 ### Options
 
@@ -58,6 +60,7 @@ The publisher may require `trust`, `password`, `md5` or `scram-sha-256` authenti
 | `create_slot` | `true` | Create the replication slot on the publisher. With `false`, the slot must already exist. |
 | `slot_name` | the subscription name | Name of the publisher's replication slot. `NONE` means no slot, and requires `enabled = false` and `create_slot = false`. |
 | `copy_data` | `true` | Copy the rows that already exist in the published tables before streaming changes. Row filters and column lists of the publications are honored; a table that two publications send with different column lists makes `CREATE SUBSCRIPTION` and `REFRESH PUBLICATION` fail, as in PostgreSQL. The copy needs a PostgreSQL 15 or later publisher. |
+| `create_tables` | `false` | Create the published tables, and follow the publications as they change; see [Tables the subscription creates](#created-tables). Needs a PostgreSQL 15 or later publisher and cannot be combined with `binary`. |
 | `binary` | `false` | Ask the publisher to send values in binary format. Needs a PostgreSQL 14 or later publisher, and PostgreSQL 16 or later for the initial copy; an older one sends text. |
 | `origin` | `any` | `none` asks the publisher to send only changes that did not themselves arrive through replication. Needs a PostgreSQL 16 or later publisher; an older one sends every change. |
 | `disable_on_error` | `false` | Disable the subscription when applying a change fails, instead of reconnecting and retrying. |
@@ -91,7 +94,7 @@ Only the owner of a subscription may alter it, and only a superuser may alter on
 - `CONNECTION` replaces the connection string. Unless `password_required` is `false` or the subscription's owner is a superuser, the new string must contain a password, even when a superuser changes it.
 - `SET (...)` accepts `slot_name`, `binary`, `streaming`, `origin`, `disable_on_error`, `password_required`, `run_as_owner`, `failover` and `synchronous_commit`. `slot_name = NONE` is only allowed on a disabled subscription. `failover` is only allowed on a disabled subscription with a slot, and changes the slot on the publisher, so it cannot run inside a transaction block.
 - `SET`, `ADD` and `DROP PUBLICATION` change the publications the subscription asks for. With the default `refresh = true` the subscription must be enabled, the statement cannot run inside a transaction block, and the tables are refreshed as by `REFRESH PUBLICATION`, with its `copy_data` option; `refresh = false` only records the change. A subscription keeps at least one publication.
-- `REFRESH PUBLICATION` reads the tables of the publications again. Tables that are new to the subscription are copied (unless `copy_data = false`) and then replicated; tables no longer published stop being replicated. It needs an enabled subscription and cannot run inside a transaction block.
+- `REFRESH PUBLICATION` reads the tables of the publications again. Tables that are new to the subscription are created when `create_tables` is `true`, copied (unless `copy_data = false`) and then replicated; tables no longer published stop being replicated. It needs an enabled subscription and cannot run inside a transaction block.
 - `SKIP (lsn = 'X/Y')` makes the subscription skip the remote transaction that finishes at that LSN, for example one that fails to apply because of a constraint violation. The LSN must be past the subscription's current position, and only a superuser may set it. `NONE` clears it.
 - `OWNER TO` requires being able to `SET ROLE` to the new owner and `CREATE` on the current database.
 
@@ -117,7 +120,7 @@ Conflicts follow PostgreSQL: an `UPDATE` or `DELETE` whose row does not exist lo
 
 Any SereneDB table with the published table's name and columns can be the target, whatever its indexes; it needs no primary key or replica identity of its own. An `UPDATE` or `DELETE` finds its local rows by the columns the publisher sends as the row's identity: the primary key or replica identity index of the published table, or all of its columns with `REPLICA IDENTITY FULL`. PostgreSQL refuses such changes on a target that has neither a primary key nor a replica identity index unless the publisher sends `REPLICA IDENTITY FULL`; SereneDB applies them. A change sent by key reaches every local row with that key, and one sent with `REPLICA IDENTITY FULL` reaches one row equal to the old row.
 
-A partitioned table on the publisher is replicated the way its publication sends it. With `publish_via_partition_root = true` its changes and its initial copy arrive under the name of the partitioned table, so create one local table with that name. Otherwise they arrive under the names of its partitions, so create a local table for each partition.
+A partitioned table on the publisher is replicated the way its publication sends it. With `publish_via_partition_root = true` its changes and its initial copy arrive under the name of the partitioned table, so create one local table with that name. Otherwise they arrive under the names of its partitions, so create a local table for each partition. With `create_tables = true` the subscription creates them.
 
 Generated columns of the publisher are sent only by a publication with `publish_generated_columns = stored`. Their values land in plain local columns of the same name. A local generated column cannot take published values: the subscription fails with `logical replication target relation "..." has incompatible generated column`. A local generated column that the publication does not send is computed locally.
 
@@ -129,9 +132,66 @@ The worker reports its position to the publisher every `wal_receiver_status_inte
 
 <DocCallout type="attention">
 
-Local tables are not created for you. Create every published table locally before creating the subscription, with the same name and column names, and with types that can hold the published values.
+Without `create_tables = true`, local tables are not created for you. Create every published table locally before creating the subscription, with the same name and column names, and with types that can hold the published values.
 
 </DocCallout>
+
+## Tables the subscription creates {#created-tables}
+
+With `create_tables = true`, a published table that does not exist locally is created, with its schema when that is missing too, then copied and replicated like any other. A local table that already exists must have the published columns, with the types listed below, and the same primary key; it can have more columns and indexes. The subscription takes it over and treats it like a table it created. To be copied into, it must be empty: a table that already has rows makes the statement fail, unless `copy_data = false` says to keep them.
+
+- The table has the published columns and the primary key of the published table, unless a column list leaves out a part of the key. It has no other constraints, defaults or indexes, because the publisher has already checked every row. Add the indexes your queries need.
+- An enum, a composite type and any other type without a counterpart in SereneDB become `TEXT`, with values as PostgreSQL prints them. A domain becomes the type it is based on. `char(n)` becomes `TEXT`, without the trailing spaces PostgreSQL pads its values with. `numeric` without a precision becomes `DECIMAL(38, 10)`, so give a column that needs more digits a precision on the publisher.
+- The table belongs to the subscription's owner, who needs `CREATE` on its schema, or on the database when the schema is missing.
+- `DROP SUBSCRIPTION` leaves the tables and their rows in place.
+
+The subscription also follows what happens to the tables it created:
+
+| On the publisher | On SereneDB |
+|---|---|
+| A table is added to a publication, or created where `FOR ALL TABLES` or `FOR TABLES IN SCHEMA` covers it | It is created and copied. |
+| A table leaves the publications | Its rows stay as they are. When it is published again, it is copied again. |
+| The options of a publication change, such as `publish` | The tables of the publication are copied again. |
+| A partition is detached and attached again | It is copied again. |
+| A table is dropped and created again, or renamed | It is copied again, under its new name when that has changed. |
+| A column is added, or its type or the primary key changes | The table is altered in place, so its grants and indexes stay, and its rows are copied again. |
+| A value of an enum is renamed | The tables with a column of that type are copied again. |
+| A column is dropped | The local column stays. Its values stay too, and new rows have `NULL` in it. |
+
+While a table is copied again, queries on SereneDB see it as it was before. The copy then replaces all its rows, also those that only SereneDB still had, such as rows whose `DELETE` the publication did not publish.
+
+PostgreSQL does not replicate these statements themselves. The subscription notices them with the first row that changes in the table afterwards; it notices changed options and attached partitions when it reads its publications again, which it also does whenever it starts. To have a statement noticed as soon as it commits, send this message in the same transaction:
+
+```sql
+-- On the publisher:
+BEGIN;
+ALTER PUBLICATION shop_pub ADD TABLE products;
+SELECT pg_logical_emit_message(true, 'serenedb', '');
+COMMIT;
+```
+
+`ALTER SUBSCRIPTION ... REFRESH PUBLICATION` has the same effect on SereneDB's side.
+
+After two statements the subscription cannot tell that the rows of a table differ: `ALTER TABLE` with an expression that computes new values of the same type, such as `ALTER COLUMN name TYPE text USING lower(name)` on a `text` column, and `ALTER PUBLICATION` that takes the table off the `EXCEPT` list of a `FOR ALL TABLES` publication. After one of them, send the OID of the table to have it copied again:
+
+```sql
+-- On the publisher:
+SELECT pg_logical_emit_message(true, 'serenedb', 'products'::regclass::oid::text);
+```
+
+Copying a table starts when the transactions open on the publisher at that moment have ended. Until the copy is done, changes to the other tables of the subscription wait. When a table cannot be created or altered, for example because a view uses the column whose type changes, the subscription logs the error and tries again after `wal_retrieve_retry_interval` until the cause is gone.
+
+A value that the type of its column cannot hold, such as `NaN` in a `numeric` column or an infinite `interval`, stops the subscription the same way. Change the value on the publisher, then take the table off the publication and add it again:
+
+```sql
+-- On the publisher:
+UPDATE products SET price = NULL WHERE price = 'NaN';
+
+BEGIN;
+ALTER PUBLICATION shop_pub DROP TABLE products;
+ALTER PUBLICATION shop_pub ADD TABLE products;
+COMMIT;
+```
 
 ## Monitoring
 

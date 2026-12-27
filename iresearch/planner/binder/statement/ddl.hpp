@@ -70,6 +70,12 @@
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 
+namespace sdb::replication {
+
+struct Publication;
+struct PublishedDefinition;
+
+}  // namespace sdb::replication
 namespace duckdb {
 
 BoundStatement BindCreateDatabase(Binder& binder, CreateDatabaseInfo& info);
@@ -110,6 +116,10 @@ BoundStatement BindDropSubscriptions(
   Binder& binder, std::vector<sdb::catalog::Oid> subscriptions);
 void CheckSubscription(Binder& binder,
                        const sdb::catalog::Object& subscription);
+bool FollowPublication(ClientContext& context, sdb::catalog::Oid subscription,
+                       const sdb::replication::Publication& publication);
+void AdjustTable(ClientContext& context, sdb::catalog::Oid subscription,
+                 const sdb::replication::PublishedDefinition& published);
 
 BoundStatement PlanCommand(std::unique_ptr<const Command> command,
                            std::unique_ptr<LogicalOperator> rows);

@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "connector/functions/es_alias.hpp"
-#include "connector/functions/es_date.hpp"
+#include "connector/functions/es_date_math.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/condition.hpp"
 #include "network/http/es/source_filter.hpp"
@@ -195,6 +195,7 @@ struct Nearest {
 struct SearchRequest {
   std::string index;  // set by the caller, before it parses a body
   Lookups lookups;
+  connector::EsClock* clock = nullptr;  // set by the caller too
 
   Condition where;
   // A condition every row passes, for the scores of optional clauses.

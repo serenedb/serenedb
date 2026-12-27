@@ -731,6 +731,8 @@ struct ScrollState {
   int64_t total = 0;
   // The hits returned so far, for a scroll that sorts by _doc.
   std::optional<int64_t> position;
+  // What `now` is in the query, if it asks for it.
+  std::optional<int64_t> now;
   SourceFilter source;
   bool done = false;
 };
@@ -754,6 +756,10 @@ std::string EncodeScrollId(const ScrollState& state) {
   if (state.position) {
     sb.AppendRaw(R"(,"n":)");
     sb.Append(*state.position);
+  }
+  if (state.now) {
+    sb.AppendRaw(R"(,"now":)");
+    sb.Append(*state.now);
   }
   sb.AppendRaw(R"(,"src":)");
   AppendSourceFilter(state.source, sb);
@@ -802,6 +808,8 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
       } else if (key == "n") {
         ok =
           value.get_int64().get(state.position.emplace()) == simdjson::SUCCESS;
+      } else if (key == "now") {
+        ok = value.get_int64().get(state.now.emplace()) == simdjson::SUCCESS;
       } else if (key == "src") {
         simdjson::ondemand::value v;
         ok = std::move(value).get(v) == simdjson::SUCCESS;
@@ -1366,6 +1374,7 @@ yaclib::Task<bool> Translate(IndexReader& reader, SearchTarget& target,
                              http::HttpResponseWriter& writer, Parse parse) {
   auto& spec = target.spec;
   spec.index = target.index;
+  spec.clock = &reader.Clock();
   const auto initial = spec;
   while (parse(target) && ApplyFilters(target, writer)) {
     if (spec.lookups.wanted.empty()) {
@@ -1475,6 +1484,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
     .size = spec.size,
     .total = ColumnValues<int64_t>(*count_result, 0).front(),
     .position = by_doc ? std::optional<int64_t>{0} : std::nullopt,
+    .now = reader.Clock().Asked(),
     .source = std::move(spec.source),
   };
   auto result = co_await reader.Run(ScrollPageSql(target, state), index);
@@ -1857,6 +1867,7 @@ class ScrollHandler final : public HttpHandler {
     }
     SearchTarget target{.index = state.index, .filters = state.filters};
     IndexReader reader{ctx, state.index, writer};
+    reader.Clock() = connector::EsClock{state.now};
     if (!FetchFieldTypes(ctx, target, writer)) {
       co_return {};
     }

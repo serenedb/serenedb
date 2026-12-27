@@ -36,6 +36,7 @@
 #include <simdjson.h>
 
 #include <cmath>
+#include <expected>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/common/text_parse.hpp>
@@ -233,8 +234,9 @@ struct Field {
   bool positions = true;
   std::string_view scorer;  // empty = BM25 as it is by default
   std::string_view ignore_above;
-  std::string_view format;      // of a date
-  bool in_format = false;       // the query names it
+  std::string_view format;  // of a date
+  bool in_format = false;   // the query names it
+  connector::EsDateContext dates;
   std::string_view dictionary;  // of a text
   std::string_view search_dictionary;
   std::string_view quote_dictionary;
@@ -433,12 +435,18 @@ Operand JsonOperand(std::string_view json, const Field& field) {
   return ExactOperand(as_text ? SqlLiteral(json) : std::string{json});
 }
 
-connector::EsDateFormat ParseFormat(std::string_view format) {
+// read parses a format, which can be wrong.
+template<typename F>
+auto WithFormat(F&& read) {
   try {
-    return connector::EsDateFormat{format};
+    return read();
   } catch (const irs::SqlException& error) {
     Fail(error.error().errmsg);
   }
+}
+
+connector::EsDateFormat ParseFormat(std::string_view format) {
+  return WithFormat([&] { return connector::EsDateFormat{format}; });
 }
 
 std::optional<connector::EsDate> ReadDate(std::string_view text,
@@ -469,23 +477,31 @@ Operand NanosOperand(std::string_view text, const connector::EsNanos& date) {
   return {literal(date.first), literal(date.last)};
 }
 
+std::expected<connector::EsDate, std::string> QueryDate(std::string_view text,
+                                                        const Field& field) {
+  return WithFormat([&] {
+    return connector::ReadEsQueryDate(text, field.format, field.dates);
+  });
+}
+
+std::expected<connector::EsNanos, std::string> QueryNanos(std::string_view text,
+                                                          const Field& field) {
+  return WithFormat([&] {
+    return connector::ReadEsQueryNanos(text, field.format, field.dates);
+  });
+}
+
 Operand DateOperand(std::string_view text, const Field& field) {
-  const auto refuse = [&] {
-    Fail(absl::StrCat(
-           "failed to parse date field [", text, "] with format [",
-           field.format.empty() ? connector::kEsDateFormat : field.format, "]"),
-         "parse_exception");
-  };
   if (IsNanos(field)) {
-    const auto date = ParseFormat(field.format).ReadNanos(text);
+    const auto date = QueryNanos(text, field);
     if (!date) {
-      refuse();
+      Fail(date.error(), "parse_exception");
     }
     return NanosOperand(text, *date);
   }
-  const auto date = ReadDate(text, field);
+  const auto date = QueryDate(text, field);
   if (!date) {
-    refuse();
+    Fail(date.error(), "parse_exception");
   }
   return {DateLiteral(date->first), DateLiteral(date->last)};
 }
@@ -833,6 +849,7 @@ struct Scope {
   Scoring scoring = Scoring::Scored;
   bool negated = false;
   double boost = 1;
+  connector::EsDateContext dates;
   bool Scored() const { return scoring == Scoring::Scored; }
 
   Scope Boosted(double factor) const {
@@ -841,6 +858,12 @@ struct Scope {
     return out;
   }
 };
+
+Field FindField(const Scope& scope, std::string_view name) {
+  auto field = FindField(scope.fields, name);
+  field.dates = scope.dates;
+  return field;
+}
 
 // Elasticsearch's BM25 keeps the factor k1 + 1 that Lucene and we leave out.
 constexpr double kScoreFactor = 2.2;
@@ -1427,7 +1450,7 @@ Field ReadFieldClause(JsonValue value, std::string_view what,
     if (field) {
       Fail(absl::StrCat("[", what, "] supports exactly one field"));
     }
-    field = FindField(scope.fields, Key(entry));
+    field = FindField(scope, Key(entry));
     auto body = Value(entry);
     if (Type(body, what) != simdjson::ondemand::json_type::object) {
       read(*field, shorthand, body);
@@ -1627,7 +1650,7 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
       Fail("[terms] query does not support multiple fields",
            "parsing_exception");
     }
-    field = FindField(scope.fields, key);
+    field = FindField(scope, key);
     ForEachElement(body, "terms", [&](JsonValue term) {
       terms.push_back(field->kind == FieldKind::Text
                         ? ExactOperand(SqlLiteral(Text(term, "terms")))
@@ -2291,7 +2314,7 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
 
   std::vector<Clause> options;
   for (const auto& [name, factor] : fields) {
-    const auto field = FindField(scope.fields, name);
+    const auto field = FindField(scope, name);
     if (field.kind == FieldKind::Unmapped) {
       continue;
     }
@@ -2306,6 +2329,14 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
         : EqualityClause(within, field, TextOperand(*query, field)));
   }
   return AnyOf(scope, std::move(options), 1, best);
+}
+
+std::unique_ptr<duckdb::datetime::TimeZone> ReadTimeZone(JsonValue value) {
+  auto zone = connector::ReadEsTimeZone(String(value, "time_zone"));
+  if (!zone) {
+    Fail(zone.error());
+  }
+  return *std::move(zone);
 }
 
 struct Bound {
@@ -2387,6 +2418,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
   double boost = 1;
   std::optional<Field> field;
   std::string format;
+  std::unique_ptr<duckdb::datetime::TimeZone> zone;
   for (auto entry : Object(value, "range")) {
     const auto name = Key(entry);
     if (field) {
@@ -2395,7 +2427,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
                      field->name, "] and [", name, "]"),
         "parsing_exception");
     }
-    field = FindField(scope.fields, name);
+    field = FindField(scope, name);
     if (field->kind == FieldKind::Geo || field->kind == FieldKind::Vector) {
       RefuseExact(*field);
     }
@@ -2406,6 +2438,9 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
       const auto key = Key(param);
       if (key == "format") {
         format = String(Value(param), "format");
+      } else if (key == "time_zone") {
+        zone = ReadTimeZone(Value(param));
+        field->dates.zone = zone.get();
       } else if (key.starts_with('g') || key.starts_with('l')) {
         auto bound = Value(param);
         (key.starts_with('g') ? low_number : high_number) =
@@ -2426,7 +2461,7 @@ Clause TranslateRange(JsonValue value, const Scope& scope) {
     for (auto param : params) {
       const auto key = Key(param);
       auto operand = Value(param);
-      if (key == "format") {
+      if (key == "format" || key == "time_zone") {
         continue;
       }
       if (key == "boost") {
@@ -3046,6 +3081,9 @@ class QueryStringClause {
       }
     } else if (key == "allow_leading_wildcard") {
       _leading_wildcard = Bool(value, key);
+    } else if (key == "time_zone") {
+      _zone = ReadTimeZone(value);
+      _scope.dates.zone = _zone.get();
     } else {
       return false;
     }
@@ -3107,7 +3145,7 @@ class QueryStringClause {
   Targets Resolve(std::string_view name, double boost) const {
     Targets out;
     if (!absl::StrContains(name, '*')) {
-      auto field = FindField(_scope.fields, name);
+      auto field = FindField(_scope, name);
       if (field.kind != FieldKind::Unmapped) {
         out.emplace_back(std::move(field), boost);
       } else if (name.starts_with('_') && name != "_exists_") {
@@ -3123,7 +3161,7 @@ class QueryStringClause {
           type.type != connector::kEsVectorType &&
           (name != "*" || type.target.empty()) &&
           MatchesWildcard(mapped, name)) {
-        if (auto field = FindField(_scope.fields, mapped); field.searchable) {
+        if (auto field = FindField(_scope, mapped); field.searchable) {
           out.emplace_back(std::move(field), boost);
         }
       }
@@ -3234,8 +3272,17 @@ class QueryStringClause {
              "query_shard_exception");
       }
     }
+    // Elasticsearch leaves the time zone out of the other equalities.
+    const bool zoned =
+      query.kind == Kind::Range ||
+      (query.kind == Kind::Text &&
+       (query.field ||
+        (_default_field && !absl::StrContains(*_default_field, '*'))));
     std::vector<Clause> options;
-    for (const auto& [field, boost] : TargetsOf(query.field)) {
+    for (auto& [field, boost] : TargetsOf(query.field)) {
+      if (!zoned) {
+        field.dates.zone = nullptr;
+      }
       options.push_back(OnField(query, scope.Boosted(boost), field));
     }
     return AnyOf(scope, std::move(options), 1,
@@ -3358,14 +3405,6 @@ class QueryStringClause {
                        bound(query.high, query.includes_high));
   }
 
-  static bool IsDateMath(const Field& field, std::string_view text) {
-    if (const auto split = text.find("||"); split != std::string_view::npos) {
-      return ReadDate(text.substr(0, split), field).has_value();
-    }
-    return absl::ConsumePrefix(&text, "now") &&
-           (text.empty() || absl::StrContains("+-/", text.front()));
-  }
-
   // Whether the field can hold the text. If not, an error unless lenient.
   bool Accepts(const Field& field, std::string_view text) const {
     switch (field.kind) {
@@ -3387,20 +3426,15 @@ class QueryStringClause {
       case FieldKind::Binary:
         return _simple && !Lenient();
       case FieldKind::Date:
-        if (IsNanos(field)) {
-          const auto date = ParseFormat(field.format).ReadNanos(text);
-          if (date &&
-              (!Lenient() || (connector::EsNanosProblem(date->first).empty() &&
-                              connector::EsNanosProblem(date->last).empty()))) {
-            return true;
-          }
-        } else if (ReadDate(text, field)) {
+        if (!Lenient()) {
           return true;
         }
-        if (IsDateMath(field, text)) {
-          Fail(absl::StrCat("date math [", text, "] is not supported yet"));
+        if (IsNanos(field)) {
+          const auto date = QueryNanos(text, field);
+          return date && connector::EsNanosProblem(date->first).empty() &&
+                 connector::EsNanosProblem(date->last).empty();
         }
-        break;
+        return QueryDate(text, field).has_value();
       default:
         return true;
     }
@@ -3427,6 +3461,7 @@ class QueryStringClause {
   bool Lenient() const { return _lenient.value_or(false); }
 
   Scope _scope;
+  std::unique_ptr<duckdb::datetime::TimeZone> _zone;
   bool _simple;
   std::optional<std::string> _query;
   std::vector<MatchField> _names;
@@ -4683,7 +4718,8 @@ Scope UnscoredScope(const FieldTypes& fields, SearchRequest& request) {
   return {.fields = fields,
           .index = request.index,
           .lookups = &request.lookups,
-          .scoring = Scoring::None};
+          .scoring = Scoring::None,
+          .dates = {.clock = request.clock}};
 }
 
 Clause TranslateJson(std::string_view text, const Scope& scope) {
@@ -4906,7 +4942,8 @@ Knn ReadKnnSearch(JsonValue value, const Scope& scope) {
       const Scope unscored{.fields = scope.fields,
                            .index = scope.index,
                            .lookups = scope.lookups,
-                           .scoring = Scoring::None};
+                           .scoring = Scoring::None,
+                           .dates = scope.dates};
       auto filters = TranslateGroup(given, unscored, key);
       if (!filters.empty()) {
         knn.filter = AllOf(unscored, std::move(filters));
@@ -5048,7 +5085,11 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
                 const FieldTypes& fields, bool plain_total,
                 SearchRequest& out) {
   const Scope scope{
-    .fields = fields, .index = out.index, .lookups = &out.lookups};
+    .fields = fields,
+    .index = out.index,
+    .lookups = &out.lookups,
+    .dates = {.clock = out.clock},
+  };
   auto clause = MatchAll(scope);
   std::optional<float> min_score;
   std::optional<Knn> knn;
@@ -5508,7 +5549,8 @@ std::string QueryError(std::string_view query, std::string_view mappings) {
     return "malformed index mapping";
   }
   try {
-    SearchRequest request;
+    connector::EsClock clock;
+    SearchRequest request{.clock = &clock};
     TranslateJson(query, UnscoredScope(fields, request));
   } catch (const DslError& e) {
     return e.reason;
@@ -5598,7 +5640,10 @@ bool ParseExplainBody(std::string_view body, std::span<const HttpParam> query,
                       HttpResponseWriter& writer) {
   return Guarded(writer, [&] {
     ReadQuery(body, body.empty() ? ReadUrlQuery(query) : std::string{},
-              {.fields = fields, .index = out.index, .lookups = &out.lookups},
+              {.fields = fields,
+               .index = out.index,
+               .lookups = &out.lookups,
+               .dates = {.clock = out.clock}},
               std::nullopt, /*required=*/true, out,
               [](std::string_view, JsonValue) { return false; });
   });

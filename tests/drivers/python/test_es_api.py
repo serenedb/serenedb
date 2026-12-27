@@ -2712,7 +2712,7 @@ def test_date_documents(conn, index, value, stored):
 @pytest.mark.parametrize("field, value", [
     ("published", "2024-1x"), ("published", "2024-01-01T1"),
     ("published", "20240101T10"),
-    ("published", "now"), ("published", ""),
+    ("published", "now/x"), ("published", ""),
     ("year", "seven"), ("year", ""), ("in_print", "maybe"),
 ])
 def test_unreadable_query_values_are_refused(conn, sparse, field, value):
@@ -4933,8 +4933,8 @@ def test_query_string_dates(conn, index):
     for text, status, count in (
             ("d:2026-03-04", 200, 1), ("d:[2026-03 TO 2026-04}", 200, 1),
             ("d:<2026-03-04", 200, 0), ("nowhere", 200, 1),
-            ("d:[now-1d TO *]", 400, None), ("d:nowhere", 400, None),
-            ('d:"2026-03-04||+1d"', 400, None)):
+            ("d:[* TO now-1d]", 200, 1), ("d:now-1x", 400, None), ("d:nowhere", 400, None),
+            ('d:"2026-03-03||+1d/d"', 200, 1)):
         query = {"query_string": {"query": text}}
         if status == 400:
             query["query_string"]["lenient"] = False
@@ -7703,7 +7703,7 @@ def test_alias_filter_is_shown_and_replaced(conn, filtered):
     (None, "Unexpected token [VALUE_NULL]"), ([], "Unexpected token [START_ARRAY]"),
     ("x", "Unsupported field [filter]"), ({"bogus": {}}, "failed to parse filter for alias"),
     ({"term": {"n": "abc"}}, "failed to parse filter for alias"),
-    ({"range": {"d": {"gte": "now-1d"}}}, "failed to parse filter for alias")])
+    ({"range": {"d": {"gte": "now-1x"}}}, "failed to parse filter for alias")])
 def test_alias_filter_refuses(conn, combined, fresh_indices, query, reason):
     a, _ = combined
     status, body = _request(conn, "PUT", f"/{a}/_alias/drv_f_x", {"filter": query})
@@ -9588,3 +9588,90 @@ def test_search_without_hits(conn, fresh_indices):
                 "hits": [],
             }
             assert answer["aggregations"] == {"m": {"value": 2.0}}
+
+
+MATH_DATES = ["2025-12-31T23:59:59.999Z", "2026-01-01", "2026-01-14T23:30:00Z", "2026-01-15", "2026-01-15T10:20:30.123Z",
+              "2026-01-15T23:59:59.999Z", "2026-01-16", "2026-02-28T12:00:00Z", "2026-03-28T23:00:00Z",
+              "2026-03-29T21:59:59.999Z", "2026-03-29T22:00:00Z"]
+AT = "2026-01-15T10:20:30.123Z||"
+
+
+@pytest.fixture
+def math_dates(client, fresh_indices):
+    name = fresh_indices("date_math")
+    client.indices.create(index=name, mappings={"properties": {"d": {"type": "date"}, "p": {"type": "date_nanos"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, date in enumerate(MATH_DATES) for line in ({"index": {"_id": f"{n:x}"}}, {"d": date, "p": date})])
+    return name
+
+
+@pytest.mark.parametrize("bounds, ids", [
+    ({"gte": AT + "/d"}, "3456789a"), ({"gt": AT + "/d"}, "6789a"), ({"lte": AT + "/d"}, "012345"), ({"lt": AT + "/d"}, "012"),
+    ({"gte": AT + "/M", "lte": AT + "/M"}, "123456"), ({"gte": AT + "/w", "lt": AT + "/w+1w"}, "23456"),
+    ({"gte": AT}, "456789a"), ({"gt": AT + "-1d+1d"}, "56789a"), ({"lte": AT + "/d+1h"}, "0123456"),
+    ({"gte": "2026-01-31||+1M/d", "lte": "2026-01-31||+1M/d"}, "7"),
+    ({"gte": "2026-03-29||/d", "lte": "2026-03-29||/d", "time_zone": "Europe/Paris"}, "89"),
+    ({"gte": "2026-01-15", "lte": "2026-01-15", "time_zone": "+01:00"}, "234"),
+    ({"gte": "2026-01-15T00:00:00Z", "time_zone": "+01:00"}, "3456789a"),
+    ({"gte": "2026-01-15||/y", "lt": "2026-01-15||/d", "time_zone": "-10:00"}, "23"),
+    ({"gte": "15/01/2026||/M", "format": "dd/MM/yyyy", "lt": "20/01/2026"}, "123456")])
+def test_es9_date_math(conn, math_dates, bounds, ids):
+    for field in "dp":
+        assert _found(conn, math_dates, {"range": {field: bounds}}) == ids
+
+
+@pytest.mark.parametrize("query, ids", [
+    ({"term": {"d": "2026-01-15||/d"}}, "345"), ({"terms": {"d": ["2026-01-15||/d", "2026-02-28||/M"]}}, "3457"),
+    ({"match": {"d": "2026-01-15||/M"}}, "123456"),
+    ({"query_string": {"query": "d:[2026-01-15||/d TO 2026-01-15||/d]"}}, "345"),
+    ({"query_string": {"query": "d:>=2026-01-15||\\/M AND d:<2026-01-15||\\/d"}}, "12"),
+    ({"query_string": {"query": "d:2026-01-15", "time_zone": "+01:00"}}, "234"),
+    ({"query_string": {"query": "2026-01-15", "default_field": "d", "time_zone": "+01:00"}}, "234"),
+    ({"query_string": {"query": "2026-01-15", "fields": ["d"], "time_zone": "+01:00"}}, "345"),
+    ({"query_string": {"query": 'd:"2026-01-15"', "time_zone": "+01:00"}}, "345"),
+    ({"query_string": {"query": "2026-01-15||\\/x"}}, ""),
+    ({"simple_query_string": {"query": '"2026-01-15||/d"', "fields": ["d"]}}, "345")])
+def test_es9_date_math_clauses(conn, math_dates, query, ids):
+    assert _found(conn, math_dates, query) == ids
+
+
+@pytest.mark.parametrize("field, bounds, reason", [
+    ("d", {"gte": "now+"}, "truncated date math [+]"),
+    ("d", {"gte": "now/2d"}, "rounding `/` can only be used on single unit types [/2d]"),
+    ("d", {"gte": "now+1q"}, "unit [q] not supported for date math [+1q]"),
+    ("d", {"gte": "nowish"}, "operator not supported for date math [ish]"),
+    ("d", {"gte": "x||+1d"}, "failed to parse date field [x] with format [strict_date_optional_time||epoch_millis]"),
+    ("d", {"gte": "||+1d"}, "cannot parse empty datetime"),
+    ("d", {"gte": "now+99999999999d"}, "invalid number in date math [+99999999999d]"),
+    ("d", {"gte": "now+2000000000y"}, "out of range"),
+    ("d", {"gte": "now", "time_zone": "nope"}, "Unknown time-zone ID: nope"),
+    ("d", {"gte": "now", "time_zone": "+19:00"}, "Zone offset not in valid range"),
+    ("p", {"gte": "1960-01-01||+1d"}, "is before the epoch in 1970")])
+def test_es9_date_math_refused(conn, math_dates, field, bounds, reason):
+    status, answer = _search(conn, math_dates, {"query": {"range": {field: bounds}}})
+    assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+def test_now_is_one_instant(conn, fresh_indices):
+    index = fresh_indices("now")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"d": {"type": "date"}}}})[0] == 200
+    now = round(time.time() * 1000)
+    _write(conn, index, [{"d": now + days * 86400000} for days in (-40, -20, -1, 1, 2)])
+    assert _found(conn, index, {"range": {"d": {"gte": "now-30d", "lt": "now"}}}) == "12"
+    query = {"bool": {"must": [{"range": {"d": {"gt": "now"}}}], "must_not": [{"range": {"d": {"lte": "now"}}}]}}
+    body = {"query": query, "size": 1, "aggs": {"f": {"filter": query}}}
+    status, answer = _search(conn, index, body)
+    assert (status, answer["hits"]["total"]["value"], answer["aggregations"]["f"]["doc_count"]) == (200, 2, 2)
+
+    status, page = _search(conn, index, {"query": {"range": {"d": {"gte": "now-30d"}}}, "size": 1}, "?scroll=1m")
+    state = json.loads(base64.urlsafe_b64decode(page["_scroll_id"] + "=="))
+    assert abs(state["now"] - now) < 60000 and page["hits"]["total"]["value"] == 4
+    moved = base64.urlsafe_b64encode(json.dumps(state | {"now": now + 40 * 86400000, "s": 10}).encode()).decode()
+    status, answer = _request(conn, "POST", "/_search/scroll", {"scroll_id": moved})
+    assert (status, answer["hits"]["hits"]) == (200, [])
+    del state["now"]
+    older = base64.urlsafe_b64encode(json.dumps(state | {"s": 10}).encode()).decode()
+    status, answer = _request(conn, "POST", "/_search/scroll", {"scroll_id": older})
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["2", "3", "4"]
+    status, page = _search(conn, index, {"size": 1}, "?scroll=1m")
+    assert "now" not in json.loads(base64.urlsafe_b64decode(page["_scroll_id"] + "=="))

@@ -847,7 +847,7 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - On a `text` or `keyword` field, a number or boolean is compared as its JSON text, so `{"term": {"code": 42}}` matches `"42"` and not `"042"`.
 - On a numeric field, a quoted number is compared as that number, without rounding: `{"term": {"views": "120.5"}}` matches no `long`, and `{"range": {"views": {"gt": "119.5"}}}` starts at 120.
 - Malformed numeric values fail with `400 parsing_exception` for both `_search` and `_count`.
-- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Date math such as `now-30d` fails with `400`.
+- A value for a `date` field is a string in the `format` of the field, or in the one that a `range` names with `format`. A number is epoch milliseconds, unless a `range` has a `format`, and makes the other bound of its `range` epoch milliseconds too. Both can be [date math](#date-math), such as `now-30d`.
 - As in Elasticsearch, a date stands for all the time it leaves open: `"2026-09-02"` is the whole day and `"2026-09-02T10:30:00Z"` the whole second, while `"2026-09"` and `"2026"` are the first day of the month and of the year. `term` finds every document in it, `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end.
 - Every clause, also `match_all` and `bool`, takes a `boost` from `0` to `1e30`, which multiplies its score. It stands beside `value` or `query`, as in `{"term": {"tag": {"value": "db", "boost": 2}}}`, and beside the field in `terms`, `exists`, `ids`, `multi_match`, `query_string`, `simple_query_string`, `constant_score` and `bool`.
 - Other clause types fail with `400`, for example `nested`. Parameters beyond the ones in the table fail the same way, for example `slop` and `rewrite`.
@@ -857,6 +857,20 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Accents count, so `{"match": {"title": "cafe"}}` does not find `Café`, unless the [analyzer](#text-analysis) of the field folds them. `term`, `terms`, `range`, `prefix`, `wildcard`, `regexp` and `fuzzy` compare with the terms that the analyzer left in the index.
 - A query that names a field with objects, arrays or a dotted name, also with a pattern such as `*`, fails with `400`.
 - `exists` finds an empty string, but not `null`.
+
+### Date math
+
+A date in a query can be computed: `now`, or a date followed by `||`, and then any number of steps.
+
+```json
+{"range": {"published": {"gte": "now-30d/d", "lt": "now/d", "time_zone": "Europe/Paris"}}}
+```
+
+- `+1M` adds and `-1M` subtracts, and `/M` rounds. The units are `y`, `M`, `w`, `d`, `h` or `H`, `m` and `s`, and the number is `1` if there is none: `"2026-01-01||+1M/d"`. Weeks start on Monday.
+- A rounded date is the whole unit: `gte` starts and `lt` ends at its beginning, and `lte` ends and `gt` starts at its end. `term`, `terms` and `match` find every document in it.
+- `now` is the same instant in the whole request, on every index, and on all pages of a scroll.
+- `time_zone` in `range` and `query_string` is an offset such as `+01:00` or a name such as `Europe/Paris`. It applies to dates that don't name an offset themselves, and days, weeks, months and years begin by its clock.
+- The result has to be less than about 270,000 years away from 1970.
 
 ### Geo queries
 
@@ -947,7 +961,8 @@ A clause on a `text` field, other than `exists`, is a full-text clause. The rest
 - Words are analyzed. In a range, `wildcard`, `prefix` or fuzzy term on a `text` field, only what the [analyzer](#text-analysis) of the field does to letters is applied, such as lowercasing. `"analyze_wildcard": true` analyzes a `prefix`.
 - `fuzziness`, `fuzzy_prefix_length`, `fuzzy_max_expansions` and `fuzzy_transpositions` apply to the terms with `~`, `minimum_should_match` to the clauses outside of parentheses. `"allow_leading_wildcard": false` refuses `*ck`.
 - A text that breaks the syntax, such as `fox AND`, fails with `400 query_shard_exception`.
-- Phrases with a distance, such as `"quick fox"~2`, date math and parameters not named here fail with `400`.
+- A date can be [date math](#date-math), such as `published:[now-30d TO *]`. Outside of quotes and ranges, write `/` as `\/`. `time_zone` works as in `range`, except for a date in quotes or in the fields of `fields`, which stays in UTC.
+- Phrases with a distance, such as `"quick fox"~2`, and parameters not named here fail with `400`.
 
 ### Simple queries
 

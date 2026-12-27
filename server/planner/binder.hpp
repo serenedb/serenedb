@@ -701,6 +701,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
   irs::containers::FlatHashMap<std::string, CopyOption> GetFullCopyOptionsList(
     const CopyFunction& function, CopyOptionMode mode);
 
+  void ExpandStarExpression(
+    std::unique_ptr<ParsedExpression> expr,
+    std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
+    optional_ptr<std::vector<ColumnSource>> sources = nullptr);
   //! The tbl of COUNT(tbl.*), or nullptr for any other expression
   static const Identifier* CountedRelation(const ParsedExpression& expr);
   void CountRowOfOuterTable(ParsedExpression& expr);
@@ -1005,10 +1009,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   void ExpandStarExpressions(
     std::vector<std::unique_ptr<ParsedExpression>>& select_list,
-    std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
-    optional_ptr<std::vector<ColumnSource>> sources = nullptr);
-  void ExpandStarExpression(
-    std::unique_ptr<ParsedExpression> expr,
     std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
     optional_ptr<std::vector<ColumnSource>> sources = nullptr);
   StarExpressionType FindStarExpression(std::unique_ptr<ParsedExpression>& expr,

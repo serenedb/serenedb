@@ -34,7 +34,7 @@ query
 SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),\n        xdb_local KEY (id) PROPERTIES (id, name, other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, name, other)\n    )
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),\n        xdb_local KEY (id) PROPERTIES (id, other, name)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, other, name)\n    )
 
 
 query
@@ -62,7 +62,7 @@ SELECT replace(regexp_extract(content, 'CREATE PROPERTY GRAPH[^;]*;'), chr(10), 
 FROM read_text('${__TEST_DIR__}/xdb_export/schema.sql');
 ----
 definition
-CREATE PROPERTY GRAPH public.xdb_g     VERTEX TABLES (         xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),         public.xdb_local KEY (id) PROPERTIES (id, name, other)     )     EDGE TABLES (         public.xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, name, other)     );
+CREATE PROPERTY GRAPH public.xdb_g     VERTEX TABLES (         xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),         public.xdb_local KEY (id) PROPERTIES (id, other, name)     )     EDGE TABLES (         public.xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, other, name)     );
 
 
 statement ok
@@ -73,7 +73,7 @@ query
 SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),\n        xdb_local KEY (id) PROPERTIES (id, title AS name, other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, title AS name, other)\n    )
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (id) PROPERTIES (id, name),\n        xdb_local KEY (id) PROPERTIES (id, other, title AS name)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (id) PROPERTIES (id, other, title AS name)\n    )
 
 
 statement ok
@@ -150,7 +150,7 @@ query
 SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (ident) PROPERTIES (ident AS id),\n        xdb_local KEY (id) LABEL spare NO PROPERTIES DEFAULT LABEL PROPERTIES (id, title AS name, other)\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (ident) PROPERTIES (id, title AS name, other)\n    )
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_other.public.xdb_t AS remote KEY (ident) PROPERTIES (ident AS id),\n        xdb_local KEY (id) DEFAULT LABEL PROPERTIES (id, other, title AS name) LABEL spare NO PROPERTIES\n    )\n    EDGE TABLES (\n        xdb_local AS link KEY (id) SOURCE KEY (id) REFERENCES xdb_local (id) DESTINATION KEY (other) REFERENCES remote (ident) PROPERTIES (id, other, title AS name)\n    )
 
 
 statement ok
@@ -161,7 +161,7 @@ query
 SELECT pg_get_propgraphdef('xdb_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_local KEY (id) LABEL spare NO PROPERTIES DEFAULT LABEL PROPERTIES (id, title AS name, other)\n    )
+CREATE PROPERTY GRAPH public.xdb_g\n    VERTEX TABLES (\n        xdb_local KEY (id) DEFAULT LABEL PROPERTIES (id, other, title AS name) LABEL spare NO PROPERTIES\n    )
 
 
 query

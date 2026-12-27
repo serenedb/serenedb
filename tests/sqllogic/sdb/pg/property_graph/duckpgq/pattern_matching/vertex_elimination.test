@@ -790,13 +790,16 @@ SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (key_on
 db error: ERROR: syntax error at or near ")"
 
 
-statement error
-SELECT name, nodeId, id + id_1 - personId AS n_id FROM GRAPH_TABLE (key_only
+query
+SELECT name, nodeId, p_id + n_id - personId AS n_id FROM GRAPH_TABLE (key_only
     MATCH (p:Person)-[o:owns]->(n:Node)
-    COLUMNS (*))
+    COLUMNS (n.* RENAME (id AS n_id), * EXCLUDE (p.id, n.id), p.id AS p_id))
 ORDER BY ALL;
 ----
-db error: ERROR: "*" is not supported here
+name	nodeid	n_id
+Alice	2	2
+Bob	2	2
+Carol	1	1
 
 
 statement ok

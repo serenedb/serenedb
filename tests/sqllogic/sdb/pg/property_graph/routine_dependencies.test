@@ -127,7 +127,7 @@ query
 SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text, (CAST(name AS rd_mood) = CAST('a' AS rd_mood)) AS is_a, currval('rd_seq2') AS last_ticket, CAST(name AS rd_mood) AS mood, name, (rd_f(rd_g(id)) + rd_f(id)) AS score, nextval('rd_seq2') AS ticket) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (name, (rd_f(rd_g(id)) + rd_f(id)) AS score, rd_f(id) AS bonus, CAST(name AS rd_mood) AS mood, (CAST(name AS rd_mood) = CAST('a' AS rd_mood)) AS is_a, CAST(id AS text) AS id_text, nextval('rd_seq2') AS ticket, currval('rd_seq2') AS last_ticket) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (id, src, dst)\n    )
 
 
 query
@@ -199,7 +199,7 @@ query
 SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text, (CAST(name AS rd_mood) = CAST('a' AS rd_mood)) AS is_a) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, (CAST(name AS rd_mood) = CAST('a' AS rd_mood)) AS is_a, CAST(id AS text) AS id_text) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (id, src, dst)\n    )
 
 
 statement error
@@ -217,7 +217,7 @@ query
 SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text) LABEL tagged PROPERTIES (name)\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (id, src, dst)\n    )
 
 
 statement error

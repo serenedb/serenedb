@@ -1144,7 +1144,7 @@ query
 SELECT pg_get_propgraphdef('g2'::regclass);
 ----
 pg_get_propgraphdef
-CREATE PROPERTY GRAPH create_property_graph_tests.g2\n    VERTEX TABLES (\n        t1 KEY (a) PROPERTIES (a, b),\n        t2 KEY (i) PROPERTIES (i, j, k),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y, z) LABEL t3l2 PROPERTIES (x, y, z)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, t, x)\n    )
+CREATE PROPERTY GRAPH create_property_graph_tests.g2\n    VERTEX TABLES (\n        t1 KEY (a) PROPERTIES (a, b),\n        t2 KEY (i) PROPERTIES (i, j, k),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y, z) LABEL t3l2 PROPERTIES (x, y, z)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, x, t)\n    )
 
 
 query
@@ -1158,7 +1158,7 @@ query
 SELECT pg_get_propgraphdef('g4'::regclass);
 ----
 pg_get_propgraphdef
-CREATE PROPERTY GRAPH create_property_graph_tests.g4\n    VERTEX TABLES (\n        t1 KEY (a) NO PROPERTIES,\n        t2 KEY (i) PROPERTIES ((i + j) AS i_j, (k * 2) AS kk),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y AS yy)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, t, x)\n    )
+CREATE PROPERTY GRAPH create_property_graph_tests.g4\n    VERTEX TABLES (\n        t1 KEY (a) NO PROPERTIES,\n        t2 KEY (i) PROPERTIES ((i + j) AS i_j, (k * 2) AS kk),\n        t3 KEY (x) LABEL t3l1 PROPERTIES (x, y AS yy)\n    )\n    EDGE TABLES (\n        e1 KEY (a, i) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (i) REFERENCES t2 (i) PROPERTIES (a, i, t),\n        e2 KEY (a, x) SOURCE KEY (a) REFERENCES t1 (a) DESTINATION KEY (x, t) REFERENCES t3 (x, y) PROPERTIES (a, x, t)\n    )
 
 
 statement error

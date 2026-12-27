@@ -20,7 +20,6 @@
 
 #include "server/parser/info/create_property_graph.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -86,23 +85,15 @@ void AppendPropertyGraphElement(std::string* out,
     AppendEndpoint(*out, "SOURCE", element->source);
     AppendEndpoint(*out, "DESTINATION", element->destination);
   }
-  std::vector<const PropertyGraphLabel*> labels;
-  labels.reserve(element->labels.size());
   for (const auto& label : element->labels) {
-    labels.push_back(&label);
-  }
-  absl::c_stable_sort(labels, [](const auto* a, const auto* b) {
-    return a->name.GetIdentifierName() < b->name.GetIdentifierName();
-  });
-  for (const auto* label : labels) {
-    if (label->name.empty() || label->name == element->alias) {
-      if (labels.size() != 1) {
+    if (label.name.empty() || label.name == element->alias) {
+      if (element->labels.size() != 1) {
         absl::StrAppend(out, " DEFAULT LABEL");
       }
     } else {
-      absl::StrAppend(out, " LABEL ", SQLIdentifier::ToString(label->name));
+      absl::StrAppend(out, " LABEL ", SQLIdentifier::ToString(label.name));
     }
-    AppendPropertyGraphProperties(*out, *label);
+    AppendPropertyGraphProperties(*out, label);
   }
 }
 
@@ -116,22 +107,14 @@ void AppendPropertyGraphProperties(std::string& result,
     absl::StrAppend(&result, " NO PROPERTIES");
     return;
   }
-  std::vector<const PropertyGraphProperty*> properties;
-  properties.reserve(label.properties.size());
-  for (const auto& property : label.properties) {
-    properties.push_back(&property);
-  }
-  absl::c_stable_sort(properties, [](const auto* a, const auto* b) {
-    return a->name.GetIdentifierName() < b->name.GetIdentifierName();
-  });
   absl::StrAppend(
     &result, " PROPERTIES (",
-    absl::StrJoin(properties, ", ",
-                  [](std::string* out, const PropertyGraphProperty* property) {
-                    absl::StrAppend(out, property->expression->ToString());
-                    if (!property->name.empty() && !IsBareColumn(*property)) {
+    absl::StrJoin(label.properties, ", ",
+                  [](std::string* out, const PropertyGraphProperty& property) {
+                    absl::StrAppend(out, property.expression->ToString());
+                    if (!property.name.empty() && !IsBareColumn(property)) {
                       absl::StrAppend(out, " AS ",
-                                      SQLIdentifier::ToString(property->name));
+                                      SQLIdentifier::ToString(property.name));
                     }
                   }),
     ")");
@@ -140,13 +123,10 @@ void AppendPropertyGraphProperties(std::string& result,
 std::string CreatePropertyGraphInfo::ToString() const {
   auto result = Head("PROPERTY GRAPH");
   for (const auto kind : magic_enum::enum_values<PropertyGraphElementKind>()) {
-    auto selected = ElementsOfKind(elements, kind);
+    const auto selected = ElementsOfKind(elements, kind);
     if (selected.empty()) {
       continue;
     }
-    absl::c_stable_sort(selected, [](const auto* a, const auto* b) {
-      return a->alias.GetIdentifierName() < b->alias.GetIdentifierName();
-    });
     absl::StrAppend(
       &result, "\n    ", magic_enum::enum_name(kind), " TABLES (\n        ",
       absl::StrJoin(selected, ",\n        ", AppendPropertyGraphElement),

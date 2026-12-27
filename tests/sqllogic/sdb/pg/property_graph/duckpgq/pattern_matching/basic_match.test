@@ -321,7 +321,7 @@ FROM GRAPH_TABLE (pg
 db error: ERROR: complex graph table column must specify an explicit column name
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     (a:PERSON)-[k:knows]->(b:person)
@@ -329,10 +329,18 @@ FROM GRAPH_TABLE (pg
     ) study
 ORDER BY study.id, study.name;
 ----
-db error: ERROR: "*" is not supported here
+id	name
+0	Daniel
+0	Daniel
+0	Daniel
+1	Tavneet
+1	Tavneet
+2	Gabor
+3	Peter
+4	David
 
 
-statement error
+query
 SELECT *
 FROM GRAPH_TABLE (pg
     MATCH
@@ -341,10 +349,18 @@ FROM GRAPH_TABLE (pg
     ) study
 ORDER BY study.id;
 ----
-db error: ERROR: "*" is not supported here
+id	name
+0	Daniel
+0	Daniel
+0	Daniel
+1	Tavneet
+1	Tavneet
+2	Gabor
+3	Peter
+4	David
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg
     MATCH
     (a:PERSON)-[k:knows]->(b:person)
@@ -352,7 +368,15 @@ FROM GRAPH_TABLE (pg
     ) p
 ORDER BY p.id, p.name;
 ----
-db error: ERROR: "*" is not supported here
+id	name
+0	Daniel
+0	Daniel
+0	Daniel
+1	Tavneet
+1	Tavneet
+2	Gabor
+3	Peter
+4	David
 
 
 statement error

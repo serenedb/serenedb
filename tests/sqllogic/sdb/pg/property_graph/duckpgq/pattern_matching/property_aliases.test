@@ -82,16 +82,22 @@ SELECT column_name FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[
 db error: ERROR: syntax error at or near ")"
 
 
-statement error
+query rowsort
 SELECT column_name FROM (DESCRIBE SELECT * FROM GRAPH_TABLE (g1 MATCH (a:City)-[r:Road]->(b:City) COLUMNS (*)));
 ----
-db error: ERROR: "*" is not supported here
+column_name
+cityname
+cityname
+distance
+id
+id
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (g1 MATCH (c:City) WHERE c.id = 30 COLUMNS (c.*));
 ----
-db error: ERROR: "*" is not supported here
+id	cityname
+30	Delft
 
 
 statement error

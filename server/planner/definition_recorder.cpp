@@ -890,10 +890,19 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
+  const auto enter = [&](TableRef& node) {
+    if (node.type != TableReferenceType::GRAPH_TABLE) {
+      return;
+    }
+    if (auto& columns = _answers[node.node].arguments; !columns.empty()) {
+      downCast<GraphTableRef>(node).columns = std::move(columns);
+    }
+  };
   const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {
     WriteFields(node);
   };
-  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, fields});
+  VisitTree(tree,
+            ReplacingTreeVisitor{{expression, relation, query}, enter, fields});
 }
 
 void DefinitionRecorder::Write(ParsedExpression& tree) {

@@ -112,40 +112,47 @@ FROM GRAPH_TABLE (single MATCH (a:Person)-[]->()) ORDER BY 1;
 db error: ERROR: syntax error at or near ")"
 
 
-statement error
+query
 FROM GRAPH_TABLE (single MATCH (a:Person)-[]->() COLUMNS (*)) ORDER BY 1;
 ----
-db error: ERROR: "*" is not supported here
+id	name
+1	A
+2	B
 
 
-statement error
+query
 FROM GRAPH_TABLE (single MATCH ()-[]->(b:Person) COLUMNS (*)) ORDER BY 1;
 ----
-db error: ERROR: "*" is not supported here
+id	name
+2	B
+3	C
 
 
-statement error
+query
 SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[]->() COLUMNS (*)));
 ----
-db error: ERROR: "*" is not supported here
+count
+2
 
 
-statement error
+query
 SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[k:Knows]->(b:Person) COLUMNS (*)));
 ----
-db error: ERROR: "*" is not supported here
+count
+6
 
 
-statement error
+query
 SELECT count(*) FROM (DESCRIBE FROM GRAPH_TABLE (single MATCH (a:Person)-[k:Knows]->() COLUMNS (*)));
 ----
-db error: ERROR: "*" is not supported here
+count
+4
 
 
 statement error
 FROM GRAPH_TABLE (single MATCH ()-[]->() COLUMNS (*));
 ----
-db error: ERROR: "*" is not supported here
+db error: ERROR: "*" needs an element variable that is not bound by a quantifier
 
 
 query
@@ -421,10 +428,12 @@ A	{"table":"company","key":{"id":10}}
 B	{"table":"company","key":{"id":11}}
 
 
-statement error
+query
 FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->(c) COLUMNS (*)) ORDER BY ALL;
 ----
-db error: ERROR: "*" is not supported here
+id	name	pid	cid	id	name
+1	A	1	10	10	Acme
+2	B	2	11	11	Bolt
 
 
 query rowsort

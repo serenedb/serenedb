@@ -216,22 +216,30 @@ a_id	b_id
 40	40
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g
     MATCH (a:student)-[k:know]->{0,0}(b:student)
     COLUMNS (*)
     );
 ----
-db error: ERROR: "*" is not supported here
+id	id
+10	10
+20	20
+30	30
+40	40
 
 
-statement error
-SELECT id + id_1 FROM GRAPH_TABLE (g
+query rowsort
+SELECT a_id + b_id AS sum FROM GRAPH_TABLE (g
     MATCH (a:student WHERE a.id = 40)-[k:know]->{1,3}(b:student)
     COLUMNS (*)
-    );
+    ) AS t (a_id, b_id);
 ----
-db error: ERROR: "*" is not supported here
+sum
+50
+50
+60
+70
 
 
 query rowsort

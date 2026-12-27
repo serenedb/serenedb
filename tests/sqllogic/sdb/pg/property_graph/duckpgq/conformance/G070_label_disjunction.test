@@ -139,13 +139,15 @@ Oliver	10
 Oliver	20
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH (p:Person WHERE p.id = 1)-[r:Directed|WorksFor]->(x:Movie|Studio)
     COLUMNS (x.*)
 )
 ----
-db error: ERROR: "*" is not supported here
+id	title	name	city
+10	Wall Street	NULL	NULL
+20	NULL	Fox	Los Angeles
 
 
 query rowsort

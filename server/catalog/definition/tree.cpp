@@ -180,6 +180,9 @@ class Walk {
       Relation(*node);
     } else {
       duckdb::StackDepth::Check();
+      if constexpr (std::is_same_v<Visitor, ReplacingTreeVisitor>) {
+        _visitor.enter(*node);
+      }
       Children(*node);
       _visitor.relation(node);
     }

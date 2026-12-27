@@ -88,7 +88,7 @@ A path variable names the path, and functions read it. The people on the shortes
 GRAPH_TABLE ( graph_name
     MATCH [ match_mode ] path_pattern [, ...] [ KEEP path_prefix ] [ WHERE condition ]
     [ rows_clause ]
-    COLUMNS ( expression [ AS column_name ] [, ...] )
+    COLUMNS ( { expression [ AS column_name ] | [ variable. ]* } [, ...] )
 ) [ [ AS ] alias ]
 ```
 
@@ -139,6 +139,10 @@ A `WHERE` inside an element pattern can refer to other elements too. The follows
 Only [quantified parts and patterns with a path search prefix](#paths) limit which variables a `WHERE` inside them can use. The `WHERE` after the patterns refers to any variable. Every `WHERE`, and the `COLUMNS`, can also refer to columns of tables listed earlier in the `FROM` clause.
 
 A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions), or of a function that [tells the rows apart](#one-row-per-vertex-or-step), after the function.
+
+`v.*` stands for every property that `v.p` can read, in the order in which the graph lists its tables, their labels and their properties. A plain `*` stands for the properties of every element variable that no quantifier binds. [`EXCLUDE`, `REPLACE` and the other forms of the star](../expressions/star.md) work as in a `SELECT` list. A view keeps the columns that the star gave when the view was created. Everyone Ann follows, with all their properties but one:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_025" />
 
 Path patterns that share a variable match the same element there, and it satisfies the label expressions of all of them. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path prefix, unless [`KEEP`](#one-prefix-for-several-patterns) gives them one, and the `WHERE` after the last pattern refers to the variables of all of them. A [match mode](#match-modes) decides whether they can use the same edge.
 

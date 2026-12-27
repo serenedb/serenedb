@@ -98,14 +98,22 @@ id	name	id	name
 4	David	3	CWI
 
 
-statement error
+query rowsort
 SELECT *
 FROM GRAPH_TABLE(pg
     MATCH (p:Person)-[w:worksAt]->(u:organisation)
     COLUMNS (p.*, u.*, w.*)
     ) result
 ----
-db error: ERROR: "*" is not supported here
+id	name	name	id	mask	personid	organisationid
+0	Daniel	CWI	3	2	0	3
+0	Daniel	EY	2	2	0	2
+0	Daniel	UvA	1	1	0	1
+1	Tavneet	CWI	3	2	1	3
+1	Tavneet	EY	2	2	1	2
+2	Gabor	CWI	3	2	2	3
+3	Peter	VU	0	1	3	0
+4	David	CWI	3	2	4	3
 
 
 query rowsort

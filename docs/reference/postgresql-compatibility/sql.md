@@ -815,7 +815,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 |------------------------------------|---------------|---------|
 | pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
 | pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
-| pg_get_propgraphdef                | Yes           | Property expressions are printed in SereneDB's form |
+| pg_get_propgraphdef                | Yes           | Element tables, labels and properties are printed in the order in which they were added, and property expressions in SereneDB's form |
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form, each name without its schema where the `search_path` leads to it |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |

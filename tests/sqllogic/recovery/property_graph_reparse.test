@@ -111,7 +111,7 @@ query
 SELECT pg_get_propgraphdef('rp_g2'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.rp_g2\n    VERTEX TABLES (\n        rp_v AS person KEY (id) LABEL adult PROPERTIES (age, id, name) LABEL extra PROPERTIES (age, name AS title) DEFAULT LABEL PROPERTIES (name, (age + 1) AS next_age),\n        rp_w KEY (code) NO PROPERTIES\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) PROPERTIES (dst, id, src, weight),\n        rp_f KEY (src, dst) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES rp_w (code) LABEL follows NO PROPERTIES\n    )
+CREATE PROPERTY GRAPH public.rp_g2\n    VERTEX TABLES (\n        rp_v AS person KEY (id) DEFAULT LABEL PROPERTIES (name, (age + 1) AS next_age) LABEL adult PROPERTIES (id, name, age) LABEL extra PROPERTIES (name AS title, age),\n        rp_w KEY (code) NO PROPERTIES\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id) PROPERTIES (id, src, dst, weight),\n        rp_f KEY (src, dst) SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES rp_w (code) LABEL follows NO PROPERTIES\n    )
 
 
 statement ok
@@ -134,7 +134,7 @@ query
 SELECT pg_get_propgraphdef('rp_copy'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.rp_copy\n    VERTEX TABLES (\n        rp_v KEY (id) LABEL person PROPERTIES (age, name)\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES rp_v (id) DESTINATION KEY (dst) REFERENCES rp_v (id) PROPERTIES (dst, id, src, weight)\n    )
+CREATE PROPERTY GRAPH public.rp_copy\n    VERTEX TABLES (\n        rp_v KEY (id) LABEL person PROPERTIES (name, age)\n    )\n    EDGE TABLES (\n        rp_e KEY (id) SOURCE KEY (src) REFERENCES rp_v (id) DESTINATION KEY (dst) REFERENCES rp_v (id) PROPERTIES (id, src, dst, weight)\n    )
 
 
 statement ok
@@ -643,6 +643,46 @@ SELECT * FROM GRAPH_TABLE (rp_g2 MATCH (a) ONE ROW PER MATCH COLUMNS (a.id)) ORD
 id
 1
 2
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH (a IS adult)-[e]->("B b" IS extra)
+    COLUMNS (*, "B b".* EXCLUDE (age) RENAME (title AS "Title"), e.* REPLACE (e.weight * 2 AS weight), COLUMNS(a.*) AS "\0_a"))
+ORDER BY ALL;
+----
+id	name	age	id	src	dst	weight	title	age	Title	id	src	dst	weight	id_a	name_a	age_a
+1	a	30	10	1	2	5	b	40	b	10	1	2	10	1	a	30
+2	b	40	11	2	1	7	a	30	a	11	2	1	14	2	b	40
+
+
+statement ok
+CREATE VIEW rp_star AS
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH TRAIL (a IS adult)-[e]->+("B b" IS extra)
+    WHERE a.id = 1
+    COLUMNS (*, sum(COLUMNS(e.* EXCLUDE (src, dst))) AS "\0_sum"));
+
+
+query
+SELECT pg_get_viewdef('rp_star'::regclass) AS definition;
+----
+definition
+SELECT * FROM (SELECT * FROM GRAPH_TABLE (rp_g2 MATCH TRAIL (a IS adult)-[e]->{1,}("B b" IS extra) WHERE (a.id = 1) COLUMNS (a.id, a.name, a.age, "B b".title, "B b".age, sum(e.id) AS id_sum, sum(e.weight) AS weight_sum))) AS rp_star(id, name, age, title, age_1, id_sum, weight_sum);
+
+
+query
+SELECT * FROM rp_star ORDER BY id_sum;
+----
+id	name	age	title	age_1	id_sum	weight_sum
+1	a	30	b	40	10	5
+1	a	30	a	30	21	12
+
+
+statement ok
+DROP VIEW rp_star;
 
 
 statement ok

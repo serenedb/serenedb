@@ -905,7 +905,7 @@ query
 SELECT pg_get_propgraphdef('lp_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.lp_g\n    VERTEX TABLES (\n        lp_a KEY (id) LABEL person PROPERTIES (a),\n        lp_b KEY (id) LABEL keep PROPERTIES (b) LABEL person PROPERTIES (a),\n        lp_c KEY (id) PROPERTIES (id)\n    )
+CREATE PROPERTY GRAPH public.lp_g\n    VERTEX TABLES (\n        lp_a KEY (id) LABEL person PROPERTIES (a),\n        lp_b KEY (id) LABEL person PROPERTIES (a) LABEL keep PROPERTIES (b),\n        lp_c KEY (id) PROPERTIES (id)\n    )
 
 
 query
@@ -1004,7 +1004,7 @@ query
 SELECT pg_get_propgraphdef('lp_i'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.lp_i\n    VERTEX TABLES (\n        lp_a KEY (id) PROPERTIES (a, id)\n    )
+CREATE PROPERTY GRAPH public.lp_i\n    VERTEX TABLES (\n        lp_a KEY (id) PROPERTIES (id, a)\n    )
 
 
 statement ok

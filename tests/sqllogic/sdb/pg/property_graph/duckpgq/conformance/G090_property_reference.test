@@ -41,16 +41,20 @@ person_id	name
 1	Tavneet
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.*)) ORDER BY 1;
 ----
-db error: ERROR: "*" is not supported here
+person_id	name
+1	Daniel
+2	Tavneet
 
 
-statement error
+query
 SELECT person_id FROM GRAPH_TABLE (pg MATCH (a:Person) COLUMNS (a.*)) ORDER BY 1;
 ----
-db error: ERROR: "*" is not supported here
+person_id
+1
+2
 
 
 query

@@ -36,7 +36,7 @@ statement ok
 CREATE PROPERTY GRAPH social
     VERTEX TABLES (
         person LABEL human PROPERTIES (id, shout(name) AS loud),
-        adults KEY (id) LABEL grown PROPERTIES (id, name)
+        adults KEY (id) LABEL grown PROPERTIES (name, id)
     )
     EDGE TABLES (
         knows
@@ -86,7 +86,7 @@ SELECT replace(regexp_extract(content, 'CREATE PROPERTY GRAPH[^;]*;'), chr(10), 
 FROM read_text('${__TEST_DIR__}/pgx_export/schema.sql');
 ----
 definition
-CREATE PROPERTY GRAPH public.social     VERTEX TABLES (         public.adults KEY (id) LABEL grown PROPERTIES (id, name),         public.person KEY (id) LABEL human PROPERTIES (id, public.shout(name) AS loud)     )     EDGE TABLES (         public.knows KEY (a, b) SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id) PROPERTIES (since)     );
+CREATE PROPERTY GRAPH public.social     VERTEX TABLES (         public.person KEY (id) LABEL human PROPERTIES (id, public.shout(name) AS loud),         public.adults KEY (id) LABEL grown PROPERTIES (name, id)     )     EDGE TABLES (         public.knows KEY (a, b) SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id) PROPERTIES (since)     );
 
 
 statement ok
@@ -110,11 +110,11 @@ BOB	CID	2021
 
 
 query
-SELECT * FROM GRAPH_TABLE (social MATCH (g IS grown) COLUMNS (g.name)) ORDER BY name;
+SELECT * FROM GRAPH_TABLE (social MATCH (g IS grown) COLUMNS (g.*)) ORDER BY name;
 ----
-name
-bob
-cid
+name	id
+bob	2
+cid	3
 
 
 statement error
@@ -153,6 +153,14 @@ SELECT * FROM acquaintances ORDER BY since;
 from_name	to_name	since
 ANN	BOB	2020
 BOB	CID	2021
+
+
+query
+SELECT * FROM GRAPH_TABLE (social MATCH (g IS grown) COLUMNS (g.*)) ORDER BY name;
+----
+name	id
+bob	2
+cid	3
 
 
 statement error

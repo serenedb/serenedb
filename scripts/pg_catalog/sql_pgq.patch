@@ -725,7 +725,7 @@ index ebe8533..0a1189e 100644
 +G901	GRAPH_TABLE: ONE ROW PER VERTEX			YES	
 +G902	GRAPH_TABLE: ONE ROW PER STEP			YES	
 +G903	GRAPH_TABLE: explicit ONE ROW PER MATCH keywords			YES	
-+G904	All properties reference			NO	
++G904	All properties reference			YES	
 +G905	GRAPH_TABLE: optional COLUMNS clause			NO	
 +G906	GRAPH_TABLE: explicit EXPORT ALL			NO	
 +G907	GRAPH_TABLE: EXPORT ALL EXCEPT			NO	

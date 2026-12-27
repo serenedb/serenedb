@@ -868,15 +868,19 @@ class GraphTablePlanner {
     return found == _groups.end() ? nullptr : &*found;
   }
 
+  static ColumnRefExpression RelationOf(const StarExpression& star) {
+    ColumnRefExpression relation{star.RelationName()};
+    relation.SetQueryLocation(star.GetQueryLocation());
+    return relation;
+  }
+
   bool CountsGroup(FunctionExpression& function) {
     if (!Binder::CountedRelation(function)) {
       return false;
     }
     auto& star = downCast<StarExpression>(
       *function.GetArgumentsMutable()[0].GetExpressionMutable());
-    ColumnRefExpression relation{star.RelationName()};
-    relation.SetQueryLocation(star.GetQueryLocation());
-    const auto* variable = FindVariable(relation);
+    const auto* variable = FindVariable(RelationOf(star));
     const auto* group = variable ? FindGroup(*variable) : nullptr;
     if (!group || group->questioned) {
       return false;
@@ -929,18 +933,25 @@ class GraphTablePlanner {
     return property;
   }
 
-  void ResolveProperty(ColumnRefExpression& column,
-                       const GraphElementPattern* local, bool in_columns) {
-    auto& names = column.ColumnNamesMutable();
-    if (names.size() == 1 && FindAmong(_path_variables, column)) {
+  void CheckNamesNoPath(const ColumnRefExpression& reference) const {
+    if (FindAmong(_path_variables, reference)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("path variable \"", names[0],
+        ERR_MSG("path variable \"", reference.ColumnNames().front(),
                 "\" cannot be used outside of a function of paths"),
         ERR_HINT("The functions of paths are path_length, path_cost, vertices "
                  "and edges."));
     }
+  }
+
+  void ResolveProperty(ColumnRefExpression& column,
+                       const GraphElementPattern* local, bool in_columns) {
+    auto& names = column.ColumnNamesMutable();
+    if (names.size() == 1) {
+      CheckNamesNoPath(column);
+    }
     const auto* variable = names.size() == 2 ? FindVariable(column) : nullptr;
+    column.resolved = variable != nullptr;
     if (!variable) {
       if (!in_columns && FindAmong(_ref.rows.variables, column)) {
         THROW_SQL_ERROR(
@@ -957,7 +968,6 @@ class GraphTablePlanner {
       recorder->Name(column.node, 1, names[0]);
       recorder->Name(column.node, 0, names[1]);
     }
-    column.resolved = true;
     if (column.GetAlias().empty()) {
       column.SetAlias(names[1]);
     }
@@ -2255,8 +2265,130 @@ class GraphTablePlanner {
     return index;
   }
 
+  static const StarExpression* StarIn(const ParsedExpression& expression) {
+    if (expression.GetExpressionClass() == ExpressionClass::STAR) {
+      const auto& star = downCast<StarExpression>(expression);
+      return star.Expression() && !star.IsColumns() ? nullptr : &star;
+    }
+    const StarExpression* star = nullptr;
+    if (!Binder::CountedRelation(expression)) {
+      ParsedExpressionIterator::EnumerateChildren(
+        expression, [&](const ParsedExpression& child) {
+          star = star ? star : StarIn(child);
+        });
+    }
+    return star;
+  }
+
+  void AddProperties(Binder& tables, const Identifier& variable) const {
+    PathFactor element;
+    if (NamesEdge(variable)) {
+      element.kind = GraphElementPatternKind::EDGE_ANY;
+    }
+    const auto require = [&](const GraphElementPattern& pattern) {
+      if (pattern.variable == variable) {
+        element.Require(pattern.labels);
+      }
+    };
+    for (const auto& path : _paths) {
+      for (const auto& pattern : path.elements) {
+        require(pattern);
+        absl::c_for_each(pattern.path, require);
+      }
+    }
+    ResolveCandidates(element);
+    absl::c_sort(element.candidates);
+    auto properties = sdb::catalog::ByOid(_graph.properties);
+    std::vector<Identifier> names;
+    std::vector<LogicalType> types;
+    for (const auto candidate : element.candidates) {
+      for (const auto& label : _elements[candidate].labels) {
+        if (!absl::c_linear_search(element.labels, label.label)) {
+          continue;
+        }
+        for (const auto& listed : label.properties) {
+          if (const auto property = properties.extract(listed.property)) {
+            names.emplace_back(property.mapped()->name);
+            types.push_back(property.mapped()->type);
+          }
+        }
+      }
+    }
+    tables.bind_context.AddGenericBinding(tables.GenerateTableIndex(), variable,
+                                          names, types);
+  }
+
+  void ExpandStar(std::unique_ptr<ParsedExpression> item,
+                  const StarExpression& star,
+                  std::vector<std::unique_ptr<ParsedExpression>>& expanded) {
+    const auto tables = Binder::CreateBinder(_context, &_binder);
+    bool outside = false;
+    if (star.RelationName().empty()) {
+      bool found = false;
+      for (const auto& variable : _variables) {
+        const auto* group = FindGroup(variable);
+        if (!group || group->questioned) {
+          AddProperties(*tables, variable);
+          found = true;
+        }
+      }
+      if (!found) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("\"*\" needs an element variable that is not bound by a "
+                  "quantifier"));
+      }
+    } else {
+      const auto relation = RelationOf(star);
+      CheckNamesNoPath(relation);
+      const auto* variable = FindVariable(relation);
+      outside = !variable;
+      if (variable) {
+        AddProperties(*tables, *variable);
+      }
+    }
+    std::vector<ColumnSource> sources;
+    auto i = expanded.size();
+    tables->ExpandStarExpression(std::move(item), expanded, &sources);
+    for (; outside && i < sources.size(); ++i) {
+      if (expanded[i]->GetAlias().empty()) {
+        expanded[i]->SetAlias(std::move(sources[i].name));
+      }
+    }
+  }
+
+  void ExpandStars() {
+    if (absl::c_none_of(_items,
+                        [](const auto& item) { return StarIn(*item); })) {
+      return;
+    }
+    std::vector<std::unique_ptr<ParsedExpression>> expanded;
+    for (auto& item : _items) {
+      if (const auto* star = StarIn(*item)) {
+        ExpandStar(std::move(item), *star, expanded);
+      } else {
+        expanded.push_back(std::move(item));
+      }
+    }
+    if (expanded.empty()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("COLUMNS has no columns: its \"*\" stands for no "
+                              "property"));
+    }
+    _items = std::move(expanded);
+    if (auto recorder = _binder.GetRecorder()) {
+      for (const auto& item : _items) {
+        recorder->Number(*item);
+      }
+      recorder->Arguments(_ref.node, CopyOf(_items));
+    }
+  }
+
   void NameColumns() {
     _items = CopyOf(_ref.columns);
+    if (_part == Part::TABLE) {
+      ExpandStars();
+    }
     _names.reserve(_items.size());
     for (auto& item : _items) {
       ResolveReferences(item, nullptr, true);

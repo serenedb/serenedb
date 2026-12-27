@@ -633,10 +633,11 @@ SELECT * FROM GRAPH_TABLE (g1 MATCH (src IS el1 | vl1)-[conn]->(dest) COLUMNS (c
 db error: ERROR: no property graph element of type "vertex" has label "el1" associated with it in property graph "g1"
 
 
-statement error
+query
 SELECT * FROM GRAPH_TABLE (myshop MATCH (c IS customers WHERE c.address = 'US')-[IS customer_orders]->(o IS orders) COLUMNS (c.*));
 ----
-db error: ERROR: "*" is not supported here
+customer_id	name	address
+1	customer1	US
 
 
 statement error

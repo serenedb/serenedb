@@ -87,7 +87,7 @@ query
 SELECT pg_get_propgraphdef('race_temp'::regclass) AS definition;
 ----
 definition
-CREATE TEMPORARY PROPERTY GRAPH pg_temp.race_temp\n    VERTEX TABLES (\n        race_kept KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        race_to_kept KEY (id) SOURCE KEY (src) REFERENCES race_kept (id) DESTINATION KEY (dst) REFERENCES race_kept (id) PROPERTIES (dst, id, src)\n    )
+CREATE TEMPORARY PROPERTY GRAPH pg_temp.race_temp\n    VERTEX TABLES (\n        race_kept KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        race_to_kept KEY (id) SOURCE KEY (src) REFERENCES race_kept (id) DESTINATION KEY (dst) REFERENCES race_kept (id) PROPERTIES (id, src, dst)\n    )
 
 
 connection race_one user=postgres
@@ -200,7 +200,7 @@ query
 SELECT pg_get_propgraphdef('gone_g'::regclass) AS definition;
 ----
 definition
-CREATE TEMPORARY PROPERTY GRAPH pg_temp.gone_g\n    VERTEX TABLES (\n        gone_a KEY (id) PROPERTIES (id, name),\n        gone_c KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        gone_e AS gone_aa KEY (id) SOURCE KEY (a) REFERENCES gone_a (id) DESTINATION KEY (b) REFERENCES gone_a (id) PROPERTIES (a, b, id)\n    )
+CREATE TEMPORARY PROPERTY GRAPH pg_temp.gone_g\n    VERTEX TABLES (\n        gone_a KEY (id) PROPERTIES (id, name),\n        gone_c KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        gone_e AS gone_aa KEY (id) SOURCE KEY (a) REFERENCES gone_a (id) DESTINATION KEY (b) REFERENCES gone_a (id) PROPERTIES (id, a, b)\n    )
 
 
 connection gone_one user=postgres

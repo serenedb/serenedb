@@ -29,34 +29,49 @@ CREATE PROPERTY GRAPH testgraph
 );
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]->*(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]-> *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]- > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E] - > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E] -> *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
 statement error
@@ -101,10 +116,13 @@ FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]*(n2:N));
 db error: ERROR: syntax error at or near "*"
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (testgraph MATCH ANY SHORTEST (n1:N)-[e:E]- > *(n2:N) COLUMNS (n1.*, n2.*));
 ----
-db error: ERROR: "*" is not supported here
+id	id
+1	1
+2	2
+3	3
 
 
 statement error

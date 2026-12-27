@@ -82,13 +82,25 @@ FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (sr
 db error: ERROR: complex graph table column must specify an explicit column name
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (k.*));
 ----
-db error: ERROR: "*" is not supported here
+src
+0
+0
+0
+1
+1
+2
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (pg_only_id MATCH (p:Person)-[k:Knows]->(p2:Person) COLUMNS (p.*, k.*));
 ----
-db error: ERROR: "*" is not supported here
+id	src
+0	0
+0	0
+0	0
+1	1
+1	1
+2	2

@@ -177,7 +177,7 @@ query
 SELECT pg_get_propgraphdef('de_g'::regclass) AS definition;
 ----
 definition
-CREATE PROPERTY GRAPH public.de_g\n    VERTEX TABLES (\n        de_emp KEY (id) PROPERTIES (boss, id),\n        de_v KEY (id) PROPERTIES (name AS full_name, upper(name) AS loud, de_v AS same_name, id AS short_id),\n        de_view KEY (id) PROPERTIES (name, (id + id) AS twice)\n    )\n    EDGE TABLES (\n        de_e3 KEY (id) SOURCE KEY (src) REFERENCES de_v (id) DESTINATION KEY (src) REFERENCES de_v (id) PROPERTIES (id, src),\n        de_emp AS reports KEY (id) SOURCE KEY (boss) REFERENCES de_emp (id) DESTINATION KEY (boss) REFERENCES de_emp (id) PROPERTIES (boss, id)\n    )
+CREATE PROPERTY GRAPH public.de_g\n    VERTEX TABLES (\n        de_v KEY (id) PROPERTIES (name AS full_name, id AS short_id, de_v AS same_name, upper(name) AS loud),\n        de_view KEY (id) PROPERTIES ((id + id) AS twice, name),\n        de_emp KEY (id) PROPERTIES (id, boss)\n    )\n    EDGE TABLES (\n        de_e3 KEY (id) SOURCE KEY (src) REFERENCES de_v (id) DESTINATION KEY (src) REFERENCES de_v (id) PROPERTIES (id, src),\n        de_emp AS reports KEY (id) SOURCE KEY (boss) REFERENCES de_emp (id) DESTINATION KEY (boss) REFERENCES de_emp (id) PROPERTIES (id, boss)\n    )
 
 
 query

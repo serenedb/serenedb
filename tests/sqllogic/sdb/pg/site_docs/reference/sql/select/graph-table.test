@@ -515,3 +515,17 @@ ORDER BY way;
 way
 Berlin - Hamburg - Munich
 Berlin - Leipzig - Nuremberg - Munich
+
+# DOCS_TEST: example_025
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Ann')-[f]->(b)
+    COLUMNS (b.* EXCLUDE (id), f.since)
+);
+----
+name	city	since
+Bob	Paris	2024-01-10

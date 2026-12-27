@@ -775,9 +775,15 @@ std::unique_ptr<FunctionData> BindDecimalRoundPrecision(
     }
   } else {
     if (round_value >= (int32_t)scale) {
-      // if round_value is bigger than or equal to scale we do nothing
       bound_function.SetFunctionCallback(ScalarFunction::NopFunction);
       target_scale = scale;
+      const auto digits = width - scale;
+      if (round_value <= Decimal::MAX_WIDTH_INT64 &&
+          digits + round_value <= Decimal::MAX_WIDTH_DECIMAL) {
+        target_scale = UnsafeNumericCast<uint8_t>(round_value);
+        result_width = UnsafeNumericCast<uint8_t>(digits + round_value);
+        argument_type = LogicalType::DECIMAL(result_width, target_scale);
+      }
     } else {
       target_scale = NumericCast<uint8_t>(round_value);
       switch (decimal_type.InternalType()) {

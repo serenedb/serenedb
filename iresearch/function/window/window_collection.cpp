@@ -104,33 +104,34 @@ void WindowCollection::Combine(const ColumnSet& validity_cols) {
     inputs = *appended;
   }
 
-  if (validity_cols.empty()) {
-    return;
-  }
-
   // Find all columns with NULLs
-  std::vector<column_t> invalid_cols;
-  for (auto& col_idx : validity_cols) {
+  for (const auto col_idx : validity_cols) {
     if (!all_valids[col_idx]) {
-      invalid_cols.emplace_back(col_idx);
-      validities[col_idx].Initialize(inputs->Count());
+      nullable_ids.emplace_back(col_idx);
+      validities[col_idx].Initialize(count);
     }
   }
+}
 
-  if (invalid_cols.empty()) {
+void WindowCollection::CopyValidity(const idx_t task, const idx_t tasks) {
+  if (nullable_ids.empty()) {
     return;
   }
-
-  WindowCursor cursor(*this, invalid_cols);
-  idx_t target_offset = 0;
-  while (cursor.Scan()) {
-    const auto count = cursor.chunk.size();
-    for (idx_t i = 0; i < invalid_cols.size(); ++i) {
-      auto& other = FlatVector::ValidityMutable(cursor.chunk.data[i]);
-      const auto col_idx = invalid_cols[i];
-      validities[col_idx].SliceInPlace(other, target_offset, 0, count);
+  const auto begin_of = [&](const idx_t i) {
+    return i == tasks ? count
+                      : AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(
+                          i * count / tasks);
+  };
+  WindowCursor cursor(*this, nullable_ids);
+  const auto end = begin_of(task + 1);
+  for (auto row = begin_of(task); row < end;) {
+    const auto offset = cursor.Seek(row);
+    const auto rows = std::min<idx_t>(end - row, cursor.chunk.size() - offset);
+    for (idx_t i = 0; i < nullable_ids.size(); ++i) {
+      validities[nullable_ids[i]].SliceInPlace(
+        FlatVector::Validity(cursor.chunk.data[i]), row, offset, rows);
     }
-    target_offset += count;
+    row += rows;
   }
 }
 

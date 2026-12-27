@@ -22,10 +22,19 @@
     },
     {
         "name": "enum_range",
-        "parameters": "enum",
-        "description": "Returns all values of the input enum type as an array",
-        "example": "enum_range(NULL::mood)",
-        "type": "scalar_function"
+        "variants": [
+            {
+                "parameters": [{"name": "enum"}],
+                "description": "Returns all values of the input enum type as an array",
+                "examples": ["enum_range(NULL::mood)"]
+            },
+            {
+                "parameters": [{"name": "start"}, {"name": "end"}],
+                "description": "Works like enum_range_boundary",
+                "examples": ["enum_range(NULL, 'happy'::mood)"]
+            }
+        ],
+        "type": "scalar_function_set"
     },
     {
         "name": "enum_range_boundary",

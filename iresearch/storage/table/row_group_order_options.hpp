@@ -35,7 +35,7 @@ struct RowGroupOrderOptions {
     OrderType order_type_p, OrderByNullType null_order_p,
     OrderByColumnType column_type_p, optional_idx row_limit_p = optional_idx(),
     idx_t row_group_offset_p = 0, idx_t leading_null_group_offset_p = 0,
-    bool single_order_key_p = true,
+    bool single_order_key_p = true, optional_idx group_limit_p = optional_idx(),
     std::shared_ptr<const Expression> row_limit_expression_p = nullptr,
     std::shared_ptr<const Expression> row_offset_expression_p = nullptr)
     : column_idx(column_idx_p),
@@ -47,6 +47,7 @@ struct RowGroupOrderOptions {
       row_group_offset(row_group_offset_p),
       leading_null_group_offset(leading_null_group_offset_p),
       single_order_key(single_order_key_p),
+      group_limit(group_limit_p),
       row_limit_expression(std::move(row_limit_expression_p)),
       row_offset_expression(std::move(row_offset_expression_p)) {}
 
@@ -59,8 +60,11 @@ struct RowGroupOrderOptions {
   const idx_t row_group_offset;
   const idx_t leading_null_group_offset;
   const bool single_order_key;
+  const optional_idx group_limit;
   std::shared_ptr<const Expression> row_limit_expression;
   std::shared_ptr<const Expression> row_offset_expression;
+  bool keeps_any_groups = false;
+  idx_t cost_above = 0;
 
   void Serialize(Serializer& serializer) const;
 };

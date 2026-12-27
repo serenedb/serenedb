@@ -18,9 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
@@ -113,6 +116,19 @@ TEST(PhysicalCoresTest, LiveIsSane) {
   std::cerr << "[ INFO ] irs::CountPhysicalCores() = " << physical
             << ", irs::CountLogicalCores() = " << irs::CountLogicalCores()
             << "\n";
+}
+
+TEST(PhysicalCoresTest, AQuotaDoesNotCountForWhereThreadsRun) {
+  EXPECT_GE(irs::CountCoresOfAffinity(), irs::CountPhysicalCores());
+  EXPECT_LE(irs::CountCoresOfAffinity(),
+            std::max<int64_t>(std::thread::hardware_concurrency(), 1));
+}
+
+TEST(PhysicalCoresTest, TheCpusOfTheAffinityAreInOrder) {
+  const auto cpus = irs::CpusOfAffinity();
+  ASSERT_FALSE(cpus.empty());
+  EXPECT_TRUE(absl::c_is_sorted(cpus, std::less_equal<>{}));
+  EXPECT_LE(irs::CountCoresOfAffinity(), cpus.size());
 }
 
 TEST(NumberOfCores, GetValueIsSane) {

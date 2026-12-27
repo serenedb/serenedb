@@ -49,7 +49,8 @@ struct HistogramFunction {
       target.hist = Map::CreateEmpty(input_data.allocator);
     }
     for (auto& entry : *source.hist) {
-      (*target.hist)[entry.first] += entry.second;
+      Map::GetOrCreate(*target.hist, entry.first, input_data.allocator) +=
+        entry.second;
     }
   }
 };
@@ -59,14 +60,21 @@ struct DefaultMapType {
   using Type = TYPE;
 
   static TYPE* CreateEmpty(ArenaAllocator&) { return new TYPE(); }
+
+  static auto& GetOrCreate(TYPE& map, const auto& key, ArenaAllocator&) {
+    return map[key];
+  }
 };
 
 template<typename TYPE>
 struct StringMapType {
   using Type = TYPE;
 
-  static TYPE* CreateEmpty(ArenaAllocator& allocator) {
-    return new TYPE(allocator);
+  static TYPE* CreateEmpty(ArenaAllocator&) { return new TYPE(); }
+
+  static auto& GetOrCreate(TYPE& map, const string_t& key,
+                           ArenaAllocator& arena) {
+    return map.GetOrCreate(key, arena);
   }
 };
 
@@ -95,7 +103,7 @@ void HistogramUpdateFunction(Vector inputs[], AggregateInputData& aggr_input,
       state.hist = Map::CreateEmpty(aggr_input.allocator);
     }
     auto& input_value = input_values[idx];
-    ++(*state.hist)[input_value];
+    ++Map::GetOrCreate(*state.hist, input_value, aggr_input.allocator);
   }
 }
 

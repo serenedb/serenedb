@@ -767,6 +767,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     frames.resize(1);
     auto& frame = frames[0];
     const auto& has_value = *llstate.ignore_nulls;
+    const bool skips = !has_value.CannotHaveNull();
     const bool is_lead =
       wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
@@ -785,7 +786,7 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
       const auto own_row =
         glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
-      const bool is_skipped = !has_value.RowIsValid(row_idx);
+      const bool is_skipped = skips && !has_value.RowIsValidUnsafe(row_idx);
       if (is_skipped && offset == 0) {
         FlatVector::SetNull(result, i, true);
         continue;

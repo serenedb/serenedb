@@ -25,6 +25,7 @@
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -86,8 +87,15 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
     DuckDBDefaults(*info);
     CopyFromFunctionBindInput duckdb_input{*info, input.tf, input.relation,
                                            input.binder};
-    return TableFunctionMultiFileWrapper::MultiFileBindCopy(
+    auto bound = TableFunctionMultiFileWrapper::MultiFileBindCopy(
       context, duckdb_input, expected_names, expected_types);
+    auto& csv =
+      downCast<ReadCSVData>(*downCast<MultiFileBindData>(*bound).bind_data);
+    std::erase_if(csv.options.user_defined_parameters,
+                  [&](const auto& parameter) {
+                    return !input.info.options.contains(parameter.first);
+                  });
+    return bound;
   }
   CheckCopyFormatOptions(options, true);
   auto rules = std::make_shared<CopyFromRules>();

@@ -66,6 +66,9 @@ class FillTable final : public TableWrite {
   }
 
   std::string GetName() const final { return "CREATE_TABLE_AS"; }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {false, DEFAULT_ROW_GROUP_SIZE};
+  }
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {

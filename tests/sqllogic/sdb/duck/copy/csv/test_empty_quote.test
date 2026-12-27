@@ -8,12 +8,11 @@ statement ok
 CREATE TABLE no_quote(a VARCHAR, b VARCHAR);
 
 # empty quote
-# serened's COPY refuses an empty quote or escape, as PostgreSQL's does; which of the two the message names changes
-# from run to run (https://github.com/serenedb/serenedb/issues/3101)
+# serened's COPY refuses an empty quote or escape, as PostgreSQL's does, and names the quote first
 statement error
 COPY no_quote FROM '${TEST_RESOURCES}/duckdb/data/csv/no_quote.csv' ( QUOTE '', ESCAPE '', DELIM '|');
 ----
-<REGEX>:.*COPY (quote|escape) must be a single one-byte character.*
+db error: ERROR: COPY quote must be a single one-byte character
 
 
 # the COPY above loaded nothing

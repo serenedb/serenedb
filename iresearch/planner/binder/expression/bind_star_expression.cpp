@@ -62,6 +62,17 @@ static std::vector<FunctionArgument>& GetFunctionArgumentsMutable(
   return downCast<FunctionExpression>(expr).GetArgumentsMutable();
 }
 
+static void CollectRelations(const ParsedExpression& expr,
+                             std::vector<Identifier>& relations) {
+  if (expr.GetExpressionClass() == ExpressionClass::STAR) {
+    relations.push_back(downCast<StarExpression>(expr).RelationName());
+    return;
+  }
+  ParsedExpressionIterator::EnumerateChildren(
+    expr,
+    [&](const ParsedExpression& child) { CollectRelations(child, relations); });
+}
+
 StarExpressionType Binder::FindStarExpression(
   std::unique_ptr<ParsedExpression>& expr, StarExpression** star, bool is_root,
   bool in_columns) {
@@ -128,6 +139,16 @@ StarExpressionType Binder::FindStarExpression(
         "COLUMNS expression is not allowed inside another COLUMNS expression");
     }
     in_columns = true;
+    if (current_star.Expression() && current_star.RelationName().empty()) {
+      std::vector<Identifier> relations;
+      CollectRelations(*current_star.Expression(), relations);
+      if (!relations.empty() &&
+          absl::c_all_of(relations, [&](const auto& name) {
+            return name == relations.front();
+          })) {
+        current_star.RelationNameMutable() = std::move(relations.front());
+      }
+    }
 
     if (*star) {
       // we can have multiple

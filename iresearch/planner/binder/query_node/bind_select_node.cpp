@@ -893,6 +893,16 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     auto group_ref = std::make_unique<BoundColumnRefExpression>(
       return_type, ColumnBinding(result.group_index, group_proj_idx));
     expr = std::move(group_ref);
+    if (const auto& written =
+          bind_state.original_expressions[group_by_all_index]) {
+      auto group = written->Copy();
+      bind_state.group_map[*group] = group_proj_idx;
+      bind_state.unbound_groups.push_back(std::move(group));
+    }
+  }
+  if (statement.having &&
+      statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
+    BindHaving(statement, result);
   }
   std::set<ProjectionIndex> group_by_all_indexes_set;
   if (!group_by_all_indexes.empty()) {
@@ -984,7 +994,8 @@ BoundStatement Binder::BindSelectNode(SelectNode& statement,
   }
   result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
 
-  if (statement.having) {
+  if (statement.having &&
+      statement.aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
     BindHaving(statement, result);
   }
   std::vector<BoundColumnReferenceInfo> bound_columns;

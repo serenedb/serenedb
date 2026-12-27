@@ -236,7 +236,7 @@ void IcebergVariantBounds::AddStatsEntry(
   if (!is_leaf && num_values && null_count && *null_count == 0) {
     non_null_containers.insert(bound.field_names);
   }
-  if (!has_nan && (bound.min_value || bound.max_value)) {
+  if (bound.min_value && !has_nan) {
     fields.push_back(std::move(bound));
   }
 }

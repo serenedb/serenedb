@@ -108,6 +108,56 @@ others	other_ids
 1012	33137156
 
 
+# A word beside a phrase, and an OR that holds a conjunction or an exclusion
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE body LIKE '% p3 %' AND body LIKE '% p3 q4') t;
+----
+found	found_ids
+1872	61338888
+
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE body @@ 'p3' AND body @@ ts_phrase('p3 q4')) t;
+----
+found	found_ids
+1872	61338888
+
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE kind = 5 AND (body LIKE 'w7 %' OR (body LIKE '% p3 %' AND body LIKE '% q4' AND body LIKE '% p3 q4'))) t;
+----
+found	found_ids
+29	957841
+
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE kind = 5 AND (body @@ 'w7' OR (body @@ 'p3' AND body @@ 'q4' AND body @@ ts_phrase('p3 q4')))) t;
+----
+found	found_ids
+29	957841
+
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE kind = 5 AND (body LIKE 'w7 %' OR ((body LIKE '% p1 %' OR body LIKE '% p3 q4') AND body NOT LIKE '% q2'))) t;
+----
+found	found_ids
+145	4748373
+
+
+query
+SELECT count(*) AS found, sum(id) AS found_ids
+FROM (SELECT id FROM imb_t WHERE kind = 5 AND (body @@ 'w7' OR ((body @@ 'p1' OR body @@ ts_phrase('p3 q4')) AND NOT body @@ 'q2'))) t;
+----
+found	found_ids
+145	4748373
+
+
 statement ok
 SET sdb_index_profile_nodes = true;
 

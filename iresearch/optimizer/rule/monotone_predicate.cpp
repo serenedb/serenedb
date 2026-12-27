@@ -51,7 +51,6 @@ MonotonePredicateRule::zone_transitions_t
 
 namespace {
 
-constexpr idx_t SEARCH_WIDTH = 254;
 constexpr int64_t TRANSITION_MARGIN = 2 * Interval::MICROS_PER_DAY;
 
 struct Domain {
@@ -435,102 +434,37 @@ struct Boundary {
 };
 
 template<typename PRED>
-bool Probe(Evaluator& evaluator, PRED& pred, int64_t key, bool& result) {
-  Value value;
-  if (!evaluator.Evaluate(key, value)) {
-    return false;
-  }
-  result = pred(value);
-  return true;
-}
-
-enum class Bracket : uint8_t {
-  FAILED,
-  SETTLED,
-  BRACKETED,
-};
-
-template<typename PRED>
-Bracket BracketBoundary(Evaluator& evaluator, const Domain& domain, PRED& pred,
-                        int64_t guess, int64_t& lo, int64_t& hi,
-                        Boundary& boundary) {
-  bool result = false;
-  if (!Probe(evaluator, pred, guess, result)) {
-    return Bracket::FAILED;
-  }
-  const bool upward = !result;
+Boundary FirstKey(Evaluator& evaluator, const Domain& domain, PRED pred,
+                  int64_t guess) {
+  const auto holds = [&](int64_t key) {
+    Value value;
+    return evaluator.Evaluate(key, value) ? pred(value) : key > 0;
+  };
+  const bool upward = !holds(guess);
   const int64_t limit = upward ? domain.max_key : domain.min_key;
-  lo = guess;
-  hi = guess;
-  int64_t key = guess;
+  int64_t lo = guess;
+  int64_t hi = guess;
   for (uint64_t step = 1;; step *= 2) {
+    const int64_t key = upward ? lo : hi;
     if (key == limit) {
-      boundary.none = upward;
-      boundary.found = !upward;
-      boundary.key = domain.min_key;
-      return Bracket::SETTLED;
+      return {.found = !upward, .none = upward, .key = domain.min_key};
     }
     const uint64_t room = upward ? uint64_t(limit) - uint64_t(key)
                                  : uint64_t(key) - uint64_t(limit);
     const int64_t next = room > step ? int64_t(upward ? uint64_t(key) + step
                                                       : uint64_t(key) - step)
                                      : limit;
-    if (!Probe(evaluator, pred, next, result)) {
-      return Bracket::FAILED;
+    const bool next_holds = holds(next);
+    (next_holds ? hi : lo) = next;
+    if (next_holds == upward) {
+      break;
     }
-    (result ? hi : lo) = next;
-    if (result == upward) {
-      return Bracket::BRACKETED;
-    }
-    key = next;
   }
-}
-
-template<typename PRED>
-bool RefineBoundary(Evaluator& evaluator, PRED& pred, int64_t lo, int64_t hi,
-                    Boundary& boundary) {
-  std::vector<int64_t> keys;
-  std::vector<Value> values;
   while (uint64_t(hi) - uint64_t(lo) > 1) {
-    const uint64_t span = uint64_t(hi) - uint64_t(lo);
-    const uint64_t points = std::min<uint64_t>(span - 1, SEARCH_WIDTH);
-    keys.clear();
-    for (uint64_t i = 1; i <= points; i++) {
-      keys.push_back(int64_t(uint64_t(lo) + (span / (points + 1)) * i));
-    }
-    if (!evaluator.Evaluate(keys, values)) {
-      return false;
-    }
-    auto first_true =
-      absl::c_find_if(values, [&](const Value& value) { return pred(value); });
-    if (first_true == values.end()) {
-      lo = keys.back();
-    } else {
-      const auto index = idx_t(first_true - values.begin());
-      hi = keys[index];
-      if (index > 0) {
-        lo = keys[index - 1];
-      }
-    }
+    const auto middle = std::midpoint(lo, hi);
+    (holds(middle) ? hi : lo) = middle;
   }
-  boundary.found = true;
-  boundary.key = hi;
-  return true;
-}
-
-template<typename PRED>
-bool FirstKey(Evaluator& evaluator, const Domain& domain, PRED pred,
-              int64_t guess, Boundary& boundary) {
-  int64_t lo = 0;
-  int64_t hi = 0;
-  switch (BracketBoundary(evaluator, domain, pred, guess, lo, hi, boundary)) {
-    case Bracket::FAILED:
-      return false;
-    case Bracket::SETTLED:
-      return true;
-    default:
-      return RefineBoundary(evaluator, pred, lo, hi, boundary);
-  }
+  return {.found = true, .key = hi};
 }
 
 struct Bounds {
@@ -752,16 +686,14 @@ struct Search {
     }
   }
 
-  bool Lower(const Value& constant, int64_t guess, Boundary& boundary) {
+  Boundary Lower(const Value& constant, int64_t guess) {
     return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess,
-      boundary);
+      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess);
   }
 
-  bool Upper(const Value& constant, int64_t guess, Boundary& boundary) {
+  Boundary Upper(const Value& constant, int64_t guess) {
     return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v > constant; }, guess,
-      boundary);
+      evaluator, domain, [&](const Value& v) { return v > constant; }, guess);
   }
 
   bool Verified(const Bounds& bounds) {
@@ -809,8 +741,10 @@ class Rewriter {
     if (!domain.valid) {
       return nullptr;
     }
-    return std::make_unique<Search>(context, std::move(chain),
-                                    std::move(domain));
+    auto search =
+      std::make_unique<Search>(context, std::move(chain), std::move(domain));
+    Value value;
+    return search->evaluator.Evaluate(0, value) ? std::move(search) : nullptr;
   }
 
   static bool IsInfinite(const Value& value) {
@@ -932,9 +866,13 @@ class Rewriter {
       type != ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
       type != ExpressionType::COMPARE_LESSTHAN;
     const auto guess = search->Guess(constant);
-    if ((need_lower && !search->Lower(constant, guess, bounds.lower)) ||
-        (need_upper && !search->Upper(constant, guess, bounds.upper)) ||
-        !search->Verified(bounds)) {
+    if (need_lower) {
+      bounds.lower = search->Lower(constant, guess);
+    }
+    if (need_upper) {
+      bounds.upper = search->Upper(constant, guess);
+    }
+    if (!search->Verified(bounds)) {
       return nullptr;
     }
     auto builder = search->Builder();
@@ -968,16 +906,17 @@ class Rewriter {
                   high)) {
       return nullptr;
     }
-    Bounds bounds;
     const auto low_guess = search->Guess(low);
     const auto high_guess = search->Guess(high);
-    const bool lower_ok = BoundBetweenExpression::LowerInclusive(between)
-                            ? search->Lower(low, low_guess, bounds.lower)
-                            : search->Upper(low, low_guess, bounds.lower);
-    const bool upper_ok = BoundBetweenExpression::UpperInclusive(between)
-                            ? search->Upper(high, high_guess, bounds.upper)
-                            : search->Lower(high, high_guess, bounds.upper);
-    if (!lower_ok || !upper_ok || !search->Verified(bounds)) {
+    const Bounds bounds{
+      .lower = BoundBetweenExpression::LowerInclusive(between)
+                 ? search->Lower(low, low_guess)
+                 : search->Upper(low, low_guess),
+      .upper = BoundBetweenExpression::UpperInclusive(between)
+                 ? search->Upper(high, high_guess)
+                 : search->Lower(high, high_guess),
+    };
+    if (!search->Verified(bounds)) {
       return nullptr;
     }
     return search->Builder().Between(bounds.lower, bounds.upper);
@@ -1011,11 +950,10 @@ class Rewriter {
     auto result = std::make_unique<BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_OR);
     for (auto& constant : constants) {
-      Bounds bounds;
       const auto guess = search->Guess(constant);
-      if (!search->Lower(constant, guess, bounds.lower) ||
-          !search->Upper(constant, guess, bounds.upper) ||
-          !search->Verified(bounds)) {
+      const Bounds bounds{.lower = search->Lower(constant, guess),
+                          .upper = search->Upper(constant, guess)};
+      if (!search->Verified(bounds)) {
         return nullptr;
       }
       auto range = search->Builder().Between(bounds.lower, bounds.upper);

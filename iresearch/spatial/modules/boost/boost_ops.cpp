@@ -1351,6 +1351,51 @@ bool IsConvexRing(const POINTS& points) {
   return reversals == 2;
 }
 
+bool AreApart(const BoostPoint& a, const BoostPoint& b, const BoostPoint& c,
+              const BoostPoint& d) {
+  if (std::max(a.x(), b.x()) < std::min(c.x(), d.x()) ||
+      std::max(c.x(), d.x()) < std::min(a.x(), b.x()) ||
+      std::max(a.y(), b.y()) < std::min(c.y(), d.y()) ||
+      std::max(c.y(), d.y()) < std::min(a.y(), b.y())) {
+    return true;
+  }
+  const auto on_one_side = [](const BoostPoint& from, const BoostPoint& to,
+                              const BoostPoint& first,
+                              const BoostPoint& second) {
+    const auto side = TurnBeyondRounding(from, to, first);
+    return side != 0 && side == TurnBeyondRounding(from, to, second);
+  };
+  return on_one_side(a, b, c, d) || on_one_side(c, d, a, b);
+}
+
+template<typename POINTS>
+bool IsSmallSimpleRing(const POINTS& points) {
+  constexpr size_t kMostEdges = 32;
+  const auto edges = points.size() - 1;
+  if (points.size() < 4 || edges > kMostEdges ||
+      ComparePoints(points.front(), points.back()) != 0 ||
+      TurnBeyondRounding(points[edges - 1], points[0], points[1]) == 0) {
+    return false;
+  }
+  for (size_t i = 0; i + 1 < edges; ++i) {
+    if (TurnBeyondRounding(points[i], points[i + 1], points[i + 2]) == 0) {
+      return false;
+    }
+    const auto last = i == 0 ? edges - 1 : edges;
+    for (auto j = i + 2; j < last; ++j) {
+      if (!AreApart(points[i], points[i + 1], points[j], points[j + 1])) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+template<typename POINTS>
+bool IsSurelySimple(const POINTS& points) {
+  return IsConvexRing(points) || IsSmallSimpleRing(points);
+}
+
 }  // namespace
 
 bool IsSimple(const BoostGeometry& geom) {
@@ -1364,7 +1409,7 @@ bool IsSimple(const BoostGeometry& geom) {
            bg::is_simple(distinct);
   };
   const auto is_simple_ring = [&](const BoostPolygon::ring_type& ring) {
-    return ring.empty() || IsConvexRing(ring) || is_simple(AsLine(ring));
+    return ring.empty() || IsSurelySimple(ring) || is_simple(AsLine(ring));
   };
   const auto has_simple_rings = [&](const BoostPolygon& poly) {
     return is_simple_ring(poly.outer()) &&
@@ -1378,7 +1423,7 @@ bool IsSimple(const BoostGeometry& geom) {
         } else if constexpr (std::is_same_v<G, BoostMultiPolygon>) {
           return absl::c_all_of(g, has_simple_rings);
         } else if constexpr (std::is_same_v<G, BoostLinestring>) {
-          return IsConvexRing(g) || is_simple(g);
+          return IsSurelySimple(g) || is_simple(g);
         } else {
           return is_simple(g);
         }

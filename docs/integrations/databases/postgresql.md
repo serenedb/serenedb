@@ -231,4 +231,5 @@ While a subscription is disabled or can't connect, PostgreSQL keeps the WAL that
 - [ATTACH and DETACH](../../reference/sql/statements/attach.md)
 - [CREATE SERVER](../../reference/sql/statements/create-server.md)
 - [CREATE SUBSCRIPTION](../../reference/sql/statements/create-subscription.md)
+- [Run PostgreSQL's analytical queries in SereneDB](./pg-serenedb.md)
 - [Move PostgreSQL full-text search to SereneDB](../../get-started/migration/postgresql-full-text-search.md)

@@ -170,7 +170,7 @@ SELECT pg_logical_emit_message(true, 'serenedb', '');
 COMMIT;
 ```
 
-`ALTER SUBSCRIPTION ... REFRESH PUBLICATION` has the same effect on SereneDB's side.
+`ALTER SUBSCRIPTION ... REFRESH PUBLICATION` has the same effect on SereneDB's side. With the [PostgreSQL extension](../../../integrations/databases/pg-serenedb.md), such statements send the message by themselves.
 
 After two statements the subscription cannot tell that the rows of a table differ: `ALTER TABLE` with an expression that computes new values of the same type, such as `ALTER COLUMN name TYPE text USING lower(name)` on a `text` column, and `ALTER PUBLICATION` that takes the table off the `EXCEPT` list of a `FOR ALL TABLES` publication. After one of them, send the OID of the table to have it copied again:
 

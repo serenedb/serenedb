@@ -27,6 +27,7 @@ AZURITE_IMAGE = "mcr.microsoft.com/azure-storage/azurite:3.37.0"
 ICEBERG_REST_IMAGE = "apache/iceberg-rest-fixture:1.10.1"
 KEV_IMAGE = "serenedb/serenedb-test-kev:1.0-0.5b-1534a08c"
 CLICKHOUSE_IMAGE = "clickhouse/clickhouse-server:24.8"
+DOWNLOAD_SECONDS = 7200
 AZURITE_ACCOUNT = "devstoreaccount1"
 AZURITE_KEY = ("Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq/"
                "K1SZFPTOtr/KBHBeksoGMGw==")
@@ -154,6 +155,11 @@ def _docker(*args, check=True, capture=False, input_bytes=None, timeout=600):
     )
 
 
+def _fetch(image):
+    if _docker("image", "inspect", image, check=False).returncode != 0:
+        _docker("pull", image, timeout=DOWNLOAD_SECONDS)
+
+
 def wait_for(what, predicate, timeout, interval=1.0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -200,6 +206,7 @@ class ServiceSet:
             return
         name = f"{self.name}-{peer}-pod"
         publish = [a for ip, port in fixed_ports for a in ("-p", f"{ip}:{port}:{port}")]
+        _fetch(POD_IMAGE)
         _docker("run", "-d", "--name", name, *_owner_args(), "--network", self._ensure_network(),
                 *publish, POD_IMAGE, "sleep", "infinity")
         self.pods[peer] = name
@@ -225,6 +232,7 @@ class ServiceSet:
             for port in ports:
                 network += ["-p", f"{self.bind}::{port}"]
         self.containers[service] = name
+        _fetch(image)
         _docker("run", "-d", "--name", name, *_owner_args(), *network, *extra, image, *args)
         return name
 
@@ -236,6 +244,7 @@ class ServiceSet:
             network = ["--network", f"container:{self.pods[peer]}"]
         else:
             network = ["--network", self._ensure_network()]
+        _fetch(image)
         res = _docker("run", "--rm", "--name", name, *_owner_args(), *network, *extra, image, *args,
                       check=False, capture=True, timeout=timeout)
         if res.returncode != 0:

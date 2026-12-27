@@ -82,9 +82,13 @@ int32_t WidthBucket(double operand, double low, double high, int32_t count) {
 std::unique_ptr<duckdb::FunctionData> BindThresholds(
   duckdb::BindScalarFunctionInput& input) {
   const auto& operand = input.GetArguments()[0]->GetReturnType();
-  const auto& thresholds = input.GetArguments()[1]->GetReturnType();
+  const auto thresholds =
+    duckdb::ArrayType::ConvertToList(input.GetArguments()[1]->GetReturnType());
   if (thresholds.IsUnknown()) {
     throw duckdb::ParameterNotResolvedException{};
+  }
+  if (thresholds.id() != duckdb::LogicalTypeId::LIST) {
+    return nullptr;
   }
   const auto& element = duckdb::ListType::GetChildType(thresholds);
   if (element.id() == duckdb::LogicalTypeId::LIST) {

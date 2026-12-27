@@ -138,7 +138,7 @@ QueryTask QueryIndex(RequestContext& ctx, std::string& index, Sql sql,
     const auto code = connector::ResultErrcode(*result);
     const bool missed =
       !result->HasError() && oid != 0 && result->RowCount() == 0;
-    if (attempt == kAttempts || (!missed && !connector::MissesEsIndex(code))) {
+    if (attempt == kAttempts || (!missed && !connector::MayMissEsIndex(code))) {
       co_return result;
     }
     connector::EsReadIndex target;

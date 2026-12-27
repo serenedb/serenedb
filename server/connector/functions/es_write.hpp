@@ -118,8 +118,9 @@ struct EsBulkResult {
 
 int ResultErrcode(duckdb::QueryResult& result);
 
-// Whether a statement failed because a name it uses is not an index.
-bool MissesEsIndex(int errcode);
+// Whether a statement may have failed because a name it uses is not an index.
+// Which error an alias causes depends on the statement.
+bool MayMissEsIndex(int errcode);
 
 class EsWriter {
  public:

@@ -7646,6 +7646,78 @@ def test_metrics_of_missing_values(conn, sales):
     assert _aggregate(conn, "drv_sales", {"value_count": {"field": "shop", "missing": "x"}}) == {"value": 16}
 
 
+def _starts(agg):
+    return [(b["key_as_string"], b["doc_count"]) for b in agg["buckets"]]
+
+
+@pytest.mark.parametrize("params, buckets", [
+    ({"calendar_interval": "month", "min_doc_count": 0, "format": "yyyy-MM"},
+     [("2026-01", 3), ("2026-02", 0), ("2026-03", 4)]),
+    ({"calendar_interval": "month", "min_doc_count": 0, "format": "yyyy-MM", "order": {"_key": "desc"}},
+     [("2026-03", 4), ("2026-02", 0), ("2026-01", 3)]),
+    ({"calendar_interval": "month", "min_doc_count": 4, "format": "yyyy-MM"}, [("2026-03", 4)]),
+    ({"calendar_interval": "month", "format": "yyyy-MM", "order": {"_count": "desc"}},
+     [("2026-03", 4), ("2026-01", 3)]),
+    ({"calendar_interval": "quarter", "format": "yyyy-MM",
+      "extended_bounds": {"min": "2025-11", "max": "2026-07"}},
+     [("2025-10", 0), ("2026-01", 7), ("2026-04", 0), ("2026-07", 0)]),
+    ({"calendar_interval": "month", "offset": "+2d", "format": "yyyy-MM-dd"},
+     [("2026-01-03", 3), ("2026-02-03", 2), ("2026-03-03", 2)]),
+    ({"calendar_interval": "month", "time_zone": "America/New_York"},
+     [("2026-01-01T00:00:00.000-05:00", 3), ("2026-03-01T00:00:00.000-05:00", 4)]),
+    ({"fixed_interval": "30d"}, [("2025-12-08T00:00:00.000Z", 2), ("2026-01-07T00:00:00.000Z", 1),
+                                 ("2026-02-06T00:00:00.000Z", 4)]),
+    ({"fixed_interval": "12h", "offset": "-1h", "time_zone": "+05:30", "min_doc_count": 2}, []),
+    ({"calendar_interval": "year", "missing": "2024", "format": "yyyy"}, [("2024", 1), ("2026", 7)])])
+def test_date_histogram_parameters(conn, sales, params, buckets):
+    assert _starts(_aggregate(conn, sales[0], {"date_histogram": {"field": "d"} | params})) == buckets
+
+
+def test_date_histogram_across_a_change_of_the_clock(conn, fresh_indices):
+    name = fresh_indices("clock")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"d": {"type": "date"}}}})[0] == 200
+    _fill(conn, name, ({"d": f"2026-{day}Z"} for day in (
+        "03-07T12:00", "03-08T06:30", "03-08T07:30", "03-09T12:00",
+        "11-01T05:30", "11-01T06:30", "11-01T07:30")))
+    def by(of, **params):
+        return _starts(_aggregate(conn, name, {"date_histogram": {
+            "field": "d", "time_zone": "America/New_York", "min_doc_count": 0} | params}, {"range": {"d": of}}))
+
+    march, november = {"lt": "2026-04-01"}, {"gt": "2026-04-01"}
+    assert by(march, calendar_interval="day") == [
+        ("2026-03-07T00:00:00.000-05:00", 1), ("2026-03-08T00:00:00.000-05:00", 2),
+        ("2026-03-09T00:00:00.000-04:00", 1)]
+    hours = [("2026-11-01T01:00:00.000-04:00", 1), ("2026-11-01T01:00:00.000-05:00", 1),
+             ("2026-11-01T02:00:00.000-05:00", 1)]
+    assert by(november, calendar_interval="hour") == by(november, fixed_interval="1h") == hours
+
+
+def test_histogram(conn, sales):
+    by = lambda **params: _aggregate(conn, "drv_sales", {"histogram": {"field": "n"} | params})
+    keys = lambda agg: [(b["key"], b["doc_count"]) for b in agg["buckets"]]
+    assert keys(by(interval=3)) == [(0, 4), (3, 6), (6, 6)]
+    assert keys(by(interval=3, offset=1)) == [(1, 6), (4, 6), (7, 4)]
+    assert keys(by(interval=0.7, min_doc_count=5)) == []
+    assert keys(by(interval=5, extended_bounds={"min": -5, "max": 11}, order={"_key": "desc"})) == [
+        (10, 0), (5, 8), (0, 8), (-5, 0)]
+    assert by(interval="5", keyed=True) == {"buckets": {
+        "0.0": {"key": 0.0, "doc_count": 8}, "5.0": {"key": 5.0, "doc_count": 8}}}
+    gaps = _aggregate(conn, sales[0], _under(
+        {"histogram": {"field": "n", "interval": 1}}, i={"terms": {"field": "shop"}},
+        s={"stats": {"field": "f"}}, v={"value_count": {"field": "f"}}, t={"sum": {"field": "f"}}), {"terms": {"n": [1, 3]}})
+    assert gaps["buckets"][1] == {
+        "key": 2.0, "doc_count": 0, "v": {"value": 0}, "t": {"value": 0.0},
+        "s": {"count": 0, "min": None, "max": None, "avg": None, "sum": 0.0},
+        "i": {"doc_count_error_upper_bound": 0, "sum_other_doc_count": 0, "buckets": []}}
+    assert _keys(gaps, "i")[2] == (3, 1, [("a", 1)])
+    inside = _aggregate(conn, sales[0], _under({"terms": {"field": "shop"}}, i={
+        "histogram": {"field": "n", "interval": 1}}))
+    assert [[count for _, count in _keys(b["i"])] for b in inside["buckets"]] == [[1, 1, 1], [1, 1], [1], [1]]
+    status, body = _search(conn, sales[0], {"aggs": {"a": {"histogram": {
+        "field": "n", "interval": 1, "extended_bounds": {"max": 1e300}}}}})
+    assert status == 400 and body["error"]["type"] == "too_many_buckets_exception", body
+
+
 @pytest.mark.parametrize("agg, reason", [
     ({"terms": {"field": "shop", "order": {"x": "asc"}}}, "Cannot find aggregation named [x]"),
     ({"terms": {"field": "shop", "order": {"m.nope": "asc"}}}, "Unknown value key [nope]"),
@@ -7659,7 +7731,21 @@ def test_metrics_of_missing_values(conn, sales):
     ({"terms": {"field": "n", "include": "1.*"}}, "only be applied to string fields"),
     ({"terms": {"field": "shop", "include": {"partition": 0, "num_partitions": 2}}}, "partition"),
     ({"terms": {"field": "n", "missing": "x"}}, 'For input string: "x"'),
-    ({"terms": {"field": "n", "format": "0.0"}}, "[format]")])
+    ({"terms": {"field": "n", "format": "0.0"}}, "[format]"),
+    ({"date_histogram": {"field": "d"}}, "Invalid interval specified"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "2d"}}, "The supplied interval [2d]"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "1w"}}, "failed to parse [1w]"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "0d"}}, "Zero or negative"),
+    ({"date_histogram": {"field": "d", "fixed_interval": "1d", "calendar_interval": "1d"}}, "Cannot use"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "time_zone": "nope"}}, "Unknown time-zone ID: nope"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "hard_bounds": {}}}, "[hard_bounds]"),
+    ({"date_histogram": {"field": "d", "calendar_interval": "1d", "min_doc_count": 0,
+                         "order": {"_count": "asc"}}}, "[min_doc_count] above 0"),
+    ({"histogram": {"field": "n"}}, "interval must be positive"),
+    ({"histogram": {"field": "n", "interval": -1}}, "[interval] must be >0"),
+    ({"histogram": {"field": "n", "interval": 1, "extended_bounds": {"min": 2, "max": 1}}}, "cannot be greater"),
+    ({"histogram": {"field": "shop", "interval": 1}}, "of type [keyword] is not supported"),
+    ({"histogram": {"field": "d", "interval": 1}}, "not supported yet")])
 def test_aggregation_parameters_refuse(conn, sales, agg, reason):
     inner = {"m": {"min": {"field": "n"}}, "s": {"stats": {"field": "n"}}, "t": {"terms": {"field": "tag"}}}
     status, body = _search(conn, sales[0], {"aggs": {

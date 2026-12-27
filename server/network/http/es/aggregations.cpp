@@ -42,10 +42,11 @@
 #include <utility>
 
 #include "connector/functions/es_common.hpp"
-#include "connector/functions/es_date.hpp"
+#include "connector/functions/es_date_math.hpp"
 #include "connector/functions/es_number.hpp"
 #include "network/http/common.hpp"
 #include "network/http/es/common.hpp"
+#include "network/http/es/histogram.hpp"
 #include "network/http/es/lucene_regexp.hpp"
 #include "network/http/result_texts.hpp"
 
@@ -82,7 +83,6 @@ constexpr std::string_view kOtherAggregations[] = {
   "geohex_grid",
   "geotile_grid",
   "global",
-  "histogram",
   "inference",
   "ip_prefix",
   "ip_range",
@@ -120,26 +120,6 @@ constexpr std::string_view kOtherAggregations[] = {
   "variable_width_histogram",
   "weighted_avg",
 };
-
-// The date_trunc unit of a calendar_interval.
-std::string_view TruncUnit(std::string_view interval) {
-  struct Unit {
-    std::string_view name;
-    std::string_view symbol;
-  };
-  static constexpr Unit kUnits[] = {
-    {"minute", "1m"}, {"hour", "1h"},    {"day", "1d"},  {"week", "1w"},
-    {"month", "1M"},  {"quarter", "1q"}, {"year", "1y"},
-  };
-  const auto unit = absl::c_find_if(kUnits, [&](const Unit& each) {
-    return interval == each.name || interval == each.symbol;
-  });
-  if (unit == std::end(kUnits)) {
-    Fail(
-      absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
-  }
-  return unit->name;
-}
 
 void ReadAggregationFilters(JsonValue value, const Scope& scope,
                             Aggregation& agg) {
@@ -304,16 +284,128 @@ bool ReadTermsParam(std::string_view key, JsonValue value, const Field& field,
   return true;
 }
 
+double Number(JsonValue value, std::string_view what) {
+  const auto text = Text(value, what);
+  double number = 0;
+  if (!absl::SimpleAtod(text, &number) || !std::isfinite(number)) {
+    Fail(absl::StrCat("[", what, "] must be a number, got [", text, "]"),
+         "number_format_exception");
+  }
+  return number;
+}
+
+// Of a date in milliseconds.
+double ReadBound(JsonValue value, const Field& field, const Histogram& of,
+                 std::string_view what) {
+  if (field.kind == FieldKind::Unmapped) {
+    return 0;
+  }
+  if (field.kind != FieldKind::Date ||
+      Type(value, what) == simdjson::ondemand::json_type::number) {
+    return Number(value, what);
+  }
+  const auto text = String(value, what);
+  if (text.starts_with("now")) {
+    Fail(absl::StrCat("[now] in [", what, "] is not supported yet"));
+  }
+  const auto date =
+    connector::ReadEsQueryDate(text, field.format, {.zone = of.zone.get()});
+  if (!date) {
+    Fail(date.error(), "parse_exception");
+  }
+  return static_cast<double>(duckdb::Timestamp::GetEpochMs(date->first));
+}
+
+bool ReadHistogramParam(std::string_view key, JsonValue value,
+                        const Field& field, Aggregation& agg) {
+  const bool by_date = agg.kind == Aggregation::Kind::kDateHistogram;
+  auto& histogram = agg.histogram;
+  if (by_date && (key == "calendar_interval" || key == "fixed_interval")) {
+    if (histogram.step != 0 || !histogram.unit.empty()) {
+      Fail(
+        "Cannot use [fixed_interval] with [calendar_interval] configuration "
+        "option.");
+    }
+    const auto text = String(value, key);
+    key == "calendar_interval" ? ReadCalendarInterval(text, histogram)
+                               : ReadFixedInterval(text, histogram);
+  } else if (!by_date && key == "interval") {
+    histogram.interval = Number(value, key);
+    if (histogram.interval <= 0) {
+      Fail(absl::StrCat("[interval] must be >0 for histogram aggregation [",
+                        agg.name, "]"));
+    }
+  } else if (key == "offset") {
+    by_date ? void(histogram.shift = ReadDateOffset(value))
+            : void(histogram.offset = Number(value, key));
+  } else if (key == "keyed") {
+    agg.buckets = Bool(value, key) ? Aggregation::Buckets::kKeyed
+                                   : Aggregation::Buckets::kListed;
+  } else if (key == "order") {
+    agg.order = ReadOrder(value);
+  } else if (key == "min_doc_count") {
+    agg.min_count = ReadMinCount(value, agg.name);
+  } else if (key == "extended_bounds") {
+    for (auto bound : Object(value, key)) {
+      const auto name = Key(bound);
+      if (name != "min" && name != "max") {
+        Fail(absl::StrCat("unknown field [", name, "] in [extended_bounds]"));
+      }
+      auto limit = Value(bound);
+      if (Type(limit, name) != simdjson::ondemand::json_type::null) {
+        (name == "min" ? histogram.least : histogram.most) =
+          ReadBound(limit, field, histogram, name);
+      }
+    }
+    if (histogram.least && histogram.most &&
+        *histogram.least > *histogram.most) {
+      Fail(absl::StrCat("[extended_bounds.min][",
+                        connector::EsDoubleText(*histogram.least),
+                        "] cannot be greater than [extended_bounds.max][",
+                        connector::EsDoubleText(*histogram.most),
+                        "] for histogram aggregation [", agg.name, "]"));
+    }
+  } else {
+    return false;
+  }
+  return true;
+}
+
 bool ReadParam(std::string_view key, JsonValue value, const Field& field,
                Aggregation& agg) {
   switch (agg.kind) {
     case Aggregation::Kind::kTerms:
       return ReadTermsParam(key, value, field, agg);
+    case Aggregation::Kind::kHistogram:
+    case Aggregation::Kind::kDateHistogram:
+      return ReadHistogramParam(key, value, field, agg);
     case Aggregation::Kind::kCardinality:
       // How exact an estimate is; ours is the same for all numbers of values.
       return key == "precision_threshold" && Int(value, key) >= 0;
     default:
       return false;
+  }
+}
+
+void CheckHistogram(Aggregation& agg, const Field& field) {
+  const auto& histogram = agg.histogram;
+  if (agg.kind == Aggregation::Kind::kHistogram) {
+    if (field.kind == FieldKind::Date || field.kind == FieldKind::Boolean) {
+      Fail(absl::StrCat("[histogram] on the field [", field.name, "] of type [",
+                        field.type, "] is not supported yet"));
+    }
+    if (histogram.interval == 0) {
+      Fail("interval must be positive, got: 0.0");
+    }
+  } else if (histogram.step == 0 && histogram.unit.empty()) {
+    Fail("Invalid interval specified, must be non-null and non-empty");
+  }
+  if (agg.min_count == 0 &&
+      absl::c_any_of(agg.order, [](const Aggregation::Order& order) {
+        return order.path != "_key";
+      })) {
+    Fail(absl::StrCat("[", agg.type, "] with an [order] by anything but [_key]",
+                      " needs a [min_doc_count] above 0"));
   }
 }
 
@@ -336,12 +428,19 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   auto params = Object(value, agg.type);
   // The other parameters are read by the type of the field.
   std::string format;
+  const bool by_date = agg.kind == Aggregation::Kind::kDateHistogram;
+  const bool is_histogram =
+    by_date || agg.kind == Aggregation::Kind::kHistogram;
   for (auto param : params) {
     const auto key = Key(param);
     if (key == "field") {
       agg.field = String(Value(param), key);
     } else if (key == "format") {
       format = String(Value(param), key);
+    } else if (by_date && key == "time_zone") {
+      agg.histogram.zone = ReadZone(Value(param));
+    } else if (by_date && key == "extended_bounds") {
+      agg.min_count = 0;
     }
   }
   if (agg.field.empty()) {
@@ -363,24 +462,29 @@ void ReadFieldAggregation(JsonValue value, const Scope& scope,
   }
   agg.format = field.format;
   agg.column = AggregatedColumn(agg, field);
+  if (is_histogram) {
+    agg.buckets = Aggregation::Buckets::kListed;
+    agg.min_count = by_date ? agg.min_count : 0;
+  }
   if (params.reset().error() != simdjson::SUCCESS) {
     Fail("malformed query");
   }
   for (auto param : params) {
     const auto key = Key(param);
-    if (key == "field" || key == "format") {
+    if (key == "field" || key == "format" || (by_date && key == "time_zone")) {
       continue;
     }
-    if (key == "calendar_interval" &&
-        agg.kind == Aggregation::Kind::kDateHistogram) {
-      agg.interval = TruncUnit(String(Value(param), key));
-    } else if (key == "missing" && !counts_missing &&
-               agg.kind != Aggregation::Kind::kDateHistogram) {
+    if (key == "missing" && !counts_missing) {
       agg.missing = ValueLiteral(Value(param), field);
-    } else if (!ReadParam(key, Value(param), field, agg)) {
+      continue;
+    }
+    if (!ReadParam(key, Value(param), field, agg)) {
       Fail(absl::StrCat("[", agg.type, "] parameter [", key,
                         "] is not supported yet"));
     }
+  }
+  if (is_histogram) {
+    CheckHistogram(agg, field);
   }
   if (agg.kind == Aggregation::Kind::kTerms && agg.order.empty()) {
     agg.order.emplace_back("_count", true);
@@ -396,6 +500,7 @@ Aggregation::Kind ReadAggregationKind(std::string_view type) {
   static constexpr Named kKinds[] = {
     {"terms", kTerms},
     {"date_histogram", kDateHistogram},
+    {"histogram", kHistogram},
     {"min", kMin},
     {"max", kMax},
     {"avg", kAvg},
@@ -427,7 +532,8 @@ std::string_view AggregatedType(std::string_view type) {
 // Whether each value of the field gets a bucket.
 bool HasKeys(const Aggregation& agg) {
   return agg.kind == Aggregation::Kind::kTerms ||
-         agg.kind == Aggregation::Kind::kDateHistogram;
+         agg.kind == Aggregation::Kind::kDateHistogram ||
+         agg.kind == Aggregation::Kind::kHistogram;
 }
 
 int64_t ToMillis(double value) {
@@ -765,9 +871,8 @@ class Statement {
       if (HasKeys(typed) && nodes == _roots) {
         _present.push_back(absl::StrCat(value, " IS NOT NULL"));
       }
-      // The interval comes from the list of units.
-      return by_date
-               ? absl::StrCat("date_trunc('", typed.interval, "', ", value, ")")
+      return by_date || kind == Aggregation::Kind::kHistogram
+               ? typed.histogram.KeySql(value)
                : value;
     };
     return AddInput(nodes, select);
@@ -1058,12 +1163,7 @@ class AnswerWriter {
     }
     _texts.resize(result.ColumnCount());
     const auto rows = static_cast<size_t>(result.RowCount());
-    if (rows > kMaxBuckets) {
-      Fail(absl::StrCat("Trying to create too many buckets. Must be less than ",
-                        "or equal to: [", kMaxBuckets,
-                        "] but this number of buckets was exceeded."),
-           "too_many_buckets_exception");
-    }
+    AddBuckets(rows);
     if (_levels.size() == 1) {
       _next.push_back(0);
       _ends.push_back(rows);
@@ -1089,6 +1189,7 @@ class AnswerWriter {
         AppendTerms(slot, row);
         break;
       case Aggregation::Kind::kDateHistogram:
+      case Aggregation::Kind::kHistogram:
         AppendHistogram(slot, row);
         break;
       case Aggregation::Kind::kMissing:
@@ -1112,6 +1213,26 @@ class AnswerWriter {
     size_t begin;
     size_t end;
   };
+  struct Place {
+    double key;
+    size_t row;  // kNone = no document is in the bucket
+  };
+
+  void AddBuckets(size_t count) {
+    _count += count;
+    if (_count > kMaxBuckets) {
+      Fail(absl::StrCat("Trying to create too many buckets. Must be less than ",
+                        "or equal to: [", kMaxBuckets,
+                        "] but this number of buckets was exceeded."),
+           "too_many_buckets_exception");
+    }
+  }
+
+  static double AsNumber(std::string_view text) {
+    double value = 0;
+    SDB_ENSURE(absl::SimpleAtod(text, &value), "a number");
+    return value;
+  }
 
   std::string_view Text(std::string_view name, size_t row) {
     const auto column = _names.at(name);
@@ -1140,7 +1261,7 @@ class AnswerWriter {
     const auto end = _ends[slot.level];
     const auto around = std::span{_ranks}.first(_levels[slot.level].depth - 1);
     while (
-      next < end &&
+      next < end && (row != kNone || around.empty()) &&
       absl::c_all_of(
         around, [&](const auto& ranks) { return ranks[next] == ranks[row]; })) {
       ++next;
@@ -1151,7 +1272,7 @@ class AnswerWriter {
   // What follows the key, and the end of the object.
   void AppendBucket(const Slot::Bucket& bucket, size_t row) {
     _sb.AppendRaw(R"("doc_count":)");
-    _sb.AppendRaw(Text(Aggregate(bucket.count), row));
+    _sb.AppendRaw(row == kNone ? "0" : Text(Aggregate(bucket.count), row));
     for (const auto& agg : bucket.aggs) {
       _sb.Comma();
       Append(agg, row);
@@ -1189,20 +1310,94 @@ class AnswerWriter {
     _sb.AppendRaw("]}");
   }
 
-  void AppendHistogram(const Slot& slot, size_t row) {
-    const auto [begin, end] = Take(slot, row);
-    _sb.AppendRaw(R"({"buckets":[)");
-    for (auto i = begin; i < end; ++i) {
-      const auto ms = Whole(Input(_levels[slot.level].keys.back()), i);
-      _sb.AppendRaw(i == begin ? R"({"key_as_string":)"
-                               : R"(,{"key_as_string":)");
-      AppendDate(_sb, *slot.format, ms);
-      _sb.AppendRaw(R"(,"key":)");
-      _sb.Append(ms);
-      _sb.Comma();
-      AppendBucket(slot.buckets.front(), i);
+  // With the gaps between the rows, if they are buckets.
+  std::vector<Place> Places(const Slot& slot, Rows rows) {
+    const auto& agg = *slot.agg;
+    const auto& histogram = agg.histogram;
+    std::vector<Place> places;
+    places.reserve(rows.end - rows.begin);
+    for (auto i = rows.begin; i < rows.end; ++i) {
+      places.emplace_back(AsNumber(KeyOf(slot, i)), i);
     }
-    _sb.AppendRaw("]}");
+    if (agg.min_count > 0) {
+      return places;
+    }
+    const bool descending = !agg.order.empty() && agg.order.front().descending;
+    if (descending) {
+      absl::c_reverse(places);
+    }
+    std::vector<Place> filled;
+    const auto extend = [&](double key, size_t row) {
+      while (!filled.empty() && filled.back().key < key) {
+        const auto next = histogram.Next(filled.back().key);
+        if (next >= key) {
+          break;
+        }
+        AddBuckets(1);
+        filled.emplace_back(next, kNone);
+      }
+      if (filled.empty() || filled.back().key < key) {
+        AddBuckets(row == kNone ? 1 : 0);
+        filled.emplace_back(key, row);
+      }
+    };
+    if (histogram.least && (!places.empty() || histogram.most)) {
+      const auto least = histogram.KeyOf(*histogram.least);
+      if (places.empty() || least < places.front().key) {
+        extend(least, kNone);
+      }
+    }
+    for (const auto& place : places) {
+      extend(place.key, place.row);
+    }
+    if (histogram.most && !filled.empty()) {
+      extend(histogram.KeyOf(*histogram.most), kNone);
+    }
+    if (descending) {
+      absl::c_reverse(filled);
+    }
+    return filled;
+  }
+
+  void AppendHistogram(const Slot& slot, size_t row) {
+    const auto& histogram = slot.agg->histogram;
+    const bool keyed = slot.agg->buckets == Aggregation::Buckets::kKeyed;
+    const auto places = Places(slot, Take(slot, row));
+    _sb.AppendRaw(keyed ? R"({"buckets":{)" : R"({"buckets":[)");
+    for (bool first = true; const auto& place : places) {
+      if (!std::exchange(first, false)) {
+        _sb.Comma();
+      }
+      const auto start = histogram.Start(place.key);
+      const auto append_name = [&] {
+        if (slot.format) {
+          const auto ms = static_cast<int64_t>(start);
+          AppendDate(_sb, *slot.format, ms, /*nanos=*/false,
+                     histogram.OffsetAt(ms));
+        } else {
+          _sb.AppendQuoted(connector::EsDoubleText(start));
+        }
+      };
+      if (keyed) {
+        append_name();
+        _sb.Colon();
+      }
+      _sb.StartObject();
+      if (IsLabeled(slot)) {
+        _sb.AppendRaw(R"("key_as_string":)");
+        append_name();
+        _sb.Comma();
+      }
+      _sb.AppendRaw(R"("key":)");
+      if (slot.format) {
+        _sb.Append(static_cast<int64_t>(start));
+      } else {
+        _sb.Append(start);
+      }
+      _sb.Comma();
+      AppendBucket(slot.buckets.front(), place.row);
+    }
+    _sb.AppendRaw(keyed ? "}}" : "]}");
   }
 
   void AppendFilters(const Slot& slot, size_t row) {
@@ -1239,8 +1434,7 @@ class AnswerWriter {
   // The number as its field shows it; stats shows booleans and numbers without
   // quotes.
   void AppendLabel(const Slot& slot, std::string_view text, bool quoted) {
-    double value = 0;
-    SDB_ENSURE(absl::SimpleAtod(text, &value), "a number");
+    const auto value = AsNumber(text);
     if (slot.format) {
       AppendMetricDate(_sb, *slot.format, value);
       return;
@@ -1265,7 +1459,9 @@ class AnswerWriter {
 
   void AppendStats(const Slot& slot, size_t row) {
     const auto text = [&](size_t i) {
-      return Text(Aggregate(slot.values[i]), row);
+      static constexpr std::string_view kEmpty[] = {"0", "null", "null", "null",
+                                                    "0.0"};
+      return row == kNone ? kEmpty[i] : Text(Aggregate(slot.values[i]), row);
     };
     CheckSum(slot, text(4));
     _sb.StartObject();
@@ -1288,9 +1484,15 @@ class AnswerWriter {
   }
 
   void AppendMetric(const Slot& slot, size_t row) {
-    const auto text = Text(Aggregate(slot.values.front()), row);
-    const bool counts = slot.agg->kind == Aggregation::Kind::kValueCount ||
-                        slot.agg->kind == Aggregation::Kind::kCardinality;
+    const auto kind = slot.agg->kind;
+    const bool counts = kind == Aggregation::Kind::kValueCount ||
+                        kind == Aggregation::Kind::kCardinality;
+    const auto text = [&] -> std::string_view {
+      if (row != kNone) {
+        return Text(Aggregate(slot.values.front()), row);
+      }
+      return counts ? "0" : kind == Aggregation::Kind::kSum ? "0.0" : "null";
+    }();
     _sb.AppendRaw(R"({"value":)");
     _sb.AppendRaw(text);
     if (!counts && text != "null" && IsLabeled(slot)) {
@@ -1311,6 +1513,7 @@ class AnswerWriter {
   std::vector<size_t> _ends;
   // Of each depth, the place of the bucket among those beside it.
   std::vector<std::vector<int64_t>> _ranks;
+  size_t _count = 0;  // of the buckets
 };
 
 }  // namespace
@@ -1396,9 +1599,6 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     if (field.kind == FieldKind::Number) {
       Fail(absl::StrCat("[date_histogram] on field [", agg.field, "] of type [",
                         field.type, "] is not supported yet"));
-    }
-    if (agg.interval.empty()) {
-      Fail(absl::StrCat("aggregation [", name, "] requires calendar_interval"));
     }
   }
   return agg;

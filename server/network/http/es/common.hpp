@@ -85,9 +85,9 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
 
 std::string NumberSql(double value);
 
-// ms = nanoseconds for a date_nanos.
+// ms = nanoseconds for a date_nanos, offset = of the zone to show it in.
 void AppendDate(sdb::utils::JsonBuilder& sb,
                 const connector::EsDateFormat& format, int64_t ms,
-                bool nanos = false);
+                bool nanos = false, int64_t offset = 0);
 
 }  // namespace sdb::network::http::es

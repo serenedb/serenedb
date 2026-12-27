@@ -599,6 +599,19 @@ int64_t ToUtc(int64_t micros, const Fields& fields,
   return (EsInstant(local, *zone) - local) * Interval::MICROS_PER_MSEC;
 }
 
+// 'C' = "+05:30", 'X' = "+0530" and "+05" for whole hours, others "+0530".
+std::string OffsetText(int64_t millis, char kind) {
+  const auto minutes =
+    std::abs(millis) / (Interval::SECS_PER_MINUTE * Interval::MSECS_PER_SEC);
+  const auto hour = minutes / Interval::MINS_PER_HOUR;
+  const auto minute = minutes % Interval::MINS_PER_HOUR;
+  const auto sign = millis < 0 ? "-" : "+";
+  return kind == 'X' && minute == 0
+           ? absl::StrFormat("%s%02d", sign, hour)
+           : absl::StrFormat("%s%02d%s%02d", sign, hour, kind == 'C' ? ":" : "",
+                             minute);
+}
+
 }  // namespace
 
 int64_t EsInstant(int64_t local, const duckdb::datetime::TimeZone& zone) {
@@ -689,16 +702,18 @@ std::optional<EsDate> EsDateFormat::ReadQuery(
   return std::nullopt;
 }
 
-std::string EsDateFormat::Write(duckdb::timestamp_t value) const {
-  return Write(FloorMillis(value.value) / Interval::MICROS_PER_MSEC, 0);
+std::string EsDateFormat::Write(duckdb::timestamp_t value,
+                                int64_t offset) const {
+  return Write(FloorMillis(value.value) / Interval::MICROS_PER_MSEC, 0, offset);
 }
 
 std::string EsDateFormat::WriteNanos(int64_t value) const {
   return Write(value / Interval::NANOS_PER_MSEC,
-               value % Interval::NANOS_PER_MSEC);
+               value % Interval::NANOS_PER_MSEC, 0);
 }
 
-std::string EsDateFormat::Write(int64_t millis, int64_t nanos) const {
+std::string EsDateFormat::Write(int64_t millis, int64_t nanos,
+                                int64_t offset) const {
   const auto& option = _options.front();
   const auto trimmed = [](std::string text, size_t least) {
     while (text.size() > least && text.ends_with('0')) {
@@ -713,7 +728,9 @@ std::string EsDateFormat::Write(int64_t millis, int64_t nanos) const {
   const auto micros = millis * Interval::MICROS_PER_MSEC;
   duckdb::date_t date;
   duckdb::dtime_t time;
-  duckdb::Timestamp::Convert(duckdb::timestamp_t{micros}, date, time);
+  duckdb::Timestamp::Convert(
+    duckdb::timestamp_t{micros + offset * Interval::MICROS_PER_MSEC}, date,
+    time);
   int32_t year = 0;
   int32_t month = 0;
   int32_t day = 0;
@@ -732,9 +749,10 @@ std::string EsDateFormat::Write(int64_t millis, int64_t nanos) const {
                         rest.empty() ? "" : ".", rest);
   }
   if (option.kind == Option::Kind::Iso) {
-    return absl::StrFormat("%04d-%02d-%02dT%02d:%02d:%02d.%03dZ", year, month,
+    return absl::StrFormat("%04d-%02d-%02dT%02d:%02d:%02d.%03d%s", year, month,
                            day, hour, minute, second,
-                           fraction / Interval::MICROS_PER_MSEC);
+                           fraction / Interval::MICROS_PER_MSEC,
+                           offset == 0 ? "Z" : OffsetText(offset, 'C'));
   }
   std::string text;
   const auto number = [&](int32_t field, const Piece& piece) {
@@ -782,10 +800,9 @@ std::string EsDateFormat::Write(int64_t millis, int64_t nanos) const {
       case ']':
         break;
       default:
-        absl::StrAppend(&text, piece.max != 0      ? "Z"
-                               : piece.kind == 'C' ? "+00:00"
-                               : piece.kind == 'X' ? "+00"
-                                                   : "+0000");
+        absl::StrAppend(&text, piece.max != 0 && offset == 0
+                                 ? "Z"
+                                 : OffsetText(offset, piece.kind));
     }
   }
   return text;

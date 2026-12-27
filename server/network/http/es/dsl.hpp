@@ -35,6 +35,7 @@
 #include "connector/functions/es_date.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/condition.hpp"
+#include "network/http/es/histogram.hpp"
 #include "network/http/es/source_filter.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
@@ -101,6 +102,7 @@ struct Aggregation {
   enum class Kind {
     kTerms,
     kDateHistogram,
+    kHistogram,
     kMin,
     kMax,
     kAvg,
@@ -137,11 +139,10 @@ struct Aggregation {
   std::string field;
   std::string column;   // the field as SQL
   std::string missing;  // SQL for documents without a value, empty = none
-  // date_histogram: the date_trunc unit resolved from calendar_interval.
-  std::string interval;
+  Histogram histogram;
   std::string format;  // of a date
-  // terms only.
-  int64_t size = 10;
+  int64_t size = 10;   // of terms
+  // 0 = the gaps between the buckets are buckets too.
   int64_t min_count = 1;
   std::vector<KeyTest> tests;
   std::vector<Order> order;  // equal ones are in the order of their keys

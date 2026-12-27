@@ -389,15 +389,6 @@ class GrantChain {
   Oid _database;
 };
 
-const Object& NewestOf(const CatalogView& view, const Object& object) {
-  const auto oid = object.header.oid;
-  if (IsBuiltin(oid) || IsSession(oid)) {
-    return object;
-  }
-  const auto& newest = view.Newest().Find(oid);
-  return newest ? *newest : object;
-}
-
 template<typename F>
 PrivilegeCheck InBoth(const CatalogView& view, const RoleAccess& role,
                       const Object& object, F&& check) {
@@ -410,7 +401,7 @@ PrivilegeCheck InBoth(const CatalogView& view, const RoleAccess& role,
       !result || &stored == &newest) {
     return result;
   }
-  return check(RightsInVersion{view, newest, role}, NewestOf(view, object));
+  return check(RightsInVersion{view, newest, role}, view.NewestOf(object));
 }
 
 }  // namespace
@@ -766,7 +757,7 @@ Observer::Observer(const CatalogView& view, const RoleAccess& role) noexcept
 
 bool Observer::HasRight(const Object& object) {
   return _stored.Sees(object) && (&_view.Stored() == &_view.Newest() ||
-                                  _newest.Sees(NewestOf(_view, object)));
+                                  _newest.Sees(_view.NewestOf(object)));
 }
 
 PrivilegeCheck Check(const CatalogView& view, const RoleAccess& role,

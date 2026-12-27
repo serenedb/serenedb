@@ -18,6 +18,7 @@
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/function/table/arrow/arrow_type_info.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ class ArrowType {
 
   template<typename T>
   const T& GetTypeInfo() const {
-    return type_info->Cast<T>();
+    return downCast<T>(*type_info);
   }
   void ThrowIfInvalid() const;
 

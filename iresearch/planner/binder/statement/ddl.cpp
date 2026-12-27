@@ -47,6 +47,7 @@
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/log.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -240,7 +241,7 @@ const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
   const auto visit = [&](this const auto& self,
                          const ParsedExpression& part) -> void {
     if (part.GetExpressionClass() == ExpressionClass::TYPE) {
-      const auto& named = part.Cast<TypeExpression>();
+      const auto& named = downCast<TypeExpression>(part);
       if (!missing && named.GetBoundType().id() == LogicalTypeId::INVALID &&
           !lookup.FindType(Asked{.name = named.GetQualifiedName()})) {
         missing = &named;
@@ -248,11 +249,11 @@ const TypeExpression* FindMissingType(const sdb::catalog::Lookup& lookup,
     }
     ParsedExpressionIterator::EnumerateChildren(part, self);
   };
-  TypeVisitor::Contains(type, [&](const LogicalType& part) {
+  TypeVisitor::Contains(type, [&](const LogicalType& part) -> bool {
     if (part.id() == LogicalTypeId::UNBOUND) {
       visit(*UnboundType::GetTypeExpression(part));
     }
-    return missing != nullptr;
+    return missing;
   });
   return missing;
 }
@@ -358,7 +359,7 @@ std::shared_ptr<Binder> BinderToRun(ClientContext& context,
 
 void RunStatement(Binder& binder, SQLStatement&& statement) {
   const auto bound = binder.Bind(statement);
-  bound.plan->Cast<LogicalCommand>().command->Run(binder.context, nullptr);
+  downCast<LogicalCommand>(*bound.plan).command->Run(binder.context, nullptr);
 }
 
 void RunStatement(ClientContext& context, const sdb::catalog::RunScope* scope,
@@ -588,16 +589,12 @@ sdb::catalog::Functions FindRoutines(Binder& binder, const SoughtTarget& sought,
         return !own || own->type != Type::Procedure;
     }
   };
-  const auto key = sdb::catalog::FunctionName({}, types);
   const bool is_macro =
     sought.type == ObjectType::Macro || sought.type == ObjectType::TableMacro;
-  absl::erase_if(found, [&](const Object* function) {
-    if (!sought.name.arguments) {
-      return !is_of_type(*function);
-    }
-    const auto* own = function->If<sdb::catalog::FunctionDefinition>();
-    return own && sdb::catalog::FunctionName({}, own->parameters) != key;
-  });
+  if (!sought.name.arguments) {
+    absl::erase_if(
+      found, [&](const Object* function) { return !is_of_type(*function); });
+  }
   const auto own = absl::c_find_if(found, [](const Object* function) {
     return !sdb::catalog::IsBuiltin(function->header.oid);
   });
@@ -807,7 +804,7 @@ sdb::catalog::Options EvaluateOptions(Binder& binder,
         return Value::BOOLEAN(true);
       }
       if (expression->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-        const auto& word = expression->Cast<ColumnRefExpression>();
+        const auto& word = downCast<ColumnRefExpression>(*expression);
         if (!word.IsQualified()) {
           return Value{word.GetColumnName().GetIdentifierName()};
         }

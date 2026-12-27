@@ -47,6 +47,7 @@
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -66,7 +67,7 @@ const ExpressionFilter& ExpressionFilter::GetExpressionFilter(
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
     throw InternalException("%s expected ExpressionFilter", context);
   }
-  return filter.Cast<ExpressionFilter>();
+  return downCast<ExpressionFilter>(filter);
 }
 
 ExpressionFilter& ExpressionFilter::GetExpressionFilter(TableFilter& filter,
@@ -75,7 +76,7 @@ ExpressionFilter& ExpressionFilter::GetExpressionFilter(TableFilter& filter,
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
     throw InternalException("%s expected ExpressionFilter", context);
   }
-  return filter.Cast<ExpressionFilter>();
+  return downCast<ExpressionFilter>(filter);
 }
 
 std::unique_ptr<Expression> ExpressionFilter::CreateInExpression(
@@ -123,12 +124,12 @@ ExpressionFilter::TryGetColumnConstantComparison(
   comparison_type = comparison.GetExpressionType();
   if (IsSimpleFilterColumnRef(left) &&
       right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return right.Cast<BoundConstantExpression>();
+    return downCast<BoundConstantExpression>(right);
   }
   if (IsSimpleFilterColumnRef(right) &&
       left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
     comparison_type = FlipComparisonExpression(comparison_type);
-    return left.Cast<BoundConstantExpression>();
+    return downCast<BoundConstantExpression>(left);
   }
   return nullptr;
 }
@@ -147,7 +148,7 @@ static bool IsOptionalExpressionInternal(const Expression& expr,
                                          bool recurse_through_and,
                                          bool include_selectivity_optional) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     return include_selectivity_optional
              ? IsOptionalInternalFunction(func)
              : IsNonSelectivityOptionalInternalFunction(func);
@@ -157,7 +158,7 @@ static bool IsOptionalExpressionInternal(const Expression& expr,
       expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
     return false;
   }
-  auto& conj = expr.Cast<BoundConjunctionExpression>();
+  auto& conj = downCast<BoundConjunctionExpression>(expr);
   if (conj.GetChildren().empty()) {
     return false;
   }
@@ -172,7 +173,7 @@ static bool IsOptionalExpressionInternal(const Expression& expr,
 
 static bool ContainsInternalTableFilterFunction(const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     if (TableFilterFunctions::IsTableFilterFunction(func.Function())) {
       return true;
     }
@@ -194,7 +195,7 @@ static bool ContainsInternalTableFilterFunction(const Expression& expr) {
 static std::unique_ptr<Expression> UnwrapOptionalFiltersForConstantEvaluation(
   const Expression& expr) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     if (IsOptionalInternalFunction(func) && func.BindInfo()) {
       auto optional_child = ExpressionFilter::GetOptionalFilterChild(func);
       return optional_child
@@ -241,7 +242,7 @@ FilterPropagateResult ExpressionFilter::CheckStatistics(
 
 FilterPropagateResult ExpressionFilter::CheckStatistics(
   const BaseStatistics& stats, TableFilterState& state) const {
-  auto& expr_state = state.Cast<ExpressionFilterState>();
+  auto& expr_state = downCast<ExpressionFilterState>(state);
   return expr_state.zonemap_checker->Check(stats, &expr_state.GetContext());
 }
 
@@ -281,23 +282,23 @@ static optional_ptr<const BaseStatistics> TryGetExpressionStats(
   std::vector<std::unique_ptr<BaseStatistics>>& owned_stats) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_REF: {
-      auto index = expr.Cast<BoundReferenceExpression>().Index();
+      auto index = downCast<BoundReferenceExpression>(expr).Index();
       if (index >= input_stats.size()) {
         return nullptr;
       }
       return &input_stats[index];
     }
     case ExpressionClass::BOUND_CONSTANT: {
-      auto& constant = expr.Cast<BoundConstantExpression>().GetValue();
+      auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
       owned_stats.push_back(BaseStatistics::FromConstant(constant).ToUnique());
       return owned_stats.back().get();
     }
     case ExpressionClass::BOUND_FUNCTION: {
-      auto& func = expr.Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(expr);
 
       auto& children = func.GetChildren();
       if (func.Function().GetName() == InvokeFun::Name) {
-        auto& lambda = children[0]->Cast<BoundLambdaExpression>();
+        auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
         const auto parameter_count = lambda.ParameterCount();
         std::vector<BaseStatistics> body_stats;
         body_stats.reserve(children.size() - 1);
@@ -332,7 +333,7 @@ static optional_ptr<const BaseStatistics> TryGetExpressionStats(
           return nullptr;
         }
         auto expr_copy = func.Copy();
-        auto& func_copy = expr_copy->Cast<BoundFunctionExpression>();
+        auto& func_copy = downCast<BoundFunctionExpression>(*expr_copy);
         auto cast_stats = BoundCastExpression::PropagateStatistics(
           func_copy, *child_stats, context_p);
         if (!cast_stats) {
@@ -380,7 +381,7 @@ static optional_ptr<const BaseStatistics> TryGetExpressionStats(
         }
         // Use copy to avoid expression rewritten
         auto expr_copy = func.Copy();
-        auto& func_copy = expr_copy->Cast<BoundFunctionExpression>();
+        auto& func_copy = downCast<BoundFunctionExpression>(*expr_copy);
         FunctionStatisticsInput input(func_copy, func_copy.BindInfo(),
                                       child_stats, &expr_copy);
         owned_stats.push_back(
@@ -418,7 +419,7 @@ static optional_ptr<const BaseStatistics> TryGetExpressionStats(
     }
     case ExpressionClass::BOUND_CASE: {
       // Output range is the union of the ELSE and every THEN branch.
-      auto& case_expr = expr.Cast<BoundCaseExpression>();
+      auto& case_expr = downCast<BoundCaseExpression>(expr);
       auto else_stats = TryGetExpressionStats(context_p, case_expr.Else(),
                                               input_stats, owned_stats);
       if (!else_stats) {
@@ -437,7 +438,7 @@ static optional_ptr<const BaseStatistics> TryGetExpressionStats(
       return owned_stats.back().get();
     }
     case ExpressionClass::BOUND_OPERATOR: {
-      auto& op = expr.Cast<BoundOperatorExpression>();
+      auto& op = downCast<BoundOperatorExpression>(expr);
       if (op.GetExpressionType() != ExpressionType::OPERATOR_COALESCE ||
           op.GetChildren().empty()) {
         return nullptr;
@@ -481,9 +482,9 @@ static bool CanDeriveExpressionStatistics(const Expression& expr) {
     case ExpressionClass::BOUND_REF:
       return true;
     case ExpressionClass::BOUND_CONSTANT:
-      return !expr.Cast<BoundConstantExpression>().GetValue().IsNull();
+      return !downCast<BoundConstantExpression>(expr).GetValue().IsNull();
     case ExpressionClass::BOUND_FUNCTION: {
-      const auto& func = expr.Cast<BoundFunctionExpression>();
+      const auto& func = downCast<BoundFunctionExpression>(expr);
       if (BoundCastExpression::IsCast(func)) {
         return BoundCastExpression::GetBoundCast(func)
                  .HasStatisticsCallback() &&
@@ -535,7 +536,7 @@ static bool CanPropagateExpressionStatisticsInternal(const Expression& expr) {
       default:
         return false;
     }
-    const auto& comparison = expr.Cast<BoundFunctionExpression>();
+    const auto& comparison = downCast<BoundFunctionExpression>(expr);
     return CanDeriveExpressionStatistics(
              BoundComparisonExpression::Left(comparison)) &&
            CanDeriveExpressionStatistics(
@@ -544,7 +545,7 @@ static bool CanPropagateExpressionStatisticsInternal(const Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return false;
   }
-  const auto& conjunction = expr.Cast<BoundConjunctionExpression>();
+  const auto& conjunction = downCast<BoundConjunctionExpression>(expr);
   if ((conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_AND &&
        conjunction.GetExpressionType() != ExpressionType::CONJUNCTION_OR) ||
       conjunction.GetChildren().empty()) {
@@ -657,11 +658,11 @@ static FilterPropagateResult CheckComparisonStatistics(
   auto& right = BoundComparisonExpression::Right(comp_expr);
   if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     filter_stats = TryGetFilterStats(context_p, left, input_stats, owned_stats);
-    constant_expr = &right.Cast<BoundConstantExpression>();
+    constant_expr = &downCast<BoundConstantExpression>(right);
   } else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
     filter_stats =
       TryGetFilterStats(context_p, right, input_stats, owned_stats);
-    constant_expr = &left.Cast<BoundConstantExpression>();
+    constant_expr = &downCast<BoundConstantExpression>(left);
     comparison_type = FlipComparisonExpression(comparison_type);
   } else {
     auto left_stats =
@@ -725,8 +726,8 @@ static FilterPropagateResult CheckBetweenStatistics(
       upper.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& lower_val = lower.Cast<BoundConstantExpression>().GetValue();
-  auto& upper_val = upper.Cast<BoundConstantExpression>().GetValue();
+  auto& lower_val = downCast<BoundConstantExpression>(lower).GetValue();
+  auto& upper_val = downCast<BoundConstantExpression>(upper).GetValue();
   if (lower_val.IsNull() || upper_val.IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -884,7 +885,7 @@ static FilterPropagateResult CheckInOperatorStatistics(
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
     auto& value =
-      op_expr.GetChildren()[i]->Cast<BoundConstantExpression>().GetValue();
+      downCast<BoundConstantExpression>(*op_expr.GetChildren()[i]).GetValue();
     if (!value.IsNull()) {
       values.push_back(value);
     }
@@ -916,7 +917,7 @@ static FilterPropagateResult CheckBoolRefStatistics(
       expr.GetReturnType().id() != LogicalTypeId::BOOLEAN) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto index = expr.Cast<BoundReferenceExpression>().Index();
+  auto index = downCast<BoundReferenceExpression>(expr).Index();
   if (index >= input_stats.size()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -931,10 +932,10 @@ static FilterPropagateResult CheckNotOperatorStatistics(
   }
   auto& child = *op_expr.GetChildren()[0];
   if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
-    auto& children = child.Cast<BoundOperatorExpression>().GetChildren();
+    auto& children = downCast<BoundOperatorExpression>(child).GetChildren();
     const auto is_null = [](const std::unique_ptr<Expression>& value) {
       return value->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-             value->Cast<BoundConstantExpression>().GetValue().IsNull();
+             downCast<BoundConstantExpression>(*value).GetValue().IsNull();
     };
     if (!child.CanThrow() &&
         std::any_of(children.begin() + 1, children.end(), is_null)) {
@@ -1043,13 +1044,13 @@ FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_FUNCTION:
       return CheckFunctionStatistics(
-        context_p, expr.Cast<BoundFunctionExpression>(), input_stats);
+        context_p, downCast<BoundFunctionExpression>(expr), input_stats);
     case ExpressionClass::BOUND_OPERATOR:
       return CheckOperatorStatistics(
-        context_p, expr.Cast<BoundOperatorExpression>(), input_stats);
+        context_p, downCast<BoundOperatorExpression>(expr), input_stats);
     case ExpressionClass::BOUND_CONJUNCTION:
       return CheckConjunctionStatistics(
-        context_p, expr.Cast<BoundConjunctionExpression>(), input_stats);
+        context_p, downCast<BoundConjunctionExpression>(expr), input_stats);
     case ExpressionClass::BOUND_REF:
       return CheckBoolRefStatistics(expr, input_stats, false);
     default:
@@ -1060,7 +1061,7 @@ FilterPropagateResult ExpressionFilter::CheckExpressionStatistics(
 bool ExpressionFilter::ContainsInternalFunction(const Expression& expr,
                                                 const std::string& func_name) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = expr.Cast<BoundFunctionExpression>();
+    auto& func = downCast<BoundFunctionExpression>(expr);
     if (func.Function().GetName() == func_name) {
       return true;
     }
@@ -1092,18 +1093,16 @@ optional_ptr<const Expression> ExpressionFilter::GetOptionalFilterChild(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   if (!func.BindInfo()) {
     return nullptr;
   }
   if (func.Function().GetName() == OptionalFilterScalarFun::NAME) {
-    return func.BindInfo()
-      ->Cast<OptionalFilterFunctionData>()
+    return downCast<OptionalFilterFunctionData>(*func.BindInfo())
       .child_filter_expr.get();
   }
   if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME) {
-    return func.BindInfo()
-      ->Cast<SelectivityOptionalFilterFunctionData>()
+    return downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo())
       .child_filter_expr.get();
   }
   return nullptr;
@@ -1133,18 +1132,19 @@ static std::shared_ptr<DynamicFilterData> TryGetRootDynamicFilterData(
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  auto& func = expr.Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(expr);
   if (func.Function().GetName() != DynamicFilterScalarFun::NAME ||
       !func.BindInfo()) {
     return nullptr;
   }
-  return func.BindInfo()->Cast<DynamicFilterFunctionData>().filter_data;
+  return downCast<DynamicFilterFunctionData>(*func.BindInfo()).filter_data;
 }
 
 static std::shared_ptr<DynamicFilterData> TryGetOptionalDynamicFilterData(
   const Expression& expr) {
   if (expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
-    for (auto& child : expr.Cast<BoundConjunctionExpression>().GetChildren()) {
+    for (auto& child :
+         downCast<BoundConjunctionExpression>(expr).GetChildren()) {
       auto filter_data = TryGetOptionalDynamicFilterData(*child);
       if (filter_data) {
         return filter_data;
@@ -1173,22 +1173,22 @@ std::string ExpressionFilter::InternalFunctionToString(
   const std::string& func_name, optional_ptr<FunctionData> bind_data,
   const std::string& column_name) {
   if (func_name == BloomFilterScalarFun::NAME) {
-    auto& data = bind_data->Cast<BloomFilterFunctionData>();
+    auto& data = downCast<BloomFilterFunctionData>(*bind_data);
     return BloomFilterScalarFun::ToString(column_name, data.key_column_name);
   } else if (func_name == PrefixRangeScalarFun::NAME) {
-    auto& data = bind_data->Cast<PrefixRangeFunctionData>();
+    auto& data = downCast<PrefixRangeFunctionData>(*bind_data);
     return PrefixRangeScalarFun::ToString(column_name, data.key_column_name);
   } else if (func_name == DynamicFilterScalarFun::NAME) {
     optional_ptr<const DynamicFilterData> filter_data;
     if (bind_data) {
       filter_data =
-        bind_data->Cast<DynamicFilterFunctionData>().filter_data.get();
+        downCast<DynamicFilterFunctionData>(*bind_data).filter_data.get();
     }
     return DynamicFilterScalarFun::ToString(column_name, filter_data);
   } else if (func_name == OptionalFilterScalarFun::NAME) {
     std::string child_filter_string;
     if (bind_data) {
-      auto& data = bind_data->Cast<OptionalFilterFunctionData>();
+      auto& data = downCast<OptionalFilterFunctionData>(*bind_data);
       if (data.child_filter_expr) {
         child_filter_string =
           ExpressionToFriendlyString(*data.child_filter_expr, column_name);
@@ -1198,7 +1198,7 @@ std::string ExpressionFilter::InternalFunctionToString(
   } else if (func_name == SelectivityOptionalFilterScalarFun::NAME) {
     std::string child_filter_string;
     if (bind_data) {
-      auto& data = bind_data->Cast<SelectivityOptionalFilterFunctionData>();
+      auto& data = downCast<SelectivityOptionalFilterFunctionData>(*bind_data);
       if (data.child_filter_expr) {
         child_filter_string =
           ExpressionToFriendlyString(*data.child_filter_expr, column_name);
@@ -1212,7 +1212,7 @@ std::string ExpressionFilter::InternalFunctionToString(
 std::string ExpressionFilter::ExpressionToFriendlyString(
   const Expression& expression, const std::string& column_name) {
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func_expr = expression.Cast<BoundFunctionExpression>();
+    auto& func_expr = downCast<BoundFunctionExpression>(expression);
     auto result = InternalFunctionToString(
       func_expr.Function().GetName().GetIdentifierName(), func_expr.BindInfo(),
       column_name);
@@ -1221,7 +1221,7 @@ std::string ExpressionFilter::ExpressionToFriendlyString(
     }
   }
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION) {
-    auto& conj = expression.Cast<BoundConjunctionExpression>();
+    auto& conj = downCast<BoundConjunctionExpression>(expression);
     if (ContainsInternalTableFilterFunction(expression)) {
       return absl::StrCat(
         "(",
@@ -1268,8 +1268,7 @@ std::unique_ptr<Expression> ExpressionFilter::ToExpression(
   return expr_copy;
 }
 
-bool ExpressionFilter::Equals(const ExpressionFilter& other_p) const {
-  auto& other = other_p.Cast<ExpressionFilter>();
+bool ExpressionFilter::Equals(const ExpressionFilter& other) const {
   return column_indexes == other.column_indexes && other.expr->Equals(*expr);
 }
 

@@ -65,11 +65,6 @@ enum class CompressionValidity : uint8_t {
 
 struct SegmentScanState {
   virtual ~SegmentScanState() = default;
-
-  template<typename T>
-  T& Cast() noexcept {
-    return utils::downCast<T>(*this);
-  }
 };
 
 struct SharedScanState {
@@ -116,7 +111,7 @@ struct ColumnFetchState {
     if (!segment_state) {
       segment_state = create();
     }
-    return segment_state->template Cast<T>();
+    return utils::downCast<T>(*segment_state);
   }
 
   duckdb::BufferHandle handle;
@@ -222,6 +217,7 @@ struct ColumnDataCheckpointData {
   uint8_t option = 0;
   WriteRows rows;
   std::array<std::unique_ptr<State>, magic_enum::enum_count<StateId>()> states;
+  bool has_sum = false;
 };
 
 inline double ScoreOfBytes(uint64_t bytes,

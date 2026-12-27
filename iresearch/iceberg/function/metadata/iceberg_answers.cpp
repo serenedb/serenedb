@@ -36,6 +36,7 @@
 #include "iresearch/iceberg/catalog/iceberg_session.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/iceberg/function/iceberg_listing.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -147,7 +148,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext&,
 }
 
 ListedRows<Answer> Ask(ClientContext& context, TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<AskedData>();
+  const auto& data = downCast<AskedData>(*input.bind_data);
   const bool table = data.object->kind == RemoteKind::Table;
   sdb::remote::IcebergCall iceberg{context, data.server};
   auto& rest = iceberg.session.Rest();

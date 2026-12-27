@@ -129,6 +129,7 @@ add_library(
     duckdb/path_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/scalar_executor_tests.cpp
+    duckdb/stack_trace_tests.cpp
     duckdb/string_type_tests.cpp
     duckdb/string_view_tests.cpp
     duckdb/table_function_tests.cpp
@@ -299,6 +300,7 @@ add_library(
     utils/lazy_test.cpp
     utils/compression_test.cpp
     utils/crypto_hash_test.cpp
+    utils/down_cast_test.cpp
     utils/fsst_batch_tests.cpp
     utils/fsst_test.cpp
     utils/group_commit_test.cpp

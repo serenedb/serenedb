@@ -9,6 +9,7 @@ from __future__ import annotations
 import collections
 import email.utils
 import http.server
+import sys
 import threading
 import time
 import urllib.parse
@@ -91,6 +92,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
 class _Server(http.server.ThreadingHTTPServer):
     request_queue_size = 1024
     daemon_threads = True
+
+    def handle_error(self, request, client_address) -> None:
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
 
 
 class FakeStore:

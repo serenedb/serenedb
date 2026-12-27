@@ -66,7 +66,7 @@ CallTypes ToCallTypes(std::span<const ArgumentType> arguments);
 
 bool HasNamedType(std::span<const ArgumentType> arguments);
 bool HasUnknownPosition(std::span<const ArgumentType> arguments);
-bool HasUntyped(std::span<const ArgumentType> arguments);
+bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments);
 
 bool ReadsAs(ClientContext& context, const Value& constant,
              const LogicalType& type);
@@ -84,6 +84,10 @@ optional_idx ChooseSameType(ClientContext& context,
 optional_idx ChooseForConstants(
   ClientContext& context, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments);
+
+optional_idx ChoosePreferred(std::span<const SimpleFunction* const> functions,
+                             std::span<const ArgumentType> arguments,
+                             OverloadIndexes cheapest);
 
 ErrorData OverloadError(const Identifier& name,
                         std::span<const SimpleFunction* const> functions,
@@ -173,18 +177,21 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::span<const ArgumentType> arguments,
                             ErrorData& error, bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
-  if (set.functions.size() > 1 && HasUntyped(arguments)) {
+  optional_idx chosen;
+  if (set.functions.size() > 1 && HasUntypedBesideTyped(arguments)) {
     const auto functions = FunctionsOf(set);
-    auto chosen = ChooseSameType(context, functions, arguments);
+    chosen = ChooseSameType(context, functions, arguments);
     if (!chosen.IsValid() &&
         (cheapest.size() != 1 ||
          !ReadsConstants(context, functions[cheapest.front()]->GetSignature(),
                          arguments))) {
       chosen = ChooseForConstants(context, functions, arguments);
     }
-    if (chosen.IsValid()) {
-      return chosen;
-    }
+  } else if (cheapest.size() > 1) {
+    chosen = ChoosePreferred(FunctionsOf(set), arguments, cheapest);
+  }
+  if (chosen.IsValid()) {
+    return chosen;
   }
   if (cheapest.size() == 1) {
     return cheapest.front();

@@ -347,10 +347,19 @@ bool HasUnknownPosition(std::span<const ArgumentType> arguments) {
   });
 }
 
-bool HasUntyped(std::span<const ArgumentType> arguments) {
-  return absl::c_any_of(arguments, [](const ArgumentType& argument) {
-    return argument.name.empty() && argument.untyped;
-  });
+bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments) {
+  bool typed = false;
+  bool untyped = false;
+  for (const auto& argument : arguments) {
+    if (!argument.name.empty()) {
+      break;
+    }
+    (argument.untyped ? untyped : typed) = true;
+    if (typed && untyped) {
+      return true;
+    }
+  }
+  return false;
 }
 
 bool ReadsAs(ClientContext& context, const Value& constant,
@@ -450,6 +459,7 @@ optional_idx ChooseSameType(ClientContext& context,
                             std::span<const ArgumentType> arguments) {
   const auto shared = SharedType(WithoutConstants(arguments));
   if (!shared.IsValid() || shared.id() == LogicalTypeId::DECIMAL ||
+      HoldsNamedType(shared) ||
       PositionalCount(arguments) != arguments.size()) {
     return {};
   }
@@ -492,6 +502,17 @@ optional_idx ChooseForConstants(
                : InferAndChoose(readable, WithoutConstants(arguments));
   }
   return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
+}
+
+optional_idx ChoosePreferred(std::span<const SimpleFunction* const> functions,
+                             std::span<const ArgumentType> arguments,
+                             OverloadIndexes cheapest) {
+  Signatures signatures;
+  for (const auto i : cheapest) {
+    signatures.push_back(&functions[i]->GetSignature());
+  }
+  KeepPreferred(arguments, signatures, cheapest);
+  return cheapest.size() == 1 ? optional_idx{cheapest.front()} : optional_idx{};
 }
 
 ErrorData OverloadError(const Identifier& name,

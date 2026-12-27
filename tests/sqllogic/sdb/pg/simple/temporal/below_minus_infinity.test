@@ -30,3 +30,10 @@ SELECT make_timestamp(-9223372036854775806) > '-infinity' AS lowest_timestamp, D
 ----
 lowest_timestamp	lowest_date	lowest_nanosecond	infinite
 t	t	1677-09-21 00:12:43.145224192	f
+
+
+query
+SELECT make_date(-2147483647 - 1) AS smallest, make_date(-2147483647 - 1) + 2 AS plus_days, isfinite(make_date(-2147483647 - 1)) AS finite;
+----
+smallest	plus_days	finite
+-infinity	-infinity	f

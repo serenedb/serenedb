@@ -403,10 +403,20 @@ static void ArrayNormalize(DataChunk& args, ExpressionState& state,
   }
 }
 
+static std::unique_ptr<FunctionData> ArrayNormBind(
+  BindScalarFunctionInput& input) {
+  auto& array = input.GetBoundFunction().GetArguments()[0];
+  array = LogicalType::ARRAY(
+    ArrayType::GetChildType(array),
+    ArrayType::GetSize(input.GetArguments()[0]->GetReturnType()));
+  return nullptr;
+}
+
 static std::unique_ptr<FunctionData> ArrayNormalizeBind(
   BindScalarFunctionInput& input) {
+  ArrayNormBind(input);
   auto& bound_function = input.GetBoundFunction();
-  bound_function.SetReturnType(input.GetArguments()[0]->GetReturnType());
+  bound_function.SetReturnType(bound_function.GetArguments()[0]);
   return nullptr;
 }
 
@@ -423,7 +433,8 @@ static ScalarFunctionSet NormSet() {
     set.AddFunction(list_fun);
 
     ScalarFunction array_fun(
-      {}, type, is_float ? ArrayNorm<float, OP> : ArrayNorm<double, OP>);
+      {}, type, is_float ? ArrayNorm<float, OP> : ArrayNorm<double, OP>,
+      ArrayNormBind);
     array_fun.SetFallible();
     array_fun.GetSignature().AddParameter(
       "array", LogicalType::ARRAY(type, optional_idx()));
@@ -452,6 +463,7 @@ static ScalarFunctionSet NormalizeSet() {
       is_float ? ArrayNormalize<float, OP> : ArrayNormalize<double, OP>,
       ArrayNormalizeBind);
     array_fun.SetFallible();
+    array_fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
     array_fun.GetSignature().AddParameter("array", array);
     set.AddFunction(array_fun);
   }

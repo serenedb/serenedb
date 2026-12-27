@@ -26,14 +26,14 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/source.h"
-#include "catalog/statement/alter.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/role.h"
-#include "catalog/statement/sequence.h"
-#include "catalog/statement/table.h"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/source.hpp"
+#include "catalog/statement/alter.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/role.hpp"
+#include "catalog/statement/sequence.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -168,8 +168,7 @@ BoundStatement BindSetSchema(Binder& binder, SetSchemaInfo& info) {
   }
   const auto to = SchemaFor(binder, first, info.schema);
   return BindChange(binder, kCommand,
-                    [objects = std::move(targets.objects),
-                     to](Change& change) {
+                    [objects = std::move(targets.objects), to](Change& change) {
                       const auto& schema = change.Get(to);
                       for (const auto oid : objects) {
                         SetSchema(change, change.Get(oid), schema);
@@ -183,15 +182,15 @@ BoundStatement BindSetOwner(Binder& binder, SetOwnerInfo& info) {
   if (targets.elsewhere) {
     return *std::move(targets.elsewhere);
   }
-  return BindChange(binder, kCommand,
-                    [objects = std::move(targets.objects),
-                     to = FindRole(binder, info.owner)->header.oid](
-                      Change& change) {
-                      const auto& owner = change.Get(to);
-                      for (const auto oid : objects) {
-                        SetOwner(change, change.Get(oid), owner);
-                      }
-                    });
+  return BindChange(
+    binder, kCommand,
+    [objects = std::move(targets.objects),
+     to = FindRole(binder, info.owner)->header.oid](Change& change) {
+      const auto& owner = change.Get(to);
+      for (const auto oid : objects) {
+        SetOwner(change, change.Get(oid), owner);
+      }
+    });
 }
 
 Oid PartOfComment(Binder& binder, const CommentInfo& info,
@@ -263,8 +262,7 @@ BoundStatement BindComment(Binder& binder, CommentInfo& info) {
   const auto part =
     targets.part != 0
       ? targets.part
-      : PartOfComment(binder, info,
-                      binder.View().Get(targets.objects.front()));
+      : PartOfComment(binder, info, binder.View().Get(targets.objects.front()));
   return BindChange(binder, kCommand,
                     [objects = std::move(targets.objects), part,
                      comment = info.comment](Change& change) {
@@ -351,9 +349,8 @@ BoundStatement BindAlterServer(Binder& binder, AlterServerInfo& info) {
   for (const auto& [action, name, value] : info.options) {
     const bool there = HasServerOption(*definition, name);
     if (action == Action::Add && there) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
-        ERR_MSG("option \"", name, "\" provided more than once"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+                      ERR_MSG("option \"", name, "\" provided more than once"));
     }
     if (action != Action::Add && !there) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),

@@ -30,9 +30,9 @@
 #include <iresearch/utils/remap_executable.hpp>
 #include <thread>
 
-#include "commands.h"
-#include "executor.h"
-#include "index_builder.h"
+#include "commands.hpp"
+#include "executor.hpp"
+#include "index_builder.hpp"
 #include "insert_field.hpp"
 
 int bench::BuildIndex(int argc, const char* argv[]) {

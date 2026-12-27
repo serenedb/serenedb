@@ -31,11 +31,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/references.h"
-#include "catalog/version.h"
-#include "catalog/view.h"
-#include "objects.h"
+#include "catalog/names.hpp"
+#include "catalog/references.hpp"
+#include "catalog/version.hpp"
+#include "catalog/view.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -1,25 +1,27 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/common/enums/debug_progress_verification.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/common/constants.hpp"
-#include "iresearch/common/windows_undefs.hpp"
 
 namespace duckdb {
 
 enum class DebugProgressVerification : uint8_t {
-	//! No verification (default)
-	NONE = 0,
-	//! Violations are written to the log (log type "ProgressVerification")
-	LOG = 1,
-	//! Violations that are not ignored fail the query
-	ERROR = 2
+  //! No verification (default)
+  NONE = 0,
+  //! Violations are written to the log (log type "ProgressVerification")
+  LOG = 1,
+  //! Violations that are not ignored fail the query
+  ERROR = 2,
 };
 
-} // namespace duckdb
+}  // namespace duckdb

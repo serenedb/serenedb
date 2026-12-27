@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/copy_from_batches.h"
+#include "connector/copy_from_batches.hpp"
 
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>

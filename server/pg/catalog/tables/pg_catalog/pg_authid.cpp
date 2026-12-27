@@ -20,8 +20,8 @@
 
 #include <string_view>
 
-#include "catalog/role_option.h"
-#include "pg/catalog/tables/tables.h"
+#include "catalog/role_option.hpp"
+#include "pg/catalog/tables/tables.hpp"
 
 using sdb::catalog::Object;
 using sdb::catalog::RoleDefinition;

@@ -150,12 +150,11 @@ ReadColumns ColumnsOf(const SqlRead& read) {
     if (!duckdb::IsVirtualColumn(column)) {
       columns.Add(read.object.columns[column].type, &own.types[column]);
     } else {
-      columns.Add(column == duckdb::COLUMN_IDENTIFIER_EMPTY
-                    ? duckdb::LogicalType::BOOLEAN
-                  : column == duckdb::COLUMN_IDENTIFIER_TABLE_OID
-                    ? irs::pg::OID()
-                    : irs::pg::TID(),
-                  nullptr);
+      columns.Add(
+        column == duckdb::COLUMN_IDENTIFIER_EMPTY ? duckdb::LogicalType::BOOLEAN
+        : column == duckdb::COLUMN_IDENTIFIER_TABLE_OID ? irs::pg::OID()
+                                                        : irs::pg::TID(),
+        nullptr);
     }
   }
   return columns;
@@ -347,7 +346,8 @@ class SharedCursor final : public SqlCursor, public ConnectionUser {
 
   void LetGo() final {
     const auto types = TypesOf(_read);
-    _rest = std::make_unique<duckdb::ColumnDataCollection>(_read.context, types);
+    _rest =
+      std::make_unique<duckdb::ColumnDataCollection>(_read.context, types);
     duckdb::DataChunk rows;
     rows.Initialize(_read.context, types);
     duckdb::ColumnDataAppendState append;
@@ -426,9 +426,9 @@ class ResultDecoder {
       std::rethrow_exception(_context.column_error);
     }
     if (_format == irs::pg::VarFormat::Text) {
-      std::rethrow_exception(
-        irs::pg::InputError(*_context.client, out.GetType(), _fields[failed],
-                            _context.column_failure));
+      std::rethrow_exception(irs::pg::InputError(*_context.client,
+                                                 out.GetType(), _fields[failed],
+                                                 _context.column_failure));
     }
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("incorrect binary data format"));
@@ -452,9 +452,9 @@ class ResultCursor final : public SqlCursor {
       _text{(read.query && read.query->plain) ||
             (!HasParameters() && (text || read.object.columns.empty()))} {
     if (!read.object.columns.empty()) {
-      _decoder.emplace(read.context, ColumnsOf(read),
-                       _text ? irs::pg::VarFormat::Text
-                             : irs::pg::VarFormat::Binary);
+      _decoder.emplace(
+        read.context, ColumnsOf(read),
+        _text ? irs::pg::VarFormat::Text : irs::pg::VarFormat::Binary);
     }
   }
 
@@ -504,9 +504,9 @@ class ResultCursor final : public SqlCursor {
 
   irs::pg::Result Run(PostgresConnection& connection, std::string_view sql) {
     if (HasParameters()) {
-      const PostgresParameters parameters{
-        _read.context, OwnOf(_read.object).parameter_types,
-        _read.query->parameters};
+      const PostgresParameters parameters{_read.context,
+                                          OwnOf(_read.object).parameter_types,
+                                          _read.query->parameters};
       return connection.Run(sql, parameters.Bind(), !_text);
     }
     return _text ? connection.Run(sql) : connection.Run(sql, {}, true);

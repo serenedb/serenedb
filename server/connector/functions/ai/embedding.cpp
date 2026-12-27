@@ -36,8 +36,8 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {

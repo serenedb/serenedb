@@ -34,12 +34,12 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"

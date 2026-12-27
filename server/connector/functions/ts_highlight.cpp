@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "connector/functions/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -43,11 +43,11 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_options.hpp"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 namespace {

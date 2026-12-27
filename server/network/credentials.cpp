@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/credentials.h"
+#include "network/credentials.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>

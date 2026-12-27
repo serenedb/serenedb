@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "docs/docs_bootstrap.h"
+#include "docs/docs_bootstrap.hpp"
 
 #include <cstdint>
 #include <cstring>
@@ -32,7 +32,7 @@
 #include <string_view>
 #include <vector>
 
-#include "docs/builder/docs_loader.h"
+#include "docs/builder/docs_loader.hpp"
 
 namespace sdb::docs {
 namespace {

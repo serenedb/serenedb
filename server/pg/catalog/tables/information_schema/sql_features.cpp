@@ -20,7 +20,7 @@
 
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {

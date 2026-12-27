@@ -27,7 +27,7 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/parsed_data/create_database_info.hpp"

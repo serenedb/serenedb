@@ -32,7 +32,7 @@
 #include <vector>
 
 #include "connector/optimizer/iresearch_plan_common.hpp"
-#include "connector/optimizer/plan_index.h"
+#include "connector/optimizer/plan_index.hpp"
 
 namespace sdb::optimizer {
 namespace {

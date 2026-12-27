@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/search_analyzer_impl.h"
+#include "search/search_analyzer_impl.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>

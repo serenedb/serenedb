@@ -29,9 +29,9 @@
 #include <string>
 #include <vector>
 
-#include "catalog/references.h"
-#include "every_kind.h"
-#include "objects.h"
+#include "catalog/references.hpp"
+#include "every_kind.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/lookup.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/builtins.hpp"
@@ -60,11 +60,11 @@ bool IsBinary(std::string_view collation) {
 
 const CollationDefinition& FindCollation(ClientContext& context,
                                          std::string_view name) {
-  const auto* object = sdb::catalog::Builtins::Get().Find(
-    sdb::catalog::Kind::Collation, name);
+  const auto* object =
+    sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Collation, name);
   if (!object) {
-    sdb::catalog::SessionLookup(context).Get(
-      sdb::catalog::NameSet::Collations, {.name = Identifier{name}});
+    sdb::catalog::SessionLookup(context).Get(sdb::catalog::NameSet::Collations,
+                                             {.name = Identifier{name}});
   }
   return object->As<CollationDefinition>();
 }
@@ -163,12 +163,13 @@ bool PushIntoStruct(ClientContext& context, std::unique_ptr<Expression>& source,
   values.reserve(fields.size());
   bool is_changed = false;
   for (size_t i = 0; i < fields.size(); ++i) {
-    auto field = Call(context, is_tuple ? "struct_extract" : "struct_extract_at",
-                      element->Copy(),
-                      std::make_unique<BoundConstantExpression>(
-                        Value::BIGINT(static_cast<int64_t>(i + 1))));
-    is_changed |= ExpressionBinder::PushCollation(context, field,
-                                                  fields[i].second, use);
+    auto field =
+      Call(context, is_tuple ? "struct_extract" : "struct_extract_at",
+           element->Copy(),
+           std::make_unique<BoundConstantExpression>(
+             Value::BIGINT(static_cast<int64_t>(i + 1))));
+    is_changed |=
+      ExpressionBinder::PushCollation(context, field, fields[i].second, use);
     field->SetAlias(fields[i].first);
     values.push_back(std::move(field));
   }

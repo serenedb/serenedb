@@ -52,8 +52,8 @@ std::unique_ptr<AlterSubscriptionInfo> Alter(Action action) {
 
 std::unique_ptr<CreateInfo>
 PEGTransformerFactory::TransformCreateSubscriptionStmt(
-  PEGTransformer& transformer, const Identifier& name,
-  std::string connection, const std::vector<Identifier>& publications,
+  PEGTransformer& transformer, const Identifier& name, std::string connection,
+  const std::vector<Identifier>& publications,
   const std::optional<ParsedOptions>& options) {
   auto info = std::make_unique<CreateSubscriptionInfo>();
   info->name = name;
@@ -113,8 +113,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionRefresh(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSubscriptionSkip(
   PEGTransformer& transformer, OptionClause option) {
   auto info = Alter(Action::Skip);
-  info->options = OptionsOf(
-    TransformOptionList(transformer, {{std::move(option)}}));
+  info->options =
+    OptionsOf(TransformOptionList(transformer, {{std::move(option)}}));
   return info;
 }
 

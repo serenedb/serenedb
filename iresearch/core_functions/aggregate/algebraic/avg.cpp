@@ -44,8 +44,7 @@ struct IntervalAvgState {
 
   void Combine(const IntervalAvgState& other) {
     this->count += other.count;
-    this->value = AddOperator::Operation<interval_t, interval_t, interval_t>(
-      this->value, other.value);
+    CombineSumStateValue(this->value, other.value);
   }
 };
 

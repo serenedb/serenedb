@@ -1,0 +1,62 @@
+control substitution on
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, '\x004142'::BYTEA), (2, '\x0a0d'), (3, '\x'), (4, NULL), (5, '\x5c78'), (6, 'null'), (7, 'a/b=c')) t(id, k))
+TO '${__TEST_DIR__}/hive_partition_bytes' (FORMAT parquet, PARTITION_BY (k));
+
+query
+SELECT id, k, k IS NULL AS is_null
+FROM read_parquet('${__TEST_DIR__}/hive_partition_bytes/**/*.parquet', hive_partitioning = true, hive_types = {'k': 'BYTEA'})
+ORDER BY id;
+----
+id	k	is_null
+1	\\x004142	f
+2	\\x0a0d	f
+3	\\x	f
+4	NULL	t
+5	\\x5c78	f
+6	\\x6e756c6c	f
+7	\\x612f623d63	f
+
+query
+SELECT id
+FROM read_parquet('${__TEST_DIR__}/hive_partition_bytes/**/*.parquet', hive_partitioning = true, hive_types = {'k': 'BYTEA'})
+WHERE k = '\x0a0d';
+----
+id
+2
+
+statement ok
+COPY (SELECT 1 AS id, ARRAY['\x0041'::BYTEA, NULL, '\x2c'] AS k)
+TO '${__TEST_DIR__}/hive_partition_byte_lists' (FORMAT parquet, PARTITION_BY (k));
+
+query
+SELECT id, k = ARRAY['\x0041'::BYTEA, NULL, '\x2c'] AS same
+FROM read_parquet('${__TEST_DIR__}/hive_partition_byte_lists/**/*.parquet', hive_partitioning = true, hive_types = {'k': 'BYTEA[]'});
+----
+id	same
+1	t
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, '{"a": [1, 2]}'::JSON), (2, 'null'), (3, NULL)) t(id, k))
+TO '${__TEST_DIR__}/hive_partition_json' (FORMAT parquet, PARTITION_BY (k));
+
+query
+SELECT id, k, k IS NULL AS is_null, k -> 'a' AS a
+FROM read_parquet('${__TEST_DIR__}/hive_partition_json/**/*.parquet', hive_partitioning = true, hive_types = {'k': 'JSON'})
+ORDER BY id;
+----
+id	k	is_null	a
+1	{"a": [1, 2]}	f	[1, 2]
+2	null	f	NULL
+3	NULL	t	NULL
+
+statement ok
+COPY (SELECT 1 AS id, 'x y' AS k)
+TO '${__TEST_DIR__}/hive_partition_text' (FORMAT parquet, PARTITION_BY (k));
+
+statement error
+SELECT k
+FROM read_parquet('${__TEST_DIR__}/hive_partition_text/**/*.parquet', hive_partitioning = true, hive_types = {'k': 'JSON'});
+----
+<REGEX>:.*Unable to cast 'x y' \(from hive partition column 'K'\) to: 'JSON'.*

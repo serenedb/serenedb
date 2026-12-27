@@ -13,6 +13,7 @@
 
 #include <compare>
 #include <numeric>
+#include <span>
 
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -108,8 +109,7 @@ struct MultiFileColumnDefinition {
   }
 
   static std::vector<MultiFileColumnDefinition> ColumnsFromNamesAndTypes(
-    const std::vector<Identifier>& names,
-    const std::vector<LogicalType>& types) {
+    std::span<const Identifier> names, std::span<const LogicalType> types) {
     std::vector<MultiFileColumnDefinition> columns;
     D_ASSERT(names.size() == types.size());
     columns.reserve(names.size());
@@ -122,7 +122,7 @@ struct MultiFileColumnDefinition {
   }
 
   static void ExtractNamesAndTypes(
-    const std::vector<MultiFileColumnDefinition>& columns,
+    std::span<const MultiFileColumnDefinition> columns,
     std::vector<std::string>& names, std::vector<LogicalType>& types) {
     D_ASSERT(names.empty());
     D_ASSERT(types.empty());

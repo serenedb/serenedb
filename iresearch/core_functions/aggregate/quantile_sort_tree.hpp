@@ -295,7 +295,7 @@ class QuantileSortTree final : public WindowIndexSort {
     });
   }
 
-  idx_t FrameRanges(const SubFrames& frames, Ranges& ranges) const {
+  idx_t FrameRanges(std::span<const FrameBounds> frames, Ranges& ranges) const {
     D_ASSERT(frames.size() <= kMaxFrames);
     idx_t count = 0;
     for (idx_t f = 0; f < frames.size(); ++f) {

@@ -483,7 +483,7 @@ static constexpr uint32_t CASE_LEVEL_FLAG = 0x08;
 static constexpr uint32_t TERTIARY_LEVEL_FLAG = 0x10;
 static constexpr uint32_t QUATERNARY_LEVEL_FLAG = 0x20;
 
-static void WriteSortKey(const std::vector<collation_element_t>& elements,
+static void WriteSortKey(std::span<const collation_element_t> elements,
                          const CollationSettings& settings,
                          const uint8_t* reorder_table,
                          CollationBuffer& buffer) {
@@ -948,7 +948,7 @@ std::vector<std::string> Collator::GetCollations() {
 //! and the script reordering are handled, they only change how a weight is
 //! written.
 template<bool UPPER_FIRST>
-static void WriteSimpleSortKey(const std::vector<collation_element_t>& elements,
+static void WriteSimpleSortKey(std::span<const collation_element_t> elements,
                                const uint8_t* reorder_table,
                                CollationBuffer& buffer) {
   auto compressible_lead_byte = GetCollationRoot().compressible_lead_byte;

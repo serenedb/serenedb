@@ -22,7 +22,7 @@
 
 namespace sdb::app {
 
-void StartEmbedded(bool default_database);
+void StartEmbedded(bool default_database, bool unredacted_secrets = false);
 void StopEmbedded();
 
 }  // namespace sdb::app

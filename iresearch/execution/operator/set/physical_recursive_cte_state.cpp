@@ -23,7 +23,7 @@
 namespace duckdb {
 
 RecursiveCTEPartialKeyIndex::RecursiveCTEPartialKeyIndex(
-  Allocator& allocator, const std::vector<LogicalType>& full_key_types,
+  Allocator& allocator, std::span<const LogicalType> full_key_types,
   std::vector<idx_t> key_indices_p)
   : key_indices(std::move(key_indices_p)), hashes(LogicalType::HASH) {
   std::vector<LogicalType> partial_key_types;
@@ -340,7 +340,7 @@ void RecursiveCTEMetrics::LogDistinctPromotion(idx_t partitions,
 }
 
 void RecursiveCTEMetrics::Log(
-  const std::vector<std::unique_ptr<RecursiveCTEPartialKeyIndex>>&
+  std::span<const std::unique_ptr<RecursiveCTEPartialKeyIndex>>
     partial_key_indexes) const {
   if (!enabled) {
     return;

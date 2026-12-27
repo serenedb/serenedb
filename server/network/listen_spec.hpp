@@ -24,6 +24,7 @@
 #include <iresearch/network/asio_ns.hpp>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -83,7 +84,7 @@ struct ListenSpec {
 // parse (strict; fatal on any malformed/inapplicable input), DNS/wildcard
 // resolution into one spec per bound address, and the historical default when
 // empty. Fatal (SDB_FATAL) on any error -- this runs once at startup.
-std::vector<ListenSpec> ParseListenSpecs(const std::vector<std::string>& urls);
+std::vector<ListenSpec> ParseListenSpecs(std::span<const std::string> urls);
 
 std::string PercentDecode(std::string_view value);
 

@@ -25,6 +25,7 @@
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <span>
@@ -80,6 +81,18 @@ class SearchClaims {
     uint32_t claimed_parts = 0;
   };
 
+  // The branch taken of a UNION that a column leads to.
+  struct Branch {
+    const duckdb::LogicalOperator* set_operation;
+    duckdb::idx_t child = 0;
+    std::vector<duckdb::ColumnBinding> bindings;
+  };
+
+  void AddUnions(duckdb::LogicalOperator& op);
+  ScanColumn Resolve(duckdb::ColumnBinding binding, duckdb::idx_t cte_ref);
+  // Visits once for every combination of branches that the columns resolved by
+  // the visit lead to, until it returns false.
+  bool EachBranch(absl::FunctionRef<bool()> visit);
   void VisitColumns(const duckdb::Expression& expr, duckdb::idx_t cte_ref,
                     absl::FunctionRef<void(const ScanColumn&)> visit);
   bool BindToScan(std::unique_ptr<duckdb::Expression>& expr,
@@ -91,6 +104,9 @@ class SearchClaims {
   PlanIndex _index;
   duckdb::ClientContext& _context;
   irs::containers::FlatHashSet<const PlannedScan*> _scored;
+  irs::containers::FlatHashMap<duckdb::idx_t, const duckdb::LogicalOperator*>
+    _unions;
+  std::vector<Branch> _branches;
   std::vector<Asked> _asked;
 };
 

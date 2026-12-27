@@ -1,0 +1,329 @@
+# A search over a UNION scores as one on each of its branches.
+# A cast beside TRUE, like (body @@ 'red')::boost(2) OR TRUE, is left out: it needs #4736.
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY us_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE us_a (id INT PRIMARY KEY, body TEXT, tag TEXT, kind TEXT);
+
+
+statement ok
+CREATE INDEX us_a_idx ON us_a USING inverted (id, body us_words, tag, kind);
+
+
+statement ok
+CREATE TABLE us_b (id INT PRIMARY KEY, body TEXT, tag TEXT, kind TEXT);
+
+
+statement ok
+CREATE INDEX us_b_idx ON us_b USING inverted (id, body us_words, tag, kind);
+
+
+statement ok
+CREATE TABLE us_d (id INT PRIMARY KEY, body TEXT, tag TEXT, kind TEXT, extra TEXT);
+
+
+statement ok
+CREATE INDEX us_d_idx ON us_d USING inverted (id, body us_words, tag, kind, extra);
+
+
+statement ok
+CREATE TABLE us_plain (id INT PRIMARY KEY, body TEXT, tag TEXT, kind TEXT);
+
+
+statement ok
+INSERT INTO us_a VALUES (1, 'red fox', 'x', 'p'), (2, 'red red dog', 'y', 'q'), (3, 'blue fox', 'x', 'q');
+
+
+statement ok
+INSERT INTO us_b VALUES (4, 'red fox runs', 'y', 'p'), (5, 'cat', 'x', 'p');
+
+
+statement ok
+INSERT INTO us_d VALUES (6, 'red cat', 'x', 'q', 'more'), (7, 'fox', 'y', 'q', NULL);
+
+
+statement ok
+INSERT INTO us_plain VALUES (8, 'red fox', 'x', 'p');
+
+
+statement ok
+CREATE VIEW us_all AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL SELECT id, body, tag, kind, BM25(us_b_idx.tableoid) AS s FROM us_b_idx;
+
+
+statement ok
+CREATE VIEW us_nested AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL (SELECT id, body, tag, kind, BM25(us_b_idx.tableoid) AS s FROM us_b_idx UNION ALL SELECT id, body, tag, kind, BM25(us_d_idx.tableoid) AS s FROM us_d_idx);
+
+
+statement ok
+CREATE VIEW us_by_name AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL BY NAME SELECT BM25(us_b_idx.tableoid) AS s, kind, tag, body, id FROM us_b_idx;
+
+
+statement ok
+CREATE VIEW us_distinct AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION SELECT id, body, tag, kind, BM25(us_b_idx.tableoid) AS s FROM us_b_idx;
+
+
+statement ok
+CREATE VIEW us_missing AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL BY NAME SELECT *, BM25(us_d_idx.tableoid) AS s FROM us_d_idx;
+
+
+statement ok
+CREATE VIEW us_unread AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL SELECT id, body, tag, kind, 0::FLOAT4 FROM us_b_idx;
+
+
+statement ok
+CREATE VIEW us_no_index AS SELECT id, body, tag, kind, BM25(us_a_idx.tableoid) AS s FROM us_a_idx UNION ALL SELECT id, body, tag, kind, 0::FLOAT4 FROM us_plain;
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.2616
+5	0.0000
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_nested WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.2616
+5	0.0000
+6	0.2773
+7	0.0000
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_by_name WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.2616
+5	0.0000
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_distinct WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.2616
+5	0.0000
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE body @@ 'fox' AND (body @@ 'red' OR TRUE) ORDER BY id;
+----
+id	s
+1	0.4538
+3	0.2269
+4	0.5231
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_nested WHERE body @@ 'fox' AND (body @@ 'red' OR TRUE) ORDER BY id;
+----
+id	s
+1	0.4538
+3	0.2269
+4	0.5231
+7	0.3648
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_by_name WHERE body @@ 'fox' AND (body @@ 'red' OR TRUE) ORDER BY id;
+----
+id	s
+1	0.4538
+3	0.2269
+4	0.5231
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_distinct WHERE body @@ 'fox' AND (body @@ 'red' OR TRUE) ORDER BY id;
+----
+id	s
+1	0.4538
+3	0.2269
+4	0.5231
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE body @@ 'fox' OR (body @@ 'fox' AND body @@ 'red') ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_nested WHERE body @@ 'fox' OR (body @@ 'fox' AND body @@ 'red') ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+7	0.3648
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_by_name WHERE body @@ 'fox' OR (body @@ 'fox' AND body @@ 'red') ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_distinct WHERE body @@ 'fox' OR (body @@ 'fox' AND body @@ 'red') ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE (body @@ 'fox' AND body @@ 'red') OR body @@ 'fox' ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_nested WHERE (body @@ 'fox' AND body @@ 'red') OR body @@ 'fox' ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+7	0.3648
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_by_name WHERE (body @@ 'fox' AND body @@ 'red') OR body @@ 'fox' ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_distinct WHERE (body @@ 'fox' AND body @@ 'red') OR body @@ 'fox' ORDER BY id;
+----
+id	s
+1	0.6807
+3	0.2269
+4	0.7847
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE (body @@ 'fox' AND body @@ 'red' AND kind = 'p') OR (body @@ 'fox' AND tag = 'x') ORDER BY id;
+----
+id	s
+1	1.3402
+3	0.4405
+4	0.6060
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE body @@ 'red' AND NOT (body @@ 'fox' AND tag = 'y') ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+
+
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_all WHERE (body @@ 'red' AND tag = 'x') OR (body @@ 'fox' AND tag = 'y') ORDER BY id;
+----
+id	s
+1	0.4405
+4	0.5766
+
+
+# A branch whose score isn't read.
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_unread WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.0000
+5	0.0000
+
+
+# A branch without the column.
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_missing WHERE extra = 'more' OR TRUE ORDER BY id;
+----
+id	s
+1	0.0000
+2	0.0000
+3	0.0000
+6	0.1308
+7	0.0000
+
+
+# No index answers a branch, so the condition stays TRUE.
+query
+SELECT id, s::numeric(10, 4) AS s FROM us_no_index WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id	s
+1	0.0000
+2	0.0000
+3	0.0000
+8	0.0000
+
+
+query
+WITH q AS MATERIALIZED (SELECT * FROM us_all WHERE body @@ 'red' OR TRUE) SELECT id, s::numeric(10, 4) AS s FROM q ORDER BY id;
+----
+id	s
+1	0.2269
+2	0.2719
+3	0.0000
+4	0.2616
+5	0.0000
+
+
+# A condition over a join has no index to answer it.
+query
+SELECT x.id, x.s::numeric(10, 4) AS s FROM us_all x JOIN us_all y ON x.id = y.id WHERE x.body @@ 'red' OR y.tag = 'x' OR TRUE ORDER BY x.id;
+----
+id	s
+1	0.0000
+2	0.0000
+3	0.0000
+4	0.0000
+5	0.0000
+
+
+query
+SELECT id FROM us_all WHERE body @@ 'red' OR TRUE ORDER BY id;
+----
+id
+1
+2
+3
+4
+5

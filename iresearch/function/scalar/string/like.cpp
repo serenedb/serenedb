@@ -95,11 +95,9 @@ static bool GlobMatchesBracket(uint32_t s, const char* pattern, idx_t plen,
       return false;
     }
     uint32_t last = first;
-    if (pattern[pos] == '-') {
+    if (pattern[pos] == '-' && pos + 1 < plen && pattern[pos + 1] != ']') {
       // range! find the next character in the range
-      if (++pos == plen) {
-        return false;
-      }
+      ++pos;
       GlobCharacter(pattern, plen, pos, last);
     }
     found_match |= s >= first && s <= last;
@@ -915,11 +913,33 @@ ScalarFunction LikeOverload(const char* name) {
   return like;
 }
 
+bool EndsEveryEscape(std::string_view pattern, std::string_view escape) {
+  if (escape.size() != 1) {
+    return escape.empty();
+  }
+  for (size_t i = 0; i < pattern.size(); i++) {
+    if (pattern[i] == escape[0] && ++i == pattern.size()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::unique_ptr<FunctionData> LikeEscapeBind(BindScalarFunctionInput& input) {
+  const auto pattern = input.TryGetConstant(1);
+  const auto escape = input.TryGetConstant(2);
+  if (pattern && !pattern->IsNull() && escape && !escape->IsNull() &&
+      EndsEveryEscape(StringValue::Get(*pattern), StringValue::Get(*escape))) {
+    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  }
+  return nullptr;
+}
+
 template<bool INVERT, bool BYTES>
 ScalarFunction LikeEscapeOverload(const char* name) {
   const auto type = BYTES ? LogicalType::BLOB : LogicalType::VARCHAR;
   ScalarFunction like_escape(name, {}, LogicalType::BOOLEAN,
-                             LikeEscapeFunction<INVERT, BYTES>, nullptr,
+                             LikeEscapeFunction<INVERT, BYTES>, LikeEscapeBind,
                              nullptr, LikeInitLocalState);
   like_escape.GetSignature()
     .AddParameter("string", type)
@@ -929,6 +949,7 @@ ScalarFunction LikeEscapeOverload(const char* name) {
     like_escape.SetCollationHandling(
       FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
   }
+  like_escape.SetFallible();
   return like_escape;
 }
 
@@ -997,27 +1018,29 @@ ScalarFunctionSet NotLikeEscapeFun::GetFunctions() {
 
 ScalarFunction IlikeEscapeFun::GetFunction() {
   ScalarFunction ilike_escape("ilike_escape", {}, LogicalType::BOOLEAN,
-                              ILikeEscapeFunction<false>, nullptr, nullptr,
-                              ILikeInitLocalState);
+                              ILikeEscapeFunction<false>, LikeEscapeBind,
+                              nullptr, ILikeInitLocalState);
   ilike_escape.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("like_specifier", LogicalType::VARCHAR)
     .AddParameter("escape_character", LogicalType::VARCHAR);
   ilike_escape.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
+  ilike_escape.SetFallible();
   return ilike_escape;
 }
 
 ScalarFunction NotIlikeEscapeFun::GetFunction() {
   ScalarFunction not_ilike_escape("not_ilike_escape", {}, LogicalType::BOOLEAN,
-                                  ILikeEscapeFunction<true>, nullptr, nullptr,
-                                  ILikeInitLocalState);
+                                  ILikeEscapeFunction<true>, LikeEscapeBind,
+                                  nullptr, ILikeInitLocalState);
   not_ilike_escape.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("like_specifier", LogicalType::VARCHAR)
     .AddParameter("escape_character", LogicalType::VARCHAR);
   not_ilike_escape.SetCollationHandling(
     FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS);
+  not_ilike_escape.SetFallible();
   return not_ilike_escape;
 }
 ScalarFunctionSet LikeEscapeFun::GetFunctions() {

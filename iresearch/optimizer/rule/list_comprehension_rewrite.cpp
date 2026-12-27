@@ -240,7 +240,7 @@ std::unique_ptr<ListComprehensionMatch> MatchListComprehensionRewrite(
     return nullptr;
   }
   auto& struct_pack = downCast<BoundFunctionExpression>(*inner_base);
-  if (!IsStructPack(struct_pack)) {
+  if (!IsStructPack(struct_pack) || struct_pack.GetChildren().size() != 2) {
     return nullptr;
   }
   auto filter_expr = FindStructPackChildByName(struct_pack, "filter");

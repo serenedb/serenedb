@@ -59,11 +59,12 @@ std::unique_ptr<Expression> StringPrefixRule::Apply(
       return RewriteAsNull(comparison);
     }
     num_characters = count.GetValue<int64_t>();
-    // Left counts from the end for negative values. Larger values must preserve
-    // the error.
-    if (num_characters < 0 ||
-        num_characters > std::numeric_limits<uint32_t>::max()) {
+    // Left counts from the end for negative values.
+    if (num_characters < 0) {
       return nullptr;
+    }
+    if (num_characters > std::numeric_limits<uint32_t>::max()) {
+      return RewriteAsEquality(std::move(children[0]), constant.GetValue());
     }
   } else if (function_name == "substring" || function_name == "substr") {
     D_ASSERT(children.size() == 2 || children.size() == 3);

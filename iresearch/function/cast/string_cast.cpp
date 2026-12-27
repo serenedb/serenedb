@@ -455,22 +455,24 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
   // the child buffers
   ListVector::SetListSize(result, total);
 
-  if (!vector_cast_data.all_converted) {
-    auto& key_validity = FlatVector::ValidityMutable(result_key_child);
-    for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!result_mask.RowIsValid(row_idx)) {
-        continue;
-      }
-      auto list = list_data[row_idx];
-      for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-        auto idx = list.offset + list_idx;
-        if (!key_validity.RowIsValid(idx)) {
-          result_mask.SetInvalid(row_idx);
-        }
-      }
+  if (!parameters.error_message) {
+    MapVector::MapConversionVerify(result, count);
+    return vector_cast_data.all_converted;
+  }
+  SelectionVector map_sel(1);
+  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+    if (!result_mask.RowIsValid(row_idx)) {
+      continue;
+    }
+    map_sel.set_index(0, row_idx);
+    const auto reason = MapVector::CheckMapValidity(result, 1, map_sel);
+    if (reason != MapInvalidReason::VALID) {
+      HandleVectorCastError::Operation<string_t>(
+        reason == MapInvalidReason::NULL_KEY ? "Map keys can not be NULL."
+                                             : "Map keys must be unique.",
+        result_mask, row_idx, vector_cast_data);
     }
   }
-  MapVector::MapConversionVerify(result, count);
   return vector_cast_data.all_converted;
 }
 

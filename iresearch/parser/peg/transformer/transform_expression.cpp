@@ -1423,16 +1423,16 @@ InPredicate PEGTransformerFactory::TransformInPredicate(
 BetweenInLikeOperator PEGTransformerFactory::TransformBetweenLikeOp(
   PEGTransformer& transformer, const bool& has_result,
   std::unique_ptr<ParsedExpression> between_like_op_expression) {
-  if (has_result &&
-      between_like_op_expression->GetExpressionClass() ==
-        ExpressionClass::FUNCTION &&
-      downCast<FunctionExpression>(*between_like_op_expression)
-        .FunctionName()
-        .GetIdentifierName()
-        .starts_with('!')) {
-    throw ParserException(
-      "NOT cannot precede an operator that is already negated (!~~, !~~*, !~ "
-      "or !~*)");
+  if (has_result && between_like_op_expression->GetExpressionClass() ==
+                      ExpressionClass::FUNCTION) {
+    const auto& name =
+      downCast<FunctionExpression>(*between_like_op_expression).FunctionName();
+    if (name.GetIdentifierName().starts_with('!') ||
+        name == "not_like_escape" || name == "not_ilike_escape") {
+      throw ParserException(
+        "NOT cannot precede an operator that is already negated (!~~, !~~*, !~ "
+        "or !~*)");
+    }
   }
   return {has_result, std::move(between_like_op_expression)};
 }
@@ -1547,6 +1547,10 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformLikeClause(
       symbol = "LIKE";
     } else if (symbol == "~~*") {
       symbol = "ILIKE";
+    } else if (symbol == "!~~") {
+      symbol = "not_like_escape";
+    } else if (symbol == "!~~*") {
+      symbol = "not_ilike_escape";
     }
     operands.push_back(std::move(*escape_clause));
   }

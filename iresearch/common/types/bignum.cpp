@@ -428,4 +428,17 @@ bool Bignum::BignumToDouble(const bignum_t& blob, double& result) {
   return std::isfinite(result);
 }
 
+bool Bignum::BignumToDouble(const bignum_t& blob, double& result) {
+  const BignumDigits digits(blob);
+  const auto leading = std::min(digits.bytes.size(), sizeof(uint64_t));
+  const auto rest = digits.bytes.substr(leading);
+  const bool is_inexact =
+    absl::c_any_of(rest, [&](char byte) { return digits.Digit(byte) != 0; });
+  const auto magnitude =
+    static_cast<double>(digits.Read(0, leading) | uint64_t(is_inexact));
+  result = std::ldexp(digits.is_negative ? -magnitude : magnitude,
+                      static_cast<int>(rest.size() * 8));
+  return std::isfinite(result);
+}
+
 }  // namespace duckdb

@@ -1051,17 +1051,18 @@ static std::unique_ptr<Expression> GetFilterExpression(
   return expr_filter.expr->Copy();
 }
 
-static bool TryCastConstant(Value& constant, const LogicalType& target_type) {
-  // this filter replaces the global one in the reader, so a constant that does
-  // not survive the cast exactly would silently change which rows match
-  if (!BoundCastExpression::CastIsInvertible(constant.type(), target_type)) {
+static bool TryCastConstant(Value& constant, const LogicalType& local_type) {
+  const auto kept =
+    BoundCastExpression::GetCastFidelity(local_type, constant.type());
+  if (kept != CastFidelity::Value && kept != CastFidelity::ValueOrError) {
     return false;
   }
-  auto cast = constant.DefaultTryCastAs(target_type);
-  if (!cast) {
+  auto local_constant =
+    BoundCastExpression::TryInvertConstant(local_type, constant);
+  if (!local_constant) {
     return false;
   }
-  constant = std::move(*cast);
+  constant = std::move(*local_constant);
   return true;
 }
 

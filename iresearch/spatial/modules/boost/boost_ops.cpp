@@ -222,6 +222,19 @@ void AppendRings(const BoostPolygon& poly, BoostMultiLinestring& out) {
   }
 }
 
+template<typename G>
+BoostMultiLinestring RingsOf(const G& areas) {
+  BoostMultiLinestring rings;
+  if constexpr (std::is_same_v<G, BoostPolygon>) {
+    AppendRings(areas, rings);
+  } else {
+    for (const auto& poly : areas) {
+      AppendRings(poly, rings);
+    }
+  }
+  return rings;
+}
+
 BoostGeometry AsMulti(const BoostSingle& geom) {
   return boost::variant2::visit(
     [](const auto& g) -> BoostGeometry {
@@ -1231,13 +1244,7 @@ BoostGeometry Boundary(const BoostGeometry& geom) {
     [](const auto& g) -> BoostGeometry {
       using G = std::decay_t<decltype(g)>;
       if constexpr (DimOfType<G>() == 2) {
-        BoostMultiLinestring rings;
-        if constexpr (std::is_same_v<G, BoostPolygon>) {
-          AppendRings(g, rings);
-        } else {
-          absl::c_for_each(
-            g, [&](const BoostPolygon& poly) { AppendRings(poly, rings); });
-        }
+        auto rings = RingsOf(g);
         return rings.empty() ? BoostGeometry(BoostSingle{std::move(rings)})
                              : Collapse(std::move(rings));
       } else if constexpr (std::is_same_v<G, BoostLinestring>) {
@@ -1272,10 +1279,16 @@ BoostGeometry Normalize(const BoostGeometry& geom) {
 BoostGeometry RemoveRepeatedPoints(const BoostGeometry& geom) {
   const auto& single = Only(geom);
   return boost::variant2::visit(
-    [](const auto& g) -> BoostGeometry {
+    [&](const auto& g) -> BoostGeometry {
       using G = std::decay_t<decltype(g)>;
       if constexpr (std::is_same_v<G, BoostPoint>) {
         return BoostGeometry(BoostSingle{g});
+      } else if constexpr (std::is_same_v<G, BoostMultiPoint>) {
+        G out = g;
+        Prune(out);
+        return out.size() == g.size()
+                 ? geom
+                 : BoostGeometry(BoostSingle{std::move(out)});
       } else {
         G out = g;
         bg::unique(out);
@@ -1303,16 +1316,23 @@ bool IsValid(const BoostGeometry& geom) {
 }
 
 bool IsSimple(const BoostGeometry& geom) {
-  return absl::c_all_of(geom.Parts(), [](const BoostSingle& part) {
+  const auto is_simple = [](const auto& g) {
+    if (bg::is_simple(g)) {
+      return true;
+    }
+    auto distinct = g;
+    bg::unique(distinct);
+    return bg::num_points(distinct) != bg::num_points(g) &&
+           bg::is_simple(distinct);
+  };
+  return absl::c_all_of(geom.Parts(), [&](const BoostSingle& part) {
     return boost::variant2::visit(
-      [](const auto& g) {
-        if (bg::is_simple(g)) {
-          return true;
+      [&]<typename G>(const G& g) {
+        if constexpr (DimOfType<G>() == 2) {
+          return absl::c_all_of(RingsOf(g), is_simple);
+        } else {
+          return is_simple(g);
         }
-        auto distinct = g;
-        bg::unique(distinct);
-        return bg::num_points(distinct) != bg::num_points(g) &&
-               bg::is_simple(distinct);
       },
       part);
   });
@@ -1324,10 +1344,8 @@ bool IsRing(const BoostGeometry& geom) {
     return false;
   }
   const auto& line = boost::variant2::get<BoostLinestring>(single);
-  if (line.size() < 4 || !bg::equals(line.front(), line.back())) {
-    return false;
-  }
-  return bg::is_simple(line);
+  return !line.empty() && bg::equals(line.front(), line.back()) &&
+         IsSimple(geom);
 }
 
 }  // namespace duckdb

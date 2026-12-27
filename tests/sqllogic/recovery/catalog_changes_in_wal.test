@@ -1,0 +1,579 @@
+control substitution on
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+CREATE ROLE cwc_a;
+
+
+statement ok
+CREATE ROLE cwc_b;
+
+
+statement ok
+CREATE SCHEMA cwc;
+
+
+statement ok
+CREATE SCHEMA cwc_to;
+
+
+statement ok
+CREATE DATABASE cwc_db;
+
+
+statement ok
+CREATE TABLE cwc.parent (id INT PRIMARY KEY, code TEXT UNIQUE);
+
+
+statement ok
+CREATE TABLE cwc.t (a INT, b TEXT, c INT DEFAULT 5, d INT, e TEXT, CONSTRAINT c_low CHECK (c > 0));
+
+
+statement ok
+CREATE VIEW cwc.v AS SELECT a, b FROM cwc.t;
+
+
+statement ok
+CREATE INDEX t_b ON cwc.t (b);
+
+
+statement ok
+CREATE SEQUENCE cwc.s;
+
+
+statement ok
+CREATE TYPE cwc.mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE DOMAIN cwc.small AS INT CONSTRAINT small_high CHECK (VALUE < 100);
+
+
+statement ok
+CREATE FUNCTION cwc.f(x INT) RETURNS INT LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+ALTER TABLE cwc.t ADD COLUMN f INT DEFAULT 7;
+
+
+statement ok
+ALTER TABLE cwc.t DROP COLUMN e;
+
+
+statement ok
+ALTER TABLE cwc.t RENAME COLUMN b TO b2;
+
+
+statement ok
+ALTER TABLE cwc.t ALTER COLUMN d TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE cwc.t ALTER COLUMN c DROP DEFAULT;
+
+
+statement ok
+ALTER TABLE cwc.t ALTER COLUMN d SET DEFAULT 9;
+
+
+statement ok
+ALTER TABLE cwc.t ALTER COLUMN a SET NOT NULL;
+
+
+statement ok
+ALTER TABLE cwc.t ADD CONSTRAINT t_a_key UNIQUE (a);
+
+
+statement ok
+ALTER TABLE cwc.t ADD CONSTRAINT t_parent FOREIGN KEY (a) REFERENCES cwc.parent (id);
+
+
+statement ok
+ALTER TABLE cwc.t RENAME CONSTRAINT c_low TO c_positive;
+
+
+statement ok
+ALTER TABLE cwc.t RENAME TO t2;
+
+
+statement ok
+ALTER TABLE cwc.t2 OWNER TO cwc_a;
+
+
+statement ok
+COMMENT ON TABLE cwc.t2 IS 'table';
+
+
+statement ok
+COMMENT ON COLUMN cwc.t2.f IS 'column f';
+
+
+statement ok
+COMMENT ON COLUMN cwc.t2.a IS 'column a';
+
+
+statement ok
+COMMENT ON COLUMN cwc.t2.d IS 'column d';
+
+
+statement ok
+COMMENT ON COLUMN cwc.t2.f IS NULL;
+
+
+statement ok
+GRANT SELECT ON cwc.t2 TO cwc_b;
+
+
+statement ok
+GRANT UPDATE (a), SELECT (c) ON cwc.t2 TO cwc_b;
+
+
+statement ok
+REVOKE UPDATE (a) ON cwc.t2 FROM cwc_b;
+
+
+statement ok
+ALTER INDEX cwc.t_b RENAME TO t_b2;
+
+
+statement ok
+COMMENT ON INDEX cwc.t_b2 IS 'index';
+
+
+statement ok
+ALTER VIEW cwc.v RENAME TO v2;
+
+
+statement ok
+COMMENT ON VIEW cwc.v2 IS 'view';
+
+
+statement ok
+GRANT SELECT ON cwc.v2 TO cwc_b;
+
+
+statement ok
+CREATE OR REPLACE VIEW cwc.v2 AS SELECT a, b2 AS b, c FROM cwc.t2 WHERE a > 0;
+
+
+statement ok
+ALTER VIEW cwc.v2 SET (security_invoker = true);
+
+
+statement ok
+ALTER SEQUENCE cwc.s OWNER TO cwc_a;
+
+
+statement ok
+ALTER SEQUENCE cwc.s OWNED BY cwc.t2.c;
+
+
+statement ok
+ALTER TYPE cwc.mood RENAME TO feeling;
+
+
+statement ok
+ALTER DOMAIN cwc.small ADD CONSTRAINT small_low CHECK (VALUE > -100) NOT VALID;
+
+
+statement ok
+ALTER DOMAIN cwc.small SET DEFAULT 3;
+
+
+statement ok
+ALTER DOMAIN cwc.small RENAME CONSTRAINT small_high TO small_top;
+
+
+statement ok
+CREATE OR REPLACE FUNCTION cwc.f(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x + 2';
+
+
+statement ok
+ALTER FUNCTION cwc.f(INT) RENAME TO f2;
+
+
+statement ok
+ALTER ROLE cwc_a CREATEDB CONNECTION LIMIT 3;
+
+
+statement ok
+ALTER ROLE cwc_a SET search_path = cwc;
+
+
+statement ok
+ALTER ROLE cwc_a SET statement_timeout = 5000;
+
+
+statement ok
+ALTER ROLE cwc_a RESET search_path;
+
+
+statement ok
+GRANT cwc_a TO cwc_b;
+
+
+statement ok
+GRANT cwc_a TO cwc_b WITH ADMIN OPTION;
+
+
+statement ok
+ALTER DATABASE cwc_db CONNECTION LIMIT 7;
+
+
+statement ok
+ALTER DATABASE cwc_db SET statement_timeout = 6000;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA cwc GRANT SELECT ON TABLES TO cwc_b;
+
+
+statement ok
+ALTER DEFAULT PRIVILEGES IN SCHEMA cwc GRANT INSERT ON TABLES TO cwc_b;
+
+
+statement ok
+ALTER SCHEMA cwc_to RENAME TO cwc_moved;
+
+
+statement ok
+GRANT USAGE ON SCHEMA cwc_moved TO cwc_b;
+
+
+statement ok
+ALTER TABLE cwc.parent SET SCHEMA cwc_moved;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+ALTER TABLE cwc.t2 ADD COLUMN g TEXT;
+
+
+statement ok
+ALTER TABLE cwc.t2 RENAME COLUMN g TO g2;
+
+
+statement ok
+COMMENT ON COLUMN cwc.t2.g2 IS 'two';
+
+
+statement ok
+ALTER TABLE cwc.t2 DROP COLUMN f;
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+CREATE VIEW cwc_state AS
+SELECT 'relation' AS kind, n.nspname || '.' || c.relname AS name,
+  concat_ws('|', c.relkind, pg_get_userbyid(c.relowner), c.relacl::text, c.reloptions::text, obj_description(c.oid, 'pg_class'),
+    CASE c.relkind WHEN 'v' THEN pg_get_viewdef(c.oid) WHEN 'i' THEN pg_get_indexdef(c.oid) END) AS state
+FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname LIKE 'cwc%'
+UNION ALL
+SELECT 'column', n.nspname || '.' || c.relname || '.' || a.attname,
+  concat_ws('|', a.attnum, format_type(a.atttypid, a.atttypmod), a.attnotnull, a.attacl::text, col_description(c.oid, a.attnum), pg_get_expr(d.adbin, d.adrelid))
+FROM pg_attribute a JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN pg_attrdef d ON d.adrelid = c.oid AND d.adnum = a.attnum
+WHERE n.nspname LIKE 'cwc%' AND a.attnum > 0 AND c.relkind IN ('r', 'v') AND c.relname NOT LIKE '%wide%'
+UNION ALL
+SELECT 'constraint', n.nspname || '.' || o.conname, concat_ws('|', o.contype, pg_get_constraintdef(o.oid), o.convalidated)
+FROM pg_constraint o JOIN pg_namespace n ON n.oid = o.connamespace WHERE n.nspname LIKE 'cwc%'
+UNION ALL
+SELECT 'type', n.nspname || '.' || t.typname, concat_ws('|', t.typtype, t.typdefault, t.typnotnull)
+FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname LIKE 'cwc%' AND t.typtype IN ('e', 'd')
+UNION ALL
+SELECT 'function', n.nspname || '.' || p.proname, concat_ws('|', p.provolatile, p.prosrc)
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname LIKE 'cwc%'
+UNION ALL
+SELECT 'schema', nspname, concat_ws('|', pg_get_userbyid(nspowner), nspacl::text) FROM pg_namespace WHERE nspname LIKE 'cwc%'
+UNION ALL
+SELECT 'role', rolname, concat_ws('|', rolcreatedb, rolconnlimit, rolconfig::text) FROM pg_roles WHERE rolname LIKE 'cwc%'
+UNION ALL
+SELECT 'member', pg_get_userbyid(roleid) || ' <- ' || pg_get_userbyid(member), concat_ws('|', admin_option, inherit_option, set_option)
+FROM pg_auth_members WHERE pg_get_userbyid(roleid) LIKE 'cwc%'
+UNION ALL
+SELECT 'database', datname, datconnlimit::text FROM pg_database WHERE datname LIKE 'cwc%'
+UNION ALL
+SELECT 'setting', coalesce(d.datname, '-') || ' ' || coalesce(r.rolname, '-'), s.setconfig::text
+FROM pg_db_role_setting s LEFT JOIN pg_database d ON d.oid = s.setdatabase LEFT JOIN pg_roles r ON r.oid = s.setrole
+UNION ALL
+SELECT 'default grant', n.nspname || ' ' || a.defaclobjtype, a.defaclacl::text
+FROM pg_default_acl a LEFT JOIN pg_namespace n ON n.oid = a.defaclnamespace;
+
+
+statement ok
+CREATE TABLE cwc.wide (c1 INT, c2 INT, c3 INT, c4 INT, c5 INT, c6 INT, c7 INT, c8 INT, c9 INT, c10 INT, c11 INT, c12 INT, c13 INT, c14 INT, c15 INT, c16 INT, c17 INT, c18 INT, c19 INT, c20 INT, c21 INT, c22 INT, c23 INT, c24 INT, c25 INT, c26 INT, c27 INT, c28 INT, c29 INT, c30 INT, c31 INT, c32 INT, c33 INT, c34 INT, c35 INT, c36 INT, c37 INT, c38 INT, c39 INT, c40 INT, c41 INT, c42 INT, c43 INT, c44 INT, c45 INT, c46 INT, c47 INT, c48 INT, c49 INT, c50 INT, c51 INT, c52 INT, c53 INT, c54 INT, c55 INT, c56 INT, c57 INT, c58 INT, c59 INT, c60 INT, c61 INT, c62 INT, c63 INT, c64 INT, c65 INT, c66 INT, c67 INT, c68 INT, c69 INT, c70 INT, c71 INT, c72 INT, c73 INT, c74 INT, c75 INT, c76 INT, c77 INT, c78 INT, c79 INT, c80 INT, c81 INT, c82 INT, c83 INT, c84 INT, c85 INT, c86 INT, c87 INT, c88 INT, c89 INT, c90 INT, c91 INT, c92 INT, c93 INT, c94 INT, c95 INT, c96 INT, c97 INT, c98 INT, c99 INT, c100 INT, c101 INT, c102 INT, c103 INT, c104 INT, c105 INT, c106 INT, c107 INT, c108 INT, c109 INT, c110 INT, c111 INT, c112 INT, c113 INT, c114 INT, c115 INT, c116 INT, c117 INT, c118 INT, c119 INT, c120 INT, c121 INT, c122 INT, c123 INT, c124 INT, c125 INT, c126 INT, c127 INT, c128 INT, c129 INT, c130 INT, c131 INT, c132 INT, c133 INT, c134 INT, c135 INT, c136 INT, c137 INT, c138 INT, c139 INT, c140 INT, c141 INT, c142 INT, c143 INT, c144 INT, c145 INT, c146 INT, c147 INT, c148 INT, c149 INT, c150 INT, c151 INT, c152 INT, c153 INT, c154 INT, c155 INT, c156 INT, c157 INT, c158 INT, c159 INT, c160 INT, c161 INT, c162 INT, c163 INT, c164 INT, c165 INT, c166 INT, c167 INT, c168 INT, c169 INT, c170 INT, c171 INT, c172 INT, c173 INT, c174 INT, c175 INT, c176 INT, c177 INT, c178 INT, c179 INT, c180 INT, c181 INT, c182 INT, c183 INT, c184 INT, c185 INT, c186 INT, c187 INT, c188 INT, c189 INT, c190 INT, c191 INT, c192 INT, c193 INT, c194 INT, c195 INT, c196 INT, c197 INT, c198 INT, c199 INT, c200 INT);
+
+
+statement ok
+CREATE TEMP TABLE cwc_sizes (step INT, what TEXT, bytes BIGINT);
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 0, 'start', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide ADD COLUMN added INT;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 1, 'add a column', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide ALTER COLUMN c100 SET DEFAULT 5;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 2, 'set a default', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide RENAME COLUMN c50 TO renamed;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 3, 'rename a column', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide DROP COLUMN c7;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 4, 'drop a column', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide ADD CONSTRAINT wide_check CHECK (c1 > 0);
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 5, 'add a check', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide RENAME CONSTRAINT wide_check TO wide_low;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 6, 'rename a constraint', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+COMMENT ON COLUMN cwc.wide.c9 IS 'nine';
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 7, 'comment on a column', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT SELECT (c5) ON cwc.wide TO cwc_b;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 8, 'grant on a column', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+GRANT SELECT ON cwc.wide TO cwc_b;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 9, 'grant', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+COMMENT ON TABLE cwc.wide IS 'wide';
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 10, 'comment', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wide RENAME TO wider;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 11, 'rename', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+statement ok
+ALTER TABLE cwc.wider OWNER TO cwc_a;
+
+
+statement ok
+INSERT INTO cwc_sizes SELECT 12, 'change the owner', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
+query
+SELECT what, bytes - lag(bytes) OVER (ORDER BY step) < 400 AS is_small FROM cwc_sizes ORDER BY step OFFSET 1;
+----
+what	is_small
+add a column	t
+set a default	t
+rename a column	t
+drop a column	t
+add a check	t
+rename a constraint	t
+comment on a column	t
+grant on a column	t
+grant	t
+comment	t
+rename	t
+change the owner	t
+
+
+query
+SELECT * FROM cwc_state ORDER BY kind, name;
+----
+kind	name	state
+column	cwc.t2.a	1|integer|true|column a
+column	cwc.t2.b2	2|text|false
+column	cwc.t2.c	3|integer|false|['cwc_b=r/cwc_a']
+column	cwc.t2.d	4|bigint|false|column d|9
+column	cwc.t2.g2	5|text|false|two
+column	cwc.v2.a	1|integer|false
+column	cwc.v2.b	2|text|false
+column	cwc.v2.c	3|integer|false
+column	cwc_moved.parent.code	2|text|false
+column	cwc_moved.parent.id	1|integer|true
+constraint	cwc.c_positive	c|CHECK ((c > 0))|true
+constraint	cwc.small_low	c|CHECK ((VALUE > -100)) NOT VALID|false
+constraint	cwc.small_top	c|CHECK ((VALUE < 100))|true
+constraint	cwc.t_a_key	u|UNIQUE (a)|true
+constraint	cwc.t_a_not_null	n|NOT NULL a|true
+constraint	cwc.t_parent	f|FOREIGN KEY (a) REFERENCES cwc_moved.parent(id)|true
+constraint	cwc.wide_low	c|CHECK ((c1 > 0))|true
+constraint	cwc_moved.parent_code_key	u|UNIQUE (code)|true
+constraint	cwc_moved.parent_id_not_null	n|NOT NULL id|true
+constraint	cwc_moved.parent_pkey	p|PRIMARY KEY (id)|true
+database	cwc_db	7
+default grant	cwc r	['cwc_b=ar/postgres']
+function	cwc.f2	i|SELECT x + 2
+member	cwc_a <- cwc_b	true|true|true
+relation	cwc.s	S|cwc_a
+relation	cwc.t2	r|cwc_a|['cwc_a=arwdDxtm/cwc_a', 'cwc_b=r/cwc_a']|table
+relation	cwc.t_a_key	i|cwc_a|CREATE UNIQUE INDEX t_a_key ON cwc.t2 USING inverted (a)
+relation	cwc.t_b2	i|cwc_a|index|CREATE INDEX t_b2 ON cwc.t2 USING inverted (b2)
+relation	cwc.v2	v|postgres|['postgres=arwdDxtm/postgres', 'cwc_b=r/postgres']|['security_invoker=true']|view|SELECT a, b2 AS b, c FROM cwc.t2 WHERE (a > 0);
+relation	cwc.wider	r|cwc_a|['cwc_a=arwdDxtm/cwc_a', 'cwc_b=ar/cwc_a']|wide
+relation	cwc_moved.parent	r|postgres
+relation	cwc_moved.parent_code_key	i|postgres|CREATE UNIQUE INDEX parent_code_key ON cwc_moved.parent USING inverted (code)
+relation	cwc_moved.parent_pkey	i|postgres|CREATE UNIQUE INDEX parent_pkey ON cwc_moved.parent USING inverted (id)
+role	cwc_a	true|3|['statement_timeout=5000']
+role	cwc_b	false|-1
+schema	cwc	postgres
+schema	cwc_moved	postgres|['postgres=UC/postgres', 'cwc_b=U/postgres']
+setting	- cwc_a	['statement_timeout=5000']
+setting	cwc_db -	['statement_timeout=6000']
+type	cwc.feeling	e|false
+type	cwc.small	d|3|false
+
+
+statement ok
+CREATE TABLE cwc_before AS SELECT * FROM cwc_state;
+
+
+query
+SELECT count(*), count(*) FILTER (column_name IN ('added', 'renamed')), max(column_default) FROM information_schema.columns WHERE table_name = 'wider';
+----
+count	count	max
+200	2	5
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+
+connection after_crash
+query
+SELECT count(*) FROM (FROM cwc_state EXCEPT ALL FROM cwc_before);
+----
+count
+0
+
+
+connection after_crash
+query
+SELECT count(*) FROM (FROM cwc_before EXCEPT ALL FROM cwc_state);
+----
+count
+0
+
+
+connection after_crash
+query
+SELECT count(*), count(*) FILTER (column_name IN ('added', 'renamed')), max(column_default) FROM information_schema.columns WHERE table_name = 'wider';
+----
+count	count	max
+200	2	5
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_snapshot
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+----
+?column?
+1
+
+
+connection after_snapshot
+query
+SELECT count(*) FROM (FROM cwc_state EXCEPT ALL FROM cwc_before);
+----
+count
+0
+
+
+connection after_snapshot
+query
+SELECT count(*) FROM (FROM cwc_before EXCEPT ALL FROM cwc_state);
+----
+count
+0
+
+
+connection after_snapshot
+query
+SELECT count(*), count(*) FILTER (column_name IN ('added', 'renamed')), max(column_default) FROM information_schema.columns WHERE table_name = 'wider';
+----
+count	count	max
+200	2	5

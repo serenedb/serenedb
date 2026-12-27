@@ -47,17 +47,17 @@ statement ok
 INSERT INTO test SELECT range % 5000, range % 5000 FROM range(10000);
 
 # The approximate unique count is inaccurate due to sampling.
-# serened's tables give stats() no distinct count, so approx_unique is NULL; stats() is a VARIANT, printed as JSON
+# serened's tables give stats() no distinct count, so approx_unique is NULL
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count, s.approx_unique FROM (SELECT stats(i) s FROM test LIMIT 1);
 ----
-0	4999	false	true	NULL
+0	4999	0	10000	NULL
 
-# serened's tables give stats() no distinct count, so approx_unique is NULL; stats() is a VARIANT, printed as JSON
+# serened's tables give stats() no distinct count, so approx_unique is NULL
 query
-SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
+SELECT s.min, s.max, s.null_count, s.value_count, s.approx_unique FROM (SELECT stats(j) s FROM test LIMIT 1);
 ----
-0	4999	false	true	NULL
+0	4999	0	10000	NULL
 
 statement ok
 ANALYZE test(i);

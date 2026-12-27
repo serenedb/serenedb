@@ -11,11 +11,14 @@
 
 #pragma once
 
+#include <absl/base/optimization.h>
+
+#include "iresearch/common/arena_containers/arena_vector.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/aggregate/aggregate_object.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
-#include "iresearch/utils/cache_line.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
 #include "iresearch/utils/weighted_part.hpp"
 
@@ -24,48 +27,37 @@ namespace duckdb {
 struct LocalUngroupedAggregateState;
 
 struct ABSL_CACHELINE_ALIGNED UngroupedAggregateState {
-  UngroupedAggregateState(
-    Allocator& allocator,
-    std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects);
+  UngroupedAggregateState(Allocator& allocator,
+                          std::shared_ptr<TupleDataLayout> layout);
   ~UngroupedAggregateState();
 
   void Combine(UngroupedAggregateState& other);
 
  public:
-  //! The aggregates, shared with the operator
-  std::shared_ptr<const std::vector<AggregateObject>> aggregates;
-  //! The memory the aggregate values point into
+  std::shared_ptr<TupleDataLayout> layout;
   ArenaAllocator arena;
-  //! The same of the states combined into this one
-  std::vector<ArenaAllocator> combined_arenas;
-  //! The memory of the pointers, the counts and the aggregate values
-  std::unique_ptr<irs::CacheLine[]> owned_data;
   //! The aggregate values
-  data_ptr_t* aggregate_data;
+  data_ptr_t row;
   //! Counts (used for verification)
-  idx_t* counts;
+  arena_vector<idx_t> counts;
 };
 
 struct GlobalUngroupedAggregateState {
  public:
   GlobalUngroupedAggregateState(
     Allocator& client_allocator,
-    std::shared_ptr<const std::vector<AggregateObject>> aggregates)
-    : client_allocator(client_allocator), aggregates(std::move(aggregates)) {}
+    const std::vector<std::unique_ptr<Expression>>& aggregates);
 
   //! Client allocator
   Allocator& client_allocator;
-  //! The aggregates, shared with the operator
-  std::shared_ptr<const std::vector<AggregateObject>> aggregates;
-  //! Merges the states of the threads
+  std::shared_ptr<TupleDataLayout> layout;
   irs::PairwiseMerge<irs::WeightedPart<UngroupedAggregateState>> merge;
-  //! The merged state, set by Finalize
+  //! The global aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
 
  public:
   std::unique_ptr<UngroupedAggregateState> CreateState() const {
-    return std::make_unique<UngroupedAggregateState>(client_allocator,
-                                                     aggregates);
+    return std::make_unique<UngroupedAggregateState>(client_allocator, layout);
   }
   void Combine(LocalUngroupedAggregateState& other);
   void Finalize(DataChunk& result, idx_t column_offset = 0);
@@ -73,8 +65,7 @@ struct GlobalUngroupedAggregateState {
 
 struct LocalUngroupedAggregateState {
  public:
-  explicit LocalUngroupedAggregateState(
-    const GlobalUngroupedAggregateState& gstate);
+  explicit LocalUngroupedAggregateState(GlobalUngroupedAggregateState& gstate);
 
   //! The local aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
@@ -91,7 +82,6 @@ struct UngroupedAggregateExecuteState {
   UngroupedAggregateExecuteState(
     ClientContext& context,
     const std::vector<std::unique_ptr<Expression>>& aggregates,
-    const std::vector<AggregateObject>& aggregate_objects,
     const std::vector<LogicalType>& child_types);
 
   //! The set of aggregates

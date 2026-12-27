@@ -19,12 +19,12 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN SELECT SUM(i + 1), SUM(i + 2), SUM(i + 3), SUM(i + 4) FROM integers
+EXPLAIN SELECT SUM(i + 1), SUM(i + 2), SUM(i + 3), SUM(i + 4) FROM integers WHERE i <> 50
 ----
 logical_opt	<REGEX>:.*sum_no_overflow\(i\).*
 
 query
-EXPLAIN SELECT SUM(i + 1), SUM(2 + i), SUM(i + 3), SUM(4 + i) FROM integers
+EXPLAIN SELECT SUM(i + 1), SUM(2 + i), SUM(i + 3), SUM(4 + i) FROM integers WHERE i <> 50
 ----
 logical_opt	<REGEX>:.*sum_no_overflow\(i\).*
 

@@ -93,6 +93,19 @@ void CallbackAll(const std::vector<InterruptState>& interrupts) {
   }
 }
 
+void StateWithBlockableTasks::StopBlocking() {
+  if (!can_block) {
+    return;
+  }
+  std::vector<InterruptState> woken_tasks;
+  {
+    const absl::MutexLock guard(lock);
+    PreventBlocking();
+    woken_tasks = TakeBlockedTasks();
+  }
+  CallbackAll(woken_tasks);
+}
+
 void InterruptDoneSignalState::Signal() {
   lock.Lock();
   done = true;

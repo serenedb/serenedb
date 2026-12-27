@@ -71,10 +71,13 @@ class Deserializer {
     friend Deserializer;
 
     DESERIALIZER& typed;
-    explicit TypedList(DESERIALIZER& deserializer)
-      : List(deserializer), typed(deserializer) {}
+    idx_t size;
+    TypedList(DESERIALIZER& deserializer, idx_t size)
+      : List(deserializer), typed(deserializer), size(size) {}
 
    public:
+    idx_t Size() const { return size; }
+
     template<typename T>
     T ReadElement() {
       return typed.template Read<T>();
@@ -220,7 +223,7 @@ class Deserializer {
   template<typename SELF, typename FUNC>
   void ReadListInternal(this SELF& self, FUNC func) {
     auto size = self.OnListBegin();
-    TypedList<SELF> list{self};
+    TypedList<SELF> list{self, size};
     for (idx_t i = 0; i < size; i++) {
       func(list, i);
     }
@@ -245,6 +248,17 @@ class Deserializer {
     self.ReadListInternal(func);
     self.OnOptionalPropertyEnd(true);
     return true;
+  }
+
+  template<typename T, typename FUNC>
+  void ReadOptionalObjects(this auto& self, const field_id_t field_id,
+                           const char* tag, std::vector<T>& result, FUNC read) {
+    self.ReadOptionalList(field_id, tag, [&](auto& list, idx_t i) {
+      if (i == 0) {
+        result.reserve(list.Size());
+      }
+      list.ReadObject([&](auto& object) { result.push_back(read(object)); });
+    });
   }
 
   template<typename FUNC>
@@ -372,85 +386,30 @@ class Deserializer {
 
   // Deserialize a map
   template<typename T = void>
-  inline typename std::enable_if<is_unordered_map<T>::value, T>::type Read(
-    this auto& self) {
-    using KEY_TYPE = typename is_unordered_map<T>::KEY_TYPE;
-    using VALUE_TYPE = typename is_unordered_map<T>::VALUE_TYPE;
-
-    T map;
-    auto size = self.OnListBegin();
-    for (idx_t i = 0; i < size; i++) {
-      self.OnObjectBegin();
-      auto key = self.template ReadProperty<KEY_TYPE>(0, "key");
-      auto value = self.template ReadProperty<VALUE_TYPE>(1, "value");
-      self.OnObjectEnd();
-      map[std::move(key)] = std::move(value);
-    }
-    self.OnListEnd();
-    return map;
-  }
-
-  template<typename T = void>
   inline typename std::enable_if<is_map<T>::value, T>::type Read(
     this auto& self) {
-    using KEY_TYPE = typename is_map<T>::KEY_TYPE;
-    using VALUE_TYPE = typename is_map<T>::VALUE_TYPE;
-
     T map;
     auto size = self.OnListBegin();
     for (idx_t i = 0; i < size; i++) {
       self.OnObjectBegin();
-      auto key = self.template ReadProperty<KEY_TYPE>(0, "key");
-      auto value = self.template ReadProperty<VALUE_TYPE>(1, "value");
+      auto key = self.template ReadProperty<typename T::key_type>(0, "key");
+      auto value =
+        self.template ReadProperty<typename T::mapped_type>(1, "value");
       self.OnObjectEnd();
       map[std::move(key)] = std::move(value);
     }
     self.OnListEnd();
     return map;
-  }
-
-  template<typename T = void>
-  inline typename std::enable_if<is_insertion_preserving_map<T>::value, T>::type
-  Read(this auto& self) {
-    using VALUE_TYPE = typename is_insertion_preserving_map<T>::VALUE_TYPE;
-    using KEY_TYPE = typename is_insertion_preserving_map<T>::KEY_TYPE;
-
-    T map;
-    auto size = self.OnListBegin();
-    for (idx_t i = 0; i < size; i++) {
-      self.OnObjectBegin();
-      auto key = self.template ReadProperty<KEY_TYPE>(0, "key");
-      auto value = self.template ReadProperty<VALUE_TYPE>(1, "value");
-      self.OnObjectEnd();
-      map[key] = std::move(value);
-    }
-    self.OnListEnd();
-    return map;
-  }
-
-  // Deserialize an unordered set
-  template<typename T = void>
-  inline typename std::enable_if<is_unordered_set<T>::value, T>::type Read(
-    this auto& self) {
-    using ELEMENT_TYPE = typename is_unordered_set<T>::ELEMENT_TYPE;
-    auto size = self.OnListBegin();
-    T set;
-    for (idx_t i = 0; i < size; i++) {
-      set.insert(self.template Read<ELEMENT_TYPE>());
-    }
-    self.OnListEnd();
-    return set;
   }
 
   // Deserialize a set
   template<typename T = void>
   inline typename std::enable_if<is_set<T>::value, T>::type Read(
     this auto& self) {
-    using ELEMENT_TYPE = typename is_set<T>::ELEMENT_TYPE;
     auto size = self.OnListBegin();
     T set;
     for (idx_t i = 0; i < size; i++) {
-      set.insert(self.template Read<ELEMENT_TYPE>());
+      set.insert(self.template Read<typename T::key_type>());
     }
     self.OnListEnd();
     return set;

@@ -58,6 +58,7 @@ struct ICUTimeZoneStats {
     const auto& type = input.expr.GetReturnType();
     auto result = NumericStats::CreateEmpty(type);
     result.CopyBase(child);
+    result.CombineValidity(input.child_stats.front(), child);
     if (type.id() == LogicalTypeId::TIMESTAMP_TZ) {
       NumericStats::SetMin(result, Value::TIMESTAMPTZ(timestamp_tz_t(min)));
       NumericStats::SetMax(result, Value::TIMESTAMPTZ(timestamp_tz_t(max)));

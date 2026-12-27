@@ -83,8 +83,6 @@ class InterruptState {
   std::weak_ptr<InterruptDoneSignalState> signal_state;
 };
 
-//! Wake up tasks taken from a state whose lock has been released: the first
-//! thing they do is take it
 void CallbackAll(const std::vector<InterruptState>& interrupts);
 
 class StateWithBlockableTasks {
@@ -93,18 +91,7 @@ class StateWithBlockableTasks {
     can_block = false;
   }
 
-  void StopBlocking() {
-    if (!can_block) {
-      return;
-    }
-    std::vector<InterruptState> woken_tasks;
-    {
-      absl::MutexLock guard(lock);
-      PreventBlocking();
-      woken_tasks = TakeBlockedTasks();
-    }
-    CallbackAll(woken_tasks);
-  }
+  void StopBlocking() ABSL_LOCKS_EXCLUDED(lock);
 
   void ResetBlocking() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     can_block = true;

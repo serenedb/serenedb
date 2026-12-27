@@ -26,7 +26,7 @@ namespace duckdb {
 //! Set of relations, used in the join graph.
 struct JoinRelationSet {
  public:
-  JoinRelationSet(std::unique_ptr<RelationIndex[]> relations, idx_t count);
+  explicit JoinRelationSet(std::span<const RelationIndex> relations);
 
  public:
   bool Empty() const;

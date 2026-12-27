@@ -14,15 +14,17 @@
 #include <absl/algorithm/container.h>
 
 #include <iterator>
-#include <utility>
 
 namespace duckdb {
 
 using JoinRelationTreeNode = JoinRelationSetManager::JoinRelationTreeNode;
 
-JoinRelationSet::JoinRelationSet(std::unique_ptr<RelationIndex[]> relations,
-                                 idx_t count)
-  : relations(std::move(relations)), count(count) {}
+JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
+  : relations(
+      std::make_unique_for_overwrite<RelationIndex[]>(relations.size())),
+    count(relations.size()) {
+  absl::c_copy(relations, this->relations.get());
+}
 
 // LCOV_EXCL_STOP
 
@@ -68,18 +70,14 @@ JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
   std::span<const RelationIndex> relations) {
   auto* node = &root;
   for (const auto relation : relations) {
-    auto& child = node->children[relation];
-    if (!child) {
-      child = std::make_unique<JoinRelationTreeNode>();
+    auto [entry, inserted] = node->children.try_emplace(relation);
+    if (inserted) {
+      entry->second = std::make_unique<JoinRelationTreeNode>();
     }
-    node = child.get();
+    node = entry->second.get();
   }
   if (!node->relation) {
-    auto owned =
-      std::make_unique_for_overwrite<RelationIndex[]>(relations.size());
-    absl::c_copy(relations, owned.get());
-    node->relation =
-      std::make_unique<JoinRelationSet>(std::move(owned), relations.size());
+    node->relation = std::make_unique<JoinRelationSet>(relations);
   }
   return *node->relation;
 }

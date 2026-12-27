@@ -34,11 +34,11 @@ optional_ptr<QueryEdge> QueryGraphEdges::GetQueryEdge(JoinRelationSet& left) {
   // find the EdgeInfo corresponding to the left set
   optional_ptr<QueryEdge> info(&root);
   for (idx_t i = 0; i < left.count; i++) {
-    auto& child = info->children[left.relations[i]];
-    if (!child) {
-      child = std::make_unique<QueryEdge>();
+    auto [entry, inserted] = info->children.try_emplace(left.relations[i]);
+    if (inserted) {
+      entry->second = std::make_unique<QueryEdge>();
     }
-    info = child;
+    info = entry->second;
   }
   return info;
 }

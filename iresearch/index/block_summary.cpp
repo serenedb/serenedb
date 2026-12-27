@@ -81,24 +81,18 @@ void BlockSummary::FinishBind(std::span<ColFilterChain::Col> filters) {
 }
 
 void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
+  _unit_begin = begin;
   _unit_end = end;
-  if (begin == end) {
-    return;
-  }
-  const auto first = _column.Locate(begin, _last);
-  _last = _column.Locate(end - 1, first);
-  if (first.begin != begin) {
-    reads[first.block] = BlockRead::Full;
-  }
-  if (_last.end != end) {
-    reads[_last.block] = BlockRead::Full;
-  }
-  if (_counts) {
-    _counts->blocks += _last.block - first.block + 1;
+  if (_counts && begin != end) {
+    _counts->blocks += CoveringBlocks{&_column, begin, end}.Blocks().size();
   }
 }
 
 BlockSource BlockSummary::Enter(size_t block) {
+  if (_column.DataBlockFirstRow(block) < _unit_begin ||
+      _column.DataBlockFirstRow(block + 1) > _unit_end) {
+    reads[block] = BlockRead::Full;
+  }
   const auto read = Decide(block, true);
   if (_counts && block >= _counted) {
     _counted = block + 1;

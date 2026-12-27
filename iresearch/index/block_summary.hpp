@@ -70,7 +70,7 @@ class BlockSummary final : public BlockChoice {
   SummaryCounts* const _counts;
   std::vector<Filter> _others;
   bool _keeps_non_empty = false;
-  BlockWindow _last;
+  uint64_t _unit_begin = 0;
   uint64_t _unit_end = 0;
   size_t _counted = 0;
 };

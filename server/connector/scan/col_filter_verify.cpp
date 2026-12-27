@@ -22,6 +22,7 @@
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 #include "connector/scan/col_filter_share.hpp"
@@ -97,7 +98,8 @@ double ColFilterVerify::Share() const {
   for (const auto& spec : _active) {
     if (spec.stats) {
       share *= EstimateShare(
-        *spec.filter->Cast<duckdb::ExpressionFilter>().expr, *spec.stats);
+        *irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter).expr,
+        *spec.stats);
     }
   }
   return share;
@@ -159,10 +161,10 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto& stats = reader->MergedStatistics();
-    const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
-    switch (verdict) {
+    const auto& filter =
+      irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter);
+    auto& state = states.State(*g.client_context, filter);
+    switch (filter.CheckStatistics(stats, state)) {
       case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
       case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:
         out.segment_dead = true;
@@ -174,7 +176,8 @@ void ClassifySegmentColFilters(
         }
         break;
       case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
-        if (!spec.optional && !spec.is_dynamic && spec.not_null) {
+        if (!spec.optional && !spec.is_dynamic && spec.not_null &&
+            filter.HoldsForAllButNull(stats, state)) {
           spec.filter = spec.not_null;
           spec.null_check = irs::NullCheckKind::IsNotNull;
         }

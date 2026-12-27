@@ -4,19 +4,31 @@ add_library_unity(
   clustered_sort.cpp
   full_sort.cpp
   hash_grouping.cpp
+  hash_partition_table.cpp
   hashed_sort.cpp
+  key_chunk.cpp
+  key_columns.cpp
+  key_vectors.cpp
+  keyed_rows.cpp
+  known_rows.cpp
   natural_sort.cpp
+  parallel_sort.cpp
   partition_key_tracker.cpp
   partitioned_sort.cpp
+  parts_ahead.cpp
   presorted_merge.cpp
+  row_format.cpp
+  row_merge.cpp
   row_order_check.cpp
-  row_sort.cpp
-  scalar_sort_key.cpp
+  row_pages.cpp
+  row_pieces.cpp
+  row_sorter.cpp
   sort.cpp
   sort_key_boundary.cpp
   sort_strategy.cpp
-  sorted_run.cpp
-  sorted_run_merger.cpp
+  sorted_rows.cpp
+  sorted_runs.cpp
+  spilled_run.cpp
 )
 
 set(ALL_OBJECT_FILES

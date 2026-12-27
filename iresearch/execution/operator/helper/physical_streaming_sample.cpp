@@ -19,6 +19,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/random_engine.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -69,16 +70,48 @@ class StreamingSampleOperatorState : public OperatorState {
 
   // Counters for row-count SYSTEM sampling.
   idx_t system_rows_seen;
+
+  bool takes_vector = false;
+  idx_t left_in_vector = 0;
 };
 
 void PhysicalStreamingSample::SystemSamplePercent(
   DataChunk& input, DataChunk& result, OperatorState& state_p) const {
-  // system sampling: we throw one dice per chunk
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
-  double rand = state.random.NextRandom();
-  if (rand <= percentage) {
-    // rand is smaller than sample_size: output chunk
+  // system sampling: we throw one dice per vector
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
+  if (!sample_options->repeatable) {
+    if (state.random.NextRandom() <= percentage) {
+      result.Reference(input);
+    }
+    return;
+  }
+  idx_t result_count = 0;
+  SelectionVector sel;
+  for (idx_t begin = 0; begin < input.size();) {
+    if (state.left_in_vector == 0) {
+      state.takes_vector = state.random.NextRandom() <= percentage;
+      state.left_in_vector = STANDARD_VECTOR_SIZE;
+    }
+    const auto count = std::min(state.left_in_vector, input.size() - begin);
+    state.left_in_vector -= count;
+    if (state.takes_vector) {
+      if (count == input.size()) {
+        result.Reference(input);
+        return;
+      }
+      if (!sel.IsSet()) {
+        sel.Initialize(input.size());
+      }
+      for (idx_t row = begin; row < begin + count; row++) {
+        sel.set_index(result_count++, row);
+      }
+    }
+    begin += count;
+  }
+  if (result_count == input.size()) {
     result.Reference(input);
+  } else if (result_count > 0) {
+    result.Slice(input, sel, result_count);
   }
 }
 
@@ -99,7 +132,7 @@ void PhysicalStreamingSample::SystemSampleRows(DataChunk& input,
   // floating-point drift where repeated additions of rate never quite reach
   // a whole number (e.g. 10000 * 0.0001 < 1.0). The phase makes seeds affect
   // where the systematic sample starts.
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
   idx_t result_count = 0;
   SelectionVector sel(input.size());
   for (idx_t i = 0; i < input.size(); i++) {
@@ -124,7 +157,7 @@ void PhysicalStreamingSample::BernoulliSample(DataChunk& input,
                                               OperatorState& state_p) const {
   // bernoulli sampling: we throw one dice per tuple
   // then slice the result chunk
-  auto& state = state_p.Cast<StreamingSampleOperatorState>();
+  auto& state = downCast<StreamingSampleOperatorState>(state_p);
   idx_t result_count = 0;
   SelectionVector sel(STANDARD_VECTOR_SIZE);
   for (idx_t i = 0; i < input.size(); i++) {

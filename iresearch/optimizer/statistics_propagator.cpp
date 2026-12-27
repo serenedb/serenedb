@@ -36,7 +36,9 @@
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_secure_view.hpp"
 #include "iresearch/planner/operator/logical_set_operation.hpp"
+#include "iresearch/planner/operator/logical_top_n.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -67,62 +69,81 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateChildren(
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalOperator& node, std::unique_ptr<LogicalOperator>& node_ptr) {
   std::unique_ptr<NodeStatistics> result;
-  switch (node.type) {
+  const auto type = node.type;
+  switch (type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
-      result = PropagateStatistics(node.Cast<LogicalAggregate>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalAggregate>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
-      result = PropagateStatistics(node.Cast<LogicalCopyToFile>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalCopyToFile>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-      result = PropagateStatistics(node.Cast<LogicalCrossProduct>(), node_ptr);
+      result =
+        PropagateStatistics(downCast<LogicalCrossProduct>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_CTE_REF:
-      result = PropagateStatistics(node.Cast<LogicalCTERef>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalCTERef>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
       result =
-        PropagateStatistics(node.Cast<LogicalMaterializedCTE>(), node_ptr);
+        PropagateStatistics(downCast<LogicalMaterializedCTE>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
-      result = PropagateStatistics(node.Cast<LogicalFilter>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalFilter>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_GET:
-      result = PropagateStatistics(node.Cast<LogicalGet>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalGet>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_PROJECTION:
-      result = PropagateStatistics(node.Cast<LogicalProjection>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalProjection>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
-      result = PropagateStatistics(node.Cast<LogicalSecureView>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalSecureView>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_JOIN:
     case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-      result = PropagateStatistics(node.Cast<LogicalJoin>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalJoin>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_LIMIT:
-      result = PropagateStatistics(node.Cast<LogicalLimit>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalLimit>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       result =
-        PropagateStatistics(node.Cast<LogicalPositionalJoin>(), node_ptr);
+        PropagateStatistics(downCast<LogicalPositionalJoin>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_UNION:
     case LogicalOperatorType::LOGICAL_EXCEPT:
     case LogicalOperatorType::LOGICAL_INTERSECT:
-      result = PropagateStatistics(node.Cast<LogicalSetOperation>(), node_ptr);
+      result =
+        PropagateStatistics(downCast<LogicalSetOperation>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      result = PropagateStatistics(node.Cast<LogicalOrder>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalOrder>(node), node_ptr);
+      break;
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      result = PropagateStatistics(downCast<LogicalTopN>(node), node_ptr);
       break;
     case LogicalOperatorType::LOGICAL_WINDOW:
-      result = PropagateStatistics(node.Cast<LogicalWindow>(), node_ptr);
+      result = PropagateStatistics(downCast<LogicalWindow>(node), node_ptr);
       break;
     default:
       result = PropagateChildren(node, node_ptr);
+  }
+
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_GET:
+    case LogicalOperatorType::LOGICAL_LIMIT:
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+    case LogicalOperatorType::LOGICAL_PROJECTION:
+    case LogicalOperatorType::LOGICAL_SECURE_VIEW:
+    case LogicalOperatorType::LOGICAL_TOP_N:
+    case LogicalOperatorType::LOGICAL_WINDOW:
+      break;
+    default:
+      whole_columns = false;
   }
 
   if (mode == StatisticsPropagationMode::FULL && uncompressed.get() != &node &&
@@ -174,28 +195,28 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
   Expression& expr, std::unique_ptr<Expression>& expr_ptr) {
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::BOUND_AGGREGATE:
-      return PropagateExpression(expr.Cast<BoundAggregateExpression>(),
+      return PropagateExpression(downCast<BoundAggregateExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_CASE:
-      return PropagateExpression(expr.Cast<BoundCaseExpression>(), expr_ptr);
+      return PropagateExpression(downCast<BoundCaseExpression>(expr), expr_ptr);
     case ExpressionClass::BOUND_CONJUNCTION:
-      return PropagateExpression(expr.Cast<BoundConjunctionExpression>(),
+      return PropagateExpression(downCast<BoundConjunctionExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_FUNCTION:
-      return PropagateExpression(expr.Cast<BoundFunctionExpression>(),
+      return PropagateExpression(downCast<BoundFunctionExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_CONSTANT:
-      return PropagateExpression(expr.Cast<BoundConstantExpression>(),
+      return PropagateExpression(downCast<BoundConstantExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_COLUMN_REF:
-      return PropagateExpression(expr.Cast<BoundColumnRefExpression>(),
+      return PropagateExpression(downCast<BoundColumnRefExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_OPERATOR:
-      return PropagateExpression(expr.Cast<BoundOperatorExpression>(),
+      return PropagateExpression(downCast<BoundOperatorExpression>(expr),
                                  expr_ptr);
     case ExpressionClass::BOUND_REF:
       if (lambda_columns) {
-        auto index = expr.Cast<BoundReferenceExpression>().Index();
+        auto index = downCast<BoundReferenceExpression>(expr).Index();
         D_ASSERT(index < lambda_columns->size());
         return (*lambda_columns)[index].ToUnique();
       }
@@ -219,6 +240,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
            expr->GetReturnType().EqualsIncludingCollation(return_type));
   if (!stats || expr->IsVolatile()) {
     return nullptr;
+  }
+  if (!whole_columns ||
+      expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    stats->ResetAdditiveStatistics();
   }
   SDB_IF_FAILURE("verify_stats") {
     expr->SetVerificationStats(stats->ToUnique());

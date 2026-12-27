@@ -33,6 +33,7 @@
 #include "iresearch/planner/query_node/bound_set_operation_node.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -290,19 +291,20 @@ static bool IsPositionalOrderExpression(const ParsedExpression& expr) {
   }
   int64_t index;
   return expr.GetExpressionClass() == ExpressionClass::CONSTANT &&
-         expr.Cast<ConstantExpression>().GetLiteral().TryGetInt64(index);
+         downCast<ConstantExpression>(expr).GetLiteral().TryGetInt64(index);
 }
 
 static bool ModifiersReferenceColumns(const SetOperationNode& statement) {
   for (auto& modifier : statement.modifiers) {
     switch (modifier->type) {
       case ResultModifierType::DISTINCT_MODIFIER:
-        if (!modifier->Cast<DistinctModifier>().distinct_on_targets.empty()) {
+        if (!downCast<DistinctModifier>(*modifier)
+               .distinct_on_targets.empty()) {
           return true;
         }
         break;
       case ResultModifierType::ORDER_MODIFIER:
-        for (auto& order : modifier->Cast<OrderModifier>().orders) {
+        for (auto& order : downCast<OrderModifier>(*modifier).orders) {
           if (!IsPositionalOrderExpression(*order.expression)) {
             return true;
           }
@@ -335,7 +337,7 @@ static void GatherSetOpBinders(
 static bool SetOpProvidesOrderExpression(const ParsedExpression& expr,
                                          const QueryNode& node) {
   if (node.type == QueryNodeType::SET_OPERATION_NODE) {
-    for (auto& child : node.Cast<SetOperationNode>().children) {
+    for (auto& child : downCast<SetOperationNode>(node).children) {
       if (SetOpProvidesOrderExpression(expr, *child)) {
         return true;
       }
@@ -345,7 +347,7 @@ static bool SetOpProvidesOrderExpression(const ParsedExpression& expr,
   if (node.type != QueryNodeType::SELECT_NODE) {
     return true;
   }
-  for (auto& select_expr : node.Cast<SelectNode>().select_list) {
+  for (auto& select_expr : downCast<SelectNode>(node).select_list) {
     if (select_expr->Equals(expr)) {
       return true;
     }
@@ -362,7 +364,7 @@ static bool OrderExpressionIsSimple(const ParsedExpression& expr) {
     case ExpressionClass::STAR:
       return true;
     case ExpressionClass::COLLATE:
-      return OrderExpressionIsSimple(expr.Cast<CollateExpression>().Child());
+      return OrderExpressionIsSimple(downCast<CollateExpression>(expr).Child());
     default:
       return false;
   }
@@ -376,7 +378,7 @@ static bool SetOpNeedsOrderWrap(const SetOperationNode& statement) {
     if (modifier->type != ResultModifierType::ORDER_MODIFIER) {
       continue;
     }
-    for (auto& order : modifier->Cast<OrderModifier>().orders) {
+    for (auto& order : downCast<OrderModifier>(*modifier).orders) {
       if (!OrderExpressionIsSimple(*order.expression) &&
           !SetOpProvidesOrderExpression(*order.expression, statement)) {
         return true;
@@ -389,7 +391,7 @@ static bool SetOpNeedsOrderWrap(const SetOperationNode& statement) {
 static std::unique_ptr<SelectNode> WrapSetOpForOrdering(
   const SetOperationNode& statement) {
   auto inner = statement.Copy();
-  auto& inner_setop = inner->Cast<SetOperationNode>();
+  auto& inner_setop = downCast<SetOperationNode>(*inner);
   auto outer = std::make_unique<SelectNode>();
   std::vector<std::unique_ptr<ResultModifier>> inner_modifiers;
   for (auto& modifier : inner_setop.modifiers) {

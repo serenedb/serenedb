@@ -31,6 +31,7 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -533,7 +534,7 @@ template<typename T, typename POWERS_OF_TEN, typename OP>
 static void GenericRoundFunctionDecimal(DataChunk& input,
                                         ExpressionState& state,
                                         Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   OP::template Operation<T, POWERS_OF_TEN>(
     input, DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType()),
     result);
@@ -709,7 +710,7 @@ struct RoundPrecisionFunctionData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<RoundPrecisionFunctionData>();
+    auto& other = downCast<RoundPrecisionFunctionData>(other_p);
     return target_scale == other.target_scale &&
            source_width == other.source_width &&
            check_overflow == other.check_overflow;
@@ -884,16 +885,15 @@ struct TruncDecimalNegativePrecisionOperator {
   template<typename T, typename POWERS_OF_TEN_CLASS>
   static void Operation(DataChunk& input, ExpressionState& state,
                         Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<RoundPrecisionFunctionData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
     auto source_scale =
       DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
     auto width =
       DecimalType::GetWidth(func_expr.GetChildren()[0]->GetReturnType());
     if (info.target_scale <= -int32_t(width - source_scale)) {
-      // scale too big for width
-      result.SetVectorType(VectorType::CONSTANT_VECTOR);
-      result.SetValue(0, Value::INTEGER(0));
+      UnaryExecutor::Execute<T, T>(input.data[0], result,
+                                   [](T) { return T{0}; });
       return;
     }
     T divide_power_of_ten = UnsafeNumericCast<T>(
@@ -912,8 +912,8 @@ struct TruncDecimalPositivePrecisionOperator {
   template<typename T, typename POWERS_OF_TEN_CLASS>
   static void Operation(DataChunk& input, ExpressionState& state,
                         Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<RoundPrecisionFunctionData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
     auto source_scale =
       DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
     T power_of_ten = UnsafeNumericCast<T>(
@@ -1188,14 +1188,13 @@ struct DecimalRoundNegativePrecisionOperator {
   template<typename T, typename POWERS_OF_TEN_CLASS>
   static void Operation(DataChunk& input, ExpressionState& state,
                         Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<RoundPrecisionFunctionData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
     auto source_scale =
       DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
     if (info.target_scale < -int32_t(info.source_width - source_scale)) {
-      // scale too big for width
-      result.SetVectorType(VectorType::CONSTANT_VECTOR);
-      result.SetValue(0, Value::INTEGER(0));
+      UnaryExecutor::Execute<T, T>(input.data[0], result,
+                                   [](T) { return T{0}; });
       return;
     }
     T divide_power_of_ten = UnsafeNumericCast<T>(
@@ -1227,8 +1226,8 @@ struct DecimalRoundPositivePrecisionOperator {
   template<typename T, typename POWERS_OF_TEN_CLASS>
   static void Operation(DataChunk& input, ExpressionState& state,
                         Vector& result) {
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<RoundPrecisionFunctionData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<RoundPrecisionFunctionData>(*func_expr.BindInfo());
     auto source_scale =
       DecimalType::GetScale(func_expr.GetChildren()[0]->GetReturnType());
     T power_of_ten = UnsafeNumericCast<T>(

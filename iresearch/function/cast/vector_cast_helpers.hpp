@@ -67,6 +67,14 @@ struct VectorTryCastOperator {
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
   }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorTryCastData&)
+    requires requires { OP::Batch(input, count, result); }
+  {
+    return OP::Batch(input, count, result);
+  }
 };
 
 template<typename OP>
@@ -134,6 +142,16 @@ struct VectorDecimalCastOperator {
         "Failed to cast decimal value", mask, idx, data.vector_cast_data);
     }
     return result_value;
+  }
+
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    VectorDecimalCastData& data)
+    requires requires {
+      OP::Batch(input, count, result, data.width, data.scale);
+    }
+  {
+    return OP::Batch(input, count, result, data.width, data.scale);
   }
 };
 
@@ -205,6 +223,12 @@ struct IntegerToDecimalOperator {
     }
     return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx,
                                                 data.cast_data);
+  }
+
+  template<typename INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    IntegerToDecimalData<int64_t>& data) {
+    return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
   }
 };
 
@@ -420,59 +444,46 @@ struct VectorCastHelpers {
 };
 
 struct VectorStringToList {
-  static idx_t CountPartsList(const string_t& input,
-                              const CastParameters& parameters);
-  static idx_t CountPartsList(const string_t& input, char array_delimiter,
-                              const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, string_t* child_data,
-                              idx_t& child_start, Vector& child,
-                              const CastParameters& parameters);
-  static bool SplitStringList(const string_t& input, char array_delimiter,
-                              string_t* child_data, idx_t& child_start,
+  static bool SplitStringList(const string_t& input, idx_t& child_end,
                               Vector& child, const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool SplitStringList(const string_t& input, char array_delimiter,
+                              idx_t& child_end, Vector& child,
+                              const CastParameters& parameters);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToArray {
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool SplitStringArray(const string_t& input, idx_t child_begin,
+                               idx_t array_size, idx_t& elements, Vector& child,
+                               const CastParameters& parameters);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToStruct {
   static bool SplitStruct(
     const string_t& input, std::vector<Vector>& varchar_vectors, idx_t& row_idx,
-    string_map_t<idx_t>& child_names,
+    string_map_t<idx_t>& child_names, Vector& key_strings,
     std::vector<std::reference_wrapper<ValidityMask>>& child_masks);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 struct VectorStringToMap {
-  static idx_t CountPartsMap(const string_t& input,
-                             const CastParameters& parameters);
-  static bool SplitStringMap(const string_t& input, string_t* child_key_data,
-                             string_t* child_val_data, idx_t& child_start,
+  static bool SplitStringMap(const string_t& input, idx_t& child_end,
                              Vector& varchar_key, Vector& varchar_val,
                              const CastParameters& parameters);
-  static bool StringToNestedTypeCastLoop(const string_t* source_data,
-                                         ValidityMask& source_mask,
-                                         Vector& result,
-                                         ValidityMask& result_mask, idx_t count,
-                                         CastParameters& parameters,
-                                         const SelectionVector* sel);
+  static bool StringToNestedTypeCastLoop(
+    const Vector& source, const string_t* source_data,
+    ValidityMask& source_mask, Vector& result, ValidityMask& result_mask,
+    idx_t count, CastParameters& parameters, const SelectionVector* sel);
 };
 
 }  // namespace duckdb

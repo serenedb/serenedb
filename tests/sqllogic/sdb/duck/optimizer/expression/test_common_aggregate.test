@@ -46,7 +46,7 @@ INSERT INTO integers VALUES (NULL)
 
 # now there are two counts!
 query
-EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers WHERE i IS DISTINCT FROM 2;
 ----
 logical_opt	<REGEX>:.*AGGREGATE.*count.*count.*
 

@@ -60,10 +60,6 @@ namespace {
 
 constexpr size_t kLongestName = 64;
 
-constexpr ConfigurationAlias kAliases[] = {
-#include "iresearch/main/config_aliases.gen.inc"
-};
-
 std::string AsDirectory(std::string path) {
   if (!path.ends_with('/')) {
     path.push_back('/');
@@ -110,7 +106,7 @@ std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
         continue;
       }
       value = value.DefaultCastAs(option.type);
-      number = option.number ? option.number(value) : 0;
+      number = option.number ? option.number(option.name, value) : 0;
       option.refuses_null |= option.IsGeneric();
     }
     return options;
@@ -118,18 +114,12 @@ std::span<const ConfigurationOption> RuntimeConfig::GetOptions() {
   return kOptions;
 }
 
-std::span<const ConfigurationAlias> RuntimeConfig::GetAliases() {
-  return kAliases;
-}
-
 std::vector<Identifier> RuntimeConfig::GetOptionNames() {
+  const auto options = GetOptions();
   std::vector<Identifier> names;
-  names.reserve(GetOptions().size() + std::size(kAliases));
-  for (const auto& option : GetOptions()) {
+  names.reserve(options.size());
+  for (const auto& option : options) {
     names.emplace_back(option.name);
-  }
-  for (const auto& alias : kAliases) {
-    names.emplace_back(alias.alias);
   }
   absl::c_sort(names, CaseInsensitiveStringCompare{});
   return names;
@@ -140,13 +130,10 @@ const ConfigurationOption* RuntimeConfig::GetOptionByName(
   static const auto kByName = [] {
     irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
       result;
-    result.reserve(GetOptions().size() + std::size(kAliases));
-    for (const auto& option : GetOptions()) {
+    const auto options = GetOptions();
+    result.reserve(options.size());
+    for (const auto& option : options) {
       result.try_emplace(absl::AsciiStrToLower(option.name), &option);
-    }
-    for (const auto& [alias, setting] : kAliases) {
-      const auto* option = result.at(setting);
-      result.try_emplace(alias, option);
     }
     return result;
   }();

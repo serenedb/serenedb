@@ -19,6 +19,7 @@
 #include "iresearch/function/table/range.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/config.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +55,7 @@ struct GlobFunctionState : public GlobalTableFunctionState {
 
 static std::unique_ptr<GlobalTableFunctionState> GlobFunctionInit(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->Cast<GlobFunctionBindData>();
+  auto& bind_data = downCast<GlobFunctionBindData>(*input.bind_data);
   auto res = std::make_unique<GlobFunctionState>();
 
   bind_data.file_list->InitializeScan(res->file_list_scan);
@@ -64,8 +65,8 @@ static std::unique_ptr<GlobalTableFunctionState> GlobFunctionInit(
 
 static void GlobFunction(ClientContext& context, TableFunctionInput& data_p,
                          DataChunk& output) {
-  auto& bind_data = data_p.bind_data->Cast<GlobFunctionBindData>();
-  auto& state = data_p.global_state->Cast<GlobFunctionState>();
+  auto& bind_data = downCast<GlobFunctionBindData>(*data_p.bind_data);
+  auto& state = downCast<GlobFunctionState>(*data_p.global_state);
 
   state.file_list_scan.scan_type = MultiFileListScanType::ALWAYS_FETCH;
   idx_t count = 0;
@@ -85,8 +86,8 @@ static void GlobFunction(ClientContext& context, TableFunctionInput& data_p,
 static double GlobFunctionProgress(
   ClientContext& context, const FunctionData* bind_data_p,
   const GlobalTableFunctionState* global_state) {
-  auto& bind_data = bind_data_p->Cast<GlobFunctionBindData>();
-  auto& state = global_state->Cast<GlobFunctionState>();
+  auto& bind_data = downCast<GlobFunctionBindData>(*bind_data_p);
+  auto& state = downCast<GlobFunctionState>(*global_state);
   auto files_returned =
     static_cast<double>(state.files_returned.load(std::memory_order_relaxed));
   // only look at the files that have been expanded so far - expanding the glob

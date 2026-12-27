@@ -1,0 +1,83 @@
+statement ok
+CREATE TABLE nebr (k INTEGER, tns TIMESTAMP_NS, ts TIMESTAMP, tz TIMESTAMPTZ) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO nebr VALUES (1, '-infinity', '-infinity', '-infinity'), (2, 'infinity', 'infinity', 'infinity'), (3, '2026-01-01', '2026-01-01', '2026-01-01'), (4, NULL, NULL, NULL)
+
+foreach storage memory segment
+
+onlyif storage=segment
+statement ok
+VACUUM (FLUSH_TABLE) nebr
+
+query
+SELECT k FROM nebr WHERE tns::TIMESTAMP <> TIMESTAMP '3000-01-01' ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE tns::TIMESTAMP <> TIMESTAMP '1000-01-01' ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE NOT (tns::TIMESTAMP = TIMESTAMP '3000-01-01') ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE ts::DATE <> DATE '1000000-01-01' ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE tz::DATE <> DATE '1000000-01-01' ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE date_trunc('month', ts) <> TIMESTAMP '294247-01-05' ORDER BY k
+----
+k
+1
+2
+3
+
+query
+SELECT k FROM nebr WHERE tns::TIMESTAMP = TIMESTAMP '3000-01-01' OR tns::TIMESTAMP > TIMESTAMP '3000-01-01' ORDER BY k
+----
+k
+2
+
+query
+SELECT k FROM nebr WHERE tns::TIMESTAMP < TIMESTAMP '3000-01-01' ORDER BY k
+----
+k
+1
+3
+
+endloop
+
+query
+EXPLAIN (FORMAT compact) SELECT k FROM nebr WHERE tns::TIMESTAMP <> TIMESTAMP '3000-01-01'
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: nebr; Projections: k; Column Filter: (tns IS NOT NULL)
+
+statement ok
+DROP TABLE nebr

@@ -276,6 +276,19 @@ def test_terminate_while_starting(tmp_path: Path) -> None:
     assert "SereneDB is shut down" in server.output(), server.output()
 
 
+def test_a_damaged_wal_owner_is_refused_untouched(tmp_path: Path) -> None:
+    owner = tmp_path / "data" / "wal" / "OWNER"
+    owner.parent.mkdir(parents=True)
+    owner.write_bytes(bytes(range(48)))
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.proc.wait(timeout=60) != 0, server.output()
+        assert f"'{owner}' is damaged" in server.output(), server.output()
+    finally:
+        server.stop()
+    assert owner.read_bytes() == bytes(range(48))
+
+
 def test_second_instance_on_the_same_datadir(tmp_path: Path) -> None:
     datadir = tmp_path / "data"
     first = _Server(datadir)
@@ -554,6 +567,21 @@ def test_io_threads(tmp_path: Path) -> None:
     try:
         assert server.wait_ready(), server.output()
         assert int(_setting(server, "io_threads")) > 0
+    finally:
+        server.stop()
+
+
+def test_flags_say_where_their_value_comes_from(tmp_path: Path) -> None:
+    datadir = tmp_path / "given"
+    server = _Server(datadir, args=("--io_threads=3",))
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _rows(server, "SELECT name, setting, source FROM sdb_flags WHERE name IN "
+                             "('server_directory', 'io_threads', 'cpu_threads', 'tls_cert') ORDER BY name")
+        assert rows[1:] == [("io_threads", "3", "command line"),
+                            ("server_directory", str(datadir), "command line"),
+                            ("tls_cert", "", "default")]
+        assert int(rows[0][1]) > 0 and rows[0][2] == "default"
     finally:
         server.stop()
 

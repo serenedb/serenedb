@@ -1,0 +1,36 @@
+# description: Sorted rows that one thread reads in order, all of them, a part from the middle, wide ones, and ones it fails on
+
+statement ok
+CREATE TABLE numbers AS SELECT (i * 7919) % 2000003 AS v, 'a text that is not inlined ' || i AS t FROM range(2000003) r(i);
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> place - 1) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v) q) q;
+----
+rows	misplaced	texts
+2000003	0	2000003
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> 1499999 + place) AS misplaced FROM (SELECT v, row_number() OVER () AS place FROM (SELECT v FROM numbers ORDER BY v LIMIT 300000 OFFSET 1500000) q) q;
+----
+rows	misplaced
+300000	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a <> place - 1 OR a <> h OR len(t) < 27) AS misplaced
+FROM (SELECT *, row_number() OVER () AS place FROM (SELECT v AS a, v AS b, v::HUGEINT AS c, v::HUGEINT AS d, v::HUGEINT AS e, v::HUGEINT AS f, v::HUGEINT AS g, v::HUGEINT AS h, t FROM numbers WHERE v < 500000 ORDER BY a) q) q;
+----
+rows	misplaced
+500000	0
+
+statement error
+SELECT max(CASE WHEN place = 1500000 THEN t::INTEGER ELSE v END) FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v) q) q;
+----
+<REGEX>:.*Could not convert string 'a text that is not inlined.*
+
+
+query
+SELECT count(*) AS rows FROM (SELECT v FROM numbers ORDER BY v) q;
+----
+rows
+2000003

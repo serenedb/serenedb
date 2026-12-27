@@ -1,0 +1,34 @@
+# description: Running aggregates whose result has to be sorted for every row are computed by all threads, others while the rows stream by
+
+statement ok
+CREATE TABLE running_top_values_t AS SELECT i, i * 7 % 10 AS v FROM generate_series(1, 6) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(v, 2) OVER (ROWS UNBOUNDED PRECEDING) FROM running_top_values_t;
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: #1
+  WINDOW (est=6) Projections: max(v, 2) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+    IRESEARCH_SCAN (est=6) Table: running_top_values_t; Projections: v
+
+
+query
+EXPLAIN (FORMAT compact) SELECT max(v) OVER (ROWS UNBOUNDED PRECEDING) FROM running_top_values_t;
+----
+QUERY PLAN
+PROJECTION (est=6) Projections: #1
+  STREAMING_WINDOW (est=6) Projections: max(v) OVER (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+    IRESEARCH_SCAN (est=6) Table: running_top_values_t; Projections: v
+
+
+query
+SELECT i, max(v, 2) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS largest, arg_min(i, v, 2) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS of_least FROM running_top_values_t ORDER BY i;
+----
+i	largest	of_least
+1	{7}	{1}
+2	{7,4}	{2,1}
+3	{7,4}	{3,2}
+4	{8,7}	{3,2}
+5	{8,7}	{3,2}
+6	{8,7}	{3,6}

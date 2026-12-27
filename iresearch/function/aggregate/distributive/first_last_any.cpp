@@ -32,8 +32,7 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
   if (!input.aggregate.GetOrderBys()) {
     return nullptr;
   }
-  auto aggregate =
-    irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
+  auto aggregate = downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
   FunctionBinder binder(input.context);
   std::vector<std::unique_ptr<Expression>> sort_children;
@@ -359,14 +358,16 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
     }
 
     Vector sort_key(LogicalType::BLOB);
-    OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
+    OrderModifiers modifiers;
     // slice with a selection vector and generate sort keys
     if (assign_count == count) {
-      CreateSortKeyHelpers::CreateSortKey(input, modifiers, sort_key);
+      CreateSortKeyHelpers::CreateExactSortKey(input, input.size(), modifiers,
+                                               sort_key);
     } else {
       SelectionVector sel(assign_sel, STANDARD_VECTOR_SIZE);
       Vector sliced_input(input, sel, assign_count);
-      CreateSortKeyHelpers::CreateSortKey(sliced_input, modifiers, sort_key);
+      CreateSortKeyHelpers::CreateExactSortKey(
+        sliced_input, sliced_input.size(), modifiers, sort_key);
     }
     auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
 
@@ -390,9 +391,9 @@ struct FirstVectorFunction : FirstFunctionStringBase<LAST, SKIP_NULLS> {
     if (!state.is_set || !state.value_is_valid) {
       finalize_data.ReturnNull();
     } else {
-      CreateSortKeyHelpers::DecodeSortKey(
-        state.value, finalize_data.result, finalize_data.result_idx,
-        OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+      CreateSortKeyHelpers::DecodeSortKey(state.value, finalize_data.result,
+                                          finalize_data.result_idx,
+                                          OrderModifiers());
     }
   }
 

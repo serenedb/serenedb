@@ -31,17 +31,6 @@ struct BoundCastInfo;
 //! available during binding
 struct BindCastInfo {
   virtual ~BindCastInfo();
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 //! Extra data that can be returned by the bind of a cast, and is available
@@ -50,17 +39,6 @@ struct BoundCastData {
   virtual ~BoundCastData();
 
   virtual std::unique_ptr<BoundCastData> Copy() const = 0;
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
 };
 
 struct CastParameters {
@@ -162,6 +140,8 @@ struct BoundCastInfo {
     init_cast_local_state_t init_local_state = nullptr);
 
   bucket_rewrite_t bucket_rewrite = nullptr;
+  //! The cast annotates a predicate for an index, and throws if none claims it
+  bool annotates_predicate = false;
 
   bool Cast(Vector& source, Vector& result, idx_t count,
             CastParameters& parameters) const {

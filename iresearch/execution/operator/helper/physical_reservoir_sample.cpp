@@ -15,6 +15,7 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/execution/reservoir_sample.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -42,11 +43,47 @@ class SampleGlobalSinkState : public GlobalSinkState {
     }
   }
 
+  bool TakesAnyChunk() const {
+    return sample->type == SampleType::RESERVOIR_SAMPLE &&
+           downCast<ReservoirSample>(*sample).GetSamplingState() ==
+             SamplingState::RESERVOIR;
+  }
+  void AddFullVectors(Allocator& allocator, DataChunk& chunk) {
+    if (rest.size() == 0 &&
+        (chunk.size() == STANDARD_VECTOR_SIZE || TakesAnyChunk())) {
+      sample->AddToReservoir(chunk);
+      return;
+    }
+    if (rest.ColumnCount() == 0) {
+      rest.Initialize(allocator, chunk.GetTypes());
+    }
+    for (idx_t begin = 0; begin < chunk.size();) {
+      const auto count = std::min<idx_t>(chunk.size() - begin,
+                                         STANDARD_VECTOR_SIZE - rest.size());
+      rest.Append(chunk, SelectionVector(begin, count), count);
+      begin += count;
+      if (rest.size() == STANDARD_VECTOR_SIZE) {
+        AddRest();
+        if (begin < chunk.size() && TakesAnyChunk()) {
+          chunk.Slice(SelectionVector(begin, chunk.size() - begin),
+                      chunk.size() - begin);
+          sample->AddToReservoir(chunk);
+          return;
+        }
+      }
+    }
+  }
+  void AddRest() {
+    sample->AddToReservoir(rest);
+    rest.Reset();
+  }
+
   //! The lock for updating the global aggoregate state
   //! Also used to update the global sample when percentages are used
   absl::Mutex lock;
   //! The reservoir sample
   std::unique_ptr<BlockingSample> sample;
+  DataChunk rest;
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(
@@ -58,7 +95,7 @@ std::unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(
 SinkResultType PhysicalReservoirSample::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& global_state = input.global_state.Cast<SampleGlobalSinkState>();
+  auto& global_state = downCast<SampleGlobalSinkState>(input.global_state);
   // Percentage only has a global sample.
   absl::MutexLock glock(global_state.lock);
   if (!global_state.sample) {
@@ -80,7 +117,11 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext& context,
         allocator, num_samples, static_cast<int64_t>(options->seed.GetIndex()));
     }
   }
-  global_state.sample->AddToReservoir(chunk);
+  if (fills_vectors) {
+    global_state.AddFullVectors(Allocator::Get(context.client), chunk);
+  } else {
+    global_state.sample->AddToReservoir(chunk);
+  }
   return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -92,6 +133,10 @@ SinkCombineResultType PhysicalReservoirSample::Combine(
 SinkFinalizeType PhysicalReservoirSample::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
+  auto& gstate = downCast<SampleGlobalSinkState>(input.global_state);
+  if (gstate.rest.size() != 0) {
+    gstate.AddRest();
+  }
   return SinkFinalizeType::READY;
 }
 
@@ -112,7 +157,7 @@ PhysicalReservoirSample::GetGlobalSourceState(ClientContext& context) const {
 
 ProgressData PhysicalReservoirSample::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
-  auto& state = gstate.Cast<SampleGlobalSourceState>();
+  auto& state = downCast<SampleGlobalSourceState>(gstate);
   if (state.finished.load(std::memory_order_relaxed)) {
     return ProgressData{1.0, 1.0, false};
   }
@@ -127,14 +172,14 @@ ProgressData PhysicalReservoirSample::GetProgress(
 
 void PhysicalReservoirSample::SourceFinished(ClientContext& context,
                                              GlobalSourceState& gstate) const {
-  gstate.Cast<SampleGlobalSourceState>().finished = true;
+  downCast<SampleGlobalSourceState>(gstate).finished = true;
 }
 
 SourceResultType PhysicalReservoirSample::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& sink = this->sink_state->Cast<SampleGlobalSinkState>();
-  auto& state = input.global_state.Cast<SampleGlobalSourceState>();
+  auto& sink = downCast<SampleGlobalSinkState>(*this->sink_state);
+  auto& state = downCast<SampleGlobalSourceState>(input.global_state);
   absl::MutexLock glock(sink.lock);
   if (!sink.sample) {
     state.finished = true;
@@ -149,8 +194,9 @@ SourceResultType PhysicalReservoirSample::GetDataInternal(
   if (state.total_rows == 0) {
     auto remaining =
       options->is_percentage
-        ? sink.sample->Cast<ReservoirSamplePercentage>().GetActiveSampleCount()
-        : sink.sample->Cast<ReservoirSample>().GetActiveSampleCount();
+        ? downCast<ReservoirSamplePercentage>(*sink.sample)
+            .GetActiveSampleCount()
+        : downCast<ReservoirSample>(*sink.sample).GetActiveSampleCount();
     state.total_rows = sample_chunk->size() + remaining;
   }
   chunk.Move(*sample_chunk);

@@ -25,6 +25,7 @@
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/crypto_hash.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {
@@ -90,7 +91,7 @@ template<typename Hash, typename RESULT_TYPE, typename WRITE>
 void Execute(DataChunk& args, ExpressionState& state, Vector& result,
              WRITE write) {
   auto& local =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<LocalState<Hash>>();
+    downCast<LocalState<Hash>>(*ExecuteFunctionState::GetFunctionState(state));
   const auto& input = args.data[0];
   const auto count = args.size();
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
@@ -138,20 +139,36 @@ void HexFunction(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 template<typename Hash>
-ScalarFunctionSet HashFunctions(Identifier name,
+void DigestFunction(DataChunk& args, ExpressionState& state, Vector& result) {
+  Execute<Hash, string_t>(
+    args, state, result,
+    [](Vector& result, const irs::Digest<Hash::kDigestSize>& digest) {
+      return StringVector::AddStringOrBlob(
+        result, const_char_ptr_cast(digest.data()), digest.size());
+    });
+}
+
+template<typename Hash>
+ScalarFunction HashFunction(Identifier name, const Identifier& parameter,
+                            const LogicalType& type,
+                            const LogicalType& result_type,
+                            scalar_function_t function) {
+  ScalarFunction fun(std::move(name), {}, result_type, function, nullptr,
+                     nullptr, InitLocalState<Hash>);
+  fun.GetSignature().AddParameter(parameter, type);
+  return fun;
+}
+
+template<typename Hash>
+ScalarFunctionSet HashFunctions(const Identifier& name,
                                 const Identifier& string_parameter,
                                 const LogicalType& result_type,
                                 scalar_function_t function) {
-  ScalarFunctionSet set(std::move(name));
-  ScalarFunction string_fun({}, result_type, function, nullptr, nullptr,
-                            InitLocalState<Hash>);
-  string_fun.GetSignature().AddParameter(string_parameter,
-                                         LogicalType::VARCHAR);
-  set.AddFunction(string_fun);
-  ScalarFunction blob_fun({}, result_type, function, nullptr, nullptr,
-                          InitLocalState<Hash>);
-  blob_fun.GetSignature().AddParameter("blob", LogicalType::BLOB);
-  set.AddFunction(blob_fun);
+  ScalarFunctionSet set(name);
+  set.AddFunction(HashFunction<Hash>(
+    name, string_parameter, LogicalType::VARCHAR, result_type, function));
+  set.AddFunction(
+    HashFunction<Hash>(name, "blob", LogicalType::BLOB, result_type, function));
   return set;
 }
 

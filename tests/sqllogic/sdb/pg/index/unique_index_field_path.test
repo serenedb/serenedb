@@ -18,7 +18,7 @@ statement error
 INSERT INTO uifp_t VALUES (3, {'f': 'a', 'g': {'h': 3}}, 'y');
 ----
 db error: ERROR: duplicate key value violates unique constraint "uifp_f"
-DETAIL: Key ((s.f))=(a) already exists.
+DETAIL: Key (((s).f))=(a) already exists.
 
 
 statement error duplicate key value violates unique constraint "uifp_h"

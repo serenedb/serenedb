@@ -177,6 +177,27 @@ SELECT '' LIKE '%' ESCAPE '%';
 f
 
 
+query
+SELECT id, s LIKE 'abc%' AS p3, s LIKE 'abcdefgh%' AS p8, s LIKE 'abcdefghijklmn%' AS p14,
+       s LIKE 'abcdefghijklmnopqrstuvwxyz%' AS p26
+FROM (VALUES (1, 'abcdefghijklmnopqrstuvwxyz0'), (2, 'abcdefghijklmnopqrstuvwxy'), (3, 'abXdefghijklmnopqrstuvwxyz'),
+             (4, 'abcdefXhijklmnopqrstuvwxyz'), (5, 'abcdefghijklmXopqrstuvwxyz'), (6, 'abcdefghijklmnopqrstuXwxyz'),
+             (7, 'abcdefghijklmnopqrstuvwxyX'), (8, 'abcdefgh'), (9, 'ab'), (10, NULL)) v(id, s)
+ORDER BY id;
+----
+id	p3	p8	p14	p26
+1	t	t	t	t
+2	t	t	t	f
+3	f	f	f	f
+4	t	f	f	f
+5	t	t	f	f
+6	t	t	t	f
+7	t	t	t	f
+8	t	t	f	f
+9	f	f	f	f
+10	NULL	NULL	NULL	NULL
+
+
 statement ok
 CREATE TABLE like_escaped (id INT, s VARCHAR)
 

@@ -25,6 +25,8 @@
 #include <absl/strings/numbers.h>
 #include <absl/strings/strip.h>
 
+#include <cstring>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/parser/keyword_helper.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
@@ -53,27 +55,60 @@ bool RequiresQuotes(std::string_view ident) {
   return LabelRequiresQuotes(ident) || ReservedKeyword(ident);
 }
 
-std::string QuoteIdentifier(std::string_view ident) {
-  if (!RequiresQuotes(ident)) {
-    return std::string{ident};
+void AppendIdentifier(std::string& out, std::string_view ident) {
+  if (RequiresQuotes(ident)) {
+    duckdb::KeywordHelper::AppendQuotedAndEscaped(&out, ident, '"');
+  } else {
+    out += ident;
   }
-  return duckdb::KeywordHelper::WriteQuotedAndEscaped(ident, '"');
+}
+
+std::string QuoteIdentifier(std::string_view ident) {
+  std::string out;
+  AppendIdentifier(out, ident);
+  return out;
+}
+
+size_t QuotedLiteralSize(std::string_view value) {
+  const auto doubled =
+    duckdb::CountSpecials(value, duckdb::MatchAny('\'', '\\'));
+  return value.size() + doubled + (doubled && value.contains('\\')) + 2;
+}
+
+void WriteQuotedLiteral(std::span<char> out, std::string_view value) {
+  auto* cursor = out.data();
+  if (out.size() == value.size() + 2) {
+    *cursor++ = '\'';
+    memcpy(cursor, value.data(), value.size());
+    cursor += value.size();
+  } else {
+    if (value.contains('\\')) {
+      *cursor++ = 'E';
+    }
+    *cursor++ = '\'';
+    cursor = duckdb::WriteEscaped(cursor, value, duckdb::MatchAny('\'', '\\'),
+                                  [](char* to, char c) {
+                                    to[0] = c;
+                                    to[1] = c;
+                                    return to + 2;
+                                  });
+  }
+  *cursor++ = '\'';
+  SDB_ASSERT(cursor == out.data() + out.size());
+}
+
+void AppendLiteral(std::string& out, std::string_view value) {
+  const auto start = out.size();
+  out.resize_and_overwrite(
+    start + QuotedLiteralSize(value), [&](char* data, size_t size) {
+      WriteQuotedLiteral({data + start, data + size}, value);
+      return size;
+    });
 }
 
 std::string QuoteLiteral(std::string_view value) {
   std::string out;
-  out.reserve(value.size() + 3);
-  if (value.find('\\') != std::string_view::npos) {
-    out += 'E';
-  }
-  out += '\'';
-  for (const auto c : value) {
-    if (c == '\'' || c == '\\') {
-      out += c;
-    }
-    out += c;
-  }
-  out += '\'';
+  AppendLiteral(out, value);
   return out;
 }
 

@@ -735,11 +735,6 @@ struct ParserContext {
     return part;
   }
 
-  // A term or a phrase may give a boost and a fuzziness in either order, and
-  // both orders mean the same thing. Reading the boost first leaves a plain
-  // term already built, and a fuzzy term is a different filter -- so the term
-  // is asked for again as the one it should have been, replacing the clause
-  // still being held. A phrase only needs its slop set.
   irs::Filter& ApplyFuzzy(irs::Filter* built, bool has_value, float value) {
     if (built->type() == irs::Type<irs::ByPhrase>::id()) {
       if (has_value) {

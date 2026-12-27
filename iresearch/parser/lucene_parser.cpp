@@ -514,16 +514,16 @@ union yyalloc
 /* YYFINAL -- State number of the termination state.  */
 #define YYFINAL  63
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   590
+#define YYLAST   591
 
 /* YYNTOKENS -- Number of terminals.  */
 #define YYNTOKENS  44
 /* YYNNTS -- Number of nonterminals.  */
 #define YYNNTS  34
 /* YYNRULES -- Number of rules.  */
-#define YYNRULES  95
+#define YYNRULES  97
 /* YYNSTATES -- Number of states.  */
-#define YYNSTATES  169
+#define YYNSTATES  172
 
 /* YYMAXUTOK -- Last valid token kind.  */
 #define YYMAXUTOK   298
@@ -578,14 +578,14 @@ static const yytype_int16 yyrline[] =
 {
        0,   124,   124,   128,   129,   130,   131,   135,   136,   137,
      138,   142,   143,   144,   147,   148,   149,   150,   154,   155,
-     159,   167,   168,   171,   178,   182,   184,   186,   193,   194,
-     195,   196,   197,   198,   199,   200,   201,   202,   206,   207,
-     208,   212,   212,   222,   222,   227,   228,   229,   229,   234,
-     235,   236,   237,   239,   247,   247,   249,   249,   251,   252,
-     253,   254,   255,   259,   259,   261,   261,   263,   263,   265,
-     265,   270,   270,   272,   272,   274,   284,   285,   289,   290,
-     291,   292,   293,   294,   297,   299,   303,   304,   308,   309,
-     313,   315,   317,   319,   324,   325
+     159,   167,   168,   169,   171,   174,   175,   182,   186,   188,
+     190,   197,   198,   199,   200,   201,   202,   203,   204,   205,
+     209,   210,   211,   215,   215,   225,   225,   230,   231,   232,
+     232,   237,   238,   239,   240,   242,   250,   250,   252,   252,
+     254,   255,   256,   257,   258,   262,   262,   264,   264,   266,
+     266,   268,   268,   273,   273,   275,   275,   277,   287,   288,
+     292,   293,   294,   295,   296,   297,   300,   302,   306,   307,
+     311,   312,   316,   318,   320,   322,   327,   328
 };
 #endif
 
@@ -623,7 +623,7 @@ yysymbol_name (yysymbol_kind_t yysymbol)
 }
 #endif
 
-#define YYPACT_NINF (-85)
+#define YYPACT_NINF (-82)
 
 #define yypact_value_is_default(Yyn) \
   ((Yyn) == YYPACT_NINF)
@@ -637,23 +637,24 @@ yysymbol_name (yysymbol_kind_t yysymbol)
    STATE-NUM.  */
 static const yytype_int16 yypact[] =
 {
-     200,   160,   -85,   -28,   -85,    -2,   -85,   -85,   241,   -85,
-      39,    39,   241,   241,   -85,    13,    14,    16,    19,    23,
-      26,    34,    35,    38,    42,    43,    37,   159,   -85,   -85,
-     241,   201,   -85,    44,   -85,    28,    52,    46,   -85,   -85,
-     -85,    60,   -85,   200,   -85,   -85,   -85,    54,    68,   -85,
-     -85,   256,    17,   -85,   332,   140,   -85,   -85,    78,   -85,
-      79,    81,   -85,   -85,   200,   200,   -85,   -85,   -85,    39,
-      39,    39,    39,   -85,    17,   -85,    87,   -85,   -85,   118,
-      39,    39,    66,   -85,    75,   263,   -85,   -85,   -85,   -85,
-     256,    93,    97,    98,     7,   547,   547,   -85,   547,    76,
-      77,   282,   -85,   -85,   -85,   -85,   -85,   -85,    88,   -85,
-     -85,   -15,    -4,   -85,   -85,   -85,   -85,   -85,   140,   291,
-     -85,   -85,   -85,   116,   -85,   -85,   -85,   -85,   -85,   -85,
-     -85,   323,   -85,   364,   547,   405,   121,   125,   -85,   -85,
-     -85,   -85,   -85,   -85,   -85,   256,   -85,    96,   -85,   -85,
-     -85,   -85,   -85,   446,   -85,   -85,   -85,   -85,   -85,   -85,
-     -85,   547,   547,   487,   528,   130,   134,   -85,   -85
+     201,   161,   -82,   -13,   -82,     2,   -82,   -82,   242,   -82,
+      53,    53,   242,   242,   -82,    33,    34,    61,    63,    68,
+      72,    73,    75,    84,    87,    88,    35,   160,   -82,   -82,
+     242,   202,   -82,    89,   -82,    -7,    93,    82,   -82,   -82,
+     -82,   112,   -82,   201,   -82,   -82,   -82,   115,   123,   -82,
+     -82,   292,    29,   -82,   299,    98,   -82,   -82,   131,   -82,
+     132,   133,   -82,   -82,   201,   201,   -82,   -82,   -82,    53,
+      53,    53,    53,   -82,    29,    29,   -82,   136,   -82,   -82,
+     119,    53,    53,   114,   -82,   117,   107,   -82,   -82,   -82,
+     -82,   292,   135,   154,   158,    10,   548,   548,   -82,   548,
+     138,   140,   283,   -82,   -82,   -82,   -82,   -82,   -82,   144,
+     149,   -82,   -82,   -17,    -4,   -82,   -82,   -82,   -82,   -82,
+      98,   257,   -82,   -82,   -82,   169,   -82,   -82,   -82,   -82,
+     -82,   -82,   -82,   324,   -82,   365,   548,   406,   172,   196,
+     -82,   -82,   -82,   -82,   -82,   -82,   -82,   -82,   292,   -82,
+      50,   -82,   -82,   -82,   -82,   -82,   447,   -82,   -82,   -82,
+     -82,   -82,   -82,   -82,   548,   548,   488,   529,   197,   199,
+     -82,   -82
 };
 
 /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -661,41 +662,42 @@ static const yytype_int16 yypact[] =
    means the default is an error.  */
 static const yytype_int8 yydefact[] =
 {
-       0,    38,    30,    31,    32,    37,    39,    40,     0,    41,
-       0,     0,     0,     0,    43,     0,     0,     0,     0,     0,
+       0,    40,    32,    33,    34,    39,    41,    42,     0,    43,
+       0,     0,     0,     0,    45,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     2,     3,     7,
-       0,     0,    11,    21,    24,    28,    35,    29,    34,    33,
-      26,     0,    10,     0,    38,    95,    94,     0,     0,     8,
-       9,     0,     0,    56,     0,     0,    63,    65,     0,    69,
-       0,     0,    84,     1,     0,     0,     4,    13,    18,     0,
-       0,     0,     0,    19,     0,    25,     0,    27,    12,     0,
-       0,     0,    50,    51,    49,     0,    45,    86,    87,    54,
-       0,     0,     0,     0,     0,     0,     0,    67,     0,     0,
-       0,     0,     5,     6,    14,    15,    16,    17,    22,    36,
-      42,     0,     0,    53,    52,    47,    44,    46,     0,     0,
-      59,    58,    60,     0,    61,    81,    79,    80,    78,    82,
-      83,     0,    76,     0,     0,     0,     0,     0,    75,    85,
-      23,    90,    92,    93,    91,     0,    88,     0,    57,    62,
-      64,    77,    66,     0,    70,    71,    73,    48,    55,    89,
-      68,     0,     0,     0,     0,     0,     0,    72,    74
+       0,     0,    11,    21,    27,    22,    37,    31,    36,    35,
+      29,     0,    10,     0,    40,    97,    96,     0,     0,     8,
+       9,     0,     0,    58,     0,     0,    65,    67,     0,    71,
+       0,     0,    86,     1,     0,     0,     4,    13,    18,     0,
+       0,     0,     0,    19,     0,     0,    28,     0,    30,    12,
+       0,     0,     0,    52,    53,    51,     0,    47,    88,    89,
+      56,     0,     0,     0,     0,     0,     0,     0,    69,     0,
+       0,     0,     0,     5,     6,    14,    15,    16,    17,    25,
+      23,    38,    44,     0,     0,    55,    54,    49,    46,    48,
+       0,     0,    61,    60,    62,     0,    63,    83,    81,    82,
+      80,    84,    85,     0,    78,     0,     0,     0,     0,     0,
+      77,    87,    26,    24,    92,    94,    95,    93,     0,    90,
+       0,    59,    64,    66,    79,    68,     0,    72,    73,    75,
+      50,    57,    91,    70,     0,     0,     0,     0,     0,     0,
+      74,    76
 };
 
 /* YYPGOTO[NTERM-NUM].  */
 static const yytype_int8 yypgoto[] =
 {
-     -85,   -85,   126,    36,    -6,   -85,   -85,   -85,   -85,   -85,
-       0,   -85,   -85,     9,   -85,    83,   -85,   -84,    32,   -85,
-     -85,   -85,   -85,   -85,   -85,   -85,   -85,   -78,   -25,   -85,
-     101,   -85,   -85,    22
+     -82,   -82,   104,   -23,    -6,   -82,   -82,   -82,   -82,   -82,
+       0,   -82,   -82,     9,   -82,   121,   -82,   -81,    20,   -82,
+     -82,   -82,   -82,   -82,   -82,   -82,   -82,   -68,   -58,   -82,
+     -29,   -82,   -82,    23
 };
 
 /* YYDEFGOTO[NTERM-NUM].  */
 static const yytype_uint8 yydefgoto[] =
 {
        0,    26,    27,    28,    29,    30,    31,    32,    33,    34,
-     128,    36,    43,   129,    51,    85,   145,    86,   130,   118,
-      90,    95,    96,   134,    98,   161,   162,   131,   132,   101,
-      89,   147,    39,    47
+     130,    36,    43,   131,    51,    86,   148,    87,   132,   120,
+      91,    96,    97,   136,    99,   164,   165,   133,   134,   102,
+      90,   150,    39,    47
 };
 
 /* YYTABLE[YYPACT[STATE-NUM]] -- What to do in state STATE-NUM.  If
@@ -703,105 +705,101 @@ static const yytype_uint8 yydefgoto[] =
    number is the opposite.  If YYTABLE_NINF, syntax error.  */
 static const yytype_int16 yytable[] =
 {
-      35,   117,    42,   141,    40,   142,    49,    50,    35,    37,
-      46,    46,    35,    35,   143,   123,   144,    37,   133,    41,
-     135,    37,    37,   124,    67,    87,    88,    35,    52,    53,
-      35,    54,    38,    48,    55,   117,    37,    63,    56,    37,
-      38,    57,    44,    35,    38,    38,    45,     6,     7,    58,
-      59,    84,    37,    60,    93,    94,   153,    61,    62,    38,
-      75,   157,    38,    66,    35,    35,    74,    78,    80,    46,
-      46,    46,    46,    37,    37,    38,   139,    76,    77,    35,
-      46,    46,    81,   163,   164,    84,    97,    99,    37,   100,
-      84,   104,   105,   106,   107,   109,    38,    38,   113,    44,
-     102,   103,   111,   112,     6,     7,   151,   114,   151,   120,
-     151,    38,   158,   121,   122,    66,   136,   137,   146,    84,
-     140,     1,     2,     3,     4,     5,     6,     7,   151,    64,
-      65,     8,   149,     9,   110,    10,   155,    11,   151,   151,
-     156,    12,    13,    44,    14,    84,   167,   159,     6,     7,
-     168,    15,    16,    17,    18,    19,    20,    21,    22,    23,
-      24,    25,     1,     2,     3,     4,     5,     6,     7,    79,
-      64,    65,     8,   119,     9,   108,    10,     0,    11,     0,
-       0,   -20,    12,    13,     0,    14,     0,   -20,   -20,   -20,
-     -20,   -20,    15,    16,    17,    18,    19,    20,    21,    22,
+      35,   144,    42,   145,    66,   119,    49,    50,    35,    37,
+      46,    46,    35,    35,   146,    75,   147,    37,   125,    40,
+      38,    37,    37,    41,    67,    76,   126,    35,    38,   135,
+      35,   137,    38,    38,    48,    63,    37,    88,    89,    37,
+     119,   103,   104,    35,   141,   109,   110,    38,    52,    53,
+      38,    85,    37,    44,    94,    95,    44,    66,     6,     7,
+      45,     6,     7,    38,    35,    35,   161,   160,   156,    46,
+      46,    46,    46,    37,    37,   154,    54,   154,    55,   154,
+      35,    46,    46,    56,    38,    38,    85,    57,    58,    37,
+      59,    85,   105,   106,   107,   108,   166,   167,   154,    60,
+      38,    44,    61,    62,   113,   114,     6,     7,   154,   154,
+      44,    74,    83,    84,    78,     6,     7,   117,    77,    79,
+     149,    85,     1,     2,     3,     4,     5,     6,     7,    81,
+      64,    65,     8,   118,     9,   112,    10,    82,    11,    98,
+     100,   101,    12,    13,   111,    14,   115,    80,    85,   116,
+     162,   122,    15,    16,    17,    18,    19,    20,    21,    22,
       23,    24,    25,     1,     2,     3,     4,     5,     6,     7,
-       0,     0,     0,     8,     0,     9,     0,    10,     0,    11,
-       0,     0,    68,    12,    13,     0,    14,     0,    69,    70,
-      71,    72,    73,    15,    16,    17,    18,    19,    20,    21,
+     123,    64,    65,     8,   124,     9,   142,    10,   138,    11,
+     139,   143,   -20,    12,    13,   152,    14,   158,   -20,   -20,
+     -20,   -20,   -20,    15,    16,    17,    18,    19,    20,    21,
       22,    23,    24,    25,     1,     2,     3,     4,     5,     6,
-       7,     0,     0,     0,     0,     0,     9,     0,    10,    44,
-      11,    82,    83,     0,     6,     7,    44,    14,    82,    83,
-       0,     6,     7,   115,    15,    16,    17,    18,    19,    20,
-      21,    22,    23,    24,    25,    44,   125,   126,   127,   116,
-       6,     7,     0,     0,    44,     0,    82,    83,   138,     6,
-       7,   115,     0,     0,     0,     0,     0,   148,    14,     0,
-       0,     0,     0,     0,     0,    15,    16,    17,    18,    19,
-      20,    21,    22,    23,    24,    25,    44,   125,   126,   127,
-       0,     6,     7,     0,     0,    44,     0,    91,    92,   150,
-       6,     7,     0,     0,     0,     0,     0,     0,     0,    14,
+       7,   159,   121,   170,     8,   171,     9,     0,    10,     0,
+      11,     0,     0,    68,    12,    13,     0,    14,     0,    69,
+      70,    71,    72,    73,    15,    16,    17,    18,    19,    20,
+      21,    22,    23,    24,    25,     1,     2,     3,     4,     5,
+       6,     7,     0,     0,     0,     0,     0,     9,     0,    10,
+      44,    11,    83,    84,     0,     6,     7,   117,    14,     0,
+       0,     0,     0,   151,     0,    15,    16,    17,    18,    19,
+      20,    21,    22,    23,    24,    25,    44,   127,   128,   129,
+       0,     6,     7,     0,     0,    44,     0,    83,    84,   140,
+       6,     7,    44,     0,    92,    93,     0,     6,     7,    14,
        0,     0,     0,     0,     0,     0,    15,    16,    17,    18,
-      19,    20,    21,    22,    23,    24,    25,    44,   125,   126,
-     127,     0,     6,     7,     0,     0,     0,     0,     0,     0,
-     152,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+      19,    20,    21,    22,    23,    24,    25,    44,   127,   128,
+     129,     0,     6,     7,     0,     0,     0,     0,     0,     0,
+     153,     0,     0,     0,     0,     0,     0,     0,     0,     0,
       14,     0,     0,     0,     0,     0,     0,    15,    16,    17,
-      18,    19,    20,    21,    22,    23,    24,    25,    44,   125,
-     126,   127,     0,     6,     7,     0,     0,     0,     0,     0,
-       0,   154,     0,     0,     0,     0,     0,     0,     0,     0,
+      18,    19,    20,    21,    22,    23,    24,    25,    44,   127,
+     128,   129,     0,     6,     7,     0,     0,     0,     0,     0,
+       0,   155,     0,     0,     0,     0,     0,     0,     0,     0,
        0,    14,     0,     0,     0,     0,     0,     0,    15,    16,
       17,    18,    19,    20,    21,    22,    23,    24,    25,    44,
-     125,   126,   127,     0,     6,     7,     0,     0,     0,     0,
-       0,     0,   160,     0,     0,     0,     0,     0,     0,     0,
+     127,   128,   129,     0,     6,     7,     0,     0,     0,     0,
+       0,     0,   157,     0,     0,     0,     0,     0,     0,     0,
        0,     0,    14,     0,     0,     0,     0,     0,     0,    15,
       16,    17,    18,    19,    20,    21,    22,    23,    24,    25,
-      44,   125,   126,   127,     0,     6,     7,     0,     0,     0,
-       0,     0,     0,   165,     0,     0,     0,     0,     0,     0,
+      44,   127,   128,   129,     0,     6,     7,     0,     0,     0,
+       0,     0,     0,   163,     0,     0,     0,     0,     0,     0,
        0,     0,     0,    14,     0,     0,     0,     0,     0,     0,
       15,    16,    17,    18,    19,    20,    21,    22,    23,    24,
-      25,    44,   125,   126,   127,     0,     6,     7,     0,     0,
-       0,     0,     0,     0,   166,     0,     0,     0,     0,     0,
-      44,   125,   126,   127,    14,     6,     7,     0,     0,     0,
+      25,    44,   127,   128,   129,     0,     6,     7,     0,     0,
+       0,     0,     0,     0,   168,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,    14,     0,     0,     0,     0,     0,
        0,    15,    16,    17,    18,    19,    20,    21,    22,    23,
-      24,    25,     0,    14,     0,     0,     0,     0,     0,     0,
-      15,    16,    17,    18,    19,    20,    21,    22,    23,    24,
-      25
+      24,    25,    44,   127,   128,   129,     0,     6,     7,     0,
+       0,     0,     0,     0,     0,   169,     0,     0,     0,     0,
+       0,    44,   127,   128,   129,    14,     6,     7,     0,     0,
+       0,     0,    15,    16,    17,    18,    19,    20,    21,    22,
+      23,    24,    25,     0,    14,     0,     0,     0,     0,     0,
+       0,    15,    16,    17,    18,    19,    20,    21,    22,    23,
+      24,    25
 };
 
 static const yytype_int16 yycheck[] =
 {
-       0,    85,     8,    18,    32,    20,    12,    13,     8,     0,
-      10,    11,    12,    13,    18,     8,    20,     8,    96,    21,
-      98,    12,    13,    16,    30,     8,     9,    27,    15,    15,
-      30,    15,     0,    11,    15,   119,    27,     0,    15,    30,
-       8,    15,     3,    43,    12,    13,     7,     8,     9,    15,
-      15,    51,    43,    15,    54,    55,   134,    15,    15,    27,
-      32,   145,    30,    27,    64,    65,    22,     7,    14,    69,
-      70,    71,    72,    64,    65,    43,   101,    25,    32,    79,
-      80,    81,    14,   161,   162,    85,     8,     8,    79,     8,
-      90,    69,    70,    71,    72,     8,    64,    65,    32,     3,
-      64,    65,    80,    81,     8,     9,   131,    32,   133,    16,
-     135,    79,    16,    16,    16,    79,    40,    40,   118,   119,
-      32,     3,     4,     5,     6,     7,     8,     9,   153,    11,
-      12,    13,    16,    15,    16,    17,    15,    19,   163,   164,
-      15,    23,    24,     3,    26,   145,    16,   147,     8,     9,
-      16,    33,    34,    35,    36,    37,    38,    39,    40,    41,
-      42,    43,     3,     4,     5,     6,     7,     8,     9,    43,
-      11,    12,    13,    90,    15,    74,    17,    -1,    19,    -1,
-      -1,    21,    23,    24,    -1,    26,    -1,    27,    28,    29,
-      30,    31,    33,    34,    35,    36,    37,    38,    39,    40,
+       0,    18,     8,    20,    27,    86,    12,    13,     8,     0,
+      10,    11,    12,    13,    18,    22,    20,     8,     8,    32,
+       0,    12,    13,    21,    30,    32,    16,    27,     8,    97,
+      30,    99,    12,    13,    11,     0,    27,     8,     9,    30,
+     121,    64,    65,    43,   102,    74,    75,    27,    15,    15,
+      30,    51,    43,     3,    54,    55,     3,    80,     8,     9,
+       7,     8,     9,    43,    64,    65,    16,   148,   136,    69,
+      70,    71,    72,    64,    65,   133,    15,   135,    15,   137,
+      80,    81,    82,    15,    64,    65,    86,    15,    15,    80,
+      15,    91,    69,    70,    71,    72,   164,   165,   156,    15,
+      80,     3,    15,    15,    81,    82,     8,     9,   166,   167,
+       3,    22,     5,     6,    32,     8,     9,    10,    25,     7,
+     120,   121,     3,     4,     5,     6,     7,     8,     9,    14,
+      11,    12,    13,    26,    15,    16,    17,    14,    19,     8,
+       8,     8,    23,    24,     8,    26,    32,    43,   148,    32,
+     150,    16,    33,    34,    35,    36,    37,    38,    39,    40,
       41,    42,    43,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,    13,    -1,    15,    -1,    17,    -1,    19,
-      -1,    -1,    21,    23,    24,    -1,    26,    -1,    27,    28,
+      16,    11,    12,    13,    16,    15,    32,    17,    40,    19,
+      40,    32,    21,    23,    24,    16,    26,    15,    27,    28,
       29,    30,    31,    33,    34,    35,    36,    37,    38,    39,
       40,    41,    42,    43,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,    -1,    15,    -1,    17,     3,
-      19,     5,     6,    -1,     8,     9,     3,    26,     5,     6,
-      -1,     8,     9,    10,    33,    34,    35,    36,    37,    38,
-      39,    40,    41,    42,    43,     3,     4,     5,     6,    26,
-       8,     9,    -1,    -1,     3,    -1,     5,     6,    16,     8,
-       9,    10,    -1,    -1,    -1,    -1,    -1,    16,    26,    -1,
-      -1,    -1,    -1,    -1,    -1,    33,    34,    35,    36,    37,
+       9,    15,    91,    16,    13,    16,    15,    -1,    17,    -1,
+      19,    -1,    -1,    21,    23,    24,    -1,    26,    -1,    27,
+      28,    29,    30,    31,    33,    34,    35,    36,    37,    38,
+      39,    40,    41,    42,    43,     3,     4,     5,     6,     7,
+       8,     9,    -1,    -1,    -1,    -1,    -1,    15,    -1,    17,
+       3,    19,     5,     6,    -1,     8,     9,    10,    26,    -1,
+      -1,    -1,    -1,    16,    -1,    33,    34,    35,    36,    37,
       38,    39,    40,    41,    42,    43,     3,     4,     5,     6,
       -1,     8,     9,    -1,    -1,     3,    -1,     5,     6,    16,
-       8,     9,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    26,
+       8,     9,     3,    -1,     5,     6,    -1,     8,     9,    26,
       -1,    -1,    -1,    -1,    -1,    -1,    33,    34,    35,    36,
       37,    38,    39,    40,    41,    42,    43,     3,     4,     5,
        6,    -1,     8,     9,    -1,    -1,    -1,    -1,    -1,    -1,
@@ -822,11 +820,15 @@ static const yytype_int16 yycheck[] =
       33,    34,    35,    36,    37,    38,    39,    40,    41,    42,
       43,     3,     4,     5,     6,    -1,     8,     9,    -1,    -1,
       -1,    -1,    -1,    -1,    16,    -1,    -1,    -1,    -1,    -1,
-       3,     4,     5,     6,    26,     8,     9,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    26,    -1,    -1,    -1,    -1,    -1,
       -1,    33,    34,    35,    36,    37,    38,    39,    40,    41,
-      42,    43,    -1,    26,    -1,    -1,    -1,    -1,    -1,    -1,
-      33,    34,    35,    36,    37,    38,    39,    40,    41,    42,
-      43
+      42,    43,     3,     4,     5,     6,    -1,     8,     9,    -1,
+      -1,    -1,    -1,    -1,    -1,    16,    -1,    -1,    -1,    -1,
+      -1,     3,     4,     5,     6,    26,     8,     9,    -1,    -1,
+      -1,    -1,    33,    34,    35,    36,    37,    38,    39,    40,
+      41,    42,    43,    -1,    26,    -1,    -1,    -1,    -1,    -1,
+      -1,    33,    34,    35,    36,    37,    38,    39,    40,    41,
+      42,    43
 };
 
 /* YYSTOS[STATE-NUM] -- The symbol kind of the accessing symbol of
@@ -840,16 +842,17 @@ static const yytype_int8 yystos[] =
       32,    21,    48,    56,     3,     7,    54,    77,    77,    48,
       48,    58,    15,    15,    15,    15,    15,    15,    15,    15,
       15,    15,    15,     0,    11,    12,    47,    48,    21,    27,
-      28,    29,    30,    31,    22,    32,    25,    32,     7,    46,
-      14,    14,     5,     6,    54,    59,    61,     8,     9,    74,
-      64,     5,     6,    54,    54,    65,    66,     8,    68,     8,
-       8,    73,    47,    47,    77,    77,    77,    77,    74,     8,
-      16,    77,    77,    32,    32,    10,    26,    61,    63,    59,
-      16,    16,    16,     8,    16,     4,     5,     6,    54,    57,
-      62,    71,    72,    71,    67,    71,    40,    40,    16,    72,
-      32,    18,    20,    18,    20,    60,    54,    75,    16,    16,
-      16,    72,    16,    71,    16,    15,    15,    61,    16,    54,
-      16,    69,    70,    71,    71,    16,    16,    16,    16
+      28,    29,    30,    31,    22,    22,    32,    25,    32,     7,
+      46,    14,    14,     5,     6,    54,    59,    61,     8,     9,
+      74,    64,     5,     6,    54,    54,    65,    66,     8,    68,
+       8,     8,    73,    47,    47,    77,    77,    77,    77,    74,
+      74,     8,    16,    77,    77,    32,    32,    10,    26,    61,
+      63,    59,    16,    16,    16,     8,    16,     4,     5,     6,
+      54,    57,    62,    71,    72,    71,    67,    71,    40,    40,
+      16,    72,    32,    32,    18,    20,    18,    20,    60,    54,
+      75,    16,    16,    16,    72,    16,    71,    16,    15,    15,
+      61,    16,    54,    16,    69,    70,    71,    71,    16,    16,
+      16,    16
 };
 
 /* YYR1[RULE-NUM] -- Symbol kind of the left-hand side of rule RULE-NUM.  */
@@ -857,14 +860,14 @@ static const yytype_int8 yyr1[] =
 {
        0,    44,    45,    46,    46,    46,    46,    47,    47,    47,
       47,    48,    48,    48,    48,    48,    48,    48,    49,    49,
-      50,    51,    51,    51,    52,    52,    52,    52,    53,    53,
-      53,    53,    53,    53,    53,    53,    53,    53,    54,    54,
-      54,    56,    55,    58,    57,    59,    59,    60,    59,    61,
-      61,    61,    61,    61,    63,    62,    64,    62,    62,    62,
-      62,    62,    62,    65,    62,    66,    62,    67,    62,    68,
-      62,    69,    62,    70,    62,    62,    71,    71,    72,    72,
-      72,    72,    72,    72,    73,    73,    74,    74,    75,    75,
-      76,    76,    76,    76,    77,    77
+      50,    51,    51,    51,    51,    51,    51,    52,    52,    52,
+      52,    53,    53,    53,    53,    53,    53,    53,    53,    53,
+      54,    54,    54,    56,    55,    58,    57,    59,    59,    60,
+      59,    61,    61,    61,    61,    61,    63,    62,    64,    62,
+      62,    62,    62,    62,    62,    65,    62,    66,    62,    67,
+      62,    68,    62,    69,    62,    70,    62,    62,    71,    71,
+      72,    72,    72,    72,    72,    72,    73,    73,    74,    74,
+      75,    75,    76,    76,    76,    76,    77,    77
 };
 
 /* YYR2[RULE-NUM] -- Number of symbols on the right-hand side of rule RULE-NUM.  */
@@ -872,14 +875,14 @@ static const yytype_int8 yyr2[] =
 {
        0,     2,     1,     1,     2,     3,     3,     1,     2,     2,
        2,     1,     3,     2,     3,     3,     3,     3,     2,     2,
-       1,     1,     3,     4,     1,     2,     2,     2,     1,     1,
-       1,     1,     1,     1,     1,     1,     3,     1,     1,     1,
-       1,     0,     4,     0,     4,     1,     2,     0,     4,     1,
-       1,     1,     2,     2,     0,     6,     0,     5,     4,     4,
-       4,     4,     5,     0,     5,     0,     5,     0,     6,     0,
-       5,     0,     9,     0,     9,     4,     1,     2,     1,     1,
-       1,     1,     1,     1,     0,     2,     1,     1,     1,     2,
-       5,     5,     5,     5,     1,     1
+       1,     1,     1,     3,     4,     3,     4,     1,     2,     2,
+       2,     1,     1,     1,     1,     1,     1,     1,     3,     1,
+       1,     1,     1,     0,     4,     0,     4,     1,     2,     0,
+       4,     1,     1,     1,     2,     2,     0,     6,     0,     5,
+       4,     4,     4,     4,     5,     0,     5,     0,     5,     0,
+       6,     0,     5,     0,     9,     0,     9,     4,     1,     2,
+       1,     1,     1,     1,     1,     1,     0,     2,     1,     1,
+       1,     2,     5,     5,     5,     5,     1,     1
 };
 
 
@@ -1355,97 +1358,97 @@ yyreduce:
   case 2: /* query: clause_list  */
 #line 124 "iresearch/parser/lucene_parser.y"
                                     { ctx.EndClauseList(); }
-#line 1358 "iresearch/parser/lucene_parser.cpp"
+#line 1361 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 3: /* clause_list: mod_clause  */
 #line 128 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1364 "iresearch/parser/lucene_parser.cpp"
+#line 1367 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 4: /* clause_list: clause_list mod_clause  */
 #line 129 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1370 "iresearch/parser/lucene_parser.cpp"
+#line 1373 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 5: /* clause_list: clause_list AND mod_clause  */
 #line 130 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::And); }
-#line 1376 "iresearch/parser/lucene_parser.cpp"
+#line 1379 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 6: /* clause_list: clause_list OR mod_clause  */
 #line 131 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddClause(irs::Conjunction::Or); }
-#line 1382 "iresearch/parser/lucene_parser.cpp"
+#line 1385 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 7: /* mod_clause: term_expr  */
 #line 135 "iresearch/parser/lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::None; }
-#line 1388 "iresearch/parser/lucene_parser.cpp"
+#line 1391 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 8: /* mod_clause: PLUS term_expr  */
 #line 136 "iresearch/parser/lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Required; }
-#line 1394 "iresearch/parser/lucene_parser.cpp"
+#line 1397 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 9: /* mod_clause: MINUS term_expr  */
 #line 137 "iresearch/parser/lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Not; }
-#line 1400 "iresearch/parser/lucene_parser.cpp"
+#line 1403 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 10: /* mod_clause: NOT term_expr  */
 #line 138 "iresearch/parser/lucene_parser.y"
                                     { ctx.last_mod = irs::Modifier::Not; }
-#line 1406 "iresearch/parser/lucene_parser.cpp"
+#line 1409 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 11: /* term_expr: boosted_expr  */
 #line 142 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1412 "iresearch/parser/lucene_parser.cpp"
+#line 1415 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 12: /* term_expr: STAR COLON STAR  */
 #line 143 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddAll(); }
-#line 1418 "iresearch/parser/lucene_parser.cpp"
+#line 1421 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 13: /* term_expr: field_prefix term_expr  */
 #line 144 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1424 "iresearch/parser/lucene_parser.cpp"
+#line 1427 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 14: /* term_expr: field_name LT range_bound  */
 #line 147 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange("*", (yyvsp[0].sv), false, false); }
-#line 1430 "iresearch/parser/lucene_parser.cpp"
+#line 1433 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 15: /* term_expr: field_name LE range_bound  */
 #line 148 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange("*", (yyvsp[0].sv), false, true); }
-#line 1436 "iresearch/parser/lucene_parser.cpp"
+#line 1439 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 16: /* term_expr: field_name GT range_bound  */
 #line 149 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[0].sv), "*", false, false); }
-#line 1442 "iresearch/parser/lucene_parser.cpp"
+#line 1445 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 17: /* term_expr: field_name GE range_bound  */
 #line 150 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddRange((yyvsp[0].sv), "*", true, false); }
-#line 1448 "iresearch/parser/lucene_parser.cpp"
+#line 1451 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 20: /* field_name: TERM  */
@@ -1455,431 +1458,446 @@ yyreduce:
                                         YYABORT;
                                       }
                                     }
-#line 1458 "iresearch/parser/lucene_parser.cpp"
+#line 1461 "iresearch/parser/lucene_parser.cpp"
     break;
 
   case 21: /* boosted_expr: modified_term  */
 #line 167 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = (yyvsp[0].filter); }
-#line 1464 "iresearch/parser/lucene_parser.cpp"
+#line 1467 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 22: /* boosted_expr: modified_term CARET threshold  */
+  case 22: /* boosted_expr: word  */
 #line 168 "iresearch/parser/lucene_parser.y"
-                                    { (yyvsp[-2].filter)->SetBoost((yyvsp[0].fnum)); (yyval.filter) = (yyvsp[-2].filter); }
-#line 1470 "iresearch/parser/lucene_parser.cpp"
+                                    { (yyval.filter) = &ctx.AddTerm((yyvsp[0].sv)); }
+#line 1473 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 23: /* boosted_expr: modified_term CARET threshold FUZZY  */
-#line 172 "iresearch/parser/lucene_parser.y"
+  case 23: /* boosted_expr: word CARET threshold  */
+#line 169 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddTerm((yyvsp[-2].sv));
+                                      (yyval.filter)->SetBoost((yyvsp[0].fnum)); }
+#line 1480 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 24: /* boosted_expr: word CARET threshold FUZZY  */
+#line 171 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-3].sv), (yyvsp[0].fuzzy).has_value,
+                                                         (yyvsp[0].fuzzy).value);
+                                      (yyval.filter)->SetBoost((yyvsp[-1].fnum)); }
+#line 1488 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 25: /* boosted_expr: modified_term CARET threshold  */
+#line 174 "iresearch/parser/lucene_parser.y"
+                                    { (yyvsp[-2].filter)->SetBoost((yyvsp[0].fnum)); (yyval.filter) = (yyvsp[-2].filter); }
+#line 1494 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 26: /* boosted_expr: modified_term CARET threshold FUZZY  */
+#line 176 "iresearch/parser/lucene_parser.y"
                                     { (yyvsp[-3].filter)->SetBoost((yyvsp[-1].fnum));
                                       (yyval.filter) = &ctx.ApplyFuzzy((yyvsp[-3].filter), (yyvsp[0].fuzzy).has_value,
                                                            (yyvsp[0].fuzzy).value); }
-#line 1478 "iresearch/parser/lucene_parser.cpp"
+#line 1502 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 24: /* modified_term: base_term  */
-#line 178 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = (yyvsp[0].filter); }
-#line 1484 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 25: /* modified_term: word FUZZY  */
+  case 27: /* modified_term: base_term  */
 #line 182 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = (yyvsp[0].filter); }
+#line 1508 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 28: /* modified_term: word FUZZY  */
+#line 186 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value,
                                                          (yyvsp[0].fuzzy).value); }
-#line 1491 "iresearch/parser/lucene_parser.cpp"
+#line 1515 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 26: /* modified_term: PREFIX FUZZY  */
-#line 184 "iresearch/parser/lucene_parser.y"
+  case 29: /* modified_term: PREFIX FUZZY  */
+#line 188 "iresearch/parser/lucene_parser.y"
                                     { (yyval.filter) = &ctx.AddFuzzyPrefix(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1498 "iresearch/parser/lucene_parser.cpp"
+#line 1522 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 27: /* modified_term: phrase FUZZY  */
-#line 186 "iresearch/parser/lucene_parser.y"
+  case 30: /* modified_term: phrase FUZZY  */
+#line 190 "iresearch/parser/lucene_parser.y"
                                     { if ((yyvsp[0].fuzzy).has_value) {
                                         ctx.SetSlop((yyvsp[-1].filter), (yyvsp[0].fuzzy).value);
                                       }
                                       (yyval.filter) = (yyvsp[-1].filter); }
-#line 1507 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 28: /* base_term: word  */
-#line 193 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddTerm((yyvsp[0].sv)); }
-#line 1513 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 29: /* base_term: phrase  */
-#line 194 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = (yyvsp[0].filter); }
-#line 1519 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 30: /* base_term: REGEX  */
-#line 195 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddRegex((yyvsp[0].sv)); }
-#line 1525 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 31: /* base_term: PREFIX  */
-#line 196 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddPrefix((yyvsp[0].sv)); }
 #line 1531 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 32: /* base_term: WILDCARD  */
+  case 31: /* base_term: phrase  */
 #line 197 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddWildcard((yyvsp[0].sv)); }
+                                    { (yyval.filter) = (yyvsp[0].filter); }
 #line 1537 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 33: /* base_term: range_expr  */
+  case 32: /* base_term: REGEX  */
 #line 198 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = (yyvsp[0].filter); }
+                                    { (yyval.filter) = &ctx.AddRegex((yyvsp[0].sv)); }
 #line 1543 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 34: /* base_term: ngram_expr  */
+  case 33: /* base_term: PREFIX  */
 #line 199 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = (yyvsp[0].filter); }
+                                    { (yyval.filter) = &ctx.AddPrefix((yyvsp[0].sv)); }
 #line 1549 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 35: /* base_term: group  */
+  case 34: /* base_term: WILDCARD  */
 #line 200 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = (yyvsp[0].filter); }
+                                    { (yyval.filter) = &ctx.AddWildcard((yyvsp[0].sv)); }
 #line 1555 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 36: /* base_term: group AT NUMBER  */
+  case 35: /* base_term: range_expr  */
 #line 201 "iresearch/parser/lucene_parser.y"
-                                    { ctx.SetMinMatch((yyvsp[-2].filter), ctx.Checked((yyvsp[0].num))); (yyval.filter) = (yyvsp[-2].filter); }
+                                    { (yyval.filter) = (yyvsp[0].filter); }
 #line 1561 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 37: /* base_term: STAR  */
+  case 36: /* base_term: ngram_expr  */
 #line 202 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddFieldExists(); }
+                                    { (yyval.filter) = (yyvsp[0].filter); }
 #line 1567 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 38: /* word: TERM  */
-#line 206 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.sv) = (yyvsp[0].sv); }
+  case 37: /* base_term: group  */
+#line 203 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = (yyvsp[0].filter); }
 #line 1573 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 39: /* word: NUMBER  */
-#line 207 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.sv) = (yyvsp[0].num).text; }
+  case 38: /* base_term: group AT NUMBER  */
+#line 204 "iresearch/parser/lucene_parser.y"
+                                    { ctx.SetMinMatch((yyvsp[-2].filter), ctx.Checked((yyvsp[0].num))); (yyval.filter) = (yyvsp[-2].filter); }
 #line 1579 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 40: /* word: FLOAT  */
-#line 208 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.sv) = (yyvsp[0].flt).text; }
+  case 39: /* base_term: STAR  */
+#line 205 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddFieldExists(); }
 #line 1585 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 41: /* @1: %empty  */
-#line 212 "iresearch/parser/lucene_parser.y"
+  case 40: /* word: TERM  */
+#line 209 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.sv) = (yyvsp[0].sv); }
+#line 1591 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 41: /* word: NUMBER  */
+#line 210 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.sv) = (yyvsp[0].num).text; }
+#line 1597 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 42: /* word: FLOAT  */
+#line 211 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.sv) = (yyvsp[0].flt).text; }
+#line 1603 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 43: /* @1: %empty  */
+#line 215 "iresearch/parser/lucene_parser.y"
                                     {
                                       (yyval.filter) = ctx.current_root;
                                       ctx.current_root = &ctx.BeginGroup();
                                     }
-#line 1594 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 42: /* group: LPAREN @1 clause_list RPAREN  */
-#line 216 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndGroup((yyvsp[-2].filter)); }
-#line 1600 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 43: /* $@2: %empty  */
-#line 222 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginPhrase(); }
-#line 1606 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 44: /* phrase: QUOTE $@2 phrase_body QUOTE  */
-#line 223 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndPhrase(); }
 #line 1612 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 47: /* $@3: %empty  */
-#line 229 "iresearch/parser/lucene_parser.y"
-                                    { ctx.SetGap((yyvsp[0].gap)); }
+  case 44: /* group: LPAREN @1 clause_list RPAREN  */
+#line 219 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndGroup((yyvsp[-2].filter)); }
 #line 1618 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 49: /* phrase_part: word  */
-#line 234 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddPhraseTerm((yyvsp[0].sv)); }
+  case 45: /* $@2: %empty  */
+#line 225 "iresearch/parser/lucene_parser.y"
+                                    { ctx.BeginPhrase(); }
 #line 1624 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 50: /* phrase_part: PREFIX  */
-#line 235 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddPhrasePrefix((yyvsp[0].sv)); }
+  case 46: /* phrase: QUOTE $@2 phrase_body QUOTE  */
+#line 226 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndPhrase(); }
 #line 1630 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 51: /* phrase_part: WILDCARD  */
-#line 236 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddPhraseWildcard((yyvsp[0].sv)); }
+  case 49: /* $@3: %empty  */
+#line 232 "iresearch/parser/lucene_parser.y"
+                                    { ctx.SetGap((yyvsp[0].gap)); }
 #line 1636 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 52: /* phrase_part: word FUZZY  */
+  case 51: /* phrase_part: word  */
 #line 237 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddPhraseTerm((yyvsp[0].sv)); }
+#line 1642 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 52: /* phrase_part: PREFIX  */
+#line 238 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddPhrasePrefix((yyvsp[0].sv)); }
+#line 1648 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 53: /* phrase_part: WILDCARD  */
+#line 239 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddPhraseWildcard((yyvsp[0].sv)); }
+#line 1654 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 54: /* phrase_part: word FUZZY  */
+#line 240 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddPhraseFuzzy(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1643 "iresearch/parser/lucene_parser.cpp"
+#line 1661 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 53: /* phrase_part: PREFIX FUZZY  */
-#line 239 "iresearch/parser/lucene_parser.y"
+  case 55: /* phrase_part: PREFIX FUZZY  */
+#line 242 "iresearch/parser/lucene_parser.y"
                                     { ctx.AddPhraseFuzzyPrefix(
                                         (yyvsp[-1].sv), (yyvsp[0].fuzzy).has_value, (yyvsp[0].fuzzy).value); }
-#line 1650 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 54: /* $@4: %empty  */
-#line 247 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginNGram((yyvsp[0].fnum)); }
-#line 1656 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 55: /* ngram_expr: FN_NGRAM LPAREN threshold $@4 ngram_terms RPAREN  */
-#line 248 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndNGram(); }
-#line 1662 "iresearch/parser/lucene_parser.cpp"
-    break;
-
-  case 56: /* $@5: %empty  */
-#line 249 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginPhrase(); }
 #line 1668 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 57: /* ngram_expr: FN_PHRASE LPAREN $@5 phrase_body RPAREN  */
+  case 56: /* $@4: %empty  */
 #line 250 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndPhrase(); }
+                                    { ctx.BeginNGram((yyvsp[0].fnum)); }
 #line 1674 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 58: /* ngram_expr: FN_WILDCARD LPAREN WILDCARD RPAREN  */
+  case 57: /* ngram_expr: FN_NGRAM LPAREN threshold $@4 ngram_terms RPAREN  */
 #line 251 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
+                                    { (yyval.filter) = &ctx.EndNGram(); }
 #line 1680 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 59: /* ngram_expr: FN_WILDCARD LPAREN PREFIX RPAREN  */
+  case 58: /* $@5: %empty  */
 #line 252 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
+                                    { ctx.BeginPhrase(); }
 #line 1686 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 60: /* ngram_expr: FN_WILDCARD LPAREN word RPAREN  */
+  case 59: /* ngram_expr: FN_PHRASE LPAREN $@5 phrase_body RPAREN  */
 #line 253 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
+                                    { (yyval.filter) = &ctx.EndPhrase(); }
 #line 1692 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 61: /* ngram_expr: FN_FUZZY LPAREN word RPAREN  */
+  case 60: /* ngram_expr: FN_WILDCARD LPAREN WILDCARD RPAREN  */
 #line 254 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-1].sv), false, 0.F); }
+                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
 #line 1698 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 62: /* ngram_expr: FN_FUZZY LPAREN word NUMBER RPAREN  */
+  case 61: /* ngram_expr: FN_WILDCARD LPAREN PREFIX RPAREN  */
 #line 255 "iresearch/parser/lucene_parser.y"
-                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), ctx.Checked((yyvsp[-1].num))); }
+                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
 #line 1704 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 63: /* $@6: %empty  */
-#line 259 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginFn(); }
+  case 62: /* ngram_expr: FN_WILDCARD LPAREN word RPAREN  */
+#line 256 "iresearch/parser/lucene_parser.y"
+                                          { (yyval.filter) = &ctx.AddWildcard((yyvsp[-1].sv)); }
 #line 1710 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 64: /* ngram_expr: FN_OR LPAREN $@6 fn_terms RPAREN  */
-#line 260 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnAny(); }
+  case 63: /* ngram_expr: FN_FUZZY LPAREN word RPAREN  */
+#line 257 "iresearch/parser/lucene_parser.y"
+                                          { (yyval.filter) = &ctx.AddFuzzy((yyvsp[-1].sv), false, 0.F); }
 #line 1716 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 65: /* $@7: %empty  */
-#line 261 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginFn(); }
+  case 64: /* ngram_expr: FN_FUZZY LPAREN word NUMBER RPAREN  */
+#line 258 "iresearch/parser/lucene_parser.y"
+                                          { (yyval.filter) = &ctx.AddFnFuzzy((yyvsp[-2].sv), ctx.Checked((yyvsp[-1].num))); }
 #line 1722 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 66: /* ngram_expr: FN_UNORDERED LPAREN $@7 fn_terms RPAREN  */
+  case 65: /* $@6: %empty  */
 #line 262 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnAll(); }
+                                    { ctx.BeginFn(); }
 #line 1728 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 67: /* $@8: %empty  */
+  case 66: /* ngram_expr: FN_OR LPAREN $@6 fn_terms RPAREN  */
 #line 263 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginFn(); }
+                                    { (yyval.filter) = &ctx.EndFnAny(); }
 #line 1734 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 68: /* ngram_expr: FN_ATLEAST LPAREN NUMBER $@8 fn_terms RPAREN  */
+  case 67: /* $@7: %empty  */
 #line 264 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnAtLeast(ctx.Checked((yyvsp[-3].num))); }
+                                    { ctx.BeginFn(); }
 #line 1740 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 69: /* $@9: %empty  */
+  case 68: /* ngram_expr: FN_UNORDERED LPAREN $@7 fn_terms RPAREN  */
 #line 265 "iresearch/parser/lucene_parser.y"
-                                    { ctx.BeginFn(); }
+                                    { (yyval.filter) = &ctx.EndFnAll(); }
 #line 1746 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 70: /* ngram_expr: FN_ORDERED LPAREN $@9 fn_terms RPAREN  */
+  case 69: /* $@8: %empty  */
 #line 266 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnOrdered(); }
+                                    { ctx.BeginFn(); }
 #line 1752 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 71: /* $@10: %empty  */
-#line 270 "iresearch/parser/lucene_parser.y"
-                                                 { ctx.BeginFn(); }
+  case 70: /* ngram_expr: FN_ATLEAST LPAREN NUMBER $@8 fn_terms RPAREN  */
+#line 267 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnAtLeast(ctx.Checked((yyvsp[-3].num))); }
 #line 1758 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 72: /* ngram_expr: FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN $@10 fn_terms RPAREN RPAREN  */
-#line 271 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxGaps(ctx.Checked((yyvsp[-6].num))); }
+  case 71: /* $@9: %empty  */
+#line 268 "iresearch/parser/lucene_parser.y"
+                                    { ctx.BeginFn(); }
 #line 1764 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 73: /* $@11: %empty  */
-#line 272 "iresearch/parser/lucene_parser.y"
-                                                  { ctx.BeginFn(); }
+  case 72: /* ngram_expr: FN_ORDERED LPAREN $@9 fn_terms RPAREN  */
+#line 269 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnOrdered(); }
 #line 1770 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 74: /* ngram_expr: FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN $@11 fn_terms RPAREN RPAREN  */
+  case 73: /* $@10: %empty  */
 #line 273 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.EndFnMaxWidth(ctx.Checked((yyvsp[-6].num))); }
+                                                 { ctx.BeginFn(); }
 #line 1776 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 75: /* ngram_expr: FN_OTHER LPAREN fn_args RPAREN  */
+  case 74: /* ngram_expr: FN_MAXGAPS LPAREN NUMBER FN_ORDERED LPAREN $@10 fn_terms RPAREN RPAREN  */
 #line 274 "iresearch/parser/lucene_parser.y"
-                                      { ctx.Unsupported((yyvsp[-3].sv)); (yyval.filter) = nullptr; }
+                                    { (yyval.filter) = &ctx.EndFnMaxGaps(ctx.Checked((yyvsp[-6].num))); }
 #line 1782 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 78: /* fn_source: word  */
-#line 289 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnTerm((yyvsp[0].sv)); }
+  case 75: /* $@11: %empty  */
+#line 275 "iresearch/parser/lucene_parser.y"
+                                                  { ctx.BeginFn(); }
 #line 1788 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 79: /* fn_source: PREFIX  */
-#line 290 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnOther("a prefix"); }
+  case 76: /* ngram_expr: FN_MAXWIDTH LPAREN NUMBER FN_ORDERED LPAREN $@11 fn_terms RPAREN RPAREN  */
+#line 276 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.EndFnMaxWidth(ctx.Checked((yyvsp[-6].num))); }
 #line 1794 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 80: /* fn_source: WILDCARD  */
-#line 291 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnOther("a wildcard"); }
+  case 77: /* ngram_expr: FN_OTHER LPAREN fn_args RPAREN  */
+#line 277 "iresearch/parser/lucene_parser.y"
+                                      { ctx.Unsupported((yyvsp[-3].sv)); (yyval.filter) = nullptr; }
 #line 1800 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 81: /* fn_source: REGEX  */
+  case 80: /* fn_source: word  */
 #line 292 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnOther("a regular expression"); }
+                                    { ctx.AddFnTerm((yyvsp[0].sv)); }
 #line 1806 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 82: /* fn_source: phrase  */
+  case 81: /* fn_source: PREFIX  */
 #line 293 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnOther("a phrase"); }
+                                    { ctx.AddFnOther("a prefix"); }
 #line 1812 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 83: /* fn_source: ngram_expr  */
+  case 82: /* fn_source: WILDCARD  */
 #line 294 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddFnOther("a function"); }
+                                    { ctx.AddFnOther("a wildcard"); }
 #line 1818 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 86: /* threshold: NUMBER  */
-#line 303 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.fnum) = static_cast<float>(ctx.Checked((yyvsp[0].num))); }
+  case 83: /* fn_source: REGEX  */
+#line 295 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddFnOther("a regular expression"); }
 #line 1824 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 87: /* threshold: FLOAT  */
-#line 304 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.fnum) = ctx.Checked((yyvsp[0].flt)); }
+  case 84: /* fn_source: phrase  */
+#line 296 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddFnOther("a phrase"); }
 #line 1830 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 88: /* ngram_terms: word  */
-#line 308 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddNGram((yyvsp[0].sv)); }
+  case 85: /* fn_source: ngram_expr  */
+#line 297 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddFnOther("a function"); }
 #line 1836 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 89: /* ngram_terms: ngram_terms word  */
-#line 309 "iresearch/parser/lucene_parser.y"
-                                    { ctx.AddNGram((yyvsp[0].sv)); }
+  case 88: /* threshold: NUMBER  */
+#line 306 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.fnum) = static_cast<float>(ctx.Checked((yyvsp[0].num))); }
 #line 1842 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 90: /* range_expr: LBRACKET range_bound TO range_bound RBRACKET  */
-#line 314 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, true); }
+  case 89: /* threshold: FLOAT  */
+#line 307 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.fnum) = ctx.Checked((yyvsp[0].flt)); }
 #line 1848 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 91: /* range_expr: LBRACE range_bound TO range_bound RBRACE  */
-#line 316 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, false); }
+  case 90: /* ngram_terms: word  */
+#line 311 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddNGram((yyvsp[0].sv)); }
 #line 1854 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 92: /* range_expr: LBRACKET range_bound TO range_bound RBRACE  */
-#line 318 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, false); }
+  case 91: /* ngram_terms: ngram_terms word  */
+#line 312 "iresearch/parser/lucene_parser.y"
+                                    { ctx.AddNGram((yyvsp[0].sv)); }
 #line 1860 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 93: /* range_expr: LBRACE range_bound TO range_bound RBRACKET  */
-#line 320 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, true); }
+  case 92: /* range_expr: LBRACKET range_bound TO range_bound RBRACKET  */
+#line 317 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, true); }
 #line 1866 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 94: /* range_bound: word  */
-#line 324 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.sv) = (yyvsp[0].sv); }
+  case 93: /* range_expr: LBRACE range_bound TO range_bound RBRACE  */
+#line 319 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, false); }
 #line 1872 "iresearch/parser/lucene_parser.cpp"
     break;
 
-  case 95: /* range_bound: STAR  */
-#line 325 "iresearch/parser/lucene_parser.y"
-                                    { (yyval.sv) = (yyvsp[0].sv); }
+  case 94: /* range_expr: LBRACKET range_bound TO range_bound RBRACE  */
+#line 321 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), true, false); }
 #line 1878 "iresearch/parser/lucene_parser.cpp"
     break;
 
+  case 95: /* range_expr: LBRACE range_bound TO range_bound RBRACKET  */
+#line 323 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.filter) = &ctx.AddRange((yyvsp[-3].sv), (yyvsp[-1].sv), false, true); }
+#line 1884 "iresearch/parser/lucene_parser.cpp"
+    break;
 
-#line 1882 "iresearch/parser/lucene_parser.cpp"
+  case 96: /* range_bound: word  */
+#line 327 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.sv) = (yyvsp[0].sv); }
+#line 1890 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+  case 97: /* range_bound: STAR  */
+#line 328 "iresearch/parser/lucene_parser.y"
+                                    { (yyval.sv) = (yyvsp[0].sv); }
+#line 1896 "iresearch/parser/lucene_parser.cpp"
+    break;
+
+
+#line 1900 "iresearch/parser/lucene_parser.cpp"
 
       default: break;
     }
@@ -2072,7 +2090,7 @@ yyreturnlab:
   return yyresult;
 }
 
-#line 328 "iresearch/parser/lucene_parser.y"
+#line 331 "iresearch/parser/lucene_parser.y"
 
 
 void yyerror(irs::ParserContext& ctx, yyscan_t, const char *s) {

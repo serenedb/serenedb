@@ -109,13 +109,22 @@ class IndexReader {
   bool _restarts = false;
 };
 
+// Of the relation as the catalog has it, which includes changes of the own
+// transaction. Kept until something the types come from changes.
+std::shared_ptr<const FieldTypes> FieldTypesOf(
+  const catalog::LocalRelation& table);
+
 struct SearchTarget {
   std::string index;
-  FieldTypes fields;
+  std::shared_ptr<const FieldTypes> fields;
   SearchRequest spec;
   std::string filters;    // as in connector::EsIndex
   duckdb::idx_t oid = 0;  // of the index behind an alias, for a single document
 };
+
+// Sets the fields of the target, whose index can be an alias: then it becomes
+// the index behind it. Throws if there is none.
+void ReadFieldTypes(RequestContext& ctx, SearchTarget& target);
 
 // Narrows the translated query to the filters of the aliases. False = the error
 // is written.

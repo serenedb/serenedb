@@ -9444,3 +9444,67 @@ def test_scores_beside_a_field_without_index(conn, mixed, query, hits):
     status, page = _search(conn, mixed, {"query": query, "size": 1})
     assert (status, page["hits"]["hits"], page["hits"]["max_score"]) == (
         200, answer["hits"]["hits"][:1], answer["hits"]["max_score"])
+
+
+def _count(conn, index, query):
+    status, answer = _request(conn, "POST", f"/{index}/_count", {"query": query})
+    assert status == 200, answer
+    return answer["count"]
+
+
+def test_search_follows_the_mapping(conn, fresh_indices):
+    index, other = fresh_indices("follow"), fresh_indices("follow_other")
+    mapping = {"mappings": {"dynamic": False, "properties": {"t": {"type": "text"}}}}
+    assert _request(conn, "PUT", f"/{index}", mapping)[0] == 200
+    _write(conn, index, [{"t": "Red Fox", "n": 1}])
+    phrase, exact, number = {"match": {"t": "fox"}}, {"term": {"t": "Red Fox"}}, {"exists": {"field": "n"}}
+    second = _connect()
+    try:
+        for each in (conn, second):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [1, 0, 0]
+        assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {"n": {"type": "long"}}})[0] == 200
+        _write(conn, index, [{"t": "Red Fox", "n": 1}], status=200)
+        for each in (second, conn):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [1, 0, 1]
+
+        assert _request(conn, "DELETE", f"/{index}")[0] == 200
+        assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "keyword"}}}})[0] == 200
+        _write(conn, index, [{"t": "Red Fox"}])
+        for each in (second, conn):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [0, 1, 0]
+
+        assert _request(conn, "PUT", f"/{other}", mapping)[0] == 200
+        _write(conn, other, [{"t": "Red Fox"}])
+        alias = index + "_alias"
+        assert _request(conn, "PUT", f"/{index}/_alias/{alias}")[0] == 200
+        for each in (second, conn):
+            assert [_count(each, alias, query) for query in (phrase, exact)] == [0, 1]
+        actions = [{"remove": {"index": index, "alias": alias}}, {"add": {"index": other, "alias": alias}}]
+        assert _request(conn, "POST", "/_aliases", {"actions": actions})[0] == 200
+        for each in (second, conn):
+            assert [_count(each, alias, query) for query in (phrase, exact)] == [1, 0]
+            assert _request(each, "POST", f"/{alias}/_explain/0", {"query": phrase})[1]["matched"] is True
+    finally:
+        second.close()
+
+
+def test_search_ignores_an_uncommitted_mapping(conn, fresh_indices):
+    index = fresh_indices("uncommitted")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    _write(conn, index, [{"t": "fox"}])
+    absent = {"bool": {"must_not": [{"exists": {"field": "n"}}]}}
+    known = {"size": 0, "aggs": {"a": {"terms": {"field": "n"}}}}
+
+    def knows():
+        assert _count(conn, index, absent) == 1
+        return _search(conn, index, {"sort": ["n"]})[0] == 200
+
+    assert not knows()
+    with psycopg.connect(**conn_kwargs()) as pg:
+        for commits in (False, True):
+            pg.execute(f'ALTER TABLE es."{index}" ADD COLUMN n BIGINT')
+            pg.execute("SELECT * FROM es_mapping(%s)", (index,)).fetchall()
+            assert not knows()
+            (pg.commit if commits else pg.rollback)()
+            assert knows() == commits
+    assert _search(conn, index, known)[0] == 200

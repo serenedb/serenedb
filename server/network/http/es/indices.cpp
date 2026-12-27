@@ -29,11 +29,17 @@
 #include <algorithm>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <optional>
 #include <utility>
 
+#include "catalog/definition.hpp"
+#include "catalog/version.hpp"
 #include "connector/functions/es.hpp"
+#include "connector/functions/es_common.hpp"
 #include "connector/functions/es_mapping.hpp"
 #include "connector/functions/es_write.hpp"
 #include "network/http/common.hpp"
@@ -43,6 +49,59 @@
 
 namespace sdb::network::http::es {
 namespace {
+
+// A definition never changes: a change is another object, also one that isn't
+// committed or gets rolled back.
+class CachedFieldTypes final : public duckdb::ObjectCacheEntry {
+ public:
+  explicit CachedFieldTypes(const catalog::LocalRelation& table) {
+    _definitions.push_back(table.object->definition);
+    const auto& version = *table.version;
+    version.ForEachIndex(
+      table.object->header.oid, [&](const catalog::Object& index) {
+        _definitions.push_back(index.definition);
+        for (const auto& key : index.As<catalog::IndexDefinition>().keys) {
+          if (key.dictionary != 0) {
+            _dictionaries.try_emplace(
+              key.dictionary, version.Find(key.dictionary)->header.name);
+          }
+        }
+      });
+    SDB_ENSURE(ParseFieldTypes(connector::EsMappings(table, true), _fields),
+               "malformed index mapping");
+    _memory = sizeof(*this) + _fields.size() * kFieldMemory;
+  }
+
+  bool IsCurrent(const catalog::LocalRelation& table) const {
+    size_t same = _definitions.front() == table.object->definition;
+    size_t count = 1;
+    const auto& version = *table.version;
+    version.ForEachIndex(
+      table.object->header.oid, [&](const catalog::Object& index) {
+        same += absl::c_linear_search(_definitions, index.definition);
+        ++count;
+      });
+    return same == count && count == _definitions.size() &&
+           absl::c_all_of(_dictionaries, [&](const auto& dictionary) {
+             const auto& object = version.Find(dictionary.first);
+             return object && object->header.name == dictionary.second;
+           });
+  }
+
+  const FieldTypes& Fields() const { return _fields; }
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _memory; }
+
+ private:
+  // With its names and the entry of the map.
+  static constexpr size_t kFieldMemory = 2 * sizeof(FieldTypes::value_type);
+
+  // Of the table and its indexes.
+  std::vector<std::shared_ptr<const catalog::Definition>> _definitions;
+  irs::containers::FlatHashMap<catalog::Oid, std::string> _dictionaries;
+  FieldTypes _fields;
+  size_t _memory = 0;
+};
 
 std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
   if (field == "_id") {
@@ -54,8 +113,8 @@ std::string_view TypeIn(const SearchTarget& target, std::string_view field) {
   if (field == "_score") {
     return "float";
   }
-  const auto it = target.fields.find(field);
-  return it == target.fields.end() ? std::string_view{} : it->second.type;
+  const auto it = target.fields->find(field);
+  return it == target.fields->end() ? std::string_view{} : it->second.type;
 }
 
 bool IsWhole(std::string_view type) {
@@ -257,6 +316,20 @@ bool RefusesAggregation(const std::vector<SearchTarget>& targets,
 
 }  // namespace
 
+std::shared_ptr<const FieldTypes> FieldTypesOf(
+  const catalog::LocalRelation& table) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const auto& objects = irs::Runtime::Get().Objects();
+  auto key = absl::StrCat(table.object->header.oid);
+  auto entry = cache.Get<CachedFieldTypes>(objects, key);
+  if (!entry || !entry->IsCurrent(table)) {
+    entry = std::make_shared<CachedFieldTypes>(table);
+    cache.Put(objects, std::move(key), entry);
+  }
+  const auto& fields = entry->Fields();
+  return {std::move(entry), &fields};
+}
+
 QueryTask RunSql(RequestContext& ctx, std::string_view sql,
                  HttpResponseWriter& writer, std::string_view index) {
   auto result = co_await ctx.RunQuery(sql, false);
@@ -362,6 +435,24 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
   return index;
 }
 
+void ReadFieldTypes(RequestContext& ctx, SearchTarget& target) {
+  auto& context = *ctx.Connection().context;
+  context.RunFunctionInTransaction([&] {
+    const auto lookup = catalog::SessionLookup(context);
+    auto table =
+      connector::FindEsTable(lookup, target.index, catalog::AclMode::NoRights);
+    if (!table) {
+      auto read = connector::ResolveEsReadIndex(lookup, target.index);
+      target.index = std::move(read.index);
+      target.filters = std::move(read.filters);
+      target.oid = read.oid;
+      table =
+        connector::GetEsTable(lookup, target.index, catalog::AclMode::NoRights);
+    }
+    target.fields = FieldTypesOf(*table);
+  });
+}
+
 bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
                      int attempt, std::string_view index) {
   constexpr int kAttempts = 256;
@@ -461,7 +552,7 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
     return true;
   }
   std::vector<Filter> filters;
-  if (!TranslateFilters(target.filters, target.fields, target.spec, filters,
+  if (!TranslateFilters(target.filters, *target.fields, target.spec, filters,
                         writer)) {
     return false;
   }

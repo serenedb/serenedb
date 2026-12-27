@@ -20,7 +20,6 @@ KEYS = {
     "type",
     "reads_as",
     "struct",
-    "aliases",
     "context",
     "scope",
     "default_scope",
@@ -149,18 +148,16 @@ def main():
     for path in [os.path.join(args.root, "iresearch", "common", "settings.json"), *args.settings]:
         with open(path) as file:
             specs += json.load(file)
-    names = set()
-    for name in [name for spec in specs for name in [spec["name"], *spec.get("aliases", [])]]:
-        if name in names or not re.fullmatch(r"\w+", name):
-            raise ValueError(f"setting {name}: the name is taken or not a word")
-        names.add(name)
     settings = sorted(map(Setting, specs), key=lambda setting: setting.name)
-    by_name = {setting.name: (index, setting) for index, setting in enumerate(settings)}
-    aliases = sorted((alias, setting.name) for setting in settings for alias in setting.spec.get("aliases", []))
+    by_name = {}
+    for index, setting in enumerate(settings):
+        name = setting.name
+        if name in by_name or not re.fullmatch(r"\w+", name):
+            raise ValueError(f"setting {name}: the name is taken or not a word")
+        by_name[name] = (index, setting)
     outputs = {
         "settings.gen.inc": "".join(setting.declaration(index) for index, setting in enumerate(settings)),
         "config_options.gen.inc": "".join(setting.option(by_name) for setting in settings),
-        "config_aliases.gen.inc": "".join(f"{{{text(alias)}, {text(name)}}},\n" for alias, name in aliases),
     }
     for name, content in outputs.items():
         write_if_changed(os.path.join(args.out, "iresearch", "main", name), HEADER + content)

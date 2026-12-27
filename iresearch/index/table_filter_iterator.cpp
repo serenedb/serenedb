@@ -78,6 +78,9 @@ void ConfigureScan(ColFilterChain::Col& c) {
   c.scan.st.filter_only = c.output_slots.empty();
   c.scan.column = c.column;
   c.scan.projected = c.projected;
+  if (c.projected) {
+    c.scan.ctx->PairScans(c.field);
+  }
 }
 
 }  // namespace

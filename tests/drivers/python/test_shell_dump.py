@@ -241,3 +241,23 @@ def test_dump_follows_the_text_of_a_function(shell):
     ).run()
     assert again.status_code == 0, again.stderr
     again.check_stdout("1,2")
+
+def test_dump_creates_the_objects_of_a_session_again(shell):
+    made = (
+        ShellTest(shell)
+        .statement("CREATE TABLE a(i INT);")
+        .statement("CREATE MACRO rows_of_a() AS (SELECT count(*) FROM a);")
+        .statement(".changes off")
+        .statement("INSERT INTO a VALUES (42);")
+        .statement(".dump")
+    ).run()
+    assert made.status_code == 0, made.stderr
+    again = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement(".changes off")
+        .statement(made.stdout)
+        .statement("SELECT rows_of_a() AS n, i FROM a")
+    ).run()
+    assert again.status_code == 0, again.stderr
+    again.check_stdout("1,42")

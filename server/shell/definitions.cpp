@@ -235,12 +235,10 @@ Dumped LocalDump(duckdb::ClientContext& context, Patterns patterns) {
       return duckdb::UsesOfText(context, function);
     });
   Dumped dumped{
-    .before_rows = std::move(script.before_rows),
+    .before_rows = absl::StrCat(current ? script.set_path : "", script.settings,
+                                script.before_rows),
     .after_rows = std::move(script.after_rows),
   };
-  if (current != 0) {
-    dumped.before_rows.insert(0, script.head);
-  }
   dumped.tables.reserve(script.tables.size());
   for (const auto* table : script.tables) {
     dumped.tables.push_back(TableOf(view, place, *table));

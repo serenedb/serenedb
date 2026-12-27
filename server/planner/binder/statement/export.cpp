@@ -128,8 +128,8 @@ class Exporter final {
     if (!_files.DirectoryExists(directory)) {
       _files.CreateDirectory(directory);
     }
-    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
-    _load = script.head;
+    _load = absl::StrCat(script.set_path, script.settings);
+    Write(kSchemaFile, absl::StrCat(_load, script.before_rows));
     for (const auto* table : script.tables) {
       Add(*table);
     }

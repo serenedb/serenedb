@@ -491,8 +491,8 @@ TEST_F(PrintTest, AScriptFillsAnIndexOverAViewFromTheRows) {
     {view, kShop}, ParseSearchPath("sales, public"), kShop,
     [](const Object& object) { return object.header.oid >= kFiles; },
     NothingUsed);
-  EXPECT_EQ(script.head,
-            "SET search_path TO 'sales', 'public';\n"
+  EXPECT_EQ(script.set_path, "SET search_path TO 'sales', 'public';\n");
+  EXPECT_EQ(script.settings,
             "SET check_function_bodies = false;\n"
             "SET integer_division = false;\n");
   EXPECT_EQ(script.before_rows,

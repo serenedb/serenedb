@@ -33,7 +33,8 @@
 namespace sdb::catalog {
 
 struct PlaceScript {
-  std::string head;
+  std::string set_path;
+  std::string settings;
   std::string before_rows;
   std::vector<const Object*> tables;
   std::string after_rows;

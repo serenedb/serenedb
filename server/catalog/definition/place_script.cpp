@@ -281,10 +281,10 @@ PlaceScript ScriptOf(
   const auto& view = printer.View();
   Needs needs{view, uses_of_text};
   const auto objects = InOrderOfUse(needs, ObjectsOf(view, place, wanted));
-  const auto set_path = SetPath(ToString(path));
   PlaceScript script{
-    .head = absl::StrCat(set_path, "SET check_function_bodies = false;\n",
-                         "SET integer_division = false;\n"),
+    .set_path = SetPath(ToString(path)),
+    .settings =
+      "SET check_function_bodies = false;\nSET integer_division = false;\n",
   };
   for (const auto* object : NeededBy(view, objects)) {
     absl::StrAppend(
@@ -314,7 +314,7 @@ PlaceScript ScriptOf(
       if (const auto* job = object->If<JobDefinition>();
           job && std::holds_alternative<std::string>(job->work)) {
         statements =
-          absl::StrCat(SetPath(job->search_path), statements, set_path);
+          absl::StrCat(SetPath(job->search_path), statements, script.set_path);
       }
       AddStatements(script.after_rows, *object, statements);
       absl::StrAppend(&script.after_rows, printer.Comments(*object));

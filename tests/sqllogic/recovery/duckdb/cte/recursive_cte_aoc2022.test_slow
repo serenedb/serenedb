@@ -93,7 +93,7 @@ CREATE MACRO aoc2022_day12_height(height) AS
 
 statement ok
 SET VARIABLE aoc_sql = (
-	SELECT read_once(content, 'path_finding') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day12.sql')
+	SELECT replace(content, 'WITH visited_positions', 'WITH path_finding AS NOT MATERIALIZED (SELECT * FROM path_finding), visited_positions') FROM read_text('${TEST_RESOURCES}/duckdb/benchmark/recursive_cte/queries/performance/aoc2022_day12.sql')
 );
 
 query

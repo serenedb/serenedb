@@ -24,6 +24,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <magic_enum/magic_enum.hpp>
 #include <string_view>
 
 #include "iresearch/types/name/quoting.hpp"
@@ -78,9 +79,14 @@ void AppendElement(std::string& result, const GraphElementPattern& element) {
                     element.where_clause->ToString());
   }
   absl::StrAppend(&result, close);
-  if (element.max_count.IsValid()) {
-    absl::StrAppend(&result, "{", element.min_count.GetIndex(), ",",
-                    element.max_count.GetIndex(), "}");
+  if (element.questioned) {
+    absl::StrAppend(&result, "?");
+  } else if (element.IsQuantified()) {
+    absl::StrAppend(&result, "{", element.min_count.GetIndex(), ",");
+    if (element.max_count.IsValid()) {
+      absl::StrAppend(&result, element.max_count.GetIndex());
+    }
+    absl::StrAppend(&result, "}");
   }
 }
 
@@ -96,6 +102,32 @@ void AppendPath(std::string& result,
   }
 }
 
+void AppendPrefix(std::string& result, const GraphPathPattern& path) {
+  switch (path.search) {
+    case GraphPathSearch::ALL:
+      break;
+    case GraphPathSearch::ANY:
+      absl::StrAppend(&result, "ANY ", path.search_count, " ");
+      break;
+    case GraphPathSearch::ANY_SHORTEST:
+      absl::StrAppend(&result, "ANY SHORTEST ");
+      break;
+    case GraphPathSearch::ALL_SHORTEST:
+      absl::StrAppend(&result, "ALL SHORTEST ");
+      break;
+    case GraphPathSearch::SHORTEST:
+    case GraphPathSearch::SHORTEST_GROUP:
+      absl::StrAppend(&result, "SHORTEST ", path.search_count, " ");
+      break;
+  }
+  if (path.mode != GraphPathMode::WALK) {
+    absl::StrAppend(&result, magic_enum::enum_name(path.mode), " ");
+  }
+  if (path.search == GraphPathSearch::SHORTEST_GROUP) {
+    absl::StrAppend(&result, "GROUP ");
+  }
+}
+
 bool PathEquals(const std::vector<GraphElementPattern>& left,
                 const std::vector<GraphElementPattern>& right) {
   return absl::c_equal(
@@ -107,6 +139,7 @@ bool PathEquals(const std::vector<GraphElementPattern>& left,
 GraphElementPattern GraphElementPattern::Copy() const {
   GraphElementPattern result;
   result.kind = kind;
+  result.questioned = questioned;
   result.variable = variable;
   result.labels = labels;
   result.where_clause = irs::utils::CopyOf(where_clause);
@@ -117,19 +150,24 @@ GraphElementPattern GraphElementPattern::Copy() const {
 }
 
 bool GraphElementPattern::Equals(const GraphElementPattern& other) const {
-  return kind == other.kind && variable == other.variable &&
-         labels == other.labels &&
+  return kind == other.kind && questioned == other.questioned &&
+         variable == other.variable && labels == other.labels &&
          ParsedExpression::Equals(where_clause, other.where_clause) &&
          min_count == other.min_count && max_count == other.max_count &&
          PathEquals(path, other.path);
 }
 
 GraphPathPattern GraphPathPattern::Copy() const {
-  return {.elements = irs::utils::CopyOf(elements)};
+  return {.search = search,
+          .mode = mode,
+          .search_count = search_count,
+          .elements = irs::utils::CopyOf(elements)};
 }
 
 bool GraphPathPattern::Equals(const GraphPathPattern& other) const {
-  return PathEquals(elements, other.elements);
+  return search == other.search && mode == other.mode &&
+         search_count == other.search_count &&
+         PathEquals(elements, other.elements);
 }
 
 std::string GraphTableRef::ToString() const {
@@ -137,6 +175,7 @@ std::string GraphTableRef::ToString() const {
     "GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
     absl::StrJoin(path_patterns, ", ",
                   [](std::string* out, const GraphPathPattern& path) {
+                    AppendPrefix(*out, path);
                     AppendPath(*out, path.elements);
                   }));
   if (where_clause) {

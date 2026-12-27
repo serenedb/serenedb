@@ -27,6 +27,7 @@
 
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/typedefs.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
@@ -49,13 +50,37 @@ constexpr bool IsEdge(GraphElementPatternKind kind) noexcept {
          kind == GraphElementPatternKind::EDGE_ANY;
 }
 
+enum class GraphPathSearch : uint8_t {
+  ALL = 0,
+  ANY = 1,
+  ANY_SHORTEST = 2,
+  ALL_SHORTEST = 3,
+  SHORTEST = 4,
+  SHORTEST_GROUP = 5,
+};
+
+enum class GraphPathMode : uint8_t {
+  WALK = 0,
+  TRAIL = 1,
+  ACYCLIC = 2,
+  SIMPLE = 3,
+};
+
+struct GraphPathPrefix {
+  GraphPathSearch search = GraphPathSearch::ALL;
+  GraphPathMode mode = GraphPathMode::WALK;
+  idx_t count = 1;
+};
+
 struct GraphPatternQuantifier {
   optional_idx min_count;
   optional_idx max_count;
+  bool questioned = false;
 };
 
 struct GraphElementPattern {
   bool IsEdge() const noexcept { return duckdb::IsEdge(kind); }
+  bool IsQuantified() const noexcept { return min_count.IsValid(); }
 
   GraphElementPattern Copy() const;
   bool Equals(const GraphElementPattern& other) const;
@@ -63,6 +88,7 @@ struct GraphElementPattern {
   static GraphElementPattern Deserialize(Deserializer& deserializer);
 
   GraphElementPatternKind kind = GraphElementPatternKind::VERTEX;
+  bool questioned = false;
   Identifier variable;
   std::vector<Identifier> labels;
   std::unique_ptr<ParsedExpression> where_clause;
@@ -77,6 +103,9 @@ struct GraphPathPattern {
   void Serialize(Serializer& serializer) const;
   static GraphPathPattern Deserialize(Deserializer& deserializer);
 
+  GraphPathSearch search = GraphPathSearch::ALL;
+  GraphPathMode mode = GraphPathMode::WALK;
+  idx_t search_count = 1;
   std::vector<GraphElementPattern> elements;
 };
 

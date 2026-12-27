@@ -249,16 +249,17 @@ FROM GRAPH_TABLE (movies
     COLUMNS (p.name)
 )
 ----
-db error: ERROR: syntax error at or near "+"
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (movies
     MATCH (p:Person)-[r:WorksFor]->?(x:Movie|Studio)
     COLUMNS (p.name)
 )
 ----
-db error: ERROR: syntax error at or near "?"
+name
+Oliver
 
 
 statement error

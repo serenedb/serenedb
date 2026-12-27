@@ -32,10 +32,14 @@ FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->(q:Person) COLUMNS (P.name, Q.R
 db error: ERROR: property "rowid" does not exist
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->?(q:Person) COLUMNS (P.name AS pn, Q.name AS qn))
 ----
-db error: ERROR: syntax error at or near "?"
+pn	qn
+a	a
+a	b
+b	b
+c	c
 
 
 statement error

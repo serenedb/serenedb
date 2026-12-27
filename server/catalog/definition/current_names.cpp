@@ -315,6 +315,18 @@ void Rename(Identifier& name,
   }
 }
 
+void RenameStars(duckdb::ParsedExpression& node,
+                 const duckdb::identifier_map_t<Identifier>& names) {
+  if (node.GetExpressionClass() == duckdb::ExpressionClass::STAR) {
+    Rename(
+      irs::utils::downCast<duckdb::StarExpression>(node).RelationNameMutable(),
+      names);
+  }
+  for (auto& child : node.ChildrenMutable()) {
+    RenameStars(*child, names);
+  }
+}
+
 SeenByName ByName(const SeenRelation& seen) {
   SeenByName columns;
   columns.reserve(seen.columns.size());
@@ -1863,6 +1875,7 @@ void CurrentNames::Write(duckdb::GraphTableRef& graph) const {
   duckdb::ParsedExpressionIterator::EnumerateTableRefChildren(
     graph, [&](std::unique_ptr<duckdb::ParsedExpression>& expression) {
       RenameParameters(*expression, &graph, names);
+      RenameStars(*expression, names);
     });
 }
 

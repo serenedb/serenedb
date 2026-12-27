@@ -49,58 +49,107 @@ CREATE PROPERTY GRAPH g VERTEX TABLES (v KEY ("id") LABEL V)
                e2 KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (dst) REFERENCES v (id) LABEL E2);
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)<-[f:E]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	2	1
+1	3	1
+1	3	2
+2	3	1
+2	3	2
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	2	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	2	1
+1	2	2
+1	2	2
+1	2	3
+1	3	1
+1	3	2
+1	3	3
+2	3	1
+2	3	2
+2	3	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]-{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	1	2
+1	1	3
+1	2	3
+2	1	2
+2	1	3
+2	2	3
+2	2	3
+3	1	2
+3	1	3
+3	2	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	3	1
+2	3	1
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E2]->{1,2}(b:V)-[f:E]->{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+3	1	2
+3	1	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)<-[e:E]-{1,2}(b:V) COLUMNS (a.id, b.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id
+2	1
+3	1
+3	2
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]->{1,2}(b:V)-[f:E2]->{1,2}(c:V)-[h:E]->{1,2}(d:V) COLUMNS (a.id, b.id, c.id, d.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id	id
+1	3	1	2
+1	3	1	3
+2	3	1	2
+2	3	1	3
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:V)-[e:E]-{1,2}(b:V)-[f:E2]-{1,2}(c:V) COLUMNS (a.id, b.id, c.id));
 ----
-db error: ERROR: element pattern quantifier is not supported
+id	id	id
+1	1	1
+1	1	3
+1	3	1
+1	3	3
+2	1	1
+2	1	3
+2	3	1
+2	3	3
+3	1	1
+3	1	3
+3	3	1
+3	3	3
 
 
 statement error

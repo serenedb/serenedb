@@ -47,25 +47,48 @@ AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(Lis
 
 GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableColumns ')' TableAlias?
 GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
-GraphPattern <- List(PathTerm) WhereClause?
+GraphPattern <- List(PathPattern) WhereClause?
+PathPattern <- PathPatternPrefix? PathTerm
+PathPatternPrefix <- ShortestGroupPrefix / PathSearchPrefix / PathModePrefix
+ShortestGroupPrefix <- 'SHORTEST' NumberLiteral? PathMode? PathOrPaths? GroupOrGroups
+PathSearchPrefix <- PathSearch PathMode? PathOrPaths?
+PathModePrefix <- PathMode PathOrPaths?
+PathSearch <- AllPathSearch / AnyShortestPathSearch / AnyPathSearch / ShortestPathSearch
+AllPathSearch <- 'ALL' 'SHORTEST'?
+AnyShortestPathSearch <- 'ANY' 'SHORTEST'
+AnyPathSearch <- 'ANY' NumberLiteral?
+ShortestPathSearch <- 'SHORTEST' NumberLiteral
+PathMode <- 'WALK' / 'TRAIL' / 'ACYCLIC' / 'SIMPLE'
+PathOrPaths <- 'PATH' / 'PATHS'
+GroupOrGroups <- 'GROUP' / 'GROUPS'
 PathTerm <- PathFactor+
 PathFactor <- PathPrimary GraphPatternQuantifier?
-PathPrimary <- VertexPattern / LeftEdgePattern / RightEdgePattern / AnyEdgePattern / LeftEdgeAbbreviation / RightEdgeAbbreviation / AnyEdgeAbbreviation / ParenthesizedPathPattern
+PathPrimary <- VertexPattern / LeftEdgePattern / RightOrAnyEdgePattern / LeftEdgeAbbreviation / RightOrAnyEdgeAbbreviation / ParenthesizedPathPattern
 VertexPattern <- '(' ElementPatternFiller ')'
-LeftEdgePattern <- '<' '-' '[' ElementPatternFiller ']' '-'
-RightEdgePattern <- '-' '[' ElementPatternFiller ']' RightArrow
-AnyEdgePattern <- '-' '[' ElementPatternFiller ']' '-'
-LeftEdgeAbbreviation <- '<' '-'
-RightEdgeAbbreviation <- RightArrow
-AnyEdgeAbbreviation <- '-'
+LeftEdgePattern <- '<' '-' '[' ElementPatternFiller ']' AnyEdgeAbbreviation
+RightOrAnyEdgePattern <- '-' '[' ElementPatternFiller ']' RightOrAnyEdgeAbbreviation
+RightOrAnyEdgeAbbreviation <- RightEdgeAbbreviation / AnyEdgeAbbreviation
+LeftEdgeAbbreviation <- LeftEdgeStar / LeftEdge
+RightEdgeAbbreviation <- RightEdgeStar / RightEdge
+AnyEdgeAbbreviation <- AnyEdgeStar / AnyEdge
+LeftEdgeStar <- '<-*'
+LeftEdge <- '<' '-'
+RightEdgeStar <- '->*'
+RightEdge <- RightArrow
 RightArrow <- '->' / ('-' '>')
+AnyEdgeStar <- '-*'
+AnyEdge <- '-'
 ParenthesizedPathPattern <- '(' PathTerm WhereClause? ')'
 ElementPatternFiller <- ColId? IsLabelExpression? WhereClause?
 IsLabelExpression <- LabelIntroducer ColId LabelDisjunct*
 LabelIntroducer <- 'IS' / ':'
 LabelDisjunct <- '|' ColId
-GraphPatternQuantifier <- '{' GraphQuantifierBounds '}'
+GraphPatternQuantifier <- GraphStarQuantifier / GraphPlusQuantifier / GraphQuestionQuantifier / GraphBoundedQuantifier
+GraphStarQuantifier <- '*'
+GraphPlusQuantifier <- '+'
+GraphQuestionQuantifier <- '?'
+GraphBoundedQuantifier <- '{' GraphQuantifierBounds '}'
 GraphQuantifierBounds <- GraphQuantifierRange / GraphQuantifierUpperBound / GraphQuantifierExactBound
-GraphQuantifierRange <- NumberLiteral ',' NumberLiteral
+GraphQuantifierRange <- NumberLiteral ',' NumberLiteral?
 GraphQuantifierUpperBound <- ',' NumberLiteral
 GraphQuantifierExactBound <- NumberLiteral

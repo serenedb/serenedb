@@ -387,3 +387,104 @@ ALTER PROPERTY GRAPH br_two ALTER VERTEX TABLE br_x ALTER LABEL node DROP PROPER
 db error: ERROR: cannot drop property name of property graph br_two because other objects depend on it
 DETAIL: view br_names depends on property name of property graph br_two
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE TABLE br_n (id int PRIMARY KEY, p int);
+
+
+statement ok
+CREATE TABLE br_l (id int PRIMARY KEY, src int, dst int, p int);
+
+
+statement ok
+INSERT INTO br_n VALUES (1, 10), (2, 20);
+
+
+statement ok
+INSERT INTO br_l VALUES (1, 1, 2, 30);
+
+
+statement ok
+CREATE PROPERTY GRAPH br_k
+    VERTEX TABLES (br_n LABEL shared NO PROPERTIES LABEL node PROPERTIES (id, p))
+    EDGE TABLES (
+        br_l SOURCE KEY (src) REFERENCES br_n (id) DESTINATION KEY (dst) REFERENCES br_n (id)
+            LABEL shared NO PROPERTIES LABEL link PROPERTIES (p)
+    );
+
+
+statement ok
+CREATE VIEW br_unrolled AS SELECT * FROM GRAPH_TABLE (br_k MATCH (a)-[e IS shared]->{1,2}(b) COLUMNS (b.id));
+
+
+statement ok
+CREATE VIEW br_recursive AS SELECT * FROM GRAPH_TABLE (br_k MATCH ANY SHORTEST (a)-[e IS shared]->+(b) COLUMNS (b.id));
+
+
+statement ok
+CREATE VIEW br_total AS SELECT * FROM GRAPH_TABLE (br_k MATCH ANY SHORTEST (a)-[e]->+(b) COLUMNS (b.id, sum(e.p) AS total));
+
+
+statement ok
+CREATE VIEW br_light AS SELECT * FROM GRAPH_TABLE (br_k MATCH ANY SHORTEST (a)-[e WHERE e.p < 50]->+(b) COLUMNS (b.id));
+
+
+query
+SELECT u.id AS unrolled, r.id AS recursive, t.total, l.id AS light FROM br_unrolled u, br_recursive r, br_total t, br_light l;
+----
+unrolled	recursive	total	light
+2	2	30	2
+
+
+statement error
+ALTER PROPERTY GRAPH br_k ALTER EDGE TABLE br_l DROP LABEL shared;
+----
+db error: ERROR: cannot drop label shared of edge br_l of property graph br_k because other objects depend on it
+DETAIL: view br_unrolled depends on label shared of edge br_l of property graph br_k
+view br_recursive depends on label shared of edge br_l of property graph br_k
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH br_k ALTER EDGE TABLE br_l ALTER LABEL link DROP PROPERTIES (p);
+----
+db error: ERROR: cannot drop property p of label link of edge br_l of property graph br_k because other objects depend on it
+DETAIL: view br_total depends on property p of label link of edge br_l of property graph br_k
+view br_light depends on property p of label link of edge br_l of property graph br_k
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH br_k ALTER VERTEX TABLE br_n DROP LABEL shared;
+
+
+statement ok
+ALTER PROPERTY GRAPH br_k ALTER VERTEX TABLE br_n ALTER LABEL node DROP PROPERTIES (p);
+
+
+query
+SELECT u.id AS unrolled, r.id AS recursive, t.total, l.id AS light FROM br_unrolled u, br_recursive r, br_total t, br_light l;
+----
+unrolled	recursive	total	light
+2	2	30	2
+
+
+statement ok
+CREATE PROPERTY GRAPH br_q
+    VERTEX TABLES (br_a, br_b)
+    EDGE TABLES (br_link SOURCE KEY (src) REFERENCES br_a (id) DESTINATION KEY (dst) REFERENCES br_a (id));
+
+
+statement ok
+CREATE VIEW br_step AS
+SELECT * FROM GRAPH_TABLE (br_q MATCH ANY SHORTEST (a IS br_a)((c)-[e IS br_link]->(d IS br_b) WHERE d.x > 0)*(b) COLUMNS (a.id));
+
+
+statement error
+ALTER PROPERTY GRAPH br_q ADD EDGE TABLES (
+    br_link AS br_far_link SOURCE KEY (src) REFERENCES br_a (id) DESTINATION KEY (dst) REFERENCES br_b (id) LABEL br_link
+);
+----
+db error: ERROR: cannot alter property graph "br_q" because view br_step does not fit it any more
+DETAIL: property "x" for element variable "d" not found

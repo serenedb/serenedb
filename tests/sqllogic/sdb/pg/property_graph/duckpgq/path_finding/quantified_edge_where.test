@@ -27,22 +27,28 @@ FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:v)-[b:e WHERE b.weight > 100]->*(c
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE b.weight > 100]->{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+1	2
+1	3
+1	4
+3	4
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v WHERE a.id = 2)-[b:e]->{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+2	3
+2	4
 
 
 statement error
 FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE weight > 100]->{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: Referenced column "weight" not found in FROM clause!
 
 
 statement error
@@ -59,16 +65,32 @@ FROM GRAPH_TABLE (g MATCH p = ANY SHORTEST (a:v)-[b:e WHERE b.weight > 100]->{2,
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v)<-[b:e WHERE b.weight > 100]-{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+2	1
+3	1
+4	1
+4	3
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE b.weight > 160]-{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+1	1
+1	2
+1	2
+2	1
+2	1
+2	2
+3	3
+3	4
+3	4
+4	3
+4	3
+4	4
 
 
 statement error
@@ -85,22 +107,26 @@ FROM GRAPH_TABLE (g MATCH (a:v WHERE a.id = 1)-[b:e WHERE b.weight < 250]->{1,3}
 db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
 
 
-statement error
+query
 FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE b.weight > 100]->{1,1}(c:v) COLUMNS (a.id AS a, c.id AS c)) ORDER BY a, c;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+1	2
+1	3
+3	4
 
 
-statement error
+query rowsort
 FROM GRAPH_TABLE (g MATCH (a:v WHERE a.id = 2)-[b:e WHERE b.weight > 100]->{0,0}(c:v) COLUMNS (a.id AS a, c.id AS c));
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	c
+2	2
 
 
 statement error
 FROM GRAPH_TABLE (g MATCH (a:v)-[b:e WHERE b.weight > a.id]->{1,3}(c:v) COLUMNS (a.id AS a, c.id AS c));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: non-local element variable reference is not supported
 
 
 statement ok
@@ -132,10 +158,12 @@ CREATE PROPERTY GRAPH h VERTEX TABLES (p, o)
 EDGE TABLES (w KEY ("pid") SOURCE KEY (pid) REFERENCES p (id) DESTINATION KEY (oid) REFERENCES o (id));
 
 
-statement error
+query
 FROM GRAPH_TABLE (h MATCH (x:p)-[r:w WHERE r.since >= 2010]->{1,2}(y:o) COLUMNS (x.id AS a, y.id AS b)) ORDER BY a, b;
 ----
-db error: ERROR: element pattern quantifier is not supported
+a	b
+1	11
+2	11
 
 
 statement error

@@ -145,22 +145,46 @@ SELECT * FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST WALK (a:Person)-[k:Knows]->
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query rowsort
 SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->?(b:Person) COLUMNS (b.name));
 ----
-db error: ERROR: syntax error at or near "?"
+name
+Daniel
+Daniel
+David
+Gabor
+Gabor
+Gabor
+Peter
+Peter
+Peter
+Peter
+Peter
+Tavneet
+Tavneet
 
 
-statement error
+query rowsort
 SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{2}(b:Person) COLUMNS (b.name));
 ----
-db error: ERROR: element pattern quantifier is not supported
+name
+Daniel
+Daniel
+Daniel
+Daniel
+Gabor
+Gabor
+Peter
+Peter
+Peter
+Peter
+Tavneet
 
 
 statement error
 SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:Knows]->{3,1}(b:Person) COLUMNS (b.name));
 ----
-db error: ERROR: element pattern quantifier is not supported
+db error: ERROR: the upper bound of a quantifier cannot be less than its lower bound
 
 
 statement error
@@ -172,13 +196,13 @@ db error: ERROR: syntax error at or near "*"
 statement error
 SELECT * FROM GRAPH_TABLE (pg MATCH (a:Person)-> *(b:Person));
 ----
-db error: ERROR: syntax error at or near "*"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 SELECT * FROM GRAPH_TABLE (pg MATCH ANY SHORTEST (a:Person)-> *(b:Person));
 ----
-db error: ERROR: syntax error at or near "ANY"
+db error: ERROR: syntax error at or near ")"
 
 
 statement error

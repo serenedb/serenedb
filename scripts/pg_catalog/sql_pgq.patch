@@ -653,30 +653,30 @@ index ebe8533..0a1189e 100644
 +G002	Different-edges match mode			NO	
 +G003	Explicit REPEATABLE ELEMENTS keyword			NO	
 +G004	Path variables			NO	
-+G005	Path search prefix in a path pattern			NO	
++G005	Path search prefix in a path pattern			YES	
 +G006	Graph pattern KEEP clause: path mode prefix			NO	
 +G007	Graph pattern KEEP clause: path search prefix			NO	
 +G008	Graph pattern WHERE clause			YES	SQL/PGQ required
-+G010	Explicit WALK keyword			NO	
-+G011	Advanced path modes: TRAIL			NO	
-+G012	Advanced path modes: SIMPLE			NO	
-+G013	Advanced path modes: ACYCLIC			NO	
-+G014	Explicit PATH/PATHS keywords			NO	
-+G015	All path search: explicit ALL keyword			NO	
-+G016	Any path search			NO	
-+G017	All shortest path search			NO	
-+G018	Any shortest path search			NO	
-+G019	Counted shortest path search			NO	
-+G020	Counted shortest group search			NO	
++G010	Explicit WALK keyword			YES	
++G011	Advanced path modes: TRAIL			YES	
++G012	Advanced path modes: SIMPLE			YES	
++G013	Advanced path modes: ACYCLIC			YES	
++G014	Explicit PATH/PATHS keywords			YES	
++G015	All path search: explicit ALL keyword			YES	
++G016	Any path search			YES	
++G017	All shortest path search			YES	
++G018	Any shortest path search			YES	
++G019	Counted shortest path search			YES	
++G020	Counted shortest group search			YES	
 +G030	Path multiset alternation			NO	
 +G031	Path multiset alternation: variable length path operands			NO	
 +G032	Path pattern union			NO	
 +G033	Path pattern union: variable length path operands			NO	
 +G034	Path concatenation			YES	SQL/PGQ required
-+G035	Quantified paths			NO	
-+G036	Quantified edges			NO	
-+G037	Questioned paths			NO	
-+G038	Parenthesized path pattern expression			NO	
++G035	Quantified paths			YES	
++G036	Quantified edges			YES	
++G037	Questioned paths			YES	
++G038	Parenthesized path pattern expression			YES	
 +G039	Simplified path pattern expression: full defaulting			NO	
 +G040	Vertex pattern			YES	SQL/PGQ required
 +G041	Non-local element pattern predicates			NO	
@@ -688,10 +688,10 @@ index ebe8533..0a1189e 100644
 +G047	Relaxed topological consistency: concise edge patterns			NO	
 +G048	Parenthesized path pattern: subpath variable declaration			NO	
 +G049	Parenthesized path pattern: path mode prefix			NO	
-+G050	Parenthesized path pattern: WHERE clause			NO	
++G050	Parenthesized path pattern: WHERE clause			YES	
 +G051	Parenthesized path pattern: non-local predicates			NO	
-+G060	Bounded graph pattern quantifiers			NO	
-+G061	Unbounded graph pattern quantifiers			NO	
++G060	Bounded graph pattern quantifiers			YES	
++G061	Unbounded graph pattern quantifiers			YES	
 +G070	Label expression: label disjunction			YES	SQL/PGQ required
 +G071	Label expression: label conjunction			NO	
 +G072	Label expression: label negation			NO	
@@ -709,7 +709,7 @@ index ebe8533..0a1189e 100644
 +G113	ALL_DIFFERENT predicate			NO	
 +G114	SAME predicate			NO	
 +G115	PROPERTY_EXISTS predicate			NO	
-+G120	Within-match aggregates			NO	
++G120	Within-match aggregates			YES	
 +G800	PATH_NAME function			NO	
 +G801	ELEMENT_NUMBER function			NO	
 +G802	PATH_LENGTH function			NO	

@@ -54,11 +54,31 @@ A view can be defined over `GRAPH_TABLE`:
 
 <SqlLogicTest id="reference/sql/select/graph-table/example_006" />
 
+Everyone Ann reaches in one to three steps, one row per path, so a person reached by two paths appears twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_007" />
+
+The shortest distance from Ann to everyone she reaches, herself included at distance zero:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_008" />
+
+Aggregates read the edges along a path:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_009" />
+
+`ACYCLIC` keeps the paths that visit no vertex twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_010" />
+
+A quantifier can repeat a parenthesized part of the path, and its `WHERE` tests every repetition:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_011" />
+
 ## Syntax
 
 ```sql
 GRAPH_TABLE ( graph_name
-    MATCH path_pattern [ WHERE condition ]
+    MATCH [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ] path_pattern [ WHERE condition ]
     COLUMNS ( expression [ AS column_name ] [, ...] )
 ) [ [ AS ] alias ]
 ```
@@ -81,6 +101,53 @@ A `WHERE` inside an element pattern refers only to that element's own variable. 
 
 A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property.
 
+## Paths
+
+A quantifier after an edge pattern repeats the edge, and a quantifier after a parenthesized part of the path repeats that part:
+
+| Quantifier | Repetitions |
+|---|---|
+| `{n}` | exactly `n` |
+| `{n,m}` | from `n` to `m` |
+| `{n,}` | `n` or more |
+| `{,m}` | from 0 to `m` |
+| `*` | 0 or more |
+| `+` | 1 or more |
+| `?` | 0 or 1 |
+
+`(a)-[e]->{1,3}(b)` matches paths of one, two or three edges from `a` to `b`. `(a) ((x)-[e]->(y) WHERE y.city = 'Berlin'){2} (b)` matches two steps that each end in Berlin. A parenthesized part without a quantifier only groups, and its `WHERE` refers to the variables inside it. With zero repetitions the vertices on both sides of the quantifier are the same vertex, so `(a)-[e]->{0,2}(b)` also matches every `a` as its own `b`, and `(a IS people)-[e]->?(b IS cities)` never does.
+
+A variable inside a quantifier stands for a different element on every repetition. Outside its quantified part it can appear only inside an aggregate function, which reads all its repetitions: `count(e.*)` is the number of repetitions, and `sum(e.weight)`, `min(e.since)` or `count(DISTINCT e.label)` aggregate the property over them. The variables of a `?` are the exception: they are read directly, and are `NULL` without a repetition.
+
+Without a prefix a pattern returns every path, and each path is one row. A path may revisit vertices and edges, so the number of paths can grow very fast with the upper bound. A prefix selects among the paths that connect the same first and last vertex:
+
+| Path search prefix | Paths per pair of first and last vertex |
+|---|---|
+| `ALL` | every path, the default |
+| `ANY` | one |
+| `ANY k` | up to `k` |
+| `ANY SHORTEST` | one with the fewest edges |
+| `ALL SHORTEST` | every path with the fewest edges |
+| `SHORTEST k` | up to `k`, fewest edges first |
+| `SHORTEST [k] GROUP` | every path whose length is among the `k` smallest lengths, `k` being 1 when it is left out |
+
+A path mode restricts the paths before any selection:
+
+| Path mode | Paths |
+|---|---|
+| `WALK` | all, the default |
+| `TRAIL` | that repeat no edge |
+| `ACYCLIC` | that repeat no vertex |
+| `SIMPLE` | that repeat no vertex, except that the last vertex may be the first |
+
+The mode follows the prefix, before `GROUP`: `ANY SHORTEST TRAIL`, `SHORTEST 2 ACYCLIC GROUP`. The words `PATH` or `PATHS` after them, and `GROUPS` for `GROUP`, only make a query easier to read.
+
+A quantifier without an upper bound (`*`, `+`, `{n,}`) needs a path search prefix, or a path mode other than `WALK`.
+
+A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTEST (a)-[e WHERE e.weight < 10]->*(b)` finds the shortest path among those that use only light edges, and `ANY SHORTEST ((a)-[e]->{1,10}(b) WHERE sum(e.weight) < 10)` the shortest among those whose weight is under 10. The `WHERE` after the pattern filters the selected paths: `ANY SHORTEST (a)-[e]->*(b) WHERE sum(e.weight) < 10` returns the shortest path of each pair, and only where its weight is under 10.
+
+A quantified part that a `WHERE` inside the pattern aggregates over needs an upper bound, or a path mode other than `WALK`. Every path through that part is checked, so such a query gets slower fast as the upper bound grows.
+
 ## Privileges
 
 A query with `GRAPH_TABLE` needs `SELECT` on the graph and `SELECT` on the columns of the element tables it reads: the columns behind the properties it uses, and the key columns that join its edges to their vertices. An element whose properties the query doesn't use needs `SELECT` on at least one column of its table. Reading the element tables doesn't require `USAGE` on their schemas.
@@ -90,6 +157,9 @@ The element tables are checked against the current user, also when `GRAPH_TABLE`
 ## Limitations
 
 - A `GRAPH_TABLE` takes one path pattern.
-- Quantified paths such as `-[e]->{1,3}` and nested path patterns are not supported.
-- `COLUMNS` can't contain aggregate, window or set-returning functions, and no part of `GRAPH_TABLE` can contain a subquery.
+- Path variables, as in `MATCH p = (a)-[e]->(b)`, are not supported.
+- A quantified part of a path can't contain another quantifier.
+- A variable inside a quantified part can't appear in another element pattern.
+- An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part or to the parameters of a lambda around it.
+- `COLUMNS` can contain aggregate functions only over the variables of quantified parts, and no window or set-returning functions. No part of `GRAPH_TABLE` can contain a subquery.
 - Element patterns that share a variable must have the same label expression.

@@ -129,28 +129,36 @@ name	name
 Gabor	VU
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (p:Person)-[w:intern]->{1,1}(o:Organisation) COLUMNS (p.name, o.name)) ORDER BY 1;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+Tavneet	CWI
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:knows]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+Daniel	Gabor
+Daniel	Gabor
+Daniel	Tavneet
+Tavneet	Gabor
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:colleague]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+Daniel	Gabor
+Tavneet	Gabor
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:friend]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+Daniel	Tavneet
 
 
 statement error
@@ -159,16 +167,18 @@ FROM GRAPH_TABLE (pg MATCH p = ANY SHORTEST (a:Person)-[k:colleague]->+(b:Person
 db error: ERROR: syntax error at or near "p"
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (a:Person)-[k:colleague WHERE k.src = 1]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+Daniel	Gabor
 
 
-statement error
+query
 FROM GRAPH_TABLE (pg MATCH (o:Organisation)<-[w:intern]-?(p:Person) COLUMNS (o.name, p.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: syntax error at or near "?"
+name	name
+CWI	Tavneet
 
 
 statement ok

@@ -21,11 +21,19 @@
 #include "server/parser/tableref/graph_table_ref.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/strip.h>
 
+#include <compare>
+#include <cstdint>
+#include <functional>
+#include <iterator>
 #include <memory>
+#include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -40,17 +48,25 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/statement/drop.hpp"
+#include "server/parser/common_table_expression_info.hpp"
+#include "server/parser/expression/case.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
 #include "server/parser/expression/lambda.hpp"
 #include "server/parser/expression/operator.hpp"
+#include "server/parser/expression/star.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/expression/window.hpp"
 #include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
+#include "server/parser/query_node/recursive_cte.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/query_node/set_operation.hpp"
+#include "server/parser/result_modifier.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/bound_ref_wrapper.hpp"
@@ -67,15 +83,24 @@
 namespace duckdb {
 namespace {
 
+using irs::utils::CopyOf;
 using sdb::catalog::GraphElement;
 using sdb::catalog::GraphElementLabel;
 using sdb::catalog::GraphEndpoint;
+using sdb::catalog::GraphLabel;
 using sdb::catalog::GraphLabelProperty;
 using sdb::catalog::GraphProperty;
 using sdb::catalog::Oid;
 using sdb::catalog::PropertyGraphDefinition;
 
 constexpr idx_t kEnumerateInterruptInterval = 1024;
+constexpr idx_t kUnrollLimit = 8;
+
+class AggregateFinder final : public ExpressionBinder {
+ public:
+  using ExpressionBinder::ExpressionBinder;
+  using ExpressionBinder::IsAggregate;
+};
 
 class GraphTablePlanner {
  public:
@@ -87,33 +112,35 @@ class GraphTablePlanner {
       _graph_name{graph_name},
       _graph{graph},
       _elements{graph.elements},
-      _ref{ref} {
-    _property_names.Reserve(graph.properties.size());
-    for (size_t i = 0; i != graph.properties.size(); ++i) {
-      _property_names.Add(Identifier{graph.properties[i].name}, i);
-    }
-  }
+      _ref{ref},
+      _prefix{ref.path_patterns.front()} {}
 
   std::unique_ptr<QueryNode> Plan() {
     Prepare();
-    CheckColumnFunctions();
-    std::vector<std::unique_ptr<QueryNode>> paths;
+    absl::btree_map<Connection, std::vector<std::unique_ptr<QueryNode>>> paths;
     Walk([&](const std::vector<idx_t>& path) {
-      paths.push_back(PathQuery(path));
+      paths[_selecting ? EndsOf(path) : Connection{}].push_back(
+        PathQuery(path));
     });
+    if (!_groups.empty() && _binder.GetRecorder()) {
+      RecordFunctions();
+    }
     if (paths.empty()) {
       return EmptyQuery();
     }
-    if (paths.size() == 1) {
-      return std::move(paths.front());
+    std::vector<std::unique_ptr<QueryNode>> selections;
+    selections.reserve(paths.size());
+    for (auto& [ends, queries] : paths) {
+      auto query = Union(std::move(queries));
+      selections.push_back(_selecting ? Select(std::move(query), ends)
+                                      : std::move(query));
     }
-    return std::make_unique<SetOperationNode>(SetOperationType::UNION,
-                                              std::move(paths), true);
+    return Union(std::move(selections));
   }
 
   void Resolve() {
-    Prepare();
-    Walk([&](const std::vector<idx_t>& path) { OutputsOf(path); });
+    _resolving = true;
+    Plan();
   }
 
   std::vector<Oid> TakeParts() {
@@ -122,18 +149,40 @@ class GraphTablePlanner {
   }
 
  private:
+  struct Connection {
+    idx_t start = 0;
+    idx_t end = 0;
+
+    auto operator<=>(const Connection&) const = default;
+  };
+
+  struct StepShape {
+    std::vector<idx_t> edges;
+    std::vector<idx_t> vertices;
+  };
+
   struct PathFactor {
     GraphElementPatternKind kind = GraphElementPatternKind::VERTEX;
+    bool has_labels = false;
+    bool closure = false;
+    bool filtered = false;
     Identifier variable;
     Identifier alias;
     Identifier table;
-    bool has_labels = false;
     std::vector<Identifier> written_labels;
     std::vector<Oid> labels;
-    std::vector<const ParsedExpression*> where_clauses;
+    std::vector<std::unique_ptr<ParsedExpression>> where_clauses;
     optional_idx source;
     optional_idx destination;
     std::vector<idx_t> candidates;
+    std::vector<GraphElementPattern> step;
+    std::unique_ptr<ParsedExpression> step_where;
+    idx_t lower = 0;
+    optional_idx limit;
+    std::vector<StepShape> steps;
+    std::vector<Connection> pairs;
+    std::vector<std::unique_ptr<ParsedExpression>> payloads;
+    std::vector<LogicalType> payload_types;
   };
 
   struct ElementOutput {
@@ -147,12 +196,365 @@ class GraphTablePlanner {
   struct KeySource {
     idx_t edge = 0;
     const GraphEndpoint* endpoint = nullptr;
+    optional_idx vertex;
+    optional_idx closure;
   };
 
   struct Orientation {
     bool forward;
     bool reverse;
   };
+
+  struct Identity {
+    idx_t left;
+    idx_t right;
+  };
+
+  struct Group {
+    idx_t element = 0;
+    std::vector<Identifier> variables;
+    bool questioned = false;
+    bool closure = false;
+    bool filtered = false;
+    idx_t min = 0;
+    idx_t max = 0;
+    idx_t count = 0;
+    Identifier closure_variable;
+    std::vector<std::unique_ptr<ParsedExpression>> payloads;
+  };
+
+  struct ClosureShape {
+    std::vector<bool> within;
+    std::vector<idx_t> tracked;
+    bool traverses = false;
+    bool tagged = false;
+  };
+
+  struct ClosureSpec {
+    const PathFactor& factor;
+    const ClosureShape& shape;
+    GraphPathMode mode;
+    bool backward;
+    bool spanning;
+    bool interior;
+    bool mixed = false;
+    idx_t seed;
+    idx_t origin;
+    idx_t target;
+    idx_t width;
+    std::vector<idx_t> offsets;
+    std::vector<LogicalType> slots;
+  };
+
+  using Extension = absl::FunctionRef<std::unique_ptr<SelectNode>(
+    std::unique_ptr<TableRef> walked, const Identifier* closure)>;
+
+  GraphTablePlanner(const GraphTablePlanner& parent, GraphTableRef& step,
+                    const ClosureSpec* spec)
+    : GraphTablePlanner{parent._binder, parent._tables, parent._graph_name,
+                        parent._graph, step} {
+    _spec = spec;
+    _stepping = true;
+    _resolving = parent._resolving;
+    _generated = parent._generated;
+  }
+
+  template<typename... Parts>
+  static Identifier Hidden(const Parts&... parts) {
+    return Identifier{absl::StrCat(kHiddenColumn, "graph_", parts...)};
+  }
+
+  template<typename... Parts>
+  static std::unique_ptr<ParsedExpression> Of(std::string_view table,
+                                              const Parts&... column) {
+    return std::make_unique<ColumnRefExpression>(Hidden(column...),
+                                                 Hidden(table));
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> Columns(
+    std::string_view table, std::string_view prefix, idx_t first, idx_t count) {
+    std::vector<std::unique_ptr<ParsedExpression>> columns;
+    columns.reserve(count);
+    for (idx_t i = 0; i < count; ++i) {
+      columns.push_back(Of(table, prefix, first + i));
+    }
+    return columns;
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> Columns(
+    std::string_view table, const std::vector<Identifier>& names) {
+    std::vector<std::unique_ptr<ParsedExpression>> columns;
+    columns.reserve(names.size());
+    for (const auto& name : names) {
+      columns.push_back(
+        std::make_unique<ColumnRefExpression>(name, Hidden(table)));
+    }
+    return columns;
+  }
+
+  template<typename... Children>
+  static std::vector<std::unique_ptr<ParsedExpression>> List(
+    Children... children) {
+    std::vector<std::unique_ptr<ParsedExpression>> list;
+    list.reserve(sizeof...(children));
+    (list.push_back(std::move(children)), ...);
+    return list;
+  }
+
+  template<typename... Children>
+  static std::unique_ptr<ParsedExpression> Call(std::string_view name,
+                                                Children... children) {
+    return FunctionExpression::Builtin(Identifier{name},
+                                       List(std::move(children)...));
+  }
+
+  template<typename... Children>
+  static std::unique_ptr<ParsedExpression> Aggregate(std::string_view name,
+                                                     Children... children) {
+    return FunctionExpression::Builtin(Identifier{name},
+                                       List(std::move(children)...),
+                                       sdb::catalog::Kind::Aggregate);
+  }
+
+  static std::unique_ptr<WindowExpression> Window(std::string_view name) {
+    auto window = WindowExpression::Builtin(Identifier{name},
+                                            sdb::catalog::Kind::WindowFunction);
+    window->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
+    window->WindowEndMutable() = WindowBoundary::CURRENT_ROW_RANGE;
+    return window;
+  }
+
+  static std::unique_ptr<ParsedExpression> Either(
+    std::vector<std::unique_ptr<ParsedExpression>> children) {
+    if (children.size() == 1) {
+      return std::move(children.front());
+    }
+    return std::make_unique<ConjunctionExpression>(
+      ExpressionType::CONJUNCTION_OR, std::move(children));
+  }
+
+  static std::unique_ptr<ParsedExpression> Equal(
+    std::unique_ptr<ParsedExpression> left,
+    std::unique_ptr<ParsedExpression> right) {
+    return std::make_unique<ComparisonExpression>(
+      ExpressionType::COMPARE_EQUAL, std::move(left), std::move(right));
+  }
+
+  static std::unique_ptr<ParsedExpression> Differ(
+    std::unique_ptr<ParsedExpression> left,
+    std::unique_ptr<ParsedExpression> right) {
+    return std::make_unique<ComparisonExpression>(
+      ExpressionType::COMPARE_DISTINCT_FROM, std::move(left), std::move(right));
+  }
+
+  static std::unique_ptr<ParsedExpression> Not(
+    std::unique_ptr<ParsedExpression> condition) {
+    return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                                std::move(condition));
+  }
+
+  static std::unique_ptr<ParsedExpression> IsNotNull(
+    std::unique_ptr<ParsedExpression> value) {
+    return std::make_unique<OperatorExpression>(
+      ExpressionType::OPERATOR_IS_NOT_NULL, std::move(value));
+  }
+
+  static std::unique_ptr<ParsedExpression> Choose(
+    std::unique_ptr<ParsedExpression> condition,
+    std::unique_ptr<ParsedExpression> value,
+    std::unique_ptr<ParsedExpression> otherwise) {
+    auto choice = std::make_unique<CaseExpression>();
+    auto& check = choice->CaseChecksMutable().emplace_back();
+    check.when_expr = std::move(condition);
+    check.then_expr = std::move(value);
+    choice->ElseMutable() = std::move(otherwise);
+    return choice;
+  }
+
+  static std::unique_ptr<ParsedExpression> OrZero(
+    std::unique_ptr<ParsedExpression> value) {
+    return std::make_unique<OperatorExpression>(
+      ExpressionType::OPERATOR_COALESCE, std::move(value), BigInt(0));
+  }
+
+  static std::unique_ptr<ParsedExpression> BigInt(idx_t value) {
+    return std::make_unique<CastExpression>(
+      LogicalType::BIGINT,
+      ConstantExpression::Integer(NumericCast<int64_t>(value)));
+  }
+
+  static std::unique_ptr<ParsedExpression> Tag(idx_t element) {
+    return ConstantExpression::Integer(NumericCast<int64_t>(element));
+  }
+
+  static std::unique_ptr<ParsedExpression> NullOf(const LogicalType& type) {
+    return std::make_unique<CastExpression>(type, ConstantExpression::Null());
+  }
+
+  static std::unique_ptr<ParsedExpression> EmptyList(const LogicalType& type) {
+    return std::make_unique<CastExpression>(LogicalType::LIST(type),
+                                            Call("list_value"));
+  }
+
+  static std::unique_ptr<ParsedExpression> Pack(
+    std::string_view prefix,
+    std::vector<std::unique_ptr<ParsedExpression>> values) {
+    std::vector<FunctionArgument> fields;
+    fields.reserve(values.size());
+    for (idx_t i = 0; i < values.size(); ++i) {
+      fields.emplace_back(Identifier{absl::StrCat(prefix, i)},
+                          std::move(values[i]));
+    }
+    return FunctionExpression::Builtin(Identifier{"struct_pack"},
+                                       std::move(fields));
+  }
+
+  static void Add(SelectNode& node, std::unique_ptr<ParsedExpression> item,
+                  Identifier name) {
+    item->SetAlias(std::move(name));
+    node.select_list.push_back(std::move(item));
+  }
+
+  static void NameItems(SelectNode& node,
+                        const std::vector<Identifier>& names) {
+    SDB_ASSERT(node.select_list.size() == names.size());
+    for (idx_t i = 0; i < names.size(); ++i) {
+      node.select_list[i]->SetAlias(names[i]);
+    }
+  }
+
+  static void GroupBy(SelectNode& node,
+                      std::vector<std::unique_ptr<ParsedExpression>> keys) {
+    GroupingSet grouping;
+    for (auto& key : keys) {
+      grouping.insert(ProjectionIndex{node.select_list.size()});
+      node.groups.group_expressions.push_back(key->Copy());
+      node.select_list.push_back(std::move(key));
+    }
+    node.groups.grouping_sets.push_back(std::move(grouping));
+  }
+
+  static std::unique_ptr<QueryNode> Union(
+    std::vector<std::unique_ptr<QueryNode>> nodes) {
+    if (nodes.size() == 1) {
+      return std::move(nodes.front());
+    }
+    return std::make_unique<SetOperationNode>(SetOperationType::UNION,
+                                              std::move(nodes), true);
+  }
+
+  static std::unique_ptr<TableRef> Named(QualifiedName name,
+                                         std::string_view alias) {
+    auto table = std::make_unique<BaseTableRef>(std::move(name));
+    table->alias = Hidden(alias);
+    return table;
+  }
+
+  static std::unique_ptr<TableRef> Derived(std::unique_ptr<QueryNode> node,
+                                           const Identifier& alias) {
+    return std::make_unique<SubqueryRef>(
+      std::make_unique<SelectStatement>(std::move(node)), alias);
+  }
+
+  static std::unique_ptr<TableRef> Join(
+    std::unique_ptr<TableRef> left, std::unique_ptr<TableRef> right,
+    std::vector<std::unique_ptr<ParsedExpression>> conditions, JoinType type) {
+    auto join = std::make_unique<JoinRef>(JoinRefType::REGULAR);
+    join->left = std::move(left);
+    join->right = std::move(right);
+    join->condition = ConjunctionExpression::Conjoin(std::move(conditions));
+    join->type = type;
+    return join;
+  }
+
+  void Prepare() {
+    CheckPattern();
+    NameColumns();
+    if (_has_subquery) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("subqueries within GRAPH_TABLE reference are not supported"));
+    }
+  }
+
+  void Walk(absl::FunctionRef<void(const std::vector<idx_t>&)> leaf) {
+    bool checked = _stepping || _resolving;
+    do {
+      auto pattern = Expand();
+      if (!checked) {
+        CheckColumnFunctions();
+        checked = true;
+      }
+      BuildFactors(std::move(pattern));
+      for (auto& factor : _factors) {
+        if (factor.closure) {
+          ResolveSteps(factor);
+        } else {
+          ResolveCandidates(factor);
+        }
+      }
+      std::vector<idx_t> path(_factors.size());
+      Enumerate(path, 0, leaf);
+    } while (NextExpansion());
+  }
+
+  void RecordFunctions() {
+    for (auto& group : _groups) {
+      group.count = group.closure ? 0 : 1;
+    }
+    BuildFactors(Expand());
+    for (auto& factor : _factors) {
+      if (factor.closure) {
+        ResolveSteps(factor);
+      }
+    }
+    Binder::CreateBinder(_context, &_binder)->Bind(*EmptyQuery());
+  }
+
+  Connection EndsOf(const std::vector<idx_t>& path) const {
+    return {.start = path[_vertex_order.front()],
+            .end = path[_vertex_order.back()]};
+  }
+
+  std::unique_ptr<QueryNode> Select(std::unique_ptr<QueryNode> paths,
+                                    const Connection& ends) const {
+    auto window = Window([&] -> std::string_view {
+      switch (_prefix.search) {
+        case GraphPathSearch::ALL_SHORTEST:
+          return "rank";
+        case GraphPathSearch::SHORTEST_GROUP:
+          return "dense_rank";
+        default:
+          return "row_number";
+      }
+    }());
+    auto& partitions = window->PartitionsMutable();
+    for (idx_t i = 0; i < _elements[ends.start].key.size(); ++i) {
+      partitions.push_back(Of("paths", "s", i));
+    }
+    for (idx_t i = 0; i < _elements[ends.end].key.size(); ++i) {
+      partitions.push_back(Of("paths", "e", i));
+    }
+    if (_prefix.search != GraphPathSearch::ANY) {
+      window->OrderByMutable().emplace_back(OrderType::ASCENDING,
+                                            OrderByNullType::NULLS_LAST,
+                                            Of("paths", "length"));
+    }
+    auto selected = std::make_unique<SelectNode>();
+    auto result = std::make_unique<SelectNode>();
+    for (idx_t i = 0; i < _names.size(); ++i) {
+      Add(*selected, Of("paths", "c", i), Hidden("c", i));
+      Add(*result, Of("selected", "c", i), _names[i]);
+    }
+    Add(*selected, Of("paths", "keep"), Hidden("keep"));
+    selected->from_table = Derived(std::move(paths), Hidden("paths"));
+    selected->qualify = std::make_unique<ComparisonExpression>(
+      ExpressionType::COMPARE_LESSTHANOREQUALTO, std::move(window),
+      BigInt(_prefix.search_count));
+    result->from_table = Derived(std::move(selected), Hidden("selected"));
+    result->where_clause = Of("selected", "keep");
+    return result;
+  }
 
   static const GraphElementLabel* LabelIn(const GraphElement& element,
                                           Oid label) {
@@ -182,19 +584,19 @@ class GraphTablePlanner {
     return nullptr;
   }
 
-  Oid LabelNamed(const Identifier& name) const {
-    const auto found = absl::c_find_if(
-      _graph.labels, [&](const auto& label) { return name == label.name; });
-    return found == _graph.labels.end() ? Oid{0} : found->oid;
+  const GraphLabel* LabelNamed(const Identifier& name) const {
+    const auto found = FindName(_graph.labels, name, &GraphLabel::name);
+    return found ? &_graph.labels[found.position] : nullptr;
   }
 
-  const GraphProperty* PropertyNamed(const Identifier& name) const {
-    const auto found = _property_names.FindExactly(name);
-    return found ? &_graph.properties[found.position] : nullptr;
+  const GraphProperty& PropertyNamed(const Identifier& name) const {
+    const auto found =
+      FindListed(_graph.properties, name, &GraphProperty::name);
+    return _graph.properties[found.position];
   }
 
   std::vector<Oid> GraphLabels() const {
-    std::vector<const sdb::catalog::GraphLabel*> labels;
+    std::vector<const GraphLabel*> labels;
     labels.reserve(_graph.labels.size());
     for (const auto& label : _graph.labels) {
       labels.push_back(&label);
@@ -209,71 +611,128 @@ class GraphTablePlanner {
     return oids;
   }
 
-  const Identifier* PropertyVariable(const ParsedExpression& expression) const {
+  const Identifier* FindVariable(const ColumnRefExpression& reference) const {
+    const auto& written = reference.ColumnNames().front();
+    const auto* parameter =
+      LambdaExpression::FindParameter(_lambda_parameters, written);
+    const auto match = FindName(_variables, written);
+    const bool is_other =
+      match.name == written
+        ? parameter && *parameter == written
+        : parameter || _ref.reference || _binder.KnowsFurtherOut(reference);
+    if (is_other) {
+      return nullptr;
+    }
+    if (match.is_ambiguous) {
+      ThrowAmbiguousName(written, reference.GetQueryLocation());
+    }
+    return match ? &_variables[match.position] : nullptr;
+  }
+
+  static const Identifier* PropertyVariable(
+    const ParsedExpression& expression) {
     if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
       return nullptr;
     }
-    const auto& reference = downCast<ColumnRefExpression>(expression);
-    const auto* property = PropertyNamed(reference.GetColumnName());
-    return property && property->oid == reference.column
-             ? &reference.ColumnNames().front()
-             : nullptr;
+    const auto& column = downCast<ColumnRefExpression>(expression);
+    return column.resolved ? &column.ColumnNames()[0] : nullptr;
   }
 
   static const Identifier& PropertyName(const ParsedExpression& expression) {
-    return downCast<ColumnRefExpression>(expression).GetColumnName();
+    return downCast<ColumnRefExpression>(expression).ColumnNames()[1];
   }
 
-  const Identifier* VariableOf(const ColumnRefExpression& reference) const {
-    const auto& written = reference.ColumnNames().front();
-    const auto variable = FindName(_variables, written);
-    const auto* parameter =
-      LambdaExpression::FindParameter(_lambda_parameters, written);
-    if (parameter && (*parameter == written || variable.name != written)) {
-      return nullptr;
+  static void ForEachVariable(const ParsedExpression& expression,
+                              absl::FunctionRef<void(const Identifier&)> each) {
+    if (expression.GetExpressionClass() == ExpressionClass::STAR) {
+      each(downCast<StarExpression>(expression).RelationName());
+    } else if (const auto* variable = PropertyVariable(expression)) {
+      each(*variable);
     }
-    if (variable.name != written &&
-        (_ref.reference || _binder.KnowsFurtherOut(reference))) {
-      return nullptr;
-    }
-    if (variable.is_ambiguous) {
-      ThrowAmbiguousName(written, reference.GetQueryLocation());
-    }
-    return variable ? &_variables[variable.position] : nullptr;
+    ParsedExpressionIterator::EnumerateChildren(
+      expression,
+      [&](const ParsedExpression& child) { ForEachVariable(child, each); });
   }
 
-  void ResolveProperty(ColumnRefExpression& reference,
+  void Declare(const Identifier& variable) {
+    if (!variable.empty() && !absl::c_linear_search(_variables, variable)) {
+      _variables.push_back(variable);
+    }
+  }
+
+  static bool Declares(const GraphElementPattern& element,
+                       const Identifier& variable) {
+    return element.variable == variable ||
+           absl::c_any_of(element.path, [&](const GraphElementPattern& inner) {
+             return inner.variable == variable;
+           });
+  }
+
+  Group* FindGroup(const Identifier& variable) {
+    const auto found = absl::c_find_if(_groups, [&](const Group& group) {
+      return absl::c_linear_search(group.variables, variable);
+    });
+    return found == _groups.end() ? nullptr : &*found;
+  }
+
+  bool CountsGroup(FunctionExpression& function) {
+    if (!Binder::CountedRelation(function)) {
+      return false;
+    }
+    auto& star = downCast<StarExpression>(
+      *function.GetArgumentsMutable()[0].GetExpressionMutable());
+    ColumnRefExpression relation{star.RelationName()};
+    relation.SetQueryLocation(star.GetQueryLocation());
+    const auto* variable = FindVariable(relation);
+    const auto* group = variable ? FindGroup(*variable) : nullptr;
+    if (!group || group->questioned) {
+      return false;
+    }
+    if (auto recorder = _binder.GetRecorder()) {
+      recorder->Name(star.node, 0, *variable);
+    }
+    star.RelationNameMutable() = *variable;
+    return true;
+  }
+
+  void ResolveProperty(ColumnRefExpression& column,
                        const GraphElementPattern* local) {
-    auto& names = reference.ColumnNamesMutable();
-    const auto* variable = names.size() == 2 ? VariableOf(reference) : nullptr;
+    auto& names = column.ColumnNamesMutable();
+    const auto* variable = names.size() == 2 ? FindVariable(column) : nullptr;
     if (!variable) {
       return;
     }
-    if (local && local->variable != *variable) {
+    if (local && !Declares(*local, *variable)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("non-local element variable reference is not supported"));
     }
-    const auto found = _property_names.Find(names[1]);
-    if (found.is_ambiguous) {
-      ThrowAmbiguousName(names[1], reference.GetQueryLocation());
+    const auto match =
+      FindName(_graph.properties, names[1], &GraphProperty::name);
+    if (match.is_ambiguous) {
+      ThrowAmbiguousName(names[1], column.GetQueryLocation());
     }
-    if (!found) {
+    if (!match) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("property \"", names[1], "\" does not exist"));
     }
-    const auto& property = _graph.properties[found.position];
-    names = {*variable, Identifier{property.name}};
-    reference.column = property.oid;
-    _parts.push_back(property.oid);
+    _parts.push_back(_graph.properties[match.position].oid);
+    names = {*variable, Identifier{match.name}};
     if (auto recorder = _binder.GetRecorder()) {
-      recorder->Name(reference.node, 1, names[0]);
-      recorder->Name(reference.node, 0, names[1]);
+      recorder->Name(column.node, 1, names[0]);
+      recorder->Name(column.node, 0, names[1]);
+    }
+    column.resolved = true;
+    if (column.GetAlias().empty()) {
+      column.SetAlias(names[1]);
     }
   }
 
-  void CheckReferences(ParsedExpression& expression,
-                       const GraphElementPattern* local, bool select_target) {
+  void ResolveReferences(ParsedExpression& expression,
+                         const GraphElementPattern* local, bool select_target) {
+    if (_stepping) {
+      return;
+    }
     switch (expression.GetExpressionClass()) {
       case ExpressionClass::SUBQUERY:
         _has_subquery = true;
@@ -288,7 +747,7 @@ class GraphTablePlanner {
       case ExpressionClass::LAMBDA: {
         auto& lambda = downCast<LambdaExpression>(expression);
         _lambda_parameters.push_back(lambda.ParameterNames());
-        CheckReferences(*lambda.RightMutable(), local, select_target);
+        ResolveReferences(*lambda.RightMutable(), local, select_target);
         _lambda_parameters.pop_back();
         return;
       }
@@ -299,13 +758,163 @@ class GraphTablePlanner {
         }
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("\"*\" not allowed here"));
+      case ExpressionClass::FUNCTION:
+        if (!local && CountsGroup(downCast<FunctionExpression>(expression))) {
+          return;
+        }
+        break;
       default:
         break;
     }
     ParsedExpressionIterator::EnumerateChildren(
       expression, [&](ParsedExpression& child) {
-        CheckReferences(child, local, select_target);
+        ResolveReferences(child, local, select_target);
       });
+  }
+
+  static void Normalize(
+    const std::vector<GraphElementPattern>& source,
+    std::vector<GraphElementPattern>& target,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions,
+    bool quantified) {
+    for (const auto& element : source) {
+      if (quantified && element.IsQuantified()) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("a quantifier within a quantified path pattern "
+                                "is not supported"));
+      }
+      if (element.kind != GraphElementPatternKind::NESTED_PATH) {
+        target.push_back(element.Copy());
+        continue;
+      }
+      if (!element.IsQuantified()) {
+        Normalize(element.path, target, conditions, quantified);
+        if (element.where_clause) {
+          Split(element.where_clause->Copy(), conditions);
+        }
+        continue;
+      }
+      GraphElementPattern nested{
+        .kind = GraphElementPatternKind::NESTED_PATH,
+        .questioned = element.questioned,
+        .min_count = element.min_count,
+        .max_count = element.max_count,
+      };
+      std::vector<std::unique_ptr<ParsedExpression>> inner;
+      Normalize(element.path, nested.path, inner, true);
+      if (element.where_clause) {
+        inner.push_back(element.where_clause->Copy());
+      }
+      nested.where_clause = ConjunctionExpression::Conjoin(std::move(inner));
+      target.push_back(std::move(nested));
+    }
+  }
+
+  void CheckQuantifier(idx_t position) {
+    const auto& element = _pattern[position];
+    if (element.kind == GraphElementPatternKind::VERTEX) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("a vertex pattern cannot have a quantifier"));
+    }
+    const bool nested = element.kind == GraphElementPatternKind::NESTED_PATH;
+    if (nested && absl::c_none_of(element.path, [](const auto& inner) {
+          return inner.IsEdge();
+        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("a quantified path pattern must contain an edge pattern"));
+    }
+    const bool bounded = element.max_count.IsValid();
+    if (!bounded && _prefix.search == GraphPathSearch::ALL &&
+        _prefix.mode == GraphPathMode::WALK) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("a quantifier without an upper bound needs a "
+                              "path search prefix such as ANY SHORTEST"));
+    }
+    if (bounded &&
+        element.max_count.GetIndex() < element.min_count.GetIndex()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("the upper bound of a quantifier cannot be less "
+                              "than its lower bound"));
+    }
+    auto& group = _groups.emplace_back();
+    group.element = position;
+    group.questioned = element.questioned;
+    group.closure = !bounded || element.max_count.GetIndex() > kUnrollLimit;
+    if (!group.closure) {
+      group.min = element.min_count.GetIndex();
+      group.max = element.max_count.GetIndex();
+      group.count = group.min;
+    }
+    const auto declare = [&](const Identifier& variable) {
+      if (!variable.empty() &&
+          !absl::c_linear_search(group.variables, variable)) {
+        group.variables.push_back(variable);
+      }
+    };
+    declare(element.variable);
+    for (const auto& inner : element.path) {
+      declare(inner.variable);
+    }
+    for (const auto& variable : group.variables) {
+      for (idx_t i = 0; i < _pattern.size(); ++i) {
+        if (i != position && Declares(_pattern[i], variable)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("element variable \"", variable, "\" of a quantified ",
+                    nested ? "path" : "edge",
+                    " pattern cannot be used in another element pattern"));
+        }
+      }
+    }
+  }
+
+  void CheckSequence(std::vector<GraphElementPattern>& path, bool open) {
+    const GraphElementPattern* previous = nullptr;
+    for (auto& element : path) {
+      if (element.kind == GraphElementPatternKind::NESTED_PATH) {
+        CheckSequence(element.path, true);
+      } else if (element.IsEdge()) {
+        if (!previous && !open) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("path pattern cannot start with an edge pattern"));
+        }
+        if (previous && previous->IsEdge()) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("edge pattern must be preceded by a vertex pattern"));
+        }
+      } else if (previous &&
+                 previous->kind == GraphElementPatternKind::VERTEX) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("adjacent vertex patterns are not supported"));
+      }
+      for (auto& label : element.labels) {
+        const auto* found = LabelNamed(label);
+        if (!found) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+            ERR_MSG("label \"", label, "\" does not exist in property graph \"",
+                    _graph_name, "\""));
+        }
+        Identifier name{found->name};
+        if (auto recorder = _binder.GetRecorder()) {
+          recorder->NameInList(_ref.node, QualifiedColumnName{label},
+                               QualifiedColumnName{name});
+        }
+        label = std::move(name);
+        _parts.push_back(found->oid);
+      }
+      if (element.where_clause) {
+        ResolveReferences(*element.where_clause, &element, false);
+      }
+      previous = &element;
+    }
+    if (!open && path.back().IsEdge()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("path pattern cannot end with an edge pattern"));
+    }
   }
 
   void CheckPattern() {
@@ -314,83 +923,113 @@ class GraphTablePlanner {
                       ERR_MSG("multiple path patterns in one GRAPH_TABLE "
                               "clause not supported"));
     }
-    auto& path = _ref.path_patterns.front().elements;
-    for (const auto& element : path) {
-      if (!element.variable.empty() &&
-          !absl::c_linear_search(_variables, element.variable)) {
-        _variables.push_back(element.variable);
+    Normalize(_prefix.elements, _pattern, _nested_wheres, false);
+    for (const auto& element : _pattern) {
+      Declare(element.variable);
+      for (const auto& inner : element.path) {
+        Declare(inner.variable);
       }
     }
-    const GraphElementPattern* previous = nullptr;
-    for (auto& element : path) {
-      if (element.kind == GraphElementPatternKind::NESTED_PATH) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("unsupported element pattern kind: \"nested path pattern\""));
+    for (idx_t i = 0; i < _pattern.size(); ++i) {
+      if (_pattern[i].IsQuantified()) {
+        CheckQuantifier(i);
       }
-      if (element.IsEdge()) {
-        if (!previous) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("path pattern cannot start with an edge pattern"));
-        }
-        if (previous->IsEdge()) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-            ERR_MSG("edge pattern must be preceded by a vertex pattern"));
-        }
-      } else if (previous && !previous->IsEdge()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("adjacent vertex patterns are not supported"));
-      }
-      if (element.max_count.IsValid()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                        ERR_MSG("element pattern quantifier is not supported"));
-      }
-      for (auto& label : element.labels) {
-        const auto found =
-          FindName(_graph.labels, label, &sdb::catalog::GraphLabel::name);
-        if (!found) {
-          THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-            ERR_MSG("label \"", label, "\" does not exist in property graph \"",
-                    _graph_name, "\""));
-        }
-        Identifier name{found.name};
-        if (auto recorder = _binder.GetRecorder()) {
-          recorder->NameInList(_ref.node, QualifiedColumnName{label},
-                               QualifiedColumnName{name});
-        }
-        label = std::move(name);
-        _parts.push_back(_graph.labels[found.position].oid);
-      }
-      if (element.where_clause) {
-        CheckReferences(*element.where_clause, &element, false);
-      }
-      previous = &element;
     }
-    if (path.back().IsEdge()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("path pattern cannot end with an edge pattern"));
+    if (!_stepping) {
+      CheckSequence(_pattern, false);
     }
+    for (auto& condition : _nested_wheres) {
+      ResolveReferences(*condition, nullptr, false);
+      ForEachVariable(*condition, [&](const Identifier& variable) {
+        if (auto* group = FindGroup(variable)) {
+          FilterBy(*group, variable);
+        }
+      });
+    }
+    _selecting =
+      _prefix.search != GraphPathSearch::ALL && !FindsOnePathPerPair();
     if (_ref.where_clause) {
-      CheckReferences(*_ref.where_clause, nullptr, false);
+      auto where = _ref.where_clause->Copy();
+      ResolveReferences(*where, nullptr, false);
+      Split(std::move(where), _conjuncts);
+      const auto endpoint = [](const GraphElementPattern& element) {
+        return element.kind == GraphElementPatternKind::VERTEX
+                 ? element.variable
+                 : Identifier{};
+      };
+      const auto first = endpoint(_pattern.front());
+      const auto last = endpoint(_pattern.back());
+      _prefilters.reserve(_conjuncts.size());
+      for (const auto& conjunct : _conjuncts) {
+        _prefilters.push_back(!_selecting ||
+                              ReadsOnlyVariables(*conjunct, first, last));
+      }
     }
   }
 
+  void FilterBy(Group& group, const Identifier& variable) const {
+    if (_prefix.mode == GraphPathMode::WALK &&
+        !_pattern[group.element].max_count.IsValid()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("element variable \"", variable,
+                "\" is bound by a quantifier without an upper bound and cannot "
+                "be used in a WHERE clause inside the path pattern"),
+        ERR_HINT("Give the quantifier an upper bound or use a path mode such "
+                 "as TRAIL."));
+    }
+    group.filtered = true;
+  }
+
+  bool FindsOnePathPerPair() const {
+    return _prefix.mode == GraphPathMode::WALK && _prefix.search_count == 1 &&
+           (_prefix.search == GraphPathSearch::ANY ||
+            _prefix.search == GraphPathSearch::ANY_SHORTEST) &&
+           _groups.size() == 1 && _groups[0].closure && !_groups[0].filtered &&
+           _pattern.size() == 3 && _groups[0].element == 1;
+  }
+
+  static void Split(std::unique_ptr<ParsedExpression> expression,
+                    std::vector<std::unique_ptr<ParsedExpression>>& conjuncts) {
+    if (expression->GetExpressionType() != ExpressionType::CONJUNCTION_AND) {
+      conjuncts.push_back(std::move(expression));
+      return;
+    }
+    for (auto& child :
+         downCast<ConjunctionExpression>(*expression).GetChildrenMutable()) {
+      Split(std::move(child), conjuncts);
+    }
+  }
+
+  static bool ReadsOnlyVariables(const ParsedExpression& expression,
+                                 const Identifier& first,
+                                 const Identifier& last) {
+    bool result = true;
+    ForEachVariable(expression, [&](const Identifier& variable) {
+      result &= variable == first || variable == last;
+    });
+    return result;
+  }
+
+  static bool ReadsVariable(const ParsedExpression& expression,
+                            const Identifier& variable) {
+    bool result = false;
+    ForEachVariable(
+      expression, [&](const Identifier& read) { result |= read == variable; });
+    return result;
+  }
+
   void NameColumns() {
-    for (const auto& column : _ref.columns) {
-      CheckReferences(*column, nullptr, true);
-      if (!column->GetAlias().empty()) {
-        _names.push_back(column->GetAlias());
-        continue;
-      }
-      if (!PropertyVariable(*column)) {
+    _items = CopyOf(_ref.columns);
+    _names.reserve(_items.size());
+    for (auto& item : _items) {
+      ResolveReferences(*item, nullptr, true);
+      if (item->GetAlias().empty()) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("complex graph table column must specify an "
                                 "explicit column name"));
       }
-      _names.push_back(PropertyName(*column));
+      _names.push_back(item->GetAlias());
     }
   }
 
@@ -399,7 +1038,7 @@ class GraphTablePlanner {
     bool aggregate = false;
     bool window = false;
     bool set_returning = false;
-    for (const auto& column : _ref.columns) {
+    for (const auto& column : _columns) {
       aggregate |= probe.HasAggregate(*column);
       window |= probe.HasWindowFunction(*column);
       set_returning |= probe.HasSetReturningFunction(*column);
@@ -421,6 +1060,344 @@ class GraphTablePlanner {
     }
   }
 
+  static Identifier Instance(const Identifier& variable, idx_t iteration) {
+    return Identifier{
+      absl::StrCat(kHiddenColumn, variable, "#", iteration + 1)};
+  }
+
+  static std::string_view Original(const Identifier& variable) {
+    std::string_view name = variable;
+    if (absl::ConsumePrefix(&name, kHiddenColumn)) {
+      name = name.substr(0, name.rfind('#'));
+    }
+    return name;
+  }
+
+  static void Instantiate(ParsedExpression& expression, const Group& group,
+                          idx_t iteration) {
+    if (const auto* variable = PropertyVariable(expression);
+        variable && absl::c_linear_search(group.variables, *variable)) {
+      downCast<ColumnRefExpression>(expression).ColumnNamesMutable()[0] =
+        Instance(*variable, iteration);
+    }
+    ParsedExpressionIterator::EnumerateChildren(
+      expression,
+      [&](ParsedExpression& child) { Instantiate(child, group, iteration); });
+  }
+
+  static void Instantiate(GraphElementPattern& element, const Group& group,
+                          idx_t iteration) {
+    element.questioned = false;
+    element.min_count = optional_idx{};
+    element.max_count = optional_idx{};
+    if (!element.variable.empty()) {
+      element.variable = Instance(element.variable, iteration);
+    }
+    if (element.where_clause) {
+      Instantiate(*element.where_clause, group, iteration);
+    }
+    for (auto& inner : element.path) {
+      Instantiate(inner, group, iteration);
+    }
+  }
+
+  Group* ReferencedGroup(const ParsedExpression& expression) {
+    Group* referenced = nullptr;
+    ForEachVariable(expression, [&](const Identifier& variable) {
+      auto* group = FindGroup(variable);
+      if (!group || group->questioned) {
+        return;
+      }
+      if (referenced && referenced != group) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                        ERR_MSG("an aggregate function cannot refer to more "
+                                "than one quantified element variable"));
+      }
+      referenced = group;
+    });
+    return referenced;
+  }
+
+  void CheckPayload(const ParsedExpression& expression, const Group& group,
+                    std::vector<identifier_set_t>& own_parameters) {
+    switch (expression.GetExpressionClass()) {
+      case ExpressionClass::COLUMN_REF: {
+        const auto& column = downCast<ColumnRefExpression>(expression);
+        if (const auto* variable = PropertyVariable(column)) {
+          const auto* read = FindGroup(*variable);
+          if (!read || (group.closure && read != &group)) {
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("an aggregate function over the element variables of a "
+                      "quantified pattern cannot refer to element variables "
+                      "outside it"));
+          }
+        } else if (group.closure &&
+                   !LambdaExpression::IsLambdaParameter(own_parameters,
+                                                        column) &&
+                   LambdaExpression::IsLambdaParameter(_lambda_parameters,
+                                                       column)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("an aggregate function over the element variables of a "
+                    "quantified pattern cannot refer to the parameters of a "
+                    "lambda around it"));
+        }
+        return;
+      }
+      case ExpressionClass::LAMBDA: {
+        const auto& lambda = downCast<LambdaExpression>(expression);
+        own_parameters.push_back(lambda.ParameterNames());
+        CheckPayload(lambda.Right(), group, own_parameters);
+        own_parameters.pop_back();
+        return;
+      }
+      default:
+        break;
+    }
+    ParsedExpressionIterator::EnumerateChildren(
+      expression, [&](const ParsedExpression& child) {
+        CheckPayload(child, group, own_parameters);
+      });
+  }
+
+  idx_t Payload(Group& group, const ParsedExpression& argument) const {
+    auto payload = argument.Copy();
+    Instantiate(*payload, group, 0);
+    const auto found = absl::c_find_if(
+      group.payloads,
+      [&](const auto& existing) { return existing->Equals(*payload); });
+    const auto index = static_cast<idx_t>(found - group.payloads.begin());
+    if (found == group.payloads.end()) {
+      group.payloads.push_back(std::move(payload));
+    } else if (auto recorder = _binder.GetRecorder()) {
+      recorder->SameAs(*payload, **found);
+    }
+    return index;
+  }
+
+  std::unique_ptr<ParsedExpression> NoneOf(
+    const ParsedExpression& value) const {
+    auto none = value.Copy();
+    ReplaceReferences(none, [&](const ParsedExpression& reference) {
+      return NullOf(PropertyNamed(PropertyName(reference)).type);
+    });
+    return Choose(ConstantExpression::Boolean(false),
+                  Call("list_value", std::move(none)), Call("list_value"));
+  }
+
+  static std::unique_ptr<ParsedExpression> DistinctOf(
+    std::unique_ptr<ParsedExpression> list) {
+    auto has_null = IsNotNull(
+      Call("list_position", list->Copy(), ConstantExpression::Null()));
+    auto distinct = Call("list_distinct", std::move(list));
+    auto with_null = Call("list_concat", distinct->Copy(),
+                          Call("list_value", ConstantExpression::Null()));
+    return Choose(std::move(has_null), std::move(with_null),
+                  std::move(distinct));
+  }
+
+  std::unique_ptr<ParsedExpression> AggregateOverGroup(
+    const FunctionExpression& function, Group& group) {
+    if (function.Filter() || !function.OrderBy()->orders.empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("FILTER and ORDER BY in an aggregate function over a "
+                "quantified element variable are not supported"));
+    }
+    const auto& aggregate = *_binder.FindFunctions(function).function;
+    if (auto recorder = _binder.GetRecorder()) {
+      recorder->Found(function.node, aggregate);
+    }
+    if (Binder::CountedRelation(function)) {
+      if (group.closure) {
+        return ColumnRefExpression::Resolved(Hidden("len"),
+                                             group.closure_variable);
+      }
+      return BigInt(group.count);
+    }
+    const auto& arguments = function.GetArguments();
+    for (const auto& argument : arguments) {
+      std::vector<identifier_set_t> own_parameters;
+      CheckPayload(argument.GetExpression(), group, own_parameters);
+    }
+    const auto& aggregated = arguments[0].GetExpression();
+    std::unique_ptr<ParsedExpression> list;
+    if (group.closure) {
+      list = ColumnRefExpression::Resolved(
+        Hidden("g", Payload(group, aggregated)), group.closure_variable);
+    } else if (group.count != 0) {
+      std::vector<std::unique_ptr<ParsedExpression>> values;
+      values.reserve(group.count);
+      for (idx_t iteration = 0; iteration < group.count; ++iteration) {
+        Instantiate(*values.emplace_back(aggregated.Copy()), group, iteration);
+      }
+      list = FunctionExpression::Builtin(Identifier{"list_value"},
+                                         std::move(values));
+    } else {
+      list = NoneOf(aggregated);
+    }
+    if (function.Distinct()) {
+      list = DistinctOf(std::move(list));
+    }
+    auto call =
+      List(std::move(list),
+           ConstantExpression::String(std::string{aggregate.header.name}));
+    for (size_t i = 1; i < arguments.size(); ++i) {
+      call.push_back(arguments[i].GetExpression().Copy());
+    }
+    return FunctionExpression::Builtin(Identifier{"list_aggregate"},
+                                       std::move(call));
+  }
+
+  void ExpandProperty(std::unique_ptr<ParsedExpression>& reference) {
+    const auto* variable = PropertyVariable(*reference);
+    const auto* group = variable ? FindGroup(*variable) : nullptr;
+    if (!group) {
+      return;
+    }
+    if (!group->questioned) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                      ERR_MSG("element variable \"", *variable,
+                              "\" is bound by a quantifier and must be used "
+                              "in an aggregate function"));
+    }
+    if (group->count != 0) {
+      Instantiate(*reference, *group, 0);
+      return;
+    }
+    auto null = NullOf(PropertyNamed(PropertyName(*reference)).type);
+    null->SetAlias(reference->GetAlias());
+    reference = std::move(null);
+  }
+
+  void ExpandReferences(std::unique_ptr<ParsedExpression>& expression,
+                        AggregateFinder& finder) {
+    switch (expression->GetExpressionClass()) {
+      case ExpressionClass::COLUMN_REF:
+        ExpandProperty(expression);
+        return;
+      case ExpressionClass::LAMBDA: {
+        auto& lambda = downCast<LambdaExpression>(*expression);
+        _lambda_parameters.push_back(lambda.ParameterNames());
+        ExpandReferences(lambda.RightMutable(), finder);
+        _lambda_parameters.pop_back();
+        return;
+      }
+      case ExpressionClass::FUNCTION: {
+        const auto& function = downCast<FunctionExpression>(*expression);
+        auto* group =
+          finder.IsAggregate(function) ? ReferencedGroup(function) : nullptr;
+        if (group) {
+          auto value = AggregateOverGroup(function, *group);
+          value->SetAlias(expression->GetAlias());
+          expression = std::move(value);
+        }
+        break;
+      }
+      default:
+        break;
+    }
+    ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+        ExpandReferences(child, finder);
+      });
+  }
+
+  std::unique_ptr<ParsedExpression> Expanded(
+    const ParsedExpression& expression) {
+    auto expanded = expression.Copy();
+    if (!_groups.empty()) {
+      AggregateFinder finder{_binder, _context};
+      ExpandReferences(expanded, finder);
+    }
+    return expanded;
+  }
+
+  std::vector<GraphElementPattern> Expand() {
+    std::vector<GraphElementPattern> pattern;
+    _extras.clear();
+    const auto links = [](const GraphElementPattern& element) {
+      return element.IsEdge() || element.IsQuantified();
+    };
+    const auto append = [&](GraphElementPattern element) {
+      if (links(element) && (pattern.empty() || links(pattern.back()))) {
+        pattern.emplace_back();
+      }
+      pattern.push_back(std::move(element));
+    };
+    auto group = _groups.begin();
+    for (idx_t i = 0; i < _pattern.size(); ++i) {
+      const auto& element = _pattern[i];
+      if (group == _groups.end() || group->element != i) {
+        append(element.Copy());
+        continue;
+      }
+      group->payloads.clear();
+      const bool nested = element.kind == GraphElementPatternKind::NESTED_PATH;
+      for (idx_t iteration = 0; iteration < group->count; ++iteration) {
+        auto copy = element.Copy();
+        Instantiate(copy, *group, iteration);
+        if (!nested) {
+          append(std::move(copy));
+          continue;
+        }
+        for (auto& inner : copy.path) {
+          append(std::move(inner));
+        }
+        if (copy.where_clause) {
+          Split(std::move(copy.where_clause), _extras);
+        }
+      }
+      if (group->closure) {
+        GraphElementPattern closure{
+          .kind = element.kind,
+          .variable = Fresh(),
+          .min_count = element.min_count,
+          .max_count = element.max_count,
+        };
+        auto copy = element.Copy();
+        Instantiate(copy, *group, 0);
+        if (nested) {
+          closure.where_clause = std::move(copy.where_clause);
+          closure.path = std::move(copy.path);
+        } else {
+          copy.kind = GraphElementPatternKind::EDGE_RIGHT;
+          closure.path.push_back(std::move(copy));
+        }
+        group->closure_variable = closure.variable;
+        append(std::move(closure));
+      }
+      ++group;
+    }
+    if (pattern.empty() || links(pattern.back())) {
+      pattern.emplace_back();
+    }
+    _columns.clear();
+    for (const auto& item : _items) {
+      _columns.push_back(Expanded(*item));
+    }
+    _wheres.clear();
+    for (const auto& conjunct : _conjuncts) {
+      _wheres.push_back(Expanded(*conjunct));
+    }
+    for (const auto& condition : _nested_wheres) {
+      _extras.push_back(Expanded(*condition));
+    }
+    return pattern;
+  }
+
+  bool NextExpansion() {
+    for (auto& group : _groups) {
+      if (group.count < group.max) {
+        ++group.count;
+        return true;
+      }
+      group.count = group.min;
+    }
+    return false;
+  }
+
   static void Link(optional_idx& end, idx_t vertex) {
     if (end.IsValid() && end.GetIndex() != vertex) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
@@ -430,55 +1407,85 @@ class GraphTablePlanner {
     end = vertex;
   }
 
-  void BuildFactors() {
+  idx_t FactorFor(const GraphElementPattern& element,
+                  GraphElementPatternKind kind) {
+    const auto found = absl::c_find_if(_factors, [&](const PathFactor& factor) {
+      return !element.variable.empty() && factor.variable == element.variable;
+    });
+    if (found == _factors.end()) {
+      auto& factor = _factors.emplace_back();
+      factor.kind = kind;
+      factor.variable = element.variable;
+      factor.has_labels = !element.labels.empty();
+      factor.written_labels = element.labels;
+      return _factors.size() - 1;
+    }
+    if (found->kind != kind) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                      ERR_MSG("element patterns with same variable name \"",
+                              Original(element.variable),
+                              "\" but different element pattern types"));
+    }
+    if (!found->has_labels) {
+      found->has_labels = !element.labels.empty();
+      found->written_labels = element.labels;
+    } else if (!element.labels.empty() &&
+               element.labels != found->written_labels) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("element patterns with same variable name \"",
+                              Original(element.variable),
+                              "\" but different label expressions are not "
+                              "supported"));
+    }
+    return static_cast<idx_t>(found - _factors.begin());
+  }
+
+  void BuildFactors(std::vector<GraphElementPattern> pattern) {
+    _factors.clear();
+    _identities.clear();
+    _vertex_order.clear();
+    _edge_order.clear();
     optional_idx previous;
-    for (const auto& element : _ref.path_patterns.front().elements) {
-      const auto position =
-        element.variable.empty() ? _factors.size() : FactorOf(element.variable);
-      if (position != _factors.size()) {
-        auto& factor = _factors[position];
-        if (factor.kind != element.kind) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                          ERR_MSG("element patterns with same variable name \"",
-                                  element.variable,
-                                  "\" but different element pattern types"));
-        }
-        if (!factor.has_labels) {
-          factor.has_labels = !element.labels.empty();
-          factor.written_labels = element.labels;
-        } else if (!element.labels.empty() &&
-                   element.labels != factor.written_labels) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                          ERR_MSG("element patterns with same variable name \"",
-                                  element.variable,
-                                  "\" but different label expressions are not "
-                                  "supported"));
-        }
-      } else {
-        auto& factor = _factors.emplace_back();
-        factor.kind = element.kind;
-        factor.variable = element.variable;
-        factor.has_labels = !element.labels.empty();
-        factor.written_labels = element.labels;
-      }
+    for (auto& element : pattern) {
+      const auto kind = element.kind == GraphElementPatternKind::NESTED_PATH
+                          ? GraphElementPatternKind::EDGE_RIGHT
+                          : element.kind;
+      const auto position = FactorFor(element, kind);
       auto& factor = _factors[position];
-      if (element.where_clause) {
-        factor.where_clauses.push_back(element.where_clause.get());
+      if (element.IsQuantified()) {
+        factor.closure = true;
+        factor.step = std::move(element.path);
+        factor.step_where = std::move(element.where_clause);
+        factor.lower = element.min_count.GetIndex();
+        factor.limit = element.max_count;
+        const auto group =
+          absl::c_find_if(_groups, [&](const Group& candidate) {
+            return candidate.closure_variable == element.variable;
+          });
+        factor.filtered = group->filtered;
+        factor.payloads = std::move(group->payloads);
+      } else if (element.where_clause) {
+        factor.where_clauses.push_back(std::move(element.where_clause));
       }
-      if (previous.IsValid()) {
-        auto& before = _factors[previous.GetIndex()];
-        if (before.kind == GraphElementPatternKind::EDGE_RIGHT ||
-            before.kind == GraphElementPatternKind::EDGE_ANY) {
-          Link(before.destination, position);
-        } else if (before.kind == GraphElementPatternKind::EDGE_LEFT) {
-          Link(before.source, position);
-        }
-        if (factor.kind == GraphElementPatternKind::EDGE_RIGHT ||
-            factor.kind == GraphElementPatternKind::EDGE_ANY) {
-          Link(factor.source, previous.GetIndex());
-        } else if (factor.kind == GraphElementPatternKind::EDGE_LEFT) {
-          Link(factor.destination, previous.GetIndex());
-        }
+      if (!previous.IsValid()) {
+        _vertex_order.push_back(position);
+        previous = position;
+        continue;
+      }
+      auto& before = _factors[previous.GetIndex()];
+      if (IsEdge(kind)) {
+        _edge_order.push_back(position);
+        Link(kind == GraphElementPatternKind::EDGE_LEFT ? factor.destination
+                                                        : factor.source,
+             previous.GetIndex());
+      } else if (IsEdge(before.kind)) {
+        _vertex_order.push_back(position);
+        Link(before.kind == GraphElementPatternKind::EDGE_LEFT
+               ? before.source
+               : before.destination,
+             position);
+      } else if (previous.GetIndex() != position) {
+        _identities.push_back({.left = previous.GetIndex(), .right = position});
       }
       previous = position;
     }
@@ -486,6 +1493,23 @@ class GraphTablePlanner {
       factor.alias = Fresh();
       factor.table = Fresh();
     }
+  }
+
+  static void ReplaceReferences(
+    std::unique_ptr<ParsedExpression>& expression,
+    absl::FunctionRef<
+      std::unique_ptr<ParsedExpression>(const ParsedExpression& reference)>
+      replacement) {
+    if (PropertyVariable(*expression)) {
+      auto alias = expression->GetAlias();
+      expression = replacement(*expression);
+      expression->SetAlias(std::move(alias));
+      return;
+    }
+    ParsedExpressionIterator::EnumerateChildren(
+      *expression, [&](std::unique_ptr<ParsedExpression>& child) {
+        ReplaceReferences(child, replacement);
+      });
   }
 
   Identifier Fresh() {
@@ -505,53 +1529,172 @@ class GraphTablePlanner {
     return name;
   }
 
-  void ResolveCandidates() {
-    for (auto& factor : _factors) {
-      std::vector<Oid> labels;
-      if (factor.has_labels) {
-        labels.reserve(factor.written_labels.size());
-        for (const auto& label : factor.written_labels) {
-          labels.push_back(LabelNamed(label));
-        }
-      } else {
-        labels = GraphLabels();
+  void ResolveCandidates(PathFactor& factor) const {
+    std::vector<Oid> labels;
+    if (factor.has_labels) {
+      labels.reserve(factor.written_labels.size());
+      for (const auto& label : factor.written_labels) {
+        labels.push_back(LabelNamed(label)->oid);
       }
-      std::vector<idx_t> seen;
-      for (size_t at = 0; at != labels.size(); ++at) {
-        const auto label = labels[at];
-        bool found = false;
-        for (idx_t i = 0; i < _elements.size(); ++i) {
-          if (!LabelIn(_elements[i], label)) {
-            continue;
-          }
-          if (!absl::c_linear_search(seen, i)) {
-            seen.push_back(i);
-            if (_elements[i].edge == IsEdge(factor.kind)) {
-              factor.candidates.push_back(i);
-              found = true;
-            }
-          } else if (absl::c_linear_search(factor.candidates, i)) {
+    } else {
+      labels = GraphLabels();
+    }
+    std::vector<idx_t> seen;
+    for (size_t at = 0; at != labels.size(); ++at) {
+      const auto label = labels[at];
+      bool found = false;
+      for (idx_t i = 0; i < _elements.size(); ++i) {
+        if (!LabelIn(_elements[i], label)) {
+          continue;
+        }
+        if (!absl::c_linear_search(seen, i)) {
+          seen.push_back(i);
+          if (_elements[i].edge == IsEdge(factor.kind)) {
+            factor.candidates.push_back(i);
             found = true;
           }
+        } else if (absl::c_linear_search(factor.candidates, i)) {
+          found = true;
         }
-        if (found) {
-          factor.labels.push_back(label);
-        } else if (factor.has_labels) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-                          ERR_MSG("no property graph element of type \"",
-                                  IsEdge(factor.kind) ? "edge" : "vertex",
-                                  "\" has label \"", factor.written_labels[at],
-                                  "\" associated with it in property graph \"",
-                                  _graph_name, "\""));
+      }
+      if (found) {
+        factor.labels.push_back(label);
+      } else if (factor.has_labels) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                        ERR_MSG("no property graph element of type \"",
+                                IsEdge(factor.kind) ? "edge" : "vertex",
+                                "\" has label \"", factor.written_labels[at],
+                                "\" associated with it in property graph \"",
+                                _graph_name, "\""));
+      }
+    }
+  }
+
+  static std::unique_ptr<GraphTableRef> StepOf(const PathFactor& factor,
+                                               GraphPathMode mode) {
+    auto step = std::make_unique<GraphTableRef>();
+    step->path_patterns.push_back(
+      {.mode = mode, .elements = CopyOf(factor.step)});
+    step->where_clause = CopyOf(factor.step_where);
+    step->columns = CopyOf(factor.payloads);
+    for (idx_t i = 0; i < step->columns.size(); ++i) {
+      step->columns[i]->SetAlias(Hidden("x", i));
+    }
+    return step;
+  }
+
+  void ResolveSteps(PathFactor& factor) {
+    const auto step = StepOf(factor, GraphPathMode::WALK);
+    GraphTablePlanner planner{*this, *step, nullptr};
+    planner.Prepare();
+    planner.Walk([&](const std::vector<idx_t>& path) {
+      const auto chosen = [&](const std::vector<idx_t>& order) {
+        std::vector<idx_t> elements;
+        elements.reserve(order.size());
+        for (const auto position : order) {
+          elements.push_back(path[position]);
+        }
+        return elements;
+      };
+      factor.steps.push_back({.edges = chosen(planner._edge_order),
+                              .vertices = chosen(planner._vertex_order)});
+    });
+    if (_resolving) {
+      factor.payload_types.assign(factor.payloads.size(), LogicalType::SQLNULL);
+    } else if (!factor.payloads.empty() || _binder.GetRecorder()) {
+      const auto query = planner.EmptyQuery();
+      query->select_list.push_back(ConstantExpression::Boolean(true));
+      factor.payload_types =
+        Binder::CreateBinder(_context, &_binder)->Bind(*query).types;
+      factor.payload_types.pop_back();
+    }
+    _generated = planner._generated;
+    for (const auto& shape : factor.steps) {
+      const auto start = shape.vertices.front();
+      const auto end = shape.vertices.back();
+      if (factor.kind != GraphElementPatternKind::EDGE_LEFT) {
+        factor.pairs.push_back({.start = start, .end = end});
+      }
+      if (factor.kind != GraphElementPatternKind::EDGE_RIGHT) {
+        factor.pairs.push_back({.start = end, .end = start});
+      }
+    }
+    factor.candidates.push_back(0);
+  }
+
+  std::vector<bool> Reach(const std::vector<Connection>& pairs, idx_t origin,
+                          bool forward) const {
+    std::vector<bool> reached(_elements.size());
+    reached[origin] = true;
+    for (bool grown = true; grown;) {
+      grown = false;
+      for (const auto& pair : pairs) {
+        const auto from = forward ? pair.start : pair.end;
+        const auto to = forward ? pair.end : pair.start;
+        if (reached[from] && !reached[to]) {
+          reached[to] = true;
+          grown = true;
         }
       }
     }
+    return reached;
+  }
+
+  idx_t NearVertex(idx_t closure) const {
+    const auto& factor = _factors[closure];
+    return (factor.kind == GraphElementPatternKind::EDGE_LEFT
+              ? factor.destination
+              : factor.source)
+      .GetIndex();
+  }
+
+  idx_t FarVertex(idx_t closure) const {
+    const auto& factor = _factors[closure];
+    return (factor.kind == GraphElementPatternKind::EDGE_LEFT
+              ? factor.source
+              : factor.destination)
+      .GetIndex();
+  }
+
+  ClosureShape ShapeOf(const std::vector<idx_t>& path, idx_t closure) const {
+    const auto& pairs = _factors[closure].pairs;
+    const auto from = Reach(pairs, path[NearVertex(closure)], true);
+    const auto to = Reach(pairs, path[FarVertex(closure)], false);
+    ClosureShape shape;
+    shape.within.reserve(_elements.size());
+    for (idx_t i = 0; i < _elements.size(); ++i) {
+      shape.within.push_back(from[i] && to[i]);
+    }
+    shape.traverses = absl::c_any_of(pairs, [&](const Connection& pair) {
+      return shape.within[pair.start] && shape.within[pair.end];
+    });
+    shape.tagged = absl::c_count(shape.within, true) > 1;
+    return shape;
+  }
+
+  std::vector<idx_t> TrackedTables(const PathFactor& factor,
+                                   const ClosureShape& shape) const {
+    std::vector<idx_t> tables;
+    if (_prefix.mode == GraphPathMode::WALK) {
+      return tables;
+    }
+    for (const auto& step : factor.steps) {
+      if (shape.within[step.vertices.front()] &&
+          shape.within[step.vertices.back()]) {
+        absl::c_copy(
+          _prefix.mode == GraphPathMode::TRAIL ? step.edges : step.vertices,
+          std::back_inserter(tables));
+      }
+    }
+    irs::containers::SortUnique(tables);
+    return tables;
   }
 
   idx_t FactorOf(const Identifier& variable) const {
     const auto found = absl::c_find_if(_factors, [&](const PathFactor& factor) {
       return factor.variable == variable;
     });
+    SDB_ASSERT(found != _factors.end());
     return static_cast<idx_t>(found - _factors.begin());
   }
 
@@ -560,12 +1703,6 @@ class GraphTablePlanner {
       const auto* element_label = LabelIn(element, label);
       return element_label && PropertyIn(*element_label, property);
     });
-  }
-
-  static std::unique_ptr<ParsedExpression> NullOf(
-    const GraphProperty& property) {
-    return std::make_unique<CastExpression>(property.type,
-                                            ConstantExpression::Null());
   }
 
   Identifier ColumnName(const GraphElement& element, Oid column) const {
@@ -584,12 +1721,54 @@ class GraphTablePlanner {
     return type;
   }
 
+  std::vector<LogicalType> KeyTypes(const GraphElement& element) const {
+    std::vector<LogicalType> types;
+    types.reserve(element.key.size());
+    for (const auto column : element.key) {
+      types.push_back(ColumnType(element, column));
+    }
+    return types;
+  }
+
+  LogicalType PackedKeyType(const GraphElement& element) const {
+    child_list_t<LogicalType> fields;
+    fields.reserve(element.key.size());
+    for (auto& type : KeyTypes(element)) {
+      fields.emplace_back(Identifier{absl::StrCat("k", fields.size())},
+                          std::move(type));
+    }
+    return LogicalType::STRUCT(std::move(fields));
+  }
+
+  static std::unique_ptr<ParsedExpression> ClosureValue(
+    const PathFactor& factor, const Identifier& name, bool traverses) {
+    if (traverses) {
+      return std::make_unique<ColumnRefExpression>(name, factor.alias);
+    }
+    if (name == Hidden("len")) {
+      return BigInt(0);
+    }
+    idx_t payload = 0;
+    while (name != Hidden("g", payload)) {
+      ++payload;
+    }
+    return EmptyList(factor.payload_types[payload]);
+  }
+
+  std::unique_ptr<ParsedExpression> ClosureLength(idx_t closure) const {
+    return ClosureValue(_factors[closure], Hidden("len"),
+                        _shapes[closure].traverses);
+  }
+
   std::unique_ptr<ParsedExpression> PropertyReference(
     idx_t position, const std::vector<idx_t>& path, Outputs& outputs,
     const Identifier& variable, const Identifier& name) {
     const auto& factor = _factors[position];
+    if (factor.closure) {
+      return ClosureValue(factor, name, _shapes[position].traverses);
+    }
     const auto& element = _elements[path[position]];
-    const auto& graph_property = *PropertyNamed(name);
+    const auto& graph_property = PropertyNamed(name);
     const GraphLabelProperty* property = nullptr;
     bool associated = false;
     for (const auto label : factor.labels) {
@@ -605,13 +1784,13 @@ class GraphTablePlanner {
     if (!property && associated) {
       property = ElementProperty(element, graph_property.oid);
       if (!property) {
-        return NullOf(graph_property);
+        return NullOf(graph_property.type);
       }
     }
     if (!property) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                       ERR_MSG("property \"", name, "\" for element variable \"",
-                              variable, "\" not found"));
+                              Original(variable), "\" not found"));
     }
     if (property->expression->GetExpressionClass() ==
         ExpressionClass::COLUMN_REF) {
@@ -633,10 +1812,12 @@ class GraphTablePlanner {
   void ReplaceProperties(std::unique_ptr<ParsedExpression>& expression,
                          const std::vector<idx_t>& path, Outputs& outputs) {
     if (const auto* variable = PropertyVariable(*expression)) {
-      auto name = expression->GetName();
-      expression = PropertyReference(FactorOf(*variable), path, outputs,
-                                     *variable, PropertyName(*expression));
-      expression->SetAlias(std::move(name));
+      const auto name = PropertyName(*expression);
+      const auto variable_name = *variable;
+      auto alias = expression->GetAlias();
+      expression = PropertyReference(FactorOf(variable_name), path, outputs,
+                                     variable_name, name);
+      expression->SetAlias(std::move(alias));
       return;
     }
     ParsedExpressionIterator::EnumerateChildren(
@@ -648,12 +1829,24 @@ class GraphTablePlanner {
   std::unique_ptr<ParsedExpression> KeyReference(idx_t position,
                                                  const std::vector<idx_t>& path,
                                                  Outputs& outputs, Oid column) {
-    if (const auto& source = _key_sources[position]; source.endpoint) {
+    const auto& source = _key_sources[position];
+    if (source.endpoint) {
       const auto& references = source.endpoint->references;
       const auto found = absl::c_find(references, column);
       SDB_ASSERT(found != references.end());
       return KeyReference(source.edge, path, outputs,
                           source.endpoint->key[found - references.begin()]);
+    }
+    if (source.vertex.IsValid()) {
+      return KeyReference(source.vertex.GetIndex(), path, outputs, column);
+    }
+    if (source.closure.IsValid()) {
+      const auto closure = source.closure.GetIndex();
+      const auto& key = _elements[path[position]].key;
+      return std::make_unique<ColumnRefExpression>(
+        Hidden(position == NearVertex(closure) ? "n" : "f",
+               absl::c_find(key, column) - key.begin()),
+        _factors[closure].alias);
     }
     const ColumnRefExpression key{
       ColumnName(_elements[path[position]], column)};
@@ -662,26 +1855,34 @@ class GraphTablePlanner {
                                                  _factors[position].alias);
   }
 
-  std::unique_ptr<ParsedExpression> EndpointCondition(
+  std::vector<std::unique_ptr<ParsedExpression>> KeyOf(
+    idx_t position, const std::vector<idx_t>& path, Outputs& outputs) {
+    const auto& key = _elements[path[position]].key;
+    std::vector<std::unique_ptr<ParsedExpression>> references;
+    references.reserve(key.size());
+    for (const auto column : key) {
+      references.push_back(KeyReference(position, path, outputs, column));
+    }
+    return references;
+  }
+
+  void EndpointCondition(
     idx_t edge, const GraphEndpoint& endpoint, idx_t vertex,
-    const std::vector<idx_t>& path, Outputs& outputs) {
+    const std::vector<idx_t>& path, Outputs& outputs,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
     const auto& source = _key_sources[vertex];
     const bool promised = source.endpoint == &endpoint && source.edge == edge;
-    std::vector<std::unique_ptr<ParsedExpression>> conditions;
-    conditions.reserve(endpoint.key.size());
+    if (promised && _spec && !_spec->mixed) {
+      return;
+    }
     for (size_t i = 0; i != endpoint.key.size(); ++i) {
       auto key = KeyReference(edge, path, outputs, endpoint.key[i]);
-      if (promised) {
-        conditions.push_back(std::make_unique<OperatorExpression>(
-          ExpressionType::OPERATOR_IS_NOT_NULL, std::move(key)));
-        continue;
-      }
-      conditions.push_back(std::make_unique<ComparisonExpression>(
-        ExpressionType::COMPARE_EQUAL,
-        KeyReference(vertex, path, outputs, endpoint.references[i]),
-        std::move(key)));
+      conditions.push_back(
+        promised
+          ? IsNotNull(std::move(key))
+          : Equal(KeyReference(vertex, path, outputs, endpoint.references[i]),
+                  std::move(key)));
     }
-    return ConjunctionExpression::Conjoin(std::move(conditions));
   }
 
   const GraphEndpoint* EndpointOf(const std::vector<idx_t>& path, idx_t edge,
@@ -704,29 +1905,57 @@ class GraphTablePlanner {
       });
   }
 
+  static bool ReadsOnly(const std::vector<ElementOutput>& needed,
+                        const std::vector<Oid>& columns) {
+    return absl::c_all_of(needed, [&](const ElementOutput& output) {
+      return absl::c_linear_search(columns, output.read);
+    });
+  }
+
   KeySource KeySourceOf(idx_t vertex, const std::vector<idx_t>& path,
                         const std::vector<ElementOutput>& needed) const {
-    KeySource chosen;
+    KeySource promise;
+    optional_idx closure;
+    bool promised = true;
     for (idx_t edge = 0; edge < _factors.size(); ++edge) {
       const auto& factor = _factors[edge];
       if (!IsEdge(factor.kind) || (factor.source.GetIndex() != vertex &&
                                    factor.destination.GetIndex() != vertex)) {
         continue;
       }
-      const auto* endpoint = EndpointOf(path, edge, vertex);
-      if (!endpoint || !HasKeyTypes(_elements[path[edge]], *endpoint,
-                                    _elements[path[vertex]])) {
-        return {};
+      if (factor.closure) {
+        const auto& shape = _shapes[edge];
+        if (!closure.IsValid() && shape.traverses && !shape.tagged) {
+          closure = edge;
+        }
+        continue;
       }
-      if (!chosen.endpoint) {
-        chosen = {.edge = edge, .endpoint = endpoint};
+      const auto* endpoint = EndpointOf(path, edge, vertex);
+      promised =
+        promised && endpoint &&
+        HasKeyTypes(_elements[path[edge]], *endpoint, _elements[path[vertex]]);
+      if (promised && !promise.endpoint) {
+        promise = {.edge = edge, .endpoint = endpoint};
       }
     }
-    const bool covered =
-      chosen.endpoint && absl::c_all_of(needed, [&](const auto& output) {
-        return absl::c_linear_search(chosen.endpoint->references, output.read);
-      });
-    return covered ? chosen : KeySource{};
+    if (promised && promise.endpoint &&
+        ReadsOnly(needed, promise.endpoint->references)) {
+      return promise;
+    }
+    if (closure.IsValid() && ReadsOnly(needed, _elements[path[vertex]].key)) {
+      return {.closure = closure};
+    }
+    return {};
+  }
+
+  bool ReadsKeyFrom(idx_t vertex, idx_t source) const {
+    for (optional_idx at = vertex; at.IsValid();
+         at = _key_sources[at.GetIndex()].vertex) {
+      if (at.GetIndex() == source) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void ChooseKeySources(const std::vector<idx_t>& path, const Outputs& needed) {
@@ -735,19 +1964,132 @@ class GraphTablePlanner {
         _key_sources[vertex] = KeySourceOf(vertex, path, needed[vertex]);
       }
     }
+    for (const auto& identity : _identities) {
+      const auto& key = _elements[path[identity.left]].key;
+      auto& left = _key_sources[identity.left];
+      auto& right = _key_sources[identity.right];
+      if (!right.endpoint && !ReadsKeyFrom(identity.left, identity.right) &&
+          ReadsOnly(needed[identity.right], key)) {
+        right = {.vertex = identity.left};
+      } else if (!left.endpoint && !left.vertex.IsValid() &&
+                 ReadsOnly(needed[identity.left], key)) {
+        left = {.vertex = identity.right};
+      }
+    }
   }
 
-  std::unique_ptr<TableRef> ElementRef(idx_t position,
+  bool SameVertex(const Identity& identity) const {
+    return _key_sources[identity.left].vertex == optional_idx{identity.right} ||
+           _key_sources[identity.right].vertex == optional_idx{identity.left};
+  }
+
+  std::unique_ptr<ParsedExpression> Coincide(idx_t first, idx_t last) const {
+    if (first == last) {
+      return ConstantExpression::Boolean(true);
+    }
+    std::unique_ptr<ParsedExpression> length;
+    for (idx_t i = first; i < last; ++i) {
+      if (!_factors[_edge_order[i]].closure) {
+        return nullptr;
+      }
+      auto part = ClosureLength(_edge_order[i]);
+      length = length ? Call("+", std::move(length), std::move(part))
+                      : std::move(part);
+    }
+    return Equal(std::move(length), BigInt(0));
+  }
+
+  void RestrictElements(
+    const std::vector<idx_t>& path, Outputs& outputs,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    const bool trail = _prefix.mode == GraphPathMode::TRAIL;
+    const bool simple = _prefix.mode == GraphPathMode::SIMPLE;
+    const auto& order = trail ? _edge_order : _vertex_order;
+    for (idx_t i = 0; i < order.size(); ++i) {
+      for (idx_t j = i + 1; j < order.size(); ++j) {
+        const auto left = order[i];
+        const auto right = order[j];
+        if (_factors[left].closure || _factors[right].closure ||
+            (simple && i == 0 && j + 1 == order.size()) ||
+            (left != right && path[left] != path[right])) {
+          continue;
+        }
+        std::vector<std::unique_ptr<ParsedExpression>> either;
+        if (!trail) {
+          if (auto same = Coincide(i, j)) {
+            either.push_back(std::move(same));
+          }
+          auto first = simple ? Coincide(0, i) : nullptr;
+          auto last = first ? Coincide(j, order.size() - 1) : nullptr;
+          if (last) {
+            either.push_back(ConjunctionExpression::Conjoin(
+              List(std::move(first), std::move(last))));
+          }
+        }
+        if (left == right) {
+          either.push_back(ConstantExpression::Boolean(false));
+        } else {
+          for (const auto column : _elements[path[left]].key) {
+            either.push_back(
+              Differ(KeyReference(left, path, outputs, column),
+                     KeyReference(right, path, outputs, column)));
+          }
+        }
+        conditions.push_back(Either(std::move(either)));
+      }
+    }
+  }
+
+  void RestrictClosures(
+    const std::vector<idx_t>& path, Outputs& outputs,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    const auto visited = [&](idx_t closure, idx_t table) {
+      return std::make_unique<ColumnRefExpression>(Hidden("l", table),
+                                                   _factors[closure].alias);
+    };
+    const auto& order =
+      _prefix.mode == GraphPathMode::TRAIL ? _edge_order : _vertex_order;
+    for (idx_t i = 0; i < _edge_order.size(); ++i) {
+      const auto closure = _edge_order[i];
+      const auto& shape = _shapes[closure];
+      if (!shape.traverses) {
+        continue;
+      }
+      for (const auto position : order) {
+        if (!_factors[position].closure &&
+            absl::c_binary_search(shape.tracked, path[position])) {
+          conditions.push_back(
+            Not(Call("list_contains", visited(closure, path[position]),
+                     Pack("k", KeyOf(position, path, outputs)))));
+        }
+      }
+      for (idx_t j = i + 1; j < _edge_order.size(); ++j) {
+        const auto other = _edge_order[j];
+        if (!_shapes[other].traverses) {
+          continue;
+        }
+        for (const auto table : _shapes[other].tracked) {
+          if (absl::c_binary_search(shape.tracked, table)) {
+            conditions.push_back(Not(Call(
+              "list_has_any", visited(closure, table), visited(other, table))));
+          }
+        }
+      }
+    }
+  }
+
+  std::unique_ptr<TableRef> ElementRef(const PathFactor& factor,
                                        const GraphElement& element,
                                        std::vector<ElementOutput>& outputs) {
+    if (_resolving) {
+      return std::make_unique<EmptyTableRef>();
+    }
     auto node = std::make_unique<SelectNode>();
     for (auto& output : outputs) {
-      output.expression->SetAlias(output.name);
-      node->select_list.push_back(std::move(output.expression));
+      Add(*node, std::move(output.expression), output.name);
     }
     if (node->select_list.empty()) {
-      node->select_list.push_back(ConstantExpression::Boolean(true));
-      node->select_list.back()->SetAlias(Fresh());
+      Add(*node, ConstantExpression::Boolean(true), Fresh());
     }
     const auto element_binder = Binder::CreateBinder(_context, &_tables);
     auto acting = _tables.GetLookup().ActsAs();
@@ -758,18 +2100,733 @@ class GraphTablePlanner {
       {_context, _tables.View(), _tables.GetLookup().Scope(), acting}));
     auto table = std::make_unique<BaseTableRef>();
     table->reference = {.oid = element.table};
-    table->alias = _factors[position].table;
+    table->alias = factor.table;
     const auto relation = element_binder->GetRelation(
       {}, table->reference, table->seen, QueryLocation{});
     table->seen = FullNameOf(_tables.View(), relation);
     Binder::ListColumns(table->seen,
                         sdb::connector::ColumnsOf(_context, relation));
     node->from_table = std::move(table);
-    auto statement = std::make_unique<SelectStatement>();
-    statement->node = std::move(node);
-    SubqueryRef subquery{std::move(statement), _factors[position].alias};
+    SubqueryRef subquery{std::make_unique<SelectStatement>(std::move(node)),
+                         factor.alias};
     auto bound = element_binder->Bind(static_cast<TableRef&>(subquery));
     return std::make_unique<BoundRefWrapper>(std::move(bound), element_binder);
+  }
+
+  std::vector<std::unique_ptr<ParsedExpression>> OwnConditions(
+    idx_t vertex) const {
+    const auto& factor = _factors[vertex];
+    auto conditions = CopyOf(factor.where_clauses);
+    const auto add = [&](const ParsedExpression& condition) {
+      if (ReadsVariable(condition, factor.variable) &&
+          ReadsOnlyVariables(condition, factor.variable, factor.variable)) {
+        conditions.push_back(condition.Copy());
+      }
+    };
+    for (const auto& extra : _extras) {
+      add(*extra);
+    }
+    for (idx_t i = 0; i < _wheres.size(); ++i) {
+      if (_prefilters[i]) {
+        add(*_wheres[i]);
+      }
+    }
+    return conditions;
+  }
+
+  static std::vector<Identifier> PairColumns(const ClosureSpec& spec) {
+    std::vector<Identifier> columns;
+    columns.reserve(spec.width + 1 + spec.slots.size());
+    for (idx_t k = 0; k < spec.width; ++k) {
+      columns.push_back(Hidden("a", k));
+    }
+    if (spec.shape.tagged) {
+      columns.push_back(Hidden("t"));
+    }
+    for (idx_t s = 0; s < spec.slots.size(); ++s) {
+      columns.push_back(Hidden("v", s));
+    }
+    return columns;
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> Slots(
+    const ClosureSpec& spec, idx_t element,
+    std::vector<std::unique_ptr<ParsedExpression>> key) {
+    std::vector<std::unique_ptr<ParsedExpression>> slots;
+    slots.reserve(spec.slots.size());
+    for (const auto& type : spec.slots) {
+      slots.push_back(NullOf(type));
+    }
+    absl::c_move(key, slots.begin() + spec.offsets[element]);
+    return slots;
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> SeedPair(
+    const ClosureSpec& spec) {
+    auto pair = Columns("seeds", "k", 0, spec.width);
+    if (spec.shape.tagged) {
+      pair.push_back(Tag(spec.origin));
+    }
+    absl::c_move(Slots(spec, spec.origin, Columns("seeds", "k", 0, spec.width)),
+                 std::back_inserter(pair));
+    return pair;
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> NextPair(
+    const ClosureSpec& spec) {
+    auto pair = Columns("walks", "a", 0, spec.width);
+    if (spec.shape.tagged) {
+      pair.push_back(Of("edges", "qt"));
+    }
+    absl::c_move(Columns("edges", "q", 0, spec.slots.size()),
+                 std::back_inserter(pair));
+    return pair;
+  }
+
+  static std::unique_ptr<ParsedExpression> NextLength() {
+    return Call("+", Of("walks", "len"), BigInt(1));
+  }
+
+  static std::unique_ptr<ParsedExpression> SameSlot(
+    const ClosureSpec& spec, std::unique_ptr<ParsedExpression> left,
+    std::unique_ptr<ParsedExpression> right) {
+    return std::make_unique<ComparisonExpression>(
+      spec.mixed ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
+                 : ExpressionType::COMPARE_EQUAL,
+      std::move(left), std::move(right));
+  }
+
+  static std::vector<std::unique_ptr<ParsedExpression>> SamePair(
+    const ClosureSpec& spec, std::string_view table,
+    std::vector<std::unique_ptr<ParsedExpression>> pair) {
+    auto columns = Columns(table, PairColumns(spec));
+    const auto first_slot = columns.size() - spec.slots.size();
+    for (idx_t i = 0; i < columns.size(); ++i) {
+      columns[i] =
+        i < first_slot
+          ? Equal(std::move(columns[i]), std::move(pair[i]))
+          : SameSlot(spec, std::move(columns[i]), std::move(pair[i]));
+    }
+    return columns;
+  }
+
+  static std::unique_ptr<ParsedExpression> EmptyPayload(
+    const ClosureSpec& spec) {
+    std::vector<std::unique_ptr<ParsedExpression>> lists;
+    lists.reserve(spec.factor.payload_types.size());
+    for (const auto& type : spec.factor.payload_types) {
+      lists.push_back(EmptyList(type));
+    }
+    return Pack("x", std::move(lists));
+  }
+
+  static std::unique_ptr<ParsedExpression> PayloadOf(std::string_view table,
+                                                     idx_t payload) {
+    return Call("struct_extract", Of(table, "g"),
+                ConstantExpression::String(absl::StrCat("x", payload)));
+  }
+
+  static std::unique_ptr<ParsedExpression> NextPayload(
+    const ClosureSpec& spec) {
+    std::vector<std::unique_ptr<ParsedExpression>> lists;
+    lists.reserve(spec.factor.payloads.size());
+    for (idx_t i = 0; i < spec.factor.payloads.size(); ++i) {
+      auto list = PayloadOf("walks", i);
+      auto value = Call("list_value", Of("edges", "x", i));
+      if (spec.backward) {
+        std::swap(list, value);
+      }
+      lists.push_back(Call("list_concat", std::move(list), std::move(value)));
+    }
+    return Pack("x", std::move(lists));
+  }
+
+  void LayOutSlots(ClosureSpec& spec) const {
+    struct KeyLayout {
+      std::vector<LogicalType> types;
+      idx_t offset;
+    };
+    std::vector<KeyLayout> layouts;
+    spec.offsets.resize(_elements.size());
+    for (idx_t i = 0; i < _elements.size(); ++i) {
+      if (!spec.shape.within[i]) {
+        continue;
+      }
+      auto types = KeyTypes(_elements[i]);
+      auto layout = absl::c_find_if(
+        layouts, [&](const KeyLayout& known) { return known.types == types; });
+      if (layout == layouts.end()) {
+        const auto offset = spec.slots.size();
+        absl::c_copy(types, std::back_inserter(spec.slots));
+        layouts.push_back({.types = std::move(types), .offset = offset});
+        layout = layouts.end() - 1;
+      }
+      spec.offsets[i] = layout->offset;
+    }
+    spec.mixed = layouts.size() > 1;
+  }
+
+  std::unique_ptr<TableRef> Seeds(const ClosureSpec& spec,
+                                  const std::vector<idx_t>& path) {
+    auto sources =
+      std::exchange(_key_sources, std::vector<KeySource>(_factors.size()));
+    Outputs outputs(_factors.size());
+    auto node = std::make_unique<SelectNode>();
+    auto key = KeyOf(spec.seed, path, outputs);
+    for (idx_t k = 0; k < key.size(); ++k) {
+      Add(*node, std::move(key[k]), Hidden("k", k));
+    }
+    auto conditions = OwnConditions(spec.seed);
+    for (auto& condition : conditions) {
+      ReplaceProperties(condition, path, outputs);
+    }
+    _key_sources = std::move(sources);
+    node->where_clause = ConjunctionExpression::Conjoin(std::move(conditions));
+    node->from_table = ElementRef(_factors[spec.seed], _elements[spec.origin],
+                                  outputs[spec.seed]);
+    return Derived(std::move(node), Hidden("seeds"));
+  }
+
+  std::unique_ptr<QueryNode> StepRelation(const ClosureSpec& spec) {
+    const auto step =
+      StepOf(spec.factor, spec.mode == GraphPathMode::SIMPLE && !spec.spanning
+                            ? GraphPathMode::ACYCLIC
+                            : spec.mode);
+    GraphTablePlanner planner{*this, *step, &spec};
+    planner.Prepare();
+    std::vector<std::unique_ptr<QueryNode>> steps;
+    planner.Walk([&](const std::vector<idx_t>& path) {
+      const auto ends = planner.EndsOf(path);
+      if (spec.shape.within[ends.start] && spec.shape.within[ends.end]) {
+        steps.push_back(planner.PathQuery(path));
+      }
+    });
+    _generated = planner._generated;
+    SDB_ASSERT(!steps.empty());
+    return Union(std::move(steps));
+  }
+
+  std::unique_ptr<QueryNode> DirectedSteps(const ClosureSpec& spec,
+                                           bool reversed) {
+    const std::string_view from = reversed ? "q" : "p";
+    const std::string_view to = reversed ? "p" : "q";
+    auto node = std::make_unique<SelectNode>();
+    std::vector<std::unique_ptr<ParsedExpression>> differs;
+    if (spec.shape.tagged) {
+      Add(*node, Of("steps", from, "t"), Hidden("pt"));
+      Add(*node, Of("steps", to, "t"), Hidden("qt"));
+      differs.push_back(Differ(Of("steps", "pt"), Of("steps", "qt")));
+    }
+    for (idx_t s = 0; s < spec.slots.size(); ++s) {
+      Add(*node, Of("steps", from, s), Hidden("p", s));
+      Add(*node, Of("steps", to, s), Hidden("q", s));
+      differs.push_back(Differ(Of("steps", "p", s), Of("steps", "q", s)));
+    }
+    for (idx_t i = 0; i < spec.factor.payloads.size(); ++i) {
+      Add(*node, Of("steps", "x", i), Hidden("x", i));
+    }
+    for (const auto table : spec.shape.tracked) {
+      if (spec.mode == GraphPathMode::TRAIL) {
+        Add(*node, Of("steps", "trk", table), Hidden("trk", table));
+        continue;
+      }
+      Add(*node,
+          Call("list_concat", Of("steps", "mid", table),
+               Of("steps", reversed ? "beg" : "end", table)),
+          Hidden("new", table));
+      if (spec.interior) {
+        Add(*node, Of("steps", "mid", table), Hidden("mid", table));
+      }
+    }
+    if (reversed && spec.factor.kind == GraphElementPatternKind::EDGE_ANY) {
+      node->where_clause = Either(std::move(differs));
+    }
+    node->from_table = Derived(StepRelation(spec), Hidden("steps"));
+    return node;
+  }
+
+  std::unique_ptr<TableRef> Edges(const ClosureSpec& spec) {
+    const bool any = spec.factor.kind == GraphElementPatternKind::EDGE_ANY;
+    const bool along = spec.factor.kind != GraphElementPatternKind::EDGE_LEFT;
+    std::vector<std::unique_ptr<QueryNode>> directions;
+    if (any || along != spec.backward) {
+      directions.push_back(DirectedSteps(spec, false));
+    }
+    if (any || along == spec.backward) {
+      directions.push_back(DirectedSteps(spec, true));
+    }
+    return Derived(Union(std::move(directions)), Hidden("edges"));
+  }
+
+  std::unique_ptr<TableRef> Extended(const ClosureSpec& spec,
+                                     std::unique_ptr<TableRef> walked) {
+    std::vector<std::unique_ptr<ParsedExpression>> conditions;
+    if (spec.shape.tagged) {
+      conditions.push_back(Equal(Of("edges", "pt"), Of("walks", "t")));
+    }
+    for (idx_t s = 0; s < spec.slots.size(); ++s) {
+      conditions.push_back(
+        SameSlot(spec, Of("edges", "p", s), Of("walks", "v", s)));
+    }
+    if (spec.factor.limit.IsValid()) {
+      conditions.push_back(std::make_unique<ComparisonExpression>(
+        ExpressionType::COMPARE_LESSTHAN, Of("walks", "len"),
+        BigInt(spec.factor.limit.GetIndex())));
+    }
+    return Join(std::move(walked), Edges(spec), std::move(conditions),
+                JoinType::INNER);
+  }
+
+  static std::unique_ptr<TableRef> Counts(const ClosureSpec& spec,
+                                          const Identifier& closure) {
+    auto columns = PairColumns(spec);
+    auto node = std::make_unique<SelectNode>();
+    GroupBy(*node, Columns("seen", columns));
+    node->select_list.push_back(Aggregate("count_star"));
+    columns.push_back(Hidden("cnt"));
+    NameItems(*node, columns);
+    node->from_table = Named({Identifier{"recurring"}, closure}, "seen");
+    return Derived(std::move(node), Hidden("counts"));
+  }
+
+  Identifier Recurse(const ClosureSpec& spec, const std::vector<idx_t>& path,
+                     SelectNode& holder, const std::vector<Identifier>& columns,
+                     idx_t keys,
+                     std::vector<std::unique_ptr<ParsedExpression>> start,
+                     Extension extend) {
+    const auto name = Fresh();
+    auto seed = std::make_unique<SelectNode>();
+    seed->select_list = std::move(start);
+    seed->from_table = Seeds(spec, path);
+    NameItems(*seed, columns);
+    for (idx_t i = 0; i < spec.factor.lower; ++i) {
+      seed = extend(Derived(std::move(seed), Hidden("walks")), nullptr);
+      NameItems(*seed, columns);
+    }
+    auto recursive = std::make_unique<RecursiveCTENode>();
+    recursive->ctename = name;
+    recursive->union_all = keys == 0;
+    recursive->left = std::move(seed);
+    recursive->right = extend(Named(name, "walks"), &name);
+    recursive->key_targets.reserve(keys);
+    for (idx_t i = 0; i < keys; ++i) {
+      recursive->key_targets.push_back(
+        std::make_unique<ColumnRefExpression>(columns[i], name));
+    }
+    auto info = std::make_unique<CommonTableExpressionInfo>();
+    info->query_node = std::move(recursive);
+    holder.cte_map.map.insert(Identifier{name}, std::move(info));
+    return name;
+  }
+
+  Identifier OneClosure(const ClosureSpec& spec, const std::vector<idx_t>& path,
+                        SelectNode& holder) {
+    const bool payload = !spec.factor.payloads.empty();
+    auto columns = PairColumns(spec);
+    const auto keys = columns.size();
+    auto start = SeedPair(spec);
+    columns.push_back(Hidden("len"));
+    start.push_back(BigInt(0));
+    if (payload) {
+      columns.push_back(Hidden("g"));
+      start.push_back(EmptyPayload(spec));
+    }
+    return Recurse(
+      spec, path, holder, columns, keys, std::move(start),
+      [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
+        auto node = std::make_unique<SelectNode>();
+        node->from_table = Extended(spec, std::move(walked));
+        GroupBy(*node, NextPair(spec));
+        node->select_list.push_back(
+          Call("+", Aggregate("min", Of("walks", "len")), BigInt(1)));
+        if (payload) {
+          node->select_list.push_back(
+            Aggregate("any_value", NextPayload(spec)));
+        }
+        if (closure) {
+          auto seen = std::make_unique<SelectNode>();
+          seen->select_list.push_back(ConstantExpression::Integer(1));
+          seen->from_table = Named({Identifier{"recurring"}, *closure}, "seen");
+          seen->where_clause = ConjunctionExpression::Conjoin(
+            SamePair(spec, "seen", NextPair(spec)));
+          auto exists = std::make_unique<SubqueryExpression>();
+          exists->GetSubqueryTypeMutable() = SubqueryType::EXISTS;
+          exists->SubqueryMutable() =
+            std::make_unique<SelectStatement>(std::move(seen));
+          node->where_clause = Not(std::move(exists));
+        }
+        return node;
+      });
+  }
+
+  Identifier CountedClosure(const ClosureSpec& spec,
+                            const std::vector<idx_t>& path,
+                            SelectNode& holder) {
+    const bool payload = !spec.factor.payloads.empty();
+    auto columns = PairColumns(spec);
+    auto start = SeedPair(spec);
+    columns.push_back(Hidden("rk"));
+    start.push_back(BigInt(1));
+    const auto keys = columns.size();
+    columns.push_back(Hidden("len"));
+    start.push_back(BigInt(0));
+    if (payload) {
+      columns.push_back(Hidden("g"));
+      start.push_back(EmptyPayload(spec));
+    }
+    return Recurse(
+      spec, path, holder, columns, keys, std::move(start),
+      [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
+        auto found = std::make_unique<SelectNode>();
+        found->from_table = Extended(spec, std::move(walked));
+        found->select_list = NextPair(spec);
+        auto window = Window("row_number");
+        window->PartitionsMutable() = NextPair(spec);
+        std::unique_ptr<ParsedExpression> rank = std::move(window);
+        if (closure) {
+          rank = Call("+", OrZero(Of("counts", "cnt")), std::move(rank));
+          found->from_table =
+            Join(std::move(found->from_table), Counts(spec, *closure),
+                 SamePair(spec, "counts", NextPair(spec)), JoinType::LEFT);
+        }
+        found->select_list.push_back(std::move(rank));
+        found->select_list.push_back(NextLength());
+        if (payload) {
+          found->select_list.push_back(NextPayload(spec));
+        }
+        NameItems(*found, columns);
+        auto node = std::make_unique<SelectNode>();
+        node->select_list = Columns("candidates", columns);
+        node->from_table = Derived(std::move(found), Hidden("candidates"));
+        node->where_clause = std::make_unique<ComparisonExpression>(
+          ExpressionType::COMPARE_LESSTHANOREQUALTO, Of("candidates", "rk"),
+          BigInt(_prefix.search_count));
+        return node;
+      });
+  }
+
+  Identifier ShortestLengths(const ClosureSpec& spec,
+                             const std::vector<idx_t>& path,
+                             SelectNode& holder) {
+    const auto pair = PairColumns(spec);
+    auto columns = pair;
+    auto start = SeedPair(spec);
+    columns.push_back(Hidden("grp"));
+    start.push_back(BigInt(1));
+    const auto keys = columns.size();
+    columns.push_back(Hidden("len"));
+    start.push_back(BigInt(0));
+    return Recurse(
+      spec, path, holder, columns, keys, std::move(start),
+      [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
+        auto found = std::make_unique<SelectNode>();
+        found->from_table = Extended(spec, std::move(walked));
+        found->select_list = NextPair(spec);
+        NameItems(*found, pair);
+        Add(*found, NextLength(), Hidden("len"));
+        found->modifiers.push_back(std::make_unique<DistinctModifier>());
+        auto node = std::make_unique<SelectNode>();
+        node->from_table = Derived(std::move(found), Hidden("candidates"));
+        node->select_list = Columns("candidates", pair);
+        if (closure) {
+          auto known = OrZero(Of("counts", "cnt"));
+          node->select_list.push_back(Call("+", known->Copy(), BigInt(1)));
+          node->from_table =
+            Join(std::move(node->from_table), Counts(spec, *closure),
+                 SamePair(spec, "counts", Columns("candidates", pair)),
+                 JoinType::LEFT);
+          node->where_clause = std::make_unique<ComparisonExpression>(
+            ExpressionType::COMPARE_LESSTHAN, std::move(known),
+            BigInt(_prefix.search_count));
+        } else {
+          node->select_list.push_back(BigInt(1));
+        }
+        node->select_list.push_back(Of("candidates", "len"));
+        return node;
+      });
+  }
+
+  Identifier GroupedClosure(const ClosureSpec& spec,
+                            const std::vector<idx_t>& path,
+                            SelectNode& holder) {
+    const auto lengths = ShortestLengths(spec, path, holder);
+    const bool payload = !spec.factor.payloads.empty();
+    auto columns = PairColumns(spec);
+    auto start = SeedPair(spec);
+    columns.push_back(Hidden("len"));
+    start.push_back(BigInt(0));
+    if (payload) {
+      columns.push_back(Hidden("g"));
+      start.push_back(EmptyPayload(spec));
+    }
+    return Recurse(
+      spec, path, holder, columns, 0, std::move(start),
+      [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
+        auto node = std::make_unique<SelectNode>();
+        node->from_table = Extended(spec, std::move(walked));
+        node->select_list = NextPair(spec);
+        node->select_list.push_back(NextLength());
+        if (payload) {
+          node->select_list.push_back(NextPayload(spec));
+        }
+        if (closure) {
+          auto conditions = SamePair(spec, "allowed", NextPair(spec));
+          conditions.push_back(Equal(Of("allowed", "len"), NextLength()));
+          node->from_table =
+            Join(std::move(node->from_table), Named(lengths, "allowed"),
+                 std::move(conditions), JoinType::INNER);
+        }
+        return node;
+      });
+  }
+
+  void VisitTables(
+    const ClosureSpec& spec, SelectNode& node,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) const {
+    const bool trail = spec.mode == GraphPathMode::TRAIL;
+    for (const auto table : spec.shape.tracked) {
+      auto visited = Of("walks", "l", table);
+      auto found = Of("edges", trail ? "trk" : "new", table);
+      conditions.push_back(
+        Not(Call("list_has_any", visited->Copy(), found->Copy())));
+      if (trail) {
+        node.select_list.push_back(
+          Call("list_concat", std::move(visited), std::move(found)));
+        continue;
+      }
+      if (spec.shape.within[table]) {
+        auto passed = List(Started());
+        if (spec.shape.tagged) {
+          passed.push_back(Equal(Of("walks", "t"), Tag(table)));
+        }
+        auto left =
+          Choose(ConjunctionExpression::Conjoin(std::move(passed)),
+                 Call("list_value",
+                      Pack("k", Columns("walks", "v", spec.offsets[table],
+                                        _elements[table].key.size()))),
+                 EmptyList(PackedKeyType(_elements[table])));
+        visited = Call("list_concat", std::move(visited), std::move(left));
+      }
+      if (spec.interior) {
+        visited =
+          Call("list_concat", std::move(visited), Of("edges", "mid", table));
+      }
+      node.select_list.push_back(std::move(visited));
+    }
+  }
+
+  static std::unique_ptr<ParsedExpression> Started() {
+    return std::make_unique<ComparisonExpression>(
+      ExpressionType::COMPARE_GREATERTHAN, Of("walks", "len"), BigInt(0));
+  }
+
+  static void CloseOnce(
+    const ClosureSpec& spec,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    auto closed = List(Started());
+    std::vector<std::unique_ptr<ParsedExpression>> open;
+    if (spec.shape.tagged) {
+      closed.push_back(Equal(Of("walks", "t"), Tag(spec.origin)));
+      open.push_back(Differ(Of("edges", "pt"), Of("edges", "qt")));
+    }
+    for (idx_t k = 0; k < spec.width; ++k) {
+      closed.push_back(Equal(Of("walks", "v", spec.offsets[spec.origin] + k),
+                             Of("walks", "a", k)));
+    }
+    for (idx_t s = 0; s < spec.slots.size(); ++s) {
+      open.push_back(Differ(Of("edges", "p", s), Of("edges", "q", s)));
+    }
+    open.push_back(Equal(Of("walks", "len"), BigInt(0)));
+    conditions.push_back(
+      Not(ConjunctionExpression::Conjoin(std::move(closed))));
+    conditions.push_back(Either(std::move(open)));
+  }
+
+  Identifier RestrictedClosure(const ClosureSpec& spec,
+                               const std::vector<idx_t>& path,
+                               SelectNode& holder) {
+    const bool payload = !spec.factor.payloads.empty();
+    auto columns = PairColumns(spec);
+    auto start = SeedPair(spec);
+    columns.push_back(Hidden("len"));
+    start.push_back(BigInt(0));
+    if (payload) {
+      columns.push_back(Hidden("g"));
+      start.push_back(EmptyPayload(spec));
+    }
+    for (const auto table : spec.shape.tracked) {
+      columns.push_back(Hidden("l", table));
+      start.push_back(EmptyList(PackedKeyType(_elements[table])));
+    }
+    return Recurse(
+      spec, path, holder, columns, 0, std::move(start),
+      [&](std::unique_ptr<TableRef> walked, const Identifier*) {
+        auto node = std::make_unique<SelectNode>();
+        node->from_table = Extended(spec, std::move(walked));
+        node->select_list = NextPair(spec);
+        node->select_list.push_back(NextLength());
+        if (payload) {
+          node->select_list.push_back(NextPayload(spec));
+        }
+        std::vector<std::unique_ptr<ParsedExpression>> conditions;
+        VisitTables(spec, *node, conditions);
+        if (spec.mode != GraphPathMode::TRAIL &&
+            (!spec.spanning || spec.interior) &&
+            absl::c_binary_search(spec.shape.tracked, spec.origin)) {
+          conditions.push_back(
+            Not(Call("list_contains",
+                     Of("edges", spec.spanning ? "mid" : "new", spec.origin),
+                     Pack("k", Columns("walks", "a", 0, spec.width)))));
+        }
+        if (spec.spanning) {
+          CloseOnce(spec, conditions);
+        }
+        node->where_clause =
+          ConjunctionExpression::Conjoin(std::move(conditions));
+        return node;
+      });
+  }
+
+  std::unique_ptr<TableRef> ClosureRef(idx_t closure,
+                                       const std::vector<idx_t>& path) {
+    const auto& factor = _factors[closure];
+    const auto near = NearVertex(closure);
+    const auto far = FarVertex(closure);
+    const bool backward =
+      OwnConditions(near).empty() && !OwnConditions(far).empty();
+    const auto seed = backward ? far : near;
+    const bool vertices = _prefix.mode == GraphPathMode::ACYCLIC ||
+                          _prefix.mode == GraphPathMode::SIMPLE;
+    ClosureSpec spec{
+      .factor = factor,
+      .shape = _shapes[closure],
+      .mode = _prefix.mode,
+      .backward = backward,
+      .spanning =
+        _prefix.mode == GraphPathMode::SIMPLE &&
+        absl::c_all_of(_edge_order,
+                       [&](idx_t edge) { return _factors[edge].closure; }),
+      .interior = vertices && absl::c_any_of(factor.steps,
+                                             [](const StepShape& step) {
+                                               return step.vertices.size() > 2;
+                                             }),
+      .seed = seed,
+      .origin = path[seed],
+      .target = path[backward ? near : far],
+      .width = _elements[path[seed]].key.size(),
+    };
+    LayOutSlots(spec);
+    auto node = std::make_unique<SelectNode>();
+    const auto name = [&] {
+      if (_prefix.mode != GraphPathMode::WALK || factor.filtered) {
+        return RestrictedClosure(spec, path, *node);
+      }
+      switch (_prefix.search) {
+        case GraphPathSearch::ALL:
+          return RestrictedClosure(spec, path, *node);
+        case GraphPathSearch::ALL_SHORTEST:
+        case GraphPathSearch::SHORTEST_GROUP:
+          return GroupedClosure(spec, path, *node);
+        default:
+          return _prefix.search_count > 1 ? CountedClosure(spec, path, *node)
+                                          : OneClosure(spec, path, *node);
+      }
+    }();
+    const auto add = [&](std::string_view side,
+                         std::vector<std::unique_ptr<ParsedExpression>> key) {
+      for (idx_t k = 0; k < key.size(); ++k) {
+        Add(*node, std::move(key[k]), Hidden(side, k));
+      }
+    };
+    const auto first = spec.offsets[spec.target];
+    const auto width = _elements[spec.target].key.size();
+    add(backward ? "f" : "n", Columns("walks", "a", 0, spec.width));
+    add(backward ? "n" : "f", Columns("walks", "v", first, width));
+    Add(*node, Of("walks", "len"), Hidden("len"));
+    for (idx_t i = 0; i < factor.payloads.size(); ++i) {
+      Add(*node, PayloadOf("walks", i), Hidden("g", i));
+    }
+    for (const auto table : spec.shape.tracked) {
+      Add(*node, Of("walks", "l", table), Hidden("l", table));
+    }
+    std::vector<std::unique_ptr<ParsedExpression>> reached;
+    if (spec.shape.tagged) {
+      reached.push_back(Equal(Of("walks", "t"), Tag(spec.target)));
+    }
+    for (auto& column : Columns("walks", "v", first, width)) {
+      reached.push_back(IsNotNull(std::move(column)));
+    }
+    node->where_clause = ConjunctionExpression::Conjoin(std::move(reached));
+    node->from_table = Named(name, "walks");
+    return Derived(std::move(node), factor.alias);
+  }
+
+  void JoinClosure(idx_t closure, const std::vector<idx_t>& path,
+                   Outputs& outputs,
+                   std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    const auto near = NearVertex(closure);
+    const auto far = FarVertex(closure);
+    const auto join = [&](
+                        std::vector<std::unique_ptr<ParsedExpression>> left,
+                        std::vector<std::unique_ptr<ParsedExpression>> right) {
+      for (idx_t k = 0; k < left.size(); ++k) {
+        conditions.push_back(Equal(std::move(left[k]), std::move(right[k])));
+      }
+    };
+    if (!_shapes[closure].traverses) {
+      if (near != far) {
+        join(KeyOf(near, path, outputs), KeyOf(far, path, outputs));
+      }
+      return;
+    }
+    const auto end = [&](std::string_view side, idx_t vertex) {
+      std::vector<std::unique_ptr<ParsedExpression>> key;
+      for (idx_t k = 0; k < _elements[path[vertex]].key.size(); ++k) {
+        key.push_back(std::make_unique<ColumnRefExpression>(
+          Hidden(side, k), _factors[closure].alias));
+      }
+      return key;
+    };
+    const auto read = [&](idx_t vertex) {
+      return _key_sources[vertex].closure == optional_idx{closure};
+    };
+    if (near == far) {
+      join(end("n", near), end("f", far));
+    } else if (!read(far)) {
+      join(KeyOf(far, path, outputs), end("f", far));
+    }
+    if (!read(near)) {
+      join(KeyOf(near, path, outputs), end("n", near));
+    }
+  }
+
+  void JoinEdge(idx_t position, const std::vector<idx_t>& path,
+                Outputs& outputs,
+                std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    const auto& factor = _factors[position];
+    const auto& edge = _elements[path[position]];
+    const auto source = factor.source.GetIndex();
+    const auto destination = factor.destination.GetIndex();
+    const auto orientation = Orient(path, position);
+    SDB_ASSERT(orientation.forward || orientation.reverse);
+    std::vector<std::unique_ptr<ParsedExpression>> either;
+    const auto join = [&](idx_t from, idx_t to) {
+      std::vector<std::unique_ptr<ParsedExpression>> both;
+      EndpointCondition(position, edge.source, from, path, outputs, both);
+      EndpointCondition(position, edge.destination, to, path, outputs, both);
+      if (!both.empty()) {
+        either.push_back(ConjunctionExpression::Conjoin(std::move(both)));
+      }
+    };
+    if (orientation.forward) {
+      join(source, destination);
+    }
+    if (orientation.reverse) {
+      join(destination, source);
+    }
+    if (!either.empty()) {
+      conditions.push_back(Either(std::move(either)));
+    }
   }
 
   Orientation Orient(const std::vector<idx_t>& path, idx_t position) const {
@@ -786,36 +2843,48 @@ class GraphTablePlanner {
     };
   }
 
-  Outputs OutputsOf(const std::vector<idx_t>& path) {
-    _key_sources.assign(_factors.size(), {});
-    Outputs outputs(_factors.size());
-    BuildPath(path, outputs);
-    return outputs;
-  }
-
   std::unique_ptr<QueryNode> PathQuery(const std::vector<idx_t>& path) {
+    _shapes.assign(_factors.size(), {});
+    for (idx_t i = 0; i < _factors.size(); ++i) {
+      if (_factors[i].closure) {
+        _shapes[i] = ShapeOf(path, i);
+        _shapes[i].tracked = TrackedTables(_factors[i], _shapes[i]);
+      }
+    }
+    _key_sources.assign(_factors.size(), {});
+    Outputs needed(_factors.size());
     const auto generated = _generated;
-    auto needed = OutputsOf(path);
+    BuildPath(path, needed);
     _generated = generated;
     ChooseKeySources(path, needed);
     Outputs outputs(_factors.size());
     auto node = BuildPath(path, outputs);
     std::unique_ptr<TableRef> from;
-    for (idx_t i = 0; i < _factors.size(); ++i) {
-      const bool skipped = _key_sources[i].endpoint;
-      auto element =
-        ElementRef(i, _elements[path[i]], (skipped ? needed : outputs)[i]);
-      if (skipped) {
-        continue;
-      }
+    const auto add = [&](std::unique_ptr<TableRef> next) {
       if (!from) {
-        from = std::move(element);
-        continue;
+        from = std::move(next);
+        return;
       }
       auto join = std::make_unique<JoinRef>(JoinRefType::CROSS);
       join->left = std::move(from);
-      join->right = std::move(element);
+      join->right = std::move(next);
       from = std::move(join);
+    };
+    for (idx_t i = 0; i < _factors.size(); ++i) {
+      if (_factors[i].closure) {
+        if (_shapes[i].traverses) {
+          add(ClosureRef(i, path));
+        }
+        continue;
+      }
+      const auto& source = _key_sources[i];
+      const bool skipped =
+        source.endpoint || source.vertex.IsValid() || source.closure.IsValid();
+      auto element = ElementRef(_factors[i], _elements[path[i]],
+                                (skipped ? needed : outputs)[i]);
+      if (!skipped) {
+        add(std::move(element));
+      }
     }
     node->from_table = std::move(from);
     return node;
@@ -823,56 +2892,135 @@ class GraphTablePlanner {
 
   std::unique_ptr<SelectNode> BuildPath(const std::vector<idx_t>& path,
                                         Outputs& outputs) {
+    const auto replaced = [&](const ParsedExpression& expression) {
+      auto copy = expression.Copy();
+      ReplaceProperties(copy, path, outputs);
+      return copy;
+    };
     std::vector<std::unique_ptr<ParsedExpression>> conditions;
     for (idx_t i = 0; i < _factors.size(); ++i) {
       const auto& factor = _factors[i];
-      if (IsEdge(factor.kind)) {
-        const auto& edge = _elements[path[i]];
-        const auto source = factor.source.GetIndex();
-        const auto destination = factor.destination.GetIndex();
-        const auto orientation = Orient(path, i);
-        const auto both = [&](idx_t from, idx_t to) {
-          std::vector<std::unique_ptr<ParsedExpression>> ends;
-          ends.push_back(
-            EndpointCondition(i, edge.source, from, path, outputs));
-          ends.push_back(
-            EndpointCondition(i, edge.destination, to, path, outputs));
-          return ConjunctionExpression::Conjoin(std::move(ends));
-        };
-        std::unique_ptr<ParsedExpression> condition;
-        if (orientation.forward) {
-          condition = both(source, destination);
-        }
-        if (orientation.reverse) {
-          auto reverse = both(destination, source);
-          condition = condition ? std::make_unique<ConjunctionExpression>(
-                                    ExpressionType::CONJUNCTION_OR,
-                                    std::move(condition), std::move(reverse))
-                                : std::move(reverse);
-        }
-        SDB_ASSERT(condition);
-        conditions.push_back(std::move(condition));
+      if (factor.closure) {
+        JoinClosure(i, path, outputs, conditions);
+      } else if (IsEdge(factor.kind)) {
+        JoinEdge(i, path, outputs, conditions);
       }
-      for (const auto* where : factor.where_clauses) {
-        auto copy = where->Copy();
-        ReplaceProperties(copy, path, outputs);
-        conditions.push_back(std::move(copy));
+      for (const auto& where : factor.where_clauses) {
+        conditions.push_back(replaced(*where));
       }
     }
-    if (_ref.where_clause) {
-      auto copy = _ref.where_clause->Copy();
-      ReplaceProperties(copy, path, outputs);
-      conditions.push_back(std::move(copy));
+    for (const auto& identity : _identities) {
+      if (SameVertex(identity)) {
+        continue;
+      }
+      for (const auto column : _elements[path[identity.left]].key) {
+        conditions.push_back(
+          Equal(KeyReference(identity.left, path, outputs, column),
+                KeyReference(identity.right, path, outputs, column)));
+      }
+    }
+    for (const auto& extra : _extras) {
+      conditions.push_back(replaced(*extra));
+    }
+    if (_prefix.mode != GraphPathMode::WALK) {
+      RestrictElements(path, outputs, conditions);
+      RestrictClosures(path, outputs, conditions);
+    }
+    std::vector<std::unique_ptr<ParsedExpression>> kept;
+    for (idx_t i = 0; i < _wheres.size(); ++i) {
+      (_prefilters[i] ? conditions : kept).push_back(replaced(*_wheres[i]));
     }
     auto node = std::make_unique<SelectNode>();
-    for (size_t i = 0; i != _ref.columns.size(); ++i) {
-      auto column = _ref.columns[i]->Copy();
-      ReplaceProperties(column, path, outputs);
-      column->SetAlias(_names[i]);
-      node->select_list.push_back(std::move(column));
+    for (idx_t i = 0; i < _columns.size(); ++i) {
+      Add(*node, replaced(*_columns[i]),
+          _selecting ? Hidden("c", i) : _names[i]);
+    }
+    if (_selecting) {
+      AddSelectionKeys(*node, path, outputs, std::move(kept));
+    }
+    if (_spec) {
+      AddStepEnds(*node, path, outputs);
     }
     node->where_clause = ConjunctionExpression::Conjoin(std::move(conditions));
     return node;
+  }
+
+  void AddSelectionKeys(SelectNode& node, const std::vector<idx_t>& path,
+                        Outputs& outputs,
+                        std::vector<std::unique_ptr<ParsedExpression>> kept) {
+    const auto add = [&](std::string_view side, idx_t vertex) {
+      auto key = KeyOf(vertex, path, outputs);
+      for (idx_t k = 0; k < key.size(); ++k) {
+        Add(node, std::move(key[k]), Hidden(side, k));
+      }
+    };
+    add("s", _vertex_order.front());
+    add("e", _vertex_order.back());
+    auto length = BigInt(absl::c_count_if(
+      _edge_order, [&](idx_t edge) { return !_factors[edge].closure; }));
+    for (const auto edge : _edge_order) {
+      const auto& factor = _factors[edge];
+      if (!factor.closure) {
+        continue;
+      }
+      const auto edges = absl::c_count_if(
+        factor.step, [](const auto& element) { return element.IsEdge(); });
+      auto part = ClosureLength(edge);
+      if (edges != 1) {
+        part = Call("*", std::move(part), BigInt(edges));
+      }
+      length = Call("+", std::move(length), std::move(part));
+    }
+    Add(node, std::move(length), Hidden("length"));
+    Add(node,
+        kept.empty() ? ConstantExpression::Boolean(true)
+                     : ConjunctionExpression::Conjoin(std::move(kept)),
+        Hidden("keep"));
+  }
+
+  void AddStepEnds(SelectNode& node, const std::vector<idx_t>& path,
+                   Outputs& outputs) {
+    const auto end = [&](std::string_view side, idx_t vertex) {
+      Add(node, Tag(path[vertex]), Hidden(side, "t"));
+      auto slots = Slots(*_spec, path[vertex], KeyOf(vertex, path, outputs));
+      for (idx_t s = 0; s < slots.size(); ++s) {
+        Add(node, std::move(slots[s]), Hidden(side, s));
+      }
+    };
+    end("p", _vertex_order.front());
+    end("q", _vertex_order.back());
+    const auto list = [&](std::string_view name, idx_t table,
+                          std::span<const idx_t> members) {
+      std::vector<std::unique_ptr<ParsedExpression>> keys;
+      for (const auto member : members) {
+        if (path[member] == table) {
+          keys.push_back(Pack("k", KeyOf(member, path, outputs)));
+        }
+      }
+      Add(node,
+          keys.empty() ? EmptyList(PackedKeyType(_elements[table]))
+                       : FunctionExpression::Builtin(Identifier{"list_value"},
+                                                     std::move(keys)),
+          Hidden(name, table));
+    };
+    const std::span<const idx_t> vertices{_vertex_order};
+    for (const auto table : _spec->shape.tracked) {
+      if (_spec->mode == GraphPathMode::TRAIL) {
+        list("trk", table, _edge_order);
+        continue;
+      }
+      list("beg", table, vertices.first(1));
+      list("mid", table, vertices.subspan(1, vertices.size() - 2));
+      list("end", table, vertices.last(1));
+    }
+  }
+
+  bool ClosureConnects(const std::vector<idx_t>& path, idx_t closure) const {
+    if (_factors[closure].lower != 0) {
+      return ShapeOf(path, closure).traverses;
+    }
+    return Reach(_factors[closure].pairs, path[NearVertex(closure)],
+                 true)[path[FarVertex(closure)]];
   }
 
   bool ConnectsChosen(const std::vector<idx_t>& path, idx_t position) const {
@@ -887,29 +3035,21 @@ class GraphTablePlanner {
           (i != position && source != position && destination != position)) {
         continue;
       }
+      if (factor.closure) {
+        if (!ClosureConnects(path, i)) {
+          return false;
+        }
+        continue;
+      }
       const auto orientation = Orient(path, i);
       if (!orientation.forward && !orientation.reverse) {
         return false;
       }
     }
-    return true;
-  }
-
-  void Prepare() {
-    CheckPattern();
-    NameColumns();
-    if (_has_subquery) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("subqueries within GRAPH_TABLE reference are not supported"));
-    }
-  }
-
-  void Walk(absl::FunctionRef<void(const std::vector<idx_t>&)> leaf) {
-    BuildFactors();
-    ResolveCandidates();
-    std::vector<idx_t> path(_factors.size());
-    Enumerate(path, 0, leaf);
+    return absl::c_none_of(_identities, [&](const Identity& identity) {
+      return identity.left <= position && identity.right <= position &&
+             path[identity.left] != path[identity.right];
+    });
   }
 
   void Enumerate(std::vector<idx_t>& path, idx_t position,
@@ -929,11 +3069,14 @@ class GraphTablePlanner {
     }
   }
 
-  void NullProperties(std::unique_ptr<ParsedExpression>& expression) {
-    if (PropertyVariable(*expression)) {
-      auto name = expression->GetName();
-      expression = NullOf(*PropertyNamed(PropertyName(*expression)));
-      expression->SetAlias(std::move(name));
+  void NullProperties(std::unique_ptr<ParsedExpression>& expression) const {
+    if (const auto* variable = PropertyVariable(*expression)) {
+      const auto& factor = _factors[FactorOf(*variable)];
+      const auto& name = PropertyName(*expression);
+      auto value = factor.closure ? ClosureValue(factor, name, false)
+                                  : NullOf(PropertyNamed(name).type);
+      value->SetAlias(expression->GetAlias());
+      expression = std::move(value);
       return;
     }
     ParsedExpressionIterator::EnumerateChildren(
@@ -941,27 +3084,26 @@ class GraphTablePlanner {
       [&](std::unique_ptr<ParsedExpression>& child) { NullProperties(child); });
   }
 
-  std::unique_ptr<QueryNode> EmptyQuery() {
+  std::unique_ptr<SelectNode> EmptyQuery() const {
     auto node = std::make_unique<SelectNode>();
-    for (size_t i = 0; i != _ref.columns.size(); ++i) {
-      auto column = _ref.columns[i]->Copy();
+    for (idx_t i = 0; i < _columns.size(); ++i) {
+      auto column = _columns[i]->Copy();
       NullProperties(column);
-      column->SetAlias(_names[i]);
-      node->select_list.push_back(std::move(column));
+      Add(*node, std::move(column), _names[i]);
     }
-    node->from_table = std::make_unique<EmptyTableRef>();
-    std::vector<std::unique_ptr<ParsedExpression>> conditions;
-    conditions.push_back(ConstantExpression::Boolean(false));
-    const auto add = [&](const ParsedExpression* where) {
-      conditions.push_back(where->Copy());
-      NullProperties(conditions.back());
-    };
+    auto conditions = List(ConstantExpression::Boolean(false));
+    const auto add =
+      [&](const std::vector<std::unique_ptr<ParsedExpression>>& clauses) {
+        for (const auto& clause : clauses) {
+          NullProperties(conditions.emplace_back(clause->Copy()));
+        }
+      };
     for (const auto& factor : _factors) {
-      absl::c_for_each(factor.where_clauses, add);
+      add(factor.where_clauses);
     }
-    if (_ref.where_clause) {
-      add(_ref.where_clause.get());
-    }
+    add(_extras);
+    add(_wheres);
+    node->from_table = std::make_unique<EmptyTableRef>();
     node->where_clause = ConjunctionExpression::Conjoin(std::move(conditions));
     return node;
   }
@@ -973,14 +3115,31 @@ class GraphTablePlanner {
   const PropertyGraphDefinition& _graph;
   const std::vector<GraphElement>& _elements;
   GraphTableRef& _ref;
-  NameIndex _property_names;
+  const GraphPathPattern& _prefix;
+  const ClosureSpec* _spec = nullptr;
+  std::vector<GraphElementPattern> _pattern;
   std::vector<Identifier> _variables;
+  std::vector<Group> _groups;
+  std::vector<std::unique_ptr<ParsedExpression>> _nested_wheres;
+  std::vector<std::unique_ptr<ParsedExpression>> _conjuncts;
+  std::vector<bool> _prefilters;
   std::vector<identifier_set_t> _lambda_parameters;
-  std::vector<PathFactor> _factors;
-  std::vector<KeySource> _key_sources;
+  std::vector<std::unique_ptr<ParsedExpression>> _items;
   std::vector<Identifier> _names;
+  std::vector<std::unique_ptr<ParsedExpression>> _columns;
+  std::vector<std::unique_ptr<ParsedExpression>> _wheres;
+  std::vector<std::unique_ptr<ParsedExpression>> _extras;
+  std::vector<PathFactor> _factors;
+  std::vector<Identity> _identities;
+  std::vector<idx_t> _vertex_order;
+  std::vector<idx_t> _edge_order;
+  std::vector<ClosureShape> _shapes;
+  std::vector<KeySource> _key_sources;
   std::vector<Oid> _parts;
   bool _has_subquery = false;
+  bool _selecting = false;
+  bool _stepping = false;
+  bool _resolving = false;
   idx_t _enumerated = 0;
   idx_t _generated = 0;
 };

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/meta/enum_util.hpp"
 #include "server/parser/info/alter_property_graph.hpp"
 #include "server/parser/info/create_property_graph.hpp"
 #include "server/parser/peg/transformer/transformer.hpp"
@@ -26,10 +27,13 @@
 namespace duckdb {
 namespace {
 
-GraphElementPattern OfKind(GraphElementPattern element,
-                           GraphElementPatternKind kind) {
-  element.kind = kind;
-  return element;
+idx_t PathCount(const ParsedExpression& number) {
+  const auto count = PEGTransformerFactory::QuantifierBound(number);
+  if (!count) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("the number of paths to select must be positive"));
+  }
+  return count;
 }
 
 std::unique_ptr<AlterPropertyGraphInfo> MakeAlter(
@@ -313,6 +317,67 @@ std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphPattern(
   return result;
 }
 
+GraphPathPattern PEGTransformerFactory::TransformPathPattern(
+  PEGTransformer& transformer, const std::optional<GraphPathPrefix>& prefix,
+  GraphPathPattern path) {
+  if (prefix) {
+    path.search = prefix->search;
+    path.search_count = prefix->count;
+    path.mode = prefix->mode;
+  }
+  return path;
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformShortestGroupPrefix(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> count,
+  const std::optional<GraphPathMode>& mode, const bool& path_word) {
+  return {.search = GraphPathSearch::SHORTEST_GROUP,
+          .mode = mode.value_or(GraphPathMode::WALK),
+          .count = count ? PathCount(**count) : 1};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformPathSearchPrefix(
+  PEGTransformer& transformer, GraphPathPrefix search,
+  const std::optional<GraphPathMode>& mode, const bool& path_word) {
+  search.mode = mode.value_or(GraphPathMode::WALK);
+  return search;
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformPathModePrefix(
+  PEGTransformer& transformer, const GraphPathMode& mode,
+  const bool& path_word) {
+  return {.mode = mode};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformAllPathSearch(
+  PEGTransformer& transformer, const bool& shortest) {
+  return {.search =
+            shortest ? GraphPathSearch::ALL_SHORTEST : GraphPathSearch::ALL};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformAnyShortestPathSearch(
+  PEGTransformer& transformer) {
+  return {.search = GraphPathSearch::ANY_SHORTEST};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformAnyPathSearch(
+  PEGTransformer& transformer,
+  std::optional<std::unique_ptr<ParsedExpression>> count) {
+  return {.search = GraphPathSearch::ANY,
+          .count = count ? PathCount(**count) : 1};
+}
+
+GraphPathPrefix PEGTransformerFactory::TransformShortestPathSearch(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> count) {
+  return {.search = GraphPathSearch::SHORTEST, .count = PathCount(*count)};
+}
+
+GraphPathMode PEGTransformerFactory::TransformPathMode(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return EnumFromString<GraphPathMode>(KeywordsOf(parse_result));
+}
+
 GraphPathPattern PEGTransformerFactory::TransformPathTerm(
   PEGTransformer& transformer, std::vector<GraphElementPattern> elements) {
   return {.elements = std::move(elements)};
@@ -322,43 +387,66 @@ GraphElementPattern PEGTransformerFactory::TransformPathFactor(
   PEGTransformer& transformer, GraphElementPattern element,
   std::optional<GraphPatternQuantifier> quantifier) {
   if (quantifier) {
+    if (element.IsQuantified()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("an element pattern takes at most one quantifier"));
+    }
     element.min_count = quantifier->min_count;
     element.max_count = quantifier->max_count;
+    element.questioned = quantifier->questioned;
   }
   return element;
 }
 
 GraphElementPattern PEGTransformerFactory::TransformVertexPattern(
   PEGTransformer& transformer, GraphElementPattern filler) {
-  return OfKind(std::move(filler), GraphElementPatternKind::VERTEX);
+  filler.kind = GraphElementPatternKind::VERTEX;
+  return filler;
 }
 
 GraphElementPattern PEGTransformerFactory::TransformLeftEdgePattern(
-  PEGTransformer& transformer, GraphElementPattern filler) {
-  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_LEFT);
+  PEGTransformer& transformer, GraphElementPattern filler,
+  const GraphElementPattern& end) {
+  filler.kind = GraphElementPatternKind::EDGE_LEFT;
+  filler.min_count = end.min_count;
+  return filler;
 }
 
-GraphElementPattern PEGTransformerFactory::TransformRightEdgePattern(
-  PEGTransformer& transformer, GraphElementPattern filler) {
-  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_RIGHT);
+GraphElementPattern PEGTransformerFactory::TransformRightOrAnyEdgePattern(
+  PEGTransformer& transformer, GraphElementPattern filler,
+  const GraphElementPattern& end) {
+  filler.kind = end.kind;
+  filler.min_count = end.min_count;
+  return filler;
 }
 
-GraphElementPattern PEGTransformerFactory::TransformAnyEdgePattern(
-  PEGTransformer& transformer, GraphElementPattern filler) {
-  return OfKind(std::move(filler), GraphElementPatternKind::EDGE_ANY);
+GraphElementPattern PEGTransformerFactory::TransformLeftEdgeStar(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_LEFT, .min_count = 0};
 }
 
-GraphElementPattern PEGTransformerFactory::TransformLeftEdgeAbbreviation(
+GraphElementPattern PEGTransformerFactory::TransformLeftEdge(
   PEGTransformer& transformer) {
   return {.kind = GraphElementPatternKind::EDGE_LEFT};
 }
 
-GraphElementPattern PEGTransformerFactory::TransformRightEdgeAbbreviation(
+GraphElementPattern PEGTransformerFactory::TransformRightEdgeStar(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_RIGHT, .min_count = 0};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformRightEdge(
   PEGTransformer& transformer) {
   return {.kind = GraphElementPatternKind::EDGE_RIGHT};
 }
 
-GraphElementPattern PEGTransformerFactory::TransformAnyEdgeAbbreviation(
+GraphElementPattern PEGTransformerFactory::TransformAnyEdgeStar(
+  PEGTransformer& transformer) {
+  return {.kind = GraphElementPatternKind::EDGE_ANY, .min_count = 0};
+}
+
+GraphElementPattern PEGTransformerFactory::TransformAnyEdge(
   PEGTransformer& transformer) {
   return {.kind = GraphElementPatternKind::EDGE_ANY};
 }
@@ -401,11 +489,26 @@ std::vector<Identifier> PEGTransformerFactory::TransformIsLabelExpression(
   return result;
 }
 
+GraphPatternQuantifier PEGTransformerFactory::TransformGraphStarQuantifier(
+  PEGTransformer& transformer) {
+  return {.min_count = 0};
+}
+
+GraphPatternQuantifier PEGTransformerFactory::TransformGraphPlusQuantifier(
+  PEGTransformer& transformer) {
+  return {.min_count = 1};
+}
+
+GraphPatternQuantifier PEGTransformerFactory::TransformGraphQuestionQuantifier(
+  PEGTransformer& transformer) {
+  return {.min_count = 0, .max_count = 1, .questioned = true};
+}
+
 GraphPatternQuantifier PEGTransformerFactory::TransformGraphQuantifierRange(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> min,
-  std::unique_ptr<ParsedExpression> max) {
+  std::optional<std::unique_ptr<ParsedExpression>> max) {
   return {.min_count = QuantifierBound(*min),
-          .max_count = QuantifierBound(*max)};
+          .max_count = max ? QuantifierBound(**max) : optional_idx{}};
 }
 
 GraphPatternQuantifier

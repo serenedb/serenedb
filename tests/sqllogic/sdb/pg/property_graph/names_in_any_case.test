@@ -85,6 +85,34 @@ bob	2
 cyd	3
 
 
+query
+SELECT g.* FROM (SELECT {'Since': 1000} AS k) o, GRAPH_TABLE (social MATCH (p IS person WHERE p.id = 1)-["K" IS knows]->{1,2}(q) COLUMNS (q.id AS target, sum("K".since) AS own, sum("K".since + k."Since") AS both, count("K".*) AS hops)) g ORDER BY target;
+----
+target	own	both	hops
+2	2020	3020	1
+3	4041	6041	2
+
+
+statement ok
+CREATE VIEW social_reach AS SELECT * FROM GRAPH_TABLE (social MATCH ANY SHORTEST (p IS PERSON WHERE P.id = 1)-["K" IS knows WHERE k.since > 0]->*(q IS person) COLUMNS (q.id AS target, count(k.*) AS hops, max(K."Since") AS newest));
+
+
+query
+SELECT pg_get_viewdef('social_reach'::regclass) AS definition;
+----
+definition
+SELECT * FROM GRAPH_TABLE ("Social" MATCH ANY SHORTEST (p IS "Person" WHERE (p."Id" = 1))-["K" IS "Knows" WHERE ("K"."Since" > 0)]->{0,}(q IS "Person") COLUMNS (q."Id" AS target, count("K".*) AS hops, max("K"."Since") AS newest));
+
+
+query
+SELECT * FROM social_reach ORDER BY target;
+----
+target	hops	newest
+1	0	NULL
+2	1	2020
+3	2	2021
+
+
 statement error
 ALTER PROPERTY GRAPH "Social" ALTER VERTEX TABLE "Person" ALTER LABEL "Person" DROP PROPERTIES ("Name");
 ----

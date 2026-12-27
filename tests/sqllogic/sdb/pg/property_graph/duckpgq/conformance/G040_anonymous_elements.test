@@ -148,10 +148,13 @@ FROM GRAPH_TABLE (single MATCH ()-[]->() COLUMNS (*));
 db error: ERROR: "*" is not supported here
 
 
-statement error
+query
 FROM GRAPH_TABLE (single MATCH (a:Person)-[]->{1,2}(b:Person) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+A	B
+A	C
+B	C
 
 
 statement error
@@ -374,16 +377,24 @@ name	name	name
 A	B	Bolt
 
 
-statement error
+query
 FROM GRAPH_TABLE (social MATCH (a:Person)-[k:Knows]->{1,2}(b) COLUMNS (a.name, b.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: element pattern quantifier is not supported
+name	name
+A	B
+A	C
+B	C
 
 
-statement error
-FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->?(c) COLUMNS (a.name, c.name)) ORDER BY 1;
+query
+FROM GRAPH_TABLE (social MATCH (a:Person)-[w:WorksAt]->?(c) COLUMNS (a.name, c.name)) ORDER BY 1, 2;
 ----
-db error: ERROR: syntax error at or near "?"
+name	name
+A	A
+A	Acme
+B	B
+B	Bolt
+C	C
 
 
 statement error
@@ -506,7 +517,7 @@ name
 statement error
 FROM GRAPH_TABLE (social MATCH (x)-[]->(y), TRAIL (a:Person)-[k:Knows]->{1,2}(b:Person) COLUMNS (a.name));
 ----
-db error: ERROR: syntax error at or near "TRAIL"
+db error: ERROR: multiple path patterns in one GRAPH_TABLE clause not supported
 
 
 query rowsort

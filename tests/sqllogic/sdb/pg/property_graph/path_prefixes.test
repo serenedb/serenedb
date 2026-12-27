@@ -1,0 +1,192 @@
+statement ok
+CREATE TABLE path (id int PRIMARY KEY, walk int, paths text);
+
+
+statement ok
+CREATE TABLE trail (id int PRIMARY KEY, src int REFERENCES path (id), dst int REFERENCES path (id));
+
+
+statement ok
+INSERT INTO path VALUES (1, 10, 'a'), (2, 20, 'b'), (3, 30, 'c'), (4, 40, 'd');
+
+
+statement ok
+INSERT INTO trail VALUES (1, 1, 2), (2, 2, 3), (3, 3, 4), (4, 1, 3), (5, 3, 1), (6, 2, 3);
+
+
+statement ok
+CREATE PROPERTY GRAPH shortest
+    VERTEX TABLES (path)
+    EDGE TABLES (trail SOURCE KEY (src) REFERENCES path (id) DESTINATION KEY (dst) REFERENCES path (id));
+
+
+query
+SELECT 1 walk, 2 trail, 3 acyclic, 4 shortest, 5 path, 6 paths, 7 simple, 8 groups;
+----
+walk	trail	acyclic	shortest	path	paths	simple	groups
+1	2	3	4	5	6	7	8
+
+
+query
+SELECT path.walk, path.paths FROM path ORDER BY walk LIMIT 1;
+----
+walk	paths
+10	a
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH SHORTEST 2 TRAIL GROUP (a IS path WHERE a.id = 1)-[trail]->*(shortest)
+    COLUMNS (shortest.id, count(trail.*) AS hops, listagg(trail.id::text, ',') AS edges))
+ORDER BY ALL;
+----
+id	hops	edges
+1	0	NULL
+1	2	4,5
+2	1	1
+2	3	4,5,1
+3	1	4
+3	2	1,2
+3	2	1,6
+4	2	4,3
+4	3	1,2,3
+4	3	1,6,3
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH SHORTEST 2 GROUP (a IS path WHERE a.id = 1)-[trail]->*(shortest)
+    COLUMNS (shortest.id, count(trail.*) AS hops, listagg(trail.id::text, ',') AS edges))
+ORDER BY ALL;
+----
+id	hops	edges
+1	0	NULL
+1	2	4,5
+2	1	1
+2	3	4,5,1
+3	1	4
+3	2	1,2
+3	2	1,6
+4	2	4,3
+4	3	1,2,3
+4	3	1,6,3
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH SHORTEST GROUP (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, listagg(e.id::text, ',') AS edges))
+ORDER BY ALL;
+----
+id	hops	edges
+1	0	NULL
+2	1	1
+3	1	4
+4	2	4,3
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH SHORTEST ACYCLIC PATHS GROUPS (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops, listagg(e.id::text, ',') AS edges))
+ORDER BY ALL;
+----
+id	hops	edges
+1	0	NULL
+2	1	1
+3	1	4
+4	2	4,3
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH ALL TRAIL PATHS (a WHERE a.id = 1)-[e]->+(b WHERE b.id = 4)
+    COLUMNS (b.id, count(e.*) AS hops, listagg(e.id::text, ',') AS edges))
+ORDER BY ALL;
+----
+id	hops	edges
+4	2	4,3
+4	3	1,2,3
+4	3	1,6,3
+4	5	1,2,5,4,3
+4	5	1,6,5,4,3
+4	5	4,5,1,2,3
+4	5	4,5,1,6,3
+
+
+query
+SELECT * FROM GRAPH_TABLE (shortest
+    MATCH ANY SHORTEST PATH (a WHERE a.id = 1)-[e]->*(b)
+    COLUMNS (b.id, count(e.*) AS hops))
+ORDER BY ALL;
+----
+id	hops
+1	0
+2	1
+3	1
+4	2
+
+
+statement ok
+CREATE VIEW every_prefix AS
+SELECT
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ALL PATHS (a)-[e]->{1,2}(b) COLUMNS (b.id))) AS all_paths,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ALL SHORTEST SIMPLE PATHS (a)-[e]->*(b) COLUMNS (b.id))) AS all_shortest,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY PATH (a)-[e]->*(b) COLUMNS (b.id))) AS any_path,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY 2 TRAIL (a)-[e]->*(b) COLUMNS (b.id))) AS any_two,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY SHORTEST WALK (a)-[e]->*(b) COLUMNS (b.id))) AS any_shortest,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST 2 ACYCLIC (a)-[e]->*(b) COLUMNS (b.id))) AS shortest_two,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST 2 ACYCLIC PATHS GROUPS (a)-[e]->*(b) COLUMNS (b.id))) AS two_groups,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST GROUP (a)-[e]->*(b) COLUMNS (b.id))) AS one_group,
+    (SELECT count(*) FROM GRAPH_TABLE (shortest MATCH WALK PATHS (a)-[e]->{1,2}(b) COLUMNS (b.id))) AS walks;
+
+
+query
+SELECT * FROM every_prefix;
+----
+all_paths	all_shortest	any_path	any_two	any_shortest	shortest_two	two_groups	one_group	walks
+16	16	13	23	13	18	20	16	16
+
+
+query
+SELECT regexp_replace(definition, '\(SELECT', E'\n(SELECT', 'g') AS definition FROM pg_views WHERE viewname = 'every_prefix';
+----
+definition
+SELECT \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH (a)-[e]->{1,2}(b) COLUMNS (b.id))) AS all_paths, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ALL SHORTEST SIMPLE (a)-[e]->{0,}(b) COLUMNS (b.id))) AS all_shortest, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY 1 (a)-[e]->{0,}(b) COLUMNS (b.id))) AS any_path, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY 2 TRAIL (a)-[e]->{0,}(b) COLUMNS (b.id))) AS any_two, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH ANY SHORTEST (a)-[e]->{0,}(b) COLUMNS (b.id))) AS any_shortest, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST 2 ACYCLIC (a)-[e]->{0,}(b) COLUMNS (b.id))) AS shortest_two, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST 2 ACYCLIC GROUP (a)-[e]->{0,}(b) COLUMNS (b.id))) AS two_groups, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH SHORTEST 1 GROUP (a)-[e]->{0,}(b) COLUMNS (b.id))) AS one_group, \n(SELECT count(*) FROM GRAPH_TABLE (shortest MATCH (a)-[e]->{1,2}(b) COLUMNS (b.id))) AS walks;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('every_prefix'::regclass));
+----
+all_paths	all_shortest	any_path	any_two	any_shortest	shortest_two	two_groups	one_group	walks
+16	16	13	23	13	18	20	16	16
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest MATCH SHORTEST 2 GROUP TRAIL (a)-[e]->*(b) COLUMNS (b.id));
+----
+db error: ERROR: syntax error at or near "TRAIL"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest MATCH SHORTEST (a)-[e]->*(b) COLUMNS (b.id));
+----
+db error: ERROR: syntax error at or near "("
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest MATCH ANY 2147483648 (a)-[e]->*(b) COLUMNS (b.id));
+----
+db error: ERROR: syntax error at or near "2147483648"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest MATCH SHORTEST 0 GROUP (a)-[e]->*(b) COLUMNS (b.id));
+----
+db error: ERROR: the number of paths to select must be positive
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (shortest MATCH ANY 1.5 (a)-[e]->*(b) COLUMNS (b.id));
+----
+db error: ERROR: syntax error at or near "1.5"

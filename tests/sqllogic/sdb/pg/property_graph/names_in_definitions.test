@@ -116,6 +116,50 @@ id	other	next	shifted	total
 
 
 statement ok
+CREATE TABLE nd_c (s struct(f int));
+
+
+statement ok
+INSERT INTO nd_c VALUES ({'f': 1});
+
+
+statement ok
+CREATE VIEW nd_counted AS
+    SELECT q.*
+    FROM nd_c,
+         GRAPH_TABLE (nd_g
+             MATCH (x IS nd_p WHERE x.id > s.f)-[e IS nd_e]->{1,2}(y IS nd_p)
+             COLUMNS (x.id, y.id AS reached, count(e.*) AS hops, sum(e.id) AS total)) q;
+
+
+statement ok
+ALTER TABLE nd_c RENAME COLUMN s TO e;
+
+
+query
+SELECT pg_get_viewdef('nd_counted'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_c , GRAPH_TABLE (nd_g MATCH (x IS nd_p WHERE (x.id > (e).f))-[e_1 IS nd_e]->{1,2}(y IS nd_p) COLUMNS (x.id, y.id AS reached, count(e_1.*) AS hops, sum(e_1.id) AS total)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_counted'::regclass)) ORDER BY hops;
+----
+id	reached	hops	total
+2	1	1	2
+2	2	2	3
+
+
+query
+SELECT * FROM nd_counted ORDER BY hops;
+----
+id	reached	hops	total
+2	1	1	2
+2	2	2	3
+
+
+statement ok
 CREATE TABLE nd_z (z int);
 
 

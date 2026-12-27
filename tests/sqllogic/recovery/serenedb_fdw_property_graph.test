@@ -89,6 +89,15 @@ id	source	target
 10	ANN	bob
 
 
+query
+SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH ANY SHORTEST (p IS person WHERE p.title = 'ANN')((a)-[k]->(b) WHERE a.title <> b.title)*(q) COLUMNS (q.title, count(k.*) AS hops, string_agg(sfg_title(b.title), ' ') AS passed)) ORDER BY hops;
+----
+title	hops	passed
+ANN	0	NULL
+BOB	1	bob
+CYD	2	bob cyd
+
+
 statement ok
 CREATE VIEW sfg_people AS SELECT * FROM GRAPH_TABLE (sfg_server.public.sfg_graph MATCH (p IS person) COLUMNS (p.id, p.title));
 

@@ -1973,7 +1973,26 @@ GraphTableRef:
 GraphPathPattern:
   type: "GraphPathPattern"
   rules:
+    - PathPattern
     - PathTerm
+
+GraphPathPrefix:
+  type: "GraphPathPrefix"
+  rules:
+    - PathPatternPrefix
+    - ShortestGroupPrefix
+    - PathSearchPrefix
+    - PathModePrefix
+    - PathSearch
+    - AllPathSearch
+    - AnyShortestPathSearch
+    - AnyPathSearch
+    - ShortestPathSearch
+
+GraphPathMode:
+  type: "GraphPathMode"
+  rules:
+    - PathMode
 
 GraphElementPattern:
   type: "GraphElementPattern"
@@ -1982,11 +2001,17 @@ GraphElementPattern:
     - PathPrimary
     - VertexPattern
     - LeftEdgePattern
-    - RightEdgePattern
-    - AnyEdgePattern
+    - RightOrAnyEdgePattern
+    - RightOrAnyEdgeAbbreviation
     - LeftEdgeAbbreviation
     - RightEdgeAbbreviation
     - AnyEdgeAbbreviation
+    - LeftEdgeStar
+    - LeftEdge
+    - RightEdgeStar
+    - RightEdge
+    - AnyEdgeStar
+    - AnyEdge
     - ParenthesizedPathPattern
     - ElementPatternFiller
 
@@ -1994,6 +2019,10 @@ GraphPatternQuantifier:
   type: "GraphPatternQuantifier"
   rules:
     - GraphPatternQuantifier
+    - GraphStarQuantifier
+    - GraphPlusQuantifier
+    - GraphQuestionQuantifier
+    - GraphBoundedQuantifier
     - GraphQuantifierBounds
     - GraphQuantifierRange
     - GraphQuantifierUpperBound

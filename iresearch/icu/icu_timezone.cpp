@@ -780,12 +780,14 @@ bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
     auto error_message = TimeTZOffsetError(offset);
+    bool all_converted = true;
     UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
       source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
         HandleCastError::AssignError(error_message, parameters);
+        all_converted = false;
         return std::nullopt;
       });
-    return false;
+    return all_converted;
   }
 
   UnaryExecutor::Execute<SOURCE, dtime_tz_t>(

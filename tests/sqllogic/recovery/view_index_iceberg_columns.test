@@ -53,6 +53,23 @@ view	86420	web	Berlin
 purchase	97531	web	Berlin
 
 
+# The key of a map has no default.
+statement ok
+CREATE VIEW restarted_maps AS SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/missing_value', version = '1', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX restarted_maps_i ON restarted_maps USING inverted(id);
+
+
+statement ok
+CREATE VIEW restarted_nested_maps AS SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/struct', version = '1', allow_moved_paths = true);
+
+
+statement ok
+CREATE INDEX restarted_nested_maps_i ON restarted_nested_maps USING inverted(id);
+
+
 statement ok
 SET sdb_faults = 'crash_on_packet';
 
@@ -72,6 +89,14 @@ click	24680	web	Berlin
 purchase	67890	NULL	Berlin
 view	86420	web	Berlin
 purchase	97531	web	Berlin
+
+
+connection restarted
+query
+SELECT (SELECT payload['key'] IS NULL FROM restarted_maps_i WHERE id = 1) AS from_a_map, (SELECT id FROM restarted_nested_maps_i WHERE id = 1) AS beside_a_nested_map;
+----
+from_a_map	beside_a_nested_map
+t	1
 
 
 connection restarted

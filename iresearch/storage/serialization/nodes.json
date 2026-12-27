@@ -752,7 +752,8 @@
       {
         "id": 103,
         "name": "default_expression",
-        "type": "std::unique_ptr<ParsedExpression>"
+        "type": "std::unique_ptr<ParsedExpression>",
+        "nullable": true
       },
       {
         "id": 104,

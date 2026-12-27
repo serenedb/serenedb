@@ -176,3 +176,30 @@ DEALLOCATE ALL;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY fpa_dict;
+
+
+# A parameter without a type, where a function takes an array of any elements, gets its type from the value.
+foreach call array_shuffle($1) array_sample($1,1) list_resize($1,1) array_dims($1) array_ndims($1)
+
+statement ok
+PREPARE fp_any AS SELECT ${call} IS NULL AS nothing;
+
+
+query
+EXECUTE fp_any(NULL);
+----
+nothing
+t
+
+
+query
+EXECUTE fp_any(ARRAY[1]);
+----
+nothing
+f
+
+
+statement ok
+DEALLOCATE fp_any;
+
+endloop

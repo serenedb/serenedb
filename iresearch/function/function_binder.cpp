@@ -736,6 +736,9 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
         !NeedsCast(argument->GetReturnType(), type)) {
       continue;
     }
+    if (argument->GetReturnType().IsUnknown() && HoldsAny(type)) {
+      throw ParameterNotResolvedException();
+    }
     if (argument->GetReturnType().id() == LogicalTypeId::VARIANT &&
         HoldsAny(type)) {
       THROW_SQL_ERROR(

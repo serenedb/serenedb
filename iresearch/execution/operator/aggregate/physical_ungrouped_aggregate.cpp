@@ -60,7 +60,7 @@ PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
 // Ungrouped Aggregate State
 //===--------------------------------------------------------------------===//
 UngroupedAggregateState::UngroupedAggregateState(
-  const std::vector<std::unique_ptr<Expression>>& aggregate_expressions) {
+  std::span<const std::unique_ptr<Expression>> aggregate_expressions) {
   counts = std::make_unique<idx_t[]>(aggregate_expressions.size());
   for (idx_t i = 0; i < aggregate_expressions.size(); i++) {
     auto& aggregate = aggregate_expressions[i];
@@ -139,8 +139,10 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
                                     ClientContext& client)
     : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
     if (op.distinct_data) {
-      distinct_state =
-        std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
+      const AggregateInput input{op.InputCardinality(),
+                                 op.distinct_data->TableCount()};
+      distinct_state = std::make_unique<DistinctAggregateState>(
+        *op.distinct_data, client, input);
     }
   }
 
@@ -256,7 +258,7 @@ void GlobalUngroupedAggregateState::CombineDistinct(
 UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
   const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<LogicalType>& child_types)
+  std::span<const LogicalType> child_types)
   : aggregates(aggregates),
     child_executor(context),
     aggregate_input_chunk(),
@@ -346,7 +348,7 @@ LocalUngroupedAggregateState::LocalUngroupedAggregateState(
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
   UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
-                                   const std::vector<LogicalType>& child_types,
+                                   std::span<const LogicalType> child_types,
                                    UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : op(op),
@@ -407,14 +409,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
 // Sink
 //===--------------------------------------------------------------------===//
 bool PhysicalUngroupedAggregate::SinkOrderDependent() const {
-  for (auto& expr : aggregates) {
-    auto& aggr = downCast<BoundAggregateExpression>(*expr);
-    if (aggr.Function().GetOrderDependent() ==
-        AggregateOrderDependent::ORDER_DEPENDENT) {
-      return true;
-    }
-  }
-  return false;
+  return AggregateObject::AnyDependsOnOrder(aggregates);
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalUngroupedAggregate::GetGlobalSinkState(
@@ -846,7 +841,7 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(
 
 void VerifyNullHandling(
   DataChunk& chunk, UngroupedAggregateState& state,
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_FUNCTIONS) {
     return;

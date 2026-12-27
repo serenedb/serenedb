@@ -1060,7 +1060,8 @@ duckdb::idx_t ColumnReader::FilterBlock(
   const bool self_valid =
     function.validity == codecs::CompressionValidity::NoValidityRequired;
   const bool codec_filter =
-    within_segment && function.filter && !filter_state.can_throw &&
+    within_segment && function.filter &&
+    (!filter_state.can_throw || function.filters_only_selected) &&
     (self_valid || (null_check == NullCheckKind::None &&
                     ValiditySpanAllValid(s, anchor, span)));
   if (codec_filter) {

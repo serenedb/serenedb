@@ -1143,6 +1143,15 @@ void LocalFileSystem::HintWriteback(FileHandle& handle, idx_t location,
 #endif
 }
 
+void LocalFileSystem::HintRead(FileHandle& handle, idx_t location,
+                               idx_t nr_bytes) {
+#ifdef __linux__
+  ::posix_fadvise(downCast<UnixFileHandle>(handle).fd,
+                  NumericCast<off_t>(location), NumericCast<off_t>(nr_bytes),
+                  POSIX_FADV_WILLNEED);
+#endif
+}
+
 void LocalFileSystem::SyncDirectory(const std::string& directory,
                                     optional_ptr<FileOpener> opener) {
   if (SyncMode() == FileSyncMode::NONE) {
@@ -2258,6 +2267,9 @@ void LocalFileSystem::FileSync(FileHandle& handle) {
 void LocalFileSystem::HintWriteback(FileHandle& handle, idx_t location,
                                     idx_t nr_bytes) {}
 
+void LocalFileSystem::HintRead(FileHandle& handle, idx_t location,
+                               idx_t nr_bytes) {}
+
 void LocalFileSystem::SyncDirectory(const std::string& directory,
                                     optional_ptr<FileOpener> opener) {}
 
@@ -2674,7 +2686,7 @@ FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
 
 bool LocalFileSystem::OnDiskFile(FileHandle& handle) { return true; }
 
-void LocalFileSystem::SyncFiles(const std::vector<std::string>& paths,
+void LocalFileSystem::SyncFiles(std::span<const std::string> paths,
                                 optional_ptr<FileOpener> opener) {
   std::vector<std::unique_ptr<FileHandle>> handles;
   handles.reserve(paths.size());
@@ -2883,7 +2895,7 @@ struct PathSplit {
   bool has_glob;
 };
 
-static bool HasMultipleCrawl(const std::vector<PathSplit>& splits) {
+static bool HasMultipleCrawl(std::span<const PathSplit> splits) {
   idx_t crawl_count = 0;
   for (auto& split : splits) {
     if (split.path == "**") {

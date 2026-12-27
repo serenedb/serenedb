@@ -49,8 +49,8 @@ config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
 2 directories in-tree rather than submodules -- historical, to be fixed:
 `llhttp`, `magic_enum`.
 
-6 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`parquet`, `pdqsort`, `ska_sort`, `tdigest`, `vergesort`.
+3 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`parquet`, `tdigest`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include
 spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`

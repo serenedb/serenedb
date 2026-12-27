@@ -20,9 +20,9 @@
 
 #pragma once
 
+#include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
 #include "iresearch/common/hugeint.hpp"
 #include "iresearch/common/uhugeint.hpp"
@@ -70,13 +70,13 @@ struct FormatArgument {
 class StringFormat {
  public:
   static std::string Printf(std::string_view format,
-                            const std::vector<FormatArgument>& args);
+                            std::span<const FormatArgument> args);
   static std::string Format(std::string_view format,
-                            const std::vector<FormatArgument>& args);
+                            std::span<const FormatArgument> args);
   static void Printf(std::string& result, std::string_view format,
-                     const std::vector<FormatArgument>& args);
+                     std::span<const FormatArgument> args);
   static void Format(std::string& result, std::string_view format,
-                     const std::vector<FormatArgument>& args);
+                     std::span<const FormatArgument> args);
 };
 
 }  // namespace duckdb

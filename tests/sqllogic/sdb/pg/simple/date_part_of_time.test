@@ -1,0 +1,25 @@
+control substitution on
+
+# A TIME counts as an INTERVAL, but it has no year, month or day
+query
+SELECT hour(TIME '13:45:30') AS hour, minute(TIME '13:45:30') AS minute, second(TIME '13:45:30') AS second, year(INTERVAL '14 months') AS years;
+----
+hour	minute	second	years
+13	45	30	1
+
+
+foreach part year month day decade century millennium quarter dayofweek isodow dayofyear week isoyear era yearweek dayofmonth weekday weekofyear
+
+statement error
+SELECT ${part}(TIME '13:45:30');
+----
+<REGEX>:.*"time" units ".*" not recognized.*
+
+
+statement error
+SELECT ${part}(t) FROM (SELECT NULL::TIME AS t) s;
+----
+<REGEX>:.*"time" units ".*" not recognized.*
+
+
+endloop

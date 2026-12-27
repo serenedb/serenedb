@@ -1725,6 +1725,56 @@ def test_bulk_partial_conflicts(conn, index):
             for key in "xyzq"] == [3, 2, 4, 6]
 
 
+BROKEN_VALUES = ["undefined", "NaN", "nulll", "01", "[tru]", "[1,]", "[1 2]", '{"a": [1,,2]}',
+                 '{"a" 1}', "[Infinity]", r'{"a": "\x"}',
+                 "12345678901234567890123x", "[-12345678901234567890123.]"]
+
+
+def test_a_document_is_json_in_its_unmapped_fields_too(conn, index):
+    for value in BROKEN_VALUES:
+        for document in (f'{{"junk": {value}, "year": 1}}', f'{{"new": 5, "junk": {value}}}'):
+            conn.request("PUT", f"/{index}/_doc/x", body=document,
+                         headers={"Content-Type": "application/json"})
+            response = conn.getresponse()
+            body = json.loads(response.read())
+            assert response.status == 400, document
+            assert body["error"]["type"] == "document_parsing_exception", document
+            status, body = _bulk(conn, index, '{"index":{"_id":"x"}}\n' + document + "\n")
+            assert status == 200, document
+            assert body["items"][0]["index"]["status"] == 400, document
+    status, body = _request(conn, "GET", f"/{index}/_count")
+    assert body["count"] == 0
+    mapping = _request(conn, "GET", f"/{index}/_mapping")[1][index]["mappings"]
+    assert not {"new", "junk"} & mapping["properties"].keys()
+
+
+@pytest.mark.parametrize("mapping", [
+    {"dynamic": False, "properties": {"n": {"type": "long"}}},
+    {"properties": {"n": {"type": "long"}, "junk": {"type": "object", "enabled": False}}},
+], ids=["dynamic-false", "enabled-false"])
+def test_a_document_is_json_in_the_fields_it_only_keeps(conn, fresh_indices, mapping):
+    name = fresh_indices("broken")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": mapping})[0] == 200
+    assert _request(conn, "PUT", f"/{name}/_doc/kept", {"n": 1})[0] == 201
+    for value in BROKEN_VALUES:
+        document = f'{{"n": 2, "junk": {value}}}'
+        for method, path, body in (
+                ("PUT", "_doc/x", document),
+                ("POST", "_update/kept", f'{{"doc": {document}}}'),
+                ("POST", "_update/x", f'{{"doc": {document}, "doc_as_upsert": true}}')):
+            conn.request(method, f"/{name}/{path}", body=body,
+                         headers={"Content-Type": "application/json"})
+            response = conn.getresponse()
+            response.read()
+            assert response.status == 400, (path, body)
+        status, body = _bulk(conn, name, f'{{"index":{{"_id":"x"}}}}\n{document}\n'
+                                         f'{{"update":{{"_id":"kept"}}}}\n{{"doc":{document}}}\n')
+        assert status == 200, document
+        assert [next(iter(item.values()))["status"] for item in body["items"]] == [400, 400]
+    assert _request(conn, "GET", f"/{name}/_doc/x")[0] == 404
+    assert _request(conn, "GET", f"/{name}/_doc/kept")[1]["_source"] == {"n": 1}
+
+
 def test_bulk_errors(conn, index):
     cases = [
         ('{"delete":{}}\n', "action_request_validation_exception"),

@@ -39,6 +39,7 @@
 
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/compression.hpp"
 
 namespace irs::format_utils {
 
@@ -54,7 +55,8 @@ inline std::string_view View(const duckdb::MemoryStream& stream) noexcept {
 
 duckdb::MemoryStream Serialized(MetaWriter write);
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object);
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              compression::Method method = compression::kLz4);
 
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read);
 

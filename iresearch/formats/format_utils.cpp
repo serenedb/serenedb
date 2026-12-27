@@ -75,7 +75,8 @@ duckdb::MemoryStream Serialized(MetaWriter write) {
   return raw;
 }
 
-void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
+void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
+              compression::Method method) {
   const auto plain = [&] {
     out.WriteData(object.GetData(), object.GetPosition());
   };
@@ -83,8 +84,8 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object) {
     plain();
     return;
   }
-  const auto packed = compression::Compress(
-    compression::kLz4, {object.GetData(), object.GetPosition()});
+  const auto packed =
+    compression::Compress(method, {object.GetData(), object.GetPosition()});
   if (sizeof(duckdb::field_id_t) + compression::PackedBytes(packed) >=
       object.GetPosition() - sizeof(duckdb::field_id_t)) {
     plain();

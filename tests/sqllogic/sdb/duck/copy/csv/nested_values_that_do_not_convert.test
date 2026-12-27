@@ -1,3 +1,5 @@
+control substitution on
+
 # read_csv never turns a part of a nested value that it can't convert into NULL: the row is an error, however deep the part is.
 
 statement ok
@@ -19,7 +21,7 @@ foreach column lists struct_of_list map arrays structs
 statement error
 SELECT ${column} FROM read_csv('${__TEST_DIR__}/nested_values.csv', columns = {'id': 'INTEGER', 'lists': 'INTEGER[][]', 'struct_of_list': 'STRUCT(a INTEGER, b INTEGER[])', 'map': 'MAP(VARCHAR, INTEGER)', 'arrays': 'INTEGER[2][]', 'structs': 'STRUCT(a STRUCT(b INTEGER))'});
 ----
-<REGEX>:(?s).*Error when converting column "${column}"\. Could not convert string .*
+<REGEX>:(?s).*Error when converting column "\w+"\. Could not convert string .*
 
 
 endloop

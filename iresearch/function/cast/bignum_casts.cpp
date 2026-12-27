@@ -209,6 +209,7 @@ static bool DoubleToBignum(T double_value, bignum_t& result_value,
     // We can't cast inf -inf nan
     return false;
   }
+  double_value = std::nearbyint(double_value);
   // Determine if the number is negative
   bool is_negative = double_value < 0;
   // Determine the number of data bytes
@@ -257,6 +258,19 @@ bool TryCastToBignum::Operation(float double_value, bignum_t& result_value,
   return DoubleToBignum(double_value, result_value, result);
 }
 
+namespace {
+
+bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
+                     CastParameters& parameters) {
+  Vector rounded(LogicalType::HUGEINT, count);
+  VectorOperations::DefaultCast(source, rounded, count);
+  return VectorCastHelpers::StringCast<hugeint_t, HugeintCastToBignum,
+                                       bignum_t>(rounded, result, count,
+                                                 parameters);
+}
+
+}  // namespace
+
 BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
   // now switch on the result type
   switch (source.id()) {
@@ -301,6 +315,7 @@ BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
         &VectorCastHelpers::StringCast<hugeint_t, HugeintCastToBignum,
                                        bignum_t>);
     case LogicalTypeId::DECIMAL:
+      return BoundCastInfo(&DecimalToBignum);
     default:
       return DefaultCasts::TryVectorNullCast;
   }

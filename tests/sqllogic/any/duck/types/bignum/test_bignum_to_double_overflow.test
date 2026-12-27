@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Casting BIGNUM values that do not fit in a DOUBLE
+
+query
+SELECT TRY_CAST(('1' || repeat('0', 309))::BIGNUM AS DOUBLE);
+----
+NULL
+
+query
+SELECT TRY_CAST(('-1' || repeat('0', 309))::BIGNUM AS DOUBLE);
+----
+NULL
+
+statement error Could not convert bignum
+SELECT CAST(('1' || repeat('0', 309))::BIGNUM AS DOUBLE);
+
+query
+SELECT TRY_CAST(b AS DOUBLE) FROM (VALUES ('12'::BIGNUM), (('1' || repeat('0', 400))::BIGNUM), ('-3'::BIGNUM)) t(b);
+----
+12
+NULL
+-3
+
+query
+SELECT CAST(('1' || repeat('0', 300))::BIGNUM AS DOUBLE);
+----
+1e+300

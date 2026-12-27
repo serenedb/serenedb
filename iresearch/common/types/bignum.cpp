@@ -411,45 +411,21 @@ std::string Bignum::VarcharToBignum(const string_t& value) {
   return result;
 }
 
-[[noreturn, gnu::noinline]] void Bignum::ThrowIntRange(bool negative) {
-  if (negative) {
-    throw OutOfRangeException("Negative bignum too small for type");
-  }
-  throw OutOfRangeException("Positive bignum too large for type");
+IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
+  throw InvalidInputException("Invalid blob size.");
 }
 
-bool Bignum::BignumToDouble(const bignum_t& blob, double& result,
-                            bool& strict) {
-  result = 0;
-
-  if (blob.data.GetSize() < 4) {
-    throw InvalidInputException("Invalid blob size.");
-  }
-  auto blob_ptr = blob.data.GetData();
-
-  // Determine if the number is negative
-  bool is_negative = (blob_ptr[0] & 0x80) == 0;
-  idx_t byte_pos = 0;
-  for (idx_t i = blob.data.GetSize() - 1; i > 2; i--) {
-    if (is_negative) {
-      result += static_cast<uint8_t>(~blob_ptr[i]) *
-                pow(256, static_cast<double>(byte_pos));
-    } else {
-      result += static_cast<uint8_t>(blob_ptr[i]) *
-                pow(256, static_cast<double>(byte_pos));
-    }
-    byte_pos++;
-  }
-
-  if (is_negative) {
-    result *= -1;
-  }
-  if (!std::isfinite(result)) {
-    // We throw an error
-    throw ConversionException("Could not convert bignum '%s' to Double",
-                              BignumToVarchar(blob));
-  }
-  return true;
+bool Bignum::BignumToDouble(const bignum_t& blob, double& result) {
+  const BignumDigits digits(blob);
+  const auto leading = std::min(digits.bytes.size(), sizeof(uint64_t));
+  const auto rest = digits.bytes.substr(leading);
+  const bool is_inexact =
+    absl::c_any_of(rest, [&](char byte) { return digits.Digit(byte) != 0; });
+  const auto magnitude =
+    static_cast<double>(digits.Read(0, leading) | uint64_t(is_inexact));
+  result = std::ldexp(digits.is_negative ? -magnitude : magnitude,
+                      static_cast<int>(rest.size() * 8));
+  return std::isfinite(result);
 }
 
 }  // namespace duckdb

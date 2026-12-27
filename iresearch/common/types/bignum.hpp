@@ -11,7 +11,12 @@
 
 #pragma once
 
+#include <absl/base/internal/endian.h>
+
+#include <algorithm>
 #include <limits>
+#include <string_view>
+#include <type_traits>
 
 #include "iresearch/common/bignum.hpp"
 #include "iresearch/common/common.hpp"
@@ -90,39 +95,72 @@ class Bignum {
                                  string_t& out);
   //! ----------------------------------- Double Cast
   //! ----------------------------------- //
-  static bool BignumToDouble(const bignum_t& blob, double& result,
-                             bool& strict);
+  static bool BignumToDouble(const bignum_t& blob, double& result);
   template<typename T>
-  static bool BignumToInt(const bignum_t& blob, T& result, bool& strict) {
-    auto data_byte_size = blob.data.GetSize() - BIGNUM_HEADER_SIZE;
-    auto data = blob.data.GetData();
-    bool is_negative = (data[0] & 0x80) == 0;
-
-    uhugeint_t abs_value = 0;
-    for (idx_t i = 0; i < data_byte_size; ++i) {
-      uint8_t byte = static_cast<uint8_t>(data[Bignum::BIGNUM_HEADER_SIZE + i]);
-      if (is_negative) {
-        byte = static_cast<uint8_t>(~byte);
-      }
-      abs_value = (abs_value << 8) | byte;
-    }
-
-    if (is_negative) {
-      if (abs_value >
-          static_cast<uhugeint_t>(std::numeric_limits<T>::max()) + 1) {
-        ThrowIntRange(true);
-      }
-      result = static_cast<T>(-static_cast<hugeint_t>(abs_value));
-    } else {
-      if (abs_value > static_cast<uhugeint_t>(std::numeric_limits<T>::max())) {
-        ThrowIntRange(false);
-      }
-      result = static_cast<T>(abs_value);
-    }
-    return true;
-  }
-  [[noreturn, gnu::noinline]] static void ThrowIntRange(bool negative);
+  static bool BignumToInt(const bignum_t& blob, T& result);
+  [[noreturn]] static void ThrowInvalidSize();
 };
+
+struct BignumDigits {
+  explicit BignumDigits(const bignum_t& blob) : bytes(blob.data.AsView()) {
+    if (bytes.size() <= Bignum::BIGNUM_HEADER_SIZE) [[unlikely]] {
+      Bignum::ThrowInvalidSize();
+    }
+    is_negative = (bytes[0] & 0x80) == 0;
+    bytes.remove_prefix(Bignum::BIGNUM_HEADER_SIZE);
+  }
+
+  uint8_t Digit(char byte) const {
+    return static_cast<uint8_t>(is_negative ? ~byte : byte);
+  }
+
+  uint64_t Read(size_t from, size_t size) const {
+    constexpr auto HALF = sizeof(uint32_t);
+    const auto* data = bytes.data() + from;
+    const uint64_t sign = is_negative ? ~uint64_t(0) : 0;
+    auto result = sign;
+    if (size >= HALF) {
+      result = result << 32 | absl::big_endian::Load32(data);
+      result = result << ((size - HALF) * 8) |
+               absl::big_endian::Load32(data + size - HALF);
+    } else {
+      for (size_t i = 0; i < size; i++) {
+        result = result << 8 | static_cast<uint8_t>(data[i]);
+      }
+    }
+    return result ^ sign;
+  }
+
+  std::string_view bytes;
+  bool is_negative;
+};
+
+template<typename T>
+bool Bignum::BignumToInt(const bignum_t& blob, T& result) {
+  using MAGNITUDE =
+    std::conditional_t<sizeof(T) <= sizeof(uint64_t), uint64_t, uhugeint_t>;
+  const BignumDigits digits(blob);
+  const auto size = digits.bytes.size();
+  if (size > sizeof(MAGNITUDE)) {
+    return false;
+  }
+  MAGNITUDE magnitude;
+  if constexpr (std::is_same_v<MAGNITUDE, uint64_t>) {
+    magnitude = digits.Read(0, size);
+  } else {
+    const auto lower = std::min(size, sizeof(uint64_t));
+    magnitude = uhugeint_t(digits.Read(0, size - lower),
+                           digits.Read(size - lower, lower));
+  }
+  const auto max = static_cast<MAGNITUDE>(NumericLimits<T>::Maximum());
+  const auto below_zero =
+    NumericLimits<T>::IsSigned() ? max + MAGNITUDE(1) : MAGNITUDE(0);
+  if (magnitude > (digits.is_negative ? below_zero : max)) {
+    return false;
+  }
+  result = static_cast<T>(digits.is_negative ? -magnitude : magnitude);
+  return true;
+}
 
 //! ----------------------------------- (u)Integral Cast
 //! ----------------------------------- //
@@ -171,15 +209,15 @@ struct BignumCastToVarchar {
 
 struct BignumToDoubleCast {
   template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    return Bignum::BignumToDouble(input, result, strict);
+  static bool Operation(const SRC& input, DST& result) {
+    return Bignum::BignumToDouble(input, result);
   }
 };
 
 struct BignumToIntCast {
   template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    return Bignum::BignumToInt(input, result, strict);
+  static bool Operation(const SRC& input, DST& result) {
+    return Bignum::BignumToInt(input, result);
   }
 };
 

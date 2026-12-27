@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <iosfwd>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -62,9 +61,11 @@ class Floats {
   size_t _size = 0;
 };
 
+class ModelFile;
+
 class ProductQuantizer {
  public:
-  void Load(std::istream& in);
+  void Load(ModelFile& in, int64_t dim);
   float MulCode(const float* x, const uint8_t* codes, int64_t row,
                 float alpha) const noexcept;
   void AddCode(float* x, const uint8_t* codes, int64_t row,
@@ -85,7 +86,7 @@ class ProductQuantizer {
 
 class Matrix {
  public:
-  void Load(std::istream& in, bool quantized);
+  void Load(ModelFile& in, bool quantized);
 
   int64_t Rows() const noexcept { return _rows; }
   int64_t Cols() const noexcept { return _cols; }
@@ -124,6 +125,7 @@ class Model final : public duckdb::ObjectCacheEntry {
     std::vector<float> hidden;
     std::vector<float> output;
     std::vector<std::pair<float, int32_t>> heap;
+    std::vector<std::pair<float, int32_t>> pending;
   };
 
   explicit Model(const std::string& location);
@@ -164,7 +166,7 @@ class Model final : public duckdb::ObjectCacheEntry {
     int32_t right;
   };
 
-  void LoadDictionary(std::istream& in);
+  void LoadDictionary(ModelFile& in);
   void BuildTree();
   void ComputeWordVectors();
 
@@ -180,9 +182,7 @@ class Model final : public duckdb::ObjectCacheEntry {
   float Sigmoid(float x) const noexcept;
   void FindKBest(int32_t k, float threshold, const std::vector<float>& output,
                  std::vector<std::pair<float, int32_t>>& heap) const;
-  void Dfs(int32_t k, float threshold, int32_t node, float score,
-           const float* hidden,
-           std::vector<std::pair<float, int32_t>>& heap) const;
+  void SearchTree(int32_t k, float threshold, Scratch& scratch) const;
 
   int32_t _dim = 0;
   int32_t _word_ngrams = 0;

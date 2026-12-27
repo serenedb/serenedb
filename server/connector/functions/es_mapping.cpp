@@ -117,96 +117,73 @@ std::string ParseIgnoreAbove(std::string_view field, std::string_view token) {
   return absl::StrCat(limit);
 }
 
-struct FieldParameter {
+struct Parameter {
+  enum class Kind : uint8_t {
+    // Has to be `value`: another one would change a result.
+    Fixed,
+    // Kept by the mapping as JSON, or without quotes.
+    Json,
+    Text,
+  };
+
   std::string_view name;
+  // The initials of the types that have it, see kEsTypes.
   std::string_view types;
+  Kind kind;
+  // What a field has without it.
+  std::string_view value;
+  bool nullable = false;
 };
 
-// The parameters Elasticsearch knows, with the initials of the types that have
-// them, see kEsTypes.
-constexpr auto kFieldParameters = std::to_array<FieldParameter>({
-  {"analyzer", "T"},
-  {"coerce", "LFSHC"},
-  {"copy_to", "KTLFBDSHUCMOWINAGV"},
-  {"dims", "V"},
-  {"doc_values", "KTLFBDSHUCMINAG"},
-  {"eager_global_ordinals", "KT"},
-  {"element_type", "V"},
-  {"fielddata", "T"},
-  {"fielddata_frequency_filter", "T"},
-  {"fields", "KTLFBDSHUCMOWINAGV"},
-  {"format", "DN"},
-  {"ignore_above", "KW"},
-  {"ignore_malformed", "LFBDSHUCING"},
-  {"ignore_z_value", "G"},
-  {"index", "KTLFBDSHUCMINGV"},
-  {"index_options", "KTV"},
-  {"index_phrases", "T"},
-  {"index_prefixes", "T"},
-  {"locale", "DN"},
-  {"meta", "KTLFBDSHUCMOWINAGV"},
-  {"norms", "KT"},
-  {"normalizer", "K"},
-  {"null_value", "KLFBDSHUCWING"},
-  {"on_script_error", "KLFBDSHING"},
-  {"position_increment_gap", "T"},
-  {"scaling_factor", "C"},
-  {"script", "KLFBDING"},
-  {"search_analyzer", "T"},
-  {"search_quote_analyzer", "T"},
-  {"similarity", "KTV"},
-  {"split_queries_on_whitespace", "K"},
-  {"store", "KTLFBDSHUCINAG"},
-  {"synthetic_source_keep", "KTLFBDSHUCMOWINAGV"},
-  {"term_vector", "T"},
-  {"time_series_dimension", "KLFBSHUIG"},
-  {"time_series_metric", "LFSHUCG"},
-  {"value", "O"},
-});
+// The parameters Elasticsearch knows.
+constexpr auto kParameters = [] {
+  using enum Parameter::Kind;
+  return std::to_array<Parameter>({
+    {"analyzer", "T", Text, "default"},
+    {"coerce", "LFSHC", Json, "true"},
+    {"copy_to", "KTLFBDSHUCMOWINAGV", Json, "[]"},
+    {"dims", "V", Json, ""},
+    {"doc_values", "KTLFBDSHUCMINAG", Json, "true"},
+    {"eager_global_ordinals", "KT", Json, "false"},
+    {"element_type", "V", Fixed, "float"},
+    {"fielddata", "T", Fixed, "false"},
+    {"fielddata_frequency_filter", "T", Fixed, ""},
+    {"format", "DN", Text, kEsDateFormat},
+    {"ignore_above", "KW", Json, kEsNoIgnoreAbove},
+    {"ignore_malformed", "LFBDSHUCING", Json, "false"},
+    {"ignore_z_value", "G", Fixed, "true"},
+    {"index", "KTLFBDSHUCMINGV", Json, "true"},
+    {"index_options", "KTV", Text, "docs"},
+    {"index_phrases", "T", Json, "false"},
+    {"index_prefixes", "T", Json, "null", true},
+    {"locale", "DN", Fixed, "en"},
+    {"meta", "KTLFBDSHUCMOWINAGV", Json, ""},
+    {"normalizer", "K", Text, "null", true},
+    {"norms", "KT", Json, "false"},
+    {"null_value", "KLFBDSHUCWING", Json, "null"},
+    {"on_script_error", "KLFBDSHING", Fixed, ""},
+    {"path", "", Text, ""},
+    {"position_increment_gap", "T", Json, "100"},
+    {"scaling_factor", "C", Json, ""},
+    {"script", "KLFBDING", Fixed, ""},
+    {"search_analyzer", "T", Text, "default"},
+    {"search_quote_analyzer", "T", Text, "default"},
+    {"similarity", "KTV", Text, "null", true},
+    {"split_queries_on_whitespace", "K", Fixed, "false"},
+    {"store", "KTLFBDSHUCINAG", Json, "false"},
+    {"synthetic_source_keep", "KTLFBDSHUCMOWINAGV", Text, ""},
+    {"term_vector", "T", Text, "no"},
+    {"time_series_dimension", "KLFBSHUIG", Fixed, "false"},
+    {"time_series_metric", "LFSHUCG", Text, "null", true},
+    {"value", "O", Text, ""},
+  });
+}();
 
-// What the parameters that would change a result have to be.
-constexpr auto kFixedParameters = std::to_array<FieldParameter>({
-  {"element_type", "float"},
-  {"fielddata", "false"},
-  {"fielddata_frequency_filter", ""},
-  {"ignore_z_value", "true"},
-  {"locale", "en"},
-  {"on_script_error", ""},
-  {"script", ""},
-  {"split_queries_on_whitespace", "false"},
-  {"time_series_dimension", "false"},
-});
-
-// The parameters that a mapping keeps and shows, with their default.
-constexpr auto kKeptParameters = std::to_array<FieldParameter>({
-  {"analyzer", "default"},
-  {"coerce", "true"},
-  {"copy_to", "[]"},
-  {"dims", ""},
-  {"doc_values", "true"},
-  {"eager_global_ordinals", "false"},
-  {"format", kEsDateFormat},
-  {"ignore_above", kEsNoIgnoreAbove},
-  {"ignore_malformed", "false"},
-  {"index", "true"},
-  {"index_options", "docs"},
-  {"index_phrases", "false"},
-  {"index_prefixes", "null"},
-  {"meta", ""},
-  {"normalizer", "null"},
-  {"norms", "false"},
-  {"null_value", "null"},
-  {"position_increment_gap", "100"},
-  {"scaling_factor", ""},
-  {"search_analyzer", "default"},
-  {"search_quote_analyzer", "default"},
-  {"similarity", "null"},
-  {"store", "false"},
-  {"synthetic_source_keep", ""},
-  {"term_vector", "no"},
-  {"time_series_metric", "null"},
-  {"value", ""},
-});
+const Parameter* FindParameter(std::string_view name) {
+  const auto it = absl::c_find_if(
+    kParameters, [&](const Parameter& entry) { return entry.name == name; });
+  return it == kParameters.end() ? nullptr : &*it;
+}
 
 struct TypeDefault {
   std::string_view type;
@@ -226,71 +203,54 @@ constexpr auto kTypeDefaults = std::to_array<TypeDefault>({
   {"text", "norms", "true"},
 });
 
-constexpr auto kTextParameters = std::to_array<std::string_view>({
-  "analyzer",
-  "format",
-  "index_options",
-  "normalizer",
-  "path",
-  "search_analyzer",
-  "search_quote_analyzer",
-  "similarity",
-  "synthetic_source_keep",
-  "term_vector",
-  "time_series_metric",
-  "value",
-});
-
-constexpr auto kNullParameters = std::to_array<std::string_view>(
-  {"index_prefixes", "normalizer", "similarity", "time_series_metric"});
-
 bool IsJsonFloat(std::string_view token) {
   return token.find_first_of(".eE") != std::string_view::npos;
 }
 
-// A type that only its tag tells apart has the column of another.
 struct TypeEntry {
   std::string_view name;
   duckdb::LogicalTypeId column;
   char initial;
+  // Whether a null_value is read here; the other types take one in
+  // Elasticsearch.
+  bool null_value = false;
+  // Whether only a tag tells it from another type with the same column.
   bool tagged = false;
+  std::optional<EsFieldRule::Kind> rule = {};
 };
 
-constexpr auto kEsTypes = std::to_array<TypeEntry>({
-  {"binary", duckdb::LogicalTypeId::VARCHAR, 'A', true},
-  {"boolean", duckdb::LogicalTypeId::BOOLEAN, 'B'},
-  {"byte", duckdb::LogicalTypeId::TINYINT, 'S'},
-  {"constant_keyword", duckdb::LogicalTypeId::VARCHAR, 'O', true},
-  {"date", duckdb::LogicalTypeId::TIMESTAMP, 'D'},
-  {"date_nanos", duckdb::LogicalTypeId::TIMESTAMP_NS, 'N'},
-  {kEsVectorType, duckdb::LogicalTypeId::ARRAY, 'V', true},
-  {"double", duckdb::LogicalTypeId::DOUBLE, 'F'},
-  {"float", duckdb::LogicalTypeId::FLOAT, 'F'},
-  {"geo_point", duckdb::LogicalTypeId::STRUCT, 'G', true},
-  {"half_float", duckdb::LogicalTypeId::FLOAT, 'H', true},
-  {"integer", duckdb::LogicalTypeId::INTEGER, 'L'},
-  {"ip", duckdb::LogicalTypeId::STRUCT, 'I', true},
-  {"keyword", duckdb::LogicalTypeId::VARCHAR, 'K'},
-  {"long", duckdb::LogicalTypeId::BIGINT, 'L'},
-  {"match_only_text", duckdb::LogicalTypeId::VARCHAR, 'M', true},
-  {"scaled_float", duckdb::LogicalTypeId::DOUBLE, 'C', true},
-  {"short", duckdb::LogicalTypeId::SMALLINT, 'S'},
-  {"text", duckdb::LogicalTypeId::VARCHAR, 'T'},
-  {"unsigned_long", duckdb::LogicalTypeId::UBIGINT, 'U'},
-  {"wildcard", duckdb::LogicalTypeId::VARCHAR, 'W', true},
-});
+constexpr auto kEsTypes = [] {
+  using enum duckdb::LogicalTypeId;
+  using Rule = EsFieldRule::Kind;
+  return std::to_array<TypeEntry>({
+    {"binary", VARCHAR, 'A', false, true, Rule::Binary},
+    {"boolean", BOOLEAN, 'B', true},
+    {"byte", TINYINT, 'S'},
+    {"constant_keyword", VARCHAR, 'O', false, true, Rule::Constant},
+    {"date", TIMESTAMP, 'D', true, false, Rule::Date},
+    {"date_nanos", TIMESTAMP_NS, 'N', false, false, Rule::Date},
+    {kEsVectorType, ARRAY, 'V', false, true, Rule::Vector},
+    {"double", DOUBLE, 'F', true},
+    {"float", FLOAT, 'F', true},
+    {"geo_point", STRUCT, 'G', false, true, Rule::GeoPoint},
+    {"half_float", FLOAT, 'H', false, true, Rule::HalfFloat},
+    {"integer", INTEGER, 'L', true},
+    {"ip", STRUCT, 'I', false, true},
+    {"keyword", VARCHAR, 'K', true},
+    {"long", BIGINT, 'L', true},
+    {"match_only_text", VARCHAR, 'M', false, true},
+    {"scaled_float", DOUBLE, 'C', false, true, Rule::ScaledFloat},
+    {"short", SMALLINT, 'S'},
+    {"text", VARCHAR, 'T'},
+    {"unsigned_long", UBIGINT, 'U'},
+    {"wildcard", VARCHAR, 'W', false, true},
+  });
+}();
 
 const TypeEntry* FindType(std::string_view name) {
   const auto it = absl::c_find_if(
     kEsTypes, [&](const TypeEntry& entry) { return entry.name == name; });
   return it == kEsTypes.end() ? nullptr : &*it;
-}
-
-void CheckType(std::string_view field, std::string_view type) {
-  if (!FindType(type)) {
-    RefuseEsMapping(absl::StrCat("No handler for type [", type,
-                                 "] declared on field [", field, "]"));
-  }
 }
 
 std::string_view Token(simdjson::ondemand::value& value) {
@@ -382,13 +342,6 @@ std::string ParsePositionGap(std::string_view token) {
       "[position_increment_gap] must be positive, got [", gap, "]"));
   }
   return absl::StrCat(gap);
-}
-
-// The other types take one in Elasticsearch, but aren't read here.
-bool HasNullValue(std::string_view type) {
-  static constexpr auto kTypes = std::to_array<std::string_view>(
-    {"boolean", "date", "double", "float", "integer", "keyword", "long"});
-  return absl::c_binary_search(kTypes, type);
 }
 
 // As the mapping shows it.
@@ -494,9 +447,10 @@ std::string ParseCopyTo(simdjson::ondemand::value value) {
 }
 
 // The value of a parameter as the mapping keeps it.
-std::string ParseParameter(std::string_view key, std::string_view name,
+std::string ParseParameter(const Parameter& parameter, std::string_view name,
                            const EsFieldMapping& field,
                            std::string_view token) {
+  const auto key = parameter.name;
   const auto text = Unquoted(token);
   if (key == "ignore_above") {
     return ParseIgnoreAbove(name, text);
@@ -545,8 +499,8 @@ std::string ParseParameter(std::string_view key, std::string_view name,
       std::to_array<std::string_view>({"gauge", "counter"});
     return ParseChoice(key, text, kAccepted);
   }
-  return absl::c_linear_search(kTextParameters, key) ? std::string{text}
-                                                     : ParseBoolean(text);
+  return parameter.kind == Parameter::Kind::Text ? std::string{text}
+                                                 : ParseBoolean(text);
 }
 
 // What a parameter needs of the index of its field.
@@ -736,48 +690,46 @@ EsFieldMapping ParseField(std::string_view name,
     field.parameters = std::move(given);
     return field;
   }
-  if (field.type != kEsDisabledType) {
-    CheckType(name, field.type);
+  const auto* const type = FindType(field.type);
+  if (!type && field.type != kEsDisabledType) {
+    RefuseEsMapping(absl::StrCat("No handler for type [", field.type,
+                                 "] declared on field [", name, "]"));
   }
   if (object && field.type != kEsDisabledType) {
     given.emplace("enabled", disabled ? "false" : "true");
   }
   for (const auto& [key, token] : given) {
-    const auto known = absl::c_find_if(
-      kFieldParameters, [&](const auto& entry) { return entry.name == key; });
-    if (field.type == kEsDisabledType || known == kFieldParameters.end() ||
-        !absl::StrContains(known->types, FindType(field.type)->initial)) {
+    const auto* const parameter = FindParameter(key);
+    if (!type || !parameter ||
+        !absl::StrContains(parameter->types, type->initial)) {
       RefuseEsMapping(absl::StrCat("Mapping definition for [", name,
                                    "] has unsupported parameters:  [", key,
                                    " : ", Unquoted(token), "]"));
     }
-    const auto fixed = absl::c_find_if(
-      kFixedParameters, [&](const auto& entry) { return entry.name == key; });
-    if (fixed != kFixedParameters.end() && fixed->types != Unquoted(token)) {
-      RefuseEsMapping(
-        absl::StrCat("[", key, "] on field [", name, "] is not supported yet"));
+    if (parameter->kind == Parameter::Kind::Fixed) {
+      if (parameter->value != Unquoted(token)) {
+        RefuseEsMapping(absl::StrCat("[", key, "] on field [", name,
+                                     "] is not supported yet"));
+      }
+      continue;
     }
     if (token == "null" && key != "null_value" && key != "value") {
-      if (absl::c_linear_search(kNullParameters, key)) {
+      if (parameter->nullable) {
         continue;
       }
       RefuseEsMapping(absl::StrCat("[", key, "] on mapper [", name,
                                    "] of type [", field.type,
                                    "] must not have a [null] value"));
     }
-    const auto kept = absl::c_find_if(
-      kKeptParameters, [&](const auto& entry) { return entry.name == key; });
-    if (kept == kKeptParameters.end() ||
-        (key == "null_value" && token == "null")) {
+    if (key == "null_value" && token == "null") {
       continue;
     }
-    if ((key == "null_value" &&
-         (!subfield.empty() || !HasNullValue(field.type))) ||
+    if ((key == "null_value" && (!subfield.empty() || !type->null_value)) ||
         (key == "copy_to" && field.type == kEsVectorType && token != "[]")) {
       RefuseEsMapping(
         absl::StrCat("[", key, "] on field [", name, "] is not supported yet"));
     }
-    auto normalized = ParseParameter(key, name, field, token);
+    auto normalized = ParseParameter(*parameter, name, field, token);
     if (normalized == EsParameterValue(key, field.type, {}) &&
         !key.starts_with("search_") && key != "coerce" &&
         key != "ignore_malformed") {
@@ -1472,15 +1424,11 @@ std::string_view EsParameterValue(std::string_view parameter,
   if (!value.empty()) {
     return value;
   }
-  const auto named = [&](const FieldParameter& entry) {
-    return entry.name == parameter;
-  };
   const auto it = absl::c_find_if(kTypeDefaults, [&](const TypeDefault& entry) {
     return entry.type == type && entry.parameter == parameter;
   });
-  return it != kTypeDefaults.end()
-           ? it->value
-           : absl::c_find_if(kKeptParameters, named)->types;
+  return it != kTypeDefaults.end() ? it->value
+                                   : FindParameter(parameter)->value;
 }
 
 std::vector<std::string> EsCopyTargets(std::string_view copy_to) {
@@ -1508,7 +1456,9 @@ void AppendEsParameter(utils::JsonBuilder& sb, std::string_view name,
   sb.Comma();
   sb.AppendQuoted(name);
   sb.AppendRaw(":");
-  if (absl::c_linear_search(kTextParameters, name) && !value.starts_with('{')) {
+  if (const auto* const parameter = FindParameter(name);
+      parameter && parameter->kind == Parameter::Kind::Text &&
+      !value.starts_with('{')) {
     sb.AppendQuoted(value);
   } else {
     sb.AppendRaw(value);
@@ -1556,10 +1506,9 @@ void RefuseEsMapping(std::string_view reason) {
 irs::containers::FlatHashSet<std::string> EsDisabledFields(
   const catalog::TableDefinition& table) {
   irs::containers::FlatHashSet<std::string> fields;
-  ForEachEsTag(table.tags, kEsDisabledTag,
-               [&](std::string_view name, std::string_view) {
-                 fields.emplace(name);
-               });
+  ForEachEsTag(
+    table.tags, kEsDisabledTag,
+    [&](std::string_view name, std::string_view) { fields.emplace(name); });
   return fields;
 }
 
@@ -1647,43 +1596,39 @@ bool IsEsTypeTagged(std::string_view es_type) {
 std::optional<EsFieldRule> EsFieldRuleOf(
   std::string_view es_type,
   absl::FunctionRef<std::string_view(std::string_view)> parameter) {
-  using enum EsFieldRule::Kind;
-  if (es_type == "date") {
-    const auto format = parameter("format");
-    return format.empty() ? std::nullopt
-                          : std::optional<EsFieldRule>{
-                              {.kind = Date, .format = EsDateFormat{format}}};
+  const auto* const type = FindType(es_type);
+  if (!type || !type->rule) {
+    return std::nullopt;
   }
-  if (es_type == "date_nanos") {
-    return EsFieldRule{.kind = Date,
-                       .format = EsDateFormat{EsParameterValue(
-                         "format", es_type, parameter("format"))}};
+  EsFieldRule rule{.kind = *type->rule};
+  switch (rule.kind) {
+    using enum EsFieldRule::Kind;
+    case Date: {
+      const auto format = parameter("format");
+      if (format.empty() && es_type == "date") {
+        return std::nullopt;
+      }
+      rule.format.emplace(EsParameterValue("format", es_type, format));
+      break;
+    }
+    case ScaledFloat: {
+      const bool parsed =
+        absl::SimpleAtod(parameter("scaling_factor"), &rule.factor);
+      SDB_ENSURE(parsed, "a mapping keeps a parsed factor");
+      break;
+    }
+    case Constant:
+      rule.constant = parameter("value");
+      break;
+    case Vector:
+      rule.similarity = parameter("similarity");
+      break;
+    case Binary:
+    case GeoPoint:
+    case HalfFloat:
+      break;
   }
-  if (es_type == "binary") {
-    return EsFieldRule{.kind = Binary};
-  }
-  if (es_type == "geo_point") {
-    return EsFieldRule{.kind = GeoPoint};
-  }
-  if (es_type == kEsVectorType) {
-    return EsFieldRule{.kind = Vector,
-                       .similarity = std::string{parameter("similarity")}};
-  }
-  if (es_type == "half_float") {
-    return EsFieldRule{.kind = HalfFloat};
-  }
-  if (es_type == "scaled_float") {
-    EsFieldRule rule{.kind = ScaledFloat};
-    const bool parsed =
-      absl::SimpleAtod(parameter("scaling_factor"), &rule.factor);
-    SDB_ENSURE(parsed, "a mapping keeps a parsed factor");
-    return rule;
-  }
-  if (es_type == "constant_keyword") {
-    return EsFieldRule{.kind = Constant,
-                       .constant = std::string{parameter("value")}};
-  }
-  return std::nullopt;
+  return rule;
 }
 
 EsTypeMapping ParseEsMapping(simdjson::ondemand::object mapping) {

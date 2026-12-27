@@ -175,7 +175,7 @@ skipif duckdb
 query
 SELECT '-infinity'::DATE + 2, 2 + '-infinity'::DATE, '-infinity'::DATE - 2, (DATE '5877642-06-25 (BC)' + 0)::TEXT
 ----
--infinity	-infinity	-infinity	5877642-06-25 BC
+-infinity	-infinity	-infinity	5877642-06-25 (BC)
 
 onlyif duckdb
 statement error

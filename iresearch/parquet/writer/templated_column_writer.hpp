@@ -19,6 +19,7 @@
 #include "iresearch/parquet/parquet_rle_bp_encoder.hpp"
 #include "iresearch/parquet/writer/parquet_write_operators.hpp"
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -163,7 +164,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   std::unique_ptr<ColumnWriterPageState> InitializePageState(
     PrimitiveColumnWriterState& state_p, idx_t page_idx) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     const auto& page_info = state_p.page_info[page_idx];
     const uint32_t* dictionary_indices = nullptr;
     if (!state.dictionary_indices.empty()) {
@@ -187,7 +188,8 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   void FlushPageState(WriteStream& temp_writer,
                       ColumnWriterPageState* state_p) override {
-    auto& page_state = state_p->Cast<StandardWriterPageState<SRC, TGT, OP>>();
+    auto& page_state =
+      downCast<StandardWriterPageState<SRC, TGT, OP>>(*state_p);
     switch (page_state.encoding) {
       case duckdb_parquet::Encoding::DELTA_BINARY_PACKED:
         if (!page_state.dbp_initialized) {
@@ -231,7 +233,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   duckdb_parquet::Encoding::type GetEncoding(
     PrimitiveColumnWriterState& state_p) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     return state.encoding;
   }
 
@@ -239,7 +241,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   void Analyze(ColumnWriterState& state_p, ColumnWriterState* parent,
                Vector& vector, idx_t count) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.dictionary.IsFull()) {
       return;
     }
@@ -300,7 +302,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   void FinalizeAnalyze(ColumnWriterState& state_p) override {
     const auto type = writer.GetType(SchemaIndex());
 
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.dictionary.GetSize() == 0 || state.dictionary.IsFull()) {
       state.dictionary.Reset();
       state.dictionary_indices = std::vector<uint32_t>();
@@ -337,13 +339,13 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
   }
 
   bool HasDictionary(PrimitiveColumnWriterState& state_p) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     return state.encoding == duckdb_parquet::Encoding::RLE_DICTIONARY ||
            state.encoding == duckdb_parquet::Encoding::PLAIN_DICTIONARY;
   }
 
   idx_t DictionarySize(PrimitiveColumnWriterState& state_p) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     return state.dictionary.GetSize();
   }
 
@@ -362,7 +364,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   void FlushDictionary(PrimitiveColumnWriterState& state_p,
                        ColumnWriterStatistics* stats) override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     D_ASSERT(state.encoding == duckdb_parquet::Encoding::RLE_DICTIONARY ||
              state.encoding == duckdb_parquet::Encoding::PLAIN_DICTIONARY);
 
@@ -401,7 +403,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
 
   idx_t GetRowSize(const Vector& vector, const idx_t index,
                    const PrimitiveColumnWriterState& state_p) const override {
-    auto& state = state_p.Cast<StandardColumnWriterState<SRC, TGT, OP>>();
+    auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.encoding == duckdb_parquet::Encoding::RLE_DICTIONARY ||
         state.encoding == duckdb_parquet::Encoding::PLAIN_DICTIONARY) {
       return (state.key_bit_width + 7) / 8;
@@ -418,7 +420,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
                            Vector& input_column, idx_t chunk_start,
                            idx_t chunk_end) {
     auto& page_state =
-      page_state_p->Cast<StandardWriterPageState<SRC, TGT, OP>>();
+      downCast<StandardWriterPageState<SRC, TGT, OP>>(*page_state_p);
 
     const auto& mask = FlatVector::Validity(input_column);
     const auto* data_ptr = FlatVector::GetData<SRC>(input_column);

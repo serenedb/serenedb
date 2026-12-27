@@ -14,6 +14,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ std::unique_ptr<OperatorState> PhysicalFilter::GetOperatorState(
 OperatorResultType PhysicalFilter::ExecuteInternal(
   ExecutionContext& context, DataChunk& input, DataChunk& chunk,
   GlobalOperatorState& gstate, OperatorState& state_p) const {
-  auto& state = state_p.Cast<FilterState>();
+  auto& state = downCast<FilterState>(state_p);
   idx_t result_count = state.executor.SelectExpression(input, state.sel);
   if (result_count == input.size()) {
     // nothing was filtered: skip adding any selection vectors

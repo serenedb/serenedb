@@ -22,15 +22,13 @@
 
 #include <absl/base/attributes.h>
 #include <absl/base/internal/endian.h>
+#include <zlib.h>
+
+#include <limits>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/formats/byte_cursor.hpp"
-
-#define ZLIB_CONST
-#include <zlib.h>
-
-#include <limits>
 
 namespace duckdb {
 namespace {

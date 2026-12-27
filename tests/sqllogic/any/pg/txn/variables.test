@@ -160,7 +160,7 @@ statement error
 SET TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 ----
 db error: ERROR: transaction isolation level "serializable" is not supported
-HINT: Available values: repeatable read, read committed.
+HINT: Available values: repeatable read, read committed, read uncommitted.
 
 
 statement ok
@@ -543,7 +543,7 @@ statement error
 BEGIN TRANSACTION ISOLATION LEVEL SERIALIZABLE;
 ----
 db error: ERROR: transaction isolation level "serializable" is not supported
-HINT: Available values: repeatable read, read committed.
+HINT: Available values: repeatable read, read committed, read uncommitted.
 
 
 # 23. RESET ALL inside txn rolls back with ROLLBACK

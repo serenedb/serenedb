@@ -40,16 +40,16 @@ using irs::analysis::classify::HasLead;
 template<bool ToLower>
 std::string Reference(std::string_view in) {
   std::string out;
-  const auto* it = reinterpret_cast<const irs::byte_type*>(in.data());
-  const auto* end = it + in.size();
-  while (it != end) {
-    const auto* start = it;
-    uint32_t cp = irs::utf8_utils::ToChar32(it, end);
-    if (cp > re2::Runemax) {
-      out.append(reinterpret_cast<const char*>(start),
-                 static_cast<size_t>(it - start));
+  while (!in.empty()) {
+    uint32_t cp = 0;
+    const auto size =
+      irs::utf8_utils::DecodeWellFormed(in.data(), in.size(), cp);
+    if (size == 0) {
+      out.push_back(in.front());
+      in.remove_prefix(1);
       continue;
     }
+    in.remove_prefix(size);
     const re2::Rune rune = ToLower ? irs::utf8_utils::CharToLowerSimple(cp)
                                    : irs::utf8_utils::CharToUpperSimple(cp);
     char buf[re2::UTFmax];

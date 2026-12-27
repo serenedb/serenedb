@@ -23,6 +23,16 @@ r	mr
 {"nonempty":true,"lower_finite":true,"lower":1,"lower_exclusive":false,"upper_infinite":false,"upper":3,"upper_inclusive":false}	[{"nonempty":true,"lower_finite":true,"lower":1,"lower_exclusive":false,"upper_infinite":false,"upper":2,"upper_inclusive":false},{"nonempty":true,"lower_finite":true,"lower":5,"lower_exclusive":false,"upper_infinite":false,"upper":6,"upper_inclusive":false}]
 
 
+# A cast gives what to_json gives.
+query
+SELECT 'pg_class'::regclass::json AS class, 1259::oid::json AS oid, '123'::xid::json AS xid, '(1,2)'::tid::json AS tid,
+       '0/16B3748'::pg_lsn::json AS lsn, '08:00:2b:01:02:03'::macaddr::json AS mac, '\x01ff'::bytea::json AS bytes,
+       ARRAY['pg_class'::regclass]::json AS list, '25 23'::oidvector::json AS vector, 5::information_schema.cardinal_number::json AS number;
+----
+class	oid	xid	tid	lsn	mac	bytes	list	vector	number
+"pg_class"	"1259"	"123"	"(1,2)"	"0/16B3748"	"08:00:2b:01:02:03"	"\\\\x01ff"	["pg_class"]	["25","23"]	5
+
+
 query
 SELECT json_build_object('x', '<a/>'::xml, 'm', '1'::money, 'p', point '(1,2)') AS o;
 ----

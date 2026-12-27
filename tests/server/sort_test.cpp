@@ -1029,12 +1029,13 @@ TEST_F(SortTest, ThreadsMergeManyRunsWithLittleMemory) {
               return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng()))
                             : Value{std::string(250 + rng() % 100, 'x')};
             });
-  const auto sorted = SortTable(
-    table,
-    {{1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}},
-    {0, 1, 2}, 4);
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  CheckOnce(table, orders, {0, 1, 2}, 4);
+  Run("SET memory_limit = '24MB'");
+  const auto sorted = SortTable(table, orders, {0, 1, 2}, 4);
   EXPECT_NE(0, StoredBytes());
-  EXPECT_LE(3, sorted.source->MaxThreads());
+  EXPECT_LE(2, sorted.source->MaxThreads());
   const auto files =
     duckdb::BufferManager::GetBufferManager(*_connection.context)
       .GetTemporaryFiles();

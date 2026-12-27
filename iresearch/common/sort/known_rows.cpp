@@ -26,14 +26,44 @@
 #include <array>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/select.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs {
+namespace {
+
+class DifferentKeys {
+ public:
+  DifferentKeys() = default;
+  explicit DifferentKeys(std::span<const duckdb::hash_t> hashes) {
+    for (const auto hash : hashes) {
+      Add(hash);
+    }
+  }
+
+  void Add(uint64_t key) {
+    constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
+    const uint64_t bit = key * kSpread >> (kWordBits - kBits);
+    uint64_t& word = _seen[bit / kWordBits];
+    const uint64_t mask = uint64_t{1} << (bit % kWordBits);
+    _count += (word & mask) == 0;
+    word |= mask;
+  }
+  size_t Count() const { return _count; }
+
+ private:
+  static constexpr size_t kWordBits = 64;
+  static constexpr size_t kBits = 16;
+
+  std::array<uint64_t, (size_t{1} << kBits) / kWordBits> _seen{};
+  size_t _count = 0;
+};
+
+}  // namespace
 
 void KnownRows::Add(std::vector<Point>& points) {
   constexpr size_t kBoundsPerLimit = 64;
@@ -141,18 +171,29 @@ void BatchKeys::Split(std::span<ordering::WordRow> rows,
   ordering::SelectEach(rows.data(), rows.size(), ranks, _keys.SortKeys());
 }
 
+void BatchKeys::HashKeys(const duckdb::DataChunk& rows,
+                         duckdb::Vector& hashes) const {
+  std::vector<duckdb::column_t> columns;
+  std::vector<duckdb::LogicalType> types;
+  for (const auto& key : _columns.Keys()) {
+    columns.push_back(key.column);
+    types.push_back(rows.data[key.column].GetType());
+  }
+  duckdb::DataChunk keys;
+  keys.InitializeEmpty(types);
+  keys.ReferenceColumns(rows, columns);
+  keys.Hash(hashes);
+  hashes.Flatten();
+}
+
 std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
   const duckdb::DataChunk& rows) {
-  constexpr size_t kWordBits = 64;
-  constexpr size_t kSeenBits = 16;
-  constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
   constexpr size_t kMostRowsPerGroup = 8;
   const auto items = Load(rows, 0);
   const auto keys = _keys.SortKeys();
-  const auto is_less = keys.LessFrom(0);
-  std::array<uint64_t, (size_t{1} << kSeenBits) / kWordBits> seen{};
-  size_t words = 0;
-  size_t groups = 0;
+  DifferentKeys groups;
+  std::optional<duckdb::Vector> hashes;
+  std::span<const duckdb::hash_t> hash_of;
   size_t size = 0;
   for (size_t window = _limit + 1;
        size != items.size() && size < kMostRowsPerGroup * _limit; window *= 2) {
@@ -160,26 +201,26 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
     const auto next = rest.first(std::min(window, items.size()) - size);
     ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
     for (const ordering::WordRow& item : next) {
-      const uint64_t bit = item.word * kSpread >> (kWordBits - kSeenBits);
-      uint64_t& word = seen[bit / kWordBits];
-      const uint64_t mask = uint64_t{1} << (bit % kWordBits);
-      words += (word & mask) == 0;
-      word |= mask;
-    }
-    if (words <= _limit) {
-      ordering::UnstableSort(next, is_less);
-      const auto known = items.first(size + next.size());
-      for (size_t i = size; i < known.size(); ++i) {
-        groups += i == 0 || is_less(known[i - 1], known[i]);
-      }
+      groups.Add(hashes ? hash_of[item.row] : item.word);
     }
     size += next.size();
-    if (std::max(words, groups) > _limit) {
+    if (groups.Count() <= _limit && !hashes && !keys.LastForAll(0)) {
+      HashKeys(rows, hashes.emplace(duckdb::LogicalType::HASH));
+      hash_of = {duckdb::FlatVector::GetData<duckdb::hash_t>(*hashes),
+                 rows.size()};
+      if (DifferentKeys{hash_of}.Count() <= _limit) {
+        return items;
+      }
+      groups = {};
+      for (const ordering::WordRow& item : items.first(size)) {
+        groups.Add(hash_of[item.row]);
+      }
+    }
+    if (groups.Count() > _limit) {
       const auto after = std::partition(
         items.begin() + size, items.end(),
-        [&, last = items[size - 1]](const ordering::WordRow& item) {
-          return !is_less(last, item);
-        });
+        [is_less = keys.LessFrom(0), last = items[size - 1]](
+          const ordering::WordRow& item) { return !is_less(last, item); });
       return {items.begin(), after};
     }
   }

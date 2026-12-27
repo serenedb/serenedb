@@ -817,7 +817,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
   bool adapted;
-  bool has_grown = false;
+  bool may_grow = true;
   bool sampled = false;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
@@ -826,6 +826,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double sunk_before = 0;
   double offered_before = 0;
   idx_t expected_groups = 0;
+  idx_t grown_capacity = 0;
   idx_t last_judgement = 0;
   idx_t judged_groups = 0;
   idx_t roomy_groups = 0;
@@ -935,7 +936,8 @@ void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
   gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
   roomy_groups = 0;
-  has_grown = false;
+  may_grow = true;
+  grown_capacity = 0;
   adapted = gstate.config.GrowsTables();
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
@@ -1221,8 +1223,12 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
                        RadixHTLocalSinkState& lstate) {
   static constexpr double MOST_GROUPS = 1 << 21;
   static constexpr double MOST_KNOWN_GROUPS = 0.99 * MOST_GROUPS;
+  static constexpr double LEAST_SEEN_PART = 0.25;
   static constexpr idx_t SPARE_SHARE = 8;
   static constexpr double SAVED_BYTES_PER_SLOT = 11;
+  if (!lstate.may_grow) {
+    return false;
+  }
   auto& ht = *lstate.ht;
   const auto shares_groups =
     lstate.first_groups && lstate.first_groups->Shares();
@@ -1232,7 +1238,8 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
                       gstate.first_groups->Most(), gstate.number_of_threads))
                   : MOST_GROUPS;
   const auto groups = lstate.looks.RareValues(seen, most_groups);
-  if (!shares_groups && groups > MOST_KNOWN_GROUPS) {
+  if (!shares_groups && (groups > MOST_KNOWN_GROUPS ||
+                         seen.distinct < LEAST_SEEN_PART * groups)) {
     return false;
   }
   const auto rare_part =
@@ -1263,16 +1270,9 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   lstate.expected_groups = expected_groups;
   lstate.local_sink_capacity =
     pays_for(roomy) ? std::max(capacity, roomy) : capacity;
-  lstate.has_grown = true;
-  lstate.adapted = true;
-  ht.EnableHLL(false);
+  lstate.grown_capacity = lstate.local_sink_capacity;
+  lstate.may_grow = false;
   return true;
-}
-
-static bool FindsFewGroups(const RadixHTLocalSinkState& lstate) {
-  static constexpr double MOST_NEW_PART = 0.95;
-  const auto seen = lstate.SeenInTable();
-  return seen.distinct > MOST_NEW_PART * seen.draws;
 }
 
 static void MakeRoom(const RadixHTGlobalSinkState& gstate,
@@ -1850,10 +1850,11 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     // there's many threads
     if (!grows) {
       const auto shrinks =
-        lstate.has_grown && is_full && FindsFewGroups(lstate);
+        is_full && lstate.grown_capacity == lstate.local_sink_capacity;
       lstate.AbandonTable();
       if (shrinks) {
-        lstate.has_grown = false;
+        lstate.grown_capacity = 0;
+        lstate.expected_groups = 0;
         lstate.local_sink_capacity = gstate.config.sink_capacity;
         ht.Resize(lstate.local_sink_capacity);
       }

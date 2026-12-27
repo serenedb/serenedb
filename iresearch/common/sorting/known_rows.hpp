@@ -90,6 +90,7 @@ class BatchKeys {
  private:
   std::span<ordering::WordRow> Load(const duckdb::DataChunk& rows,
                                     size_t begin);
+  void HashKeys(const duckdb::DataChunk& rows, duckdb::Vector& hashes) const;
 
   const KeyedRows& _columns;
   const size_t _limit;

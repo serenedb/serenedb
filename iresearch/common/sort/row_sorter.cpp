@@ -158,11 +158,16 @@ size_t RowSorter::KeptBytes() const {
 }
 
 size_t RowSorter::MergingBytes(size_t runs) const {
+  const size_t more_runs = runs - std::min(runs, _runs.size());
+  const size_t page_of_each_run = absl::c_accumulate(
+    _runs, more_runs * PageBytes(), [](size_t bytes, const SpilledRun& run) {
+      return bytes + math::DivCeil64(run.bytes, run.pages.size());
+    });
   return 4 *
            RoundRowsOf(runs == 0 ? _format.Width() : RowBytes(),
                        _pieces.size() + runs, _threads) *
            sizeof(ordering::WordRow) +
-         runs * kPagesPerRun * PageBytes();
+         kPagesPerRun * page_of_each_run;
 }
 
 size_t RowSorter::RowBytes() const {
@@ -267,6 +272,7 @@ void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit->Append(rows, local.unit_size.rows, LeavesCache());
   const size_t chunk_bytes = local.unit->Bytes() - before;
   if (IsFull(local, chunk_bytes)) {
+    _context.InterruptCheck();
     SortUnit(local, RowUnit::Rows::Copied);
     AddPieces(local);
   }
@@ -752,6 +758,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   constexpr size_t kPartsPerThread = 8;
   constexpr size_t kExactPartsPerThread = 4;
   constexpr size_t kMostExactRows = size_t{1} << 16;
+  constexpr size_t kPeakOfReadingRuns = 2;
   const size_t part_rows = PartRows(_pieces.size(), _runs.size());
   const size_t rows = std::min(range.end, SortedRows()) - range.begin;
   MergeParts parts{.range = range};
@@ -768,7 +775,8 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   }
   const size_t page_bytes = PageBytes();
   const size_t runs = _runs.size();
-  const size_t merging_bytes = MergingBytes(runs);
+  const size_t merging_bytes =
+    (runs == 0 ? 1 : kPeakOfReadingRuns) * MergingBytes(runs);
   AskFor(_context, *_memory, _used + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
   const size_t free = memory - std::min(memory, _used);

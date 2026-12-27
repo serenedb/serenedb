@@ -36,6 +36,7 @@
 #include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -111,7 +112,7 @@ struct ColumnScanState {
   uint64_t rows_expected = 0;
   bool dynamic_filter = false;
   bool filter_only = false;
-  bool few_rows = false;
+  std::optional<bool> few_rows;
 };
 
 struct ColumnFetchState {

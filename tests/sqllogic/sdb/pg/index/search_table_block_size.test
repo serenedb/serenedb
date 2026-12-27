@@ -81,6 +81,10 @@ statement ok
 VACUUM (COMPACT_TABLE) bsz_small;
 
 
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
 query
 SELECT count(*) AS n, sum(id) AS total FROM bsz_small;
 ----

@@ -13,46 +13,40 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 copy (select null i) to '${__TEST_DIR__}/all_null.parquet'
 
-# "Has No Null" is "false", meaning there are no non-NULL values
-# serened sends a VARIANT to the client as JSON
 query
-SELECT s.has_null, s.has_no_null FROM (select stats(i) s from '${__TEST_DIR__}/all_null.parquet')
+SELECT s.null_count, s.value_count FROM (select stats(i) s from '${__TEST_DIR__}/all_null.parquet')
 ----
-true	false
+1	0
 
 # create 0-9 with no NULL
 statement ok
 copy (select range i from range(10)) to '${__TEST_DIR__}/parquet_stats_function1.parquet'
 
-# as above
 query
-select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function1.parquet', union_by_name=true) limit 1)
+select s.min, s.max, s.null_count, s.value_count from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function1.parquet', union_by_name=true) limit 1)
 ----
-0	9	false	true
+0	9	0	10
 
 # create 100-109 with NULL
 statement ok
 copy (select range i from range(100, 110) union all select null i) to '${__TEST_DIR__}/parquet_stats_function2.parquet'
 
-# as above
 query
-select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function2.parquet', union_by_name=true) limit 1)
+select s.min, s.max, s.null_count, s.value_count from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function2.parquet', union_by_name=true) limit 1)
 ----
-100	109	true	true
+100	109	1	10
 
 # query combined WITHOUT union_by_name (should give back no stats)
-# as above
 query
-select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=false) limit 1)
+select s.min, s.max, s.null_count, s.value_count from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=false) limit 1)
 ----
-NULL	NULL	true	true
+NULL	NULL	NULL	NULL
 
 # now query combined WITH union_by_name (should give back stats)
-# as above
 query
-select s.min, s.max, s.has_null, s.has_no_null from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=true) limit 1)
+select s.min, s.max, s.null_count, s.value_count from (select stats(i) s from read_parquet('${__TEST_DIR__}/parquet_stats_function*.parquet', union_by_name=true) limit 1)
 ----
-0	109	true	true
+0	109	1	20
 
 # nan_count overrides can_have_nan in optimizer statistics
 # 4096 rows: half NaN, a quarter 1, a quarter NULL - two row groups
@@ -75,11 +69,11 @@ COPY (SELECT i::FLOAT f, i::DOUBLE d, i::HUGEINT h, i FROM range(10) t(i)) TO '$
 
 # a present nan_count is used instead of the can_have_nan option
 # NaN-free file: the upper bound is kept even with can_have_nan=true
-# as above
+# serened sends a VARIANT to the client as JSON
 query
 SELECT stats(f), stats(d) FROM read_parquet('${__TEST_DIR__}/nan_count_zero.parquet', can_have_nan=true) LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":9.0,"min":0.0}	{"has_no_null":true,"has_null":false,"max":9.0,"min":0.0}
+{"max":9.0,"min":0.0,"null_count":0,"value_count":10}	{"max":9.0,"min":0.0,"null_count":0,"value_count":10}
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -97,7 +91,7 @@ foreach column f d
 query
 SELECT stats(${column}) FROM read_parquet('${__TEST_DIR__}/nan_count_${encoding}.parquet', can_have_nan=false) LIMIT 1
 ----
-{"has_no_null":true,"has_null":true}
+{"null_count":1024,"value_count":3072}
 
 endloop
 
@@ -108,13 +102,13 @@ endloop
 query
 SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow_nan.parquet', can_have_nan=false) LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":1.0,"min":-1.0}	{"has_no_null":true,"has_null":false,"max":1.0,"min":-1.0}
+{"max":1.0,"min":-1.0,"null_count":0,"value_count":3}	{"max":1.0,"min":-1.0,"null_count":0,"value_count":3}
 
 # as above
 query
 SELECT stats(f), stats(d) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow_nan.parquet', can_have_nan=true) LIMIT 1
 ----
-{"has_no_null":true,"has_null":false,"max":NaN,"min":-1.0}	{"has_no_null":true,"has_null":false,"max":NaN,"min":-1.0}
+{"max":NaN,"min":-1.0,"null_count":0,"value_count":3}	{"max":NaN,"min":-1.0,"null_count":0,"value_count":3}
 
 # Positive nan_count with finite bounds must retain NaN in the optimizer statistics
 foreach column f d
@@ -124,6 +118,6 @@ foreach column f d
 query
 SELECT stats(${column}) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/nan_count_bounds.parquet', can_have_nan=false) LIMIT 1
 ----
-{"has_no_null":true,"has_null":true,"max":NaN,"min":1.0}
+{"max":NaN,"min":1.0,"null_count":1,"value_count":2}
 
 endloop

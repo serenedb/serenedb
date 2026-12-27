@@ -45,12 +45,13 @@ template<typename T>
 }
 
 template<typename T>
-date_t FromDateCast(T year, T month, T day) {
+date_t DateOf(T year, T month, T day) {
   date_t result;
-  if (!Date::TryFromDate(
-        Date::ToAstronomicalYear(Cast::Operation<T, int32_t>(year)),
-        Cast::Operation<T, int32_t>(month), Cast::Operation<T, int32_t>(day),
-        result)) {
+  if (month < 1 || month > 12 || day < 1 || day > 31 ||
+      !std::in_range<int32_t>(year) ||
+      !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)),
+                         static_cast<int32_t>(month), static_cast<int32_t>(day),
+                         result)) {
     ThrowDateOutOfRange(year, month, day);
   }
   return result;
@@ -59,12 +60,9 @@ date_t FromDateCast(T year, T month, T day) {
 template<typename T>
 void ExecuteMakeDate(DataChunk& input, ExpressionState& state, Vector& result) {
   D_ASSERT(input.ColumnCount() == 3);
-  const auto& yyyy = input.data[0];
-  const auto& mm = input.data[1];
-  const auto& dd = input.data[2];
-
-  TernaryExecutor::Execute<T, T, T, date_t>(yyyy, mm, dd, result,
-                                            FromDateCast<T>);
+  TernaryExecutor::Execute<T, T, T, date_t>(
+    input.data[0], input.data[1], input.data[2], result,
+    [](T year, T month, T day) { return DateOf(year, month, day); });
 }
 
 template<typename T>
@@ -85,8 +83,8 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
       writer.WriteNull();
       continue;
     }
-    writer.WriteValue(FromDateCast<T>(y.GetValueUnsafe(), m.GetValueUnsafe(),
-                                      d.GetValueUnsafe()));
+    writer.WriteValue(
+      DateOf(y.GetValueUnsafe(), m.GetValueUnsafe(), d.GetValueUnsafe()));
   }
 }
 
@@ -133,14 +131,7 @@ struct MakeTimestampOperator {
   template<typename T>
   static timestamp_t Operation(T year, T month, T day, T hour, T minute,
                                double seconds) {
-    date_t date;
-    if (!std::in_range<int32_t>(year) || !std::in_range<int32_t>(month) ||
-        !std::in_range<int32_t>(day) ||
-        !Date::TryFromDate(Date::ToAstronomicalYear(static_cast<int32_t>(year)),
-                           static_cast<int32_t>(month),
-                           static_cast<int32_t>(day), date)) {
-      ThrowDateOutOfRange(year, month, day);
-    }
+    const auto date = DateOf(year, month, day);
     timestamp_t result;
     if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
                                     result)) {

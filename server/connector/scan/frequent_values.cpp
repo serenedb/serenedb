@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector_size.hpp>
@@ -37,7 +38,7 @@ uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
   uint64_t count = 0;
   MatchCounts<uint8_t>(
     counts, least, CountedBlock::kMost,
-    [&](size_t, uint32_t matched) { count += std::popcount(matched); });
+    [&](size_t, uint64_t matched) { count += std::popcount(matched); });
   return count;
 }
 

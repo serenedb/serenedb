@@ -23,7 +23,6 @@
 #include <absl/base/optimization.h>
 
 #include <atomic>
-#include <bit>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/string_type.hpp>
@@ -31,6 +30,7 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
 #include <iresearch/utils/simd.hpp>
 #include <limits>
@@ -42,16 +42,19 @@ namespace sdb::connector {
 
 using EntryList = irs::ScratchVector<duckdb::sel_t>;
 
-inline constexpr size_t kCountsAlignment = 32;
+inline constexpr size_t kCountsAlignment = 64;
 
 template<typename T, typename Match>
 void MatchCounts(std::span<const T> counts, T least, T most, Match&& match) {
-  using Lanes = irs::simd::Vec<T, kCountsAlignment / sizeof(T)>;
-  constexpr auto kLanes = irs::simd::kLanes<Lanes>;
-  for (size_t entry = 0; entry < counts.size(); entry += kLanes) {
-    const auto lanes = irs::simd::Load<Lanes>(counts.data() + entry);
-    const uint32_t matched =
-      irs::simd::MoveMask((lanes >= least) & (lanes <= most));
+  using Lanes = irs::simd::Vec<T, 32 / sizeof(T)>;
+  for (size_t entry = 0; entry < counts.size(); entry += kCountsAlignment) {
+    uint64_t matched = 0;
+    for (size_t i = 0; i != kCountsAlignment; i += irs::simd::kLanes<Lanes>) {
+      const auto lanes = irs::simd::Load<Lanes>(counts.data() + entry + i);
+      const uint64_t bits =
+        irs::simd::MoveMask((lanes >= least) & (lanes <= most));
+      matched |= bits << i;
+    }
     match(entry, matched);
   }
 }
@@ -59,14 +62,13 @@ void MatchCounts(std::span<const T> counts, T least, T most, Match&& match) {
 template<typename T>
 void ListEntries(std::span<const T> counts, EntryList& entries, T least,
                  T most = std::numeric_limits<T>::max()) {
-  entries.resize(counts.size());
-  auto* listed = entries.data();
-  MatchCounts(counts, least, most, [&](size_t first, uint32_t matched) {
-    for (; matched != 0; matched &= matched - 1) {
-      *listed++ = static_cast<duckdb::sel_t>(first + std::countr_zero(matched));
-    }
+  entries.resize(counts.size() + kCountsAlignment);
+  auto* end = entries.data();
+  MatchCounts(counts, least, most, [&](size_t first, uint64_t matched) {
+    end = irs::MaterializeWords(static_cast<duckdb::sel_t>(first), &matched, 1,
+                                end);
   });
-  entries.resize(listed - entries.data());
+  entries.resize(end - entries.data());
 }
 
 struct CountedValue {

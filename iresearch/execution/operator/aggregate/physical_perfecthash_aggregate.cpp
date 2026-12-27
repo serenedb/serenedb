@@ -30,7 +30,6 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -188,7 +187,8 @@ class PerfectHashAggregateGlobalState : public GlobalSinkState {
     }
   }
 
-  irs::PairwiseMerge<irs::WeightedPart<PerfectAggregateHashTable>> merge;
+  irs::OrderedMerge<PerfectAggregateHashTable> merge;
+  std::atomic<bool> any_combined = false;
   //! The lock for updating the global aggregate state
   absl::Mutex lock;
   //! The global aggregate hash table
@@ -293,9 +293,11 @@ SinkCombineResultType PhysicalPerfectHashAggregate::Combine(
     return SinkCombineResultType::FINISHED;
   }
 
+  const bool is_first = !gstate.any_combined.exchange(true);
   if (lstate.ht->CombinesQuickly()) {
-    gstate.merge.Add({std::move(lstate.ht)},
-                     irs::WeightedPart<PerfectAggregateHashTable>::Merge);
+    gstate.merge.Add(std::move(lstate.ht));
+  } else if (is_first) {
+    gstate.ht = std::move(lstate.ht);
   } else {
     const absl::MutexLock guard{gstate.lock};
     gstate.others.push_back(std::move(lstate.ht));
@@ -308,18 +310,17 @@ SinkFinalizeType PhysicalPerfectHashAggregate::Finalize(
   Pipeline&, Event&, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(input.global_state);
+  auto merged = gstate.merge.Take();
+  if (!gstate.ht) {
+    gstate.ht =
+      merged ? std::move(merged) : CreateHT(Allocator::Get(context), context);
+  } else if (merged) {
+    gstate.ht->Combine(*merged);
+  }
   std::vector<std::unique_ptr<PerfectAggregateHashTable>> others;
   {
     const absl::MutexLock guard{gstate.lock};
     others.swap(gstate.others);
-  }
-  gstate.ht = gstate.merge.Take().value;
-  if (!gstate.ht && !others.empty()) {
-    gstate.ht = std::move(others.front());
-    others.erase(others.begin());
-  }
-  if (!gstate.ht) {
-    gstate.ht = CreateHT(Allocator::Get(context), context);
   }
   gstate.ht->Combine(irs::QueryWorkers(context), others);
   if (gstate.limit) {

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <atomic>
+#include <cstddef>
 #include <memory>
 #include <tuple>
 #include <utility>
@@ -68,6 +69,31 @@ class PairwiseMerge {
   }
 
   std::atomic<Run*> _waiting{nullptr};
+};
+
+template<typename T>
+class OrderedMerge {
+ public:
+  void Add(std::unique_ptr<T> value) {
+    const auto number = _parts.fetch_add(1, std::memory_order_relaxed);
+    _merge.Add({std::move(value), number}, [](Part& own, Part& waiting) {
+      if (waiting.number < own.number) {
+        std::swap(own, waiting);
+      }
+      own.value->Combine(*waiting.value);
+    });
+  }
+
+  std::unique_ptr<T> Take() { return _merge.Take().value; }
+
+ private:
+  struct Part {
+    std::unique_ptr<T> value;
+    size_t number = 0;
+  };
+
+  std::atomic<size_t> _parts{0};
+  PairwiseMerge<Part> _merge;
 };
 
 }  // namespace irs

@@ -110,3 +110,40 @@ n	high
 
 statement ok
 DROP TABLE spread;
+
+
+# The parts of a UNION ALL stay in order while their states are put together
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET preserve_insertion_order = true;
+
+loop i 0 10
+
+query
+SELECT left(texts, 2) || right(texts, 2) AS ends, length(texts) AS size, left(first_part, 1) AS first, left(last_part, 1) AS last
+FROM (SELECT string_agg(part, '') AS texts, first(part) AS first_part, last(part) AS last_part
+      FROM (SELECT 'a' AS part FROM range(10) UNION ALL SELECT repeat('b', 100) FROM range(100000) UNION ALL SELECT 'c' FROM range(10)) AS u) AS q;
+----
+ends	size	first	last
+aacc	10000020	a	c
+
+
+query
+SELECT left(texts, 1) || right(texts, 1) AS ends, left(first_part, 1) AS first
+FROM (SELECT string_agg(part, '') AS texts, first(part) AS first_part
+      FROM (SELECT repeat('a', 100) AS part FROM range(100000) UNION ALL SELECT 'b' FROM range(10)) AS u) AS q;
+----
+ends	first
+ab	a
+
+
+endloop
+
+statement ok
+RESET preserve_insertion_order;
+
+statement ok
+RESET threads;

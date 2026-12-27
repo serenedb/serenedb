@@ -131,8 +131,7 @@ GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
 
 void GlobalUngroupedAggregateState::Combine(
   LocalUngroupedAggregateState& other) {
-  merge.Add({std::move(other.state)},
-            irs::WeightedPart<UngroupedAggregateState>::Merge);
+  merge.Add(std::move(other.state));
 }
 
 //===--------------------------------------------------------------------===//
@@ -746,7 +745,7 @@ void VerifyNullHandling(
 void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
                                              idx_t column_offset) {
   SDB_ASSERT(!state);
-  state = merge.Take().value;
+  state = merge.Take();
   if (!state) {
     state = CreateState();
   }

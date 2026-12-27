@@ -20,7 +20,6 @@
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -51,7 +50,7 @@ struct GlobalUngroupedAggregateState {
   //! Client allocator
   Allocator& client_allocator;
   std::shared_ptr<TupleDataLayout> layout;
-  irs::PairwiseMerge<irs::WeightedPart<UngroupedAggregateState>> merge;
+  irs::OrderedMerge<UngroupedAggregateState> merge;
   //! The global aggregate state
   std::unique_ptr<UngroupedAggregateState> state;
 

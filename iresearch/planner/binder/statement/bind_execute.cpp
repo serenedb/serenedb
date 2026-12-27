@@ -28,6 +28,7 @@
 
 #include "catalog/statement/describe.hpp"
 #include "iresearch/common/error_data.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -87,6 +88,21 @@ bool HaveSameColumns(const PreparedStatementData& before,
   };
   return (!returns_rows(before) && !returns_rows(after)) ||
          before.types == after.types;
+}
+
+bool HoldsRow(const LogicalType& type) {
+  return TypeVisitor::Contains(
+    type, [](const LogicalType& part) { return StructType::IsStruct(part); });
+}
+
+bool HoldsRows(const PreparedStatementData& prepared) {
+  return absl::c_any_of(prepared.types, HoldsRow) ||
+         absl::c_any_of(
+           prepared.parameter_type_hints,
+           [](const auto& declared) { return HoldsRow(declared.second); }) ||
+         absl::c_any_of(prepared.value_map, [](const auto& parameter) {
+           return HoldsRow(parameter.second->return_type);
+         });
 }
 
 BoundParameterData Evaluate(Binder& binder,
@@ -187,7 +203,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     ClientContext::ThrowPreparedMissing(statement.name);
   }
   const auto entry = found->second;
-  const auto stored = entry->plan;
+  auto stored = entry->plan;
   if (stored->unbound_statement->type == StatementType::INVALID_STATEMENT) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cannot execute prepared statement \"",
@@ -210,6 +226,35 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   } else {
     PreparedStatement::VerifyParameters(arguments, parameters, &context);
   }
+  auto prepared = stored;
+  std::unique_ptr<LogicalOperator> plan;
+  const auto reads = stored->TakeReads(context);
+  const auto plan_again = [&](const Arguments* given, bool keep) {
+    Planner planner{context};
+    if (reads) {
+      reads->next = 0;
+      planner.binder->UseReads(reads);
+    }
+    if (given) {
+      planner.parameter_data = *given;
+    }
+    planner.parameter_type_hints = stored->parameter_type_hints;
+    prepared =
+      planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
+    plan = std::move(planner.plan);
+    TakeTables(*planner.binder);
+    return prepared->properties.bound_all_parameters;
+  };
+  bool replaces_plan = false;
+  bool has_other_columns = false;
+  if (HoldsRows(*stored) && !stored->IsCurrent(context)) {
+    replaces_plan = plan_again(nullptr, true);
+    has_other_columns =
+      replaces_plan && stored->properties.bound_all_parameters &&
+      !absl::c_equal(stored->types, prepared->types, IsSameForClient);
+    stored = prepared;
+  }
+
   std::vector<RefusedArgument> refused;
   const auto convert = [&](const Identifier& name, QueryLocation location,
                            BoundParameterData& argument) {
@@ -248,41 +293,17 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   }
   stored->PopulateMissingParameterValues(context, arguments);
 
-  auto prepared = stored;
-  std::unique_ptr<LogicalOperator> plan;
-  const auto reads = stored->TakeReads(context);
-  const auto plan_again = [&](const Arguments* given, bool keep) {
-    Planner planner{context};
-    if (reads) {
-      reads->next = 0;
-      planner.binder->UseReads(reads);
-    }
-    if (given) {
-      planner.parameter_data = *given;
-    }
-    planner.parameter_type_hints = stored->parameter_type_hints;
-    auto planned =
-      planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
-    if (!given && !planned->properties.bound_all_parameters) {
-      return false;
-    }
-    planned->parameter_type_hints = stored->parameter_type_hints;
-    prepared = std::move(planned);
-    plan = std::move(planner.plan);
-    TakeTables(*planner.binder);
-    return true;
-  };
   const auto changes_result = [&] {
     return !HaveSameColumns(*stored, *prepared) &&
            FixesResultTypes(*stored, arguments);
   };
   bool is_custom = stored->RequireRebind(context, arguments);
-  bool replaces_plan = false;
-  if (!is_custom && !stored->IsCurrent(context)) {
+  if (!is_custom && !replaces_plan && !stored->IsCurrent(context)) {
     replaces_plan = plan_again(nullptr, true);
     is_custom = !replaces_plan;
   }
   if (is_custom) {
+    replaces_plan = false;
     const auto lacks_cast = absl::c_find_if(
       refused,
       [](const RefusedArgument& argument) { return !argument.has_cast; });
@@ -317,7 +338,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     }
     SDB_ASSERT(prepared->properties.bound_all_parameters);
   }
-  if (changes_result()) {
+  if (has_other_columns || changes_result()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("cached plan must not change result type"));
   }

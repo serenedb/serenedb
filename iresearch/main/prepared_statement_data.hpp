@@ -39,6 +39,8 @@ class ClientContext;
 class PhysicalPlan;
 class SQLStatement;
 
+bool IsSameForClient(const LogicalType& before, const LogicalType& after);
+
 class PreparedStatementData {
  public:
   explicit PreparedStatementData(StatementType type);

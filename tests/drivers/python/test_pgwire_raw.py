@@ -4916,6 +4916,35 @@ def test_prepared_statement_reshaped_without_redescribe(conn):
     _drop(conn, "ddl_fx")
 
 
+def test_prepared_statement_returns_a_row_with_a_new_column(conn):
+    _drop(conn, "ddl_row")
+    assert not errors(conn.run("CREATE TABLE ddl_row(id int4)"))
+    assert not errors(conn.run("INSERT INTO ddl_row VALUES (3)"))
+    conn.parse("rw", "SELECT ddl_row FROM ddl_row")
+    conn.describe("S", "rw")
+    conn.bind("rwp", "rw")
+    conn.execute("rwp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ADD COLUMN extra int4 DEFAULT 4"))
+    conn.bind("rwp2", "rw")
+    conn.execute("rwp2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ALTER COLUMN extra TYPE text"))
+    conn.bind("rwp3", "rw")
+    conn.execute("rwp3")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    _drop(conn, "ddl_row")
+
+
 def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):
     conn.parse(
         "dp",

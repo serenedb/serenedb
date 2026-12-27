@@ -13,10 +13,15 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <optional>
+
+#include "catalog/oid.hpp"
 #include "catalog/plan_uses.hpp"
 #include "connector/optimizer/wrap_unsupported_types.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/function/type_constructor.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/main/query_profiler.hpp"
@@ -216,7 +221,22 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   return bound;
 }
 
+static LogicalType CurrentType(Binder& binder, const LogicalType& type) {
+  return TypeVisitor::Replace(
+    type, [&](const LogicalType& part) -> std::optional<LogicalType> {
+      if (sdb::catalog::IsBuiltin(part.Oid())) {
+        return std::nullopt;
+      }
+      const auto found =
+        binder.GetType(Identifier{part.Name()}, {.oid = part.Oid()}, {});
+      return TypeOf(*found.object);
+    });
+}
+
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+  for (auto& [name, type] : parameter_type_hints) {
+    type = CurrentType(*binder, type);
+  }
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
@@ -269,6 +289,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);
+  prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;
   return prepared;
 }

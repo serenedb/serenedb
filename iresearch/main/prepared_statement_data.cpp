@@ -22,9 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
 #include <utility>
 
 #include "catalog/transaction.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
@@ -72,7 +74,22 @@ const Value* ArgumentOf(const PreparedStatementData& data,
   return FindUserVariable(data, context, name, variable) ? &variable : nullptr;
 }
 
+LogicalType WithoutFields(const LogicalType& type) {
+  return TypeVisitor::Replace(
+    type, [](const LogicalType& part) -> std::optional<LogicalType> {
+      if (!StructType::IsStruct(part)) {
+        return std::nullopt;
+      }
+      return LogicalType::STRUCT({}).WithOid(part.Oid(), part.Name(),
+                                             part.ArrayOid());
+    });
+}
+
 }  // namespace
+
+bool IsSameForClient(const LogicalType& before, const LogicalType& after) {
+  return before == after || WithoutFields(before) == WithoutFields(after);
+}
 
 PreparedStatementData::PreparedStatementData(StatementType type)
   : statement_type{type} {}

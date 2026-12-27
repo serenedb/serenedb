@@ -626,9 +626,7 @@ uint32_t PrefixTrie::DescendFrom(bytes_view key, Step step,
     }
     return block;
   };
-  if (seps == end) {
-    return answer(seps, depth);
-  }
+  SDB_ASSERT(seps != end);
   uint32_t self = seps + (Separator(node) ? 1 : 0);
   for (;;) {
     if (depth == key.size()) {

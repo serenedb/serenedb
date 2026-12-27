@@ -87,6 +87,24 @@ SELECT setval('vjc_s', 1, false);
 
 
 query
+SELECT count(*) AS n FROM vjc_l l JOIN (SELECT i FROM vjc_r WHERE i % 30 = 0) r ON l.i = r.i AND l.i + nextval('vjc_s') > r.i;
+----
+n
+1
+
+
+query
+SELECT currval('vjc_s') AS calls;
+----
+calls
+1
+
+
+statement ok
+SELECT setval('vjc_s', 1, false);
+
+
+query
 SELECT count(*) AS n FROM vjc_l l JOIN vjc_r r ON l.i + nextval('vjc_s') * 0 = r.i;
 ----
 n

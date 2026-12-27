@@ -226,7 +226,7 @@ class FunctionMaker final {
                     {.place = StoredPlace::ParameterDefault,
                      .holder = _function,
                      .target = parameter.type.value_or(LogicalType::ANY),
-                     .parameter = parameter.name},
+                     .name = parameter.name},
                     *value, _place.session_object)
             .tree;
       }
@@ -306,7 +306,7 @@ std::vector<NewObject> MakeFunctions(Binder& binder,
                 "() has multiple definitions with the same parameters"));
     }
   }
-  const auto view = change.After();
+  const auto& view = change.After();
   std::vector<NewObject> made;
   made.reserve(makers.size());
   for (auto& maker : makers) {

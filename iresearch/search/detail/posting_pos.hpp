@@ -263,7 +263,7 @@ void PostingPos<InputType, Offs>::HintPositions(
     const auto end =
       runs[i].last + 1 < n ? _walk.PosStart(runs[i].last + 1) : start;
     ranges[i] = {.offset = start,
-                 .size = end - start + duckdb::PageResidency::PAGE_SIZE};
+                 .size = end - start + duckdb::PageResidency::kPageSize};
   }
   _pos.File().Hint(std::span{ranges, runs.size()});
 }

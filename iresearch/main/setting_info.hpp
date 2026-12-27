@@ -101,7 +101,7 @@ struct ConfigurationOption {
   bool survives_rollback = false;
   bool refuses_null = false;
   StoredSetting initial;
-  uint64_t (*number)(const Value& value) = nullptr;
+  uint64_t (*number)(std::string_view name, const Value& value) = nullptr;
   void (*set_callback)(SettingCallbackInfo& info, Value& input) = nullptr;
   Value (*get_global)(const RuntimeConfig& config) = nullptr;
   void (*set_global)(RuntimeConfig& config, const Value& input) = nullptr;

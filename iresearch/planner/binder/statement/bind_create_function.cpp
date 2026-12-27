@@ -39,6 +39,7 @@
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -61,7 +62,7 @@ bool IsRecord(const LogicalType& type) {
   }
   const auto& written = *UnboundType::GetTypeExpression(type);
   return written.GetExpressionClass() == ExpressionClass::TYPE &&
-         written.Cast<TypeExpression>().GetTypeName() == "record";
+         downCast<TypeExpression>(written).GetTypeName() == "record";
 }
 
 std::vector<ResultColumn> OutputsOf(const FunctionDefinition& function) {
@@ -225,7 +226,7 @@ class FunctionMaker final {
                     {.place = StoredPlace::ParameterDefault,
                      .holder = _function,
                      .target = parameter.type.value_or(LogicalType::ANY),
-                     .parameter = parameter.name},
+                     .name = parameter.name},
                     *value, _place.session_object)
             .tree;
       }
@@ -305,7 +306,7 @@ std::vector<NewObject> MakeFunctions(Binder& binder,
                 "() has multiple definitions with the same parameters"));
     }
   }
-  const auto view = change.After();
+  const auto& view = change.After();
   std::vector<NewObject> made;
   made.reserve(makers.size());
   for (auto& maker : makers) {

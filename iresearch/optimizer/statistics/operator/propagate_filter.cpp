@@ -21,19 +21,15 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-static bool IsCompareDistinct(ExpressionType type) {
-  return type == ExpressionType::COMPARE_DISTINCT_FROM ||
-         type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-}
 
 bool StatisticsPropagator::ExpressionIsConstant(Expression& expr,
                                                 const Value& val) {
   Value expr_value;
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    expr_value = expr.Cast<BoundConstantExpression>().GetValue();
+    expr_value = downCast<BoundConstantExpression>(expr).GetValue();
   } else if (expr.IsFoldable()) {
     if (!ExpressionExecutor::TryEvaluateFoldable(context, expr, expr_value)) {
       return false;
@@ -50,7 +46,7 @@ bool StatisticsPropagator::ExpressionIsConstantOrNull(Expression& expr,
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return false;
   }
-  auto& bound_function = expr.Cast<BoundFunctionExpression>();
+  auto& bound_function = downCast<BoundFunctionExpression>(expr);
   return ConstantOrNull::IsConstantOrNull(bound_function, val);
 }
 
@@ -66,7 +62,7 @@ void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& stats, ExpressionType comparison_type,
   const Value& constant) {
   // regular comparisons removes all null values
-  if (!IsCompareDistinct(comparison_type)) {
+  if (!ComparisonAcceptsNulls(comparison_type)) {
     stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
   if (!stats.GetType().IsNumeric()) {
@@ -105,7 +101,7 @@ void StatisticsPropagator::UpdateFilterStatistics(
   BaseStatistics& lstats, BaseStatistics& rstats,
   ExpressionType comparison_type) {
   // regular comparisons removes all null values
-  if (!IsCompareDistinct(comparison_type)) {
+  if (!ComparisonAcceptsNulls(comparison_type)) {
     lstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
     rstats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
   }
@@ -170,32 +166,32 @@ void StatisticsPropagator::UpdateFilterStatistics(
   // first check if either side is a bound column ref
   // any column ref involved in a comparison will not be null after the
   // comparison
-  bool compare_distinct = IsCompareDistinct(comparison_type);
+  bool compare_distinct = ComparisonAcceptsNulls(comparison_type);
   if (!compare_distinct &&
       left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    SetStatisticsNotNull((left.Cast<BoundColumnRefExpression>()).Binding());
+    SetStatisticsNotNull((downCast<BoundColumnRefExpression>(left)).Binding());
   }
   if (!compare_distinct &&
       right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    SetStatisticsNotNull((right.Cast<BoundColumnRefExpression>()).Binding());
+    SetStatisticsNotNull((downCast<BoundColumnRefExpression>(right)).Binding());
   }
   // check if this is a comparison between a constant and a column ref
   optional_ptr<const BoundConstantExpression> constant;
   optional_ptr<const BoundColumnRefExpression> columnref;
   if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
       right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    constant = &left.Cast<BoundConstantExpression>();
-    columnref = &right.Cast<BoundColumnRefExpression>();
+    constant = &downCast<BoundConstantExpression>(left);
+    columnref = &downCast<BoundColumnRefExpression>(right);
     comparison_type = FlipComparisonExpression(comparison_type);
   } else if (left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
              right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    columnref = &left.Cast<BoundColumnRefExpression>();
-    constant = &right.Cast<BoundConstantExpression>();
+    columnref = &downCast<BoundColumnRefExpression>(left);
+    constant = &downCast<BoundConstantExpression>(right);
   } else if (left.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
              right.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     // comparison between two column refs
-    auto& left_column_ref = left.Cast<BoundColumnRefExpression>();
-    auto& right_column_ref = right.Cast<BoundColumnRefExpression>();
+    auto& left_column_ref = downCast<BoundColumnRefExpression>(left);
+    auto& right_column_ref = downCast<BoundColumnRefExpression>(right);
     auto lentry = statistics_map.find(left_column_ref.Binding());
     auto rentry = statistics_map.find(right_column_ref.Binding());
     if (lentry == statistics_map.end() || rentry == statistics_map.end()) {
@@ -222,7 +218,7 @@ void StatisticsPropagator::UpdateFilterStatistics(const Expression& condition) {
   // if we find a comparison in the form of e.g. "i=3", we can update our
   // statistics for that column
   if (condition.GetExpressionType() == ExpressionType::COMPARE_BETWEEN) {
-    auto& between = condition.Cast<BoundFunctionExpression>();
+    auto& between = downCast<BoundFunctionExpression>(condition);
     auto& input = BoundBetweenExpression::Input(between);
     auto& lower_bound = BoundBetweenExpression::LowerBound(between);
     auto& upper_bound = BoundBetweenExpression::UpperBound(between);
@@ -234,7 +230,7 @@ void StatisticsPropagator::UpdateFilterStatistics(const Expression& condition) {
     UpdateFilterStatistics(input, upper_bound, upper_comparison);
   }
   if (BoundComparisonExpression::IsComparison(condition)) {
-    auto& comparison = condition.Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(condition);
     auto& left = BoundComparisonExpression::Left(comparison);
     auto& right = BoundComparisonExpression::Right(comparison);
     UpdateFilterStatistics(left, right, comparison.GetExpressionType());
@@ -277,7 +273,7 @@ bool StatisticsPropagator::SimplifyFilter(
   if (condition->GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return false;
   }
-  auto& conjunction = condition->Cast<BoundConjunctionExpression>();
+  auto& conjunction = downCast<BoundConjunctionExpression>(*condition);
   auto& children = conjunction.GetChildrenMutable();
   const auto is_and =
     conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_AND;

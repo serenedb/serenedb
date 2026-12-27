@@ -14,6 +14,7 @@
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -48,7 +49,6 @@ WindowAggregatorGlobalState::WindowAggregatorGlobalState(
     allocator(BufferAllocator::Get(client)),
     aggregator(aggregator_p),
     aggr(aggregator.wexpr),
-    locals(0),
     finalized(0) {
   if (aggr.filter) {
     // Start with all invalid and set the ones that pass
@@ -56,41 +56,6 @@ WindowAggregatorGlobalState::WindowAggregatorGlobalState(
   } else {
     filter_mask.InitializeEmpty(group_count);
   }
-}
-
-void WindowAggregatorGlobalState::BuildPartitionOffsets(
-  const idx_t group_count, const ValidityMask& partition_mask) {
-  partition_offsets.clear();
-
-  // Locate the partition boundaries
-  if (partition_mask.CannotHaveNull()) {
-    partition_offsets.emplace_back(0);
-  } else {
-    idx_t entry_idx;
-    idx_t shift;
-    for (idx_t start = 0; start < group_count;) {
-      partition_mask.GetEntryIndex(start, entry_idx, shift);
-
-      // If start is aligned with the start of a block,
-      // and the block is blank, then skip forward one block.
-      const auto block = partition_mask.GetValidityEntry(entry_idx);
-      if (partition_mask.NoneValid(block) && !shift) {
-        start += ValidityMask::BITS_PER_VALUE;
-        continue;
-      }
-
-      // Loop over the block
-      for (; shift < ValidityMask::BITS_PER_VALUE && start < group_count;
-           ++shift, ++start) {
-        if (partition_mask.RowIsValid(block, shift)) {
-          partition_offsets.emplace_back(start);
-        }
-      }
-    }
-  }
-
-  // Add final guard
-  partition_offsets.emplace_back(group_count);
 }
 
 std::unique_ptr<GlobalSinkState> WindowAggregator::GetGlobalState(
@@ -112,8 +77,8 @@ void WindowAggregator::Sink(ExecutionContext& context, DataChunk& sink_chunk,
                             DataChunk& coll_chunk, idx_t input_idx,
                             optional_ptr<SelectionVector> filter_sel,
                             idx_t filtered, OperatorSinkInput& sink) {
-  auto& gastate = sink.global_state.Cast<WindowAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregatorLocalState>();
+  auto& gastate = downCast<WindowAggregatorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregatorLocalState>(sink.local_state);
   lastate.Sink(context, gastate, sink_chunk, coll_chunk, input_idx);
   if (filter_sel) {
     auto& filter_mask = gastate.filter_mask;
@@ -155,8 +120,8 @@ void WindowAggregator::Finalize(ExecutionContext& context,
                                 CollectionPtr collection,
                                 const FrameStats& stats,
                                 OperatorSinkInput& sink) {
-  auto& gasink = sink.global_state.Cast<WindowAggregatorGlobalState>();
-  auto& lastate = sink.local_state.Cast<WindowAggregatorLocalState>();
+  auto& gasink = downCast<WindowAggregatorGlobalState>(sink.global_state);
+  auto& lastate = downCast<WindowAggregatorLocalState>(sink.local_state);
   lastate.Finalize(context, gasink, collection);
 }
 

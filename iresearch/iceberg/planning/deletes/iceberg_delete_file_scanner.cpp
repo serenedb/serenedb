@@ -29,6 +29,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -278,6 +279,10 @@ static std::vector<MultiFileColumnDefinition> BuildEqualityDeleteSchema(
   irs::containers::NodeHashSet<int32_t> field_ids;
   for (auto& scan_entry_ref : scan_entries) {
     auto& data_file = scan_entry_ref.get().file;
+    if (data_file.equality_ids.empty()) {
+      throw InvalidConfigurationException(
+        "Equality-delete file '%s' has no 'equality_ids'", data_file.file_path);
+    }
     for (auto field_id : data_file.equality_ids) {
       if (!field_ids.insert(field_id).second) {
         continue;
@@ -349,7 +354,7 @@ static void ScanParquetDeleteFiles(
     std::make_shared<IcebergDeleteScanInfo>(std::move(delete_file_infos),
                                             std::move(delete_schema)),
     IcebergDeleteFileReader::CreateInstance);
-  auto& multi_file_bind_data = files.bind_data->Cast<MultiFileBindData>();
+  auto& multi_file_bind_data = downCast<MultiFileBindData>(*files.bind_data);
 
   DataChunk result;
   result.Initialize(context.context, files.types, STANDARD_VECTOR_SIZE);
@@ -365,7 +370,7 @@ static void ScanParquetDeleteFiles(
   auto global_state = files.function.init_global(context.context, input);
   auto local_state =
     files.function.init_local(execution_context, input, global_state.get());
-  auto& multi_file_local_state = local_state->Cast<MultiFileLocalState>();
+  auto& multi_file_local_state = downCast<MultiFileLocalState>(*local_state);
 
   std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>>
     equality_delete_files;

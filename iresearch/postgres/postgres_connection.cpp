@@ -42,6 +42,26 @@ namespace sdb::remote {
 namespace {
 
 constexpr auto kResetLimit = std::chrono::seconds{5};
+struct Array {
+  explicit Array(const duckdb::LogicalType& type) : element{&type} {
+    for (; element->id() == duckdb::LogicalTypeId::LIST &&
+           irs::pg::IsArrayDimension(*element);
+         ++dimensions) {
+      element = &duckdb::ListType::GetChildType(*element);
+    }
+  }
+
+  const duckdb::LogicalType* element;
+  uint32_t dimensions = 0;
+};
+
+bool KeepsDigits(const duckdb::LogicalType& parameter,
+                 const duckdb::LogicalType& value) {
+  const auto& element = *Array{value}.element;
+  return irs::pg::Type2Oid(*Array{parameter}.element) == irs::pg::kNumeric &&
+         (element.IsNumeric() ||
+          element.id() == duckdb::LogicalTypeId::VARCHAR);
+}
 
 duckdb::Vector ArrayOf(duckdb::Vector& values, duckdb::idx_t count) {
   values.Flatten();
@@ -79,14 +99,23 @@ duckdb::Vector RowIds(duckdb::Vector& ids, duckdb::idx_t count) {
 
 duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
                     duckdb::idx_t count) {
-  const auto type = keys.GetType().id();
-  if (type != duckdb::LogicalTypeId::ENUM &&
-      type != duckdb::LogicalTypeId::STRUCT) {
+  if (!KeyIsSentAsText(keys.GetType())) {
     return ArrayOf(keys, count);
   }
-  duckdb::Vector text{duckdb::LogicalType::VARCHAR, count};
-  duckdb::VectorOperations::Cast(context, keys, text, count);
-  return ArrayOf(text, count);
+  auto serialization = RemoteText(&context);
+  duckdb::DataChunk rows;
+  rows.InitializeEmpty({keys.GetType()});
+  rows.data.front().Reference(keys);
+  rows.SetChildCardinality(count);
+  duckdb::DataChunk text;
+  text.Initialize(context, {duckdb::LogicalType::VARCHAR}, count);
+  irs::pg::RenderText(serialization, rows, text);
+  return ArrayOf(text.data.front(), count);
+}
+
+std::string_view SentBefore(std::string_view sql,
+                            std::string_view sent) noexcept {
+  return sent.substr(0, sent.size() - sql.size());
 }
 
 }  // namespace
@@ -192,14 +221,32 @@ irs::pg::Result PostgresConnection::Describe(std::string_view sql) {
   });
 }
 
-void PostgresConnection::CopyOut(std::string_view sql) {
-  Do(sql, [&](std::string_view sent) { return _wire.StartCopyOut(sent); });
+irs::pg::Result PostgresConnection::CopyOut(std::string_view sql,
+                                            std::string_view select) {
+  irs::pg::Result described;
   _copies_out = true;
+  Do(sql, [&](std::string_view sent) {
+    return _wire.StartCopyOut(sql, {
+                                     .before = SentBefore(sql, sent),
+                                     .select = select,
+                                     .described = &described,
+                                   });
+  });
+  return described;
 }
 
-void PostgresConnection::CopyIn(std::string_view sql) {
-  Do(sql, [&](std::string_view sent) { return _wire.StartCopyIn(sent); });
+irs::pg::Result PostgresConnection::CopyIn(std::string_view sql,
+                                           std::string_view select) {
+  irs::pg::Result described;
   _copies_out = false;
+  Do(sql, [&](std::string_view sent) {
+    return _wire.StartCopyIn(sql, {
+                                    .before = SentBefore(sql, sent),
+                                    .select = select,
+                                    .described = &described,
+                                  });
+  });
+  return described;
 }
 
 uint64_t PostgresConnection::EndCopyIn(std::string_view sql) {
@@ -262,14 +309,20 @@ PostgresParameters::PostgresParameters(duckdb::ClientContext& context,
   sent.reserve(types.size());
   formats.reserve(types.size());
   remote.reserve(types.size());
-  for (const auto oid : types) {
+  for (size_t i = 0; i != types.size(); ++i) {
+    const auto& value = values[i].type();
     PostgresType type;
-    sent.push_back(
-      FromPostgres({.oid = oid}, type,
-                   [](std::string_view, std::string_view) { return nullptr; }));
-    formats.push_back(WritesAsText(sent.back(), type)
+    auto parameter = FromPostgres(
+      {.oid = types[i], .dimensions = Array{value}.dimensions}, type,
+      [](std::string_view, std::string_view) { return nullptr; });
+    if (KeepsDigits(parameter, value)) {
+      parameter = value;
+      type = {.read = PostgresType::Read::AsText};
+    }
+    formats.push_back(WritesAsText(parameter, type)
                         ? irs::pg::VarFormat::Text
                         : irs::pg::VarFormat::Binary);
+    sent.push_back(std::move(parameter));
     remote.push_back(WireType(type));
   }
   duckdb::DataChunk row;
@@ -313,8 +366,7 @@ void PostgresParameters::Serialize(
   duckdb::ClientContext& context, duckdb::DataChunk& row,
   std::span<const irs::pg::VarFormat> formats,
   std::span<const irs::pg::RemoteType> remote) {
-  irs::pg::SerializationContext serialization;
-  irs::pg::FillContext(context, serialization);
+  auto serialization = RemoteText(&context);
   irs::pg::ChunkSerializer serializer{row.GetTypes(), formats, serialization,
                                       remote};
   duckdb::message::Buffer out{1 << 10, 1 << 20};

@@ -21,6 +21,7 @@
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/icu/icu_helpers.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -65,7 +66,7 @@ bool ICUDateFunc::BindData::IsGregorian() const {
 }
 
 bool ICUDateFunc::BindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<const BindData>();
+  auto& other = downCast<const BindData>(other_p);
   return calendar->Equals(*other.calendar);
 }
 
@@ -146,14 +147,14 @@ bool ICUDateFunc::CalendarCacheState::TrySetTimeZone(Calendar* calendar,
 std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCalendarCache(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
-  auto& info = bind_data->Cast<BindData>();
+  auto& info = downCast<BindData>(*bind_data);
   return std::make_unique<CalendarCacheState>(*info.calendar);
 }
 
 std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<CastData>();
-  auto& info = cast_data.info->Cast<BindData>();
+  auto& cast_data = downCast<CastData>(*parameters.cast_data);
+  auto& info = downCast<BindData>(*cast_data.info);
   return std::make_unique<CalendarCacheState>(*info.calendar);
 }
 

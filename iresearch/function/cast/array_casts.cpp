@@ -20,6 +20,7 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,13 +47,25 @@ static std::unique_ptr<BoundCastData> BindArrayToListCast(
 
 std::unique_ptr<FunctionLocalState> ArrayBoundCastData::InitArrayLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (!cast_data.child_cast_info.HasInitLocalState()) {
     return nullptr;
   }
   CastLocalStateParameters child_parameters(
     parameters, cast_data.child_cast_info.GetCastData());
   return cast_data.child_cast_info.InitLocalState(child_parameters);
+}
+
+bool ArrayBoundCastData::CastElements(const BoundCastInfo& element_cast,
+                                      Vector& source, Vector& array,
+                                      idx_t count, CastParameters& parameters) {
+  auto& elements = ArrayVector::GetChildMutable(array);
+  CastParameters element_parameters(parameters, element_cast.GetCastData(),
+                                    parameters.local_state);
+  const bool all_ok =
+    element_cast.Cast(source, elements, count, element_parameters);
+  elements.Flatten();
+  return all_ok;
 }
 
 //------------------------------------------------------------------------------
@@ -72,7 +85,7 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
     return false;
   }
 
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
   if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     result.SetVectorType(VectorType::CONSTANT_VECTOR);
 
@@ -81,33 +94,17 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
       return true;
     }
 
-    auto& source_cc = ArrayVector::GetChildMutable(source);
-    auto& result_cc = ArrayVector::GetChildMutable(result);
-
-    // If the array vector is constant, the child vector must be flat (or
-    // constant if array size is 1)
-    D_ASSERT(source_cc.GetVectorType() == VectorType::FLAT_VECTOR ||
-             source_array_size == 1);
-
-    CastParameters child_parameters(parameters,
-                                    cast_data.child_cast_info.GetCastData(),
-                                    parameters.local_state);
-    bool all_ok = cast_data.child_cast_info.Cast(
-      source_cc, result_cc, source_array_size, child_parameters);
+    const bool all_ok = ArrayBoundCastData::CastElements(
+      cast_data.child_cast_info, ArrayVector::GetChildMutable(source), result,
+      source_array_size, parameters);
     FlatVector::SetSize(result, count_t(count));
     return all_ok;
   }
   source.Flatten();
   FlatVector::CopyValidity(result, source, count);
-  auto& source_cc = ArrayVector::GetChildMutable(source);
-  auto& result_cc = ArrayVector::GetChildMutable(result);
-
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool all_ok = cast_data.child_cast_info.Cast(
-    source_cc, result_cc, count * source_array_size, child_parameters);
-  return all_ok;
+  return ArrayBoundCastData::CastElements(
+    cast_data.child_cast_info, ArrayVector::GetChildMutable(source), result,
+    count * source_array_size, parameters);
 }
 
 //------------------------------------------------------------------------------
@@ -189,7 +186,7 @@ static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
 //------------------------------------------------------------------------------
 static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<ArrayBoundCastData>();
+  auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
 
   // FIXME: dont flatten
   source.Flatten();

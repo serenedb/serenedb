@@ -174,6 +174,15 @@ bool HasText(const PostgresType& type) {
          absl::c_any_of(type.children, HasText);
 }
 
+uint32_t DimensionsOf(const duckdb::LogicalType& type) {
+  uint32_t dimensions = 0;
+  for (const auto* at = &type; at->id() == duckdb::LogicalTypeId::LIST;
+       at = &duckdb::ListType::GetChildType(*at)) {
+    ++dimensions;
+  }
+  return dimensions;
+}
+
 bool IsRecord(const duckdb::LogicalType& type) {
   return type.id() == duckdb::LogicalTypeId::STRUCT &&
          irs::pg::Type2Oid(type) == irs::pg::kRecord;
@@ -302,6 +311,9 @@ std::string PostgresTypeName(const duckdb::LogicalType& type) {
     return srid != 0 ? absl::StrCat("geometry(Geometry, ", srid, ")")
                      : "geometry";
   }
+  if (type.BaseOid() == irs::pg::kChar) {
+    return "\"char\"";
+  }
   if (type.IsNamed()) {
     return type.Name();
   }
@@ -366,6 +378,10 @@ bool ComparesAsText(uint32_t oid) noexcept {
   }
 }
 
+bool KeyIsSentAsText(const duckdb::LogicalType& type) noexcept {
+  return type.id() == duckdb::LogicalTypeId::ENUM || type.IsNested();
+}
+
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {
   if (remote.read == PostgresType::Read::AsText ||
       remote.oid == irs::pg::kJsonb) {
@@ -401,6 +417,44 @@ bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {
     }
     default:
       return false;
+  }
+}
+
+irs::pg::SerializationContext RemoteText(duckdb::ClientContext* context) {
+  irs::pg::SerializationContext text{};
+  if (context) {
+    irs::pg::FillContext(*context, text);
+  }
+  text.extra_float_digits = 1;
+  return text;
+}
+
+void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
+                 const irs::pg::Field& field) {
+  if (duckdb::IsVirtualColumn(column)) {
+    return;
+  }
+  const auto& type = object.columns[column].type;
+  const auto& known =
+    static_cast<const PostgresOwn&>(*object.own).types[column];
+  if (known.read == PostgresType::Read::AsText) {
+    return;
+  }
+  PostgresType now;
+  const bool same =
+    known.oid == 0
+      ? field.type >= kFirstOwnOid
+      : FromPostgres(
+          {
+            .oid = field.type,
+            .modifier = field.modifier,
+            .dimensions = DimensionsOf(type),
+          },
+          now,
+          [](std::string_view, std::string_view) { return nullptr; }) == type &&
+          now.read == known.read;
+  if (!same) {
+    ThrowColumnChanged(object, static_cast<uint32_t>(column));
   }
 }
 

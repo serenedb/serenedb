@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -77,7 +78,7 @@ struct ListAggregatesBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ListAggregatesBindData>();
+    auto& other = downCast<ListAggregatesBindData>(other_p);
     return stype == other.stype && aggr_expr->Equals(*other.aggr_expr);
   }
   void Serialize(Serializer& serializer) const {
@@ -99,7 +100,7 @@ struct ListAggregatesBindData : public FunctionData {
                                 const BoundScalarFunction& function) {
     const ListAggregatesBindData* bind_data = nullptr;
     if (bind_data_p) {
-      bind_data = &bind_data_p->Cast<ListAggregatesBindData>();
+      bind_data = &downCast<ListAggregatesBindData>(*bind_data_p);
     }
     serializer.WritePropertyWithDefault(100, "bind_data", bind_data,
                                         (const ListAggregatesBindData*)nullptr);
@@ -131,8 +132,8 @@ std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(
   if (!bind_data) {
     return std::move(result);
   }
-  auto& aggr = bind_data->Cast<ListAggregatesBindData>()
-                 .aggr_expr->Cast<BoundAggregateExpression>();
+  auto& aggr = downCast<BoundAggregateExpression>(
+    *downCast<ListAggregatesBindData>(*bind_data).aggr_expr);
   auto& aggr_children = aggr.GetChildren();
   std::vector<LogicalType> result_types;
   for (idx_t child_idx = 1; child_idx < aggr_children.size(); child_idx++) {
@@ -153,32 +154,6 @@ std::unique_ptr<FunctionLocalState> ListAggregatesInitLocalState(
   return std::move(result);
 }
 
-struct StateVector {
-  StateVector(idx_t count_p, const BoundAggregateExpression& aggr_p)
-    : count(count_p),
-      aggr(aggr_p),
-      state_vector(Vector(LogicalType::POINTER, count_p)) {}
-
-  ~StateVector() {  // NOLINT
-    // destroy objects within the aggregate states
-    if (initialized_count != 0 &&
-        aggr.Function().HasStateDestructorCallback()) {
-      ArenaAllocator allocator(Allocator::DefaultAllocator());
-      AggregateInputData aggr_input_data(aggr, allocator);
-      aggr.Function().GetStateDestructorCallback()(
-        state_vector, aggr_input_data, initialized_count);
-    }
-  }
-
-  idx_t count;
-  //! The number of states that have been initialized so far. The vector holds
-  //! uninitialized memory until then, so an exception during initialization
-  //! must not leave the destructor reading it as state pointers.
-  idx_t initialized_count = 0;
-  const BoundAggregateExpression& aggr;
-  Vector state_vector;
-};
-
 struct FinalizeValueFunctor {
   template<typename T>
   static void HistogramFinalize(T value, Vector& result, idx_t offset) {
@@ -197,9 +172,8 @@ struct FinalizeStringValueFunctor {
 struct FinalizeGenericValueFunctor {
   template<typename T>
   static void HistogramFinalize(T value, Vector& result, idx_t offset) {
-    CreateSortKeyHelpers::DecodeSortKey(
-      value, result, offset,
-      OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST));
+    CreateSortKeyHelpers::DecodeSortKey(value, result, offset,
+                                        OrderModifiers());
   }
 };
 
@@ -304,11 +278,11 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
   }
 
   // get the aggregate function
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
-  auto& aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
-  auto& local_state = ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<ListAggregatesLocalState>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ListAggregatesBindData>(*func_expr.BindInfo());
+  auto& aggr = downCast<BoundAggregateExpression>(*info.aggr_expr);
+  auto& local_state = downCast<ListAggregatesLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& allocator = local_state.arena;
   allocator.Reset();
   AggregateFinalizeInputData aggr_input_data(aggr, allocator);
@@ -326,19 +300,15 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
   auto list_entries = UnifiedVectorFormat::GetData<list_entry_t>(lists_data);
 
   // state_buffer holds the state for each list of this chunk
-  AggregateStateInput state_input(aggr.Function(), aggr.BindInfo().get());
-  idx_t size = aggr.Function().GetStateSizeCallback()(state_input);
+  const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
   auto state_buffer = std::make_unique_for_overwrite<data_t[]>(size * count);
 
   // state vector for initialize and finalize
-  StateVector state_vector(count, aggr);
-  auto states =
-    FlatVector::GetDataMutable<data_ptr_t>(state_vector.state_vector);
-  for (idx_t i = 0; i < count; i++) {
-    states[i] = state_buffer.get() + size * i;
-  }
-  aggr.Function().GetStateInitCallback()(state_input, states, count);
-  state_vector.initialized_count = count;
+  Vector state_vector(LogicalType::POINTER, count);
+  SetStateAddresses(state_vector, state_buffer.get(), size, count);
+  const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(),
+                                     state_vector, count, allocator);
+  auto states = FlatVector::GetData<data_ptr_t>(state_vector);
 
   // state vector of STANDARD_VECTOR_SIZE holds the pointers to the states
   Vector state_vector_update = Vector(LogicalType::POINTER);
@@ -371,7 +341,7 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
           update_count);
         continue;
       }
-      inputs.emplace_back(child.Cast<BoundConstantExpression>().GetValue(),
+      inputs.emplace_back(downCast<BoundConstantExpression>(child).GetValue(),
                           count_t(update_count));
     }
     aggr.Function().GetStateUpdateCallback()(inputs.data(), aggr_input_data,
@@ -422,8 +392,8 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
 
   if (IS_AGGR) {
     // finalize all the aggregate states
-    aggr.Function().GetStateFinalizeCallback()(
-      state_vector.state_vector, aggr_input_data, result, count, 0);
+    aggr.Function().GetStateFinalizeCallback()(state_vector, aggr_input_data,
+                                               result, count, 0);
     if (!allocator.IsEmpty()) {
       result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(
         std::move(local_state.arena)));
@@ -438,67 +408,67 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
       case PhysicalType::BOOL:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        bool>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::UINT8:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        uint8_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::UINT16:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        uint16_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::UINT32:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        uint32_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::UINT64:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        uint64_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::INT8:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        int8_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::INT16:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        int16_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::INT32:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        int32_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::INT64:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        int64_t>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::FLOAT:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        float>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::DOUBLE:
         FUNCTION_FUNCTOR::template ListExecuteFunction<FinalizeValueFunctor,
                                                        double>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       case PhysicalType::VARCHAR:
         FUNCTION_FUNCTOR::template ListExecuteFunction<
           FinalizeStringValueFunctor, string_t, OwningStringMap<idx_t>>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
       default:
         FUNCTION_FUNCTOR::template ListExecuteFunction<
           FinalizeGenericValueFunctor, string_t, OwningStringMap<idx_t>>(
-          result, state_vector.state_vector, count, state);
+          result, state_vector, count, state);
         break;
     }
   }

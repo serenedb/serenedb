@@ -14,12 +14,14 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/common/types/time.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "t_digest.hpp"
 
 namespace duckdb {
@@ -52,30 +54,14 @@ struct ApproxQuantileCoding {
 
 template<>
 double ApproxQuantileCoding::Encode(const dtime_tz_t& input) {
-  return Encode<uint64_t, double>(input.sort_key());
+  return Encode<int64_t, double>(Time::NormalizeTimeTZ(input).value);
 }
 
 template<>
 bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
-  uint64_t sort_key;
-  const auto decoded = Decode<double, uint64_t>(source, sort_key);
-  if (decoded) {
-    // We can invert the sort key because its offset was not touched.
-    auto offset = dtime_tz_t::decode_offset(sort_key);
-    auto micros = dtime_tz_t::decode_micros(sort_key);
-    micros -=
-      int64_t(dtime_tz_t::encode_offset(offset) * dtime_tz_t::OFFSET_MICROS);
-    target = dtime_tz_t(dtime_t(micros), offset);
-  } else if (source < 0) {
-    static const auto minimum =
-      Value::MinimumValue(LogicalTypeId::TIME_TZ).GetValue<dtime_tz_t>();
-    target = minimum;
-  } else {
-    static const auto maximum =
-      Value::MaximumValue(LogicalTypeId::TIME_TZ).GetValue<dtime_tz_t>();
-    target = maximum;
-  }
-
+  int64_t micros;
+  const auto decoded = Decode<double, int64_t>(source, micros);
+  target = dtime_tz_t(dtime_t(micros), 0);
   return decoded;
 }
 
@@ -92,7 +78,7 @@ struct ApproximateQuantileBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ApproximateQuantileBindData>();
+    auto& other = downCast<ApproximateQuantileBindData>(other_p);
     //   return quantiles == other.quantiles;
     if (quantiles != other.quantiles) {
       return false;
@@ -103,7 +89,7 @@ struct ApproximateQuantileBindData : public FunctionData {
   static void Serialize(Serializer& serializer,
                         const optional_ptr<FunctionData> bind_data_p,
                         const BoundAggregateFunction& function) {
-    auto& bind_data = bind_data_p->Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*bind_data_p);
     serializer.WriteProperty(100, "quantiles", bind_data.quantiles);
   }
 
@@ -179,8 +165,8 @@ struct ApproxQuantileScalarOperation : public ApproxQuantileOperation {
     D_ASSERT(state.h);
     D_ASSERT(finalize_data.input.bind_data);
     state.h->compress();
-    auto& bind_data = finalize_data.input.bind_data
-                        ->template Cast<ApproximateQuantileBindData>();
+    auto& bind_data =
+      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto source = state.h->quantile(bind_data.quantiles[0]);
     ApproxQuantileCoding::Decode(source, target);
@@ -234,7 +220,7 @@ AggregateStateLayout ApproxQuantileGetStateType(AggregateLayoutInput& input) {
     // (BindApproxQuantile folds it into the bind data) - record its value so
     // that re-binding the exported state can supply it and reconstruct the bind
     // data
-    auto& bind_data = input.bind_data->Cast<ApproximateQuantileBindData>();
+    auto& bind_data = downCast<ApproximateQuantileBindData>(*input.bind_data);
     layout.constant_parameters.emplace(
       1, ApproxQuantileParameterValue(bind_data, function.GetArguments()[1]));
   }
@@ -417,12 +403,8 @@ std::unique_ptr<FunctionData> BindApproxQuantile(
   std::vector<float> quantiles;
   switch (quantile_val.type().id()) {
     case LogicalTypeId::LIST:
-      for (const auto& element_val : ListValue::GetChildren(quantile_val)) {
-        quantiles.push_back(CheckApproxQuantile(element_val));
-      }
-      break;
     case LogicalTypeId::ARRAY:
-      for (const auto& element_val : ArrayValue::GetChildren(quantile_val)) {
+      for (const auto& element_val : ListOrArrayChildren(quantile_val)) {
         quantiles.push_back(CheckApproxQuantile(element_val));
       }
       break;
@@ -495,8 +477,8 @@ struct ApproxQuantileListOperation : public ApproxQuantileOperation {
     }
 
     D_ASSERT(finalize_data.input.bind_data);
-    auto& bind_data = finalize_data.input.bind_data
-                        ->template Cast<ApproximateQuantileBindData>();
+    auto& bind_data =
+      downCast<ApproximateQuantileBindData>(*finalize_data.input.bind_data);
 
     auto& result = ListVector::GetChildMutable(finalize_data.result);
     auto ridx = ListVector::GetListSize(finalize_data.result);

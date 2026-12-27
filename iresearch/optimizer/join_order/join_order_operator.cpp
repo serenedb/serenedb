@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression_nullability.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -113,7 +114,7 @@ static bool ExpressionRejectsNulls(
     column_becomes_null) {
   if (expression.GetExpressionType() == ExpressionType::CONJUNCTION_AND ||
       expression.GetExpressionType() == ExpressionType::CONJUNCTION_OR) {
-    auto& conjunction = expression.Cast<BoundConjunctionExpression>();
+    auto& conjunction = downCast<BoundConjunctionExpression>(expression);
     if (conjunction.GetChildren().empty()) {
       return false;
     }
@@ -129,18 +130,15 @@ static bool ExpressionRejectsNulls(
     return rejects;
   }
   if (expression.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
-    auto& op = expression.Cast<BoundOperatorExpression>();
+    auto& op = downCast<BoundOperatorExpression>(expression);
     return !op.GetChildren().empty() &&
            ExpressionBecomesNull(*op.GetChildren()[0], column_becomes_null);
   }
   if (BoundComparisonExpression::IsComparison(expression)) {
-    if (expression.GetExpressionType() ==
-          ExpressionType::COMPARE_DISTINCT_FROM ||
-        expression.GetExpressionType() ==
-          ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(expression.GetExpressionType())) {
       return false;
     }
-    auto& comparison = expression.Cast<BoundFunctionExpression>();
+    auto& comparison = downCast<BoundFunctionExpression>(expression);
     return ExpressionBecomesNull(BoundComparisonExpression::Left(comparison),
                                  column_becomes_null) ||
            ExpressionBecomesNull(BoundComparisonExpression::Right(comparison),
@@ -160,10 +158,7 @@ static bool PredicateRejectsNulls(
   };
   for (auto& condition : conditions) {
     if (condition.IsComparison()) {
-      if (condition.GetComparisonType() ==
-            ExpressionType::COMPARE_DISTINCT_FROM ||
-          condition.GetComparisonType() ==
-            ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+      if (ComparisonAcceptsNulls(condition.GetComparisonType())) {
         continue;
       }
       if (ExpressionBecomesNull(condition.GetLHS(), column_becomes_null) ||

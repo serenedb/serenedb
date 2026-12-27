@@ -1,0 +1,65 @@
+control substitution on
+
+statement ok
+DETACH IF EXISTS chlkn;
+
+
+statement ok
+ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chlkn (TYPE clickhouse);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY chlkn_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+
+statement ok
+DROP TABLE IF EXISTS chlkn.default.lkn_docs;
+
+
+statement ok
+CREATE TABLE chlkn.default.lkn_docs (k0 BIGINT, k1 VARCHAR, t VARCHAR, e VARCHAR, lookup VARCHAR, PRIMARY KEY (k1, k0));
+
+
+statement ok
+INSERT INTO chlkn.default.lkn_docs VALUES (1, 'x', 'red fox', 'e1', 'l1'), (2, 'x', 'red cat', 'e2', 'l2'), (1, 'y', 'blue dog', 'e3', 'l3');
+
+
+statement ok
+CREATE VIEW chlkn_docs AS SELECT * FROM chlkn.default.lkn_docs;
+
+
+statement ok
+CREATE INDEX chlkn_docs_idx ON chlkn_docs USING inverted(t chlkn_en);
+
+
+query
+SELECT k0, k1, t, e, lookup FROM chlkn_docs_idx WHERE t @@ ts_phrase('red') ORDER BY k0;
+----
+k0	k1	t	e	lookup
+1	x	red fox	e1	l1
+2	x	red cat	e2	l2
+
+
+query
+SELECT lookup, e FROM chlkn_docs_idx WHERE t @@ ts_phrase('dog');
+----
+lookup	e
+l3	e3
+
+
+statement ok
+DROP VIEW chlkn_docs CASCADE;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY chlkn_en;
+
+
+statement ok
+DROP TABLE chlkn.default.lkn_docs;
+
+
+statement ok
+DETACH chlkn;

@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -33,7 +34,7 @@ DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(
 
   total_child_count = 0;
   for (idx_t i = 0; i < aggregate_count; i++) {
-    auto& aggregate = aggregates[i]->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[i]);
 
     if (!aggregate.IsDistinct()) {
       continue;
@@ -42,17 +43,24 @@ DistinctAggregateCollectionInfo::DistinctAggregateCollectionInfo(
   }
 }
 
+idx_t DistinctAggregateData::TableCount() const {
+  return absl::c_count_if(radix_tables,
+                          [](const auto& table) { return table != nullptr; });
+}
+
 //! Stateful data for the distinct aggregates
 
 DistinctAggregateState::DistinctAggregateState(
-  const DistinctAggregateData& data, ClientContext& client)
+  const DistinctAggregateData& data, ClientContext& client,
+  const AggregateInput& input)
   : child_executor(client) {
   radix_states.resize(data.info.table_count);
   distinct_output_chunks.resize(data.info.table_count);
 
   idx_t aggregate_count = data.info.aggregates.size();
   for (idx_t i = 0; i < aggregate_count; i++) {
-    auto& aggregate = data.info.aggregates[i]->Cast<BoundAggregateExpression>();
+    auto& aggregate =
+      downCast<BoundAggregateExpression>(*data.info.aggregates[i]);
 
     // Initialize the child executor and get the payload types for every
     // aggregate
@@ -72,7 +80,7 @@ DistinctAggregateState::DistinctAggregateState(
 
     // Get the global sinkstate for the aggregate
     auto& radix_table = *data.radix_tables[table_idx];
-    radix_states[table_idx] = radix_table.GetGlobalSinkState(client);
+    radix_states[table_idx] = radix_table.GetGlobalSinkState(client, input);
 
     // Fill the chunk_types (group_by + children)
     std::vector<LogicalType> chunk_types;
@@ -103,7 +111,7 @@ DistinctAggregateData::DistinctAggregateData(
   grouping_sets.resize(info.table_count);
 
   for (auto& i : info.indices) {
-    auto& aggregate = info.aggregates[i]->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*info.aggregates[i]);
 
     D_ASSERT(info.table_map.count(i));
     idx_t table_idx = info.table_map.at(i);
@@ -158,9 +166,9 @@ struct FindMatchingAggregate {
     }
     for (idx_t i = 0; i < aggr.GetChildren().size(); i++) {
       auto& other_child =
-        other.GetChildren()[i]->Cast<BoundReferenceExpression>();
+        downCast<BoundReferenceExpression>(*other.GetChildren()[i]);
       auto& aggr_child =
-        aggr.GetChildren()[i]->Cast<BoundReferenceExpression>();
+        downCast<BoundReferenceExpression>(*aggr.GetChildren()[i]);
       if (other_child.Index() != aggr_child.Index()) {
         return false;
       }
@@ -176,7 +184,7 @@ idx_t DistinctAggregateCollectionInfo::CreateTableIndexMap() {
   D_ASSERT(table_map.empty());
   for (auto& agg_idx : indices) {
     D_ASSERT(agg_idx < aggregates.size());
-    auto& aggregate = aggregates[agg_idx]->Cast<BoundAggregateExpression>();
+    auto& aggregate = downCast<BoundAggregateExpression>(*aggregates[agg_idx]);
 
     auto matching_inputs =
       absl::c_find_if(table_inputs, FindMatchingAggregate(std::ref(aggregate)));
@@ -208,7 +216,7 @@ static std::vector<idx_t> GetDistinctIndices(
   std::vector<idx_t> distinct_indices;
   for (idx_t i = 0; i < aggregates.size(); i++) {
     auto& aggregate = aggregates[i];
-    auto& aggr = aggregate->Cast<BoundAggregateExpression>();
+    auto& aggr = downCast<BoundAggregateExpression>(*aggregate);
     if (aggr.IsDistinct()) {
       distinct_indices.push_back(i);
     }

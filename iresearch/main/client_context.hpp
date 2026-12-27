@@ -143,7 +143,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
                                const Value& previous);
   virtual void OnQueryBegin() {}
   virtual void OnQueryEnd() {}
-  virtual void OnBoundPlan(Binder& binder, LogicalOperator& plan,
+  virtual void OnBoundPlan(std::unique_ptr<LogicalOperator>& plan) {}
+  virtual void OnShownPlan(Binder& binder, LogicalOperator& plan,
                            PreparedStatementData& prepared) {}
   virtual optional_ptr<CopyOutputGate> GetCopyOutputGate(
     std::string_view file_path) {
@@ -207,6 +208,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void SuppressInterrupts();
   void InterruptCheck() const;
   bool InterruptPending() const;
+  void OutdatePlan() noexcept;
 
   template<typename F>
   void Await(const F& condition) {

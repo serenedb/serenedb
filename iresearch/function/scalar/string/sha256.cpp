@@ -15,9 +15,14 @@
 namespace duckdb {
 
 ScalarFunctionSet SHA256Fun::GetFunctions() {
-  return crypto_hash_scalar::HashFunctions<irs::Sha256>(
-    "sha256", "value", LogicalType::VARCHAR,
-    crypto_hash_scalar::HexFunction<irs::Sha256>);
+  ScalarFunctionSet set("sha256");
+  set.AddFunction(crypto_hash_scalar::HashFunction<irs::Sha256>(
+    "sha256", "value", LogicalType::VARCHAR, LogicalType::VARCHAR,
+    crypto_hash_scalar::HexFunction<irs::Sha256>));
+  set.AddFunction(crypto_hash_scalar::HashFunction<irs::Sha256>(
+    "sha256", "blob", LogicalType::BLOB, LogicalType::BLOB,
+    crypto_hash_scalar::DigestFunction<irs::Sha256>));
+  return set;
 }
 
 }  // namespace duckdb

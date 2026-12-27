@@ -295,8 +295,17 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
 // Normalize Markdown content
 std::string NormalizeMarkdown(std::string_view markdown_str);
 
-bool NeedsMarkdownEscape(std::string_view text);
-std::string EscapeMarkdownText(std::string_view content, bool at_line_start);
+bool NeedsMarkdownEscape(std::string_view text, bool line_start);
+bool IsPlainMarkdown(std::string_view text, bool line_start);
+std::string EscapeMarkdownText(std::string_view text, bool line_start);
+void AppendLink(std::string& out, std::string_view label,
+                std::string_view address, std::string_view title);
+void AppendImage(std::string& out, std::string_view label,
+                 std::string_view address, std::string_view title);
+void AppendCodeSpan(std::string& out, std::string_view code);
+void AppendCodeBlock(std::string& out, std::string_view info,
+                     std::string_view code);
+void AppendHeading(std::string& out, idx_t level, std::string_view content);
 
 const ByteSet& TableCellSpecials();
 idx_t TableCellSize(std::string_view value, const ByteSet& specials);
@@ -306,6 +315,16 @@ void AppendTableRow(std::string& out, const std::vector<std::string>& cells,
                     const ByteSet& specials);
 void AppendTableSeparator(std::string& out, idx_t columns,
                           const std::vector<std::string>& alignments);
+std::string TableToMarkdown(const std::vector<std::string>& headers,
+                            const std::vector<std::vector<std::string>>& rows,
+                            const std::vector<std::string>& alignments);
+
+constexpr std::string_view kTableMarkdown = "markdown";
+
+void RestoreTableFormatting(std::string_view markdown,
+                            std::vector<std::string>& headers,
+                            std::vector<std::vector<std::string>>& rows,
+                            std::vector<std::string>& alignments);
 
 struct CmarkExtensions {
   std::array<cmark_syntax_extension*, 5> gfm;

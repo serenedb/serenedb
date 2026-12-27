@@ -129,20 +129,22 @@ class MdBlockFunctions {
   static void Register(BuiltinFunctions& loader);
 
   /**
-   * @brief Render a single md_block to Markdown string
+   * @brief Render a single md_block to Markdown
    *
+   * @param out The string the Markdown is appended to
    * @param kind 'block' or 'inline'
    * @param element_type The type (heading, paragraph, bold, link, etc.)
    * @param content The element content
    * @param level The level (heading level via attribute, or nesting depth)
    * @param encoding The content encoding (text, json, yaml, html, xml)
    * @param attributes The element attributes
-   * @return The rendered Markdown string
    */
-  static std::string RenderMdBlockToMarkdown(
-    JSONTreeParser& parser, std::string_view kind,
-    std::string_view element_type, std::string_view content, int32_t level,
-    std::string_view encoding, const MdBlockAttributes& attributes);
+  static void RenderMdBlockToMarkdown(std::string& out, JSONTreeParser& parser,
+                                      std::string_view kind,
+                                      std::string_view element_type,
+                                      std::string_view content, int32_t level,
+                                      std::string_view encoding,
+                                      const MdBlockAttributes& attributes);
 
   /**
    * @brief Render a list of md_blocks to Markdown string
@@ -168,14 +170,14 @@ class MdBlockFunctions {
   static void RegisterMdBlocksToSectionsFunction(BuiltinFunctions& loader);
 
   // Render block-level element to markdown
-  static std::string RenderBlockElementToMarkdown(
-    JSONTreeParser& parser, std::string_view element_type,
+  static void RenderBlockElementToMarkdown(
+    std::string& out, JSONTreeParser& parser, std::string_view element_type,
     std::string_view content, int32_t level, std::string_view encoding,
     const MdBlockAttributes& attributes);
 
   // Render inline element to markdown
-  static std::string RenderInlineElementToMarkdown(
-    std::string_view element_type, std::string_view content,
+  static void RenderInlineElementToMarkdown(
+    std::string& out, std::string_view element_type, std::string_view content,
     const MdBlockAttributes& attributes);
 
   // Helper to parse JSON list items
@@ -195,4 +197,12 @@ class MdBlockFunctions {
                                std::vector<std::vector<std::string>>& rows);
 };
 
+namespace markdown_utils {
+
+struct MarkdownBlock;
+
+std::string RenderInlinesToMarkdown(JSONTreeParser& parser,
+                                    const std::vector<MarkdownBlock>& inlines);
+
+}  // namespace markdown_utils
 }  // namespace duckdb

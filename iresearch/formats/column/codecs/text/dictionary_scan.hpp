@@ -741,7 +741,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
 
   template<typename Entry>
   void EnsureEntries(const RowsAsked& asked, Entry entry_at) {
-    if (asked.decodes) {
+    if (asked.decodes || (cache_slot.paired_touches && WillBeCached())) {
       EnsureDictionary();
       return;
     }

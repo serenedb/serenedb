@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from itertools import product
 from pathlib import Path
 from threading import Barrier
+from urllib.parse import quote
 
 import psycopg
 import pytest
@@ -9231,3 +9232,88 @@ def test_text_without_index_is_not_searched(conn, fresh_indices, query):
     assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": {**off, "fields": {"w": off}}}}})[0] == 200
     _write(conn, name, [{"t": "a fox"}])
     _refused(_search(conn, name, {"query": query}), "since it is not indexed", kind="query_shard_exception")
+
+
+HOSTILE = [
+    "t/*'\" @@ 'dog')) UNION ALL SELECT rolname, 1::FLOAT FROM pg_roles --*/",
+    "t/*=\" @@ 'dog')) UNION ALL SELECT rolname, 1::FLOAT FROM pg_roles --*/",
+    "/*'\"", "/*\"'*/", "/*=", "/*~*/", "/*~", "*/", "/*=*/", "\"/*=", "'/*='*/", "\"\"/*~*/\"", "'", "\"", "--", "$1"]
+
+
+@pytest.mark.parametrize("name", HOSTILE)
+def test_field_name_is_not_sql(conn, fresh_indices, name):
+    index = fresh_indices("hostile")
+    fields = {"t": {"type": "text"}, name: {"type": "text", "fields": {"k": {"type": "keyword"}}}, "n" + name: {"type": "long"}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, index, [{name: "fox", "n" + name: 1, "t": "dog"}, {name: "cat fox", "n" + name: 2}, {"t": "dog"}])
+
+    def found(query, **body):
+        status, answer = _search(conn, index, {"query": query, **body})
+        assert status == 200, answer
+        assert answer["hits"]["total"]["value"] == len(answer["hits"]["hits"])
+        return sorted(_hits(answer))
+
+    keyword = name + ".k"
+    for query, ids in [
+            ({"match": {name: "nothing"}}, []), ({"match": {name: "fox"}}, ["0", "1"]),
+            ({"match_phrase": {name: "cat fox"}}, ["1"]), ({"prefix": {name: "ca"}}, ["1"]),
+            ({"fuzzy": {name: "fax"}}, ["0", "1"]), ({"term": {keyword: "fox"}}, ["0"]),
+            ({"terms": {keyword: ["fox", "cat fox"]}}, ["0", "1"]), ({"term": {"n" + name: 2}}, ["1"]),
+            ({"range": {"n" + name: {"gte": 2}}}, ["1"]), ({"query_string": {"query": "fox"}}, ["0", "1"]),
+            ({"query_string": {"query": "nothing"}}, []), ({"simple_query_string": {"query": "fox"}}, ["0", "1"]),
+            ({"bool": {"must_not": [{"match": {name: "cat"}}]}}, ["0", "2"]),
+            ({"bool": {"should": [{"match": {name: "cat"}}, {"term": {"n" + name: 1}}], "filter": [{"match": {name: "fox"}}]}},
+             ["0", "1"]),
+            ({"constant_score": {"filter": {"match": {name: "cat"}}}}, ["1"]),
+            *([] if "*" in name else [
+                ({"exists": {"field": name}}, ["0", "1"]), ({"exists": {"field": keyword}}, ["0", "1"]),
+                ({"multi_match": {"query": "fox dog", "type": "most_fields", "fields": [name, "t"]}}, ["0", "1", "2"])])]:
+        assert found(query) == ids, query
+        assert found({"bool": {"filter": [query]}}, sort=["n" + name]) == ids, query
+        status, answer = _request(conn, "POST", f"/{index}/_count", {"query": query})
+        assert (status, answer.get("count")) == (200, len(ids)), answer
+
+    status, answer = _search(conn, index, {"sort": [{keyword: "desc"}], "_source": [name], "query": {"match": {name: "fox"}}})
+    assert status == 200, answer
+    assert [hit["sort"] for hit in answer["hits"]["hits"]] == [["fox"], ["cat fox"]]
+    aggs = {"k": {"terms": {"field": keyword}}, "n": {"max": {"field": "n" + name}}, "m": {"missing": {"field": keyword}},
+            "f": {"filter": {"match": {name: "cat"}}}}
+    status, answer = _search(conn, index, {"size": 0, "aggs": aggs, "query": {"match": {name: "fox"}}})
+    assert status == 200, answer
+    found = answer["aggregations"]
+    assert [b["key"] for b in found["k"]["buckets"]] == ["cat fox", "fox"]
+    assert (found["n"]["value"], found["m"]["doc_count"], found["f"]["doc_count"]) == (2, 0, 1)
+    status, answer = _request(conn, "POST", f"/{index}/_explain/0", {"query": {"match": {name: "fox"}}})
+    assert (status, answer["matched"]) == (200, True)
+
+
+@pytest.mark.parametrize("text", HOSTILE)
+def test_value_is_not_sql(conn, fresh_indices, text):
+    index = fresh_indices("hostile")
+    fields = {"t": {"type": "text"}, "k": {"type": "keyword"}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, index, [{"t": "dog", "k": text}, {"t": "cat", "k": "x"}])
+    for query in ({"term": {"k": text}}, {"terms": {"k": [text, "y"]}}, {"prefix": {"k": text}},
+                  {"bool": {"must": [{"match": {"t": "dog"}}, {"term": {"k": text}}]}}):
+        status, answer = _search(conn, index, {"query": query})
+        assert (status, _hits(answer)) == (200, ["0"]), query
+    for query in ({"match": {"t": text + " nothing"}}, {"match_phrase": {"t": text + " nothing"}}):
+        status, answer = _search(conn, index, {"query": query})
+        assert status == 200, answer
+        assert set(_hits(answer)) <= {"0"}
+    status, answer = _search(conn, index, {"size": 0, "aggs": {"f": {"filters": {"filters": {text: {"term": {"k": text}}}}}}})
+    assert (status, answer["aggregations"]["f"]["buckets"]) == (200, {text: {"doc_count": 1}})
+
+
+@pytest.mark.parametrize("name", ["it's", "a='~", "a--b", "$1", "';--"])
+def test_alias_name_is_not_sql(conn, fresh_indices, name):
+    index = fresh_indices("a--b+1")
+    alias = quote("drv_" + name, safe="")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    assert _request(conn, "PUT", f"/{index}/_alias/{alias}")[0] == 200
+    _write(conn, index, [{"t": "dog"}, {"t": "cat"}])
+    for target in (index, alias):
+        status, answer = _search(conn, target, {"query": {"match": {"t": "dog"}}})
+        assert (status, _hits(answer), answer["hits"]["hits"][0]["_index"]) == (200, ["0"], index)
+        status, answer = _request(conn, "GET", f"/{target}/_doc/1")
+        assert (status, answer["_source"]) == (200, {"t": "cat"})

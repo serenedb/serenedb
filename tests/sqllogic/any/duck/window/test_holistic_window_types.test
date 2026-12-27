@@ -13,11 +13,12 @@ SELECT
     v::DOUBLE AS c_double,
     DATE '2024-01-01' + v::INTEGER AS c_date,
     TIME '01:02:03' + to_minutes(v) AS c_time,
+    TIMETZ '01:02:03+02' + to_minutes(v) AS c_timetz,
     TIMESTAMP '2024-01-01 00:00:00' + to_hours(v) AS c_timestamp,
     to_days(v::INTEGER) AS c_interval
 FROM (SELECT i, CASE WHEN i % 11 <> 0 THEN (i * 7919) % 100 END AS v FROM range(3000) t(i)) source;
 
-foreach column c_tinyint c_smallint c_integer c_bigint c_hugeint c_float c_double c_date c_time c_timestamp
+foreach column c_tinyint c_smallint c_integer c_bigint c_hugeint c_float c_double c_date c_time c_timetz c_timestamp
 
 query
 SELECT

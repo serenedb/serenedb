@@ -13,6 +13,7 @@
 
 #include <algorithm>
 
+#include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
@@ -74,7 +75,7 @@ struct HistogramBinState {
         bin_child_data, bin_list.offset + i, aggr_input));
     }
     // sort the bin boundaries
-    absl::c_sort(*bin_boundaries);
+    absl::c_sort(*bin_boundaries, SQLValueLessThan<T>());
     // ensure there are no duplicate bin boundaries
     for (idx_t i = 1; i < bin_boundaries->size(); i++) {
       if (Equals::Operation((*bin_boundaries)[i - 1], (*bin_boundaries)[i])) {
@@ -110,7 +111,8 @@ struct HistogramBinFunction {
       *target.counts = *source.counts;
     } else {
       // both source and target have bin boundaries
-      if (*target.bin_boundaries != *source.bin_boundaries) {
+      if (!absl::c_equal(*target.bin_boundaries, *source.bin_boundaries,
+                         SQLValueEquality<typename STATE::TYPE>())) {
         throw NotImplementedException(
           "Histogram - cannot combine histograms with different bin "
           "boundaries. "
@@ -135,7 +137,8 @@ struct HistogramRange {
 
   template<typename T>
   static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
-    auto entry = absl::c_lower_bound(bin_boundaries, value);
+    auto entry =
+      absl::c_lower_bound(bin_boundaries, value, SQLValueLessThan<T>());
     return UnsafeNumericCast<idx_t>(entry - bin_boundaries.begin());
   }
 };
@@ -145,8 +148,10 @@ struct HistogramExact {
 
   template<typename T>
   static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
-    auto entry = absl::c_lower_bound(bin_boundaries, value);
-    if (entry == bin_boundaries.end() || !(*entry == value)) {
+    auto entry =
+      absl::c_lower_bound(bin_boundaries, value, SQLValueLessThan<T>());
+    if (entry == bin_boundaries.end() ||
+        !SQLValueEquality<T>()(*entry, value)) {
       // entry not found - return last bucket
       return bin_boundaries.size();
     }
@@ -372,9 +377,6 @@ AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
 
 template<typename HIST>
 AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    return GetHistogramBinFunction<HIST>(LogicalType::DOUBLE);
-  }
   switch (type.InternalType()) {
     case PhysicalType::BOOL:
       return GetHistogramBinFunction<HistogramFunctor, bool, HIST>(type);
@@ -419,7 +421,7 @@ std::unique_ptr<FunctionData> HistogramBinBindFunction(
   }
 
   function.ReplaceImplementation(
-    GetHistogramBinFunction<HIST>(arguments[0]->GetReturnType()));
+    GetHistogramBinFunction<HIST>(function.GetArguments()[0]));
   return nullptr;
 }
 
@@ -430,8 +432,8 @@ AggregateFunction HistogramFun::BinnedHistogramFunction() {
                              nullptr, nullptr, nullptr, nullptr, nullptr,
                              HistogramBinBindFunction<HistogramRange>, nullptr);
   function.GetSignature()
-    .AddParameter("arg", LogicalType::ANY)
-    .AddParameter("bins", LogicalType::LIST(LogicalType::ANY));
+    .AddParameter("arg", LogicalType::TEMPLATE("T"))
+    .AddParameter("bins", LogicalType::LIST(LogicalType::TEMPLATE("T")));
   return function;
 }
 
@@ -440,8 +442,8 @@ AggregateFunction HistogramExactFun::GetFunction() {
                              nullptr, nullptr, nullptr, nullptr, nullptr,
                              HistogramBinBindFunction<HistogramExact>, nullptr);
   function.GetSignature()
-    .AddParameter("arg", LogicalType::ANY)
-    .AddParameter("bins", LogicalType::LIST(LogicalType::ANY));
+    .AddParameter("arg", LogicalType::TEMPLATE("T"))
+    .AddParameter("bins", LogicalType::LIST(LogicalType::TEMPLATE("T")));
   return function;
 }
 

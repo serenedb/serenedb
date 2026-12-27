@@ -718,6 +718,7 @@ IRS_NO_INLINE void Binder::BindGroups(SelectNode& statement,
   for (idx_t i = 0; i < group_expressions.size(); i++) {
     // bind the groups
     LogicalType group_type;
+    auto unbound_expr = group_expressions[i]->Copy();
     auto bound_expr = group_binder.Bind(group_expressions[i], &group_type);
     if (bound_expr->GetExpressionType() == ExpressionType::BOUND_EXPANDED) {
       throw BinderException(
@@ -737,7 +738,10 @@ IRS_NO_INLINE void Binder::BindGroups(SelectNode& statement,
     // push a potential collation, if necessary
     bool requires_collation = ExpressionBinder::PushCollation(
       context, bound_expr, group_type, CollationType::EQUALITY_COLLATIONS);
-    if (!contains_subquery && requires_collation) {
+    if (requires_collation) {
+      if (contains_subquery) {
+        uncollated_expr = group_binder.Bind(unbound_expr);
+      }
       // if there is a collation on a group x, we should group by the collated
       // expr, but also push a first(x) aggregate in case x is selected
       // (uncollated)
@@ -852,9 +856,6 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     }
     bind_state.AddRegularColumn();
 
-    if (can_group_by_all && is_window) {
-      throw BinderException("Cannot group on a window clause");
-    }
     if (can_group_by_all && result.unnests.SelectList().size() > unnest_count) {
       throw BinderException("Cannot group on an UNNEST or UNLIST clause");
     }
@@ -862,6 +863,9 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
       if (select_binder.BoundAggregates()) {
         throw BinderException(
           "Cannot mix aggregates with non-aggregated columns!");
+      }
+      if (is_window) {
+        throw BinderException("Cannot group on a window clause");
       }
       // we are forcing aggregates, and the node has columns bound
       // this entry becomes a group

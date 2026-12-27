@@ -309,9 +309,7 @@ void RemoveDuplicateGroups::VisitAggregate(LogicalAggregate& aggr) {
     return;
   }
 
-  // This optimizer should run before statistics propagation, so this should be
-  // empty If it runs after, then group_stats should be updated too
-  D_ASSERT(aggr.group_stats.empty());
+  aggr.group_stats.clear();
 
   const idx_t num_original_groups = aggr.groups.size();
   const idx_t num_aggregate_outputs = aggr.expressions.size();

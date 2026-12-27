@@ -332,7 +332,7 @@ static void ReconstructGroupVectorTemplated(uint32_t group_values[], Value& min,
       // otherwise we add the value (minus 1) to the min value
       data.WriteValue(
         UnsafeNumericCast<T>(UnsafeNumericCast<int64_t>(min_data) +
-                             UnsafeNumericCast<int64_t>(group_index) - 1));
+                             (UnsafeNumericCast<int64_t>(group_index) - 1)));
     }
   }
 }

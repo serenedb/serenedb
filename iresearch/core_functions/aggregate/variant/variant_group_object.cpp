@@ -101,6 +101,13 @@ class VariantObjSource {
     const auto& keys = entries[0];
     const auto& values = entries[1];
 
+    const auto key_validity = keys.Validity();
+    for (idx_t i = 0; key_validity.CanHaveNull() && i < logical_count; i++) {
+      if (!key_validity.IsValid(i)) {
+        throw InvalidInputException("variant_group_object key cannot be NULL");
+      }
+    }
+
     // The VARIANT type does not support duplicate keys
     if (const auto duplicate = HasDuplicateKeys(keys)) {
       throw InvalidInputException(

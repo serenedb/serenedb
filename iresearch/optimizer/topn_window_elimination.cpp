@@ -310,6 +310,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   child = *filter.children[0];
 
   // Get bindings and types from filter to use in top-most operator later
+  filter.ResolveOperatorTypes();
   const auto topmost_bindings = filter.GetColumnBindings();
   const auto topmost_types = filter.types;
   std::vector<ColumnBinding> new_bindings;

@@ -464,7 +464,7 @@ void PutWindowOver(std::unique_ptr<ParsedExpression>& aggregate,
   }
   over.FilterMutable() = ConjunctionExpression::Conjoin(
     std::move(over.FilterMutable()), std::move(call.FilterMutable()));
-  if (auto& order = call.OrderByMutable()) {
+  if (auto& order = call.OrderByMutable(); order && !order->orders.empty()) {
     over.ArgOrdersMutable() = std::move(order->orders);
   }
   aggregate = std::move(window);

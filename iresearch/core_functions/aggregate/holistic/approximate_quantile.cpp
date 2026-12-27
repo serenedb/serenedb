@@ -80,6 +80,19 @@ bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
   return decoded;
 }
 
+template<>
+double ApproxQuantileCoding::Encode(const timestamp_t& input) {
+  return Encode<int64_t, double>(input.value);
+}
+
+template<>
+bool ApproxQuantileCoding::Decode(const double& source, timestamp_t& target) {
+  const auto decoded = Decode<double, int64_t>(source, target.value);
+  target.value = std::clamp(target.value, timestamp_t::ninfinity().value,
+                            timestamp_t::infinity().value);
+  return decoded;
+}
+
 struct ApproximateQuantileBindData : public FunctionData {
   ApproximateQuantileBindData() {}
   explicit ApproximateQuantileBindData(float quantile_p)
@@ -343,6 +356,13 @@ AggregateFunction GetApproximateQuantileAggregateFunction(
                                              ApproxQuantileScalarOperation>(
       type, type);
   }
+  if (LogicalType::TypeIsTimestamp(type) ||
+      type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
+    return AggregateFunction::UnaryAggregate<ApproxQuantileState, timestamp_t,
+                                             timestamp_t,
+                                             ApproxQuantileScalarOperation>(
+      type, type);
+  }
   switch (type.InternalType()) {
     case PhysicalType::INT8:
       return AggregateFunction::UnaryAggregate<
@@ -557,14 +577,16 @@ AggregateFunction GetApproxQuantileListAggregateFunction(
     case LogicalTypeId::BIGINT:
     case LogicalTypeId::TIME:
     case LogicalTypeId::TIME_NS:
+      return GetTypedApproxQuantileListAggregateFunction<int64_t, int64_t>(
+        type);
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_SEC:
     case LogicalTypeId::TIMESTAMP_MS:
     case LogicalTypeId::TIMESTAMP_NS:
     case LogicalTypeId::TIMESTAMP_TZ:
     case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return GetTypedApproxQuantileListAggregateFunction<int64_t, int64_t>(
-        type);
+      return GetTypedApproxQuantileListAggregateFunction<timestamp_t,
+                                                         timestamp_t>(type);
     case LogicalTypeId::TIME_TZ:
       // Not binary comparable
       return GetTypedApproxQuantileListAggregateFunction<dtime_tz_t,

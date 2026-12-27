@@ -13,7 +13,6 @@
 
 #include <stdint.h>
 
-#include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 
@@ -26,12 +25,8 @@ struct Int96 {
 timestamp_t ImpalaTimestampToTimestamp(const Int96& raw_ts);
 Int96 TimestampToImpalaTimestamp(timestamp_t& ts);
 
-timestamp_t ParquetTimestampMicrosToTimestamp(const int64_t& raw_ts);
 timestamp_t ParquetTimestampMsToTimestamp(const int64_t& raw_ts);
 
-timestamp_ns_t ParquetTimestampNsToTimestampNs(const int64_t& raw_ns);
-
-date_t ParquetIntToDate(const int32_t& raw_date);
 int64_t ParquetDayTime(int64_t raw, int64_t day);
 dtime_t ParquetMsIntToTime(const int32_t& raw_millis);
 dtime_t ParquetIntToTime(const int64_t& raw_micros);

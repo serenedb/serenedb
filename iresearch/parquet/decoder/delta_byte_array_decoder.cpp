@@ -16,7 +16,6 @@
 #include <memory>
 #include <stdexcept>
 #include <utility>
-#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
@@ -90,9 +89,7 @@ void DeltaByteArrayDecoder::InitializePage() {
     (schema.parquet_type == duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY);
   idx_t fixed_len = is_fixed_len ? schema.type_length : 0;
 
-  // Calculate total buffer size and max value length in one pass
   idx_t total_size = 0;
-  idx_t max_len = 0;
   for (idx_t i = 0; i < prefix_count; i++) {
     idx_t len = prefix_data[i] + suffix_data[i];
     if (is_fixed_len && len != fixed_len) {
@@ -101,7 +98,6 @@ void DeltaByteArrayDecoder::InitializePage() {
         "match type length");
     }
     total_size += len;
-    max_len = std::max(max_len, len);
   }
 
   if (!is_fixed_len) {
@@ -109,7 +105,7 @@ void DeltaByteArrayDecoder::InitializePage() {
   }
 
   plain_data->resize(allocator, total_size);
-  std::vector<uint8_t> prev_value(max_len);
+  const_data_ptr_t prev_value = plain_data->ptr;
   idx_t prev_len = 0;
 
   auto output = plain_data->ptr;
@@ -122,18 +118,18 @@ void DeltaByteArrayDecoder::InitializePage() {
       throw std::runtime_error(
         "DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?");
     }
+    block.available(suffix_len);
 
     if (!is_fixed_len) {
       Store<uint32_t>(static_cast<uint32_t>(value_len), output);
       output += sizeof(uint32_t);
     }
 
-    memcpy(output, prev_value.data(), prefix_len);
-    block.available(suffix_len);
+    memcpy(output, prev_value, prefix_len);
     memcpy(output + prefix_len, block.ptr, suffix_len);
-    block.inc(suffix_len);
+    block.unsafe_inc(suffix_len);
 
-    memcpy(prev_value.data(), output, value_len);
+    prev_value = output;
     prev_len = value_len;
     output += value_len;
   }

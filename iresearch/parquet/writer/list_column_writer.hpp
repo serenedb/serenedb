@@ -61,6 +61,7 @@ class ListColumnWriter : public ColumnWriter {
 
  protected:
   ColumnWriter& GetChildWriter();
+  void ResizeLevels(ListColumnWriterState& state, idx_t count) const;
 };
 
 }  // namespace duckdb

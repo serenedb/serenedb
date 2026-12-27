@@ -13,6 +13,9 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cstring>
+
+#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
 #include "parquet_types.h"
 
@@ -37,10 +40,16 @@ class BssDecoder {
 
     buffer_.available((value_offset_ + batch_size) * sizeof(T));
 
+    const_data_ptr_t input = buffer_.ptr + value_offset_;
+    uint32_t done = 0;
+    for (; done + 16 <= batch_size; done += 16) {
+      const auto items = irs::codecs::numeric::UnshuffledItems<sizeof(T)>(
+        input, num_buffer_values, done);
+      std::memcpy(values_target_ptr + done * sizeof(T), &items, sizeof(items));
+    }
     for (uint32_t byte_offset = 0; byte_offset < sizeof(T); ++byte_offset) {
-      data_ptr_t input_bytes =
-        buffer_.ptr + byte_offset * num_buffer_values + value_offset_;
-      for (uint32_t i = 0; i < batch_size; ++i) {
+      const_data_ptr_t input_bytes = input + byte_offset * num_buffer_values;
+      for (uint32_t i = done; i < batch_size; ++i) {
         values_target_ptr[byte_offset + i * sizeof(T)] = *(input_bytes + i);
       }
     }

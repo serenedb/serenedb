@@ -54,14 +54,14 @@ struct ApproxQuantileCoding {
 
 template<>
 double ApproxQuantileCoding::Encode(const dtime_tz_t& input) {
-  return Encode<int64_t, double>(Time::NormalizeTimeTZ(input).value);
+  return Encode<int64_t, double>(input.utc_micros());
 }
 
 template<>
 bool ApproxQuantileCoding::Decode(const double& source, dtime_tz_t& target) {
   int64_t micros;
   const auto decoded = Decode<double, int64_t>(source, micros);
-  target = dtime_tz_t(dtime_t(micros), 0);
+  target = Time::FromUTCMicros(micros);
   return decoded;
 }
 

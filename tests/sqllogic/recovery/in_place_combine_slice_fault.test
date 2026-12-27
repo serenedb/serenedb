@@ -45,6 +45,12 @@ SELECT count(*) AS groups, sum(m)::BIGINT AS medians FROM (SELECT k, median(v) A
 <REGEX>:.*in_place_combine_slice_copy.*
 
 
+statement error
+SELECT count(*) AS groups FROM (SELECT k, approx_top_k(v, 1) AS top FROM icsf_t GROUP BY k) WHERE top != [0];
+----
+<REGEX>:.*in_place_combine_slice_copy.*
+
+
 statement ok
 CREATE TABLE icsf_p AS SELECT range % 1400000 AS k, range AS v FROM range(2800000);
 

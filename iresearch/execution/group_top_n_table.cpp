@@ -27,6 +27,7 @@
 #include <array>
 #include <bit>
 #include <cstdlib>
+#include <iterator>
 #include <limits>
 #include <mutex>
 #include <numeric>
@@ -155,6 +156,8 @@ struct KeptGroups {
   std::vector<idx_t> partition_ends;
   bool gave_groups = false;
 };
+
+using KeptRuns = std::vector<std::unique_ptr<KeptGroups>>;
 
 void KeptGroups::Partition(const idx_t hash_offset, const idx_t radix_bits) {
   partition_ends.assign(RadixPartitioning::NumberOfPartitions(radix_bits), 0);
@@ -583,6 +586,7 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   void StartSinking() { sinking.fetch_add(1, std::memory_order_relaxed); }
   void StopSinking() { sinking.fetch_sub(1, std::memory_order_relaxed); }
   void Add(std::unique_ptr<KeptGroups> run);
+  void HandOver(KeptRuns added);
   std::unique_ptr<KeptGroups> TakeRunWithTable(idx_t cpu_group);
   std::unique_ptr<KeptGroups> MergeWithOthers(std::unique_ptr<KeptGroups> run);
   void Collect(ClientContext& context, const GroupTopNTable& top_n,
@@ -603,7 +607,8 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   std::unique_ptr<PartitionedGroups> partitioned;
   bool has_left_memory = false;
   std::vector<std::shared_ptr<ArenaAllocator>> allocators;
-  std::vector<std::unique_ptr<KeptGroups>> runs;
+  irs::PairwiseMerge<KeptRuns> handed_over;
+  KeptRuns runs;
   irs::PairwiseMerge<std::vector<data_ptr_t>> collected;
   std::vector<TopGroups> parts;
   idx_t row_count = 0;
@@ -736,6 +741,7 @@ void GroupTopNGlobalSinkState::Release() {
   for (auto& part : parts) {
     irs::containers::FreeMemory(part.rows);
   }
+  handed_over.Take();
   runs.clear();
   allocators.clear();
 }
@@ -880,6 +886,9 @@ void GroupTopNGlobalSinkState::CountMemory(ClientContext& context,
 }
 
 void GroupTopNGlobalSinkState::StopJudging() {
+  if (Place() != HeldIn::UNDECIDED) {
+    return;
+  }
   const absl::MutexLock guard{judge_lock};
   if (held_in.load(std::memory_order_relaxed) == HeldIn::UNDECIDED) {
     held_in.store(HeldIn::MEMORY, std::memory_order_release);
@@ -977,22 +986,35 @@ void GroupTopNGlobalSinkState::Add(std::unique_ptr<KeptGroups> run) {
   if (threads > 1 && !run->rows.empty() && run->partition_ends.empty()) {
     run->Partition(hash_offset, radix_bits);
   }
-  const absl::MutexLock guard{lock};
-  runs.push_back(std::move(run));
+  KeptRuns added;
+  added.push_back(std::move(run));
+  HandOver(std::move(added));
+}
+
+void GroupTopNGlobalSinkState::HandOver(KeptRuns added) {
+  handed_over.Add(std::move(added), [](auto& own, auto& waiting) {
+    if (own.size() < waiting.size()) {
+      std::swap(own, waiting);
+    }
+    absl::c_move(waiting, std::back_inserter(own));
+  });
 }
 
 std::unique_ptr<KeptGroups> GroupTopNGlobalSinkState::TakeRunWithTable(
   const idx_t cpu_group) {
-  const absl::MutexLock guard{lock};
-  const auto found = absl::c_find_if(runs, [&](const auto& run) {
+  auto waiting = handed_over.Take();
+  const auto found = absl::c_find_if(waiting, [&](const auto& run) {
     return run->table && run->cpu_group == cpu_group;
   });
-  if (found == runs.end()) {
-    return nullptr;
+  std::unique_ptr<KeptGroups> run;
+  if (found != waiting.end()) {
+    std::swap(*found, waiting.back());
+    run = std::move(waiting.back());
+    waiting.pop_back();
   }
-  std::swap(*found, runs.back());
-  auto run = std::move(runs.back());
-  runs.pop_back();
+  if (!waiting.empty()) {
+    HandOver(std::move(waiting));
+  }
   return run;
 }
 
@@ -1023,10 +1045,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext& context,
   run->table.reset();
   auto rows = std::move(run->rows);
   const auto& groups = run->Groups();
-  {
-    const absl::MutexLock guard{lock};
-    runs.push_back(std::move(run));
-  }
+  Add(std::move(run));
   if (rows.empty()) {
     return;
   }
@@ -1045,6 +1064,7 @@ void GroupTopNGlobalSinkState::Collect(ClientContext& context,
 void GroupTopNGlobalSinkState::Split(ClientContext& context) {
   static constexpr idx_t ROWS_PER_PART = 512;
   auto best = collected.Take();
+  runs = handed_over.Take();
   const auto are_states_apart = absl::c_any_of(
     runs, [](const auto& run) { return run->HoldsStatesApart(); });
   const auto rows_per_part = are_states_apart ? 1 : ROWS_PER_PART;
@@ -1054,7 +1074,7 @@ void GroupTopNGlobalSinkState::Split(ClientContext& context) {
     irs::GroupBoundFilter(BufferAllocator::Get(context), bound)
       .Keep(runs[0]->Groups(), best);
     run->rows = std::move(best);
-    Add(std::move(run));
+    runs.push_back(std::move(run));
   }
   for (const auto& run : runs) {
     run->table.reset();
@@ -1147,6 +1167,7 @@ void GroupTopNGlobalSinkState::KeepSharedRuns(ClientContext& context,
 }
 
 void GroupTopNGlobalSinkState::PartitionKept(ClientContext& context) {
+  runs = handed_over.Take();
   if (runs.empty()) {
     return;
   }

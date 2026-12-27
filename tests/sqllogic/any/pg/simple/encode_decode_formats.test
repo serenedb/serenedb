@@ -42,16 +42,60 @@ hex	base64	escape	from_hex	from_base64
 41	QQ==	A	\\x41	\\x41
 
 
-statement error
+query
+SELECT decode('plain', 'escape')::text AS plain, decode('a\\b', 'escape')::text AS backslash, decode('\000\377A', 'escape')::text AS octal,
+  decode('é\303\251', 'Escape')::text AS bytes, decode('', 'escape')::text AS empty,
+  encode(decode(encode('\x00415c80ff0a'::bytea, 'escape'), 'escape'), 'hex') AS round_trip;
+----
+plain	backslash	octal	bytes	empty	round_trip
+\\x706c61696e	\\x615c62	\\x00ff41	\\xc3a9c3a9	\\x	00415c80ff0a
+
+
+query
+SELECT f, count(*), sum(octet_length(decode(t, f))) FROM (
+  SELECT CASE i % 2 WHEN 0 THEN to_hex(i + 4503599627370496) ELSE concat('\00', i % 8, ' a text longer than twelve bytes ', i) END AS t, CASE i % 2 WHEN 0 THEN 'hex' ELSE 'escape' END AS f
+  FROM generate_series(1, 6000) g(i)) v
+GROUP BY f ORDER BY f;
+----
+f	count	sum
+escape	3000	113445
+hex	3000	21000
+
+
+query error
 SELECT decode('4 8', 'hex');
 ----
-<REGEX>:.*invalid hexadecimal d.*
+db error: ERROR: invalid hexadecimal digit: " "
 
 
-statement error
+query error
 SELECT decode('48 6', 'hex');
 ----
-<REGEX>:.*invalid hexadecimal d.*
+db error: ERROR: invalid hexadecimal data: odd number of digits
+
+
+query error
+SELECT decode('4é', 'hex');
+----
+db error: ERROR: invalid hexadecimal digit: "é"
+
+
+query error
+SELECT decode('\x41', 'hex');
+----
+db error: ERROR: invalid hexadecimal digit: "\"
+
+
+query error
+SELECT decode('a\400', 'escape');
+----
+db error: ERROR: invalid input syntax for type bytea
+
+
+query error
+SELECT decode('\x41', 'escape');
+----
+db error: ERROR: invalid input syntax for type bytea
 
 
 statement error

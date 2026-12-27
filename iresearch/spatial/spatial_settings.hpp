@@ -1,14 +1,27 @@
 #pragma once
 
-#include <string>
-#include "iresearch/common/typedefs.hpp"
+#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/spatial/geometry/sgl.hpp"
+
+#include <memory>
 
 namespace duckdb {
 
-class ClientContext;
+struct AxisOrder final : FunctionData {
+	explicit AxisOrder(bool always_xy) : always_xy(always_xy) {
+	}
 
-struct SpatialSettings {
-	static bool AlwaysXY(ClientContext &context, bool &is_set);
+	static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput &input);
+	static const AxisOrder &Get(const ExpressionState &state);
+
+	std::unique_ptr<FunctionData> Copy() const final;
+	bool Equals(const FunctionData &other) const final;
+
+	sgl::vertex_xy ToLatLon(const sgl::vertex_xy &vertex) const {
+		return always_xy ? sgl::vertex_xy {vertex.y, vertex.x} : vertex;
+	}
+
+	const bool always_xy;
 };
 
 } // namespace duckdb

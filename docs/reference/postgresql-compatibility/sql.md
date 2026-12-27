@@ -272,7 +272,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | lower               | Yes           |                                                            |
 | lpad                | Yes           |                                                            |
 | ltrim               | Yes           | Same as `btrim`                                            |
-| normalize           | Partial       | Returns the text unchanged: no normalization form is applied |
+| normalize           | Yes           |                                                            |
+| is_normalized       | Yes           | The syntax `x IS NORMALIZED` is not supported              |
 | octet_length        | Yes           |                                                            |
 | overlay             | Yes           |                                                            |
 | position            | Yes           |                                                            |
@@ -369,14 +370,14 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | LIKE                      | Yes           |                                                     |
 | SIMILAR TO                | Yes           |                                                     |
 | regexp_count              | Partial       | The `flags` argument is not supported               |
-| regexp_instr              | Partial       | Takes `(string, pattern)` or `(string, pattern, start, N)`. The `endoption`, `flags` and `subexpr` arguments are not supported |
+| regexp_instr              | Partial       | The `endoption`, `flags` and `subexpr` arguments are not supported |
 | regexp_like               | Yes           |                                                     |
 | regexp_match              | Partial       | The `flags` argument is not supported               |
 | regexp_matches            | Partial       | Returns `BOOLEAN`, as `regexp_like` does             |
 | regexp_replace            | Partial       | The `start` and `N` arguments are not supported      |
 | regexp_split_to_array     | Yes           |                                                     |
 | regexp_split_to_table     | Partial       | The `flags` argument is not supported               |
-| regexp_substr             | Partial       | The `N`, `flags` and `subexpr` arguments are not supported |
+| regexp_substr             | Partial       | The `flags` and `subexpr` arguments are not supported |
 
 #### Data Type Formatting
 | Feature       | Support State | Details                |

@@ -457,92 +457,6 @@ void JsonTypeofFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-template<typename Value>
-simdjson::error_code StripNulls(duckdb::JSONStringWriter& out,
-                                const duckdb::JSONSource& source,
-                                Value& value) {
-  ondemand::json_type type;
-  if (const auto error = TypeOf(value, type)) {
-    return error;
-  }
-  switch (type) {
-    case ondemand::json_type::object: {
-      ondemand::object object;
-      if (const auto error = value.get_object().get(object)) {
-        return error;
-      }
-      out.StartObject();
-      for (auto member : object) {
-        ondemand::field field;
-        if (const auto error = std::move(member).get(field)) {
-          return error;
-        }
-        auto child = field.value();
-        ondemand::json_type child_type;
-        if (const auto error = TypeOf(child, child_type)) {
-          return error;
-        }
-        if (child_type == ondemand::json_type::null) {
-          continue;
-        }
-        out.Key(field.escaped_key(), true);
-        if (const auto error = StripNulls(out, source, child)) {
-          return error;
-        }
-      }
-      out.EndObject();
-      return simdjson::SUCCESS;
-    }
-    case ondemand::json_type::array: {
-      ondemand::array array;
-      if (const auto error = value.get_array().get(array)) {
-        return error;
-      }
-      out.StartArray();
-      for (auto element : array) {
-        ondemand::value child;
-        if (const auto error = std::move(element).get(child)) {
-          return error;
-        }
-        if (const auto error = StripNulls(out, source, child)) {
-          return error;
-        }
-      }
-      out.EndArray();
-      return simdjson::SUCCESS;
-    }
-    default: {
-      std::string_view token;
-      if (const auto error = TokenOf(value, token)) {
-        return error;
-      }
-      out.Raw(source.Token(token));
-      return simdjson::SUCCESS;
-    }
-  }
-}
-
-void JsonStripNullsFunction(duckdb::DataChunk& args,
-                            duckdb::ExpressionState& state,
-                            duckdb::Vector& result) {
-  auto& local = JsonFunctionState::Get(state);
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](duckdb::string_t input) {
-      duckdb::string_t out;
-      duckdb::JSONWriteToVector(
-        result, input.GetSize(), local.writer, out, [&] {
-          ReadJson(
-            local.parser, input.AsView(),
-            [&](ondemand::document& doc, const duckdb::JSONSource& source) {
-              local.writer.Clear();
-              return StripNulls(local.writer, source, doc);
-            });
-          return true;
-        });
-      return out;
-    });
-}
-
 enum class JsonKind : uint8_t {
   Null,
   String,
@@ -1781,14 +1695,6 @@ void RegisterPgJsonFunctions(duckdb::BuiltinFunctions& loader) {
                                             {JSON},
                                             VARCHAR,
                                             JsonTypeofFunction,
-                                            nullptr,
-                                            nullptr,
-                                            JsonFunctionState::Init});
-
-  loader.AddFunction(duckdb::ScalarFunction{"json_strip_nulls",
-                                            {JSON},
-                                            JSON,
-                                            JsonStripNullsFunction,
                                             nullptr,
                                             nullptr,
                                             JsonFunctionState::Init});

@@ -258,10 +258,12 @@ SELECT
     json_build_object('id', 7) AS build_object,
     json_object('id', 1, 'id', 2) AS repeated_key,
     json_object('{id,name}'::TEXT[], '{7,Ana}'::TEXT[]) AS from_arrays,
-    json_strip_nulls(json_object('name', 'Ana', 'phone', NULL)) AS without_nulls;
+    json_strip_nulls(json_object('name', 'Ana', 'phone', NULL)) AS without_nulls,
+    json_strip_nulls('[1, null]'::JSON) AS array_kept,
+    json_strip_nulls('[1, null]'::JSON, true) AS array_stripped;
 ----
-empty_object	build_object	repeated_key	from_arrays	without_nulls
-{}	{"id":7}	{"id":1,"id":2}	{"id" : "7", "name" : "Ana"}	{"name":"Ana"}
+empty_object	build_object	repeated_key	from_arrays	without_nulls	array_kept	array_stripped
+{}	{"id":7}	{"id":1,"id":2}	{"id" : "7", "name" : "Ana"}	{"name":"Ana"}	[1,null]	[1]
 
 query error
 SELECT json_object('id', 7, 'name');

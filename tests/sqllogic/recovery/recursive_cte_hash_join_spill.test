@@ -11,9 +11,9 @@ query
 WITH RECURSIVE r(i, a, c, hit) AS (
 	SELECT 0, 7, 'a string that is not inlined', false
 	UNION ALL
-	SELECT o.i + 1, 8, 'a string that is not inlined', row(7, 'a string that is not inlined') NOT IN (SELECT n.a, n.c FROM r n)
+	(WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT o.i + 1, 8, 'a string that is not inlined', row(7, 'a string that is not inlined') NOT IN (SELECT n.a, n.c FROM r n)
 	FROM r o
-	WHERE o.i < 3
+	WHERE o.i < 3)
 )
 SELECT i, hit FROM r ORDER BY i;
 ----

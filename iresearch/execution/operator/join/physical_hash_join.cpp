@@ -1045,8 +1045,10 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
   const auto max_partition_ht_size =
     gstate.max_partition_size +
     gstate.hash_table->PointerTableSize(gstate.max_partition_count);
+  const auto min_ht_size =
+    ht.GetRadixBits() == 0 ? max_partition_ht_size / 4 : max_partition_ht_size;
   gstate.temporary_memory_state->SetMinimumReservation(
-    max_partition_ht_size + gstate.probe_side_requirement +
+    min_ht_size + gstate.probe_side_requirement +
     ht.GetRetainedDictionarySize());
 
   gstate.temporary_memory_state->SetMaterializationPenalty(
@@ -1611,26 +1613,15 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
     sink.total_size = ht.GetTotalSize(
       sink.local_hash_tables, sink.max_partition_size, sink.max_partition_count,
       JoinHashTable::LookupSizing::HASH_ONLY);
-    const auto max_partition_ht_size =
-      sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
-    const auto splits_whole_build = ht.GetRadixBits() == 0;
-    if (splits_whole_build) {
-      // The minimum reservation is the whole build and can exceed the memory
-      // limit: release it and require one of the first iteration's partitions
-      sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context,
-                                                                        0);
-      sink.temporary_memory_state->SetMinimumReservation(
-        max_partition_ht_size / RadixPartitioning::NumberOfPartitions(
-                                  HashJoinGlobalSinkState::INITIAL_RADIX_BITS) +
-        sink.probe_side_requirement + ht.GetRetainedDictionarySize());
-    }
     sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
       context, sink.total_size);
 
+    const auto max_partition_ht_size =
+      sink.max_partition_size + ht.PointerTableSize(sink.max_partition_count);
     const auto
       very_very_skewed =  // No point in repartitioning if it's this skewed
-      !splits_whole_build && static_cast<double>(max_partition_ht_size) >=
-                               0.8 * static_cast<double>(sink.total_size);
+      ht.GetRadixBits() > 0 && static_cast<double>(max_partition_ht_size) >=
+                                 0.8 * static_cast<double>(sink.total_size);
     if (!very_very_skewed &&
         max_partition_ht_size > sink.GetMaxExternalHTSize()) {
       // We have to repartition

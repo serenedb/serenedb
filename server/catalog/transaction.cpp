@@ -28,6 +28,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <ranges>
@@ -86,8 +87,7 @@ std::vector<Oid> ChangedRelations(const CatalogVersion& before,
       relations.push_back(object->running ? oid : object->header.parent);
     }
   }
-  absl::c_sort(relations);
-  relations.erase(std::ranges::unique(relations).begin(), relations.end());
+  irs::containers::SortUnique(relations);
   return relations;
 }
 
@@ -439,11 +439,13 @@ ProgressValue Transaction::ProgressOf(const Object& object) const {
 void Transaction::Took(const Object& sequence, Lsn place) {
   const auto* counter = &sequence.RunningAs<Counter>();
   const auto is_same = [&](const Drawn& drawn) {
-    return drawn.counter == counter;
+    return drawn.counter.get() == counter;
   };
   if ((_drawn.empty() || !is_same(_drawn.back())) &&
       absl::c_none_of(_drawn, is_same)) {
-    _drawn.emplace_back(counter, sequence.header.oid);
+    _drawn.emplace_back(
+      std::static_pointer_cast<const Counter>(sequence.running),
+      sequence.header.oid);
   }
   _sequences_place = std::max(_sequences_place, place);
 }

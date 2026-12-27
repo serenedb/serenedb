@@ -285,7 +285,13 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                       return column.id == id;
                     })->type);
   }
-  std::vector<std::pair<uint64_t, uint32_t>> order;
+  struct Position {
+    auto operator<=>(const Position&) const = default;
+
+    uint64_t position = 0;
+    uint32_t reference = 0;
+  };
+  std::vector<Position> order;
   order.reserve(references.size());
   const auto positions = row_ids.Values<int64_t>();
   for (uint32_t row = 0; row != references.size(); ++row) {
@@ -295,12 +301,13 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
   absl::c_sort(order);
   connector::ConstraintKeyEncoder encoder{context, spec.key};
   for (size_t next = 0; next != order.size();) {
-    const auto segment = connector::RowPositionIndex(order[next].first);
+    const auto segment = connector::RowPositionIndex(order[next].position);
     irs::DocumentMaskBuilder docs;
-    for (auto row = next; row != order.size() && connector::RowPositionIndex(
-                                                   order[row].first) == segment;
+    for (auto row = next;
+         row != order.size() &&
+         connector::RowPositionIndex(order[row].position) == segment;
          ++row) {
-      docs.Add(connector::RowPositionDoc(order[row].first));
+      docs.Add(connector::RowPositionDoc(order[row].position));
     }
     const auto rows = std::move(docs).Finish();
     ScanRows(context, segments[segment], &rows, spec.key.columns, types,
@@ -308,7 +315,8 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                ForEachChunkKey(chunk, spec.key.columns, encoder,
                                static_cast<irs::doc_id_t>(next),
                                [&](std::string_view key, irs::doc_id_t at) {
-                                 auto& reference = references[order[at].second];
+                                 auto& reference =
+                                   references[order[at].reference];
                                  reference.kept = reference.key == key;
                                });
                next += chunk.size();
@@ -2713,7 +2721,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       const auto rows_id = OwnRowsId(w.rows_generation);
       w.piece_removed = TakeRowRemovals(changes.removals, rows_id);
       w.piece_rows = std::move(changes.collection);
-      w.piece_id = irs::NextSegmentId(*catalog::SegmentIds());
+      w.piece_id = irs::NextSegmentId(catalog::SegmentIds());
       const auto chunks = BuildPiece(context, w, *w.layout);
       if (logged) {
         w.rows.columns = changes.column_ids;

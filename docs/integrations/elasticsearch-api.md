@@ -482,7 +482,7 @@ A mapped field takes a single JSON value. An array fails with `400 document_pars
 | Mapping type | Accepts |
 |---|---|
 | `text`, `keyword` | strings, and numbers and booleans as their JSON text |
-| `long`, `integer` | numbers and numeric strings such as `"42"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
+| `long`, `integer` | numbers and numeric strings such as `"42"`, `"+42"` or `"007"` inside the type's range; a fraction is dropped, so `12.9` becomes `12` |
 | `double`, `float` | numbers and numeric strings |
 | `boolean` | `true`, `false`, `"true"`, `"false"` and `""`, which is `false` |
 | `date` | what its [`format`](#date-formats) allows, converted to UTC. By default ISO 8601 strings and epoch milliseconds |

@@ -89,7 +89,7 @@ The following dependencies are tracked and thus will raise an error if the user 
 | `TABLE` | A trigger on another table that uses it | The trigger |
 | `SEQUENCE` | A column default that uses it | The default |
 | `TYPE` | A table column of the type | The column |
-| `TYPE` | Another type that contains it | The other type |
+| `TYPE` | Another type that contains it or is made over it | The other type |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A column default or `CHECK` constraint that uses it | The default or the constraint |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | A generated column that uses it | The column |
 | `FUNCTION`, `MACRO`, `TEXT SEARCH DICTIONARY` | An index that uses it | The index |

@@ -13,6 +13,7 @@
 
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -44,7 +45,7 @@ std::unique_ptr<GlobalSinkState> PhysicalSetVariable::GetGlobalSinkState(
 SinkResultType PhysicalSetVariable::Sink(ExecutionContext& context,
                                          DataChunk& chunk,
                                          OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<SetVariableGlobalState>();
+  auto& gstate = downCast<SetVariableGlobalState>(input.global_state);
   if (chunk.size() != 1 || gstate.is_set) {
     throw InvalidInputException(
       "PhysicalSetVariable can only handle a single value");

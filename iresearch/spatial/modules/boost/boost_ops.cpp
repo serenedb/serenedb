@@ -23,8 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cmath>
+#include <iterator>
 #include <limits>
+#include <numbers>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
@@ -90,25 +95,33 @@ void Prune(BoostMultiPoint& multi) {
               multi.end());
 }
 
-BoostGeometry Collapse(BoostMultiPolygon&& multi) {
+template<typename MULTI>
+BoostGeometry Collapse(MULTI multi) {
+  if (multi.empty()) {
+    return BoostGeometry(EmptyPart<typename MULTI::value_type>());
+  }
   if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{std::move(multi[0])});
+    return BoostGeometry(BoostSingle{std::move(multi.front())});
   }
   return BoostGeometry(BoostSingle{std::move(multi)});
 }
 
-BoostGeometry Collapse(BoostMultiLinestring&& multi) {
-  if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{std::move(multi[0])});
+BoostGeometry Collapsed(const BoostPoint& first, const BoostPoint& last) {
+  if (bg::equals(first, last)) {
+    return BoostGeometry(BoostSingle{first});
   }
-  return BoostGeometry(BoostSingle{std::move(multi)});
+  return BoostGeometry(BoostSingle{BoostLinestring{first, last}});
 }
 
-BoostGeometry Collapse(BoostMultiPoint&& multi) {
-  if (multi.size() == 1) {
-    return BoostGeometry(BoostSingle{multi[0]});
+template<typename G>
+void KeepBothEnds(G& geom) {
+  if constexpr (std::is_same_v<G, BoostLinestring>) {
+    if (geom.size() == 1) {
+      geom.push_back(geom.front());
+    }
+  } else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
+    absl::c_for_each(geom, KeepBothEnds<BoostLinestring>);
   }
-  return BoostGeometry(BoostSingle{std::move(multi)});
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -545,13 +558,222 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
   return point;
 }
 
-}  // namespace
+using BoostBox = bg::model::box<BoostPoint>;
 
-BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
-                      const BoostGeometry& rhs_geom) {
-  const auto& lhs = Only(lhs_geom);
-  const auto& rhs = Only(rhs_geom);
+struct RoundedPoint {
+  BoostPoint from;
+  BoostPoint to;
+};
 
+bool PointLess(const BoostPoint& left, const BoostPoint& right) {
+  return ComparePoints(left, right) < 0;
+}
+
+template<size_t Axis>
+double RoundestCoordinate(std::span<const BoostPoint> points) {
+  const auto trailing_zeros = [](const double value) {
+    return std::countr_zero(std::bit_cast<uint64_t>(value));
+  };
+  return std::ranges::max(
+    points | std::views::transform(
+               [](const BoostPoint& point) { return bg::get<Axis>(point); }),
+    {}, trailing_zeros);
+}
+
+template<size_t Axis, typename F>
+void ForEachCluster(std::span<BoostPoint> points, const double tolerance,
+                    F&& visit) {
+  while (!points.empty()) {
+    const auto first = bg::get<Axis>(points.front());
+    const auto end = absl::c_find_if(points, [&](const BoostPoint& point) {
+      return bg::get<Axis>(point) - first > tolerance;
+    });
+    const auto size = static_cast<size_t>(end - points.begin());
+    if (size > 1) {
+      visit(points.first(size));
+    }
+    points = points.subspan(size);
+  }
+}
+
+struct CommonArea {
+  double min_x;
+  double min_y;
+  double max_x;
+  double max_y;
+  double tolerance;
+
+  bool IsEmpty() const { return min_x > max_x || min_y > max_y; }
+
+  bool Contains(const BoostPoint& point) const {
+    return point.x() >= min_x && point.x() <= max_x && point.y() >= min_y &&
+           point.y() <= max_y;
+  }
+};
+
+CommonArea GetCommonArea(const BoostSingle& lhs, const BoostSingle& rhs) {
+  constexpr auto kRounding = 0x1p-46;
+  const auto box_of = [](const BoostSingle& geom) {
+    return boost::variant2::visit(
+      [](const auto& part) { return bg::return_envelope<BoostBox>(part); },
+      geom);
+  };
+  const auto lhs_box = box_of(lhs);
+  const auto rhs_box = box_of(rhs);
+  const auto min_x =
+    std::max(lhs_box.min_corner().x(), rhs_box.min_corner().x());
+  const auto min_y =
+    std::max(lhs_box.min_corner().y(), rhs_box.min_corner().y());
+  const auto max_x =
+    std::min(lhs_box.max_corner().x(), rhs_box.max_corner().x());
+  const auto max_y =
+    std::min(lhs_box.max_corner().y(), rhs_box.max_corner().y());
+  const auto tolerance = std::max({std::abs(min_x), std::abs(min_y),
+                                   std::abs(max_x), std::abs(max_y)}) *
+                         kRounding;
+  return {min_x - tolerance, min_y - tolerance, max_x + tolerance,
+          max_y + tolerance, tolerance};
+}
+
+class PointGrid {
+ public:
+  explicit PointGrid(const CommonArea& area)
+    : _origin(area.min_x - area.tolerance, area.min_y - area.tolerance),
+      _cells_per_x(CellsPerUnit(area.max_x - area.min_x, area.tolerance)),
+      _cells_per_y(CellsPerUnit(area.max_y - area.min_y, area.tolerance)),
+      _reach_x(area.tolerance * _cells_per_x),
+      _reach_y(area.tolerance * _cells_per_y) {}
+
+  void Add(const BoostPoint& point) {
+    const auto x = X(point);
+    const auto y = Y(point);
+    const auto columns = Column(x - _reach_x) | Column(x + _reach_x);
+    _rows[static_cast<int>(y - _reach_y)] |= columns;
+    _rows[static_cast<int>(y + _reach_y)] |= columns;
+  }
+
+  bool HasNeighbor(const BoostPoint& point) const {
+    return (_rows[static_cast<int>(Y(point))] & Column(X(point))) != 0;
+  }
+
+ private:
+  static constexpr int kCells = 64;
+
+  static double CellsPerUnit(const double extent, const double tolerance) {
+    const auto reach = 2 * tolerance;
+    return 1 / std::max({(extent + reach) / (kCells - 1), reach,
+                         std::numeric_limits<double>::min()});
+  }
+
+  static uint64_t Column(const double x) {
+    return uint64_t{1} << static_cast<int>(x);
+  }
+
+  double X(const BoostPoint& point) const {
+    return (point.x() - _origin.x()) * _cells_per_x;
+  }
+
+  double Y(const BoostPoint& point) const {
+    return (point.y() - _origin.y()) * _cells_per_y;
+  }
+
+  const BoostPoint _origin;
+  const double _cells_per_x;
+  const double _cells_per_y;
+  const double _reach_x;
+  const double _reach_y;
+  std::array<uint64_t, kCells> _rows{};
+};
+
+template<typename F>
+bool ForEachPointIn(const CommonArea& area, const BoostSingle& geom,
+                    F&& visit) {
+  bool found = false;
+  boost::variant2::visit(
+    [&](const auto& part) {
+      bg::for_each_point(part, [&](const BoostPoint& point) {
+        if (area.Contains(point)) {
+          found = true;
+          visit(point);
+        }
+      });
+    },
+    geom);
+  return found;
+}
+
+std::vector<BoostPoint> NeighborPoints(const BoostSingle& lhs,
+                                       const BoostSingle& rhs,
+                                       const CommonArea& area) {
+  std::vector<BoostPoint> neighbors;
+  if (area.IsEmpty() ||
+      !std::isfinite(area.max_x - area.min_x + area.max_y - area.min_y)) {
+    return neighbors;
+  }
+  PointGrid rhs_grid(area);
+  if (!ForEachPointIn(area, rhs,
+                      [&](const BoostPoint& point) { rhs_grid.Add(point); })) {
+    return neighbors;
+  }
+  PointGrid lhs_grid(area);
+  ForEachPointIn(area, lhs, [&](const BoostPoint& point) {
+    if (rhs_grid.HasNeighbor(point)) {
+      lhs_grid.Add(point);
+      neighbors.push_back(point);
+    }
+  });
+  if (!neighbors.empty()) {
+    ForEachPointIn(area, rhs, [&](const BoostPoint& point) {
+      if (lhs_grid.HasNeighbor(point)) {
+        neighbors.push_back(point);
+      }
+    });
+  }
+  return neighbors;
+}
+
+std::vector<RoundedPoint> RoundedPoints(const BoostSingle& lhs,
+                                        const BoostSingle& rhs,
+                                        const CommonArea& area) {
+  auto points = NeighborPoints(lhs, rhs, area);
+  absl::c_sort(points, [](const BoostPoint& left, const BoostPoint& right) {
+    return left.x() < right.x();
+  });
+  std::vector<RoundedPoint> rounded;
+  ForEachCluster<0>(points, area.tolerance, [&](std::span<BoostPoint> column) {
+    absl::c_sort(column, [](const BoostPoint& left, const BoostPoint& right) {
+      return left.y() < right.y();
+    });
+    ForEachCluster<1>(column, area.tolerance, [&](std::span<BoostPoint> same) {
+      const BoostPoint to{RoundestCoordinate<0>(same),
+                          RoundestCoordinate<1>(same)};
+      for (const auto& from : same) {
+        if (ComparePoints(from, to) != 0) {
+          rounded.push_back({from, to});
+        }
+      }
+    });
+  });
+  absl::c_sort(rounded,
+               [](const RoundedPoint& left, const RoundedPoint& right) {
+                 return PointLess(left.from, right.from);
+               });
+  return rounded;
+}
+
+BoostGeometry EmptyIntersection(const int dim) {
+  switch (dim) {
+    case 2:
+      return Collapse(BoostMultiPolygon{});
+    case 1:
+      return Collapse(BoostMultiLinestring{});
+    default:
+      return Collapse(BoostMultiPoint{});
+  }
+}
+
+BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle& lhs,
+                         const BoostSingle& rhs) {
   const auto ldim = DimOf(lhs);
   const auto rdim = DimOf(rhs);
 
@@ -559,29 +781,23 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
     case BoostOverlay::INTERSECTION: {
       // Two shapes of the same dimension can still meet in a lower one --
       // crossing lines share a point, polygons sharing an edge share a line --
-      // so take the highest dimension that actually produced something. A
-      // zero-measure result means the shapes only meet in a lower dimension:
-      // Boost reports crossing lines as a zero-length linestring rather than as
-      // nothing, so measure is the test, not container size.
+      // so take the highest dimension that actually produced something.
       const auto top = std::min(ldim, rdim);
       if (top == 2) {
         auto areal = RunIntersection<2>(lhs, rhs);
-        if (bg::area(areal) > 0) {
+        if (!areal.empty()) {
           return Collapse(std::move(areal));
         }
       }
       if (top >= 1) {
         auto linear = RunIntersection<1>(lhs, rhs);
-        if (bg::length(linear) > 0) {
+        if (!linear.empty()) {
           return Collapse(std::move(linear));
         }
       }
       auto pointwise = RunIntersection<0>(lhs, rhs);
-      if (!pointwise.empty() || top == 0) {
-        return Collapse(std::move(pointwise));
-      }
-      return top == 2 ? Collapse(BoostMultiPolygon{})
-                      : Collapse(BoostMultiLinestring{});
+      return pointwise.empty() ? EmptyIntersection(top)
+                               : Collapse(std::move(pointwise));
     }
     case BoostOverlay::DIFFERENCE: {
       if (rdim < ldim) {
@@ -607,6 +823,11 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
       }
       switch (ldim) {
         case 2:
+          if (op == BoostOverlay::SYM_DIFFERENCE) {
+            return Overlay(BoostOverlay::UNION,
+                           Collapse(RunDifference<2>(lhs, rhs)),
+                           Collapse(RunDifference<2>(rhs, lhs)));
+          }
           return Collapse(RunSameDim<2>(op, lhs, rhs));
         case 1:
           return Collapse(RunSameDim<1>(op, lhs, rhs));
@@ -617,6 +838,56 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
     default:
       throw std::runtime_error("unknown overlay operation");
   }
+}
+
+}  // namespace
+
+BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry& lhs_geom,
+                      const BoostGeometry& rhs_geom) {
+  const auto lhs_empty = lhs_geom.IsEmpty();
+  const auto rhs_empty = rhs_geom.IsEmpty();
+  if (lhs_empty || rhs_empty) {
+    switch (op) {
+      case BoostOverlay::INTERSECTION:
+        return rhs_empty ? rhs_geom : lhs_geom;
+      case BoostOverlay::DIFFERENCE:
+        return lhs_geom;
+      case BoostOverlay::UNION:
+        return lhs_empty ? rhs_geom : lhs_geom;
+      case BoostOverlay::SYM_DIFFERENCE:
+        return rhs_empty ? lhs_geom : rhs_geom;
+    }
+  }
+  const auto& lhs = Only(lhs_geom);
+  const auto& rhs = Only(rhs_geom);
+
+  const auto area = GetCommonArea(lhs, rhs);
+  if (op == BoostOverlay::INTERSECTION && area.IsEmpty()) {
+    return EmptyIntersection(std::min(DimOf(lhs), DimOf(rhs)));
+  }
+  const auto rounded = RoundedPoints(lhs, rhs, area);
+  if (rounded.empty()) {
+    return RunOverlay(op, lhs, rhs);
+  }
+  const auto round = [&](auto geom) {
+    boost::variant2::visit(
+      [&](auto& part) {
+        bg::for_each_point(part, [&](BoostPoint& point) {
+          const auto found = absl::c_lower_bound(
+            rounded, point,
+            [](const RoundedPoint& entry, const BoostPoint& at) {
+              return PointLess(entry.from, at);
+            });
+          if (found != rounded.end() &&
+              ComparePoints(found->from, point) == 0) {
+            point = found->to;
+          }
+        });
+      },
+      geom);
+    return geom;
+  };
+  return RunOverlay(op, round(lhs), round(rhs));
 }
 
 //----------------------------------------------------------------------------------------------------------------------
@@ -655,13 +926,161 @@ BoostGeometry ShortestLine(const BoostGeometry& lhs, const BoostGeometry& rhs) {
 //----------------------------------------------------------------------------------------------------------------------
 // Unary
 //----------------------------------------------------------------------------------------------------------------------
+namespace {
+
+bool ShareArea(const BoostBox& left, const BoostBox& right) {
+  return left.min_corner().x() < right.max_corner().x() &&
+         right.min_corner().x() < left.max_corner().x() &&
+         left.min_corner().y() < right.max_corner().y() &&
+         right.min_corner().y() < left.max_corner().y();
+}
+
+struct Island {
+  explicit Island(BoostPolygon polygon_p)
+    : polygon(std::move(polygon_p)),
+      box(bg::return_envelope<BoostBox>(polygon)) {}
+
+  BoostPolygon polygon;
+  BoostBox box;
+};
+
+using Islands = std::vector<Island>;
+
+BoostBox BoxOf(const Islands& islands) {
+  auto box = bg::make_inverse<BoostBox>();
+  for (const auto& island : islands) {
+    bg::expand(box, island.box);
+  }
+  return box;
+}
+
+BoostMultiPolygon PolygonsOf(Islands islands) {
+  BoostMultiPolygon polygons;
+  polygons.reserve(islands.size());
+  for (auto& island : islands) {
+    polygons.push_back(std::move(island.polygon));
+  }
+  return polygons;
+}
+
+void MoveApart(Islands& islands, const BoostBox& other, Islands& out) {
+  const auto apart = absl::c_partition(islands, [&](const Island& island) {
+    return ShareArea(island.box, other);
+  });
+  std::move(apart, islands.end(), std::back_inserter(out));
+  islands.erase(apart, islands.end());
+}
+
+Islands UnionOf(Islands lhs, Islands rhs) {
+  const auto lhs_box = BoxOf(lhs);
+  const auto rhs_box = BoxOf(rhs);
+  Islands out;
+  MoveApart(lhs, rhs_box, out);
+  MoveApart(rhs, lhs_box, out);
+  if (lhs.empty() || rhs.empty()) {
+    absl::c_move(lhs, std::back_inserter(out));
+    absl::c_move(rhs, std::back_inserter(out));
+    return out;
+  }
+  auto met = Overlay(BoostOverlay::UNION,
+                     BoostGeometry(BoostSingle{PolygonsOf(std::move(lhs))}),
+                     BoostGeometry(BoostSingle{PolygonsOf(std::move(rhs))}))
+               .Single();
+  if (auto* poly = boost::variant2::get_if<BoostPolygon>(&met)) {
+    out.emplace_back(std::move(*poly));
+  } else {
+    for (auto& part : boost::variant2::get<BoostMultiPolygon>(met)) {
+      out.emplace_back(std::move(part));
+    }
+  }
+  return out;
+}
+
+std::vector<BoostPoint> CircleOffsets(const double radius,
+                                      const size_t quad_segments) {
+  std::vector<BoostPoint> offsets(4 * quad_segments);
+  for (size_t i = 0; i < quad_segments; ++i) {
+    const auto angle = std::numbers::pi / 2 * static_cast<double>(i) /
+                       static_cast<double>(quad_segments);
+    const auto x = radius * std::cos(angle);
+    const auto y = radius * std::sin(angle);
+    offsets[i] = BoostPoint{x, -y};
+    offsets[quad_segments + i] = BoostPoint{-y, -x};
+    offsets[2 * quad_segments + i] = BoostPoint{-x, y};
+    offsets[3 * quad_segments + i] = BoostPoint{y, x};
+  }
+  return offsets;
+}
+
+Islands Circle(const BoostPoint& center, std::span<const BoostPoint> offsets) {
+  BoostPolygon circle;
+  auto& ring = circle.outer();
+  ring.reserve(offsets.size() + 1);
+  absl::c_transform(
+    offsets, std::back_inserter(ring), [&](const BoostPoint& offset) {
+      return BoostPoint{center.x() + offset.x(), center.y() + offset.y()};
+    });
+  ring.push_back(ring.front());
+  Islands out;
+  if (bg::area(circle) > 0) {
+    out.emplace_back(std::move(circle));
+  }
+  return out;
+}
+
+Islands UnionOfCircles(std::span<BoostPoint> centers,
+                       std::span<const BoostPoint> offsets) {
+  if (centers.size() < 2) {
+    return centers.empty() ? Islands{} : Circle(centers.front(), offsets);
+  }
+  auto box = bg::make_inverse<BoostBox>();
+  for (const auto& center : centers) {
+    bg::expand(box, center);
+  }
+  const bool wide = box.max_corner().x() - box.min_corner().x() >
+                    box.max_corner().y() - box.min_corner().y();
+  const auto half = centers.size() / 2;
+  absl::c_nth_element(centers, centers.begin() + half,
+                      [&](const BoostPoint& left, const BoostPoint& right) {
+                        return wide ? left.x() < right.x()
+                                    : left.y() < right.y();
+                      });
+  return UnionOf(UnionOfCircles(centers.first(half), offsets),
+                 UnionOfCircles(centers.subspan(half), offsets));
+}
+
+BoostMultiPolygon UnionOfCircles(const BoostSingle& points, const double radius,
+                                 const size_t quad_segments) {
+  BoostMultiPoint centers;
+  boost::variant2::visit(
+    [&](const auto& g) {
+      bg::for_each_point(
+        g, [&](const BoostPoint& point) { centers.push_back(point); });
+    },
+    points);
+  Prune(centers);
+  const auto offsets = CircleOffsets(radius, quad_segments);
+  return PolygonsOf(
+    UnionOfCircles(std::span(centers.data(), centers.size()), offsets));
+}
+
+}  // namespace
+
 BoostGeometry Buffer(const BoostGeometry& geom, const double distance,
                      const int quad_segments) {
   const auto& single = Only(geom);
+  if (distance < 0 && DimOf(single) < 2) {
+    return Collapse(BoostMultiPolygon{});
+  }
+
+  const auto segments_per_quarter =
+    static_cast<size_t>(std::max(1, quad_segments));
+  if (DimOf(single) == 0) {
+    return Collapse(UnionOfCircles(single, distance, segments_per_quarter));
+  }
 
   // PostGIS counts segments per quarter circle, Boost.Geometry per full circle.
-  const auto points_per_circle =
-    static_cast<size_t>(std::max(1, quad_segments) * 4);
+  const auto points_per_circle = segments_per_quarter * 4;
 
   BoostMultiPolygon out;
   boost::variant2::visit(
@@ -693,6 +1112,10 @@ BoostGeometry ConvexHull(const BoostGeometry& geom) {
     boost::variant2::visit([&](const auto& g) { bg::convex_hull(g, hull); },
                            geom.Single());
   }
+  const auto& ring = hull.outer();
+  if (ring.size() == 4 && bg::equals(ring[0], ring[2])) {
+    return Collapsed(ring[0], ring[1]);
+  }
   return BoostGeometry(BoostSingle{std::move(hull)});
 }
 
@@ -722,14 +1145,8 @@ BoostGeometry Envelope(const BoostGeometry& geom) {
 
   // A degenerate extent collapses to the shape it actually covers, the way
   // PostGIS reports it.
-  if (xmin == xmax && ymin == ymax) {
-    return BoostGeometry(BoostSingle{BoostPoint{xmin, ymin}});
-  }
   if (xmin == xmax || ymin == ymax) {
-    BoostLinestring line;
-    line.push_back(BoostPoint{xmin, ymin});
-    line.push_back(BoostPoint{xmax, ymax});
-    return BoostGeometry(BoostSingle{std::move(line)});
+    return Collapsed(BoostPoint{xmin, ymin}, BoostPoint{xmax, ymax});
   }
 
   BoostPolygon poly;
@@ -751,6 +1168,7 @@ BoostGeometry Simplify(const BoostGeometry& geom, const double tolerance) {
       } else {
         G out;
         bg::simplify(g, out, tolerance);
+        KeepBothEnds(out);
         return BoostGeometry(BoostSingle{std::move(out)});
       }
     },
@@ -780,39 +1198,66 @@ BoostGeometry PointOnSurface(const BoostGeometry& geom) {
   return BoostGeometry(BoostSingle{point});
 }
 
+namespace {
+
+BoostMultiPoint PointsOfOddCount(const BoostMultiPoint& points) {
+  auto order =
+    std::views::iota(size_t{0}, points.size()) | std::ranges::to<std::vector>();
+  absl::c_stable_sort(order, [&](const size_t left, const size_t right) {
+    return ComparePoints(points[left], points[right]) < 0;
+  });
+  std::vector<size_t> odd;
+  for (const auto same :
+       order | std::views::chunk_by([&](const size_t left, const size_t right) {
+         return ComparePoints(points[left], points[right]) == 0;
+       })) {
+    if (absl::c_distance(same) % 2 != 0) {
+      odd.push_back(same.back());
+    }
+  }
+  absl::c_sort(odd);
+  BoostMultiPoint result;
+  result.reserve(odd.size());
+  absl::c_transform(odd, std::back_inserter(result),
+                    [&](const size_t at) { return points[at]; });
+  return result;
+}
+
+}  // namespace
+
 BoostGeometry Boundary(const BoostGeometry& geom) {
   const auto& single = Only(geom);
   return boost::variant2::visit(
     [](const auto& g) -> BoostGeometry {
       using G = std::decay_t<decltype(g)>;
-      if constexpr (std::is_same_v<G, BoostPolygon>) {
+      if constexpr (DimOfType<G>() == 2) {
         BoostMultiLinestring rings;
-        AppendRings(g, rings);
-        return Collapse(std::move(rings));
-      } else if constexpr (std::is_same_v<G, BoostMultiPolygon>) {
-        BoostMultiLinestring rings;
-        for (const auto& poly : g) {
-          AppendRings(poly, rings);
-        }
-        return Collapse(std::move(rings));
-      } else if constexpr (DimOfType<G>() == 1) {
-        BoostMultiPoint ends;
-        if constexpr (std::is_same_v<G, BoostLinestring>) {
-          if (!g.empty() && !bg::equals(g.front(), g.back())) {
-            ends.push_back(g.front());
-            ends.push_back(g.back());
-          }
+        if constexpr (std::is_same_v<G, BoostPolygon>) {
+          AppendRings(g, rings);
         } else {
-          for (const auto& line : g) {
-            if (!line.empty() && !bg::equals(line.front(), line.back())) {
-              ends.push_back(line.front());
-              ends.push_back(line.back());
-            }
-          }
+          absl::c_for_each(
+            g, [&](const BoostPolygon& poly) { AppendRings(poly, rings); });
+        }
+        return rings.empty() ? BoostGeometry(BoostSingle{std::move(rings)})
+                             : Collapse(std::move(rings));
+      } else if constexpr (std::is_same_v<G, BoostLinestring>) {
+        BoostMultiPoint ends;
+        if (!g.empty() && !bg::equals(g.front(), g.back())) {
+          ends.push_back(g.front());
+          ends.push_back(g.back());
         }
         return BoostGeometry(BoostSingle{std::move(ends)});
+      } else if constexpr (std::is_same_v<G, BoostMultiLinestring>) {
+        BoostMultiPoint ends;
+        for (const auto& line : g) {
+          if (!line.empty()) {
+            ends.push_back(line.front());
+            ends.push_back(line.back());
+          }
+        }
+        return BoostGeometry(BoostSingle{PointsOfOddCount(ends)});
       } else {
-        return BoostGeometry(BoostSingle{BoostMultiPoint{}});
+        return BoostGeometry(EmptyPart<G>());
       }
     },
     single);
@@ -834,6 +1279,7 @@ BoostGeometry RemoveRepeatedPoints(const BoostGeometry& geom) {
       } else {
         G out = g;
         bg::unique(out);
+        KeepBothEnds(out);
         return BoostGeometry(BoostSingle{std::move(out)});
       }
     },
@@ -857,17 +1303,19 @@ bool IsValid(const BoostGeometry& geom) {
 }
 
 bool IsSimple(const BoostGeometry& geom) {
-  if (geom.IsCollection()) {
-    for (const auto& part : geom.Parts()) {
-      if (!boost::variant2::visit(
-            [](const auto& g) { return bg::is_simple(g); }, part)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  return boost::variant2::visit([](const auto& g) { return bg::is_simple(g); },
-                                geom.Single());
+  return absl::c_all_of(geom.Parts(), [](const BoostSingle& part) {
+    return boost::variant2::visit(
+      [](const auto& g) {
+        if (bg::is_simple(g)) {
+          return true;
+        }
+        auto distinct = g;
+        bg::unique(distinct);
+        return bg::num_points(distinct) != bg::num_points(g) &&
+               bg::is_simple(distinct);
+      },
+      part);
+  });
 }
 
 bool IsRing(const BoostGeometry& geom) {

@@ -31,6 +31,7 @@
 #include "iresearch/markdown/md_block_vocabulary.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -523,7 +524,7 @@ void MarkdownCopyFunction::RenderChunk(const WriteMarkdownBindData& bind_data,
 CopyFunctionExecutionMode MarkdownCopyFunction::ExecutionMode(
   bool preserve_insertion_order, bool supports_batch_index,
   const FunctionData& bind_data) {
-  if (bind_data.Cast<WriteMarkdownBindData>().markdown_mode ==
+  if (downCast<WriteMarkdownBindData>(bind_data).markdown_mode ==
       WriteMarkdownBindData::MarkdownMode::BLOCKS) {
     return supports_batch_index
              ? CopyFunctionExecutionMode::BATCH_COPY_TO_FILE

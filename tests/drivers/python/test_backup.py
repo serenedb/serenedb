@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 import random
+import re
+import shutil
 import threading
 import time
 from collections import Counter
@@ -622,6 +624,69 @@ def test_a_backup_is_not_restored_over_the_log_of_another_server(tmp_path: Path)
     finally:
         for server in (restored, source, other):
             server.stop()
+
+
+def test_a_backup_is_not_restored_over_the_log_its_server_needs(tmp_path: Path) -> None:
+    wal = tmp_path / "wal"
+    source = Serened(SERENED_BIN, datadir_root=str(tmp_path),
+                     extra_args=(f"--wal_directory={wal}",),
+                     log_path=str(tmp_path / "source.log"))
+    source.start()
+    with _connect(source) as conn:
+        conn.execute("CREATE TABLE t (a INT)")
+        conn.execute("INSERT INTO t VALUES (1)")
+        conn.execute("SELECT pg_backup_start('own')")
+        for name in ("copy", "second"):
+            _copy_tree(Path(source.datadir), tmp_path / name, random.Random(0))
+        (label,) = conn.execute("SELECT labelfile FROM pg_backup_stop()").fetchone()
+        conn.execute("INSERT INTO t VALUES (2), (3)")
+    for name in ("copy", "second"):
+        (tmp_path / name / "backup_label").write_text(label)
+    assert source.graceful_stop() == 0
+
+    def restored(name: str, wal: Path, *extra: str) -> Serened:
+        return Serened(SERENED_BIN, datadir=str(tmp_path / name),
+                       extra_args=(f"--wal_directory={wal}", *extra),
+                       log_path=str(tmp_path / f"{name}.log"))
+
+    def refused(server: Serened, wal: Path) -> str:
+        before = {path.name: path.read_bytes() for path in wal.iterdir()}
+        with pytest.raises(RuntimeError, match="would drop the commits it holds") as error:
+            server.start()
+        server.stop()
+        assert {path.name: path.read_bytes() for path in wal.iterdir()} == before
+        return re.findall(r"--abandon_wal=([0-9a-f]{32})", str(error.value))[-1]
+
+    def rows(server: Serened) -> list[int]:
+        server.start()
+        with _connect(server) as conn:
+            found = [a for (a,) in conn.execute("SELECT a FROM t ORDER BY a").fetchall()]
+        assert server.graceful_stop() == 0
+        return found
+
+    refused(restored("copy", wal), wal)
+    assert rows(source) == [1, 2, 3]
+
+    own = tmp_path / "copy_wal"
+    copy = restored("copy", own)
+    copy.start()
+    with _connect(copy) as conn:
+        conn.execute("INSERT INTO t VALUES (4)")
+    assert copy.graceful_stop() == 0
+    refused(restored("second", own), own)
+    assert rows(copy) == [1, 4]
+
+    # As after a crash in the middle of the restore.
+    (tmp_path / "copy" / "backup_label.old").rename(tmp_path / "copy" / "backup_label")
+    shutil.copytree(tmp_path / "second" / "backups", tmp_path / "copy" / "backups",
+                    dirs_exist_ok=True)
+    assert rows(copy) == [1]
+
+    lost = refused(restored("second", wal), wal)
+    assert rows(restored("second", wal, f"--abandon_wal={lost}")) == [1]
+    with pytest.raises(RuntimeError, match="belongs to the server"):
+        source.start()
+    source.stop()
 
 
 def _failed_checkpoint_state(server: Serened) -> tuple[Counter, Counter, int]:

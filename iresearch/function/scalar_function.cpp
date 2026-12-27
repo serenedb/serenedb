@@ -72,7 +72,8 @@ bool ScalarFunctionCallbacks::operator==(
          bind_expression == other.bind_expression && unbind == other.unbind &&
          serialize == other.serialize && deserialize == other.deserialize &&
          filter_prune == other.filter_prune &&
-         bucket_rewrite == other.bucket_rewrite;
+         bucket_rewrite == other.bucket_rewrite &&
+         execution_rewrite == other.execution_rewrite;
 }
 
 ScalarFunction::ScalarFunction(Identifier name, FunctionSignature signature,
@@ -177,7 +178,7 @@ std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(
   auto bound = function_binder.BindScalarFunction(*this, std::move(arguments));
   SDB_ENSURE(bound->GetExpressionClass() == ExpressionClass::BOUND_FUNCTION,
              "binding ", name, " gave no call");
-  return irs::utils::downCast<BoundFunctionExpression>(std::move(bound));
+  return downCast<BoundFunctionExpression>(std::move(bound));
 }
 
 BoundScalarFunction::BoundScalarFunction(const ScalarFunction& function)

@@ -33,6 +33,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -98,7 +99,7 @@ std::unique_ptr<Expression> RowBinder::BindOverRow(
     if (table.GetBindingType() != BindingType::TABLE) {
       return index;
     }
-    const auto& relation = table.Cast<TableBinding>();
+    const auto& relation = downCast<TableBinding>(table);
     const auto place = relation.bound_column_ids[index].GetPrimaryIndex();
     if (place >= VIRTUAL_COLUMN_START) {
       ThrowSystemColumn(column.GetName(), _clause);

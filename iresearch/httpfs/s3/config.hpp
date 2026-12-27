@@ -57,6 +57,7 @@ struct Route {
   bool alias = false;
 };
 
+bool ReservedScheme(std::string_view scheme);
 std::optional<Route> MatchBuiltin(std::string_view url);
 std::optional<Route> Match(std::string_view url,
                            std::span<const std::string> aliases);

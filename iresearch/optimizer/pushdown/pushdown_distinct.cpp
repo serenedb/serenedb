@@ -12,13 +12,14 @@
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownDistinct(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_DISTINCT);
-  auto& distinct = op->Cast<LogicalDistinct>();
+  auto& distinct = downCast<LogicalDistinct>(*op);
   if (!distinct.order_by) {
     // regular DISTINCT - can just push down
     op->children[0] = Rewrite(std::move(op->children[0]));

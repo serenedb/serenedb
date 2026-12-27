@@ -1,27 +1,61 @@
 control substitution on
 
-foreach type DATE TIMESTAMP TIMESTAMP_S TIMESTAMP_MS TIMESTAMP_NS TIMESTAMPTZ TIMESTAMPTZ_NS
+statement ok
+CREATE TABLE mmi_up (k INTEGER, d DATE, ts TIMESTAMP, tss TIMESTAMP_S, tms TIMESTAMP_MS, tns TIMESTAMP_NS, tz TIMESTAMPTZ, tzns TIMESTAMPTZ_NS, r REAL, f DOUBLE)
+  WITH (compaction_interval = 0)
 
 statement ok
-CREATE TABLE mmi (late ${type}, early ${type}, unknown ${type}) WITH (compaction_interval = 0)
+CREATE TABLE mmi_down (k INTEGER, d DATE, ts TIMESTAMP, tss TIMESTAMP_S, tms TIMESTAMP_MS, tns TIMESTAMP_NS, tz TIMESTAMPTZ, tzns TIMESTAMPTZ_NS, r REAL, f DOUBLE)
+  WITH (compaction_interval = 0)
 
 statement ok
-INSERT INTO mmi SELECT 'infinity', '-infinity', NULL FROM range(3000)
+INSERT INTO mmi_up SELECT i, 'infinity', 'infinity', 'infinity', 'infinity', 'infinity', 'infinity', 'infinity', 'infinity', 'infinity' FROM range(3000) t(i)
+
+statement ok
+INSERT INTO mmi_down SELECT i, '-infinity', '-infinity', '-infinity', '-infinity', '-infinity', '-infinity', '-infinity', '-infinity', '-infinity' FROM range(3000) t(i)
 
 foreach storage memory segment
 
 onlyif storage=segment
 statement ok
-VACUUM (FLUSH_TABLE) mmi
+VACUUM (FLUSH_TABLE) mmi_up
+
+onlyif storage=segment
+statement ok
+VACUUM (FLUSH_TABLE) mmi_down
 
 query
-SELECT min(late), max(late), min(early), max(early), min(unknown), max(unknown) FROM mmi
+SELECT min(d), min(ts), min(tss), min(tms), min(tns), min(tz), min(tzns), min(r), min(f) FROM mmi_up
 ----
-min	max	min	max	min	max
-infinity	infinity	-infinity	-infinity	NULL	NULL
+min	min	min	min	min	min	min	min	min
+infinity	infinity	infinity	infinity	infinity	infinity	infinity	Infinity	Infinity
 
 query
-SELECT count(*) FROM mmi WHERE late = 'infinity' AND late > '2026-01-01' AND early = '-infinity' AND early < '2026-01-01'
+SELECT max(d), max(ts), max(tss), max(tms), max(tns), max(tz), max(tzns), max(r), max(f) FROM mmi_up
+----
+max	max	max	max	max	max	max	max	max
+infinity	infinity	infinity	infinity	infinity	infinity	infinity	Infinity	Infinity
+
+query
+SELECT min(d), min(ts), min(tss), min(tms), min(tns), min(tz), min(tzns), min(r), min(f) FROM mmi_down
+----
+min	min	min	min	min	min	min	min	min
+-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-Infinity	-Infinity
+
+query
+SELECT max(d), max(ts), max(tss), max(tms), max(tns), max(tz), max(tzns), max(r), max(f) FROM mmi_down
+----
+max	max	max	max	max	max	max	max	max
+-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-Infinity	-Infinity
+
+query
+SELECT count(*) FROM mmi_up WHERE d = 'infinity' AND ts > '2026-01-01' AND tz = 'infinity' AND tns > '2026-01-01'
+----
+count
+3000
+
+query
+SELECT count(*) FROM mmi_down WHERE d = '-infinity' AND ts < '2026-01-01' AND tz = '-infinity' AND tns < '2026-01-01'
 ----
 count
 3000
@@ -29,39 +63,67 @@ count
 endloop
 
 statement ok
-INSERT INTO mmi VALUES ('2026-01-01', '2026-01-01', 'infinity')
+COPY mmi_up TO '${__TEST_DIR__}/mmi_up.parquet' (FORMAT parquet)
+
+statement ok
+COPY mmi_down TO '${__TEST_DIR__}/mmi_down.parquet' (FORMAT parquet)
 
 query
-SELECT min(late) = '2026-01-01' AS first_late, max(late), min(early), max(early) = '2026-01-01' AS last_early, min(unknown), max(unknown) FROM mmi
+SELECT min(d), min(ts), min(tss), min(tms), min(tns), min(tz), min(tzns), min(r), min(f) FROM '${__TEST_DIR__}/mmi_up.parquet'
 ----
-first_late	max	min	last_early	min	max
-t	infinity	-infinity	t	infinity	infinity
-
-statement ok
-DROP TABLE mmi
-
-endloop
-
-statement ok
-CREATE TABLE mmi (b BOOLEAN, n DECIMAL(4,1), f REAL, i INTERVAL) WITH (compaction_interval = 0)
-
-statement ok
-INSERT INTO mmi SELECT NULL FROM range(3000)
+min	min	min	min	min	min	min	min	min
+infinity	infinity	infinity	infinity	infinity	infinity	infinity	Infinity	Infinity
 
 query
-SELECT min(b), max(b), min(n), max(n), min(f), max(f), min(i), max(i) FROM mmi
+SELECT max(d), max(ts), max(tss), max(tms), max(tns), max(tz), max(tzns), max(r), max(f) FROM '${__TEST_DIR__}/mmi_down.parquet'
 ----
-min	max	min	max	min	max	min	max
-NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+max	max	max	max	max	max	max	max	max
+-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-infinity	-Infinity	-Infinity
 
 statement ok
-INSERT INTO mmi VALUES (true, -999.9, 'infinity', '-3 months')
+INSERT INTO mmi_up (k, d, ts, tz) VALUES (3000, '2026-01-01', NULL, '-infinity')
+
+statement ok
+INSERT INTO mmi_down (k, d, ts, tz) VALUES (3000, '2026-01-01', NULL, 'infinity')
 
 query
-SELECT min(b), max(b), min(n), max(n), min(f), max(f), min(i), max(i) FROM mmi
+SELECT min(d), max(d), min(ts), max(ts), min(tz), max(tz) FROM mmi_up
 ----
-min	max	min	max	min	max	min	max
-t	t	-999.9	-999.9	Infinity	Infinity	-3 mons	-3 mons
+min	max	min	max	min	max
+2026-01-01	infinity	infinity	infinity	-infinity	infinity
+
+query
+SELECT min(d), max(d), min(ts), max(ts), min(tz), max(tz) FROM mmi_down
+----
+min	max	min	max	min	max
+-infinity	2026-01-01	-infinity	-infinity	-infinity	infinity
 
 statement ok
-DROP TABLE mmi
+CREATE TABLE mmi_none (d DATE, ts TIMESTAMP, tz TIMESTAMPTZ, t TIME, i INTERVAL, n DECIMAL(4,1), b BOOLEAN) WITH (compaction_interval = 0)
+
+statement ok
+INSERT INTO mmi_none SELECT NULL FROM range(3000) t(i)
+
+query
+SELECT min(d), max(d), min(ts), max(ts), min(tz), max(tz), min(t), max(t), min(i), max(i), min(n), max(n), min(b), max(b) FROM mmi_none
+----
+min	max	min	max	min	max	min	max	min	max	min	max	min	max
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+statement ok
+INSERT INTO mmi_none VALUES ('infinity', '-infinity', 'infinity', '24:00:00', '3 months', -999.9, true)
+
+query
+SELECT min(d), max(d), min(ts), max(ts), min(tz), max(tz), min(t), max(t), min(i), max(i), min(n), max(n), min(b), max(b) FROM mmi_none
+----
+min	max	min	max	min	max	min	max	min	max	min	max	min	max
+infinity	infinity	-infinity	-infinity	infinity	infinity	24:00:00	24:00:00	3 mons	3 mons	-999.9	-999.9	t	t
+
+statement ok
+DROP TABLE mmi_up
+
+statement ok
+DROP TABLE mmi_down
+
+statement ok
+DROP TABLE mmi_none

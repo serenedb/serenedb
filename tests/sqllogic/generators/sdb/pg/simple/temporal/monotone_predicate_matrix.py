@@ -42,6 +42,10 @@ RANGE_ENDS = (
      ("TIMESTAMP '294247-01-01'", "TIMESTAMP '294247-01-05'", "TIMESTAMP '3000-01-01'", "TIMESTAMP '1000-01-01'",
       "TIMESTAMP '290300-01-01 BC'")),
     (("d + 5",), ("=", ">=", "<", "<>"), ("DATE '5881580-07-10'",)),
+    (("date_trunc('century', d)", "date_trunc('century', ts)"), ("=", ">=", ">", "<", "<=", "<>"),
+     ("TIMESTAMP '0001-01-01 BC'", "TIMESTAMP '0050-01-01 BC'", "TIMESTAMP '290305-01-01 BC'")),
+    (("date_trunc('era', tstz)",), ("=", ">=", "<"),
+     ("TIMESTAMPTZ '0001-01-01 00:00:00+00'", "TIMESTAMPTZ '0001-01-01 00:00:00+00 BC'")),
 )
 SHAPES = (
     ("between day", "date_trunc('day', ts) BETWEEN TIMESTAMP '2025-01-15' AND TIMESTAMP '2025-01-20'"),
@@ -89,7 +93,6 @@ ZONED = (
     ("date_trunc('day', tstz)", "date_trunc('day', {at})"),
     ("date_trunc('hour', tstz)", "date_trunc('hour', {at})"),
     ("date_trunc('week', tstz)", "date_trunc('week', {at})"),
-    ("date_trunc('era', tstz)", "date_trunc('era', {at})"),
     ("tstz::DATE", "({at})::DATE"),
     ("time_bucket(INTERVAL '1 day', tstz, '{zone}')", "time_bucket(INTERVAL '1 day', {at}, '{zone}')"),
     ("time_bucket(INTERVAL '6 hours', tstz)", "time_bucket(INTERVAL '6 hours', {at})"),
@@ -145,10 +148,15 @@ t.statement("INSERT INTO g VALUES (NULL, NULL, NULL, NULL, NULL, -1, NULL), ('in
             "'nan', 3, -4, TIMESTAMP '2025-01-15 12:00:00');")
 diff(t, "p", constant_shapes(FAMILIES, "g") + [predicate(label, where, "g") for label, where in SHAPES],
      "expression_rewriter", ["shape", "c", "s"])
-t.statement("CREATE TABLE ends (v INTEGER, d DATE, ts TIMESTAMP, tsns TIMESTAMP_NS);")
-t.statement("INSERT INTO ends VALUES (1, '-infinity', '-infinity', '-infinity'), (2, '2025-01-15', '2025-01-15', "
-            "'2025-01-15'), (4, '294247-01-05', '294247-01-05', NULL), (8, 'infinity', 'infinity', 'infinity');")
+t.statement("SET TimeZone = 'UTC';")
+t.statement("CREATE TABLE ends (v INTEGER, d DATE, ts TIMESTAMP, tsns TIMESTAMP_NS, tstz TIMESTAMPTZ);")
+t.statement("INSERT INTO ends VALUES (1, '-infinity', '-infinity', '-infinity', '-infinity'), "
+            "(2, '2025-01-15', '2025-01-15', '2025-01-15', '2025-01-15'), "
+            "(4, '294247-01-05', '294247-01-05', NULL, NULL), (8, 'infinity', 'infinity', 'infinity', 'infinity'), "
+            "(16, '0099-06-01 BC', '0099-06-01 BC', NULL, '0099-06-01 00:00:00+00 BC'), "
+            "(32, '290305-06-01 BC', NULL, NULL, NULL);")
 diff(t, "ends", constant_shapes(RANGE_ENDS, "ends"), "expression_rewriter", ["shape", "c", "s"])
+t.statement("SET TimeZone = 'Europe/Berlin';")
 t.query("SELECT sum(CASE WHEN date_trunc('day', ts) = TIMESTAMP '2025-01-15' THEN 1 ELSE 0 END), "
         "sum(CASE WHEN year(ts) = 2025 THEN 1 ELSE 0 END), count(*) FILTER (WHERE date_trunc('day', ts) >= "
         "TIMESTAMP '2025-01-15'), bool_or(year(ts) >= 2030), bool_and(coalesce(date_trunc('hour', ts) < "

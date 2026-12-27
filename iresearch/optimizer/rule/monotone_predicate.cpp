@@ -970,8 +970,8 @@ class Rewriter {
       return nullptr;
     }
     Value constant;
-    const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
-    if (distinct || type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    if (ComparisonAcceptsNulls(type)) {
+      const bool distinct = type == ExpressionType::COMPARE_DISTINCT_FROM;
       if (!OnlyCastsAndBuckets(search->chain)) {
         return nullptr;
       }

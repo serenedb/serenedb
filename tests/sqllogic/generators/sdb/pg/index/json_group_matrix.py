@@ -71,6 +71,8 @@ CONDITIONS = [
     ("id % 2 = 0", None), ("w < 5 AND id % 3 = 1", None),
     ("doc IS NULL", None), ("doc IS NOT NULL", None),
 ]
+KEPT = ["(doc->>'q')::INTEGER = 2", "doc->>'q' = '2'", "doc->>'u' LIKE '%77'",
+        "(doc->>'id')::INTEGER < 100 AND x < 5"]
 FEW = ["k = '1'", "k IN ('x1', '1', '2')", "k LIKE '1%'"]
 GROUPS = [None, None, None, *FEW, "k = 'true'", "k = 's1'", "k IS NULL",
           "k IS NOT NULL", "k LIKE 's1%'", "k > 'n'", "k <> 'a'",
@@ -115,6 +117,13 @@ def check(count):
                     grouped("jgm_plain", PATHS[key], where, having, True))
 
 
+def check_kept():
+    for key, where, having in itertools.product("suod", KEPT,
+                                                (None, "k LIKE '%1'")):
+        t.same_rows(grouped("jgm_kept_idx", PATHS[key], where, having, True),
+                    grouped("jgm_plain", PATHS[key], where, having, True))
+
+
 t.dictionary("jgm_whole", "keyword()")
 for name in ("jgm", "jgm_plain"):
     t.statement(f"CREATE TABLE {name} (id INTEGER PRIMARY KEY, w INTEGER, "
@@ -145,5 +154,15 @@ check(12)
 t.section("One segment, read by several threads.")
 t.statement("VACUUM (COMPACT_TABLE) jgm")
 check(12)
+
+t.section("An index that keeps the documents: a condition that has to read them "
+          "is checked on the rows the index finds for it.")
+t.index("jgm_kept_idx", "jgm", "id, doc jgm_whole", include="x, doc")
+check_kept()
+
+t.section("The same with deleted rows.")
+for name in ("jgm", "jgm_plain"):
+    t.statement(f"DELETE FROM {name} WHERE id % 13 = 5")
+check_kept()
 
 t.write()

@@ -413,6 +413,119 @@ WHERE doc->>'size' = 's3' GROUP BY 1;
 kind	n
 book	300
 
+# A cast of a path is checked in the documents the index keeps, of the rows the
+# index finds for it.
+statement ok
+CREATE TABLE jpg_kept (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpg_kept_idx ON jpg_kept
+  USING inverted (id, doc jpg_whole) INCLUDE (doc);
+
+statement ok
+INSERT INTO jpg_kept VALUES
+  (1, '{"kind": "book", "sku": 7}'),
+  (2, '{"kind": "film", "sku": "7"}'),
+  (3, '{"kind": "book", "sku": 6.8}'),
+  (4, '{"kind": "film", "sku": 70}'),
+  (5, '{"kind": "game", "sku": null}'),
+  (6, '{"kind": "game"}'),
+  (7, '{"sku": 7}');
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_kept_idx
+WHERE (doc->>'sku')::INTEGER = 7 GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Index: jpg_kept_idx; Lookup: search; Column Filter: (CAST((doc ->> 'sku') AS INTEGER) = 7); TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+      Index Filter:
+        Candidates {Field: doc$.sku(present); Kinds: Numbers, TextNumbers, JsonNulls; Score: unscored}
+          Or
+            Granular Range {Field: doc$.sku(numeric); Range: >=6.5, <=7.5}
+            Granular Range {Field: doc$.sku(text numeric); Range: >=6.5, <=7.5}
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_kept_idx
+WHERE (doc->>'sku')::INTEGER = 7 GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+film	1
+NULL	1
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_kept_idx
+WHERE (doc->>'sku')::INTEGER = 7 GROUP BY 1 HAVING doc->>'kind' = 'book';
+----
+kind	n
+book	2
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_kept_idx
+WHERE (doc->>'sku')::INTEGER = 8 GROUP BY 1;
+----
+kind	n
+
+# At most one condition may be computed in the documents. One that the index
+# answers isn't, although the documents are there too.
+statement ok
+CREATE TABLE jpg_both (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpg_both_idx ON jpg_both
+  USING inverted (id, doc jpg_whole) INCLUDE (doc);
+
+statement ok
+INSERT INTO jpg_both VALUES
+  (1, '{"kind": "book", "color": "red", "size": "big", "sku": 7}'),
+  (2, '{"kind": "book", "color": "red", "size": "small", "sku": 7}'),
+  (3, '{"kind": "film", "color": "red", "size": "big", "sku": 8}'),
+  (4, '{"kind": "film", "color": "blue", "size": "big", "sku": 7}'),
+  (5, '{"kind": "book", "color": "red", "size": "big", "sku": 6}');
+
+query
+EXPLAIN (FORMAT compact)
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_both_idx
+WHERE doc->>'color' = 'red' AND doc->>'size' = 'big' GROUP BY 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: kind, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=2) Index: jpg_both_idx; Lookup: search; TsDict: doc$.kind; Projections: sdb_inverted_index_term$doc$.kind, sdb_inverted_index_term_count$doc$.kind
+      Index Filter:
+        And
+          Terms {Field: doc$.color; Values: 'red'}
+          Terms {Field: doc$.size; Values: 'big'}
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_both_idx
+WHERE doc->>'color' = 'red' AND doc->>'size' = 'big' GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+film	1
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_both_idx
+WHERE doc->>'color' = 'red' AND doc->>'size' = 'big'
+  AND (doc->>'sku')::INTEGER < 8
+GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+
+query
+SELECT doc->>'kind' AS kind, count(*) AS n FROM jpg_both_idx
+WHERE (doc->>'sku')::INTEGER < 8 AND (doc->>'sku')::INTEGER > 6
+GROUP BY 1 ORDER BY 1;
+----
+kind	n
+book	2
+film	1
+
 # Rows of the transaction itself.
 statement ok
 BEGIN;
@@ -443,6 +556,19 @@ book	2
 film	1
 game	1
 NULL	4
+
+statement ok
+INSERT INTO jpg VALUES
+  (13, 'b', '{"user": {"plan": "free"}}'),
+  (14, 'a', '{"user": {"plan": 3}}');
+
+query
+SELECT doc->'user'->>'plan' AS plan, count(*) AS n FROM jpg_idx GROUP BY 1 ORDER BY 1;
+----
+plan	n
+3	1
+free	2
+NULL	9
 
 statement ok
 ROLLBACK;

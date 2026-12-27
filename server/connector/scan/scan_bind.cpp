@@ -53,6 +53,7 @@
 #include "catalog/transaction.hpp"
 #include "catalog/view.hpp"
 #include "connector/optimizer/iresearch_plan.hpp"
+#include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/scan/deferred_check.hpp"
 #include "connector/scan/scan_function.hpp"
 #include "connector/search_filter_builder.hpp"
@@ -571,10 +572,11 @@ std::string ScanBindData::DisplayColumnName(ColumnId col_id) const {
   return name.empty() ? absl::StrCat("col", col_id) : std::string{name};
 }
 
-std::string ScanBindData::DisplayName(const TsDictRequest& request) const {
-  auto name = DisplayColumnName(request.display_id);
-  if (!request.field.path.empty()) {
-    absl::StrAppend(&name, irs::PathText(request.field.path));
+std::string ScanBindData::DisplayName(ColumnId col_id,
+                                      irs::bytes_view path) const {
+  auto name = DisplayColumnName(col_id);
+  if (!path.empty()) {
+    absl::StrAppend(&name, irs::PathText(path));
   }
   return name;
 }
@@ -649,12 +651,18 @@ bool RowsOnlySegment(const irs::SegmentView& segment) {
   return segment.FieldIds().empty();
 }
 
-bool HoldsOnlyTexts(const irs::SegmentView& segment,
-                    const irs::FieldRef& path) {
+bool DictionaryHoldsGroups(const irs::SegmentView& segment,
+                           const irs::FieldRef& field) {
+  if (RowsOnlySegment(segment)) {
+    return false;
+  }
+  if (field.path.empty()) {
+    return true;
+  }
   using enum irs::DictMember;
   static constexpr irs::DictMember kTexts[]{Strings, False, True, JsonNulls};
   const auto* present =
-    segment.Field(irs::ResolveField(segment, path), irs::JsonLayout::kPresent);
+    segment.Field(irs::ResolveField(segment, field), irs::JsonLayout::kPresent);
   return !present || irs::HoldsOnly(segment, *present, kTexts);
 }
 
@@ -685,37 +693,9 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   };
   DeferredBuild out;
   std::vector<std::unique_ptr<duckdb::Expression>> conjuncts;
-  std::vector<std::unique_ptr<duckdb::Expression>> index_only;
   conjuncts.reserve(claim.conjuncts.size());
-  const bool keeps_columns =
-    scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments();
-  const auto keep_column_form = [&](const duckdb::Expression& conjunct) {
-    auto form = optimizer::RowFormOf(conjunct);
-    if (!form) {
-      return false;
-    }
-    DeferredRowFilter row;
-    for (const auto* ref : form->columns) {
-      const auto it = claim.columns->find(MakeBindingKey(ref->Binding()));
-      if (it == claim.columns->end() || !it->second.column_stored) {
-        return false;
-      }
-      row.columns.push_back(it->second.column);
-      row.types.push_back(ref->GetReturnType());
-    }
-    row.filter =
-      std::make_unique<duckdb::ExpressionFilter>(std::move(form->expr));
-    out.dual_filters.push_back(std::move(row));
-    return true;
-  };
-  const auto to_index = [&](std::unique_ptr<duckdb::Expression> conjunct) {
-    if (keeps_columns && !keep_column_form(*conjunct)) {
-      index_only.push_back(conjunct->Copy());
-    }
-    conjuncts.push_back(std::move(conjunct));
-  };
   for (const auto& e : claim.conjuncts) {
-    to_index(bound(e));
+    conjuncts.push_back(bound(e));
   }
   SDB_ASSERT(!conjuncts.empty());
   const ColumnGetter getter = [&](const duckdb::BoundColumnRefExpression& ref)
@@ -760,17 +740,16 @@ DeferredBuild BuildDeferredFilter(duckdb::ClientContext& context,
   out.filter = std::shared_ptr<const irs::Filter>{std::move(filter)};
   out.scorers = std::move(scorers);
   out.checks = MakeChecks(std::move(deferral));
-  if (!out.dual_filters.empty() && !index_only.empty()) {
-    auto rest = std::make_unique<irs::BooleanFilter>();
-    FilterScorers rest_scorers;
-    const auto rest_status = MakeSearchFilter(
-      *rest, index_only, getter, context, expr_getter, &rest_scorers);
-    SDB_ENSURE(rest_status.ok(), rest_status.message());
-    irs::Filter::ptr rest_filter = std::move(rest);
-    EnsureIncludeSides(*rest_filter);
-    irs::Optimize(rest_filter,
-                  {.scored = false, .analyzed_fields = ctx.analyzed_fields});
-    out.index_only = std::move(rest_filter);
+  if (scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments()) {
+    const optimizer::BindingColumnId column_id =
+      [&](const duckdb::BoundColumnRefExpression& ref) {
+        return claim.columns->at(MakeBindingKey(ref.Binding())).column;
+      };
+    auto forms = optimizer::MakeRowForms(
+      std::move(conjuncts),
+      {getter, expr_getter, ctx.analyzed_fields, column_id}, context);
+    out.duals = std::move(forms.duals);
+    out.index_only = std::move(forms.index_only);
   }
   return out;
 }

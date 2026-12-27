@@ -477,3 +477,291 @@ groups	wrong
 500	0
 
 endloop
+
+# A transaction's own rows have no dictionary where the table has only a PRIMARY
+# KEY: they are read from the columns, and the conditions the index answers for
+# the other rows are checked on the columns too.
+statement ok
+CREATE TABLE tfr_own (size INTEGER, name VARCHAR, sku VARCHAR,
+                      PRIMARY KEY (size, name, sku));
+
+statement ok
+INSERT INTO tfr_own VALUES (1, 'old', 'a'), (2, 'old', 'b'), (2, 'other', 'b');
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO tfr_own VALUES (1, 'new', 'a'), (2, 'new', 'c'), (1, 'old', 'c');
+
+query
+SELECT name, count(*) AS n FROM tfr_own GROUP BY 1 ORDER BY 1;
+----
+name	n
+new	2
+old	3
+other	1
+
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE size = 1 GROUP BY 1 ORDER BY 1;
+----
+name	n
+new	1
+old	2
+
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE (size = 1 OR sku = 'c')::min_match(2)
+GROUP BY 1;
+----
+name	n
+old	1
+
+# Next to a condition on the groups, above and below the GROUP BY.
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE size = 1
+GROUP BY 1 HAVING name LIKE 'n%';
+----
+name	n
+new	1
+
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE size = 2 AND name LIKE 'n%'
+GROUP BY 1;
+----
+name	n
+new	1
+
+# With several keys, a condition on one of them holds for the rows of all.
+query
+SELECT name, sku, count(*) AS n FROM tfr_own WHERE size = 1
+GROUP BY GROUPING SETS ((name), (sku)) ORDER BY 1, 2;
+----
+name	sku	n
+new	NULL	1
+old	NULL	2
+NULL	a	2
+NULL	c	1
+
+query
+SELECT name, sku, count(*) AS n FROM tfr_own WHERE name = 'new'
+GROUP BY GROUPING SETS ((name), (sku)) ORDER BY 1, 2;
+----
+name	sku	n
+new	NULL	2
+NULL	a	1
+NULL	c	1
+
+# The other questions about the values of a column see these rows too.
+query
+SELECT max(sku) AS last FROM tfr_own;
+----
+last
+c
+
+query
+SELECT min(name) AS first, max(name) AS last FROM tfr_own;
+----
+first	last
+new	other
+
+query
+SELECT count(DISTINCT name) AS names FROM tfr_own;
+----
+names
+3
+
+query
+SELECT list_sort(array_agg(DISTINCT sku)) AS skus, count(DISTINCT name) AS names
+FROM tfr_own;
+----
+skus	names
+{a,b,c}	3
+
+query
+SELECT min(name) AS first, max(name) AS last, count(DISTINCT name) AS names
+FROM tfr_own WHERE name LIKE 'n%';
+----
+first	last	names
+new	new	1
+
+statement ok
+DELETE FROM tfr_own WHERE sku = 'a';
+
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE size = 1 GROUP BY 1 ORDER BY 1;
+----
+name	n
+old	1
+
+query
+SELECT min(sku) AS first, max(sku) AS last FROM tfr_own;
+----
+first	last
+b	c
+
+query
+SELECT count(DISTINCT name) AS names, count(DISTINCT sku) AS skus FROM tfr_own;
+----
+names	skus
+3	2
+
+statement ok
+ROLLBACK;
+
+query
+SELECT name, count(*) AS n FROM tfr_own WHERE size = 1 GROUP BY 1 ORDER BY 1;
+----
+name	n
+old	1
+
+query
+SELECT max(sku) AS last, count(DISTINCT name) AS names FROM tfr_own;
+----
+last	names
+b	2
+
+# A key of one column.
+statement ok
+CREATE TABLE tfr_own_key (sku VARCHAR PRIMARY KEY);
+
+statement ok
+INSERT INTO tfr_own_key VALUES ('b');
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO tfr_own_key VALUES ('a'), ('c');
+
+query
+SELECT min(sku) AS first, max(sku) AS last FROM tfr_own_key;
+----
+first	last
+a	c
+
+query
+SELECT count(DISTINCT sku) AS skus FROM tfr_own_key;
+----
+skus
+3
+
+query
+SELECT ts_dict_count(sku) AS n FROM tfr_own_key;
+----
+n
+{1,1,1}
+
+query
+SELECT list_sort(list_transform(ts_dict_raw_agg(sku), lambda x: hex(x))) AS raw
+FROM tfr_own_key;
+----
+raw
+{61,62,63}
+
+query
+SELECT hex(unnest(ts_dict_raw_agg(sku))) AS raw, unnest(ts_dict_agg(sku)) AS sku,
+       unnest(ts_dict_count(sku)) AS n, unnest(ts_dict_freq(sku)) AS freq
+FROM tfr_own_key WHERE sku > 'a' ORDER BY 1;
+----
+raw	sku	n	freq
+62	b	1	0
+63	c	1	0
+
+# Only the dictionary of an index knows how similar a value is.
+statement error
+SELECT ts_dict_score(sku) FROM tfr_own_key;
+----
+db error: ERROR: ts_dict_score() can't score the rows this transaction inserted, because the column has no inverted index
+HINT: Commit them first, or create an inverted index on the column.
+
+
+statement ok
+ROLLBACK;
+
+query
+SELECT ts_dict_score(sku) AS score FROM tfr_own_key;
+----
+score
+{1}
+
+statement ok
+INSERT INTO tfr_own_key VALUES ('a'), ('c');
+
+query
+SELECT min(sku) AS first, max(sku) AS last, count(DISTINCT sku) AS skus
+FROM tfr_own_key;
+----
+first	last	skus
+a	c	3
+
+# A key of bytes.
+statement ok
+CREATE TABLE tfr_own_bytes (tag BYTEA PRIMARY KEY);
+
+statement ok
+INSERT INTO tfr_own_bytes VALUES ('\x01');
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO tfr_own_bytes VALUES ('\x00ff'), ('\x02');
+
+query
+SELECT hex(unnest(ts_dict_raw_agg(tag))) AS tag, unnest(ts_dict_count(tag)) AS n
+FROM tfr_own_bytes ORDER BY 1;
+----
+tag	n
+00FF	1
+01	1
+02	1
+
+statement ok
+ROLLBACK;
+
+# A row without a value is no value, whether the values are looked up or read
+# from the 6 of 9 found rows that have one.
+statement ok
+CREATE TABLE tfr_gaps (id INTEGER PRIMARY KEY, title VARCHAR)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX tfr_gaps_idx ON tfr_gaps USING inverted (id, title);
+
+statement ok
+INSERT INTO tfr_gaps
+SELECT i, CASE WHEN i % 3 <> 0 THEN 'Title ' || (i // 2) END
+FROM range(20000) r(i);
+
+query
+SELECT unnest(ts_dict_agg(title)) AS title, unnest(ts_dict_count(title)) AS n
+FROM tfr_gaps_idx WHERE id < 9 ORDER BY 1;
+----
+title	n
+Title 0	1
+Title 1	1
+Title 2	2
+Title 3	1
+Title 4	1
+
+query
+SELECT list_sort(ts_dict_agg(title)) AS titles FROM tfr_gaps_idx WHERE id < 6;
+----
+titles
+{"Title 0","Title 1","Title 2"}
+
+# Next to a condition that only the index answers: 4,000 rows are found, each
+# with a title of its own.
+query
+SELECT count(DISTINCT title) AS titles, min(title) AS first, max(title) AS last
+FROM tfr_idx WHERE kind @@ 'k3';
+----
+titles	first	last
+4000	Title 1	Title 9999
+
+query
+SELECT list_sort(array_agg(DISTINCT title)) AS titles FROM tfr_idx
+WHERE kind @@ 'k3' AND title LIKE 'Title 1_';
+----
+titles
+{"Title 11","Title 14","Title 16","Title 19"}

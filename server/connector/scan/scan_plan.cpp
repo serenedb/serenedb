@@ -309,9 +309,10 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
   cf.not_null = MakeNotNullReplacement(filter, cf.type);
 }
 
-void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
-  for (const auto& row : bind_data.search.row_filters) {
-    auto& cf = state.col_filters.emplace_back();
+void AddRowFilters(std::span<const RowFilter> rows,
+                   std::vector<ScanGlobalState::ColFilter>& filters) {
+  for (const auto& row : rows) {
+    auto& cf = filters.emplace_back();
     if (row.columns.size() == 1 && row.leaves.empty()) {
       cf.field = row.columns.front();
       BindExpressionFilter(cf, *row.filter, row.types.front());
@@ -325,29 +326,6 @@ void BuildRowFilters(ScanGlobalState& state, const ScanBindData& bind_data) {
     cf.row_leaves = row.leaves;
     cf.field = cf.row_fields.front();
     cf.type = cf.row_types.front();
-  }
-}
-
-void AddDualFilter(ScanGlobalState& state, std::span<const ColumnId> columns,
-                   std::span<const duckdb::LogicalType> types,
-                   const duckdb::TableFilter& filter) {
-  auto& cf = state.dual_filters.emplace_back();
-  if (columns.size() == 1) {
-    cf.field = columns.front();
-    BindExpressionFilter(cf, filter, types.front());
-    return;
-  }
-  cf.filter = &filter;
-  cf.row_fields.assign(columns.begin(), columns.end());
-  cf.row_types.assign(types.begin(), types.end());
-  cf.field = cf.row_fields.front();
-  cf.type = cf.row_types.front();
-}
-
-void BuildDualFilters(ScanGlobalState& state,
-                      std::span<const RowFilter> duals) {
-  for (const auto& dual : duals) {
-    AddDualFilter(state, dual.columns, dual.types, *dual.filter);
   }
 }
 
@@ -369,11 +347,8 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   state.owned_where = std::move(built.filter);
   state.owned_index_only = std::move(built.index_only);
   state.owned_where_scorers = std::move(built.scorers);
-  for (auto& dual : built.dual_filters) {
-    const auto& owned =
-      state.deferred_filters.emplace_back(std::move(dual.filter));
-    AddDualFilter(state, dual.columns, dual.types, *owned);
-  }
+  state.owned_duals = std::move(built.duals);
+  AddRowFilters(state.owned_duals, state.dual_filters);
   state.deferred_checks = std::move(built.checks);
   AddDeferredChecks(state, state.deferred_checks);
 }
@@ -619,10 +594,10 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
   if (input.filters && input.filters->HasFilters()) {
     BuildTableFilter(state, bind_data, *input.filters);
   }
-  BuildRowFilters(state, bind_data);
+  AddRowFilters(bind_data.search.row_filters, state.col_filters);
   if (!bind_data.plan_cache.deferred) {
     AddDeferredChecks(state, bind_data.search.deferred);
-    BuildDualFilters(state, bind_data.search.duals);
+    AddRowFilters(bind_data.search.duals, state.dual_filters);
   }
 
   state.rg_size = bind_data.relation.RowGroupSize();

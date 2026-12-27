@@ -24,6 +24,7 @@
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/planner/column_binding_map.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
+#include <iresearch/planner/expression/bound_case_expression.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
 #include <iresearch/planner/expression_iterator.hpp>
@@ -43,6 +44,15 @@ namespace {
 
 using ColumnRef = duckdb::BoundColumnRefExpression;
 
+bool HidesErrors(const duckdb::Expression& expr) {
+  using Case = duckdb::BoundCaseExpression;
+  return (expr.GetExpressionClass() == Case::TYPE &&
+          absl::c_any_of(
+            irs::utils::downCast<Case>(expr).CaseChecks(),
+            [](const auto& check) { return check.when_expr->CanThrow(); })) ||
+         duckdb::ExpressionIterator::AnyChild(expr, HidesErrors);
+}
+
 struct Input {
   duckdb::ColumnBinding binding;
   const duckdb::Expression* computed = nullptr;
@@ -54,6 +64,7 @@ class Inputs {
 
   void Add(const duckdb::Expression& expr) {
     _volatile |= expr.IsVolatile();
+    _hides_errors |= sdb::optimizer::HidesErrors(expr);
     duckdb::ExpressionIterator::VisitExpression<ColumnRef>(
       expr, [&](const ColumnRef& ref) {
         const auto [binding, computed] = _plan.Walk(ref.Binding());
@@ -68,12 +79,14 @@ class Inputs {
   }
   std::span<const Input> All() const noexcept { return _all; }
   bool Volatile() const noexcept { return _volatile; }
+  bool HidesErrors() const noexcept { return _hides_errors; }
 
  private:
   const PlanIndex& _plan;
   duckdb::column_binding_set_t _seen;
   std::vector<Input> _all;
   bool _volatile = false;
+  bool _hides_errors = false;
 };
 
 using SkipsCast = bool (*)(const duckdb::LogicalType& from,
@@ -240,7 +253,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     if (column == none || columns.Output(column).Derived()) {
       return;
     }
-    summary.columns[column] = {.only_groups = true};
+    summary.columns[column] = {.only_groups = !keys.HidesErrors()};
     slots.emplace(binding, summary.keys.size());
     summary.keys.push_back(
       {.field = columns.ids[column], .type = columns.types[column]});

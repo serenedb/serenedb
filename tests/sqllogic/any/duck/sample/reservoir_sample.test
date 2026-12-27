@@ -36,3 +36,10 @@ SELECT count(*)
 FROM range(150000) t(i) USING SAMPLE 100 PERCENT (reservoir, 42);
 ----
 150000
+
+query
+SELECT count(*), count(DISTINCT i), count(*) FILTER (WHERE s = 'row number ' || i)
+FROM (SELECT i, 'row number ' || i AS s FROM range(1000000) t(i)) q
+USING SAMPLE 200000 ROWS (reservoir, 42);
+----
+200000	200000	200000

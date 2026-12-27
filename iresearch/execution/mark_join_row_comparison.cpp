@@ -26,7 +26,7 @@ static void CompareRowEqualityInternal(const Vector& left, idx_t left_row,
                                        bool row_is_unknown[]) {
   StackDepth::Check();
   if (left.GetType().id() != LogicalTypeId::TUPLE) {
-    Vector left_reference(left.GetType());
+    Vector left_reference(left.GetType(), 1);
     ConstantVector::Reference(left_reference, count_t(right_count), left,
                               left_row, left_count);
     Vector comparison(LogicalType::BOOLEAN, right_count);

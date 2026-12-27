@@ -65,7 +65,7 @@ OperatorResultType PhysicalExpressionScan::Execute(
     state.temp_chunk.Reset();
     if (state.expression_index >= state.executors.size()) {
       EvaluateExpression(context.client, state.expression_index, &input, chunk,
-                         &state.temp_chunk);
+                         state.temp_chunk);
       continue;
     }
     auto& executor = state.executors[state.expression_index];
@@ -86,21 +86,6 @@ OperatorResultType PhysicalExpressionScan::Execute(
 }
 
 void PhysicalExpressionScan::EvaluateExpression(
-  ClientContext& context, idx_t expression_idx,
-  optional_ptr<DataChunk> child_chunk, DataChunk& result,
-  optional_ptr<DataChunk> temp_chunk_ptr) const {
-  if (temp_chunk_ptr) {
-    EvaluateExpressionInternal(context, expression_idx, child_chunk, result,
-                               *temp_chunk_ptr);
-  } else {
-    DataChunk temp_chunk;
-    temp_chunk.Initialize(Allocator::Get(context), GetTypes());
-    EvaluateExpressionInternal(context, expression_idx, child_chunk, result,
-                               temp_chunk);
-  }
-}
-
-void PhysicalExpressionScan::EvaluateExpressionInternal(
   ClientContext& context, idx_t expression_idx,
   optional_ptr<DataChunk> child_chunk, DataChunk& result,
   DataChunk& temp_chunk) const {

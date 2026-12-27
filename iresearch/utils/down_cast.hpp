@@ -24,42 +24,64 @@
 #include <iresearch/utils/assert.hpp>
 #include <memory>
 #include <type_traits>
+#include <typeinfo>
 #include <utility>
 
 namespace irs::utils {
 
+[[noreturn]] void ThrowWrongCast(const std::type_info& from,
+                                 const std::type_info& to);
+
+template<typename From, typename To>
+concept TypeTagged =
+  !std::is_base_of_v<To, From> &&
+  requires(const From& from) { from.template AllowsDownCast<To>(); };
+
 template<typename To, typename From>
-constexpr auto* downCast(From* from) noexcept {
+constexpr auto* downCast(From* from) noexcept(!TypeTagged<From, To>) {
   static_assert(!std::is_pointer_v<To>, "'To' shouldn't be pointer");
   static_assert(!std::is_reference_v<To>, "'To' shouldn't be reference");
+  static_assert(std::is_polymorphic_v<From> || TypeTagged<From, To> ||
+                  std::is_base_of_v<To, From>,
+                "'From' should be polymorphic or have a type tag");
   using CastTo =
     std::conditional_t<std::is_const_v<From>, std::add_const_t<To>, To>;
 #ifdef SDB_DEV
-  SDB_ASSERT(!from || dynamic_cast<CastTo*>(from));
+  if constexpr (std::is_polymorphic_v<From>) {
+    SDB_ASSERT(!from || dynamic_cast<CastTo*>(from));
+  }
 #endif
+  if constexpr (TypeTagged<From, To>) {
+    if (from && !from->template AllowsDownCast<To>()) [[unlikely]] {
+      ThrowWrongCast(typeid(*from), typeid(To));
+    }
+  }
   return static_cast<CastTo*>(from);
 }
 
 template<typename To, typename From>
-constexpr auto& downCast(From&& from) noexcept {
+constexpr auto& downCast(From&& from) noexcept(
+  !TypeTagged<std::remove_reference_t<From>, To>) {
   return *downCast<To>(std::addressof(from));
 }
 
 template<typename To, typename From>
-auto downCast(std::shared_ptr<From> from) noexcept {
-  static_assert(!std::is_pointer_v<To>, "'To' shouldn't be pointer");
-  static_assert(!std::is_reference_v<To>, "'To' shouldn't be reference");
-  using CastTo =
-    std::conditional_t<std::is_const_v<From>, std::add_const_t<To>, To>;
-#ifdef SDB_DEV
-  SDB_ASSERT(!from || std::dynamic_pointer_cast<CastTo>(from));
-#endif
-  return std::static_pointer_cast<CastTo>(std::move(from));
+auto downCast(std::shared_ptr<From> from) noexcept(!TypeTagged<From, To>) {
+  auto* to = downCast<To>(from.get());
+  return std::shared_ptr<std::remove_pointer_t<decltype(to)>>{std::move(from),
+                                                              to};
 }
 
 template<typename To, typename From>
-auto downCast(std::unique_ptr<From> from) noexcept {
-  return std::unique_ptr<To>{downCast<To>(from.release())};
+auto downCast(std::unique_ptr<From> from) noexcept(!TypeTagged<From, To>) {
+  std::unique_ptr<To> to{downCast<To>(from.get())};
+  from.release();
+  return to;
 }
 
 }  // namespace irs::utils
+namespace duckdb {
+
+using irs::utils::downCast;
+
+}  // namespace duckdb

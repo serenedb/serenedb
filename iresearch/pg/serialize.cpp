@@ -33,6 +33,7 @@
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/inet/inet_ipaddress.hpp>
 #include <iresearch/main/settings.hpp>
@@ -324,6 +325,17 @@ struct IntegerNumericBinCore {
 using UbigintBinCore = IntegerNumericBinCore<uint64_t, uint64_t>;
 using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::int128>;
 using UhugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t, absl::uint128>;
+
+std::string TypeText(const duckdb::string_t& raw) {
+  return duckdb::TypeValue::GetType(duckdb::Value::TYPE(raw)).ToString();
+}
+
+struct TypeBinCore {
+  using Value = duckdb::string_t;
+  static void Render(SerializationContext& ctx, Value raw) {
+    ctx.writer->Write(TypeText(raw));
+  }
+};
 
 struct BignumBinCore {
   using Value = duckdb::string_t;
@@ -1228,6 +1240,8 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       return visit.template operator()<UhugeintBinCore, kNumeric>();
     case BIGNUM:
       return visit.template operator()<BignumBinCore, kNumeric>();
+    case TYPE:
+      return visit.template operator()<TypeBinCore, kText>();
     case FLOAT:
       return visit.template operator()<FloatBinCore<float>, kFloat4>();
     case DOUBLE:
@@ -1828,6 +1842,13 @@ struct AppendArgs {
   GeometricText geometric{};
 };
 
+struct TypeRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    out.append(TypeText(ValueAt<duckdb::string_t>(*args.data, idx)));
+  }
+};
+
 struct BignumRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
@@ -2208,6 +2229,8 @@ class TextBuilder {
         return Exact<BitRender>(std::move(null_text));
       case BIGNUM:
         return Appended<BignumRender>(std::move(null_text));
+      case TYPE:
+        return Appended<TypeRender>(std::move(null_text));
       case BIGINT:
         if (const auto kind = RegKindOf(type)) {
           AttachSession();

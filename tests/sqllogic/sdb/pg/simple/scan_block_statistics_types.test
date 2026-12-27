@@ -341,13 +341,14 @@ statement ok
 DROP TABLE sbt_ends;
 
 
-# Numbers of 128 bits: a sum that fits has parts that don't, in another order of the rows.
+# Numbers of 128 bits: a sum that fits has parts that don't, in another order of the rows. The sum of deep is the smallest number there is, over a count that doesn't divide it.
 statement ok
 CREATE TABLE sbt_wide WITH (compaction_interval = 0, row_group_size = 2048) AS
 SELECT i, i // 2048 AS k,
        CASE WHEN i // 2048 = 2 THEN high WHEN i % 2 = 0 THEN high ELSE -high END AS huge,
        CASE WHEN i // 2048 = 2 THEN top WHEN i % 2 = 0 THEN top ELSE -top END AS wide,
-       CASE WHEN i % 2 = 0 THEN high ELSE 0 END AS large
+       CASE WHEN i % 2 = 0 THEN high ELSE 0 END AS large,
+       CASE i % 2048 WHEN 0 THEN -high - 1 WHEN 5 THEN NULL ELSE 0 END AS deep
 FROM range(6144) r(i), (SELECT 170141183460469231731687303715884105727::HUGEINT AS high, 99999999999999999999999999999999999999::DECIMAL(38, 0) AS top) ORDER BY i;
 
 
@@ -361,12 +362,17 @@ SELECT k, sum(huge) AS huge, sum(wide) AS wide, avg(wide) AS average, count(*) A
 
 
 query
+SELECT k, sum(deep) AS deep, count(deep) AS c FROM sbt_wide GROUP BY k ORDER BY k;
+----
+
+
+query
 SELECT k, sum(huge) AS huge, min(huge) AS lo, max(huge) AS hi, sum(wide) AS wide, min(wide) AS wlo, max(wide) AS whi FROM sbt_wide WHERE k < 2 GROUP BY k ORDER BY k;
 ----
 
 
 query
-EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), sum(wide) FROM sbt_wide WHERE k < 2 GROUP BY k;
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, sum(huge), sum(wide), sum(deep) FROM sbt_wide WHERE k < 2 GROUP BY k;
 ----
 
 

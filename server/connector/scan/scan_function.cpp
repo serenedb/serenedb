@@ -745,7 +745,7 @@ void ScanSerialize(duckdb::Serializer& serializer,
                    const duckdb::BoundTableFunction&) {
   const auto& bind = irs::utils::downCast<ScanBindData>(*bind_data);
   if (bind.HasPushdowns() || bind.relation.directory ||
-      !bind.summary.answers.empty()) {
+      !bind.summary.columns.empty()) {
     throw duckdb::NotImplementedException(
       "iresearch_scan serialization of this scan not implemented");
   }

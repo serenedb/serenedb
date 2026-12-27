@@ -20,19 +20,15 @@
 
 #pragma once
 
-#include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/common/types/validity_mask.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
 
@@ -82,48 +78,30 @@ class GroupKeys {
             duckdb::ClientContext& context);
   ~GroupKeys();
 
-  void BeginUnit(uint64_t begin) {
-    _windows.erase(_windows.begin(), _windows.lower_bound(begin));
-  }
+  void BeginUnit(uint64_t begin);
   Groups Compare(uint64_t begin, uint64_t end);
-  Groups Look(uint64_t begin, uint64_t end, const duckdb::FileRange& block,
+  Groups Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
               bool entered, SummaryWork::Column& waits);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
-  enum class Proof : uint8_t {
-    None,
-    Keys,
-    Statistics,
-  };
-
   struct KeyBlock {
     BlockWindow window;
     Groups groups = Groups::Unknown;
   };
   struct KeyScan;
-  struct Window {
-    static constexpr auto kWords = duckdb::ValidityMask::STANDARD_ENTRY_COUNT;
-
-    uint64_t NextStart(uint64_t row) const noexcept;
-
-    uint64_t begin = 0;
-    uint64_t end = 0;
-    std::array<uint64_t, kWords> starts{};
-    std::vector<duckdb::Value> first;
-    std::vector<duckdb::Value> last;
-  };
 
   bool Pays(const SummaryWork::Wait& wait, uint64_t end,
-            const duckdb::FileRange& block) const;
-  Proof Prove(uint64_t begin, uint64_t end) const;
+            const ColumnBlockMeta& block) const;
+  Groups Prove(uint64_t begin, uint64_t end) const;
+  bool WasRead(uint64_t begin, uint64_t end) const noexcept {
+    return _read_begin <= begin && end <= _read_end;
+  }
   bool InMemory(uint64_t begin, uint64_t end) const;
   bool OneRun(uint64_t begin, uint64_t end, SummaryWork::Wait& wait);
   bool SameEnds(uint64_t begin, uint64_t end);
+  void ReadMore();
   KeyScan& Scan();
-  const Window* Find(uint64_t row) const;
-  const Window& ReadAround(uint64_t row);
-  uint64_t FirstUnread(uint64_t begin, uint64_t end) const;
 
   const SegmentView& _segment;
   const SummaryScope& _scope;
@@ -133,12 +111,13 @@ class GroupKeys {
   duckdb::ClientContext& _context;
   std::vector<const ColumnReader*> _columns;
   std::vector<KeyBlock> _blocks;
-  bool _comparable = true;
   bool _changes = false;
   uint64_t _known_end = 0;
-  containers::FlatHashMap<uint64_t, Proof> _proofs;
+  std::optional<Groups> _proved;
   std::unique_ptr<KeyScan> _scan;
-  std::map<uint64_t, Window> _windows;
+  uint64_t _read_begin = 0;
+  uint64_t _read_end = 0;
+  std::vector<uint64_t> _starts;
 };
 
 }  // namespace irs

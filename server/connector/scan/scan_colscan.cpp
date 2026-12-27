@@ -40,7 +40,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
     if (const auto& scope = g.Bind().summary;
-        !l.summary && !scope.answers.empty()) {
+        !l.summary && !scope.columns.empty()) {
       l.summary = std::make_unique<irs::SummaryWork>(
         scope, g.projected_columns.size(),
         g.profile ? &g.profile->Summaries() : nullptr);

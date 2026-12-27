@@ -60,7 +60,7 @@ BlockSummary::BlockSummary(const SegmentView& segment,
     _segment{segment},
     _column{column},
     _output{projection.output},
-    _answer{projection.answer},
+    _answer{projection.summary.answer},
     _keys{keys},
     _waits{work.columns[projection.output_slot]},
     _counts{work.counts} {}
@@ -74,7 +74,7 @@ void BlockSummary::FinishBind(std::span<ColFilterChain::Col> filters) {
     if (own && KeepsNonEmpty(filter)) {
       _keeps_non_empty = true;
     } else {
-      _others.push_back({.column = &filter});
+      _others.push_back(&filter);
     }
   }
 }
@@ -88,9 +88,7 @@ void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
 }
 
 bool BlockSummary::Answers(uint64_t begin, uint64_t end) {
-  if (begin < _window.begin || begin >= _window.end) {
-    _window = _column.Locate(begin, _window);
-  }
+  _window = _column.Locate(begin, _window);
   return end <= _window.end && Decide(_window.block, true) != BlockRead::Full;
 }
 
@@ -126,22 +124,16 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   if (reads[block] != BlockRead::Undecided) {
     return reads[block];
   }
-  const auto blocks = _column.DataBlocks();
+  const auto& meta = _column.DataBlocks()[block];
   const auto begin = _column.DataBlockFirstRow(block);
   const auto end = _column.DataBlockFirstRow(block + 1);
+  const auto read = Allows(meta);
+  if (read == BlockRead::Full) {
+    return Reject(block, end);
+  }
   auto groups = _keys.Compare(begin, end);
   if (groups == GroupKeys::Groups::Several) {
     return Reject(block, _keys.KnownEnd());
-  }
-  const auto read = Allows(blocks[block]);
-  if (read == BlockRead::Full) {
-    auto next = block + 1;
-    while (next != blocks.size() &&
-           _column.DataBlockFirstRow(next) < _unit_end &&
-           Allows(blocks[next]) == BlockRead::Full) {
-      ++next;
-    }
-    return Reject(block, _column.DataBlockFirstRow(next));
   }
   if (const auto row = FailsUntil(begin, end); row != 0) {
     return Reject(block, row);
@@ -151,7 +143,7 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
     return Reject(block, end);
   }
   if (groups == GroupKeys::Groups::Unknown) {
-    groups = _keys.Look(begin, end, Needs(blocks[block]), entered, _waits);
+    groups = _keys.Look(begin, end, meta, entered, _waits);
   }
   switch (groups) {
     case GroupKeys::Groups::One:
@@ -188,31 +180,21 @@ BlockRead BlockSummary::Allows(const ColumnBlockMeta& block) const {
            : BlockRead::Full;
 }
 
-uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) {
-  for (auto& [column, checked] : _others) {
-    const auto& reader = *column->reader;
-    if (column->nested || end > reader.RowCount()) {
+uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) const {
+  for (auto* filter : _others) {
+    const auto& reader = *filter->reader;
+    if (filter->nested || end > reader.RowCount()) {
       return _unit_end;
     }
+    auto checked = filter->checked;
     for (auto row = begin; row < end; row = checked.end) {
-      if (row < checked.begin || row >= checked.end) {
-        checked = reader.Locate(row, checked);
-      }
-      if (column->Check(checked.block) != FILTER_ALWAYS_TRUE) {
+      checked = reader.Locate(row, checked);
+      if (filter->Check(checked.block) != FILTER_ALWAYS_TRUE) {
         return checked.end;
       }
     }
   }
   return 0;
-}
-
-duckdb::FileRange BlockSummary::Needs(const ColumnBlockMeta& block) const {
-  const auto output = _output.ForBlock(block.statistics).Output();
-  return {.offset = block.file_offset,
-          .size = block.codec->Functions(output).prefix_bytes
-                    ? std::min<uint64_t>(block.byte_size,
-                                         block.tuple_count * sizeof(uint32_t))
-                    : block.byte_size};
 }
 
 Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
@@ -228,7 +210,7 @@ Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
                             std::span<const ColFilterSpec> filters) {
-  if (!projection.answer || projection.IsExtract()) {
+  if (!projection.summary.answer || projection.IsExtract()) {
     return nullptr;
   }
   const auto on_column = [&](const ColFilterSpec& filter) {
@@ -283,12 +265,6 @@ void Summaries::BeginUnit(uint64_t begin, uint64_t end) {
   for (auto& column : _columns) {
     column.BeginUnit(begin, end);
   }
-}
-
-bool Summaries::OnlyGroups(field_id field) const {
-  return absl::c_any_of(_work.scope.keys, [&](const SummaryKey& key) {
-    return key.field == field && key.only_groups;
-  });
 }
 
 bool Summaries::OneGroup(uint64_t begin, uint64_t end) {

@@ -135,7 +135,7 @@ bool CanMarkRunStarts(const Vector& vector) {
     case VectorType::DICTIONARY_VECTOR:
       return DictionaryVector::SelVector(vector).IsSet();
     default:
-      return GroupRuns::Supports(vector.GetType().InternalType());
+      return RunKeyAxis::Contains(vector.GetType().InternalType());
   }
 }
 
@@ -172,41 +172,26 @@ std::optional<idx_t> GroupRuns::Find(DataChunk& groups, idx_t most) {
   return std::nullopt;
 }
 
-bool GroupRuns::Supports(PhysicalType type) {
-  return RunKeyAxis::Contains(type);
-}
-
-std::optional<idx_t> GroupRuns::Mark(DataChunk& groups, idx_t most,
-                                     validity_t starts[]) {
+std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
+  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto count = groups.size();
   if (count < 2 || !absl::c_all_of(groups.data, CanMarkRunStarts)) {
     return std::nullopt;
   }
   const auto words = ValidityMask::EntryCount(count);
-  std::fill_n(starts, words, validity_t(0));
-  starts[0] = 1;
+  std::fill_n(_bits, words, validity_t(0));
+  _bits[0] = 1;
   idx_t runs = 0;
   for (auto& column : groups.data) {
-    MarkRunStarts(column, count, starts);
+    MarkRunStarts(column, count, _bits);
     runs = 0;
     for (idx_t word = 0; word < words; word++) {
-      runs += UnsafeNumericCast<idx_t>(std::popcount(starts[word]));
+      runs += UnsafeNumericCast<idx_t>(std::popcount(_bits[word]));
     }
     if (runs > most || runs == count) {
       return std::nullopt;
     }
   }
-  return runs;
-}
-
-std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
-  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
-  const auto runs = Mark(groups, most, _bits);
-  if (!runs) {
-    return std::nullopt;
-  }
-  const auto count = groups.size();
-  const auto words = ValidityMask::EntryCount(count);
   if (!_starts.IsSet()) {
     _starts.Initialize(STANDARD_VECTOR_SIZE);
   }
@@ -218,7 +203,7 @@ std::optional<idx_t> GroupRuns::Select(DataChunk& groups, idx_t most) {
         word * BITS + UnsafeNumericCast<idx_t>(std::countr_zero(bits)));
     }
   }
-  out[*runs] = UnsafeNumericCast<sel_t>(count);
+  out[runs] = UnsafeNumericCast<sel_t>(count);
   return runs;
 }
 

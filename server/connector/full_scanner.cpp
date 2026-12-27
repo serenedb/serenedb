@@ -119,7 +119,7 @@ FullScanner::FullScanner(
     b.state->column = projection.output;
     b.state->read_share = read_share;
     b.state->choice = choice;
-    b.only_groups = _summaries && _summaries->OnlyGroups(b.reader->Id());
+    b.only_groups = projection.summary.only_groups;
     _binds_groups |= b.only_groups;
   }
 

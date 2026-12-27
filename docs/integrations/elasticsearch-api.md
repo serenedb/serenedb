@@ -1069,7 +1069,7 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 | Type | Parameters | Result |
 |---|---|---|
-| `terms` | `field`, `size` (10 by default, at most 10000) | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest. A date is a `key` in epoch milliseconds and a boolean `1` or `0`, both with a `key_as_string` |
+| `terms` | `field`, `size` (10 by default), `order`, `min_doc_count`, `include`, `exclude`, `missing`, `format` of a date | `buckets` with the largest `doc_count` first; `sum_other_doc_count` counts the rest. A date is a `key` in epoch milliseconds and a boolean `1` or `0`, both with a `key_as_string` |
 | `date_histogram` | a `date` or `date_nanos` `field`, `calendar_interval` | `buckets` with `key` in epoch milliseconds and `key_as_string` |
 | `min`, `max`, `avg`, `sum` | a numeric, `date` or `boolean` `field` | `value`, a floating-point number. Dates count as epoch milliseconds and booleans as `1` and `0`, both with a `value_as_string` |
 | `stats` | the same `field` | `count`, `min`, `max`, `avg` and `sum`, for dates and booleans also `min_as_string` and so on |
@@ -1077,12 +1077,17 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 | `filters` | `filters`, an object or an array of queries; `other_bucket`, `other_bucket_key`, `keyed` | `buckets` with the `doc_count` of each query, and of the documents that match none |
 | `missing` | `field` | `doc_count`, the number of documents without a value |
 | `value_count` | `field` | `value`, the number of documents with a value |
-| `cardinality` | `field` | `value`, an approximate number of distinct values |
+| `cardinality` | `field` | `value`, an approximate number of distinct values. `precision_threshold` is accepted and has no effect |
 
 - `calendar_interval` is one of `minute`, `hour`, `day`, `week`, `month`, `quarter` or `year`, or the short forms `1m`, `1h`, `1d`, `1w`, `1M`, `1q` or `1y`. Weeks start on Monday, and buckets without documents are left out.
+- `order` is by `_count`, `_key`, or an aggregation inside the buckets, like `{"views": "desc"}`, `{"numbers.max": "desc"}` for `stats`, and `{"drafts>views": "desc"}` for one inside a `filter` or `missing`. A list like `[{"_count": "desc"}, {"_key": "desc"}]` orders by several. Equal buckets are in the order of their keys.
+- `include` and `exclude` are lists of values, or for a `keyword` field a [regular expression](https://www.elastic.co/docs/reference/query-languages/query-dsl/regexp-syntax) that a whole key matches.
+- `missing` is the value of documents without one. The metrics take it too, except on a field that no index maps.
+- Not supported in `terms`: `min_doc_count` of 0, partitions and `format` of numbers.
 - Aggregations cover the documents the query matches. `"size": 0` returns the aggregations without hits.
 - `terms`, `date_histogram`, `filter`, `filters` and `missing` take `aggs` of their own, which cover the documents of each bucket. See [Aggregations inside buckets](#aggregations-inside-buckets).
-- Other aggregation types and parameters fail with `400`, for example `histogram`, `percentiles`, `order`, `missing` and `fixed_interval`.
+- Other aggregation types and parameters fail with `400`, for example `histogram`, `range`, `percentiles`, `fixed_interval`, `top_hits`, `composite`, `global`, `script` and `meta`.
+- An aggregation that answers with more than 65536 buckets fails with `400 too_many_buckets_exception`.
 - A `date_nanos` is aggregated by the millisecond.
 - An aggregation on a `text` field fails with `400 illegal_argument_exception`. Use its `keyword` subfield.
 - An aggregation on a field that is not in the mapping fails with `400 query_shard_exception`, except `missing`, which counts every document, and `stats`, which finds none.
@@ -1117,7 +1122,6 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 
 - `size`, the order and `sum_other_doc_count` of a `terms` hold for each bucket around it.
 - An aggregation and everything inside it read the documents once. Their memory grows with the number of different combinations of keys, also of those that `size` leaves out of the answer.
-- An answer with more than 65536 buckets in one aggregation fails with `400 too_many_buckets_exception`.
 - At most 63 `terms` and `date_histogram` can be in one aggregation, and `filters` inside each other can have at most 1000 counts and metrics in all their buckets.
 
 ### Scroll

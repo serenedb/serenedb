@@ -273,6 +273,8 @@ Operand JsonOperand(std::string_view json, const Field& field) {
   return ExactOperand(as_text ? SqlLiteral(json) : std::string{json});
 }
 
+}  // namespace
+
 connector::EsDateFormat ParseFormat(std::string_view format) {
   try {
     return connector::EsDateFormat{format};
@@ -280,6 +282,8 @@ connector::EsDateFormat ParseFormat(std::string_view format) {
     Fail(error.error().errmsg);
   }
 }
+
+namespace {
 
 std::optional<connector::EsDate> ReadDate(std::string_view text,
                                           const Field& field) {
@@ -3491,6 +3495,33 @@ std::string ValueSql(const Field& field) {
            ? field.sql
            : absl::StrCat("(round(", field.sql, " * ", DoubleSql(field.factor),
                           ") * ", DoubleSql(1 / field.factor), ")");
+}
+
+std::string ValueLiteral(JsonValue value, Field field) {
+  if (field.kind == FieldKind::Keyword) {
+    return SqlLiteral(Text(value, field.name));
+  }
+  if (IsNanos(field)) {
+    field.type = "date";
+  }
+  if (field.kind != FieldKind::Number && field.kind != FieldKind::Unmapped) {
+    const auto operand = ReadOperand(value, field);
+    if (operand.ip && !operand.IsTerm()) {
+      Fail(operand.refused);
+    }
+    return operand.first;
+  }
+  const auto text = Text(value, field.name);
+  double number = 0;
+  if (!connector::ReadEsDecimal(text) || !absl::SimpleAtod(text, &number)) {
+    if (field.kind == FieldKind::Unmapped) {
+      return "NULL";
+    }
+    Fail(absl::StrCat("For input string: \"", text, "\""),
+         "number_format_exception");
+  }
+  return text.find_first_of(".eE") == std::string::npos ? text
+                                                        : DoubleSql(number);
 }
 
 Filter ReadFilter(JsonValue value, const Scope& scope) {

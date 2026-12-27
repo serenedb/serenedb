@@ -7596,6 +7596,77 @@ def test_a_tree_of_aggregations_reads_an_index_once(conn, sales):
                 pg.execute(f"SET {name} = '{value}'")
 
 
+@pytest.mark.parametrize("params, keys", [
+    ({"order": {"_key": "desc"}}, "d1 c1 b2 a3"),
+    ({"order": {"_count": "ASC"}}, "c1 d1 b2 a3"),
+    ({"order": [{"_count": "asc"}, {"_key": "desc"}]}, "d1 c1 b2 a3"),
+    ({"order": {"low": "desc"}}, "d1 c1 b2 a3"),
+    ({"order": {"low.value": "asc"}, "size": 2}, "a3 b2"),
+    ({"order": {"odd>n.max": "desc"}}, "d1 b2 a3 c1"),
+    ({"order": {"odd>n.min": "desc"}}, "c1 d1 b2 a3"),
+    ({"order": {"odd": "desc"}}, "a3 b2 d1 c1"),
+    ({"min_doc_count": 2}, "a3 b2"),
+    ({"include": ["a", "c", "nope"]}, "a3 c1"),
+    ({"include": "[ab]", "exclude": ["b"]}, "a3"),
+    ({"exclude": "a|b"}, "c1 d1"),
+    ({"include": []}, ""),
+    ({"missing": "none"}, "a3 b2 c1 d1 none1"),
+    ({"missing": "a"}, "a4 b2 c1 d1"),
+    ({"shard_size": 100, "execution_hint": "map", "collect_mode": "breadth_first",
+      "shard_min_doc_count": 0}, "a3 b2 c1 d1")])
+def test_terms_parameters(conn, sales, params, keys):
+    agg = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "shop"} | params}, low={"min": {"field": "n"}},
+        odd=_under({"filter": {"match": {"t": "word1"}}}, n={"stats": {"field": "n"}})))
+    assert " ".join(f"{key}{count}" for key, count in _keys(agg)) == keys
+
+
+def test_terms_parameters_by_type(conn, sales):
+    by = lambda field, **params: _keys(
+        _aggregate(conn, "drv_sales", {"terms": {"field": field} | params}))
+    assert by("n", include=[1, "2", 99]) == [(1, 2), (2, 2)]
+    assert by("n", exclude=[1, 2, 3, 4, 5, 6]) == [(7, 2), (8, 2)]
+    assert by("ok", missing=False) == [(1, 10), (0, 6)]
+    assert by("ok", include=["true"]) == [(1, 10)]
+    assert by("d", include=["2026-01-05T10:00:00Z"]) == [(1767607200000, 2)]
+    assert by("shop", missing="b") == [("b", 11), ("a", 3), ("c", 1), ("d", 1)]
+    day = _aggregate(conn, sales[0], {"terms": {"field": "d", "size": 1, "format": "dd.MM.yyyy"}})
+    assert day["buckets"][0]["key_as_string"] == "05.01.2026"
+    lone = _aggregate(conn, sales[0], _under(
+        {"terms": {"field": "tag", "missing": "-", "min_doc_count": 2}}, i={
+            "terms": {"field": "shop", "min_doc_count": 2}}))
+    assert _keys(lone, "i") == [("x", 3, [("a", 2)]), ("y", 2, []), ("z", 2, [])]
+    assert (lone["sum_other_doc_count"], lone["buckets"][0]["i"]["sum_other_doc_count"]) == (0, 0)
+
+
+def test_metrics_of_missing_values(conn, sales):
+    ok = {"field": "ok", "missing": True}
+    assert _aggregate(conn, sales[0], {"value_count": ok}) == {"value": 8}
+    assert _aggregate(conn, sales[0], {"sum": ok})["value"] == 6
+    assert _aggregate(conn, "drv_sales", {"value_count": {"field": "shop", "missing": "x"}}) == {"value": 16}
+
+
+@pytest.mark.parametrize("agg, reason", [
+    ({"terms": {"field": "shop", "order": {"x": "asc"}}}, "Cannot find aggregation named [x]"),
+    ({"terms": {"field": "shop", "order": {"m.nope": "asc"}}}, "Unknown value key [nope]"),
+    ({"terms": {"field": "shop", "order": {"m>x": "asc"}}}, "cannot have sub-aggregations"),
+    ({"terms": {"field": "shop", "order": {"s": "asc"}}}, "value key"),
+    ({"terms": {"field": "shop", "order": {"t": "asc"}}}, "Can't sort a [terms] aggregation [t]"),
+    ({"terms": {"field": "shop", "order": {"_key": "up"}}}, "Unknown order direction [up]"),
+    ({"terms": {"field": "shop", "order": {}}}, "at least one field"),
+    ({"terms": {"field": "shop", "min_doc_count": 0}}, "not supported yet"),
+    ({"terms": {"field": "shop", "min_doc_count": -1}}, "Found [-1] in [a]"),
+    ({"terms": {"field": "n", "include": "1.*"}}, "only be applied to string fields"),
+    ({"terms": {"field": "shop", "include": {"partition": 0, "num_partitions": 2}}}, "partition"),
+    ({"terms": {"field": "n", "missing": "x"}}, 'For input string: "x"'),
+    ({"terms": {"field": "n", "format": "0.0"}}, "[format]")])
+def test_aggregation_parameters_refuse(conn, sales, agg, reason):
+    inner = {"m": {"min": {"field": "n"}}, "s": {"stats": {"field": "n"}}, "t": {"terms": {"field": "tag"}}}
+    status, body = _search(conn, sales[0], {"aggs": {
+        "a": agg | ({"aggs": inner} if "terms" in agg else {})}})
+    assert status == 400 and reason in body["error"]["reason"], body
+
+
 def test_too_many_buckets(conn, fresh_indices):
     name = fresh_indices("many")
     _fill(conn, name, ({"n": i} for i in range(300)))

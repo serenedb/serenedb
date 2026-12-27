@@ -24,6 +24,7 @@
 #include <string>
 #include <string_view>
 
+#include "connector/functions/es_date.hpp"
 #include "network/http/es/dsl.hpp"
 #include "network/http/es/json_value.hpp"
 
@@ -72,6 +73,9 @@ Field FindField(const FieldTypes& fields, std::string_view name);
 Field SortableField(const FieldTypes& fields, std::string_view name);
 bool IsNanos(const Field& field);
 std::string ValueSql(const Field& field);
+// A value to compare with ValueSql, or to have instead of it.
+std::string ValueLiteral(JsonValue value, Field field);
+connector::EsDateFormat ParseFormat(std::string_view format);
 
 enum class Scoring : uint8_t {
   Scored,

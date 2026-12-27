@@ -121,16 +121,30 @@ struct Aggregation {
     std::string key;
     Filter filter;
   };
+  struct Order {
+    std::string path;  // _count, _key or a metric inside the buckets
+    bool descending;
+  };
+  // What a key has to be or must not be.
+  struct KeyTest {
+    bool excludes;
+    bool regexp = false;
+    std::string operand;  // SQL: a regular expression or a list of values
+  };
   std::string name;
   Kind kind;
   std::string type;  // as the request names it
   std::string field;
-  std::string column;  // the field as SQL
+  std::string column;   // the field as SQL
+  std::string missing;  // SQL for documents without a value, empty = none
   // date_histogram: the date_trunc unit resolved from calendar_interval.
   std::string interval;
   std::string format;  // of a date
   // terms only.
   int64_t size = 10;
+  int64_t min_count = 1;
+  std::vector<KeyTest> tests;
+  std::vector<Order> order;  // equal ones are in the order of their keys
   // filter and filters.
   std::vector<Bucket> filters;
   std::optional<std::string> other;  // the key of the bucket for the rest

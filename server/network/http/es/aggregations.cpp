@@ -21,10 +21,12 @@
 #include "network/http/es/aggregations.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <absl/time/time.h>
 
 #include <algorithm>
@@ -44,6 +46,7 @@
 #include "connector/functions/es_number.hpp"
 #include "network/http/common.hpp"
 #include "network/http/es/common.hpp"
+#include "network/http/es/lucene_regexp.hpp"
 #include "network/http/result_texts.hpp"
 
 namespace sdb::network::http::es {
@@ -191,6 +194,199 @@ void ReadAggregationFilters(JsonValue value, const Scope& scope,
   }
 }
 
+// Elasticsearch takes a list of one without its brackets.
+template<typename F>
+void ForEachOrOnly(JsonValue value, std::string_view what, F&& f) {
+  if (Type(value, what) == simdjson::ondemand::json_type::array) {
+    ForEachElement(value, what, f);
+  } else {
+    f(value);
+  }
+}
+
+std::vector<Aggregation::Order> ReadOrder(JsonValue value) {
+  std::vector<Aggregation::Order> order;
+  const auto read = [&](JsonValue entry) {
+    // Elasticsearch takes the last one of an object.
+    std::optional<Aggregation::Order> last;
+    for (auto each : Object(entry, "order")) {
+      std::string path{Key(each)};
+      const auto direction = String(Value(each), path);
+      const bool descending = absl::EqualsIgnoreCase(direction, "desc");
+      if (!descending && !absl::EqualsIgnoreCase(direction, "asc")) {
+        Fail(absl::StrCat("Unknown order direction [", direction, "]"),
+             "parsing_exception");
+      }
+      last.emplace(std::move(path), descending);
+    }
+    if (last) {
+      order.push_back(*std::move(last));
+    }
+  };
+  ForEachOrOnly(value, "order", read);
+  if (order.empty()) {
+    Fail("Must specify at least one field for [order]", "parsing_exception");
+  }
+  return order;
+}
+
+// The include or exclude of a terms.
+Aggregation::KeyTest ReadKeyTest(JsonValue value, const Field& field,
+                                 bool excludes) {
+  const std::string_view what = excludes ? "exclude" : "include";
+  const auto type = Type(value, what);
+  if (type == simdjson::ondemand::json_type::object) {
+    Fail(absl::StrCat("[", what, "] of a partition is not supported yet"));
+  }
+  if (type == simdjson::ondemand::json_type::string) {
+    if (field.kind != FieldKind::Keyword && field.kind != FieldKind::Unmapped) {
+      Fail(absl::StrCat(
+        "Aggregation cannot support regular expression style include/exclude "
+        "settings on the field [",
+        field.name, "] as they can only be applied to string fields. Use an ",
+        "array of values for include/exclude clauses"));
+    }
+    return {.excludes = excludes,
+            .regexp = true,
+            .operand = SqlLiteral(RegexpToRe2(String(value, what), kRegexpAll,
+                                              /*any_case=*/false))};
+  }
+  std::vector<std::string> values;
+  ForEachElement(value, what, [&](JsonValue each) {
+    auto literal = ValueLiteral(each, field);
+    if (IsWhole(field.type) && literal.ends_with("::DOUBLE")) {
+      Fail(absl::StrCat("[", what, "] with a fraction on the field [",
+                        field.name, "] is not supported yet"));
+    }
+    values.push_back(std::move(literal));
+  });
+  return {.excludes = excludes, .operand = absl::StrJoin(values, ", ")};
+}
+
+int64_t ReadMinCount(JsonValue value, std::string_view name) {
+  const auto count = Int(value, "min_doc_count");
+  if (count < 0) {
+    Fail(absl::StrCat("[minDocCount] must be greater than or equal to 0. ",
+                      "Found [", count, "] in [", name, "]"));
+  }
+  return count;
+}
+
+bool ReadTermsParam(std::string_view key, JsonValue value, const Field& field,
+                    Aggregation& agg) {
+  if (key == "size") {
+    agg.size = Int(value, key);
+    if (agg.size <= 0) {
+      Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
+                        "] in [", agg.name, "]"));
+    }
+  } else if (key == "order") {
+    agg.order = ReadOrder(value);
+  } else if (key == "min_doc_count") {
+    agg.min_count = ReadMinCount(value, agg.name);
+    if (agg.min_count == 0) {
+      Fail("[terms] with a [min_doc_count] of 0 is not supported yet");
+    }
+  } else if (key == "include" || key == "exclude") {
+    agg.tests.push_back(ReadKeyTest(value, field, key == "exclude"));
+  } else if (key == "shard_size" || key == "shard_min_doc_count") {
+    Int(value, key);
+  } else if (key == "collect_mode") {
+    const auto mode = String(value, key);
+    if (mode != "breadth_first" && mode != "depth_first") {
+      Fail(absl::StrCat("no [collect_mode] found for value [", mode, "]"));
+    }
+  } else if (key == "execution_hint") {
+    String(value, key);
+  } else {
+    return false;
+  }
+  return true;
+}
+
+bool ReadParam(std::string_view key, JsonValue value, const Field& field,
+               Aggregation& agg) {
+  switch (agg.kind) {
+    case Aggregation::Kind::kTerms:
+      return ReadTermsParam(key, value, field, agg);
+    case Aggregation::Kind::kCardinality:
+      // How exact an estimate is; ours is the same for all numbers of values.
+      return key == "precision_threshold" && Int(value, key) >= 0;
+    default:
+      return false;
+  }
+}
+
+// Of a field as SQL.
+std::string AggregatedColumn(const Aggregation& agg, const Field& field) {
+  if (field.kind == FieldKind::Unmapped &&
+      (agg.kind == Aggregation::Kind::kMissing ||
+       agg.kind == Aggregation::Kind::kStats)) {
+    return "NULL::DOUBLE";
+  }
+  // Elasticsearch aggregates them by the millisecond.
+  return IsNanos(field) ? absl::StrCat("make_timestamp_ms(epoch_ns(", field.sql,
+                                       ") // 1000000)")
+                        : ValueSql(field);
+}
+
+// The parameters of an aggregation on a field.
+void ReadFieldAggregation(JsonValue value, const Scope& scope,
+                          Aggregation& agg) {
+  auto params = Object(value, agg.type);
+  // The other parameters are read by the type of the field.
+  std::string format;
+  for (auto param : params) {
+    const auto key = Key(param);
+    if (key == "field") {
+      agg.field = String(Value(param), key);
+    } else if (key == "format") {
+      format = String(Value(param), key);
+    }
+  }
+  if (agg.field.empty()) {
+    Fail(absl::StrCat("aggregation [", agg.name, "] requires a field"));
+  }
+  const bool counts_missing = agg.kind == Aggregation::Kind::kMissing;
+  if (counts_missing && agg.field.starts_with('_')) {
+    Fail(absl::StrCat("[missing] on the field [", agg.field,
+                      "] is not supported yet"));
+  }
+  auto field = SortableField(scope.fields, agg.field);
+  if (!format.empty()) {
+    if (field.kind != FieldKind::Date && field.kind != FieldKind::Unmapped) {
+      Fail(absl::StrCat("[format] on the field [", agg.field, "] of type [",
+                        field.type, "] is not supported yet"));
+    }
+    ParseFormat(format);
+    field.format = format;
+  }
+  agg.format = field.format;
+  agg.column = AggregatedColumn(agg, field);
+  if (params.reset().error() != simdjson::SUCCESS) {
+    Fail("malformed query");
+  }
+  for (auto param : params) {
+    const auto key = Key(param);
+    if (key == "field" || key == "format") {
+      continue;
+    }
+    if (key == "calendar_interval" &&
+        agg.kind == Aggregation::Kind::kDateHistogram) {
+      agg.interval = TruncUnit(String(Value(param), key));
+    } else if (key == "missing" && !counts_missing &&
+               agg.kind != Aggregation::Kind::kDateHistogram) {
+      agg.missing = ValueLiteral(Value(param), field);
+    } else if (!ReadParam(key, Value(param), field, agg)) {
+      Fail(absl::StrCat("[", agg.type, "] parameter [", key,
+                        "] is not supported yet"));
+    }
+  }
+  if (agg.kind == Aggregation::Kind::kTerms && agg.order.empty()) {
+    agg.order.emplace_back("_count", true);
+  }
+}
+
 Aggregation::Kind ReadAggregationKind(std::string_view type) {
   using enum Aggregation::Kind;
   struct Named {
@@ -322,6 +518,7 @@ struct Level {
   size_t key = 0;    // the last of them, an input
   std::vector<size_t> keys;  // all of them, each input once
   size_t count = 0;
+  std::string order;
   std::vector<size_t> aggregates;
 
   bool HasLimit() const {
@@ -354,10 +551,102 @@ std::string Aggregates(const Level& level) {
   });
 }
 
-std::string Order(const Level& level) {
+// What the include and exclude of a terms say about its key.
+std::vector<std::string> KeyTests(const Level& level) {
   const auto key = Input(level.key);
-  return level.HasLimit() ? absl::StrCat(Aggregate(level.count), " DESC, ", key)
-                          : key;
+  std::vector<std::string> tests;
+  for (const auto& [excludes, regexp, operand] : level.agg->tests) {
+    const auto test =
+      regexp ? absl::StrCat("regexp_full_match(", key, ", ", operand, ")")
+      : operand.empty() ? "FALSE"
+                        : absl::StrCat("(", key, " IN (", operand, "))");
+    tests.push_back(absl::StrCat(excludes ? "NOT " : "", test));
+  }
+  return tests;
+}
+
+constexpr std::string_view kStatsNames[] = {"count", "min", "max", "avg",
+                                            "sum"};
+
+struct OrderValue {
+  size_t aggregate;
+  // Whether a bucket without a value is before the others.
+  bool empty_first = false;
+};
+
+// What the path in an order leads to from a bucket: "filter>stats.max".
+OrderValue FindOrderValue(const Slot::Bucket& bucket, std::string_view path) {
+  const auto fail = [&](auto... reason) {
+    Fail(
+      absl::StrCat("Invalid aggregation order path [", path, "]. ", reason...));
+  };
+  const auto* around = &bucket;
+  for (auto rest = path;;) {
+    const auto end = rest.find('>');
+    const bool last = end == std::string_view::npos;
+    auto name = rest.substr(0, end);
+    std::string_view part;
+    if (const auto dot = name.find_last_of(".["); last && dot != name.npos) {
+      part = name.substr(dot + 1);
+      absl::ConsumeSuffix(&part, "]");
+      name = name.substr(0, dot);
+    }
+    const auto slot = absl::c_find_if(
+      around->aggs, [&](const Slot& each) { return each.agg->name == name; });
+    if (slot == around->aggs.end()) {
+      fail("Cannot find aggregation named [", name, "]");
+    }
+    const auto& agg = *slot->agg;
+    const bool is_metric = !slot->values.empty();
+    if (!is_metric && agg.kind != Aggregation::Kind::kFilter &&
+        agg.kind != Aggregation::Kind::kMissing) {
+      fail("Can't sort a [", agg.type, "] aggregation [", name, "]");
+    }
+    if (!last) {
+      if (is_metric) {
+        fail("Metrics aggregations cannot have sub-aggregations (at [", rest,
+             "])");
+      }
+      around = &slot->buckets.front();
+      rest.remove_prefix(end + 1);
+      continue;
+    }
+    if (agg.kind == Aggregation::Kind::kStats) {
+      const auto found = absl::c_find(kStatsNames, part);
+      if (found == std::end(kStatsNames)) {
+        fail("Missing or unknown value key [", part,
+             "] of the multi-value metric aggregation [", name, "]");
+      }
+      return {slot->values[found - std::begin(kStatsNames)], part == "max"};
+    }
+    const std::string_view only = is_metric ? "value" : "doc_count";
+    if (!part.empty() && part != only) {
+      fail("Unknown value key [", part, "] for the aggregation [", name,
+           "]. Either use [", only, "] as key or drop the key all together");
+    }
+    return {is_metric ? slot->values.front() : slot->buckets.front().count,
+            agg.kind == Aggregation::Kind::kMax};
+  }
+}
+
+std::string OrderSql(const Aggregation& agg, const Slot::Bucket& bucket,
+                     std::string_view key) {
+  std::string sql;
+  for (const auto& [path, descending] : agg.order) {
+    if (path == "_key") {
+      return absl::StrCat(sql, key, descending ? " DESC" : "");
+    }
+    const auto value = path == "_count" ? OrderValue{bucket.count}
+                                        : FindOrderValue(bucket, path);
+    absl::StrAppend(&sql, Aggregate(value.aggregate),
+                    descending ? " DESC" : "");
+    if (path != "_count") {
+      absl::StrAppend(
+        &sql, value.empty_first != descending ? " NULLS FIRST" : " NULLS LAST");
+    }
+    absl::StrAppend(&sql, ", ");
+  }
+  return absl::StrCat(sql, key);
 }
 
 // An aggregation with all those inside it as one statement that reads the
@@ -460,7 +749,7 @@ class Statement {
                         : common.cast;
     const auto select = [&](const SearchTarget& target,
                             const Aggregation& agg) -> std::string {
-      const auto value = [&] -> std::string {
+      const auto column = [&] -> std::string {
         if (several && TypeIn(target, agg.field).empty()) {
           return !common.type.empty() ? "NULL"
                  : by_date            ? "NULL::TIMESTAMP"
@@ -468,6 +757,10 @@ class Statement {
         }
         return Cast(agg.column, cast);
       }();
+      const auto value = typed.missing.empty()
+                           ? column
+                           : absl::StrCat("coalesce(", column, ", ",
+                                          Cast(typed.missing, cast), ")");
       // Of the field itself, so that the scan can use it.
       if (HasKeys(typed) && nodes == _roots) {
         _present.push_back(absl::StrCat(value, " IS NOT NULL"));
@@ -562,6 +855,8 @@ class Statement {
     _levels.push_back(std::move(level));
     slot.buckets.push_back(AddBucket(nodes, slot.level, filter));
     _levels[slot.level].count = slot.buckets.front().count;
+    _levels[slot.level].order =
+      OrderSql(*slot.agg, slot.buckets.front(), Input(key));
   }
 
   void AddFilters(const Nodes& nodes, size_t level, std::string_view filter,
@@ -644,6 +939,10 @@ class Statement {
       absl::StrAppend(&sql, Documents(i));
     }
     absl::StrAppend(&sql, ") AS d");
+    if (const auto& level = _levels.front();
+        level.agg && !level.agg->tests.empty()) {
+      absl::StrAppend(&sql, " WHERE ", absl::StrJoin(KeyTests(level), " AND "));
+    }
     if (_levels.size() == 1) {
       return keys.empty() ? sql : absl::StrCat(sql, " GROUP BY ", keys);
     }
@@ -670,13 +969,19 @@ class Statement {
 
   // The groups that are buckets of the level.
   std::string GroupsOf(const Level& level) const {
+    const auto least = level.agg ? level.agg->min_count : 0;
+    const auto counts =
+      absl::StrCat(Aggregate(level.count), " >= ", std::max<int64_t>(least, 1));
     if (_levels.size() == 1) {
-      return {};
+      return least > 1 ? absl::StrCat(" WHERE ", counts) : "";
     }
     auto sql = absl::StrCat(" WHERE s = ", GroupingOf(level));
     if (level.depth > 0) {
       absl::StrAppend(&sql, " AND ", Input(level.key), " IS NOT NULL AND ",
-                      Aggregate(level.count), " > 0");
+                      counts);
+      for (const auto& test : KeyTests(level)) {
+        absl::StrAppend(&sql, " AND ", test);
+      }
     }
     return sql;
   }
@@ -694,9 +999,10 @@ class Statement {
                       ") OVER ()::BIGINT AS t");
     }
     absl::StrAppend(&sql, " FROM g", GroupsOf(level), " ORDER BY ",
-                    Order(level));
+                    level.order);
     if (level.HasLimit()) {
-      absl::StrAppend(&sql, " LIMIT ", level.agg->size);
+      absl::StrAppend(&sql, " LIMIT ",
+                      std::min<int64_t>(level.agg->size, kMaxBuckets + 1));
     }
     return _levels.size() == 1
              ? sql
@@ -711,7 +1017,7 @@ class Statement {
     auto sql =
       absl::StrCat("SELECT ", ranks, ", ", Inputs(level.keys), ", ",
                    Aggregates(level), ", row_number() OVER (PARTITION BY ",
-                   ranks, " ORDER BY ", Order(level), ") AS ", rank);
+                   ranks, " ORDER BY ", level.order, ") AS ", rank);
     if (level.HasLimit()) {
       absl::StrAppend(&sql, ", sum(", Aggregate(level.count),
                       ") OVER (PARTITION BY ", ranks, ")::BIGINT AS t");
@@ -752,16 +1058,16 @@ class AnswerWriter {
     }
     _texts.resize(result.ColumnCount());
     const auto rows = static_cast<size_t>(result.RowCount());
-    if (_levels.size() == 1) {
-      _next.push_back(0);
-      _ends.push_back(rows);
-      return;
-    }
     if (rows > kMaxBuckets) {
       Fail(absl::StrCat("Trying to create too many buckets. Must be less than ",
                         "or equal to: [", kMaxBuckets,
                         "] but this number of buckets was exceeded."),
            "too_many_buckets_exception");
+    }
+    if (_levels.size() == 1) {
+      _next.push_back(0);
+      _ends.push_back(rows);
+      return;
     }
     const auto level_of = ColumnValues<int64_t>(result, _names.at("l"));
     for (size_t i = 0; i < _levels.size(); ++i) {
@@ -958,25 +1264,23 @@ class AnswerWriter {
   }
 
   void AppendStats(const Slot& slot, size_t row) {
-    static constexpr std::string_view kNames[] = {"count", "min", "max", "avg",
-                                                  "sum"};
     const auto text = [&](size_t i) {
       return Text(Aggregate(slot.values[i]), row);
     };
     CheckSum(slot, text(4));
     _sb.StartObject();
-    for (size_t i = 0; i < std::size(kNames); ++i) {
+    for (size_t i = 0; i < std::size(kStatsNames); ++i) {
       if (i > 0) {
         _sb.Comma();
       }
-      _sb.AppendQuoted(kNames[i]);
+      _sb.AppendQuoted(kStatsNames[i]);
       _sb.Colon();
       _sb.AppendRaw(text(i));
     }
     const bool labeled = IsLabeled(slot) && text(0) != "0";
-    for (size_t i = 1; labeled && i < std::size(kNames); ++i) {
+    for (size_t i = 1; labeled && i < std::size(kStatsNames); ++i) {
       _sb.Comma();
-      _sb.AppendQuoted(absl::StrCat(kNames[i], "_as_string"));
+      _sb.AppendQuoted(absl::StrCat(kStatsNames[i], "_as_string"));
       _sb.Colon();
       AppendLabel(slot, text(i), false);
     }
@@ -1013,7 +1317,6 @@ class AnswerWriter {
 
 Aggregation TranslateAggregation(std::string_view name, JsonValue value,
                                  const Scope& scope) {
-  const auto& fields = scope.fields;
   if (name.empty() || name.find_first_of("[]>") != std::string_view::npos) {
     Fail(absl::StrCat("Invalid aggregation name [", name,
                       "]. Aggregation names can contain any character except ",
@@ -1061,44 +1364,7 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       ReadAggregationFilters(Value(entry), scope, agg);
       continue;
     }
-    for (auto param : Object(Value(entry), key)) {
-      const auto param_key = Key(param);
-      if (param_key == "field") {
-        agg.field = String(Value(param), "field");
-        agg.column = [&] -> std::string {
-          const bool counts_missing = agg.kind == Aggregation::Kind::kMissing;
-          if (counts_missing && agg.field.starts_with('_')) {
-            Fail(absl::StrCat("[missing] on the field [", agg.field,
-                              "] is not supported yet"));
-          }
-          auto field = SortableField(fields, agg.field);
-          agg.format = field.format;
-          const bool takes_unmapped =
-            counts_missing || agg.kind == Aggregation::Kind::kStats;
-          return takes_unmapped && field.kind == FieldKind::Unmapped
-                   ? "NULL::DOUBLE"
-                 // Elasticsearch aggregates them by the millisecond.
-                 : IsNanos(field) ? absl::StrCat("make_timestamp_ms(epoch_ns(",
-                                                 field.sql, ") // 1000000)")
-                                  : ValueSql(field);
-        }();
-      } else if (param_key == "calendar_interval" &&
-                 agg.kind == Aggregation::Kind::kDateHistogram) {
-        agg.interval = TruncUnit(String(Value(param), "calendar_interval"));
-      } else if (param_key == "size" && agg.kind == Aggregation::Kind::kTerms) {
-        agg.size = Int(Value(param), "size");
-        if (agg.size <= 0) {
-          Fail(absl::StrCat("[size] must be greater than 0. Found [", agg.size,
-                            "] in [", name, "]"));
-        }
-        if (agg.size > 10000) {
-          Fail("[terms] with a [size] above 10000 is not supported yet");
-        }
-      } else {
-        Fail(absl::StrCat("[", key, "] parameter [", param_key,
-                          "] is not supported yet"));
-      }
-    }
+    ReadFieldAggregation(Value(entry), scope, agg);
   }
   if (!has_kind) {
     Fail(absl::StrCat("Missing definition for aggregation [", name, "]"),
@@ -1112,10 +1378,7 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
   if (!agg.filters.empty()) {
     return agg;
   }
-  if (agg.field.empty()) {
-    Fail(absl::StrCat("aggregation [", name, "] requires a field"));
-  }
-  const auto field = FindField(fields, agg.field);
+  const auto field = FindField(scope.fields, agg.field);
   if (field.kind == FieldKind::Vector ||
       (field.kind == FieldKind::Boolean &&
        agg.kind == Aggregation::Kind::kDateHistogram) ||

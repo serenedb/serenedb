@@ -273,9 +273,11 @@ A `count(DISTINCT x)` runs as a `HASH_GROUP_BY` on `x` and an aggregate above it
 - `Unread Groups`: the group keys nothing above reads. The `HASH_GROUP_BY` groups by them, but returns `NULL` in their place.
 - `Counted Groups`: only the number of groups is read, and the key is a boolean, an enum, or a number, a date or a time of at most 8 bytes. The `HASH_GROUP_BY` counts the different values and returns one row for each of them, without the value.
 
-In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. `rows_scanned` in the JSON output still counts them; when only some of the values pass a filter of the scan, it is estimated from their share. This happens
+In `EXPLAIN ANALYZE` a scan can return fewer rows than the table has, even without a filter: when nothing above it depends on how often a row repeats, it leaves out rows that repeat earlier ones in all the columns it reads. This happens
 
 - under a `SELECT DISTINCT`, a `GROUP BY` without aggregates, a `UNION`, `EXCEPT` or `INTERSECT` without `ALL`, and aggregates that are all `DISTINCT` or ignore repeated values by themselves: `min`, `max`, `bool_and`, `bool_or`, `bit_and`, `bit_or`, `bitstring_agg` and `approx_count_distinct`;
 - in the subquery of an `IN`, `NOT IN`, `EXISTS` or `NOT EXISTS`.
 
 Filters, projections, unions, joins and cross products can sit in between when they call no volatile function such as `random()`. With a `LIMIT`, sorted or not, or a join such a query skips rows it doesn't need while it runs. An expression in between or a filter of the scan that can fail, such as a division, then usually makes the scan return every row. A scan with a filter of its own leaves out repeated rows when it returns only the column of the filter, and otherwise where all or most of the rows pass. It returns every row with a `TABLESAMPLE` and in row groups with deleted rows.
+
+`rows_scanned` in the JSON output still counts the rows that were left out. When only some of the values pass a filter of the scan, it is estimated from their share, because a dictionary doesn't say how often a value occurs.

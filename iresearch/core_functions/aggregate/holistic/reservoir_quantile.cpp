@@ -9,11 +9,16 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <stdlib.h>
+#include <absl/algorithm/container.h>
+#include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
-#include <queue>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -22,10 +27,10 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 namespace {
@@ -36,42 +41,119 @@ constexpr int32_t DEFAULT_SAMPLE_SIZE = 8192;
 
 template<typename T>
 struct ReservoirQuantileState {
-  T* v;
-  idx_t len;
-  idx_t pos;
-  BaseReservoirSampling* r_samp;
-
-  void Resize(idx_t new_len) {
-    if (new_len <= len) {
-      return;
+  template<typename Value>
+  void Add(idx_t added, idx_t sample_size, ArenaAllocator& allocator,
+           Value&& value) {
+    const auto begin = std::exchange(rows, rows + added);
+    while (next < rows) {
+      Take(value(next - begin), sample_size, allocator);
     }
-    T* old_v = v;
-    v = (T*)realloc(v, new_len * sizeof(T));
-    if (!v) {
-      free(old_v);
-      throw InternalException("Memory allocation failure");
-    }
-    len = new_len;
   }
 
-  void ReplaceElement(T& input) {
-    v[r_samp->min_weighted_entry_index] = input;
-    r_samp->ReplaceElement();
-  }
-
-  void FillReservoir(idx_t sample_size, T element) {
-    if (pos < sample_size) {
-      v[pos++] = element;
-      r_samp->InitializeReservoirWeights(pos, len);
+  void Merge(const ReservoirQuantileState& other, idx_t sample_size,
+             ArenaAllocator& allocator) {
+    if (other.HasEveryRow()) {
+      AddSample(other, sample_size, allocator);
+    } else if (HasEveryRow()) {
+      const auto own = *this;
+      *this = other;
+      sample = Allocate(count, allocator);
+      capacity = count;
+      std::copy_n(other.sample, count, sample);
+      AddSample(own, sample_size, allocator);
     } else {
-      D_ASSERT(r_samp->next_index_to_sample >=
-               r_samp->num_entries_to_skip_b4_next_sample);
-      if (r_samp->next_index_to_sample ==
-          r_samp->num_entries_to_skip_b4_next_sample) {
-        ReplaceElement(element);
-      }
+      MergeSampled(other);
     }
   }
+
+  T* sample = nullptr;
+  idx_t count = 0;
+
+ private:
+  struct Keyed {
+    double key;
+    T value;
+  };
+
+  static T* Allocate(idx_t size, ArenaAllocator& allocator) {
+    return reinterpret_cast<T*>(allocator.AllocateAligned(size * sizeof(T)));
+  }
+
+  bool HasEveryRow() const { return rows == count; }
+
+  double NextRandom() {
+    return absl::Uniform<double>(absl::IntervalOpen, random, 0, 1);
+  }
+
+  void AddSample(const ReservoirQuantileState& other, idx_t sample_size,
+                 ArenaAllocator& allocator) {
+    Add(other.count, sample_size, allocator,
+        [&](idx_t row) { return other.sample[row]; });
+  }
+
+  IRS_NO_INLINE void Take(const T& value, idx_t sample_size,
+                          ArenaAllocator& allocator) {
+    if (count == sample_size) {
+      sample[absl::Uniform<idx_t>(random, 0, count)] = value;
+    } else {
+      if (count == capacity) {
+        Grow(sample_size, allocator);
+      }
+      sample[count++] = value;
+    }
+    ++next;
+    if (count == sample_size) {
+      log_threshold += std::log(NextRandom()) / static_cast<double>(count);
+      Skip();
+    }
+  }
+
+  void Grow(idx_t sample_size, ArenaAllocator& allocator) {
+    constexpr idx_t kFirstCapacity = 64;
+    const auto old_capacity = std::exchange(
+      capacity, std::min(std::max(kFirstCapacity, 2 * capacity), sample_size));
+    auto* const old_sample =
+      std::exchange(sample, Allocate(capacity, allocator));
+    std::copy_n(old_sample, old_capacity, sample);
+  }
+
+  void Skip() {
+    constexpr double kFarthest = 0x1p62;
+    const auto skipped =
+      std::log(NextRandom()) / std::log1p(-std::exp(log_threshold));
+    next += static_cast<idx_t>(std::min(skipped, kFarthest));
+  }
+
+  void MergeSampled(const ReservoirQuantileState& other) {
+    std::vector<Keyed> keyed;
+    keyed.reserve(count + other.count);
+    const auto add = [&](const ReservoirQuantileState& from) {
+      const auto threshold = std::exp(from.log_threshold);
+      const auto last = absl::Uniform<idx_t>(random, 0, from.count);
+      for (idx_t i = 0; i < from.count; ++i) {
+        keyed.push_back(
+          {i == last ? threshold : threshold * NextRandom(), from.sample[i]});
+      }
+    };
+    add(*this);
+    add(other);
+    const auto nth = keyed.begin() + static_cast<ptrdiff_t>(count) - 1;
+    absl::c_nth_element(keyed, nth, [](const Keyed& lhs, const Keyed& rhs) {
+      return lhs.key < rhs.key;
+    });
+    std::transform(keyed.begin(), nth + 1, sample,
+                   [](const Keyed& row) { return row.value; });
+    rows += other.rows;
+    log_threshold = std::log(nth->key);
+    next = rows;
+    Skip();
+  }
+
+  idx_t capacity = 0;
+  idx_t rows = 0;
+  idx_t next = 0;
+  double log_threshold = 0;
+  absl::random_internal::pcg32_oneseq_engine random;
 };
 
 struct ReservoirQuantileBindData : public FunctionData {
@@ -126,55 +208,55 @@ struct ReservoirQuantileBindData : public FunctionData {
 };
 
 struct ReservoirQuantileOperation {
+  static idx_t SampleSize(const AggregateInputData& input) {
+    return downCast<ReservoirQuantileBindData>(*input.bind_data).sample_size;
+  }
+
+  template<typename STATE>
+  static void Initialize(STATE& state) {
+    std::construct_at(&state);
+  }
+
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
-      Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
-    }
+    state.Add(count, SampleSize(unary_input.input), unary_input.input.allocator,
+              [&](idx_t) { return input; });
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput& unary_input) {
-    auto& bind_data =
-      downCast<ReservoirQuantileBindData>(*unary_input.input.bind_data);
-    if (state.pos == 0) {
-      state.Resize(bind_data.sample_size);
+    ConstantOperation<INPUT_TYPE, STATE, OP>(state, input, unary_input, 1);
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& unary_input, const sel_t* sel,
+                          const SelectionVector& isel,
+                          const ValidityMask& validity, idx_t begin,
+                          idx_t end) {
+    const auto index = [&](idx_t row) {
+      return isel.get_index(sel ? sel[row] : row);
+    };
+    if (!validity.CanHaveNull()) {
+      state.Add(end - begin, SampleSize(unary_input.input),
+                unary_input.input.allocator,
+                [&](idx_t row) { return values[index(begin + row)]; });
+      return;
     }
-    if (!state.r_samp) {
-      state.r_samp = new BaseReservoirSampling();
+    for (idx_t row = begin; row < end; ++row) {
+      const auto at = index(row);
+      if (validity.RowIsValidUnsafe(at)) {
+        Operation<INPUT_TYPE, STATE, OP>(state, values[at], unary_input);
+      }
     }
-    D_ASSERT(state.v);
-    state.FillReservoir(bind_data.sample_size, input);
   }
 
   template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    if (source.pos == 0) {
-      return;
-    }
-    if (target.pos == 0) {
-      target.Resize(source.len);
-    }
-    if (!target.r_samp) {
-      target.r_samp = new BaseReservoirSampling();
-    }
-    for (idx_t src_idx = 0; src_idx < source.pos; src_idx++) {
-      target.FillReservoir(target.len, source.v[src_idx]);
-    }
-  }
-
-  template<typename STATE>
-  static void Destroy(STATE& state, AggregateInputData& aggr_input_data) {
-    if (state.v) {
-      free(state.v);
-      state.v = nullptr;
-    }
-    if (state.r_samp) {
-      delete state.r_samp;
-      state.r_samp = nullptr;
-    }
+  static void Combine(const STATE& source, STATE& target,
+                      AggregateInputData& input) {
+    target.Merge(source, SampleSize(input), input.allocator);
   }
 
   static bool IgnoreNull() { return true; }
@@ -191,19 +273,17 @@ struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
-    if (state.pos == 0) {
+    if (state.count == 0) {
       finalize_data.ReturnNull();
       return;
     }
-    D_ASSERT(state.v);
     D_ASSERT(finalize_data.input.bind_data);
     auto& bind_data =
       downCast<ReservoirQuantileBindData>(*finalize_data.input.bind_data);
-    auto v_t = state.v;
     D_ASSERT(bind_data.quantiles.size() == 1);
-    auto offset = (idx_t)((double)(state.pos - 1) * bind_data.quantiles[0]);
-    SelectOffset(v_t, state.pos, offset);
-    target = v_t[offset];
+    auto offset = (idx_t)((double)(state.count - 1) * bind_data.quantiles[0]);
+    SelectOffset(state.sample, state.count, offset);
+    target = state.sample[offset];
   }
 };
 
@@ -258,7 +338,7 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
-    if (state.pos == 0) {
+    if (state.count == 0) {
       finalize_data.ReturnNull();
       return;
     }
@@ -273,46 +353,27 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
                         ridx + bind_data.quantiles.size());
     auto rdata = FlatVector::GetDataMutable<CHILD_TYPE>(result);
 
-    auto v_t = state.v;
-    D_ASSERT(v_t);
-
     auto& entry = target;
     entry.offset = ridx;
     entry.length = bind_data.quantiles.size();
     for (size_t q = 0; q < entry.length; ++q) {
       const auto& quantile = bind_data.quantiles[q];
-      auto offset = (idx_t)((double)(state.pos - 1) * quantile);
-      SelectOffset(v_t, state.pos, offset);
-      rdata[ridx + q] = v_t[offset];
+      auto offset = (idx_t)((double)(state.count - 1) * quantile);
+      SelectOffset(state.sample, state.count, offset);
+      rdata[ridx + q] = state.sample[offset];
     }
 
     ListVector::SetListSize(finalize_data.result, entry.offset + entry.length);
   }
 };
 
-template<typename STATE, typename INPUT_TYPE, typename RESULT_TYPE, typename OP>
-AggregateFunction ReservoirQuantileListAggregate(
-  const LogicalType& input_type, const LogicalType& child_type) {
-  LogicalType result_type = LogicalType::LIST(child_type);
-  return AggregateFunction(
-    {input_type}, result_type, AggregateFunction::StateSize<STATE>,
-    AggregateFunction::StateInitialize<STATE, OP>,
-    AggregateFunction::UnaryScatterUpdate<STATE, INPUT_TYPE, OP>,
-    AggregateFunction::StateCombine<STATE, OP>,
-    AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, nullptr,
-    AggregateFunction::StateDestroy<STATE, OP>);
-}
-
 template<typename INPUT_TYPE, typename SAVE_TYPE>
 AggregateFunction GetTypedReservoirQuantileListAggregateFunction(
   const LogicalType& type) {
   using STATE = ReservoirQuantileState<SAVE_TYPE>;
   using OP = ReservoirQuantileListOperation<INPUT_TYPE>;
-  auto fun =
-    ReservoirQuantileListAggregate<STATE, INPUT_TYPE, list_entry_t, OP>(type,
-                                                                        type);
-  return fun;
+  return AggregateFunction::UnaryAggregate<STATE, INPUT_TYPE, list_entry_t, OP>(
+    type, LogicalType::LIST(type));
 }
 
 AggregateFunction GetReservoirQuantileListAggregateFunction(

@@ -5105,20 +5105,28 @@ TEST(ColNumericKernelsTest, ExpandsRunsOfEveryWidthAndLength) {
       for (size_t rows = 0; rows <= 140; ++rows) {
         SCOPED_TRACE(testing::Message()
                      << sizeof(U) << " " << one_in << " " << rows);
-        std::vector<uint64_t> ended(rows / 64 + 1);
+        std::vector<uint8_t> ended(rows);
+        std::vector<uint64_t> ended_bits(rows / 64 + 1);
         std::vector<U> runs{static_cast<U>(Mix(rows + one_in))};
         std::vector<U> expected;
         for (size_t i = 0; i != rows; ++i) {
           expected.push_back(runs.back());
           if (one_in != 0 && Mix(i * 131 + rows + one_in) % one_in == 0) {
-            ended[i / 64] |= uint64_t{1} << i % 64;
+            ended[i] = 0xFF;
+            ended_bits[i / 64] |= uint64_t{1} << i % 64;
             runs.push_back(static_cast<U>(Mix(runs.size() * 977 + rows)));
           }
         }
         runs.resize(runs.size() + irs::codecs::numeric::kRunPad);
         expected.push_back(U{0x5a});
         std::vector<T> out(rows + 1, std::bit_cast<T>(U{0x5a}));
-        irs::codecs::numeric::ExpandRuns(ended.data(), runs.data(), rows,
+        irs::codecs::numeric::ExpandMarkedRuns(ended.data(), runs.data(), rows,
+                                               out.data());
+        ASSERT_EQ(
+          std::memcmp(out.data(), expected.data(), expected.size() * sizeof(U)),
+          0);
+        absl::c_fill(out, std::bit_cast<T>(U{0x5a}));
+        irs::codecs::numeric::ExpandRuns(ended_bits.data(), runs.data(), rows,
                                          out.data());
         ASSERT_EQ(
           std::memcmp(out.data(), expected.data(), expected.size() * sizeof(U)),

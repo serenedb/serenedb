@@ -480,33 +480,19 @@ void ResetSessionAuthCallback(duckdb::ClientContext& ctx,
   duckdb::Settings::Reset(ctx, "role", scope);
 }
 
-void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
-                               duckdb::Value& value) {
-  auto canonicalize = [](std::string_view name) {
-    if (name.size() >= 2 && (name.front() == '\'' || name.front() == '"') &&
-        name.front() == name.back()) {
-      name.remove_prefix(1);
-      name.remove_suffix(1);
-    }
-    auto cleaned_str =
-      absl::StrReplaceAll(name, {{"-", ""}, {"_", ""}, {" ", ""}});
-    absl::AsciiStrToUpper(&cleaned_str);
-    return cleaned_str;
-  };
-
-  duckdb::Value current;
-  bool got_current =
-    ctx.TryGetCurrentSetting("client_encoding", current) && !current.IsNull();
-  std::string new_str = value.ToString();
-  std::string new_canonical = canonicalize(new_str);
-  if (got_current && canonicalize(current.ToString()) == new_canonical) {
-    return;
+void SetClientEncoding(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  const auto given = value.ToString();
+  std::string name;
+  absl::c_copy_if(given, std::back_inserter(name), absl::ascii_isalnum);
+  if (!absl::EqualsIgnoreCase(name, "utf8") &&
+      !absl::EqualsIgnoreCase(name, "unicode")) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("parameter \"client_encoding\" cannot be changed "
+                            "from \"UTF8\" to \"",
+                            given, "\""));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-                  ERR_MSG("parameter \"client_encoding\" cannot be changed "
-                          "from \"",
-                          got_current ? current.ToString() : std::string{},
-                          "\" to \"", new_str, "\""));
+  value = duckdb::Value{"UTF8"};
 }
 
 void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
@@ -1531,7 +1517,7 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::VARCHAR,
       "Sets the client's character set encoding.",
       [] { return duckdb::Value{"UTF8"}; },
-      NoOverwriteClientEncoding,
+      SetClientEncoding,
     },
   },
   {

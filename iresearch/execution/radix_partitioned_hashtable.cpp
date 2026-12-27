@@ -2081,8 +2081,11 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
              "Combine",
              {{"rows", absl::StrCat(ht.GetSinkCount())},
               {"lookups", absl::StrCat(ht.GetLookupCount())}});
-  auto lstate_data =
-    ht.AcquirePartitionedData(gstate.TakeSpareData(ht.GetRadixBits()));
+  auto spare_data = gstate.TakeSpareData(ht.GetRadixBits());
+  auto lstate_data = spare_data
+                       ? ht.AcquirePartitionedData(std::move(spare_data))
+                       : ht.TakePinnedData();
+  lstate_data->Unpin();
   absl::Cleanup destroy = [&] {
     if (lstate_data) {
       GroupedAggregateHashTable::DestroyStates(*lstate_data);
@@ -2098,7 +2101,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     GrowAbandonedDataToRadixBits(context.client, gstate, lstate,
                                  gstate.config.GetRadixBits());
     D_ASSERT(lstate.abandoned_data->PartitionCount() ==
-             lstate.ht->GetPartitionedData().PartitionCount());
+             lstate_data->PartitionCount());
     D_ASSERT(
       lstate.abandoned_data->PartitionCount() ==
       RadixPartitioning::NumberOfPartitions(gstate.config.GetRadixBits()));

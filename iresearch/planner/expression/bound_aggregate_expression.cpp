@@ -97,7 +97,9 @@ bool BoundAggregateExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   for (idx_t i = 0; i < children.size(); i++) {
-    if (!Expression::Equals(*children[i], *other.children[i])) {
+    if (!Expression::Equals(*children[i], *other.children[i]) ||
+        !children[i]->GetReturnType().EqualsIncludingCollation(
+          other.children[i]->GetReturnType())) {
       return false;
     }
   }

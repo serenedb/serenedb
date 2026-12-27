@@ -64,6 +64,8 @@ enum class FunctionStability : uint8_t {
 enum class FunctionCollationHandling : uint8_t {
   PROPAGATE_COLLATIONS,
   PUSH_COMBINABLE_COLLATIONS,
+  COMPARE_DISTINCT_ARGUMENTS,
+  COMPARE_ARGUMENTS,
   IGNORE_COLLATIONS,
 };
 

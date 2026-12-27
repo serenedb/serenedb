@@ -117,6 +117,11 @@ std::vector<std::string> FunctionsOfText(ClientContext& context,
 std::vector<std::string> FunctionsOf(ClientContext& context,
                                      const LogicalType& type,
                                      CollationType use) {
+  if (use == CollationType::DISTINCT_COLLATIONS &&
+      type.id() != LogicalTypeId::VARCHAR &&
+      type.id() != LogicalTypeId::VARIANT) {
+    return {};
+  }
   auto functions = [&] -> std::vector<std::string> {
     switch (type.id()) {
       case LogicalTypeId::VARCHAR:

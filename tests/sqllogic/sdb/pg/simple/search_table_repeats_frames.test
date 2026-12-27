@@ -196,6 +196,24 @@ wrong	missing
 
 endloop
 
+foreach column a n h y
+
+foreach check =1024 <1030 >19000 %4096=4095 /100=41 ISNULL
+
+query
+SELECT
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_frames WHERE ${column} ${check}
+    EXCEPT SELECT DISTINCT ${column} FROM rep_frame_rows WHERE ${column} ${check}) q) AS wrong,
+  (SELECT count(*) FROM (SELECT DISTINCT ${column} FROM rep_frame_rows WHERE ${column} ${check}
+    EXCEPT SELECT DISTINCT ${column} FROM rep_frames WHERE ${column} ${check}) q) AS missing
+----
+wrong	missing
+0	0
+
+endloop
+
+endloop
+
 foreach column g n m u
 
 foreach check ISNULL NOTNULL

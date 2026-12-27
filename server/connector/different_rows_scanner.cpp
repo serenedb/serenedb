@@ -265,7 +265,14 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     end = std::min(LimitedEnd(begin, end, most), block.end);
     while (rows.count < room && begin + rows.scanned < end) {
       const auto row = begin + rows.scanned;
-      const auto runs = reader.Runs(column.state, row);
+      const auto runs =
+        reader.Runs(column.state, row, _filter ? _filter->state : nullptr);
+      if (runs.begin > row) {
+        if (rows.count == 0 && !null_row) {
+          return DifferentRows{.scanned = std::min(runs.begin, end) - begin};
+        }
+        break;
+      }
       if (runs.ends.empty()) {
         _resume_at = block.end;
         return std::nullopt;

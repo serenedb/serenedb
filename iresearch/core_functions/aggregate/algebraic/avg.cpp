@@ -160,15 +160,17 @@ struct DiscreteAverageOperation
       finalize_data.ReturnNull();
     } else {
       hugeint_t remainder;
-      target =
-        Hugeint::Cast<T>(Hugeint::DivMod(state.value, state.count, remainder));
+      if (!Hugeint::TryCast(
+            Hugeint::DivMod(state.value, state.count, remainder), target)) {
+        throw OutOfRangeException("Average out of range");
+      }
       // Round the result
       target += (remainder > (state.count / 2));
     }
   }
 };
 
-template<typename TIMESTAMP>
+template<typename INPUT, typename RESULT = INPUT, int64_t UNITS = 1>
 struct TimestampAverageOperation
   : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
   static constexpr uint64_t INFINITE_COUNT =
@@ -187,8 +189,8 @@ struct TimestampAverageOperation
   }
 
   template<typename STATE>
-  static bool TryAddInfinity(STATE& state, int64_t input) {
-    if (TIMESTAMP(input).IsFinite()) [[likely]] {
+  static bool TryAddInfinity(STATE& state, auto input) {
+    if (INPUT(input).IsFinite()) [[likely]] {
       return false;
     }
     AddInfinities(state, input > 0 ? SAW_INFINITY : SAW_NEGATIVE_INFINITY);
@@ -236,12 +238,16 @@ struct TimestampAverageOperation
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count != INFINITE_COUNT) {
-      DiscreteAverageOperation::Finalize<T, STATE>(state, target,
+      auto scaled = state;
+      if constexpr (UNITS != 1) {
+        scaled.value *= hugeint_t(UNITS);
+      }
+      DiscreteAverageOperation::Finalize<T, STATE>(scaled, target,
                                                    finalize_data);
     } else if (state.value == hugeint_t(SAW_INFINITY)) {
-      target = TIMESTAMP::infinity().value;
+      target = RESULT::infinity().value;
     } else if (state.value == hugeint_t(SAW_NEGATIVE_INFINITY)) {
-      target = TIMESTAMP::ninfinity().value;
+      target = RESULT::ninfinity().value;
     } else {
       finalize_data.ReturnNull();
     }
@@ -433,14 +439,6 @@ AggregateFunction GetTimestampAverage(const LogicalType& type) {
       type, type));
 }
 
-std::unique_ptr<FunctionData> BindDateAvg(BindAggregateFunctionInput& input) {
-  auto& function = input.GetBoundFunction();
-  function.ReplaceImplementation(
-    GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
-  function.SetName("avg");
-  return nullptr;
-}
-
 }  // namespace
 
 AggregateFunctionSet AvgFun::GetFunctions() {
@@ -469,10 +467,12 @@ AggregateFunctionSet AvgFun::GetFunctions() {
                                       NumericAverageOperation>(
       LogicalType::FLOAT, LogicalType::DOUBLE)));
 
-  AggregateFunction date_avg(
-    {}, LogicalType::TIMESTAMP, nullptr, nullptr, nullptr, nullptr, nullptr,
-    FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindDateAvg);
-  date_avg.GetSignature().AddParameter("x", LogicalType::DATE);
+  auto date_avg = NameXParameter(
+    AggregateFunction::UnaryAggregate<
+      AvgState<hugeint_t>, int32_t, int64_t,
+      TimestampAverageOperation<date_t, timestamp_t, Interval::MICROS_PER_DAY>>(
+      LogicalType::DATE, LogicalType::TIMESTAMP));
+  date_avg.SetFallible();
   avg.AddFunction(date_avg);
   avg.AddFunction(GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
   avg.AddFunction(

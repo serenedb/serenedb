@@ -68,7 +68,7 @@ SET VARIABLE front_asking = 'host=127.0.0.1 port=' || (getvariable('ports'))[2] 
 statement error
 SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
 ----
-db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+db error: ERROR: could not connect to server "postgres": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
 
 
 query
@@ -81,13 +81,13 @@ a
 statement error
 SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
 ----
-db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+db error: ERROR: could not connect to server "postgres": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
 
 
 statement error
 SELECT a FROM postgres_scan(replace(getvariable('front'), 'host=127.0.0.1', 'host=::1%1 hostaddr=127.0.0.1') || 'sslmode=verify-full', 'public', 'behind_tls') ORDER BY a;
 ----
-db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
+db error: ERROR: could not connect to server "postgres": connection to server at "127.0.0.1", port <slt:ignore> failed: SSL certificate problem: IP address mismatch
 
 
 query
@@ -100,7 +100,7 @@ a
 statement error
 SELECT a FROM postgres_scan(getvariable('front') || 'sslmode=require sslcertmode=require', 'public', 'behind_tls') ORDER BY a;
 ----
-db error: ERROR: Unable to connect to Postgres at "<slt:ignore>": connection to server at "127.0.0.1", port <slt:ignore> failed: server did not request an SSL certificate
+db error: ERROR: could not connect to server "postgres": connection to server at "127.0.0.1", port <slt:ignore> failed: server did not request an SSL certificate
 
 
 system ok

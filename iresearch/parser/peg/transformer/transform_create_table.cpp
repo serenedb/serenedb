@@ -28,7 +28,7 @@
 #include <iterator>
 #include <span>
 
-#include "catalog/names.h"
+#include "catalog/names.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
@@ -37,6 +37,7 @@
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -104,7 +105,7 @@ uint8_t CompressionLevelOf(
   for (const auto& option : options) {
     const auto* comparison =
       option->GetExpressionType() == ExpressionType::COMPARE_EQUAL
-        ? &option->Cast<ComparisonExpression>()
+        ? &downCast<ComparisonExpression>(*option)
         : nullptr;
     if (!comparison ||
         comparison->Left().GetExpressionClass() !=
@@ -115,8 +116,7 @@ uint8_t CompressionLevelOf(
         ERR_MSG("Compression option must be written as name = value, got '",
                 option->ToString(), "'"));
     }
-    const auto& name = comparison->Left()
-                         .Cast<ColumnRefExpression>()
+    const auto& name = downCast<ColumnRefExpression>(comparison->Left())
                          .GetColumnName()
                          .GetIdentifierName();
     if (name != "compression_level") {
@@ -131,7 +131,7 @@ uint8_t CompressionLevelOf(
                 "once"));
     }
     const auto value =
-      comparison->Right().Cast<ConstantExpression>().GetLiteral().ToValue();
+      downCast<ConstantExpression>(comparison->Right()).GetLiteral().ToValue();
     if (!value.type().IsIntegral()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("compression_level must be an integer, got '",
@@ -152,7 +152,7 @@ std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
   if (type.GetExpressionClass() != ExpressionClass::TYPE) {
     return std::nullopt;
   }
-  const auto& written = type.Cast<TypeExpression>();
+  const auto& written = downCast<TypeExpression>(type);
   if (written.GetQualifiedName().IsQualified()) {
     return std::nullopt;
   }
@@ -226,10 +226,10 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
     clause);
 }
 
-ColumnWithClauses MakeColumn(
-  Identifier name, const std::optional<LogicalType>& type,
-  std::optional<GeneratedClause> generated,
-  std::optional<std::vector<ColumnClause>> clauses) {
+ColumnWithClauses MakeColumn(Identifier name,
+                             const std::optional<LogicalType>& type,
+                             std::optional<GeneratedClause> generated,
+                             std::optional<std::vector<ColumnClause>> clauses) {
   if (!type && !generated) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -295,9 +295,9 @@ std::unique_ptr<CreateTableInfo> NewTable(
 void PEGTransformerFactory::CheckConflict(std::string_view conflict,
                                           const Identifier& table) {
   if (!conflict.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(conflict, " of table \"",
-                            table.GetIdentifierName(), "\""));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG(conflict, " of table \"", table.GetIdentifierName(), "\""));
   }
 }
 
@@ -333,7 +333,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("PERSISTENT is only supported for CREATE SECRET"));
     }
-    info->Cast<CreateSecretInfo>().persistent = true;
+    downCast<CreateSecretInfo>(*info).persistent = true;
   } else if (persistent) {
     if (!CanBeTemporary(info->kind)) {
       THROW_SQL_ERROR(
@@ -398,7 +398,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   if (tablespace) {
     info->tablespace = *tablespace;
   }
-  info->query = std::move(statement->Cast<SelectStatement>().node);
+  info->query = std::move(downCast<SelectStatement>(*statement).node);
   info->with_data = with_data.value_or(true);
   return {.info = std::move(info)};
 }
@@ -412,7 +412,8 @@ bool PEGTransformerFactory::TransformWithNoData(PEGTransformer&) {
 }
 
 TableClause PEGTransformerFactory::TransformCreateColumnList(
-  PEGTransformer& transformer, std::optional<std::vector<TableElement>> elements,
+  PEGTransformer& transformer,
+  std::optional<std::vector<TableElement>> elements,
   std::optional<PartitionAndSort> partition_and_sort,
   std::optional<ParsedOptions> options) {
   TableClause result{
@@ -466,8 +467,8 @@ ColumnWithClauses PEGTransformerFactory::TransformAddColumnEntry(
   auto names = StringsToIdentifiers(path);
   auto name = std::move(names.back());
   names.pop_back();
-  auto column = MakeColumn(std::move(name), type, std::move(generated),
-                           std::move(clauses));
+  auto column =
+    MakeColumn(std::move(name), type, std::move(generated), std::move(clauses));
   column.parent = std::move(names);
   return column;
 }
@@ -563,8 +564,8 @@ ColumnClause PEGTransformerFactory::TransformForeignKeyConstraint(
 ColumnClause PEGTransformerFactory::TransformColumnCollation(
   PEGTransformer&, const std::vector<std::string>& name) {
   const bool in_pg_catalog = name.size() == 2 && name[0] == "pg_catalog";
-  return CollationClause{.name = in_pg_catalog ? name[1]
-                                               : absl::StrJoin(name, ".")};
+  return CollationClause{.name =
+                           in_pg_catalog ? name[1] : absl::StrJoin(name, ".")};
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCompression(
@@ -685,8 +686,8 @@ PartitionAndSort PEGTransformerFactory::TransformPartitionOptSortedOptions(
 PartitionAndSort PEGTransformerFactory::TransformSortedOptPartitionOptions(
   PEGTransformer&, std::vector<ParsedSortKey> sort,
   std::optional<std::vector<SharedExpression>> partition) {
-  return {.partition = partition ? std::move(*partition)
-                                 : std::vector<SharedExpression>{},
+  return {.partition =
+            partition ? std::move(*partition) : std::vector<SharedExpression>{},
           .sort = std::move(sort)};
 }
 

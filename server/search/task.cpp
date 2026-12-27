@@ -19,7 +19,7 @@
 /// Copyright holder is ArangoDB GmbH, Cologne, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "task.h"
+#include "task.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/thread_annotations.h>
@@ -49,10 +49,10 @@
 #include <yaclib/coro/on.hpp>
 #include <yaclib/util/result.hpp>
 
-#include "catalog/transactions.h"
-#include "search/engine.h"
-#include "server/utils/lifecycle.h"
-#include "server/utils/metrics.h"
+#include "catalog/transactions.hpp"
+#include "search/engine.hpp"
+#include "server/utils/lifecycle.hpp"
+#include "server/utils/metrics.hpp"
 
 namespace sdb::search {
 namespace {
@@ -460,7 +460,7 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released) {
     [](Tick tick, const Released& pending) { return tick < pending.tick; });
   queue.pending.insert(at, {.tick = released, .store = store});
   queue.next.store(queue.pending.front().tick, std::memory_order_release);
-  catalog::Transactions::Get().GarbageQueued();
+  catalog::Transactions::Get().GarbageQueued(released);
 }
 
 bool ReleasedPending() noexcept {

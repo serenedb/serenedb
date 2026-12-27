@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "connector/functions/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -39,15 +39,16 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_options.hpp"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -65,7 +66,7 @@ struct TsHighlightBindData final : public duckdb::FunctionData {
     return std::make_unique<TsHighlightBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return options == other.Cast<TsHighlightBindData>().options;
+    return options == irs::utils::downCast<TsHighlightBindData>(other).options;
   }
 };
 
@@ -88,9 +89,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
 }
 
 const TsHighlightBindData& GetBindData(duckdb::ExpressionState& state) {
-  return state.expr.Cast<duckdb::BoundFunctionExpression>()
-    .BindInfo()
-    ->Cast<TsHighlightBindData>();
+  return irs::utils::downCast<TsHighlightBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
 }
 
 // Sliding-window pick of the max_words tokens with the most hits.
@@ -463,8 +464,8 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
 // rewrite into this at bind time via the hooks below.
 void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& local_state = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<TsHighlightLocalState>();
+  auto& local_state = irs::utils::downCast<TsHighlightLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   auto& bind = GetBindData(state);
   RenderChunk(local_state.state, args, bind.options, result);
 }

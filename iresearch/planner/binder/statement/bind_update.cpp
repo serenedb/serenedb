@@ -37,6 +37,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/planner/tableref/bound_joinref.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -129,7 +130,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }
-  const auto& get = scan.plan->Cast<LogicalGet>();
+  const auto& get = downCast<LogicalGet>(*scan.plan);
   auto root = [&] {
     if (!node.from_table) {
       return std::move(scan.plan);
@@ -150,8 +151,8 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   update->table_index = GenerateTableIndex();
   update->return_chunk = captures || !node.returning_list.empty();
   update->capture_old_rows = captures;
-  update->row_id_handling = node.from_table ? RowIdHandling::KEEP_FIRST
-                                            : RowIdHandling::ASSUME_UNIQUE;
+  update->row_id_handling =
+    node.from_table ? RowIdHandling::KEEP_FIRST : RowIdHandling::ASSUME_UNIQUE;
 
   if (node.set_info->condition) {
     WhereBinder binder{*this, context};

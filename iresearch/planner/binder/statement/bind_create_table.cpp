@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <memory>
@@ -27,14 +28,15 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/references.h"
-#include "catalog/rights.h"
-#include "catalog/statement/table.h"
+#include "catalog/references.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/table.hpp"
 #include "iresearch/parser/statement/create_statement.hpp"
 #include "iresearch/planner/bind_context.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
 #include "iresearch/planner/binder/statement/table_builder.hpp"
 #include "iresearch/planner/operator/logical_fill_table.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -59,7 +61,7 @@ std::vector<ParsedColumn> ColumnsOfQuery(const CreateTableInfo& info,
   }
   auto listed = info.columns | std::views::transform(&ParsedColumn::name);
   CheckColumnNames(listed);
-  std::ranges::copy(listed, query.names.begin());
+  absl::c_copy(listed, query.names.begin());
   MakeDistinct(query.names);
   std::vector<ParsedColumn> columns;
   columns.reserve(query.names.size());
@@ -89,9 +91,9 @@ NewObject MakeTable(Binder& binder, const CreateTableInfo& info,
                     std::span<const ParsedColumn> columns, NewPlace& place) {
   Change change{binder.context, binder.GetRunScope().get()};
   MakeTemporarySchema(change, place.in.schema);
-  auto header = NewHeader(change, Kind::Table,
-                          change.NewOid(place.in.temporary), place.in.schema,
-                          std::string{info.name.name});
+  auto header =
+    NewHeader(change, Kind::Table, change.NewOid(place.in.temporary),
+              place.in.schema, std::string{info.name.name});
   TableDefinition empty;
   const auto* old =
     info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT
@@ -168,7 +170,7 @@ BoundStatement CreateOnServer(Binder& binder, const CreateTableInfo& info,
                               std::unique_ptr<LogicalOperator> rows) {
   const auto& server = *place.in.server;
   auto statement = std::make_unique<CreateStatement>(info.Copy());
-  auto& table = statement->info->Cast<CreateTableInfo>();
+  auto& table = downCast<CreateTableInfo>(*statement->info);
   table.columns.assign(columns.begin(), columns.end());
   table.query.reset();
   for (auto& column : table.columns) {

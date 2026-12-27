@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "backup/pg_control.h"
+#include "backup/pg_control.hpp"
 
 #include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
@@ -37,8 +37,8 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 
-#include "catalog/directory.h"
-#include "pg/version.h"
+#include "catalog/directory.hpp"
+#include "pg/version.hpp"
 
 namespace sdb::backup {
 namespace {

@@ -27,12 +27,13 @@
 #include <string_view>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/builtin_text.h"
-#include "catalog/kind.h"
-#include "catalog/search_path.h"
+#include "catalog/builtin.hpp"
+#include "catalog/builtin_text.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/search_path.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -56,8 +57,9 @@ ExpressionType TypeOf(const ParsedExpression& expression) {
   if (expression.GetExpressionClass() != ExpressionClass::WINDOW) {
     return expression.GetExpressionType();
   }
-  const auto* function = Builtins::Get().Find(
-    Kind::WindowFunction, expression.Cast<WindowExpression>().FunctionName());
+  const auto* function =
+    Builtins::Get().Find(Kind::WindowFunction,
+                         downCast<WindowExpression>(expression).FunctionName());
   return function ? function->As<catalog::WindowFunctionDefinition>()
                       .functions.functions.front()
                       ->window_enum

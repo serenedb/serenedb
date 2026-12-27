@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/change.h"
+#include "catalog/statement/change.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -37,15 +37,15 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/names.h"
-#include "catalog/references.h"
-#include "catalog/session.h"
-#include "catalog/statement/describe.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "pg/connection_context.h"
-#include "search/layout.h"
-#include "search/store.h"
+#include "catalog/names.hpp"
+#include "catalog/references.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "pg/connection_context.hpp"
+#include "search/layout.hpp"
+#include "search/store.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -178,7 +178,15 @@ const Object& Change::Get(Oid oid) const {
   return *object;
 }
 
-CatalogView Change::After() const { return View().With(_operations); }
+const CatalogView& Change::After() const {
+  if (!_after) {
+    _after.emplace(View().With(_operations));
+  } else if (!_unseen.empty()) {
+    *_after = _after->With(_unseen);
+    _unseen.clear();
+  }
+  return *_after;
+}
 
 const Object& Change::PutNamed(Object object) {
   CheckNewNames(After(), object);
@@ -191,10 +199,13 @@ void Change::Begin(Object object) {
 }
 
 const Object& Change::Put(Object object) {
+  const auto* before = Find(object.header.oid);
+  if (before && before->definition == object.definition) {
+    return Add(std::move(object));
+  }
   if (HoldsOwnRows(object)) {
     ThrowMemberOfItself(_names, object);
   }
-  const auto* before = Find(object.header.oid);
   const auto& put = Add(std::move(object));
   if (before) {
     Follow(*before, put);
@@ -300,6 +311,9 @@ const Object& Change::Put(const Object& before,
 void Change::Drop(Oid oid) { Set(oid, catalog::Drop{oid}); }
 
 void Change::Set(Oid oid, Operation operation) {
+  if (_after) {
+    _unseen.push_back(operation);
+  }
   const auto [it, added] =
     _changes.try_emplace(oid, View().Find(oid).get(), _operations.size());
   if (added) {

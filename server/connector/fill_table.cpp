@@ -27,15 +27,15 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/definition.h"
-#include "catalog/remote_plan.h"
-#include "catalog/statement/change.h"
-#include "catalog/statement/create.h"
-#include "catalog/transaction.h"
-#include "connector/search_sink_rows.h"
-#include "connector/table_write.h"
-#include "search/layout.h"
-#include "search/store.h"
+#include "catalog/definition.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/statement/create.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/search_sink_rows.hpp"
+#include "connector/table_write.hpp"
+#include "search/layout.hpp"
+#include "search/store.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -66,6 +66,9 @@ class FillTable final : public TableWrite {
   }
 
   std::string GetName() const final { return "CREATE_TABLE_AS"; }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {false, DEFAULT_ROW_GROUP_SIZE};
+  }
 
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final {
@@ -139,7 +142,7 @@ class FillTable final : public TableWrite {
     context.Transaction().ClaimLayout(*old, {});
     auto& change = state.replacing.emplace(context, _scope.get());
     const auto& made = *Create(change, _created);
-    const auto after = change.After();
+    const auto& after = change.After();
     state.table.emplace(std::static_pointer_cast<search::Store>(made.running),
                         made.As<catalog::TableDefinition>(),
                         search::MakeLayout(after.VersionOf(oid), made));

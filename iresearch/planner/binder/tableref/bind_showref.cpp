@@ -27,11 +27,11 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/lookup.h"
-#include "catalog/print.h"
-#include "catalog/relation.h"
-#include "catalog/search_path.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/print.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/search_path.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/function/pragma/show_queries.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -50,6 +50,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -69,7 +70,7 @@ struct Described {
 BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_GET: {
-      const auto& get = op.Cast<LogicalGet>();
+      const auto& get = downCast<LogicalGet>(op);
       if (get.table_index != binding.table_index || !get.relation) {
         return {};
       }
@@ -79,7 +80,7 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
                : BaseColumn{&get, column.GetPrimaryIndex()};
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
-      auto& projection = op.Cast<LogicalProjection>();
+      auto& projection = downCast<LogicalProjection>(op);
       if (projection.table_index != binding.table_index) {
         return {};
       }
@@ -87,7 +88,7 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
       return expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
                ? FindBaseColumn(
                    *projection.children[0],
-                   expression.Cast<BoundColumnRefExpression>().Binding())
+                   downCast<BoundColumnRefExpression>(expression).Binding())
                : BaseColumn{};
     }
     case LogicalOperatorType::LOGICAL_LIMIT:
@@ -156,8 +157,7 @@ std::string ShowTablesFrom(const sdb::catalog::Lookup& lookup,
   const auto name_of = [&](sdb::catalog::NameSet set,
                            const QualifiedName& name) -> std::string_view {
     const auto& object = lookup.Get(
-      set,
-      {.name = name, .location = ref.query_location, .any_case = true});
+      set, {.name = name, .location = ref.query_location, .any_case = true});
     return object.header.name;
   };
   if (ref.name.place.empty()) {
@@ -214,8 +214,7 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
       const auto [entry, is_new] = scans.try_emplace(scan);
       auto& relation = entry->second;
       if (is_new) {
-        relation.columns =
-          sdb::connector::ColumnsOf(context, *scan->relation);
+        relation.columns = sdb::connector::ColumnsOf(context, *scan->relation);
         relation.keys = sdb::connector::KeysOf(*scan->relation);
       }
       not_null = relation.columns[position].not_null;
@@ -260,8 +259,8 @@ BoundStatement Binder::Bind(ShowRef& ref) {
   auto names = scope->lookup.Scope();
   names.path = std::make_shared<const sdb::catalog::SearchPath>();
   names.session_objects = false;
-  auto& own = NewBodyScope(
-    {context, View(), std::move(names), scope->lookup.ActsAs()});
+  auto& own =
+    NewBodyScope({context, View(), std::move(names), scope->lookup.ActsAs()});
   own.unchecked = true;
   own.trusted = true;
   const auto inside = Inside(own);

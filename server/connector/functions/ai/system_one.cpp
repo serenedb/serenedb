@@ -31,6 +31,7 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -42,9 +43,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -392,7 +393,7 @@ struct SystemOneBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<SystemOneBindData>();
+    const auto& o = irs::utils::downCast<SystemOneBindData>(other);
     return endpoint == o.endpoint && questions == o.questions &&
            multi == o.multi && batch_size == o.batch_size;
   }

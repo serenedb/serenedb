@@ -25,7 +25,7 @@
 #include <memory>
 #include <utility>
 
-#include "catalog/session.h"
+#include "catalog/session.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/serializer/binary_deserializer.hpp"
@@ -50,8 +50,6 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
-#include <utility>
-
 namespace duckdb {
 namespace {
 
@@ -64,7 +62,7 @@ const std::unique_ptr<ParsedExpression>* NavigationOffset(
   if (expression.GetExpressionClass() != ExpressionClass::FUNCTION) {
     return nullptr;
   }
-  auto& function = expression.Cast<FunctionExpression>();
+  auto& function = downCast<FunctionExpression>(expression);
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.size() != 2 || !function.GetQualifiedName().schema.empty() ||
       !absl::c_linear_search(kNavigation, function.FunctionName())) {
@@ -113,12 +111,12 @@ template<typename Statement, typename Node>
 std::unique_ptr<SQLStatement> RoundTrip(SQLStatement& statement) {
   Allocator allocator;
   MemoryStream stream{allocator};
-  const QueryNode& node = *statement.Cast<Statement>().node;
+  const QueryNode& node = *downCast<Statement>(statement).node;
   BinarySerializer::Serialize(node, stream);
   stream.Rewind();
   auto result = std::make_unique<Statement>();
-  result->node = irs::utils::downCast<Node>(
-    BinaryDeserializer::Deserialize<QueryNode>(stream));
+  result->node =
+    downCast<Node>(BinaryDeserializer::Deserialize<QueryNode>(stream));
   return result;
 }
 
@@ -149,7 +147,7 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
   ClientContextLock& lock, SQLStatement& statement) {
   Constants constants;
   auto select = std::make_unique<SelectStatement>(
-    statement.Cast<SelectStatement>().node->Copy());
+    downCast<SelectStatement>(statement).node->Copy());
   ParsedExpressionIterator::EnumerateQueryNodeChildren(
     *select->node, [&](std::unique_ptr<ParsedExpression>& child) {
       TakeConstants(child, constants);
@@ -157,8 +155,8 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyPrepared(
   for (const auto& constant : constants) {
     select->named_param_map[constant.first] = 0;
   }
-  const Identifier name{absl::StrCat(
-    "sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
+  const Identifier name{
+    absl::StrCat("sdb_verified_", UUID::ToString(UUID::GenerateRandomUUID()))};
   auto prepare = std::make_unique<PrepareStatement>();
   prepare->name = name;
   prepare->statement = std::move(select);
@@ -220,8 +218,9 @@ std::unique_ptr<SQLStatement> ClientContext::VerifyExplained(
   if (parser.statements.size() != 1 ||
       parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
       !parser.statements[0]->named_param_map.empty()) {
-    THROW_SQL_ERROR(ERR_MSG("SQL export verification did not produce one "
-                            "parameter-free SELECT"));
+    THROW_SQL_ERROR(
+      ERR_MSG("SQL export verification did not produce one "
+              "parameter-free SELECT"));
   }
   return std::move(parser.statements[0]);
 }

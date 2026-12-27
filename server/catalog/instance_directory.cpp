@@ -18,13 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/instance_directory.h"
+#include "catalog/instance_directory.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/status/status.h>
 
 #include <cerrno>
-#include <cstdlib>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -33,30 +32,28 @@
 #include <system_error>
 #include <utility>
 
-#include "backup/pg_control.h"
-#include "backup/restore.h"
-#include "catalog/definition.h"
-#include "catalog/directory.h"
-#include "catalog/operation.h"
-#include "catalog/references.h"
-#include "catalog/running.h"
-#include "catalog/start.h"
-#include "catalog/statement/alter.h"
-#include "search/store.h"
+#include "backup/pg_control.hpp"
+#include "backup/restore.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/directory.hpp"
+#include "catalog/operation.hpp"
+#include "catalog/references.hpp"
+#include "catalog/running.hpp"
+#include "catalog/start.hpp"
+#include "catalog/statement/alter.hpp"
+#include "search/store.hpp"
 
 namespace sdb::catalog {
 namespace {
 
 ServerDirectory LayoutOf(const std::string& path) {
-  const std::unique_ptr<char, decltype(&std::free)> resolved{
-    ::realpath(path.c_str(), nullptr), &std::free};
-  if (!resolved) {
+  auto root = ResolvedPath(path);
+  if (root.empty()) {
     const std::error_code error{errno, std::generic_category()};
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
                     ERR_MSG("could not open server directory \"", path,
                             "\": ", error.message()));
   }
-  std::string root{resolved.get()};
   auto wal = ServerDirectory::DefaultWal(root);
   return {.directory = std::move(root), .wal = std::move(wal)};
 }

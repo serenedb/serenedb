@@ -27,12 +27,12 @@
 #include <limits>
 #include <utility>
 
-#include "catalog/names.h"
-#include "catalog/session.h"
-#include "catalog/transactions.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/names.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transactions.hpp"
+#include "pg/catalog/engine/system_table.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::Kind;
 using sdb::catalog::NameSet;
@@ -70,11 +70,6 @@ bool OwnerKeyed(const SystemCondition<int64_t>& numbers) {
 bool FindsObjects(const SystemIndex& index) noexcept {
   return index.lookup == SystemLookup::Object ||
          index.lookup == SystemLookup::Dependents;
-}
-
-const ObjectPtr& Holding(const catalog::CatalogVersion& version, Oid oid) {
-  const auto& object = version.Find(oid);
-  return object ? object : version.Find(version.ObjectOfPart(oid));
 }
 
 void DropRepeated(std::vector<SystemFound>& found) {
@@ -347,7 +342,7 @@ void SystemScan::Collect(SystemObjects& objects,
     } else {
       version.ForEachStartingWith(
         names.scope, set, objects.prefix, [&](Oid oid) {
-          const auto& object = Holding(version, oid);
+          const auto& object = version.Holding(oid);
           add(object->header.oid, object->header.kind);
         });
     }
@@ -371,7 +366,7 @@ void SystemScan::FindNamed(std::string_view name,
       if (set == NameSet::Functions) {
         version.ForEachFunction(scope, name, add);
       } else if (const auto oid = version.Find(NameView{scope, set, name})) {
-        add(Holding(version, oid));
+        add(version.Holding(oid));
       }
     }
     if (wanted.test(Bit(Kind::Schema))) {
@@ -415,7 +410,8 @@ void SystemScan::FindOid(const CatalogSource& source, Oid oid, bool dependents,
       if (builtin && !source.builtin) {
         continue;
       }
-      const auto& held = Holding(area.version, oid);
+      const auto& whole = area.version.Holding(oid);
+      const auto& held = whole ? whole : area.version.HoldingColumn(oid);
       const auto& object = held || !builtin ? held : SystemTableOfRule(oid);
       if (!object || !lists(area, *object)) {
         continue;

@@ -26,6 +26,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -52,7 +53,7 @@ bool IsUntyped(const LogicalType& type) {
   if (written.GetExpressionClass() != ExpressionClass::TYPE) {
     return false;
   }
-  const auto& name = written.Cast<TypeExpression>();
+  const auto& name = downCast<TypeExpression>(written);
   return name.GetChildren().empty() && !name.GetQualifiedName().IsQualified() &&
          name.GetTypeName() == "unknown";
 }
@@ -137,9 +138,8 @@ AlterTarget PEGTransformerFactory::TransformMovedTarget(
 AlterTarget PEGTransformerFactory::TransformRoutineTarget(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists, const ObjectName& routine) {
-  return {.type = type,
-          .if_exists = if_exists.value_or(false),
-          .object = routine};
+  return {
+    .type = type, .if_exists = if_exists.value_or(false), .object = routine};
 }
 
 ObjectType PEGTransformerFactory::TransformOwnedType(
@@ -204,9 +204,7 @@ LogicalType PEGTransformerFactory::TransformUntypedFuncArg(
 ParameterClause PEGTransformerFactory::TransformNamedFuncArg(
   PEGTransformer& transformer, const std::optional<ParameterMode>& mode,
   const Identifier& name, const LogicalType& type) {
-  return {.name = name,
-          .type = type,
-          .mode = mode.value_or(ParameterMode::In)};
+  return {.name = name, .type = type, .mode = mode.value_or(ParameterMode::In)};
 }
 
 ParameterClause PEGTransformerFactory::TransformUnnamedFuncArg(
@@ -239,7 +237,7 @@ ParameterMode PEGTransformerFactory::TransformVariadicArgMode(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterJobStmt(
   PEGTransformer& transformer, const std::optional<bool>& if_exists,
   const QualifiedName& name, std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterJobInfo>().target =
+  downCast<AlterJobInfo>(*action).target =
     TargetOf(ObjectType::Job, if_exists, name);
   return action;
 }
@@ -311,9 +309,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterTableStmt(
         (std::holds_alternative<AlterTableInfo::RenameColumn>(action.action) ||
          std::holds_alternative<AlterTableInfo::RenameConstraint>(
            action.action))) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("RENAME cannot be combined with other actions"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("RENAME cannot be combined with other actions"));
     }
     info->actions.push_back(std::move(action.action));
   }
@@ -652,7 +649,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::DomainChange(
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterDomainStmt(
   PEGTransformer& transformer, const QualifiedName& name,
   std::unique_ptr<AlterInfo> action) {
-  action->Cast<AlterDomainInfo>().target =
+  downCast<AlterDomainInfo>(*action).target =
     TargetOf(ObjectType::Domain, false, name);
   return action;
 }

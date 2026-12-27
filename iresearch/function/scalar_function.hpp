@@ -118,9 +118,9 @@ using function_statistics_t = std::unique_ptr<BaseStatistics> (*)(
 using bind_lambda_function_t = LogicalType (*)(
   ClientContext& context, const std::vector<LogicalType>& child_types,
   idx_t parameter_idx, optional_ptr<BindLambdaContext> bind_lambda_context);
-using function_serialize_t = void (*)(Serializer& serializer,
-                                      const optional_ptr<FunctionData> bind_data,
-                                      const BoundScalarFunction& function);
+using function_serialize_t =
+  void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
+           const BoundScalarFunction& function);
 using function_deserialize_t = std::unique_ptr<FunctionData> (*)(
   Deserializer& deserializer, BoundScalarFunction& function);
 using propagate_filter_t =
@@ -188,6 +188,8 @@ class BucketRewrite {
 
 using bucket_rewrite_t = std::unique_ptr<BucketRewrite> (*)(
   ClientContext& context, const BoundFunctionExpression& expr);
+using execution_rewrite_t =
+  std::unique_ptr<Expression> (*)(BoundFunctionExpression& expr);
 
 struct ScalarFunctionCallbacks {
   bool operator==(const ScalarFunctionCallbacks& other) const noexcept;
@@ -206,6 +208,7 @@ struct ScalarFunctionCallbacks {
   function_deserialize_t deserialize = nullptr;
   propagate_filter_t filter_prune = nullptr;
   bucket_rewrite_t bucket_rewrite = nullptr;
+  execution_rewrite_t execution_rewrite = nullptr;
 };
 
 [[noreturn]] IRS_NO_INLINE void ThrowNonFallibleFunctionError(
@@ -329,6 +332,13 @@ class BaseScalarFunction : public WithProperties<FunctionProperties>,
     callbacks.bucket_rewrite = callback;
   }
 
+  execution_rewrite_t GetExecutionRewriteCallback() const noexcept {
+    return callbacks.execution_rewrite;
+  }
+  void SetExecutionRewriteCallback(execution_rewrite_t callback) noexcept {
+    callbacks.execution_rewrite = callback;
+  }
+
   bool HasToStringCallback() const noexcept { return callbacks.to_string; }
   void SetToStringCallback(function_to_string_t callback) noexcept {
     callbacks.to_string = callback;
@@ -390,49 +400,47 @@ class ScalarFunction : public BaseScalarFunction, public SimpleFunction {
  public:
   ScalarFunction(Identifier name, FunctionSignature signature,
                  scalar_function_t function);
-  ScalarFunction(
-    Identifier name, std::vector<LogicalType> arguments,
-    LogicalType return_type, scalar_function_t function,
-    bind_scalar_function_t bind = nullptr,
-    function_statistics_t statistics = nullptr,
-    init_local_state_t init_local_state = nullptr,
-    LogicalType varargs = LogicalTypeId::INVALID,
-    FunctionStability stability = FunctionStability::CONSISTENT,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    bind_lambda_function_t bind_lambda = nullptr);
-  ScalarFunction(
-    std::vector<LogicalType> arguments, LogicalType return_type,
-    scalar_function_t function, bind_scalar_function_t bind = nullptr,
-    function_statistics_t statistics = nullptr,
-    init_local_state_t init_local_state = nullptr,
-    LogicalType varargs = LogicalTypeId::INVALID,
-    FunctionStability stability = FunctionStability::CONSISTENT,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    bind_lambda_function_t bind_lambda = nullptr);
-  ScalarFunction(
-    Identifier name, std::initializer_list<FunctionParameter> parameters,
-    LogicalType return_type, scalar_function_t function,
-    bind_scalar_function_t bind = nullptr,
-    function_statistics_t statistics = nullptr,
-    init_local_state_t init_local_state = nullptr,
-    LogicalType varargs = LogicalTypeId::INVALID,
-    FunctionStability stability = FunctionStability::CONSISTENT,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    bind_lambda_function_t bind_lambda = nullptr);
-  ScalarFunction(
-    std::initializer_list<FunctionParameter> parameters,
-    LogicalType return_type, scalar_function_t function,
-    bind_scalar_function_t bind = nullptr,
-    function_statistics_t statistics = nullptr,
-    init_local_state_t init_local_state = nullptr,
-    LogicalType varargs = LogicalTypeId::INVALID,
-    FunctionStability stability = FunctionStability::CONSISTENT,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING,
-    bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(Identifier name, std::vector<LogicalType> arguments,
+                 LogicalType return_type, scalar_function_t function,
+                 bind_scalar_function_t bind = nullptr,
+                 function_statistics_t statistics = nullptr,
+                 init_local_state_t init_local_state = nullptr,
+                 LogicalType varargs = LogicalTypeId::INVALID,
+                 FunctionStability stability = FunctionStability::CONSISTENT,
+                 FunctionNullHandling null_handling =
+                   FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                 bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(std::vector<LogicalType> arguments, LogicalType return_type,
+                 scalar_function_t function,
+                 bind_scalar_function_t bind = nullptr,
+                 function_statistics_t statistics = nullptr,
+                 init_local_state_t init_local_state = nullptr,
+                 LogicalType varargs = LogicalTypeId::INVALID,
+                 FunctionStability stability = FunctionStability::CONSISTENT,
+                 FunctionNullHandling null_handling =
+                   FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                 bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(Identifier name,
+                 std::initializer_list<FunctionParameter> parameters,
+                 LogicalType return_type, scalar_function_t function,
+                 bind_scalar_function_t bind = nullptr,
+                 function_statistics_t statistics = nullptr,
+                 init_local_state_t init_local_state = nullptr,
+                 LogicalType varargs = LogicalTypeId::INVALID,
+                 FunctionStability stability = FunctionStability::CONSISTENT,
+                 FunctionNullHandling null_handling =
+                   FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                 bind_lambda_function_t bind_lambda = nullptr);
+  ScalarFunction(std::initializer_list<FunctionParameter> parameters,
+                 LogicalType return_type, scalar_function_t function,
+                 bind_scalar_function_t bind = nullptr,
+                 function_statistics_t statistics = nullptr,
+                 init_local_state_t init_local_state = nullptr,
+                 LogicalType varargs = LogicalTypeId::INVALID,
+                 FunctionStability stability = FunctionStability::CONSISTENT,
+                 FunctionNullHandling null_handling =
+                   FunctionNullHandling::DEFAULT_NULL_HANDLING,
+                 bind_lambda_function_t bind_lambda = nullptr);
 
   std::unique_ptr<BoundFunctionExpression> Bind(
     ClientContext& context, std::vector<std::unique_ptr<Expression>> arguments,

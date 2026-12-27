@@ -18,15 +18,16 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/table_write.h"
+#include "connector/table_write.hpp"
 
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <utility>
 
-#include "catalog/transaction.h"
-#include "search/search_table_changes.h"
-#include "search/writes.h"
+#include "catalog/transaction.hpp"
+#include "search/search_table_changes.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -106,8 +107,8 @@ std::unique_ptr<duckdb::GlobalSourceState> TableWrite::GetGlobalSourceState(
   duckdb::ClientContext&) const {
   auto state = std::make_unique<TableWriteSourceState>();
   if (_return_chunk) {
-    sink_state->Cast<TableWriteState>().written.returned->InitializeScan(
-      state->scan);
+    irs::utils::downCast<TableWriteState>(*sink_state)
+      .written.returned->InitializeScan(state->scan);
   }
   return state;
 }
@@ -115,10 +116,11 @@ std::unique_ptr<duckdb::GlobalSourceState> TableWrite::GetGlobalSourceState(
 duckdb::SourceResultType TableWrite::GetDataInternal(
   duckdb::ExecutionContext&, duckdb::DataChunk& chunk,
   duckdb::OperatorSourceInput& input) const {
-  auto& written = sink_state->Cast<TableWriteState>().written;
+  auto& written = irs::utils::downCast<TableWriteState>(*sink_state).written;
   if (_return_chunk) {
     written.returned->Scan(
-      input.global_state.Cast<TableWriteSourceState>().scan, chunk);
+      irs::utils::downCast<TableWriteSourceState>(input.global_state).scan,
+      chunk);
     return chunk.size() == 0 ? duckdb::SourceResultType::FINISHED
                              : duckdb::SourceResultType::HAVE_MORE_OUTPUT;
   }

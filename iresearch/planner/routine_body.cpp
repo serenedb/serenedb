@@ -31,11 +31,11 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin_text.h"
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
+#include "catalog/builtin_text.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -58,6 +58,7 @@
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -115,7 +116,7 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
     return;
   }
   if (expression->GetExpressionClass() == ExpressionClass::PARAMETER) {
-    const auto& written = expression->Cast<ParameterExpression>();
+    const auto& written = downCast<ParameterExpression>(*expression);
     const auto position = PositionOf(written);
     if (position == 0 || position > names.size()) {
       ThrowNoParameter(written);
@@ -131,7 +132,7 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
   };
   if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
-      *expression->Cast<SubqueryExpression>().SubqueryMutable()->node, name);
+      *downCast<SubqueryExpression>(*expression).SubqueryMutable()->node, name);
   }
   ParsedExpressionIterator::EnumerateChildren(*expression, name);
 }
@@ -246,28 +247,28 @@ bool Writes(const QueryNode& body) {
 
 RoutineBody::RoutineBody(const FunctionDefinition& definition,
                          bool is_builtin) {
-  std::visit(
-    absl::Overload{
-      [&](const std::string& text) {
-        const ParserOptions options{
-          .integer_division = definition.integer_division,
-        };
-        if (definition.type == FunctionDefinition::Type::ScalarMacro) {
-          expression = is_builtin ? sdb::catalog::ParseBuiltinExpression(text)
+  std::visit(absl::Overload{
+               [&](const std::string& text) {
+                 const ParserOptions options{
+                   .integer_division = definition.integer_division,
+                 };
+                 if (definition.type == FunctionDefinition::Type::ScalarMacro) {
+                   expression = is_builtin
+                                  ? sdb::catalog::ParseBuiltinExpression(text)
                                   : ParseValue(text, options);
-        } else {
-          query = is_builtin ? sdb::catalog::ParseBuiltinQuery(text)
-                             : ParseBody(text, options);
-        }
-      },
-      [&](const sdb::catalog::StoredExpression& tree) {
-        expression = tree->Copy();
-      },
-      [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
-        query = queries.back()->Copy();
-      },
-    },
-    definition.body);
+                 } else {
+                   query = is_builtin ? sdb::catalog::ParseBuiltinQuery(text)
+                                      : ParseBody(text, options);
+                 }
+               },
+               [&](const sdb::catalog::StoredExpression& tree) {
+                 expression = tree->Copy();
+               },
+               [&](const std::vector<sdb::catalog::StoredQuery>& queries) {
+                 query = queries.back()->Copy();
+               },
+             },
+             definition.body);
 
   const auto names = InputNamesOf(definition);
   const std::span<const Identifier> positions =
@@ -328,7 +329,7 @@ bool GivesFields(const FunctionDefinition& function, const QueryNode& body) {
   }
   const auto* node = &body;
   while (node->type == QueryNodeType::SET_OPERATION_NODE) {
-    node = node->Cast<SetOperationNode>().children.front().get();
+    node = downCast<SetOperationNode>(*node).children.front().get();
   }
   const auto* outputs = OutputsOf(*node);
   return outputs && !outputs->empty() &&
@@ -345,10 +346,9 @@ const RoutineBody& RoutineBody::Of(const sdb::catalog::Object& function) {
 }
 
 void ThrowNoParameter(const ParameterExpression& parameter) {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
-    ERR_MSG("there is no parameter $", parameter.Identifier()),
-    CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+                  ERR_MSG("there is no parameter $", parameter.Identifier()),
+                  CURSOR_POS(parameter.GetQueryLocation().CursorPosition()));
 }
 
 }  // namespace duckdb

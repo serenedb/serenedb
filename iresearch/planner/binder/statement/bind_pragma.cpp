@@ -22,7 +22,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
+#include "catalog/builtin.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parser/parsed_data/bound_pragma_info.hpp"
@@ -93,10 +93,9 @@ BoundStatement Binder::Bind(PragmaStatement& statement) {
   }
   GetStatementProperties().return_type = StatementReturnType::QUERY_RESULT;
   return {
-    .plan = std::make_unique<LogicalPragma>(
-      std::make_unique<BoundPragmaInfo>(
-        function, std::move(parameters.values),
-        std::move(parameters.named_parameters))),
+    .plan = std::make_unique<LogicalPragma>(std::make_unique<BoundPragmaInfo>(
+      function, std::move(parameters.values),
+      std::move(parameters.named_parameters))),
     .types = {LogicalType::BOOLEAN},
     .names = {"Success"},
   };

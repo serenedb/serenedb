@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/oid.h"
-#include "catalog/source.h"
+#include "catalog/oid.hpp"
+#include "catalog/source.hpp"
 #include "iresearch/function/table/listing_function.hpp"
 #include "iresearch/iceberg/catalog/iceberg_change.hpp"
 #include "iresearch/iceberg/catalog/iceberg_names.hpp"
@@ -38,6 +38,7 @@
 #include "iresearch/iceberg/catalog/iceberg_table.hpp"
 #include "iresearch/iceberg/function/iceberg_functions.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -170,7 +171,7 @@ std::unique_ptr<FunctionData> Bind(ClientContext&,
 
 ListedRows<Property> List(ClientContext& context,
                           TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<PropertyData>();
+  const auto& data = downCast<PropertyData>(*input.bind_data);
   const auto list = [](const IcebergProperties& properties) {
     std::vector<Property> rows;
     rows.reserve(properties.size());
@@ -188,7 +189,7 @@ ListedRows<Property> List(ClientContext& context,
 
 ListedRows<Count> Change(ClientContext& context,
                          TableFunctionInitInput& input) {
-  const auto& data = input.bind_data->Cast<PropertyData>();
+  const auto& data = downCast<PropertyData>(*input.bind_data);
   sdb::remote::IcebergCall iceberg{context, data.server};
   Count count;
   if (data.table) {

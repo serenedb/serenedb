@@ -25,9 +25,9 @@
 
 #include <utility>
 
-#include "catalog/plan_uses.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
+#include "catalog/plan_uses.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
@@ -39,16 +39,16 @@ namespace duckdb {
 namespace {
 
 const ConfigurationOption& StoredAs(const ConfigurationOption& option) {
-  return option.to_stored ? RuntimeConfig::GetOptions()[option.stored_as] : option;
+  return option.to_stored ? RuntimeConfig::GetOptions()[option.stored_as]
+                          : option;
 }
 
 void RefuseInBlock(ClientContext& context, std::string_view name,
                    SetScope scope, std::string_view change) {
   if (scope == SetScope::GLOBAL && context.Session().InTransactionBlock()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("parameter \"", name, "\" is global and cannot be ", change,
-              " inside a transaction"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name, "\" is global and cannot be ",
+                            change, " inside a transaction"));
   }
 }
 
@@ -121,9 +121,8 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
     Settings::ThrowUnrecognized(context, name);
   }
   if (scope == SetScope::GLOBAL) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("parameter \"", name, "\" cannot be set globally"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("parameter \"", name, "\" cannot be set globally"));
   }
   Settings::CheckLock(context, name);
   auto& settings = context.config.custom_settings;
@@ -135,7 +134,7 @@ void StoreCustom(ClientContext& context, std::string_view name, SetScope scope,
 }
 
 void ResetOption(ClientContext& context, const ConfigurationOption& option,
-                 SetScope scope) {
+                 SetScope scope, bool with_all = false) {
   if (scope == SetScope::GLOBAL) {
     Settings::CheckLock(context, option.name);
     irs::Runtime::Get().Config().ResetOption(option, &context);
@@ -150,7 +149,7 @@ void ResetOption(ClientContext& context, const ConfigurationOption& option,
     has_default &&
     Value::NotDistinctFrom(OwnValue(context, option), kept->second);
   if (!is_set || (is_default && !option.set_callback)) {
-    if (context.Session().InTransactionBlock()) {
+    if (!with_all && context.Session().InTransactionBlock()) {
       NoteChange(context, option, scope);
     }
     return;
@@ -176,7 +175,8 @@ uint32_t Settings::IndexOf(std::string_view name) {
   return option->index;
 }
 
-const StoredSetting& Settings::Find(const RuntimeConfig& config, uint32_t index) {
+const StoredSetting& Settings::Find(const RuntimeConfig& config,
+                                    uint32_t index) {
   return config.user_settings.Get(index);
 }
 
@@ -388,13 +388,20 @@ void Settings::ResetAll(ClientContext& context, SetScope scope, bool discard) {
       option.no_reset_all && !(discard && option.access.session_identity);
     if (!skipped && !option.to_stored &&
         option.scope != SettingScopeTarget::GLOBAL_ONLY) {
-      ResetOption(context, option, scope);
+      ResetOption(context, option, scope, /*with_all=*/true);
     }
   }
+  const auto& session = context.config;
   std::vector<std::string> names;
-  names.reserve(context.config.custom_settings.size());
-  for (const auto& [name, value] : context.config.custom_settings) {
-    names.push_back(name);
+  names.reserve(session.custom_settings.size());
+  for (const auto& [name, value] : session.custom_settings) {
+    const auto kept = session.custom_defaults.find(name);
+    const bool is_default = kept == session.custom_defaults.end()
+                              ? StringValue::Get(value).empty()
+                              : Value::NotDistinctFrom(value, kept->second);
+    if (!is_default) {
+      names.push_back(name);
+    }
   }
   for (const auto& name : names) {
     Reset(context, name, scope);
@@ -439,8 +446,7 @@ std::optional<std::string> Settings::ShownText(ClientContext& context,
   if (!value.IsNull()) {
     return FormatDisplayValue(context, value).ToString();
   }
-  return IsValidCustomName(name) ? std::nullopt
-                                 : std::optional{std::string{}};
+  return IsValidCustomName(name) ? std::nullopt : std::optional{std::string{}};
 }
 
 std::optional<std::string> Settings::FindText(

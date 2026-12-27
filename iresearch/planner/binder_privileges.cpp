@@ -28,14 +28,14 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "catalog/names.h"
-#include "catalog/plan_uses.h"
-#include "catalog/references.h"
-#include "catalog/search_path.h"
-#include "catalog/session.h"
-#include "catalog/transaction.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "catalog/names.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/references.hpp"
+#include "catalog/search_path.hpp"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/binder/statement/ddl.hpp"
@@ -43,6 +43,7 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -152,8 +153,8 @@ BodyScope& RunsIn(Binder& binder, Oid place) {
     names.path = PathIn(binder.View(), *caller.path, place);
   }
   const auto inside = binder.Inside(running);
-  known = &binder.NewScope({binder.context, binder.View(), std::move(names),
-                            running.lookup.ActsAs()});
+  known = &binder.NewScope(
+    {binder.context, binder.View(), std::move(names), running.lookup.ActsAs()});
   return *known;
 }
 
@@ -210,16 +211,16 @@ BodyScope& Binder::NewBodyScope(sdb::catalog::Lookup lookup) {
 BodyScope& Binder::ScopeAs(const RoleAccess& role) {
   auto names = scope->lookup.Scope();
   names.user_schema_role = role.role;
-  return NewScope({context,
-                   View(),
-                   std::move(names),
-                   {
-                     .lookups = &role,
-                     .privileges = &role,
-                     .current_user = &role,
-                     .security_definer =
-                       scope->lookup.ActsAs().security_definer,
-                   }});
+  return NewScope(
+    {context,
+     View(),
+     std::move(names),
+     {
+       .lookups = &role,
+       .privileges = &role,
+       .current_user = &role,
+       .security_definer = scope->lookup.ActsAs().security_definer,
+     }});
 }
 
 BodyScope& Binder::ScopeOf(const Object& function) {
@@ -302,8 +303,8 @@ BodyScope& Binder::ScopeOf(const Object& body, Oid place,
     names.session_objects = false;
   }
   sdb::catalog::Lookup lookup{context, View(), std::move(names), acting};
-  auto& created = restricted ? NewScope(std::move(lookup))
-                             : NewBodyScope(std::move(lookup));
+  auto& created =
+    restricted ? NewScope(std::move(lookup)) : NewBodyScope(std::move(lookup));
   if (!restricted) {
     created.runs_in = &RunsIn(*this, place);
   }
@@ -319,9 +320,9 @@ BodyScope& Binder::ScopeOf(const Object& body, Oid place,
 
 void Binder::EnterTrigger(const Object& trigger) {
   cte_barrier = true;
-  Enter(IsCreated(trigger) ? NewBodyScope(scope->lookup)
-                           : ScopeOf(trigger, View().PlaceOf(trigger),
-                                     scope->lookup.ActsAs()));
+  Enter(IsCreated(trigger)
+          ? NewBodyScope(scope->lookup)
+          : ScopeOf(trigger, View().PlaceOf(trigger), scope->lookup.ActsAs()));
   scope->trigger_body = true;
 }
 
@@ -520,7 +521,7 @@ void Binder::NoteRead(const Binding& binding, column_t column) {
   }
   if (column >= VIRTUAL_COLUMN_START) {
     const auto& virtual_column =
-      binding.Cast<TableBinding>().virtual_columns.at(column);
+      downCast<TableBinding>(binding).virtual_columns.at(column);
     recorder->ReadVirtual(binding.node, virtual_column.name,
                           virtual_column.type);
     return;
@@ -570,8 +571,7 @@ void Binder::NotePositions(const Binding& binding, idx_t count) {
   }
 }
 
-void Binder::NotePositions(std::span<const ColumnSource> sources,
-                           idx_t count) {
+void Binder::NotePositions(std::span<const ColumnSource> sources, idx_t count) {
   auto recorder = GetRecorder();
   if (!recorder) {
     return;

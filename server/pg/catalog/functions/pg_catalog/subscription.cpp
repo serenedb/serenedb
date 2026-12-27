@@ -25,20 +25,21 @@
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/kind.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/session.h"
-#include "catalog/version.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
-#include "replication/subscription_engine.h"
+#include "catalog/kind.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/session.hpp"
+#include "catalog/version.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "replication/subscription_engine.hpp"
 
 using irs::pg::OID;
 using sdb::catalog::Kind;
@@ -260,7 +261,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitOrigins(
 
 void ScanOrigins(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                  duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<OriginsState>();
+  auto& state = irs::utils::downCast<OriginsState>(*input.global_state);
   const auto count =
     std::min<size_t>(state.origins.size() - state.next, STANDARD_VECTOR_SIZE);
   auto ids = duckdb::FlatVector::Writer<int64_t>(output.data[0], count);

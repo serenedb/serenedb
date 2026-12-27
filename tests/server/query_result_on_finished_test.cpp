@@ -33,11 +33,12 @@
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
 
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 
 namespace sdb {
@@ -131,7 +132,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> FinishGateInitLocal(
 
 void FinishGateScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk&) {
-  auto& task = input.local_state->Cast<FinishGateTask>();
+  auto& task = irs::utils::downCast<FinishGateTask>(*input.local_state);
   if (task.parked) {
     if (gGate.Resume()) {
       throw duckdb::InvalidInputException("finish_gate failed");

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/index_form.h"
+#include "connector/index_form.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -39,6 +39,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -47,17 +48,17 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/lookup.h"
-#include "catalog/statement/describe.h"
-#include "connector/geo_validate.h"
+#include "catalog/lookup.hpp"
+#include "catalog/statement/describe.hpp"
+#include "connector/geo_validate.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/index_options.h"
-#include "connector/table_columns.h"
-#include "connector/term_dict.h"
-#include "connector/view_fast_path.h"
-#include "pg/tsdictionary.h"
-#include "query/config_variable_names.h"
-#include "search/scorer_options.h"
+#include "connector/index_options.hpp"
+#include "connector/table_columns.hpp"
+#include "connector/term_dict.hpp"
+#include "connector/view_fast_path.hpp"
+#include "pg/tsdictionary.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -84,7 +85,8 @@ bool ReadsCatalog(const duckdb::Expression& expression) {
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     return ReadsCatalog(
-      *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+         .LambdaExpr());
   }
   bool reads = false;
   duckdb::ExpressionIterator::EnumerateChildren(
@@ -99,7 +101,8 @@ void EvaluateConstants(duckdb::ClientContext& context,
   if (expression.GetExpressionClass() ==
       duckdb::ExpressionClass::BOUND_LAMBDA) {
     EvaluateConstants(
-      context, *expression.Cast<duckdb::BoundLambdaExpression>().LambdaExpr());
+      context, *irs::utils::downCast<duckdb::BoundLambdaExpression>(expression)
+                  .LambdaExpr());
     return;
   }
   if (expression.IsFoldable()) {

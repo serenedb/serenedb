@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/wire_frames.h"
+#include "network/pg/wire_frames.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
@@ -38,9 +38,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/duckdb_pg_text_copy.h"
-#include "pg/command_tag.h"
-#include "pg/sql_utils.h"
+#include "connector/duckdb_pg_text_copy.hpp"
+#include "pg/command_tag.hpp"
+#include "pg/sql_utils.hpp"
 
 namespace sdb::network::pg {
 namespace {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/domain.h"
+#include "pg/types/domain.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -35,6 +35,7 @@
 #include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression_binder/row_binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -42,9 +43,9 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/plan_uses.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/plan_uses.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -86,7 +87,8 @@ struct DomainCastState final : duckdb::FunctionLocalState {
 
 std::unique_ptr<duckdb::FunctionLocalState> InitDomainCast(
   duckdb::CastLocalStateParameters& parameters) {
-  const auto& data = parameters.cast_data->Cast<DomainCastData>();
+  const auto& data =
+    irs::utils::downCast<DomainCastData>(*parameters.cast_data);
   auto state = std::make_unique<DomainCastState>();
   if (data.base_cast.HasInitLocalState()) {
     duckdb::CastLocalStateParameters base{parameters,
@@ -157,8 +159,9 @@ std::vector<duckdb::idx_t> CheckValues(const DomainCastData& data,
 
 bool DomainCast(duckdb::Vector& source, duckdb::Vector& result,
                 duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& data = parameters.cast_data->Cast<DomainCastData>();
-  auto& state = parameters.local_state->Cast<DomainCastState>();
+  const auto& data =
+    irs::utils::downCast<DomainCastData>(*parameters.cast_data);
+  auto& state = irs::utils::downCast<DomainCastState>(*parameters.local_state);
 
   duckdb::CastParameters base{parameters, data.base_cast.GetCastData(),
                               state.base.get()};

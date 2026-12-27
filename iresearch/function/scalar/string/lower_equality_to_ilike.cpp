@@ -25,73 +25,83 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
 namespace {
 
-bool IsPlainVarchar(const LogicalType &type) {
-	return type.id() == LogicalTypeId::VARCHAR && StringType::GetCollation(type).empty();
+bool IsPlainVarchar(const LogicalType& type) {
+  return type.id() == LogicalTypeId::VARCHAR &&
+         StringType::GetCollation(type).empty();
 }
 
-bool IsFoldedPattern(const Value &value) {
-	if (value.IsNull() || !IsPlainVarchar(value.type())) {
-		return false;
-	}
-	for (auto c : StringValue::Get(value)) {
-		auto byte = static_cast<unsigned char>(c);
-		if (byte >= 0x80 || (byte >= 'A' && byte <= 'Z') || c == '%' || c == '_' || c == '\\') {
-			return false;
-		}
-	}
-	return true;
+bool IsFoldedPattern(const Value& value) {
+  if (value.IsNull() || !IsPlainVarchar(value.type())) {
+    return false;
+  }
+  for (auto c : StringValue::Get(value)) {
+    auto byte = static_cast<unsigned char>(c);
+    if (byte >= 0x80 || (byte >= 'A' && byte <= 'Z') || c == '%' || c == '_' ||
+        c == '\\') {
+      return false;
+    }
+  }
+  return true;
 }
 
-bool IsLowerCall(const Expression &expr) {
-	if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		return false;
-	}
-	auto &func = expr.Cast<BoundFunctionExpression>();
-	auto &name = func.Function().GetName();
-	return (name == "lower" || name == "lcase") && func.GetChildren().size() == 1 &&
-	       IsPlainVarchar(func.GetChildren()[0]->GetReturnType()) && IsPlainVarchar(func.GetReturnType());
+bool IsLowerCall(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return false;
+  }
+  auto& func = downCast<BoundFunctionExpression>(expr);
+  auto& name = func.Function().GetName();
+  return (name == "lower" || name == "lcase") &&
+         func.GetChildren().size() == 1 &&
+         IsPlainVarchar(func.GetChildren()[0]->GetReturnType()) &&
+         IsPlainVarchar(func.GetReturnType());
 }
 
-std::unique_ptr<Expression> TryRewrite(const Expression &expr) {
-	auto type = expr.GetExpressionType();
-	if (!BoundComparisonExpression::IsComparison(expr) ||
-	    (type != ExpressionType::COMPARE_EQUAL && type != ExpressionType::COMPARE_NOTEQUAL)) {
-		return nullptr;
-	}
-	auto &comparison = expr.Cast<BoundFunctionExpression>();
-	const Expression *lower = &BoundComparisonExpression::Left(comparison);
-	const Expression *constant = &BoundComparisonExpression::Right(comparison);
-	if (!IsLowerCall(*lower)) {
-		std::swap(lower, constant);
-	}
-	if (!IsLowerCall(*lower) || constant->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-		return nullptr;
-	}
-	auto &value = constant->Cast<BoundConstantExpression>().GetValue();
-	if (!IsFoldedPattern(value)) {
-		return nullptr;
-	}
-	std::vector<std::unique_ptr<Expression>> children;
-	children.push_back(lower->Cast<BoundFunctionExpression>().GetChildren()[0]->Copy());
-	children.push_back(std::make_unique<BoundConstantExpression>(value));
-	BoundScalarFunction function(type == ExpressionType::COMPARE_EQUAL ? ILikeFun::GetFunction()
-	                                                                   : NotILikeFun::GetFunction());
-	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(children), nullptr, true);
+std::unique_ptr<Expression> TryRewrite(const Expression& expr) {
+  auto type = expr.GetExpressionType();
+  if (!BoundComparisonExpression::IsComparison(expr) ||
+      (type != ExpressionType::COMPARE_EQUAL &&
+       type != ExpressionType::COMPARE_NOTEQUAL)) {
+    return nullptr;
+  }
+  auto& comparison = downCast<BoundFunctionExpression>(expr);
+  const Expression* lower = &BoundComparisonExpression::Left(comparison);
+  const Expression* constant = &BoundComparisonExpression::Right(comparison);
+  if (!IsLowerCall(*lower)) {
+    std::swap(lower, constant);
+  }
+  if (!IsLowerCall(*lower) ||
+      constant->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    return nullptr;
+  }
+  auto& value = downCast<BoundConstantExpression>(*constant).GetValue();
+  if (!IsFoldedPattern(value)) {
+    return nullptr;
+  }
+  std::vector<std::unique_ptr<Expression>> children;
+  children.push_back(
+    downCast<BoundFunctionExpression>(*lower).GetChildren()[0]->Copy());
+  children.push_back(std::make_unique<BoundConstantExpression>(value));
+  BoundScalarFunction function(type == ExpressionType::COMPARE_EQUAL
+                                 ? ILikeFun::GetFunction()
+                                 : NotILikeFun::GetFunction());
+  return std::make_unique<BoundFunctionExpression>(
+    std::move(function), std::move(children), nullptr, true);
 }
 
-} // namespace
+}  // namespace
 
-void LowerEqualityToILike::Rewrite(std::unique_ptr<Expression> &expr) {
-	ExpressionIterator::EnumerateExpression(expr, [](std::unique_ptr<Expression> &child) {
-		if (auto rewritten = TryRewrite(*child)) {
-			child = std::move(rewritten);
-		}
-	});
+void LowerEqualityToILike::Rewrite(std::unique_ptr<Expression>& expr) {
+  ExpressionIterator::EnumerateExpression(
+    expr, [](std::unique_ptr<Expression>& child) {
+      if (auto rewritten = TryRewrite(*child)) {
+        child = std::move(rewritten);
+      }
+    });
 }
 
-} // namespace duckdb
+}  // namespace duckdb

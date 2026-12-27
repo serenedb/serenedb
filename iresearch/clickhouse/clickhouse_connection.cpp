@@ -45,7 +45,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "catalog/source.h"
+#include "catalog/source.hpp"
 
 namespace sdb::remote {
 namespace {
@@ -443,10 +443,11 @@ uint64_t ClickHouseExecute(const ClickHouseChannel& channel,
                            ClickHouseRequest request) {
   request.params += "&wait_end_of_query=1";
   ClickHouseExchange exchange{channel, request};
+  const auto rows = exchange.RowsWritten();
   std::array<char, 4096> rest;
   while (exchange.Read(rest) != 0) {
   }
-  return exchange.RowsWritten();
+  return rows;
 }
 
 ClickHouseResult::ClickHouseResult(

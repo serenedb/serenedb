@@ -1,0 +1,106 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+statement error
+SELECT ST_GeomFromHEXWKB('010');
+----
+<slt:ignore>Invalid HEX WKB string, length must be even.
+
+
+statement error
+SELECT ST_GeomFromHEXWKB('01010000zz');
+----
+<slt:ignore>Invalid character in HEX WKB string: 'zz'
+
+
+statement error
+SELECT ST_GeomFromHEXWKB('0163000000');
+----
+<slt:ignore>Could not parse HEX WKB string: WKB type 'UNKNOWN' is not supported! (type id: 99, SRID: 0)
+
+
+statement error
+SELECT ST_CollectionExtract(ST_Point(1, 2), 4);
+----
+<slt:ignore>Invalid requested type parameter for collection extract, must be 1 (POINT), 2 (LINESTRING) or 3 (POLYGON)
+
+
+statement error
+SELECT ST_LocateAlong(ST_GeomFromText('LINESTRING(0 0, 1 1)'), 1);
+----
+<slt:ignore>ST_LocateAlong: input geometry does not have M dimension
+
+
+statement error
+SELECT ST_LocateBetween(ST_GeomFromText('LINESTRING(0 0, 1 1)'), 1, 2);
+----
+<slt:ignore>ST_LocateBetween: input geometry does not have M dimension
+
+
+query
+SELECT ST_AsText(ST_MakePolygon(ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'))) AS polygon,
+       ST_MakePolygon(NULL::GEOMETRY) AS of_null;
+----
+polygon	of_null
+POLYGON ((0 0, 0 10, 10 0, 0 0))	NULL
+
+statement error
+SELECT ST_MakePolygon(ST_Point(0, 0));
+----
+<slt:ignore>ST_MakePolygon only accepts LINESTRING geometries
+
+
+statement error
+SELECT ST_MakePolygon(ST_GeomFromText('LINESTRING(0 0, 1 1)'));
+----
+<slt:ignore>ST_MakePolygon shell requires at least 4 vertices
+
+
+statement error
+SELECT ST_MakePolygon(ST_GeomFromText('LINESTRING(0 0, 1 1, 2 2, 3 3)'));
+----
+<slt:ignore>ST_MakePolygon shell must be closed (first and last vertex must be equal)
+
+
+query
+SELECT ST_MakeBox2D(ST_Point(0, 0), ST_GeomFromText('POINT EMPTY')) IS NULL AS of_empty;
+----
+of_empty
+t
+
+statement error
+SELECT ST_MakeBox2D(ST_Point(0, 0), ST_GeomFromText('LINESTRING(0 0, 1 1)'));
+----
+<slt:ignore>ST_MakeBox2D only accepts POINT geometries
+
+
+statement error
+SELECT ST_QuadKey(ST_Point(1, 2), 0);
+----
+<slt:ignore>ST_QuadKey: Level must be between 1 and 23
+
+
+statement error
+SELECT ST_QuadKey(1, 2, 24);
+----
+<slt:ignore>ST_QuadKey: Level must be between 1 and 23
+
+
+query
+SELECT ST_AsText(ST_LineInterpolatePoint(line, 'nan')) AS point_at_nan,
+       ST_AsText(ST_LineInterpolatePoints(line, 1.5, true)) AS points_beyond_end,
+       ST_AsText(ST_LineInterpolatePoints(line, 0, true)) AS points_at_start,
+       ST_AsText(ST_LineSubstring(line, 0.7, 0.2)) AS turned_around
+FROM (SELECT ST_GeomFromText('LINESTRING(0 0, 1 1)') AS line);
+----
+point_at_nan	points_beyond_end	points_at_start	turned_around
+POINT EMPTY	POINT (1 1)	POINT (0 0)	LINESTRING EMPTY
+
+query
+SELECT ST_AsText(ST_LineSubstring(ST_GeomFromText('LINESTRING(1 1)'), 0.2, 0.7)) AS one_vertex,
+       ST_AsText(ST_LineSubstring(ST_GeomFromText('LINESTRING EMPTY'), 0.5, 0.5)) AS empty_point,
+       ST_AsText(ST_LineSubstring(ST_GeomFromText('LINESTRING EMPTY'), 0.2, 0.7)) AS empty_line;
+----
+one_vertex	empty_point	empty_line
+LINESTRING (1 1, 1 1)	POINT EMPTY	LINESTRING EMPTY

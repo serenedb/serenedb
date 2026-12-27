@@ -18,8 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/tables/tables.h"
-#include "server/utils/credits.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "server/utils/credits.hpp"
 
 using irs::pg::kText;
 

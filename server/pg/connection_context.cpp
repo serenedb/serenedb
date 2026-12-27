@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/connection_context.h"
+#include "pg/connection_context.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -35,6 +35,7 @@
 #include <iresearch/planner/operator/logical_prepare.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -42,18 +43,18 @@
 #include <iresearch/utils/static_strings.hpp>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/rights.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "catalog/version.h"
-#include "catalog/view.h"
-#include "connector/duckdb_copy_filesystem.h"
-#include "connector/functions/ai/common.h"
-#include "connector/partial_index_scan.h"
-#include "network/send_gate.h"
-#include "pg/column_origin.h"
-#include "query/login_settings.h"
+#include "catalog/definition.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
+#include "catalog/view.hpp"
+#include "connector/duckdb_copy_filesystem.hpp"
+#include "connector/functions/ai/common.hpp"
+#include "connector/partial_index_scan.hpp"
+#include "network/send_gate.hpp"
+#include "pg/column_origin.hpp"
+#include "query/login_settings.hpp"
 
 namespace sdb::pg {
 
@@ -199,6 +200,10 @@ ConnectionContext::~ConnectionContext() {
   } catch (...) {
   }
   ConsumeNotices([](auto&) {});
+  LeaveRegistry();
+}
+
+void ConnectionContext::LeaveRegistry() {
   if (Listed()) {
     _progress->Detach();
     pg::ProgressRegistry::Instance().Unregister(_progress.get());
@@ -359,7 +364,7 @@ void ConnectionContext::Save(std::string_view name, bool is_local,
     .session_role = Session().SessionRole(),
     .chosen_role = Session().ChosenRole(),
   };
-  auto [it, inserted] = _changed_settings.try_emplace(std::string{name});
+  auto [it, inserted] = _changed_settings.try_emplace(name);
   auto& changed = it->second;
   if (inserted) {
     changed.before = saved;
@@ -458,19 +463,25 @@ void ConnectionContext::ReportQuery(std::string_view query) {
                         _query_in_transaction);
 }
 
-void ConnectionContext::OnBoundPlan(duckdb::Binder& binder,
+void ConnectionContext::OnBoundPlan(
+  std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  connector::FilterPartialIndexScans(*this, plan);
+}
+
+void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
                                     duckdb::LogicalOperator& plan,
                                     duckdb::PreparedStatementData& prepared) {
-  connector::FilterPartialIndexScans(*this, plan);
   if (!_progress->client_backend) {
     return;
   }
   auto* shown = [&] {
     switch (plan.type) {
       case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
-        return plan.Cast<duckdb::LogicalPrepare>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalPrepare>(plan)
+          .prepared.get();
       case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
-        return plan.Cast<duckdb::LogicalExecute>().prepared.get();
+        return irs::utils::downCast<duckdb::LogicalExecute>(plan)
+          .prepared.get();
       default:
         return &prepared;
     }

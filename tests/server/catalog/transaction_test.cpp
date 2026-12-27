@@ -40,10 +40,10 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/session.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "objects.h"
+#include "catalog/session.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -250,6 +250,35 @@ TEST_F(TransactionTest, AnObjectLivesUntilTheEndOfTheTransactionThatSawIt) {
   irs::AsyncRuntime::Get().Background().Drain();
   EXPECT_EQ(object.header.name, "s");
   EXPECT_EQ(reader.View().Get(oid).header.name, "c");
+}
+
+TEST_F(TransactionTest, WhatNoOneSeesAnymoreIsFreedByTheNextEnd) {
+  const auto oid = MakeSequence("s");
+  auto& transactions = Transactions::Get();
+  auto& background = irs::AsyncRuntime::Get().Background();
+  Client reader;
+  const std::weak_ptr<const Object> dropped = reader.Begin().Find(oid);
+  Client writer;
+  writer.Begin();
+  writer.Drop(oid);
+  writer.Commit();
+  background.Drain();
+  {
+    const WalkGuard walk{transactions.SharedWalks()};
+    reader.Commit();
+    background.Drain();
+  }
+  Transactions::Placed placed;
+  {
+    absl::MutexLock lock{&transactions.SequenceMutex()};
+    placed = transactions.Place({});
+  }
+  transactions.Publish(placed.commit, false, false);
+  EXPECT_FALSE(dropped.expired());
+  reader.Begin();
+  reader.Commit();
+  background.Drain();
+  EXPECT_TRUE(dropped.expired());
 }
 
 TEST_F(TransactionTest, TheFirstOfTwoCommitsWins) {

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/array.h"
+#include "connector/functions/array.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/numeric/int128.h>
@@ -34,6 +34,7 @@
 #include <iresearch/common/types/string_copy.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/formats/text_rows.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -43,6 +44,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shared.hpp>
@@ -54,7 +56,7 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/random.h"
+#include "connector/functions/random.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -82,7 +84,7 @@ struct SimpleIntBindData : public duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return ndims == other.Cast<SimpleIntBindData>().ndims;
+    return ndims == irs::utils::downCast<SimpleIntBindData>(other).ndims;
   }
 };
 
@@ -140,9 +142,9 @@ struct ArrayLevels {
 
 void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& bind_data = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<SimpleIntBindData>();
+  auto& bind_data = irs::utils::downCast<SimpleIntBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   if (bind_data.ndims > 1) {
     const auto ndims = bind_data.ndims;
     const auto count = args.size();
@@ -172,9 +174,9 @@ void ArrayNdimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void ArrayDimsFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  auto& bind_data = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                      .BindInfo()
-                      ->Cast<SimpleIntBindData>();
+  auto& bind_data = irs::utils::downCast<SimpleIntBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   auto ndims = bind_data.ndims;
   auto count = args.size();
 
@@ -221,10 +223,11 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
   }
   while (duckdb::BoundCastExpression::IsCast(*dims)) {
     dims = &duckdb::BoundCastExpression::Child(
-      dims->Cast<duckdb::BoundFunctionExpression>());
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims));
   }
   if (dims->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
-    const auto& function = dims->Cast<duckdb::BoundFunctionExpression>();
+    const auto& function =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims);
     if (function.Function().GetName().GetIdentifierName() == "list_value") {
       return std::max<size_t>(function.GetChildren().size(), 1);
     }
@@ -334,11 +337,11 @@ void FillEntries(duckdb::Vector& list, duckdb::list_entry_t* entries,
 
 void ArrayFillFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  const auto ndims =
-    static_cast<size_t>(state.expr.Cast<duckdb::BoundFunctionExpression>()
-                          .BindInfo()
-                          ->Cast<SimpleIntBindData>()
-                          .ndims);
+  const auto ndims = static_cast<size_t>(
+    irs::utils::downCast<SimpleIntBindData>(
+      *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+         .BindInfo())
+      .ndims);
   const auto count = args.size();
   const IntegerList dims_list{args.data[1], count};
   std::optional<IntegerList> lbs_list;
@@ -409,14 +412,37 @@ std::unique_ptr<duckdb::FunctionData> ShuffleBind(
   return nullptr;
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowTrimCount(uint64_t length) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+    ERR_MSG("number of elements to trim must be between 0 and ", length));
+}
+
+void TrimArrayFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
+                       duckdb::Vector& result) {
+  duckdb::ListVector::GetChildMutable(result).Reference(
+    duckdb::ListVector::GetChild(args.data[0]));
+  duckdb::BinaryExecutor::Execute<duckdb::list_entry_t, int64_t,
+                                  duckdb::list_entry_t>(
+    args.data[0], args.data[1], result, args.size(),
+    [](duckdb::list_entry_t array, int64_t count) {
+      const auto trimmed = static_cast<uint64_t>(count);
+      if (trimmed > array.length) [[unlikely]] {
+        ThrowTrimCount(array.length);
+      }
+      array.length -= trimmed;
+      return array;
+    });
+}
+
 constexpr duckdb::idx_t kMaxSelectable =
   duckdb::idx_t{std::numeric_limits<duckdb::sel_t>::max()} + 1;
 constexpr duckdb::idx_t kNoWindow = duckdb::idx_t{1} << 63;
 
 void ShuffleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      duckdb::Vector& result) {
-  auto& random = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                   ->Cast<RandomState>()
+  auto& random = irs::utils::downCast<RandomState>(
+                   *duckdb::ExecuteFunctionState::GetFunctionState(state))
                    .random;
   auto max_selectable = kMaxSelectable;
   SDB_IF_FAILURE("array_shuffle_limit_4") { max_selectable = 4; }
@@ -963,6 +989,17 @@ void RegisterPgArrayFunctions(duckdb::BuiltinFunctions& loader) {
       set.AddFunction(std::move(function));
     }
     loader.AddFunction(set);
+  }
+
+  {
+    const auto array =
+      duckdb::LogicalType::LIST(duckdb::LogicalType::TEMPLATE("T"));
+    duckdb::ScalarFunction function{"trim_array",
+                                    {array, duckdb::LogicalType::BIGINT},
+                                    array,
+                                    TrimArrayFunction};
+    function.SetFallible();
+    loader.AddFunction(std::move(function));
   }
 
   for (auto function : {

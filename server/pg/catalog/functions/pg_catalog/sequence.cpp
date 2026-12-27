@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/sequence.h"
+#include "catalog/sequence.hpp"
 
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
@@ -28,12 +28,12 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
 
-#include "catalog/definition.h"
-#include "catalog/privileges.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/definition.hpp"
+#include "catalog/privileges.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using sdb::catalog::AclMode;
 using sdb::catalog::Kind;
@@ -60,7 +60,8 @@ std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
   if (!HasAny(session, object, AclMode::Select | AclMode::Usage)) {
     return std::nullopt;
   }
-  const auto value = object.RunningAs<catalog::Counter>().Value();
+  const auto value =
+    session.View().NewestOf(object).RunningAs<catalog::Counter>().Value();
   return value.called ? std::optional{value.last} : std::nullopt;
 }
 
@@ -100,7 +101,8 @@ constexpr auto kWriteData = [](const Session& session, int64_t oid,
       is_called.WriteNull();
       return;
     }
-    const auto value = sequence->RunningAs<catalog::Counter>().Value();
+    const auto value =
+      session.View().NewestOf(*sequence).RunningAs<catalog::Counter>().Value();
     last_value.WriteValue(value.last);
     is_called.WriteValue(value.called);
   });

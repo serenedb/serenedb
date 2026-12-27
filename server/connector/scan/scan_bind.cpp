@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/scan/scan_bind.h"
+#include "connector/scan/scan_bind.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -46,17 +46,17 @@
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
-#include "catalog/plan_uses.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "connector/optimizer/iresearch_plan.h"
-#include "connector/scan/deferred_check.h"
-#include "connector/scan/scan_function.h"
+#include "catalog/plan_uses.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
+#include "connector/scan/deferred_check.hpp"
+#include "connector/scan/scan_function.hpp"
 #include "connector/search_filter_builder.hpp"
-#include "connector/table_columns.h"
-#include "search/scorer_options.h"
-#include "search/store.h"
-#include "search/writes.h"
+#include "connector/table_columns.hpp"
+#include "search/scorer_options.hpp"
+#include "search/store.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -104,7 +104,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
       auto type = duckdb::ExpressionType::INVALID;
       if (!duckdb::BoundComparisonExpression::IsComparison(filter) ||
           !duckdb::ExpressionFilter::TryGetColumnConstantComparison(
-            filter.Cast<duckdb::BoundFunctionExpression>(), type)) {
+            irs::utils::downCast<duckdb::BoundFunctionExpression>(filter),
+            type)) {
         return std::nullopt;
       }
       return 1;
@@ -112,7 +113,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
     case duckdb::ExpressionType::CONJUNCTION_AND: {
       std::optional<uint64_t> bound;
       for (const auto& child :
-           filter.Cast<duckdb::BoundConjunctionExpression>().GetChildren()) {
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(filter)
+             .GetChildren()) {
         if (const auto rows = KeyValueCount(*child)) {
           bound = bound ? std::min(*bound, *rows) : *rows;
         }
@@ -193,7 +195,7 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
         return false;
       }
       const auto& comparison =
-        conjunct->Cast<duckdb::BoundFunctionExpression>();
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(*conjunct);
       const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
       const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
       const bool column_left =
@@ -206,7 +208,8 @@ bool PinsKey(const ScanBindData& bind, const DeferredClaim& claim,
         return false;
       }
       const auto it = claim.columns->find(MakeBindingKey(
-        column.Cast<duckdb::BoundColumnRefExpression>().Binding()));
+        irs::utils::downCast<duckdb::BoundColumnRefExpression>(column)
+          .Binding()));
       return it != claim.columns->end() &&
              IsSingleColumnKey(bind, it->second.column, kinds);
     });
@@ -476,7 +479,7 @@ TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
 }
 
 bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
-  const auto& o = other.Cast<ScanBindData>();
+  const auto& o = irs::utils::downCast<ScanBindData>(other);
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
@@ -782,11 +785,12 @@ void ShareScanPayloads(const duckdb::PhysicalOperator& write_input) {
     if (source.get().type != duckdb::PhysicalOperatorType::TABLE_SCAN) {
       continue;
     }
-    const auto& scan = source.get().Cast<duckdb::PhysicalTableScan>();
+    const auto& scan =
+      irs::utils::downCast<duckdb::PhysicalTableScan>(source.get());
     if (scan.function.function != &IResearchScanFunction) {
       continue;
     }
-    scan.bind_data->Cast<ScanBindData>().share_payloads = true;
+    irs::utils::downCast<ScanBindData>(*scan.bind_data).share_payloads = true;
   }
 }
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/table_rewrite.h"
+#include "connector/table_rewrite.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -58,19 +58,19 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/transaction.h"
-#include "connector/constraint_keys.h"
-#include "connector/full_scanner.h"
+#include "catalog/definition.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/constraint_keys.hpp"
+#include "connector/full_scanner.hpp"
 #include "connector/index_expression.hpp"
-#include "connector/search_sink_rows.h"
+#include "connector/search_sink_rows.hpp"
 #include "connector/search_sink_writer.hpp"
-#include "connector/table_columns.h"
-#include "query/config_variable_names.h"
-#include "search/index_form.h"
-#include "search/store.h"
-#include "search/store_version.h"
-#include "search/writes.h"
+#include "connector/table_columns.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/index_form.hpp"
+#include "search/store.hpp"
+#include "search/store_version.hpp"
+#include "search/writes.hpp"
 
 namespace sdb::connector {
 namespace {

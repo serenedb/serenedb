@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/constraint_check_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"

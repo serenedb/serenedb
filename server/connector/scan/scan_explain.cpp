@@ -27,18 +27,19 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <ranges>
 #include <span>
 #include <string_view>
 
-#include "connector/column_id.h"
-#include "connector/functions/vector.h"
-#include "connector/scan/scan_bind.h"
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "connector/column_id.hpp"
+#include "connector/functions/vector.hpp"
+#include "connector/scan/scan_bind.hpp"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_state.hpp"
 #include "connector/search_filter_printer.hpp"
-#include "connector/term_dict.h"
-#include "search/scorer_options.h"
+#include "connector/term_dict.hpp"
+#include "search/scorer_options.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -539,7 +540,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
   if (!input.bind_data) {
     return result;
   }
-  auto& bind = input.bind_data->Cast<ScanBindData>();
+  auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   result.insert(bind.relation.IsIndex() ? "Index" : "Table",
                 bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
@@ -600,7 +601,7 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> ScanToStringValue(
 duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue>
 IndexLookupToStringValue(duckdb::TableFunctionToStringInput& input) {
   duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> result;
-  const auto& bind = input.bind_data->Cast<ScanBindData>();
+  const auto& bind = irs::utils::downCast<ScanBindData>(*input.bind_data);
   result.insert("Index", bind.relation.DisplayName());
   const auto projections = CollectProjections(bind, input);
   AppendLookup(bind, projections, false, false, result);

@@ -76,6 +76,8 @@ When the input is a `VARCHAR`, `json_extract` also takes a JSONPath:
 
 <SqlLogicTest id="reference/sql/functions/json/example_014" />
 
+A chain of operators such as `doc->'user'->>'id'` reads the document once if all its keys are constants, just like `json_extract_path_text(doc, 'user', 'id')`.
+
 Each `json_extract` call reads the document again, so asking for several values one call at a time repeats the work:
 
 <SqlLogicTest id="reference/sql/functions/json/example_015" />
@@ -205,7 +207,7 @@ PostgreSQL also accepts `to_json(orders.*)`, which fails in SereneDB with `STAR 
 
 <SqlLogicTest id="reference/sql/functions/json/json_object" />
 
-To leave out the keys without a value, pass the result to `json_strip_nulls`.
+To leave out the keys without a value, pass the result to `json_strip_nulls`. It keeps the nulls of an array. With `true` as its second argument it leaves those out too: `json_strip_nulls('[1, null]'::JSON, true)` is `[1]`.
 
 Each key is text. Cast a key of another type, which PostgreSQL's `json_build_object` converts by itself:
 

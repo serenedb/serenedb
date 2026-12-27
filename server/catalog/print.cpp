@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/print.h"
+#include "catalog/print.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/functional/overload.h>
@@ -63,6 +63,7 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <span>
@@ -71,14 +72,14 @@
 #include <variant>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/current_names.h"
-#include "catalog/names.h"
-#include "catalog/role_option.h"
-#include "catalog/secret.h"
-#include "catalog/source.h"
-#include "query/config_variable_names.h"
-#include "search/search_analyzer_impl.h"
+#include "catalog/builtin.hpp"
+#include "catalog/current_names.hpp"
+#include "catalog/names.hpp"
+#include "catalog/role_option.hpp"
+#include "catalog/secret.hpp"
+#include "catalog/source.hpp"
+#include "query/config_variable_names.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -301,7 +302,8 @@ duckdb::RoleSpec RoleOf(const CatalogView& view, Oid role) {
 
 void WriteValueAsKeyword(std::unique_ptr<duckdb::ParsedExpression>& node) {
   if (node->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    const auto& names = node->Cast<duckdb::ColumnRefExpression>().ColumnNames();
+    const auto& names =
+      irs::utils::downCast<duckdb::ColumnRefExpression>(*node).ColumnNames();
     if (names.size() == 1 && names.front() == "value") {
       node = duckdb::ConstantExpression::FromLiteral(
         {duckdb::LiteralKind::NUMERIC, "VALUE"});

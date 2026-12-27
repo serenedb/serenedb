@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/builtin_functions.h"
+#include "pg/catalog/engine/builtin_functions.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
@@ -36,10 +36,10 @@
 #include <type_traits>
 #include <utility>
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/lookup.h"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/lookup.hpp"
 
 using irs::pg::kUnknown;
 
@@ -55,6 +55,7 @@ struct PgProcIdentity {
   std::string_view argtypes;
   duckdb::idx_t oid;
   duckdb::idx_t setof;
+  char volatility;
 };
 
 constexpr PgProcIdentity kPgProcIdentities[] = {
@@ -300,6 +301,7 @@ BuiltinFunctions::BuiltinFunctions() {
     if (pg && !matched.test(pg->oid)) {
       matched.set(pg->oid);
       function.oid = pg->oid;
+      function.volatility = pg->volatility;
       if (FindBuiltinType(static_cast<int64_t>(pg->setof))) {
         function.rettype = pg->setof;
         function.retset = true;

@@ -68,17 +68,17 @@
 #include <utility>
 #include <vector>
 
-#include "../engine_context.h"
-#include "connector/column_id.h"
-#include "connector/functions/search.h"
-#include "connector/functions/tokenizer_functions.h"
+#include "../engine_context.hpp"
+#include "connector/column_id.hpp"
+#include "connector/functions/search.hpp"
+#include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/inet_terms.h"
-#include "connector/scan/deferred_check.h"
+#include "connector/inet_terms.hpp"
+#include "connector/scan/deferred_check.hpp"
 #include "connector/search_filter_builder.hpp"
 #include "gtest/gtest.h"
-#include "search/index_form.h"
-#include "search/search_analyzer_impl.h"
+#include "search/index_form.hpp"
+#include "search/search_analyzer_impl.hpp"
 
 namespace {
 
@@ -121,8 +121,8 @@ FindFilterAndGet(const duckdb::LogicalOperator& op) {
       child = child->children.empty() ? nullptr : child->children[0].get();
     }
     if (child && child->type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-      return {&op.Cast<duckdb::LogicalFilter>(),
-              &child->Cast<duckdb::LogicalGet>()};
+      return {&irs::utils::downCast<duckdb::LogicalFilter>(op),
+              &irs::utils::downCast<duckdb::LogicalGet>(*child)};
     }
   }
   for (const auto& c : op.children) {
@@ -7213,7 +7213,7 @@ TEST_F(SearchFilterBuilderTest, test_MinMatchRewrittenOrRejected) {
     const auto drop_branch = [](this auto& self,
                                 duckdb::Expression& expr) -> bool {
       if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_OR) {
-        expr.Cast<duckdb::BoundConjunctionExpression>()
+        irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
           .GetChildrenMutable()
           .pop_back();
         return true;
@@ -7828,7 +7828,8 @@ TEST(DeferredCheckTest, wildcard_check_copies_and_compares) {
   ASSERT_NE(nullptr, wildcard->options().matcher);
   const auto check =
     sdb::connector::MakeWildcardCheck(*wildcard, 1, duckdb::LogicalType::BLOB);
-  const auto& original = check.check->Cast<duckdb::ExpressionFilter>();
+  const auto& original =
+    irs::utils::downCast<duckdb::ExpressionFilter>(*check.check);
   const auto copy = original.Copy();
   EXPECT_TRUE(copy->Equals(original));
 }

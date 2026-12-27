@@ -28,11 +28,11 @@
 #include <string_view>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/object.h"
-#include "catalog/oid.h"
-#include "catalog/statement/change.h"
-#include "catalog/view.h"
+#include "catalog/definition.hpp"
+#include "catalog/object.hpp"
+#include "catalog/oid.hpp"
+#include "catalog/statement/change.hpp"
+#include "catalog/view.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/planner/binder.hpp"
 
@@ -67,7 +67,6 @@ class TableBuilder final {
   const sdb::catalog::Object* session_object = nullptr;
 
  private:
-  const sdb::catalog::CatalogView& After();
   void RequireNewName() const;
   void AddSerial(sdb::catalog::Column& column);
   void AddCheck(const ParsedConstraint& constraint);
@@ -78,7 +77,6 @@ class TableBuilder final {
 
   Binder& _binder;
   sdb::catalog::Change& _change;
-  std::optional<sdb::catalog::CatalogView> _after;
   std::shared_ptr<sdb::catalog::TableDefinition> _definition;
   sdb::catalog::Object _table;
   std::shared_ptr<Binder> _types;

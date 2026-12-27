@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/functions/functions.h"
+#include "pg/catalog/functions/functions.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -252,35 +252,25 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
              0::BIGINT AS wal_buffers_full,
              NULL::TIMESTAMPTZ AS stats_reset)"},
 
-  // PG regexp functions wrapping DuckDB builtins
-
-  {"regexp_count", {{"text"}, {"pattern"}},
-   "len(regexp_extract_all(text, pattern))"},
-  {"regexp_count", {{"text"}, {"pattern"}, {"start"}},
-   "len(regexp_extract_all(text[start:], pattern))"},
-
-  {"regexp_substr", {{"text"}, {"pattern"}},
-   "CASE WHEN regexp_matches(text, pattern) THEN regexp_extract(text, pattern) END"},
-  {"regexp_substr", {{"text"}, {"pattern"}, {"start"}},
-   "CASE WHEN regexp_matches(text[start:], pattern) THEN regexp_extract(text[start:], pattern) END"},
-
   // PG array functions missing from DuckDB
 
   {"array_remove", {{"arr"}, {"elem"}},
    "list_filter(arr, lambda x: x IS DISTINCT FROM elem)"},
 
-  {"trim_array", {{"arr"}, {"n"}}, "arr[:len(arr) - n]"},
+  {"sdb_vector_shift", {{"arr"}},
+   "CASE WHEN typeof(arr) IN ('int2vector', 'oidvector') THEN 1 ELSE 0 END"},
 
   {"array_positions", {{"arr"}, {"elem"}},
-   "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL)"},
+   "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i - sdb_vector_shift(arr) ELSE NULL END), lambda x: x IS NOT NULL)"},
 
   {"array_replace", {{"arr"}, {"old_elem"}, {"new_elem"}},
    "list_transform(arr, lambda x: CASE WHEN x IS NOT DISTINCT FROM old_elem THEN new_elem ELSE x END)"},
 
   {"array_lower", {{"arr"}, {"dim"}},
-   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 END"},
+   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 - sdb_vector_shift(arr) END"},
 
-  {"array_upper", {{"arr"}, {"dim"}}, "array_length(arr, dim)"},
+  {"array_upper", {{"arr"}, {"dim"}},
+   "array_length(arr, dim) - sdb_vector_shift(arr)"},
 
   // PG datetime functions missing from DuckDB
   {"clock_timestamp", {}, "now()"},

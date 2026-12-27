@@ -37,8 +37,8 @@
 #include <thread>
 #include <vector>
 
-#include "backup/pg_control.h"
-#include "catalog/directory.h"
+#include "backup/pg_control.hpp"
+#include "catalog/directory.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -269,10 +269,6 @@ TEST_F(CatalogDirectoryTest, ALocationIsAnAbsolutePathOfItsOwn) {
   EXPECT_THROW(NormalizeLocation("data/ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("memory://ts"), irs::SqlException);
   EXPECT_THROW(NormalizeLocation("/data/segments/ts"), irs::SqlException);
-}
-
-TEST_F(CatalogDirectoryTest, SegmentIdsAreOneCounterForTheServer) {
-  EXPECT_EQ(SegmentIds().get(), SegmentIds().get());
 }
 
 }  // namespace

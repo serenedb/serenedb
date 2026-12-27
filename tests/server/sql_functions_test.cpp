@@ -26,7 +26,8 @@
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/main/connection.hpp>
 
-#include "query/server_engine.h"
+#include "catalog/builtin.hpp"
+#include "query/server_engine.hpp"
 
 namespace {
 
@@ -53,6 +54,24 @@ TEST(SqlFunctions, ARegisteredModuleAddsItsFunctionsAtStartup) {
   auto result = con.Query("SELECT sdb_registered_answer()");
   ASSERT_FALSE(result->HasError()) << result->GetError();
   EXPECT_EQ(result->Collection().GetValue(0, 0).GetValue<int32_t>(), 42);
+}
+
+TEST(SqlFunctions, ARepeatedSignatureIsRefused) {
+  sdb::catalog::Builtins builtins;
+  duckdb::BuiltinFunctions loader{builtins};
+  RegisterAnswer(loader);
+  EXPECT_THROW(RegisterAnswer(loader), duckdb::Exception);
+}
+
+TEST(SqlFunctions, ARepeatedCastIsRefused) {
+  duckdb::CastFunctionSet casts;
+  const auto text = duckdb::LogicalType::VARCHAR;
+  const auto own =
+    duckdb::LogicalType{duckdb::LogicalTypeId::INTEGER}.WithOid(1, "own");
+  casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast);
+  EXPECT_THROW(
+    casts.RegisterCastFunction(text, own, duckdb::DefaultCasts::NopCast),
+    duckdb::Exception);
 }
 
 }  // namespace

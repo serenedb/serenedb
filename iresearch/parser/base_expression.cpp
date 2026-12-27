@@ -1,205 +1,224 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
 #include "iresearch/parser/base_expression.hpp"
 
-#include "catalog/builtin.h"
-#include "catalog/definition.h"
-#include "iresearch/main/config.hpp"
+#include "catalog/builtin.hpp"
+#include "catalog/definition.hpp"
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/subquery_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/pg/types/mapping.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-static bool IsArrayType(const TypeExpression &type) {
-	const auto &name = type.GetTypeName();
-	const auto count = type.GetChildren().size();
-	return !type.GetQualifiedName().IsQualified() &&
-	       ((name == "list" && count == 1) || (name == "array" && count == 2));
+static bool IsArrayType(const TypeExpression& type) {
+  const auto& name = type.GetTypeName();
+  const auto count = type.GetChildren().size();
+  return !type.GetQualifiedName().IsQualified() &&
+         ((name == "list" && count == 1) || (name == "array" && count == 2));
 }
 
-static std::string ColumnNameOfType(const TypeExpression &written) {
-	auto type = &written;
-	while (IsArrayType(*type)) {
-		type = &type->GetChildren()[0]->Cast<TypeExpression>();
-	}
-	const auto &name = type->GetTypeName().GetIdentifierName();
-	const auto *builtin = type->GetQualifiedName().IsQualified()
-	                          ? nullptr
-	                          : sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Type, name);
-	if (!builtin || builtin->header.oid < static_cast<sdb::catalog::Oid>(irs::pg::kSdbTypeAliases)) {
-		return name;
-	}
-	const auto &meant = builtin->As<sdb::catalog::TypeDefinition>().type;
-	const auto *row = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(meant));
-	if (!row || irs::pg::BuiltinLogicalType(*row).id() != meant.id()) {
-		return name;
-	}
-	return std::string {irs::pg::FindBaseType(irs::pg::CatalogTypeOid(UnboundType::TryDefaultBind(*type)))->name};
+static std::string ColumnNameOfType(const TypeExpression& written) {
+  auto type = &written;
+  while (IsArrayType(*type)) {
+    type = &downCast<TypeExpression>(*type->GetChildren()[0]);
+  }
+  const auto& name = type->GetTypeName().GetIdentifierName();
+  const auto* builtin =
+    type->GetQualifiedName().IsQualified()
+      ? nullptr
+      : sdb::catalog::Builtins::Get().Find(sdb::catalog::Kind::Type, name);
+  if (!builtin || builtin->header.oid <
+                    static_cast<sdb::catalog::Oid>(irs::pg::kSdbTypeAliases)) {
+    return name;
+  }
+  const auto& meant = builtin->As<sdb::catalog::TypeDefinition>().type;
+  const auto* row = irs::pg::FindBaseType(irs::pg::CatalogTypeOid(meant));
+  if (!row || irs::pg::BuiltinLogicalType(*row).id() != meant.id()) {
+    return name;
+  }
+  return std::string{
+    irs::pg::FindBaseType(
+      irs::pg::CatalogTypeOid(UnboundType::TryDefaultBind(*type)))
+      ->name};
 }
 
 // Port of PostgreSQL's FigureColnameInternal.
 // Returns: 0 = no name found, 1 = weak name (type cast), 2 = strong name.
 // Caller uses "?column?" as fallback when strength is 0.
-static int FigureColnameInternal(const BaseExpression &expr, std::string &name) {
-	switch (expr.GetExpressionClass()) {
-	case ExpressionClass::COLUMN_REF: {
-		auto &column_ref = expr.Cast<ColumnRefExpression>();
-		name = column_ref.GetColumnName().GetIdentifierName();
-		return 2;
-	}
-	case ExpressionClass::FUNCTION: {
-		auto &function = expr.Cast<FunctionExpression>();
-		if (function.IsOperator()) {
-			return 0;
-		}
-		name = function.FunctionName();
-		if (name == "count_star") {
-			name = "count";
-		} else if (name == "trim") {
-			name = "btrim";
-		}
-		return 2;
-	}
-	case ExpressionClass::CAST: {
-		auto &cast = expr.Cast<CastExpression>();
-		int strength = FigureColnameInternal(cast.Child(), name);
-		if (strength <= 1) {
-			name = ColumnNameOfType(cast.TargetType());
-			return 1;
-		}
-		return strength;
-	}
-	case ExpressionClass::COLLATE: {
-		auto &collate = expr.Cast<CollateExpression>();
-		return FigureColnameInternal(collate.Child(), name);
-	}
-	case ExpressionClass::CASE: {
-		auto &case_expr = expr.Cast<CaseExpression>();
-		int strength = FigureColnameInternal(case_expr.Else(), name);
-		if (strength <= 1) {
-			name = "case";
-			return 1;
-		}
-		return strength;
-	}
-	case ExpressionClass::SUBQUERY: {
-		// PG: T_SubLink
-		auto &subquery = expr.Cast<SubqueryExpression>();
-		switch (subquery.GetSubqueryType()) {
-		case SubqueryType::EXISTS:
-		case SubqueryType::NOT_EXISTS:
-			name = "exists";
-			return 2;
-		case SubqueryType::SCALAR:
-			// PG: EXPR_SUBLINK -- get column name of the subquery's single target
-			if (subquery.Subquery() && subquery.Subquery()->node &&
-			    subquery.Subquery()->node->type == QueryNodeType::SELECT_NODE) {
-				auto &select = subquery.Subquery()->node->Cast<SelectNode>();
-				if (select.select_list.size() == 1) {
-					auto &target = *select.select_list[0];
-					if (!target.GetAlias().empty()) {
-						name = target.GetAlias().GetIdentifierName();
-						return 2;
-					}
-					return FigureColnameInternal(target, name);
-				}
-			}
-			return 0;
-		// As with other operator-like nodes, these have no names
-		default:
-			return 0;
-		}
-	}
-	case ExpressionClass::OPERATOR: {
-		auto &op = expr.Cast<OperatorExpression>();
-		switch (op.GetExpressionType()) {
-		// PG: T_A_Expr AEXPR_NULLIF
-		case ExpressionType::OPERATOR_NULLIF:
-			name = "nullif";
-			return 2;
-		// PG: T_CoalesceExpr
-		case ExpressionType::OPERATOR_COALESCE:
-			name = "coalesce";
-			return 2;
-		// PG: T_A_ArrayExpr
-		case ExpressionType::ARRAY_CONSTRUCTOR:
-			name = "array";
-			return 2;
-		// PG: A_Indirection with only subscripts (no field names) -> recurse
-		// into the source expression.  Matches PG's FigureColnameInternal
-		// which uses the last string field name (if any) or falls back to
-		// the source expression's name.
-		case ExpressionType::ARRAY_EXTRACT:
-		case ExpressionType::ARRAY_SLICE:
-			if (!op.GetChildren().empty()) {
-				return FigureColnameInternal(*op.GetChildren()[0], name);
-			}
-			return 0;
-		// PG: T_A_Indirection -- find last field name
-		case ExpressionType::STRUCT_EXTRACT:
-			if (op.GetChildren().size() == 2 &&
-			    op.GetChildren()[1]->GetExpressionClass() == ExpressionClass::CONSTANT) {
-				auto &literal = op.GetChildren()[1]->Cast<ConstantExpression>().GetLiteral();
-				if (literal.kind == LiteralKind::STRING) {
-					name = literal.text;
-					return 2;
-				}
-			}
-			return FigureColnameInternal(*op.GetChildren()[0], name);
-		default:
-			return 0;
-		}
-	}
-	case ExpressionClass::WINDOW: {
-		auto &window = expr.Cast<WindowExpression>();
-		name = window.FunctionName();
-		return 2;
-	}
-	default:
-		return 0;
-	}
+static int FigureColnameInternal(const BaseExpression& expr,
+                                 std::string& name) {
+  switch (expr.GetExpressionClass()) {
+    case ExpressionClass::COLUMN_REF: {
+      auto& column_ref = downCast<ColumnRefExpression>(expr);
+      name = column_ref.GetColumnName().GetIdentifierName();
+      return 2;
+    }
+    case ExpressionClass::FUNCTION: {
+      auto& function = downCast<FunctionExpression>(expr);
+      if (function.IsOperator()) {
+        return 0;
+      }
+      name = function.FunctionName();
+      if (name == "count_star") {
+        name = "count";
+      } else if (name == "trim") {
+        name = "btrim";
+      }
+      return 2;
+    }
+    case ExpressionClass::CAST: {
+      auto& cast = downCast<CastExpression>(expr);
+      int strength = FigureColnameInternal(cast.Child(), name);
+      if (strength <= 1) {
+        name = ColumnNameOfType(cast.TargetType());
+        return 1;
+      }
+      return strength;
+    }
+    case ExpressionClass::COLLATE: {
+      auto& collate = downCast<CollateExpression>(expr);
+      return FigureColnameInternal(collate.Child(), name);
+    }
+    case ExpressionClass::CASE: {
+      auto& case_expr = downCast<CaseExpression>(expr);
+      int strength = FigureColnameInternal(case_expr.Else(), name);
+      if (strength <= 1) {
+        name = "case";
+        return 1;
+      }
+      return strength;
+    }
+    case ExpressionClass::SUBQUERY: {
+      // PG: T_SubLink
+      auto& subquery = downCast<SubqueryExpression>(expr);
+      switch (subquery.GetSubqueryType()) {
+        case SubqueryType::EXISTS:
+        case SubqueryType::NOT_EXISTS:
+          name = "exists";
+          return 2;
+        case SubqueryType::SCALAR:
+          // PG: EXPR_SUBLINK -- get column name of the subquery's single target
+          if (subquery.Subquery() && subquery.Subquery()->node &&
+              subquery.Subquery()->node->type == QueryNodeType::SELECT_NODE) {
+            auto& select = downCast<SelectNode>(*subquery.Subquery()->node);
+            if (select.select_list.size() == 1) {
+              auto& target = *select.select_list[0];
+              if (!target.GetAlias().empty()) {
+                name = target.GetAlias().GetIdentifierName();
+                return 2;
+              }
+              return FigureColnameInternal(target, name);
+            }
+          }
+          return 0;
+        // As with other operator-like nodes, these have no names
+        default:
+          return 0;
+      }
+    }
+    case ExpressionClass::OPERATOR: {
+      auto& op = downCast<OperatorExpression>(expr);
+      switch (op.GetExpressionType()) {
+        // PG: T_A_Expr AEXPR_NULLIF
+        case ExpressionType::OPERATOR_NULLIF:
+          name = "nullif";
+          return 2;
+        // PG: T_CoalesceExpr
+        case ExpressionType::OPERATOR_COALESCE:
+          name = "coalesce";
+          return 2;
+        // PG: T_A_ArrayExpr
+        case ExpressionType::ARRAY_CONSTRUCTOR:
+          name = "array";
+          return 2;
+        // PG: A_Indirection with only subscripts (no field names) -> recurse
+        // into the source expression.  Matches PG's FigureColnameInternal
+        // which uses the last string field name (if any) or falls back to
+        // the source expression's name.
+        case ExpressionType::ARRAY_EXTRACT:
+        case ExpressionType::ARRAY_SLICE:
+          if (!op.GetChildren().empty()) {
+            return FigureColnameInternal(*op.GetChildren()[0], name);
+          }
+          return 0;
+        // PG: T_A_Indirection -- find last field name
+        case ExpressionType::STRUCT_EXTRACT:
+          if (op.GetChildren().size() == 2 &&
+              op.GetChildren()[1]->GetExpressionClass() ==
+                ExpressionClass::CONSTANT) {
+            auto& literal =
+              downCast<ConstantExpression>(*op.GetChildren()[1]).GetLiteral();
+            if (literal.kind == LiteralKind::STRING) {
+              name = literal.text;
+              return 2;
+            }
+          }
+          return FigureColnameInternal(*op.GetChildren()[0], name);
+        default:
+          return 0;
+      }
+    }
+    case ExpressionClass::WINDOW: {
+      auto& window = downCast<WindowExpression>(expr);
+      name = window.FunctionName();
+      return 2;
+    }
+    default:
+      return 0;
+  }
 }
 
 Identifier BaseExpression::GetName() const {
 #ifdef DEBUG
-	if (RuntimeOptions::debug_print_bindings) {
-		return Identifier(ToString());
-	}
+  if (RuntimeOptions::debug_print_bindings) {
+    return Identifier(ToString());
+  }
 #endif
-	return !alias.empty() ? alias : Identifier(ToString());
+  return !alias.empty() ? alias : Identifier(ToString());
 }
 
 // PG-compatible target-list column naming (FigureColname in parse_target.c).
 // Used when computing SELECT and RETURNING result column headers.
 std::string BaseExpression::GetColumnName() const {
-	if (!GetAlias().empty()) {
-		return GetAlias().GetIdentifierName();
-	}
-	std::string name;
-	if (FigureColnameInternal(*this, name) > 0) {
-		return name;
-	}
-	return ANONYMOUS_COLUMN_NAME;
+  if (!GetAlias().empty()) {
+    return GetAlias().GetIdentifierName();
+  }
+  std::string name;
+  if (FigureColnameInternal(*this, name) > 0) {
+    return name;
+  }
+  return ANONYMOUS_COLUMN_NAME;
 }
 
-bool BaseExpression::Equals(const BaseExpression &other) const {
-	if (expression_class != other.expression_class || type != other.type) {
-		return false;
-	}
-	return true;
+bool BaseExpression::Equals(const BaseExpression& other) const {
+  if (expression_class != other.expression_class || type != other.type) {
+    return false;
+  }
+  return true;
 }
 
-void BaseExpression::Verify() const {
-}
+void BaseExpression::Verify() const {}
 
-} // namespace duckdb
+}  // namespace duckdb

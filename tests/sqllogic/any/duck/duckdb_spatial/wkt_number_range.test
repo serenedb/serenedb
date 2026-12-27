@@ -1,0 +1,11 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+query
+SELECT ST_AsText(ST_GeomFromText('POINT (1e400 -1e400)')) AS too_large,
+       ST_AsText(ST_GeomFromText('POINT (1e-400 +1.7976931348623157e308)')) AS too_small,
+       ST_AsText(ST_GeomFromText('LINESTRING (.5 5., 1.5e2 -3E-1)')) AS spellings;
+----
+too_large	too_small	spellings
+POINT (inf -inf)	POINT (0 1.7976931348623157e+308)	LINESTRING (0.5 5, 150 -0.3)

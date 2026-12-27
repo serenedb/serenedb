@@ -53,7 +53,7 @@
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
-#include "query/config.h"
+#include "query/config.hpp"
 
 namespace duckdb {
 namespace {
@@ -125,7 +125,8 @@ std::vector<Identifier> RuntimeConfig::GetOptionNames() {
   return names;
 }
 
-const ConfigurationOption* RuntimeConfig::GetOptionByName(std::string_view name) {
+const ConfigurationOption* RuntimeConfig::GetOptionByName(
+  std::string_view name) {
   static const auto kByName = [] {
     irs::containers::FlatHashMap<std::string, const ConfigurationOption*>
       result;
@@ -142,13 +143,12 @@ const ConfigurationOption* RuntimeConfig::GetOptionByName(std::string_view name)
   }
   absl::c_transform(name, folded.begin(),
                     [](unsigned char c) { return absl::ascii_tolower(c); });
-  const auto found =
-    kByName.find(std::string_view{folded.data(), name.size()});
+  const auto found = kByName.find(std::string_view{folded.data(), name.size()});
   return found == kByName.end() ? nullptr : found->second;
 }
 
-void RuntimeConfig::SetOption(const ConfigurationOption& option, const Value& value,
-                         ClientContext* context) {
+void RuntimeConfig::SetOption(const ConfigurationOption& option,
+                              const Value& value, ClientContext* context) {
   auto input = value.DefaultCastAs(option.type);
   if (!option.IsGeneric()) {
     absl::MutexLock lock{_set_mutex};
@@ -170,7 +170,7 @@ void RuntimeConfig::SetOption(const ConfigurationOption& option, const Value& va
 }
 
 void RuntimeConfig::ResetOption(const ConfigurationOption& option,
-                           ClientContext* context) {
+                                ClientContext* context) {
   std::optional<Value> start;
   {
     absl::ReaderMutexLock lock{_set_mutex};
@@ -230,7 +230,7 @@ Value RuntimeConfig::StartValue(const ConfigurationOption& option) const {
 }
 
 SettingLookupResult RuntimeConfig::TryGetCurrentSetting(std::string_view name,
-                                                   Value& result) const {
+                                                        Value& result) const {
   const auto* option = GetOptionByName(name);
   if (!option || !option->IsGeneric()) {
     return {};
@@ -373,9 +373,8 @@ idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
   if (options.http_client_pool_capacity != DConstants::INVALID_INDEX) {
     return options.http_client_pool_capacity;
   }
-  const auto requests = async_threads < 0
-                          ? GetSystemMaxAsyncThreads()
-                          : static_cast<idx_t>(async_threads);
+  const auto requests = async_threads < 0 ? GetSystemMaxAsyncThreads()
+                                          : static_cast<idx_t>(async_threads);
   const auto capacity = std::max(
     std::clamp<idx_t>(2 * irs::CountLogicalCores(), 16, 256), requests);
   struct rlimit limit;
@@ -387,15 +386,15 @@ idx_t RuntimeConfig::GetHTTPPoolCapacity(int64_t async_threads) const {
 }
 
 OrderType RuntimeConfig::ResolveOrder(const ClientContext& context,
-                                 OrderType order) {
+                                      OrderType order) {
   return order == OrderType::ORDER_DEFAULT
            ? Settings::Get<DefaultOrderSetting>(context)
            : order;
 }
 
 OrderByNullType RuntimeConfig::ResolveNullOrder(const ClientContext& context,
-                                           OrderType order,
-                                           OrderByNullType nulls) {
+                                                OrderType order,
+                                                OrderByNullType nulls) {
   if (nulls != OrderByNullType::ORDER_DEFAULT) {
     return nulls;
   }
@@ -422,7 +421,8 @@ std::string RuntimeConfig::UserAgent() const {
                       irs::build::Platform(), ") ", options.client_name);
 }
 
-std::vector<CompressionType> RuntimeConfig::GetDisabledCompressionMethods() const {
+std::vector<CompressionType> RuntimeConfig::GetDisabledCompressionMethods()
+  const {
   absl::MutexLock lock{_mutex};
   return _disabled_compression;
 }
@@ -483,7 +483,8 @@ std::vector<std::string> RuntimeConfig::GetAllowedPaths() const {
   return {_allowed_paths.begin(), _allowed_paths.end()};
 }
 
-bool RuntimeConfig::CanAccessFile(const std::string& path, FileType type) const {
+bool RuntimeConfig::CanAccessFile(const std::string& path,
+                                  FileType type) const {
   if (Settings::Get<EnableExternalAccessSetting>(*this)) {
     return true;
   }

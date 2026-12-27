@@ -35,10 +35,10 @@
 #include <tuple>
 #include <vector>
 
-#include "connector/functions/markdown_render.h"
-#include "docs/builder/docs_data.h"
-#include "docs/docs_index_data.h"
-#include "docs/docs_search.h"
+#include "connector/functions/markdown_render.hpp"
+#include "docs/builder/docs_data.hpp"
+#include "docs/docs_index_data.hpp"
+#include "docs/docs_search.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::docs {

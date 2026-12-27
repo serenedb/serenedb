@@ -26,7 +26,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/statement/describe.h"
+#include "catalog/statement/describe.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -46,6 +46,7 @@
 #include "iresearch/planner/planner.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -100,7 +101,7 @@ BoundParameterData Evaluate(Binder& binder,
     auto type = value.type();
     return {std::move(value), std::move(type)};
   }
-  auto& literal = bound->Cast<BoundConstantExpression>();
+  auto& literal = downCast<BoundConstantExpression>(*bound);
   const auto& type = literal.GetReturnType();
   auto known = [&] -> LogicalType {
     if (type.id() == LogicalTypeId::VARCHAR &&
@@ -127,12 +128,6 @@ bool IsAssigned(const LogicalType& from, const LogicalType& to) {
          CastFunctionSet::Get().ImplicitCastCost(from, to) >= 0;
 }
 
-bool HasCast(ClientContext& context, const LogicalType& from,
-             const LogicalType& to) {
-  GetCastFunctionInput input{context};
-  return !CastFunctionSet::Get().GetCastFunction(from, to, input).IsNullCast();
-}
-
 size_t CountFailingCasts(LogicalOperator& plan) {
   size_t count = 0;
   for (const auto& child : plan.children) {
@@ -144,7 +139,7 @@ size_t CountFailingCasts(LogicalOperator& plan) {
         *root, [&](std::unique_ptr<Expression>& expression) {
           count += BoundCastExpression::IsCast(*expression) &&
                    BoundCastExpression::GetBoundCast(
-                     expression->Cast<BoundFunctionExpression>())
+                     downCast<BoundFunctionExpression>(*expression))
                      .IsNullCast();
         });
     });
@@ -165,7 +160,7 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
   }
   const bool is_text =
     argument.return_type.id() == LogicalTypeId::STRING_LITERAL;
-  if (!HasCast(binder.context, value.type(), type) ||
+  if (!CastFunctionSet::Get().HasCast(binder.context, value.type(), type) ||
       !(is_declared || is_text || IsAssigned(value.type(), type))) {
     const auto& names = binder.GetLookup();
     THROW_SQL_ERROR(
@@ -237,7 +232,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       Convert(*this, name, WithoutModifiers(type), false, location, argument);
     } catch (const std::exception& ex) {
       refused.emplace_back(name, type, ErrorData{ex},
-                           HasCast(context, argument.GetValue().type(), type));
+                           CastFunctionSet::Get().HasCast(
+                             context, argument.GetValue().type(), type));
     }
   };
   for (auto& [name, argument] : arguments) {
@@ -287,10 +283,9 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     is_custom = !replaces_plan;
   }
   if (is_custom) {
-    const auto lacks_cast =
-      absl::c_find_if(refused, [](const RefusedArgument& argument) {
-        return !argument.has_cast;
-      });
+    const auto lacks_cast = absl::c_find_if(
+      refused,
+      [](const RefusedArgument& argument) { return !argument.has_cast; });
     auto failing_casts = std::numeric_limits<size_t>::max();
     try {
       if (lacks_cast != refused.end() && plan_again(nullptr, false)) {
@@ -312,9 +307,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
       const bool is_wanted_still =
         parameter != prepared->value_map.end() &&
         parameter->second->return_type == argument.wanted;
-      if (is_wanted_still ||
-          (stored->properties.bound_all_parameters &&
-           !HaveSameColumns(*stored, *prepared))) {
+      if (is_wanted_still || (stored->properties.bound_all_parameters &&
+                              !HaveSameColumns(*stored, *prepared))) {
         argument.error.Throw();
       }
     }

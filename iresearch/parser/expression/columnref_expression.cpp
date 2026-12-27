@@ -21,7 +21,10 @@
 #include "iresearch/parser/expression/columnref_expression.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+
+#include <span>
 
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/keyword_reference.hpp"
@@ -47,8 +50,8 @@ ColumnRefExpression::ColumnRefExpression(Identifier column_name)
 ColumnRefExpression::ColumnRefExpression(std::vector<Identifier> names)
   : ParsedExpression{ExpressionType::COLUMN_REF, ExpressionClass::COLUMN_REF},
     column_names{std::move(names)} {
-  SDB_ASSERT(
-    absl::c_none_of(column_names, [](const auto& name) { return name.empty(); }));
+  SDB_ASSERT(absl::c_none_of(column_names,
+                             [](const auto& name) { return name.empty(); }));
 }
 
 std::unique_ptr<ColumnRefExpression> ColumnRefExpression::Resolved(
@@ -97,7 +100,13 @@ std::string ColumnRefExpression::ToString() const {
   if (IsKeyword(*this)) {
     return column_names.back().GetIdentifierName();
   }
-  return absl::StrJoin(column_names, ".", SQLIdentifierFormatter{});
+  const auto join = [](std::span<const Identifier> names) {
+    return absl::StrJoin(names, ".", SQLIdentifierFormatter{});
+  };
+  const std::span names{column_names};
+  return fields == 0 ? join(names)
+                     : absl::StrCat("(", join(names.first(ColumnPart() + 1)),
+                                    ").", join(names.last(fields)));
 }
 
 }  // namespace duckdb

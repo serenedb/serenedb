@@ -18,20 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/types/aclitem.h"
+#include "pg/types/aclitem.hpp"
 
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 
-#include "catalog/object.h"
-#include "catalog/view.h"
-#include "pg/catalog/utils/acl.h"
+#include "catalog/object.hpp"
+#include "catalog/view.hpp"
+#include "pg/catalog/utils/acl.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -49,7 +50,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitAclitemInput(
 
 bool TextToAclitem(duckdb::Vector& source, duckdb::Vector& result,
                    duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  const auto& view = parameters.local_state->Cast<AclitemInputState>().view;
+  const auto& view =
+    irs::utils::downCast<AclitemInputState>(*parameters.local_state).view;
   bool converted = true;
   std::string text;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(

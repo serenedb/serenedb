@@ -1,141 +1,143 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/logical_operator.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/common/tree_delete.hpp"
+#include <algorithm>
+#include <functional>
+
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/logical_operator_type.hpp"
+#include "iresearch/common/explain_value.hpp"
+#include "iresearch/common/insertion_order_preserving_map.hpp"
+#include "iresearch/common/tree_delete.hpp"
 #include "iresearch/main/profiler/profiler_print_format.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/insertion_order_preserving_map.hpp"
-#include "iresearch/common/explain_value.hpp"
-
-#include <algorithm>
-#include <functional>
 
 namespace duckdb {
 
 class LogicalPlanVerifier;
 struct LogicalPlanSQLExportRelation;
 struct LogicalPlanVerificationPath;
-template <class T>
+template<typename T>
 class LogicalPlanVerificationResult;
 class LogicalPlanSQLExportContext;
-using LogicalPlanSQLExportResult = LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>;
+using LogicalPlanSQLExportResult =
+  LogicalPlanVerificationResult<LogicalPlanSQLExportRelation>;
 
 //! LogicalOperator is the base class of the logical operators present in the
 //! logical query tree
 class LogicalOperator {
-	friend class LogicalPlanVerifier;
+  friend class LogicalPlanVerifier;
 
-public:
-	explicit LogicalOperator(LogicalOperatorType type);
-	LogicalOperator(LogicalOperatorType type, std::vector<std::unique_ptr<Expression>> expressions);
-	virtual ~LogicalOperator();
+ public:
+  explicit LogicalOperator(LogicalOperatorType type);
+  LogicalOperator(LogicalOperatorType type,
+                  std::vector<std::unique_ptr<Expression>> expressions);
+  virtual ~LogicalOperator();
 
-	//! The type of the logical operator
-	LogicalOperatorType type;
-	//! The set of children of the operator
-	std::vector<std::unique_ptr<LogicalOperator>> children;
-	//! The set of expressions contained within the operator, if any
-	std::vector<std::unique_ptr<Expression>> expressions;
-	//! The types returned by this logical operator. Set by calling LogicalOperator::ResolveTypes.
-	std::vector<LogicalType> types;
-	//! Estimated Cardinality
-	idx_t estimated_cardinality;
-	bool has_estimated_cardinality;
+  //! The type of the logical operator
+  LogicalOperatorType type;
+  //! The set of children of the operator
+  std::vector<std::unique_ptr<LogicalOperator>> children;
+  //! The set of expressions contained within the operator, if any
+  std::vector<std::unique_ptr<Expression>> expressions;
+  //! The types returned by this logical operator. Set by calling
+  //! LogicalOperator::ResolveTypes.
+  std::vector<LogicalType> types;
+  //! Estimated Cardinality
+  idx_t estimated_cardinality;
+  bool has_estimated_cardinality;
 
-public:
-	virtual LogicalPlanSQLExportResult ToSQL(LogicalPlanSQLExportContext &context,
-	                                         const LogicalPlanVerificationPath &path);
-	virtual std::vector<ColumnBinding> GetColumnBindings();
-	virtual TableIndex GetRootIndex();
-	static std::string ColumnBindingsToString(const std::vector<ColumnBinding> &bindings);
-	static std::vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx, idx_t column_count);
-	static std::vector<LogicalType> MapTypes(const std::vector<LogicalType> &types,
-	                                    const std::vector<ProjectionIndex> &projection_map);
-	static std::vector<ColumnBinding> MapBindings(const std::vector<ColumnBinding> &types,
-	                                         const std::vector<ProjectionIndex> &projection_map);
+ public:
+  virtual LogicalPlanSQLExportResult ToSQL(
+    LogicalPlanSQLExportContext& context,
+    const LogicalPlanVerificationPath& path);
+  virtual std::vector<ColumnBinding> GetColumnBindings();
+  virtual TableIndex GetRootIndex();
+  static std::string ColumnBindingsToString(
+    const std::vector<ColumnBinding>& bindings);
+  static std::vector<ColumnBinding> GenerateColumnBindings(TableIndex table_idx,
+                                                           idx_t column_count);
+  static std::vector<LogicalType> MapTypes(
+    const std::vector<LogicalType>& types,
+    const std::vector<ProjectionIndex>& projection_map);
+  static std::vector<ColumnBinding> MapBindings(
+    const std::vector<ColumnBinding>& types,
+    const std::vector<ProjectionIndex>& projection_map);
 
-	//! Resolve the types of the logical operator and its children
-	void ResolveOperatorTypes();
-	void ResolveOwnTypes();
+  //! Resolve the types of the logical operator and its children
+  void ResolveOperatorTypes();
+  void ResolveOwnTypes();
 
-	//! Returns true if this operator or any of its descendants has side effects
-	//! Used to prevent inlining or elimination of side-effecting CTEs.
-	bool HasSideEffects() const;
-	bool HasOwnSideEffects() const;
-	bool HasOwnVolatileExpressions() const;
-	//! Returns true if this operator or any of its descendants contains a volatile expression
-	bool HasVolatileExpressions() const;
+  //! Returns true if this operator or any of its descendants has side effects
+  //! Used to prevent inlining or elimination of side-effecting CTEs.
+  bool HasSideEffects() const;
+  bool HasOwnSideEffects() const;
+  bool HasOwnVolatileExpressions() const;
+  //! Returns true if this operator or any of its descendants contains a
+  //! volatile expression
+  bool HasVolatileExpressions() const;
 
-	virtual std::string GetName() const;
-	virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
-	//! Structured operator info: defaults to wrapping ParamsToString (see PhysicalOperator::ParamsToValue)
-	virtual InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const;
-	virtual std::string ToString(optional_ptr<ClientContext> context = nullptr,
-	                        const ProfilerPrintFormat &format = ProfilerPrintFormat::Default()) const;
-	//! Debug method: verify that the integrity of expressions & child nodes are maintained
-	virtual void Verify(ClientContext &context);
+  virtual std::string GetName() const;
+  virtual InsertionOrderPreservingMap<std::string> ParamsToString() const;
+  //! Structured operator info: defaults to wrapping ParamsToString (see
+  //! PhysicalOperator::ParamsToValue)
+  virtual InsertionOrderPreservingMap<ExplainValue> ParamsToValue() const;
+  virtual std::string ToString(
+    optional_ptr<ClientContext> context = nullptr,
+    const ProfilerPrintFormat& format = ProfilerPrintFormat::Default()) const;
+  //! Debug method: verify that the integrity of expressions & child nodes are
+  //! maintained
+  virtual void Verify(ClientContext& context);
 
-	void AddChild(std::unique_ptr<LogicalOperator> child);
-	virtual idx_t EstimateCardinality(ClientContext &context);
-	void SetEstimatedCardinality(idx_t _estimated_cardinality);
-	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<std::string> &result) const;
-	void SetParamsEstimatedCardinality(InsertionOrderPreservingMap<ExplainValue> &result) const;
+  void AddChild(std::unique_ptr<LogicalOperator> child);
+  virtual idx_t EstimateCardinality(ClientContext& context);
+  void SetEstimatedCardinality(idx_t _estimated_cardinality);
+  void SetParamsEstimatedCardinality(
+    InsertionOrderPreservingMap<std::string>& result) const;
+  void SetParamsEstimatedCardinality(
+    InsertionOrderPreservingMap<ExplainValue>& result) const;
 
-	virtual void Serialize(Serializer &serializer) const;
+  virtual void Serialize(Serializer& serializer) const;
 
-	virtual std::unique_ptr<LogicalOperator> Copy() const;
+  virtual std::unique_ptr<LogicalOperator> Copy() const;
 
-	virtual bool RequireOptimizer() const {
-		return true;
-	}
+  virtual bool RequireOptimizer() const { return true; }
 
-	//! Allows LogicalOperators to opt out of serialization
-	virtual bool SupportSerialization() const {
-		return true;
-	};
+  //! Allows LogicalOperators to opt out of serialization
+  virtual bool SupportSerialization() const { return true; };
 
-	virtual bool HasProjectionMap() const {
-		return false;
-	}
+  virtual bool HasProjectionMap() const { return false; }
 
-	//! Returns the set of table indexes of this operator
-	virtual std::vector<TableIndex> GetTableIndex() const;
+  //! Returns the set of table indexes of this operator
+  virtual std::vector<TableIndex> GetTableIndex() const;
 
-protected:
-	//! Resolve types for this specific operator
-	virtual void ResolveTypes() = 0;
-	virtual optional_ptr<LogicalOperator> GetBindingChild();
-	virtual void DeriveColumnBindings(std::vector<ColumnBinding> &bindings);
-	std::vector<ColumnBinding> GetDerivedColumnBindings();
-	std::unique_ptr<LogicalOperator> WithChildren(std::unique_ptr<LogicalOperator> copy) const;
+ protected:
+  //! Resolve types for this specific operator
+  virtual void ResolveTypes() = 0;
+  virtual optional_ptr<LogicalOperator> GetBindingChild();
+  virtual void DeriveColumnBindings(std::vector<ColumnBinding>& bindings);
+  std::vector<ColumnBinding> GetDerivedColumnBindings();
+  std::unique_ptr<LogicalOperator> WithChildren(
+    std::unique_ptr<LogicalOperator> copy) const;
 
-public:
-	template <class TARGET>
-	TARGET &Cast() {
-		if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID && type != TARGET::TYPE) {
-			throw InternalException("Failed to cast logical operator to type - logical operator type mismatch");
-		}
-		return reinterpret_cast<TARGET &>(*this);
-	}
-
-	template <class TARGET>
-	const TARGET &Cast() const {
-		if (TARGET::TYPE != LogicalOperatorType::LOGICAL_INVALID && type != TARGET::TYPE) {
-			throw InternalException("Failed to cast logical operator to type - logical operator type mismatch");
-		}
-		return reinterpret_cast<const TARGET &>(*this);
-	}
+ public:
+  template<typename T>
+  bool AllowsDownCast() const {
+    return T::TYPE == LogicalOperatorType::LOGICAL_INVALID || type == T::TYPE;
+  }
 };
-} // namespace duckdb
+
+}  // namespace duckdb

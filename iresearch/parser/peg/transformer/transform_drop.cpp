@@ -81,9 +81,8 @@ DropInfo PEGTransformerFactory::TransformDropFunction(
   PEGTransformer& transformer, const ObjectType& type,
   const std::optional<bool>& if_exists,
   const std::vector<ObjectName>& routines) {
-  return {.type = type,
-          .objects = routines,
-          .if_exists = if_exists.value_or(false)};
+  return {
+    .type = type, .objects = routines, .if_exists = if_exists.value_or(false)};
 }
 
 ObjectType PEGTransformerFactory::TransformRoutineOrMacro(

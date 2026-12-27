@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/backup.h"
+#include "connector/functions/backup.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -29,6 +29,7 @@
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/pg/types/logical.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -36,9 +37,9 @@
 #include <string_view>
 #include <utility>
 
-#include "backup/backup_label.h"
-#include "backup/backup_session.h"
-#include "pg/connection_context.h"
+#include "backup/backup_label.hpp"
+#include "backup/backup_session.hpp"
+#include "pg/connection_context.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -136,7 +137,7 @@ struct PgBackupStopState final : duckdb::GlobalTableFunctionState {
 void PgBackupStopExecute(duckdb::ClientContext& context,
                          duckdb::TableFunctionInput& data,
                          duckdb::DataChunk& output) {
-  auto& state = data.global_state->Cast<PgBackupStopState>();
+  auto& state = irs::utils::downCast<PgBackupStopState>(*data.global_state);
   if (std::exchange(state.emitted, true)) {
     output.SetCardinalityUnsafe(0);
     return;

@@ -558,6 +558,21 @@ def test_io_threads(tmp_path: Path) -> None:
         server.stop()
 
 
+def test_flags_say_where_their_value_comes_from(tmp_path: Path) -> None:
+    datadir = tmp_path / "given"
+    server = _Server(datadir, args=("--io_threads=3",))
+    try:
+        assert server.wait_ready(), server.output()
+        rows = _rows(server, "SELECT name, setting, source FROM sdb_flags WHERE name IN "
+                             "('server_directory', 'io_threads', 'cpu_threads', 'tls_cert') ORDER BY name")
+        assert rows[1:] == [("io_threads", "3", "command line"),
+                            ("server_directory", str(datadir), "command line"),
+                            ("tls_cert", "", "default")]
+        assert int(rows[0][1]) > 0 and rows[0][2] == "default"
+    finally:
+        server.stop()
+
+
 def _threads(datadir: Path, env: dict[str, str] | None = None) -> int:
     server = _Server(datadir, env=env)
     try:
@@ -588,14 +603,21 @@ def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
 
 
 def test_max_temp_directory_size(tmp_path: Path) -> None:
-    server = _Server(tmp_path / "data", args=("--max_temp_directory_size=3GiB",))
+    server = _Server(tmp_path / "data", args=("--max_temp_directory_size=1MiB",))
     try:
         assert server.wait_ready(), server.output()
         with psycopg.connect(host="127.0.0.1", port=server.port,
-                             user="postgres", dbname="postgres") as conn:
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
             assert conn.execute(
                 "SELECT current_setting('max_temp_directory_size')"
-            ).fetchone() == ("3.0 GiB",)
+            ).fetchone() == ("1.0 MiB",)
+            conn.execute("SET GLOBAL threads = 2")
+            conn.execute("SET GLOBAL memory_limit = '32MiB'")
+            with pytest.raises(psycopg.errors.OutOfMemory,
+                               match="max_temp_directory_size"):
+                conn.execute("SELECT count(*) FROM (SELECT * FROM "
+                             "range(10000000) t(i) ORDER BY i DESC)")
     finally:
         server.stop()
 

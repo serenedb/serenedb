@@ -46,6 +46,7 @@
 #include <iresearch/pg/serialize.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/pg/types/tid.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -128,9 +129,9 @@ class ZeroBytes final {
         for (duckdb::idx_t i = 0; i != count; ++i) {
           if (validity.RowIsValid(i)) {
             strings[i] = duckdb::StringVector::AddString(
-              vector,
-              absl::StrReplaceAll(strings[i].AsView(),
-                                  {{std::string_view{"\0", 1}, *_replacement}}));
+              vector, absl::StrReplaceAll(
+                        strings[i].AsView(),
+                        {{std::string_view{"\0", 1}, *_replacement}}));
           }
         }
         return;
@@ -387,8 +388,7 @@ class InsertSink final : public catalog::RemoteSink {
     }
     irs::pg::FillContext(context, _serialization);
     irs::pg::SetCopyCsv(_serialization, ',', '\'', '\'', "NULL", "", false);
-    const std::vector formats(types.size(),
-                              irs::pg::VarFormat::CopyCsvQuoted);
+    const std::vector formats(types.size(), irs::pg::VarFormat::CopyCsvQuoted);
     _serializer = std::make_unique<irs::pg::ChunkSerializer>(types, formats,
                                                              _serialization);
   }
@@ -396,9 +396,8 @@ class InsertSink final : public catalog::RemoteSink {
   void Write(duckdb::DataChunk& rows) final {
     if (_serializer) {
       _zero_bytes.Replace(rows);
-      _serializer->Write(
-        _values, _serialization, rows, 0, rows.size(),
-        {.delimited = true, .before = "(", .after = "),"});
+      _serializer->Write(_values, _serialization, rows, 0, rows.size(),
+                         {.delimited = true, .before = "(", .after = "),"});
     } else {
       duckdb::message::Writer writer{_values};
       for (duckdb::idx_t i = 0; i != rows.size(); ++i) {
@@ -463,9 +462,9 @@ class DeleteSink final : public catalog::RemoteSink {
     for (duckdb::idx_t i = 0; i != rows.size(); ++i) {
       char text[irs::pg::kTidBufferSize];
       const std::string_view separator = _ids.empty() ? "" : ",";
-      absl::StrAppend(
-        &_ids, separator, "\"",
-        std::string_view{text, irs::pg::WriteTid(ids[i], text)}, "\"");
+      absl::StrAppend(&_ids, separator, "\"",
+                      std::string_view{text, irs::pg::WriteTid(ids[i], text)},
+                      "\"");
       if (parts) {
         absl::StrAppend(&_part_ids, separator, parts[i]);
       }
@@ -485,15 +484,14 @@ class DeleteSink final : public catalog::RemoteSink {
  private:
   void Flush() {
     const auto sql =
-      _parts
-        ? absl::StrCat("WITH u AS (SELECT * FROM unnest('{", _ids,
-                       "}'::tid[], '{", _part_ids,
-                       "}'::oid[]) AS u(id, part)) DELETE FROM ", _from,
-                       " AS t USING u WHERE t.ctid = ANY(ARRAY(SELECT id FROM "
-                       "u)) AND t.ctid = u.id AND t.tableoid = u.part")
-        : absl::StrCat("DELETE FROM ", _from,
-                       " WHERE ctid = ANY(ARRAY(SELECT unnest('{", _ids,
-                       "}'::tid[])))");
+      _parts ? absl::StrCat(
+                 "WITH u AS (SELECT * FROM unnest('{", _ids, "}'::tid[], '{",
+                 _part_ids, "}'::oid[]) AS u(id, part)) DELETE FROM ", _from,
+                 " AS t USING u WHERE t.ctid = ANY(ARRAY(SELECT id FROM "
+                 "u)) AND t.ctid = u.id AND t.tableoid = u.part")
+             : absl::StrCat("DELETE FROM ", _from,
+                            " WHERE ctid = ANY(ARRAY(SELECT unnest('{", _ids,
+                            "}'::tid[])))");
     _ids.clear();
     _part_ids.clear();
     _rows += _transaction.Change(_context, _path, sql);
@@ -567,8 +565,9 @@ std::string LastOfEachKey(std::string_view rows,
     if (part->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
       return std::string{rows};
     }
-    const auto& name =
-      part->Cast<duckdb::ColumnRefExpression>().ColumnNames().back();
+    const auto& name = irs::utils::downCast<duckdb::ColumnRefExpression>(*part)
+                         .ColumnNames()
+                         .back();
     const auto it = absl::c_find_if(given, [&](uint32_t column) {
       return name == object.columns[column].name;
     });
@@ -631,10 +630,8 @@ std::unique_ptr<catalog::RemoteSink> Insert(
       .target = rows,
       .after = absl::StrCat(
         "INSERT INTO ", target, " SELECT ",
-        Joined(given,
-               [](std::string& out, size_t i) {
-                 absl::StrAppend(&out, "c", i);
-               }),
+        Joined(given, [](std::string& out,
+                         size_t i) { absl::StrAppend(&out, "c", i); }),
         " FROM ", LastOfEachKey(rows, object, given, *request.on_conflict),
         on_conflict),
       .columns = std::move(columns),

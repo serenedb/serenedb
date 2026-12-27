@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/role_graph.h"
+#include "catalog/role_graph.hpp"
 
 #include <absl/container/btree_map.h>
 
@@ -28,8 +28,8 @@
 #include <ranges>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/role_walk.h"
+#include "catalog/definition.hpp"
+#include "catalog/role_walk.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -75,6 +75,10 @@ class ListBuilder {
     absl::c_sort(added);
     all.erase(std::ranges::unique(added).begin(), all.end());
     _ends.push_back(all.size());
+  }
+
+  void NoLists() {
+    _ends.insert(_ends.end(), std::size(kLists), _list.members.size());
   }
 
   void Common(std::span<const Oid> a, std::span<const Oid> b) {
@@ -132,8 +136,13 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
     builder.Add({
       .role = role,
       .options = own,
+      .predefined = duckdb::PredefinedRoleOf(role),
       .superuser = Has(own, RoleOption::Superuser),
     });
+    if (role != owner && EdgesOf(edges, role).empty()) {
+      builder.NoLists();
+      continue;
+    }
     builder.List(Reached(walk, edges, owner, role, &RoleEdge::inherit), role);
     builder.List(Reached(walk, edges, owner, role, &RoleEdge::set), role);
     const auto memberships = Reached(walk, edges, owner, role, nullptr);
@@ -150,11 +159,8 @@ RoleList ListOf(std::span<const Oid> roles, const RoleOptions& options,
   }
   auto list = std::move(builder).Finish();
   for (auto& access : list.roles) {
-    for (const auto capability : duckdb::PREDEFINED_ROLES) {
-      if (access.Uses(
-            static_cast<Oid>(duckdb::PredefinedRoleOid(capability)))) {
-        access.predefined |= capability;
-      }
+    for (const auto held : access.closure) {
+      access.predefined |= duckdb::PredefinedRoleOf(held);
     }
   }
   return list;

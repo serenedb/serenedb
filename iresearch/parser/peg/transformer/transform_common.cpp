@@ -26,6 +26,7 @@
 #include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -49,7 +50,7 @@ std::string_view TimestampWithPrecision(const ParsedExpression& modifier,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("TIMESTAMP ", reason));
   };
-  const auto& literal = modifier.Cast<ConstantExpression>().GetLiteral();
+  const auto& literal = downCast<ConstantExpression>(modifier).GetLiteral();
   int64_t precision = 0;
   if (literal.IsNull()) {
     refuse("precision cannot be NULL");
@@ -97,7 +98,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformStatement(
 
 LogicalType PEGTransformerFactory::TransformType(
   PEGTransformer& transformer, std::unique_ptr<ParsedExpression> type) {
-  if (!type->Cast<TypeExpression>().GetChildren().empty()) {
+  if (!downCast<TypeExpression>(*type).GetChildren().empty()) {
     ExpressionDepthCheck check;
     check.Verify(*type);
   }
@@ -136,7 +137,9 @@ int64_t PEGTransformerFactory::TransformSquareBracketsArray(
   const auto& expression = **size;
   int64_t result = 0;
   if (expression.GetExpressionClass() != ExpressionClass::CONSTANT ||
-      !expression.Cast<ConstantExpression>().GetLiteral().TryGetInt64(result)) {
+      !downCast<ConstantExpression>(expression)
+         .GetLiteral()
+         .TryGetInt64(result)) {
     const auto text = ConstantText(expression);
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected an integer as array bound instead of ",
@@ -384,7 +387,9 @@ PEGTransformerFactory::TransformColIdType(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBitType(
   PEGTransformer& transformer, const bool& varying,
   std::optional<std::vector<std::unique_ptr<ParsedExpression>>> modifiers) {
-  return TypeNamed(!varying ? "bit" : modifiers ? "bitstring" : "varbit",
+  return TypeNamed(!varying    ? "bit"
+                   : modifiers ? "bitstring"
+                               : "varbit",
                    std::move(modifiers));
 }
 
@@ -521,12 +526,12 @@ DatePartSpecifier PEGTransformerFactory::TransformMinuteToSecond(
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformNumberLiteral(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return ConstantExpression::Number(
-    parse_result.Cast<NumberParseResult>().number);
+    downCast<NumberParseResult>(parse_result).number);
 }
 
 std::string PEGTransformerFactory::TransformStringLiteral(
   PEGTransformer& transformer, ParseResult& parse_result) {
-  return std::string{parse_result.Cast<StringLiteralParseResult>().result};
+  return std::string{downCast<StringLiteralParseResult>(parse_result).result};
 }
 
 }  // namespace duckdb

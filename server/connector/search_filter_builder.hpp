@@ -34,10 +34,10 @@
 #include <optional>
 #include <span>
 
-#include "connector/column_id.h"
-#include "connector/term_dict.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "search/index_form.h"
+#include "search/index_form.hpp"
 
 namespace sdb::connector {
 

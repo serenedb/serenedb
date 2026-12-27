@@ -23,15 +23,16 @@
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/utils/session.h"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/utils/session.hpp"
 
 namespace sdb::pg {
 namespace {
@@ -65,8 +66,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
 }
 
 InputCheck& InputCheckOf(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<InputCheck>();
+  return irs::utils::downCast<InputCheck>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 void InputIsValidFunction(duckdb::DataChunk& args,

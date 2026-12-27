@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "replication/sync_session.h"
+#include "replication/sync_session.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -32,6 +32,7 @@
 #include <iresearch/pg/copy_in_batches.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -40,15 +41,15 @@
 #include <optional>
 #include <utility>
 
-#include "catalog/definition.h"
-#include "catalog/kind.h"
-#include "catalog/rights.h"
-#include "catalog/session.h"
-#include "catalog/statement/table.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
-#include "pg/sql_utils.h"
-#include "replication/repl_source.h"
+#include "catalog/definition.hpp"
+#include "catalog/kind.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/session.hpp"
+#include "catalog/statement/table.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
+#include "pg/sql_utils.hpp"
+#include "replication/repl_source.hpp"
 
 namespace sdb::replication {
 
@@ -206,7 +207,8 @@ bool SyncSession::CopyTable(const SyncTable& table, bool binary) {
   _connection_ctx->SetSideChannel(&batches);
   auto statement = BuildCopyFromStdin(table.name, table.columns, binary);
   irs::pg::CopyInStreamOffer offer{
-    *_connection_ctx, statement->Cast<duckdb::CopyStatement>().info->file_path,
+    *_connection_ctx,
+    irs::utils::downCast<duckdb::CopyStatement>(*statement).info->file_path,
     batches, irs::pg::kCopyBatchesInFlight};
   absl::Mutex mutex;
   bool woken = false;

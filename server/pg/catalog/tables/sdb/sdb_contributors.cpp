@@ -20,8 +20,8 @@
 
 #include <string_view>
 
-#include "pg/catalog/tables/tables.h"
-#include "server/utils/credits.h"
+#include "pg/catalog/tables/tables.hpp"
+#include "server/utils/credits.hpp"
 
 namespace sdb::pg {
 namespace {

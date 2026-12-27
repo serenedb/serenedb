@@ -1,0 +1,150 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+query
+SELECT ST_X(ST_GeomFromWKB(decode('0101000020E6100000000000000000F03F0000000000000040', 'hex'))) AS extended,
+       ST_X(ST_GeomFromWKB(decode('00000000013FF00000000000004000000000000000', 'hex'))) AS big_endian,
+       ST_Z(ST_GeomFromWKB(decode('0101000080000000000000F03F00000000000000400000000000000840', 'hex'))) AS extended_z,
+       ST_Z(ST_GeomFromWKB(decode('01E9030000000000000000F03F00000000000000400000000000000840', 'hex'))) AS iso_z,
+       ST_NumGeometries(ST_GeomFromWKB(decode('01070000000200000000000000013FF000000000000040000000000000000101000000000000000000F03F0000000000000040', 'hex'))) AS both_byte_orders;
+----
+extended	big_endian	extended_z	iso_z	both_byte_orders
+1	1	3	3	2
+
+statement error
+SELECT ST_GeomFromWKB(decode('01EF030000010000000101000000000000000000F03F0000000000000040', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '01EF030000010000000101000000000000000000F03F0000000000000040'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('01070000000200000001E9030000000000000000F03F0000000000000040000000000000084001D1070000000000000000104000000000000014400000000000001840', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '01070000000200000001E9030000000000000000F03F0000000000000040000000000000084001D1070000000000000000104000000000000014400000000000001840'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('01040000000100000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '01040000000100000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('0105000000010000000101000000000000000000F03F0000000000000040', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '0105000000010000000101000000000000000000F03F0000000000000040'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('01060000000100000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '01060000000100000001020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('0201000000000000000000F03F0000000000000040', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '0201000000000000000000F03F0000000000000040'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('01A10F0000000000000000F03F0000000000000040', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '01A10F0000000000000000F03F0000000000000040'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('0100000000', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '0100000000'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('0101000000000000000000F03F00000000000000', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT '0101000000000000000000F03F00000000000000'::geometry;
+----
+db error: ERROR: <slt:ignore>
+
+
+statement error
+SELECT ST_GeomFromWKB(decode('', 'hex'));
+----
+db error: ERROR: <slt:ignore>
+
+
+statement ok
+CREATE TABLE stored(id INT, g geometry);
+
+statement error
+INSERT INTO stored VALUES (1, '01ef030000010000000101000000000000000000f03f0000000000000040');
+----
+db error: ERROR: <slt:ignore>
+
+
+query
+SELECT count(*) AS n FROM stored;
+----
+n
+0
+
+query
+SELECT ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [123456789012345678901234567890.5, 2]}')) AS beyond_64_bits,
+       ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [1e400, 2]}')) AS beyond_double,
+       ST_X(ST_GeomFromGeoJSON('{"type": "Point", "coordinates": [1e-400, 2]}')) AS below_double;
+----
+beyond_64_bits	beyond_double	below_double
+1.2345678901234568e+29	Infinity	0

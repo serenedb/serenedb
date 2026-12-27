@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "pg/catalog/engine/registry.h"
+#include "pg/catalog/engine/registry.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,22 +27,23 @@
 #include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <ranges>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "catalog/builtin.h"
-#include "catalog/builtin_text.h"
-#include "catalog/definition.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/engine/scan_function.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/tables/tables.h"
-#include "pg/catalog/views/system_views.h"
-#include "pg/types/register.h"
+#include "catalog/builtin.hpp"
+#include "catalog/builtin_text.hpp"
+#include "catalog/definition.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/engine/scan_function.hpp"
+#include "pg/catalog/engine/system_table.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/tables/tables.hpp"
+#include "pg/catalog/views/system_views.hpp"
+#include "pg/types/register.hpp"
 
 using sdb::catalog::Grant;
 using sdb::catalog::Kind;
@@ -94,7 +95,8 @@ void AddTable(const SystemTable& table) {
   definition->scan = MakeTableScan(table);
   definition->superuser_only = table.SuperuserOnly();
   const auto& types =
-    definition->scan.function_info->Cast<SystemTableInfo>().types;
+    irs::utils::downCast<SystemTableInfo>(*definition->scan.function_info)
+      .types;
   catalog::Header header{
     .oid = static_cast<Oid>(sql.oid),
     .parent = SchemaNamed(sql.schema),

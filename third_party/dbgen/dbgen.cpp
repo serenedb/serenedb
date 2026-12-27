@@ -2,7 +2,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "dbgen/dbgen_gunk.hpp"
 #include "tpch_constants.hpp"
-#include "catalog/definition.h"
+#include "catalog/definition.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/types/date.hpp"
@@ -708,6 +708,9 @@ static void ValidateTPCHTableSchema(const sdb::catalog::Object &table) {
 		if (column.type != T::Types[i]) {
 			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" has type ", column.type.ToString(),
 			                                      " but expected ", T::Types[i].ToString()));
+		}
+		if (column.IsGenerated()) {
+			ThrowIncompatible(table, absl::StrCat("column \"", column.name, "\" is a generated column"));
 		}
 	}
 }

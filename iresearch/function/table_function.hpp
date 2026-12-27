@@ -29,8 +29,8 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/object.h"
-#include "catalog/scope.h"
+#include "catalog/object.hpp"
+#include "catalog/scope.hpp"
 #include "iresearch/common/column_index.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
@@ -168,6 +168,7 @@ struct TableFunctionInput {
   optional_ptr<const InterruptState> interrupt_state = {};
   optional_ptr<StateWithBlockableTasks> blockable = {};
   optional_ptr<const std::atomic<bool>> enough_rows = {};
+  optional_ptr<BoundKeeper> bound_keeper = {};
   optional_ptr<AdaptiveFilter> filter_order = {};
   std::span<const int64_t> pk_lookups = {};
   std::span<idx_t> pk_survivors = {};
@@ -211,6 +212,7 @@ struct GetPartitionStatsInput {
   const BoundTableFunction& table_function;
   optional_ptr<const FunctionData> bind_data;
   bool row_groups = false;
+  idx_t step = 1;
 };
 
 struct TableFunctionGetMetricsInput {
@@ -260,10 +262,9 @@ using table_statistics_extended_t = std::unique_ptr<BaseStatistics> (*)(
   ClientContext& context, TableFunctionGetStatisticsInput& input);
 using table_function_t = void (*)(ClientContext& context,
                                   TableFunctionInput& data, DataChunk& output);
-using table_in_out_function_t = OperatorResultType (*)(ExecutionContext& context,
-                                                       TableFunctionInput& data,
-                                                       DataChunk& input,
-                                                       DataChunk& output);
+using table_in_out_function_t =
+  OperatorResultType (*)(ExecutionContext& context, TableFunctionInput& data,
+                         DataChunk& input, DataChunk& output);
 using table_in_out_function_final_t = OperatorFinalizeResultType (*)(
   ExecutionContext& context, TableFunctionInput& data, DataChunk& output);
 using table_function_get_partition_data_t = OperatorPartitionData (*)(
@@ -303,9 +304,8 @@ using table_function_to_sql_t =
 using table_function_serialize_t =
   void (*)(Serializer& serializer, const optional_ptr<FunctionData> bind_data,
            const BoundTableFunction& function);
-using table_function_projection_expression_pushdown_t =
-  bool (*)(ClientContext& context,
-           const TableFunctionProjectionExpressionInput& input);
+using table_function_projection_expression_pushdown_t = bool (*)(
+  ClientContext& context, const TableFunctionProjectionExpressionInput& input);
 using table_function_get_partition_info_t = TablePartitionInfo (*)(
   ClientContext& context, TableFunctionPartitionInput& input);
 using table_function_get_partition_stats_t =
@@ -315,18 +315,18 @@ using table_function_get_virtual_columns_t = virtual_column_map_t (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
 using table_function_get_row_id_columns = std::vector<column_t> (*)(
   ClientContext& context, optional_ptr<FunctionData> bind_data);
-using table_function_set_scan_order =
-  void (*)(ClientContext& context,
-           std::unique_ptr<RowGroupOrderOptions> order_options,
-           optional_ptr<FunctionData> bind_data);
-using table_function_consume_top_n_t =
-  bool (*)(ClientContext& context, FunctionData& bind_data,
-           const BoundLimitNode& limit, const BoundLimitNode& offset);
+using table_function_set_scan_order = void (*)(
+  ClientContext& context, std::unique_ptr<RowGroupOrderOptions> order_options,
+  optional_ptr<FunctionData> bind_data);
+using table_function_finds_top_n_t = bool (*)(const FunctionData& bind_data);
+using table_function_consume_top_n_t = bool (*)(ClientContext& context,
+                                                FunctionData& bind_data,
+                                                const BoundLimitNode& limit,
+                                                const BoundLimitNode& offset);
 using table_function_set_partitions_to_scan_t = void (*)(
   std::vector<idx_t> partition_indices, optional_ptr<FunctionData> bind_data);
-using table_function_supports_lookup_t = bool (*)(ClientContext& context,
-                                                  const LogicalGet& get,
-                                                  TableFunctionLookupInfo& info);
+using table_function_supports_lookup_t = bool (*)(
+  ClientContext& context, const LogicalGet& get, TableFunctionLookupInfo& info);
 using table_function_get_lookup_function_t =
   TableFunction (*)(ClientContext& context, const LogicalGet& source);
 using table_function_get_lookup_source_t = std::unique_ptr<LogicalGet> (*)(
@@ -380,6 +380,7 @@ class BaseTableFunction {
   table_function_get_virtual_columns_t get_virtual_columns = nullptr;
   table_function_get_row_id_columns get_row_id_columns = nullptr;
   table_function_set_scan_order set_scan_order = nullptr;
+  table_function_finds_top_n_t finds_top_n = nullptr;
   table_function_consume_top_n_t consume_top_n = nullptr;
   table_function_set_partitions_to_scan_t set_partitions_to_scan = nullptr;
   table_function_supports_lookup_t supports_lookup = nullptr;

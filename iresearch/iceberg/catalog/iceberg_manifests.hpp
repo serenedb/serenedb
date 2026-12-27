@@ -58,8 +58,9 @@ struct IcebergRows {
 
 struct IcebergPending {
   bool Replaces(const duckdb::IcebergFileIdentity& file) const {
-    return absl::c_any_of(
-      rows, [&](const auto& change) { return change->replaced.contains(file); });
+    return absl::c_any_of(rows, [&](const auto& change) {
+      return change->replaced.contains(file);
+    });
   }
   bool ReplacesData() const noexcept {
     return absl::c_any_of(

@@ -102,7 +102,7 @@
 #include "index/merge/support/parallel_merge.hpp"
 #include "index_dir.hpp"
 #include "scripted_file_system.hpp"
-#include "test_functions.h"
+#include "test_functions.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 
@@ -1454,11 +1454,10 @@ TEST_F(ColumnReaderTest, DictFsstValidityAbsorbed) {
   }
 }
 
-// An all-NULL column's merged stats must report has_no_null=false (mirror
-// DuckDB, which merges the all-null data + validity segment stats and never
-// unconditionally sets has_no_null). Regression for the over-approximation that
-// flipped it to true.
-TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
+// An all-NULL column's merged stats must hold no values (mirror DuckDB, which
+// merges the all-null data + validity segment stats and never unconditionally
+// allows values). Regression for the over-approximation that did.
+TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHoldNoValues) {
   constexpr uint64_t kRows = 5000;
   constexpr uint32_t kRgSize = 4096;
   constexpr irs::field_id kA = 1;
@@ -1488,8 +1487,8 @@ TEST_F(ColumnReaderTest, AllNullColumnMergedStatsHasNoNullFalse) {
   const auto* cs = r.Column(kA);
   ASSERT_NE(cs, nullptr);
   const auto& stats = cs->MergedStatistics();
-  EXPECT_TRUE(stats.CanHaveNull());
-  EXPECT_FALSE(stats.CanHaveNoNull());
+  EXPECT_EQ(stats.NullCount(), kRows);
+  EXPECT_EQ(stats.ValueCount(), 0);
 }
 
 TEST_F(ColumnReaderTest, DictFsstReusedBatchAcrossChunks) {
@@ -3024,7 +3023,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 640 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr uint64_t kEverything = std::numeric_limits<uint64_t>::max();
   constexpr irs::field_id kPlain = 1;
   constexpr irs::field_id kRuns = 2;
@@ -3200,7 +3199,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
 TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   constexpr uint32_t kRgSize = 128 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 3 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
     return static_cast<int64_t>(absl::HashOf(row));
@@ -7909,8 +7908,10 @@ TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
   meta.type = duckdb::LogicalType::BIGINT;
   const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
   for (const uint64_t rows : {uint64_t{0}, uint64_t{10}}) {
+    auto statistics = duckdb::BaseStatistics::CreateEmpty(validity);
+    statistics.AddCounts(0, rows);
     meta.validity.push_back(irs::ColumnBlockMeta{
-      .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+      .statistics = std::move(statistics),
       .tuple_count = rows,
       .codec =
         irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),

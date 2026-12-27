@@ -30,16 +30,16 @@
 #include <utility>
 #include <variant>
 
-#include "catalog/lookup.h"
-#include "catalog/names.h"
-#include "catalog/print.h"
-#include "catalog/relation.h"
-#include "catalog/rights.h"
-#include "catalog/statement/create.h"
-#include "catalog/statement/describe.h"
-#include "catalog/statement/sequence.h"
-#include "catalog/statement/table.h"
-#include "connector/table_columns.h"
+#include "catalog/lookup.hpp"
+#include "catalog/names.hpp"
+#include "catalog/print.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/statement/create.hpp"
+#include "catalog/statement/describe.hpp"
+#include "catalog/statement/sequence.hpp"
+#include "catalog/statement/table.hpp"
+#include "connector/table_columns.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
@@ -53,6 +53,7 @@
 #include "iresearch/planner/stored_definition.hpp"
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -110,7 +111,7 @@ void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
       CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
   }
   if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
-    const auto& column = expression.Cast<ColumnRefExpression>();
+    const auto& column = downCast<ColumnRefExpression>(expression);
     if (column.resolved) {
       visit(column.GetColumnName());
     }
@@ -128,13 +129,13 @@ std::string_view KeyNoun(Constraint::Type type) noexcept {
 
 [[noreturn]] void ThrowOnVirtual(std::string_view constraints) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG(constraints, " on virtual generated columns are not "
-                                       "supported"));
+                  ERR_MSG(constraints,
+                          " on virtual generated columns are not "
+                          "supported"));
 }
 
 const Column& RequireColumn(const TableDefinition& table,
-                            const Identifier& name,
-                            std::string_view use = {}) {
+                            const Identifier& name, std::string_view use = {}) {
   const auto* column = ColumnNamed(table, name);
   if (!column) {
     THROW_SQL_ERROR(
@@ -200,13 +201,6 @@ Oid TableBuilder::NewOid() const {
   return _change.NewOid(sdb::catalog::IsSession(_table.header.oid));
 }
 
-const sdb::catalog::CatalogView& TableBuilder::After() {
-  if (!_after) {
-    _after.emplace(_change.After());
-  }
-  return *_after;
-}
-
 LogicalType TableBuilder::BindType(const LogicalType& type,
                                    std::string_view column) {
   if (!_types) {
@@ -234,8 +228,8 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
 }
 
 void TableBuilder::RequireNewName() const {
-  Check(_binder.View(), _binder.CheckAs(),
-        _change.Get(_table.header.parent), AclMode::Create)
+  Check(_binder.View(), _binder.CheckAs(), _change.Get(_table.header.parent),
+        AclMode::Create)
     .Require();
 }
 
@@ -265,11 +259,14 @@ void TableBuilder::AddSerial(Column& column) {
   AddNotNull(column.oid);
   sequences.push_back(
     _change.PutNamed({std::move(header), std::move(definition)}));
-  _after.reset();
 }
 
 void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
-  enum class State : uint8_t { Waiting, Entered, Done };
+  enum class State : uint8_t {
+    Waiting,
+    Entered,
+    Done,
+  };
   const std::span added{_definition->columns.end() - columns.size(),
                         columns.size()};
   irs::containers::FlatHashMap<std::string_view, size_t> generated;
@@ -280,7 +277,7 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
   }
   const auto names = generated.empty()
                        ? nullptr
-                       : BinderOfColumns(_binder, After(), _table);
+                       : BinderOfColumns(_binder, _change.After(), _table);
   std::vector<State> states(columns.size(), State::Waiting);
   const auto add = [&](this const auto& self, size_t i) -> void {
     const auto& parsed = columns[i];
@@ -288,11 +285,10 @@ void TableBuilder::AddValues(std::span<const ParsedColumn> columns) {
       return;
     }
     if (states[i] == State::Entered) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
-        ERR_MSG("cannot use generated column \"", parsed.name,
-                "\" in column generation expression"),
-        ERR_DETAIL(kDependsOnItself));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+                      ERR_MSG("cannot use generated column \"", parsed.name,
+                              "\" in column generation expression"),
+                      ERR_DETAIL(kDependsOnItself));
     }
     states[i] = State::Entered;
     if (parsed.IsGenerated()) {
@@ -337,7 +333,8 @@ void TableBuilder::SetValue(Column& column, const ParsedExpression& value) {
                       {.place = place,
                        .holder = _table,
                        .target = column.type,
-                       .view = &After()},
+                       .name = column.name,
+                       .view = &_change.After()},
                       value);
   if (!session_object) {
     session_object = stored.session_object.get();
@@ -414,7 +411,7 @@ void TableBuilder::AddCheck(const ParsedConstraint& parsed) {
   auto stored = Store(_binder,
                       {.place = StoredPlace::TableCheck,
                        .holder = _table,
-                       .view = &After()},
+                       .view = &_change.After()},
                       *parsed.check);
   if (!session_object) {
     session_object = stored.session_object.get();
@@ -450,10 +447,10 @@ void TableBuilder::AddKey(const ParsedConstraint& parsed) {
       ThrowOnVirtual(primary ? "primary keys" : "unique constraints");
     }
     if (absl::c_linear_search(key.columns, column.oid)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-                      ERR_MSG("column \"", column.name, "\" appears twice in ",
-                              KeyNoun(parsed.type),
-                              primary ? " constraint" : ""));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("column \"", column.name, "\" appears twice in ",
+                KeyNoun(parsed.type), primary ? " constraint" : ""));
     }
     key.columns.push_back(column.oid);
   }
@@ -475,11 +472,10 @@ const Object& TableBuilder::Referenced(const sdb::catalog::Relation& relation,
                             absl::StrJoin(written.Parts(), "."),
                             "\" because it is in another database"));
   }
-  if (!local || local->part != 0 ||
-      local->object->header.kind != Kind::Table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
-                    ERR_MSG("referenced relation \"", written.name,
-                            "\" is not a table"));
+  if (!local || local->part != 0 || local->object->header.kind != Kind::Table) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("referenced relation \"", written.name, "\" is not a table"));
   }
   const auto& parent = *local->object;
   if (parent.header.oid == _table.header.oid) {
@@ -488,12 +484,12 @@ const Object& TableBuilder::Referenced(const sdb::catalog::Relation& relation,
   const bool temporary = sdb::catalog::IsSession(_table.header.oid);
   if (sdb::catalog::IsSession(parent.header.oid) != temporary) {
     const std::string_view persistence = temporary ? "temporary" : "permanent";
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
-                    ERR_MSG("constraints on ", persistence,
-                            " tables may reference only ", persistence,
-                            " tables"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+      ERR_MSG("constraints on ", persistence, " tables may reference only ",
+              persistence, " tables"));
   }
-  if (const auto& after = After();
+  if (const auto& after = _change.After();
       after.PlaceOf(parent) != after.PlaceOf(_table)) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -527,23 +523,22 @@ void CheckReferencedTypes(const sdb::catalog::CatalogView& view,
     const sdb::catalog::Printer printer{view, view.PlaceOf(table)};
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("foreign key constraint \"",
-              reference.name.empty()
-                ? sdb::catalog::DefaultConstraintName(
-                    table.header, sdb::catalog::NamesOfColumns(definition),
-                    reference)
-                : reference.name,
-              "\" cannot be implemented"),
-      ERR_DETAIL("Key columns \"", own.name,
-                 "\" of the referencing table and \"", other.name,
-                 "\" of the referenced table are of incompatible types: ",
-                 printer.SqlType(own.type), " and ",
-                 printer.SqlType(other.type), "."));
+      ERR_MSG(
+        "foreign key constraint \"",
+        reference.name.empty()
+          ? sdb::catalog::DefaultConstraintName(
+              table.header, sdb::catalog::NamesOfColumns(definition), reference)
+          : reference.name,
+        "\" cannot be implemented"),
+      ERR_DETAIL(
+        "Key columns \"", own.name, "\" of the referencing table and \"",
+        other.name, "\" of the referenced table are of incompatible types: ",
+        printer.SqlType(own.type), " and ", printer.SqlType(other.type), "."));
   }
 }
 
 void TableBuilder::AddReference(const ParsedConstraint& parsed) {
-  const auto& after = After();
+  const auto& after = _change.After();
   const auto& names = _binder.GetLookup();
   const sdb::catalog::Lookup lookup{_binder.context, after, names.Scope(),
                                     names.ActsAs()};
@@ -601,12 +596,13 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
   for (const auto& parsed : sort) {
     const auto& expression = *parsed.expression;
     if (expression.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
-        expression.Cast<ColumnRefExpression>().IsQualified()) {
+        downCast<ColumnRefExpression>(expression).IsQualified()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("SORTED BY takes column names, not \"",
                               expression.ToString(), "\""));
     }
-    const auto& name = expression.Cast<ColumnRefExpression>().GetColumnName();
+    const auto& name =
+      downCast<ColumnRefExpression>(expression).GetColumnName();
     const auto& column = RequireColumn(*_definition, name);
     if (column.IsGenerated()) {
       THROW_SQL_ERROR(
@@ -615,16 +611,17 @@ void TableBuilder::SetSort(std::span<const ParsedSortKey> sort) {
     }
     std::unique_ptr<Expression> probe =
       std::make_unique<BoundReferenceExpression>(column.type, storage_t{0});
-    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type)) {
+    if (ExpressionBinder::PushCollation(_binder.context, probe, column.type,
+                                        CollationType::SORT_KEY_COLLATIONS)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("SORTED BY cannot use column \"", name, "\" of type ",
-                sdb::catalog::Printer{_binder.View(),
-                                      _binder.View().PlaceOf(_table)}
-                  .Type(column.type),
-                column.type.id() == LogicalTypeId::VARCHAR
-                  ? " because its values are compared by a collation"
-                  : ""));
+        ERR_MSG(
+          "SORTED BY cannot use column \"", name, "\" of type ",
+          sdb::catalog::Printer{_binder.View(), _binder.View().PlaceOf(_table)}
+            .Type(column.type),
+          column.type.id() == LogicalTypeId::VARCHAR
+            ? " because its values are compared by a collation"
+            : ""));
     }
     const auto [type, nulls] =
       _binder.ResolveOrder({parsed.order, parsed.nulls, nullptr});

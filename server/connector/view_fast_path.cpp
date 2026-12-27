@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/view_fast_path.h"
+#include "connector/view_fast_path.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -50,17 +50,18 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression_binder/table_function_binder.hpp>
 #include <iresearch/planner/tableref/bound_at_clause.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 #include <ranges>
 #include <string_view>
 
-#include "catalog/builtin.h"
-#include "catalog/relation.h"
-#include "catalog/remote_plan.h"
-#include "catalog/transaction.h"
-#include "catalog/view.h"
+#include "catalog/builtin.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/remote_plan.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/view.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -164,11 +165,11 @@ duckdb::LogicalType ExternalKeyStructType(
 const duckdb::Identifier& NameOfSource(const duckdb::TableRef& source) {
   if (source.alias.empty()) {
     if (source.type == duckdb::TableReferenceType::BASE_TABLE) {
-      return source.Cast<duckdb::BaseTableRef>().Table();
+      return irs::utils::downCast<duckdb::BaseTableRef>(source).Table();
     }
     if (source.type == duckdb::TableReferenceType::TABLE_FUNCTION) {
-      return source.Cast<duckdb::TableFunctionRef>()
-        .function->Cast<duckdb::FunctionExpression>()
+      return irs::utils::downCast<duckdb::FunctionExpression>(
+               *irs::utils::downCast<duckdb::TableFunctionRef>(source).function)
         .FunctionName();
     }
   }
@@ -181,7 +182,7 @@ const duckdb::StarExpression* StarOfSource(const duckdb::SelectNode& select) {
       item.GetExpressionClass() != duckdb::ExpressionClass::STAR) {
     return nullptr;
   }
-  const auto& star = item.Cast<duckdb::StarExpression>();
+  const auto& star = irs::utils::downCast<duckdb::StarExpression>(item);
   const auto& relation = star.RelationName();
   return !star.IsColumns() && !star.Expression() &&
              (relation.empty() || relation == NameOfSource(*select.from_table))
@@ -193,7 +194,7 @@ const duckdb::ColumnRefExpression* ColumnIn(
   const duckdb::ParsedExpression& item) {
   const auto* shown = &item;
   if (shown->GetExpressionClass() == duckdb::ExpressionClass::CAST) {
-    const auto& cast = shown->Cast<duckdb::CastExpression>();
+    const auto& cast = irs::utils::downCast<duckdb::CastExpression>(*shown);
     if (cast.IsTryCast()) {
       return nullptr;
     }
@@ -202,13 +203,15 @@ const duckdb::ColumnRefExpression* ColumnIn(
   if (shown->GetExpressionClass() != duckdb::ExpressionClass::COLUMN_REF) {
     return nullptr;
   }
-  const auto& column = shown->Cast<duckdb::ColumnRefExpression>();
+  const auto& column =
+    irs::utils::downCast<duckdb::ColumnRefExpression>(*shown);
   return column.IsQualified() ? nullptr : &column;
 }
 
 const duckdb::QueryNode* InnerQuery(const duckdb::TableRef& source) {
   return source.type == duckdb::TableReferenceType::SUBQUERY
-           ? source.Cast<duckdb::SubqueryRef>().subquery->node.get()
+           ? irs::utils::downCast<duckdb::SubqueryRef>(source)
+               .subquery->node.get()
            : nullptr;
 }
 
@@ -221,10 +224,11 @@ std::vector<ShownColumn> ListedColumns(
   const duckdb::TableRef& source, std::span<const std::string_view> of_source) {
   const auto* function =
     source.type == duckdb::TableReferenceType::TABLE_FUNCTION
-      ? &source.Cast<duckdb::TableFunctionRef>()
+      ? &irs::utils::downCast<duckdb::TableFunctionRef>(source)
       : nullptr;
   const auto& seen =
-    function ? function->seen : source.Cast<duckdb::BaseTableRef>().seen;
+    function ? function->seen
+             : irs::utils::downCast<duckdb::BaseTableRef>(source).seen;
   std::vector<std::string_view> names;
   names.reserve(seen.columns.size());
   for (const auto& column : seen.columns) {
@@ -249,8 +253,9 @@ std::vector<ShownColumn> ShownBy(const duckdb::SelectNode& select,
                                  std::span<const std::string_view> of_source) {
   const auto& source = *select.from_table;
   const auto* inner = InnerQuery(source);
-  auto columns = inner ? ShownBy(inner->Cast<duckdb::SelectNode>(), of_source)
-                       : ListedColumns(source, of_source);
+  auto columns =
+    inner ? ShownBy(irs::utils::downCast<duckdb::SelectNode>(*inner), of_source)
+          : ListedColumns(source, of_source);
   const auto& aliases = source.column_name_alias;
   SDB_ASSERT(aliases.size() <= columns.size());
   for (size_t i = 0; i != aliases.size(); ++i) {
@@ -311,7 +316,7 @@ const duckdb::TableRef* SourceOf(const duckdb::QueryNode& query) {
   if (query.type != duckdb::QueryNodeType::SELECT_NODE) {
     return nullptr;
   }
-  const auto& select = query.Cast<duckdb::SelectNode>();
+  const auto& select = irs::utils::downCast<duckdb::SelectNode>(query);
   if (select.select_list.empty() || select.having || select.qualify ||
       select.sample || !select.groups.group_expressions.empty() ||
       !select.cte_map.map.empty() ||
@@ -380,7 +385,8 @@ std::optional<ViewFastPath> ResolveTableSource(
 
 std::optional<ViewFastPath> ResolveFunctionSource(
   duckdb::ClientContext& context, const duckdb::TableFunctionRef& source) {
-  const auto& fn_expr = source.function->Cast<duckdb::FunctionExpression>();
+  const auto& fn_expr =
+    irs::utils::downCast<duckdb::FunctionExpression>(*source.function);
   std::string_view name = fn_expr.FunctionName().GetIdentifierName();
   if (const auto* alias = absl::c_find_if(
         kFunctionAliases, [&](const auto& a) { return a.alias == name; });
@@ -408,10 +414,11 @@ std::optional<ViewFastPath> ResolveFunctionSource(
     auto child = arg.GetExpression().Copy();
     duckdb::Identifier param_name;
     if (child->GetExpressionType() == duckdb::ExpressionType::COMPARE_EQUAL) {
-      auto& comp = child->Cast<duckdb::ComparisonExpression>();
+      auto& comp = irs::utils::downCast<duckdb::ComparisonExpression>(*child);
       if (comp.Left().GetExpressionType() ==
           duckdb::ExpressionType::COLUMN_REF) {
-        const auto& colref = comp.Left().Cast<duckdb::ColumnRefExpression>();
+        const auto& colref =
+          irs::utils::downCast<duckdb::ColumnRefExpression>(comp.Left());
         if (!colref.IsQualified()) {
           param_name = colref.GetColumnName();
           child = std::move(comp.RightMutable());
@@ -569,11 +576,12 @@ std::optional<ViewFastPath> ResolveViewFastPath(
   auto found = [&] -> std::optional<ViewFastPath> {
     switch (source->type) {
       case duckdb::TableReferenceType::BASE_TABLE:
-        return ResolveTableSource(context, source->Cast<duckdb::BaseTableRef>(),
-                                  index_options);
+        return ResolveTableSource(
+          context, irs::utils::downCast<duckdb::BaseTableRef>(*source),
+          index_options);
       case duckdb::TableReferenceType::TABLE_FUNCTION:
-        return ResolveFunctionSource(context,
-                                     source->Cast<duckdb::TableFunctionRef>());
+        return ResolveFunctionSource(
+          context, irs::utils::downCast<duckdb::TableFunctionRef>(*source));
       default:
         return std::nullopt;
     }
@@ -586,7 +594,8 @@ std::optional<ViewFastPath> ResolveViewFastPath(
 
 std::vector<duckdb::idx_t> SourceColumnsOf(
   const ViewFastPath& view, std::span<const std::string_view> of_source) {
-  return ShownBy(view.view->query->Cast<duckdb::SelectNode>(), of_source) |
+  return ShownBy(irs::utils::downCast<duckdb::SelectNode>(*view.view->query),
+                 of_source) |
          std::views::transform(&ShownColumn::source) |
          std::ranges::to<std::vector>();
 }

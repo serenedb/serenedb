@@ -30,11 +30,11 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/current_names.h"
-#include "catalog/place_script.h"
-#include "catalog/print.h"
-#include "catalog/search_path.h"
-#include "objects.h"
+#include "catalog/current_names.hpp"
+#include "catalog/place_script.hpp"
+#include "catalog/print.hpp"
+#include "catalog/search_path.hpp"
+#include "objects.hpp"
 
 namespace sdb::catalog {
 namespace {
@@ -708,7 +708,7 @@ TEST_F(PrintTest, ARenamedColumn) {
             "orders");
   EXPECT_EQ(QueryOf(marked),
             "SELECT number AS id, public.rate(orders.number), "
-            "public.rate(number.id.x) FROM public.orders");
+            "public.rate((number).id.x) FROM public.orders");
 }
 
 TEST_F(PrintTest, AStarKeepsTheColumnsOfItsDay) {

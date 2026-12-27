@@ -28,6 +28,7 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/geo/coding.hpp>
 #include <iresearch/utils/geo/geo_json.hpp>
 #include <iresearch/utils/geo/shape_container.hpp>
@@ -35,11 +36,11 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/geo_validate.h"
-#include "functions/search.h"
+#include "connector/geo_validate.hpp"
+#include "functions/search.hpp"
 #include "functions/ts_common.hpp"
 #include "search_filter_builder.hpp"
-#include "server/utils/simdjson_sink.h"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -55,7 +56,8 @@ const duckdb::Expression& PeelSameTypeIdCast(const duckdb::Expression& expr) {
   if (!duckdb::BoundCastExpression::IsCast(expr)) {
     return expr;
   }
-  const auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& cast =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   const auto& child = duckdb::BoundCastExpression::Child(cast);
   if (cast.GetReturnType().id() != child.GetReturnType().id()) {
     return expr;
@@ -416,7 +418,8 @@ const duckdb::BoundFunctionExpression* TryGetGeoDistanceCall(
   if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_FUNCTION) {
     return nullptr;
   }
-  const auto& func = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& func =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (func.GetChildren().size() != 2 ||
       func.Function().GetName() != kGeoDistance) {
     return nullptr;

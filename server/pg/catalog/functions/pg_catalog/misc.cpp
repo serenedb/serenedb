@@ -37,6 +37,7 @@
 #include <iresearch/pg/types/time_zone.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_character_utils.hpp>
@@ -49,18 +50,18 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/definition.h"
-#include "catalog/names.h"
-#include "catalog/transaction.h"
-#include "connector/table_columns.h"
-#include "pg/catalog/builtin/builtin.h"
-#include "pg/catalog/functions/functions.h"
-#include "pg/catalog/functions/pg_catalog/regproc.h"
-#include "pg/catalog/oids.h"
-#include "pg/catalog/utils/columns.h"
-#include "pg/catalog/utils/lookup.h"
-#include "pg/catalog/utils/types.h"
-#include "pg/connection_context.h"
+#include "catalog/definition.hpp"
+#include "catalog/names.hpp"
+#include "catalog/transaction.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/builtin/builtin.hpp"
+#include "pg/catalog/functions/functions.hpp"
+#include "pg/catalog/functions/pg_catalog/regproc.hpp"
+#include "pg/catalog/oids.hpp"
+#include "pg/catalog/utils/columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/catalog/utils/types.hpp"
+#include "pg/connection_context.hpp"
 
 using irs::pg::OID;
 using irs::pg::RegKind;
@@ -484,7 +485,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitAbbreviations(
 void ScanAbbreviations(duckdb::ClientContext&,
                        duckdb::TableFunctionInput& input,
                        duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<AbbreviationsState>();
+  auto& state = irs::utils::downCast<AbbreviationsState>(*input.global_state);
   const auto abbreviations = irs::pg::TimeZoneAbbreviations();
   const auto count =
     std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);

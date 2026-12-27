@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/writes.h"
+#include "search/writes.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -31,6 +31,7 @@
 #include <iresearch/common/enums/trigger_type.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -40,6 +41,8 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -50,18 +53,18 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/directory.h"
-#include "catalog/rights.h"
-#include "catalog/transaction.h"
-#include "catalog/transactions.h"
-#include "catalog/version.h"
-#include "connector/constraint_keys.h"
+#include "catalog/directory.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/transaction.hpp"
+#include "catalog/transactions.hpp"
+#include "catalog/version.hpp"
+#include "connector/constraint_keys.hpp"
 #include "connector/search_sink_writer.hpp"
-#include "connector/table_columns.h"
-#include "query/config.h"
-#include "search/log_entry.h"
-#include "search/row_rules.h"
-#include "search/task.h"
+#include "connector/table_columns.hpp"
+#include "query/config.hpp"
+#include "search/log_entry.hpp"
+#include "search/row_rules.hpp"
+#include "search/task.hpp"
 
 namespace sdb::search {
 namespace {
@@ -283,22 +286,23 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                       return column.id == id;
                     })->type);
   }
-  std::vector<std::pair<uint64_t, uint32_t>> order;
+  std::vector<irs::ordering::WordRow> order;
   order.reserve(references.size());
   const auto positions = row_ids.Values<int64_t>();
   for (uint32_t row = 0; row != references.size(); ++row) {
-    order.emplace_back(static_cast<uint64_t>(positions.GetValueUnsafe(row)),
-                       row);
+    order.push_back(
+      {.word = static_cast<uint64_t>(positions.GetValueUnsafe(row)),
+       .row = row});
   }
-  absl::c_sort(order);
+  irs::ordering::RadixSortInPlace(std::span{order}, irs::ordering::kByWord);
   connector::ConstraintKeyEncoder encoder{context, spec.key};
   for (size_t next = 0; next != order.size();) {
-    const auto segment = connector::RowPositionIndex(order[next].first);
+    const auto segment = connector::RowPositionIndex(order[next].word);
     irs::DocumentMaskBuilder docs;
     for (auto row = next; row != order.size() && connector::RowPositionIndex(
-                                                   order[row].first) == segment;
+                                                   order[row].word) == segment;
          ++row) {
-      docs.Add(connector::RowPositionDoc(order[row].first));
+      docs.Add(connector::RowPositionDoc(order[row].word));
     }
     const auto rows = std::move(docs).Finish();
     ScanRows(context, segments[segment], &rows, spec.key.columns, types,
@@ -306,7 +310,7 @@ void MarkKept(duckdb::ClientContext& context, const KeySpec& spec,
                ForEachChunkKey(chunk, spec.key.columns, encoder,
                                static_cast<irs::doc_id_t>(next),
                                [&](std::string_view key, irs::doc_id_t at) {
-                                 auto& reference = references[order[at].second];
+                                 auto& reference = references[order[at].row];
                                  reference.kept = reference.key == key;
                                });
                next += chunk.size();
@@ -406,7 +410,7 @@ std::optional<Duplicate> FindDuplicate(
   const auto below = [](const duckdb::string_t& key, std::string_view bound) {
     return key.AsView() < bound;
   };
-  irs::ParallelFor(irs::QueryWorkers(context), found.size(), [&](size_t part) {
+  irs::ParallelFor(context, found.size(), [&](size_t part) {
     const KeyRange range{
       .from = part == 0 ? std::string_view{} : bounds[part - 1],
       .to = part == bounds.size() ? std::string_view{} : bounds[part]};
@@ -1711,7 +1715,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
         continue;
       }
       keys.assign(removed.keys.begin() + begin, removed.keys.end());
-      absl::c_sort(keys);
+      irs::SortTextsInPlace(keys);
       keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
       const TableRows rows{store, Related(store, w)};
       auto probe = rows.Probe(field);
@@ -1837,7 +1841,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     KeyProbe existing{key_spec.key.field};
     existing.AddLive(live);
     add_own(existing);
-    absl::c_sort(keys);
+    irs::SortTextsInPlace(keys);
     std::optional<Duplicate> duplicate;
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
@@ -1913,12 +1917,12 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
       if (keys.empty()) {
         continue;
       }
-      absl::c_sort(keys);
+      irs::SortTextsInPlace(keys);
       const auto field = w.keys[spec].key.field;
       std::span<const duckdb::string_t> kept;
       if (const auto it = w.kept_references.find(field);
           it != w.kept_references.end()) {
-        absl::c_sort(it->second);
+        irs::SortTextsInPlace(it->second);
         kept = it->second;
       }
       CheckReferences(context, role, w, w.keys[spec], keys,
@@ -2594,7 +2598,7 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
       const auto rows_id = OwnRowsId(w.rows_generation);
       w.piece_removed = TakeRowRemovals(changes.removals, rows_id);
       w.piece_rows = std::move(changes.collection);
-      w.piece_id = irs::NextSegmentId(*catalog::SegmentIds());
+      w.piece_id = irs::NextSegmentId(catalog::SegmentIds());
       const auto chunks = BuildPiece(context, w, *w.layout);
       if (logged) {
         w.rows.columns = changes.column_ids;

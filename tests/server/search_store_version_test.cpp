@@ -36,8 +36,8 @@
 
 #include "hook_file_system.hpp"
 #include "insert_field.hpp"
-#include "search/store_version.h"
-#include "search_test_utils.h"
+#include "search/store_version.hpp"
+#include "search_test_utils.hpp"
 
 namespace sdb::test {
 namespace {

@@ -26,6 +26,7 @@
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/file_ref.hpp"
 #include "iresearch/parser/tableref/showref.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/static_strings.hpp"
@@ -136,7 +137,7 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformDescribeByName(
     return Show(ShowType::SHOW_ALL_TABLES);
   }
   if ((*target)->type == TableReferenceType::BASE_TABLE) {
-    const auto& name = (*target)->Cast<BaseTableRef>().GetQualifiedName();
+    const auto& name = downCast<BaseTableRef>(**target).GetQualifiedName();
     if (const auto listing =
           name.IsQualified() ? std::nullopt : ListingOf(name.name)) {
       return Show(*listing);
@@ -153,9 +154,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeBaseTableName(
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformDescribeStringLiteral(
   PEGTransformer& transformer, std::string path) {
   if (path.empty()) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
-      ERR_MSG("Expected a table name, but got an empty string"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Expected a table name, but got an empty string"));
   }
   return std::make_unique<FileRef>(std::move(path));
 }
@@ -164,7 +164,7 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(
   PEGTransformer& transformer, ParseResult& parse_result) {
   return Show(ShowType::SHOW,
               Identifier{AliasedSetting(
-                parse_result.Cast<ListParseResult>().GetChild(1))});
+                downCast<ListParseResult>(parse_result).GetChild(1))});
 }
 
 ShowType PEGTransformerFactory::TransformSummarizeRule(

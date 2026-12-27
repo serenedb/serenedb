@@ -56,15 +56,14 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::ToRecursiveCTE(
   const std::vector<Identifier>& aliases,
   std::span<const std::unique_ptr<ParsedExpression>> key_targets) {
   if (node->type != QueryNodeType::SET_OPERATION_NODE ||
-      node->Cast<SetOperationNode>().setop_type != SetOperationType::UNION) {
+      downCast<SetOperationNode>(*node).setop_type != SetOperationType::UNION) {
     return node;
   }
-  auto set = irs::utils::downCast<SetOperationNode>(std::move(node));
+  auto set = downCast<SetOperationNode>(std::move(node));
   for (const auto& modifier : set->modifiers) {
     const auto refuse = [](std::string_view what) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG(what, " in a recursive query is not allowed"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(what, " in a recursive query is not allowed"));
     };
     if (modifier->type == ResultModifierType::LIMIT_MODIFIER) {
       refuse("LIMIT or OFFSET");

@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/lookup.h"
+#include "catalog/lookup.hpp"
 #include "iresearch/common/enum_util.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/function/table/system_functions.hpp"
@@ -32,6 +32,7 @@
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -92,8 +93,8 @@ std::unique_ptr<GlobalTableFunctionState> InitEnableProfiling(
 
 void EnableProfiling(ClientContext& context, TableFunctionInput& data,
                      DataChunk&) {
-  const auto& options = data.bind_data->Cast<ProfilingOptions>();
-  const auto& role = data.global_state->Cast<ProfilingState>().role;
+  const auto& options = downCast<ProfilingOptions>(*data.bind_data);
+  const auto& role = downCast<ProfilingState>(*data.global_state).role;
 
   if (!options.format.IsNull() && !options.save_location.IsNull()) {
     const auto type = FileSystem::GetFileSystem(context).ExtractExtension(

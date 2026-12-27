@@ -1,0 +1,20 @@
+# A value that only the second of two full states tracks comes in when its merged count is above the smallest count of the first.
+query
+SELECT finalize(combine_aggr(s ORDER BY g)) AS top FROM (
+  SELECT g, approx_top_k(v, 1) EXPORT_STATE s
+  FROM (VALUES (0, 'a', 5), (0, 'b', 5), (0, 'c', 5), (1, 'x', 6), (1, 'y', 5), (1, 'z', 5)) t(g, v, n), range(n)
+  GROUP BY g
+);
+----
+top
+{x}
+
+
+# The tree of a window merges two full states of 16 rows and goes on with single rows, which the merged filter doesn't let in too early.
+query
+SELECT approx_top_k(v, 1) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS top FROM (
+  SELECT i, substr('aaaaaabbbbbcccccxxxxxxyyyyzzzzcaaabbcc', i, 1) AS v FROM range(1, 39) r(i)
+) QUALIFY i = 38;
+----
+top
+{a}

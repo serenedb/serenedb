@@ -133,23 +133,8 @@ struct InternalApproxTopKState {
     }
     auto& value = values.back().get();
     if (value.count > 0) {
-      // the capacity is reached - we need to replace an entry
-
-      // we use the filter as an early out
-      // based on the hash - we find a slot in the filter
-      // instead of monitoring the value immediately, we add to the slot in the
-      // filter ONLY when the value in the filter exceeds the current min value,
-      // we start monitoring the value this speeds up the algorithm as switching
-      // monitor values means we need to erase/insert in the hash table
-      auto& filter_value = filter[key.hash & filter_mask];
-      if (filter_value + increment < value.count) {
-        // if the filter has a lower count than the current min count
-        // we can skip adding this entry (for now)
-        filter_value += increment;
-        return;
-      }
-      // the filter exceeds the min value - start monitoring this value
-      // erase the existing entry from the map
+      // the capacity is reached - replace the entry with the lowest count
+      // erase it from the map
       // and set the filter for the minimum value back to the current minimum
       // value
       filter[value.hash & filter_mask] = value.count;
@@ -158,6 +143,22 @@ struct InternalApproxTopKState {
     value.Assign(key, new_value, aggr_input.allocator);
     lookup_map.emplace(value.Key(), value);
     IncrementCount(value, increment);
+  }
+
+  bool CountInFilter(const ApproxTopKString& key) {
+    if (values.size() < capacity) {
+      return false;
+    }
+    // instead of monitoring the value immediately, we add to its slot in the
+    // filter ONLY when the slot reaches the current min count, we start
+    // monitoring the value this speeds up the algorithm as switching monitor
+    // values means we need to erase/insert in the hash table
+    auto& filter_value = filter[key.hash & filter_mask];
+    if (filter_value + 1 < values.back().get().count) {
+      filter_value++;
+      return true;
+    }
+    return false;
   }
 
   void IncrementCount(ApproxTopKValue& value, idx_t increment = 1) {
@@ -247,7 +248,7 @@ struct ApproxTopKOperation {
     if (entry != state.lookup_map.end()) {
       // the input is monitored - increment the count
       state.IncrementCount(entry->second.get());
-    } else {
+    } else if (!state.CountInFilter(topk_string)) {
       // the input is not monitored - replace the first entry with the current
       // entry and increment
       state.InsertOrReplaceEntry(topk_string, value, aggr_input);
@@ -302,6 +303,13 @@ struct ApproxTopKOperation {
       }
       target.IncrementCount(val, increment);
     }
+    // copy over the filter before evicting, so that an evicted value sets its
+    // slot to its merged count
+    D_ASSERT(source.filter.size() == target.filter.size());
+    for (idx_t filter_idx = 0; filter_idx < source.filter.size();
+         filter_idx++) {
+      target.filter[filter_idx] += source.filter[filter_idx];
+    }
     // now for each entry in source, if it is not tracked by the target, at the
     // target minimum
     for (auto& source_entry : source.values) {
@@ -331,12 +339,6 @@ struct ApproxTopKOperation {
       }
       target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
                                   aggr_input, increment);
-    }
-    // copy over the filter
-    D_ASSERT(source.filter.size() == target.filter.size());
-    for (idx_t filter_idx = 0; filter_idx < source.filter.size();
-         filter_idx++) {
-      target.filter[filter_idx] += source.filter[filter_idx];
     }
     target.Verify();
   }

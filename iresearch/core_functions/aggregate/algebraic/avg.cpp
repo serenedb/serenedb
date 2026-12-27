@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <cmath>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/hugeint.hpp"
+#include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 #include "iresearch/core_functions/aggregate/sum_helpers.hpp"
@@ -164,6 +167,19 @@ struct DiscreteAverageOperation
         Hugeint::Cast<T>(Hugeint::DivMod(state.value, state.count, remainder));
       // Round the result
       target += (remainder > (state.count / 2));
+    }
+  }
+};
+
+struct TimeAverageOperation : public DiscreteAverageOperation {
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.count == 0) {
+      finalize_data.ReturnNull();
+    } else {
+      target = Interval::FromMicro(
+        std::llrint(Hugeint::Cast<double>(state.value) / state.count));
     }
   }
 };
@@ -388,9 +404,9 @@ AggregateFunctionSet AvgFun::GetFunctions() {
   avg.AddFunction(timestamp_tz_avg);
 
   auto time_avg =
-    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      DiscreteAverageOperation>(
-      LogicalType::TIME, LogicalType::TIME);
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, interval_t,
+                                      TimeAverageOperation>(
+      LogicalType::TIME, LogicalType::INTERVAL);
   time_avg.GetSignature().GetParameter(0).SetName("x");
   avg.AddFunction(time_avg);
 

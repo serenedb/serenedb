@@ -26,6 +26,8 @@
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
+#include <limits>
+#include <ranges>
 #include <string>
 
 #include "iresearch/common/exception/binder_exception.hpp"
@@ -181,6 +183,72 @@ optional_idx InferAndChoose(
   return OnlyCheapest(signatures, assumed);
 }
 
+ArgumentTypes WithoutConstants(std::span<const ArgumentType> arguments) {
+  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
+  ArgumentTypes unknown{arguments.begin(), arguments.end()};
+  for (auto& argument : unknown) {
+    if (argument.untyped) {
+      argument.type = &kUnknown;
+    }
+  }
+  return unknown;
+}
+
+using Signatures = absl::InlinedVector<const FunctionSignature*, 8>;
+
+template<typename Keep>
+void KeepOnly(Signatures& signatures, OverloadIndexes& indexes, Keep&& keep) {
+  size_t kept = 0;
+  for (size_t i = 0; i < signatures.size(); ++i) {
+    if (keep(*signatures[i])) {
+      signatures[kept] = signatures[i];
+      indexes[kept++] = indexes[i];
+    }
+  }
+  signatures.resize(kept);
+  indexes.resize(kept);
+}
+
+void KeepBestForTyped(std::span<const ArgumentType> arguments,
+                      Signatures& signatures, OverloadIndexes& indexes) {
+  const auto cost_of = [&](const FunctionSignature& signature) {
+    int64_t cost = 0;
+    for (idx_t i = 0; i < PositionalCount(arguments); ++i) {
+      if (!arguments[i].untyped && !arguments[i].type->IsUnknown()) {
+        cost += CastCost(arguments[i], TypeAt(signature, i));
+      }
+    }
+    return cost;
+  };
+  auto lowest = std::numeric_limits<int64_t>::max();
+  for (const auto* signature : signatures) {
+    lowest = std::min(lowest, cost_of(*signature));
+  }
+  KeepOnly(signatures, indexes, [&](const FunctionSignature& signature) {
+    return cost_of(signature) == lowest;
+  });
+}
+
+void KeepPreferred(std::span<const ArgumentType> arguments,
+                   Signatures& signatures, OverloadIndexes& indexes) {
+  for (idx_t i = 0; i < PositionalCount(arguments); ++i) {
+    const auto type_at = [i](const FunctionSignature* signature) {
+      return TypeAt(*signature, i).id();
+    };
+    if (arguments[i].untyped &&
+        absl::c_all_of(signatures,
+                       [&](const FunctionSignature* signature) {
+                         return TypeAt(*signature, i).IsNumeric();
+                       }) &&
+        absl::c_linear_search(signatures | std::views::transform(type_at),
+                              LogicalTypeId::DOUBLE)) {
+      KeepOnly(signatures, indexes, [&](const FunctionSignature& signature) {
+        return type_at(&signature) == LogicalTypeId::DOUBLE;
+      });
+    }
+  }
+}
+
 std::string ClosestParameter(std::span<const SimpleFunction* const> functions,
                              std::string_view name) {
   std::vector<std::string> names;
@@ -279,19 +347,10 @@ bool HasUnknownPosition(std::span<const ArgumentType> arguments) {
   });
 }
 
-bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments) {
-  bool typed = false;
-  bool untyped = false;
-  for (const auto& argument : arguments) {
-    if (!argument.name.empty()) {
-      break;
-    }
-    (argument.untyped ? untyped : typed) = true;
-    if (typed && untyped) {
-      return true;
-    }
-  }
-  return false;
+bool HasUntyped(std::span<const ArgumentType> arguments) {
+  return absl::c_any_of(arguments, [](const ArgumentType& argument) {
+    return argument.name.empty() && argument.untyped;
+  });
 }
 
 bool ReadsAs(ClientContext& context, const Value& constant,
@@ -386,11 +445,32 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
   return chosen.GetIndex();
 }
 
+optional_idx ChooseSameType(ClientContext& context,
+                            std::span<const SimpleFunction* const> functions,
+                            std::span<const ArgumentType> arguments) {
+  const auto shared = SharedType(WithoutConstants(arguments));
+  if (!shared.IsValid() || shared.id() == LogicalTypeId::DECIMAL ||
+      PositionalCount(arguments) != arguments.size()) {
+    return {};
+  }
+  for (uint32_t i = 0; i < functions.size(); ++i) {
+    const auto& signature = functions[i]->GetSignature();
+    if (OverloadCost(signature, arguments) != kNoMatch &&
+        absl::c_all_of(std::views::iota(size_t{0}, arguments.size()),
+                       [&](size_t position) {
+                         return TypeAt(signature, position) == shared;
+                       }) &&
+        ReadsConstants(context, signature, arguments)) {
+      return i;
+    }
+  }
+  return {};
+}
+
 optional_idx ChooseForConstants(
   ClientContext& context, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments) {
-  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
-  absl::InlinedVector<const FunctionSignature*, 8> readable;
+  Signatures readable;
   OverloadIndexes indexes;
   for (uint32_t i = 0; i < functions.size(); ++i) {
     const auto& signature = functions[i]->GetSignature();
@@ -405,13 +485,11 @@ optional_idx ChooseForConstants(
   }
   auto chosen = OnlyCheapest(readable, arguments);
   if (!chosen.IsValid()) {
-    ArgumentTypes unknown{arguments.begin(), arguments.end()};
-    for (auto& argument : unknown) {
-      if (argument.untyped) {
-        argument.type = &kUnknown;
-      }
-    }
-    chosen = InferAndChoose(readable, unknown);
+    KeepBestForTyped(arguments, readable, indexes);
+    KeepPreferred(arguments, readable, indexes);
+    chosen = readable.size() == 1
+               ? optional_idx{0}
+               : InferAndChoose(readable, WithoutConstants(arguments));
   }
   return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
 }

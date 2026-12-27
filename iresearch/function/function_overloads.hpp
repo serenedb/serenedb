@@ -66,7 +66,7 @@ CallTypes ToCallTypes(std::span<const ArgumentType> arguments);
 
 bool HasNamedType(std::span<const ArgumentType> arguments);
 bool HasUnknownPosition(std::span<const ArgumentType> arguments);
-bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments);
+bool HasUntyped(std::span<const ArgumentType> arguments);
 
 bool ReadsAs(ClientContext& context, const Value& constant,
              const LogicalType& type);
@@ -78,6 +78,9 @@ idx_t OverloadCost(const FunctionSignature& signature,
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
                           bool infer_parameters);
+optional_idx ChooseSameType(ClientContext& context,
+                            std::span<const SimpleFunction* const> functions,
+                            std::span<const ArgumentType> arguments);
 optional_idx ChooseForConstants(
   ClientContext& context, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments);
@@ -170,12 +173,15 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::span<const ArgumentType> arguments,
                             ErrorData& error, bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
-  if (set.functions.size() > 1 && HasUntypedBesideTyped(arguments) &&
-      (cheapest.size() != 1 ||
-       !ReadsConstants(context, set.functions[cheapest.front()]->GetSignature(),
-                       arguments))) {
-    const auto chosen =
-      ChooseForConstants(context, FunctionsOf(set), arguments);
+  if (set.functions.size() > 1 && HasUntyped(arguments)) {
+    const auto functions = FunctionsOf(set);
+    auto chosen = ChooseSameType(context, functions, arguments);
+    if (!chosen.IsValid() &&
+        (cheapest.size() != 1 ||
+         !ReadsConstants(context, functions[cheapest.front()]->GetSignature(),
+                         arguments))) {
+      chosen = ChooseForConstants(context, functions, arguments);
+    }
     if (chosen.IsValid()) {
       return chosen;
     }

@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <bit>
 #include <optional>
@@ -98,6 +99,11 @@ struct InternalApproxTopKState {
   idx_t capacity = 0;
   idx_t filter_mask;
 
+  template<typename Self>
+  auto& FilterSlot(this Self& self, hash_t hash) {
+    return self.filter[hash & self.filter_mask];
+  }
+
   void Initialize(idx_t kval) {
     static constexpr idx_t MONITORED_VALUES_RATIO = 3;
     static constexpr idx_t FILTER_RATIO = 8;
@@ -137,7 +143,7 @@ struct InternalApproxTopKState {
       // erase it from the map
       // and set the filter for the minimum value back to the current minimum
       // value
-      filter[value.hash & filter_mask] = value.count;
+      FilterSlot(value.hash) = value.count;
       lookup_map.erase(value.Key());
     }
     value.Assign(key, new_value, aggr_input.allocator);
@@ -153,7 +159,7 @@ struct InternalApproxTopKState {
     // filter ONLY when the slot reaches the current min count, we start
     // monitoring the value this speeds up the algorithm as switching monitor
     // values means we need to erase/insert in the hash table
-    auto& filter_value = filter[key.hash & filter_mask];
+    auto& filter_value = FilterSlot(key.hash);
     if (filter_value + 1 < values.back().get().count) {
       filter_value++;
       return true;
@@ -269,35 +275,33 @@ struct ApproxTopKOperation {
       return;
     }
     source.Verify();
-    auto min_source = source.values.size() < source.capacity
-                        ? 0
-                        : source.values.back().get().count;
-    idx_t min_target;
     if (target.values.empty()) {
-      min_target = 0;
       target.Initialize(source.k);
-    } else {
-      if (source.k != target.k) {
-        throw NotImplementedException(
-          "Approx Top K - cannot combine approx_top_K with different k values. "
-          "K values must be the same for all entries within the same group");
-      }
-      min_target = target.values.size() < target.capacity
-                     ? 0
-                     : target.values.back().get().count;
+    } else if (source.k != target.k) {
+      throw NotImplementedException(
+        "Approx Top K - cannot combine approx_top_K with different k values. "
+        "K values must be the same for all entries within the same group");
+    }
+    D_ASSERT(source.filter.size() == target.filter.size());
+    absl::InlinedVector<idx_t, 32> untracked_counts;
+    untracked_counts.reserve(source.values.size());
+    for (auto& source_entry : source.values) {
+      auto& val = source_entry.get();
+      untracked_counts.push_back(target.lookup_map.contains(val.Key())
+                                   ? 0
+                                   : val.count + target.FilterSlot(val.hash));
     }
     // for all entries in target
     // check if they are tracked in source
     //     if they do - add the tracked count
-    //     if they do not - add the minimum count
+    //     if they do not - add the most that the filter of source allows
     for (idx_t target_idx = 0; target_idx < target.values.size();
          target_idx++) {
       auto& val = target.values[target_idx].get();
       auto source_entry = source.lookup_map.find(val.Key());
-      idx_t increment = min_source;
-      if (source_entry != source.lookup_map.end()) {
-        increment = source_entry->second.get().count;
-      }
+      const idx_t increment = source_entry != source.lookup_map.end()
+                                ? source_entry->second.get().count
+                                : source.FilterSlot(val.hash);
       if (increment == 0) {
         continue;
       }
@@ -305,40 +309,33 @@ struct ApproxTopKOperation {
     }
     // copy over the filter before evicting, so that an evicted value sets its
     // slot to its merged count
-    D_ASSERT(source.filter.size() == target.filter.size());
     for (idx_t filter_idx = 0; filter_idx < source.filter.size();
          filter_idx++) {
       target.filter[filter_idx] += source.filter[filter_idx];
     }
-    // now for each entry in source, if it is not tracked by the target, at the
-    // target minimum
-    for (auto& source_entry : source.values) {
-      auto& source_val = source_entry.get();
-      auto target_entry = target.lookup_map.find(source_val.Key());
-      if (target_entry != target.lookup_map.end()) {
+    // now for each entry in source, if it is not tracked by the target, with
+    // the most that the filter of target allowed
+    for (idx_t source_idx = 0; source_idx < source.values.size();
+         source_idx++) {
+      const auto merged_count = untracked_counts[source_idx];
+      if (merged_count == 0) {
         // already tracked - no need to add anything
         continue;
       }
-      auto new_count = source_val.count + min_target;
-      idx_t increment;
-      if (target.values.size() >= target.capacity) {
-        idx_t current_min =
-          target.values.empty() ? 0 : target.values.back().get().count;
-        D_ASSERT(target.values.size() == target.capacity);
+      auto& source_val = source.values[source_idx].get();
+      idx_t current_min = 0;
+      if (target.values.size() == target.capacity) {
         // target already has capacity values
         // check if we should insert this entry
-        if (new_count <= current_min) {
+        current_min = target.values.back().get().count;
+        if (merged_count <= current_min) {
           // if we do not we can skip this entry
+          target.FilterSlot(source_val.hash) += source_val.count;
           continue;
         }
-        increment = new_count - current_min;
-      } else {
-        // target does not have capacity entries yet
-        // just add this entry with the full count
-        increment = new_count;
       }
       target.InsertOrReplaceEntry(source_val.Key(), source_val.Value(),
-                                  aggr_input, increment);
+                                  aggr_input, merged_count - current_min);
     }
     target.Verify();
   }

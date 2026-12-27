@@ -1,4 +1,6 @@
-# A value that only the second of two full states tracks comes in when its merged count is above the smallest count of the first.
+control substitution on
+
+# When states are merged, a value that only one of them tracks counts for the other what that one's filter allows, so the most frequent value stays on top.
 query
 SELECT finalize(combine_aggr(s ORDER BY g)) AS top FROM (
   SELECT g, approx_top_k(v, 1) EXPORT_STATE s
@@ -18,3 +20,37 @@ SELECT approx_top_k(v, 1) OVER (ORDER BY i ROWS UNBOUNDED PRECEDING) AS top FROM
 ----
 top
 {a}
+
+
+# Values that occur once each never win over one that occurs five times, however the rows of a group are spread over the threads.
+foreach threads 1 4 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS wrong FROM (
+  SELECT g, approx_top_k(v, 1) AS top
+  FROM (SELECT i % 1000 AS g, CASE WHEN i // 1000 < 5 THEN 0 ELSE i // 1000 END AS v FROM range(16000) r(i))
+  GROUP BY g
+) WHERE top <> [0];
+----
+wrong
+0
+
+
+query
+SELECT count(*) AS wrong FROM (
+  SELECT g, approx_top_k(v, 1) AS top
+  FROM (SELECT i % 100000 AS g, CASE WHEN i // 100000 < 5 THEN 0 ELSE i // 100000 END AS v FROM range(1600000) r(i))
+  GROUP BY g
+) WHERE top <> [0];
+----
+wrong
+0
+
+
+endloop
+
+statement ok
+RESET threads;

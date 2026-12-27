@@ -1,0 +1,222 @@
+statement ok
+CREATE TABLE aose_t (b INT, s TEXT);
+
+
+statement count 3
+INSERT INTO aose_t VALUES (0, 'x'), (4, '4'), (100, '7');
+
+
+query
+SELECT b, b <> 0 AND 100 / b = 1 AS both, b = 0 OR 100 / b = 1 AS either FROM aose_t ORDER BY b;
+----
+b	both	either
+0	f	t
+4	f	f
+100	t	t
+
+
+query
+SELECT b, s <> 'x' AND s::INT = 4 AS both, s = 'x' OR s::INT = 4 AS either FROM aose_t ORDER BY b;
+----
+b	both	either
+0	f	t
+4	t	t
+100	f	f
+
+
+query
+SELECT b, b = 0 OR nullif(b, 4) = 100 OR 100 / b = 25 AS a, NOT (b = 0 OR 100 / b = 1) AS n FROM aose_t ORDER BY b;
+----
+b	a	n
+0	t	f
+4	t	t
+100	t	f
+
+
+query
+SELECT b, b = 0 OR (100 / b <> 25 AND 100 / (100 / b - 25) < 0) AS nested FROM aose_t ORDER BY b;
+----
+b	nested
+0	t
+4	f
+100	t
+
+
+query
+SELECT b, b <> 0 AND NULL AS a, (b <> 0 AND 100 / b = 1) IS NULL AS n, b = 0 OR 100 / b = nullif(b, 4) AS o FROM aose_t ORDER BY b;
+----
+b	a	n	o
+0	f	f	t
+4	NULL	f	NULL
+100	NULL	f	f
+
+
+query
+SELECT b, b BETWEEN 1 AND 100 / b AS inside, b NOT BETWEEN 1 AND 100 / b AS outside FROM aose_t ORDER BY b;
+----
+b	inside	outside
+0	f	t
+4	t	f
+100	f	t
+
+
+query
+SELECT b, b IN (0, 100 / b) AS a, b NOT IN (0, 100 / b) AS n, b IN (0, 1, 100 / b, 4) AS four FROM aose_t ORDER BY b;
+----
+b	a	n	four
+0	t	f	t
+4	f	t	t
+100	f	t	f
+
+
+query
+SELECT b, random() * 0 IN (b, 100 / b) AS a FROM aose_t ORDER BY b;
+----
+b	a
+0	t
+4	f
+100	f
+
+
+query
+SELECT b FROM aose_t WHERE NOT (b = 0 OR 100 / b = 1) ORDER BY b;
+----
+b
+4
+
+
+query
+SELECT b FROM aose_t WHERE (b <> 0 AND 100 / b = 1) IS NOT TRUE ORDER BY b;
+----
+b
+0
+4
+
+
+query
+SELECT b FROM aose_t WHERE b NOT IN (0, 100 / b) ORDER BY b;
+----
+b
+4
+100
+
+
+query
+SELECT b FROM aose_t ORDER BY b <> 0 AND 100 / b = 1 DESC, b;
+----
+b
+100
+0
+4
+
+
+query
+SELECT b <> 0 AND 100 / b = 1 AS k, count(*) FROM aose_t GROUP BY 1 ORDER BY 1;
+----
+k	count
+f	2
+t	1
+
+
+query
+SELECT b % 100 = 0 AS k, count(*) - 1 > 0 AND 2 / (count(*) - 1) = 2 AS r FROM aose_t GROUP BY 1 ORDER BY 1;
+----
+k	r
+f	f
+t	t
+
+
+query
+SELECT count(*) FILTER (WHERE b <> 0 AND 100 / b = 1) AS n, sum(b) FILTER (WHERE b = 0 OR 100 / b = 1) AS s FROM aose_t;
+----
+n	s
+1	100
+
+
+query
+SELECT b, count(*) FILTER (WHERE b <> 0 AND 100 / b = 1) OVER (ORDER BY b) AS n FROM aose_t ORDER BY b;
+----
+b	n
+0	0
+4	0
+100	1
+
+
+query
+SELECT count(*) FILTER (WHERE r) AS yes, count(*) FILTER (WHERE NOT r) AS no FROM (SELECT i % 3 <> 0 AND 10 / (i % 3) = 5 AS r FROM generate_series(1, 10000) i) q;
+----
+yes	no
+3333	6667
+
+
+statement ok
+CREATE SEQUENCE aose_s;
+
+
+query
+SELECT b, b <> 0 AND nextval('aose_s') > 0 AS both, b <> 0 OR nextval('aose_s') > 0 AS either FROM aose_t ORDER BY b;
+----
+b	both	either
+0	f	t
+4	t	t
+100	t	t
+
+
+query
+SELECT b, b < 0 AND nextval('aose_s') > 0 AS never FROM aose_t ORDER BY b;
+----
+b	never
+0	f
+4	f
+100	f
+
+
+query
+SELECT nextval('aose_s') AS after_three_calls;
+----
+after_three_calls
+4
+
+
+query
+SELECT e, length(e) = 1 AND 'a_b' LIKE 'a!_b' ESCAPE e AS escaped FROM (VALUES ('!'), ('!!')) t(e) ORDER BY e;
+----
+e	escaped
+!	t
+!!	f
+
+
+query
+SELECT n, n <> 'no.such' AND current_setting(n) IS NOT NULL AS known FROM (VALUES ('search_path'), ('no.such')) t(n) ORDER BY n;
+----
+n	known
+no.such	f
+search_path	t
+
+
+statement ok
+CREATE TABLE aose_c (b INT, CHECK (b IN (0, 100 / b)), CHECK (b = 0 OR 100 / b > 0));
+
+
+statement count 2
+INSERT INTO aose_c VALUES (0), (10);
+
+
+statement error (?i)check constraint
+INSERT INTO aose_c VALUES (5);
+
+
+onlyif serenedb
+query
+SELECT list_transform([0, 4, 100], lambda x: x <> 0 AND 100 / x = 1) AS both, list_filter([0, 4, 100], lambda x: x = 0 OR 100 / x = 1) AS either;
+----
+both	either
+{f,f,t}	{0,100}
+
+
+statement ok
+DROP TABLE aose_c, aose_t;
+
+
+statement ok
+DROP SEQUENCE aose_s;

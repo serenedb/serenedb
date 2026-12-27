@@ -5,7 +5,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "false",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "disable_parquet_prefetching",
@@ -13,7 +13,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "false",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "enable_geoparquet_conversion",
@@ -21,7 +21,7 @@
     "type": "BOOLEAN",
     "default_scope": "local",
     "default_value": "true",
-    "superuser_read": true
+    "context": "user"
   },
   {
     "name": "parquet_metadata_cache",
@@ -37,6 +37,6 @@
     "type": "UBIGINT",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "context": "user"
   }
 ]

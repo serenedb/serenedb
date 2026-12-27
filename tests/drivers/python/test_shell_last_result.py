@@ -108,7 +108,7 @@ def test_last_result_common_subplan_column_pruning(shell):
         ShellTest(shell)
         .statement(".maxrows 2")
         .statement("SET profiling_renderer_settings = MAP {'operator_casing': 'upper'}")
-        .statement("PRAGMA explain_output='optimized_only'")
+        .statement("SET explain_output='optimized_only'")
         .statement(retained_result)
         .statement("EXPLAIN " + common_subplan_query)
         .statement(retained_result)

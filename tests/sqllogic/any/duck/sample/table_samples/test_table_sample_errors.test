@@ -31,4 +31,4 @@ skipif duckdb
 statement error
 SELECT * FROM a USING SAMPLE reservoir(2048 ROWS);
 ----
-<REGEX>:.*Table.*does not exist.*
+<REGEX>:.*relation "a" does not exist.*

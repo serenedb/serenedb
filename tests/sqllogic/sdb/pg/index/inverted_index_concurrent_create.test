@@ -38,6 +38,7 @@ statement error
 CREATE INDEX ic_b ON ic USING inverted (body, id)
 ----
 db error: ERROR: table "ic" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -46,6 +47,7 @@ statement error
 CREATE OR REPLACE INDEX ic_x ON ic USING inverted (body, id)
 ----
 db error: ERROR: table "ic" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 

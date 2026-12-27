@@ -32,10 +32,8 @@ ALTER TABLE otel_logs ADD COLUMN extra VARCHAR;
 statement ok
 ALTER TABLE otel_logs DROP COLUMN extra;
 
-statement error
+statement ok
 ALTER TABLE otel_logs ALTER COLUMN body TYPE TEXT;
-----
-db error: ERROR: Cannot change the type of column "body": index "otel_logs_idx" depends on it
 
 
 statement ok

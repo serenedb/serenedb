@@ -1,0 +1,116 @@
+statement ok
+CREATE TABLE fkot_addr (id INT PRIMARY KEY);
+
+
+statement count 3
+INSERT INTO fkot_addr VALUES (1), (2), (3);
+
+
+statement ok
+CREATE TABLE fkot_orders (
+  bill INT REFERENCES fkot_addr,
+  ship INT REFERENCES fkot_addr
+);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement count 1
+INSERT INTO fkot_orders VALUES (1, 2);
+
+
+connection b
+statement count 1
+DELETE FROM fkot_addr WHERE id = 2;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "fkot_orders" violates foreign key constraint "fkot_orders_ship_fkey"
+DETAIL: Key (ship)=(2) is not present in table "fkot_addr".
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement count 1
+INSERT INTO fkot_orders VALUES (3, 1);
+
+
+connection b
+statement count 1
+DELETE FROM fkot_addr WHERE id = 3;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: insert or update on table "fkot_orders" violates foreign key constraint "fkot_orders_bill_fkey"
+DETAIL: Key (bill)=(3) is not present in table "fkot_addr".
+
+
+connection default
+query
+SELECT count(*) AS n FROM fkot_orders;
+----
+n
+0
+
+
+connection default
+statement ok
+CREATE TABLE fkot_emp (id INT PRIMARY KEY, boss INT REFERENCES fkot_emp);
+
+
+connection default
+statement count 3
+INSERT INTO fkot_emp VALUES (1, NULL), (2, NULL), (3, NULL);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement count 1
+UPDATE fkot_emp SET boss = 2 WHERE id = 3;
+
+
+connection a
+statement count 1
+DELETE FROM fkot_emp WHERE id = 1;
+
+
+connection b
+statement count 1
+INSERT INTO fkot_emp VALUES (4, 1);
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: update or delete on table "fkot_emp" violates foreign key constraint "fkot_emp_boss_fkey" on table "fkot_emp"
+DETAIL: Key (id)=(1) is still referenced from table "fkot_emp".
+
+
+connection default
+query
+SELECT id, boss FROM fkot_emp ORDER BY id;
+----
+id	boss
+1	NULL
+2	NULL
+3	NULL
+4	1

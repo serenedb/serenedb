@@ -1,0 +1,67 @@
+# A default can read the sequence of a serial column of the same statement.
+statement ok
+CREATE TABLE sid_t (id SERIAL PRIMARY KEY, also BIGINT DEFAULT nextval('sid_t_id_seq'));
+
+statement ok
+INSERT INTO sid_t DEFAULT VALUES;
+
+query
+SELECT id + also AS sum FROM sid_t;
+----
+sum
+3
+
+statement ok
+ALTER TABLE sid_t ADD COLUMN n SERIAL, ADD COLUMN m BIGINT DEFAULT nextval('sid_t_n_seq');
+
+statement ok
+INSERT INTO sid_t DEFAULT VALUES;
+
+query
+SELECT count(*) AS n FROM sid_t WHERE n <> m;
+----
+n
+2
+
+statement ok
+DROP TABLE sid_t;
+
+query
+SELECT count(*) AS n FROM pg_class WHERE relname LIKE 'sid\_t%';
+----
+n
+0
+
+# In a schema of its own, by the whole name.
+statement ok
+CREATE SCHEMA sid_s;
+
+statement ok
+CREATE TABLE sid_s.t (id SERIAL, also BIGINT DEFAULT nextval('sid_s.t_id_seq'));
+
+statement ok
+INSERT INTO sid_s.t DEFAULT VALUES;
+
+query
+SELECT id + also AS sum FROM sid_s.t;
+----
+sum
+3
+
+statement error
+CREATE TABLE sid_s.u (id SERIAL, also BIGINT DEFAULT nextval('u_id_seq'));
+----
+db error: ERROR: relation "u_id_seq" does not exist<slt:ignore>
+
+
+statement ok
+CREATE TEMP TABLE sid_tmp (id SERIAL, also BIGINT DEFAULT nextval('sid_tmp_id_seq'));
+
+statement ok
+INSERT INTO sid_tmp DEFAULT VALUES;
+
+query
+SELECT id + also AS sum FROM sid_tmp;
+----
+sum
+3

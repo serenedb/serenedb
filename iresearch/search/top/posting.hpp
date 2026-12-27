@@ -48,8 +48,8 @@ class Posting : public Root {
 
   template<typename ExcludesArgs>
   Posting(Table table, std::piecewise_construct_t, ExcludesArgs&& excludes)
-    : _excludes{std::make_from_tuple<Excludes>(
-        std::forward<ExcludesArgs>(excludes))},
+    : _excludes{
+        std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {}
 
   Posting(Posting&&) = delete;

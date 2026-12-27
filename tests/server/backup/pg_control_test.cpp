@@ -31,7 +31,7 @@
 #include <iterator>
 #include <string>
 
-#include "backup/pg_control.h"
+#include "backup/pg_control.hpp"
 
 namespace sdb::backup {
 namespace {
@@ -101,13 +101,13 @@ TEST_F(PgControlTest, ANewServerWritesTheTopOfItsIdAsTheSystemIdentifier) {
   auto& positions = PositionSource::Instance();
   const auto id = UniqueId::New();
   const auto nonce = NewMockNonce();
-  positions.Adopt(_root, id, nonce, true);
+  positions.Adopt(_root, id, nonce);
   EXPECT_EQ(positions.ServerId(), id);
   const auto stored = ReadPgControl(_root);
   ASSERT_TRUE(stored);
   EXPECT_EQ(stored->system_identifier, id.High());
   EXPECT_EQ(stored->mock_nonce, nonce);
-  positions.Adopt(_root, id, nonce, false);
+  positions.Adopt(_root, id, nonce);
   EXPECT_EQ(ReadPgControl(_root), stored);
 }
 
@@ -115,9 +115,9 @@ TEST_F(PgControlTest, AnExistingServerWithoutAControlFileGetsOneBack) {
   auto& positions = PositionSource::Instance();
   const auto id = UniqueId::New();
   const auto nonce = NewMockNonce();
-  positions.Adopt(_root, id, nonce, true);
+  positions.Adopt(_root, id, nonce);
   std::filesystem::remove(_root / kPgControlFile);
-  positions.Adopt(_root, id, nonce, false);
+  positions.Adopt(_root, id, nonce);
   const auto stored = ReadPgControl(_root);
   ASSERT_TRUE(stored);
   EXPECT_EQ(stored->system_identifier, id.High());
@@ -125,15 +125,15 @@ TEST_F(PgControlTest, AnExistingServerWithoutAControlFileGetsOneBack) {
 
 TEST_F(PgControlTest, AControlFileOfAnotherServerIsRefused) {
   auto& positions = PositionSource::Instance();
-  positions.Adopt(_root, UniqueId::New(), NewMockNonce(), true);
-  EXPECT_THROW(positions.Adopt(_root, UniqueId::New(), NewMockNonce(), false),
+  positions.Adopt(_root, UniqueId::New(), NewMockNonce());
+  EXPECT_THROW(positions.Adopt(_root, UniqueId::New(), NewMockNonce()),
                irs::SqlException);
 }
 
 TEST_F(PgControlTest, AnObjectStoreServerWritesNoControlFile) {
   auto& positions = PositionSource::Instance();
   const auto id = UniqueId::New();
-  positions.Adopt({}, id, NewMockNonce(), true);
+  positions.Adopt({}, id, NewMockNonce());
   EXPECT_EQ(positions.ServerId(), id);
   EXPECT_FALSE(ReadPgControl(_root));
 }
@@ -142,13 +142,13 @@ TEST_F(PgControlTest, PositionsIncreaseAndArePersisted) {
   auto& positions = PositionSource::Instance();
   const auto id = UniqueId::New();
   const auto nonce = NewMockNonce();
-  positions.Adopt(_root, id, nonce, true);
+  positions.Adopt(_root, id, nonce);
   const auto first = positions.Issue();
   const auto second = positions.Issue();
   EXPECT_GT(second, first);
   ASSERT_TRUE(ReadPgControl(_root));
   EXPECT_EQ(ReadPgControl(_root)->checkpoint, second);
-  positions.Adopt(_root, id, nonce, false);
+  positions.Adopt(_root, id, nonce);
   EXPECT_GT(positions.Issue(), second);
 }
 
@@ -160,7 +160,7 @@ TEST_F(PgControlTest, PositionsNeverGoBelowTheFloor) {
     _root,
     {.system_identifier = id.High(), .checkpoint = floor, .mock_nonce = nonce});
   auto& positions = PositionSource::Instance();
-  positions.Adopt(_root, id, nonce, false);
+  positions.Adopt(_root, id, nonce);
   EXPECT_EQ(positions.Issue(), floor + 1);
   EXPECT_EQ(positions.Issue(), floor + 2);
 }

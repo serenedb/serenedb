@@ -262,6 +262,54 @@ def test_a_request_refuses_a_role_recreated_after_its_login(server):
     conn.close()
 
 
+def _wait_alone(conn: psycopg.Connection) -> None:
+    deadline = time.monotonic() + 30
+    while conn.execute("SELECT count(*) FROM pg_stat_activity "
+                       "WHERE pid <> pg_backend_pid()").fetchone() != (0,):
+        assert time.monotonic() < deadline, "other sessions stay"
+        time.sleep(0.05)
+
+
+def _run_over_postgres(server: Serened, sql: str) -> None:
+    with psycopg.connect(server.dsn(), autocommit=True) as conn:
+        conn.execute(sql)
+
+
+def _run_over_http(server: Serened, sql: str) -> None:
+    conn = http.client.HTTPConnection("127.0.0.1", server.http_port, timeout=30)
+    try:
+        conn.request("POST", "/test/copy", body=sql, headers={
+            "Authorization": "Basic " + base64.b64encode(b"postgres:").decode()})
+        conn.getresponse()
+    finally:
+        conn.close()
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("run", [
+    pytest.param(_run_over_postgres, id="postgres"),
+    pytest.param(_run_over_http, id="http"),
+])
+def test_a_session_terminated_between_two_statements_does_not_begin_the_second(
+        server, run):
+    with psycopg.connect(server.dsn(), autocommit=True) as admin, \
+            concurrent.futures.ThreadPoolExecutor(1) as pool:
+        admin.execute("SET sdb_faults = 'pause_between_statements'")
+        try:
+            batch = pool.submit(run, server,
+                                "SELECT 1; CREATE TABLE drv_login_ended(a INT)")
+            _wait_parked(admin, "pause_between_statements")
+            admin.execute("SELECT pg_terminate_backend(pid) "
+                          "FROM pg_stat_activity WHERE pid <> pg_backend_pid()")
+        finally:
+            admin.execute("RESET sdb_faults")
+        with pytest.raises((psycopg.OperationalError, ConnectionError)):
+            batch.result(timeout=30)
+        _wait_alone(admin)
+        assert admin.execute("SELECT count(*) FROM pg_class "
+                             "WHERE relname = 'drv_login_ended'").fetchone() == (0,)
+
+
 @pytest.mark.parametrize("authorization", [
     "",
     "Digest drv_login_scram",

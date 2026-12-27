@@ -105,22 +105,40 @@ uint32_t CatalogTypeOid(const duckdb::LogicalType& type);
 struct PgTypeMapping {
   int32_t oid;
   duckdb::LogicalType (*logical)();
-  bool ddl;
+  bool registered;
 };
 
 std::span<const PgTypeMapping> PgTypeMappings();
 duckdb::LogicalType BuiltinLogicalType(const BuiltinType& type);
 
-bool IsAliasedListDimension(const duckdb::LogicalType& type);
+bool IsWrittenAsText(const duckdb::LogicalType& type);
 
-duckdb::LogicalType ColumnarWrittenType(const duckdb::LogicalType& type);
+constexpr bool IsValueOfList(int32_t oid) noexcept {
+  switch (oid) {
+    case kInt2Vector:
+    case kOidvector:
+    case kInt4Multirange:
+    case kInt8Multirange:
+    case kNummultirange:
+    case kDatemultirange:
+    case kTsmultirange:
+    case kTstzmultirange:
+      return true;
+    default:
+      return false;
+  }
+}
 
 inline bool IsArrayDimension(const duckdb::LogicalType& type) {
-  const auto id = type.id();
-  if (id == duckdb::LogicalTypeId::LIST) {
-    return type.GetTypeInfo().alias.empty() || IsAliasedListDimension(type);
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::LIST:
+      return !IsValueOfList(static_cast<int32_t>(type.BaseOid()));
+    case duckdb::LogicalTypeId::ARRAY:
+    case duckdb::LogicalTypeId::MAP:
+      return true;
+    default:
+      return false;
   }
-  return id == duckdb::LogicalTypeId::ARRAY || id == duckdb::LogicalTypeId::MAP;
 }
 
 }  // namespace irs::pg

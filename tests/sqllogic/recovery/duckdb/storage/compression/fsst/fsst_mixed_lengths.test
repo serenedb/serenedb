@@ -9,7 +9,7 @@ statement ok
 CREATE DATABASE db WITH (BLOCK_SIZE = 262144);
 
 statement ok
-CREATE TABLE db.t AS SELECT i, left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END) AS s FROM range(20000) tbl(i);
+CREATE TABLE db.public.t AS SELECT i, left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END) AS s FROM range(20000) tbl(i);
 
 statement ok
 CHECKPOINT db;
@@ -24,11 +24,11 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT count(DISTINCT length(s)) FILTER (WHERE length(s) BETWEEN 509 AND 514) FROM db.t;
+SELECT count(DISTINCT length(s)) FILTER (WHERE length(s) BETWEEN 509 AND 514) FROM db.public.t;
 ----
 6
 
 query
-SELECT count(*), count(*) FILTER (WHERE s IS DISTINCT FROM left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END)) FROM db.t;
+SELECT count(*), count(*) FILTER (WHERE s IS DISTINCT FROM left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END)) FROM db.public.t;
 ----
 20000	0

@@ -32,6 +32,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <tuple>
 
 namespace irs::gcp {
@@ -224,7 +225,7 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
       return source;
     }
   }
-  auto content = cloud::ReadFile(path);
+  auto content = ReadFile(path);
   if (!content) {
     throw duckdb::IOException("Could not read Google credentials file '%s'",
                               path);

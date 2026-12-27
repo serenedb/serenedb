@@ -26,8 +26,30 @@ statement error
 INSERT INTO both_constraints VALUES (2, 42);
 
 
-statement error Adding columns with deferrable PRIMARY KEY constraints is not supported yet
+# serened adds a deferred key and one with IF NOT EXISTS too, but only one per table
+statement error multiple primary keys for table "both_constraints" are not allowed
 ALTER TABLE both_constraints ADD COLUMN c INTEGER PRIMARY KEY DEFERRED
 
-statement error Adding a PRIMARY KEY column with IF NOT EXISTS is not supported
+statement error multiple primary keys for table "both_constraints" are not allowed
 ALTER TABLE both_constraints ADD COLUMN IF NOT EXISTS d INTEGER PRIMARY KEY
+
+statement ok
+CREATE TABLE deferred_key(a INTEGER);
+
+statement ok
+ALTER TABLE deferred_key ADD COLUMN c INTEGER PRIMARY KEY DEFERRED
+
+statement ok
+CREATE TABLE key_if_missing(a INTEGER);
+
+statement ok
+ALTER TABLE key_if_missing ADD COLUMN IF NOT EXISTS d INTEGER PRIMARY KEY
+
+statement ok
+ALTER TABLE key_if_missing ADD COLUMN IF NOT EXISTS d INTEGER PRIMARY KEY
+
+statement ok
+INSERT INTO key_if_missing VALUES (1, 42);
+
+statement error duplicate key value violates unique constraint "key_if_missing_pkey"
+INSERT INTO key_if_missing VALUES (2, 42);

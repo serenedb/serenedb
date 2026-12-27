@@ -24,17 +24,18 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace irs {
 namespace {
 
 using duckdb::idx_t;
 
-duckdb::buffer_ptr<duckdb::SelectionData> Scratch(
-  duckdb::buffer_ptr<duckdb::SelectionData>& scratch, idx_t count) {
+std::shared_ptr<duckdb::SelectionData> Scratch(
+  std::shared_ptr<duckdb::SelectionData>& scratch, idx_t count) {
   if (!scratch ||
       scratch->owned_data.GetSize() < count * sizeof(duckdb::sel_t)) {
-    scratch = duckdb::make_buffer<duckdb::SelectionData>(
+    scratch = std::make_shared<duckdb::SelectionData>(
       std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
   }
   return scratch;
@@ -110,7 +111,7 @@ idx_t ExecuteExpressionFilterSelection(duckdb::SelectionVector& sel,
 idx_t FilterSelection(duckdb::SelectionVector& sel, duckdb::Vector& vector,
                       duckdb::TableFilterState& filter_state, idx_t scan_count,
                       idx_t& approved_tuple_count) {
-  auto& state = filter_state.Cast<duckdb::ExpressionFilterState>();
+  auto& state = utils::downCast<duckdb::ExpressionFilterState>(filter_state);
   if (state.fast_executor) {
     return state.fast_executor->FilterSelection(sel, vector, scan_count,
                                                 approved_tuple_count);

@@ -21,7 +21,7 @@ def test_success_is_expected():
 
 def test_conflict_with_marker_is_expected_and_retryable():
     c = classify(C.SERIALIZATION_FAILURE,
-                 "could not serialize access due to concurrent DDL on the same object")
+                 "could not serialize access due to concurrent update of \"t\"")
     assert c.verdict is Verdict.EXPECTED
     assert c.label == "concurrent_ddl_conflict"
     assert c.retryable
@@ -115,14 +115,6 @@ def test_classification_is_deterministic():
         assert (a.verdict, a.label, a.retryable) == (b.verdict, b.label, b.retryable)
 
 
-@pytest.mark.parametrize("marker", list(C.ENGINE_CONFLICT_MARKERS))
-def test_engine_transaction_conflicts_are_expected_and_retryable(marker):
-    c = classify(C.SERIALIZATION_FAILURE, marker)
-    assert c.verdict is Verdict.EXPECTED
-    assert c.label == "engine_transaction_conflict"
-    assert c.retryable
-
-
 def test_serialization_failure_is_an_operational_error_subclass():
     import psycopg
     assert issubclass(psycopg.errors.SerializationFailure, psycopg.OperationalError), (
@@ -197,28 +189,16 @@ def test_the_verified_concurrency_expected_codes_no_longer_misfire():
         assert c.verdict is Verdict.EXPECTED, f"{state} still misfires"
 
 
-@pytest.mark.parametrize("marker", list(C.CONFLICT_MARKERS) + list(C.ENGINE_CONFLICT_MARKERS))
+@pytest.mark.parametrize("marker", list(C.CONFLICT_MARKERS))
 def test_every_observed_retryable_40001_text_is_expected_and_retryable(marker):
-    c = classify(C.SERIALIZATION_FAILURE, f"Failed to commit: {marker} blah")
+    c = classify(C.SERIALIZATION_FAILURE, f"boom: {marker} blah")
     assert c.verdict is Verdict.EXPECTED
     assert c.retryable
 
 
 @pytest.mark.parametrize("marker", list(C.PERMANENT_CONFLICT_MARKERS))
-def test_every_observed_permanent_40001_text_is_a_finding(marker):
-    c = classify(C.SERIALIZATION_FAILURE, f"boom: {marker}")
-    assert c.verdict is Verdict.FINDING
-    assert not c.retryable
-
-
-@pytest.mark.parametrize("state,marker", [
-    (C.FEATURE_NOT_SUPPORTED, "only write to a single attached database"),
-    (C.READ_ONLY_SQL_TRANSACTION, "read-only mode"),
-    (C.ACTIVE_SQL_TRANSACTION,
-     "the current transaction has transaction local changes"),
-])
-def test_a_permanent_condition_with_its_proper_code_is_expected(state, marker):
-    c = classify(state, f"boom: {marker}")
+def test_a_permanent_condition_with_its_proper_code_is_expected(marker):
+    c = classify(C.FEATURE_NOT_SUPPORTED, f"boom: {marker}")
     assert c.verdict is Verdict.EXPECTED
     assert c.label == "permanent_condition_rejected"
     assert not c.retryable
@@ -233,34 +213,18 @@ def test_a_permanent_code_without_a_permanent_marker_stays_unclassified():
     )
 
 
-def test_the_injected_append_failure_arrives_as_40001_not_58030():
+def test_the_injected_append_failure_arrives_as_58030():
     armed = (C.CATALOG_APPEND_FAILS,)
-    c = classify(C.SERIALIZATION_FAILURE,
-                 "Failed to commit: catalog WAL: could not append the transaction",
+    c = classify(C.IO_ERROR, "catalog WAL: could not append the transaction",
                  faults_armed=armed)
     assert c.verdict is Verdict.EXPECTED
     assert c.label == "injected_append_failure"
 
 
 def test_the_append_failure_is_not_excused_when_the_fault_is_not_armed():
-    c = classify(C.SERIALIZATION_FAILURE,
-                 "Failed to commit: catalog WAL: could not append the transaction",
+    c = classify(C.IO_ERROR, "catalog WAL: could not append the transaction",
                  faults_armed=())
     assert c.verdict is Verdict.FINDING
-
-
-def test_checkpoint_local_changes_is_permanent_not_retryable():
-    c = classify(C.SERIALIZATION_FAILURE,
-                 "Cannot CHECKPOINT: the current transaction has transaction local changes")
-    assert c.verdict is Verdict.FINDING
-    assert c.label == "permanent_40001_reported_retryable"
-
-
-def test_checkpoint_other_writers_is_retryable():
-    c = classify(C.SERIALIZATION_FAILURE,
-                 "Cannot CHECKPOINT: there are other write transactions active.")
-    assert c.verdict is Verdict.EXPECTED
-    assert c.retryable
 
 
 def test_22023_dispatches_on_message_not_just_code():
@@ -275,19 +239,6 @@ def test_22023_dispatches_on_message_not_just_code():
                     key_scope="shared").verdict is Verdict.FINDING
 
 
-def test_create_server_if_not_exists_losing_a_race_follows_the_condition():
-    msg = ('could not connect foreign server "x": Binder Error: Failed to attach '
-           'database: database with name "x" already exists')
-    assert classify(C.CONNECTION_EXCEPTION, msg, key_scope="shared").label == \
-        "shared_key_duplicate"
-    assert classify(C.CONNECTION_EXCEPTION, msg, key_scope="private").verdict is \
-        Verdict.FINDING
-
-
-def test_a_real_connection_failure_is_still_a_finding():
-    c = classify(C.CONNECTION_EXCEPTION, "could not connect to host 10.0.0.1: timeout",
-                 key_scope="shared")
-    assert c.verdict is Verdict.FINDING, (
-        "only the already-exists shape is a legitimate race; an actual connection "
-        "failure must not be excused by it"
-    )
+def test_a_real_connection_failure_is_a_finding():
+    c = classify("08001", "could not connect to server \"x\"", key_scope="shared")
+    assert c.verdict is Verdict.FINDING

@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
 
@@ -42,10 +41,9 @@ void Run(duckdb::Connection& con, const std::string& sql) {
   }
 }
 
-duckdb::DatabaseInstance& Db() {
-  auto& db = irs::Runtime::Get().Db();
+void BuildTable() {
   static const bool kBuilt = [&] {
-    duckdb::Connection con{db};
+    duckdb::Connection con;
     Run(con,
         absl::StrCat(
           "CREATE TABLE frames AS SELECT i, (i * 7919) % 1000003 AS random, ",
@@ -56,11 +54,11 @@ duckdb::DatabaseInstance& Db() {
     return true;
   }();
   benchmark::DoNotOptimize(kBuilt);
-  return db;
 }
 
 void BmFrames(benchmark::State& state, std::string_view aggregate) {
-  duckdb::Connection con{Db()};
+  BuildTable();
+  duckdb::Connection con;
   Run(con, "SET threads = 1");
   const auto sql = absl::StrCat("SELECT max(x) FROM (SELECT ", aggregate,
                                 " OVER (ORDER BY i ROWS ", state.range(0),

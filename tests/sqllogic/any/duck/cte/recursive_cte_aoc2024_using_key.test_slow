@@ -52,7 +52,7 @@ statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
-PRAGMA explain_output='physical_only';
+SET explain_output='physical_only';
 
 # Day 20: compare the original history-producing flood with keyed visited-state storage.
 statement ok

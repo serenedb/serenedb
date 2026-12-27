@@ -28,9 +28,9 @@ SELECT adrelid::regclass AS rel, adnum, pg_get_expr(adbin, adrelid) AS expr FROM
 WHERE adrelid IN ('stco_s'::regclass, 'stco_d'::regclass) ORDER BY 1, 2;
 ----
 rel	adnum	expr
-stco_s	2	nextval('stco_seq')
+stco_s	2	nextval('stco_seq'::regclass)
 stco_s	3	5
-stco_d	2	nextval('stco_seq')
+stco_d	2	nextval('stco_seq'::regclass)
 stco_d	3	5
 
 

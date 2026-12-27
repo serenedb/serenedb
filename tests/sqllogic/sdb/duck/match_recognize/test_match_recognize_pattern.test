@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: MATCH_RECOGNIZE PATTERN semantics - quantifiers, alternation, grouping
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 create table seq(i integer, v integer);

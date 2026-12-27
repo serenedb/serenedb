@@ -12,7 +12,7 @@ CREATE DATABASE IF NOT EXISTS db_name;
 
 # as above
 statement ok
-create table IF NOT EXISTS db_name.integers(i integer);
+create table IF NOT EXISTS db_name.public.integers(i integer);
 
 endloop
 
@@ -26,7 +26,7 @@ begin
 
 onlyif i<1
 statement ok
-select count(*) from db_name.integers
+select count(*) from db_name.public.integers
 
 onlyif i<1
 statement ok
@@ -38,7 +38,7 @@ loop insert_idx 0 100
 
 onlyif i>=1
 statement ok
-insert into db_name.integers values (42);
+insert into db_name.public.integers values (42);
 
 endloop
 

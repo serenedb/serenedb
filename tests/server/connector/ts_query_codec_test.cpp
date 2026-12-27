@@ -19,10 +19,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 
-#include "connector/functions/search.h"
-#include "connector/functions/ts_query_codec.h"
+#include "connector/functions/search.hpp"
+#include "connector/functions/ts_query_codec.hpp"
 #include "gtest/gtest.h"
 
 namespace {
@@ -101,8 +102,8 @@ duckdb::LogicalType TruncatedTSQueryType(size_t n) {
   for (size_t i = 0; i < n; ++i) {
     ch.emplace_back(all[i].first, all[i].second);
   }
-  return duckdb::LogicalType::STRUCT(ch).WithAlias(
-    std::string{kTSQueryTypeName});
+  return duckdb::LogicalType::STRUCT(ch).WithOid(irs::pg::kTsquery,
+                                                 std::string{kTSQueryTypeName});
 }
 
 duckdb::Value FullStruct(const duckdb::Value& scorer) {

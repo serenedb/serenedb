@@ -1,7 +1,6 @@
 # Lookup-column (non-INCLUDE) filter pushdown at 50k rows: the filter can only
-# run inside the source lookup (DataTable::LookupScan FilterSelection), which
-# forces streaming (AfterLimit) and compacts each 2048-pk batch to survivors --
-# including batches with zero survivors. Top-k over a score-bound index with a
+# run inside the source lookup, which forces streaming and compacts each batch
+# to survivors -- including batches with zero. Top-k over a score-bound index with a
 # lookup filter must fall back to streaming and still seed the prune threshold
 # from the dynamic TOP_N boundary. Expected values are arithmetic over the
 # construction; top-k is oracle-checked.

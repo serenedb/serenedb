@@ -29,3 +29,14 @@ f
 
 statement error
 SELECT current_setting('no_such_setting_here');
+
+
+statement error unrecognized configuration parameter ""
+SELECT current_setting('');
+
+
+query
+SELECT current_setting('', true) IS NULL AS missing_ok;
+----
+missing_ok
+t

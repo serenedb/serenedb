@@ -34,8 +34,8 @@ SELECT dt1::VARCHAR, dt2::VARCHAR, dt3::VARCHAR, dt4::VARCHAR FROM v
 statement ok
 COPY v TO '${__TEST_DIR__}/value_text.csv' (HEADER false)
 
-# serened's CSV writes a boolean as PostgreSQL's t and a BC date with its astronomical year, where its casts print true and (BC):
-# https://github.com/serenedb/serenedb/issues/2684, https://github.com/serenedb/serenedb/issues/1571
+# serened's CSV writes a boolean as t and a BC date as 0044-03-15 BC, as PostgreSQL does, where its casts print true and (BC):
+# https://github.com/serenedb/serenedb/issues/2684
 query
 SELECT content = (SELECT string_agg(concat_ws(',', *COLUMNS(*)), chr(10) ORDER BY ti) || chr(10) FROM (SELECT coalesce(COLUMNS(*)::VARCHAR, '') FROM v)) FROM read_text('${__TEST_DIR__}/value_text.csv')
 ----

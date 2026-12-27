@@ -1,0 +1,144 @@
+statement ok
+CREATE TABLE fkr_parent (k text PRIMARY KEY, u text UNIQUE);
+
+
+statement ok
+CREATE TABLE fkr_child (id int PRIMARY KEY, k text REFERENCES fkr_parent (k));
+
+
+statement ok
+INSERT INTO fkr_parent SELECT 'parent-key-number-' || i, 'other-key-number-' || i FROM generate_series(1, 9) AS g(i);
+
+
+statement ok
+INSERT INTO fkr_child VALUES (1, 'parent-key-number-9');
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-1';
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-2';
+
+
+statement ok
+UPDATE fkr_parent SET k = 'parent-key-number-33' WHERE k = 'parent-key-number-3';
+
+
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-4';
+
+
+statement error
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-9';
+----
+db error: ERROR: update or delete on table "fkr_parent" violates foreign key constraint "fkr_child_k_fkey" on table "fkr_child"
+DETAIL: Key (k)=(parent-key-number-9) is still referenced from table "fkr_child".
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT k FROM fkr_parent ORDER BY k;
+----
+k
+parent-key-number-33
+parent-key-number-4
+parent-key-number-5
+parent-key-number-6
+parent-key-number-7
+parent-key-number-8
+parent-key-number-9
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-5';
+
+
+statement ok
+CREATE TABLE fkr_later (u text REFERENCES fkr_parent (u));
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-6';
+
+
+statement ok
+INSERT INTO fkr_later VALUES ('other-key-number-7');
+
+
+statement error
+INSERT INTO fkr_later VALUES ('other-key-number-5');
+----
+db error: ERROR: insert or update on table "fkr_later" violates foreign key constraint "fkr_later_u_fkey"
+DETAIL: Key (u)=(other-key-number-5) is not present in table "fkr_parent".
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE fkr_later (u text REFERENCES fkr_parent (u));
+
+
+statement ok
+INSERT INTO fkr_later VALUES ('other-key-number-7');
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-8';
+
+
+statement ok
+TRUNCATE fkr_parent, fkr_child, fkr_later;
+
+
+statement ok
+INSERT INTO fkr_parent VALUES ('parent-key-number-10', 'other-key-number-10'), ('parent-key-number-11', 'other-key-number-11'), ('parent-key-number-12', 'other-key-number-12');
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-10';
+
+
+statement ok
+DELETE FROM fkr_parent WHERE k = 'parent-key-number-11';
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT k, u FROM fkr_parent;
+----
+k	u
+parent-key-number-12	other-key-number-12
+
+
+statement ok
+DROP TABLE fkr_later, fkr_child, fkr_parent;

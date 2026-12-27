@@ -91,7 +91,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE TABLE enf_tu_t2 (m enf_tu_mop_money);
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -107,7 +107,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE TABLE enf_tu_t2 (m enf_tu_mop_money[]);
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
@@ -137,7 +137,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE TYPE enf_tu_wrap AS (m enf_tu_mop_money);
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -153,7 +153,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 ALTER TABLE enf_tu_t1 ADD COLUMN m2 enf_tu_mop_money;
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -169,7 +169,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE FUNCTION enf_tu_f(m enf_tu_mop_money) RETURNS int LANGUAGE sql AS 'SELECT 1';
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -185,7 +185,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE FUNCTION enf_tu_f() RETURNS SETOF enf_tu_mop_money LANGUAGE sql AS 'SELECT m FROM enf_tu_t1';
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -201,7 +201,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE FUNCTION enf_tu_f() RETURNS TABLE (m enf_tu_mop_money) LANGUAGE sql AS 'SELECT m FROM enf_tu_t1';
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -217,7 +217,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE PROCEDURE enf_tu_p(m enf_tu_mop_money[]) LANGUAGE sql AS 'SELECT 1';
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -233,7 +233,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 CREATE TEMP TABLE enf_tu_t2 (m enf_tu_mop_money[]);
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -249,7 +249,7 @@ connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw
 statement error
 ALTER TABLE enf_tu_t1 ALTER COLUMN m TYPE enf_tu_mop_money[];
 ----
-db error: ERROR: Type with name enf_tu_mop_money does not exist!<slt:ignore>
+db error: ERROR: type "enf_tu_mop_money" does not exist<slt:ignore>
 
 
 connection c_tu2 user=enf_tu_vedernikoff password=enf_tu_vedernikoff_pw

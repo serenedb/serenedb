@@ -80,8 +80,6 @@ uint64_t Rows() {
   return rows;
 }
 
-duckdb::DatabaseInstance& CsDb() { return irs::Runtime::Get().Db(); }
-
 std::string ValueSql(Shape shape) {
   switch (shape) {
     case Shape::ListRepeated:
@@ -150,7 +148,7 @@ const Data& GetData(Shape shape) {
     return *slot;
   }
   slot = std::make_unique<Data>();
-  duckdb::Connection con{CsDb()};
+  duckdb::Connection con;
   if (shape == Shape::VariantShredded) {
     con.Query("SET variant_minimum_shredding_size = 0");
   }
@@ -174,7 +172,7 @@ const Data& GetData(Shape shape) {
 
 void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
            irs::SegmentMeta* meta = nullptr) {
-  irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+  irs::ColWriter w{tracker, irs::WriteTier::Merge};
   auto& cw = w.OpenColumn(kField, data.type);
   uint64_t row = 0;
   for (size_t i = 0; i < data.chunks.size(); ++i) {
@@ -192,12 +190,11 @@ void Write(irs::FileTracker& tracker, const Data& data, uint64_t gap = 0,
   w.Commit(row);
   if (meta) {
     const auto reader = w.TakeReader();
-    *meta =
-      irs::ParseSegmentBody(CsDb(), tracker.Written(0),
-                            irs::format_utils::View(irs::WriteSegment(
-                              tracker, [&](duckdb::BinarySerializer& out) {
-                                irs::WriteSegmentColumns(out, *reader);
-                              })));
+    *meta = irs::ParseSegmentBody(
+      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
+                            tracker, [&](duckdb::BinarySerializer& out) {
+                              irs::WriteSegmentColumns(out, *reader);
+                            })));
   }
 }
 
@@ -245,7 +242,7 @@ void PrintHash(Shape shape, const Seg& seg) {
     return;
   }
   const auto file = irs::ReadWhole<irs::bstring>(
-    duckdb::QueryContext{}, duckdb::FileSystem::GetFileSystem(CsDb()),
+    duckdb::QueryContext{}, irs::Runtime::Get().Files(),
     duckdb::FileSystem::JoinPath(seg.root, irs::FileName(kSeg, irs::kColFile)));
   uint64_t hash = 0xcbf29ce484222325ULL;
   HashBlocks(*seg.col, file, hash);
@@ -296,12 +293,11 @@ const Seg& GetSeg(Shape shape) {
     return *slot;
   }
   slot = std::make_unique<Seg>(shape);
-  auto& fs = duckdb::FileSystem::GetFileSystem(CsDb());
+  auto& fs = irs::Runtime::Get().Files();
   irs::FileTracker tracker{fs, slot->root, kSeg};
   irs::SegmentMeta meta;
   Write(tracker, GetData(shape), 0, &meta);
   slot->reader = std::make_unique<irs::SegmentReader>(
-    CsDb(),
     irs::format_utils::OpenInput(fs, slot->root,
                                  irs::FileName(kSeg, irs::kColFile),
                                  tracker.Written(0).Size(irs::kColFile), {},
@@ -388,7 +384,7 @@ void Rewrite(benchmark::State& state, Shape shape) {
   for (auto _ : state) {
     duckdb::MemoryFileSystem fs;
     irs::FileTracker tracker{fs, kRoot, kSeg};
-    irs::ColWriter w{CsDb(), tracker, irs::WriteTier::Merge};
+    irs::ColWriter w{tracker, irs::WriteTier::Merge};
     auto& cw = w.OpenColumn(kField, seg.col->Type());
     auto st = seg.col->InitScan(ctx);
     uint64_t pos = 0;

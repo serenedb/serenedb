@@ -17,7 +17,6 @@ INTERNAL_ERROR = "XX000"
 IN_FAILED_SQL_TRANSACTION = "25P02"
 INSUFFICIENT_PRIVILEGE = "42501"
 IO_ERROR = "58030"
-CONNECTION_EXCEPTION = "08000"
 UNDEFINED_COLUMN = "42703"
 UNDEFINED_FUNCTION = "42883"
 INVALID_CATALOG_NAME = "3D000"
@@ -27,44 +26,15 @@ INVALID_GRANT_OPERATION = "0LP01"
 WARNING = "01000"
 INVALID_PARAMETER_VALUE = "22023"
 FEATURE_NOT_SUPPORTED = "0A000"
-READ_ONLY_SQL_TRANSACTION = "25006"
-ACTIVE_SQL_TRANSACTION = "25001"
 
-# Every 40001 text observed. The code alone is not enough: some 40001s here are
-# permanent (below), so the message decides.
 CONFLICT_MARKERS = (
-    "concurrent DDL",
-    "concurrent update",
-    "concurrent delete",
-    "Catalog write-write conflict",
-    "because a dependency was created after the transaction started",
-    "has been altered by a different transaction",
-    "but another transaction has altered this table",
-    "there are other write transactions active",
+    "could not serialize access due to concurrent update",
+    "is being changed by another transaction",
 )
 
-ENGINE_CONFLICT_MARKERS = (
-    "Cannot create index with outstanding updates",
-    "write-write conflict",
-    "Conflict on tuple deletion",
-    "Conflict on update",
-)
-
-# 40001 texts that can never succeed on retry. PostgreSQL would use 0A000 / 25006 /
-# 25001 for these; a client obeying the class-40 retry convention loops forever.
 PERMANENT_CONFLICT_MARKERS = (
-    "only write to a single attached database",
-    "read-only mode",
-    "the current transaction has transaction local changes",
+    "cannot write to two servers in one transaction",
 )
-
-# The codes those permanent conditions should carry once the server stops
-# labelling them 40001. Paired with the same message markers so a genuinely
-# unimplemented 0A000 feature stays a finding; only the known permanent
-# rejections are excused.
-PERMANENT_REJECTION_STATES = frozenset({
-    FEATURE_NOT_SUPPORTED, READ_ONLY_SQL_TRANSACTION, ACTIVE_SQL_TRANSACTION,
-})
 
 # Codes that mean "the object I named is not there". The probe found these are not
 # interchangeable per object -- one index name yields 42P01 from DROP INDEX and 42704
@@ -126,7 +96,6 @@ EXPECTED_LABELS = frozenset({
     "injected_crash",
     "planned_restart",
     "concurrent_ddl_conflict",
-    "engine_transaction_conflict",
     "permanent_condition_rejected",
     "object_in_use",
     "shared_key_vanished",
@@ -189,18 +158,13 @@ def classify(sqlstate, message="", op_kind="", key_scope="private",
         return _expected("ok")
 
     if sqlstate == SERIALIZATION_FAILURE:
-        if INJECTED_ABORT_MARKER in msg \
-                and CATALOG_APPEND_FAILS in (faults_armed or ()):
-            return _expected("injected_append_failure")
         if any(m in msg for m in PERMANENT_CONFLICT_MARKERS):
             return _finding("permanent_40001_reported_retryable")
         if any(m in msg for m in CONFLICT_MARKERS):
             return _expected("concurrent_ddl_conflict", retryable=True)
-        if any(m in msg for m in ENGINE_CONFLICT_MARKERS):
-            return _expected("engine_transaction_conflict", retryable=True)
         return _finding("conflict_without_marker")
 
-    if sqlstate in PERMANENT_REJECTION_STATES \
+    if sqlstate == FEATURE_NOT_SUPPORTED \
             and any(m in msg for m in PERMANENT_CONFLICT_MARKERS):
         return _expected("permanent_condition_rejected")
 
@@ -234,15 +198,6 @@ def classify(sqlstate, message="", op_kind="", key_scope="private",
 
     if sqlstate == WARNING:
         return _expected("warning_only")
-
-    if sqlstate == CONNECTION_EXCEPTION and "already exists" in msg:
-        # CREATE SERVER IF NOT EXISTS does not short-circuit: it still attempts the
-        # underlying ATTACH and fails with 08000 plus a binder error naming a
-        # database. Losing a same-name race is a legitimate outcome, so the verdict
-        # follows the condition; the wrong sqlstate is a defect in its own right and
-        # is reported once in the findings write-up rather than once per occurrence.
-        return _expected("shared_key_duplicate") if shared \
-            else _finding("private_key_duplicate")
 
     if sqlstate == INVALID_PARAMETER_VALUE:
         # 22023 is used for several unrelated things here. Only the shapes another

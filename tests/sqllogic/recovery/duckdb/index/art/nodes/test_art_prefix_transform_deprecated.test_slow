@@ -7,7 +7,7 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.data AS
+CREATE TABLE db.public.data AS
 SELECT
     i AS id,
     md5(i::text) AS col_a,
@@ -15,7 +15,7 @@ SELECT
 FROM generate_series(1, 50000) AS t(i);
 
 statement ok
-CREATE INDEX idx_data ON db.data (col_a, col_b);
+CREATE INDEX idx_data ON db.public.data (col_a, col_b);
 
 statement ok
 CHECKPOINT db;

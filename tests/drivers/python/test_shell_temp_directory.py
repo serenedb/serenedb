@@ -16,7 +16,7 @@ def test_temp_directory(shell, tmp_path):
     test = (
         ShellTest(shell)
         .statement(f"SET temp_directory='{temp_dir.as_posix()}';")
-        .statement("PRAGMA memory_limit='2MB';")
+        .statement("SET memory_limit='2MB';")
         .statement("CREATE TABLE t1 AS SELECT * FROM range(1000000);")
     )
     result = test.run()
@@ -35,7 +35,7 @@ def test_temp_directory(shell, tmp_path):
     test = (
         ShellTest(shell)
         .statement(f"SET temp_directory='{temp_dir.as_posix()}';")
-        .statement("PRAGMA memory_limit='2MB';")
+        .statement("SET memory_limit='2MB';")
         .statement("CREATE TABLE t1 AS SELECT * FROM range(1000000);")
     )
     result = test.run()

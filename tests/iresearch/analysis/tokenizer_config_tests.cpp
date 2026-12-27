@@ -57,11 +57,6 @@ std::string ModelLocation() {
   return TestEnv::resource("model_cooking.bin").string();
 }
 
-bool HasModel() {
-  std::error_code ec;
-  return std::filesystem::exists(ModelLocation(), ec);
-}
-
 std::string TruncatedModel() {
   static const std::string kPath = [] {
     const auto dir =
@@ -199,21 +194,19 @@ std::vector<Rejected> RejectedConfigs() {
     return Cfg{std::move(opts)};
   });
 
-  if (HasModel()) {
-    Collect(out, "classification/missing_model", [] {
+  Collect(out, "classification/missing_model", [] {
+    return Cfg{
+      ClassificationTokenizer::Options{.model_location = MissingPath()}};
+  });
+  if (tests::fuzz::EnvU64("TOKENIZER_CONFIG_MODEL_STRESS", 0) != 0) {
+    Collect(out, "classification/truncated_model", [] {
       return Cfg{
-        ClassificationTokenizer::Options{.model_location = MissingPath()}};
+        ClassificationTokenizer::Options{.model_location = TruncatedModel()}};
     });
-    if (tests::fuzz::EnvU64("TOKENIZER_CONFIG_MODEL_STRESS", 0) != 0) {
-      Collect(out, "classification/truncated_model", [] {
-        return Cfg{
-          ClassificationTokenizer::Options{.model_location = TruncatedModel()}};
-      });
-      Collect(out, "nearest_neighbors/truncated_model", [] {
-        return Cfg{NearestNeighborsTokenizer::Options{
-          .model_location = TruncatedModel(), .top_k = 2}};
-      });
-    }
+    Collect(out, "nearest_neighbors/truncated_model", [] {
+      return Cfg{NearestNeighborsTokenizer::Options{
+        .model_location = TruncatedModel(), .top_k = 2}};
+    });
   }
   return out;
 }

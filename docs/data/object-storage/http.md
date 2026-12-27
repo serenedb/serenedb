@@ -27,3 +27,5 @@ Moreover, the `read_parquet` function itself can also be omitted thanks to the r
 <SqlLogicTest id="data/object-storage/http/example_005" />
 
 To send a token or other headers with the request, create an [`http` secret](./credentials.md#http-secrets).
+
+If a server ignores a byte range and returns the whole file, concurrent readers of the same URL in a query share one probe and one full download. Set `auto_fallback_to_full_download = false` to report an error instead. The [HTTP log](../../operate/logging.md) lists the probe: a `GET` with a `Range` header, answered with `OK_200`.

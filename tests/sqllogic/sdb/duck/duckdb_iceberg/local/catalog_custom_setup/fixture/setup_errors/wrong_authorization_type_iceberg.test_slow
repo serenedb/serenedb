@@ -3,9 +3,12 @@ control comparemode duckdb
 
 control substitution on
 
-statement error 'authorization_type' 'test' is not supported
+statement error
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	URI '${ICEBERG_REST_URL}',
 	AUTHORIZATION_TYPE 'test'
 )
+----
+db error: ERROR: invalid value for option "authorization_type": "test"
+HINT: Available values: <slt:ignore>

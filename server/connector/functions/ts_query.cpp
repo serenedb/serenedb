@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_query.h"
+#include "connector/functions/ts_query.hpp"
 
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/common/exception.hpp>
@@ -38,26 +38,30 @@
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/optimizer_pass.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <limits>
 #include <optional>
 
-#include "connector/functions/search.h"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/functions/ts_query_codec.h"
-#include "connector/optimizer/iresearch_plan.h"
+#include "connector/functions/ts_query_codec.hpp"
+#include "connector/optimizer/iresearch_plan.hpp"
 
 namespace sdb::connector {
 namespace {
 
-duckdb::LogicalType MakeTSQueryStructType(std::string_view alias) {
+duckdb::LogicalType MakeTSQueryStructType(catalog::Oid oid,
+                                          std::string_view name) {
   duckdb::child_list_t<duckdb::LogicalType> children;
   children.emplace_back("text", duckdb::LogicalType::VARCHAR);
   children.emplace_back("tokenizer", duckdb::LogicalType::VARCHAR);
@@ -66,12 +70,20 @@ duckdb::LogicalType MakeTSQueryStructType(std::string_view alias) {
   children.emplace_back("scorer", duckdb::LogicalType::VARCHAR);
   children.emplace_back("merge", duckdb::LogicalType::UTINYINT);
   children.emplace_back("min_match", duckdb::LogicalType::UINTEGER);
-  return duckdb::LogicalType::STRUCT(std::move(children))
-    .WithAlias(std::string{alias});
+  return duckdb::LogicalType::Builtin(
+    duckdb::LogicalType::STRUCT(std::move(children)), oid, std::string{name});
 }
 
-duckdb::LogicalType MakeModifierTSQueryType() {
-  return MakeTSQueryStructType(kModifierTSQueryTypeName);
+const duckdb::LogicalType& MakeModifierTSQueryType() {
+  static const auto type = MakeTSQueryStructType(irs::pg::kSdbTsqueryModifier,
+                                                 kModifierTSQueryTypeName);
+  return type;
+}
+
+duckdb::LogicalType WithModifier(duckdb::Value value) {
+  auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
+  info->modifiers.emplace_back(std::move(value));
+  return MakeModifierTSQueryType().WithExtensionInfo(std::move(info));
 }
 
 struct TSQueryCastData final : duckdb::BoundCastData {
@@ -86,7 +98,7 @@ struct TSQueryCastData final : duckdb::BoundCastData {
 };
 
 const duckdb::Value* TryGetTypeModifier(const duckdb::LogicalType& type) {
-  if (type.GetAlias() != kModifierTSQueryTypeName || !type.HasExtensionInfo()) {
+  if (type.Oid() != irs::pg::kSdbTsqueryModifier || !type.HasExtensionInfo()) {
     return nullptr;
   }
   const auto& mods = type.GetExtensionInfo()->modifiers;
@@ -178,7 +190,7 @@ const duckdb::Expression* SqlMinMatchOperand(const duckdb::Expression& expr) {
     return nullptr;
   }
   const auto& operand = PeelGroupModifiers(duckdb::BoundCastExpression::Child(
-    expr.Cast<duckdb::BoundFunctionExpression>()));
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr)));
   if (operand.GetReturnType().id() != duckdb::LogicalTypeId::BOOLEAN) {
     return nullptr;
   }
@@ -188,7 +200,7 @@ const duckdb::Expression* SqlMinMatchOperand(const duckdb::Expression& expr) {
 TSQueryCastData* MinMatchCastData(duckdb::BoundFunctionExpression& cast) {
   auto data =
     duckdb::BoundCastExpression::GetBoundCastMutable(cast).GetCastData();
-  return data ? &data->Cast<TSQueryCastData>() : nullptr;
+  return data ? &irs::utils::downCast<TSQueryCastData>(*data) : nullptr;
 }
 
 duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
@@ -196,7 +208,7 @@ duckdb::Expression* ModifiedOperand(duckdb::Expression& expr) {
     return nullptr;
   }
   auto& operand = *duckdb::BoundCastExpression::ChildMutable(
-    expr.Cast<duckdb::BoundFunctionExpression>());
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   if (!TryGetTypeModifier(expr.GetReturnType()) &&
       !TryGetTypeModifier(operand.GetReturnType())) {
     return nullptr;
@@ -327,7 +339,7 @@ std::optional<TSQueryRowView> ReadTSQueryRow(const duckdb::Vector& vec,
 bool TSQueryFromStringCast(duckdb::Vector& source, duckdb::Vector& result,
                            duckdb::idx_t count,
                            duckdb::CastParameters& params) {
-  const auto& data = params.cast_data->Cast<TSQueryCastData>();
+  const auto& data = irs::utils::downCast<TSQueryCastData>(*params.cast_data);
   auto src = source.Values<duckdb::string_t>();
   TSQueryStructWriter writer{result};
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -380,7 +392,7 @@ duckdb::BoundCastInfo BindTSQueryFromStringCast(
 
 bool TSQueryBoostCast(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& params) {
-  const auto& data = params.cast_data->Cast<TSQueryCastData>();
+  const auto& data = irs::utils::downCast<TSQueryCastData>(*params.cast_data);
   source.Flatten();
   TSQueryStructWriter writer{result};
   for (duckdb::idx_t i = 0; i < count; ++i) {
@@ -479,10 +491,11 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     const duckdb::BoundFunctionExpression* call = nullptr;
     if ((*slot)->GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_FUNCTION) {
-      const auto& func = (*slot)->Cast<duckdb::BoundFunctionExpression>();
+      const auto& func =
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(**slot);
       const auto& name = func.Function().GetName().GetIdentifierName();
       const auto op = ClassifyTSQueryFunction(name);
-      if (IsTSQueryStructType(func.GetReturnType()) &&
+      if (irs::pg::IsTsquery(func.GetReturnType()) &&
           op != TSQueryOp::Unknown && op != TSQueryOp::Boost) {
         call = &func;
       } else if (func.GetReturnType().id() == duckdb::LogicalTypeId::FLOAT) {
@@ -532,8 +545,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
  private:
   void GuardConjuncts(duckdb::Expression& expr) {
     if (expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND) {
-      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         GuardConjuncts(*child);
       }
       return;
@@ -549,8 +563,9 @@ class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
              std::vector<optimizer::GuardMark>& marks) {
     if (expr.GetExpressionClass() ==
         duckdb::ExpressionClass::BOUND_CONJUNCTION) {
-      for (auto& child : expr.Cast<duckdb::BoundConjunctionExpression>()
-                           .GetChildrenMutable()) {
+      for (auto& child :
+           irs::utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+             .GetChildrenMutable()) {
         Guard(*child, false, marks);
       }
       return;
@@ -615,7 +630,7 @@ duckdb::ScalarFunction TSQConstructor(duckdb::Identifier name,
 }
 
 void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
-  loader.AddType(std::string{kTSQueryTypeName}, MakeTSQueryType());
+  loader.AddType(kTSQueryTypeName, MakeTSQueryType(), irs::pg::kTsquery);
 
   // `tokenize(<analyzer-name>)` is a parameterized type registered as
   // a TSQUERY variant. The bind function consumes a single VARCHAR
@@ -626,7 +641,7 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
   // throws at runtime, so the cast expression always survives binding
   // and constant folding for the walker to dispatch at `@@`.
   loader.AddType(
-    std::string{kTokenizerTypeName}, MakeTSQueryType(),
+    kTokenizerTypeName, MakeTSQueryType(), irs::pg::kSdbTokenize,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -644,36 +659,24 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
       // treat the bytes as a single raw term". Normalize to a literal
       // 'keyword' so the filter builder's existing identity branch
       // handles it without a separate null-check path.
-      auto resolved =
-        v.IsNull() ? duckdb::Value(irs::KeywordTokenizer::type_name()) : v;
-      // Return TSQUERY_MODIFIER (distinct alias from TSQUERY) so a
-      // `<TSQ-typed expr>::tokenize(...)` cast doesn't get short-
-      // circuited by DuckDB's same-alias cast elision. Modifier types
-      // with different modifier VALUES (or value types -- DOUBLE for
-      // boost, VARCHAR for tokenize) compare unequal, so chained
-      // `::boost(K)::tokenize(n)` casts survive too. The cost-0 casts
-      // registered below let modifier-typed expressions flow back into
-      // TSQUERY-expecting overloads (`@@`, `||`, `&&`, `##`, ...)
-      // transparently.
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(resolved);
-      // Note: the bind callback only stashes the analyzer NAME. The
-      // analyzer is stateful (one tokenization stream per use), so it
-      // would be unsafe to share a single resolved pointer across all
-      // queries / threads that use this type. Resolution happens at
-      // filter-build time (search_filter_builder.cpp) where each call
-      // gets its own AnalyzerWrapper from the catalog Tokenizer's pool
-      // and releases it back when the call returns.
-      return type.WithExtensionInfo(std::move(info));
+      // The type is TSQUERY_MODIFIER, not TSQUERY, so a
+      // `<TSQ-typed expr>::tokenize(...)` cast isn't dropped as a cast to
+      // the same type. Modifier types with different modifier VALUES (or
+      // value types -- DOUBLE for boost, VARCHAR for tokenize) compare
+      // unequal, so chained `::boost(K)::tokenize(n)` casts survive too.
+      // The cost-0 casts registered below let modifier-typed expressions
+      // flow back into TSQUERY-expecting overloads (`@@`, `||`, `&&`,
+      // `##`, ...) transparently.
+      return WithModifier(
+        v.IsNull() ? duckdb::Value(irs::KeywordTokenizer::type_name()) : v);
     });
 
   // `boost(<factor>)` parameterised type: parallel to tokenize, with
   // a DOUBLE modifier instead of VARCHAR. The modifier value type is
   // what distinguishes boost from tokenize on the shared
-  // TSQUERY_MODIFIER alias.
+  // TSQUERY_MODIFIER type.
   loader.AddType(
-    std::string{kBoostTypeName}, MakeTSQueryType(),
+    kBoostTypeName, MakeTSQueryType(), irs::pg::kSdbBoost,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -692,10 +695,7 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
                         ERR_MSG("boost() factor must be >= 0, got ",
                                 factor.GetValue<double>()));
       }
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(std::move(factor));
-      return type.WithExtensionInfo(std::move(info));
+      return WithModifier(std::move(factor));
     });
 
   // `slop(<budget>)` parameterized type: parallel to tokenize/boost,
@@ -705,7 +705,7 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
   // is dispatched by the filter builder, which consumes the budget
   // on phrase leaves and rejects it everywhere else.
   loader.AddType(
-    std::string{kSlopTypeName}, MakeTSQueryType(),
+    kSlopTypeName, MakeTSQueryType(), irs::pg::kSdbSlop,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -726,14 +726,11 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
                         ERR_MSG("slop() budget must be >= 0, got ",
                                 budget.GetValue<int64_t>()));
       }
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(std::move(budget));
-      return type.WithExtensionInfo(std::move(info));
+      return WithModifier(std::move(budget));
     });
 
   loader.AddType(
-    std::string{kMergeTypeName}, MakeTSQueryType(),
+    kMergeTypeName, MakeTSQueryType(), irs::pg::kSdbMerge,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -757,15 +754,12 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
                         ERR_MSG("unknown merge policy '", name, "'"),
                         ERR_HINT("One of 'default', 'sum', 'max'."));
       }
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(
+      return WithModifier(
         duckdb::Value::UTINYINT(static_cast<uint8_t>(*merge)));
-      return type.WithExtensionInfo(std::move(info));
     });
 
   loader.AddType(
-    std::string{kMinMatchTypeName}, MakeTSQueryType(),
+    kMinMatchTypeName, MakeTSQueryType(), irs::pg::kSdbMinMatch,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -792,15 +786,12 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
           ERR_MSG("min_match() count too large: ", value, " (at most ",
                   std::numeric_limits<uint32_t>::max(), ")"));
       }
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(
+      return WithModifier(
         duckdb::Value::UINTEGER(static_cast<uint32_t>(value)));
-      return type.WithExtensionInfo(std::move(info));
     });
 
   loader.AddType(
-    std::string{kScoreTypeName}, MakeTSQueryType(),
+    kScoreTypeName, MakeTSQueryType(), irs::pg::kSdbScore,
     +[](duckdb::BindLogicalTypeInput& input) -> duckdb::LogicalType {
       const auto& modifiers = input.modifiers;
       if (modifiers.size() != 1) {
@@ -832,10 +823,7 @@ void RegisterTSQueryTypes(duckdb::BuiltinFunctions& loader) {
         }
         encoded = std::move(expr);
       }
-      auto type = MakeModifierTSQueryType();
-      auto info = std::make_unique<duckdb::ExtensionTypeInfo>();
-      info->modifiers.emplace_back(duckdb::Value::BLOB_RAW(std::move(encoded)));
-      return type.WithExtensionInfo(std::move(info));
+      return WithModifier(duckdb::Value::BLOB_RAW(std::move(encoded)));
     });
 }
 
@@ -917,11 +905,10 @@ void RegisterTSQueryCombineRule(duckdb::BuiltinFunctions& loader) {
     .matches =
       [](const duckdb::LogicalType& left, const duckdb::LogicalType& right) {
         const auto is_modifier = [](const duckdb::LogicalType& type) {
-          return IsTSQueryStructType(type) &&
-                 type.GetAlias() == kModifierTSQueryTypeName;
+          return type.Oid() == irs::pg::kSdbTsqueryModifier;
         };
         const auto joins = [&](const duckdb::LogicalType& type) {
-          return IsTSQueryStructType(type) ||
+          return irs::pg::IsTsquery(type) ||
                  type.id() == duckdb::LogicalTypeId::VARCHAR ||
                  type.id() == duckdb::LogicalTypeId::STRING_LITERAL ||
                  type.id() == duckdb::LogicalTypeId::BLOB;
@@ -1397,8 +1384,10 @@ void RegisterPredicateFunctions(duckdb::BuiltinFunctions& loader) {
 
 }  // namespace
 
-duckdb::LogicalType MakeTSQueryType() {
-  return MakeTSQueryStructType(kTSQueryTypeName);
+const duckdb::LogicalType& MakeTSQueryType() {
+  static const auto type =
+    MakeTSQueryStructType(irs::pg::kTsquery, kTSQueryTypeName);
+  return type;
 }
 
 void WriteTSQueryRow(duckdb::Vector& result, duckdb::idx_t row,
@@ -1411,7 +1400,7 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
   if (!operand) {
     return;
   }
-  auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  auto& cast = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   if (auto* branches =
         WrittenBranches(*duckdb::BoundCastExpression::ChildMutable(cast))) {
     branches->SetRewriteGuard(duckdb::RewriteGuard::FIXED_CHILDREN);
@@ -1420,7 +1409,7 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
     data->written_branches =
       operand->GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_OR
         ? static_cast<uint32_t>(
-            operand->Cast<duckdb::BoundConjunctionExpression>()
+            irs::utils::downCast<duckdb::BoundConjunctionExpression>(*operand)
               .GetChildren()
               .size())
         : 1;
@@ -1430,7 +1419,8 @@ void RecordWrittenMinMatchBranches(duckdb::Expression& expr) {
 uint32_t WrittenMinMatchBranches(const duckdb::BoundFunctionExpression& cast) {
   const auto data =
     duckdb::BoundCastExpression::GetBoundCast(cast).GetCastData();
-  return data ? data->Cast<TSQueryCastData>().written_branches : 0;
+  return data ? irs::utils::downCast<TSQueryCastData>(*data).written_branches
+              : 0;
 }
 
 void RegisterTSQueryFunctions(duckdb::BuiltinFunctions& loader) {

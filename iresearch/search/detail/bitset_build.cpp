@@ -21,6 +21,7 @@
 #include "iresearch/search/detail/bitset_build.hpp"
 
 namespace irs::detail {
+namespace {
 
 void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                 doc_id_t docs_count, BitsetStorage& bits) {
@@ -84,6 +85,23 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
       }
     }
   });
+}
+
+}  // namespace
+
+BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
+                          doc_id_t docs_count) {
+  SDB_ASSERT(!buckets.must.empty() || !buckets.fills.empty());
+  SDB_ASSERT(buckets.fills.empty() || buckets.must.size() <= 1);
+  BitsetStorage bits{docs_count};
+  FillBitset(buckets, doc, docs_count, bits);
+  if (buckets.masked != nullptr) {
+    ResolveDocsMask(*buckets.masked, [&]<DocsMaskType Mask>(Mask mask) {
+      mask.Remove(doc_limits::kMin, bits.End(), bits.Words());
+    });
+  }
+  bits.Trim();
+  return bits;
 }
 
 }  // namespace irs::detail

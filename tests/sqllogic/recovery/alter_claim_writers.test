@@ -1,0 +1,134 @@
+control substitution on
+
+statement ok
+CREATE TABLE acw_t (id INT PRIMARY KEY, v INT)
+  WITH (compaction_interval = 0);
+
+
+statement count 3
+INSERT INTO acw_t VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection altering
+statement async ok
+ALTER TABLE acw_t ADD COLUMN w INT DEFAULT 7;
+
+
+connection writing
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+connection writing
+statement error
+INSERT INTO acw_t VALUES (4, 40);
+----
+db error: ERROR: could not serialize access due to concurrent update of "acw_t"
+
+
+connection writing
+statement count 1
+DELETE FROM acw_t WHERE id = 3;
+
+
+connection writing
+statement ok
+COMMENT ON TABLE acw_t IS 'changed meanwhile';
+
+
+connection writing
+statement error
+ALTER TABLE acw_t DROP COLUMN v;
+----
+db error: ERROR: table "acw_t" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
+
+
+connection writing
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+connection writing
+query
+SELECT id, v, w, obj_description('acw_t'::regclass, 'pg_class') AS comment
+FROM acw_t ORDER BY id;
+----
+id	v	w	comment
+1	10	7	changed meanwhile
+2	20	7	changed meanwhile
+
+
+connection writing
+statement ok
+SET sdb_faults = 'pause_after_layout_claim';
+
+
+connection altering
+statement async error
+ALTER TABLE acw_t ADD CONSTRAINT acw_positive CHECK (v > 0);
+----
+db error: ERROR: check constraint "acw_positive" of relation "acw_t" is violated by some row
+
+
+connection writing
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_after_layout_claim:parked';
+
+
+connection writing
+statement count 1
+INSERT INTO acw_t VALUES (5, -5, 0);
+
+
+connection writing
+statement ok
+SET sdb_faults = 'pause_after_layout_claim:release';
+
+
+wait
+
+
+connection writing
+statement count 1
+DELETE FROM acw_t WHERE v < 0;
+
+
+connection writing
+statement ok
+ALTER TABLE acw_t ADD CONSTRAINT acw_positive CHECK (v > 0);
+
+
+connection writing
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection writing
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id, v, w FROM acw_t ORDER BY id;
+----
+id	v	w
+1	10	7
+2	20	7
+
+
+connection after_crash
+statement error
+INSERT INTO acw_t VALUES (6, -6, 0);
+----
+db error: ERROR: new row for relation "acw_t" violates check constraint "acw_positive"
+DETAIL: Failing row contains (6, -6, 0).

@@ -119,7 +119,7 @@ select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob
 
 # parallel testing
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 query
 select count(*) from parquet_scan('s3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/*')

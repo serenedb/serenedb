@@ -21,7 +21,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "azure_endpoint",
@@ -53,7 +53,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "azure_proxy_user_name",
@@ -61,7 +61,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "azure_read_buffer_size",
@@ -77,7 +77,7 @@
     "type": "VARCHAR",
     "default_scope": "local",
     "default_value": null,
-    "superuser_read": true
+    "secret": true
   },
   {
     "name": "azure_write_block_size",

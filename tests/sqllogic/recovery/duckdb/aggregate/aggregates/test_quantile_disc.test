@@ -226,7 +226,7 @@ statement error
 SELECT quantile_cont(r, q) FROM quantile
 
 statement ok
-pragma threads=4
+SET threads=4
 
 # single GROUP
 query

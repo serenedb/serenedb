@@ -35,8 +35,8 @@
 #include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/function/variant/variant_shredding.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
@@ -96,7 +96,7 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+duckdb::CompressionType ForcedBySetting(const duckdb::RuntimeConfig& config) {
   const auto type =
     duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
   return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
@@ -230,9 +230,7 @@ void RestartLists(ColumnWriteState& state) noexcept {
 void EmitEmptyValidity(uint64_t rows, std::vector<ColumnBlockMeta>& sink) {
   const duckdb::LogicalType type{duckdb::LogicalTypeId::VALIDITY};
   ColumnBlockMeta m{duckdb::BaseStatistics::CreateEmpty(type)};
-  if (rows != 0) {
-    m.statistics.SetHasNoNullFast();
-  }
+  m.statistics.AddCounts(0, rows);
   m.tuple_count = rows;
   m.codec = codecs::GetCodec(COMPRESSION_EMPTY, type.InternalType());
   sink.push_back(std::move(m));
@@ -255,7 +253,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
                             const WriteRows& rows,
                             duckdb::CompressionType method,
                             codecs::ColumnTuning& tuning,
-                            std::vector<ColumnBlockMeta>& sink) {
+                            std::vector<ColumnBlockMeta>& sink, bool has_sum) {
   SDB_ASSERT(absl::c_accumulate(rows.chunks, uint64_t{0},
                                 [](uint64_t sum, const WriteChunk& chunk) {
                                   return sum + chunk.data.size();
@@ -290,6 +288,7 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
+    .has_sum = has_sum,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;
@@ -523,7 +522,8 @@ void ColumnWriter::SealColumn(
   }
 
   const bool nulls_covered_by_data =
-    Compress(type, rows, _method, state.tuning, meta.data);
+    Compress(type, rows, _method, state.tuning, meta.data,
+             duckdb::BaseStatistics::CanHaveSum(type));
   if (skip_validity) {
     return;
   }
@@ -575,7 +575,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     _row_start{first_row},
     _deferred{deferred} {
   if (_type.id() == duckdb::LogicalTypeId::VARIANT) {
-    const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
+    const auto& config = Runtime::Get().Config();
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
     if (const auto forced = SDB_FAILURE_VALUE("force_variant_shredding")) {
@@ -662,7 +662,7 @@ WriteChunk& ColumnWriter::OpenChunk() {
   }
   SDB_ASSERT(!_deferred || _staged_chunks == _staged.size());
   if (_staged_chunks == _staged.size()) {
-    auto& alloc = duckdb::Allocator::Get(_owner->Database());
+    auto& alloc = duckdb::Allocator::DefaultAllocator();
     auto& cache = _staged_caches.emplace_back(
       alloc, IngestsList() ? duckdb::LogicalType::BOOLEAN : _type,
       STANDARD_VECTOR_SIZE);
@@ -834,7 +834,7 @@ bool ColumnWriter::CopiesBlocks(const ColumnReader& column,
 duckdb::CompressionType ColumnWriter::ForcedCodec() const {
   auto forced = _options.compression;
   if (forced == COMPRESSION_AUTO) {
-    forced = ForcedBySetting(duckdb::DBConfig::GetConfig(_owner->Database()));
+    forced = ForcedBySetting(Runtime::Get().Config());
   }
   if (forced == COMPRESSION_AUTO) {
     return forced;
@@ -1122,7 +1122,7 @@ void ColumnWriter::SealRowGroup() {
                      chunk.count, _distinct_hashes);
     }
   }
-  const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
+  const auto& config = Runtime::Get().Config();
   _global_method = ForcedBySetting(config);
   _method = _options.compression == COMPRESSION_AUTO ? _global_method
                                                      : _options.compression;

@@ -19,7 +19,7 @@ SELECT a FROM test ORDER BY a
 
 # we can change the default with a pragma
 statement ok
-PRAGMA default_order='DESCENDING'
+SET default_order='DESCENDING'
 
 query
 SELECT a FROM test ORDER BY a
@@ -29,7 +29,7 @@ SELECT a FROM test ORDER BY a
 11
 
 statement ok
-PRAGMA default_order='ASC'
+SET default_order='ASC'
 
 statement error
 PRAGMA default_order())
@@ -38,18 +38,18 @@ PRAGMA default_order())
 
 
 statement error
-PRAGMA default_order='UNKNOWN'
+SET default_order='UNKNOWN'
 ----
 <REGEX>:.*Unrecognized parameter for option.*
 
 
 statement error
-PRAGMA default_order=UNKNOWN)
+SET default_order=UNKNOWN)
 ----
 <REGEX>:.*syntax error.*
 
 
 statement error
-PRAGMA default_order=3)
+SET default_order=3)
 ----
 <REGEX>:.*syntax error.*

@@ -1,0 +1,89 @@
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/rfr
+
+statement count 3
+COPY (SELECT i::VARCHAR AS id, 'doc ' || i AS body FROM range(3) t(i))
+TO '${__TEST_DIR__}/rfr/f1.parquet' (FORMAT PARQUET);
+
+statement ok
+CREATE VIEW rfr_v AS SELECT id::INTEGER AS id, body FROM read_parquet('${__TEST_DIR__}/rfr/*.parquet');
+
+statement ok
+CREATE INDEX rfr_idx ON rfr_v USING inverted(id, body) WITH (reindex_interval = 0);
+
+statement count 1
+COPY (SELECT 'three' AS id, 'doc 3' AS body)
+TO '${__TEST_DIR__}/rfr/f2.parquet' (FORMAT PARQUET);
+
+statement error
+REINDEX INDEX rfr_idx;
+----
+db error: ERROR: Could not convert string 'three' to INT32 when casting from source column id
+
+
+query
+SELECT count(*) FROM rfr_idx;
+----
+count
+3
+
+statement ok
+CREATE JOB rfr_job EVERY 1 DAY AS REINDEX INDEX public.rfr_idx;
+
+statement error
+EXECUTE JOB rfr_job;
+----
+db error: ERROR: Could not convert string 'three' to INT32 when casting from source column id
+
+
+system ok
+rm $__TEST_DIR__/rfr/f1.parquet $__TEST_DIR__/rfr/f2.parquet
+
+statement error
+REINDEX INDEX rfr_idx;
+----
+db error: ERROR: No files found that match the pattern "<slt:ignore>/rfr/*.parquet"
+
+
+query
+SELECT count(*) FROM rfr_idx;
+----
+count
+3
+
+statement count 1
+COPY (SELECT '4' AS id, 'doc 4' AS body)
+TO '${__TEST_DIR__}/rfr/f4.parquet' (FORMAT PARQUET);
+
+statement ok
+REINDEX INDEX rfr_idx;
+
+query
+SELECT id, body FROM rfr_idx;
+----
+id	body
+4	doc 4
+
+query
+SELECT schema_name, index_name, trigger, start_time <= finish_time AS ordered, action,
+       files_added, files_changed, files_removed, files_rescanned, error
+FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'rfr_idx'
+ORDER BY finish_time;
+----
+schema_name	index_name	trigger	ordered	action	files_added	files_changed	files_removed	files_rescanned	error
+public	rfr_idx	manual	t	NULL	NULL	NULL	NULL	NULL	Could not convert string 'three' to INT32 when casting from source column id
+public	rfr_idx	job	t	NULL	NULL	NULL	NULL	NULL	Could not convert string 'three' to INT32 when casting from source column id
+public	rfr_idx	manual	t	NULL	NULL	NULL	NULL	NULL	No files found that match the pattern "<slt:ignore>/rfr/*.parquet"
+public	rfr_idx	manual	t	delta	1	0	1	0	NULL
+
+statement ok
+DROP JOB rfr_job;
+
+statement ok
+DROP INDEX rfr_idx;
+
+statement ok
+DROP VIEW rfr_v;

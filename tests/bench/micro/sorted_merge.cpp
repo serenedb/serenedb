@@ -54,7 +54,6 @@
 #include <iresearch/parallel/thread_context.hpp>
 #include <iresearch/planner/bound_result_modifier.hpp>
 #include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/enum_name.hpp>
 #include <limits>
 #include <map>
@@ -140,9 +139,9 @@ std::vector<int64_t> KeysOf(Layout layout, size_t segment) {
 
 tests::IndexDir MemoryDir() {
   static constinit std::atomic<uint64_t> gDirs{0};
-  return {irs::Runtime::Get().Db(),
-          absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
-                       gDirs.fetch_add(1, std::memory_order_relaxed))};
+  return tests::IndexDir{
+    absl::StrCat(duckdb::MemoryFileSystem::PREFIX, "sorted_merge/",
+                 gDirs.fetch_add(1, std::memory_order_relaxed))};
 }
 
 struct Inputs {
@@ -291,7 +290,7 @@ std::string_view KeyExpression(Layout layout) {
 void BM_DuckDBOrder(benchmark::State& state) {
   const auto layout = static_cast<Layout>(state.range(0));
   const bool sorted = state.range(1) != 0;
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   const auto table = absl::StrCat("rows_", state.range(0));
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(2)),
@@ -352,7 +351,7 @@ void BM_OtelOrder(benchmark::State& state) {
     state.SkipWithError("SDB_BENCH_OTEL_PARQUET is not set");
     return;
   }
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   for (const auto& statement :
        {absl::StrCat("SET threads = ", state.range(1)),
         absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
@@ -399,13 +398,13 @@ BENCHMARK(BM_OtelOrder)
   ->UseRealTime()
   ->Iterations(3);
 
-class OtelInput final : public duckdb::PresortedMergeInput {
+class OtelInput final : public irs::PresortedMergeInput {
  public:
   explicit OtelInput(bool composite) : _composite{composite} {}
 
   duckdb::idx_t Count() const override { return ts.size(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
+  std::unique_ptr<irs::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>(*this);
   }
 
@@ -413,7 +412,7 @@ class OtelInput final : public duckdb::PresortedMergeInput {
   std::vector<int64_t> ts;
 
  private:
-  class Reader final : public duckdb::PresortedMergeReader {
+  class Reader final : public irs::PresortedMergeReader {
    public:
     explicit Reader(const OtelInput& input) : _input{input} {}
 
@@ -453,7 +452,7 @@ const OtelInputs& OtelInputsOf(bool composite, std::string_view parquet) {
     return *cached;
   }
   cached = std::make_unique<OtelInputs>();
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   connection.Query(
     absl::StrCat("CREATE TABLE IF NOT EXISTS otel_keys AS SELECT "
                  "file_row_number // 625000 AS seg, file_row_number AS rn, "
@@ -511,7 +510,7 @@ void BM_PresortedMerge(benchmark::State& state) {
   types.push_back(duckdb::LogicalType::TIMESTAMP_TZ);
   modifiers.emplace_back(duckdb::OrderType::ASCENDING,
                          duckdb::OrderByNullType::NULLS_LAST);
-  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> inputs{
+  std::vector<std::shared_ptr<irs::PresortedMergeInput>> inputs{
     data.inputs.begin(), data.inputs.end()};
   uint64_t peak_kb = 0;
   size_t runs = 0;
@@ -520,7 +519,7 @@ void BM_PresortedMerge(benchmark::State& state) {
     state.PauseTiming();
     const auto base_kb = ResetPeakKb();
     state.ResumeTiming();
-    duckdb::PresortedMerge merge{types, modifiers, inputs};
+    irs::PresortedMerge merge{types, modifiers, inputs};
     auto partition = merge.BeginPartition(threads > 1 ? threads * 4 : 1);
     for (duckdb::idx_t i = 0; i != inputs.size(); ++i) {
       merge.Sample(partition, i);
@@ -534,7 +533,7 @@ void BM_PresortedMerge(benchmark::State& state) {
     std::atomic<size_t> next{0};
     std::atomic<size_t> total{0};
     auto work = [&] {
-      std::vector<duckdb::PresortedRun> part;
+      std::vector<irs::PresortedRun> part;
       for (auto p = next++; p < partitions; p = next++) {
         part.clear();
         auto merge_state = merge.BeginMerge(p);
@@ -639,7 +638,7 @@ std::vector<std::vector<int64_t>> AllKeys(Layout layout) {
 
 void BM_DuckDBSortPhases(benchmark::State& state) {
   const auto keys = AllKeys(static_cast<Layout>(state.range(0)));
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  duckdb::Connection connection;
   auto& context = *connection.context;
   const std::vector<duckdb::LogicalType> types{duckdb::LogicalType::BIGINT,
                                                duckdb::LogicalType::UBIGINT};
@@ -659,7 +658,8 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
       sort = std::make_unique<duckdb::Sort>(context, orders, types,
                                             std::vector<duckdb::idx_t>{1});
     });
-    auto global = sort->GetGlobalSinkState(context);
+    auto global =
+      sort->GetGlobalSinkState(context, kSegments * kRowsPerSegment);
     duckdb::InterruptState interrupt;
     duckdb::DataChunk chunk;
     chunk.Initialize(context, types);

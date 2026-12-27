@@ -24,21 +24,24 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdlib>
+#include <initializer_list>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/exception.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/httpfs/glob.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/main/builtins.hpp>
 #include <iresearch/main/config.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/secret/secret.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
-#include "iresearch/utils/containers/reserve.hpp"
+#include "catalog/secret.hpp"
 
 namespace irs::httpfs::azure {
 namespace {
@@ -80,15 +83,14 @@ class DeleteTask final : public duckdb::BaseExecutorTask {
   std::string _key;
 };
 
-void DeleteAll(duckdb::DatabaseInstance& db, AzureStore& store,
-               std::vector<std::string> keys) {
+void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
   if (keys.size() <= 1) {
     for (const auto& key : keys) {
       DeleteOne(store, key);
     }
     return;
   }
-  duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(db),
+  duckdb::TaskExecutor executor{Runtime::Get().Scheduler(),
                                 duckdb::TaskSchedulerType::ASYNC};
   for (auto& key : keys) {
     executor.ScheduleTask(
@@ -98,16 +100,7 @@ void DeleteAll(duckdb::DatabaseInstance& db, AzureStore& store,
   executor.WorkOnTasks();
 }
 
-void CopyOption(const duckdb::CreateSecretInput& input,
-                duckdb::KeyValueSecret& secret, const char* key) {
-  auto value = input.options.find(key);
-  if (value != input.options.end()) {
-    secret.secret_map[duckdb::Identifier{key}] = value->second;
-  }
-}
-
-template<const char* const... Keys>
-std::unique_ptr<duckdb::BaseSecret> CreateSecret(
+std::unique_ptr<duckdb::KeyValueSecret> CreateSecret(
   duckdb::ClientContext&, duckdb::CreateSecretInput& input) {
   auto scope = input.scope;
   if (scope.empty()) {
@@ -115,37 +108,36 @@ std::unique_ptr<duckdb::BaseSecret> CreateSecret(
   }
   auto secret = std::make_unique<duckdb::KeyValueSecret>(
     std::move(scope), input.type, input.provider, input.name);
-  for (const auto* key : {"http_proxy", "proxy_user_name", "proxy_password",
-                          "account_name", "endpoint", Keys...}) {
-    CopyOption(input, *secret, key);
+  for (const auto& [name, value] : input.options) {
+    secret->secret_map.emplace(name, value);
   }
   secret->redact_keys = {"proxy_password", "connection_string", "client_secret",
                          "client_certificate_path", "access_token"};
   return secret;
 }
 
-constexpr char kConnectionString[] = "connection_string";
-constexpr char kChain[] = "chain";
-constexpr char kClientId[] = "client_id";
-constexpr char kObjectId[] = "object_id";
-constexpr char kResourceId[] = "resource_id";
-constexpr char kTenantId[] = "tenant_id";
-constexpr char kClientSecret[] = "client_secret";
-constexpr char kCertificate[] = "client_certificate_path";
-constexpr char kAccessToken[] = "access_token";
-
-void RegisterProvider(duckdb::BuiltinFunctions& loader, const char* provider,
-                      duckdb::create_secret_function_t create,
-                      std::initializer_list<const char*> parameters) {
-  duckdb::CreateSecretFunction function{"azure", provider, create, {}};
-  for (const auto* name : parameters) {
-    function.named_parameters[name] = duckdb::LogicalType::VARCHAR;
-  }
-  for (const auto* name : {"account_name", "endpoint", "http_proxy",
-                           "proxy_user_name", "proxy_password"}) {
-    function.named_parameters[name] = duckdb::LogicalType::VARCHAR;
-  }
-  loader.AddFunction(function);
+void RegisterSecretType(duckdb::BuiltinFunctions& loader) {
+  auto type = std::make_shared<sdb::catalog::SecretTypeDefinition>();
+  type->module = "azure";
+  const auto add = [&](const char* name,
+                       std::initializer_list<const char*> own_parameters) {
+    duckdb::named_parameter_type_map_t parameters;
+    for (const auto* parameter : {"account_name", "endpoint", "http_proxy",
+                                  "proxy_user_name", "proxy_password"}) {
+      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
+    }
+    for (const auto* parameter : own_parameters) {
+      parameters.emplace(parameter, duckdb::LogicalType::VARCHAR);
+    }
+    type->providers.emplace_back(name, &CreateSecret, std::move(parameters));
+  };
+  add("config", {"connection_string"});
+  add("credential_chain", {"chain"});
+  add("managed_identity", {"client_id", "object_id", "resource_id"});
+  add("service_principal",
+      {"tenant_id", "client_id", "client_secret", "client_certificate_path"});
+  add("access_token", {"access_token"});
+  loader.Add(sdb::catalog::Kind::SecretType, "azure", std::move(type));
 }
 
 }  // namespace
@@ -264,11 +256,13 @@ void AzureFileSystem::RemoveFiles(
     Forget(path);
     auto store = Open(path, opener);
     const auto config = store->Settings();
-    auto key =
-      absl::StrCat(config->base, "\n", store->Location().container, "\n",
-                   static_cast<int>(config->auth), "\n", config->key, "\n",
-                   config->sas, "\n", config->bearer, "\n",
-                   reinterpret_cast<uintptr_t>(config->tokens.get()));
+    const auto& proxy = config->options.proxy;
+    auto key = absl::StrCat(
+      config->base, "\n", store->Location().container, "\n",
+      static_cast<int>(config->auth), "\n", config->key, "\n", config->sas,
+      "\n", config->bearer, "\n",
+      reinterpret_cast<uintptr_t>(config->tokens.get()), "\n", proxy.host, ":",
+      proxy.port, "\n", proxy.username, "\n", proxy.password);
     auto [it, inserted] = index.try_emplace(std::move(key), batches.size());
     if (inserted) {
       batches.push_back({store, {}});
@@ -276,7 +270,7 @@ void AzureFileSystem::RemoveFiles(
     batches[it->second].keys.push_back(store->Location().path);
   }
   for (auto& batch : batches) {
-    DeleteAll(_buffers.GetDatabase(), *batch.store, std::move(batch.keys));
+    DeleteAll(*batch.store, std::move(batch.keys));
   }
 }
 
@@ -323,7 +317,7 @@ void AzureFileSystem::RemoveDirectory(
     }
     token = std::move(page.token);
   } while (!token.empty());
-  DeleteAll(_buffers.GetDatabase(), *store, std::move(keys));
+  DeleteAll(*store, std::move(keys));
 }
 
 duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
@@ -394,7 +388,7 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   auto url = Url::Parse(path);
   if (url.path.find_first_of("*[\\") == std::string::npos) {
     std::vector<duckdb::OpenFileInfo> files;
-    if (TryFileExists(path, opener, nullptr) == duckdb::FileExistence::EXISTS) {
+    if (FileExists(path, opener)) {
       files.emplace_back(path);
     }
     return std::make_unique<duckdb::SimpleMultiFileList>(std::move(files));
@@ -404,40 +398,21 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   return std::make_unique<ListingGlob>(std::move(target), url.path, opener);
 }
 
-void Register(duckdb::BuiltinFunctions& loader) {
-  auto& instance = loader.GetDatabaseInstance();
-  auto& buffers = duckdb::BufferManager::GetBufferManager(instance);
-  auto& fs = instance.GetFileSystem();
-  fs.RegisterSubSystem(
-    std::make_unique<AzureFileSystem>(buffers, Service::Blob));
-  fs.RegisterSubSystem(
-    std::make_unique<AzureFileSystem>(buffers, Service::Dfs));
-
-  duckdb::SecretType type;
-  type.name = duckdb::Identifier{"azure"};
-  type.deserializer =
-    duckdb::KeyValueSecret::Deserialize<duckdb::KeyValueSecret>;
-  type.default_provider = "config";
-  loader.AddSecretType(type);
-  RegisterProvider(loader, "config", CreateSecret<kConnectionString>,
-                   {"connection_string"});
-  RegisterProvider(loader, "credential_chain", CreateSecret<kChain>, {"chain"});
-  RegisterProvider(loader, "managed_identity",
-                   CreateSecret<kClientId, kObjectId, kResourceId>,
-                   {"client_id", "object_id", "resource_id"});
-  RegisterProvider(
-    loader, "service_principal",
-    CreateSecret<kTenantId, kClientId, kClientSecret, kCertificate>,
-    {"tenant_id", "client_id", "client_secret", "client_certificate_path"});
-  RegisterProvider(loader, "access_token", CreateSecret<kAccessToken>,
-                   {"access_token"});
-}
-
 }  // namespace irs::httpfs::azure
 namespace duckdb {
 
 void RegisterAzure(BuiltinFunctions& loader) {
-  irs::httpfs::azure::Register(loader);
+  irs::httpfs::azure::RegisterSecretType(loader);
+}
+
+void SetupAzure() {
+  auto& runtime = irs::Runtime::Get();
+  for (const auto service :
+       {irs::httpfs::azure::Service::Blob, irs::httpfs::azure::Service::Dfs}) {
+    runtime.Files().RegisterSubSystem(
+      std::make_unique<irs::httpfs::azure::AzureFileSystem>(runtime.Buffers(),
+                                                            service));
+  }
 }
 
 Value AzureReadBufferSizeSetting::GetDefault() {

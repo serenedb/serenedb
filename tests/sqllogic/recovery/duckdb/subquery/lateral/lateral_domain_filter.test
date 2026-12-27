@@ -42,11 +42,10 @@ SELECT count(*) FROM joined_walk WHERE id = 3;
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened filters only the outer-row CTE scan: the predicate doesn't reach the producer (https://github.com/serenedb/serenedb/issues/3634)
 query
 EXPLAIN SELECT count(*) FROM joined_walk WHERE id = 3;
 ----
-physical_plan	<!REGEX>:[\s\S]*Column Filter: id = 3[\s\S]*
+physical_plan	<REGEX>:[\s\S]*Column Filter: id = 3[\s\S]*
 
 query
 SELECT count(*), sum(depth) FROM joined_walk WHERE id = 3 AND depth > 4;

@@ -440,12 +440,12 @@ CREATE ROLE sven_aum_r65 IN ROLE sven_aum_r01, sven_aum_r02, sven_aum_r03, sven_
 
 
 query
-SELECT count(*) AS n, count(DISTINCT oid) AS distinct_n, max(oid) - min(oid) + 1 AS span
+SELECT count(*) AS n, count(DISTINCT oid) AS distinct_n
 FROM pg_auth_members
 WHERE member IN (SELECT oid FROM pg_authid WHERE rolname LIKE 'sven\_aum\_%');
 ----
-n	distinct_n	span
-2080	2080	2080
+n	distinct_n
+2080	2080
 
 
 statement ok

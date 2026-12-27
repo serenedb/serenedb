@@ -103,7 +103,6 @@ inline constexpr FoldEmit kFoldEmit<count::Root::ptr>{0.3, 1.0, false};
 
 template<>
 struct BitsetNode<count::Root::ptr> {
-  template<typename P>
   static count::Root::ptr Make(BitsetBuckets&& buckets,
                                const duckdb::InputFile* doc,
                                doc_id_t docs_count, TableFilter* table) {

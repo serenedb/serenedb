@@ -25,13 +25,13 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -43,9 +43,9 @@
 #include <utility>
 #include <vector>
 
-#include "connector/functions/ai/common.h"
-#include "server/utils/simdjson_sink.h"
-#include "utils/json_builder.h"
+#include "connector/functions/ai/common.hpp"
+#include "server/utils/simdjson_sink.hpp"
+#include "utils/json_builder.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -393,7 +393,7 @@ struct SystemOneBindData final : public AIFunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    const auto& o = other.Cast<SystemOneBindData>();
+    const auto& o = irs::utils::downCast<SystemOneBindData>(other);
     return endpoint == o.endpoint && questions == o.questions &&
            multi == o.multi && batch_size == o.batch_size;
   }
@@ -410,13 +410,8 @@ std::unique_ptr<duckdb::FunctionData> SystemOneBind(
   const auto batch_size = FoldArgument(input, 6, kFn, "batch_size");
 
   auto bind = std::make_unique<SystemOneBindData>();
-  bind->endpoint = {
-    .fn = std::string{kFn},
-    .api = &kSystemOneApi,
-    .secret_name = FoldString(input, 8, kFn, "secret_name"),
-    .model = FoldString(input, 7, kFn, "model"),
-    .superuser = input.Role().is_superuser,
-  };
+  bind->endpoint = BindEndpoint(input, BinderOf(input), kFn, kSystemOneApi, 8,
+                                FoldString(input, 7, kFn, "model"));
   const auto kinds =
     int{noul.has_value()} + int{choice.has_value()} + int{score.has_value()};
   if (questions) {

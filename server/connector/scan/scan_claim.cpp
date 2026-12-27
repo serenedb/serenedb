@@ -21,12 +21,15 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
+#include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -35,13 +38,14 @@
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/number_of_cores.hpp>
 #include <numeric>
 #include <optional>
 #include <tuple>
 #include <vector>
 
-#include "connector/scan/scan_function.h"
-#include "connector/scan/scan_state.h"
+#include "connector/scan/scan_function.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 
@@ -101,6 +105,7 @@ void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
   _orders = std::make_unique<RunOrder[]>(_runs.size());
   absl::MutexLock lock{&_order_mutex};
   _run_next.assign(_runs.size(), kUnsorted);
+  _heap.clear();
   _heap.reserve(_runs.size());
   for (uint32_t run = 0; run != _runs.size(); ++run) {
     _heap.push_back({_run_keys[run], run});
@@ -235,6 +240,24 @@ double ScanUnits::Progress() const noexcept {
 
 namespace {
 
+bool EveryRowQualifies(const ScanGlobalState& g) {
+  if (!g.Bind().ReadsEveryRow() || g.sampling.do_system_sample) {
+    return false;
+  }
+  if (!g.pushed_filters) {
+    return true;
+  }
+  if (!g.pushed_filters->GetMultiColumnFilters().empty()) {
+    return false;
+  }
+  for (const auto& entry : *g.pushed_filters) {
+    if (!duckdb::ExpressionFilter::IsRootOptionalFilter(entry.Filter())) {
+      return false;
+    }
+  }
+  return true;
+}
+
 duckdb::RowGroupOrderKey OrderKey(const ScanGlobalState& g,
                                   const duckdb::BaseStatistics& stats) {
   const auto& order = *g.Bind().scan_order;
@@ -263,17 +286,72 @@ bool IsNullKey(const ScanGlobalState& g, const duckdb::RowGroupOrderKey& key) {
 
 duckdb::RowGroupOrderKey RowGroupKey(const ScanGlobalState& g,
                                      const irs::ColumnReader& column,
-                                     uint64_t begin, uint64_t end,
-                                     irs::BlockWindow& w) {
+                                     const UnitRows& rows, irs::BlockWindow& w,
+                                     LeastKeys& least) {
   auto best = duckdb::RowGroupOrderKey();
-  for (auto row = begin; row < end; row = w.end) {
+  for (auto row = rows.begin; row < rows.end; row = w.end) {
     w = column.Locate(row, w);
-    const auto block = OrderKey(g, column.DataBlocks()[w.block].statistics);
-    if (row == begin || block < best) {
-      best = block;
+    const auto key = OrderKey(g, column.DataBlocks()[w.block].statistics);
+    if (row == rows.begin || key < best) {
+      best = key;
+    }
+    if (least.K() != 0 && rows.begin <= w.begin && w.end <= rows.end &&
+        !IsNullKey(g, key)) {
+      least.Add(key);
     }
   }
   return best;
+}
+
+bool HoldsItsKeys(const ScanGlobalState& g, uint32_t seg,
+                  const irs::ColumnReader* column) {
+  const auto& sub = g.reader[seg];
+  return column && !column->Patched() && !column->DataBlocks().empty() &&
+         column->RowCount() == sub.Docs() && sub.LiveDocs() == sub.Docs();
+}
+
+LeastKeys KeysWanted(const ScanGlobalState& g) {
+  const auto& order = *g.Bind().scan_order;
+  const bool of_groups = order.group_limit.IsValid();
+  const auto& limit = of_groups ? order.group_limit : order.row_limit;
+  if (!limit.IsValid() || order.keeps_any_groups || !EveryRowQualifies(g)) {
+    return {};
+  }
+  const bool nulls_first =
+    order.null_order == duckdb::OrderByNullType::NULLS_FIRST;
+  uint64_t blocks = 0;
+  for (const auto seg : g.segment_order) {
+    const auto* column = OrderColumn(g, seg);
+    if (nulls_first && column && column->MergedStatistics().CanHaveNull()) {
+      return {};
+    }
+    blocks += HoldsItsKeys(g, seg, column) ? column->DataBlocks().size() : 0;
+  }
+  return limit.GetIndex() <= blocks ? LeastKeys{limit.GetIndex(), of_groups}
+                                    : LeastKeys{};
+}
+
+void NoteKeys(ScanGlobalState& g, const LeastKeys& found) {
+  auto& known = g.known_keys;
+  const absl::MutexLock lock{&known.lock};
+  known.least.Add(found);
+  const auto* last = known.least.NearWorst();
+  if (!last) {
+    return;
+  }
+  known.last.SetIf(*last, std::less<>{});
+  const auto& filter = g.order_dynamic_filter;
+  if (!filter || filter->type != g.order_type ||
+      !duckdb::RowGroupOrderKeys::HoldValuesOf(g.order_type)) {
+    return;
+  }
+  using Keys = duckdb::RowGroupOrderKeys;
+  const auto& order = *g.Bind().scan_order;
+  filter->SetValue(
+    g.order_strict
+      ? Keys::ValueBehind(*last, g.order_type, order.order_type,
+                          order.null_order)
+      : Keys::ValueOf(*last, g.order_type, order.order_type, order.null_order));
 }
 
 std::shared_ptr<duckdb::DynamicFilterData> FindOrderDynamicFilter(
@@ -309,14 +387,9 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
     return nullptr;
   }
   auto& bound = l.order_bound;
-  const auto version = dyn->version.load(std::memory_order_acquire);
-  if (version != bound.version) {
-    duckdb::Value constant;
-    {
-      absl::ReaderMutexLock lock{dyn->lock};
-      constant = dyn->constant;
-    }
-    if (constant.type() != g.order_type) {
+  if (bound.constant.TryRefresh(dyn->Constant())) {
+    auto constant = bound.constant ? *bound.constant : duckdb::Value{};
+    if (bound.constant && constant.type() != g.order_type) {
       auto cast = constant.DefaultTryCastAs(g.order_type, nullptr, true);
       constant = cast ? std::move(*cast) : duckdb::Value{};
     }
@@ -326,24 +399,52 @@ const duckdb::RowGroupOrderKey* OrderBound(const ScanGlobalState& g,
       bound.key = duckdb::RowGroupOrderKeys::Get(constant, order.order_type,
                                                  order.null_order);
     }
-    bound.version = version;
   }
   return bound.valid ? &bound.key : nullptr;
 }
 
-bool OrderPruned(const ScanGlobalState& g,
-                 const duckdb::RowGroupOrderKey* bound,
-                 const duckdb::RowGroupOrderKey& key) {
-  if (!bound || IsNullKey(g, key)) {
-    return false;
-  }
-  const auto order = key <=> *bound;
-  return order > 0 || (order == 0 && g.order_strict);
+auto OrderPruned(const ScanGlobalState& g, ScanLocalState& l) {
+  l.last_key.Refresh(g.known_keys.last);
+  const auto* const last = l.last_key ? &*l.last_key : nullptr;
+  const auto* const bound = OrderBound(g, l);
+  return [&g, last, bound](const duckdb::RowGroupOrderKey& key) {
+    if (IsNullKey(g, key)) {
+      return false;
+    }
+    if (last && *last < key) {
+      return true;
+    }
+    if (!bound) {
+      return false;
+    }
+    const auto order = key <=> *bound;
+    return order > 0 || (order == 0 && g.order_strict);
+  };
+}
+
+auto KeysOfRuns(ScanGlobalState& g) {
+  return [&g](const duckdb::RowGroupOrderKey& segment_key,
+              std::span<const ScanUnit> run,
+              std::span<duckdb::RowGroupOrderKey> keys) {
+    const auto seg = run.front().seg;
+    const auto* column = OrderColumn(g, seg);
+    auto least =
+      HoldsItsKeys(g, seg, column) ? g.known_keys.wanted : LeastKeys{};
+    irs::BlockWindow window;
+    for (size_t i = 0; i != run.size(); ++i) {
+      const bool reads_blocks = column && (!run[i].whole || least.K() != 0);
+      keys[i] = reads_blocks
+                  ? RowGroupKey(g, *column, g.RowsOf(run[i]), window, least)
+                  : segment_key;
+    }
+    if (least.K() != 0) {
+      NoteKeys(g, least);
+    }
+  };
 }
 
 void OrderUnits(ScanGlobalState& g,
                 std::vector<duckdb::RowGroupOrderKey> keys) {
-  g.order_dynamic_filter = FindOrderDynamicFilter(g);
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
     g.order_strict =
@@ -351,23 +452,15 @@ void OrderUnits(ScanGlobalState& g,
       (cmp == duckdb::ExpressionType::COMPARE_LESSTHAN ||
        cmp == duckdb::ExpressionType::COMPARE_GREATERTHAN);
   }
+  g.known_keys.wanted = KeysWanted(g);
+  if (g.known_keys.wanted.K() != 0) {
+    const absl::MutexLock lock{&g.known_keys.lock};
+    g.known_keys.least = g.known_keys.wanted;
+  }
   g.ordered = true;
   g.units.Order(std::move(keys));
-}
-
-void RunKeys(const ScanGlobalState& g,
-             const duckdb::RowGroupOrderKey& segment_key,
-             std::span<const ScanUnit> run,
-             std::span<duckdb::RowGroupOrderKey> keys) {
-  const auto seg = run.front().seg;
-  const auto* column = run.front().whole ? nullptr : OrderColumn(g, seg);
-  const auto& groups = g.segments[seg].groups;
-  irs::BlockWindow window;
-  for (size_t i = 0; i != run.size(); ++i) {
-    const auto rg = run[i].rg_begin;
-    keys[i] =
-      column ? RowGroupKey(g, *column, groups.Begin(rg), groups.End(rg), window)
-             : segment_key;
+  if (!g.remote) {
+    g.units.OrderFewRuns(KeysOfRuns(g));
   }
 }
 
@@ -422,22 +515,71 @@ std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
   return bound;
 }
 
-bool EveryRowQualifies(const ScanGlobalState& g) {
-  if (!g.Bind().ReadsEveryRow()) {
+duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
+  return absl::c_accumulate(
+    g.col_filters, duckdb::idx_t{0},
+    [](duckdb::idx_t cost, const auto& column) {
+      return std::saturating_add(
+        cost, duckdb::ExpressionHeuristics::Cost(*column.filter));
+    });
+}
+
+bool GainsFromSiblings(const ScanGlobalState& g) {
+  constexpr duckdb::idx_t kMostKept = duckdb::idx_t{1} << 17;
+  constexpr duckdb::idx_t kCostly = 50;
+  const auto& order = *g.Bind().scan_order;
+  const auto& kept =
+    order.group_limit.IsValid() ? order.group_limit : order.row_limit;
+  return !kept.IsValid() || kept.GetIndex() > kMostKept ||
+         !duckdb::TypeIsConstantSize(g.order_type.InternalType()) ||
+         std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
+}
+
+bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
+  constexpr size_t kBlocksAsked = 8;
+  constexpr double kFewRowsPerThread = 3;
+  constexpr duckdb::idx_t kMostGroupsOfSibling = 5000;
+  if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
     return false;
   }
-  if (!g.pushed_filters) {
-    return true;
-  }
-  if (!g.pushed_filters->GetMultiColumnFilters().empty()) {
-    return false;
-  }
-  for (const auto& entry : *g.pushed_filters) {
-    if (!duckdb::ExpressionFilter::IsRootOptionalFilter(entry.Filter())) {
+  uint64_t rows = 0;
+  uint64_t bytes = 0;
+  for (size_t i = 0; i != kBlocksAsked; ++i) {
+    const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
+    const auto* const file = g.reader[seg].Base().Reader().File();
+    const auto* const column = OrderColumn(g, seg);
+    if (!file || !column || column->DataBlocks().empty()) {
+      continue;
+    }
+    const auto blocks = column->DataBlocks();
+    const auto& block =
+      blocks[(2 * i + 1) * blocks.size() / (2 * kBlocksAsked)];
+    const auto codec = block.codec->type;
+    if ((irs::codecs::IsForm(codec) &&
+         irs::codecs::LeafOf(codec) != irs::codecs::ByteCodec::None) ||
+        (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
       return false;
     }
+    rows += block.tuple_count;
+    bytes += block.byte_size;
   }
-  return true;
+  const auto& order = *g.Bind().scan_order;
+  if (rows == 0 || (order.single_key && !order.group_limit.IsValid())) {
+    return true;
+  }
+  const double most_keys =
+    std::exp2(8 * static_cast<double>(bytes) / static_cast<double>(rows));
+  if (order.group_limit.IsValid() &&
+      order.group_limit.GetIndex() > kMostGroupsOfSibling &&
+      most_keys > static_cast<double>(order.group_limit.GetIndex())) {
+    return true;
+  }
+  const auto table_rows = absl::c_accumulate(
+    g.reader, uint64_t{0}, [](uint64_t sum, const irs::SegmentView& segment) {
+      return sum + segment.LiveDocs();
+    });
+  return static_cast<double>(table_rows) / most_keys <
+         kFewRowsPerThread * static_cast<double>(threads);
 }
 
 }  // namespace
@@ -448,12 +590,18 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                                      g.shape == ScanShape::ColScan);
   if (ordered) {
     g.order_type = bind.ColumnTypeById(bind.scan_order->column);
+    g.order_dynamic_filter = FindOrderDynamicFilter(g);
   }
 
   g.rg_size = bind.relation.RowGroupSize();
 
-  const auto threads =
+  auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
+  if (ordered && g.shape == ScanShape::ColScan &&
+      RunsOneThreadPerCore(g, threads)) {
+    threads =
+      std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
+  }
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
@@ -601,23 +749,18 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (l.units_exhausted) {
     return false;
   }
+  if (l.bound_keeper) {
+    l.bound_keeper->Tighten();
+  }
   auto& claimed = l.claimed;
   if (claimed.next == claimed.end) {
     bool more = false;
     if (g.Ordered()) {
       g.units.Finished(std::exchange(l.finished, 0));
-      const auto* bound = OrderBound(g, l);
       more = g.units.ClaimOrdered(
-        claimed, l.claimed_run,
-        [&](const duckdb::RowGroupOrderKey& segment_key,
-            std::span<const ScanUnit> run,
-            std::span<duckdb::RowGroupOrderKey> keys) {
-          RunKeys(g, segment_key, run, keys);
-        },
+        claimed, l.claimed_run, KeysOfRuns(g),
         [&](const duckdb::RowGroupOrderKey& key) { return IsNullKey(g, key); },
-        [&](const duckdb::RowGroupOrderKey& key) {
-          return OrderPruned(g, bound, key);
-        });
+        OrderPruned(g, l));
     } else {
       if (!l.slot) {
         l.slot = g.units.SlotOf(l.worker);
@@ -660,9 +803,7 @@ bool MultiColumnDead(duckdb::ClientContext& context, RowGroupChecks& checks,
       }
     }
     if (irs::ZoneDead(duckdb::ExpressionFilter::CheckExpressionStatistics(
-          context, *check.filter->expr,
-          duckdb::array_ptr<const duckdb::BaseStatistics>(
-            check.stats.data(), check.stats.size())))) {
+          context, *check.filter->expr, check.stats))) {
       return true;
     }
   }
@@ -727,7 +868,7 @@ void BuildRowGroupChecks(const ScanGlobalState& g,
     }
     checks.columns.push_back({
       .reader = reader,
-      .filter = &spec.filter->Cast<duckdb::ExpressionFilter>(),
+      .filter = &irs::utils::downCast<duckdb::ExpressionFilter>(*spec.filter),
       .state = &states.State(context, *spec.filter),
       .window = {},
     });
@@ -743,7 +884,8 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
   }
   const auto& bind = g.Bind();
   for (const auto& filter : g.pushed_filters->GetMultiColumnFilters()) {
-    const auto& expression = filter->Cast<duckdb::ExpressionFilter>();
+    const auto& expression =
+      irs::utils::downCast<duckdb::ExpressionFilter>(*filter);
     MultiColumnCheck check{.filter = &expression};
     for (const auto projection : expression.column_indexes) {
       const auto proj = projection.GetIndex();

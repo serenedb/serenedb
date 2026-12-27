@@ -6,13 +6,17 @@ add_library_unity(
   bound_ref_wrapper.cpp
   emptytableref.cpp
   expressionlistref.cpp
+  file_ref.cpp
   column_data_ref.cpp
   joinref.cpp
   match_recognize_ref.cpp
   pivotref.cpp
   showref.cpp
   subqueryref.cpp
-  table_function.cpp)
+  table_function.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_parser_tableref>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_parser_tableref>
+    PARENT_SCOPE
+)

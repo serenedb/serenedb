@@ -166,26 +166,46 @@ EXECUTE p(1);
 2
 
 # macro
+# DuckDB's macro reads a table of the query that calls it, serened's body sees nothing of that query, like a function's
+onlyif duckdb
 statement ok
 CREATE MACRO count_rows() AS count(t.*);
 
+onlyif duckdb
 query
 SELECT count_rows() FROM (VALUES (NULL::INT, NULL::INT)) AS t(x, y);
 ----
 1
 
+onlyif duckdb
 query
 SELECT count_rows() FROM l LEFT JOIN r AS t ON l.id = t.id;
 ----
 2
 
+onlyif duckdb
 statement ok
 CREATE MACRO count_rows_over() AS count(t.*) OVER ();
 
+onlyif duckdb
 query
 SELECT count_rows_over() FROM (VALUES (NULL::INT, NULL::INT)) AS t(x, y);
 ----
 1
+
+skipif duckdb
+statement error
+CREATE MACRO count_rows() AS count(t.*);
+----
+<REGEX>:.*Referenced table "t" not found!.*
+
+
+skipif duckdb
+statement error
+CREATE MACRO count_rows_over() AS count(t.*) OVER ();
+----
+<REGEX>:.*Referenced table "t" not found!.*
+
 
 # PIVOT - the aggregate is rewritten, the pivot group keys are unaffected
 statement ok

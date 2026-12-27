@@ -67,7 +67,7 @@ using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
 using enum duckdb::CompressionType;
 
-constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
+constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
@@ -186,7 +186,7 @@ struct ListDictionary {
   uint64_t ends_base = 0;
   uint64_t ends_begin = 0;
   uint64_t ends_end = 0;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> lists;
+  std::shared_ptr<duckdb::DictionaryEntry> lists;
   bitset decoded;
   std::vector<uint32_t> ranks;
   std::vector<ListRun> runs;
@@ -249,12 +249,12 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
-  if (_validity) {
-    stats.Merge(_validity->MergedStatistics());
-  } else if (_row_count > 0 && (!_children.empty() || _segments.empty())) {
-    SDB_ASSERT(!stats.CanHaveNull(),
-               "column without a validity payload carries null-bearing stats");
-    stats.SetHasNoNull();
+  const bool blocks_count_rows = _children.empty() && !_segments.empty();
+  if (!blocks_count_rows && _validity) {
+    const auto& validity = _validity->MergedStatistics();
+    stats.SetCounts(validity.NullCount(), validity.ValueCount());
+  } else if (!blocks_count_rows) {
+    stats.SetCounts(0, _row_count);
   }
   _stats = stats.ToUnique();
 }
@@ -431,7 +431,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       ahead.push_back({.offset = m.file_offset, .size = m.byte_size});
     }
     const auto cost =
-      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::PAGE_SIZE);
+      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::kPageSize);
     if (budget <= cost) {
       break;
     }
@@ -1264,14 +1264,13 @@ class ListColumnReader final : public ColumnReader {
     }
   }
 
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
-                                                       uint64_t count) const {
+  std::shared_ptr<duckdb::DictionaryEntry> NewLists(const ScanState& s,
+                                                    uint64_t count) const {
     const auto n = static_cast<duckdb::idx_t>(count + 1);
     auto dictionary =
       s.ctx->MergeRead()
         ? duckdb::DictionaryVector::CreateReusableDictionary(_type, n)
-        : duckdb::make_buffer<duckdb::DictionaryEntry>(
-            duckdb::Vector{_type, n});
+        : std::make_shared<duckdb::DictionaryEntry>(duckdb::Vector{_type, n});
     duckdb::FlatVector::ValidityMutable(dictionary->data).SetInvalid(0);
     duckdb::FlatVector::GetDataMutable<duckdb::list_entry_t>(
       dictionary->data)[0] = duckdb::list_entry_t{0, 0};

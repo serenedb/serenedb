@@ -257,9 +257,7 @@ class StringTable {
     return size;
   }
 
-  bool operator==(const StringTable& rhs) const {
-    return _tables == rhs._tables;
-  }
+  bool operator==(const StringTable& rhs) const = default;
 
   Digest<Md5::kDigestSize> Hash() const {
     std::vector<__uint128_t> inline_words;

@@ -10,7 +10,17 @@ onlyif duckdb
 statement error Cannot change the type of this column: an index depends on it!
 alter table tbl alter a set type integer;
 
-# DUCKDB_ERROR: Cannot change the type of this column: an index depends on it!
+# serened converts the index with the column, as PostgreSQL does
 skipif duckdb
-statement error
-alter table tbl alter a set type integer;
+statement ok
+insert into tbl values ('7', 1), ('42', 2);
+
+skipif duckdb
+statement ok
+alter table tbl alter a set type integer using a::integer;
+
+skipif duckdb
+query
+select b, typeof(a) from tbl where a = 42;
+----
+2	INTEGER

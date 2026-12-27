@@ -25,10 +25,9 @@
 #include <iresearch/common/pipe_file_system.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp>
 
-#include "connector/copy_options.h"
+#include "connector/copy_options.hpp"
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
 
@@ -115,8 +114,7 @@ TEST(FileCompression, IndependentFileOptions) {
 }
 
 TEST_F(FileCompressionTest, BufferedAndDirectReads) {
-  auto db = tests::NewInstance();
-  auto& fs = db.instance->GetFileSystem();
+  auto& fs = irs::Runtime::Get().Files();
   std::string input((1 << 20) + 37, '\0');
   for (size_t i = 0; i < input.size(); ++i) {
     input[i] = static_cast<char>(i % 113);
@@ -152,8 +150,7 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
       return FileCompressionType("registered_gzip");
     }
   };
-  auto& db = tests::Database();
-  auto& fs = db.GetFileSystem();
+  auto& fs = irs::Runtime::Get().Files();
   fs.RegisterCompressionFilesystem(std::make_unique<RegisteredGzip>());
   auto write_gzip = [&](const std::string& filename, std::string data) {
     auto path = (test_dir() / filename).string();
@@ -172,7 +169,7 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
   ASSERT_EQ(reader->Read(result.data(), result.size()), 6);
   EXPECT_EQ(result, input);
 
-  Connection connection{db};
+  Connection connection;
   CopyInfo info;
   info.is_from = true;
   info.format = "csv";
@@ -219,12 +216,11 @@ TEST_F(FileCompressionTest, RegisteredCodec) {
 }
 
 TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
-  auto db = tests::NewInstance();
-  Connection connection{db};
-  auto settings = connection.Query(
-    "SET cache_local_files=true; "
-    "SET validate_external_file_cache='NO_VALIDATION'");
-  ASSERT_FALSE(settings->HasError()) << settings->GetError();
+  Connection connection;
+  const tests::ScopedSetting cache_local{"cache_local_files",
+                                         Value::BOOLEAN(true)};
+  const tests::ScopedSetting validate{"validate_external_file_cache",
+                                      Value("NO_VALIDATION")};
   class CountOpens : public LocalFileSystem {
    public:
     int opens = 0;
@@ -238,7 +234,7 @@ TEST_F(FileCompressionTest, CacheUsesOpenedFile) {
   auto source = std::make_unique<CountOpens>();
   auto& observed = *source;
   VirtualFileSystem vfs(std::move(source));
-  CachingFileSystem fs(vfs, *db.instance);
+  CachingFileSystem fs(vfs);
   OpenFileInfo file((test_dir() / "plain.gz").string());
   std::ofstream(file.path) << "plain";
   auto flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
@@ -287,14 +283,12 @@ TEST_F(FileCompressionTest, SeekabilityThroughCache) {
     }
   };
   MixedFiles fs;
-  auto db = DuckDB::CreateEmpty();
   auto regular = (test_dir() / "input.regular").string();
   auto stream = (test_dir() / "input.stream").string();
   std::ofstream(regular) << "abc";
   std::ofstream(stream) << "abc";
   for (auto mode : {CachingMode::NO_CACHING, CachingMode::ALWAYS_CACHE}) {
-    auto wrapper =
-      std::make_shared<CachingFileSystemWrapper>(fs, *db->instance, mode);
+    auto wrapper = std::make_shared<CachingFileSystemWrapper>(fs, mode);
     for (int i = 0; i < 2; ++i) {
       auto file = wrapper->OpenFile(regular, FileFlags::FILE_FLAGS_READ);
       auto pipe = wrapper->OpenFile(stream, FileFlags::FILE_FLAGS_READ);

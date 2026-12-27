@@ -154,7 +154,23 @@ query
 SELECT database_name FROM sdb_databases() WHERE database_name LIKE 'sfc_%' ORDER BY database_name;
 ----
 database_name
+sfc_gone
 sfc_kept
+sfc_locked
+
+connection after_restart
+statement error
+SELECT count(*) AS n FROM sfc_gone.public.sfc_docs;
+----
+db error: ERROR: could not open server directory "<slt:ignore>/sfc_gone": No such file or directory
+
+
+connection after_restart
+statement error
+SELECT count(*) AS n FROM sfc_locked.public.sfc_docs;
+----
+db error: ERROR: could not attach "<slt:ignore>/sfc_locked": the server directory is in use: '<slt:ignore>' is locked by a running server; stop it first
+
 
 connection after_restart
 query
@@ -169,24 +185,15 @@ touch $__TEST_DIR__/sfc_locked.release
 wait
 
 connection after_restart
-statement ok
-DROP SERVER sfc_gone;
-
-connection after_restart
-statement ok
-DROP SERVER sfc_locked;
-
-connection after_restart
-statement ok
-CREATE SERVER sfc_locked FOREIGN DATA WRAPPER serenedb_fdw
-  OPTIONS (path '${__TEST_DIR__}/sfc_locked', database '${__DATABASE__}');
-
-connection after_restart
 query
 SELECT count(*) AS n FROM sfc_locked.public.sfc_docs;
 ----
 n
 2
+
+connection after_restart
+statement ok
+DROP SERVER sfc_gone;
 
 connection after_restart
 statement ok

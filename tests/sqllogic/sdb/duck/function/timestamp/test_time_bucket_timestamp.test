@@ -862,5 +862,5 @@ select time_bucket('-1 month'::interval, '2022-12-22'::timestamp, null::timestam
 ----
 NULL
 
-statement error Overflow in addition
+statement error Date and time not in timestamp range
 SELECT time_bucket(INTERVAL '106751991' DAY, TIMESTAMP '1800-01-01 00:00:00', TIMESTAMP '1900-01-01 00:00:00');

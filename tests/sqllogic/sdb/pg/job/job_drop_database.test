@@ -6,11 +6,27 @@ statement ok
 CREATE JOB jdd_jobs.public.jdd_sleeper EVERY 1 SECOND CONCURRENT AS SELECT sleep_ms(2500);
 
 
+connection inside
+statement ok
+USE jdd_jobs;
+
+
+connection inside
+statement ok
+CREATE JOB jdd_own EVERY 1 SECOND CONCURRENT AS SELECT sleep_ms(2500);
+
+
+connection inside
+statement ok
+USE postgres;
+
+
 query ok retry 80 backoff 250ms
-SELECT running FROM sdb_jobs() WHERE database_name = 'jdd_jobs' AND job_name = 'jdd_sleeper';
+SELECT job_name, running FROM sdb_jobs() WHERE database_name = 'jdd_jobs' ORDER BY job_name;
 ----
-running
-t
+job_name	running
+jdd_own	t
+jdd_sleeper	t
 
 
 statement ok

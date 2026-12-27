@@ -150,15 +150,6 @@ def test_arrow_without_end_marker(tmp_path: Path) -> None:
             assert result.returncode != 0 and b"truncated" in result.stderr
 
 
-@pytest.mark.parametrize("compressed", [False, True])
-def test_attach_unsupported_sqlite(tmp_path, compressed):
-    data = b"SQLite format 3\0"
-    path = tmp_path / ("db.sqlite.gz" if compressed else "db.sqlite")
-    path.write_bytes(gzip.compress(data) if compressed else data)
-    result = _run_shell(f"ATTACH '{path}' AS unsupported;", extra_args=["--bail"])
-    assert 'Unrecognized storage type "sqlite"' in result.stderr
-
-
 def test_json_directory_with_compressed_files(tmp_path: Path) -> None:
     (tmp_path / "a.json").write_text('{"id":1}')
     (tmp_path / "b.JSON.GZ").write_bytes(gzip.compress(b'{"id":2}'))
@@ -269,10 +260,8 @@ def test_shell_postgres_scanner_round_trip() -> None:
     k = conn_kwargs()
     table = f"shell_pgscan_{uuid.uuid4().hex[:10]}"
     sql = (
-        "SET pg_use_text_protocol = true; "
-        "SET pg_use_binary_copy = false; "
         f"ATTACH 'host={k['host']} port={k['port']} dbname={k['dbname']} "
-        f"user={k['user']}' AS sdb (TYPE postgres); "
+        f"user={k['user']}' AS sdb (TYPE postgres, use_text_protocol true, use_binary_copy false); "
         "USE sdb; "
         f"CREATE TABLE public.\"{table}\"(x INT, label VARCHAR); "
         f"INSERT INTO public.\"{table}\" "

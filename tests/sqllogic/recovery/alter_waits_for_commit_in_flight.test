@@ -61,8 +61,7 @@ connection awcif_writer
 statement async error
 COMMIT;
 ----
-db error: ERROR: table "awcif" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: could not serialize access due to concurrent update of "awcif"
 
 
 statement ok retry 40 backoff 250ms

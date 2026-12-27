@@ -24,6 +24,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/cast/cast_function_set.hpp>
+#include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
@@ -32,20 +33,6 @@
 #include <vector>
 
 namespace irs::pg {
-
-inline constexpr std::string_view kInt4rangeAlias = "int4range";
-inline constexpr std::string_view kInt8rangeAlias = "int8range";
-inline constexpr std::string_view kNumrangeAlias = "numrange";
-inline constexpr std::string_view kDaterangeAlias = "daterange";
-inline constexpr std::string_view kTsrangeAlias = "tsrange";
-inline constexpr std::string_view kTstzrangeAlias = "tstzrange";
-
-inline constexpr std::string_view kInt4multirangeAlias = "int4multirange";
-inline constexpr std::string_view kInt8multirangeAlias = "int8multirange";
-inline constexpr std::string_view kNummultirangeAlias = "nummultirange";
-inline constexpr std::string_view kDatemultirangeAlias = "datemultirange";
-inline constexpr std::string_view kTsmultirangeAlias = "tsmultirange";
-inline constexpr std::string_view kTstzmultirangeAlias = "tstzmultirange";
 
 inline constexpr duckdb::idx_t kRangeNonemptyChild = 0;
 inline constexpr duckdb::idx_t kRangeLowerFiniteChild = 1;
@@ -75,8 +62,33 @@ duckdb::LogicalType DATEMULTIRANGE();
 duckdb::LogicalType TSMULTIRANGE();
 duckdb::LogicalType TSTZMULTIRANGE();
 
-bool IsRange(const duckdb::LogicalType& type);
-bool IsMultirange(const duckdb::LogicalType& type);
+inline bool IsRange(const duckdb::LogicalType& type) {
+  switch (type.BaseOid()) {
+    case kInt4Range:
+    case kInt8Range:
+    case kNumrange:
+    case kDaterange:
+    case kTsrange:
+    case kTstzrange:
+      return true;
+    default:
+      return false;
+  }
+}
+
+inline bool IsMultirange(const duckdb::LogicalType& type) {
+  switch (type.BaseOid()) {
+    case kInt4Multirange:
+    case kInt8Multirange:
+    case kNummultirange:
+    case kDatemultirange:
+    case kTsmultirange:
+    case kTstzmultirange:
+      return true;
+    default:
+      return false;
+  }
+}
 
 uint8_t ReadRangeFlags(const duckdb::RecursiveUnifiedVectorFormat& range,
                        duckdb::idx_t row);

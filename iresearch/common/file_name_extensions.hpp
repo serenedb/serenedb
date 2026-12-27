@@ -28,25 +28,29 @@
 namespace duckdb {
 
 struct FileNameExtensions {
-	std::string format;
-	FileCompressionType compression;
+  std::string format;
+  FileCompressionType compression;
 };
 
-DUCKDB_API std::string_view FilePathWithoutQuery(std::string_view path);
-DUCKDB_API std::string_view FilePathWithoutCompression(std::string_view path);
-DUCKDB_API std::string_view FileNameForRead(std::string_view path, QueryContext context);
-DUCKDB_API FileNameExtensions ParseFileNameExtensions(std::string_view path);
+std::string_view FilePathWithoutQuery(std::string_view path);
+std::string_view FilePathWithoutCompression(std::string_view path);
+std::string_view FileNameForRead(std::string_view path, QueryContext context);
+FileNameExtensions ParseFileNameExtensions(std::string_view path);
 
-inline const FileCompressionType &ReadCompression(const OpenFileInfo &file, const FileOpenFlags &flags) {
-	return flags.Compression().IsAutoDetect() ? file.ReadCompression() : flags.Compression();
+inline const FileCompressionType& ReadCompression(const OpenFileInfo& file,
+                                                  const FileOpenFlags& flags) {
+  return flags.Compression().IsAutoDetect() ? file.ReadCompression()
+                                            : flags.Compression();
 }
 
-inline FileCompressionType CompressionCandidate(std::string_view path, const FileCompressionType &mode,
-                                                QueryContext context, bool anonymous = false) {
-	if (!mode.IsAutoDetect() || anonymous) {
-		return mode;
-	}
-	return ParseFileNameExtensions(FileNameForRead(path, context)).compression;
+inline FileCompressionType CompressionCandidate(std::string_view path,
+                                                const FileCompressionType& mode,
+                                                QueryContext context,
+                                                bool anonymous = false) {
+  if (!mode.IsAutoDetect() || anonymous) {
+    return mode;
+  }
+  return ParseFileNameExtensions(FileNameForRead(path, context)).compression;
 }
 
-} // namespace duckdb
+}  // namespace duckdb

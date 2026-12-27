@@ -43,10 +43,6 @@ inline bool FreqOf(const TermReader& field) noexcept {
   return FeaturesHaveFreq(field.meta().index_features);
 }
 
-struct BoundsAxis : BoolAxis {};
-
-struct MaskedAxis : BoolAxis {};
-
 struct PerDocAxis : BoolAxis {};
 
 inline constexpr size_t kTailArity = 1;

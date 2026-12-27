@@ -43,7 +43,7 @@ idle in transaction	t	t	t
 
 
 connection holder
-statement error (relation "stat_activity_missing" does not exist|Table with name stat_activity_missing does not exist)
+statement error relation "stat_activity_missing" does not exist
 SELECT * FROM stat_activity_missing;
 
 

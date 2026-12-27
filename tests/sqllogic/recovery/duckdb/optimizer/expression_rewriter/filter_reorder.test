@@ -9,7 +9,7 @@ statement ok
 CREATE TABLE t AS SELECT i % 300 AS a, i % 7 AS b, i % 5 AS c, i % 3 AS d, (i % 300)::VARCHAR AS s FROM range(1, 1001) r(i);
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY
+SET explain_output = OPTIMIZED_ONLY
 
 query
 SELECT current_setting('filter_reorder')
@@ -254,7 +254,8 @@ logical_opt	<REGEX>:.*a != b.*TINYINT.*~~.*length.*reverse.*
 statement error
 SET filter_reorder = 'sometimes'
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: invalid value for parameter "filter_reorder": "sometimes"
+HINT: Available values: <slt:ignore>
 
 
 statement error

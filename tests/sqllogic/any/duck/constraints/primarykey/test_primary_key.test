@@ -58,14 +58,14 @@ SELECT * FROM integers
 statement error
 INSERT INTO integers VALUES (NULL, 4);
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|null value in column "i" of relation "integers" violates not-null constraint).*
 
 
 # update NULL is also not allowed
 statement error
 UPDATE integers SET i=NULL;
 ----
-<REGEX>:.*constraint failed.*
+<REGEX>:.*(constraint failed|null value in column "i" of relation "integers" violates not-null constraint).*
 
 
 # insert the same value from multiple connections

@@ -43,13 +43,7 @@ class WordnetSynonymsTokenizer final
   // lemmas `Parse` unescapes in place.
   // Members are listed in lifetime order: text must outlive mapping.
   struct State : duckdb::ObjectCacheEntry {
-    static constexpr std::string_view ObjectType() {
-      return "wordnet_synonyms_state";
-    }
-
-    std::string GetObjectType() final { return std::string{ObjectType()}; }
-
-    duckdb::optional_idx GetEstimatedCacheMemory() const final {
+    duckdb::idx_t GetEstimatedCacheMemory() const final {
       size_t size = text.size() + mapping.MemoryBytes();
       mapping.ForEachMapped([&](const SynonymsGroups& groups) {
         size += groups.capacity() * sizeof(std::string_view);

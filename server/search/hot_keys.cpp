@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/hot_keys.h"
+#include "search/hot_keys.hpp"
 
 #include <absl/cleanup/cleanup.h>
 

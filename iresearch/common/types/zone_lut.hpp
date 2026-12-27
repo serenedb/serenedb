@@ -20,177 +20,201 @@
 
 #pragma once
 
-#include "iresearch/common/limits.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/operator/date_trunc_operators.hpp"
+#include <limits>
 #include <memory>
 #include <vector>
 
-namespace duckdb {
+#include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/operator/date_trunc_operators.hpp"
 
+namespace duckdb {
 namespace datetime {
+
 class TimeZone;
-} // namespace datetime
+
+}  // namespace datetime
 
 struct ZoneDay {
-	int64_t transition = 0;
-	int32_t before = 0;
-	int32_t after = 0;
+  int64_t transition = 0;
+  int32_t before = 0;
+  int32_t after = 0;
+};
+
+struct ZoneOffsets {
+  int64_t min = 0;
+  int64_t max = 0;
+  int64_t step = 0;
+  int64_t late_midnight = 0;
 };
 
 class ZoneLUT {
-public:
-	static constexpr int64_t NO_TRANSITION = NumericLimits<int64_t>::Maximum();
-	static constexpr int64_t MULTIPLE_TRANSITIONS = NumericLimits<int64_t>::Minimum();
-	static inline const int64_t FIRST_ANNO_DOMINI = DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
+ public:
+  static constexpr int64_t NO_TRANSITION = std::numeric_limits<int64_t>::max();
+  static constexpr int64_t MULTIPLE_TRANSITIONS =
+    std::numeric_limits<int64_t>::min();
+  static inline const int64_t FIRST_ANNO_DOMINI =
+    DateTrunc::FromDays(DateTrunc::YearStart(1)).value;
 
-	explicit ZoneLUT(const datetime::TimeZone &tz);
+  explicit ZoneLUT(const datetime::TimeZone& tz);
 
-	static std::shared_ptr<const ZoneLUT> Get(const datetime::TimeZone &tz);
-	static std::shared_ptr<const ZoneLUT> Get(std::string &tz_name);
+  static std::shared_ptr<const ZoneLUT> Get(const datetime::TimeZone& tz);
+  static std::shared_ptr<const ZoneLUT> Get(std::string& tz_name);
 
-	bool IsValid() const {
-		return valid;
-	}
+  bool IsValid() const { return valid; }
 
-	bool HasFixedOffset() const {
-		return fixed;
-	}
+  bool HasFixedOffset() const { return fixed; }
 
-	int64_t FixedOffset() const {
-		return fixed_offset;
-	}
+  int64_t FixedOffset() const { return fixed_offset; }
 
-	[[gnu::always_inline]] inline bool TryOffset(int64_t micros, int64_t &offset) const {
-		if (fixed) {
-			offset = fixed_offset;
-			return micros >= offset_min_input && micros <= offset_max_input;
-		}
-		const auto day = InstantDay(micros);
-		if (!day) {
-			return false;
-		}
-		offset = Offset(*day, micros);
-		return true;
-	}
+  [[gnu::always_inline]] inline bool TryOffset(int64_t micros,
+                                               int64_t& offset) const {
+    if (fixed) {
+      offset = fixed_offset;
+      return micros >= offset_min_input && micros <= offset_max_input;
+    }
+    const auto day = InstantDay(micros);
+    if (!day) {
+      return false;
+    }
+    offset = Offset(*day, micros);
+    return true;
+  }
 
-	[[gnu::always_inline]] inline bool TryResolve(int64_t wall, int64_t &instant) const {
-		if (fixed) {
-			instant = wall - fixed_offset;
-			return wall >= resolve_min_wall && wall <= resolve_max_wall;
-		}
-		const auto day = WallDay(wall);
-		if (!day) {
-			return false;
-		}
-		instant = Resolve(*day, wall);
-		return true;
-	}
+  [[gnu::always_inline]] inline bool TryResolve(int64_t wall,
+                                                int64_t& instant) const {
+    if (fixed) {
+      instant = wall - fixed_offset;
+      return wall >= resolve_min_wall && wall <= resolve_max_wall;
+    }
+    const auto day = WallDay(wall);
+    if (!day) {
+      return false;
+    }
+    instant = Resolve(*day, wall);
+    return true;
+  }
 
-	[[gnu::always_inline]] inline bool TryShiftBack(int64_t wall, int64_t offset, int64_t &instant) const {
-		instant = wall - offset;
-		return !fixed || (wall >= resolve_min_wall && wall <= resolve_max_wall);
-	}
+  [[gnu::always_inline]] inline bool TryInstantDay(int64_t micros, int64_t& day,
+                                                   int64_t& offset) const {
+    if (fixed) {
+      offset = fixed_offset;
+      return micros >= offset_min_input && micros <= offset_max_input;
+    }
+    day = DayIndex(micros);
+    const auto entry = Entry(instants, day);
+    if (!entry) {
+      return false;
+    }
+    offset = Offset(*entry, micros);
+    return true;
+  }
 
-	[[gnu::always_inline]] inline bool TryInstantDay(int64_t micros, int64_t &day, int64_t &offset) const {
-		if (fixed) {
-			offset = fixed_offset;
-			return micros >= offset_min_input && micros <= offset_max_input;
-		}
-		day = DayIndex(micros);
-		const auto entry = Entry(instants, day);
-		if (!entry) {
-			return false;
-		}
-		offset = Offset(*entry, micros);
-		return true;
-	}
+  [[gnu::always_inline]] inline bool TryDayStart(int64_t day,
+                                                 int64_t& instant) const {
+    if (fixed) {
+      if (day < fixed_min_day || day > fixed_max_day) {
+        return false;
+      }
+      instant = day * Interval::MICROS_PER_DAY - fixed_offset;
+      return true;
+    }
+    const auto entry = Entry(walls, day - DateTruncTable::FIRST_DAY);
+    if (!entry) {
+      return false;
+    }
+    instant = Resolve(*entry, day * Interval::MICROS_PER_DAY);
+    return true;
+  }
 
-	[[gnu::always_inline]] inline bool TryResolveDay(int64_t day, int64_t wall, int64_t &instant) const {
-		if (fixed) {
-			instant = wall - fixed_offset;
-			return wall >= resolve_min_wall && wall <= resolve_max_wall;
-		}
-		const auto entry = Entry(walls, day);
-		if (!entry) {
-			return false;
-		}
-		instant = Resolve(*entry, wall);
-		return true;
-	}
+  bool TryFirstInstant(int64_t wall, int64_t& instant) const {
+    if (!TryResolve(wall, instant)) {
+      return false;
+    }
+    if (!fixed) {
+      const auto& day = *WallDay(wall);
+      if (Offset(day, instant) != wall - instant) {
+        instant = day.transition;
+      }
+    }
+    return true;
+  }
 
-	static inline int64_t DayStart(int64_t day) {
-		return (day + DateTruncTable::FIRST_DAY) * Interval::MICROS_PER_DAY;
-	}
+  int64_t HourBucketFirstDay() const { return hour_bucket_first_day; }
+  int64_t MinuteBucketFirstDay() const { return minute_bucket_first_day; }
+  int64_t DayBucketFirstDay() const { return day_bucket_first_day; }
+  [[gnu::always_inline]] inline const ZoneDay& InstantEntry(int64_t day) const {
+    return instants[UnsafeNumericCast<idx_t>(day)];
+  }
 
-	int64_t HourBucketFirstDay() const {
-		return hour_bucket_first_day;
-	}
-	int64_t MinuteBucketFirstDay() const {
-		return minute_bucket_first_day;
-	}
-	int64_t DayBucketFirstDay() const {
-		return day_bucket_first_day;
-	}
-	[[gnu::always_inline]] inline const ZoneDay &InstantEntry(int64_t day) const {
-		return instants[UnsafeNumericCast<idx_t>(day)];
-	}
+  [[gnu::always_inline]] inline const ZoneDay& WallEntry(int64_t day) const {
+    return walls[UnsafeNumericCast<idx_t>(day)];
+  }
 
-	[[gnu::always_inline]] inline const ZoneDay &WallEntry(int64_t day) const {
-		return walls[UnsafeNumericCast<idx_t>(day)];
-	}
+  static bool MidnightRepeats(const ZoneDay& entry, int64_t local_day);
+  ZoneOffsets Offsets(int64_t first, int64_t last) const;
+  bool OriginDaysSupported(int64_t origin_day, int64_t lo_day,
+                           int64_t hi_day) const;
 
-	static bool MidnightRepeats(const ZoneDay &entry, int64_t local_day);
-	bool OriginDaysSupported(int64_t origin_day, int64_t lo_day, int64_t hi_day) const;
+  [[gnu::always_inline]] inline const ZoneDay* InstantDay(
+    int64_t micros) const {
+    return Find(instants, micros);
+  }
 
-	[[gnu::always_inline]] inline const ZoneDay *InstantDay(int64_t micros) const {
-		return Find(instants, micros);
-	}
+  [[gnu::always_inline]] inline const ZoneDay* WallDay(int64_t wall) const {
+    return Find(walls, wall);
+  }
 
-	[[gnu::always_inline]] inline const ZoneDay *WallDay(int64_t wall) const {
-		return Find(walls, wall);
-	}
+  [[gnu::always_inline]] static inline int64_t Offset(const ZoneDay& day,
+                                                      int64_t micros) {
+    return int64_t(micros >= day.transition ? day.after : day.before) *
+           Interval::MICROS_PER_SEC;
+  }
 
-	[[gnu::always_inline]] static inline int64_t Offset(const ZoneDay &day, int64_t micros) {
-		return int64_t(micros >= day.transition ? day.after : day.before) * Interval::MICROS_PER_SEC;
-	}
+  [[gnu::always_inline]] static inline int64_t Resolve(const ZoneDay& day,
+                                                       int64_t wall) {
+    const int64_t after = wall - int64_t(day.after) * Interval::MICROS_PER_SEC;
+    return after >= day.transition
+             ? after
+             : wall - int64_t(day.before) * Interval::MICROS_PER_SEC;
+  }
 
-	[[gnu::always_inline]] static inline int64_t Resolve(const ZoneDay &day, int64_t wall) {
-		const int64_t after = wall - int64_t(day.after) * Interval::MICROS_PER_SEC;
-		return after >= day.transition ? after : wall - int64_t(day.before) * Interval::MICROS_PER_SEC;
-	}
+ private:
+  [[gnu::always_inline]] static inline int64_t DayIndex(int64_t micros) {
+    return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) -
+           DateTruncTable::FIRST_DAY;
+  }
 
-private:
-	[[gnu::always_inline]] static inline int64_t DayIndex(int64_t micros) {
-		return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) - DateTruncTable::FIRST_DAY;
-	}
+  [[gnu::always_inline]] static inline const ZoneDay* Entry(
+    const std::vector<ZoneDay>& days, int64_t day) {
+    if (day < 0 || day >= DateTruncTable::DAY_COUNT) {
+      return nullptr;
+    }
+    const auto& entry = days[UnsafeNumericCast<idx_t>(day)];
+    return entry.transition == MULTIPLE_TRANSITIONS ? nullptr : &entry;
+  }
 
-	[[gnu::always_inline]] static inline const ZoneDay *Entry(const std::vector<ZoneDay> &days, int64_t day) {
-		if (day < 0 || day >= DateTruncTable::DAY_COUNT) {
-			return nullptr;
-		}
-		const auto &entry = days[UnsafeNumericCast<idx_t>(day)];
-		return entry.transition == MULTIPLE_TRANSITIONS ? nullptr : &entry;
-	}
+  [[gnu::always_inline]] static inline const ZoneDay* Find(
+    const std::vector<ZoneDay>& days, int64_t micros) {
+    return Entry(days, DayIndex(micros));
+  }
 
-	[[gnu::always_inline]] static inline const ZoneDay *Find(const std::vector<ZoneDay> &days, int64_t micros) {
-		return Entry(days, DayIndex(micros));
-	}
-
-	std::vector<ZoneDay> instants;
-	std::vector<ZoneDay> walls;
-	bool valid = true;
-	bool fixed = false;
-	int64_t fixed_offset = 0;
-	int64_t offset_min_input = 0;
-	int64_t offset_max_input = 0;
-	int64_t resolve_min_wall = 0;
-	int64_t resolve_max_wall = 0;
-	int64_t hour_bucket_first_day = DateTruncTable::DAY_COUNT;
-	int64_t minute_bucket_first_day = DateTruncTable::DAY_COUNT;
-	int64_t day_bucket_first_day = DateTruncTable::DAY_COUNT;
-	std::vector<int64_t> jump_days;
-	std::vector<std::pair<int64_t, int32_t>> repeated_midnights;
+  std::vector<ZoneDay> instants;
+  std::vector<ZoneDay> walls;
+  std::vector<ZoneDay> transitions;
+  bool valid = true;
+  bool fixed = false;
+  int64_t fixed_offset = 0;
+  int64_t offset_min_input = 0;
+  int64_t offset_max_input = 0;
+  int64_t resolve_min_wall = 0;
+  int64_t resolve_max_wall = 0;
+  int64_t fixed_min_day = 0;
+  int64_t fixed_max_day = 0;
+  int64_t hour_bucket_first_day = DateTruncTable::DAY_COUNT;
+  int64_t minute_bucket_first_day = DateTruncTable::DAY_COUNT;
+  int64_t day_bucket_first_day = DateTruncTable::DAY_COUNT;
+  std::vector<int64_t> jump_days;
+  std::vector<std::pair<int64_t, int32_t>> repeated_midnights;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

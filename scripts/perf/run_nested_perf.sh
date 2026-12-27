@@ -185,11 +185,11 @@ run_sql "bench_struct_native" "${SCAN_THREADS}" \
 # the keys nor the values side can be pruned.
 run_sql "bench_map_indexed" "${SCAN_THREADS}" "
 SELECT SUM(list_sum(map_values(attrs))),
-       SUM(list_sum(list_transform(map_keys(attrs), k -> length(k))))
+       SUM(list_sum(list_transform(map_keys(attrs), lambda k: length(k))))
 FROM nested_idx;"
 run_sql "bench_map_native" "${SCAN_THREADS}" "
 SELECT SUM(list_sum(map_values(attrs))),
-       SUM(list_sum(list_transform(map_keys(attrs), k -> length(k))))
+       SUM(list_sum(list_transform(map_keys(attrs), lambda k: length(k))))
 FROM nested_native;"
 
 # --- 3. Storage size ---------------------------------------------------------

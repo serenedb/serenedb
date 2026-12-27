@@ -138,18 +138,18 @@ SELECT id FROM read_ndjson('${__TEST_DIR__}/duplicate.ndjson', columns = {'id': 
 1
 3
 
-# keys that differ only in case get a suffix no other key has
+# keys that differ only in case are two columns
 statement ok
 COPY (SELECT '{"a": 1, "A": 2, "a_1": 3}' AS line) TO '${__TEST_DIR__}/case_duplicates.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
 query rowsort
 SELECT column_name FROM (DESCRIBE SELECT * FROM read_ndjson('${__TEST_DIR__}/case_duplicates.ndjson'));
 ----
-A_2
+A
 a
 a_1
 
 query
-SELECT a, A_2, a_1 FROM read_ndjson('${__TEST_DIR__}/case_duplicates.ndjson');
+SELECT a, "A", a_1 FROM read_ndjson('${__TEST_DIR__}/case_duplicates.ndjson');
 ----
 1	2	3

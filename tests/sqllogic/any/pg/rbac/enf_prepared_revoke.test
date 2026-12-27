@@ -72,7 +72,7 @@ connection c_ved user=ved_reader password=ved_reader_pw
 statement error
 EXECUTE p_ved;
 ----
-db error: ERROR: Table with name mop_ledger does not exist!<slt:ignore>
+db error: ERROR: relation "mop_ledger" does not exist<slt:ignore>
 
 
 # Admin re-grants SELECT.

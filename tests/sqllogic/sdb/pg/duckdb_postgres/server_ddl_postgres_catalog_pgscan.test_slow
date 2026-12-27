@@ -1,5 +1,8 @@
 control substitution on
 
+# Statements for objects of the instance work while the current place is a server.
+
+connection inside
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgddl_${__DATABASE__} (TYPE postgres);
 
@@ -10,18 +13,21 @@ USE pgddl_${__DATABASE__};
 
 
 connection inside
-statement error
+statement ok
 CREATE SERVER pgddl_srv_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
+
+
+query
+SELECT count(*) AS n FROM pg_foreign_server WHERE srvname = 'pgddl_srv_${__DATABASE__}';
 ----
-db error: ERROR: CREATE SERVER is not supported by a postgres catalog
+n
+1
 
 
 connection inside
-statement error
+statement ok
 DROP SERVER IF EXISTS pgddl_srv_${__DATABASE__};
-----
-db error: ERROR: DROP SERVER is not supported by a postgres catalog
 
 
 connection inside
@@ -44,5 +50,6 @@ statement ok
 USE postgres;
 
 
+connection inside
 statement ok
 DETACH pgddl_${__DATABASE__};

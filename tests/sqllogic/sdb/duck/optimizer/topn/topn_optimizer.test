@@ -17,7 +17,7 @@ statement ok
 INSERT INTO integers VALUES (1, 1), (2, 2), (3, 3), (4, 4), (5, 5)
 
 statement ok
-PRAGMA explain_output = OPTIMIZED_ONLY;
+SET explain_output = OPTIMIZED_ONLY;
 
 # standalone limit
 statement ok
@@ -83,4 +83,14 @@ logical_opt	<REGEX>:.*TOP_N.*
 query
 EXPLAIN select * from large_table order by a limit 10000;
 ----
-logical_opt	<!REGEX>:.*TOP_N.*
+logical_opt	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN select * from large_table order by a limit 30000;
+----
+logical_opt	<REGEX>:.*TOP_N.*
+
+query
+EXPLAIN select * from large_table order by a limit 90000;
+----
+logical_opt	<REGEX>:.*TOP_N.*

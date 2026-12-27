@@ -1,15 +1,16 @@
 # A STORED generated column's expression runs once per written row, in the
-# statement, also on a table with a virtual generated column: nextval() there
-# advances its sequence once per inserted row and not on an UPDATE that leaves
-# its inputs alone, and an UPDATE of many rows whose STORED column calls
-# set_config doesn't run set_config outside the statement.
+# statement, also on a table with a virtual generated column, whether or not
+# that column reads the stored one: nextval() there advances its sequence once
+# per inserted row and not on an UPDATE that leaves its inputs alone, and an
+# UPDATE of many rows whose STORED column calls set_config doesn't run
+# set_config outside the statement. A CHECK reads the value that is stored.
 
 statement ok
 CREATE SEQUENCE stored_gen_volatile_seq;
 
 
 statement ok
-CREATE TABLE stored_gen_volatile_nextval (id INT, s BIGINT GENERATED ALWAYS AS (nextval('stored_gen_volatile_seq')) STORED, v INT GENERATED ALWAYS AS (id + 1));
+CREATE TABLE stored_gen_volatile_nextval (id INT, s BIGINT GENERATED ALWAYS AS (nextval('stored_gen_volatile_seq')) STORED, v INT GENERATED ALWAYS AS (id + 1), w BIGINT GENERATED ALWAYS AS (s + 100));
 
 
 statement ok
@@ -28,12 +29,12 @@ UPDATE stored_gen_volatile_nextval SET id = id + 10;
 
 
 query
-SELECT id, s, v FROM stored_gen_volatile_nextval ORDER BY id;
+SELECT id, s, v, w FROM stored_gen_volatile_nextval ORDER BY id;
 ----
-id	s	v
-11	1	12
-12	2	13
-13	3	14
+id	s	v	w
+11	1	12	101
+12	2	13	102
+13	3	14	103
 
 
 query
@@ -44,7 +45,7 @@ next_value
 
 
 statement ok
-CREATE TABLE stored_gen_volatile_set_config (id INT, x TEXT, y TEXT GENERATED ALWAYS AS (set_config('application_name', x, false)) STORED, z INT GENERATED ALWAYS AS (id + 1));
+CREATE TABLE stored_gen_volatile_set_config (id INT, x TEXT, y TEXT GENERATED ALWAYS AS (set_config('application_name', x, false)) STORED, z INT GENERATED ALWAYS AS (id + 1), w INT GENERATED ALWAYS AS (length(y)));
 
 
 statement ok
@@ -56,7 +57,7 @@ UPDATE stored_gen_volatile_set_config SET id = id + 1;
 
 
 query
-SELECT count(*) AS n, min(id) AS low, max(z) AS top, count(*) FILTER (WHERE y IS DISTINCT FROM x) AS stale FROM stored_gen_volatile_set_config;
+SELECT count(*) AS n, min(id) AS low, max(z) AS top, count(*) FILTER (WHERE y IS DISTINCT FROM x OR w <> length(x)) AS stale FROM stored_gen_volatile_set_config;
 ----
 n	low	top	stale
 300000	1	300001	0
@@ -64,6 +65,39 @@ n	low	top	stale
 
 statement ok
 RESET application_name;
+
+
+statement ok
+CREATE SEQUENCE stored_gen_checked_seq;
+
+
+statement ok
+CREATE TABLE stored_gen_checked (id INT, s BIGINT GENERATED ALWAYS AS (nextval('stored_gen_checked_seq')) STORED, CHECK (s % 2 = 1));
+
+
+statement ok
+INSERT INTO stored_gen_checked (id) VALUES (1);
+
+
+statement error
+INSERT INTO stored_gen_checked (id) VALUES (2);
+----
+db error: ERROR: new row for relation "stored_gen_checked" violates check constraint "stored_gen_checked_s_check"<slt:ignore>
+
+
+query
+SELECT id, s FROM stored_gen_checked ORDER BY id;
+----
+id	s
+1	1
+
+
+statement ok
+DROP TABLE stored_gen_checked;
+
+
+statement ok
+DROP SEQUENCE stored_gen_checked_seq;
 
 
 statement ok

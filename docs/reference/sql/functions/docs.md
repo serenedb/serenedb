@@ -20,11 +20,7 @@ Two tables and two table functions expose it:
 | `sdb_docs.search(query[, max_hits])` | Full-text search, ranked with BM25. |
 | `sdb_docs.object(name[, kind])` | The documentation of an object, looked up by name. |
 
-`sdb_docs.docs` and `sdb_docs.objects` are not catalog tables. They are read straight
-out of the index compiled into the binary, so they do not appear in
-`information_schema`, and nothing can be created in, altered in or granted on
-`sdb_docs`. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an
-error.
+`sdb_docs` is a built-in schema that every database has, and nothing can be created in, altered in or granted on it. `information_schema` and the tables of `pg_catalog` do not list the schema, its views `sdb_docs.docs` and `sdb_docs.objects` or its functions; [`sdb_schemas()`](../../system-catalogs/sdb-functions.md#sdb_schemas), [`sdb_views()`](../../system-catalogs/sdb-functions.md#sdb_views) and [`sdb_functions()`](../../system-catalogs/sdb-functions.md#sdb_functions) do. The schema name itself is reserved: `CREATE SCHEMA sdb_docs` raises an error.
 
 The same tables and functions work in `psql`, DBeaver, Grafana and anything else that speaks SQL, and in [`serenedb shell` and `serenedb psql`](../../cli/serenedb-shell.md#browsing-the-documentation), which also render the documentation with the `.docs` command. Every surface runs the same search code over the same index, so a query returns the same pages in the same order wherever it runs.
 
@@ -139,7 +135,7 @@ appear as separate rows sharing a `name`.
 | `name` | The bare identifier, for example `date_trunc` or `DECIMAL`. | `TEXT` |
 | `signature` | The documented form, for example `date_trunc(part, timestamp)`. | `TEXT` |
 | `summary` | A single-line description, or `NULL` when the documentation has no lead paragraph. | `TEXT` |
-| `aliases` | Alternative names, for data types and settings that have them. | `TEXT` |
+| `aliases` | Alternative names for objects that have them, such as data types. | `TEXT` |
 | `path` | The documentation path, a row of `sdb_docs.docs`. | `TEXT` |
 | `page` | The file part of `path`. | `TEXT` |
 | `category` | For functions, the documentation page they are grouped under. | `TEXT` |
@@ -186,11 +182,7 @@ which silently returns rows it was meant to remove.
 
 #### `sdb_docs.object(name[, kind])`
 
-Finds the objects of the catalog documented under `name`, matching the name or one of
-its aliases without regard to case, so `INT8` finds `BIGINT`. One name can belong to
-several kinds at once, a function and a data type for example, and every one of them is
-returned. When no object carries the name, the documentation rows whose title is `name`
-or `name` applied to arguments are returned instead.
+Finds the objects of the catalog documented under `name`, matching the name or one of its aliases without regard to case, so `INT8` finds `BIGINT`. One name can belong to several kinds at once, a function and a data type for example, and every one of them is returned. When no object carries the name, the documentation rows whose title is `name`, alone or with a summary after a colon, or `name` applied to arguments are returned instead.
 
 With `kind`, the lookup is restricted to one kind of object, for when a name is both a
 function and a data type and only one of them is wanted. It then never falls back to

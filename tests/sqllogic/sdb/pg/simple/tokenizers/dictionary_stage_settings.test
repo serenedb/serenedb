@@ -1,0 +1,43 @@
+# A stage of a dictionary that is SQL means the same in every session, whatever
+# the settings of the one that uses it first.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY dss_d AS split_text() | filter_tokens(lambda x: 1::FLOAT8 / (length(x) - 5) < 1000);
+
+
+statement ok
+SET ieee_floating_point_ops = true;
+
+
+statement error
+SELECT ts_lexize('dss_d', 'be gamma');
+----
+db error: ERROR: Division by zero<slt:ignore>
+
+
+query
+SELECT ts_lexize('dss_d', 'be') AS tokens;
+----
+tokens
+{be}
+
+
+connection other
+statement error
+SELECT ts_lexize('dss_d', 'be gamma');
+----
+db error: ERROR: Division by zero<slt:ignore>
+
+
+statement ok
+RESET ieee_floating_point_ops;
+
+
+statement error
+SELECT ts_lexize('dss_d', 'be gamma');
+----
+db error: ERROR: Division by zero<slt:ignore>
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY dss_d;

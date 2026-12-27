@@ -46,35 +46,42 @@ def test_info(shell):
     result.check_stdout("LOAD HTTP")
 
 
-@pytest.mark.skip(reason="Needs a new warning")
 def test_warning(shell):
-    test = ShellTest(shell).statement("SELECT list_transform([1], x -> x);")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("COMMIT")
+        .statement("SELECT 1 AS one")
+    )
 
     result = test.run()
-    result.check_stdout("WARNING:")
-    result.check_stdout("Deprecated lambda arrow (->) detected.")
-    result.check_stdout("[1]")
-    result.check_stderr(None)
+    assert result.stderr == "WARNING:\nthere is no transaction in progress"
+    assert result.stdout.splitlines() == ["one", "1"]
+    assert result.status_code == 0
 
 
-@pytest.mark.skip(reason="Needs a new warning")
-def test_warning_as_error(shell):
+@pytest.mark.parametrize("statement, warning", [
+    ("SELECT write_log('a deprecated call', level := 'warning')", "a deprecated call"),
+    ("COMMIT", "there is no transaction in progress"),
+])
+def test_warning_as_error(shell, statement, warning):
     test = ShellTest(shell)
     test.statement("SET warnings_as_errors = true")
-    test.statement("SELECT list_transform([1], x -> x + 1)")
+    test.statement(statement)
     result = test.run()
-    result.check_stderr("Deprecated lambda arrow (->) detected.")
+    result.check_stderr(warning)
+    assert "WARNING" not in result.stderr
     assert result.status_code == 1
 
 
 # Make sure that the same warning is not printed multiple times
-@pytest.mark.skip(reason="Needs a new warning")
 def test_multiple_warnings(shell):
+    values = "(VALUES (1.5::DECIMAL(38,24)), (NULL::NUMERIC))"
     test = ShellTest(shell).statement(
-        "select list_filter([1,2,3], x -> x > 2) l1, list_filter([1,2,3], x -> x > 2) l2, list_filter([1,2,3], x -> x > 2) l3;"
+        f"SELECT count(*) AS n FROM {values} a, {values} b, {values} c"
     )
 
     result = test.run()
-    assert result.stdout.count("WARNING:") == 1
-    result.check_stdout("Deprecated lambda arrow (->) detected.")
-    result.check_stdout("│ [3]     │ [3]     │ [3]     │")
+    assert result.stderr.count("WARNING:") == 1
+    result.check_stderr("Potential loss of decimal precision while resolving a VALUES column")
+    result.check_stdout("8")

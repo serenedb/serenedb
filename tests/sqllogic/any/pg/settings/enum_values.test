@@ -3,20 +3,11 @@ statement ok
 SET client_min_messages = debug;
 
 
-skipif serenedb # SereneDB shows client_min_messages as it was set
 query
 SHOW client_min_messages;
 ----
 client_min_messages
 debug2
-
-
-onlyif serenedb
-query
-SHOW client_min_messages;
-----
-client_min_messages
-debug
 
 
 statement ok
@@ -34,7 +25,6 @@ statement ok
 SET client_min_messages = 'Warning';
 
 
-skipif serenedb # SereneDB shows client_min_messages as it was set
 query
 SHOW client_min_messages;
 ----
@@ -42,12 +32,8 @@ client_min_messages
 warning
 
 
-onlyif serenedb
-query
-SHOW client_min_messages;
-----
-client_min_messages
-Warning
+statement error invalid value for parameter "client_min_messages": "quiet"
+SET client_min_messages = quiet;
 
 
 statement ok
@@ -127,17 +113,11 @@ info_listed	debug_listed
 f	f
 
 
-skipif serenedb # SereneDB accepts any client_min_messages value
 statement error
 SET client_min_messages = 'verbose';
 ----
 db error: ERROR: invalid value for parameter "client_min_messages": "verbose"
 HINT: Available values: debug5, debug4, debug3, debug2, debug1, log, notice, warning, error.
-
-
-onlyif serenedb
-statement ok
-SET client_min_messages = 'verbose';
 
 
 statement error invalid value for parameter "bytea_output": "nope"

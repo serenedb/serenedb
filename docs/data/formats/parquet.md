@@ -98,7 +98,7 @@ The row groups, with the physical type, compression and min/max statistics of ea
 
 <SqlLogicTest id="data/formats/parquet/metadata" />
 
-Those statistics are why a filtered query on a large Parquet file can be fast. SereneDB reads only the columns a query uses, and it can skip row groups whose min/max range cannot match the filter ([Filters and row groups](#partial-reading)). [Parquet Metadata](./parquet-metadata-and-encryption.md) lists every metadata function.
+Those statistics are why a filtered query on a large Parquet file can be fast. SereneDB reads only the columns a query uses, and it can skip row groups whose min/max range cannot match the filter ([Filters and row groups](#partial-reading)). A query over a whole file for nothing but `count(*)`, `count(column)`, and the `min` and `max` that the writer marked as exact reads no column at all. [Parquet Metadata](./parquet-metadata-and-encryption.md) lists every metadata function.
 
 <a id="read-many-parquet-files-as-one-table"></a>
 
@@ -182,7 +182,7 @@ SereneDB can keep querying the file where it is, or copy its rows into a table. 
 
 ### Query it as a view
 
-A view gives the file a name. The view stores only the query, so every query on it reads the file as it is at that moment:
+A view gives the file a name. The view stores the query and its [columns](../../reference/sql/statements/create-view.md#change-the-tables-behind-a-view) but no rows, so every query on it reads the rows that the file has at that moment:
 
 <SqlLogicTest id="data/formats/parquet/view" />
 

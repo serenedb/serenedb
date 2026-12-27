@@ -29,7 +29,7 @@
 #include <variant>
 #include <vector>
 
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace irs {
 

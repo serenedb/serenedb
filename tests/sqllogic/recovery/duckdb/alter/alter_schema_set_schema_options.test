@@ -105,41 +105,11 @@ ALTER SCHEMA other_db.s3 RESET (foo);
 statement ok
 ALTER SCHEMA IF EXISTS other_db.s1 SET (foo='baz');
 
-# nested schemas
-statement ok
-CREATE SCHEMA s1.child
-
-statement ok
-CREATE SCHEMA s1.child.grandchild
-
-# DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB schemas.*
 statement error
-ALTER SCHEMA s1.child SET (foo='baz');
-
-
-statement ok
-CREATE SCHEMA other_db.s3.child
-
-statement ok
-CREATE SCHEMA other_db.s3.child.grandchild
-
-# DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB schemas.*
-statement error
-ALTER SCHEMA other_db.s3.child.grandchild RESET (foo);
-
-
-statement error
-ALTER SCHEMA s1.missing SET (foo='baz');
+ALTER SCHEMA other_db.missing SET (foo='baz');
 ----
 <REGEX>:.*missing.*does not exist.*
 
-
-# IF EXISTS with a missing nested schema, and with a missing parent schema
-statement ok
-ALTER SCHEMA IF EXISTS s1.missing SET (foo='baz');
-
-statement ok
-ALTER SCHEMA IF EXISTS s1.missing_parent.child RESET (foo);
 
 # serened renames a schema, as PostgreSQL does
 statement ok

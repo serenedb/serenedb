@@ -1,0 +1,40 @@
+# TRY_CAST to a union that has no member for the value gives NULL.
+query
+SELECT TRY_CAST(u AS UNION(b INT)) IS NULL AS other_member, TRY_CAST(1 AS UNION(b VARCHAR)) IS NULL AS other_type, TRY(CAST(u AS UNION(b INT))) IS NULL AS tried, TRY_CAST(NULL::INT AS UNION(b VARCHAR)) IS NULL AS empty, TRY_CAST(true AS UNION(a INTEGER, b VARCHAR)) IS NULL AS boolean, TRY_CAST(1 AS UNION(a INTEGER, b INTEGER)) IS NULL AS ambiguous, (TRY_CAST([true] AS UNION(a INTEGER)[]))[1] IS NULL AS listed FROM (SELECT union_value(a := 1) AS u);
+----
+other_member	other_type	tried	empty	boolean	ambiguous	listed
+t	t	t	t	t	t	t
+
+
+query
+SELECT true::UNION(a INTEGER, b VARCHAR) AS never FROM range(0);
+----
+never
+
+
+onlyif duckdb
+statement error
+SELECT CAST(union_value(a := 1) AS UNION(b INT));
+----
+Conversion Error: Type UNION(a INTEGER) can't be cast as UNION(b INTEGER). The member "a" is not present in target union<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT CAST(union_value(a := 1) AS UNION(b INT));
+----
+db error: ERROR: Type UNION(a INTEGER) can't be cast as UNION(b INTEGER). The member "a" is not present in target union
+
+
+onlyif duckdb
+statement error
+SELECT CAST(1 AS UNION(b VARCHAR));
+----
+Conversion Error: Type INTEGER can't be cast as UNION(b VARCHAR). INTEGER can't be implicitly cast to any of the union member types: VARCHAR<slt:ignore>
+
+
+skipif duckdb
+statement error
+SELECT CAST(1 AS UNION(b VARCHAR));
+----
+db error: ERROR: Type INTEGER can't be cast as UNION(b VARCHAR). INTEGER can't be implicitly cast to any of the union member types: VARCHAR

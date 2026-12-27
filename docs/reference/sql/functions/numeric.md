@@ -494,7 +494,7 @@ Converts degrees to radians.
 
 #### `random(min, max)`
 
-Returns a random integer from `min` to `max`, both included and all equally likely. Two `INTEGER` bounds give an `INTEGER`, otherwise the result is a `BIGINT`. A `min` above `max` fails with `lower bound must be less than or equal to upper bound`.
+Returns a random integer from `min` to `max`, both included and all equally likely. The bounds are integers: two `INTEGER` bounds give an `INTEGER`, and a `BIGINT` one gives a `BIGINT`. A `min` above `max` fails with `lower bound must be less than or equal to upper bound`.
 
 <SqlLogicTest id="reference/sql/functions/numeric/random_between" />
 

@@ -236,7 +236,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | trim_scale       | Partial       | Trims a constant; a column's value keeps the scale of its type          |
 | trunc            | Yes           |                                                                         |
 | width_bucket     | Yes           |                                                                         |
-| random           | Yes           |                                                                         |
+| random           | Partial       | The bounds of `random(min, max)` are integers, not `numeric`            |
 | random_normal    | Yes           |                                                                         |
 | setseed          | Yes           |                                                                         |
 | acos             | Yes           |                                                                         |
@@ -392,7 +392,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Feature                | Support State | Details                  |
 |------------------------|---------------|--------------------------|
 | +                      | Partial       | Adding an interval with a negative part to a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
-| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day |
+| -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day. The difference of two timestamps fails when one of them is infinite |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
 | age                    | Yes           |                          |

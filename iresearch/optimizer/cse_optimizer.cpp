@@ -117,13 +117,11 @@ void CommonSubExpressionOptimizer::CountExpressions(
     }
   }
 
-  // If we have a function that uses short circuiting, then we can only extract
-  // CSEs from the leftmost side of the argument tree (child_no == 0)
   const auto save_short_circuit = state.short_circuited;
-  const auto unguarded = ExpressionIterator::UnguardedChildren(expr);
   idx_t child_no = 0;
   ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-    state.short_circuited = save_short_circuit || child_no++ >= unguarded;
+    state.short_circuited = save_short_circuit || ExpressionIterator::IsGuarded(
+                                                    expr, child, child_no++);
     CountExpressions(child, state);
   });
   state.short_circuited = save_short_circuit;

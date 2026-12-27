@@ -90,31 +90,32 @@ void ExecuteStructMakeDate(DataChunk& input, ExpressionState& state,
   }
 }
 
-struct MakeTimeOperator {
-  template<typename HH, typename MM, typename SS, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(HH hh, MM mm, SS ss) {
-    auto hh_32 = Cast::Operation<HH, int32_t>(hh);
-    auto mm_32 = Cast::Operation<MM, int32_t>(mm);
-    // Have to check this separately because safe casting of DOUBLE => INT32 can
-    // round.
-    int32_t ss_32 = 0;
-    if (ss < 0 || ss > Interval::SECS_PER_MINUTE) {
-      ss_32 = Cast::Operation<SS, int32_t>(ss);
-    } else {
-      ss_32 = LossyNumericCast<int32_t>(ss);
-    }
-    auto micros = LossyNumericCast<int32_t>(
-      std::round((ss - ss_32) * Interval::MICROS_PER_SEC));
-
-    if (!Time::IsValidTime(hh_32, mm_32, ss_32, micros)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-        ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g",
-                                hh_32, mm_32, ss)));
-    }
-    return Time::FromTime(hh_32, mm_32, ss_32, micros);
+template<typename T>
+[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange(T hour, T minute,
+                                                    double seconds) {
+  for (const auto field : {hour, minute}) {
+    Cast::Operation<T, int32_t>(field);
   }
-};
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+    ERR_MSG(absl::StrFormat("time field value out of range: %d:%02d:%02g", hour,
+                            minute, seconds)));
+}
+
+template<typename T>
+dtime_t TimeOf(T hour, T minute, double seconds) {
+  const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
+  if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
+      !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
+  }
+  const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE +
+                     static_cast<int64_t>(micros));
+  if (time.value > Interval::MICROS_PER_DAY) {
+    ThrowTimeOutOfRange(hour, minute, seconds);
+  }
+  return time;
+}
 
 template<typename T>
 void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
@@ -123,13 +124,8 @@ void ExecuteMakeTime(DataChunk& input, ExpressionState& state, Vector& result) {
   const auto& mm = input.data[1];
   const auto& dd = input.data[2];
 
-  TernaryExecutor::Execute<T, T, double, dtime_t>(
-    yyyy, mm, dd, result, MakeTimeOperator::Operation<T, T, double, dtime_t>);
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowTimeOutOfRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
-                  ERR_MSG("date/time field value out of range"));
+  TernaryExecutor::Execute<T, T, double, dtime_t>(yyyy, mm, dd, result,
+                                                  TimeOf<T>);
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowTimestampOutOfRange() {
@@ -149,18 +145,9 @@ struct MakeTimestampOperator {
                            static_cast<int32_t>(day), date)) {
       ThrowDateOutOfRange(year, month, day);
     }
-    const auto micros = std::rint(seconds * Interval::MICROS_PER_SEC);
-    if (hour < 0 || hour > 24 || minute < 0 || minute > 59 ||
-        !(micros >= 0 && micros <= Interval::MICROS_PER_MINUTE)) {
-      ThrowTimeOutOfRange();
-    }
-    const dtime_t time((hour * 60 + minute) * Interval::MICROS_PER_MINUTE +
-                       static_cast<int64_t>(micros));
-    if (time.value > Interval::MICROS_PER_DAY) {
-      ThrowTimeOutOfRange();
-    }
     timestamp_t result;
-    if (!Timestamp::TryFromDatetime(date, time, result)) {
+    if (!Timestamp::TryFromDatetime(date, TimeOf(hour, minute, seconds),
+                                    result)) {
       ThrowTimestampOutOfRange();
     }
     return result;

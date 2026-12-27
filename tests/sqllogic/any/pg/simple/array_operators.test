@@ -262,6 +262,18 @@ SELECT 1 + ANY (ARRAY[1]);
 db error: ERROR: op ANY/ALL (array) requires operator to yield boolean
 
 
+statement error (42809)
+SELECT 1 = ANY (5);
+
+
+statement error (42809)
+SELECT 1 + ANY (ARRAY[1]);
+
+
+statement error (42804)
+SELECT 1 + ANY (SELECT 1);
+
+
 statement error
 SELECT 1 = ANY ('{1,x}');
 ----

@@ -167,6 +167,28 @@ WHERE mrt_attribute([mrt('block', 'code', 'x', 1, MAP {'language': 'l', 'info_st
 info_string
 
 
+query
+SELECT d AS hard_break FROM (VALUES (E'\\\nb'), (E'a\\\n\\\nb'), (E'- \\\nb'), (E'> \\\nb'), (E'a  \n**b**\\\n\\\n\\\nc')) v(d)
+WHERE md_to_html(md_blocks_to_md(parse_markdown_to_md_blocks(d))) IS DISTINCT FROM md_to_html(d);
+----
+hard_break
+
+
+query
+SELECT md_to_html(md_blocks_to_md([mrt('block', 'paragraph', '', 1, MAP {}, 0), mrt('inline', 'text', 'a', 2, MAP {}, 1), mrt('inline', 'linebreak', '', 2, MAP {}, 2), mrt('inline', 'linebreak', '', 2, MAP {}, 3), mrt('inline', 'br', '', 2, MAP {}, 4)])) AS breaks_at_the_end;
+----
+
+
+query
+SELECT md_to_html(md_blocks_to_md([mrt('block', 'lineblock', E'\na\n\nb\n\n', 1, MAP {}, 0)])) AS empty_lines;
+----
+
+
+query
+SELECT md_to_html(md_blocks_to_md([mrt('block', 'lineblock', '', 1, MAP {}, 0), mrt('inline', 'linebreak', '', 2, MAP {}, 1), mrt('inline', 'text', 'a', 2, MAP {}, 2), mrt('inline', 'linebreak', '', 2, MAP {}, 3), mrt('inline', 'linebreak', '', 2, MAP {}, 4), mrt('inline', 'bold', 'b', 2, MAP {}, 5)])) AS empty_lines_of_inlines;
+----
+
+
 statement ok
 DROP MACRO mrt_attribute;
 

@@ -323,8 +323,9 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
     throw ParameterNotResolvedException();
   }
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException(expr,
-                          "op ANY/ALL (array) requires array on right side");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("op ANY/ALL (array) requires array on right side"),
+                    CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
   }
 
   const auto element_type = ListType::GetChildType(array->GetReturnType());
@@ -337,13 +338,18 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       context, std::move(predicate), LogicalType::BOOLEAN);
   }
   if (predicate->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-    throw BinderException(
-      expr, "%s",
-      is_subquery
-        ? absl::StrCat(
-            "row comparison operator must yield type boolean, not type ",
-            irs::pg::TypeName(context, predicate->GetReturnType()))
-        : "op ANY/ALL (array) requires operator to yield boolean");
+    const auto position = expr.GetQueryLocation().CursorPosition();
+    if (is_subquery) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+        ERR_MSG("row comparison operator must yield type boolean, not type ",
+                irs::pg::TypeName(context, predicate->GetReturnType())),
+        CURSOR_POS(position));
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+      ERR_MSG("op ANY/ALL (array) requires operator to yield boolean"),
+      CURSOR_POS(position));
   }
 
   Value elements;

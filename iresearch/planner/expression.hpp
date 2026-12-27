@@ -77,6 +77,7 @@ class Expression : public BaseExpression {
   virtual bool IsFoldable() const;
   static bool IsNeverFoldable(ExpressionClass expression_class);
   virtual bool CanThrow() const;
+  bool IsObservable() const { return CanThrow() || IsVolatile(); }
   virtual bool RequiresOrderedExecution() const;
   virtual bool IsParallelUnsafe() const;
 

@@ -906,12 +906,12 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInfiniteDifference() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("Cannot subtract infinite timestamps"));
+                  ERR_MSG("cannot subtract infinite timestamps"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
-                  ERR_MSG("Timestamp difference is out of bounds"));
+                  ERR_MSG("interval out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {

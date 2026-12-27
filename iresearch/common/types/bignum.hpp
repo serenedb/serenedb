@@ -95,7 +95,8 @@ class Bignum {
                                  string_t& out);
   //! ----------------------------------- Double Cast
   //! ----------------------------------- //
-  static bool BignumToDouble(const bignum_t& blob, double& result);
+  template<typename T>
+  static bool BignumToFloating(const bignum_t& blob, T& result);
   template<typename T>
   static bool BignumToInt(const bignum_t& blob, T& result);
   [[noreturn]] static void ThrowInvalidSize();
@@ -207,10 +208,10 @@ struct BignumCastToVarchar {
   }
 };
 
-struct BignumToDoubleCast {
+struct BignumToFloatingCast {
   template<typename SRC, typename DST>
   static bool Operation(const SRC& input, DST& result) {
-    return Bignum::BignumToDouble(input, result);
+    return Bignum::BignumToFloating(input, result);
   }
 };
 

@@ -57,18 +57,26 @@ bool ExpressionIterator::CapturesErrors(const Expression& expr,
   });
 }
 
-idx_t ExpressionIterator::UnguardedChildren(const Expression& expr) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION ||
-      expr.GetExpressionClass() == ExpressionClass::BOUND_CASE ||
-      expr.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-    return 1;
+bool ExpressionIterator::IsGuarded(const Expression& expr,
+                                   const Expression& child, idx_t child_no) {
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::CONJUNCTION_AND:
+    case ExpressionType::CONJUNCTION_OR:
+    case ExpressionType::CASE_EXPR:
+    case ExpressionType::OPERATOR_COALESCE:
+      return child_no >= 1;
+    case ExpressionType::COMPARE_IN:
+    case ExpressionType::COMPARE_NOT_IN:
+    case ExpressionType::COMPARE_BETWEEN:
+      return child_no >= 2 && child.IsObservable();
+    case ExpressionType::OPERATOR_TRY:
+      return true;
+    default:
+      return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+             downCast<BoundFunctionExpression>(expr)
+               .Function()
+               .GetLazyArguments();
   }
-  if (expr.GetExpressionType() == ExpressionType::OPERATOR_TRY ||
-      (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-       downCast<BoundFunctionExpression>(expr).Function().GetLazyArguments())) {
-    return 0;
-  }
-  return NumericLimits<idx_t>::Maximum();
 }
 
 }  // namespace duckdb

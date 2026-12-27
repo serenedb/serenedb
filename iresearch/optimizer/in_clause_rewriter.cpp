@@ -79,11 +79,11 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
 
 void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
   const bool outer_guarded = guarded;
-  const auto unguarded = ExpressionIterator::UnguardedChildren(expression);
   idx_t child_no = 0;
   ExpressionIterator::EnumerateChildren(
     expression, [&](std::unique_ptr<Expression>& child) {
-      guarded = outer_guarded || child_no++ >= unguarded;
+      guarded = outer_guarded ||
+                ExpressionIterator::IsGuarded(expression, *child, child_no++);
       VisitExpression(&child);
     });
   guarded = outer_guarded;

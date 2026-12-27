@@ -269,6 +269,24 @@ bool DecimalToBignum(Vector& source, Vector& result, idx_t count,
                                                  parameters);
 }
 
+struct BignumToDecimalCast {
+  template<typename SRC, typename DST>
+  static bool Operation(const SRC& input, DST& result,
+                        CastParameters& parameters, uint8_t width,
+                        uint8_t scale) {
+    hugeint_t value;
+    if (Bignum::BignumToInt(input, value)) {
+      return TryCastToDecimal::Operation(value, result, parameters, width,
+                                         scale);
+    }
+    HandleCastError::AssignError(
+      absl::StrCat("Could not cast value ", Bignum::BignumToVarchar(input),
+                   " to DECIMAL(", width, ",", scale, ")"),
+      parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+    return false;
+  }
+};
+
 }  // namespace
 
 BoundCastInfo Bignum::NumericToBignumCastSwitch(const LogicalType& source) {
@@ -369,9 +387,16 @@ BoundCastInfo DefaultCasts::BignumCastSwitch(BindCastInput& input,
     case LogicalTypeId::VARCHAR:
       return BoundCastInfo(
         &VectorCastHelpers::StringCast<bignum_t, BignumCastToVarchar>);
+    case LogicalTypeId::FLOAT:
+      return BoundCastInfo(
+        &VectorCastHelpers::TryCastLoop<bignum_t, float, BignumToFloatingCast>);
     case LogicalTypeId::DOUBLE:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastLoop<bignum_t, double, BignumToDoubleCast>);
+        &VectorCastHelpers::TryCastLoop<bignum_t, double,
+                                        BignumToFloatingCast>);
+    case LogicalTypeId::DECIMAL:
+      return BoundCastInfo(
+        &VectorCastHelpers::ToDecimalCast<bignum_t, BignumToDecimalCast>);
     default:
       return TryVectorNullCast;
   }

@@ -61,6 +61,77 @@ b	inside	outside
 
 
 query
+SELECT b, (SELECT b) BETWEEN 1 AND 100 / b AS inside, (SELECT b) NOT BETWEEN 1 AND 100 / b AS outside, (SELECT nullif(b, 0)) BETWEEN 1 AND 100 / nullif(b, 0) AS nothing FROM aose_t ORDER BY b;
+----
+b	inside	outside	nothing
+0	f	t	NULL
+4	t	f	t
+100	f	t	f
+
+
+query
+SELECT b, b * (random() * 0 + 1) BETWEEN 1 AND 100 / b AS inside, b * (random() * 0 + 1) BETWEEN NULL AND 100 / nullif(b, 0) AS beside_nothing FROM aose_t ORDER BY b;
+----
+b	inside	beside_nothing
+0	f	NULL
+4	t	NULL
+100	f	f
+
+
+query
+SELECT b FROM aose_t WHERE (SELECT b) BETWEEN 1 AND 100 / b ORDER BY b;
+----
+b
+4
+
+
+query
+SELECT b FROM aose_t WHERE NOT (SELECT b) BETWEEN 1 AND 100 / b ORDER BY b;
+----
+b
+0
+100
+
+
+query
+SELECT count(*) FILTER (WHERE r) AS yes, count(*) FILTER (WHERE NOT r) AS no FROM (SELECT (SELECT i % 5) BETWEEN 1 AND 6 / (i % 5) AS r FROM generate_series(1, 10000) i) q;
+----
+yes	no
+4000	6000
+
+
+statement ok
+PREPARE aose_b(INT) AS SELECT $1 BETWEEN 1 AND 100 / $1 AS inside;
+
+
+query
+EXECUTE aose_b(0);
+----
+inside
+f
+
+
+query
+EXECUTE aose_b(4);
+----
+inside
+t
+
+
+statement ok
+DEALLOCATE aose_b;
+
+
+query
+SELECT b, b + 0 * random() BETWEEN 1 AND 100 / b AS inside, CASE WHEN b <> 0 THEN 100 / b END AS q FROM aose_t ORDER BY b;
+----
+b	inside	q
+0	f	NULL
+4	t	25
+100	f	1
+
+
+query
 SELECT b, b IN (0, 100 / b) AS a, b NOT IN (0, 100 / b) AS n, b IN (0, 1, 100 / b, 4) AS four FROM aose_t ORDER BY b;
 ----
 b	a	n	four

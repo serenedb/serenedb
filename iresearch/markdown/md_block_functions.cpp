@@ -660,6 +660,17 @@ idx_t EmphasisWidth(std::string_view element_type) {
            : 0;
 }
 
+bool IsHardBreak(std::string_view element_type) {
+  return element_type == Vocab::INLINE_LINEBREAK || element_type == "br";
+}
+
+bool IsBlankInline(const MdBlockView& element) {
+  return element.kind == Vocab::KIND_INLINE &&
+         (IsHardBreak(element.element_type) ||
+          element.element_type == Vocab::INLINE_SOFTBREAK ||
+          element.element_type == Vocab::INLINE_SPACE);
+}
+
 bool HasItalicEdge(std::string_view content) {
   const auto text_begin = content.find_first_not_of('*');
   if (text_begin == std::string_view::npos) {
@@ -720,7 +731,7 @@ void MdBlockFunctions::RenderInlineElementToMarkdown(
   } else if (element_type == Vocab::INLINE_SOFTBREAK) {
     // Soft line break
     out += "\n";
-  } else if (element_type == Vocab::INLINE_LINEBREAK || element_type == "br") {
+  } else if (IsHardBreak(element_type)) {
     // Hard line break
     out += "  \n";
   } else if (element_type == Vocab::INLINE_STRIKETHROUGH ||
@@ -978,7 +989,7 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
     // so terminate each line with a hard break instead.
     std::string_view line;
     size_t line_position = 0;
-    std::vector<std::string_view> lines;
+    std::string breaks;
     while (markdown_utils::NextLine(content, line_position, line)) {
       // Trailing whitespace is stripped before the break is re-added: a rich
       // line block arrives as a rendered inline run whose `linebreak`
@@ -988,9 +999,14 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
       while (!line.empty() && (line.back() == ' ' || line.back() == '\t')) {
         line.remove_suffix(1);
       }
-      lines.push_back(line);
+      const bool is_blank = line.empty() || line == "\\";
+      if (!is_blank) {
+        absl::StrAppend(&out, breaks, line);
+        breaks.clear();
+      }
+      breaks += is_blank ? "\\\n" : "  \n";
     }
-    absl::StrAppend(&out, absl::StrJoin(lines, "  \n"), "\n\n");
+    out += "\n\n";
   } else if (element_type == Vocab::TYPE_DEFLIST) {
     // Definition list (Markdown Extra / Pandoc syntax).
     //
@@ -1303,6 +1319,15 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
   char previous_list_marker = '\0';
   bool last_was_inline = false;
   bool after_asterisks = false;
+  idx_t next_text = begin;
+  const auto text_follows = [&](idx_t from) {
+    next_text = std::max(next_text, from);
+    while (next_text < end && IsBlankInline(list_children[next_text])) {
+      next_text++;
+    }
+    return next_text < end &&
+           MdBlockKind(list_children[next_text]) == Vocab::KIND_INLINE;
+  };
 
   for (idx_t i = begin; i < end;) {
     const auto& block_value = list_children[i];
@@ -1673,6 +1698,10 @@ static std::string RenderMdBlockRange(JSONTreeParser& parser,
     } else if (element_type == Vocab::TYPE_HR &&
                (result.empty() || place == MdBlockPlace::TightItem)) {
       result += "***\n\n";
+    } else if (is_inline && line_start && IsHardBreak(element_type) &&
+               text_follows(next)) {
+      result += "\\\n";
+      after_asterisks = false;
     } else {
       const auto at = result.size();
       MdBlockFunctions::RenderMdBlockToMarkdown(result, parser, kind,

@@ -82,10 +82,11 @@ void ExpressionState::ResetDictionaryStates() {
 }
 
 UndecidedRows::UndecidedRows(const Expression& expr)
-  : deciding_value(expr.GetExpressionType() !=
-                   ExpressionType::CONJUNCTION_AND) {
+  : deciding_value(
+      expr.GetExpressionType() != ExpressionType::CONJUNCTION_AND &&
+      expr.GetExpressionType() != ExpressionType::COMPARE_BETWEEN) {
   ExpressionIterator::EnumerateChildren(expr, [&](const Expression& operand) {
-    guarded.push_back(operand.CanThrow() || operand.IsVolatile());
+    guarded.push_back(operand.IsObservable());
   });
 }
 

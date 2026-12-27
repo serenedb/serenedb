@@ -273,7 +273,7 @@ struct VectorCastHelpers {
     return input.vector_cast_data.all_converted;
   }
 
-  template<typename SRC, typename T>
+  template<typename SRC, typename T, typename OP>
   static bool NumericToDecimalCast(Vector& source, Vector& result, idx_t count,
                                    CastParameters& parameters, uint8_t width,
                                    uint8_t scale) {
@@ -296,12 +296,12 @@ struct VectorCastHelpers {
         source, result, count, input, parameters.error_message);
       return input.cast_data.vector_cast_data.all_converted;
     } else {
-      return TemplatedDecimalCast<SRC, T, TryCastToDecimal>(
-        source, result, count, parameters, width, scale);
+      return TemplatedDecimalCast<SRC, T, OP>(source, result, count, parameters,
+                                              width, scale);
     }
   }
 
-  template<typename T>
+  template<typename T, typename OP = TryCastToDecimal>
   static bool ToDecimalCast(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
     auto& result_type = result.GetType();
@@ -309,17 +309,17 @@ struct VectorCastHelpers {
     auto scale = DecimalType::GetScale(result_type);
     switch (result_type.InternalType()) {
       case PhysicalType::INT16:
-        return NumericToDecimalCast<T, int16_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int16_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT32:
-        return NumericToDecimalCast<T, int32_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int32_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT64:
-        return NumericToDecimalCast<T, int64_t>(source, result, count,
-                                                parameters, width, scale);
+        return NumericToDecimalCast<T, int64_t, OP>(source, result, count,
+                                                    parameters, width, scale);
       case PhysicalType::INT128:
-        return NumericToDecimalCast<T, hugeint_t>(source, result, count,
-                                                  parameters, width, scale);
+        return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
+                                                      parameters, width, scale);
       default:
         throw InternalException("Unimplemented internal type for decimal");
     }

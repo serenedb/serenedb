@@ -31,6 +31,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -161,12 +162,10 @@ class Deserializer {
   template<typename DERIVED, typename BASE>
   std::unique_ptr<DERIVED> CastProperty(const char* tag,
                                         std::unique_ptr<BASE> value) const {
-    auto* derived = dynamic_cast<DERIVED*>(value.get());
-    if (value && !derived) {
+    if (value && !value->template AllowsDownCast<DERIVED>()) {
       ThrowInvalid(absl::StrCat("Property '", tag, "' has an unexpected type"));
     }
-    value.release();
-    return std::unique_ptr<DERIVED>(derived);
+    return downCast<DERIVED>(std::move(value));
   }
 
   template<typename T>

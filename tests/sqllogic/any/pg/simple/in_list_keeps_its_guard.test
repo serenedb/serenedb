@@ -70,6 +70,45 @@ calls
 1
 
 
+query
+SELECT count(*) FILTER (WHERE b IN (0, 100 / b)) AS two, count(*) FILTER (WHERE b IN (1, 0, 100 / b)) AS three, count(*) FILTER (WHERE b NOT IN (0, 100 / b)) AS none FROM ilg_t;
+----
+two	three	none
+1	1	2
+
+
+query
+SELECT sum((b IN (0, 100 / b))::INT) AS two, sum((b IN (1, 0, 100 / b))::INT) AS three FROM ilg_t;
+----
+two	three
+1	1
+
+
+query
+SELECT sum((b IN (0, 100 / b))::INT) AS listed, sum(CASE WHEN b <> 0 THEN 100 / b END) AS guarded FROM ilg_t;
+----
+listed	guarded
+1	3
+
+
+query
+SELECT b, b IN (0, 100 / b) AS a, b IN (0, 1, 100 / b) AS c FROM ilg_t ORDER BY b;
+----
+b	a	c
+0	t	t
+50	f	f
+100	f	f
+
+
+query
+SELECT b, b IN (0, (100 / b IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149))::INT) AS nested FROM ilg_t ORDER BY b;
+----
+b	nested
+0	t
+50	f
+100	f
+
+
 statement error (?i)division by zero
 SELECT 100 / b IN (1, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149) FROM ilg_t;
 

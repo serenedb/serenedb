@@ -28,15 +28,35 @@
 #include <iresearch/function/function.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <optional>
 #include <span>
 #include <variant>
 
-#include "connector/space_filling_curve.hpp"
+#include "connector/cartesian_covering.hpp"
 
 namespace sdb::connector {
 
 inline constexpr std::string_view kCurveFunction = "sdb_curve";
+inline constexpr std::string_view kCartesianFunction = "sdb_cartesian";
+
+struct CartesianSpec final : public duckdb::FunctionData {
+  CartesianOptions options;
+
+  std::unique_ptr<duckdb::FunctionData> Copy() const final {
+    return std::make_unique<CartesianSpec>(*this);
+  }
+
+  bool Equals(const duckdb::FunctionData& other) const final {
+    return options == irs::utils::downCast<CartesianSpec>(other).options;
+  }
+};
+
+std::unique_ptr<CartesianSpec> BindCartesianSpec(
+  duckdb::ClientContext& context, const duckdb::FunctionSignature& signature,
+  std::vector<std::unique_ptr<duckdb::Expression>>& args);
+
+const CartesianSpec* TryGetCartesianSpec(const duckdb::Expression& expression);
 
 enum class CurveFamily : uint8_t {
   Null,

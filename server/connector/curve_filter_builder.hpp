@@ -38,11 +38,19 @@ struct CurveRange {
   bool upper_inclusive;
 };
 
+using NormalizeComponent =
+  absl::FunctionRef<std::unique_ptr<duckdb::Expression>(
+    const duckdb::Expression&)>;
+
+bool AddCartesianCandidates(
+  duckdb::ClientContext& context, irs::BooleanFilter& root,
+  std::span<const std::unique_ptr<duckdb::Expression>> filters,
+  const duckdb::Expression& key, irs::field_id field,
+  NormalizeComponent normalize);
+
 std::vector<CurveRange> CollectCurveRanges(
   std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
-  absl::FunctionRef<
-    std::unique_ptr<duckdb::Expression>(const duckdb::Expression&)>
-    normalize);
+  NormalizeComponent normalize);
 
 bool AddCurveRangeCandidates(duckdb::ClientContext& context,
                              irs::BooleanFilter& root,

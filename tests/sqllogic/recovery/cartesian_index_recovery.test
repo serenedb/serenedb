@@ -1,0 +1,45 @@
+control substitution on
+
+statement ok
+CREATE TABLE cartesian_recovered(id INTEGER PRIMARY KEY, g GEOMETRY('SDB:CARTESIAN'));
+
+statement ok
+CREATE INDEX cartesian_recovered_idx ON cartesian_recovered USING inverted(id,
+  (sdb_cartesian(g, kind := 'hilbert', max_cells := 4))) INCLUDE (g);
+
+statement ok
+INSERT INTO cartesian_recovered VALUES (1, 'POINT(2 3)'), (2, 'LINESTRING(4 4,4 6)');
+
+statement ok
+VACUUM (FLUSH_TABLE) cartesian_recovered;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection after_restart
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT id FROM cartesian_recovered_idx
+WHERE ST_Intersects(g, 'POINT(4 5)'::GEOMETRY('SDB:CARTESIAN')) ORDER BY id;
+----
+id
+2
+
+connection after_restart
+statement ok
+INSERT INTO cartesian_recovered VALUES (3, 'POINT(4 5)'), (4, NULL);
+
+connection after_restart
+statement ok
+VACUUM (FLUSH_TABLE) cartesian_recovered;
+
+connection after_restart
+query
+SELECT id FROM cartesian_recovered_idx
+WHERE ST_Intersects(g, 'POINT(4 5)'::GEOMETRY('SDB:CARTESIAN')) ORDER BY id;
+----
+id
+2
+3

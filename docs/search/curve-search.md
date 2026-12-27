@@ -38,6 +38,25 @@ Use integer bounds for integer coordinates. FLOAT and DOUBLE also accept decimal
 
 Ordinary ranges also use the curve when every coordinate of an indexed call has both a lower and an upper constant bound. Supported predicates are `BETWEEN`, `>=`, `<=`, `>`, `<` and `=`. Equality supplies both endpoints, and several ranges on one coordinate are intersected. Coordinates match the components of the indexed point, also through order-preserving widening casts within the signed or unsigned integer family and from FLOAT to DOUBLE.
 
+## Cartesian geometry
+
+Use `GEOMETRY('SDB:CARTESIAN')` for shapes on a flat surface, such as rooms on a floor plan. Coordinates are in the units of your data and edges are straight. Index `sdb_cartesian(shape)` and include the original geometry so that the query can check each candidate against the exact shape.
+
+<SqlLogicTest id="search/curve-search/cartesian" />
+
+Query the index with a spatial predicate on the original shape and a constant geometry, in either order. The index can narrow the search for `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Touches`, `ST_Crosses` and `ST_Overlaps`. A match on the curve alone can include a point inside a polygon's hole. The spatial predicate decides which rows to return.
+
+`sdb_cartesian` returns a list of binary keys, an empty list for an empty shape and NULL for NULL. Supply its options by name as constants.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `kind` | `'morton'` | Choose `'morton'` or `'hilbert'`. |
+| `max_level` | 64 | Maximum depth from 0 to 64. At 0 every nonempty shape shares a single cell. |
+| `shape_cells` | 16 | Maximum cells per indexed shape, from 1 to 4096. A higher limit can increase index size. |
+| `max_cells` | 64 | Maximum cells per query shape, from 1 to 4096. A higher limit can narrow the search at the cost of more lookups. |
+
+For longitude and latitude, use a [geospatial index](./geospatial-search.md).
+
 ## Axis normalization
 
 By default each axis spans the whole range of its type. At a reduced depth, a code keeps only the leading bits. Nearby values can then share a code, especially when they occupy a small part of the range. Set `lower` and `upper` to the expected range of each axis to make better use of those bits.

@@ -34,6 +34,7 @@ function(add_bench name)
 endfunction()
 
 add_bench(bm25_byte_norm)
+add_bench(cartesian_ranges)
 add_bench(col_codecs)
 add_bench(col_codecs_real)
 add_bench(validity_codecs)

@@ -84,7 +84,7 @@ To prevent such mistakes, a `GEOMETRY` column can carry a CRS. It is a parameter
 
 A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic CRS that covers the whole globe, with the longitude in `X` and the latitude in `Y`. SereneDB knows that only because `OGC:CRS84` is registered in the system catalog as a _known_ CRS.
 
-The catalog registers just two shorthand identifiers, `OGC:CRS84` and `OGC:CRS83`. SereneDB ships no database of coordinate system definitions, so it can't resolve the identifiers of other authorities, `EPSG:4326` among them. Give the full definition of such a CRS instead, as described below.
+The catalog registers `OGC:CRS84` and `OGC:CRS83` for geographic coordinates and `SDB:CARTESIAN` for [local planar coordinates](../../../search/curve-search.md#cartesian-geometry). SereneDB ships no database of coordinate system definitions, so it can't resolve the identifiers of other authorities, `EPSG:4326` among them. Give the full definition of such a CRS instead, as described below.
 
 The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every CRS SereneDB knows:
 

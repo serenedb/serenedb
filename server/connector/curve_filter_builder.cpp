@@ -20,6 +20,9 @@
 
 #include "connector/curve_filter_builder.hpp"
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
+
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/pg/types/logical.hpp>
@@ -41,6 +44,8 @@
 #include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_query_codec.hpp"
+#include "connector/geo_filter_builder.hpp"
+#include "connector/geo_validate.hpp"
 #include "connector/inet_filter_builder.hpp"
 
 namespace sdb::connector {
@@ -202,9 +207,7 @@ std::unique_ptr<duckdb::Expression> IsNotNull(
 }
 
 void CollectRanges(const duckdb::Expression& expression,
-                   absl::FunctionRef<std::unique_ptr<duckdb::Expression>(
-                     const duckdb::Expression&)>
-                     normalize,
+                   NormalizeComponent normalize,
                    std::vector<CurveRange>& ranges) {
   using enum duckdb::ExpressionType;
   if (expression.GetExpressionClass() !=
@@ -386,11 +389,79 @@ bool ClaimCurveMatch(duckdb::ClientContext& context, irs::BooleanFilter& root,
   return true;
 }
 
+bool AddCartesianCandidates(
+  duckdb::ClientContext& context, irs::BooleanFilter& root,
+  std::span<const std::unique_ptr<duckdb::Expression>> filters,
+  const duckdb::Expression& key, irs::field_id field,
+  NormalizeComponent normalize) {
+  const auto* spec = TryGetCartesianSpec(key);
+  if (!spec) {
+    return false;
+  }
+  const auto& indexed =
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(key)
+       .GetChildren()
+       .front();
+  constexpr std::array<std::string_view, 8> kPredicates{
+    kGeoIntersects, kGeoContains, "st_within",  "st_covers",
+    "st_coveredby", "st_touches", "st_crosses", "st_overlaps",
+  };
+  for (const auto& filter : filters) {
+    if (filter->GetExpressionClass() !=
+          duckdb::ExpressionClass::BOUND_FUNCTION ||
+        filter->HasParameter()) {
+      continue;
+    }
+    const auto& call =
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(*filter);
+    const auto& args = call.GetChildren();
+    if (args.size() != 2 ||
+        absl::c_none_of(kPredicates, [&](std::string_view name) {
+          return absl::EqualsIgnoreCase(call.Function().GetName(), name);
+        })) {
+      continue;
+    }
+    const size_t constant = args[0]->IsFoldable() ? 0 : 1;
+    const auto& other = PeelSameTypeIdCast(*args[constant]);
+    if (other.GetReturnType().id() != duckdb::LogicalTypeId::GEOMETRY ||
+        !other.IsFoldable()) {
+      continue;
+    }
+    const auto component = normalize(PeelSameTypeIdCast(*args[1 - constant]));
+    if (!component || !component->Equals(indexed)) {
+      continue;
+    }
+    const auto shape = FoldBound(context, other);
+    if (!shape || shape->IsNull()) {
+      continue;
+    }
+    if (duckdb::GeoType::HasCRS(shape->type())) {
+      ValidateGeometryCartesian(shape->type(), "Cartesian query");
+    }
+    const auto cells =
+      CoverCartesian(duckdb::StringValue::Get(*shape), spec->options);
+    if (cells.empty()) {
+      continue;
+    }
+    auto candidates = std::make_unique<irs::BooleanFilter>();
+    candidates->SetScorer(&irs::ForceConstScore());
+    for (const auto& term :
+         CartesianTerms(cells, spec->options.hilbert, true)) {
+      AddTerm({candidates.get(), irs::Occur::Should}, field,
+              irs::StringListLayout::kStrings,
+              irs::ViewCast<irs::byte_type>(std::string_view{term}),
+              irs::kNoBoost, &irs::ForceConstScore());
+    }
+    candidates->SetMinShouldMatch(1);
+    root.Add(std::move(candidates), irs::Occur::Must);
+    return true;
+  }
+  return false;
+}
+
 std::vector<CurveRange> CollectCurveRanges(
   std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
-  absl::FunctionRef<
-    std::unique_ptr<duckdb::Expression>(const duckdb::Expression&)>
-    normalize) {
+  NormalizeComponent normalize) {
   std::vector<CurveRange> ranges;
   for (const auto& conjunct : conjuncts) {
     CollectRanges(*conjunct, normalize, ranges);

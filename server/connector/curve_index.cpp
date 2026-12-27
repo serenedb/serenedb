@@ -37,6 +37,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
+#include "connector/geo_validate.hpp"
 #include "connector/inet_terms.hpp"
 
 namespace sdb::connector {
@@ -408,29 +409,62 @@ void ReplaceOption(std::unique_ptr<duckdb::Expression>& argument,
   argument->SetAlias(std::move(alias));
 }
 
-duckdb::Value OptionValue(duckdb::ClientContext& context,
-                          std::unique_ptr<duckdb::Expression>& argument,
-                          std::string_view name) {
-  if (!argument->IsFoldable()) {
+struct CurveArguments {
+  duckdb::ClientContext& context;
+  const duckdb::FunctionSignature& signature;
+  std::vector<std::unique_ptr<duckdb::Expression>>& args;
+  std::string_view function;
+
+  std::unique_ptr<duckdb::Expression>& Argument(std::string_view name) const {
+    const auto index =
+      signature.GetParameterIndexByName(duckdb::Identifier{name});
+    SDB_ASSERT(index.IsValid() && index.GetIndex() < args.size());
+    return args[index.GetIndex()];
+  }
+
+  duckdb::Value Option(std::string_view name) const {
+    auto& argument = Argument(name);
+    if (!argument->IsFoldable()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(function, "(): option \"", name, "\" must be a constant"));
+    }
+    auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, *argument);
+    ReplaceOption(argument, value);
+    return value;
+  }
+
+  uint32_t Limit(std::string_view name, uint32_t min, uint32_t max,
+                 uint32_t fallback) const {
+    const auto value = Option(name);
+    if (value.IsNull()) {
+      return fallback;
+    }
+    const auto n = value.GetValue<int64_t>();
+    if (n >= min && n <= max) {
+      return static_cast<uint32_t>(n);
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("sdb_curve(): option \"", name, "\" must be a constant"));
+      ERR_MSG(function, "(): option \"", name, "\" must be between ", min,
+              " and ", max, ", got ", value.ToString()));
   }
-  auto value = duckdb::ExpressionExecutor::EvaluateScalar(context, *argument);
-  ReplaceOption(argument, value);
-  return value;
-}
 
-uint32_t LimitOption(const duckdb::Value& value, std::string_view name,
-                     uint32_t min, uint32_t max) {
-  const auto n = value.GetValue<int64_t>();
-  if (n >= min && n <= max) {
-    return static_cast<uint32_t>(n);
+  bool Hilbert() const {
+    const auto kind = Option("kind");
+    const auto curve =
+      kind.IsNull() ? std::string{kMortonCurve}
+                    : absl::AsciiStrToLower(duckdb::StringValue::Get(kind));
+    if (curve != kMortonCurve && curve != kHilbertCurve) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(function, "(): option \"kind\" must be '", kMortonCurve,
+                "' or '", kHilbertCurve, "', got '", curve, "'"));
+    }
+    ReplaceOption(Argument("kind"), duckdb::Value{curve});
+    return curve == kHilbertCurve;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("sdb_curve(): option \"", name, "\" must be between ",
-                          min, " and ", max, ", got ", value.ToString()));
-}
+};
 
 const duckdb::Value* BoundComponent(const duckdb::Value& bounds,
                                     std::string_view name, uint32_t axis,
@@ -568,6 +602,23 @@ bool CurveSpec::Equals(const duckdb::FunctionData& other) const {
   return options == spec.options && axes == spec.axes;
 }
 
+std::unique_ptr<CartesianSpec> BindCartesianSpec(
+  duckdb::ClientContext& context, const duckdb::FunctionSignature& signature,
+  std::vector<std::unique_ptr<duckdb::Expression>>& args) {
+  ValidateGeometryCartesian(args.front()->GetReturnType(), "sdb_cartesian()");
+  const CurveArguments input{context, signature, args, kCartesianFunction};
+  auto spec = std::make_unique<CartesianSpec>();
+  auto& options = spec->options;
+  options.hilbert = input.Hilbert();
+  options.max_level =
+    input.Limit("max_level", 0, curve::kMaxLevel, options.max_level);
+  options.max_cells =
+    input.Limit("max_cells", 1, kMaxCartesianCells, options.max_cells);
+  options.shape_cells =
+    input.Limit("shape_cells", 1, kMaxCartesianCells, options.shape_cells);
+  return spec;
+}
+
 std::unique_ptr<CurveSpec> BindCurveSpec(
   duckdb::ClientContext& context, const duckdb::FunctionSignature& signature,
   std::vector<std::unique_ptr<duckdb::Expression>>& args) {
@@ -601,36 +652,12 @@ std::unique_ptr<CurveSpec> BindCurveSpec(
     spec->axes[axis].type = type;
     spec->axes[axis].family = *family;
   }
-  const auto argument =
-    [&](std::string_view name) -> std::unique_ptr<duckdb::Expression>& {
-    const auto index =
-      signature.GetParameterIndexByName(duckdb::Identifier{name});
-    SDB_ASSERT(index.IsValid() && index.GetIndex() < args.size());
-    return args[index.GetIndex()];
-  };
-  const auto option = [&](std::string_view name) {
-    return OptionValue(context, argument(name), name);
-  };
-
-  const auto kind = option("kind");
-  const auto curve = kind.IsNull()
-                       ? std::string{kMortonCurve}
-                       : absl::AsciiStrToLower(duckdb::StringValue::Get(kind));
-  if (curve != kMortonCurve && curve != kHilbertCurve) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("sdb_curve(): option \"kind\" must be '", kMortonCurve, "' or '",
-              kHilbertCurve, "', got '", curve, "'"));
-  }
-  options.hilbert = curve == kHilbertCurve;
-  const auto max_level = option("max_level");
-  if (!max_level.IsNull()) {
-    options.max_level = LimitOption(max_level, "max_level", 1,
-                                    sdb::curve::MaxLevel(options.dimensions));
-  }
-
-  const auto lower = option("lower");
-  const auto upper = option("upper");
+  const CurveArguments input{context, signature, args, kCurveFunction};
+  options.hilbert = input.Hilbert();
+  options.max_level =
+    input.Limit("max_level", 1, sdb::curve::MaxLevel(options.dimensions), 0);
+  const auto lower = input.Option("lower");
+  const auto upper = input.Option("upper");
   bool normalized = false;
   for (uint32_t axis = 0; axis < options.dimensions; ++axis) {
     Normalize(context, spec->axes[axis], axis,
@@ -638,8 +665,7 @@ std::unique_ptr<CurveSpec> BindCurveSpec(
               BoundComponent(upper, "upper", axis, options.dimensions));
     normalized |= Normalized(spec->axes[axis]);
   }
-  if (max_level.IsNull()) {
-    options.max_level = 0;
+  if (options.max_level == 0) {
     for (uint32_t axis = 0; axis < options.dimensions; ++axis) {
       options.max_level =
         std::max(options.max_level, AxisBits(spec->axes[axis]));
@@ -647,13 +673,12 @@ std::unique_ptr<CurveSpec> BindCurveSpec(
     options.max_level = std::clamp(options.max_level, uint32_t{1},
                                    sdb::curve::MaxLevel(options.dimensions));
   }
-  ReplaceOption(argument("kind"), duckdb::Value{curve});
   ReplaceOption(
-    argument("max_level"),
+    input.Argument("max_level"),
     duckdb::Value::INTEGER(static_cast<int32_t>(options.max_level)));
   if (!normalized) {
-    ReplaceOption(argument("lower"), duckdb::Value{});
-    ReplaceOption(argument("upper"), duckdb::Value{});
+    ReplaceOption(input.Argument("lower"), duckdb::Value{});
+    ReplaceOption(input.Argument("upper"), duckdb::Value{});
   }
   return spec;
 }

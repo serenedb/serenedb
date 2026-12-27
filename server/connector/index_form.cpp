@@ -364,6 +364,7 @@ class FormBuilder final {
     irs::field_id column = irs::field_limits::invalid();
     bool bare = false;
     uint32_t curve_code_size = 0;
+    bool cartesian = false;
   };
 
   irs::field_id NewNumber() {
@@ -439,20 +440,24 @@ class FormBuilder final {
       .curve_code_size = curve ? curve::CodeSize(curve->options.dimensions,
                                                  curve->options.max_level)
                                : 0,
+      .cartesian = value.expression && TryGetCartesianSpec(*value.expression),
     };
   }
 
   void AddKey(const catalog::IndexKey& key) {
     const auto added = Add(key.column, key.expression);
     auto& field = added.field;
-    if (added.curve_code_size) {
+    if (added.curve_code_size || added.cartesian) {
       if (!key.method.empty() || key.dictionary != 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("Expression '", added.label,
-                                "' is a sdb_curve() key and takes no opclass"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Expression '", added.label, "' is a ",
+                  added.cartesian ? kCartesianFunction : kCurveFunction,
+                  "() key and takes no opclass"));
       }
+      field.cartesian = added.cartesian;
       field.curve_code_size = added.curve_code_size;
-      field.whole_value = true;
+      field.whole_value = !added.cartesian;
     }
     if (IsVectorMethod(key.method)) {
       const auto options = ReadVectorOptions(_context, key.method, added.label,

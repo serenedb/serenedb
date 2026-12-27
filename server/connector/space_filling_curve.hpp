@@ -272,8 +272,6 @@ struct CodeInterval {
   TermCode max;
 };
 
-namespace detail {
-
 enum class Relation : uint8_t {
   Outside,
   Boundary,
@@ -287,6 +285,10 @@ inline uint64_t LowBits(uint32_t level) noexcept {
 struct Cell {
   Point min{};
   uint32_t level = 0;
+
+  uint64_t Max(uint32_t axis) const noexcept {
+    return min[axis] | LowBits(level);
+  }
 };
 
 inline Relation Classify(const Cell& cell, const Box& box,
@@ -303,6 +305,8 @@ inline Relation Classify(const Cell& cell, const Box& box,
   }
   return inside ? Relation::Inside : Relation::Boundary;
 }
+
+namespace detail {
 
 inline CodeInterval IntervalOf(const Cell& cell, const Options& options) {
   const auto encoded =
@@ -349,7 +353,7 @@ inline std::vector<CodeInterval> CoverBox(const Box& box,
   Validate(options);
   SDB_ASSERT(max_intervals != 0);
   Box cells = box;
-  const auto tail = detail::LowBits(options.max_level);
+  const auto tail = LowBits(options.max_level);
   for (uint32_t axis = 0; axis < options.dimensions; ++axis) {
     if (box.min[axis] > box.max[axis]) {
       return {};
@@ -359,12 +363,11 @@ inline std::vector<CodeInterval> CoverBox(const Box& box,
   }
 
   struct Pending {
-    detail::Cell cell;
-    detail::Relation relation;
+    Cell cell;
+    Relation relation;
   };
-  using detail::Relation;
-  const auto make_pending = [&](detail::Cell cell) {
-    return Pending{cell, detail::Classify(cell, cells, options.dimensions)};
+  const auto make_pending = [&](Cell cell) {
+    return Pending{cell, Classify(cell, cells, options.dimensions)};
   };
 
   std::vector<CodeInterval> intervals;
@@ -385,7 +388,7 @@ inline std::vector<CodeInterval> CoverBox(const Box& box,
     children.clear();
     const auto bit = uint64_t{1} << (63 - cell.level);
     for (uint32_t child = 0; child < child_count; ++child) {
-      detail::Cell next{.min = cell.min, .level = cell.level + 1};
+      Cell next{.min = cell.min, .level = cell.level + 1};
       for (uint32_t axis = 0; axis < options.dimensions; ++axis) {
         if (child & (1U << axis)) {
           next.min[axis] |= bit;

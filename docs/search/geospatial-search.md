@@ -15,6 +15,8 @@ import DocCallout from "@site/src/components/DocCallout";
 
 "Near me" is a search too. The [inverted index](./index.md) indexes geographic shapes for fast spatial predicates — finding which points fall inside a region, which regions contain a location and so on. It keeps geometry next to text, so a distance filter runs on the same index that answers your keyword queries and you can mix the two in one `WHERE`. Geometries can be stored either as [GeoJSON](https://geojson.org/) in a `JSON` column or as values of the native `GEOMETRY` type, and both are indexed with a geospatial text search dictionary.
 
+For floor plans and other shapes in local planar coordinates, see [Cartesian geometry](./curve-search.md#cartesian-geometry).
+
 ## Creating a geospatial index
 
 Use the `encode_geojson` dictionary template on a `JSON` column holding GeoJSON. The column type must be `JSON` or `GEOMETRY` — a plain `VARCHAR` is rejected for geo analyzers:

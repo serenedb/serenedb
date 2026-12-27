@@ -1323,8 +1323,11 @@ bool ClaimCurveFilters(
   const connector::ExpressionGetter& expressions, irs::BooleanFilter& root) {
   const auto& config = *scan.Bind().relation.config;
   const auto is_curve = [&](const search::FormKey& key) {
-    return !key.expression.empty() &&
-           config.FindEntry(key.field)->curve_code_size;
+    if (key.expression.empty()) {
+      return false;
+    }
+    const auto& field = *config.FindEntry(key.field);
+    return field.curve_code_size || field.cartesian;
   };
   if (!config.HasExpressionKeys() || absl::c_none_of(config.keys, is_curve)) {
     return false;
@@ -1339,23 +1342,28 @@ bool ClaimCurveFilters(
   if (claimed) {
     return true;
   }
-  const auto ranges = connector::CollectCurveRanges(
-    filters,
-    [&](const duckdb::Expression& component)
-      -> std::unique_ptr<duckdb::Expression> {
-      if (SingleReferencedTableIndex(component) != scan.Get().table_index) {
-        return nullptr;
-      }
-      return connector::NormalizeBoundExpression(component, scan.Ids(),
-                                                 context);
-    });
-  if (ranges.empty()) {
-    return false;
-  }
+  const auto normalize = [&](const duckdb::Expression& component)
+    -> std::unique_ptr<duckdb::Expression> {
+    if (SingleReferencedTableIndex(component) != scan.Get().table_index) {
+      return nullptr;
+    }
+    return connector::NormalizeBoundExpression(component, scan.Ids(), context);
+  };
+  const auto ranges = connector::CollectCurveRanges(filters, normalize);
   for (const auto& key : config.keys) {
-    if (is_curve(key)) {
-      const auto expr =
-        connector::DeserializeBoundExpression(key.expression, context);
+    if (!is_curve(key)) {
+      continue;
+    }
+    const bool cartesian = config.FindEntry(key.field)->cartesian;
+    if (!cartesian && ranges.empty()) {
+      continue;
+    }
+    const auto expr =
+      connector::DeserializeBoundExpression(key.expression, context);
+    if (cartesian) {
+      claimed |= connector::AddCartesianCandidates(context, root, filters,
+                                                   *expr, key.field, normalize);
+    } else {
       claimed |= connector::AddCurveRangeCandidates(context, root, ranges,
                                                     *expr, key.field);
     }

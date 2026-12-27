@@ -101,7 +101,7 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext& context,
 
 IEJoinUnion::IEJoinUnion(SortedTable& l2, ColumnDataCollection& li,
                          ColumnDataCollection& p,
-                         const std::vector<JoinCondition>& conditions,
+                         std::span<const JoinCondition> conditions,
                          const ChunkRange& chunks)
   : n(0), i(0), li(li), p(p) {
   // 7. initialize bit-array B (|B| = n), and set all bits to 0
@@ -315,7 +315,7 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t>& lsel,
 
 void IEJoinUnion::InitializeTables(ClientContext& client,
                                    const PhysicalComparisonJoin& op,
-                                   const std::vector<JoinCondition>& conditions,
+                                   std::span<const JoinCondition> conditions,
                                    std::unique_ptr<SortedTable>& l1,
                                    std::unique_ptr<SortedTable>& l2) {
   // input : query Q with 2 join predicates t1.X op1 t2.X' and t1.Y op2 t2.Y',

@@ -97,9 +97,8 @@ void PhysicalRangeJoin::LocalSortedTable::Sink(ExecutionContext& context,
 }
 
 PhysicalRangeJoin::GlobalSortedTable::GlobalSortedTable(
-  ClientContext& client, const std::vector<BoundOrderByNode>& order_bys,
-  const std::vector<LogicalType>& payload_types,
-  const PhysicalComparisonJoin& op)
+  ClientContext& client, std::span<const BoundOrderByNode> order_bys,
+  std::span<const LogicalType> payload_types, const PhysicalComparisonJoin& op)
   : op(op), has_null(0), count(0), tasks_completed(0) {
   // Set up the sort. We will materialize keys ourselves, so just set up
   // references.
@@ -411,7 +410,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
 }
 
 idx_t PhysicalRangeJoin::LocalSortedTable::MergeNulls(
-  Vector& primary, const std::vector<JoinCondition>& conditions) {
+  Vector& primary, std::span<const JoinCondition> conditions) {
   // Merge the validity masks of the comparison keys into the primary
   // Return the number of NULLs in the resulting chunk
   D_ASSERT(keys.ColumnCount() > 0);
@@ -519,7 +518,7 @@ static void TemplatedSliceSortedPayload(DataChunk& chunk,
                                         Vector& sort_key_pointers,
                                         SortedRunScanState& scan_state,
                                         const idx_t chunk_idx,
-                                        const std::vector<idx_t>& result) {
+                                        std::span<const idx_t> result) {
   using SORT_KEY = SortKey<SORT_KEY_TYPE>;
   using BLOCK_ITERATOR = block_iterator_t<ExternalBlockIteratorState, SORT_KEY>;
   BLOCK_ITERATOR itr(state, chunk_idx, 0);
@@ -540,7 +539,7 @@ static void TemplatedSliceSortedPayload(DataChunk& chunk,
 void PhysicalRangeJoin::SliceSortedPayload(
   DataChunk& chunk, GlobalSortedTable& table, ExternalBlockIteratorState& state,
   TupleDataChunkState& chunk_state, const idx_t chunk_idx,
-  const std::vector<idx_t>& result, SortedRunScanState& scan_state) {
+  std::span<const idx_t> result, SortedRunScanState& scan_state) {
   auto& sorted = *table.sorted;
   auto& sort_keys = chunk_state.row_locations;
   const auto sort_key_type = table.GetSortKeyType();

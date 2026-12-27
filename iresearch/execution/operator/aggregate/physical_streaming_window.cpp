@@ -152,7 +152,7 @@ class StreamingWindowState : public OperatorState {
   ~StreamingWindowState() override = default;
 
   void Initialize(ClientContext& client, DataChunk& input,
-                  const std::vector<std::unique_ptr<Expression>>& expressions) {
+                  std::span<const std::unique_ptr<Expression>> expressions) {
     states.resize(expressions.size());
 
     for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {

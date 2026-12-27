@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/function/window/window_merge_sort_tree.hpp"
 
 namespace duckdb {
@@ -20,7 +22,7 @@ namespace duckdb {
 class WindowTokenTree : public WindowMergeSortTree {
  public:
   WindowTokenTree(ClientContext& context,
-                  const std::vector<BoundOrderByNode>& orders,
+                  std::span<const BoundOrderByNode> orders,
                   const std::vector<column_t>& order_idx, const idx_t count,
                   bool unique = false)
     : WindowMergeSortTree(context, orders, order_idx, count, unique) {}

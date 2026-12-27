@@ -21,7 +21,7 @@
 namespace duckdb {
 
 WindowIndexTree::WindowIndexTree(ClientContext& context,
-                                 const std::vector<BoundOrderByNode>& orders,
+                                 std::span<const BoundOrderByNode> orders,
                                  const std::vector<column_t>& sort_idx,
                                  const idx_t count)
   : WindowMergeSortTree(context, orders, sort_idx, count) {}
@@ -78,8 +78,8 @@ void WindowIndexTreeLocalState::BuildLeaves() {
   }
 }
 
-std::pair<idx_t, idx_t> WindowIndexTree::SelectNth(const SubFrames& frames,
-                                                   idx_t n) const {
+std::pair<idx_t, idx_t> WindowIndexTree::SelectNth(
+  std::span<const FrameBounds> frames, idx_t n) const {
   if (mst32) {
     const auto nth = mst32->SelectNth(frames, n);
     if (nth.second) {

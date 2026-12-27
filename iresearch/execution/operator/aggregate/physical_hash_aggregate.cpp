@@ -100,7 +100,7 @@ HashAggregateGroupingLocalState::HashAggregateGroupingLocalState(
 }
 
 static std::vector<LogicalType> CreateGroupChunkTypes(
-  std::vector<std::unique_ptr<Expression>>& groups) {
+  std::span<std::unique_ptr<Expression>> groups) {
   std::set<idx_t> group_indices;
 
   if (groups.empty()) {

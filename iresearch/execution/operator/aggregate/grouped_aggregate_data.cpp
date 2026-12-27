@@ -66,9 +66,9 @@ bool HasUncollatedComparison(const LogicalType& type, bool collated) {
 }  // namespace
 
 bool GroupedAggregateData::CanLimitGroups(
-  const std::vector<std::unique_ptr<Expression>>& groups,
-  const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<GroupingSet>& grouping_sets, bool has_grouping_functions) {
+  std::span<const std::unique_ptr<Expression>> groups,
+  std::span<const std::unique_ptr<Expression>> aggregates,
+  std::span<const GroupingSet> grouping_sets, bool has_grouping_functions) {
   if (groups.empty() || grouping_sets.size() > 1 || has_grouping_functions ||
       (!grouping_sets.empty() && grouping_sets[0].size() != groups.size())) {
     return false;
@@ -90,7 +90,7 @@ bool GroupedAggregateData::LimitCutsGroups(ClientContext& context,
 }
 
 bool GroupedAggregateData::SortKeysMatchValues(
-  const std::vector<std::unique_ptr<Expression>>& keys) {
+  std::span<const std::unique_ptr<Expression>> keys) {
   for (auto& key : keys) {
     if (!SortKeysMatchValues(key->GetReturnType())) {
       return false;
@@ -187,7 +187,7 @@ void GroupedAggregateData::InitializeGroupbyGroups(
 }
 
 void GroupedAggregateData::SetGroupingFunctions(
-  std::vector<std::vector<ProjectionIndex>>& functions) {
+  std::span<std::vector<ProjectionIndex>> functions) {
   grouping_functions.reserve(functions.size());
   for (idx_t i = 0; i < functions.size(); i++) {
     grouping_functions.push_back(std::move(functions[i]));

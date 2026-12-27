@@ -21,7 +21,7 @@
 namespace duckdb {
 
 WindowMergeSortTree::WindowMergeSortTree(
-  ClientContext& client, const std::vector<BoundOrderByNode>& orders_p,
+  ClientContext& client, std::span<const BoundOrderByNode> orders_p,
   const std::vector<column_t>& order_idx, const idx_t count, bool unique)
   : order_idx(order_idx),
     build_stage(WindowMergeSortStage::INIT),

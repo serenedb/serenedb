@@ -94,7 +94,7 @@ AggregateStateSpilling::TryCreateSpillPlan(const TupleDataLayout& layout) {
 void AggregateStateSpilling::ExportStates(
   ClientContext& context, const TupleDataLayout& layout,
   const AggregateStateSpillPlan& plan, TupleDataCollection& source,
-  std::vector<std::unique_ptr<ColumnDataCollection>>& exported,
+  std::span<std::unique_ptr<ColumnDataCollection>> exported,
   idx_t exported_radix_bits, ArenaAllocator& allocator) {
   auto& state_layouts = plan.state_layouts;
   auto& exported_types = plan.exported_types;

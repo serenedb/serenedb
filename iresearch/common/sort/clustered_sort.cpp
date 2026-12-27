@@ -97,9 +97,9 @@ class ClusteredSortGlobalSourceState : public GlobalSourceState {
 };
 
 static std::vector<BoundOrderByNode> GetClusteredOrders(
-  const std::vector<std::unique_ptr<Expression>>& partition_bys,
-  const std::vector<BoundOrderByNode>& order_bys,
-  const std::vector<std::unique_ptr<BaseStatistics>>& stats) {
+  std::span<const std::unique_ptr<Expression>> partition_bys,
+  std::span<const BoundOrderByNode> order_bys,
+  std::span<const std::unique_ptr<BaseStatistics>> stats) {
   std::vector<BoundOrderByNode> partitions;
   std::vector<BoundOrderByNode> orders;
   HashedSort::GenerateOrderings(partitions, orders, partition_bys, order_bys,
@@ -109,9 +109,9 @@ static std::vector<BoundOrderByNode> GetClusteredOrders(
 
 ClusteredSort::ClusteredSort(
   ClientContext& client,
-  const std::vector<std::unique_ptr<Expression>>& partition_bys,
-  const Orders& order_bys, const Types& input_types,
-  const std::vector<std::unique_ptr<BaseStatistics>>& partition_stats,
+  std::span<const std::unique_ptr<Expression>> partition_bys,
+  std::span<const BoundOrderByNode> order_bys, const Types& input_types,
+  std::span<const std::unique_ptr<BaseStatistics>> partition_stats,
   const idx_t estimated_cardinality, const bool require_payload)
   : SortStrategy(input_types),
     hashed(client, partition_bys, order_bys, input_types, partition_stats,

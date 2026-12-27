@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parallel/pipeline.hpp"
@@ -28,7 +30,7 @@ class PhysicalOrder : public PhysicalOperator {
 
  public:
   PhysicalOrder(PhysicalPlan& physical_plan, ClientContext& context,
-                const std::vector<LogicalType>& input_types,
+                std::span<const LogicalType> input_types,
                 std::vector<LogicalType> types,
                 std::vector<BoundOrderByNode> orders,
                 std::vector<idx_t> projections, idx_t estimated_cardinality,

@@ -441,8 +441,8 @@ void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
 }
 
 void ArrowConverter::ToArrowSchema(ArrowSchema* out_schema,
-                                   const std::vector<LogicalType>& types,
-                                   const std::vector<std::string>& names,
+                                   std::span<const LogicalType> types,
+                                   std::span<const std::string> names,
                                    ClientProperties& options) {
   D_ASSERT(out_schema);
   D_ASSERT(types.size() == names.size());

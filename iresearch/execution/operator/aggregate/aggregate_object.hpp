@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 
@@ -50,12 +52,12 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
  public:
   bool IsDistinct() const { return aggr_type == AggregateType::DISTINCT; }
   static std::vector<AggregateObject> CreateAggregateObjects(
-    const std::vector<BoundAggregateExpression*>& bindings);
+    std::span<BoundAggregateExpression* const> bindings);
 };
 
 struct AggregateFilterData {
   AggregateFilterData(ClientContext& context, const Expression& filter_expr,
-                      const std::vector<LogicalType>& payload_types);
+                      std::span<const LogicalType> payload_types);
 
   idx_t ApplyFilter(DataChunk& payload);
 
@@ -71,8 +73,8 @@ struct AggregateFilterDataSet {
 
  public:
   void Initialize(ClientContext& context,
-                  const std::vector<AggregateObject>& aggregates,
-                  const std::vector<LogicalType>& payload_types);
+                  std::span<const AggregateObject> aggregates,
+                  std::span<const LogicalType> payload_types);
 
   AggregateFilterData& GetFilterData(idx_t aggr_idx);
 };

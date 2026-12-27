@@ -283,7 +283,7 @@ void DataChunk::Fuse(DataChunk& other) {
 }
 
 void DataChunk::ReferenceColumns(DataChunk& other,
-                                 const std::vector<column_t>& column_ids) {
+                                 std::span<const column_t> column_ids) {
   D_ASSERT(ColumnCount() == column_ids.size());
   for (idx_t col_idx = 0; col_idx < ColumnCount(); col_idx++) {
     const auto& other_col = other.data[column_ids[col_idx]];

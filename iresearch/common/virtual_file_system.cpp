@@ -61,7 +61,7 @@ std::unique_ptr<FileWriter> VirtualFileSystem::OpenFileWriter(
   return FindFileSystem(path).OpenFileWriter(path, opener);
 }
 
-void VirtualFileSystem::Compact(const std::vector<std::string>& paths) {
+void VirtualFileSystem::Compact(std::span<const std::string> paths) {
   D_ASSERT(!paths.empty());
   FindFileSystem(paths[0]).Compact(paths);
 }
@@ -244,7 +244,7 @@ void VirtualFileSystem::SyncDirectory(const std::string& directory,
   FindFileSystem(directory).SyncDirectory(directory, opener);
 }
 
-void VirtualFileSystem::SyncFiles(const std::vector<std::string>& paths,
+void VirtualFileSystem::SyncFiles(std::span<const std::string> paths,
                                   optional_ptr<FileOpener> opener) {
   using Batch =
     std::pair<std::reference_wrapper<FileSystem>, std::vector<std::string>>;
@@ -349,7 +349,7 @@ bool VirtualFileSystem::TryRemoveFile(const std::string& filename,
   return FindFileSystem(filename).TryRemoveFile(filename, opener);
 }
 
-void VirtualFileSystem::RemoveFiles(const std::vector<std::string>& filenames,
+void VirtualFileSystem::RemoveFiles(std::span<const std::string> filenames,
                                     optional_ptr<FileOpener> opener) {
   reference_map_t<FileSystem, std::vector<std::string>> files_by_fs;
   for (const auto& filename : filenames) {

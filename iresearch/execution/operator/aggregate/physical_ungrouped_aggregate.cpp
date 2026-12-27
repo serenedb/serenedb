@@ -60,7 +60,7 @@ PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
 // Ungrouped Aggregate State
 //===--------------------------------------------------------------------===//
 UngroupedAggregateState::UngroupedAggregateState(
-  const std::vector<std::unique_ptr<Expression>>& aggregate_expressions) {
+  std::span<const std::unique_ptr<Expression>> aggregate_expressions) {
   counts = std::make_unique<idx_t[]>(aggregate_expressions.size());
   for (idx_t i = 0; i < aggregate_expressions.size(); i++) {
     auto& aggregate = aggregate_expressions[i];
@@ -256,7 +256,7 @@ void GlobalUngroupedAggregateState::CombineDistinct(
 UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
   const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<LogicalType>& child_types)
+  std::span<const LogicalType> child_types)
   : aggregates(aggregates),
     child_executor(context),
     aggregate_input_chunk(),
@@ -346,7 +346,7 @@ LocalUngroupedAggregateState::LocalUngroupedAggregateState(
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
   UngroupedAggregateLocalSinkState(const PhysicalUngroupedAggregate& op,
-                                   const std::vector<LogicalType>& child_types,
+                                   std::span<const LogicalType> child_types,
                                    UngroupedAggregateGlobalSinkState& gstate,
                                    ExecutionContext& context)
     : op(op),
@@ -846,7 +846,7 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(
 
 void VerifyNullHandling(
   DataChunk& chunk, UngroupedAggregateState& state,
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_FUNCTIONS) {
     return;

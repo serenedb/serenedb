@@ -23,6 +23,7 @@
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
+#include <span>
 
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
@@ -70,7 +71,7 @@ class FixedGroupSortKeys {
       targets(
         std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE)) {}
 
-  void Encode(DataChunk& groups, const std::vector<OrderModifiers>& order,
+  void Encode(DataChunk& groups, std::span<const OrderModifiers> order,
               Key* keys) {
     const auto count = groups.size();
     for (idx_t i = 0; i < count; i++) {
@@ -138,7 +139,7 @@ class StringGroupSortKeys {
       encoded(cache),
       heap(std::make_unique<StringHeap>(allocator)) {}
 
-  void Encode(DataChunk& groups, const std::vector<OrderModifiers>& order,
+  void Encode(DataChunk& groups, std::span<const OrderModifiers> order,
               Key* keys) {
     encoded.ResetFromCache(cache);
     CreateSortKeyHelpers::CreateSortKey(groups, order, encoded);
@@ -163,7 +164,7 @@ class StringGroupSortKeys {
     return key;
   }
 
-  void Compact(std::vector<Key>& keys, Key& limit_key) {
+  void Compact(std::span<Key> keys, Key& limit_key) {
     auto kept = std::make_unique<StringHeap>(allocator);
     for (auto& key : keys) {
       key.key = kept->CopyBlob(key.key);
@@ -209,7 +210,7 @@ class GroupSortKeyBuffer {
       limit(limit_p),
       next_compaction(limit_p) {}
 
-  Key* Encode(DataChunk& groups, const std::vector<OrderModifiers>& order) {
+  Key* Encode(DataChunk& groups, std::span<const OrderModifiers> order) {
     codec.Encode(groups, order, encoded.get());
     return encoded.get();
   }

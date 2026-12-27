@@ -49,9 +49,8 @@ struct MapConcatSource {
 };
 
 template<typename GET_COMPONENT>
-void GatherMapComponent(Vector& target,
-                        const std::vector<MapConcatInput>& inputs,
-                        const std::vector<MapConcatSource>& sources,
+void GatherMapComponent(Vector& target, std::span<const MapConcatInput> inputs,
+                        std::span<const MapConcatSource> sources,
                         GET_COMPONENT get_component) {
   const auto total = sources.size();
   std::vector<idx_t> starts(inputs.size() + 1, 0);

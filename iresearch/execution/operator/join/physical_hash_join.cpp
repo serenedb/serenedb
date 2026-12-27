@@ -55,8 +55,8 @@ namespace duckdb {
 PhysicalHashJoin::PhysicalHashJoin(
   PhysicalPlan& physical_plan, LogicalOperator& op, PhysicalOperator& left,
   PhysicalOperator& right, std::vector<JoinCondition> conds, JoinType join_type,
-  const std::vector<ProjectionIndex>& left_projection_map,
-  const std::vector<ProjectionIndex>& right_projection_map,
+  std::span<const ProjectionIndex> left_projection_map,
+  std::span<const ProjectionIndex> right_projection_map,
   std::vector<LogicalType> delim_types, idx_t estimated_cardinality,
   std::unique_ptr<JoinFilterPushdownInfo> pushdown_info_p)
   : PhysicalComparisonJoin(physical_plan, op, PhysicalOperatorType::HASH_JOIN,
@@ -149,8 +149,8 @@ void PhysicalHashJoin::ExtractResidualPredicateColumns(
 }
 
 void PhysicalHashJoin::InitializeResidualPredicate(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<idx_t>& probe_cols) {
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const idx_t> probe_cols) {
   D_ASSERT(residual_info);
   // build lhs_probe_columns (output + predicate columns)
   irs::containers::NodeHashSet<idx_t> required_probe_cols;
@@ -192,10 +192,10 @@ void PhysicalHashJoin::InitializeResidualPredicate(
 }
 
 void PhysicalHashJoin::InitializeBuildSide(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<LogicalType>& rhs_input_types,
-  const std::vector<ProjectionIndex>& right_projection_map,
-  const std::vector<idx_t>& build_cols) {
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const LogicalType> rhs_input_types,
+  std::span<const ProjectionIndex> right_projection_map,
+  std::span<const idx_t> build_cols) {
   irs::containers::NodeHashMap<idx_t, idx_t> build_columns_in_conditions;
   irs::containers::NodeHashMap<idx_t, idx_t> build_input_to_layout;
 
@@ -263,9 +263,9 @@ void PhysicalHashJoin::InitializeBuildSide(
 }
 
 void PhysicalHashJoin::MapResidualBuildColumns(
-  const std::vector<LogicalType>& lhs_input_types,
-  const std::vector<LogicalType>& rhs_input_types,
-  const std::vector<idx_t>& build_cols,
+  std::span<const LogicalType> lhs_input_types,
+  std::span<const LogicalType> rhs_input_types,
+  std::span<const idx_t> build_cols,
   const irs::containers::NodeHashMap<idx_t, idx_t>& build_columns_in_conditions,
   irs::containers::NodeHashMap<idx_t, idx_t>& build_input_to_layout) {
   if (!residual_info) {
@@ -402,7 +402,7 @@ struct LayoutGate {
 //! Shared by publisher and empty-input fallback to avoid drift.
 static std::shared_ptr<TupleDataLayout> BuildJoinLayout(
   const std::vector<LogicalType>& cond_types,
-  const std::vector<LogicalType>& build_types, JoinType join_type,
+  std::span<const LogicalType> build_types, JoinType join_type,
   optional_ptr<const DictSurvivingInfo> dict_info) {
   std::vector<LogicalType> layout_types(cond_types);
   layout_types.reserve(cond_types.size() + build_types.size() + 2);
@@ -1711,9 +1711,8 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
 //! Structural gate for the compressed-vector probe paths; evaluated once per
 //! operator state. Decides whether to allocate ProbeState::dict_state; Probe()
 //! dispatches into the fast paths whenever that allocation is present.
-static bool CanUseCompressedProbe(
-  const HashJoinGlobalSinkState& sink,
-  const std::vector<JoinCondition>& conditions) {
+static bool CanUseCompressedProbe(const HashJoinGlobalSinkState& sink,
+                                  std::span<const JoinCondition> conditions) {
   if (sink.external) {
     // external joins re-finalize the HT mid-probe, invalidating the per-id
     // pointer cache

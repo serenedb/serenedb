@@ -94,10 +94,8 @@ class MergeJoinGlobalState : public GlobalSinkState {
                        const PhysicalPiecewiseMergeJoin& op)
     : op(op) {
     const auto& rhs_types = op.children[1].get().GetTypes();
-    std::vector<BoundOrderByNode> rhs_order;
-    rhs_order.emplace_back(op.rhs_orders[0].Copy());
-    table =
-      std::make_unique<GlobalSortedTable>(client, rhs_order, rhs_types, op);
+    table = std::make_unique<GlobalSortedTable>(
+      client, std::span(op.rhs_orders).first(1), rhs_types, op);
     ResetState(client);
   }
 
@@ -275,9 +273,9 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
     lhs_payload.Initialize(client, op.children[0].get().GetTypes());
 
     // Sort on the first column
-    lhs_order.emplace_back(op.lhs_orders[0].Copy());
     lhs_global_table = std::make_unique<GlobalSortedTable>(
-      client, lhs_order, op.children[0].get().GetTypes(), op);
+      client, std::span(op.lhs_orders).first(1),
+      op.children[0].get().GetTypes(), op);
 
     // Set up shared data for multiple predicates
     sel.Initialize(STANDARD_VECTOR_SIZE);
@@ -305,7 +303,6 @@ class PiecewiseMergeJoinState : public CachingOperatorState {
   // Block sorting
   DataChunk lhs_payload;
   OuterJoinMarker left_outer;
-  std::vector<BoundOrderByNode> lhs_order;
   std::unique_ptr<GlobalSortedTable> lhs_global_table;
   std::unique_ptr<LocalSortedTable> lhs_local_table;
   TupleDataScanState lhs_scan;

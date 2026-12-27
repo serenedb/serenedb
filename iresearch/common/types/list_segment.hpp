@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -95,7 +97,7 @@ struct ListSegmentFunctions {
   //! Build a LIST result vector from a set of linked lists - one per row,
   //! written at rows [offset, offset + count). Rows with an empty linked list
   //! (total_capacity == 0) are set to NULL.
-  void BuildLists(const std::vector<LinkedList>& linked_lists, Vector& result,
+  void BuildLists(std::span<const LinkedList> linked_lists, Vector& result,
                   idx_t offset) const;
 };
 

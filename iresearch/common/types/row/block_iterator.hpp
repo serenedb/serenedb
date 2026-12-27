@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
@@ -134,7 +136,7 @@ class BlockIteratorState<BlockIteratorStateType::IN_MEMORY>
 
  private:
   static std::vector<data_ptr_t> ConvertBlockPointers(
-    const std::vector<data_ptr_t>& block_ptrs) {
+    std::span<const data_ptr_t> block_ptrs) {
     std::vector<data_ptr_t> converted_block_ptrs;
     converted_block_ptrs.reserve(block_ptrs.size());
     for (const auto& block_ptr : block_ptrs) {

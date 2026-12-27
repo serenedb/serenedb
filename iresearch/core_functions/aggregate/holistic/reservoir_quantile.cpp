@@ -529,9 +529,9 @@ void DefineReservoirQuantile(AggregateFunctionSet& set,
   set.AddFunction(fun);
 }
 
-void GetReservoirQuantileDecimalFunction(
-  AggregateFunctionSet& set, const std::vector<LogicalType>& arguments,
-  const LogicalType& return_value) {
+void GetReservoirQuantileDecimalFunction(AggregateFunctionSet& set,
+                                         std::span<const LogicalType> arguments,
+                                         const LogicalType& return_value) {
   auto fun =
     AggregateFunction::UnaryAggregate<ReservoirQuantileState<int64_t>, int64_t,
                                       int64_t,

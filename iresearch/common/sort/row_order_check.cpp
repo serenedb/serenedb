@@ -50,8 +50,8 @@ idx_t RowOrderCheck::KeepPeers(const Vector& values) {
   return count;
 }
 
-idx_t RowOrderCheck::CountBreaks(const std::vector<BoundOrderByNode>& orders,
-                                 const std::vector<column_t>& order_ids,
+idx_t RowOrderCheck::CountBreaks(std::span<const BoundOrderByNode> orders,
+                                 std::span<const column_t> order_ids,
                                  const idx_t first_order,
                                  const DataChunk& rows) {
   idx_t breaks = 0;

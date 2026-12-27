@@ -822,9 +822,8 @@ void ListSegmentFunctions::BuildListVector(const LinkedList& linked_list,
             total_count);
 }
 
-void ListSegmentFunctions::BuildLists(
-  const std::vector<LinkedList>& linked_lists, Vector& result,
-  idx_t offset) const {
+void ListSegmentFunctions::BuildLists(std::span<const LinkedList> linked_lists,
+                                      Vector& result, idx_t offset) const {
   D_ASSERT(result.GetType().id() == LogicalTypeId::LIST);
   const idx_t count = linked_lists.size();
 

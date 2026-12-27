@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -39,8 +41,8 @@ class RowOrderCheck {
 
   idx_t KeepPeers(const Vector& values);
   idx_t Peer(const idx_t i) const { return all ? i : peers.get_index(i); }
-  idx_t CountBreaks(const std::vector<BoundOrderByNode>& orders,
-                    const std::vector<column_t>& order_ids, idx_t first_order,
+  idx_t CountBreaks(std::span<const BoundOrderByNode> orders,
+                    std::span<const column_t> order_ids, idx_t first_order,
                     const DataChunk& rows);
 
   idx_t BreakBegin() const { return break_begin; }

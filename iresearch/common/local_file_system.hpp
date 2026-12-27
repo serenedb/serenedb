@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/file_system.hpp"
 
 namespace duckdb {
@@ -114,7 +116,7 @@ class LocalFileSystem : public FileSystem {
                      idx_t nr_bytes) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(const std::vector<std::string>& paths,
+  void SyncFiles(std::span<const std::string> paths,
                  optional_ptr<FileOpener> opener = nullptr) override;
   //! Close and remove an incomplete output file
   void AbortFileWrite(FileHandle& handle) override;

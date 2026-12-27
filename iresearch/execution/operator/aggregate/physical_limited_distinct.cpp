@@ -23,7 +23,7 @@
 namespace duckdb {
 
 static std::vector<LogicalType> GetPayloadTypes(
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   std::vector<LogicalType> payload_types;
   for (auto& aggr_expr : aggregates) {
     auto& aggr = downCast<BoundAggregateExpression>(*aggr_expr);
@@ -35,7 +35,7 @@ static std::vector<LogicalType> GetPayloadTypes(
 }
 
 static std::vector<AggregateObject> GetAggregateObjects(
-  const std::vector<std::unique_ptr<Expression>>& aggregates) {
+  std::span<const std::unique_ptr<Expression>> aggregates) {
   std::vector<BoundAggregateExpression*> aggregate_ptrs;
   for (auto& aggr : aggregates) {
     aggregate_ptrs.push_back(&downCast<BoundAggregateExpression>(*aggr));

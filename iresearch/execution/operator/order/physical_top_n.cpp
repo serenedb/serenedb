@@ -281,8 +281,7 @@ TopNHeap::TopNHeap(ClientContext& context, const PhysicalTopN& op)
     executor.AddExpression(*expr);
     modifiers.emplace_back(order.type, order.null_order);
   }
-  std::vector<LogicalType> sort_keys_type{LogicalType::BLOB};
-  sort_keys.Initialize(allocator, sort_keys_type);
+  sort_keys.Initialize(allocator, {LogicalType::BLOB});
   heap_data.Initialize(allocator, payload_types, InitialHeapAllocSize());
   sort_chunk.Initialize(allocator, sort_types);
   boundary_filter =
@@ -732,7 +731,7 @@ OperatorPartitionData PhysicalTopN::GetPartitionData(
 
 void PhysicalTopN::TopNParamsToString(
   InsertionOrderPreservingMap<std::string>& result, idx_t limit, idx_t offset,
-  const std::vector<OrderParam>& order_params) {
+  std::span<const OrderParam> order_params) {
   result["Top"] = absl::StrCat(limit);
   if (offset > 0) {
     result["Offset"] = absl::StrCat(offset);

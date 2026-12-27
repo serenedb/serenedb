@@ -682,14 +682,14 @@ void GetSortKeyLength(SortKeyVectorData& vector_data,
 // Construct Sort Key
 //===--------------------------------------------------------------------===//
 struct SortKeyConstructInfo {
-  SortKeyConstructInfo(OrderModifiers modifiers_p, std::vector<idx_t>& offsets,
+  SortKeyConstructInfo(OrderModifiers modifiers_p, std::span<idx_t> offsets,
                        data_ptr_t* result_data)
     : modifiers(modifiers_p), offsets(offsets), result_data(result_data) {
     flip_bytes = modifiers.order_type == OrderType::DESCENDING;
   }
 
   OrderModifiers modifiers;
-  std::vector<idx_t>& offsets;
+  std::span<idx_t> offsets;
   data_ptr_t* result_data;
   bool flip_bytes;
 };
@@ -965,7 +965,7 @@ void PrepareSortData(Vector& result, idx_t size, SortKeyLengthInfo& key_lengths,
 
 void FinalizeSortData(Vector& result, idx_t size,
                       const SortKeyLengthInfo& key_lengths,
-                      const std::vector<idx_t>& offsets) {
+                      std::span<const idx_t> offsets) {
   switch (result.GetType().id()) {
     case LogicalTypeId::BLOB: {
       auto result_data = FlatVector::GetDataMutable<string_t>(result);
@@ -990,8 +990,8 @@ void FinalizeSortData(Vector& result, idx_t size,
 }
 
 void CreateSortKeyInternal(
-  std::vector<std::unique_ptr<SortKeyVectorData>>& sort_key_data,
-  const std::vector<OrderModifiers>& modifiers, const bool& all_constant,
+  std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
+  std::span<const OrderModifiers> modifiers, const bool& all_constant,
   Vector& result, idx_t row_count) {
   // two phases
   // a) get the length of the final sorted key
@@ -1018,8 +1018,8 @@ void CreateSortKeyInternal(
 
 #ifdef D_ASSERT_IS_ENABLED
 static void AssertSortKeyRoundTrip(
-  std::vector<std::unique_ptr<SortKeyVectorData>>& sort_key_data,
-  const std::vector<OrderModifiers>& modifiers, const Vector& result,
+  std::span<std::unique_ptr<SortKeyVectorData>> sort_key_data,
+  std::span<const OrderModifiers> modifiers, const Vector& result,
   idx_t row_count) {
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(sort_key_data.size() == modifiers.size());
@@ -1127,7 +1127,7 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType& type,
 }
 
 void CreateSortKeyHelpers::CreateSortKey(
-  DataChunk& input, const std::vector<OrderModifiers>& modifiers,
+  DataChunk& input, std::span<const OrderModifiers> modifiers,
   data_ptr_t* targets, std::vector<idx_t>& offsets) {
   D_ASSERT(modifiers.size() == input.ColumnCount());
   offsets.assign(input.size(), 0);
@@ -1141,19 +1141,11 @@ void CreateSortKeyHelpers::CreateSortKey(
 void CreateSortKeyHelpers::CreateSortKey(const Vector& input,
                                          OrderModifiers order_modifier,
                                          Vector& result) {
-  // prepare the sort key data
-  const auto input_count = input.size();
-  std::vector<OrderModifiers> modifiers{order_modifier};
-  std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
-  sort_key_data.push_back(
-    std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
-
-  CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+  CreateSortKey(input, input.size(), order_modifier, result);
 }
 
 void CreateSortKeyHelpers::CreateSortKey(
-  DataChunk& input, const std::vector<OrderModifiers>& modifiers,
-  Vector& result) {
+  DataChunk& input, std::span<const OrderModifiers> modifiers, Vector& result) {
   std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
   D_ASSERT(modifiers.size() == input.ColumnCount());
   for (idx_t r = 0; r < modifiers.size(); r++) {
@@ -1166,11 +1158,11 @@ void CreateSortKeyHelpers::CreateSortKey(
 void CreateSortKeyHelpers::CreateSortKey(const Vector& input, idx_t input_count,
                                          OrderModifiers order_modifier,
                                          Vector& result) {
-  std::vector<OrderModifiers> modifiers{order_modifier};
-  std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
-  sort_key_data.push_back(
-    std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
-  CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+  auto sort_key_data =
+    std::make_unique<SortKeyVectorData>(input, input_count, order_modifier);
+  CreateSortKeyInternal(std::span(&sort_key_data, 1),
+                        std::span(&order_modifier, 1), false, result,
+                        input_count);
 }
 
 static void NormalizeOwnIntervals(Vector& vector) {
@@ -1638,7 +1630,7 @@ idx_t CreateSortKeyHelpers::DecodeSortKey(string_t sort_key, Vector& result,
 
 void CreateSortKeyHelpers::DecodeSortKey(
   string_t sort_key, DataChunk& result, idx_t result_idx,
-  const std::vector<OrderModifiers>& modifiers) {
+  std::span<const OrderModifiers> modifiers) {
   DecodeSortKeyData decode_data(sort_key);
   D_ASSERT(modifiers.size() == result.ColumnCount());
   for (idx_t c = 0; c < result.ColumnCount(); c++) {

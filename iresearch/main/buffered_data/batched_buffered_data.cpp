@@ -154,7 +154,7 @@ void BatchedBufferedData::DepositParked(absl::MutexLock& lock, idx_t batch,
 }
 
 void BatchedBufferedData::InvokeUnblocks(
-  const std::vector<std::pair<idx_t, BlockedSink>>& to_unblock) {
+  std::span<const std::pair<idx_t, BlockedSink>> to_unblock) {
   // Must be invoked outside glock, Callback() takes the executor lock. A throw
   // here terminates the query, and teardown reclaims the parked tasks.
   for (auto& entry : to_unblock) {

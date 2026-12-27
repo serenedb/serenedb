@@ -36,7 +36,7 @@ namespace duckdb {
 // Sorted Run Merger Utility
 //===--------------------------------------------------------------------===//
 static idx_t SortedRunsTotalCount(
-  const std::vector<std::unique_ptr<SortedRun>>& sorted_runs) {
+  std::span<const std::unique_ptr<SortedRun>> sorted_runs) {
   idx_t total_count = 0;
   for (const auto& sorted_run : sorted_runs) {
     D_ASSERT(sorted_run->finalized);

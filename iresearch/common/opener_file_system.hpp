@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <span>
+
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/file_system.hpp"
 
@@ -96,7 +98,7 @@ class OpenerFileSystem : public FileSystem {
     VerifyCanAccessDirectory(directory, RoleCapability::WriteServerFiles);
     GetFileSystem().SyncDirectory(directory, GetOpener());
   }
-  void SyncFiles(const std::vector<std::string>& paths,
+  void SyncFiles(std::span<const std::string> paths,
                  optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
     for (auto& path : paths) {
@@ -201,9 +203,6 @@ class OpenerFileSystem : public FileSystem {
   bool TryRemoveFile(const std::string& filename) {
     return TryRemoveFile(filename, nullptr);
   }
-  void RemoveFiles(const std::vector<std::string>& filenames) {
-    RemoveFiles(filenames, nullptr);
-  }
 
   std::string GetHomeDirectory() override {
     return FileSystem::GetHomeDirectory(GetOpener());
@@ -253,7 +252,7 @@ class OpenerFileSystem : public FileSystem {
     return GetFileSystem().TryRemoveFile(filename, GetOpener());
   }
 
-  void RemoveFiles(const std::vector<std::string>& filenames,
+  void RemoveFiles(std::span<const std::string> filenames,
                    optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
     for (const auto& filename : filenames) {
@@ -324,7 +323,7 @@ class OpenerFileSystem : public FileSystem {
   std::unique_ptr<FileWriter> OpenFileWriter(
     const std::string& path,
     optional_ptr<FileOpener> opener = nullptr) override;
-  void Compact(const std::vector<std::string>& paths) override;
+  void Compact(std::span<const std::string> paths) override;
 
  protected:
   bool ListFilesExtended(

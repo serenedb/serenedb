@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/types/row/block_iterator.hpp"
@@ -51,14 +53,14 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     // Merge the NULLs of all non-DISTINCT predicates into the primary so they
     // sort to the end.
     idx_t MergeNulls(Vector& primary,
-                     const std::vector<JoinCondition>& conditions);
+                     std::span<const JoinCondition> conditions);
   };
 
   class GlobalSortedTable {
    public:
     GlobalSortedTable(ClientContext& client,
-                      const std::vector<BoundOrderByNode>& orders,
-                      const std::vector<LogicalType>& payload_layout,
+                      std::span<const BoundOrderByNode> orders,
+                      std::span<const LogicalType> payload_layout,
                       const PhysicalComparisonJoin& op);
 
     inline idx_t Count() const { return count; }
@@ -169,7 +171,7 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
                                  ExternalBlockIteratorState& state,
                                  TupleDataChunkState& chunk_state,
                                  const idx_t chunk_idx,
-                                 const std::vector<idx_t>& result,
+                                 std::span<const idx_t> result,
                                  SortedRunScanState& scan_state);
   // Apply a tail condition to the current selection
   static idx_t SelectJoinTail(const ExpressionType& condition,

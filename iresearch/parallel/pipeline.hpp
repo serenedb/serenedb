@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <set>
+#include <span>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/reference_map.hpp"
@@ -116,7 +117,7 @@ class PipelineBuildState {
                                std::shared_ptr<Pipeline> cte_dependency,
                                bool dependency_added);
   void ResolveExternalInputs(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
     bool schedule_runtime_filters);
 
  private:
@@ -220,7 +221,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   bool IsOrderDependent() const;
   //! Marks this pipeline as fed externally instead of by scheduled source tasks
   void SetExternalInput(
-    const std::vector<std::reference_wrapper<Pipeline>>& producer_pipelines);
+    std::span<const std::reference_wrapper<Pipeline>> producer_pipelines);
   bool IsExternalInput() const {
     return input_mode == PipelineInputMode::EXTERNAL_INPUT;
   }

@@ -99,7 +99,7 @@ DatePartSpecifier GetDateTypePartSpecifier(const std::string& specifier,
 
 template<int64_t MIN, int64_t MAX, typename T>
 std::unique_ptr<BaseStatistics> PropagateSimpleDatePartStatistics(
-  std::vector<BaseStatistics>& child_stats) {
+  std::span<BaseStatistics> child_stats) {
   // we can only propagate simple date part statistics if the child has stats
   auto& nstats = child_stats[0];
   if (!NumericStats::HasMinMax(nstats)) {
@@ -166,7 +166,7 @@ struct DatePart {
 
   template<typename T, typename OP, typename TR = int64_t>
   static std::unique_ptr<BaseStatistics> PropagateDatePartStatistics(
-    std::vector<BaseStatistics>& child_stats,
+    std::span<BaseStatistics> child_stats,
     const LogicalType& stats_type = LogicalType::BIGINT) {
     // we can only propagate complex date part stats if the child has stats
     auto& nstats = child_stats[0];
@@ -205,7 +205,7 @@ struct DatePart {
   template<int64_t MIN, int64_t MAX, typename T, typename OP,
            typename PARENT_OP>
   static std::unique_ptr<BaseStatistics> PropagatePartWithinParentStatistics(
-    std::vector<BaseStatistics>& child_stats) {
+    std::span<BaseStatistics> child_stats) {
     auto& nstats = child_stats[0];
     if (!NumericStats::HasMinMax(nstats)) {
       return nullptr;
@@ -865,7 +865,7 @@ struct DatePart {
       JD = 1 << 7,
     };
 
-    static part_mask_t GetMask(const part_codes_t& part_codes) {
+    static part_mask_t GetMask(std::span<const DatePartSpecifier> part_codes) {
       part_mask_t mask = 0;
       for (const auto& part_code : part_codes) {
         switch (part_code) {

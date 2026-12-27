@@ -1,0 +1,47 @@
+show-column-names false
+
+control substitution on
+
+# description: a repeatable sample of the same rows in the same order is the same sample, whether they come from a function or a sort, and with any number of threads
+
+statement ok
+CREATE TABLE t AS SELECT i AS a FROM range(1000000) r(i) ORDER BY hash(i);
+
+query nosort rows
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT i AS a FROM range(1000000) r(i)) USING SAMPLE 5000 ROWS (reservoir, 42);
+----
+
+query nosort system
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT i AS a FROM range(1000000) r(i)) USING SAMPLE 10 PERCENT (system, 42);
+----
+
+query nosort reservoir
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT i AS a FROM range(1000000) r(i)) USING SAMPLE 10 PERCENT (reservoir, 42);
+----
+
+query nosort bernoulli
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT i AS a FROM range(1000000) r(i)) USING SAMPLE 10 PERCENT (bernoulli, 42);
+----
+
+foreach threads 1 3 8
+
+statement ok
+SET threads = ${threads};
+
+query nosort rows
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT a FROM t ORDER BY a) USING SAMPLE 5000 ROWS (reservoir, 42);
+----
+
+query nosort system
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT a FROM t ORDER BY a) USING SAMPLE 10 PERCENT (system, 42);
+----
+
+query nosort reservoir
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT a FROM t ORDER BY a) USING SAMPLE 10 PERCENT (reservoir, 42);
+----
+
+query nosort bernoulli
+SELECT count(*), sum(a), min(a), max(a) FROM (SELECT a FROM t ORDER BY a) USING SAMPLE 10 PERCENT (bernoulli, 42);
+----
+
+endloop

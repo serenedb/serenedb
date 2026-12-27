@@ -46,16 +46,16 @@ other_case
 statement error
 SELECT fna_one(3, x => 4);
 ----
-db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function fna_one() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	fna_one(X INTEGER, y INTEGER := 5)
 
 
 statement error
 SELECT fna_one("X" => 3, x => 4);
 ----
-db error: ERROR: Macro fna_one() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function fna_one() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	fna_one(X INTEGER, y INTEGER := 5)
 
 
@@ -79,8 +79,8 @@ CREATE FUNCTION fna_neither("Xa" INT DEFAULT 1, "xA" INT DEFAULT 2) RETURNS INT 
 statement error
 SELECT fna_neither(xa => 1);
 ----
-db error: ERROR: Macro fna_neither() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function fna_neither() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	fna_neither(Xa INTEGER := 1, xA INTEGER := 2)
 
 

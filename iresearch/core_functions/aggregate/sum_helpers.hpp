@@ -88,6 +88,9 @@ template<typename T>
 static inline void CombineSumStateValue(T& target, const T& source) {
   if constexpr (std::is_same<T, hugeint_t>::value) {
     target = Hugeint::Add(target, source);
+  } else if constexpr (std::is_same<T, interval_t>::value) {
+    target = AddOperator::Operation<interval_t, interval_t, interval_t>(target,
+                                                                        source);
   } else {
     target += source;
   }
@@ -213,21 +216,6 @@ struct AddToHugeint {
         state.value += addition;
       }
     }
-  }
-};
-
-struct HugeintHalves {
-  int64_t upper = 0;
-  uint64_t lower = 0;
-
-  void Add(int64_t value) {
-    upper += value >> 32;
-    lower += static_cast<uint32_t>(value);
-  }
-
-  hugeint_t Total() const {
-    const uint64_t low = (static_cast<uint64_t>(upper) << 32) + lower;
-    return hugeint_t((upper >> 32) + (low < lower), low);
   }
 };
 

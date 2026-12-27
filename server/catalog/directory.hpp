@@ -58,6 +58,7 @@ struct ServerDirectory {
   std::string temp;
 };
 
+std::string ResolvedPath(const std::string& path);
 duckdb::FileSystem& StorageFileSystem();
 bool RemoveTree(const std::string& path) noexcept;
 void BeginStorageWork() noexcept;
@@ -68,7 +69,7 @@ uint64_t StorageBytes(const std::string& directory);
 
 std::string StoreDirOf(std::string_view tablespace_directory);
 void RequireStoreDir(const std::string& store);
-const std::shared_ptr<std::atomic_uint64_t>& SegmentIds();
+std::atomic_uint64_t& SegmentIds() noexcept;
 bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(absl::AnyInvocable<bool()> remove);
 bool TryRemoveFiles(const std::string& store,

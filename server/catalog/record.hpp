@@ -63,6 +63,13 @@ struct RelationRows {
   const search::StoreDelta* delta = nullptr;
 };
 
+struct ObjectChange {
+  bool operator==(const ObjectChange&) const = default;
+
+  const Object* before = nullptr;
+  const Object* after = nullptr;
+};
+
 class RecordWriter final {
  public:
   RecordWriter() : _serializer{_buffer} { _serializer.Begin(); }
@@ -71,6 +78,7 @@ class RecordWriter final {
 
   void Objects(std::span<const Object* const> objects,
                std::span<const Oid> drops);
+  void Changes(std::span<const ObjectChange> changes);
   void Oids(uint64_t next);
   void Counters(std::span<const CounterState> counters);
   void Progress(std::span<const ProgressState> progress);

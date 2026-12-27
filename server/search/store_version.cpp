@@ -31,6 +31,7 @@
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/storage/statistics/string_stats.hpp>
+#include <iresearch/utils/distinct_estimate.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 
 namespace sdb::search {
@@ -43,19 +44,12 @@ constexpr auto kByMin = [](const auto& lhs, const auto& rhs) {
 uint64_t DistinctOfOverlapping(uint64_t terms, uint64_t docs, uint64_t sum) {
   const auto distinct = static_cast<double>(terms);
   const auto samples = static_cast<double>(docs);
-  const auto occupied = [&](double values) {
-    return -values * std::expm1(-samples / values);
-  };
-  auto high = static_cast<double>(sum);
-  if (terms >= docs || occupied(high) <= distinct) {
+  const auto most = static_cast<double>(sum);
+  if (terms >= docs || irs::ExpectedDistinct(most, samples) <= distinct) {
     return sum;
   }
-  auto low = distinct;
-  while (high - low > 0.5) {
-    const auto mid = (low + high) / 2;
-    (occupied(mid) < distinct ? low : high) = mid;
-  }
-  return static_cast<uint64_t>(std::llround(high));
+  return static_cast<uint64_t>(
+    std::llround(irs::ValuesForDistinct(distinct, samples, most)));
 }
 
 bool Opened(const irs::SegmentView& segment) noexcept {
@@ -120,11 +114,12 @@ uint64_t HeldRegisters(const duckdb::DistinctStatistics* segment,
 struct Held {
   bool min = false;
   bool max = false;
+  bool sums_unknown = false;
   uint64_t registers = 0;
 };
 
 bool Any(const Held& held) noexcept {
-  return held.min || held.max || held.registers != 0;
+  return held.min || held.max || held.sums_unknown || held.registers != 0;
 }
 
 Held HeldBy(const irs::ColumnReader& column,
@@ -133,6 +128,7 @@ Held HeldBy(const irs::ColumnReader& column,
   return {
     .min = Attains(column.MergedStatistics(), merged, Bound::Min),
     .max = Attains(column.MergedStatistics(), merged, Bound::Max),
+    .sums_unknown = !column.MergedStatistics().HasAdditiveStatistics(),
     .registers = distinct ? HeldRegisters(column.Distinct(), *distinct) : 0,
   };
 }
@@ -143,6 +139,7 @@ void Release(Held& held, const duckdb::BaseStatistics& other,
              const duckdb::DistinctStatistics* distinct) {
   held.min = held.min && !Attains(other, merged, Bound::Min);
   held.max = held.max && !Attains(other, merged, Bound::Max);
+  held.sums_unknown = held.sums_unknown && other.HasAdditiveStatistics();
   if (held.registers != 0) {
     held.registers &= ~HeldRegisters(other_distinct, *distinct);
   }
@@ -366,6 +363,7 @@ void StoreVersion::RecomputeLost(
     auto& entry = lost[at->second].held;
     entry.min = entry.min || held.min;
     entry.max = entry.max || held.max;
+    entry.sums_unknown = entry.sums_unknown || held.sums_unknown;
     entry.registers |= held.registers;
   };
   for (const auto& segment : removed) {

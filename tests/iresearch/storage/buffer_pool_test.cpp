@@ -439,6 +439,28 @@ TEST(AllocatorTest, AnArrayWhoseSizeOverflowsIsRefused) {
                std::bad_array_new_length);
 }
 
+TEST_F(BufferPoolTest, AnAllocationKeepsItsTag) {
+  auto& pool = BufferPool::Get();
+  auto& sorting = duckdb::BufferAllocator::Get(MemoryTag::ORDER_BY);
+  const auto before = pool.GetTagMemory(MemoryTag::ORDER_BY);
+  const auto others = pool.GetTagMemory(MemoryTag::ALLOCATOR);
+  {
+    auto data = sorting.Allocate(kMiB);
+    EXPECT_EQ(kMiB, data.GetSize());
+    EXPECT_EQ(MemoryTag::ORDER_BY, data.GetAllocator().Tag());
+    data.Reallocate(3 * kMiB);
+    duckdb::AllocatedData moved{std::move(data)};
+    EXPECT_EQ(3 * kMiB, moved.GetSize());
+    EXPECT_EQ(before + 3 * kMiB, pool.GetTagMemory(MemoryTag::ORDER_BY));
+    data = duckdb::BufferAllocator::Get().Allocate(kMiB);
+    std::swap(data, moved);
+    EXPECT_EQ(MemoryTag::ALLOCATOR, moved.GetAllocator().Tag());
+    EXPECT_EQ(others + kMiB, pool.GetTagMemory(MemoryTag::ALLOCATOR));
+  }
+  EXPECT_EQ(before, pool.GetTagMemory(MemoryTag::ORDER_BY));
+  EXPECT_EQ(others, pool.GetTagMemory(MemoryTag::ALLOCATOR));
+}
+
 TEST_F(BufferPoolTest, OnlyTheBufferAllocatorIsCounted) {
   auto& pool = BufferPool::Get();
   constexpr auto kTag = MemoryTag::ALLOCATOR;
@@ -777,6 +799,46 @@ TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
   EXPECT_TRUE(cache.Get<CachedObject>(target, "cached"));
   EXPECT_TRUE(absl::c_any_of(
     blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
+}
+
+TEST_F(BufferPoolTest, MissingMemoryIsWhatEvictionCannotFree) {
+  auto& pool = BufferPool::Get();
+  const MemoryLimit limit{8 * kMiB};
+  const auto pinned = irs::Runtime::Get().Buffers().Allocate(
+    MemoryTag::EXTENSION, 5 * kMiB, true);
+  const auto block = MakeBlock(2 * kMiB, true);
+  EXPECT_EQ(0, pool.MissingFor({}, kMiB / 2));
+  EXPECT_FALSE(block->GetMemory().IsUnloaded());
+  EXPECT_EQ(0, pool.MissingFor({}, 2 * kMiB));
+  EXPECT_TRUE(block->GetMemory().IsUnloaded());
+  const auto room = pool.GetMaxMemory() - pool.GetUsedMemory();
+  EXPECT_EQ(kMiB, pool.MissingFor({}, room + kMiB));
+}
+
+TEST_F(BufferPoolTest, ThreadsThatMissTheSameMemoryEvictItOnce) {
+  constexpr size_t kThreads = 8;
+  constexpr size_t kBlocks = 96;
+  constexpr size_t kMissing = 16;
+  auto& pool = BufferPool::Get();
+  const MemoryLimit limit{kBlocks * kMiB};
+  std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
+  while (blocks.size() != kBlocks - 1) {
+    blocks.push_back(MakeBlock(kMiB, true));
+  }
+  {
+    std::barrier<> ready{kThreads};
+    std::vector<std::jthread> threads;
+    while (threads.size() != kThreads) {
+      threads.emplace_back([&] {
+        ready.arrive_and_wait();
+        EXPECT_EQ(0, pool.MissingFor({}, kMissing * kMiB));
+      });
+    }
+  }
+  const auto evicted = absl::c_count_if(
+    blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); });
+  EXPECT_GE(evicted, kMissing - 1);
+  EXPECT_LE(evicted, kMissing + 4 * kThreads);
 }
 
 TEST_F(BufferPoolTest, MemoryPressureKeepsCachedObjectsInUse) {
@@ -1142,7 +1204,8 @@ TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
 TEST_F(BufferPoolTest, AbandoningAPreparedLoadReturnsItsReservation) {
   auto& buffers = irs::Runtime::Get().Buffers();
   auto handle =
-    buffers.RegisterUnloadedMemory(kMiB, duckdb::DestroyBufferUpon::EVICTION);
+    buffers.RegisterUnloadedMemory(duckdb::MemoryTag::EXTERNAL_FILE_CACHE, kMiB,
+                                   duckdb::DestroyBufferUpon::EVICTION);
   auto& memory = handle->GetMemory();
   const auto before = buffers.GetUsedMemory();
   {
@@ -1267,7 +1330,8 @@ TEST_F(BufferPoolTest, BlocksAndCachesCloseWhileOthersEvictThem) {
           continue;
         }
         auto block = buffers.RegisterUnloadedMemory(
-          kMiB / 2, duckdb::DestroyBufferUpon::KEEP_COPY);
+          duckdb::MemoryTag::EXTERNAL_FILE_CACHE, kMiB / 2,
+          duckdb::DestroyBufferUpon::KEEP_COPY);
         auto& memory = block->GetMemory();
         const auto pin =
           buffers.CompleteLoad(memory, buffers.PrepareLoad(memory, kMiB / 2));
@@ -1643,6 +1707,74 @@ TEST_F(ArenaAllocatorTest, ChargesOneAllocationPerChunk) {
   EXPECT_EQ(0, _account.Used());
 }
 
+TEST_F(ArenaAllocatorTest, ALargeAllocationGetsAChunkOfItsSize) {
+  constexpr auto kLarge =
+    duckdb::ArenaAllocator::ARENA_ALLOCATOR_MAX_CAPACITY + kMiB;
+  duckdb::ArenaAllocator arena{_allocator};
+  arena.Allocate(kLarge);
+  EXPECT_EQ(kLarge + sizeof(duckdb::ArenaChunk), arena.AllocationSize());
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, WithoutACapacityEveryChunkHasItsAllocationsSize) {
+  constexpr auto kHeader = sizeof(duckdb::ArenaChunk);
+  duckdb::ArenaAllocator exact{_allocator, 0};
+  exact.Allocate(5000);
+  exact.Allocate(40);
+  exact.Allocate(3 * kMiB + 8);
+  const auto size = 5000 + 40 + 3 * kMiB + 8 + 3 * kHeader;
+  EXPECT_EQ(size, exact.AllocationSize());
+  EXPECT_EQ(size, _account.Used());
+  duckdb::ArenaAllocator growing{_allocator};
+  exact.Move(growing);
+  EXPECT_EQ(size, growing.AllocationSize());
+  growing.Allocate(100);
+  EXPECT_LE(size + 4 * kMiB, growing.AllocationSize());
+}
+
+TEST_F(ArenaAllocatorTest, LargeAllocationsLeaveTheRoomBeforeThemToSmallOnes) {
+  constexpr size_t kLarge = 17 * kMiB;
+  constexpr size_t kSmall = 104;
+  constexpr size_t kPairs = 6;
+  duckdb::ArenaAllocator arena{_allocator};
+  std::vector<std::pair<duckdb::data_ptr_t, duckdb::data_ptr_t>> pairs;
+  for (size_t i = 0; i != kPairs; ++i) {
+    auto* large = arena.Allocate(kLarge);
+    large[0] = large[kLarge - 1] = static_cast<duckdb::data_t>(i);
+    if (i % 3 == 2) {
+      arena.ShrinkHead(kLarge / 2);
+      large = arena.Allocate(kLarge);
+      large[0] = large[kLarge - 1] = static_cast<duckdb::data_t>(i);
+    }
+    auto* small = arena.Allocate(kSmall);
+    std::memset(small, static_cast<int>(i), kSmall);
+    pairs.emplace_back(large, small);
+  }
+  for (size_t i = 0; i != kPairs; ++i) {
+    const auto [large, small] = pairs[i];
+    EXPECT_EQ(i, large[0]);
+    EXPECT_EQ(i, large[kLarge - 1]);
+    EXPECT_EQ(kSmall, std::count(small, small + kSmall, i));
+  }
+  constexpr size_t kLargeOnes = kPairs + kPairs / 3;
+  EXPECT_LE(arena.AllocationSize(), kLargeOnes * (kLarge + kKiB) + 16 * kMiB);
+  EXPECT_EQ(kPairs * (kLarge + kSmall) + kPairs / 3 * (kLarge - kLarge / 2),
+            arena.SizeInBytes());
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, TheRoomBeforeALargeAllocationStaysAligned) {
+  duckdb::ArenaAllocator arena{_allocator};
+  for (const size_t odd : {1, 3, 7}) {
+    auto* const text = arena.Allocate(odd);
+    arena.Allocate(17 * kMiB);
+    auto* const aligned = arena.AllocateAligned(3 * sizeof(uint64_t));
+    EXPECT_LT(aligned - text, 1 * kKiB);
+    EXPECT_EQ(0, reinterpret_cast<uintptr_t>(aligned) % sizeof(uint64_t));
+  }
+  EXPECT_EQ(arena.AllocationSize(), _account.Used());
+}
+
 TEST_F(ArenaAllocatorTest, ResetKeepsAndCountsItsLastChunk) {
   duckdb::ArenaAllocator arena{_allocator};
   arena.Allocate(100);
@@ -1757,6 +1889,39 @@ TEST_F(ArenaAllocatorTest, MoveHandsOverItsChunks) {
   const auto used = to.SizeInBytes();
   to.Allocate(8);
   EXPECT_EQ(used + 8, to.SizeInBytes());
+  to.Destroy();
+  EXPECT_EQ(0, _account.Used());
+}
+
+TEST_F(ArenaAllocatorTest, MoveJoinsTheChunksOfBothArenas) {
+  std::vector<std::pair<std::string, duckdb::string_t>> texts;
+  const auto add = [&](duckdb::ArenaAllocator& arena, char letter) {
+    for (size_t i = 1; i != 20; ++i) {
+      std::string text(i * kKiB, letter);
+      const auto kept = arena.MakeString(text);
+      texts.emplace_back(std::move(text), kept);
+    }
+  };
+  duckdb::ArenaAllocator to{_allocator};
+  duckdb::ArenaAllocator from{_allocator};
+  add(to, 'a');
+  add(from, 'b');
+  EXPECT_NE(nullptr, to.GetHead()->next);
+  EXPECT_NE(nullptr, from.GetHead()->next);
+  const auto size = to.AllocationSize() + from.AllocationSize();
+  const auto used = to.SizeInBytes() + from.SizeInBytes();
+  for (int i = 0; i != 2; ++i) {
+    from.Move(to);
+    EXPECT_TRUE(from.IsEmpty());
+    EXPECT_EQ(0, from.AllocationSize());
+    EXPECT_EQ(size, to.AllocationSize());
+    EXPECT_EQ(used, to.SizeInBytes());
+    EXPECT_EQ(size, _account.Used());
+  }
+  add(to, 'c');
+  for (const auto& [text, kept] : texts) {
+    ASSERT_EQ(text, kept.AsView());
+  }
   to.Destroy();
   EXPECT_EQ(0, _account.Used());
 }

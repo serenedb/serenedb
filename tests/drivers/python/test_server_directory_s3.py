@@ -728,7 +728,8 @@ def _segment_bytes(fake: FakeS3, prefix: str) -> int:
 
 
 def _scan(conn: psycopg.Connection) -> int:
-    return conn.execute("SELECT sum(length(body)) FROM t").fetchone()[0]
+    return conn.execute("SELECT sum(length(body)) FROM t "
+                        "WHERE body LIKE '% %'").fetchone()[0]
 
 
 def _evict_a_table(conn: psycopg.Connection) -> int:

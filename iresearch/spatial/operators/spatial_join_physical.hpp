@@ -68,6 +68,8 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
   bool has_const_distance = false;
   double const_distance = 0.0;
 
+  bool pairs_empty_geometries = false;
+
   // Probe-side targets into which we push a bounding-box filter derived from
   // the build-side R-tree
   std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;

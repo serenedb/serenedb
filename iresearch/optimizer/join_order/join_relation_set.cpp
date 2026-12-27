@@ -13,11 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iterator>
-
 namespace duckdb {
-
-using JoinRelationTreeNode = JoinRelationSetManager::JoinRelationTreeNode;
 
 JoinRelationSet::JoinRelationSet(std::span<const RelationIndex> relations)
   : relations(
@@ -68,18 +64,9 @@ bool JoinRelationSet::Intersects(const JoinRelationSet& left,
 
 JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
   std::span<const RelationIndex> relations) {
-  auto* node = &root;
-  for (const auto relation : relations) {
-    auto [entry, inserted] = node->children.try_emplace(relation);
-    if (inserted) {
-      entry->second = std::make_unique<JoinRelationTreeNode>();
-    }
-    node = entry->second.get();
-  }
-  if (!node->relation) {
-    node->relation = std::make_unique<JoinRelationSet>(relations);
-  }
-  return *node->relation;
+  return **_sets.lazy_emplace(relations, [&](const auto& construct) {
+    construct(std::make_unique<JoinRelationSet>(relations));
+  });
 }
 
 //! Create or get a JoinRelationSet from a single node with the given index
@@ -104,11 +91,12 @@ JoinRelationSet& JoinRelationSetManager::GetJoinRelation(
 
 JoinRelationSet& JoinRelationSetManager::Union(JoinRelationSet& left,
                                                JoinRelationSet& right) {
-  _sorted.clear();
-  absl::c_set_union(std::span{left.relations.get(), left.count},
-                    std::span{right.relations.get(), right.count},
-                    std::back_inserter(_sorted));
-  return GetJoinRelation(_sorted);
+  if (const auto size = left.count + right.count; _sorted.size() < size) {
+    _sorted.resize(size);
+  }
+  auto* begin = _sorted.data();
+  auto* end = absl::c_set_union(left.AsSpan(), right.AsSpan(), begin);
+  return GetJoinRelation(std::span<const RelationIndex>{begin, end});
 }
 
 }  // namespace duckdb

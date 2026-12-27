@@ -84,6 +84,17 @@ id	a	b	c
 2	9	2	greatest
 2	9	2	9
 
+statement ok
+MERGE INTO usr_t USING usr_s ON usr_t.id = usr_s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT max(x), min(y) FROM usr_s), c = 'merged';
+
+query
+SELECT * FROM usr_t ORDER BY id, a;
+----
+id	a	b	c
+1	9	8	merged
+2	9	8	merged
+2	9	8	merged
+
 statement error
 UPDATE usr_t SET (a, b) = (SELECT x, y, id FROM usr_s LIMIT 1);
 ----

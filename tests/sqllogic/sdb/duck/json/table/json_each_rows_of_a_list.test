@@ -18,6 +18,6 @@ value	document
 3	{"a":[2, 3]}
 
 query
-SELECT o.i, count(*) AS n FROM range(3000) o(i), LATERAL json_each(unnest(['[1]', '[2, 3]', '[]'])::JSON) q GROUP BY o.i HAVING count(*) <> 3;
+SELECT o.i, count(*) AS n FROM range(3000) o(i), LATERAL json_each(unnest(CASE WHEN o.i >= 0 THEN ['[1]', '[2, 3]', '[]'] END)::JSON) q GROUP BY o.i HAVING count(*) <> 3;
 ----
 i	n

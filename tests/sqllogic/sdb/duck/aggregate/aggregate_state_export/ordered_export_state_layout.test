@@ -18,7 +18,7 @@ c,b,a
 query
 SELECT finalize(list(r ORDER BY r % 2, r DESC) EXPORT_STATE) FROM range(5) t(r);
 ----
-[4, 2, 0, 3, 1]
+{4,2,0,3,1}
 
 statement ok
 CREATE TABLE x(id INT);

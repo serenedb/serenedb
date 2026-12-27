@@ -21,6 +21,8 @@
 #include "catalog/kind.hpp"
 #include "catalog/print.hpp"
 #include "iresearch/common/assert.hpp"
+#include "iresearch/common/type_visitor.hpp"
+#include "iresearch/common/types/decimal.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/function_overloads.hpp"
 #include "iresearch/main/config.hpp"
@@ -96,37 +98,13 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
   recorder.Arguments(function.node, std::move(rest));
 }
 
-static bool TypeContainsDecimal(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return true;
-    case LogicalTypeId::LIST:
-      return TypeContainsDecimal(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return TypeContainsDecimal(ArrayType::GetChildType(type));
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      for (const auto& child : StructType::GetChildTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
-    }
-    case LogicalTypeId::MAP:
-      return TypeContainsDecimal(MapType::KeyType(type)) ||
-             TypeContainsDecimal(MapType::ValueType(type));
-    case LogicalTypeId::UNION: {
-      for (const auto& child : UnionType::CopyMemberTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
-    }
-    default:
-      return false;
-  }
+LogicalType WithWidestDecimals(const LogicalType& type) {
+  return TypeVisitor::VisitReplace(type, [](const LogicalType& child) {
+    return child.id() == LogicalTypeId::DECIMAL
+             ? LogicalType::DECIMAL(Decimal::MAX_WIDTH_DECIMAL,
+                                    DecimalType::GetScale(child))
+             : child;
+  });
 }
 
 class ListReduceBindLambdaContext final : public BindLambdaContext {
@@ -179,8 +157,6 @@ struct ListReduceRebindResult {
   std::vector<LogicalType> capture_child_types;
   bind_lambda_function_t override_bind_lambda = nullptr;
   std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
-  LogicalType override_accumulator_type_storage;
-  bool override_has_accumulator_type = false;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(
@@ -231,6 +207,12 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     }
   }
 
+  const auto& first_type =
+    has_initial ? function_child_types[2] : list_child_type;
+  if (accumulator_type != first_type) {
+    accumulator_type = WithWidestDecimals(accumulator_type);
+  }
+
   if (has_initial) {
     D_ASSERT(lambda_expr_copy);
     auto rebind_child_types = function_child_types;
@@ -246,27 +228,6 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       }
     }
 
-    auto& rebound_lambda_expr =
-      downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
-    // Avoid repeated rebinds for DECIMAL type widening by forcing the lambda
-    // return type to the chosen accumulator type when decimals are involved.
-    if (TypeContainsDecimal(accumulator_type) ||
-        TypeContainsDecimal(
-          rebound_lambda_expr.LambdaExpr()->GetReturnType())) {
-      if (rebound_lambda_expr.LambdaExpr()->GetReturnType() !=
-          accumulator_type) {
-        const auto old_return_type =
-          rebound_lambda_expr.LambdaExpr()->GetReturnType();
-        auto cast_expr = BoundCastExpression::AddCastToType(
-          context, rebound_lambda_expr.LambdaExpr()->Copy(), accumulator_type);
-        if (!cast_expr) {
-          throw BinderException(
-            "Could not cast lambda return type %s to accumulator type %s",
-            old_return_type.ToString(), accumulator_type.ToString());
-        }
-        rebound_lambda_expr.SetLambdaExpr(std::move(cast_expr));
-      }
-    }
     result.did_rebind = true;
     result.capture_child_types = std::move(rebind_child_types);
   } else if (accumulator_type != list_child_type) {
@@ -284,10 +245,14 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       bind_lambda_result.error.Throw();
     }
     result.did_rebind = true;
-    result.override_accumulator_type_storage = accumulator_type;
-    result.override_has_accumulator_type = true;
   }
 
+  auto& bound_lambda =
+    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
+  if (bound_lambda.LambdaExpr()->GetReturnType() != accumulator_type) {
+    bound_lambda.SetLambdaExpr(BoundCastExpression::AddCastToType(
+      context, bound_lambda.LambdaExpr()->Copy(), accumulator_type));
+  }
   return result;
 }
 

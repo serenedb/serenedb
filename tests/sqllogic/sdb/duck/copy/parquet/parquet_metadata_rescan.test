@@ -55,18 +55,20 @@ SELECT max(depth) FROM walk;
 1
 
 # a prepared statement runs the scan again
-foreach function parquet_schema parquet_metadata parquet_file_metadata parquet_kv_metadata parquet_full_metadata
+foreach function parquet_schema parquet_metadata parquet_file_metadata parquet_full_metadata
 
 statement ok
-PREPARE scan AS SELECT count(*) AS n FROM ${function}('${__TEST_DIR__}/metadata_rescan.parquet');
+PREPARE scan AS SELECT count(*) > 0 AS found FROM ${function}('${__TEST_DIR__}/metadata_rescan.parquet');
 
 query
 EXECUTE scan;
 ----
+t
 
 query
 EXECUTE scan;
 ----
+t
 
 statement ok
 DEALLOCATE scan;

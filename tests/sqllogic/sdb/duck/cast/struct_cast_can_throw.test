@@ -34,31 +34,31 @@ SELECT CAST(s AS STRUCT(a SMALLINT, b BIGINT)) FROM structs
 query
 SELECT TRY_CAST(s AS STRUCT(b BIGINT, a SMALLINT)) FROM structs
 ----
-{'b': 1, 'a': NULL}
+(1,)
 
 # reordered target fields where every name-matched cast widens: values land in the name-matched fields
 query
 SELECT CAST(s AS STRUCT(b SMALLINT, a BIGINT)) FROM structs
 ----
-{'b': 1, 'a': 100000}
+(1,100000)
 
 # an unmatched target field becomes NULL, which never throws
 query
 SELECT CAST(s AS STRUCT(a BIGINT, b BIGINT, c BIGINT)) FROM structs
 ----
-{'a': 100000, 'b': 1, 'c': NULL}
+(100000,1,)
 
 # an unmatched source field is dropped, only the name-matched fields are cast
 query
 SELECT CAST(s AS STRUCT(b BIGINT)) FROM structs
 ----
-{'b': 1}
+(1)
 
 # the dropped field a would overflow its positional counterpart, but by name only b -> b is cast
 query
 SELECT CAST(s AS STRUCT(b SMALLINT)) FROM structs
 ----
-{'b': 1}
+(1)
 
 # differing sizes with a narrowing name match still report the conversion error
 statement error
@@ -90,7 +90,7 @@ SELECT CAST(l AS STRUCT(b BIGINT, a SMALLINT)[]) FROM struct_lists
 query
 SELECT CAST(l AS STRUCT(b SMALLINT, a BIGINT)[]) FROM struct_lists
 ----
-[{'b': 1, 'a': 100000}]
+{"(1,100000)"}
 
 # reordered struct nested in a MAP value
 statement ok
@@ -108,7 +108,7 @@ SELECT CAST(m AS MAP(INTEGER, STRUCT(b BIGINT, a SMALLINT))) FROM struct_maps
 query
 SELECT CAST(m AS MAP(INTEGER, STRUCT(b SMALLINT, a BIGINT))) FROM struct_maps
 ----
-{1={'b': 1, 'a': 100000}}
+{"(1,\\"(1,100000)\\")"}
 
 # a map key cast that drops a struct field can merge distinct keys: the uniqueness check throws
 statement ok
@@ -127,7 +127,7 @@ SELECT CAST(m AS MAP(STRUCT(a BIGINT), INTEGER)) FROM merge_keys
 query
 SELECT CAST(m AS MAP(STRUCT(b BIGINT), INTEGER)) FROM merge_keys
 ----
-{{'b': 10}=100, {'b': 20}=200}
+{"(\\"(10)\\",100)","(\\"(20)\\",200)"}
 
 # a non-invertible scalar key cast can also merge keys, even though no child cast throws
 statement ok
@@ -146,7 +146,7 @@ SELECT CAST(m AS MAP(DOUBLE, INTEGER)) FROM double_keys
 query
 SELECT CAST(m AS MAP(HUGEINT, INTEGER)) FROM double_keys
 ----
-{9007199254740993=1, 9007199254740992=2}
+{"(9007199254740993,1)","(9007199254740992,2)"}
 
 # reordering at both struct levels
 statement ok
@@ -164,7 +164,7 @@ SELECT CAST(s AS STRUCT(y BIGINT, x STRUCT(b BIGINT, a SMALLINT))) FROM nested
 query
 SELECT CAST(s AS STRUCT(y BIGINT, x STRUCT(b SMALLINT, a BIGINT))) FROM nested
 ----
-{'y': 1, 'x': {'b': 1, 'a': 100000}}
+(1,"(1,100000)")
 
 # unnamed structs keep positional pairing (constructed at query time, TUPLE columns need v2 storage)
 statement ok
@@ -182,7 +182,7 @@ SELECT CAST(ROW(x, y) AS STRUCT(a SMALLINT, b BIGINT)) FROM unnamed
 query
 SELECT CAST(ROW(x, y) AS STRUCT(a BIGINT, b SMALLINT)) FROM unnamed
 ----
-{'a': 100000, 'b': 1}
+(100000,1)
 
 statement error
 SELECT CAST(ROW(x, y) AS STRUCT(a BIGINT)) FROM unnamed

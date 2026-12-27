@@ -150,16 +150,35 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     bound_function.GetReturnType());
 }
 
+static std::unique_ptr<ValueDecoder> MakeTextDecoder(
+  ClientContext& context, const LogicalType& type,
+  const JSONTransformOptions& options) {
+  const auto formats = options.date_format_map;
+  const bool has_format = formats && formats->HasFormats(type.id());
+  if (!has_format && options.rendering == ValueRendering::NATIVE) {
+    return nullptr;
+  }
+  auto decoder = MakeValueDecoder(context, type, options.rendering);
+  if (!has_format) {
+    return decoder;
+  }
+  return WithTimestampFormat(context, type,
+                             formats->GetFormat(type.id()).format_specifier,
+                             std::move(decoder));
+}
+
 bool JSONTransform::CastValues(Vector& source, Vector& result,
                                const idx_t count, JSONTransformOptions& options,
                                bool success) {
   auto context = options.parameters.context;
+  const auto decoder =
+    context && source.GetType().id() == LogicalTypeId::VARCHAR
+      ? MakeTextDecoder(*context, result.GetType(), options)
+      : nullptr;
   bool cast;
-  if (context && options.rendering != ValueRendering::NATIVE &&
-      source.GetType().id() == LogicalTypeId::VARCHAR) {
+  if (decoder) {
     ErrorData error;
-    cast = MakeValueDecoder(*context, result.GetType(), options.rendering)
-             ->Decode(source, result, 0, count, error);
+    cast = decoder->Decode(source, result, 0, count, error);
     if (!cast) {
       options.error_message = error.RawMessage();
     }

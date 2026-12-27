@@ -1,0 +1,175 @@
+# Which overload takes a call: the one with the most exact types, then the one with the
+# preferred type of a group, and a value without a type is a text if one takes a text.
+
+statement ok
+CREATE SCHEMA foc;
+
+statement ok
+SET search_path = foc;
+
+statement ok
+CREATE FUNCTION any_or_text(int) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION any_or_text(text) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION whole_or_float(bigint) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION whole_or_float(float8) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION numeric_or_float(numeric) RETURNS text LANGUAGE sql AS $$ SELECT 'numeric' $$;
+
+statement ok
+CREATE FUNCTION numeric_or_float(float8) RETURNS text LANGUAGE sql AS $$ SELECT 'float8' $$;
+
+statement ok
+CREATE FUNCTION day_or_time(date) RETURNS text LANGUAGE sql AS $$ SELECT 'date' $$;
+
+statement ok
+CREATE FUNCTION day_or_time(timestamptz) RETURNS text LANGUAGE sql AS $$ SELECT 'timestamptz' $$;
+
+statement ok
+CREATE FUNCTION local_or_not(timestamp) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION local_or_not(timestamptz) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION like_the_other(date, date) RETURNS text LANGUAGE sql AS $$ SELECT 'date, date' $$;
+
+statement ok
+CREATE FUNCTION like_the_other(date, float8) RETURNS text LANGUAGE sql AS $$ SELECT 'date, float8' $$;
+
+statement ok
+CREATE FUNCTION most_exact(int, text, float8) RETURNS text LANGUAGE sql AS $$ SELECT 'int, text, float8' $$;
+
+statement ok
+CREATE FUNCTION most_exact(float8, text, bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'float8, text, bigint' $$;
+
+statement ok
+CREATE FUNCTION document(json) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE FUNCTION document(text) RETURNS text LANGUAGE sql AS $$ SELECT pg_typeof($1)::text $$;
+
+statement ok
+CREATE TYPE mood AS ENUM ('sad', 'ok');
+
+statement ok
+CREATE FUNCTION felt(mood) RETURNS text LANGUAGE sql AS $$ SELECT 'mood' $$;
+
+statement ok
+CREATE FUNCTION felt(text) RETURNS text LANGUAGE sql AS $$ SELECT 'text' $$;
+
+statement ok
+CREATE DOMAIN positive AS int CHECK (VALUE > 0);
+
+statement ok
+CREATE FUNCTION base_or_domain(positive) RETURNS text LANGUAGE sql AS $$ SELECT 'positive' $$;
+
+statement ok
+CREATE FUNCTION base_or_domain(int) RETURNS text LANGUAGE sql AS $$ SELECT 'int' $$;
+
+
+# A value without a type.
+query
+SELECT any_or_text(NULL) AS a_null, any_or_text('1') AS a_string, any_or_text(1) AS a_number, document('{}') AS json, felt('ok') AS label, felt('ok'::mood) AS typed_label;
+----
+a_null	a_string	a_number	json	label	typed_label
+text	text	integer	text	text	mood
+
+
+query
+SELECT whole_or_float('1') AS whole, numeric_or_float('1') AS amount, day_or_time('2020-01-01') AS day, local_or_not('2020-01-01') AS moment, whole_or_float(NULL) AS a_null;
+----
+whole	amount	day	moment	a_null
+double precision	float8	timestamptz	timestamp with time zone	double precision
+
+
+# A parameter without a type.
+statement ok
+PREPARE foc_text AS SELECT any_or_text($1), whole_or_float($2), local_or_not($3), document($4);
+
+query
+EXECUTE foc_text('1', '2', '2020-01-01', '{}');
+----
+any_or_text	whole_or_float	local_or_not	document
+text	double precision	timestamp with time zone	text
+
+
+query
+SELECT array_to_string(parameter_types, ', ') AS types FROM pg_prepared_statements WHERE name = 'foc_text';
+----
+types
+text, double precision, timestamp with time zone, text
+
+
+statement ok
+DEALLOCATE foc_text;
+
+
+# The preferred type of a group comes before the others, an exact one before it.
+query
+SELECT whole_or_float(1) AS int, whole_or_float(1::smallint) AS smallint, whole_or_float(1::bigint) AS bigint, whole_or_float(1.5) AS decimal, whole_or_float(1.5::real) AS real;
+----
+int	smallint	bigint	decimal	real
+double precision	double precision	bigint	double precision	double precision
+
+
+query
+SELECT numeric_or_float(1) AS int, numeric_or_float(1.5) AS decimal, numeric_or_float(1.5::numeric(4, 2)) AS with_modifiers, numeric_or_float(1.5::real) AS real;
+----
+int	decimal	with_modifiers	real
+float8	numeric	numeric	float8
+
+
+query
+SELECT day_or_time(date '2020-01-01') AS date, day_or_time(timestamp '2020-01-01') AS timestamp, local_or_not(date '2020-01-01') AS day, local_or_not(timestamp '2020-01-01') AS moment;
+----
+date	timestamp	day	moment
+date	timestamptz	timestamp with time zone	timestamp without time zone
+
+
+query
+SELECT most_exact(1, 'a'::text, 2) AS first, most_exact(1::smallint, 'a'::text, 2::bigint) AS second, base_or_domain(5) AS base, base_or_domain(5::positive) AS domain;
+----
+first	second	base	domain
+int, text, float8	float8, text, bigint	int	positive
+
+
+# What the arguments with a type agree on counts for the others.
+query
+SELECT like_the_other(date '2020-01-01', '2021-01-01') AS a_string, like_the_other(date '2020-01-01', NULL) AS a_null, like_the_other(date '2020-01-01', 1) AS a_number;
+----
+a_string	a_null	a_number
+date, date	date, date	date, float8
+
+
+# Two that take a value without a type equally well.
+statement ok
+CREATE FUNCTION no_better(int) RETURNS text LANGUAGE sql AS $$ SELECT 'int' $$;
+
+statement ok
+CREATE FUNCTION no_better(bigint) RETURNS text LANGUAGE sql AS $$ SELECT 'bigint' $$;
+
+statement error
+SELECT no_better('1');
+----
+<REGEX>:.*(function no_better\(unknown\) is not unique|multiple overloads that match).*
+
+
+query
+SELECT no_better(1) AS int, no_better(1::bigint) AS bigint;
+----
+int	bigint
+int	bigint
+
+
+statement ok
+RESET search_path;
+
+statement ok
+DROP SCHEMA foc CASCADE;

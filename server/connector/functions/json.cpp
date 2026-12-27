@@ -30,6 +30,8 @@
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/common/json_parser_buffers.hpp>
 #include <iresearch/common/json_raw_reader.hpp>
+#include <iresearch/common/serializer/deserializer.hpp>
+#include <iresearch/common/serializer/serializer.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -42,6 +44,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/scalar_function.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/pg/types/json.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -49,12 +52,14 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
@@ -198,10 +203,16 @@ duckdb::LogicalType PathType(PathArgs args) {
   }
 }
 
+struct PathStep {
+  bool operator==(const PathStep&) const = default;
+
+  PathArgs args;
+  duckdb::Value value;
+};
+
 struct PgPathData final : duckdb::FunctionData {
-  PgPathData(PathArgs args_p, std::vector<duckdb::Value> constants_p,
-             bool constant_p)
-    : args{args_p}, constants{std::move(constants_p)}, constant{constant_p} {
+  PgPathData(std::vector<PathStep> steps_p, bool constant_p)
+    : steps{std::move(steps_p)}, constant{constant_p} {
     if (constant) {
       null = !Compile();
       tree = &path.Tree();
@@ -209,17 +220,16 @@ struct PgPathData final : duckdb::FunctionData {
   }
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return std::make_unique<PgPathData>(args, constants, constant);
+    return std::make_unique<PgPathData>(steps, constant);
   }
 
   bool Equals(const duckdb::FunctionData& other_p) const final {
-    const auto& other = other_p.Cast<PgPathData>();
-    return args == other.args && constant == other.constant &&
-           constants == other.constants;
+    const auto& other = irs::utils::downCast<PgPathData>(other_p);
+    return constant == other.constant && steps == other.steps;
   }
 
   bool Compile() {
-    for (const auto& value : constants) {
+    for (const auto& [args, value] : steps) {
       if (value.IsNull()) {
         return false;
       }
@@ -246,8 +256,7 @@ struct PgPathData final : duckdb::FunctionData {
     return true;
   }
 
-  PathArgs args;
-  std::vector<duckdb::Value> constants;
+  std::vector<PathStep> steps;
   bool constant;
   bool null = false;
   PgJsonPath path;
@@ -258,24 +267,24 @@ template<PathArgs Args>
 std::unique_ptr<duckdb::FunctionData> JsonExtractBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& arguments = input.GetArguments();
-  std::vector<duckdb::Value> constants;
-  constants.reserve(arguments.size() - 1);
+  std::vector<PathStep> steps;
+  steps.reserve(arguments.size() - 1);
   for (duckdb::idx_t i = 1; i < arguments.size(); ++i) {
     auto value = input.TryGetConstant(i);
     if (!value) {
-      return std::make_unique<PgPathData>(Args, std::vector<duckdb::Value>{},
-                                          false);
+      return std::make_unique<PgPathData>(std::vector<PathStep>{}, false);
     }
-    constants.push_back(value->DefaultCastAs(PathType(Args)));
+    steps.emplace_back(Args, value->DefaultCastAs(PathType(Args)));
   }
-  return std::make_unique<PgPathData>(Args, std::move(constants), true);
+  return std::make_unique<PgPathData>(std::move(steps), true);
 }
 
 bool ValidatingCast(const duckdb::Expression& expr) {
   if (!duckdb::BoundCastExpression::IsCast(expr)) {
     return false;
   }
-  const auto& cast = expr.Cast<duckdb::BoundFunctionExpression>();
+  const auto& cast =
+    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
   return !duckdb::BoundCastExpression::IsDefaultCast(cast) &&
          duckdb::BoundCastExpression::Child(cast).GetReturnType() ==
            duckdb::LogicalType::VARCHAR;
@@ -304,8 +313,8 @@ struct JsonFunctionState final : duckdb::FunctionLocalState {
   }
 
   static JsonFunctionState& Get(duckdb::ExpressionState& state) {
-    return duckdb::ExecuteFunctionState::GetFunctionState(state)
-      ->Cast<JsonFunctionState>();
+    return irs::utils::downCast<JsonFunctionState>(
+      *duckdb::ExecuteFunctionState::GetFunctionState(state));
   }
 
   duckdb::ArenaAllocator& Results(duckdb::Vector& vector) {
@@ -372,9 +381,9 @@ void JsonExtractFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
   auto& local = JsonFunctionState::Get(state);
-  const auto& bind = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                       .BindInfo()
-                       ->Cast<PgPathData>();
+  const auto& bind = irs::utils::downCast<PgPathData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
   auto& matches = local.texts;
   local.Results(result);
   const auto count = args.size();
@@ -409,6 +418,37 @@ void JsonExtractFunction(duckdb::DataChunk& args,
   }
 }
 
+void SerializePath(duckdb::Serializer& serializer,
+                   const duckdb::optional_ptr<duckdb::FunctionData> bind_data,
+                   const duckdb::BoundScalarFunction&) {
+  const auto& path = irs::utils::downCast<PgPathData>(*bind_data);
+  serializer.WriteProperty(200, "constant", path.constant);
+  serializer.WriteList(201, "steps", path.steps.size(),
+                       [&](duckdb::Serializer::List& list, duckdb::idx_t i) {
+                         list.WriteObject([&](duckdb::Serializer& step) {
+                           step.WriteProperty(1, "args", path.steps[i].args);
+                           step.WriteProperty(2, "value", path.steps[i].value);
+                         });
+                       });
+}
+
+std::unique_ptr<duckdb::FunctionData> DeserializePath(
+  duckdb::Deserializer& deserializer, duckdb::BoundScalarFunction&) {
+  const auto constant = deserializer.ReadProperty<bool>(200, "constant");
+  std::vector<PathStep> steps;
+  deserializer.ReadList(
+    201, "steps", [&](duckdb::Deserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::Deserializer& step) {
+        const auto args = step.ReadProperty<PathArgs>(1, "args");
+        steps.emplace_back(args, step.ReadProperty<duckdb::Value>(2, "value"));
+      });
+    });
+  return std::make_unique<PgPathData>(std::move(steps), constant);
+}
+
+std::unique_ptr<duckdb::Expression> MergePaths(
+  duckdb::BoundFunctionExpression& extract);
+
 template<JSONPathOutput Output, PathArgs Args>
 duckdb::ScalarFunction MakeExtractFunction(
   std::string_view name, std::vector<duckdb::LogicalType> arguments,
@@ -425,7 +465,88 @@ duckdb::ScalarFunction MakeExtractFunction(
   if (special_nulls) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
   }
+  function.SetExecutionRewriteCallback(MergePaths);
+  function.SetSerializeCallback(SerializePath);
+  function.SetDeserializeCallback(DeserializePath);
   return function;
+}
+
+std::string_view ExtractName(PathArgs args, bool text) {
+  switch (args) {
+    case PathArgs::Index:
+    case PathArgs::Key:
+      return text ? "->>" : "json_extract";
+    case PathArgs::List:
+      return text ? "pg_json_extract_path_text" : "pg_json_extract_path";
+    case PathArgs::Variadic:
+      return text ? "json_extract_path_text" : "json_extract_path";
+  }
+}
+
+std::unique_ptr<duckdb::ParsedExpression> UnbindPaths(
+  duckdb::FunctionUnbindInput& input) {
+  const auto& steps =
+    irs::utils::downCast<PgPathData>(*input.expression.BindInfo()).steps;
+  const bool text = !input.expression.GetReturnType().IsJSONType();
+  auto result = std::move(input.children[0]);
+  for (size_t i = 0; i < steps.size(); ++i) {
+    std::vector<std::unique_ptr<duckdb::ParsedExpression>> arguments;
+    arguments.push_back(std::move(result));
+    arguments.push_back(std::move(input.children[i + 1]));
+    result = duckdb::FunctionExpression::Builtin(
+      duckdb::Identifier{
+        ExtractName(steps[i].args, text && i + 1 == steps.size())},
+      std::move(arguments));
+  }
+  return result;
+}
+
+const PgPathData* ConstantPath(const duckdb::BoundFunctionExpression& extract) {
+  if (extract.Function().GetExecutionRewriteCallback() != MergePaths) {
+    return nullptr;
+  }
+  const auto& path = irs::utils::downCast<PgPathData>(*extract.BindInfo());
+  return path.constant && !path.null ? &path : nullptr;
+}
+
+std::unique_ptr<duckdb::Expression> MergePaths(
+  duckdb::BoundFunctionExpression& extract) {
+  std::vector<duckdb::BoundFunctionExpression*> calls;
+  for (auto* call = &extract; ConstantPath(*call);) {
+    calls.push_back(call);
+    auto& document = *call->GetChildrenMutable()[0];
+    if (document.GetExpressionClass() !=
+          duckdb::ExpressionClass::BOUND_FUNCTION ||
+        !document.GetReturnType().IsJSONType()) {
+      break;
+    }
+    call = &irs::utils::downCast<duckdb::BoundFunctionExpression>(document);
+  }
+  if (calls.size() < 2) {
+    return nullptr;
+  }
+  std::vector<PathStep> steps;
+  std::vector<std::unique_ptr<duckdb::Expression>> arguments;
+  arguments.push_back(std::move(calls.back()->GetChildrenMutable()[0]));
+  for (auto* call : calls | std::views::reverse) {
+    absl::c_copy(ConstantPath(*call)->steps, std::back_inserter(steps));
+    absl::c_move(std::span{call->GetChildrenMutable()}.subspan(1),
+                 std::back_inserter(arguments));
+  }
+  std::vector<duckdb::LogicalType> types;
+  absl::c_transform(
+    arguments, std::back_inserter(types),
+    [](const auto& argument) { return argument->GetReturnType(); });
+  auto function =
+    extract.GetReturnType().IsJSONType()
+      ? MakeExtractFunction<JSONPathOutput::JSON_RAW, PathArgs::Variadic>(
+          "json_extract_path", std::move(types))
+      : MakeExtractFunction<JSONPathOutput::TEXT_RAW, PathArgs::Variadic>(
+          "json_extract_path_text", std::move(types));
+  function.SetUnbindCallback(UnbindPaths);
+  return std::make_unique<duckdb::BoundFunctionExpression>(
+    duckdb::BoundScalarFunction{function}, std::move(arguments),
+    std::make_unique<PgPathData>(std::move(steps), true));
 }
 
 std::string_view PgTypeName(duckdb::JSONValueType type) {
@@ -538,7 +659,7 @@ struct JsonSetData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return validated == other.Cast<JsonSetData>().validated;
+    return validated == irs::utils::downCast<JsonSetData>(other).validated;
   }
 
   bool validated;
@@ -728,7 +849,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonSetState(
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonSetState>(
     duckdb::BufferAllocator::Get(context.client),
-    ReadFlags(input.bind_data->Cast<JsonSetData>().validated));
+    ReadFlags(irs::utils::downCast<JsonSetData>(*input.bind_data).validated));
 }
 
 template<JsonSetFunction Function>
@@ -736,7 +857,7 @@ duckdb::OperatorResultType JsonSetFunctionImpl(duckdb::ExecutionContext&,
                                                duckdb::TableFunctionInput& data,
                                                duckdb::DataChunk& input,
                                                duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<JsonSetState>();
+  auto& state = irs::utils::downCast<JsonSetState>(*data.local_state);
   duckdb::UnifiedVectorFormat json;
   input.data[0].ToUnifiedFormat(json);
   const auto* jsons =
@@ -874,7 +995,7 @@ struct JsonRecordBindData final : duckdb::FunctionData {
   }
 
   bool Equals(const duckdb::FunctionData& other) const final {
-    return layout == other.Cast<JsonRecordBindData>().layout;
+    return layout == irs::utils::downCast<JsonRecordBindData>(other).layout;
   }
 
   RecordLayout layout;
@@ -1307,7 +1428,8 @@ std::unique_ptr<duckdb::LocalTableFunctionState> InitJsonRecordState(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState*) {
   return std::make_unique<JsonRecordState>(
-    context.client, input.bind_data->Cast<JsonRecordBindData>().layout);
+    context.client,
+    irs::utils::downCast<JsonRecordBindData>(*input.bind_data).layout);
 }
 
 simdjson::error_code ParseRecords(ondemand::document& doc,
@@ -1360,8 +1482,9 @@ simdjson::error_code ParseRecords(ondemand::document& doc,
 duckdb::OperatorResultType JsonPopulateRecordsetFunction(
   duckdb::ExecutionContext&, duckdb::TableFunctionInput& data,
   duckdb::DataChunk& input, duckdb::DataChunk& output) {
-  auto& state = data.local_state->Cast<JsonRecordState>();
-  const auto& layout = data.bind_data->Cast<JsonRecordBindData>().layout;
+  auto& state = irs::utils::downCast<JsonRecordState>(*data.local_state);
+  const auto& layout =
+    irs::utils::downCast<JsonRecordBindData>(*data.bind_data).layout;
   duckdb::UnifiedVectorFormat json;
   input.data[1].ToUnifiedFormat(json);
   const auto* jsons =
@@ -1470,18 +1593,20 @@ std::unique_ptr<duckdb::FunctionLocalState> InitJsonPopulateRecordState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   return std::make_unique<JsonPopulateRecordState>(
-    state.GetContext(), bind_data->Cast<JsonRecordBindData>().layout);
+    state.GetContext(),
+    irs::utils::downCast<JsonRecordBindData>(*bind_data).layout);
 }
 
 void JsonPopulateRecordFunction(duckdb::DataChunk& args,
                                 duckdb::ExpressionState& state,
                                 duckdb::Vector& result) {
-  auto& local = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                  ->Cast<JsonPopulateRecordState>();
-  const auto& layout = state.expr.Cast<duckdb::BoundFunctionExpression>()
-                         .BindInfo()
-                         ->Cast<JsonRecordBindData>()
-                         .layout;
+  auto& local = irs::utils::downCast<JsonPopulateRecordState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
+  const auto& layout =
+    irs::utils::downCast<JsonRecordBindData>(
+      *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+         .BindInfo())
+      .layout;
   const auto count = args.size();
   auto& base = args.data[0];
   base.Flatten();

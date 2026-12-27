@@ -665,17 +665,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
       }
       return result;
     }
-    case StatisticsType::LIST_STATS: {
-      auto result = ListStats::CreateEmpty(input.type());
-      auto& child_stats = ListStats::GetChildStats(result);
-      if (!input.IsNull()) {
-        auto& list_children = ListValue::GetChildren(input);
-        for (auto& child_element : list_children) {
-          child_stats.Merge(FromConstant(child_element));
-        }
-      }
-      return result;
-    }
+    case StatisticsType::LIST_STATS:
+      return ListStats::FromConstant(input);
     case StatisticsType::STRUCT_STATS: {
       auto& child_types = StructType::GetChildTypes(input.type());
       std::vector<BaseStatistics> child_stats;
@@ -694,17 +685,8 @@ BaseStatistics BaseStatistics::FromConstantType(const Value& input) {
       result.InitializeEmpty();
       return result;
     }
-    case StatisticsType::ARRAY_STATS: {
-      auto result = ArrayStats::CreateEmpty(input.type());
-      auto& child_stats = ArrayStats::GetChildStats(result);
-      if (!input.IsNull()) {
-        auto& list_children = ArrayValue::GetChildren(input);
-        for (auto& child_element : list_children) {
-          child_stats.Merge(FromConstant(child_element));
-        }
-      }
-      return result;
-    }
+    case StatisticsType::ARRAY_STATS:
+      return ArrayStats::FromConstant(input);
     case StatisticsType::GEOMETRY_STATS: {
       auto result = GeometryStats::CreateEmpty(input.type());
       if (!input.IsNull()) {

@@ -26,6 +26,7 @@
 
 #include <array>
 #include <atomic>
+#include <functional>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -60,6 +61,7 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <queue>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -193,12 +195,13 @@ class ScanUnits {
              uint32_t& finished) noexcept;
   struct OrderEntry {
     duckdb::RowGroupOrderKey key;
-    uint32_t at = 0;
+    uint32_t index = 0;
 
     auto operator<=>(const OrderEntry&) const = default;
   };
   struct OrderCursor {
-    std::vector<OrderEntry> heap;
+    std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
+      runs;
     size_t next_run = 0;
   };
   bool ClaimOrdered(const ScanGlobalState& g,
@@ -234,11 +237,6 @@ class ScanUnits {
     irs::BlockingOnce sorted;
     std::atomic_uint32_t next{0};
     std::vector<OrderEntry> units;
-
-    bool Done() const noexcept {
-      return sorted.Done() &&
-             next.load(std::memory_order_relaxed) >= units.size();
-    }
   };
 
   static ScanUnit Unit(const Run& run, uint32_t offset) noexcept {
@@ -262,7 +260,8 @@ class ScanUnits {
     };
   }
   bool Steal(Slot& own, uint32_t& run) noexcept;
-  void SortRun(const ScanGlobalState& g, const OrderEntry& entry) const;
+  void SortRun(const ScanGlobalState& g, const OrderEntry& entry);
+  bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
 
   std::vector<Run> _runs;
   std::vector<uint64_t> _run_groups;
@@ -271,7 +270,7 @@ class ScanUnits {
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
   std::unique_ptr<SlotCell[]> _slots;
-  std::vector<OrderEntry> _run_order;
+  std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
   uint32_t _workers = 1;

@@ -64,6 +64,8 @@ PhysicalLimitedDistinct::PhysicalLimitedDistinct(
 // Sink
 //===--------------------------------------------------------------------===//
 struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
+  idx_t Count() const { return ht ? ht->Count() : 0; }
+
   std::atomic<bool> limit_reached = false;
   irs::PairwiseMerge<irs::WeightedPart<GroupedAggregateHashTable>> merge;
   std::unique_ptr<GroupedAggregateHashTable> ht;
@@ -99,7 +101,6 @@ struct LimitedDistinctLocalSinkState : public LocalSinkState {
   }
 
   std::unique_ptr<GroupedAggregateHashTable> ht;
-  bool reached_limit = false;
   ExpressionExecutor group_executor;
   ExpressionExecutor payload_executor;
   DataChunk group_chunk;
@@ -149,7 +150,9 @@ SinkResultType PhysicalLimitedDistinct::Sink(ExecutionContext& context,
 
   // Check if we have enough groups for early termination
   if (limit > 0 && lstate.ht->Count() >= limit) {
-    lstate.reached_limit = !gstate.limit_reached.exchange(true);
+    if (!gstate.limit_reached.exchange(true)) {
+      gstate.ht = std::move(lstate.ht);
+    }
     return SinkResultType::FINISHED;
   }
 
@@ -161,8 +164,7 @@ SinkCombineResultType PhysicalLimitedDistinct::Combine(
   auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
   auto& lstate = downCast<LimitedDistinctLocalSinkState>(input.local_state);
 
-  if (lstate.ht->Count() > 0 &&
-      (lstate.reached_limit || !gstate.limit_reached)) {
+  if (!gstate.limit_reached && lstate.ht->Count() > 0) {
     gstate.merge.Add({std::move(lstate.ht)},
                      irs::WeightedPart<GroupedAggregateHashTable>::Merge);
   }
@@ -173,7 +175,9 @@ SinkFinalizeType PhysicalLimitedDistinct::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
   auto& gstate = downCast<LimitedDistinctGlobalSinkState>(input.global_state);
-  gstate.ht = gstate.merge.Take().value;
+  if (!gstate.ht) {
+    gstate.ht = gstate.merge.Take().value;
+  }
   return SinkFinalizeType::READY;
 }
 
@@ -183,11 +187,10 @@ SinkFinalizeType PhysicalLimitedDistinct::Finalize(
 struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
   LimitedDistinctGlobalSourceState(const PhysicalLimitedDistinct& op,
                                    ClientContext& context)
-    : initialized(false), rows_scanned(0) {
-    if (auto& ht =
-          downCast<LimitedDistinctGlobalSinkState>(*op.sink_state).ht) {
-      total_rows = ht->Count();
-    }
+    : initialized(false),
+      total_rows(
+        downCast<LimitedDistinctGlobalSinkState>(*op.sink_state).Count()),
+      rows_scanned(0) {
     group_chunk.Initialize(Allocator::Get(context), op.group_types);
 
     std::vector<LogicalType> payload_types;
@@ -202,7 +205,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 
   AggregateHTScanState scan_state;
   bool initialized;
-  idx_t total_rows = 0;
+  const idx_t total_rows;
   std::atomic<idx_t> rows_scanned;
   DataChunk group_chunk;
   DataChunk payload_chunk;
@@ -243,7 +246,7 @@ SourceResultType PhysicalLimitedDistinct::GetDataInternal(
   auto& gstate_source =
     downCast<LimitedDistinctGlobalSourceState>(input.global_state);
 
-  if (gstate_source.total_rows == 0) {
+  if (!gstate_sink.ht) {
     return SourceResultType::FINISHED;
   }
   if (!gstate_source.initialized) {

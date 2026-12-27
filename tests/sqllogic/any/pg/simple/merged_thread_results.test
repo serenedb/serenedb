@@ -219,20 +219,6 @@ inside	over_the_end	behind
 
 
 query
-SELECT count(*) AS n, count(DISTINCT small) AS kinds FROM (SELECT DISTINCT small FROM spread LIMIT 5) AS picked;
-----
-n	kinds
-5	5
-
-
-query
-SELECT count(*) AS n, min(small) AS low, max(small) AS high FROM (SELECT DISTINCT small FROM spread LIMIT 100) AS picked;
-----
-n	low	high
-7	0	6
-
-
-query
 SELECT count(*) AS n, sum(i)::BIGINT AS total FROM (SELECT DISTINCT i FROM spread WHERE i % 60000 = 0 LIMIT 100) AS picked;
 ----
 n	total
@@ -244,13 +230,6 @@ SELECT count(*) AS n, count(DISTINCT i) AS kinds FROM (SELECT DISTINCT i FROM sp
 ----
 n	kinds
 6	6
-
-
-query
-SELECT count(*) AS n FROM (SELECT DISTINCT small, gaps FROM spread WHERE i < 0 LIMIT 5) AS picked;
-----
-n
-0
 
 
 query

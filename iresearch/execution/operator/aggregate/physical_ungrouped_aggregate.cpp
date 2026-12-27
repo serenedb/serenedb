@@ -11,17 +11,15 @@
 
 #include "iresearch/execution/operator/aggregate/physical_ungrouped_aggregate.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <algorithm>
 #include <functional>
-#include <iterator>
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/enums/debug_verification_mode.hpp"
+#include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -37,6 +35,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -48,8 +47,7 @@ PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
   idx_t estimated_cardinality, TupleDataValidityType distinct_validity)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::UNGROUPED_AGGREGATE,
                      std::move(types), estimated_cardinality),
-    aggregates(std::move(expressions)),
-    aggregate_objects(AggregateObject::CreateShared(aggregates)) {
+    aggregates(std::move(expressions)) {
   distinct_collection_info =
     DistinctAggregateCollectionInfo::Create(aggregates);
   if (!distinct_collection_info) {
@@ -63,73 +61,34 @@ PhysicalUngroupedAggregate::PhysicalUngroupedAggregate(
 // Ungrouped Aggregate State
 //===--------------------------------------------------------------------===//
 UngroupedAggregateState::UngroupedAggregateState(
-  Allocator& allocator,
-  std::shared_ptr<const std::vector<AggregateObject>> aggregate_objects)
-  : aggregates(std::move(aggregate_objects)), arena(allocator) {
-  const auto count = aggregates->size();
-  idx_t size = count * (sizeof(data_ptr_t) + sizeof(idx_t));
-  for (auto& aggregate : *aggregates) {
-    size += aggregate.payload_size;
-  }
-  owned_data = irs::MakeCacheLines(size);
-  aggregate_data = reinterpret_cast<data_ptr_t*>(owned_data.get());
-  counts = reinterpret_cast<idx_t*>(aggregate_data + count);
-  std::fill_n(counts, count, 0);
-  auto state_ptr = data_ptr_cast(counts + count);
-  for (idx_t i = 0; i < count; i++) {
-    auto& aggregate = (*aggregates)[i];
-    AggregateStateInput state_input(aggregate.function,
-                                    aggregate.GetFunctionData());
-    aggregate.function.GetStateInitCallback()(state_input, &state_ptr, 1);
-    aggregate_data[i] = state_ptr;
-    state_ptr += aggregate.payload_size;
-  }
+  Allocator& allocator, std::shared_ptr<TupleDataLayout> layout_p)
+  : layout(std::move(layout_p)),
+    arena(allocator),
+    row(arena.AllocateAligned(layout->GetRowWidth())),
+    counts(layout->AggregateCount(), 0, arena) {
+  Vector address(LogicalType::POINTER, data_ptr_cast(&row), 1);
+  RowOperations::InitializeStates(*layout, address,
+                                  *FlatVector::IncrementalSelectionVector(), 1);
 }
 
 UngroupedAggregateState::~UngroupedAggregateState() {
-  for (idx_t i = 0; i < aggregates->size(); i++) {
-    auto& aggregate = (*aggregates)[i];
-    auto& func = aggregate.function;
-    auto destructor = func.GetStateDestructorCallback();
-    if (!destructor) {
-      continue;
-    }
-    Vector state_vector(Value::POINTER(CastPointerToValue(aggregate_data[i])),
-                        count_t(1));
-    state_vector.SetVectorType(VectorType::FLAT_VECTOR);
-
-    ArenaAllocator allocator(Allocator::DefaultAllocator());
-    AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(),
-                                       allocator);
-    destructor(state_vector, aggr_input_data, 1);
+  if (!layout->HasDestructor()) {
+    return;
   }
+  RowOperationsState row_state(arena);
+  Vector address(LogicalType::POINTER, data_ptr_cast(&row), 1);
+  RowOperations::DestroyStates(row_state, *layout, address);
 }
 
 void UngroupedAggregateState::Combine(UngroupedAggregateState& other) {
-  data_ptr_t source_ptr;
-  data_ptr_t dest_ptr;
-  Vector source_state(LogicalType::POINTER, data_ptr_cast(&source_ptr), 1);
-  Vector dest_state(LogicalType::POINTER, data_ptr_cast(&dest_ptr), 1);
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
-    auto& aggregate = (*aggregates)[aggr_idx];
-    auto& func = aggregate.function;
-    if (!func.HasStateCombineCallback()) {
-      throw InternalException(
-        absl::StrCat("Aggregate function ", func.GetName().GetIdentifierName(),
-                     " does not support combining of states"));
-    }
-    source_ptr = other.aggregate_data[aggr_idx];
-    dest_ptr = aggregate_data[aggr_idx];
-    AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(), arena,
-                                       AggregateCombineType::ALLOW_DESTRUCTIVE);
-    func.GetStateCombineCallback()(source_state, dest_state, aggr_input_data,
-                                   1);
-    counts[aggr_idx] += other.counts[aggr_idx];
+  RowOperationsState row_state(arena);
+  Vector source(LogicalType::POINTER, data_ptr_cast(&other.row), 1);
+  Vector target(LogicalType::POINTER, data_ptr_cast(&row), 1);
+  RowOperations::CombineStates(row_state, *layout, source, target);
+  for (idx_t i = 0; i < counts.size(); i++) {
+    counts[i] += other.counts[i];
   }
-  if (!other.arena.IsEmpty()) {
-    combined_arenas.push_back(std::move(other.arena));
-  }
-  absl::c_move(other.combined_arenas, std::back_inserter(combined_arenas));
+  other.arena.Move(arena);
 }
 
 //===--------------------------------------------------------------------===//
@@ -139,8 +98,7 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
  public:
   UngroupedAggregateGlobalSinkState(const PhysicalUngroupedAggregate& op,
                                     ClientContext& client)
-    : finished(false),
-      state(BufferAllocator::Get(client), op.aggregate_objects) {
+    : finished(false), state(BufferAllocator::Get(client), op.aggregates) {
     if (op.distinct_data) {
       distinct_state =
         std::make_unique<DistinctAggregateState>(*op.distinct_data, client);
@@ -155,13 +113,32 @@ class UngroupedAggregateGlobalSinkState : public GlobalSinkState {
   std::unique_ptr<DistinctAggregateState> distinct_state;
 };
 
+GlobalUngroupedAggregateState::GlobalUngroupedAggregateState(
+  Allocator& client_allocator,
+  const std::vector<std::unique_ptr<Expression>>& aggregates)
+  : client_allocator(client_allocator),
+    layout(std::make_shared<TupleDataLayout>()) {
+  TupleDataLayout::Aggregates aggregate_objects;
+  aggregate_objects.reserve(aggregates.size());
+  for (auto& aggregate : aggregates) {
+    aggregate_objects.emplace_back(
+      downCast<BoundAggregateExpression>(*aggregate));
+  }
+  layout->Initialize(std::move(aggregate_objects));
+}
+
+void GlobalUngroupedAggregateState::Combine(
+  LocalUngroupedAggregateState& other) {
+  merge.Add({std::move(other.state)},
+            irs::WeightedPart<UngroupedAggregateState>::Merge);
+}
+
 //===--------------------------------------------------------------------===//
 // Ungrouped Aggregate Execute State
 //===--------------------------------------------------------------------===//
 UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
   ClientContext& context,
   const std::vector<std::unique_ptr<Expression>>& aggregates,
-  const std::vector<AggregateObject>& aggregate_objects,
   const std::vector<LogicalType>& child_types)
   : aggregates(aggregates),
     child_executor(context),
@@ -181,12 +158,16 @@ UngroupedAggregateExecuteState::UngroupedAggregateExecuteState(
       payload_types.push_back(child->GetReturnType());
       child_executor.AddExpression(*child);
     }
+    auto& filter = filter_set.filter_data.emplace_back();
+    if (aggr.GetFilter()) {
+      filter = std::make_unique<AggregateFilterData>(context, *aggr.GetFilter(),
+                                                     child_types);
+    }
   }
   if (!payload_types
          .empty()) {  // for select count(*) from t; there is no payload at all
     aggregate_input_chunk.Initialize(allocator, payload_types);
   }
-  filter_set.Initialize(context, aggregate_objects, child_types);
 }
 
 void UngroupedAggregateExecuteState::Reset() {
@@ -241,7 +222,7 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
 // Local State
 //===--------------------------------------------------------------------===//
 LocalUngroupedAggregateState::LocalUngroupedAggregateState(
-  const GlobalUngroupedAggregateState& gstate)
+  GlobalUngroupedAggregateState& gstate)
   : state(gstate.CreateState()), repeated_state_vector(LogicalType::POINTER) {}
 
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
@@ -252,8 +233,7 @@ class UngroupedAggregateLocalSinkState : public LocalSinkState {
                                    ExecutionContext& context)
     : op(op),
       state(std::make_unique<LocalUngroupedAggregateState>(gstate.state)),
-      execute_state(context.client, op.aggregates, *op.aggregate_objects,
-                    child_types) {
+      execute_state(context.client, op.aggregates, child_types) {
     InitializeDistinctAggregates(op, gstate, context);
   }
 
@@ -399,25 +379,25 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
                                         idx_t payload_idx, idx_t aggr_idx,
                                         idx_t count) {
   state->counts[aggr_idx] += count;
-  auto& aggregate = (*state->aggregates)[aggr_idx];
+  auto& aggregate = state->layout->GetAggregates()[aggr_idx];
   auto& func = aggregate.function;
+  const auto address = state->row + state->layout->GetOffsets()[aggr_idx];
   idx_t payload_cnt = aggregate.child_count;
   D_ASSERT(payload_idx + payload_cnt <= payload_chunk.data.size());
   auto start_of_input =
     payload_cnt == 0 ? nullptr : &payload_chunk.data[payload_idx];
-  AggregateInputData aggr_input_data(func, aggregate.GetFunctionData(),
-                                     state->arena);
+  AggregateInputData aggr_input_data(aggregate, state->arena);
   auto cluster_update = func.GetStateClusterUpdateCallback();
   if (cluster_update) {
     ClusteredAggr clustered;
-    clustered.SetSingleRun(state->aggregate_data[aggr_idx], count);
+    clustered.SetSingleRun(address, count);
     aggr_input_data.clustered = &clustered;
     cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered,
                    count);
   } else {
     FlatVector::SetSize(repeated_state_vector, count);
     std::fill_n(FlatVector::GetDataMutable<data_ptr_t>(repeated_state_vector),
-                count, state->aggregate_data[aggr_idx]);
+                count, address);
     func.GetStateUpdateCallback()(start_of_input, aggr_input_data, payload_cnt,
                                   repeated_state_vector, count);
   }
@@ -745,7 +725,7 @@ ProgressData PhysicalUngroupedAggregate::GetProgress(
 }
 
 void VerifyNullHandling(
-  DataChunk& chunk, const UngroupedAggregateState& state,
+  DataChunk& chunk, UngroupedAggregateState& state,
   const std::vector<std::unique_ptr<Expression>>& aggregates) {
   if (RuntimeOptions::global_verification_mode !=
       DebugVerificationMode::VERIFY_FUNCTIONS) {
@@ -772,34 +752,18 @@ void VerifyNullHandling(
   }
 }
 
-void GlobalUngroupedAggregateState::Combine(
-  LocalUngroupedAggregateState& other) {
-  merge.Add({std::move(other.state)},
-            irs::WeightedPart<UngroupedAggregateState>::Merge);
-}
-
 void GlobalUngroupedAggregateState::Finalize(DataChunk& result,
                                              idx_t column_offset) {
-  if (!state) {
-    state = merge.Take().value;
-  }
+  SDB_ASSERT(!state);
+  state = merge.Take().value;
   if (!state) {
     state = CreateState();
   }
   result.SetChildCardinality(1);
-  for (idx_t aggr_idx = 0; aggr_idx < aggregates->size(); aggr_idx++) {
-    auto& aggregate = (*aggregates)[aggr_idx];
-    auto& func = aggregate.function;
-    Vector state_vector(
-      Value::POINTER(CastPointerToValue(state->aggregate_data[aggr_idx])),
-      count_t(1));
-    AggregateFinalizeInputData aggr_input_data(
-      func, aggregate.GetFunctionData(), state->arena);
-    func.GetStateFinalizeCallback()(state_vector, aggr_input_data,
-                                    result.data[column_offset + aggr_idx], 1,
-                                    0);
-    FlatVector::SetSize(result.data[column_offset + aggr_idx], count_t(1));
-  }
+  RowOperationsState row_state(state->arena);
+  Vector address(LogicalType::POINTER, data_ptr_cast(&state->row), 1);
+  RowOperations::FinalizeStates(row_state, *layout, address, result,
+                                column_offset);
 }
 
 SourceResultType PhysicalUngroupedAggregate::GetDataInternal(

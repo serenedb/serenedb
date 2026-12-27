@@ -1169,6 +1169,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
     }
     const auto type = statement->type;
     const auto tag = TagOf(*statement);
+    const bool ends_block = EndsBlock(statement.get());
     auto wire = MakeWireContext({});
     wire->announce_rowdesc = true;
     ClosingPending pending;
@@ -1190,7 +1191,7 @@ yaclib::Task<> PgWireSession::RunSimpleQuery(std::string_view query) {
       continue;
     }
     WriteCommandTag(tag, *result);
-    if (Session().AutoCommit()) {
+    if (ends_block || Session().AutoCommit()) {
       _proto.DropTxnPortals();
     }
   }
@@ -2135,7 +2136,7 @@ yaclib::Task<> PgWireSession::HandleExecute(std::string_view payload) {
   }
   if (!transaction) {
     Session().ContinueBlock();
-  } else if (Session().AutoCommit()) {
+  } else if (EndsBlock(statement)) {
     _proto.DropTxnPortals();
   }
   co_return {};

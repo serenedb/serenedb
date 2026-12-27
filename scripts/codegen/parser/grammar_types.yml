@@ -1370,6 +1370,7 @@ Bool:
     - WithData
     - WithDataOnly
     - WithNoData
+    - ChainClause
     - CommitAction
     - PreserveOrDelete
     - Generated
@@ -2118,5 +2119,4 @@ excluded_rules:
   - SetData
   - ExcludeOrExcept
   - ShowSettingAlias
-  - ChainClause
   - NoChain

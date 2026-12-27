@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 
 #include "iresearch/common/enums/expression_type.hpp"
@@ -74,13 +75,13 @@ class BaseStatistics {
   BaseStatistics& operator=(BaseStatistics&&) noexcept;
 
  public:
-  //! Creates a set of statistics for data that is unknown, i.e. "has_null" is
-  //! true, "has_no_null" is true, etc This can be used in case nothing is known
-  //! about the data - or can be used as a baseline when only a few things are
-  //! known
+  //! Creates a set of statistics for data that is unknown, i.e. "null_count"
+  //! and "value_count" are unknown, etc This can be used in case nothing is
+  //! known about the data - or can be used as a baseline when only a few things
+  //! are known
   static BaseStatistics CreateUnknown(LogicalType type);
-  //! Creates statistics for an empty database, i.e. "has_null" is false,
-  //! "has_no_null" is false, etc This is used when incrementally constructing
+  //! Creates statistics for an empty database, i.e. "null_count" and
+  //! "value_count" are 0, etc This is used when incrementally constructing
   //! statistics by constantly adding new values
   static BaseStatistics CreateEmpty(LogicalType type);
 
@@ -103,19 +104,35 @@ class BaseStatistics {
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_NULL_VALUES)
   //! in the general case
-  inline void SetHasNullFast() { has_null = true; }
+  inline void SetHasNullFast() { SetCanHaveNull(true); }
   //! Set that the CURRENT level can have valid values
   //! Note that this is not correct for nested types unless this information is
   //! propagated in a different manner Use Set(StatsInfo::CAN_HAVE_VALID_VALUES)
   //! in the general case
-  inline void SetHasNoNullFast() { has_no_null = true; }
+  inline void SetHasNoNullFast() { SetCanHaveNoNull(true); }
   void SetHasNull();
   void SetHasNoNull();
+
+  optional_idx NullCount() const { return null_count; }
+  optional_idx ValueCount() const { return value_count; }
+  void SetCounts(optional_idx nulls, optional_idx values) {
+    null_count = nulls;
+    value_count = values;
+  }
+  void AddCounts(optional_idx nulls, optional_idx values,
+                 std::optional<hugeint_t> sum = std::nullopt);
+
+  static bool CanHaveSum(const LogicalType& type);
+  std::optional<hugeint_t> Sum() const {
+    return CanHaveNoNull() ? StoredSum() : hugeint_t(0);
+  }
+  void SetSum(std::optional<hugeint_t> sum);
 
   void Merge(const BaseStatistics& other,
              StatsMergeType merge_type = StatsMergeType::MERGE_STATS);
 
   void Copy(const BaseStatistics& other);
+  bool HasAdditiveStatistics() const;
   void ResetAdditiveStatistics();
   void SubtractAdditiveStatistics(const BaseStatistics& part);
 
@@ -153,6 +170,13 @@ class BaseStatistics {
 
   void InitializeUnknown();
   void InitializeEmpty();
+  void SetCanHaveNull(bool can_have_null) {
+    null_count = can_have_null ? optional_idx() : optional_idx(0);
+  }
+  void SetCanHaveNoNull(bool can_have_no_null) {
+    value_count = can_have_no_null ? optional_idx() : optional_idx(0);
+  }
+  std::optional<hugeint_t> StoredSum() const;
 
   static BaseStatistics CreateUnknownType(LogicalType type);
   static BaseStatistics CreateEmptyType(LogicalType type);
@@ -165,10 +189,8 @@ class BaseStatistics {
  private:
   //! The type of the logical segment
   LogicalType type = LogicalType::INVALID;
-  //! Whether or not the segment can contain NULL values
-  bool has_null;
-  //! Whether or not the segment can contain values that are not null
-  bool has_no_null;
+  optional_idx null_count;
+  optional_idx value_count;
   //! estimate that one may have even if distinct_stats==nullptr
   idx_t distinct_count;
   //! Numeric and String stats

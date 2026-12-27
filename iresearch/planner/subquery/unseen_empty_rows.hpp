@@ -30,8 +30,6 @@ class LogicalDependentJoin;
 
 using aggregate_set_t = irs::containers::FlatHashSet<const LogicalAggregate*>;
 
-//! The aggregates of a subquery whose row over no input changes nothing in the
-//! result of the join: an outer row gets the same without that row.
 aggregate_set_t FindAggregatesWithUnseenEmptyRow(ClientContext& context,
                                                  LogicalDependentJoin& join);
 

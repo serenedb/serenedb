@@ -28,12 +28,15 @@
 namespace duckdb {
 
 class Expression;
+class LogicalComparisonJoin;
 class LogicalGet;
 class LogicalOperator;
 
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get);
 
 bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys);
+
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join);
 
 const LogicalOperator& SourceOfRows(const LogicalOperator& op);
 

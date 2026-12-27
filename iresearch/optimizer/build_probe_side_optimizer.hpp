@@ -39,6 +39,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
  private:
   static constexpr idx_t COLUMN_COUNT_PENALTY = 2;
   static constexpr double PREFER_RIGHT_DEEP_PENALTY = 0.15;
+  static constexpr idx_t MIN_SUBQUERY_ROWS_PER_OUTER_ROW = 16;
 
  public:
   explicit BuildProbeSideOptimizer(ClientContext& context, LogicalOperator& op);
@@ -46,6 +47,7 @@ class BuildProbeSideOptimizer : LogicalOperatorVisitor {
   void VisitExpression(std::unique_ptr<Expression>* expression) override {};
 
  private:
+  bool IsWorthBuildingOnOuterRows(LogicalComparisonJoin& subquery_join);
   bool TryFlipJoinChildren(LogicalOperator& op);
   static bool ChildHasJoins(LogicalOperator& op);
   bool ContainsActiveRecursiveReference(const LogicalOperator& op) const;

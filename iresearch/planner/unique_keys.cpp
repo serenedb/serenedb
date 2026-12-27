@@ -32,6 +32,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
@@ -223,6 +224,19 @@ bool KeysAreUnique(LogicalOperator& op, std::vector<ColumnBinding> keys) {
     }
     current = *node.children[0];
   }
+}
+
+bool MatchesAtMostOneRow(LogicalComparisonJoin& join) {
+  std::vector<ColumnBinding> keys;
+  for (auto& condition : join.conditions) {
+    if (!condition.IsEquality() || condition.GetRHS().GetExpressionType() !=
+                                     ExpressionType::BOUND_COLUMN_REF) {
+      return false;
+    }
+    keys.push_back(
+      downCast<BoundColumnRefExpression>(condition.GetRHS()).Binding());
+  }
+  return KeysAreUnique(*join.children[1], std::move(keys));
 }
 
 const LogicalOperator& SourceOfRows(const LogicalOperator& op) {

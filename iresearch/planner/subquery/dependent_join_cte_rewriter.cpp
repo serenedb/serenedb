@@ -2630,27 +2630,6 @@ bool GeneratedDomainJoinEliminator::Rewrite() {
   return changed;
 }
 
-static bool SingleJoinRHSIsDeduplicated(LogicalComparisonJoin& join) {
-  if (join.join_type != JoinType::SINGLE) {
-    return false;
-  }
-
-  std::vector<ColumnBinding> join_bindings;
-  for (const auto& cond : join.conditions) {
-    if (!cond.IsEquality()) {
-      return false;
-    }
-    if (!cond.IsComparison() ||
-        cond.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-      return false;
-    }
-    auto& colref = downCast<BoundColumnRefExpression>(cond.GetRHS());
-    join_bindings.emplace_back(colref.Binding());
-  }
-
-  return KeysAreUnique(*join.children[1], std::move(join_bindings));
-}
-
 static bool HasPartitionedRecursiveReferences(LogicalOperator& op,
                                               const LogicalRecursiveCTE& cte) {
   if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
@@ -3059,15 +3038,16 @@ DependentJoinCTERewriter::MaterializeDomain(
       unique_scalar_joins, reads_unkeyed_columns, preserve_evidence_side,
       preserve_nested_evidence_side);
     dedup_ref_count = eliminator.Remove(result.replacements);
-    if (SingleJoinRHSIsDeduplicated(join)) {
-      if (SourceOfRows(*join.children[1]).type !=
-          LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
+    if (join.join_type == JoinType::SINGLE && MatchesAtMostOneRow(join)) {
+      const bool is_grouped =
+        SourceOfRows(*join.children[1]).type ==
+        LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY;
+      if (!is_grouped) {
         unique_scalar_joins.insert(&join);
       }
       if (null_rejecting_filter_above) {
         join.join_type = JoinType::INNER;
-      } else if (SourceOfRows(*join.children[1]).type !=
-                 LogicalOperatorType::LOGICAL_WINDOW) {
+      } else if (is_grouped) {
         join.join_type = JoinType::LEFT;
       }
     }

@@ -28,6 +28,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
+#include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -421,6 +422,15 @@ static bool ComputesNarrowerRows(const LogicalProjection& proj) {
   return result_width < input_width;
 }
 
+static bool SelectsFirstColumns(const std::vector<ProjectionIndex>& columns) {
+  for (idx_t i = 0; i < columns.size(); i++) {
+    if (columns[i].GetIndex() != i) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Lift the TopN's child projection above the TopN so its computed expressions
 // run on the K survivors instead of every input row. Only fires when every sort
 // key is a plain passthrough (col-ref) output of the projection, so the TopN
@@ -446,9 +456,10 @@ static bool LiftProjectionThroughTopN(
   // passthroughs the binder appended for the ORDER BY (e.g. the raw score),
   // vestigial now that the sort reads the child directly. Drop them so no dead
   // column is materialized.
-  if (!topn.projection_map.empty()) {
+  auto outputs = std::move(topn.projection_map);
+  if (!outputs.empty()) {
     idx_t keep = 0;
-    for (auto& pi : topn.projection_map) {
+    for (auto& pi : outputs) {
       if (pi.GetIndex() + 1 > keep) {
         keep = pi.GetIndex() + 1;
       }
@@ -480,6 +491,12 @@ static bool LiftProjectionThroughTopN(
   auto projection = std::move(topn.children[0]);
   topn.children[0] =
     std::move(projection->children[0]);  // TopN now reads the scan directly
+  if (!SelectsFirstColumns(outputs)) {
+    auto selection = std::make_unique<LogicalFilter>();
+    selection->projection_map = std::move(outputs);
+    selection->children.emplace_back();
+    projections.push_back(std::move(selection));
+  }
   projections.push_back(std::move(projection));
   return true;
 }

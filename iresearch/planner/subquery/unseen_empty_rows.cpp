@@ -29,7 +29,6 @@
 #include <vector>
 
 #include "iresearch/common/stack_depth.hpp"
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -47,12 +46,14 @@
 namespace duckdb {
 namespace {
 
+using repeaters_t = std::vector<std::reference_wrapper<LogicalOperator>>;
+
 struct EmptyRow {
   column_binding_set_t nulls;
   column_binding_set_t not_true;
   bool covers_all_rows = true;
   bool can_repeat = false;
-  std::vector<std::reference_wrapper<LogicalOperator>> repeaters;
+  repeaters_t repeaters;
 
   bool IsSingle() const { return !can_repeat && repeaters.empty(); }
 
@@ -108,19 +109,15 @@ bool ReturnsAtMostOneRow(const LogicalOperator& op) {
   return PlanReturnsExactlyOneRow(SourceOfRows(op));
 }
 
-bool ReadsAny(
-  const Expression& expr,
-  const std::vector<std::reference_wrapper<LogicalOperator>>& inputs) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+bool ReadsAny(const Expression& expr, const repeaters_t& inputs) {
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& column) {
-      result = result || (column.Depth() == 0 &&
-                          absl::c_any_of(inputs, [&](LogicalOperator& input) {
-                            return absl::c_linear_search(
-                              input.GetColumnBindings(), column.Binding());
-                          }));
+      return column.Depth() == 0 &&
+             absl::c_any_of(inputs, [&](LogicalOperator& input) {
+               return absl::c_linear_search(input.GetColumnBindings(),
+                                            column.Binding());
+             });
     });
-  return result;
 }
 
 class EqualColumns {
@@ -139,8 +136,7 @@ class EqualColumns {
     AddColumn(right, left);
   }
 
-  void FixRepeaters(EmptyRow& row) const {
-    auto& repeaters = row.repeaters;
+  void FixRepeaters(repeaters_t& repeaters) const {
     const auto is_fixed = [&](LogicalOperator& input) {
       const auto columns = input.GetColumnBindings();
       std::vector<ColumnBinding> fixed;
@@ -204,11 +200,10 @@ bool RejectsRow(const LogicalJoin& join, const EmptyRow& row) {
 }
 
 void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
-                 EmptyRow& row) {
+                 const bool keeps_unmatched_row, EmptyRow& row) {
   if (ReturnsAtMostOneRow(other)) {
     return;
   }
-  row.repeaters.emplace_back(other);
   EqualColumns equal_columns;
   if (join.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     for (auto& condition : downCast<LogicalComparisonJoin>(join).conditions) {
@@ -218,7 +213,14 @@ void AddRepeater(const LogicalJoin& join, LogicalOperator& other,
       }
     }
   }
-  equal_columns.FixRepeaters(row);
+  if (keeps_unmatched_row) {
+    repeaters_t added{other};
+    equal_columns.FixRepeaters(added);
+    row.repeaters.insert(row.repeaters.end(), added.begin(), added.end());
+    return;
+  }
+  row.repeaters.emplace_back(other);
+  equal_columns.FixRepeaters(row.repeaters);
 }
 
 bool SkipsRow(const BoundAggregateExpression& aggregate, const EmptyRow& row) {
@@ -290,6 +292,8 @@ class EmptyRowTracer {
                reached_rows_t& reached) const;
   bool CanThrow(const Expression& expr, const EmptyRow& row) const;
   bool AnyCanThrow(LogicalOperator& op, const EmptyRow& row) const;
+  bool SubqueryCanThrow(LogicalOperator& subquery) const;
+  bool FeedsFailingSubquery(idx_t position) const;
   Effect Publish(LogicalOperator& op, EmptyRow& row) const;
   Effect Pass(LogicalOperator& op, idx_t child, EmptyRow& row) const;
   Effect PassFilter(LogicalFilter& filter, EmptyRow& row) const;
@@ -356,7 +360,8 @@ aggregate_set_t EmptyRowTracer::FindUnseen() const {
     }
     auto& aggregate = downCast<LogicalAggregate>(op);
     auto row = RowOverNoInput(aggregate);
-    if (row && IsUnseen(position, std::move(*row))) {
+    if (row && !FeedsFailingSubquery(position) &&
+        IsUnseen(position, std::move(*row))) {
       result.insert(&aggregate);
     }
   }
@@ -448,17 +453,9 @@ bool EmptyRowTracer::IsUnseen(const idx_t position, EmptyRow row) const {
 
 bool EmptyRowTracer::CanThrow(const Expression& expr,
                               const EmptyRow& row) const {
-  if (!expr.CanThrow()) {
-    return false;
-  }
-  Value constant;
-  if (expr.IsConsistent() && expr.IsFoldable() &&
-      ExpressionExecutor::TryEvaluateFoldable(context, expr, constant)) {
-    return false;
-  }
-  return !row.IsNull(expr) ||
-         ExpressionIterator::AnyChild(
-           expr, [&](const Expression& child) { return CanThrow(child, row); });
+  return ExpressionCanThrow(
+    context, expr,
+    [&](const BoundColumnRefExpression& column) { return row.IsNull(column); });
 }
 
 bool EmptyRowTracer::AnyCanThrow(LogicalOperator& op,
@@ -469,6 +466,37 @@ bool EmptyRowTracer::AnyCanThrow(LogicalOperator& op,
       result = result || CanThrow(**expr, row);
     });
   return result;
+}
+
+bool EmptyRowTracer::SubqueryCanThrow(LogicalOperator& subquery) const {
+  return AnyCanThrow(subquery, {}) ||
+         absl::c_any_of(subquery.children, [&](const auto& child) {
+           return SubqueryCanThrow(*child);
+         });
+}
+
+bool EmptyRowTracer::FeedsFailingSubquery(const idx_t position) const {
+  std::reference_wrapper<const Node> node = nodes[position];
+  while (node.get().consumer.IsValid()) {
+    const bool is_left = node.get().child == 0;
+    node = nodes[node.get().consumer.GetIndex()];
+    auto& op = node.get().op.get();
+    const bool is_dependent =
+      op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
+    if (!is_left || (!is_dependent &&
+                     op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN)) {
+      continue;
+    }
+    auto& subquery_join = downCast<LogicalComparisonJoin>(op);
+    auto& subquery = *op.children[1];
+    if ((subquery_join.join_type == JoinType::SINGLE &&
+         !ReturnsAtMostOneRow(subquery) &&
+         (is_dependent || !MatchesAtMostOneRow(subquery_join))) ||
+        (is_dependent && SubqueryCanThrow(subquery))) {
+      return true;
+    }
+  }
+  return false;
 }
 
 Effect EmptyRowTracer::Publish(LogicalOperator& op, EmptyRow& row) const {
@@ -497,7 +525,7 @@ Effect EmptyRowTracer::PassFilter(LogicalFilter& filter, EmptyRow& row) const {
   for (auto& expression : filter.expressions) {
     equal_columns.Add(*expression);
   }
-  equal_columns.FixRepeaters(row);
+  equal_columns.FixRepeaters(row.repeaters);
   return Publish(filter, row);
 }
 
@@ -628,7 +656,7 @@ Effect EmptyRowTracer::PassOuterJoin(LogicalJoin& op, const idx_t child,
     if (is_single && !row.IsSingle()) {
       return Effect::SHOWS;
     }
-    AddRepeater(op, other, row);
+    AddRepeater(op, other, keeps_row, row);
     return Publish(op, row);
   }
   if (op.join_type == JoinType::OUTER) {
@@ -637,7 +665,7 @@ Effect EmptyRowTracer::PassOuterJoin(LogicalJoin& op, const idx_t child,
     const auto columns = other.GetColumnBindings();
     row.nulls.insert(columns.begin(), columns.end());
   } else if (!is_single) {
-    AddRepeater(op, other, row);
+    AddRepeater(op, other, keeps_row, row);
   }
   return Publish(op, row);
 }
@@ -660,7 +688,7 @@ Effect EmptyRowTracer::PassJoin(LogicalJoin& op, const idx_t child,
       if (rejects) {
         return Effect::NONE;
       }
-      AddRepeater(op, other, row);
+      AddRepeater(op, other, false, row);
       return Publish(op, row);
     case JoinType::LEFT:
     case JoinType::RIGHT:

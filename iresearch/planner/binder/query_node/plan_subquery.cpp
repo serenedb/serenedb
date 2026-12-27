@@ -27,6 +27,8 @@
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/expression_heuristics.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
+#include "iresearch/optimizer/relation_statistics/relation_statistics_extractor.hpp"
+#include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_case_expression.hpp"
@@ -738,14 +740,16 @@ std::unique_ptr<Expression> PullUpValue(ClientContext& context,
 }
 
 std::vector<ColumnBinding> FindStrictColumns(
-  const Expression& value, const std::vector<ColumnBinding>& columns) {
+  ClientContext& context, const Expression& value,
+  const std::vector<ColumnBinding>& columns) {
   std::vector<ColumnBinding> result;
   absl::c_copy_if(
     columns, std::back_inserter(result), [&](const ColumnBinding& column) {
-      return ExpressionBecomesNull(
-        value, [&](const BoundColumnRefExpression& colref) {
-          return colref.Depth() == 0 && colref.Binding() == column;
-        });
+      const auto is_null = [&](const BoundColumnRefExpression& colref) {
+        return colref.Depth() == 0 && colref.Binding() == column;
+      };
+      return ExpressionBecomesNull(value, is_null) &&
+             !ExpressionCanThrow(context, value, is_null);
     });
   return result;
 }
@@ -803,7 +807,7 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       const auto plan_columns = plan->GetColumnBindings();
       const auto plan_column = plan_columns.back();
       dependent_join->strict_columns =
-        value ? FindStrictColumns(*value, plan_columns)
+        value ? FindStrictColumns(binder.context, *value, plan_columns)
               : std::vector<ColumnBinding>{plan_column};
       dependent_join->AddChild(std::move(plan));
       root = std::move(dependent_join);
@@ -1293,6 +1297,49 @@ static bool IsLateralUnnestFunction(LogicalOperator& op) {
          list_type.id() == LogicalTypeId::ARRAY;
 }
 
+static bool ComputesExpensively(const Expression& list) {
+  const bool only_collects =
+    list.GetExpressionClass() == ExpressionClass::BOUND_UNNEST ||
+    (list.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+     downCast<BoundFunctionExpression>(list).Function().GetName() ==
+       "list_value");
+  return only_collects ? ExpressionIterator::AnyChild(list, ComputesExpensively)
+                       : ExpressionHeuristics::Cost(list) >=
+                           ExpressionHeuristics::EXPENSIVE;
+}
+
+static bool MayRepeat(ClientContext& context, LogicalOperator& rows,
+                      const column_binding_set_t& columns) {
+  static constexpr idx_t MIN_ROWS_PER_VALUE = 8;
+  RelationStatsExtractor extractor(context);
+  const auto stats = extractor.Extract(rows);
+  if (!stats) {
+    return true;
+  }
+  std::vector<DistinctCount> counts;
+  for (auto& column : stats->columns) {
+    if (!columns.contains(column.binding)) {
+      continue;
+    }
+    if (column.distinct_count.source == DistinctCountSource::CARDINALITY) {
+      return true;
+    }
+    counts.push_back(column.distinct_count);
+  }
+  const auto values = RelationStatisticsHelper::EstimateDistinctCardinality(
+    counts, stats->cardinality);
+  return stats->cardinality / std::max<idx_t>(values, 1) >= MIN_ROWS_PER_VALUE;
+}
+
+static bool ReadsAnyOf(const Expression& expr,
+                       const std::vector<ColumnBinding>& columns) {
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& column) {
+      return column.Depth() == 0 &&
+             absl::c_linear_search(columns, column.Binding());
+    });
+}
+
 //! An inner lateral join whose right side unnests a list that is computed from
 //! the left row alone
 //!     DEPENDENT_JOIN(left, GET unnest -> PROJECTION(list) -> DUMMY_SCAN)
@@ -1306,7 +1353,8 @@ static bool IsLateralUnnestFunction(LogicalOperator& op) {
 //! returned as replacements. Any other join is left to the general
 //! decorrelation.
 static BindingReplacementGraph PlanLateralUnnest(
-  Binder& binder, std::unique_ptr<LogicalOperator>& op) {
+  Binder& binder, std::unique_ptr<LogicalOperator>& op,
+  const column_binding_set_t& filtered_columns) {
   BindingReplacementGraph replacements;
   if (op->type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     return replacements;
@@ -1334,6 +1382,8 @@ static BindingReplacementGraph PlanLateralUnnest(
   bool has_unnest = false;
   bool has_projection = false;
   bool can_throw = false;
+  bool is_expensive = false;
+  column_binding_set_t read_columns;
   idx_t operator_count = 0;
   std::reference_wrapper<LogicalOperator> current = *join.children[1];
   while (current.get().type != LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
@@ -1370,6 +1420,13 @@ static BindingReplacementGraph PlanLateralUnnest(
         return replacements;
       }
       can_throw = can_throw || expr->CanThrow();
+      is_expensive = is_expensive || ComputesExpensively(*expr);
+      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+        *expr, [&](const BoundColumnRefExpression& column) {
+          if (column.Depth() == 1) {
+            read_columns.insert(column.Binding());
+          }
+        });
     }
     operator_count++;
     current = *expression_operator.get().children[0];
@@ -1390,6 +1447,17 @@ static BindingReplacementGraph PlanLateralUnnest(
     // evaluate its condition once for every one of them, so only a condition
     // that gives the same result however often and on whichever of these rows
     // it is evaluated can move there
+    return replacements;
+  }
+
+  const auto unnested_columns = join.children[1]->GetColumnBindings();
+  const bool is_filtered =
+    (join.condition && ReadsAnyOf(*join.condition, unnested_columns)) ||
+    absl::c_any_of(unnested_columns, [&](const ColumnBinding& column) {
+      return filtered_columns.contains(column);
+    });
+  if (is_expensive && is_filtered &&
+      MayRepeat(binder.context, *join.children[0], read_columns)) {
     return replacements;
   }
 
@@ -1456,9 +1524,34 @@ static BindingReplacementGraph PlanLateralUnnest(
   return replacements;
 }
 
+void RecursiveDependentJoinPlanner::CollectFilteredColumns(
+  const LogicalOperator& op) {
+  const auto collect = [&](const Expression& expr) {
+    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+      expr, [&](const BoundColumnRefExpression& column) {
+        if (column.Depth() == 0) {
+          filtered_columns.insert(column.Binding());
+        }
+      });
+  };
+  if (op.type == LogicalOperatorType::LOGICAL_FILTER) {
+    for (auto& expr : op.expressions) {
+      collect(*expr);
+    }
+  } else if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+    const auto table_index = downCast<LogicalProjection>(op).table_index;
+    for (auto column : ProjectionIndex::GetIndexes(op.expressions.size())) {
+      if (filtered_columns.contains(ColumnBinding(table_index, column))) {
+        collect(*op.expressions[column]);
+      }
+    }
+  }
+}
+
 BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
   std::unique_ptr<LogicalOperator>& op_ptr) {
   StackDepth::Check();
+  CollectFilteredColumns(*op_ptr);
   PlanJoinChildFilters(*op_ptr);
   if (op_ptr->type == LogicalOperatorType::LOGICAL_ANY_JOIN &&
       downCast<LogicalAnyJoin>(*op_ptr).condition->HasSubquery()) {
@@ -1509,7 +1602,8 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
     operator_replacements.Merge(NormalizeJoinConditionOperands(op_ptr));
   }
   const auto* before_unnest = op_ptr.get();
-  operator_replacements.Merge(PlanLateralUnnest(binder, op_ptr));
+  operator_replacements.Merge(
+    PlanLateralUnnest(binder, op_ptr, filtered_columns));
   if (op_ptr.get() != before_unnest) {
     needs_planning.clear();
   }

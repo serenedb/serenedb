@@ -32,6 +32,11 @@ bool ExpressionBecomesNull(
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null);
 
+bool ExpressionCanThrow(
+  ClientContext& context, const Expression& expr,
+  const std::function<bool(const BoundColumnRefExpression&)>&
+    column_becomes_null);
+
 //! Conservatively proves that an expression cannot be NULL at a logical
 //! operator's output.
 class NotNullExpressionAnalyzer {

@@ -338,11 +338,13 @@ EXPLAIN (FORMAT compact) SELECT q.id FROM (SELECT o.*, (SELECT b.v FROM skl_keye
 QUERY PLAN
 HASH_JOIN (est=120) Join Type: RIGHT_ANTI; Conditions: k = k
   IRESEARCH_SCAN (est=4000) Table: skl_inner; Projections: k; Column Filter: (v != 30)
-  HASH_JOIN (est=600) Join Type: INNER; Conditions: id IS NOT DISTINCT FROM id
-    IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
-    IRESEARCH_SCAN (est=1000) Table: skl_keyed; Column Filter: (v > 10); Projections: id
-      Index Filter:
-        Granular Range {Field: id(numeric); Range: <=2999}
+  PROJECTION (est=600) Projections: #0, #1
+    FILTER (est=600) Expression: (v > 10)
+      HASH_JOIN (est=3000) Join Type: SINGLE; Conditions: id IS NOT DISTINCT FROM id
+        IRESEARCH_SCAN (est=3000) Table: skl_outer; Projections: id, k
+        IRESEARCH_SCAN (est=5000) Table: skl_keyed; Projections: v, id
+          Index Filter:
+            Granular Range {Field: id(numeric); Range: <=2999}
 
 
 # A value that reads another outer column keeps the list where that column would be a key, and so does a field of a struct.
@@ -582,3 +584,41 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
             PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
               PROJECTION (est=3000) Projections: #[0.1], #[0.0]
                 CTE_SCAN (est=3000) CTE Index: 18
+
+
+# Where the list stays, the join builds on the subquery and has no runtime filter, also in the copies of a CTE that is read twice.
+
+statement ok
+CREATE TABLE skl_float AS SELECT i AS id, (i % 20)::FLOAT8 AS d, i % 7 AS x FROM range(3000) r(i);
+
+
+statement ok
+CREATE TABLE skl_floats AS SELECT (i % 500)::FLOAT8 AS d, i % 11 AS v FROM range(20000) r(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS NOT MATERIALIZED (SELECT o.id FROM skl_float o WHERE o.id >= 100 AND NOT EXISTS (SELECT 1 FROM skl_floats i WHERE i.d = o.d AND i.v <> o.x)) SELECT count(*) FROM c a JOIN c b ON a.id = b.id + 1;
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=120) Join Type: INNER; Conditions: id = (id + 1)
+    CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 42; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
+      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
+        CTE_SCAN (est=600) CTE Index: 42
+        PROJECTION (est=10000) Projections: x, d
+          HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x
+            IRESEARCH_SCAN (est=20000) Table: skl_floats; Projections: d, v
+            HASH_GROUP_BY (est=300) Groups: #0, #1
+              PROJECTION (est=600) Projections: #[1.2], #[1.1]
+                CTE_SCAN (est=600) CTE Index: 42
+    CTE (est=120) CTE Name: __correlated_rows_27; Table Index: 54; Execution Mode: PIPELINE_DEPENDENT
+      IRESEARCH_SCAN (est=600) Table: skl_float; Projections: id, d, x; Column Filter: (id >= 100)
+      HASH_JOIN (est=120) Join Type: ANTI; Conditions: x IS NOT DISTINCT FROM x, d IS NOT DISTINCT FROM d
+        CTE_SCAN (est=600) CTE Index: 54
+        PROJECTION (est=10000) Projections: x, d
+          HASH_JOIN (est=10000) Join Type: INNER; Conditions: d = d, v != x
+            IRESEARCH_SCAN (est=20000) Table: skl_floats; Projections: d, v
+            HASH_GROUP_BY (est=300) Groups: #0, #1
+              PROJECTION (est=600) Projections: #[1.2], #[1.1]
+                CTE_SCAN (est=600) CTE Index: 54

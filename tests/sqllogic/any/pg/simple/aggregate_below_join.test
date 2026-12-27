@@ -1514,6 +1514,143 @@ id	m	id
 6	20	1
 
 
+# The condition of a LEFT JOIN says nothing about the rows it keeps.
+
+statement ok
+CREATE TABLE abj_q(id INT PRIMARY KEY, ref INT);
+
+
+statement ok
+INSERT INTO abj_q VALUES (0, 0), (1, 1), (2, 2);
+
+
+query
+SELECT o.id, l.m, l.id FROM abj_o o LEFT JOIN LATERAL (SELECT a.m, p.id FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) a CROSS JOIN abj_q p LEFT JOIN abj_q q ON q.id = a.c AND q.ref = p.id) l ON true ORDER BY o.id, l.id;
+----
+id	m	id
+1	20	0
+1	20	1
+1	20	2
+2	NULL	0
+2	NULL	1
+2	NULL	2
+3	30	0
+3	30	1
+3	30	2
+4	NULL	0
+4	NULL	1
+4	NULL	2
+5	NULL	0
+5	NULL	1
+5	NULL	2
+6	20	0
+6	20	1
+6	20	2
+
+
+query
+SELECT o.id, l.m, l.id FROM abj_o o LEFT JOIN LATERAL (SELECT a.m, p.id FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) a CROSS JOIN abj_q p JOIN abj_q q ON q.id = a.c AND q.ref = p.id) l ON true ORDER BY o.id, l.id;
+----
+id	m	id
+1	20	2
+2	NULL	1
+3	30	2
+4	NULL	0
+5	NULL	0
+6	20	2
+
+
+# A subquery beside the aggregate can fail for an outer row that matches nothing, and so can the value.
+
+statement ok
+CREATE TABLE abj_r(k INT, v INT);
+
+
+statement ok
+INSERT INTO abj_r VALUES (9, 1), (9, 2);
+
+
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT o.id, (SELECT max(i.v) + (SELECT r.v FROM abj_r r WHERE r.k = o.k) FROM abj_i i WHERE i.k = o.k) FROM abj_o o;
+
+
+query
+SELECT o.id, (SELECT max(i.v) + (SELECT r.v FROM abj_r r WHERE r.k = o.k) FROM abj_i i WHERE i.k = o.k) AS r FROM abj_o o WHERE o.id <> 5 ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+6	NULL
+
+
+statement error (?i)division by zero
+SELECT o.id, (SELECT o.id / count(*) - max(i.v) FROM abj_i i WHERE i.k = o.k) FROM abj_o o;
+
+
+query
+SELECT o.id, (SELECT o.id * 10 / sum(i.v) - max(i.v) FROM abj_i i WHERE i.k = o.k) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	-20
+2	NULL
+3	-30
+4	NULL
+5	NULL
+6	-18
+
+
+# A subquery above the aggregate runs only for the keys of the outer rows: it would fail for the inner key 7.
+
+statement ok
+CREATE TABLE abj_s(k INT, v INT);
+
+
+statement ok
+INSERT INTO abj_s VALUES (1, 10), (1, 20), (7, 1000);
+
+
+statement ok
+INSERT INTO abj_r VALUES (1, 5), (1, 6), (2, 7);
+
+
+query
+SELECT o.id, (SELECT max(b.x) FROM (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) a) b) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+query
+SELECT o.id, l.x FROM abj_o o LEFT JOIN LATERAL (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) a) l ON true ORDER BY o.id;
+----
+id	x
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+statement ok
+DROP TABLE abj_s;
+
+
+statement ok
+DROP TABLE abj_q;
+
+
+statement ok
+DROP TABLE abj_r;
+
+
 statement ok
 DROP TABLE abj_o;
 

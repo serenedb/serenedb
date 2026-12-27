@@ -82,10 +82,10 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT kind FROM ev WHER
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=728871720) Join Type: INNER; Conditions: kind = kind
-    PERFECT_HASH_GROUP_BY (est=71429) Groups: #0
-      IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
+  HASH_JOIN (est=71429) Join Type: INNER; Conditions: kind = kind
     IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
+    PERFECT_HASH_GROUP_BY (est=7) Groups: #0
+      IRESEARCH_SCAN (est=71429) Table: ev; Projections: kind; Column Filter: (kind = 5)
 
 
 # Rows that a join repeats do not matter under a DISTINCT or an aggregate that ignores them, so the join goes.
@@ -376,8 +376,8 @@ query
 EXPLAIN (FORMAT compact) SELECT id, (doc).status, (doc).body FROM (SELECT DISTINCT ON (id) id, doc FROM ev_doc) q;
 ----
 QUERY PLAN
-PROJECTION (est=5000) Projections: #0, struct_extract(#1, 'status'), struct_extract(#1, 'body')
-  HASH_GROUP_BY (est=5000) Groups: #0; Aggregates: first(#1)
+PROJECTION (est=50) Projections: #0, struct_extract(#1, 'status'), struct_extract(#1, 'body')
+  HASH_GROUP_BY (est=50) Groups: #0; Aggregates: first(#1)
     IRESEARCH_SCAN (est=5000) Table: ev_doc; Projections: id, doc
 
 
@@ -410,7 +410,7 @@ query
 EXPLAIN (FORMAT compact) SELECT id, (doc).a.x, (doc).b.z FROM (SELECT DISTINCT ON (id) id, doc FROM ev_nested) q;
 ----
 QUERY PLAN
-PERFECT_HASH_GROUP_BY (est=1000) Groups: #0; Aggregates: first(#1), first(#2)
+PERFECT_HASH_GROUP_BY (est=49) Groups: #0; Aggregates: first(#1), first(#2)
   PROJECTION (est=1000) Projections: id, struct_extract(struct_extract(doc, 'a'), 'x'), struct_extract(struct_extract(doc, 'b'), 'z')
     IRESEARCH_SCAN (est=1000) Table: ev_nested; Projections: id, doc
 
@@ -529,9 +529,9 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(a), max(s), sum(n), max(t) FROM (S
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), max(#1), sum_no_overflow(#2), max(#3)
-  PROJECTION (est=100000) Projections: #1, #2, #3, #4
-    PROJECTION (est=100000) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
-      HASH_GROUP_BY (est=100000) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4)
+  PROJECTION (est=43233) Projections: #1, #2, #3, #4
+    PROJECTION (est=43233) Projections: CAST(#0 AS BIGINT), CAST(#1 AS BIGINT), __internal_decompress_string(#2), CAST(#3 AS BIGINT), #4
+      HASH_GROUP_BY (est=43233) Groups: #0; Aggregates: first(#1), first(#2), first(#3), first(#4)
         PROJECTION (est=100000) Projections: CAST(k AS USMALLINT), CAST(a AS UTINYINT), __internal_compress_string_uinteger(s), CAST(n AS TINYINT), t
           IRESEARCH_SCAN (est=100000) Table: ev_wide; Projections: k, a, s, n, t
 

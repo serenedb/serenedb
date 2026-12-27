@@ -33,6 +33,7 @@
 #include <iresearch/index/field_meta.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/optimizer/column_binding_replacer.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/planner/expression/bound_aggregate_expression.hpp>
@@ -1022,7 +1023,7 @@ class TsDictFacetPushdown {
   bool ResolveKeys();
   bool AggregatesOk() const;
   bool WhereOk();
-  bool WalksFewTerms() const;
+  bool ReadsTermsFaster() const;
   bool AnswersConditionsAbove() const;
   void EmitScanColumns();
   void CollapseGroupingSets();
@@ -1466,39 +1467,68 @@ void TsDictFacetPushdown::RebuildProjection() {
   _plan_index.Add(*_plan);
 }
 
-bool TsDictFacetPushdown::WalksFewTerms() const {
-  static constexpr uint64_t kMinDocsPerTerm = 4;
-  static constexpr uint64_t kMaxFilteredTerms = 256;
-  const bool reads_source =
-    !_found->Bind().relation.OnTable() &&
-    !absl::c_all_of(_keys, [&](const TsDictFacetKey& key) {
-      return IsIncludedColumn(key.col_id, *_found);
-    });
-  if (reads_source && !_filters_documents) {
-    return true;
+bool StopsEarly(const duckdb::LogicalOperator& op,
+                const duckdb::LogicalOperator& source, bool limited = false) {
+  if (&op == &source) {
+    return limited;
   }
+  switch (op.type) {
+    case duckdb::LogicalOperatorType::LOGICAL_LIMIT:
+      limited = true;
+      break;
+    case duckdb::LogicalOperatorType::LOGICAL_FILTER:
+    case duckdb::LogicalOperatorType::LOGICAL_PROJECTION:
+    case duckdb::LogicalOperatorType::LOGICAL_SECURE_VIEW:
+      break;
+    default:
+      limited = false;
+  }
+  return absl::c_any_of(op.children, [&](const auto& child) {
+    return StopsEarly(*child, source, limited);
+  });
+}
+
+bool TsDictFacetPushdown::ReadsTermsFaster() const {
+  static constexpr uint64_t kFewTerms = 256;
+  static constexpr uint64_t kMinRowsPerTerm = 4;
+  const auto& relation = _found->Bind().relation;
   const auto version = _found->Bind().Read(_context).version;
-  uint64_t max_terms = STANDARD_VECTOR_SIZE;
-  if (!_filters_documents) {
-    max_terms = std::max(max_terms, version->LiveDocs() / kMinDocsPerTerm);
-  } else if (!reads_source) {
-    max_terms = kMaxFilteredTerms;
-  }
   uint64_t terms = 0;
+  bool has_deletes = false;
   for (const auto& segment : version->Segments()) {
+    has_deletes = has_deletes || segment.HasDeletes();
     for (const auto& key : _keys) {
       for (const auto* field : segment.Fields(key.field_id)) {
         terms += field->size();
       }
     }
   }
-  return terms <= max_terms;
+  const bool reads_source =
+    !relation.OnTable() &&
+    !absl::c_all_of(_keys, [&](const TsDictFacetKey& key) {
+      return IsIncludedColumn(key.col_id, *_found);
+    });
+  if (!_aggr.removes_duplicates) {
+    return reads_source || !(_filters_documents || has_deletes) ||
+           terms <= relation.RowGroupSize();
+  }
+  if (_filters_documents || (has_deletes && StopsEarly(_root, *_plan))) {
+    return false;
+  }
+  if (has_deletes) {
+    return terms <= (reads_source ? relation.RowGroupSize() : kFewTerms);
+  }
+  const uint64_t threads = duckdb::TaskScheduler::QueryThreads(_context);
+  return reads_source ||
+         terms <= std::max<uint64_t>(STANDARD_VECTOR_SIZE,
+                                     version->LiveDocs() /
+                                       std::max(kMinRowsPerTerm, threads / 2));
 }
 
 bool TsDictFacetPushdown::Convert() {
   if (!_found || _found->GivesOffsets() || !ShapeOk() || !ResolveKeys() ||
       !AggregatesOk() || !WhereOk() ||
-      (_aggr.expressions.empty() && !WalksFewTerms()) ||
+      (_aggr.expressions.empty() && !ReadsTermsFaster()) ||
       !AnswersConditionsAbove()) {
     return false;
   }

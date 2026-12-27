@@ -64,6 +64,7 @@ class JoinOrderOptimizer {
 
  public:
   irs::containers::NodeHashSet<TableIndex>& recursive_cte_indexes;
+  bool counts_duplicates = false;
 };
 
 }  // namespace duckdb

@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
@@ -43,6 +44,24 @@ bool ExpressionBecomesNull(
     child_becomes_null |= ExpressionBecomesNull(child, column_becomes_null);
   });
   return child_becomes_null;
+}
+
+bool ExpressionCanThrow(
+  ClientContext& context, const Expression& expr,
+  const std::function<bool(const BoundColumnRefExpression&)>&
+    column_becomes_null) {
+  if (!expr.CanThrow()) {
+    return false;
+  }
+  Value constant;
+  if (expr.IsConsistent() && expr.IsFoldable() &&
+      ExpressionExecutor::TryEvaluateFoldable(context, expr, constant)) {
+    return false;
+  }
+  return !ExpressionBecomesNull(expr, column_becomes_null) ||
+         ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+           return ExpressionCanThrow(context, child, column_becomes_null);
+         });
 }
 
 NotNullExpressionAnalyzer::NotNullExpressionAnalyzer(

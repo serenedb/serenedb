@@ -34,6 +34,7 @@
 #include "iresearch/planner/operator/logical_join.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -260,6 +261,17 @@ bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator& op) {
     }
   }
   return false;
+}
+
+bool BuildProbeSideOptimizer::IsWorthBuildingOnOuterRows(
+  LogicalComparisonJoin& subquery_join) {
+  auto& outer_rows = *subquery_join.children[0];
+  auto& subquery = *subquery_join.children[1];
+  return outer_rows.EstimateCardinality(context) <=
+           subquery.EstimateCardinality(context) /
+             MIN_SUBQUERY_ROWS_PER_OUTER_ROW &&
+         SourceOfRows(subquery).type != LogicalOperatorType::LOGICAL_WINDOW &&
+         MatchesAtMostOneRow(subquery_join);
 }
 
 bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
@@ -523,6 +535,12 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
           }
           break;
         }
+        case JoinType::SINGLE:
+          if (IsWorthBuildingOnOuterRows(join)) {
+            join.join_type = JoinType::LEFT;
+            TryFlipJoinChildren(join);
+          }
+          break;
         default:
           if (HasInverseJoinType(join.join_type)) {
             TryFlipJoinChildren(op);

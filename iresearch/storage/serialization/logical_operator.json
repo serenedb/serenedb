@@ -660,6 +660,11 @@
         "name": "correlated_columns",
         "type": "CorrelatedColumns",
         "serialize_skip": true
+      },
+      {
+        "name": "holds_outer_rows",
+        "type": "bool",
+        "serialize_skip": true
       }
     ]
   },

@@ -558,9 +558,10 @@ bool RelationManager::ExtractRelations(
       auto child_optimizer = optimizer.CreateChildOptimizer();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& aggr = downCast<LogicalAggregate>(*op);
-      constexpr bool COUNTS_DUPLICATES = true;
+      const bool counts_duplicates =
+        optimizer.counts_duplicates || &input_op != op.get();
       auto operator_stats = RelationStatisticsHelper::ExtractAggregationStats(
-        aggr, child_stats, COUNTS_DUPLICATES);
+        aggr, child_stats, counts_duplicates);
       if (!operator_stats) {
         stats_complete = false;
         return false;
@@ -572,7 +573,7 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
+      ModifyStatsIfLimit(limit_op.get(), *operator_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }
     case LogicalOperatorType::LOGICAL_WINDOW: {
@@ -594,7 +595,7 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
+      ModifyStatsIfLimit(limit_op.get(), *operator_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW: {
@@ -732,6 +733,7 @@ bool RelationManager::ExtractRelations(
       RelationStats child_stats;
       // optimize the child and copy the stats
       auto child_optimizer = optimizer.CreateChildOptimizer();
+      child_optimizer.counts_duplicates = &input_op != op.get();
       OptimizeChild(child_optimizer, *op, 0, child_stats);
       auto& proj = downCast<LogicalProjection>(*op);
       // Projection can create columns so we need to add them here

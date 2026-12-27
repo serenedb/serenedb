@@ -60,8 +60,8 @@ SELECT i AS id,
        to_json([{'id': i, 'items': [{'id': j, 'type': CASE WHEN j = 0 THEN 'a' ELSE 'b' END} FOR j IN range(5)]}]) AS doc
 FROM range(4) t(i);
 
-# a filter that can throw on the unnested side of an inner lateral join is applied to the unnest output. These joins
-# are planned as an UNNEST over the rows of docs, so the filter sits on the UNNEST and nothing is joined back
+# a filter that can throw on the unnested side of an inner lateral join is applied to the unnest output. How often the
+# values of thread repeat isn't known, so the second unnest runs once per distinct value
 statement ok
 SET explain_output_format = 'CLI'
 
@@ -70,14 +70,7 @@ EXPLAIN (FORMAT compact) SELECT count(*)
 FROM docs, unnest(CAST(docs.doc AS JSON[])) AS t(thread), unnest(CAST(json_extract(thread, 'items') AS JSON[])) AS i(item)
 WHERE json_extract_string(item, 'type') = 'a';
 ----
-physical_plan	<REGEX>:.*FILTER[^\n]*json_extract_string\(item, 'type'\) = 'a'[^\n]*\n( *PROJECTION[^\n]*\n)* *UNNEST.*
-
-query
-EXPLAIN (FORMAT compact) SELECT count(*)
-FROM docs, unnest(CAST(docs.doc AS JSON[])) AS t(thread), unnest(CAST(json_extract(thread, 'items') AS JSON[])) AS i(item)
-WHERE json_extract_string(item, 'type') = 'a';
-----
-physical_plan	<!REGEX>:.*(JOIN|CTE|INOUT_FUNCTION).*
+physical_plan	<REGEX>:.*FILTER[^\n]*json_extract_string\(item, 'type'\) = 'a'[^\n]*\n( *PROJECTION[^\n]*\n)* *INOUT_FUNCTION[^\n]*Name: unnest.*
 
 query
 SELECT count(*)

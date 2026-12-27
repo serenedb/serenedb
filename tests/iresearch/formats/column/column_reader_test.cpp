@@ -3024,7 +3024,7 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 640 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr uint64_t kEverything = std::numeric_limits<uint64_t>::max();
   constexpr irs::field_id kPlain = 1;
   constexpr irs::field_id kRuns = 2;
@@ -3200,7 +3200,7 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
 TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   constexpr uint32_t kRgSize = 128 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 3 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::PAGE_SIZE;
+  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
     return static_cast<int64_t>(absl::HashOf(row));

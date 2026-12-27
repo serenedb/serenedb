@@ -4539,6 +4539,7 @@ def score_index():
     status, body = _bulk(conn, name, payload, refresh=True)
     assert status == 200 and not body["errors"], body
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -4627,6 +4628,7 @@ def rarity_index():
         "filter": {"range": {"n": {"gte": 60}}}}}]})
     assert status == 200, body
     yield name, docs
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 
@@ -6320,6 +6322,7 @@ def option_index():
             {"index": {"_id": str(key)}}, dict.fromkeys(OPTION_FIELDS, value)))
     assert not _bulk(conn, name, lines, refresh=True)[1]["errors"]
     yield name
+    conn.close()  # The server closes a connection that was idle for long.
     _request(conn, "DELETE", f"/{name}")
 
 

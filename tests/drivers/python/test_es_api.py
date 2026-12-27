@@ -9942,3 +9942,28 @@ def test_es9_knn_clause_elsewhere(conn, near_words):
     assert set(_near_hits(conn, f"{near_words},{near_words}_other", {"query": {"knn": _near()}})[1]) == {"0", "1"}
     status, answer = _search(conn, near_words, {"query": {"knn": {"field": "v", "query_vector": [1, 1]}}, "size": 0})
     assert status == 400, answer
+
+
+@pytest.mark.parametrize("query", [
+    {"term": {"_index": "NAME"}}, {"terms": {"_index": ["NAME", "x"]}}, {"match": {"_index": "NAME"}},
+    {"match_phrase": {"_index": "NAME"}}, {"bool": {"must_not": {"prefix": {"_index": "NAME_"}}}}, {"wildcard": {"_index": "*near_words"}},
+    {"query_string": {"query": "_index:NAME"}}, {"bool": {"must_not": {"term": {"_index": "NAME_other"}}}}])
+def test_es9_index_name_in_queries(conn, near_words, query):
+    query = json.loads(json.dumps(query).replace("NAME", near_words))
+    hits = _near_hits(conn, f"{near_words},{near_words}_other", {"query": query})[0]["hits"]["hits"]
+    assert {hit["_index"] for hit in hits} == {near_words} and len(hits) == 7
+    assert {hit["_score"] for hit in hits} == {0 if "bool" in query else 1}
+    assert _near_hits(conn, f"{near_words},{near_words}_other", {"query": {"exists": {"field": "_index"}}})[0]["hits"]["total"]["value"] == 8
+
+
+@pytest.mark.parametrize("field", ["_seq_no", "_version", "_ignored", "_field_names", "_tier", "_doc_count", "_source"])
+def test_metadata_fields_refused(conn, near_words, field):
+    for body in ({"query": {"range": {field: {"gte": 0}}}}, {"query": {"term": {field: "1"}}}, {"query": {"exists": {"field": field}}},
+                 {"query": {"multi_match": {"query": "1", "fields": [field]}}}, {"sort": [field]},
+                 {"aggs": {"a": {"terms": {"field": field}}}}):
+        _refused(_search(conn, near_words, body), field)
+
+
+def test_es9_routing_is_nowhere(conn, near_words):
+    for query in ({"term": {"_routing": "1"}}, {"term": {"_primary_term": 1}}, {"range": {"_size": {"gte": 0}}}):
+        assert _near_hits(conn, near_words, {"query": query})[1] == {}

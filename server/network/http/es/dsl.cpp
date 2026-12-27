@@ -320,6 +320,12 @@ void RefuseReached(const FieldTypes& fields, std::string_view pattern) {
   }
 }
 
+constexpr std::string_view kMetadata[] = {
+  "_doc_count", "_feature",        "_field_names", "_id",      "_ignored",
+  "_index",     "_ignored_source", "_index_mode",  "_routing", "_nested_path",
+  "_seq_no",    "_source",         "_tier",        "_version",
+};
+
 Field FindField(const FieldTypes& fields, std::string_view name) {
   if (const auto* top = FindDisabled(fields, name)) {
     RefuseDisabled(name, *top);
@@ -364,6 +370,9 @@ Field FindField(const FieldTypes& fields, std::string_view name) {
     } else if (!type.column.empty()) {
       field.column = SqlIdentifier(it->second.column);
     }
+  } else if (name.starts_with('_') && name != "_routing" &&
+             name != "_nested_path" && absl::c_linear_search(kMetadata, name)) {
+    Fail(absl::StrCat("the metadata field [", name, "] is not supported yet"));
   }
   if (!field.type.empty()) {
     field.kind = KindOf(field.type);
@@ -883,6 +892,13 @@ struct Scope {
 };
 
 Field FindField(const Scope& scope, std::string_view name) {
+  if (name == "_index") {
+    return {.name = name,
+            .kind = FieldKind::Keyword,
+            .type = "constant_keyword",
+            .flat = true,
+            .constant = scope.index};
+  }
   auto field = FindField(scope.fields, name);
   field.dates = scope.dates;
   return field;
@@ -1924,7 +1940,7 @@ Clause TranslateTerms(JsonValue value, const Scope& scope) {
 }
 
 Clause ExistsClause(const Scope& scope, std::string_view name) {
-  if (name == "_id") {
+  if (name == "_id" || name == "_index") {
     return MatchAll(scope);
   }
 
@@ -4722,12 +4738,6 @@ void AddHitFields(const HitFieldRequest& request, bool doc_value,
     return;
   }
   if (doc_value) {
-    constexpr std::string_view kMetadata[] = {
-      "_doc_count", "_feature",     "_field_names",    "_id",
-      "_ignored",   "_index",       "_ignored_source", "_index_mode",
-      "_routing",   "_nested_path", "_seq_no",         "_source",
-      "_tier",      "_version",
-    };
     for (const auto metadata : kMetadata) {
       if (MatchesWildcard(metadata, name)) {
         refuse(metadata);

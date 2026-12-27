@@ -217,7 +217,7 @@ IRS_FORCE_INLINE inline void PatchNorms(const NormRegion& region,
   }
 }
 
-template<uint32_t Bytes>
+template<uint32_t Bytes, bool Skip>
 IRS_NO_INLINE void ReadNormWindowOf(const NormWindow window, uint32_t value,
                                     const doc_id_t* IRS_RESTRICT docs,
                                     uint32_t* IRS_RESTRICT values,
@@ -230,6 +230,15 @@ IRS_NO_INLINE void ReadNormWindowOf(const NormWindow window, uint32_t value,
       values[i] = value & -hit.present;
     } else {
       values[i] = LoadNormSlot<Bytes>(window.slots, hit.slot) & -hit.present;
+    }
+    if constexpr (Skip) {
+      const auto next =
+        hit.slot < window.count
+          ? window.first_doc + static_cast<doc_id_t>(window.RowAt(hit.slot))
+          : window.end_doc;
+      while (i + 1 != n && docs[i + 1] < next) {
+        values[++i] = 0;
+      }
     }
   }
 }
@@ -258,7 +267,11 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 size_t ReadNormGroups(
     }
     found &= held;
     if (std::popcount(found) != Group) [[unlikely]] {
-      ReadNormWindowOf<Bytes>(window, value, docs + i, values + i, Group);
+      if (found == 0) {
+        break;
+      }
+      ReadNormWindowOf<Bytes, false>(window, value, docs + i, values + i,
+                                     Group);
       continue;
     }
     if constexpr (Bytes == 0) {
@@ -290,17 +303,17 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 size_t ReadNormGroups(
 template<uint32_t Bytes>
 IRS_TARGET_AVX512_VBMI2 void ReadNormWindowInGroups(
   const NormWindow window, uint32_t value, const doc_id_t* IRS_RESTRICT docs,
-  uint32_t* IRS_RESTRICT values, size_t n) noexcept {
-  const size_t rows = NormBucketStart(window, docs[n - 1] - window.first_doc) -
-                      NormBucketStart(window, docs[0] - window.first_doc) + 1;
+  uint32_t* IRS_RESTRICT values, size_t n, size_t rows) noexcept {
+  if (rows > n * 5) {
+    ReadNormWindowOf<Bytes, false>(window, value, docs, values, n);
+    return;
+  }
   size_t i = 0;
   if (rows * 2 <= n * 5) {
     i = ReadNormGroups<Bytes, 8>(window, value, docs, values, n);
   }
-  if (rows <= n * 5) {
-    i += ReadNormGroups<Bytes, 4>(window, value, docs + i, values + i, n - i);
-  }
-  ReadNormWindowOf<Bytes>(window, value, docs + i, values + i, n - i);
+  i += ReadNormGroups<Bytes, 4>(window, value, docs + i, values + i, n - i);
+  ReadNormWindowOf<Bytes, true>(window, value, docs + i, values + i, n - i);
 }
 #endif
 
@@ -309,15 +322,20 @@ IRS_FORCE_INLINE inline void ReadNormWindow(const NormRegion& region,
                                             const doc_id_t* docs,
                                             uint32_t* values, size_t n) {
   SDB_ASSERT(docs[0] >= window.first_doc && docs[n - 1] < window.end_doc);
+  const size_t rows = NormBucketStart(window, docs[n - 1] - window.first_doc) -
+                      NormBucketStart(window, docs[0] - window.first_doc) + 1;
   Resolve<NormSlotBytesAxis>(
     region.bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
 #ifdef __AVX2__
       if (HasAvx512Vbmi2()) {
-        ReadNormWindowInGroups<Bytes>(window, region.value, docs, values, n);
+        ReadNormWindowInGroups<Bytes>(window, region.value, docs, values, n,
+                                      rows);
         return;
       }
 #endif
-      ReadNormWindowOf<Bytes>(window, region.value, docs, values, n);
+      Resolve(rows * 2 < n, [&]<bool Skip>() IRS_FORCE_INLINE {
+        ReadNormWindowOf<Bytes, Skip>(window, region.value, docs, values, n);
+      });
     });
   PatchNorms(region, docs, values, n);
 }
@@ -498,7 +516,10 @@ class NormReaderBase : public NormReader {
       lo = std::min(lo, a);
       hi = std::max(hi, b);
     }
-    if (Count(lo, hi) * kMaxSpanPerPage < hi - lo + 1) {
+    const auto touched =
+      CountBitRange(_seen.data(), static_cast<uint32_t>(_seen_at + lo),
+                    static_cast<uint32_t>(_seen_at + hi + 1));
+    if (touched * kMaxSpanPerPage < hi - lo + 1) {
       return;
     }
     _dense = true;
@@ -647,19 +668,6 @@ class NormReaderBase : public NormReader {
   void Done(size_t window) noexcept {
     Set(window);
     _window_done |= window == _window;
-  }
-
-  uint64_t Count(uint64_t lo, uint64_t hi) const noexcept {
-    uint64_t count = 0;
-    for (auto bit = _seen_at + lo, end = _seen_at + hi + 1; bit < end;) {
-      const auto offset = bit % kBits;
-      const auto take = std::min<uint64_t>(kBits - offset, end - bit);
-      const auto mask =
-        take == kBits ? ~uint64_t{0} : ((uint64_t{1} << take) - 1) << offset;
-      count += std::popcount(_seen[bit / kBits] & mask);
-      bit += take;
-    }
-    return count;
   }
 
   IRS_FORCE_INLINE void Read(const doc_id_t* docs, uint32_t* values, size_t n,

@@ -350,6 +350,66 @@ TEST(MergedNormColumnsTest, SmallSegmentsShareARegion) {
   EXPECT_EQ(expected, DecodeAll(*column, kInputs));
 }
 
+TEST(MergedNormColumnsTest, OneLengthTakesNoRowsInAnyOrder) {
+  constexpr size_t kInputs = 3;
+  constexpr size_t kDocs = 50'000;
+  constexpr uint64_t kRows = 2 * kDocs;
+  auto dir = MemoryDir();
+  const auto writer =
+    OpenWriter(dir, WriterOptions(DEFAULT_ROW_GROUP_SIZE, PlainColumns));
+  for (size_t i = 0; i != kInputs; ++i) {
+    WriteNormedDocs(*writer, std::vector<std::string>(kDocs, "alpha beta"));
+  }
+  const auto reader = writer->GetSnapshot();
+  const auto inputs = Segments(reader);
+  ASSERT_EQ(kInputs, inputs.size());
+  const auto deleted = AllDeleted(*inputs[1]);
+  const auto sources = MergeSourcesOf(
+    std::vector<const irs::SegmentView*>{inputs[0], deleted.get(), inputs[2]});
+  irs::MergeOrder interleaved{kInputs, kRows};
+  irs::MergeOrder permuted{kInputs, kRows};
+  std::vector<uint32_t> permutation(kRows);
+  for (uint64_t row = 0; row != kRows; ++row) {
+    interleaved.Set(row, row % 2 == 0 ? 0 : 2);
+    permuted.Set(row, row < kDocs ? 2 : 0);
+    permutation[row] = static_cast<uint32_t>(kRows - 1 - row);
+  }
+  permuted.SetPermutation(std::move(permutation));
+  while (interleaved.FinishStep()) {
+  }
+  while (permuted.FinishStep()) {
+  }
+  const auto column_id = NormColumnOf(*inputs.front());
+  const struct {
+    std::string_view name;
+    const irs::MergeOrder* order;
+    irs::MergedDocOrder docs_order;
+  } cases[] = {
+    {"concatenated", nullptr, irs::MergedDocOrder::Concatenated},
+    {"interleaved", &interleaved, irs::MergedDocOrder::Interleaved},
+    {"permuted", &permuted, irs::MergedDocOrder::Permuted},
+  };
+  auto out = MemoryDir();
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    EXPECT_EQ(
+      irs::kMergeStepRows * sizeof(uint32_t),
+      irs::NormMergeBytes(c.docs_order, irs::PlannedNorms(sources, kNormField),
+                          kRows, kInputs));
+    irs::SegmentNormsWriter norms{out.Tracker(std::string{c.name})};
+    ASSERT_TRUE(RunSteps(*irs::MergeNormColumn(norms.Stream(column_id),
+                                               kNormField, sources, c.order),
+                         [] { return true; }));
+    const auto written = norms.Commit(kRows);
+    const auto* column = written.norms.Column(column_id);
+    ASSERT_NE(nullptr, column);
+    EXPECT_EQ(kRows, column->RowCount());
+    ASSERT_EQ(1, column->RegionCount());
+    EXPECT_EQ(0, column->Region(0).bits);
+    EXPECT_EQ(2, column->Region(0).value);
+  }
+}
+
 class NormItemsTest : public ::testing::TestWithParam<size_t> {};
 
 TEST_P(NormItemsTest, EveryStepWritesAtMostAChunk) {

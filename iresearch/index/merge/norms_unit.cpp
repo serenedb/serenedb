@@ -248,9 +248,8 @@ class OrderedNormInput {
 
 class ConcatNormItem final : public MergeItem {
  public:
-  ConcatNormItem(NormColumnWriter& writer, field_id id,
-                 std::span<const MergeSource> sources)
-    : _writer{&writer}, _pieces{NormPieces(id, sources)} {}
+  ConcatNormItem(NormColumnWriter& writer, std::vector<NormPiece>&& pieces)
+    : _writer{&writer}, _pieces{std::move(pieces)} {}
 
   bool Step() final {
     if (!_cursor) {
@@ -305,52 +304,36 @@ class OrderedNormItem final : public MergeItem {
   OrderedNormItem(NormColumnWriter& writer, field_id id,
                   std::span<const MergeSource> sources,
                   const NormStats& planned, const MergeOrder& order)
-    : _writer{&writer}, _rows{order.Inputs()}, _planned{planned} {
-    if (_planned.min != _planned.max) {
-      _inputs.reserve(sources.size());
-      for (const auto& src : sources) {
-        _inputs.emplace_back(src, SourceNormColumn(src, id));
-      }
+    : _writer{&writer}, _rows{order.Inputs()} {
+    _inputs.reserve(sources.size());
+    for (const auto& src : sources) {
+      _inputs.emplace_back(src, SourceNormColumn(src, id));
     }
+    _writer->OpenRegion(planned);
   }
 
   bool Step() final {
-    if (!_open) {
-      _writer->OpenRegion(_planned);
-      _open = true;
-    }
-    if (_row != _rows.size()) {
-      const auto n = std::min(_rows.size() - _row, kMergeStepRows);
-      if (_planned.min == _planned.max) {
-        _writer->WriteRepeated(n, _planned.min);
-      } else {
-        _values.resize(n);
-        for (size_t k = 0; k != n; ++k) {
-          _values[k] = _inputs[_rows[_row + k]].Next();
-        }
-        _writer->Write(_values);
-      }
-      _row += n;
-      return true;
-    }
-    if (!_closed) {
+    if (_row == _rows.size()) {
       _writer->CloseRegion();
-      _closed = true;
-      return true;
+      _writer->Finalize();
+      return false;
     }
-    _writer->Finalize();
-    return false;
+    const auto n = std::min(_rows.size() - _row, kMergeStepRows);
+    _values.resize(n);
+    for (size_t k = 0; k != n; ++k) {
+      _values[k] = _inputs[_rows[_row + k]].Next();
+    }
+    _writer->Write(_values);
+    _row += n;
+    return true;
   }
 
  private:
   NormColumnWriter* _writer;
   MergeOrder::InputIds _rows;
-  NormStats _planned;
   std::vector<OrderedNormInput> _inputs;
   std::vector<uint32_t> _values;
   size_t _row = 0;
-  bool _open = false;
-  bool _closed = false;
 };
 
 class PermutedNormItem final : public MergeItem {
@@ -359,20 +342,13 @@ class PermutedNormItem final : public MergeItem {
                    const NormStats& planned, const MergeOrder& order)
     : _writer{&writer},
       _pieces{std::move(pieces)},
-      _permutation{order.Permutation()},
-      _planned{planned} {
-    if (_planned.min != _planned.max) {
-      _live.values.reserve(_permutation.size());
-    }
+      _permutation{order.Permutation()} {
+    _live.values.reserve(_permutation.size());
+    _writer->OpenRegion(planned);
   }
 
   bool Step() final {
-    if (!_open) {
-      _writer->OpenRegion(_planned);
-      _open = true;
-    }
-    const bool constant = _planned.min == _planned.max;
-    if (!constant && _next != _pieces.size()) {
+    if (_next != _pieces.size()) {
       if (!_cursor) {
         _cursor.emplace(_pieces[_next]);
       }
@@ -382,43 +358,32 @@ class PermutedNormItem final : public MergeItem {
       }
       return true;
     }
-    if (_row != _permutation.size()) {
-      SDB_ASSERT(constant || _live.values.size() == _permutation.size());
-      const auto n =
-        std::min<uint64_t>(_permutation.size() - _row, kMergeStepRows);
-      if (constant) {
-        _writer->WriteRepeated(n, _planned.min);
-      } else {
-        _values.resize(n);
-        for (size_t k = 0; k != n; ++k) {
-          _values[k] = _live.values[_permutation[_row + k]];
-        }
-        _writer->Write(_values);
-      }
-      _row += n;
-      return true;
-    }
-    if (!_closed) {
+    SDB_ASSERT(_live.values.size() == _permutation.size());
+    if (_row == _permutation.size()) {
       _writer->CloseRegion();
-      _closed = true;
-      return true;
+      _writer->Finalize();
+      return false;
     }
-    _writer->Finalize();
-    return false;
+    const auto n =
+      std::min<uint64_t>(_permutation.size() - _row, kMergeStepRows);
+    _values.resize(n);
+    for (size_t k = 0; k != n; ++k) {
+      _values[k] = _live.values[_permutation[_row + k]];
+    }
+    _writer->Write(_values);
+    _row += n;
+    return true;
   }
 
  private:
   NormColumnWriter* _writer;
   std::vector<NormPiece> _pieces;
   std::span<const uint32_t> _permutation;
-  NormStats _planned;
   LiveNorms _live;
   std::optional<PieceCursor> _cursor;
   std::vector<uint32_t> _values;
   size_t _next = 0;
   size_t _row = 0;
-  bool _open = false;
-  bool _closed = false;
 };
 
 class SparseNormItem final : public MergeItem {
@@ -442,17 +407,13 @@ class SparseNormItem final : public MergeItem {
       SplitByWindow();
       return true;
     }
-    if (_row != _rows) {
-      WriteWindow();
-      return true;
-    }
-    if (!_closed) {
+    if (_row == _rows) {
       _writer->CloseRegion();
-      _closed = true;
-      return true;
+      _writer->Finalize();
+      return false;
     }
-    _writer->Finalize();
-    return false;
+    WriteWindow();
+    return true;
   }
 
  private:
@@ -507,7 +468,6 @@ class SparseNormItem final : public MergeItem {
   size_t _written = 0;
   uint64_t _row = 0;
   doc_id_t _gathered = 0;
-  bool _closed = false;
 };
 
 }  // namespace
@@ -532,21 +492,15 @@ const NormColumnReader* SourceNormColumn(const MergeSource& source,
   return source.reader->Base().Reader().Norms().Column(terms->meta().norm);
 }
 
-bool HasNormColumn(std::span<const MergeSource> sources, field_id id) {
-  return absl::c_any_of(sources, [&](const MergeSource& source) {
-    return SourceNormColumn(source, id);
-  });
-}
-
 std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
                                            field_id id,
                                            std::span<const MergeSource> sources,
                                            const MergeOrder* order) {
-  if (!order) {
-    return std::make_unique<ConcatNormItem>(writer, id, sources);
-  }
   auto pieces = NormPieces(id, sources);
   const auto planned = PlannedNorms(pieces);
+  if (!order || planned.min == planned.max) {
+    return std::make_unique<ConcatNormItem>(writer, std::move(pieces));
+  }
   if (PickNormLayout(planned).sparse) {
     return std::make_unique<SparseNormItem>(writer, std::move(pieces), planned,
                                             order->Rows());
@@ -566,6 +520,9 @@ NormStats PlannedNorms(std::span<const MergeSource> sources, field_id id) {
 uint64_t NormMergeBytes(MergedDocOrder order, const NormStats& planned,
                         uint64_t docs, size_t inputs) noexcept {
   constexpr uint64_t kStepBytes = kMergeStepRows * sizeof(uint32_t);
+  if (planned.min == planned.max) {
+    return kStepBytes;
+  }
   const auto window = std::min(planned.non_zero, kMergeStepRows) *
                       sizeof(NormEntry) * kVectorGrowth;
   if (order != MergedDocOrder::Concatenated && PickNormLayout(planned).sparse) {

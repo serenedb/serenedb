@@ -27,10 +27,12 @@
 #include <array>
 #include <bit>
 #include <cstring>
+#include <iresearch/common/allocator.hpp>
 #include <span>
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
@@ -47,8 +49,7 @@ void VisitWindow(const NormRegion& region, const NormWindow& window,
   const uint32_t last = end - window.first_doc;
   for (auto slot = FindNormSlot(window, first, 0).slot; slot < window.count;
        ++slot) {
-    const uint32_t at = absl::little_endian::Load16(
-      window.rows + size_t{slot} * sizeof(uint16_t));
+    const auto at = window.RowAt(slot);
     if (at >= last) {
       return;
     }
@@ -100,21 +101,15 @@ uint32_t ScanNormRows(const byte_type* rows, uint32_t slot, uint32_t count,
 }
 
 uint32_t NormRegion::Overflow(uint32_t row) const {
-  uint32_t lo = 0;
-  uint32_t hi = overflow;
-  while (lo < hi) {
-    const auto mid = lo + (hi - lo) / 2;
-    if (absl::little_endian::Load32(overflow_rows + size_t{mid} * 4) < row) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  if (lo == overflow || absl::little_endian::Load32(
-                          overflow_rows + size_t{lo} * 4) != row) [[unlikely]] {
+  const auto row_at = [&](size_t i) {
+    return absl::little_endian::Load32(overflow_rows + i * sizeof(uint32_t));
+  };
+  const auto at =
+    PartitionIndex(0, overflow, [&](size_t i) { return row_at(i) < row; });
+  if (at == overflow || row_at(at) != row) [[unlikely]] {
     Corrupt(row);
   }
-  return absl::little_endian::Load32(overflow_values + size_t{lo} * 4);
+  return absl::little_endian::Load32(overflow_values + at * sizeof(uint32_t));
 }
 
 void ThrowCorruptedNorms(std::string_view what) {
@@ -248,6 +243,13 @@ NormColumnReader::NormColumnReader(field_id id, const NormColumnMeta& meta,
   if (_paged) {
     _residency.Reset(_pages);
   }
+  _reservation = {duckdb::BufferAllocator::Get().Budget(),
+                  duckdb::MemoryTag::EXTENSION};
+  _reservation.Resize(_regions.capacity() * sizeof(NormRegion) +
+                      _stats.capacity() * sizeof(NormStats) +
+                      _windows.capacity() * sizeof(std::span<const byte_type>) +
+                      _sparse.capacity() * sizeof(NormWindow) +
+                      _pins.capacity() * sizeof(duckdb::FilePin));
 }
 
 void NormColumnReader::OpenWindows(const NormRegionMeta& meta,

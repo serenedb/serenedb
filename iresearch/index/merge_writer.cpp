@@ -81,11 +81,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
   SDB_ASSERT(field_options);
   MergedNormIdMap out;
   for (const auto& [id, field] : fields) {
-    const auto& strings =
-      field.members[static_cast<size_t>(DictMember::Strings)];
-    if (!strings.present ||
-        !IsSubsetOf(IndexFeatures::Norm, strings.features) ||
-        !HasNormColumn(sources, id)) {
+    if (!MergesNorms(field)) {
       continue;
     }
     const auto out_id = NormColumnOf(*field_options, id);

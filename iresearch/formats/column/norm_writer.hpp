@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace irs {
 
@@ -49,6 +50,10 @@ inline constexpr size_t kNormRowSlack =
 constexpr uint32_t NormFirstCode(uint32_t bits) noexcept {
   return static_cast<uint32_t>((uint64_t{1} << bits) - kNormCodes);
 }
+
+struct NormBytesAxis : Axis<uint32_t{1}, uint32_t{2}, uint32_t{4}> {
+  static constexpr uint32_t Of(uint32_t bits) noexcept { return bits / 8; }
+};
 
 struct NormEntry {
   uint32_t row;
@@ -199,13 +204,11 @@ class NormColumnWriter final {
   template<typename Collect>
   void Put(uint64_t rows, Collect&& collect);
   void Put(std::span<const uint32_t> values);
-  void Put(std::span<const NormEntry> entries, uint64_t rows);
   void CloseWindow();
   void WriteWindow();
   void WriteDirectory(NormRegionMeta& region);
   void WriteExceptions(NormRegionMeta& region);
-  void EncodeEntries(std::span<const NormEntry> entries, uint64_t base,
-                     uint64_t first_row, uint64_t rows);
+  void EncodeEntries(std::span<const NormEntry> entries, uint64_t base);
   void EncodeValues(std::span<const uint32_t> values, uint64_t first_row);
   template<typename EntryAt>
   void EncodeSlots(size_t count, EntryAt entry_at);

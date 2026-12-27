@@ -791,3 +791,42 @@ id	score
 
 statement ok
 DROP TABLE sn_grouped;
+
+
+statement ok
+CREATE TABLE sn_words (sku INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX sn_words_idx ON sn_words USING inverted(sku, doc sn_text);
+
+
+statement ok
+INSERT INTO sn_words
+SELECT i, concat('{"title": "', CASE WHEN i % 16 = 3 THEN 'red ' END, CASE WHEN i % 16 < 8 THEN 'blue' ELSE 'pen' END, repeat(' pen', i % 5), '"',
+         CASE WHEN i % 112 = 3 THEN concat(', "note": "blue', repeat(' ink', i / 112 % 9), '"') END,
+         CASE WHEN i % 240 = 19 THEN concat(', "long": "blue', repeat(' ink', CASE WHEN i = 12019 THEN 420 ELSE i % 7 END), '"') END,
+         CASE WHEN i % 144 = 35 THEN ', "same": "blue ink"' END,
+         CASE WHEN i % 2400 = 51 THEN concat(', "rare": "blue', repeat(' ink', i / 2400), '"') END,
+         '}')::JSON
+FROM generate_series(0, 19999) t(i);
+
+
+query
+SELECT count(score - expected) AS docs, count(*) FILTER (WHERE abs(score - expected) > 1e-4) AS wrong FROM (
+  SELECT BM25(sn_words_idx.tableoid) AS score,
+         list_sum(list_transform(
+           [doc->>'title', doc->>'note', doc->>'long', doc->>'same', doc->>'rare'],
+           lambda t: (contains(t, 'red')::INTEGER * ln(1 + (20411 - 1250 + 0.5) / (1250 + 0.5))
+                      + contains(t, 'blue')::INTEGER * ln(1 + (20411 - 10411 + 0.5) / (10411 + 0.5)))
+                     / (1 + 1.2 * (0.25 + 0.75 * len(string_split(t, ' ')) / (63220.0 / 20411))))) AS expected
+  FROM sn_words_idx WHERE doc @@ 'red' AND doc @@ 'blue'
+) scores;
+----
+docs	wrong
+1250	0
+
+
+statement ok
+DROP TABLE sn_words;

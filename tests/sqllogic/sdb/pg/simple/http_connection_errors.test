@@ -1,0 +1,11 @@
+# The error of a request that got no answer says what failed, once.
+statement error
+SELECT * FROM read_csv('http://127.0.0.1:1/x.csv');
+----
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP HEAD to 'http://127.0.0.1:1/x.csv'
+
+
+statement error
+SELECT content FROM read_text('https://127.0.0.1:1/x.txt');
+----
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: Connection refused for HTTP <slt:ignore> to 'https://127.0.0.1:1/x.txt'

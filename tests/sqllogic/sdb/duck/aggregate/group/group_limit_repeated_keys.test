@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under ORDER BY of some or all of its keys and a LIMIT, when the threads empty their hash tables on the way and meet the keys they kept again
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE repeated AS
+SELECT 300000 - i % 300000 AS k, (300000 - i % 300000) % 7 AS r, 'a key longer than twelve bytes ' || lpad((300000 - i % 300000)::VARCHAR, 7, '0') AS s FROM range(1500000) t(i)
+
+query
+SELECT count(*), sum(k), min(c), max(c) FROM (SELECT k, r, count(*) AS c FROM repeated GROUP BY k, r ORDER BY k LIMIT 2000)
+----
+2000	2001000	5	5
+
+query
+SELECT count(*), sum(k), min(c), max(c) FROM (SELECT k, r, count(*) AS c FROM repeated GROUP BY k, r ORDER BY k LIMIT 5000)
+----
+5000	12502500	5	5
+
+query
+SELECT count(*), sum(k), min(c), max(c) FROM (SELECT k, r, count(*) AS c FROM repeated GROUP BY k, r ORDER BY k LIMIT 150000)
+----
+150000	11250075000	5	5
+
+query
+SELECT count(*), min(s), max(s), min(c), max(c) FROM (SELECT s, r, count(*) AS c FROM repeated GROUP BY s, r ORDER BY s LIMIT 2000)
+----
+2000	a key longer than twelve bytes 0000001	a key longer than twelve bytes 0002000	5	5
+
+query
+SELECT count(*), min(s), max(s), min(c), max(c) FROM (SELECT s, r, count(*) AS c FROM repeated GROUP BY s, r ORDER BY s LIMIT 5000)
+----
+5000	a key longer than twelve bytes 0000001	a key longer than twelve bytes 0005000	5	5
+
+query
+SELECT count(*), min(s), max(s), min(c), max(c) FROM (SELECT s, r, count(*) AS c FROM repeated GROUP BY s, r ORDER BY s LIMIT 150000)
+----
+150000	a key longer than twelve bytes 0000001	a key longer than twelve bytes 0150000	5	5
+
+query
+SELECT count(*), sum(k), min(c), max(c) FROM (SELECT k, r, count(*) AS c FROM repeated GROUP BY k, r ORDER BY k, r LIMIT 150000)
+----
+150000	11250075000	5	5

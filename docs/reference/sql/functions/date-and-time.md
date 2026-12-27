@@ -763,12 +763,15 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 | `TIMESTAMPTZ + INTERVAL`, `TIMESTAMPTZ - INTERVAL` | `TIMESTAMPTZ`, counted in the session time zone |
 | `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL`, with whole days counted in the session time zone |
 | `TIME + INTERVAL`, `TIME - INTERVAL` | `TIME`, wrapping around midnight |
+| `TIME - TIME` | `INTERVAL` |
 | `TIMETZ + INTERVAL`, `TIMETZ - INTERVAL` | `TIMETZ` |
 | `INTERVAL + INTERVAL`, `INTERVAL - INTERVAL` | `INTERVAL` |
 | `INTERVAL * number`, `number * INTERVAL`, `INTERVAL / number` | `INTERVAL` |
 | `-INTERVAL` | `INTERVAL` |
 
 `+` also takes its two values in the other order, as in `INTERVAL '1 day' + DATE '2024-02-29'`.
+
+In place of an `INTERVAL`, an operator or a function also takes a `TIME`, which counts as the time since midnight. So `TIME '01:30' * 2` is the interval `03:00:00`, and `TIMESTAMP '2024-02-29 12:00:00' - TIME '01:30'` is `2024-02-29 10:30:00`.
 
 With a `TIMESTAMPTZ`, each part of the interval moves its own field of the date and time, in the session time zone. In `America/Los_Angeles`, adding `INTERVAL '1 day'` to noon on March 9, 2024 gives noon on March 10, while adding `INTERVAL '24 hours'` gives 13:00, because the clocks go forward that night.
 

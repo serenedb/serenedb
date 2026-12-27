@@ -15,6 +15,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/common/sorting/sort.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -66,8 +67,8 @@ std::unique_ptr<GlobalSinkState> PhysicalOrder::GetGlobalSinkState(
 
 SinkResultType PhysicalOrder::Sink(ExecutionContext& context, DataChunk& chunk,
                                    OperatorSinkInput& input) const {
-  auto& gstate = input.global_state.Cast<OrderGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<OrderLocalSinkState>();
+  auto& gstate = downCast<OrderGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<OrderLocalSinkState>(input.local_state);
   if (!lstate.state) {
     lstate.state = gstate.sort.GetLocalSinkState(context);
   }
@@ -78,8 +79,8 @@ SinkResultType PhysicalOrder::Sink(ExecutionContext& context, DataChunk& chunk,
 
 SinkCombineResultType PhysicalOrder::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& gstate = input.global_state.Cast<OrderGlobalSinkState>();
-  auto& lstate = input.local_state.Cast<OrderLocalSinkState>();
+  auto& gstate = downCast<OrderGlobalSinkState>(input.global_state);
+  auto& lstate = downCast<OrderLocalSinkState>(input.local_state);
   if (!lstate.state) {
     return SinkCombineResultType::FINISHED;
   }
@@ -91,7 +92,7 @@ SinkCombineResultType PhysicalOrder::Combine(
 SinkFinalizeType PhysicalOrder::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<OrderGlobalSinkState>();
+  auto& gstate = downCast<OrderGlobalSinkState>(input.global_state);
   OperatorSinkFinalizeInput sort_input{*gstate.state, input.interrupt_state};
   return gstate.sort.Finalize(context, sort_input);
 }
@@ -99,7 +100,7 @@ SinkFinalizeType PhysicalOrder::Finalize(
 ProgressData PhysicalOrder::GetSinkProgress(
   ClientContext& context, GlobalSinkState& gstate_p,
   const ProgressData source_progress) const {
-  auto& gstate = gstate_p.Cast<OrderGlobalSinkState>();
+  auto& gstate = downCast<OrderGlobalSinkState>(gstate_p);
   return gstate.sort.GetSinkProgress(context, *gstate.state, source_progress);
 }
 
@@ -132,21 +133,21 @@ class OrderLocalSourceState : public LocalSourceState {
 
 std::unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(
   ExecutionContext& context, GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<OrderGlobalSourceState>();
+  auto& gstate = downCast<OrderGlobalSourceState>(gstate_p);
   return std::make_unique<OrderLocalSourceState>(context, gstate);
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(
   ClientContext& context) const {
   return std::make_unique<OrderGlobalSourceState>(
-    context, sink_state->Cast<OrderGlobalSinkState>());
+    context, downCast<OrderGlobalSinkState>(*sink_state));
 }
 
 SourceResultType PhysicalOrder::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& gstate = input.global_state.Cast<OrderGlobalSourceState>();
-  auto& lstate = input.local_state.Cast<OrderLocalSourceState>();
+  auto& gstate = downCast<OrderGlobalSourceState>(input.global_state);
+  auto& lstate = downCast<OrderLocalSourceState>(input.local_state);
   OperatorSourceInput sort_input{*gstate.state, *lstate.state,
                                  input.interrupt_state};
   return gstate.sort.GetData(context, chunk, sort_input);
@@ -156,8 +157,8 @@ OperatorPartitionData PhysicalOrder::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate_p,
   LocalSourceState& lstate_p,
   const OperatorPartitionInfo& partition_info) const {
-  auto& gstate = gstate_p.Cast<OrderGlobalSourceState>();
-  auto& lstate = lstate_p.Cast<OrderLocalSourceState>();
+  auto& gstate = downCast<OrderGlobalSourceState>(gstate_p);
+  auto& lstate = downCast<OrderLocalSourceState>(lstate_p);
   if (partition_info.RequiresPartitionColumns()) {
     throw InternalException(
       "PhysicalOrder::GetPartitionData: partition columns not supported");
@@ -168,7 +169,7 @@ OperatorPartitionData PhysicalOrder::GetPartitionData(
 
 ProgressData PhysicalOrder::GetProgress(ClientContext& context,
                                         GlobalSourceState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<OrderGlobalSourceState>();
+  auto& gstate = downCast<OrderGlobalSourceState>(gstate_p);
   return gstate.sort.GetProgress(context, *gstate.state);
 }
 

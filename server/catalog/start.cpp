@@ -570,7 +570,7 @@ void ParkUnused(const FilesByTablespace& snapshot, FilesByTablespace used) {
     for (const auto& [id, kinds] : placed.files) {
       if (const auto unused = static_cast<uint8_t>(kinds & ~in_use[id]);
           unused != 0) {
-        irs::ReserveSegmentId(*SegmentIds(), id);
+        irs::ReserveSegmentId(SegmentIds(), id);
         pins.ParkHeld(placed.directory, id, unused);
       }
     }

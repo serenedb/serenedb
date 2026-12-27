@@ -76,13 +76,13 @@ skipif duckdb
 query
 EXECUTE q({'a': 1}, 2);
 ----
-{'a': 1, 'b': 2}
+(1,2)
 
 skipif duckdb
 query
 EXECUTE q({'x': 'y'}, [1, 2]);
 ----
-{'x': y, 'b': [1, 2]}
+(y,"{1,2}")
 
 statement error The first argument to struct_insert must be a STRUCT
 EXECUTE q(1, 2);
@@ -94,4 +94,4 @@ skipif duckdb
 query
 EXECUTE q2('z');
 ----
-{'a': 1, 'b': z}
+(1,z)

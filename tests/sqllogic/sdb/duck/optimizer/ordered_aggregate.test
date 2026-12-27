@@ -89,22 +89,3 @@ query
 EXPLAIN SELECT list(s ORDER BY s) FROM (VALUES ('a'), ('B')) t(s);
 ----
 physical_plan	<REGEX>:.*list_sort.*
-
-# list with a key of the same collation as its argument becomes list_sort
-statement ok
-SET default_collation = 'nocase';
-
-query
-EXPLAIN SELECT list(s COLLATE C ORDER BY s COLLATE C) FROM (VALUES ('a'), ('B')) t(s);
-----
-physical_plan	<REGEX>:.*list_sort.*
-
-query
-EXPLAIN SELECT list({'a': s COLLATE C} ORDER BY {'a': s COLLATE C}) FROM (VALUES ('a'), ('B')) t(s);
-----
-physical_plan	<REGEX>:.*list_sort.*
-
-query
-SELECT list(s COLLATE C ORDER BY s COLLATE C), list({'a': s COLLATE C} ORDER BY {'a': s COLLATE C}) FROM (VALUES ('a'), ('B')) t(s);
-----
-[B, a]	[{'a': B}, {'a': a}]

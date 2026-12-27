@@ -6,7 +6,7 @@ show-column-names false
 query
 SELECT remap_struct({s: {a: 1}}, {s: {}}, {s: ('s', {})}, NULL);
 ----
-{'s': {}}
+("()")
 
 query rowsort
 SELECT remap_struct(x, {s: {}}, {s: ('s', {})}, NULL),
@@ -14,9 +14,9 @@ SELECT remap_struct(x, {s: {}}, {s: ('s', {})}, NULL),
        remap_struct(x, {s: {}}, {s: ('s', {})}, {s: nullif({}, {})})
 FROM (VALUES ({s: {a: 1}}), ({s: NULL}), (NULL)) t(x);
 ----
+("()")	("()")	("()")
+()	()	()
 NULL	NULL	NULL
-{'s': NULL}	{'s': NULL}	{'s': NULL}
-{'s': {}}	{'s': {}}	{'s': {}}
 
 # as the element of a list, and as the value and the key of a map
 query
@@ -24,7 +24,7 @@ SELECT remap_struct([{a: 1}], [{}], {list: ('list', {})}, {list: {}}),
        remap_struct(MAP {1: {a: 1}}, MAP {1: {}}, {key: 'key', value: ('value', {})}, {value: {}}),
        remap_struct(MAP {{a: 1}: 1}, MAP {{}: 1}, {key: ('key', {}), value: 'value'}, NULL);
 ----
-[{}]	{1={}}	{{}=1}
+{()}	{"(1,\\"()\\")"}	{"(\\"()\\",1)"}
 
 query
 SELECT id,
@@ -33,9 +33,9 @@ SELECT id,
        remap_struct(m, MAP {1: {}}, {key: 'key', value: ('value', {})}, {value: {}})
 FROM (VALUES (1, [{a: 1}, NULL], MAP {1: {a: 1}, 2: NULL}), (2, NULL, NULL), (3, [], MAP {})) t(id, l, m) ORDER BY id;
 ----
-1	[{}, NULL]	[{}, NULL]	{1={}, 2=NULL}
+1	{(),NULL}	{(),NULL}	{"(1,\\"()\\")","(2,)"}
 2	NULL	NULL	NULL
-3	[]	[]	{}
+3	{}	{}	{}
 
 # the source is an empty struct as well: the field keeps its source, where a default used to replace it
 # ({e: NULL} became {'e': {}}, and a NULL default returned NULL for every row)
@@ -45,9 +45,9 @@ SELECT remap_struct(x, {e: {}}, {e: ('e', {})}, NULL),
        remap_struct(x, {e: {}}, {e: ('e', {})}, {e: nullif({}, {})})
 FROM (VALUES ({e: {}}), ({e: NULL}), (NULL)) t(x);
 ----
+("()")	("()")	("()")
+()	()	()
 NULL	NULL	NULL
-{'e': NULL}	{'e': NULL}	{'e': NULL}
-{'e': {}}	{'e': {}}	{'e': {}}
 
 # below a list element, a map value and a map key, next to a sibling that takes its default
 query rowsort
@@ -61,14 +61,14 @@ FROM (VALUES
 ) t(x);
 ----
 NULL	NULL	NULL
-[]	{}	{}
-[{'e': {}, 'n': 5}, {'e': NULL, 'n': 5}, NULL]	{1={'e': {}, 'n': 5}, 2={'e': NULL, 'n': 5}, 3=NULL}	{{'e': {}, 'n': 5}=1, {'e': NULL, 'n': 5}=2}
+{"(\\"()\\",5)","(,5)",NULL}	{"(1,\\"(\\"\\"()\\"\\",5)\\")","(2,\\"(,5)\\")","(3,)"}	{"(\\"(\\"\\"()\\"\\",5)\\",1)","(\\"(,5)\\",2)"}
+{}	{}	{}
 
 # the same on a constant input
 query
 SELECT remap_struct({l: [{e: {a: 1}}, {e: NULL}, NULL]}, {l: [{e: {}, n: 0}]}, {l: ('l', {list: ('list', {e: ('e', {})})})}, {l: {list: {e: {}, n: 5}}});
 ----
-{'l': [{'e': {}, 'n': 5}, {'e': NULL, 'n': 5}, NULL]}
+("{""(\\\\""()\\\\"",5)"",""(,5)"",NULL}")
 
 # several vectors, a filtered and a joined input
 statement ok
@@ -111,9 +111,9 @@ query rowsort
 SELECT remap_struct(x, {e: {}, s: {a: 1}}, {e: 'e', s: 's'}, NULL), remap_struct(x, {s: {a: 1::BIGINT}}, {s: ('s', {a: 'a'})}, NULL)
 FROM (VALUES ({e: {}, s: {a: 1}}), ({e: NULL, s: NULL}), (NULL)) t(x);
 ----
+("()","(1)")	("(1)")
+(,)	()
 NULL	NULL
-{'e': NULL, 's': NULL}	{'s': NULL}
-{'e': {}, 's': {'a': 1}}	{'s': {'a': 1}}
 
 # protection: an empty child mapping for a target with fields needs their defaults
 statement error
@@ -125,4 +125,4 @@ SELECT remap_struct({s: {a: 1}}, {s: {a: 0}}, {s: ('s', {})}, NULL);
 query
 SELECT remap_struct({s: {a: 1}}, {s: {a: 0}}, {s: ('s', {})}, {s: {a: 2}});
 ----
-{'s': {'a': 2}}
+("(2)")

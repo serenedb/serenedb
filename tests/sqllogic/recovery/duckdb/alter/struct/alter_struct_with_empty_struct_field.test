@@ -25,10 +25,10 @@ ALTER TABLE tbl RENAME COLUMN s.a TO c;
 query
 SELECT id, s FROM tbl ORDER BY id;
 ----
-1	{'e': {}, 'c': 1, 'l': [{}, NULL], 'b': 7}
-2	{'e': NULL, 'c': 2, 'l': NULL, 'b': 7}
+1	("()",1,"{(),NULL}",7)
+2	(,2,,7)
 3	NULL
-4	{'e': {}, 'c': NULL, 'l': [], 'b': 7}
+4	("()",,{},7)
 
 statement ok
 ALTER TABLE tbl DROP COLUMN s.c;
@@ -55,10 +55,10 @@ SELECT 1;
 query
 SELECT id, s FROM tbl ORDER BY id;
 ----
-1	{'e': {'x': 3}, 'l': [{'y': 4}, NULL], 'b': 7}
-2	{'e': NULL, 'l': NULL, 'b': 7}
+1	("(3)","{(4),NULL}",7)
+2	(,,7)
 3	NULL
-4	{'e': {'x': 3}, 'l': [], 'b': 7}
+4	("(3)",{},7)
 
 statement ok
 INSERT INTO tbl VALUES (5, {e: NULL, l: [NULL, {y: 1}], b: 5});
@@ -66,7 +66,7 @@ INSERT INTO tbl VALUES (5, {e: NULL, l: [NULL, {y: 1}], b: 5});
 query
 SELECT id, s FROM tbl WHERE id = 5;
 ----
-5	{'e': NULL, 'l': [NULL, {'y': 1}], 'b': 5}
+5	(,"{NULL,(1)}",5)
 
 # a column default: the rename rewrites it into a remap_struct call that maps the empty structs with an empty
 # child mapping. The call is stored as an expression and bound again after a restart
@@ -102,12 +102,12 @@ INSERT INTO dflt DEFAULT VALUES;
 query
 SELECT id, s FROM dflt ORDER BY id;
 ----
-1	{'e': {}, 'z': NULL, 'c': 1}
-2	{'e': {}, 'z': NULL, 'c': 1}
-NULL	{'e': {}, 'z': NULL, 'c': 1}
+1	("()",,1)
+2	("()",,1)
+NULL	("()",,1)
 
 query rowsort
 SELECT r FROM empty_mapping;
 ----
-{'s': NULL}
-{'s': {}}
+("()")
+()

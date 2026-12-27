@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: prefix/suffix/ends_with push combinable collations like starts_with and contains
+# description: prefix/suffix/ends_with push combinable collations like starts_with and contains; a default collation holds for the whole server
 
 statement ok
 CREATE TABLE strings AS SELECT i, CASE WHEN i % 2 = 0 THEN 'ÀBC' ELSE 'xyz' END AS s FROM range(5000) t(i);
@@ -9,43 +9,43 @@ CREATE TABLE strings AS SELECT i, CASE WHEN i % 2 = 0 THEN 'ÀBC' ELSE 'xyz' END
 query
 SELECT prefix('ABC', 'a'), suffix('ABC', 'c'), ends_with('ABC', 'c'), starts_with('ABC', 'a')
 ----
-false	false	false	false
+f	f	f	f
 
 # explicit NOCASE collation
 query
 SELECT prefix('ABC' COLLATE NOCASE, 'a'), suffix('ABC' COLLATE NOCASE, 'c'), ends_with('ABC' COLLATE NOCASE, 'c'), starts_with('ABC' COLLATE NOCASE, 'a')
 ----
-true	true	true	true
+t	t	t	t
 
 # the collation of either argument is pushed into both
 query
 SELECT prefix('ABC', 'a' COLLATE NOCASE), suffix('ABC', 'c' COLLATE NOCASE)
 ----
-true	true
+t	t
 
 # explicit NOACCENT collation
 query
 SELECT prefix('àbc' COLLATE NOACCENT, 'ab'), suffix('abà' COLLATE NOACCENT, 'ba'), ends_with('abà' COLLATE NOACCENT, 'ba')
 ----
-true	true	true
+t	t	t
 
 # combined NOACCENT.NOCASE collation
 query
 SELECT prefix('ÀBC' COLLATE NOACCENT.NOCASE, 'ab'), suffix('ABÀ' COLLATE NOACCENT.NOCASE, 'ba'), ends_with('ABÀ' COLLATE NOACCENT.NOCASE, 'ba')
 ----
-true	true	true
+t	t	t
 
 # non-matching strings still return false under a collation
 query
 SELECT prefix('ABC' COLLATE NOCASE, 'b'), suffix('ABC' COLLATE NOCASE, 'b'), ends_with('ABC' COLLATE NOCASE, 'b')
 ----
-false	false	false
+f	f	f
 
 # a needle longer than the string returns false
 query
 SELECT prefix('ABC' COLLATE NOCASE, 'abcd'), suffix('ABC' COLLATE NOCASE, 'zabc')
 ----
-false	false
+f	f
 
 # collated columns over more than one vector, and agreement with starts_with/contains
 query
@@ -64,7 +64,25 @@ SET default_collation = 'nocase';
 query
 SELECT prefix('ABC', 'a'), suffix('ABC', 'c'), ends_with('ABC', 'c'), starts_with('ABC', 'a')
 ----
-true	true	true	true
+t	t	t	t
+
+# so it does for the other functions that take a collation
+query
+SELECT contains('ABC', 'b'), 'ABC' LIKE 'a%', 'ABC' NOT LIKE '%C', 'ABC' LIKE 'a_C', 'ABC' LIKE 'A!BC' ESCAPE '!', 'ABC' COLLATE "C" LIKE 'a%', instr('ABC', 'b'), list_contains(['ABC'], 'abc')
+----
+t	t	f	t	t	f	2	t
+
+query
+SELECT count(*) FILTER (WHERE s LIKE 'à%'), count(*) FILTER (WHERE s NOT LIKE '%c'), count(*) FILTER (WHERE s LIKE '%b%'), count(*) FILTER (WHERE s LIKE 'X_z') FROM strings
+----
+2500	2500	2500	2500
+
+# the collation is applied once
+query
+EXPLAIN (FORMAT compact) SELECT count(*) FROM strings WHERE s LIKE 'à%'
+----
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  IRESEARCH_SCAN (est=1000) Table: strings; Output: row-count only; Column Filter: prefix(lower(s), 'à')
 
 # prefix/suffix must agree with their mirror functions under the default collation
 query
@@ -81,7 +99,7 @@ SET default_collation = 'noaccent.nocase';
 query
 SELECT prefix('ÀBC', 'ab'), suffix('ABÀ', 'ba'), ends_with('HÉLLO', 'ello')
 ----
-true	true	true
+t	t	t
 
 statement ok
 RESET default_collation;
@@ -89,4 +107,4 @@ RESET default_collation;
 query
 SELECT prefix('ABC', 'a'), suffix('ABC', 'c'), ends_with('ABC', 'c')
 ----
-false	false	false
+f	f	f

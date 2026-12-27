@@ -168,19 +168,19 @@ SELECT id,
                     {l: {list: {}}, m: {value: {}}})
 FROM src ORDER BY id;
 ----
-1	{'s': {'a': 1}}	{'l': [{'a': 1}, NULL], 'm': {1={'a': 2}}}
+1	("(1)")	("{(1),NULL}","{""(1,\\\\""(2)\\\\"")""}")
 2	NULL	NULL
-3	{'s': NULL}	{'l': NULL, 'm': NULL}
-4	{'s': {'a': 4}}	{'l': [], 'm': {}}
+3	()	(,)
+4	("(4)")	({},{})
 
 # protection: a field without a source takes the default, an empty struct is the value of an empty struct field
 query
 SELECT id, remap_struct(x, {m: MAP {1: {a: 2}}, n: {}}, {m: 'm'}, {n: {}}) FROM src ORDER BY id;
 ----
-1	{'m': {1={'a': 2}}, 'n': {}}
+1	("{""(1,\\\\""(2)\\\\"")""}","()")
 2	NULL
-3	{'m': NULL, 'n': {}}
-4	{'m': {}, 'n': {}}
+3	(,"()")
+4	({},"()")
 
 # protection: a field with fields and no child mapping reports what is missing
 statement error

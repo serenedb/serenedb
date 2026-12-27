@@ -9,11 +9,31 @@ foreach tz UTC Pacific/Chatham Canada/Newfoundland Asia/Kathmandu Asia/Kolkata
 statement ok
 SET TimeZone='${tz}';
 
+onlyif duckdb
 statement error out of range
 SELECT date_trunc('year', to_timestamp(-9223372036854)::TIMESTAMPTZ)
 
+
+skipif duckdb
+statement error
+SELECT date_trunc('year', to_timestamp(-9223372036854)::TIMESTAMPTZ)
+----
+db error: ERROR: Date and time not in timestamp range
+
+
+
+onlyif duckdb
 statement error out of range
 SELECT date_trunc('year', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00')
+
+
+skipif duckdb
+statement error
+SELECT date_trunc('year', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00')
+----
+db error: ERROR: Date and time not in timestamp range
+
+
 
 statement error out of range
 SELECT time_bucket(INTERVAL '1 year', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00')

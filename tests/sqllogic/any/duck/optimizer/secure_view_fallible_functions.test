@@ -27,10 +27,19 @@ statement ok
 SET disabled_optimizers='join_filter_pushdown';
 
 # like_escape and friends throw on a pattern that ends in the escape character
+onlyif duckdb
 statement error
 SELECT id FROM secrets WHERE like_escape('abc', pattern, '$')
 ----
 <REGEX>:.*Like pattern must not end with escape character.*
+
+
+skipif duckdb
+statement error
+SELECT id FROM secrets WHERE like_escape('abc', pattern, '$')
+----
+db error: ERROR: LIKE pattern must not end with escape character
+
 
 
 query

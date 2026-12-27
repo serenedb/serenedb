@@ -79,7 +79,7 @@ skipif duckdb
 query
 SELECT 'a' GLOB '[a-]', '-' GLOB '[a-]', 'b' GLOB '[a-]'
 ----
-1	1	0
+t	t	f
 
 # multiple brackets in a row
 query

@@ -9,9 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/remove_duplicate_groups.hpp"
 
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"

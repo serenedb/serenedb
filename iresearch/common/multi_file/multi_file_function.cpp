@@ -272,7 +272,7 @@ class MultiFileFunction : public TableFunction {
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types,
     std::unique_ptr<TableFunctionMultiFileWrapper> interface_p,
-    std::vector<Identifier> implied_parameters = {}) {
+    std::vector<Identifier> implied_parameters) {
     auto interface = std::move(interface_p);
     auto multi_file_reader = MultiFileReader::CreateDefault("COPY");
     std::vector<std::string> paths = {input.info.file_path};
@@ -2668,6 +2668,13 @@ static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(
 std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(
   ClientContext& context, CopyFromFunctionBindInput& input,
   std::vector<Identifier>& expected_names,
+  std::vector<LogicalType>& expected_types) {
+  return MultiFileBindCopy(context, input, expected_names, expected_types, {});
+}
+
+std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindCopy(
+  ClientContext& context, CopyFromFunctionBindInput& input,
+  std::vector<Identifier>& expected_names,
   std::vector<LogicalType>& expected_types,
   std::vector<Identifier> implied_parameters) {
   return MultiFileFunction::MultiFileBindCopyInterface(
@@ -2683,7 +2690,7 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyWith(
   TableFunctionMultiFileSettings settings) {
   return MultiFileFunction::MultiFileBindCopyInterface(
     context, input, expected_names, expected_types,
-    Wrap(std::move(single_file_function), std::move(settings)));
+    Wrap(std::move(single_file_function), std::move(settings)), {});
 }
 
 std::unique_ptr<FunctionData>
@@ -2699,8 +2706,8 @@ TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
   CopyFromFunctionBindInput parsed_input{*parsed, input.tf, input.relation,
                                          input.binder};
   return MultiFileFunction::MultiFileBindCopyInterface(
-    context, parsed_input, expected_names, expected_types,
-    std::move(interface));
+    context, parsed_input, expected_names, expected_types, std::move(interface),
+    {});
 }
 
 static void ScanGetMetrics(TableFunctionGetMetricsInput& input) {

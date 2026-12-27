@@ -581,6 +581,10 @@ class TableFunctionMultiFileWrapper {
   static std::unique_ptr<FunctionData> MultiFileBindCopy(
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,
+    std::vector<LogicalType>& expected_types);
+  static std::unique_ptr<FunctionData> MultiFileBindCopy(
+    ClientContext& context, CopyFromFunctionBindInput& input,
+    std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types,
     std::vector<Identifier> implied_parameters);
 

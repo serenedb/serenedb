@@ -254,16 +254,23 @@ PROJECTION (est=3) Projections: CAST(#0 AS INTEGER), count(m), count(next)
       IRESEARCH_SCAN (est=10000) Table: scc; Projections: host, msg IS NOT NULL, code
 
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
 query
 EXPLAIN (FORMAT compact) SELECT name, count(msg) FROM scc_hosts LEFT JOIN scc ON scc_hosts.host = scc.host AND scc.id > 0 GROUP BY name;
 ----
 QUERY PLAN
-PROJECTION (est=4) Projections: __internal_decompress_string(#0), #1
-  HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count(#1)
-    PROJECTION (est=2000) Projections: __internal_compress_string_ubigint(name), msg
-      HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: host = host
-        IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id > 0)
-        IRESEARCH_SCAN (est=4) Table: scc_hosts; Projections: host, name
+HASH_GROUP_BY (est=4) Groups: #0; Aggregates: count(#1)
+  PROJECTION (est=2000) Projections: name, msg
+    HASH_JOIN (est=2000) Join Type: RIGHT; Conditions: host = host
+      IRESEARCH_SCAN (est=2000) Table: scc; Projections: host, msg IS NOT NULL; Column Filter: (id > 0)
+      IRESEARCH_SCAN (est=4) Table: scc_hosts; Projections: host, name
+
+
+statement ok
+RESET disabled_optimizers;
 
 
 query

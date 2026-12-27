@@ -7,7 +7,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
-    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -111,7 +111,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
-    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -215,7 +215,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#0), count(#1)
-    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=3101) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -263,7 +263,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#0 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#1)
-    IRESEARCH_SCAN (est=3104) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=3104) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -311,7 +311,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#0 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0), count(#1)
-    IRESEARCH_SCAN (est=2070) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=2070) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -350,7 +350,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
-    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm
@@ -570,7 +570,7 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(v), count(v), avg(v), count(t) FRO
 QUERY PLAN
 PROJECTION (est=1) Projections: "count_star(), sum(v), count(v), \\"/\\"(CAST(#1 AS DOUBLE), CAST(#2 AS DOUBLE)), count(t)"
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum(#0), count(#0), count(#1)
-    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t
+    IRESEARCH_SCAN (est=0) Table: stm; Projections: v, t IS NOT NULL
 
 query
 SELECT count(*), sum(v), count(v), avg(v), count(t) FROM stm

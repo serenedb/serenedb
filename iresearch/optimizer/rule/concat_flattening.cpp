@@ -87,6 +87,7 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
     return BoundCastExpression::AddCastToType(rewriter.context,
                                               std::move(result), type);
   }
+  result->SetReturnType(std::move(type));
   return result;
 }
 

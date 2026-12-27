@@ -69,9 +69,7 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
   : _failed(kWords),
     _outputs(types.size(), kNoColumn),
     _row_number{row_number},
-    _max_field_rows{
-      std::clamp<size_t>(kFieldBudget / std::max<size_t>(types.size(), 1), 1,
-                         STANDARD_VECTOR_SIZE)},
+    _max_field_rows{WalkRows(types.size())},
     _starts(STANDARD_VECTOR_SIZE),
     _filters{filters} {
   _sources.assign(outputs.size(), kNoColumn);
@@ -90,6 +88,11 @@ BinaryCopyDecoder::BinaryCopyDecoder(duckdb::ClientContext& context,
       pg::GetDeserialization<pg::ColumnSink>(type, pg::VarFormat::Binary));
   }
   pg::FillDeserializeContext(context, _dctx);
+}
+
+size_t BinaryCopyDecoder::WalkRows(size_t columns) noexcept {
+  return std::clamp<size_t>(kFieldBudget / std::max<size_t>(columns, 1), 1,
+                            STANDARD_VECTOR_SIZE);
 }
 
 void BinaryCopyDecoder::ReserveFields(size_t rows) {
@@ -155,7 +158,9 @@ size_t BinaryCopyDecoder::Walk(size_t max_rows) {
         : _row_starts[_next_start];
     const auto stop = pg::StepBinaryRow(
       data, _pos, columns, {}, [&](size_t column, std::string_view field) {
-        Column(column, rows + 1)[rows] = field;
+        if (_outputs[column] != kNoColumn) {
+          Column(column, rows + 1)[rows] = field;
+        }
       });
     if (stop != pg::BinaryStop::Row) {
       _walk_error = pg::BinaryStopError(

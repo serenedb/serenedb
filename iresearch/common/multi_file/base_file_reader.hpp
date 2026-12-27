@@ -141,6 +141,7 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
     ClientContext& context, GlobalTableFunctionState& global_state,
     LocalTableFunctionState& local_state, DataChunk& chunk,
     optional_ptr<const InterruptState> interrupt_state) = 0;
+  virtual idx_t LookupBatchSize() const { return STANDARD_VECTOR_SIZE; }
   virtual void Lookup(ClientContext& context,
                       GlobalTableFunctionState& global_state,
                       LocalTableFunctionState& local_state,

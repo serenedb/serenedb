@@ -182,6 +182,8 @@ typedef void (*table_function_finish_batch_t)(ClientContext& context,
 //! format.
 typedef bool (*table_function_supports_read_ahead_t)(
   optional_ptr<const FunctionData> bind_data);
+typedef idx_t (*table_function_lookup_batch_size_t)(
+  const FunctionData& bind_data);
 //! Schedules the I/O needed by the batch a local state has claimed, so it can
 //! be loaded before it is scanned
 typedef AsyncResult (*table_function_schedule_io_t)(ClientContext& context,
@@ -294,6 +296,7 @@ struct TableFunctionMultiFileSettings {
   table_function_get_file_columns_t get_file_columns = nullptr;
   table_function_t lookup = nullptr;
   table_function_supports_read_ahead_t supports_lookup = nullptr;
+  table_function_lookup_batch_size_t lookup_batch_size = nullptr;
   bool row_storage = false;
   std::vector<std::string> row_id_names;
   idx_t read_ahead_job_bytes = ScanReadAhead::ROW_GROUP_JOB_BYTES;
@@ -416,6 +419,7 @@ class TableFunctionFileReader : public BaseFileReader {
   AsyncResult Scan(ClientContext& context, GlobalTableFunctionState& gstate,
                    LocalTableFunctionState& lstate, DataChunk& chunk,
                    optional_ptr<const InterruptState> interrupt_state) override;
+  idx_t LookupBatchSize() const override;
   void Lookup(ClientContext& context, GlobalTableFunctionState& gstate,
               LocalTableFunctionState& lstate, std::span<const int64_t> rows,
               std::span<idx_t> survivors, DataChunk& chunk) override;

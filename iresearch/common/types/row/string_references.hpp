@@ -25,27 +25,29 @@
 #include <vector>
 
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/vector/dictionary_vector.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
-class ClientContext;
+class DataChunk;
 class Pipeline;
 class TemporaryMemoryState;
+class TupleDataLayout;
+struct CachedTexts;
+struct TupleDataChunkState;
 
 class StringReferenceLimits {
-  friend class StringReferences;
-
  public:
-  StringReferenceLimits(ClientContext& context,
-                        TemporaryMemoryState& memory_state)
-    : context(context), memory_state(memory_state) {}
+  explicit StringReferenceLimits(TemporaryMemoryState& memory_state)
+    : memory_state(memory_state) {}
+
+  bool AllRowsFit(Pipeline& pipeline, double rows_per_scanned_row,
+                  idx_t row_size);
 
  private:
   void Find(Pipeline& pipeline);
 
-  ClientContext& context;
   TemporaryMemoryState& memory_state;
   std::once_flag once;
   idx_t memory = 0;
@@ -59,45 +61,31 @@ class StringReferences {
   StringReferences& operator=(const StringReferences&) = delete;
   ~StringReferences() { Clear(); }
 
-  void SetLimits(StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline,
-                 idx_t threads, idx_t row_width);
-
+  void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
+              StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
   bool MayRefer(const DataChunk& chunk);
-  bool Holds(const DataChunk& chunk,
-             const std::vector<column_t>& columns) const;
-  bool TryHold(const DataChunk& chunk, const std::vector<column_t>& columns,
-               idx_t text_size);
-  void Absorb(StringReferences& other);
+  bool TryRefer(const DataChunk& chunk, const std::vector<column_t>& columns,
+                idx_t rows);
+  void Combine(StringReferences& other);
   void Clear();
 
-  void AddRows(idx_t count) { added_rows += count; }
-  void AddReferred(idx_t bytes) { referred_size += bytes; }
   bool Empty() const { return dictionaries.empty(); }
-  idx_t SizeInBytes() const { return size; }
+  idx_t HeldSize() const { return held_size; }
   idx_t ReferredSize() const { return referred_size; }
 
  private:
-  std::vector<std::shared_ptr<const DictionaryEntry>> dictionaries;
-  std::vector<const DictionaryEntry*> latest;
-  idx_t size = 0;
+  irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
+  idx_t held_size = 0;
   idx_t referred_size = 0;
-  idx_t copied_size = 0;
+  idx_t text_size = 0;
 
   optional_ptr<StringReferenceLimits> limits;
   optional_ptr<Pipeline> pipeline;
-  idx_t threads = 1;
   idx_t row_width = 0;
-  idx_t memory = 0;
-  idx_t table_rows = 0;
   idx_t scanned_rows = 0;
   idx_t added_rows = 0;
-  idx_t block_rows = 0;
-  const DictionaryEntry* block = nullptr;
+  const CachedTexts* current_block = nullptr;
   bool may_refer = false;
-
-  bool IsHeld(column_t column, const CachedTexts& texts) const {
-    return column < latest.size() && latest[column] == texts.dictionary;
-  }
 };
 
 }  // namespace duckdb

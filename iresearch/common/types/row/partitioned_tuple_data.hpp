@@ -136,11 +136,11 @@ class PartitionedTupleData {
                        const idx_t heap_sizes[], idx_t fanout_bits);
   template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,
            bool APPEND_SEL>
-  idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,
-                       data_ptr_t rows[], data_ptr_t heaps[],
-                       const hash_t* hashes, const SelectionVector& hash_sel,
-                       const SelectionVector& append_sel, idx_t append_count,
-                       const idx_t heap_sizes[]);
+  void TakeHashedRows(PartitionedTupleDataAppendState& state, data_ptr_t rows[],
+                      data_ptr_t heaps[], const hash_t* hashes,
+                      const SelectionVector& hash_sel,
+                      const SelectionVector& append_sel, idx_t append_count,
+                      const idx_t heap_sizes[]);
   void ReleasePreviousBlocks(PartitionedTupleDataAppendState& state);
   //! Create a collection for a specific a partition
   std::unique_ptr<TupleDataCollection> CreatePartitionCollection() {

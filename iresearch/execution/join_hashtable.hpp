@@ -23,6 +23,7 @@
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+#include "iresearch/common/types/row/string_references.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/vector.hpp"

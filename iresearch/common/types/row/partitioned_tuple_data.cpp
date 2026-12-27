@@ -110,17 +110,64 @@ void PartitionedTupleData::AppendUnified(PartitionedTupleDataAppendState& state,
   }
   FlatVector::SetSize(chunk_state.row_locations, count_t(actual_append_count));
   const auto& hash_format = chunk_state.vector_data[hash_col_idx].unified;
-  const auto heap_sizes =
-    chunk_state.refers_to_strings
-      ? nullptr
-      : FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
   const auto heap_size = TakeHashedRows(
     state, UnifiedVectorFormat::GetData<hash_t>(hash_format), *hash_format.sel,
-    append_sel, actual_append_count, heap_sizes, radix_bits);
+    append_sel, actual_append_count,
+    FlatVector::GetData<idx_t>(chunk_state.heap_sizes), radix_bits);
   partitions[0]->Scatter(chunk_state, input, append_sel, actual_append_count);
   ReleasePreviousBlocks(state);
   count += actual_append_count;
   data_size += actual_append_count * layout.GetRowWidth() + heap_size;
+}
+
+template<typename VISIT>
+static void VisitLongStrings(const TupleDataLayout& layout,
+                             const data_ptr_t rows[], const idx_t count,
+                             VISIT&& visit) {
+  for (const auto column : layout.GetVariableColumns()) {
+    D_ASSERT(layout.GetTypes()[column].InternalType() == PhysicalType::VARCHAR);
+    const auto offset = layout.GetOffsets()[column];
+    for (idx_t i = 0; i < count; i++) {
+      const auto location = rows[i] + offset;
+      if (const auto value = Load<string_t>(location); !value.IsInlined()) {
+        visit(i, location, value);
+      }
+    }
+  }
+}
+
+static void ComputeStringHeapSizes(const TupleDataLayout& layout,
+                                   TupleDataChunkState& rows,
+                                   const idx_t count) {
+  const auto locations = FlatVector::GetData<data_ptr_t>(rows.row_locations);
+  const auto heap_sizes = FlatVector::GetDataMutable<idx_t>(rows.heap_sizes);
+  std::fill_n(heap_sizes, count, 0);
+  VisitLongStrings(layout, locations, count,
+                   [&](const idx_t row, data_ptr_t, const string_t& value) {
+                     heap_sizes[row] += value.GetSize();
+                   });
+}
+
+static void CopyRowsAndStrings(const TupleDataLayout& layout,
+                               TupleDataChunkState& target,
+                               const TupleDataChunkState& source,
+                               const idx_t count) {
+  const auto rows = FlatVector::GetData<data_ptr_t>(source.row_locations);
+  const auto heap_sizes = FlatVector::GetData<idx_t>(source.heap_sizes);
+  const auto new_rows = FlatVector::GetData<data_ptr_t>(target.row_locations);
+  const auto heaps =
+    FlatVector::GetDataMutable<data_ptr_t>(target.heap_locations);
+  for (idx_t i = 0; i < count; i++) {
+    memcpy(new_rows[i], rows[i], layout.GetRowWidth());
+    Store<idx_t>(heap_sizes[i], new_rows[i] + layout.GetHeapSizeOffset());
+  }
+  VisitLongStrings(
+    layout, new_rows, count,
+    [&](const idx_t row, const data_ptr_t location, const string_t& value) {
+      memcpy(heaps[row], value.GetData(), value.GetSize());
+      Store<data_ptr_t>(heaps[row], location + string_t::HEADER_SIZE);
+      heaps[row] += value.GetSize();
+    });
 }
 
 void PartitionedTupleData::Append(PartitionedTupleDataAppendState& state,
@@ -147,13 +194,13 @@ void PartitionedTupleData::Append(PartitionedTupleDataAppendState& state,
   }
   FlatVector::SetSize(state.chunk_state.row_locations, count_t(append_count));
   if (own_strings) {
-    partitions[0]->ComputeStringHeapSizes(input, append_count);
+    ComputeStringHeapSizes(layout, input, append_count);
   }
   const auto heap_size =
     TakeHashedRows(state, hashes, incremental, incremental, append_count,
                    FlatVector::GetData<idx_t>(input.heap_sizes), fanout_bits);
   if (own_strings) {
-    partitions[0]->CopyRowsAndStrings(state.chunk_state, input, append_count);
+    CopyRowsAndStrings(layout, state.chunk_state, input, append_count);
   } else {
     partitions[0]->CopyRows(state.chunk_state, input, incremental,
                             append_count);
@@ -171,14 +218,12 @@ idx_t PartitionedTupleData::TakeHashedRows(
     FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.row_locations);
   const auto heaps =
     FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.heap_locations);
+  const auto total_heap_size =
+    TupleDataCollection::TotalHeapSize(layout, heap_sizes, append_count);
   if (radix_bits == 0) {
     const auto advance = [&](const idx_t heap_size) {
       AdvanceCursor(state, 0, heap_size);
     };
-    const auto total_heap_size =
-      heap_sizes
-        ? TupleDataCollection::TotalHeapSize(layout, heap_sizes, append_count)
-        : 0;
     irs::Resolve(total_heap_size != 0, [&]<bool HEAP> IRS_FORCE_INLINE {
       irs::Resolve(layout.HasDestructor(),
                    [&]<bool DESTRUCTOR> IRS_FORCE_INLINE {
@@ -191,30 +236,26 @@ idx_t PartitionedTupleData::TakeHashedRows(
   }
   const auto prefetch = fanout_bits >= PREFETCH_MIN_FANOUT_BITS &&
                         fanout_bits <= PREFETCH_MAX_FANOUT_BITS;
-  idx_t total_heap_size = 0;
-  irs::Resolve(
-    !layout.AllConstant() && heap_sizes, [&]<bool HEAP> IRS_FORCE_INLINE {
-      irs::Resolve(
-        layout.HasDestructor(), [&]<bool DESTRUCTOR> IRS_FORCE_INLINE {
-          irs::Resolve(prefetch, [&]<bool PREFETCH> IRS_FORCE_INLINE {
-            irs::Resolve(hash_sel.IsSet(), [&]<bool HASH_SEL> IRS_FORCE_INLINE {
-              irs::Resolve(
-                append_sel.IsSet(), [&]<bool APPEND_SEL> IRS_FORCE_INLINE {
-                  total_heap_size = TakeHashedRows<HEAP, DESTRUCTOR, PREFETCH,
-                                                   HASH_SEL, APPEND_SEL>(
-                    state, rows, heaps, hashes, hash_sel, append_sel,
-                    append_count, heap_sizes);
-                });
+  irs::Resolve(total_heap_size != 0, [&]<bool HEAP> IRS_FORCE_INLINE {
+    irs::Resolve(layout.HasDestructor(), [&]<bool DESTRUCTOR> IRS_FORCE_INLINE {
+      irs::Resolve(prefetch, [&]<bool PREFETCH> IRS_FORCE_INLINE {
+        irs::Resolve(hash_sel.IsSet(), [&]<bool HASH_SEL> IRS_FORCE_INLINE {
+          irs::Resolve(
+            append_sel.IsSet(), [&]<bool APPEND_SEL> IRS_FORCE_INLINE {
+              TakeHashedRows<HEAP, DESTRUCTOR, PREFETCH, HASH_SEL, APPEND_SEL>(
+                state, rows, heaps, hashes, hash_sel, append_sel, append_count,
+                heap_sizes);
             });
-          });
         });
+      });
     });
+  });
   return total_heap_size;
 }
 
 template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,
          bool APPEND_SEL>
-idx_t PartitionedTupleData::TakeHashedRows(
+void PartitionedTupleData::TakeHashedRows(
   PartitionedTupleDataAppendState& state, data_ptr_t rows[], data_ptr_t heaps[],
   const hash_t* hashes, const SelectionVector& hash_sel,
   const SelectionVector& append_sel, const idx_t append_count,
@@ -227,7 +268,6 @@ idx_t PartitionedTupleData::TakeHashedRows(
     return RadixPartitioning::ApplyMask(
       hashes[HASH_SEL ? hash_sel.get_index_unsafe(row) : row], bits);
   };
-  idx_t total_heap_size = 0;
   for (idx_t i = 0; i < append_count; i++) {
     if (PREFETCH && i + PREFETCH_DISTANCE < append_count) {
       const auto& ahead = cursors[partition_of(i + PREFETCH_DISTANCE)];
@@ -246,13 +286,11 @@ idx_t PartitionedTupleData::TakeHashedRows(
     rows[i] = row;
     if (HEAP) {
       heaps[i] = cursor.heap.Take(heap_size);
-      total_heap_size += heap_size;
     }
     if (DESTRUCTOR) {
       layout.ClearDestructorStates(row);
     }
   }
-  return total_heap_size;
 }
 
 void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState& state,

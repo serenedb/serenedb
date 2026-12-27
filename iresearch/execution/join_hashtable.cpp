@@ -3464,7 +3464,7 @@ idx_t JoinHashTable::GetTotalSize(
 }
 
 idx_t JoinHashTable::GetRetainedDictionarySize() const {
-  idx_t result = string_references.SizeInBytes();
+  idx_t result = string_references.HeldSize();
   if (dict_info) {
     for (const auto& column : dict_info->columns) {
       if (column.index_width) {

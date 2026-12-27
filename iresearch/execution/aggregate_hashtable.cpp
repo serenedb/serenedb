@@ -212,14 +212,9 @@ GroupedAggregateHashTable::GetAggregateAllocator() {
 }
 
 void GroupedAggregateHashTable::ReferToStrings(
-  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline,
-  const idx_t threads) {
-  if (layout_ptr->AllConstant() || !pipeline) {
-    return;
-  }
-  string_references.SetLimits(limits, pipeline, threads,
-                              layout_ptr->GetRowWidth());
-  partitioned_append.chunk_state.string_references = string_references;
+  StringReferenceLimits& limits, const optional_ptr<Pipeline> pipeline) {
+  string_references.Enable(partitioned_append.chunk_state, *layout_ptr, limits,
+                           pipeline);
 }
 
 void GroupedAggregateHashTable::KeepTextHashes(const DataChunk& groups) {
@@ -809,16 +804,15 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
 
 static void SliceDictionary(Vector& result, Vector& input,
                             const SelectionVector& entries, const idx_t count) {
-  auto& dictionary = downCast<DictionaryBuffer>(input.BufferMutable());
-  const auto& entry = dictionary.GetEntry();
-  if (DictionaryVector::FindTextHashes(input)) {
-    result.Dictionary(dictionary.GetEntryPtr(), entries, count);
+  auto entry = downCast<DictionaryBuffer>(input.BufferMutable()).GetEntryPtr();
+  if (DictionaryVector::HasCachedHashes(input)) {
+    result.Dictionary(std::move(entry), entries, count);
     return;
   }
-  result.Slice(entry.data, entries, count);
-  if (entry.cached_texts) {
+  result.Slice(entry->data, entries, count);
+  if (!entry->cached_texts.expired()) {
     downCast<DictionaryBuffer>(result.BufferMutable()).GetEntry().cached_texts =
-      entry.cached_texts;
+      entry->cached_texts;
   }
 }
 

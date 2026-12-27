@@ -147,9 +147,9 @@ idx_t TemporaryMemoryManager::MaximumReservation(
   const TemporaryMemoryState& temporary_memory_state) const {
   const auto others = reservation - temporary_memory_state.GetReservation();
   const auto free_memory = memory_limit > others ? memory_limit - others : 0;
-  return std::min({query_max_memory, free_memory,
-                   LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
-                                           static_cast<double>(free_memory))});
+  return std::min(query_max_memory,
+                  LossyNumericCast<idx_t>(MAXIMUM_FREE_MEMORY_RATIO *
+                                          static_cast<double>(free_memory)));
 }
 
 void TemporaryMemoryManager::UpdateState(

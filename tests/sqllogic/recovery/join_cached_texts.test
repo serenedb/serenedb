@@ -132,6 +132,34 @@ endloop
 
 
 statement ok
+CREATE TABLE jct_written (i BIGINT PRIMARY KEY, t TEXT, u TEXT);
+
+
+statement ok
+INSERT INTO jct_written SELECT any_value(i), t, NULL FROM jct GROUP BY t;
+
+
+statement ok
+UPDATE jct_written w SET t = b.t, u = b.u FROM jct b WHERE w.i = b.i;
+
+
+statement ok
+INSERT INTO jct_written SELECT b.i, b.t, b.u FROM (SELECT i FROM jct WHERE i % 5 = 0) a JOIN jct b USING (i) ON CONFLICT (i) DO UPDATE SET t = excluded.t, u = excluded.u;
+
+
+statement ok
+MERGE INTO jct_written w USING (SELECT b.* FROM (SELECT i FROM jct WHERE i % 7 = 0) a JOIN jct b USING (i)) s ON w.i = s.i
+WHEN MATCHED THEN UPDATE SET t = s.t, u = s.u WHEN NOT MATCHED THEN INSERT VALUES (s.i, s.t, s.u);
+
+
+query
+SELECT count(DISTINCT t) AS texts, count(*) FILTER (WHERE i % 5 = 0 OR i % 7 = 0) AS merged, count(*) FILTER (WHERE t IS DISTINCT FROM jct_text(i) OR u IS DISTINCT FROM jct_other(i)) AS wrong FROM jct_written;
+----
+texts	merged	wrong
+30051	78572	0
+
+
+statement ok
 SET threads = 1;
 
 

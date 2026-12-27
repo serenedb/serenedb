@@ -82,14 +82,20 @@ endloop
 
 
 statement ok
-SET statement_timeout = 400 * ${SDB_SLOWDOWN};
+CREATE MACRO ctr_stop(how) AS CASE how WHEN 'sleeps' THEN pg_sleep(600)::TEXT ELSE error('canceling statement due to statement timeout')::TEXT END;
+
+
+foreach how sleeps fails
+
+statement ok
+SELECT set_config('statement_timeout', CASE '${how}' WHEN 'sleeps' THEN (400 * ${SDB_SLOWDOWN})::TEXT ELSE '0' END, false);
 
 
 statement error
-WITH RECURSIVE steps(step, t, slept) AS (
+WITH RECURSIVE steps(step, t, stopped) AS (
   SELECT -1, NULL::TEXT, NULL::BIGINT
   UNION ALL
-  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN pg_sleep(600) END)
+  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN ctr_stop('${how}') END)
   FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
   GROUP BY step, g.t
 )
@@ -99,14 +105,14 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-WITH RECURSIVE steps(step, t, slept) AS (
+WITH RECURSIVE steps(step, t, stopped) AS (
   SELECT -1, NULL::TEXT, NULL::TEXT
   UNION ALL
-  SELECT s.step + 1, g.t, g.slept
+  SELECT s.step + 1, g.t, g.stopped
   FROM (SELECT DISTINCT step FROM steps) s
-  JOIN (SELECT part, t, CASE WHEN i = 200000 THEN pg_sleep(600) END::TEXT AS slept FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
+  JOIN (SELECT part, t, CASE WHEN i = 200000 THEN ctr_stop('${how}') END AS stopped FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
 )
-SELECT step, count(DISTINCT t), count(slept) FROM steps GROUP BY step;
+SELECT step, count(DISTINCT t), count(stopped) FROM steps GROUP BY step;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
@@ -114,31 +120,7 @@ db error: ERROR: canceling statement due to statement timeout
 statement ok
 RESET statement_timeout;
 
-
-statement error
-WITH RECURSIVE steps(step, t, failed) AS (
-  SELECT -1, NULL::TEXT, NULL::BIGINT
-  UNION ALL
-  SELECT step + 1, g.t, count(CASE WHEN g.i = 200000 THEN error('stopped') END)
-  FROM ctr g JOIN (SELECT DISTINCT step FROM steps) s ON g.part = s.step + 1
-  GROUP BY step, g.t
-)
-SELECT step, count(DISTINCT t) FROM steps GROUP BY step;
-----
-db error: ERROR: stopped
-
-
-statement error
-WITH RECURSIVE steps(step, t, failed) AS (
-  SELECT -1, NULL::TEXT, NULL::TEXT
-  UNION ALL
-  SELECT s.step + 1, g.t, g.failed
-  FROM (SELECT DISTINCT step FROM steps) s
-  JOIN (SELECT part, t, CASE WHEN i = 200000 THEN error('stopped') END::TEXT AS failed FROM ctr JOIN (SELECT max(step) AS last FROM steps) m ON part = last + 1) g ON g.part = s.step + 1
-)
-SELECT step, count(DISTINCT t), count(failed) FROM steps GROUP BY step;
-----
-db error: ERROR: stopped
+endloop
 
 
 query

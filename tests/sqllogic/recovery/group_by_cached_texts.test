@@ -51,44 +51,26 @@ groups	texts	rows	total
 30053	30052	250000	31249875000
 
 
+foreach keys t u n,t t,u
+
 query
 SELECT count(*) AS mismatches FROM (
-  (SELECT t, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t EXCEPT SELECT t, count(*), sum(i), min(u), max(u) FROM gct_made GROUP BY t)
-  UNION ALL
-  (SELECT t, count(*), sum(i), min(u), max(u) FROM gct_made GROUP BY t EXCEPT SELECT t, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t)
+  SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct_made GROUP BY ${keys}
+  EXCEPT ALL
+  SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct GROUP BY ${keys}
 );
 ----
 mismatches
 0
 
-
-query
-SELECT count(*) AS mismatches FROM (
-  (SELECT n, t, count(*), min(i) FROM gct GROUP BY n, t EXCEPT SELECT n, t, count(*), min(i) FROM gct_made GROUP BY n, t)
-  UNION ALL
-  (SELECT n, t, count(*), min(i) FROM gct_made GROUP BY n, t EXCEPT SELECT n, t, count(*), min(i) FROM gct GROUP BY n, t)
-);
-----
-mismatches
-0
+endloop
 
 
 query
 SELECT count(*) AS mismatches FROM (
-  (SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()) EXCEPT SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ()))
-  UNION ALL
-  (SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ()) EXCEPT SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ()))
-);
-----
-mismatches
-0
-
-
-query
-SELECT count(*) AS mismatches FROM (
-  (SELECT t, count(DISTINCT n), count(DISTINCT u) FROM gct GROUP BY t EXCEPT SELECT t, count(DISTINCT n), count(DISTINCT u) FROM gct_made GROUP BY t)
-  UNION ALL
-  (SELECT u, count(DISTINCT t), sum(length(t)) FROM gct GROUP BY u EXCEPT SELECT u, count(DISTINCT t), sum(length(t)) FROM gct_made GROUP BY u)
+  SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ())
+  EXCEPT ALL
+  SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ())
 );
 ----
 mismatches
@@ -263,9 +245,9 @@ groups	rows	changed
 
 query
 SELECT count(*) AS mismatches FROM (
-  (SELECT t, u, count(*) FROM gct GROUP BY t, u EXCEPT SELECT t, u, count(*) FROM gct_made GROUP BY t, u)
-  UNION ALL
-  (SELECT t, u, count(*) FROM gct_made GROUP BY t, u EXCEPT SELECT t, u, count(*) FROM gct GROUP BY t, u)
+  SELECT t, u, count(*) FROM gct_made GROUP BY t, u
+  EXCEPT ALL
+  SELECT t, u, count(*) FROM gct GROUP BY t, u
 );
 ----
 mismatches

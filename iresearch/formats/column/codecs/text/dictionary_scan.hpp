@@ -473,22 +473,21 @@ struct DictionaryScan final : SegmentScanState {
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.dictionary->cached_texts =
-      std::make_shared<duckdb::CachedTexts>(duckdb::CachedTexts{
-        .dictionary = owner.get(),
-        .owner =
-          std::shared_ptr<const duckdb::DictionaryEntry>{cached, owner.get()},
-        .cache = cache_slot.cache,
-        .key = SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-        .size = cached->GetEstimatedCacheMemory(),
-        .rows = entries.header.row_count,
-        .text_length = entries.header.raw_bytes / count,
-        .bytes_per_vector =
-          entries.header.raw_bytes * STANDARD_VECTOR_SIZE /
-          std::max<idx_t>(entries.header.row_count, STANDARD_VECTOR_SIZE),
-      });
+      std::shared_ptr<const duckdb::CachedTexts>{cached, &cached->Texts()};
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
     full = true;
+  }
+
+  duckdb::CachedTexts DescribeTexts(idx_t bytes) const {
+    const auto& h = entries.header;
+    return {
+      .cache = cache_slot.cache,
+      .key = SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
+      .cached_size = bytes,
+      .row_count = h.row_count,
+      .mean_length = h.raw_bytes / h.entry_count,
+    };
   }
 
   void EnsureDictionary() {
@@ -516,7 +515,8 @@ struct DictionaryScan final : SegmentScanState {
     if (cache.CanAdmit(cache_slot.cache, bytes)) {
       cache.Put(cache_slot.cache,
                 SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-                std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
+                std::make_shared<DecodedDictionary>(entries.dictionary,
+                                                    DescribeTexts(bytes)));
       if (const auto cached = CachedDictionary(cache_slot)) {
         AdoptDictionary(cached);
       }

@@ -48,41 +48,47 @@ endloop
 
 
 statement ok
-SET statement_timeout = 200 * ${SDB_SLOWDOWN};
+CREATE MACRO ccf_stop(how) AS CASE how WHEN 'sleeps' THEN pg_sleep(600)::TEXT ELSE error('canceling statement due to statement timeout')::TEXT END;
+
+
+foreach how sleeps fails
+
+statement ok
+SELECT set_config('statement_timeout', CASE '${how}' WHEN 'sleeps' THEN (200 * ${SDB_SLOWDOWN})::TEXT ELSE '0' END, false);
 
 
 statement error
-SELECT t, count(CASE WHEN i = 200000 THEN pg_sleep(600) END) FROM ccf GROUP BY t;
+SELECT t, count(CASE WHEN i = 200000 THEN ccf_stop('${how}') END) FROM ccf GROUP BY t;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT t, pg_sleep(600) FROM (SELECT t FROM ccf GROUP BY t);
+SELECT t, CASE WHEN ends_with(t, 'number 7') THEN ccf_stop('${how}') END FROM (SELECT t FROM ccf GROUP BY t);
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT i % 100, count(DISTINCT t), pg_sleep(600) FROM ccf GROUP BY i % 100;
+SELECT i % 100 AS n, count(DISTINCT t), CASE WHEN n = 7 THEN ccf_stop('${how}') END FROM ccf GROUP BY n;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT a.i, b.t, b.slept FROM ccf a JOIN (SELECT i, t, CASE WHEN i = 200000 THEN pg_sleep(600) END AS slept FROM ccf) b ON a.i = b.i;
+SELECT a.i, b.t, b.stopped FROM ccf a JOIN (SELECT i, t, CASE WHEN i = 200000 THEN ccf_stop('${how}') END AS stopped FROM ccf) b ON a.i = b.i;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT b.t, CASE WHEN a.i = 200000 THEN pg_sleep(600) END FROM ccf a JOIN ccf b ON a.i = b.i;
+SELECT b.t, CASE WHEN a.i = 200000 THEN ccf_stop('${how}') END FROM ccf a JOIN ccf b ON a.i = b.i;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
 
 statement error
-SELECT b.t, pg_sleep(600) FROM (SELECT i + 250000 AS i FROM ccf) a FULL JOIN ccf b ON a.i = b.i WHERE a.i IS NULL;
+SELECT b.t, CASE WHEN b.i = 200000 THEN ccf_stop('${how}') END FROM (SELECT i + 250000 AS i FROM ccf) a FULL JOIN ccf b ON a.i = b.i WHERE a.i IS NULL;
 ----
 db error: ERROR: canceling statement due to statement timeout
 
@@ -104,55 +110,7 @@ SELECT * FROM ccf_pairs;
 pairs	rights	wrong
 250000	250000	0
 
-
-statement error
-SELECT t, count(CASE WHEN i = 200000 THEN error('stopped') END) FROM ccf GROUP BY t;
-----
-db error: ERROR: stopped
-
-
-statement error
-SELECT t, CASE WHEN ends_with(t, 'number 7') THEN error('stopped') END FROM (SELECT t FROM ccf GROUP BY t);
-----
-db error: ERROR: stopped
-
-
-statement error
-SELECT i % 100 AS n, count(DISTINCT t), CASE WHEN n = 7 THEN error('stopped') END FROM ccf GROUP BY n;
-----
-db error: ERROR: stopped
-
-
-statement error
-SELECT a.i, b.t, b.failed FROM ccf a JOIN (SELECT i, t, CASE WHEN i = 200000 THEN error('stopped') END AS failed FROM ccf) b ON a.i = b.i;
-----
-db error: ERROR: stopped
-
-
-statement error
-SELECT b.t, CASE WHEN a.i = 200000 THEN error('stopped') END FROM ccf a JOIN ccf b ON a.i = b.i;
-----
-db error: ERROR: stopped
-
-
-statement error
-SELECT b.t, CASE WHEN b.i = 200000 THEN error('stopped') END FROM (SELECT i + 250000 AS i FROM ccf) a FULL JOIN ccf b ON a.i = b.i WHERE a.i IS NULL;
-----
-db error: ERROR: stopped
-
-
-query
-SELECT * FROM ccf_groups;
-----
-groups	rows	wrong
-30012	250000	0
-
-
-query
-SELECT * FROM ccf_pairs;
-----
-pairs	rights	wrong
-250000	250000	0
+endloop
 
 
 statement ok

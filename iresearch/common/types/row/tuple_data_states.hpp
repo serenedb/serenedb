@@ -15,13 +15,13 @@
 
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/common/types/row/string_references.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
+class StringReferences;
 struct TupleDataChunkPart;
 
 enum class TupleDataPinProperties : uint8_t {

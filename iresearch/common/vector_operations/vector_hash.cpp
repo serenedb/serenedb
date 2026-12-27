@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <atomic>
-#include <optional>
 
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/types/null_value.hpp"
@@ -559,92 +558,71 @@ TextHashes::TextHashes(const idx_t size) : hashes(LogicalType::HASH, size) {
   std::fill_n(FlatVector::GetDataMutable<hash_t>(hashes), size, 0);
 }
 
-void TextHashes::HashAll(const Vector& texts) {
-  if (complete.load(std::memory_order_acquire)) {
-    return;
+TextHashes::TextHashes(const Vector& texts)
+  : hashes(LogicalType::HASH, texts.size()), complete(true) {
+  VectorOperations::Hash(texts, hashes);
+}
+
+static void HashIfUnknown(hash_t& known, const string_t& text,
+                          const bool is_null) {
+  if (std::atomic_ref hash(known); hash.load(std::memory_order_relaxed) == 0) {
+    hash.store(HashOp::Operation(text, is_null), std::memory_order_release);
   }
+}
+
+const Vector& TextHashes::GetAll(const Vector& texts) {
+  if (complete.load(std::memory_order_acquire)) {
+    return hashes;
+  }
+  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
   const auto strings = FlatVector::GetData<string_t>(texts);
   const auto& validity = FlatVector::Validity(texts);
-  const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
   const absl::MutexLock guard(lock);
   for (idx_t entry = 0; entry < hashes.size(); entry++) {
-    if (std::atomic_ref hash(known[entry]);
-        hash.load(std::memory_order_relaxed) == 0) {
-      hash.store(HashOp::Operation(strings[entry], !validity.RowIsValid(entry)),
-                 std::memory_order_relaxed);
-    }
+    HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
   }
   complete.store(true, std::memory_order_release);
+  return hashes;
 }
 
-static auto IndexesOf(const SelectionVector* selection) {
-  return [selected = selection ? selection->data() : nullptr](
-           const idx_t i) -> idx_t { return selected ? selected[i] : i; };
-}
-
-Vector TextHashes::Get(const Vector& input, const SelectionVector* rows,
-                       const idx_t count) {
-  const auto& entries = DictionaryVector::SelVector(input);
+const Vector& TextHashes::Get(const Vector& texts,
+                              const SelectionVector& entries,
+                              const SelectionVector* rows, const idx_t count) {
   if (complete.load(std::memory_order_acquire)) {
-    return Vector(hashes, entries, input.size());
+    return hashes;
   }
-  const auto row_at = IndexesOf(rows);
-  const auto entry_at = IndexesOf(&entries);
-  Vector result(LogicalType::HASH, input.size());
-  FlatVector::SetSize(result, count_t(input.size()));
-  const auto found = FlatVector::GetDataMutable<hash_t>(result);
   const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
-  const auto is_known = [&](const idx_t row) {
-    found[row] =
-      std::atomic_ref(known[entry_at(row)]).load(std::memory_order_relaxed);
-    return found[row] != 0;
-  };
-  idx_t i = 0;
-  while (i < count && is_known(row_at(i))) {
-    i++;
-  }
-  if (i == count) {
-    return result;
-  }
-
-  const auto& texts = DictionaryVector::Child(input);
   const auto strings = FlatVector::GetData<string_t>(texts);
   const auto& validity = FlatVector::Validity(texts);
-  for (idx_t next = i; next < count; next++) {
-    const auto text = strings[entry_at(row_at(next))].GetData();
-    __builtin_prefetch(text);
-    __builtin_prefetch(text + ABSL_CACHELINE_SIZE);
-  }
-  const absl::MutexLock guard(lock);
-  for (; i < count; i++) {
-    if (const auto row = row_at(i); !is_known(row)) {
-      const auto entry = entry_at(row);
-      found[row] =
-        HashOp::Operation(strings[entry], !validity.RowIsValid(entry));
-      std::atomic_ref(known[entry])
-        .store(found[row], std::memory_order_relaxed);
+  const auto entry_of = [&](const idx_t i) {
+    return entries.get_index(rows ? rows->get_index(i) : i);
+  };
+  bool knows_all = true;
+  for (idx_t i = 0; i < count; i++) {
+    const auto entry = entry_of(i);
+    if (std::atomic_ref(known[entry]).load(std::memory_order_acquire) == 0) {
+      __builtin_prefetch(strings[entry].GetData());
+      __builtin_prefetch(strings[entry].GetData() + ABSL_CACHELINE_SIZE);
+      knows_all = false;
     }
   }
-  return result;
-}
-
-static std::optional<Vector> DictionaryHashes(const Vector& input,
-                                              const SelectionVector* rows,
-                                              const idx_t count) {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR ||
-      !DictionaryVector::CanCacheHashes(input)) {
-    return std::nullopt;
+  if (!knows_all) {
+    const absl::MutexLock guard(lock);
+    for (idx_t i = 0; i < count; i++) {
+      const auto entry = entry_of(i);
+      HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
+    }
   }
-  if (const auto hashes = DictionaryVector::GetTextHashes(input)) {
-    return hashes->Get(input, rows, count);
-  }
-  return Vector(DictionaryVector::GetCachedHashes(input),
-                DictionaryVector::SelVector(input), count);
+  return hashes;
 }
 
 void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
-  if (const auto input_hashes = DictionaryHashes(input, nullptr, count)) {
-    TemplatedLoopHash<false, hash_t, true>(*input_hashes, result, nullptr,
+  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      DictionaryVector::CanCacheHashes(input)) {
+    Vector input_hashes(
+      DictionaryVector::GetCachedHashes(input, nullptr, count),
+      DictionaryVector::SelVector(input), count);
+    TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr,
                                            count);
   } else {
     HashTypeSwitch<false>(input, result, nullptr, count);
@@ -653,8 +631,11 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
 
 void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
-  if (const auto input_hashes = DictionaryHashes(input, &sel, count)) {
-    TemplatedLoopHash<true, hash_t, true>(*input_hashes, result, &sel, count);
+  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      DictionaryVector::CanCacheHashes(input)) {
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &sel, count),
+                        DictionaryVector::SelVector(input), count);
+    TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
   } else {
     HashTypeSwitch<true>(input, result, &sel, count);
   }
@@ -666,9 +647,13 @@ void VectorOperations::Hash(const Vector& input, Vector& result) {
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
-  if (const auto input_hashes = DictionaryHashes(input, nullptr, count)) {
-    TemplatedLoopCombineHash<false, hash_t, true>(*input_hashes, hashes,
-                                                  nullptr, count);
+  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      DictionaryVector::CanCacheHashes(input)) {
+    Vector input_hashes(
+      DictionaryVector::GetCachedHashes(input, nullptr, count),
+      DictionaryVector::SelVector(input), count);
+    TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr,
+                                                  count);
   } else {
     CombineHashTypeSwitch<false>(hashes, input, nullptr, count);
   }
@@ -676,8 +661,11 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    const SelectionVector& rsel, idx_t count) {
-  if (const auto input_hashes = DictionaryHashes(input, &rsel, count)) {
-    TemplatedLoopCombineHash<true, hash_t, true>(*input_hashes, hashes, &rsel,
+  if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+      DictionaryVector::CanCacheHashes(input)) {
+    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &rsel, count),
+                        DictionaryVector::SelVector(input), count);
+    TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel,
                                                  count);
   } else {
     CombineHashTypeSwitch<true>(hashes, input, &rsel, count);

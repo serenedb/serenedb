@@ -17,6 +17,7 @@
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/types/hyperloglog.hpp"
 #include "iresearch/common/types/row/partitioned_tuple_data.hpp"
+#include "iresearch/common/types/row/string_references.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -246,7 +247,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void Repartition();
   std::shared_ptr<ArenaAllocator> GetAggregateAllocator();
   void ReferToStrings(StringReferenceLimits& limits,
-                      optional_ptr<Pipeline> pipeline, idx_t threads);
+                      optional_ptr<Pipeline> pipeline);
   void KeepTextHashes(const DataChunk& groups);
   void DropStringReferences();
   StringReferences& GetStringReferences() { return string_references; }

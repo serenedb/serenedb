@@ -212,8 +212,8 @@ void WriteChunks(duckdb::BinarySerializer& object, const LoggedRows& rows) {
   object.OnListEnd();
 }
 
-// A disk writes a page at least, so fewer bytes gain nothing from compression.
-constexpr uint64_t kPackBytesMin = 4096;
+// So few bytes take longer to compress than to write.
+constexpr uint64_t kPackBytesMin = 1024;
 
 irs::compression::Compressed Plain(const message::FrameStream& raw,
                                    uint64_t bytes) {

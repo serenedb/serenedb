@@ -823,6 +823,8 @@ A scroll counts every match, and so does `rest_total_hits_as_int=true`. Both ref
 | `match_all` | `{}` | every document |
 | `match` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with [fuzziness](#fuzziness) | on a `text` field, documents with any term of the analyzed text, or with all of them for `"operator": "and"`; on other fields, the exact value |
 | `match_phrase` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "slop": 2}}` | on a `text` field, the terms adjacent and in order, or up to `slop` moves away from that; on other fields, the exact value |
+| `match_phrase_prefix` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "max_expansions": 50}}` | on a `text` field, the phrase, whose last word can be longer; see [Phrases](#phrases) |
+| `match_bool_prefix` | `{"<field>": "text"}` or `{"<field>": {"query": "text", "operator": "and"}}`, with `minimum_should_match` and [fuzziness](#fuzziness) | on a `text` field, what `match` finds, with the last word as a `prefix`; a `keyword` field takes the text as one `prefix` |
 | `term` | `{"<field>": value}` or `{"<field>": {"value": value}}` | the exact value; on a `text` field, documents with that very term, so `"Quick"` and `"quick fox"` find nothing and `"quick"` does |
 | `range` | `{"<field>": {"gte": a, "lt": b}}` with any of `gt`, `gte`, `lt` and `lte` | values inside the bounds; on a `text` field, documents with a term between them, compared as given, so `"gte": "Q"` finds terms that `"gte": "q"` doesn't |
 | `terms` | `{"<field>": [value, ...]}`, up to 65536 values | any of the exact values; on a `text` field, documents with any of the terms as given |
@@ -909,6 +911,8 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 
 - `"quick fox"` with a `slop` of `1` finds `quick brown fox`, and with `2` also `fox quick`.
 - The closer the words are, the higher a document scores.
+
+`match_phrase_prefix` finds `quick brown fox` for `"quick br"`. The last word stands for the first `max_expansions` words of the index that begin with it, in alphabetical order, `50` by default and at most 1024. Together with a `slop`, and on a subfield or a field that is not `text`, it fails with `400`.
 
 ### Fuzziness
 

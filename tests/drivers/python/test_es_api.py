@@ -9723,3 +9723,39 @@ def test_slop_refused(conn, phrases):
     for query, reason in ((_phrase("quick fox", -1), "No negative slop allowed"), (_phrase("quick fox", 65536), "limited to 65535"),
                           ({"query_string": {"query": '"quick fox"~-1'}}, "No negative slop allowed")):
         _refused(_search(conn, phrases, {"query": query}), reason)
+
+
+def _of(clause, text, **options):
+    return {clause: {"t": {"query": text, **options}}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_of("match_phrase_prefix", "quick br"), "1:.62658 4:.50710 7:.50710"),
+    (_of("match_phrase_prefix", "Quick brown f"), "1:.78700 4:.63693 7:.63693"),
+    (_of("match_phrase_prefix", "fo"), "7:.18514 8:.18514 0:.18184 2:.18184 1:.16042 3:.16042 4:.12983 6:.11853 9:.11853"),
+    (_of("match_phrase_prefix", "brown", max_expansions=1), "4:.66437 1:.57567 3:.57567 7:.46590 8:.46590 9:.42535"),
+    (_of("match_phrase_prefix", "the la", boost=2), "6:5.61759"),
+    (_of("match_phrase_prefix", "quick zz"), ""), (_of("match_phrase_prefix", "..."), ""), ({"match_phrase_prefix": {"nope": "a"}}, ""),
+    ({"bool": {"must": [_of("match_phrase_prefix", "quick br")], "should": [{"match": {"t": "lazy"}}],
+               "must_not": [_of("match_phrase_prefix", "fox qu")]}}, "1:.62658 4:.50710"),
+    (_of("match_bool_prefix", "quick br"),
+     "4:1.05875 7:1.05875 1:1.05090 3:1.05090 8:1.04120 9:1.03761 5:.06659 0:.05770 2:.05770 6:.03761"),
+    (_of("match_bool_prefix", "quick la", operator="and"), "8:1.04120 6:1.03761"),
+    (_of("match_bool_prefix", "fox lazy qu", minimum_should_match=2),
+     "8:2.49724 6:2.31642 7:1.18514 0:1.18184 2:1.18184 1:1.16042 3:1.16042 4:1.12983 9:1.11853"),
+    (_of("match_bool_prefix", "quick quick br"),
+     "4:1.11749 7:1.11749 1:1.10181 3:1.10181 8:1.08240 9:1.07522 5:.13319 0:.11540 2:.11540 6:.07522"),
+    (_of("match_bool_prefix", "qick br", fuzziness=1),
+     "4:1.04406 7:1.04406 1:1.03818 3:1.03818 8:1.03090 9:1.02821 5:.04995 0:.04328 2:.04328 6:.02821"),
+    (_of("match_bool_prefix", "l"), "6:1 8:1"), ({"match_bool_prefix": {"nope": "a"}}, "")])
+def test_es9_match_prefix(conn, phrases, query, scores):
+    _scored(conn, phrases, query, scores)
+
+
+def test_match_prefix_refused(conn, phrases):
+    for query, reason in ((_of("match_phrase_prefix", "quick br", slop=1), "[slop] with the beginning of a word"),
+                          (_of("match_phrase_prefix", "a", fuzziness=1), "parameter [fuzziness] is not supported"),
+                          (_of("match_bool_prefix", "a", slop=1), "parameter [slop] is not supported")):
+        _refused(_search(conn, phrases, {"query": query}), reason)
+    _refused(_search(conn, phrases, {"query": {"match_phrase_prefix": {"_id": "1"}}}),
+             "Can only use phrase prefix queries on text fields", kind="query_shard_exception")

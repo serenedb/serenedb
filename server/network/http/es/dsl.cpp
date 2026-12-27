@@ -1173,6 +1173,15 @@ std::string BetweenSql(const Field& field, const Operand& value) {
                                  value.last);
 }
 
+void RequirePositions(const Field& field) {
+  if (!field.positions) {
+    Fail(absl::StrCat("failed to create query: field:[", field.name,
+                      "] was indexed without position data; cannot run "
+                      "PhraseQuery"),
+         "query_shard_exception");
+  }
+}
+
 Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
                   TextMatch match, int64_t slop = 0) {
   const auto dictionary = match == TextMatch::Phrase ? field.quote_dictionary
@@ -1186,11 +1195,8 @@ Clause TextClause(const Scope& scope, const Field& field, std::string_view text,
     }
   }
   if (match == TextMatch::Phrase) {
-    if (words.size() > 1 && !field.positions) {
-      Fail(absl::StrCat("failed to create query: field:[", field.name,
-                        "] was indexed without position data; cannot run "
-                        "PhraseQuery"),
-           "query_shard_exception");
+    if (words.size() > 1) {
+      RequirePositions(field);
     }
   }
   const auto query =
@@ -1237,6 +1243,9 @@ Clause TranslateQuery(JsonValue value, const Scope& scope);
 Clause AllOf(const Scope& scope, std::vector<Clause> clauses);
 Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
              bool best);
+Clause LikeClause(const Scope& scope, const Field& field,
+                  std::string_view pattern, bool wildcard);
+int64_t MinShouldMatch(std::string_view text, int64_t count);
 
 void RequireSearchable(const Field& field) {
   if (!field.searchable) {
@@ -1356,19 +1365,24 @@ Clause TermClause(const Scope& scope, const Field& field,
   return out;
 }
 
+// The terms of the index can be read.
+void RequireDictionary(const Field& field, std::string_view what) {
+  if (!field.indexed) {
+    Fail(absl::StrCat(what, " on the field [", field.name,
+                      "], which has no index, is not supported yet"));
+  }
+  if (field.term != field.column) {
+    Fail(absl::StrCat(what, " on the field [", field.name,
+                      "], a subfield or one with [ignore_above] or "
+                      "[normalizer], is not supported yet"));
+  }
+}
+
 // Elasticsearch searches the closest terms of the index and scores each like
 // the most frequent of them, times its similarity.
 Clause FuzzyClause(const Scope& scope, const Field& field,
                    std::string_view word, const FuzzyOptions& options) {
-  if (!field.indexed) {
-    Fail(absl::StrCat("fuzziness on the field [", field.name,
-                      "], which has no index, is not supported yet"));
-  }
-  if (field.term != field.column) {
-    Fail(absl::StrCat("fuzziness on the field [", field.name,
-                      "], a subfield or one with [ignore_above] or "
-                      "[normalizer], is not supported yet"));
-  }
+  RequireDictionary(field, "fuzziness");
   if (scope.Scored() && !field.scorer.empty() && !field.flat) {
     Fail(absl::StrCat("fuzziness on the field [", field.name,
                       "] with a similarity is not supported yet"));
@@ -1517,53 +1531,195 @@ Needle ReadNeedle(JsonValue value, const Field& field) {
   return {.operand = ReadOperand(value, field)};
 }
 
-// {"match": {"field": "text"}} or {"field": {"query": "...", "operator":
-// "and"|"or"}}. operator=or tokenizes with ANY semantics (ts_tokenize),
-// operator=and requires every token (plainto_tsquery); match_phrase is the
-// positional ts_phrase.
-Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
-  const std::string_view what = phrase ? "match_phrase" : "match";
-  std::optional<Needle> query;
+struct MatchOptions {
+  bool phrase = false;
+  // The last word is the beginning of one.
+  bool prefix = false;
   bool conjunction = false;
+  std::optional<std::string> min_match = {};  // with a prefix
   int64_t slop = 0;
+  std::optional<Fuzziness> fuzziness = {};
+  FuzzyOptions fuzzy = {};
+
+  // A parameter that match and multi_match have in common.
+  bool Read(std::string_view key, JsonValue value) {
+    if (key == "operator") {
+      conjunction = IsConjunction(value);
+    } else if (key == "fuzziness") {
+      fuzziness = ParseFuzziness(Text(value, key));
+    } else if (key == "fuzzy_transpositions") {
+      fuzzy.transpositions = Bool(value, key);
+    } else {
+      return fuzzy.Read(key, value);
+    }
+    return true;
+  }
+};
+
+void RequirePhrasePrefix(const Field& field) {
+  if (field.kind != FieldKind::Text && field.kind != FieldKind::Unmapped) {
+    Fail(absl::StrCat("failed to create query: Can only use phrase prefix "
+                      "queries on text fields - not on [",
+                      field.name, "] which is of type [",
+                      field.name == "_id" ? field.name : field.type, "]"),
+         "query_shard_exception");
+  }
+}
+
+// The words of a phrase whose last one is the beginning of a word: as in
+// Elasticsearch, of the first ones that the index has.
+Clause PhrasePrefixClause(const Scope& scope, const Field& field,
+                          std::string_view text, const MatchOptions& options) {
+  RequirePhrasePrefix(field);
+  if (field.kind == FieldKind::Unmapped) {
+    return MatchNone();
+  }
+  auto words = Analyze(scope, field.quote_dictionary, text);
+  if (words.empty()) {
+    return MatchNone();
+  }
+  if (words.size() > 1) {
+    RequirePositions(field);
+    if (options.slop != 0) {
+      Fail("[slop] with the beginning of a word is not supported yet");
+    }
+  }
+  RequireDictionary(field, "a phrase prefix");
+  const auto* const terms = Lookup(
+    scope,
+    absl::StrCat("SELECT term FROM (SELECT unnest(ts_dict_agg(", field.term,
+                 ")) AS term FROM ", TextRelation(scope.index),
+                 ") WHERE term @@ ts_starts_with(", SqlLiteral(words.back()),
+                 ") ORDER BY term LIMIT ", options.fuzzy.expansions));
+  if (terms == nullptr || terms->empty()) {
+    return MatchNone();
+  }
+  words.pop_back();
+  if (words.empty()) {
+    return TermClause(
+      scope, field,
+      absl::StrJoin(*terms, ", ", [](std::string* out, const auto& row) {
+        absl::StrAppend(out, TermQuery(SqlLiteral(row[0])));
+      }));
+  }
+  const auto phrase =
+    WordsQuery(scope, field, words, TextMatch::Phrase, /*slop=*/0);
+  if (!phrase) {
+    return MatchNone();
+  }
+  const auto last =
+    absl::StrJoin(*terms, "|", [](std::string* out, const auto& row) {
+      absl::StrAppend(out, re2::RE2::QuoteMeta(row[0]));
+    });
+  auto condition =
+    Condition::Cat("(", field.term, " @@ (", std::string_view{phrase->sql},
+                   " ## ts_regexp(", SqlLiteral(last), ")))");
+  AddBoost(scope, field, condition);
+  return TermsClause(scope, field, std::move(condition), IndexScore::Varying);
+}
+
+// The words of a text field, the last one as the beginning of a word.
+std::vector<Clause> PrefixClauses(const Scope& scope, const Field& field,
+                                  std::string_view text,
+                                  const FuzzyOptions* fuzzy) {
+  auto words = Analyze(scope, field.search_dictionary, text);
+  std::vector<Clause> out;
+  if (words.empty()) {
+    return out;
+  }
+  const auto prefix = std::move(words.back());
+  words.pop_back();
+  for (const auto& word : words) {
+    out.push_back(fuzzy
+                    ? FuzzyClause(scope, field, word, *fuzzy)
+                    : TermClause(scope, field, TermQuery(SqlLiteral(word))));
+  }
+  out.push_back(LikeClause(scope, field, prefix, /*wildcard=*/false));
+  return out;
+}
+
+Clause BoolPrefixClause(const Scope& scope, const Field& field,
+                        std::string_view text, const MatchOptions& options) {
+  if (field.kind == FieldKind::Keyword && field.name != "_id") {
+    return LikeClause(scope, field, NormalizedTerm(field, text),
+                      /*wildcard=*/false);
+  }
+  if (field.kind != FieldKind::Text) {
+    return EqualityClause(scope, field, TextOperand(text, field));
+  }
+  auto fuzzy = options.fuzzy;
+  fuzzy.fuzziness = options.fuzziness.value_or(Fuzziness{});
+  auto clauses =
+    PrefixClauses(scope, field, text, options.fuzziness ? &fuzzy : nullptr);
+  if (options.conjunction && !clauses.empty()) {
+    return AllOf(scope, std::move(clauses));
+  }
+  const auto count = static_cast<int64_t>(clauses.size());
+  const auto min_match =
+    options.min_match ? MinShouldMatch(*options.min_match, count) : 1;
+  return AnyOf(scope, std::move(clauses), std::max<int64_t>(min_match, 1),
+               /*best=*/false);
+}
+
+Clause MatchOnField(const Scope& scope, const Field& field, const Needle& query,
+                    const MatchOptions& options) {
+  if (options.prefix) {
+    return options.phrase
+             ? PhrasePrefixClause(scope, field, query.text, options)
+             : BoolPrefixClause(scope, field, query.text, options);
+  }
+  if (options.fuzziness && field.kind != FieldKind::Unmapped) {
+    auto fuzzy = options.fuzzy;
+    fuzzy.fuzziness = *options.fuzziness;
+    return FuzzyTextClause(scope, field, query.text, fuzzy,
+                           options.conjunction);
+  }
+  return field.kind == FieldKind::Text
+           ? TextClause(scope, field, query.text,
+                        options.phrase        ? TextMatch::Phrase
+                        : options.conjunction ? TextMatch::All
+                                              : TextMatch::Any,
+                        options.slop)
+           : EqualityClause(scope, field, query.operand);
+}
+
+// {"match": {"field": "text"}} or {"field": {"query": "...", "operator":
+// "and"|"or"}}, and the clauses that take the same: match_phrase,
+// match_phrase_prefix and match_bool_prefix.
+Clause TranslateMatch(JsonValue value, const Scope& scope,
+                      std::string_view what) {
+  std::optional<Needle> query;
+  MatchOptions options{
+    .phrase = what.starts_with("match_phrase"),
+    .prefix = what.ends_with("_prefix"),
+  };
   double boost = 1;
-  std::optional<Fuzziness> fuzziness;
-  FuzzyOptions fuzzy;
   const auto field = ReadFieldClause(
     value, what, "query", scope, boost,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key == "query") {
-        query = ReadNeedle(param, field);
-      } else if (key == "fuzziness" && !phrase) {
-        fuzziness = ParseFuzziness(Text(param, key));
-      } else if (key == "fuzzy_transpositions" && !phrase) {
-        fuzzy.transpositions = Bool(param, key);
-      } else if (!phrase && fuzzy.Read(key, param)) {
-      } else if (key == "operator" && !phrase) {
-        conjunction = IsConjunction(param);
-      } else if (key == "slop" && phrase) {
-        slop = CheckedSlop(Int(param, key));
+        if (options.phrase && options.prefix) {
+          RequirePhrasePrefix(field);
+        }
+        query = options.prefix ? Needle{.text = Text(param, key)}
+                               : ReadNeedle(param, field);
+      } else if (key == "slop" && options.phrase) {
+        options.slop = CheckedSlop(Int(param, key));
+      } else if (key == "minimum_should_match" && options.prefix &&
+                 !options.phrase) {
+        options.min_match = Text(param, key);
+      } else if (options.phrase) {
+        return key == "max_expansions" && options.prefix &&
+               options.fuzzy.Read(key, param);
       } else {
-        return false;
+        return options.Read(key, param);
       }
       return true;
     });
   if (!query) {
     Fail(absl::StrCat("[", what, "] requires a query"));
   }
-  if (fuzziness && field.kind != FieldKind::Unmapped) {
-    fuzzy.fuzziness = *fuzziness;
-    return FuzzyTextClause(scope.Boosted(boost), field, query->text, fuzzy,
-                           conjunction);
-  }
-
-  return field.kind == FieldKind::Text
-           ? TextClause(scope.Boosted(boost), field, query->text,
-                        phrase        ? TextMatch::Phrase
-                        : conjunction ? TextMatch::All
-                                      : TextMatch::Any,
-                        slop)
-           : EqualityClause(scope.Boosted(boost), field, query->operand);
+  return MatchOnField(scope.Boosted(boost), field, *query, options);
 }
 
 Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
@@ -3382,17 +3538,7 @@ class QueryStringClause {
       return LikeClause(scope, field, NormalizedTerm(field, text),
                         /*wildcard=*/false);
     }
-    auto words = Analyze(scope, field.search_dictionary, text);
-    if (words.empty()) {
-      return MatchNone();
-    }
-    const auto prefix = std::move(words.back());
-    words.pop_back();
-    std::vector<Clause> clauses;
-    for (const auto& word : words) {
-      clauses.push_back(TextClause(scope, field, word, TextMatch::Any));
-    }
-    clauses.push_back(LikeClause(scope, field, prefix, /*wildcard=*/false));
+    auto clauses = PrefixClauses(scope, field, text, /*fuzzy=*/nullptr);
     return _conjunction ? AllOf(scope, std::move(clauses))
                         : AnyOf(scope, std::move(clauses), 1, /*best=*/false);
   }
@@ -3499,46 +3645,25 @@ class QueryStringClause {
 // What Elasticsearch has and this API doesn't: other names are errors there
 // too.
 constexpr std::string_view kOtherQueries[] = {
-  "boosting",
-  "combined_fields",
-  "dis_max",
-  "distance_feature",
-  "function_score",
-  "geo_grid",
-  "geo_polygon",
-  "geo_shape",
-  "has_child",
-  "has_parent",
-  "intervals",
-  "knn",
-  "match_bool_prefix",
-  "match_none",
-  "match_phrase_prefix",
-  "more_like_this",
-  "nested",
-  "parent_id",
-  "percolate",
-  "pinned",
-  "rank_feature",
-  "rule",
-  "script",
-  "script_score",
-  "semantic",
-  "shape",
-  "span_containing",
-  "span_field_masking",
-  "span_first",
-  "span_multi",
-  "span_near",
-  "span_not",
-  "span_or",
-  "span_term",
-  "span_within",
-  "sparse_vector",
-  "terms_set",
-  "text_expansion",
-  "weighted_tokens",
-  "wrapper",
+  "boosting",        "combined_fields",
+  "dis_max",         "distance_feature",
+  "function_score",  "geo_grid",
+  "geo_polygon",     "geo_shape",
+  "has_child",       "has_parent",
+  "intervals",       "knn",
+  "match_none",      "more_like_this",
+  "nested",          "parent_id",
+  "percolate",       "pinned",
+  "rank_feature",    "rule",
+  "script",          "script_score",
+  "semantic",        "shape",
+  "span_containing", "span_field_masking",
+  "span_first",      "span_multi",
+  "span_near",       "span_not",
+  "span_or",         "span_term",
+  "span_within",     "sparse_vector",
+  "terms_set",       "text_expansion",
+  "weighted_tokens", "wrapper",
 };
 
 constexpr std::string_view kOtherAggregations[] = {
@@ -3650,10 +3775,9 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
         boost = ReadBoost(Value(param), "match_all");
       }
       out = MatchAll(scope.Boosted(boost));
-    } else if (key == "match") {
-      out = TranslateMatch(Value(entry), scope, /*phrase=*/false);
-    } else if (key == "match_phrase") {
-      out = TranslateMatch(Value(entry), scope, /*phrase=*/true);
+    } else if (key == "match" || key == "match_phrase" ||
+               key == "match_phrase_prefix" || key == "match_bool_prefix") {
+      out = TranslateMatch(Value(entry), scope, key);
     } else if (key == "term") {
       out = TranslateTerm(Value(entry), scope);
     } else if (key == "terms") {

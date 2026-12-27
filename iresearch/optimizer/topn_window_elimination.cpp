@@ -90,7 +90,7 @@ LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator>& op) {
 }
 
 std::vector<LogicalType> ExtractReturnTypes(
-  std::span<const std::unique_ptr<Expression>> exprs) {
+  const std::vector<std::unique_ptr<Expression>>& exprs) {
   std::vector<LogicalType> types;
   types.reserve(exprs.size());
   for (const auto& expr : exprs) {
@@ -99,7 +99,7 @@ std::vector<LogicalType> ExtractReturnTypes(
   return types;
 }
 
-bool BindingsReferenceRowNumber(std::span<const ColumnBinding> bindings,
+bool BindingsReferenceRowNumber(const std::vector<ColumnBinding>& bindings,
                                 const LogicalWindow& window) {
   for (const auto& binding : bindings) {
     if (binding.table_index == window.window_index) {
@@ -739,7 +739,7 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
 
 std::vector<std::unique_ptr<Expression>>
 TopNWindowElimination::GenerateAggregatePayload(
-  std::span<const ColumnBinding> bindings, const LogicalWindow& window,
+  const std::vector<ColumnBinding>& bindings, const LogicalWindow& window,
   std::map<idx_t, idx_t>& group_idxs) {
   std::vector<std::unique_ptr<Expression>> aggregate_args;
   aggregate_args.reserve(bindings.size());
@@ -838,7 +838,7 @@ bool TopNWindowElimination::TraverseProjectionBindings(
 
 class ColumnBindingTyper : public LogicalOperatorVisitor {
  public:
-  explicit ColumnBindingTyper(std::span<const ColumnBinding> bindings)
+  explicit ColumnBindingTyper(const std::vector<ColumnBinding>& bindings)
     : bindings(bindings) {
     types.resize(bindings.size());
   }
@@ -856,15 +856,16 @@ class ColumnBindingTyper : public LogicalOperatorVisitor {
     LogicalOperatorVisitor::VisitOperator(op);
   }
 
-  std::span<const ColumnBinding> bindings;
+  const std::vector<ColumnBinding>& bindings;
   std::vector<LogicalType> types;
 };
 
 std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
   TableIndex window_idx, std::unique_ptr<LogicalOperator> op,
-  std::span<const LogicalType> types, const std::map<idx_t, idx_t>& group_idxs,
-  std::span<const ColumnBinding> topmost_bindings,
-  std::span<ColumnBinding> new_bindings, ColumnBindingReplacer& replacer,
+  const std::vector<LogicalType>& types,
+  const std::map<idx_t, idx_t>& group_idxs,
+  const std::vector<ColumnBinding>& topmost_bindings,
+  std::vector<ColumnBinding>& new_bindings, ColumnBindingReplacer& replacer,
   const TopNWindowEliminationParameters& params) {
   // The top-most operator's column order is:
   // [projected groups][aggregate args/value][row number]
@@ -971,8 +972,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
 TopNWindowEliminationParameters
 TopNWindowElimination::ExtractOptimizerParameters(
   const LogicalWindow& window, const LogicalFilter& filter,
-  std::span<const ColumnBinding> bindings,
-  std::span<std::unique_ptr<Expression>> aggregate_payload) {
+  const std::vector<ColumnBinding>& bindings,
+  std::vector<std::unique_ptr<Expression>>& aggregate_payload) {
   TopNWindowEliminationParameters params;
 
   auto& filter_expr = downCast<BoundFunctionExpression>(*filter.expressions[0]);
@@ -1035,7 +1036,7 @@ bool TopNWindowElimination::ExtractSingleBinding(
 }
 
 bool TopNWindowElimination::CanUseLateMaterialization(
-  const LogicalWindow& window, std::span<std::unique_ptr<Expression>> args,
+  const LogicalWindow& window, std::vector<std::unique_ptr<Expression>>& args,
   std::vector<ProjectionIndex>& lhs_projections,
   std::vector<std::reference_wrapper<LogicalOperator>>& stack,
   TopNWindowEliminationParameters& params) {

@@ -12,7 +12,6 @@
 #pragma once
 
 #include <queue>
-#include <span>
 
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/parser/peg/matcher/list.hpp"
@@ -70,10 +69,10 @@ class MatcherFactory {
   Matcher& CreateMatcher(string_t rule_name);
   Matcher& CreateMatcher(
     string_t rule_name,
-    std::span<const std::reference_wrapper<Matcher>> parameters);
+    std::vector<std::reference_wrapper<Matcher>>& parameters);
   Matcher& CreateMatcher(
     const PEGExpression& expression, const string_map_t<idx_t>& parameter_map,
-    std::span<const std::reference_wrapper<Matcher>> parameters);
+    std::vector<std::reference_wrapper<Matcher>>& parameters);
 
  private:
   optional_ptr<const CompiledGrammarRule> GetRule(std::string_view name) const;

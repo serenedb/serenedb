@@ -289,8 +289,8 @@ void Binder::PrepareModifiers(OrderBinder& order_binder, QueryNode& statement,
 }
 
 static std::unique_ptr<Expression> CreateOrderExpression(
-  std::unique_ptr<Expression> expr, std::span<const Identifier> names,
-  std::span<const LogicalType> sql_types, TableIndex table_index,
+  std::unique_ptr<Expression> expr, const std::vector<Identifier>& names,
+  const std::vector<LogicalType>& sql_types, TableIndex table_index,
   ProjectionIndex index) {
   if (index >= sql_types.size()) {
     throw BinderException(
@@ -310,7 +310,8 @@ static std::unique_ptr<Expression> CreateOrderExpression(
 
 static std::unique_ptr<Expression> FinalizeBindOrderExpression(
   std::unique_ptr<Expression> expr, TableIndex table_index,
-  std::span<const Identifier> names, std::span<const LogicalType> sql_types,
+  const std::vector<Identifier>& names,
+  const std::vector<LogicalType>& sql_types,
   const SelectBindState& bind_state) {
   auto& constant = downCast<BoundConstantExpression>(*expr);
   switch (constant.GetValue().type().id()) {
@@ -353,8 +354,8 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(
 
 static void AssignReturnType(std::unique_ptr<Expression>& expr,
                              TableIndex table_index,
-                             std::span<const Identifier> names,
-                             std::span<const LogicalType> sql_types,
+                             const std::vector<Identifier>& names,
+                             const std::vector<LogicalType>& sql_types,
                              const SelectBindState& bind_state) {
   if (!expr) {
     return;
@@ -371,8 +372,8 @@ static void AssignReturnType(std::unique_ptr<Expression>& expr,
 }
 
 void Binder::BindModifiers(BoundQueryNode& result, TableIndex table_index,
-                           std::span<const Identifier> names,
-                           std::span<const LogicalType> sql_types,
+                           const std::vector<Identifier>& names,
+                           const std::vector<LogicalType>& sql_types,
                            const SelectBindState& bind_state) {
   for (auto& bound_mod : result.modifiers) {
     switch (bound_mod->type) {

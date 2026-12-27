@@ -95,7 +95,7 @@ bool RecursiveDependentJoinPlanner::CanRewritePairDependentJoinCondition(
 
 static std::unique_ptr<LogicalOperator> RestoreJoinOutput(
   Binder& binder, std::unique_ptr<LogicalOperator> plan,
-  std::span<const ColumnBinding> expected_bindings,
+  const std::vector<ColumnBinding>& expected_bindings,
   BindingReplacementGraph& replacements) {
   plan->ResolveOperatorTypes();
   auto output = ColumnBindingLayout(plan->GetColumnBindings(),

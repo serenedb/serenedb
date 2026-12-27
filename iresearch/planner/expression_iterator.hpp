@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <span>
 #include <type_traits>
 
 #include "iresearch/common/common.hpp"
@@ -252,7 +251,7 @@ class ExpressionIterator {
   }
 
   template<typename F>
-  static bool VisitAllUntil(std::span<std::unique_ptr<Expression>> children,
+  static bool VisitAllUntil(std::vector<std::unique_ptr<Expression>>& children,
                             F& callback) {
     for (auto& child : children) {
       if (callback(child)) {

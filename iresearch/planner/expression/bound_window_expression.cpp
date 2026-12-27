@@ -153,8 +153,8 @@ bool BoundWindowExpression::PartitionsAreEquivalent(
 }
 
 idx_t BoundWindowExpression::GetSharedOrders(
-  std::span<const BoundOrderByNode> lhs,
-  std::span<const BoundOrderByNode> rhs) {
+  const std::vector<BoundOrderByNode>& lhs,
+  const std::vector<BoundOrderByNode>& rhs) {
   const auto overlap = std::min<idx_t>(lhs.size(), rhs.size());
 
   idx_t result = 0;

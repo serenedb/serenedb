@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
@@ -130,8 +128,8 @@ class BoundWindowExpression : public Expression {
   std::string ToString() const override;
 
   //! The number of ordering clauses the functions share
-  static idx_t GetSharedOrders(std::span<const BoundOrderByNode> lhs,
-                               std::span<const BoundOrderByNode> rhs);
+  static idx_t GetSharedOrders(const std::vector<BoundOrderByNode>& lhs,
+                               const std::vector<BoundOrderByNode>& rhs);
   idx_t GetSharedOrders(const BoundWindowExpression& other) const;
 
   bool PartitionsAreEquivalent(const BoundWindowExpression& other) const;

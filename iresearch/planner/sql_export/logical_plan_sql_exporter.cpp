@@ -113,7 +113,8 @@ static LogicalPlanSQLExportResult EnsureSQLProjection(
 }
 
 static LogicalPlanSQLExportResult ApplyOutputNames(
-  LogicalPlanSQLExportResult result, std::span<const Identifier> output_names) {
+  LogicalPlanSQLExportResult result,
+  const std::vector<Identifier>& output_names) {
   if (result.HasError()) {
     return result;
   }
@@ -152,14 +153,14 @@ static LogicalPlanSQLExportResult ApplyOutputNames(
 
 struct LogicalPlanSQLExportContext::SourceScope {
   SourceScope(LogicalPlanSQLExportContext& context_p,
-              std::span<const LogicalPlanSQLExportSource> sources_p)
+              const std::vector<LogicalPlanSQLExportSource>& sources_p)
     : context(context_p), sources(sources_p), parent(context.source_scope) {
     context.source_scope = this;
   }
   ~SourceScope() { context.source_scope = parent; }
 
   LogicalPlanSQLExportContext& context;
-  std::span<const LogicalPlanSQLExportSource> sources;
+  const std::vector<LogicalPlanSQLExportSource>& sources;
   optional_ptr<const SourceScope> parent;
 };
 
@@ -240,7 +241,7 @@ LogicalPlanSQLExportContext::ExportChild(
 LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>
 LogicalPlanSQLExportContext::ExportChild(
   LogicalOperator& child, const LogicalPlanVerificationPath& path,
-  std::span<const LogicalPlanSQLExportSource> sources) {
+  const std::vector<LogicalPlanSQLExportSource>& sources) {
   SourceScope scope(*this, sources);
   return ExportChild(child, path);
 }
@@ -248,7 +249,7 @@ LogicalPlanSQLExportContext::ExportChild(
 LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 LogicalPlanSQLExportContext::ExportExpression(
   const LogicalOperator& op,
-  std::span<const std::reference_wrapper<const Expression>> expressions,
+  const std::vector<std::reference_wrapper<const Expression>>& expressions,
   idx_t expression_ordinal,
   const BoundExpressionSQLExportContext& expression_context,
   const LogicalPlanVerificationPath& path,
@@ -288,7 +289,7 @@ LogicalPlanSQLExportContext::ExportExpression(
 
 std::unique_ptr<SelectNode> LogicalPlanSQLExportContext::ForwardFields(
   const LogicalPlanSQLExportedChild& child,
-  std::span<const LogicalPlanSQLExportField> fields,
+  const std::vector<LogicalPlanSQLExportField>& fields,
   optional_ptr<const SelectNode> plain) {
   auto select = std::make_unique<SelectNode>();
   for (auto& field : fields) {

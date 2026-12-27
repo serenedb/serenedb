@@ -18,7 +18,7 @@
 namespace duckdb {
 
 bool CTEFilterDependency::MatchesConsumers(
-  std::span<const std::reference_wrapper<LogicalCTERef>> references) const {
+  const std::vector<std::reference_wrapper<LogicalCTERef>>& references) const {
   if (references.size() != 2) {
     return false;
   }

@@ -93,7 +93,7 @@ bool IsConstantExtract(const BoundFunctionExpression& function) {
            ExpressionClass::BOUND_CONSTANT;
 }
 
-void CountUses(const Expression& expr, std::span<ColumnUse> uses) {
+void CountUses(const Expression& expr, std::vector<ColumnUse>& uses) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
     auto index = downCast<BoundReferenceExpression>(expr).Index();
     D_ASSERT(index < uses.size());

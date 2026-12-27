@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 
@@ -50,17 +48,18 @@ class LogicalPlanSQLExportContext {
     LogicalOperator& child, const LogicalPlanVerificationPath& path);
   LogicalPlanVerificationResult<LogicalPlanSQLExportedChild> ExportChild(
     LogicalOperator& child, const LogicalPlanVerificationPath& path,
-    std::span<const LogicalPlanSQLExportSource> sources);
+    const std::vector<LogicalPlanSQLExportSource>& sources);
   LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
   ExportExpression(
     const LogicalOperator& op,
-    std::span<const std::reference_wrapper<const Expression>> expressions,
+    const std::vector<std::reference_wrapper<const Expression>>& expressions,
     idx_t expression_ordinal,
     const BoundExpressionSQLExportContext& expression_context,
     const LogicalPlanVerificationPath& path,
     optional_ptr<BoundExpressionSQLExportState> composition = nullptr);
   std::unique_ptr<SelectNode> CreateNamedSource(
-    const Identifier& name, std::span<const LogicalPlanSQLExportField> fields,
+    const Identifier& name,
+    const std::vector<LogicalPlanSQLExportField>& fields,
     bool recurring = false);
 
   LogicalPlanVerificationResult<LogicalPlanSQLExportedChild>
@@ -73,7 +72,7 @@ class LogicalPlanSQLExportContext {
     std::vector<LogicalPlanSQLExportField> fields);
   std::unique_ptr<SelectNode> ForwardFields(
     const LogicalPlanSQLExportedChild& child,
-    std::span<const LogicalPlanSQLExportField> fields,
+    const std::vector<LogicalPlanSQLExportField>& fields,
     optional_ptr<const SelectNode> plain = nullptr);
 
   //! Operators from the root down to the operator currently being exported

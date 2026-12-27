@@ -299,7 +299,7 @@ static void PartitionedExecutionAddStatsNodes(
 static std::vector<std::vector<PartitionedExecutionStatsNode>>
 PartitionedExecutionCollectStatsNodes(
   LogicalOperator& op, std::vector<PartitionedExecutionColumn>& columns,
-  std::span<const PartitionStatistics> partition_stats) {
+  const std::vector<PartitionStatistics>& partition_stats) {
   // We impose a maximum number of columns otherwise we could be fetching a
   // massive amount of stats from storage
   std::vector<std::vector<PartitionedExecutionStatsNode>> column_stats_nodes;
@@ -339,7 +339,7 @@ PartitionedExecutionCollectStatsNodes(
 }
 
 static void PartitionedExecutionGrowPartition(
-  std::span<const PartitionedExecutionStatsNode> stats_nodes, idx_t& i,
+  const std::vector<PartitionedExecutionStatsNode>& stats_nodes, idx_t& i,
   int64_t& current_overlap, idx_t& partition_count,
   double& partition_overlap_ratio,
   const std::function<bool()>& stopping_criterion,
@@ -365,7 +365,7 @@ static void PartitionedExecutionGrowPartition(
 
 static RangeSplit PartitionedExecutionComputeRanges(
   LogicalOperator& op, std::vector<PartitionedExecutionColumn>& columns,
-  std::span<const PartitionStatistics> partition_stats,
+  const std::vector<PartitionStatistics>& partition_stats,
   const idx_t num_threads) {
   // Tuned constants for finding reasonable partitions
   const auto min_row_groups_per_partition =

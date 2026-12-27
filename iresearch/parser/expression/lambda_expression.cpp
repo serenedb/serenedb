@@ -17,7 +17,6 @@
 #include <absl/strings/str_join.h>
 
 #include <ranges>
-#include <span>
 
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
@@ -132,20 +131,21 @@ void LambdaExpression::RenameParameter(const Identifier& from,
 }
 
 bool LambdaExpression::IsLambdaParameter(
-  std::span<const identifier_set_t> lambda_params,
+  const std::vector<identifier_set_t>& lambda_params,
   const ColumnRefExpression& column) {
   return !column.resolved &&
          IsLambdaParameter(lambda_params, column.ColumnNames().front());
 }
 
 bool LambdaExpression::IsLambdaParameter(
-  std::span<const identifier_set_t> lambda_params,
+  const std::vector<identifier_set_t>& lambda_params,
   const Identifier& parameter_name) {
   return FindParameter(lambda_params, parameter_name) != nullptr;
 }
 
 const Identifier* LambdaExpression::FindParameter(
-  std::span<const identifier_set_t> lambda_params, const Identifier& written) {
+  const std::vector<identifier_set_t>& lambda_params,
+  const Identifier& written) {
   const Identifier* in_other_case = nullptr;
   for (const auto& level : std::views::reverse(lambda_params)) {
     if (const auto exact = level.find(written); exact != level.end()) {

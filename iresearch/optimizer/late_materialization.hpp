@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/table_column.hpp"
 #include "iresearch/function/table_function.hpp"
@@ -39,20 +37,21 @@ class LateMaterialization : public BaseColumnPruner {
                               idx_t row_count, bool semi_join,
                               bool unfiltered_lookup);
   bool SupportsLookup(LogicalGet& get, TableFunctionLookupInfo& info);
-  bool TryLookupJoin(
-    std::unique_ptr<LogicalOperator>& op, LogicalGet& get,
-    std::span<const std::reference_wrapper<LogicalOperator>> source_operators,
-    const column_binding_set_t& required_columns,
-    const TableFunctionLookupInfo& info);
+  bool TryLookupJoin(std::unique_ptr<LogicalOperator>& op, LogicalGet& get,
+                     const std::vector<std::reference_wrapper<LogicalOperator>>&
+                       source_operators,
+                     const column_binding_set_t& required_columns,
+                     const TableFunctionLookupInfo& info);
   void LoadRowIdColumns(LogicalGet& get);
   std::vector<std::unique_ptr<Expression>> ConstructFinalProjection(
     LogicalGet& lhs_get, idx_t lhs_columns,
-    std::span<const std::reference_wrapper<LogicalOperator>> source_operators);
+    const std::vector<std::reference_wrapper<LogicalOperator>>&
+      source_operators);
 
   std::unique_ptr<LogicalGet> ConstructLHS(LogicalGet& get);
   std::vector<ColumnBinding> ConstructRHS(
     std::unique_ptr<LogicalOperator>& op,
-    std::span<const ProjectionIndex> indexes);
+    const std::vector<ProjectionIndex>& indexes);
   std::vector<idx_t> GetOrInsertRowIds(LogicalGet& get);
 
   void ReplaceTopLevelTableIndex(LogicalOperator& op, TableIndex new_index);

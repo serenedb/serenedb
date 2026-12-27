@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
@@ -37,7 +35,7 @@ struct AggregateRewriteHelper {
     Optimizer& optimizer, TableIndex cte_index,
     const std::vector<LogicalType>& input_types,
     const std::vector<Identifier>& input_names,
-    std::span<const ColumnBinding> input_bindings,
+    const std::vector<ColumnBinding>& input_bindings,
     column_binding_map_t<ColumnBinding>& replacement_map);
 };
 

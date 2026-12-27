@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
@@ -56,8 +54,8 @@ struct RelationStats {
   optional_idx FindColumn(ColumnBinding binding) const;
   optional_ptr<const RelationColumnStats> GetColumnStats(
     ColumnBinding binding) const;
-  bool MatchesBindings(std::span<const ColumnBinding> bindings) const;
-  void Verify(std::span<const ColumnBinding> bindings) const;
+  bool MatchesBindings(const std::vector<ColumnBinding>& bindings) const;
+  void Verify(const std::vector<ColumnBinding>& bindings) const;
 
  public:
   std::vector<RelationColumnStats> columns;

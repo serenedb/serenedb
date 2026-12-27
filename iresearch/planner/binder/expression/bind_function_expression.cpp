@@ -934,7 +934,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   }
   auto bind_lambda_expression =
     [&](LambdaExpression& expr, idx_t lambda_depth,
-        std::span<const LogicalType> types,
+        const std::vector<LogicalType>& types,
         optional_ptr<bind_lambda_function_t> bind_lambda_fn,
         optional_ptr<BindLambdaContext> bind_lambda_context) {
       return BindExpression(expr, lambda_depth, types, bind_lambda_fn,

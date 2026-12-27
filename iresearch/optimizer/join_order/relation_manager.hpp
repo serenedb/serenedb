@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
 #include "iresearch/optimizer/join_order/join_order_operator.hpp"
@@ -64,7 +62,7 @@ class RelationManager {
   //! indexes.
   JoinOrderExtraction ExtractEdges(
     LogicalOperator& op,
-    std::span<std::reference_wrapper<LogicalOperator>> filter_operators,
+    std::vector<std::reference_wrapper<LogicalOperator>>& filter_operators,
     JoinRelationSetManager& set_manager);
 
   //! Extract the set of relations referred to inside an expression
@@ -81,8 +79,7 @@ class RelationManager {
     JoinOrderOptimizer& optimizer, LogicalOperator& op,
     LogicalOperator& input_op, optional_ptr<LogicalOperator> parent,
     RelationStats& child_stats, optional_ptr<LogicalOperator> limit_op,
-    std::span<const std::reference_wrapper<LogicalOperator>>
-      datasource_filters);
+    std::vector<std::reference_wrapper<LogicalOperator>>& datasource_filters);
   std::vector<std::unique_ptr<SingleJoinRelation>> GetRelations();
 
   const std::vector<RelationStats> GetRelationStats();

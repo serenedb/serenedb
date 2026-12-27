@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -40,7 +38,7 @@ class TopN {
   //! Whether we can perform the optimization on this operator
   static bool CanOptimize(LogicalOperator& op);
   static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(
-    std::span<const PushdownFilterTarget> scans, const LogicalType& type,
+    const std::vector<PushdownFilterTarget>& scans, const LogicalType& type,
     bool nulls_first, ExpressionType comparison_type);
 
  private:

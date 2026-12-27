@@ -116,7 +116,7 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractProjectionStats(
 }
 
 idx_t RelationStatisticsHelper::EstimateDistinctCardinality(
-  std::span<const DistinctCount> distinct_counts, idx_t input_cardinality) {
+  const std::vector<DistinctCount>& distinct_counts, idx_t input_cardinality) {
   if (distinct_counts.empty()) {
     return input_cardinality / 2;
   }

@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/optimizer/rule.hpp"
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/parser/group_by_node.hpp"
@@ -25,7 +23,7 @@ class OrderedAggregateOptimizer final : public Rule {
 
   static std::unique_ptr<Expression> Apply(
     ClientContext& context, BoundAggregateExpression& aggr,
-    std::span<const std::unique_ptr<Expression>> groups,
+    std::vector<std::unique_ptr<Expression>>& groups,
     optional_ptr<std::vector<GroupingSet>> grouping_sets, bool& changes_made);
   std::unique_ptr<Expression> Apply(ExpressionRewriter& rewriter,
                                     LogicalOperator& op,

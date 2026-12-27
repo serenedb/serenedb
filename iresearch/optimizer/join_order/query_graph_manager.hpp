@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <span>
 #include <vector>
 
 #include "iresearch/common/common.hpp"
@@ -96,7 +95,7 @@ class QueryGraphManager {
                               const JoinRelationSet& right);
 
   GenerateJoinRelation GenerateJoins(
-    std::span<std::unique_ptr<LogicalOperator>> extracted_relations,
+    std::vector<std::unique_ptr<LogicalOperator>>& extracted_relations,
     JoinRelationSet& set);
 
  public:

@@ -19,15 +19,16 @@
 namespace duckdb {
 
 bool ExpressionUtil::ListEquals(
-  std::span<const std::unique_ptr<Expression>> a,
-  std::span<const std::unique_ptr<Expression>> b) {
+  const std::vector<std::unique_ptr<Expression>>& a,
+  const std::vector<std::unique_ptr<Expression>>& b) {
   return absl::c_equal(a, b, [](const auto& left, const auto& right) {
     return left->Equals(*right);
   });
 }
 
-bool ExpressionUtil::SetEquals(std::span<const std::unique_ptr<Expression>> a,
-                               std::span<const std::unique_ptr<Expression>> b) {
+bool ExpressionUtil::SetEquals(
+  const std::vector<std::unique_ptr<Expression>>& a,
+  const std::vector<std::unique_ptr<Expression>>& b) {
   if (a.size() != b.size()) {
     return false;
   }

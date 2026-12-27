@@ -32,7 +32,7 @@
 namespace duckdb {
 
 void ColumnLifetimeAnalyzer::ExtractUnusedColumnBindings(
-  std::span<const ColumnBinding> bindings,
+  const std::vector<ColumnBinding>& bindings,
   column_binding_set_t& unused_bindings) {
   for (idx_t i = 0; i < bindings.size(); i++) {
     if (column_references.find(bindings[i]) == column_references.end()) {
@@ -285,7 +285,7 @@ void ColumnLifetimeAnalyzer::Verify(LogicalOperator& op) {
 
 void ColumnLifetimeAnalyzer::AddVerificationProjection(
   std::unique_ptr<LogicalOperator>& child,
-  std::span<ProjectionIndex> projection_map) {
+  std::vector<ProjectionIndex>& projection_map) {
   child->ResolveOperatorTypes();
   const auto child_types = child->types;
   const auto child_bindings = child->GetColumnBindings();

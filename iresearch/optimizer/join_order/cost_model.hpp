@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph.hpp"
@@ -28,9 +26,10 @@ class CostModel {
 
  public:
   //! Compute cost of a join relation set
-  double ComputeCost(
-    DPJoinNode& left, DPJoinNode& right, JoinRelationSet& combination,
-    std::span<const std::reference_wrapper<NeighborInfo>> possible_connections);
+  double ComputeCost(DPJoinNode& left, DPJoinNode& right,
+                     JoinRelationSet& combination,
+                     const std::vector<std::reference_wrapper<NeighborInfo>>&
+                       possible_connections);
   CardinalityEstimator& GetCardinalityEstimator();
 
  private:

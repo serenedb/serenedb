@@ -123,8 +123,8 @@ static void FlipChildren(LogicalOperator& op) {
 }
 
 static inline idx_t ComputeOverlappingBindings(
-  std::span<const ColumnBinding> haystack,
-  std::span<const ColumnBinding> needles) {
+  const std::vector<ColumnBinding>& haystack,
+  const std::vector<ColumnBinding>& needles) {
   idx_t result = 0;
   for (auto& needle : needles) {
     if (absl::c_linear_search(haystack, needle)) {

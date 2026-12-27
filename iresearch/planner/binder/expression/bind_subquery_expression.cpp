@@ -32,7 +32,7 @@ static bool TypeIsTuple(const LogicalType& type) {
 static void ExtractSubqueryChildren(
   std::unique_ptr<Expression>& child,
   std::vector<std::unique_ptr<Expression>>& result,
-  std::span<const LogicalType> types, ExpressionType comparison_type) {
+  const std::vector<LogicalType>& types, ExpressionType comparison_type) {
   // two scenarios
   // Single Expression (standard):
   // x IN (...)

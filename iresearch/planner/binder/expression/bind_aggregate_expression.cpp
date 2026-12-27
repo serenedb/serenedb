@@ -99,7 +99,7 @@ hash_t FunctionalDependencies::Visit(const Expression& expression,
 
 bool BaseSelectBinder::IsFunctionallyDependent(
   const std::unique_ptr<Expression>& expr,
-  std::span<const std::reference_wrapper<Expression>> deps) {
+  const std::vector<std::reference_wrapper<Expression>>& deps) {
   FunctionalDependencies dependencies;
   for (auto& dep : deps) {
     dependencies.AddValue(dep.get());

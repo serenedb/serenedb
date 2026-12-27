@@ -318,7 +318,7 @@ void FilterCombiner::GenerateFilters(
 }
 
 void FilterCombiner::GenerateConstantFilters(
-  Expression& node, std::span<const ExpressionValueInformation> constants,
+  Expression& node, const std::vector<ExpressionValueInformation>& constants,
   bool derived,
   const std::function<void(std::unique_ptr<Expression> filter)>& callback) {
   auto emit = [&](std::unique_ptr<Expression> filter) {
@@ -440,7 +440,16 @@ static std::unique_ptr<ExpressionFilter> CreateOptionalExpressionFilter(
     CreateOptionalFilterExpression(std::move(child_expr), col_type));
 }
 
-bool FilterCombiner::IsDenseRange(std::span<Value> in_list) {
+bool FilterCombiner::ContainsNull(std::vector<Value>& in_list) {
+  for (idx_t i = 0; i < in_list.size(); i++) {
+    if (in_list[i].IsNull()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool FilterCombiner::IsDenseRange(std::vector<Value>& in_list) {
   if (in_list.empty()) {
     return true;
   }
@@ -496,8 +505,8 @@ static bool TypeSupportsConstantFilter(const LogicalType& type) {
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownConstantFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
-  column_t expr_id, std::span<ExpressionValueInformation> info_list) {
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
+  column_t expr_id, std::vector<ExpressionValueInformation>& info_list) {
   if (info_list.empty()) {
     // no constants - already removed
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -550,7 +559,7 @@ void ReplaceWithBoundReference(std::unique_ptr<Expression>& root_expr) {
 
 static std::unique_ptr<ExpressionFilter> TryCreateMultiColumnExpressionFilter(
   LogicalGet& get, const Expression& expr,
-  std::span<const ColumnBinding> bindings) {
+  const std::vector<ColumnBinding>& bindings) {
   std::vector<ColumnBinding> distinct_bindings;
   distinct_bindings.reserve(bindings.size());
   // Maps column bindings to dense BoundReference indexes.
@@ -645,7 +654,7 @@ FilterPushdownResult FilterCombiner::TryPushdownGenericExpression(
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -722,7 +731,7 @@ static bool GetCaseInsensitivePrefixBounds(const std::string& prefix,
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -837,7 +846,7 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownInFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   if (expr.GetExpressionType() != ExpressionType::COMPARE_IN) {
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -930,7 +939,7 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownOrClause(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONJUNCTION) {
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -1184,7 +1193,7 @@ static bool AdjustTemporalValue(Value& val, int64_t margin) {
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   if (!BoundComparisonExpression::IsComparison(expr)) {
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -1275,7 +1284,7 @@ FilterPushdownResult FilterCombiner::TryPushdownTemporalCastFilter(
 }
 
 FilterPushdownResult FilterCombiner::TryPushdownExpression(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   Expression& expr) {
   auto pushdown_result =
     TryPushdownPrefixFilter(table_filters, column_ids, expr);
@@ -1294,9 +1303,9 @@ FilterPushdownResult FilterCombiner::TryPushdownExpression(
 }
 
 void FilterCombiner::TryPushdownRelaxedFilter(
-  TableFilterSet& table_filters, std::span<const ColumnIndex> column_ids,
+  TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
   std::vector<FilterPushdownResult>& pushdown_results, column_t expr_id,
-  std::span<ExpressionValueInformation> info_list) {
+  std::vector<ExpressionValueInformation>& info_list) {
   auto filter_exp = equivalence_map.find(expr_id);
   if (filter_exp == equivalence_map.end() || filter_exp->second.size() != 1) {
     return;
@@ -1315,7 +1324,7 @@ void FilterCombiner::TryPushdownRelaxedFilter(
 }
 
 TableFilterSet FilterCombiner::GenerateTableScanFilters(
-  std::span<const ColumnIndex> column_ids,
+  const std::vector<ColumnIndex>& column_ids,
   std::vector<FilterPushdownResult>& pushdown_results) {
   TableFilterSet table_filters;
   //! First, we figure the filters that have constant expressions that we can

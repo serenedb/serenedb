@@ -27,7 +27,8 @@ namespace {
 
 bool TryEvaluateAtConstants(ClientContext& context,
                             const BoundFunctionExpression& func,
-                            std::span<const Value> arg_values, Value& result) {
+                            const std::vector<Value>& arg_values,
+                            Value& result) {
   std::vector<std::unique_ptr<Expression>> children;
   children.reserve(arg_values.size());
   for (auto& v : arg_values) {
@@ -97,7 +98,7 @@ bool TryInferConstantBounds(const BaseStatistics& stats, Value& constant) {
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
   ClientContext& context, const BoundFunctionExpression& func,
-  std::span<const BaseStatistics> child_stats) {
+  const std::vector<BaseStatistics>& child_stats) {
   if (func.Function().GetStability() != FunctionStability::CONSISTENT ||
       func.GetChildren().empty()) {
     return nullptr;
@@ -132,7 +133,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
 //! bracket the output range.
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
   ClientContext& context, const BoundFunctionExpression& func,
-  std::span<const BaseStatistics> child_stats) {
+  const std::vector<BaseStatistics>& child_stats) {
   if (!func.Function().HasArgProperties() || func.GetChildren().empty()) {
     return nullptr;
   }
@@ -278,7 +279,7 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateExpression(
 }
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateInvoke(
-  BoundFunctionExpression& invoke, std::span<const BaseStatistics> stats) {
+  BoundFunctionExpression& invoke, const std::vector<BaseStatistics>& stats) {
   auto& children = invoke.GetChildrenMutable();
   auto& lambda = downCast<BoundLambdaExpression>(*children[0]);
   const auto parameter_count = lambda.ParameterCount();

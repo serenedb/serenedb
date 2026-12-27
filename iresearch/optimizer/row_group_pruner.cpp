@@ -312,7 +312,7 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(
 }
 
 optional_ptr<LogicalGet> RowGroupPruner::FindOrderedScan(
-  std::span<const PushdownFilterTarget> scans, ColumnIndex& column_index) {
+  const std::vector<PushdownFilterTarget>& scans, ColumnIndex& column_index) {
   if (scans.size() != 1) {
     return nullptr;
   }

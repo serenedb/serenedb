@@ -290,7 +290,7 @@ idx_t BaseColumnPruner::ReplaceBinding(ColumnBinding current_binding,
 }
 
 void RemoveUnusedColumns::ReferenceVolatile(
-  std::span<const std::unique_ptr<Expression>> expressions,
+  const std::vector<std::unique_ptr<Expression>>& expressions,
   TableIndex table_idx) {
   if (everything_referenced) {
     return;
@@ -636,7 +636,7 @@ void RemoveUnusedColumns::PruneCTEReferences(
   column_binding_replacer.VisitOperator(subtree);
 }
 
-static bool IsDuplicateCondition(std::span<const JoinCondition> conditions,
+static bool IsDuplicateCondition(const std::vector<JoinCondition>& conditions,
                                  const JoinCondition& cond) {
   if (cond.IsComparison()
         ? (cond.GetLHS().IsVolatile() || cond.GetRHS().IsVolatile())

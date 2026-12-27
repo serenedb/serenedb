@@ -157,8 +157,8 @@ bool Expression::Equals(const std::unique_ptr<Expression>& left,
 }
 
 bool Expression::ListEquals(
-  std::span<const std::unique_ptr<Expression>> left,
-  std::span<const std::unique_ptr<Expression>> right) {
+  const std::vector<std::unique_ptr<Expression>>& left,
+  const std::vector<std::unique_ptr<Expression>>& right) {
   return ExpressionUtil::ListEquals(left, right);
 }
 

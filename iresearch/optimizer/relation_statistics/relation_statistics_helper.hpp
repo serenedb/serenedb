@@ -12,7 +12,6 @@
 #pragma once
 
 #include <optional>
-#include <span>
 
 #include "iresearch/optimizer/relation_statistics/relation_statistics.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
@@ -51,7 +50,8 @@ class RelationStatisticsHelper {
   static RelationStats ExtractExplainStats(LogicalOperator& op);
   static std::optional<RelationStats> ExtractOperatorStats(
     LogicalOperator& op, ClientContext& context,
-    std::span<const std::reference_wrapper<const RelationStats>> child_stats);
+    const std::vector<std::reference_wrapper<const RelationStats>>&
+      child_stats);
   static std::optional<RelationStats> ExtractProjectionStats(
     LogicalProjection& projection, const RelationStats& child_stats);
   static std::optional<RelationStats> ExtractAggregationStats(
@@ -66,7 +66,7 @@ class RelationStatisticsHelper {
   static std::optional<RelationStats> RebindOutputStats(
     const RelationStats& stats, LogicalOperator& op);
   static idx_t EstimateDistinctCardinality(
-    std::span<const DistinctCount> distinct_counts, idx_t input_cardinality);
+    const std::vector<DistinctCount>& distinct_counts, idx_t input_cardinality);
   static std::unique_ptr<BaseStatistics> GetColumnStatistics(
     LogicalGet& get, ClientContext& context, const ColumnIndex& column_id);
 

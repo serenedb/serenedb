@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include <span>
 #include <vector>
 
 #include "iresearch/common/column_index.hpp"
@@ -217,7 +216,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void ClearUnusedExpressions(std::vector<T>& list, TableIndex table_idx,
                               bool replace = true);
   void ReferenceVolatile(
-    std::span<const std::unique_ptr<Expression>> expressions,
+    const std::vector<std::unique_ptr<Expression>>& expressions,
     TableIndex table_idx);
   void RecordSecureViewReplacement(
     ColumnBinding old_binding, ColumnBinding new_binding,

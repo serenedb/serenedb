@@ -67,7 +67,7 @@ optional_ptr<const RelationColumnStats> RelationColumnLookup::GetColumnStats(
 }
 
 bool RelationStats::MatchesBindings(
-  std::span<const ColumnBinding> bindings) const {
+  const std::vector<ColumnBinding>& bindings) const {
   if (columns.size() != bindings.size()) {
     return false;
   }
@@ -79,7 +79,7 @@ bool RelationStats::MatchesBindings(
   return true;
 }
 
-void RelationStats::Verify(std::span<const ColumnBinding> bindings) const {
+void RelationStats::Verify(const std::vector<ColumnBinding>& bindings) const {
   D_ASSERT(!stats_initialized || MatchesBindings(bindings));
 }
 

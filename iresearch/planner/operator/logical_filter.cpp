@@ -11,8 +11,6 @@
 
 #include "iresearch/planner/operator/logical_filter.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/subquery/column_binding_layout.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -72,9 +70,10 @@ bool LogicalFilter::SplitPredicates(
 }
 
 std::unique_ptr<LogicalOperator> LogicalFilter::SelectColumns(
-  std::unique_ptr<LogicalOperator> op, std::span<const ColumnBinding> columns) {
+  std::unique_ptr<LogicalOperator> op,
+  const std::vector<ColumnBinding>& columns) {
   auto bindings = op->GetColumnBindings();
-  if (absl::c_equal(bindings, columns)) {
+  if (bindings == columns) {
     return op;
   }
   auto filter = std::make_unique<LogicalFilter>();

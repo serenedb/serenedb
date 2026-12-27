@@ -11,8 +11,6 @@
 
 #pragma once
 
-#include <span>
-
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/enums/tableref_type.hpp"
 #include "iresearch/common/identifier.hpp"
@@ -65,10 +63,10 @@ class TableRef {
   }
 
  protected:
-  std::string BaseToString(std::string result,
-                           std::span<const Identifier> column_name_alias) const;
+  std::string BaseToString(
+    std::string result, const std::vector<Identifier>& column_name_alias) const;
   std::string AliasToString(
-    std::span<const Identifier> column_name_alias) const;
+    const std::vector<Identifier>& column_name_alias) const;
   std::string SampleToString() const;
 };
 

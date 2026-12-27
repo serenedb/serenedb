@@ -69,7 +69,7 @@ class GroupKeys {
   static Groups In(const SegmentView& segment, const SummaryScope& scope);
 
   GroupKeys(const SegmentView& segment, const SummaryWork& work,
-            uint64_t rows_before, duckdb::ClientContext& context);
+            const uint64_t& rows_before, duckdb::ClientContext& context);
   ~GroupKeys();
 
   Groups Compare(uint64_t begin, uint64_t end);
@@ -97,7 +97,7 @@ class GroupKeys {
   const SegmentView& _segment;
   const SummaryScope& _scope;
   SummaryCounts* const _counts;
-  const uint64_t _rows_before;
+  const uint64_t& _rows_before;
   duckdb::ClientContext& _context;
   std::vector<const ColumnReader*> _columns;
   std::vector<KeyBlock> _blocks;

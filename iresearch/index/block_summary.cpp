@@ -198,9 +198,10 @@ uint64_t BlockSummary::FailsUntil(uint64_t begin, uint64_t end) const {
 
 Summaries::Summaries(const SegmentView& segment, SummaryWork& work,
                      duckdb::ClientContext& context)
-  : _segment{segment}, _work{work}, _rows_before{work.rows}, _context{context} {
-  work.rows += segment.Docs();
-}
+  : _segment{segment},
+    _work{work},
+    _rows_before{work.rows},
+    _context{context} {}
 
 BlockChoice* Summaries::Add(const ColumnReader& column,
                             const ColumnstoreProjection& projection,
@@ -255,6 +256,8 @@ void Summaries::FinishBind(ColFilterChain& filters) {
 }
 
 void Summaries::BeginUnit(uint64_t begin, uint64_t end) {
+  _rows_before = _work.rows - begin;
+  _work.rows += end - begin;
   for (auto& column : _columns) {
     column.BeginUnit(begin, end);
   }

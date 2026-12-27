@@ -81,7 +81,7 @@ class Summaries {
 
   const SegmentView& _segment;
   SummaryWork& _work;
-  const uint64_t _rows_before;
+  uint64_t _rows_before;
   duckdb::ClientContext& _context;
   std::optional<GroupKeys::Groups> _groups;
   bool _parts = false;

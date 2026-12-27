@@ -28,6 +28,8 @@ class ClientContext;
 class ColumnDataCollection;
 class PipelineBroadcastExchange;
 class PhysicalRecursiveCTEStateScan;
+class RandomEngine;
+class SampleOptions;
 
 struct RecursiveCTEPlanningInfo {
   bool using_key = false;
@@ -70,11 +72,16 @@ class PhysicalPlan {
   //! Get a reference to the arena.
   ArenaAllocator& ArenaRef() { return arena; }
 
+  void AddSample(SampleOptions& sample);
+  void AddSamplesOf(const PhysicalPlan& other);
+  void SeedSamples(RandomEngine& random);
+
  private:
   //! The arena allocator storing the physical operator memory.
   ArenaAllocator arena;
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
+  std::vector<std::reference_wrapper<SampleOptions>> samples;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;
 };

@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/operator/helper/physical_execute.hpp"
 
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 
 namespace duckdb {
@@ -24,7 +25,11 @@ PhysicalExecute::PhysicalExecute(
     plan(plan),
     prepared(std::move(prepared)),
     statement(statement),
-    custom_plan(custom_plan) {}
+    custom_plan(custom_plan) {
+  if (this->prepared->physical_plan) {
+    physical_plan.AddSamplesOf(*this->prepared->physical_plan);
+  }
+}
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalExecute::GetChildren() const {

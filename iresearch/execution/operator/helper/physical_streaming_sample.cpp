@@ -19,6 +19,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/random_engine.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -30,8 +31,8 @@ PhysicalStreamingSample::PhysicalStreamingSample(
                      std::move(types), estimated_cardinality),
     sample_options(std::move(options)),
     percentage(0.0),
-    system_sample_phase(0.0),
     rows(0) {
+  physical_plan.AddSample(*sample_options);
   if (sample_options->is_percentage) {
     percentage = sample_options->sample_size.GetValue<double>() / 100;
   } else {
@@ -50,11 +51,6 @@ PhysicalStreamingSample::PhysicalStreamingSample(
       percentage = 1.0;
     }
     percentage = std::min(std::max(percentage, 0.0), 1.0);
-    RandomEngine random(
-      sample_options->seed.IsValid()
-        ? static_cast<int64_t>(sample_options->seed.GetIndex())
-        : -1);
-    system_sample_phase = random.NextRandom();
   }
 }
 
@@ -70,6 +66,7 @@ class StreamingSampleOperatorState : public OperatorState {
 
   // Counters for row-count SYSTEM sampling.
   idx_t system_rows_seen;
+  double system_sample_phase = 0.0;
 
   bool takes_vector = false;
   idx_t left_in_vector = 0;
@@ -138,11 +135,11 @@ void PhysicalStreamingSample::SystemSampleRows(DataChunk& input,
   for (idx_t i = 0; i < input.size(); i++) {
     auto before =
       std::floor(LossyNumericCast<double>(state.system_rows_seen) * rate +
-                 system_sample_phase);
+                 state.system_sample_phase);
     state.system_rows_seen++;
     auto after =
       std::floor(LossyNumericCast<double>(state.system_rows_seen) * rate +
-                 system_sample_phase);
+                 state.system_sample_phase);
     if (after > before) {
       sel.set_index(result_count++, i);
     }
@@ -183,10 +180,12 @@ bool PhysicalStreamingSample::ParallelOperator() const {
 std::unique_ptr<OperatorState> PhysicalStreamingSample::GetOperatorState(
   ExecutionContext& context) const {
   if (!ParallelOperator()) {
-    // Repeatable single thread: use the specified seed for deterministic
-    // results
-    return std::make_unique<StreamingSampleOperatorState>(
+    auto state = std::make_unique<StreamingSampleOperatorState>(
       static_cast<int64_t>(sample_options->seed.GetIndex()));
+    if (!sample_options->is_percentage) {
+      state->system_sample_phase = state->random.NextRandom();
+    }
+    return state;
   }
   // Non-repeatable parallel: each thread gets a distinct random seed
   // (duckdb#16223)

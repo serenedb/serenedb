@@ -11,6 +11,7 @@
 
 #include "iresearch/execution/physical_plan_generator.hpp"
 
+#include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
@@ -21,6 +22,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/parser/parsed_data/sample_options.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
@@ -29,6 +31,22 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+
+void PhysicalPlan::AddSample(SampleOptions& sample) {
+  if (sample.DrawsSeed()) {
+    samples.push_back(sample);
+  }
+}
+
+void PhysicalPlan::AddSamplesOf(const PhysicalPlan& other) {
+  samples.insert(samples.end(), other.samples.begin(), other.samples.end());
+}
+
+void PhysicalPlan::SeedSamples(RandomEngine& random) {
+  for (SampleOptions& sample : samples) {
+    sample.SetSeed(random.NextRandomInteger());
+  }
+}
 
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)
   : context(context) {}

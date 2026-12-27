@@ -23,6 +23,7 @@
 #include <absl/strings/str_join.h>
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -57,6 +58,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression_binder/row_binder.hpp"
 #include "iresearch/planner/operator/logical_build_index.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/system_compiler.hpp"
@@ -135,7 +137,7 @@ const ColumnRefExpression* AsColumn(const ParsedExpression& tree) {
   if (tree.GetExpressionClass() != ExpressionClass::COLUMN_REF) {
     return nullptr;
   }
-  const auto& column = tree.Cast<ColumnRefExpression>();
+  const auto& column = downCast<ColumnRefExpression>(tree);
   return column.fields == 0 ? &column : nullptr;
 }
 
@@ -609,7 +611,7 @@ BoundStatement BuildOnView(Binder& binder, const Object& view,
                            NewObject created) {
   auto rows = sdb::connector::BindIndexRows(binder, view, created.object);
   SDB_ASSERT(rows);
-  rows->fill.plan->Cast<LogicalBuildIndex>().command =
+  downCast<LogicalBuildIndex>(*rows->fill.plan).command =
     std::make_unique<CreateOnView>(
       std::move(created), std::move(rows->manifest), binder.GetRunScope());
   auto& properties = binder.GetStatementProperties();
@@ -764,7 +766,7 @@ BoundStatement Binder::Bind(ReindexStatement& statement) {
       oid, [&](const Object& index) { indexes.push_back(index.header.oid); });
     if (indexes.empty() &&
         !absl::c_any_of(object.As<TableDefinition>().constraints,
-                        &sdb::catalog::Constraint::IsKey)) {
+                        std::mem_fn(&sdb::catalog::Constraint::IsKey))) {
       notice = absl::StrCat("table \"", object.header.name,
                             "\" has no indexes to reindex");
     }

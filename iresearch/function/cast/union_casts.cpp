@@ -14,15 +14,17 @@
 
 #include <ranges>
 
-#include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/union_vector.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -81,7 +83,8 @@ struct UnionMemberBoundCastData : public BoundCastData {
 // cast is valid
 
 static std::unique_ptr<BoundCastData> BindToUnionMemberCast(
-  BindCastInput& input, const LogicalType& source, const LogicalType& target) {
+  BindCastInput& input, const LogicalType& source, const LogicalType& target,
+  std::string& error) {
   D_ASSERT(target.id() == LogicalTypeId::UNION);
 
   // Vector of names/candidates that are optimal for cost
@@ -111,7 +114,7 @@ static std::unique_ptr<BoundCastData> BindToUnionMemberCast(
   // no possible casts found!
   if (candidates.empty()) {
     const auto source_name = source.ToString();
-    throw ConversionException(absl::StrCat(
+    error = absl::StrCat(
       "Type ", source_name, " can't be cast as ", target.ToString(), ". ",
       source_name,
       " can't be implicitly cast to any of the union member types: ",
@@ -120,13 +123,14 @@ static std::unique_ptr<BoundCastData> BindToUnionMemberCast(
         [&](std::string* out, idx_t member_idx) {
           absl::StrAppend(
             out, UnionType::GetMemberType(target, member_idx).ToString());
-        })));
+        }));
+    return nullptr;
   }
 
   // check if the cast is ambiguous (2 or more casts have the same cost)
   if (candidates.size() > 1) {
     // collect all the ambiguous types
-    throw ConversionException(absl::StrCat(
+    error = absl::StrCat(
       "Type ", source.ToString(), " can't be cast as ", target.ToString(),
       ". The cast is ambiguous, multiple possible members in target: ",
       absl::StrJoin(std::views::iota(size_t(0), candidates.size()), ", ",
@@ -136,7 +140,8 @@ static std::unique_ptr<BoundCastData> BindToUnionMemberCast(
                     }),
       ". Disambiguate the target type by using the 'union_value(<tag> := "
       "<arg>)' function to promote the "
-      "source value to a single member union before casting."));
+      "source value to a single member union before casting.");
+    return nullptr;
   }
 
   // otherwise, return the selected cast
@@ -162,7 +167,8 @@ static std::unique_ptr<BoundCastData> BindToUnionMemberCast(
 // INVALID:  UNION(A, B, D)   ->  UNION(A, B, C)
 
 static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
-  BindCastInput& input, const LogicalType& source, const LogicalType& target) {
+  BindCastInput& input, const LogicalType& source, const LogicalType& target,
+  std::string& error) {
   D_ASSERT(source.id() == LogicalTypeId::UNION);
   D_ASSERT(target.id() == LogicalTypeId::UNION);
 
@@ -177,17 +183,16 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
     if (!match.IsValid()) {
       // Try casting source to a member of target, but if it fails
       // use our error message.
-      try {
-        return BindToUnionMemberCast(input, source, target);
-      } catch (ConversionException& _) {
-      };
-      // no matching member tag found in the target set
-      throw ConversionException(
-        absl::StrCat("Type ", source.ToString(), " can't be cast as ",
-                     target.ToString(), ". The member ",
-                     SQLQuotedIdentifier::ToString(
-                       UnionType::GetMemberName(source, source_idx)),
-                     " is not present in target union"));
+      auto member_cast = BindToUnionMemberCast(input, source, target, error);
+      if (!member_cast) {
+        // no matching member tag found in the target set
+        error = absl::StrCat("Type ", source.ToString(), " can't be cast as ",
+                             target.ToString(), ". The member ",
+                             SQLQuotedIdentifier::ToString(
+                               UnionType::GetMemberName(source, source_idx)),
+                             " is not present in target union");
+      }
+      return member_cast;
     }
     const auto target_idx = match.GetIndex() - 1;
     tag_map[source_idx] = static_cast<union_tag_t>(target_idx);
@@ -202,7 +207,7 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(
 
 static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
 
   if (cast_data.is_member_to_member) {
     auto result = std::make_unique<StructCastLocalState>();
@@ -230,7 +235,7 @@ static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
 static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   auto& selected_member_vector =
     UnionVector::GetMember(result, cast_data.tag_map[0]);
   auto member_cast_info = cast_data.member_casts[0].Copy();
@@ -267,8 +272,8 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
 
 static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
                                     CastParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
-  auto& lstate = parameters.local_state->Cast<StructCastLocalState>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
+  auto& lstate = downCast<StructCastLocalState>(*parameters.local_state);
 
   auto source_member_count = UnionType::GetMemberCount(source.GetType());
   auto target_member_count = UnionType::GetMemberCount(result.GetType());
@@ -391,12 +396,46 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 static bool ToUnionCast(Vector& source, Vector& result, idx_t count,
                         CastParameters& parameters) {
   D_ASSERT(result.GetType().id() == LogicalTypeId::UNION);
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
 
   if (cast_data.is_member_to_member) {
     return UnionMemberToMemberCast(source, result, count, parameters);
   }
   return ToUnionMemberCast(source, result, count, parameters);
+}
+
+struct ImpossibleUnionCastData : public BoundCastData {
+  explicit ImpossibleUnionCastData(std::string error)
+    : error(std::move(error)) {}
+
+  std::string error;
+
+  std::unique_ptr<BoundCastData> Copy() const override {
+    return std::make_unique<ImpossibleUnionCastData>(error);
+  }
+};
+
+static bool ImpossibleUnionCast(Vector& source, Vector& result, idx_t count,
+                                CastParameters& parameters) {
+  const bool success = !VectorOperations::HasNotNull(source);
+  if (!success) {
+    HandleCastError::AssignError(
+      downCast<ImpossibleUnionCastData>(*parameters.cast_data).error,
+      parameters);
+  }
+  ConstantVector::SetNull(result, count_t(count));
+  return success;
+}
+
+static BoundCastInfo MakeToUnionCast(std::unique_ptr<BoundCastData> cast_data,
+                                     std::string error) {
+  if (!cast_data) {
+    return BoundCastInfo(
+      ImpossibleUnionCast,
+      std::make_unique<ImpossibleUnionCastData>(std::move(error)));
+  }
+  return BoundCastInfo(ToUnionCast, std::move(cast_data),
+                       InitToUnionLocalState);
 }
 
 BoundCastInfo DefaultCasts::ImplicitToUnionCast(BindCastInput& input,
@@ -406,15 +445,19 @@ BoundCastInfo DefaultCasts::ImplicitToUnionCast(BindCastInput& input,
   if (StructToUnionCast::AllowImplicitCastFromStruct(source, target)) {
     return StructToUnionCast::Bind(input, source, target);
   }
-  auto cast_data = BindToUnionMemberCast(input, source, target);
-  return BoundCastInfo(&ToUnionCast, std::move(cast_data),
-                       InitToUnionLocalState);
+  std::string error;
+  auto cast_data = BindToUnionMemberCast(input, source, target, error);
+  return MakeToUnionCast(std::move(cast_data), std::move(error));
 }
 
 static bool UnionToVarcharCast(Vector& source, Vector& result, idx_t count,
                                CastParameters& parameters) {
+  if (count == 0) {
+    FlatVector::SetSize(result, count_t(0));
+    return true;
+  }
   // first cast all union members to varchar
-  auto& cast_data = parameters.cast_data->Cast<UnionMemberBoundCastData>();
+  auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   Vector varchar_union(cast_data.type, count);
 
   ToUnionCast(source, varchar_union, count, parameters);
@@ -450,6 +493,7 @@ BoundCastInfo DefaultCasts::UnionCastSwitch(BindCastInput& input,
                                             const LogicalType& source,
                                             const LogicalType& target) {
   D_ASSERT(source.id() == LogicalTypeId::UNION);
+  std::string error;
   switch (target.id()) {
     case LogicalTypeId::VARCHAR: {
       // bind a cast in which we convert all members to VARCHAR first
@@ -460,14 +504,15 @@ BoundCastInfo DefaultCasts::UnionCastSwitch(BindCastInput& input,
           UnionType::GetMemberName(source, member_idx), LogicalType::VARCHAR));
       }
       auto varchar_type = LogicalType::UNION(std::move(varchar_members));
-      return BoundCastInfo(UnionToVarcharCast,
-                           BindUnionToUnionCast(input, source, varchar_type),
-                           InitToUnionLocalState);
+      return BoundCastInfo(
+        UnionToVarcharCast,
+        BindUnionToUnionCast(input, source, varchar_type, error),
+        InitToUnionLocalState);
     }
-    case LogicalTypeId::UNION:
-      return BoundCastInfo(ToUnionCast,
-                           BindUnionToUnionCast(input, source, target),
-                           InitToUnionLocalState);
+    case LogicalTypeId::UNION: {
+      auto cast_data = BindUnionToUnionCast(input, source, target, error);
+      return MakeToUnionCast(std::move(cast_data), std::move(error));
+    }
     default:
       return TryVectorNullCast;
   }

@@ -257,16 +257,20 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
   {"array_remove", {{"arr"}, {"elem"}},
    "list_filter(arr, lambda x: x IS DISTINCT FROM elem)"},
 
+  {"sdb_vector_shift", {{"arr"}},
+   "CASE WHEN typeof(arr) IN ('int2vector', 'oidvector') THEN 1 ELSE 0 END"},
+
   {"array_positions", {{"arr"}, {"elem"}},
-   "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i ELSE NULL END), lambda x: x IS NOT NULL)"},
+   "list_filter(list_transform(arr, lambda x, i: CASE WHEN x IS NOT DISTINCT FROM elem THEN i - sdb_vector_shift(arr) ELSE NULL END), lambda x: x IS NOT NULL)"},
 
   {"array_replace", {{"arr"}, {"old_elem"}, {"new_elem"}},
    "list_transform(arr, lambda x: CASE WHEN x IS NOT DISTINCT FROM old_elem THEN new_elem ELSE x END)"},
 
   {"array_lower", {{"arr"}, {"dim"}},
-   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 END"},
+   "CASE WHEN array_length(arr, dim) IS NULL THEN NULL ELSE 1 - sdb_vector_shift(arr) END"},
 
-  {"array_upper", {{"arr"}, {"dim"}}, "array_length(arr, dim)"},
+  {"array_upper", {{"arr"}, {"dim"}},
+   "array_length(arr, dim) - sdb_vector_shift(arr)"},
 
   // PG datetime functions missing from DuckDB
   {"clock_timestamp", {}, "now()"},

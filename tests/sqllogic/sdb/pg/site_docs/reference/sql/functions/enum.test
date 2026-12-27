@@ -152,11 +152,11 @@ SELECT enum_range_boundary('shipped'::order_status, 'paid'::order_status) AS rev
 reversed
 {}
 
-statement error
-SELECT enum_range_boundary('paid'::order_status, 'shipped');
+query
+SELECT enum_range_boundary('paid'::order_status, 'shipped') AS quoted;
 ----
-db error: ERROR: This function needs an ENUM as an argument
-
+quoted
+{paid,shipped}
 
 statement error
 SELECT enum_range_boundary(NULL, NULL);

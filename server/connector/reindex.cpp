@@ -38,6 +38,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -236,9 +237,10 @@ class Refresh final {
       done.rescanned = std::ssize(source->files);
       return done;
     }
-    IcebergObserve observe{*source->iceberg_list,
-                           source->bind->Cast<duckdb::MultiFileBindData>(),
-                           manifest.version};
+    IcebergObserve observe{
+      *source->iceberg_list,
+      irs::utils::downCast<duckdb::MultiFileBindData>(*source->bind),
+      manifest.version};
     return Follow(*source, manifest, observe);
   }
 
@@ -264,8 +266,8 @@ class Refresh final {
     found->supports_delta = found->supports_delta && use.row_by_row;
     Source source{.fast_path = *std::move(found)};
     source.bind = std::move(ScanOf(*rows.plan).bind_data);
-    source.list =
-      source.bind->Cast<duckdb::MultiFileBindData>().file_list.get();
+    source.list = irs::utils::downCast<duckdb::MultiFileBindData>(*source.bind)
+                    .file_list.get();
     source.iceberg_list =
       dynamic_cast<duckdb::IcebergMultiFileList*>(source.list);
     source.version = SnapshotOf(*source.list);
@@ -274,8 +276,11 @@ class Refresh final {
 
   bool ComputeAgain() {
     const auto& definition = _index->As<IndexDefinition>();
-    if (definition.form->query_number ==
-        _view.As<ViewDefinition>().query_number) {
+    const auto& view = _view.As<ViewDefinition>();
+    const auto source = ResolveViewFastPath(_context, view, definition.options);
+    if (definition.form->query_number == view.query_number &&
+        definition.form->remote_key ==
+          (source ? source->remote_key : duckdb::LogicalType{})) {
       return false;
     }
     catalog::Change change{_context};
@@ -319,7 +324,7 @@ class Refresh final {
       done.rescanned = std::ssize(source.files);
       return done;
     }
-    std::vector<std::pair<uint64_t, int64_t>> rows;
+    std::vector<FileRow> rows;
     std::vector<IcebergObserve::DeleteMask> masks;
     if constexpr (std::is_same_v<Observe, IcebergObserve>) {
       if (!observe.eq_covered.empty() && !FindDeleted(source, observe, rows)) {
@@ -336,7 +341,7 @@ class Refresh final {
   }
 
   bool FindDeleted(const Source& source, const IcebergObserve& observe,
-                   std::vector<std::pair<uint64_t, int64_t>>& rows) {
+                   std::vector<FileRow>& rows) {
     auto condition = RowsDeletedByValue(observe, source.fast_path,
                                         _view.As<ViewDefinition>().columns);
     if (!condition) {
@@ -386,7 +391,7 @@ class Refresh final {
 
   bool Update(const FileManifest& manifest, FileDiff& files,
               std::vector<IcebergObserve::DeleteMask> masks,
-              std::vector<std::pair<uint64_t, int64_t>> rows) {
+              std::vector<FileRow> rows) {
     const auto next = NumberFiles(manifest, files);
     const auto binder = duckdb::Binder::CreateBinder(_context);
     std::optional<IndexRows> added;

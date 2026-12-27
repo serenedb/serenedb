@@ -25,6 +25,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/default_expression.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -46,7 +47,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
       return expr.ToString();
     }
     if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-      auto& literal = expr.Cast<ConstantExpression>().GetLiteral();
+      auto& literal = downCast<ConstantExpression>(expr).GetLiteral();
       if (literal.kind == LiteralKind::STRING && !literal.text.empty()) {
         return SQLQuotedIdentifier::ToString(literal.text);
       }
@@ -61,10 +62,11 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
   if (values.size() == 1) {
     auto& expr = *values[0];
     if (expr.GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-      return std::make_unique<ResetVariableStatement>(name, scope);
+      return std::make_unique<ResetVariableStatement>(name, scope,
+                                                      SetType::TO_DEFAULT);
     }
     if (expr.GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-        expr.Cast<ConstantExpression>().GetLiteral().kind ==
+        downCast<ConstantExpression>(expr).GetLiteral().kind ==
           LiteralKind::STRING) {
       return make_set(serialize(expr));
     }
@@ -89,8 +91,8 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformResetStatement(
   PEGTransformer& transformer, const SettingInfo& reset_target) {
-  return std::make_unique<ResetVariableStatement>(reset_target.name,
-                                                  reset_target.scope);
+  return std::make_unique<ResetVariableStatement>(
+    reset_target.name, reset_target.scope, SetType::RESET);
 }
 
 std::string_view PEGTransformerFactory::AliasedSetting(ParseResult& alias) {
@@ -115,8 +117,22 @@ SettingInfo PEGTransformerFactory::TransformResetAll(
 }
 
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTransaction(
-  PEGTransformer&, const TransactionInfo& modes) {
+  PEGTransformer&, const std::optional<SetScope>&,
+  const TransactionInfo& modes) {
   return std::make_unique<SetTransactionStatement>(modes, SetScope::LOCAL);
+}
+
+std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetNames(
+  PEGTransformer&, const std::optional<SetScope>& role_scope,
+  std::optional<std::unique_ptr<ParsedExpression>> set_names_value) {
+  const auto scope = role_scope.value_or(SetScope::AUTOMATIC);
+  if (!set_names_value ||
+      (*set_names_value)->GetExpressionClass() == ExpressionClass::DEFAULT) {
+    return std::make_unique<ResetVariableStatement>("client_encoding", scope,
+                                                    SetType::TO_DEFAULT);
+  }
+  return std::make_unique<SetVariableStatement>(
+    "client_encoding", std::move(*set_names_value), scope);
 }
 
 std::unique_ptr<SetStatement>
@@ -210,7 +226,8 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(
   std::unique_ptr<ParsedExpression> zone_value) {
   const auto scope = setting_scope.value_or(SetScope::AUTOMATIC);
   if (zone_value->GetExpressionClass() == ExpressionClass::DEFAULT) {
-    return std::make_unique<ResetVariableStatement>("timezone", scope);
+    return std::make_unique<ResetVariableStatement>("timezone", scope,
+                                                    SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>("timezone",
                                                 std::move(zone_value), scope);
@@ -221,7 +238,8 @@ std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetRole(
   std::unique_ptr<ParsedExpression> role_spec) {
   const auto scope = role_scope ? *role_scope : SetScope::AUTOMATIC;
   if (role_spec->GetExpressionClass() == ExpressionClass::DEFAULT) {
-    return std::make_unique<ResetVariableStatement>("role", scope);
+    return std::make_unique<ResetVariableStatement>("role", scope,
+                                                    SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>("role", std::move(role_spec),
                                                 scope);
@@ -241,8 +259,8 @@ PEGTransformerFactory::TransformSetScopedSessionAuthorization(
   PEGTransformer& transformer, const SetScope& role_scope,
   std::unique_ptr<ParsedExpression> role_spec) {
   if (role_spec->GetExpressionClass() == ExpressionClass::DEFAULT) {
-    return std::make_unique<ResetVariableStatement>("session_authorization",
-                                                    role_scope);
+    return std::make_unique<ResetVariableStatement>(
+      "session_authorization", role_scope, SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>(
     "session_authorization", std::move(role_spec), role_scope);
@@ -275,13 +293,14 @@ PEGTransformerFactory::TransformStandardAssignment(
   auto value = std::move(set_assignment[0]);
   if (value->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
     // SET value cannot be a column reference
-    auto& col_ref = value->Cast<ColumnRefExpression>();
+    auto& col_ref = downCast<ColumnRefExpression>(*value);
     value = ConstantExpression::String(
       col_ref.IsQualified() ? col_ref.ToString()
                             : col_ref.GetColumnName().GetIdentifierName());
   } else if (value->GetExpressionClass() == ExpressionClass::DEFAULT) {
     return std::make_unique<ResetVariableStatement>(
-      set_variable_or_setting.name, set_variable_or_setting.scope);
+      set_variable_or_setting.name, set_variable_or_setting.scope,
+      SetType::TO_DEFAULT);
   }
   return std::make_unique<SetVariableStatement>(set_variable_or_setting.name,
                                                 std::move(value),
@@ -385,7 +404,7 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneNumber(
     return number_literal;
   }
   return std::make_unique<ConstantExpression>(
-    number_literal->Cast<ConstantExpression>().GetLiteral().Negate());
+    downCast<ConstantExpression>(*number_literal).GetLiteral().Negate());
 }
 
 }  // namespace duckdb

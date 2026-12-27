@@ -15,6 +15,7 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -49,8 +50,7 @@ static void ListHasAnyFunction(DataChunk& args, ExpressionState& state,
   Vector l_sortkey_vec(LogicalType::BLOB, l_size);
   Vector r_sortkey_vec(LogicalType::BLOB, r_size);
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
 
   CreateSortKeyHelpers::CreateSortKey(l_child, order_modifiers, l_sortkey_vec);
   CreateSortKeyHelpers::CreateSortKey(r_child, order_modifiers, r_sortkey_vec);
@@ -124,7 +124,7 @@ static void ListHasAnyFunction(DataChunk& args, ExpressionState& state,
 
 static void ListHasAllFunction(DataChunk& args, ExpressionState& state,
                                Vector& result) {
-  const auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
+  const auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
   const auto swap = func_expr.Function().GetName() == "<@";
 
   auto& l_vec = args.data[swap ? 1 : 0];
@@ -154,8 +154,7 @@ static void ListHasAllFunction(DataChunk& args, ExpressionState& state,
   Vector l_sortkey_vec(LogicalType::BLOB, l_size);
   Vector r_sortkey_vec(LogicalType::BLOB, r_size);
 
-  const OrderModifiers order_modifiers(OrderType::ASCENDING,
-                                       OrderByNullType::NULLS_LAST);
+  const OrderModifiers order_modifiers;
 
   CreateSortKeyHelpers::CreateSortKey(l_child, order_modifiers, l_sortkey_vec);
   CreateSortKeyHelpers::CreateSortKey(r_child, order_modifiers, r_sortkey_vec);

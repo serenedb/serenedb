@@ -82,7 +82,7 @@ logical_opt	<!REGEX>:(?s).*(left|instr|list_contains|date_trunc).*
 
 # aggregates and window functions
 query
-EXPLAIN SELECT sum(i ORDER BY j), min(DISTINCT i), max(DISTINCT j) FROM t
+EXPLAIN SELECT sum(i ORDER BY j), min(DISTINCT i), max(DISTINCT j) FROM t WHERE i <> 50
 ----
 logical_opt	<REGEX>:(?s).*AGGREGATE.*sum_no_overflow\(i\),.*min\(i\), max\(j\).*
 

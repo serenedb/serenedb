@@ -115,6 +115,7 @@ SetStatement:
     - SetTimeZone
     - StandardAssignment
     - SetTransaction
+    - SetNames
     - SetSessionCharacteristics
     - SetRole
     - SetSessionAuthorization
@@ -486,7 +487,7 @@ Expression:
     - OtherOperatorExpression
     - InfixOtherOperatorExpression
     - CustomPrefixExpression
-    - BitwiseExpression
+    - QualifiedPrefixExpression
     - TildeExpression
     - AdditiveExpression
     - MultiplicativeExpression
@@ -498,6 +499,7 @@ Expression:
     - UnaryExpression
     - PrefixExpression
     - PrefixedCustomExpression
+    - PrefixedQualifiedExpression
     - ConstantLiteral
     - Parameter
     - AnonymousParameter
@@ -580,6 +582,7 @@ Expression:
     - ZoneIntervalWithPrecision
     - ZoneLocal
     - ZoneDefault
+    - SetNamesValue
     - ZoneStringLiteral
     - ZoneIdentifier
     - ZoneNumber
@@ -1013,7 +1016,11 @@ ParameterClause:
   rules:
     - MacroParameter
     - SimpleParameter
+    - TypedParameter
+    - LoneParameter
+    - PlainParameter
     - NamedParameter
+    - NameModeParameter
     - ModeParameter
     - DefaultParameter
     - ParameterSignature
@@ -1309,7 +1316,6 @@ String:
     - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
-    - BitOperator
     - Term
     - ZoneSign
     - Factor
@@ -1318,7 +1324,6 @@ String:
     - MinusPrefixOperator
     - PlusPrefixOperator
     - TildePrefixOperator
-    - DoubleNotPrefixOperator
     - QuestionMarkPrefixOperator
     - Framing
     - RowsFraming
@@ -1336,6 +1341,7 @@ String:
     - RollupKeyword
     - OperatorLiteral
     - CustomPrefixOperator
+    - QualifiedPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
@@ -1750,7 +1756,6 @@ MethodArguments:
 BinaryExpressionTail:
   type: "BinaryExpressionTail"
   rules:
-    - BitwiseExpressionTail
     - MultiplicativeExpressionTail
     - ExponentiationExpressionTail
 
@@ -1903,6 +1908,9 @@ overrides:
   AsMacroBody:
     type: "FunctionBodyClause"
     pass_tokens: true
+  TypeOrName:
+    type: "ParameterClause"
+    pass_tokens: true
   ServerOption: "ServerOption"
   IndexOpclass: "OpclassClause"
   MacroDefinition: "FunctionWithType"
@@ -2041,7 +2049,6 @@ collapsible_rules:
   - BetweenInLikeExpression
   - OtherOperatorExpression
   - InfixOtherOperatorExpression
-  - BitwiseExpression
   - TildeExpression
   - AdditiveExpression
   - MultiplicativeExpression

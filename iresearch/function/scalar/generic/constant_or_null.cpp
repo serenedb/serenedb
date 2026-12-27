@@ -14,6 +14,7 @@
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/function/scalar/generic_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace {
@@ -29,15 +30,15 @@ struct ConstantOrNullBindData : public FunctionData {
   }
 
   bool Equals(const FunctionData& other_p) const override {
-    auto& other = other_p.Cast<ConstantOrNullBindData>();
+    auto& other = downCast<ConstantOrNullBindData>(other_p);
     return value == other.value;
   }
 };
 
 static void ConstantOrNullFunction(DataChunk& args, ExpressionState& state,
                                    Vector& result) {
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ConstantOrNullBindData>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ConstantOrNullBindData>(*func_expr.BindInfo());
   result.Reference(info.value, count_t(args.size()));
   for (idx_t idx = 1; idx < args.ColumnCount(); idx++) {
     switch (args.data[idx].GetVectorType()) {
@@ -91,6 +92,25 @@ std::unique_ptr<FunctionData> ConstantOrNullBind(
   return std::make_unique<ConstantOrNullBindData>(std::move(value));
 }
 
+FilterPropagateResult ConstantOrNullFilterPrune(
+  const FunctionStatisticsPruneInput& input) {
+  auto& value = downCast<ConstantOrNullBindData>(*input.bind_data).value;
+  if (value.type().id() != LogicalTypeId::BOOLEAN || value.IsNull()) {
+    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+  bool can_have_null = false;
+  for (idx_t i = 1; i < input.child_stats.size(); i++) {
+    auto stats = input.ChildStats(i);
+    can_have_null |= !stats || stats->CanHaveNull();
+  }
+  if (BooleanValue::Get(value)) {
+    return can_have_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL
+                         : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  }
+  return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL
+                       : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+}
+
 }  // namespace
 
 bool ConstantOrNull::IsConstantOrNull(BoundFunctionExpression& expr,
@@ -99,7 +119,7 @@ bool ConstantOrNull::IsConstantOrNull(BoundFunctionExpression& expr,
     return false;
   }
   D_ASSERT(expr.BindInfo());
-  auto& bind_data = expr.BindInfo()->Cast<ConstantOrNullBindData>();
+  auto& bind_data = downCast<ConstantOrNullBindData>(*expr.BindInfo());
   D_ASSERT(bind_data.value.type() == val.type());
   return bind_data.value == val;
 }
@@ -111,6 +131,7 @@ ScalarFunction ConstantOrNullFun::GetFunction() {
     .AddParameter("arg1", LogicalType::ANY)
     .AddParameter("arg2", LogicalType::ANY);
   fun.SetBindCallback(ConstantOrNullBind);
+  fun.SetFilterPruneCallback(ConstantOrNullFilterPrune);
   fun.GetSignature().AddArgs("args", LogicalType::ANY);
   return fun;
 }

@@ -23,6 +23,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 
 namespace duckdb {
 
@@ -66,17 +67,6 @@ struct MultiFileReaderGlobalState {
   //! are not in the projection
   bool RequiresExtraColumns() const {
     return !extra_columns.empty() || supports_local_extra_columns;
-  }
-
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
   }
 };
 
@@ -360,11 +350,18 @@ struct MultiFileLookupGroup {
   idx_t end;
 };
 
+struct MultiFileLookupRow {
+  idx_t file;
+  int64_t row;
+  idx_t position;
+};
+
 struct MultiFileLookupLocalState : public LocalTableFunctionState {
   irs::containers::NodeHashMap<idx_t, std::unique_ptr<LocalTableFunctionState>>
     scan_states;
   std::vector<std::unique_ptr<MultiFileLookupWorkspace>> workspaces;
-  std::vector<idx_t> order;
+  irs::ordering::SortBuffer<MultiFileLookupRow> sorting;
+  std::span<const MultiFileLookupRow> order;
   std::vector<int64_t> rows;
   std::vector<MultiFileLookupGroup> groups;
 };

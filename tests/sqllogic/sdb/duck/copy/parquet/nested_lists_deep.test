@@ -1,0 +1,46 @@
+control substitution on
+
+statement ok
+SET max_execution_time = 5000 * ${SDB_SLOWDOWN};
+
+
+statement ok
+COPY (SELECT 1 AS i, [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]] AS v UNION ALL SELECT 2, NULL UNION ALL SELECT 3, [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[2]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]) TO '${__TEST_DIR__}/nested_lists_deep.parquet' (FORMAT parquet);
+
+
+query
+SELECT i, v IS NULL AS missing FROM read_parquet('${__TEST_DIR__}/nested_lists_deep.parquet') ORDER BY i;
+----
+i	missing
+1	f
+2	t
+3	f
+
+
+query
+SELECT i, v::VARCHAR = '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]' AS one, v::VARCHAR = '[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[2]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]' AS two FROM read_parquet('${__TEST_DIR__}/nested_lists_deep.parquet') WHERE v IS NOT NULL ORDER BY i;
+----
+i	one	two
+1	t	f
+3	f	t
+
+
+statement ok
+COPY (SELECT i::INT AS i, CASE WHEN i % 7 = 0 THEN NULL WHEN i % 5 = 0 THEN [] ELSE [[i], [], [i, i + 1]] END AS v FROM range(10000) AS t (i)) TO '${__TEST_DIR__}/nested_lists_filtered.parquet' (FORMAT parquet, ROW_GROUP_SIZE 3000);
+
+
+query
+SELECT i, v::VARCHAR AS v FROM read_parquet('${__TEST_DIR__}/nested_lists_filtered.parquet') WHERE i IN (1, 5, 7, 2999, 3001, 9998, 9999) ORDER BY i;
+----
+i	v
+1	[[1], [], [1, 2]]
+5	[]
+7	NULL
+2999	[[2999], [], [2999, 3000]]
+3001	[[3001], [], [3001, 3002]]
+9998	[[9998], [], [9998, 9999]]
+9999	[[9999], [], [9999, 10000]]
+
+
+statement ok
+RESET max_execution_time;

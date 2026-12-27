@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -102,7 +103,7 @@ static JoinSide GetJoinSideInternal(
   const irs::containers::NodeHashSet<TableIndex>& right_bindings,
   bool current_scope_only) {
   if (expression.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& colref = expression.Cast<BoundColumnRefExpression>();
+    auto& colref = downCast<BoundColumnRefExpression>(expression);
     if (colref.Depth() > 0 || !colref.Binding().table_index.IsValid()) {
       return JoinSide::NONE;
     }
@@ -111,7 +112,7 @@ static JoinSide GetJoinSideInternal(
   }
   D_ASSERT(expression.GetExpressionType() != ExpressionType::BOUND_REF);
   if (expression.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-    auto& subquery = expression.Cast<BoundSubqueryExpression>();
+    auto& subquery = downCast<BoundSubqueryExpression>(expression);
     JoinSide side = JoinSide::NONE;
     for (auto& child : subquery.GetChildren()) {
       auto child_side = GetJoinSideInternal(*child, left_bindings,

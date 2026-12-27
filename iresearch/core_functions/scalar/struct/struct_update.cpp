@@ -9,7 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/common/case_insensitive_map.hpp"
+#include <absl/algorithm/container.h>
+
+#include <utility>
+#include <vector>
+
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
@@ -21,53 +25,69 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+struct StructUpdateBindData final : public FunctionData {
+  StructUpdateBindData(LogicalType type, std::vector<idx_t> fields)
+    : type(std::move(type)), fields(std::move(fields)) {}
+
+  std::unique_ptr<FunctionData> Copy() const override {
+    return std::make_unique<StructUpdateBindData>(type, fields);
+  }
+
+  bool Equals(const FunctionData& other_p) const override {
+    const auto& other = downCast<StructUpdateBindData>(other_p);
+    return type == other.type && fields == other.fields;
+  }
+
+  bool Updates(idx_t field) const {
+    return absl::c_linear_search(fields, field);
+  }
+
+  static void Serialize(Serializer& serializer,
+                        const optional_ptr<FunctionData> bind_data,
+                        const BoundScalarFunction&) {
+    const auto& info = downCast<StructUpdateBindData>(*bind_data);
+    serializer.WriteProperty(100, "variable_return_type", info.type);
+    serializer.WriteProperty(101, "fields", info.fields);
+  }
+
+  static std::unique_ptr<FunctionData> Deserialize(Deserializer& deserializer,
+                                                   BoundScalarFunction&) {
+    auto type =
+      deserializer.ReadProperty<LogicalType>(100, "variable_return_type");
+    auto fields = deserializer.ReadProperty<std::vector<idx_t>>(101, "fields");
+    return std::make_unique<StructUpdateBindData>(std::move(type),
+                                                  std::move(fields));
+  }
+
+  LogicalType type;
+  std::vector<idx_t> fields;
+};
+
+}  // namespace
 
 static void StructUpdateFunction(DataChunk& args, ExpressionState& state,
                                  Vector& result) {
-  const auto& starting_vec = args.data[0];
-  starting_vec.Verify();
+  const auto& source = args.data[0];
+  source.Verify();
 
-  auto& starting_child_entries = StructVector::GetEntries(starting_vec);
-  auto& result_child_entries = StructVector::GetEntries(result);
-
-  auto& starting_types = StructType::GetChildTypes(starting_vec.GetType());
-
-  auto& func_args = state.expr.Cast<BoundFunctionExpression>().GetChildren();
-  auto new_entries = identifier_tree_t<idx_t>();
-  auto is_new_field = std::vector<bool>(args.ColumnCount(), true);
-
-  for (idx_t arg_idx = 1; arg_idx < func_args.size(); arg_idx++) {
-    auto& new_child = func_args[arg_idx];
-    new_entries.emplace(new_child->GetAlias(), arg_idx);
-  }
-
-  // Assign the original child entries to the STRUCT.
-  for (idx_t field_idx = 0; field_idx < starting_child_entries.size();
-       field_idx++) {
-    auto& starting_child = starting_child_entries[field_idx];
-    auto update = new_entries.find(starting_types[field_idx].first.c_str());
-
-    if (update == new_entries.end()) {
-      // No update present, copy from source
-      result_child_entries[field_idx].Reference(starting_child);
-    } else {
-      // We found a replacement of the same name to update
-      auto arg_idx = update->second;
-      result_child_entries[field_idx].Reference(args.data[arg_idx]);
-      is_new_field[arg_idx] = false;
+  const auto& info = downCast<StructUpdateBindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  auto& source_entries = StructVector::GetEntries(source);
+  auto& result_entries = StructVector::GetEntries(result);
+  for (idx_t field = 0; field < source_entries.size(); field++) {
+    if (!info.Updates(field)) {
+      result_entries[field].Reference(source_entries[field]);
     }
   }
-
-  // Assign the new (not updated) children to the end of the result vector.
-  for (idx_t arg_idx = 1, field_idx = starting_child_entries.size();
-       arg_idx < args.ColumnCount(); arg_idx++) {
-    if (is_new_field[arg_idx]) {
-      result_child_entries[field_idx++].Reference(args.data[arg_idx]);
-    }
+  for (idx_t i = 0; i < info.fields.size(); i++) {
+    result_entries[info.fields[i]].Reference(args.data[i + 1]);
   }
 }
 
@@ -94,11 +114,14 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
     known.Add(new_children[field_idx].first, field_idx);
   }
   irs::containers::FlatHashSet<idx_t> updated;
+  std::vector<idx_t> fields;
+  fields.reserve(arguments.size() - 1);
   for (idx_t arg_idx = 1; arg_idx < arguments.size(); arg_idx++) {
     auto& argument = *arguments[arg_idx];
     const auto written = input.GetArgumentName(arg_idx);
     const auto field = known.FindListed(written);
     if (!field) {
+      fields.push_back(new_children.size());
       new_children.emplace_back(written, argument.GetReturnType());
       continue;
     }
@@ -107,14 +130,13 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
         ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("Duplicate struct entry name \"", field.name, "\""));
     }
-    auto& [name, type] = new_children[field.position];
-    type = argument.GetReturnType();
-    argument.SetAlias(name);
+    fields.push_back(field.position);
+    new_children[field.position].second = argument.GetReturnType();
   }
 
   bound_function.SetReturnType(LogicalType::STRUCT(std::move(new_children)));
-  return std::make_unique<VariableReturnBindData>(
-    bound_function.GetReturnType());
+  return std::make_unique<StructUpdateBindData>(bound_function.GetReturnType(),
+                                                std::move(fields));
 }
 
 static std::unique_ptr<BaseStatistics> StructUpdateStats(
@@ -122,37 +144,19 @@ static std::unique_ptr<BaseStatistics> StructUpdateStats(
   auto& child_stats = input.child_stats;
   auto& expr = input.expr;
 
-  auto incoming_children = identifier_tree_t<idx_t>();
-  auto is_new_field = std::vector<bool>(expr.GetChildren().size(), true);
+  const auto& info = downCast<StructUpdateBindData>(*input.bind_data);
   auto new_stats = StructStats::CreateUnknown(expr.GetReturnType());
   new_stats.Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
 
-  for (idx_t arg_idx = 1; arg_idx < expr.GetChildren().size(); arg_idx++) {
-    auto& new_child = expr.GetChildren()[arg_idx];
-    incoming_children.emplace(new_child->GetAlias(), arg_idx);
-  }
-
-  auto existing_type = child_stats[0].GetType();
-  auto existing_count = StructType::GetChildCount(existing_type);
-  auto existing_stats = StructStats::GetChildStats(child_stats[0]);
-  for (idx_t field_idx = 0; field_idx < existing_count; field_idx++) {
-    auto& existing_child = existing_stats[field_idx];
-    auto update = incoming_children.find(
-      StructType::GetChildName(existing_type, field_idx));
-    if (update == incoming_children.end()) {
-      StructStats::SetChildStats(new_stats, field_idx, existing_child);
-    } else {
-      auto arg_idx = update->second;
-      StructStats::SetChildStats(new_stats, field_idx, child_stats[arg_idx]);
-      is_new_field[arg_idx] = false;
+  const auto source_stats = StructStats::GetChildStats(child_stats[0]);
+  const auto source_count = StructType::GetChildCount(child_stats[0].GetType());
+  for (idx_t field = 0; field < source_count; field++) {
+    if (!info.Updates(field)) {
+      StructStats::SetChildStats(new_stats, field, source_stats[field]);
     }
   }
-
-  for (idx_t arg_idx = 1, field_idx = existing_count;
-       arg_idx < expr.GetChildren().size(); arg_idx++) {
-    if (is_new_field[arg_idx]) {
-      StructStats::SetChildStats(new_stats, field_idx++, child_stats[arg_idx]);
-    }
+  for (idx_t i = 0; i < info.fields.size(); i++) {
+    StructStats::SetChildStats(new_stats, info.fields[i], child_stats[i + 1]);
   }
 
   return new_stats.ToUnique();
@@ -160,13 +164,13 @@ static std::unique_ptr<BaseStatistics> StructUpdateStats(
 
 static std::unique_ptr<ParsedExpression> StructUpdateUnbind(
   FunctionUnbindInput& input) {
+  const auto& info =
+    downCast<StructUpdateBindData>(*input.expression.BindInfo());
   std::vector<FunctionArgument> arguments;
   for (idx_t i = 0; i < input.children.size(); i++) {
-    auto name =
-      i == 0 ? Identifier() : input.expression.GetChildren()[i]->GetAlias();
-    if (i > 0 && name.empty()) {
-      return nullptr;
-    }
+    auto name = i == 0
+                  ? Identifier()
+                  : StructType::GetChildName(info.type, info.fields[i - 1]);
     arguments.emplace_back(std::move(name), std::move(input.children[i]));
   }
   return FunctionExpression::Builtin(
@@ -182,8 +186,8 @@ ScalarFunction StructUpdateFun::GetFunction() {
     .AddKwargs("kwargs", LogicalType::ANY);
   fun.GetProperties().SetRequiresExpressionNames(true);
   fun.SetUnbindCallback(StructUpdateUnbind);
-  fun.SetSerializeCallback(VariableReturnBindData::Serialize);
-  fun.SetDeserializeCallback(VariableReturnBindData::Deserialize);
+  fun.SetSerializeCallback(StructUpdateBindData::Serialize);
+  fun.SetDeserializeCallback(StructUpdateBindData::Deserialize);
   return fun;
 }
 

@@ -21,6 +21,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -57,10 +58,23 @@ static bool SwitchVarcharComparison(const LogicalType& type) {
   }
 }
 
+static bool IsText(const LogicalType& type) {
+  return type.id() == LogicalTypeId::STRING_LITERAL ||
+         (type.id() == LogicalTypeId::VARCHAR && !type.IsNamed());
+}
+
 bool BoundComparisonExpression::TryBindComparison(
   ClientContext& context, const LogicalType& left_type,
   const LogicalType& right_type, LogicalType& result_type,
   ExpressionType comparison_type) {
+  if (left_type.id() == LogicalTypeId::ENUM && IsText(right_type)) {
+    result_type = left_type;
+    return true;
+  }
+  if (right_type.id() == LogicalTypeId::ENUM && IsText(left_type)) {
+    result_type = right_type;
+    return true;
+  }
   LogicalType res;
   const auto is_equality = [&]() -> bool {
     switch (comparison_type) {
@@ -154,6 +168,46 @@ LogicalType ExpressionBinder::GetExpressionReturnType(const Expression& expr) {
   return ToLogicalType(ArgumentTypeOf({}, expr));
 }
 
+void ExpressionBinder::CompareAsOneType(
+  const ParsedExpression& expr, std::span<std::unique_ptr<Expression>> sides,
+  std::string_view clause, CollationType collations) {
+  LogicalType common(LogicalTypeId::INVALID);
+  for (const auto& side : sides) {
+    if (side->GetReturnType().id() != LogicalTypeId::ENUM) {
+      continue;
+    }
+    const auto type = side->GetReturnType().Base();
+    if (type == common) {
+      continue;
+    }
+    if (common.id() == LogicalTypeId::ENUM) {
+      common = LogicalType::VARCHAR;
+      break;
+    }
+    common = type;
+  }
+  for (const auto& side : sides) {
+    if (side->GetReturnType().id() == LogicalTypeId::ENUM) {
+      continue;
+    }
+    const auto type = GetExpressionReturnType(*side);
+    if (common.id() == LogicalTypeId::INVALID) {
+      common = type;
+    } else if (!BoundComparisonExpression::TryBindComparison(
+                 context, common, type, common, expr.GetExpressionType())) {
+      throw BinderException(expr,
+                            "Cannot mix values of type %s and %s in %s clause "
+                            "- an explicit cast is required",
+                            common.ToString(), type.ToString(), clause);
+    }
+  }
+  for (auto& side : sides) {
+    side = BoundCastExpression::AddCastToType(
+      binder, std::move(side), common, common.id() == LogicalTypeId::ENUM);
+    PushCollation(context, side, common, collations);
+  }
+}
+
 bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
                                          std::unique_ptr<Expression>& left,
                                          std::unique_ptr<Expression>& right,
@@ -174,8 +228,7 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
   }
   if (input_type.id() == LogicalTypeId::ENUM &&
       left_sql_type != right_sql_type &&
-      (comparison_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-       comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM)) {
+      ComparisonAcceptsNulls(comparison_type)) {
     input_type = LogicalType::VARCHAR;
   }
   // add casts (if necessary)
@@ -196,14 +249,14 @@ namespace {
 
 bool ComparesAsRow(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
-         expr.Cast<BoundFunctionExpression>().Function().GetName() == "row";
+         downCast<BoundFunctionExpression>(expr).Function().GetName() == "row";
 }
 
 bool IsRowOf(const ComparisonExpression& comparison,
              const ParsedExpression& side) {
   return side.GetExpressionClass() == ExpressionClass::FUNCTION &&
          side.scope == comparison.scope &&
-         side.Cast<FunctionExpression>().FunctionName() == "row";
+         downCast<FunctionExpression>(side).FunctionName() == "row";
 }
 
 std::unique_ptr<Expression> CompareValues(ExpressionBinder& binder,
@@ -265,8 +318,8 @@ std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(
       ComparesAsRow(*right)) {
     return CreateRowComparison(
       *this, comparison_type,
-      left->Cast<BoundFunctionExpression>().GetChildrenMutable(),
-      right->Cast<BoundFunctionExpression>().GetChildrenMutable(), error);
+      downCast<BoundFunctionExpression>(*left).GetChildrenMutable(),
+      downCast<BoundFunctionExpression>(*right).GetChildrenMutable(), error);
   }
   return CompareValues(*this, comparison_type, std::move(left),
                        std::move(right), error);

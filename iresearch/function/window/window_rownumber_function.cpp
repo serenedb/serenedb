@@ -17,6 +17,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ class WindowRowNumberLocalState : public WindowExecutorLocalState {
                             const WindowRowNumberGlobalState& grstate)
     : WindowExecutorLocalState(context, grstate), grstate(grstate) {
     if (grstate.token_tree) {
-      local_tree = grstate.token_tree->GetLocalState(context);
+      local_tree.emplace(context, *grstate.token_tree);
     }
   }
 
@@ -83,7 +84,7 @@ class WindowRowNumberLocalState : public WindowExecutorLocalState {
   //! The corresponding global peer state
   const WindowRowNumberGlobalState& grstate;
   //! The optional sorting state for secondary sorts
-  std::unique_ptr<LocalSinkState> local_tree;
+  std::optional<WindowIndexSort::Local> local_tree;
 };
 
 void WindowRowNumberLocalState::Sinker(ExecutionContext& context,
@@ -91,23 +92,20 @@ void WindowRowNumberLocalState::Sinker(ExecutionContext& context,
                                        DataChunk& coll_chunk, idx_t input_idx,
                                        OperatorSinkInput& sink) {
   auto& local_tree =
-    sink.local_state.Cast<WindowRowNumberLocalState>().local_tree;
+    downCast<WindowRowNumberLocalState>(sink.local_state).local_tree;
   if (local_tree) {
-    auto& local_tokens = local_tree->Cast<WindowMergeSortTreeLocalState>();
-    local_tokens.Sink(context, sink_chunk, input_idx, nullptr, 0,
-                      sink.interrupt_state);
+    local_tree->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                     sink.interrupt_state);
   }
 }
 
 void WindowRowNumberLocalState::Finalizer(ExecutionContext& context,
                                           CollectionPtr collection,
                                           OperatorSinkInput& sink) {
-  auto& local_tree =
-    sink.local_state.Cast<WindowRowNumberLocalState>().local_tree;
-  if (local_tree) {
-    auto& local_tokens = local_tree->Cast<WindowMergeSortTreeLocalState>();
-    local_tokens.Finalize(context, sink.interrupt_state);
-    local_tokens.window_tree.Build(context.client);
+  auto& token_tree =
+    downCast<WindowRowNumberGlobalState>(sink.global_state).token_tree;
+  if (token_tree) {
+    token_tree->Build(context, sink.interrupt_state);
   }
 }
 
@@ -160,7 +158,8 @@ struct WindowRowNumberExecutor {
   static void StreamData(ExecutionContext& context, DataChunk& input,
                          DataChunk& delayed, idx_t delayed_capacity,
                          Vector& result, WindowExecutorStreamingState& state) {
-    state.Cast<WindowRowNumberStreamingState>().Evaluate(input.size(), result);
+    downCast<WindowRowNumberStreamingState>(state).Evaluate(input.size(),
+                                                            result);
   }
 };
 
@@ -215,14 +214,14 @@ std::unique_ptr<GlobalSinkState> WindowRowNumberExecutor::GetGlobal(
 std::unique_ptr<LocalSinkState> WindowRowNumberExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowRowNumberLocalState>(
-    context, gstate.Cast<WindowRowNumberGlobalState>());
+    context, downCast<WindowRowNumberGlobalState>(gstate));
 }
 
 void WindowRowNumberExecutor::GetData(ExecutionContext& context,
                                       DataChunk& eval_chunk, DataChunk& bounds,
                                       Vector& result, idx_t row_idx,
                                       OperatorSinkInput& sink) {
-  auto& grstate = sink.global_state.Cast<WindowRowNumberGlobalState>();
+  auto& grstate = downCast<WindowRowNumberGlobalState>(sink.global_state);
   const auto count = bounds.size();
   auto rdata = FlatVector::Writer<int64_t>(result, count);
 
@@ -304,14 +303,14 @@ void WindowNtileExecutor::GetBounds(WindowBoundsSet& required,
 std::unique_ptr<LocalSinkState> WindowNtileExecutor::GetLocal(
   ExecutionContext& context, const GlobalSinkState& gstate) {
   return std::make_unique<WindowNtileLocalState>(
-    context, gstate.Cast<WindowRowNumberGlobalState>());
+    context, downCast<WindowRowNumberGlobalState>(gstate));
 }
 
 void WindowNtileExecutor::GetData(ExecutionContext& context,
                                   DataChunk& eval_chunk, DataChunk& bounds,
                                   Vector& result, idx_t row_idx,
                                   OperatorSinkInput& sink) {
-  auto& grstate = sink.global_state.Cast<WindowRowNumberGlobalState>();
+  auto& grstate = downCast<WindowRowNumberGlobalState>(sink.global_state);
   const auto count = bounds.size();
 
   auto partition_begin =

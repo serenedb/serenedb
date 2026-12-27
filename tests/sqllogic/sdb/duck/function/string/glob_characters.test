@@ -1,0 +1,40 @@
+control substitution on
+
+query
+SELECT 'é' GLOB '*[!a][!a]' AS one_character_twice, '🦆' GLOB '*[!a]' AS after_star, 'a🦆b' GLOB '*[🦆]b' AS listed,
+       'xé' GLOB '*?' AS last, 'дом.csv' GLOB '*[а-я].csv' AS in_range, 'a?' GLOB '*[?]' AS literal_mark;
+----
+one_character_twice	after_star	listed	last	in_range	literal_mark
+f	t	t	t	t	t
+
+query
+SELECT 'é.csv' GLOB '?.csv' AS one, 'é.csv' GLOB '??.csv' AS two, '🦆é' GLOB '??' AS wide, 'é' GLOB '*??' AS too_many;
+----
+one	two	wide	too_many
+t	f	t	f
+
+query
+SELECT 'é' GLOB '[é]' AS listed, 'é' GLOB '[!a]' AS not_listed, 'é' GLOB '[!é]' AS excluded, 'è' GLOB '[é]' AS other,
+       'д' GLOB '[а-я]' AS in_range, 'z' GLOB '[а-я]' AS below_range, '🦆' GLOB '[а-я]' AS above_range,
+       'é' GLOB '[xé-ü]' AS mixed, '-' GLOB '[a-я-z]' AS mark_after_range;
+----
+listed	not_listed	excluded	other	in_range	below_range	above_range	mixed	mark_after_range
+t	t	f	f	t	f	f	t	t
+
+query
+SELECT 'aéb' GLOB 'a?b' AS middle, 'xééy' GLOB '*?y' AS after_star, 'éb' GLOB '*[!é]b' AS star_excluded,
+       'éé' GLOB '*é' AS star_literal, 'é' GLOB '\é' AS escaped, 'é' GLOB '[é' AS unclosed, 'é]' GLOB '[]é]]' AS bracket;
+----
+middle	after_star	star_excluded	star_literal	escaped	unclosed	bracket
+t	t	f	t	t	f	t
+
+statement count 1
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/glob_characters_é.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_?.csv')) AS one,
+       (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_[à-ü].csv')) AS range,
+       (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_??.csv')) AS two;
+----
+one	range	two
+1	1	0

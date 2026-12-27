@@ -105,6 +105,8 @@ bool BlockSummary::Answers(uint64_t begin, uint64_t end) {
 
 BlockSource BlockSummary::SourceOf(size_t block) {
   switch (Decide(block)) {
+    case BlockRead::Undecided:
+      return {.column = _output, .undecided = true};
     case BlockRead::Nothing:
       return {
         .column = _output,
@@ -145,6 +147,10 @@ BlockRead BlockSummary::Decide(size_t block) {
     return Reject(block, end);
   }
   if (groups == GroupKeys::Groups::Unknown) {
+    if (begin >= _unit_end) {
+      return _keys.Waits(end, _wait) ? Reject(block, end)
+                                     : BlockRead::Undecided;
+    }
     if (!_keys.Look(begin, end, meta, _wait)) {
       return Reject(block, _keys.KnownEnd());
     }

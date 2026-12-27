@@ -42,6 +42,9 @@ struct SummaryCounts {
 struct SummaryWork {
   struct Wait {
     void Fail(uint64_t row, uint64_t rows) noexcept {
+      if (row < next) {
+        return;
+      }
       pause = 2 * pause + rows;
       next = row + pause;
     }
@@ -80,6 +83,9 @@ class GroupKeys {
   ~GroupKeys();
 
   Groups Compare(uint64_t begin, uint64_t end);
+  bool Waits(uint64_t begin, const SummaryWork::Wait& wait) const noexcept {
+    return _rows_before + begin < wait.next;
+  }
   bool Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
             SummaryWork::Wait& wait);
   uint64_t KnownEnd() const noexcept { return _known_end; }

@@ -7,9 +7,11 @@ from __future__ import annotations
 
 import collections
 import os
+import re
 import time
 from pathlib import Path
 
+import psycopg
 import pytest
 from fake_s3 import FakeS3
 from test_tablespaces import _create_secret, _Server, _Store, pytestmark  # noqa: F401
@@ -585,6 +587,15 @@ def _faults_and_reads(pid: int) -> tuple[int, int]:
     return faults, int(io["read_bytes"])
 
 
+def _evict(path: Path) -> None:
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    finally:
+        os.close(fd)
+
+
 def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: Path) -> None:
     path = tmp_path / "cold.parquet"
     rows = 500000
@@ -596,12 +607,7 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
                 "COPY (SELECT md5(i::TEXT) || md5((-i)::TEXT) AS v "
                 f"FROM range({rows}) t(i)) TO '{path}' "
                 "(FORMAT parquet, COMPRESSION uncompressed)")
-            fd = os.open(path, os.O_RDONLY)
-            try:
-                os.fsync(fd)
-                os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-            finally:
-                os.close(fd)
+            _evict(path)
             faults, read = _faults_and_reads(server.proc.pid)
             result = conn.execute(
                 f"SELECT count(*), sum(length(v)) FROM read_parquet('{path}')").fetchone()
@@ -613,3 +619,47 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def test_a_cold_grouped_scan_compares_each_key_once(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+    rows = 1000000
+    query = "SELECT tenant, sum(octet_length(url)) FROM visits GROUP BY tenant"
+
+    def analyze(conn: psycopg.Connection) -> tuple[int, int]:
+        plan = "\n".join(row[-1] for row in conn.execute(
+            "EXPLAIN (ANALYZE, FORMAT compact) " + query).fetchall())
+        counts = re.search(r"Answered Blocks: ([\d,]+) of [\d,]+; Compared Keys: ([\d,]+)", plan)
+        assert counts, plan
+        return tuple(int(count.replace(",", "")) for count in counts.groups())
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE visits WITH (compaction_interval = 0, "
+                "row_group_size = 8192, block_size = 16384) AS "
+                "SELECT i // 5000 AS tenant, 'https://example.com/' || "
+                "md5(i::TEXT) || md5((-i)::TEXT) AS url "
+                f"FROM range({rows}) t(i) ORDER BY i")
+            conn.execute("VACUUM (FLUSH_TABLE) visits")
+            expected = sorted(conn.execute(query).fetchall())
+    finally:
+        server.stop()
+    for path in datadir.rglob("*"):
+        if path.is_file():
+            _evict(path)
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 8")
+            answered, compared = analyze(conn)
+            answered_in_memory, _ = analyze(conn)
+            result = sorted(conn.execute(query).fetchall())
+    finally:
+        server.stop()
+    assert result == expected
+    assert compared <= rows
+    assert answered * 10 >= answered_in_memory * 9

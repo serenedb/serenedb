@@ -3266,6 +3266,76 @@ TEST_F(ColumnReaderTest, LengthScansReadTheBlocksUpToTheirStrings) {
   }
 }
 
+TEST_F(ColumnReaderTest, ScansReadAheadUpToTheFirstUndecidedBlock) {
+  constexpr size_t kBlocks = 32;
+  constexpr uint64_t kRows = kBlocks * STANDARD_VECTOR_SIZE;
+  constexpr irs::field_id kN = 1;
+  struct Decided final : irs::BlockChoice {
+    using BlockChoice::BlockChoice;
+    irs::BlockSource SourceOf(size_t block) final {
+      return {.undecided = block >= end};
+    }
+    size_t end = 0;
+  };
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    auto& writer = w.OpenColumn(kN, duckdb::LogicalType::BIGINT,
+                                {.row_group_size = STANDARD_VECTOR_SIZE,
+                                 .compression = COMPRESSION_UNCOMPRESSED});
+    for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector values{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      std::iota(duckdb::FlatVector::GetDataMutable<int64_t>(values),
+                duckdb::FlatVector::GetDataMutable<int64_t>(values) +
+                  STANDARD_VECTOR_SIZE,
+                pos);
+      duckdb::FlatVector::SetSize(values, STANDARD_VECTOR_SIZE);
+      writer.Append(values, STANDARD_VECTOR_SIZE);
+    }
+    ASSERT_TRUE(w.Commit(0));
+    mem.Seal("seg", *w.TakeReader());
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  auto meta = mem.ReadMeta("seg");
+  irs::SegmentReader r{irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       std::move(meta)};
+  ASSERT_NE(fs.mapped, nullptr);
+  const auto& col = *r.Column(kN);
+  const auto blocks = col.DataBlocks();
+  ASSERT_EQ(blocks.size(), kBlocks);
+  const auto prefetched = [&](const irs::ColumnBlockMeta& block) {
+    return absl::c_any_of(fs.mapped->prefetched, [&](const PrefetchRange& p) {
+      return p.offset <= block.file_offset &&
+             block.file_offset + block.byte_size <= p.offset + p.size;
+    });
+  };
+  Decided choice{kBlocks};
+  auto state = col.InitScan(r.Ctx());
+  state.choice = &choice;
+  uint64_t row = 0;
+  const auto scan_blocks = [&](size_t count) {
+    for (; count != 0; --count, row += STANDARD_VECTOR_SIZE) {
+      duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
+      col.Scan(state, result, STANDARD_VECTOR_SIZE);
+      result.Flatten();
+      EXPECT_EQ(duckdb::FlatVector::GetData<int64_t>(result)[7], row + 7);
+    }
+  };
+  ASSERT_NO_FATAL_FAILURE(fs.mapped->KeepUntil(0));
+  fs.mapped->prefetched.clear();
+  choice.end = 5;
+  scan_blocks(2);
+  EXPECT_TRUE(absl::c_all_of(blocks.first(5), prefetched));
+  EXPECT_TRUE(absl::c_none_of(blocks.subspan(5), prefetched));
+  choice.end = kBlocks;
+  scan_blocks(4);
+  EXPECT_TRUE(absl::c_all_of(blocks, prefetched));
+}
+
 TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
   constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 640 * kRgSize;

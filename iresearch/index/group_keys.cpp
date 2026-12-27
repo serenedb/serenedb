@@ -208,9 +208,8 @@ bool GroupKeys::OneGroup(uint64_t begin, uint64_t end) {
 bool GroupKeys::Pays(uint64_t begin, const ColumnBlockMeta& block,
                      const SummaryWork::Wait& wait) const {
   const auto* file = _segment.Base().Reader().File();
-  return _rows_before + begin >= wait.next ||
-         (file && block.byte_size != 0 &&
-          !file->IsResident(block.file_offset, 1));
+  return !Waits(begin, wait) || (file && block.byte_size != 0 &&
+                                 !file->IsResident(block.file_offset, 1));
 }
 
 Groups GroupKeys::Prove(uint64_t begin, uint64_t end) {

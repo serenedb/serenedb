@@ -340,6 +340,7 @@ bool ColumnReader::NextSegment(BlockWindow& w) const noexcept {
 std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   size_t block, ReadContext& ctx, const BlockSource& source,
   ScanState* s) const {
+  SDB_ASSERT(!source.undecided);
   if (!source.unread) {
     Readahead(block, ctx, source.column, s);
   }
@@ -463,6 +464,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto b = block;
   do {
     const auto source = SourceOf(b, *s);
+    if (source.undecided) {
+      break;
+    }
     const auto bytes = source.unread ? 0 : AheadBytes(b, source.column, *s);
     const bool reads_shared =
       !source.unread && ReadsShared(b, source.column, *s);

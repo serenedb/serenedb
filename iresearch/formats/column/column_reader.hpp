@@ -124,6 +124,7 @@ struct BlockSource {
   ScanColumn column;
   const codecs::DecompressionFunction* functions = nullptr;
   bool unread = false;
+  bool undecided = false;
 };
 
 enum class BlockRead : uint8_t {

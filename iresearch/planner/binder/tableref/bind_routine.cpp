@@ -55,6 +55,7 @@
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/routine_body.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -89,7 +90,7 @@ void ReadFrom(const Identifier& values,
     if (argument->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
       continue;
     }
-    const auto& column = argument->Cast<ColumnRefExpression>();
+    const auto& column = downCast<ColumnRefExpression>(*argument);
     if (column.IsQualified() && column.ColumnNames().front() == values) {
       argument = SubqueryExpression::Scalar(SelectNode::Of(
         std::make_unique<ColumnRefExpression>(column.GetColumnName()),
@@ -202,7 +203,7 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
 
 UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
                                     std::span<const Object* const> overloads) {
-  auto& call = ref.function->Cast<FunctionExpression>();
+  auto& call = downCast<FunctionExpression>(*ref.function);
   const auto location = call.GetQueryLocation().CursorPosition();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
   const auto& function = *chosen.function;
@@ -369,7 +370,8 @@ BoundStatement Binder::BindRoutine(TableFunctionRef& ref,
   binding->node = node;
   binding->row_is_value = gives_value && !with_ordinality;
   if (ref.alias.empty()) {
-    binding->function = ref.function->Cast<FunctionExpression>().FunctionName();
+    binding->function =
+      downCast<FunctionExpression>(*ref.function).FunctionName();
   }
   if (!column.empty()) {
     binding->AddColumnAlias(column, 0);

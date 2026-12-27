@@ -23,6 +23,7 @@
 #include <iresearch/common/vector_operations/variadic_executor.hpp>
 #include <iresearch/pg/types/cast.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <memory>
 #include <optional>
@@ -65,8 +66,8 @@ std::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
 }
 
 InputCheck& InputCheckOf(duckdb::ExpressionState& state) {
-  return duckdb::ExecuteFunctionState::GetFunctionState(state)
-    ->Cast<InputCheck>();
+  return irs::utils::downCast<InputCheck>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
 }
 
 void InputIsValidFunction(duckdb::DataChunk& args,

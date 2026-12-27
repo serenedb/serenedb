@@ -1,5 +1,5 @@
 output "webhook_endpoint" {
-  value     = module.runners.webhook.endpoint
+  value     = aws_lambda_function_url.github.function_url
   sensitive = true
 }
 

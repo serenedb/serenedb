@@ -925,14 +925,13 @@ void WriteScrollPage(const HttpRequest& request,
 // continuations.
 std::string ScrollPageSql(const SearchTarget& target,
                           const ScrollState& state) {
-  const auto& where = target.spec.where;
   std::string sql = "SELECT \"_id\"";
   if (state.source.fetch) {
     absl::StrAppend(&sql, ", ", SourceSql(state.source));
   }
   absl::StrAppend(&sql, " FROM ", SearchRelation(target), " AS ",
                   SqlIdentifier(connector::kEsRow), " WHERE ",
-                  where.empty() ? "TRUE" : where);
+                  target.spec.where.Sql(Condition::Use::Filter));
   if (!state.last_id.empty()) {
     absl::StrAppend(&sql, " AND \"_id\" > ", SqlLiteral(state.last_id));
   }
@@ -1025,11 +1024,9 @@ yaclib::Task<bool> RunAggregation(IndexReader& reader, const Aggregation& agg,
                                   std::string_view index,
                                   sdb::utils::JsonBuilder& sb,
                                   HttpResponseWriter& writer) {
-  const auto& [relation, where, field, type] = source;
+  const auto& [relation, filter, field, type] = source;
   const bool labeled =
     type == "date" || type == "boolean" || type == "unsigned_long";
-  const std::string_view filter =
-    where.empty() ? std::string_view{"TRUE"} : std::string_view{where};
   std::string sql;
   switch (agg.kind) {
     case Aggregation::Kind::kTerms:
@@ -1488,7 +1485,7 @@ yaclib::Task<> RunScrollSearch(RequestContext& ctx, const HttpRequest& request,
                                std::chrono::steady_clock::time_point start) {
   const std::string_view index = target.index;
   auto& spec = target.spec;
-  if (!spec.after.empty()) {
+  if (!spec.after.MatchesAll()) {
     WriteError(writer, HttpStatus::BadRequest,
                "action_request_validation_exception",
                "Validation Failed: 1: [search_after] cannot be used in a "
@@ -1585,7 +1582,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const auto ranked = RowsToRank(targets);
   std::unique_ptr<duckdb::QueryResult> result;
   const auto best = BestHits(targets);
-  if (!best.empty()) {
+  if (!best.MatchesAll()) {
     result = co_await reader.Run(RankSql(targets, ranked, best), index);
     if (!result) {
       co_return {};
@@ -1637,7 +1634,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const auto up_to = spec.total_up_to.value_or(kDefaultTotalHits);
   int64_t total = returned == 0 ? 0 : ranked.offset + returned;
   const bool past_end = returned == 0 && ranked.offset > 0 && spec.size > 0;
-  if ((!spec.after.empty() || returned == ranked.limit || past_end) &&
+  if ((!spec.after.MatchesAll() || returned == ranked.limit || past_end) &&
       (past_end || total <= up_to)) {
     auto count_result = co_await reader.Run(CountSql(targets), index);
     if (!count_result) {
@@ -2134,9 +2131,10 @@ class DeleteByQueryHandler final : public HttpHandler {
     for (const auto& target : targets) {
       const auto& index = target.index;
       const auto& spec = target.spec;
-      const auto where = spec.where.empty()
-                           ? std::string{}
-                           : absl::StrCat(" WHERE ", spec.where);
+      const auto where =
+        spec.where.MatchesAll()
+          ? std::string{}
+          : absl::StrCat(" WHERE ", spec.where.Sql(Condition::Use::Filter));
       auto sql = absl::StrCat("DELETE FROM \"es\".", SqlIdentifier(index));
       if (spec.uses_match || max_docs) {
         absl::StrAppend(&sql, " WHERE \"_id\" IN (SELECT \"_id\" FROM ",
@@ -2191,12 +2189,13 @@ class ExplainHandler final : public HttpHandler {
       co_return {};
     }
     const auto key = SqlLiteral(id);
-    const auto sql = absl::StrCat(
-      "SELECT m.* FROM \"es\".", SqlIdentifier(index),
-      " AS d LEFT JOIN (SELECT ", ExplanationColumns(spec),
-      From(target, {absl::StrCat("\"_id\" = ", key), RankedSql(spec.where),
-                    RankedSql(spec.optional)}),
-      ") AS m ON TRUE WHERE d.\"_id\" = ", key);
+    const Condition by_id{absl::StrCat("\"_id\" = ", key)};
+    const auto sql =
+      absl::StrCat("SELECT m.* FROM \"es\".", SqlIdentifier(index),
+                   " AS d LEFT JOIN (SELECT ", ExplanationColumns(spec),
+                   From(target, Condition::Use::Score,
+                        {&by_id, &spec.where, &spec.optional}),
+                   ") AS m ON TRUE WHERE d.\"_id\" = ", key);
     auto result = co_await reader.Run(sql, index);
     if (!result ||
         (result->RowCount() == 0 && reader.RestartsIfReplaced(target.oid))) {

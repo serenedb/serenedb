@@ -178,7 +178,7 @@ std::string OrderBy(const SearchRequest& spec, bool several) {
 
 bool AnyVaries(const std::vector<SearchTarget>& targets) {
   return absl::c_any_of(
-    targets, [](const SearchTarget& target) { return target.spec.varies; });
+    targets, [](const SearchTarget& target) { return target.spec.Varies(); });
 }
 
 // The indices' hits can differ in the constant part of the score alone.
@@ -189,20 +189,15 @@ bool ConstantsDiffer(const std::vector<SearchTarget>& targets) {
   });
 }
 
-std::string Both(std::string_view where, std::string_view filter) {
-  return where.empty() ? absl::StrCat("(", filter, ")")
-                       : absl::StrCat("(", where, ") AND (", filter, ")");
-}
-
-// The query of a statement that asks for no scores but those of a min_score.
-std::string Where(const SearchRequest& spec) {
-  return spec.has_min_score              ? RankedSql(spec.where)
-         : spec.uses_match || spec.ranks ? spec.where
-                                         : ScannedSql(spec.where);
+// Of a statement that asks for no scores but those of a min_score.
+Condition::Use UseOf(const SearchRequest& spec) {
+  return spec.has_min_score                ? Condition::Use::Score
+         : spec.uses_match || spec.Ranks() ? Condition::Use::Filter
+                                           : Condition::Use::Scan;
 }
 
 std::string From(const SearchTarget& target) {
-  return From(target, {Where(target.spec)});
+  return From(target, UseOf(target.spec), {&target.spec.where});
 }
 
 // A date_nanos is cut to milliseconds by its column.
@@ -211,12 +206,12 @@ std::string_view AggregatedType(std::string_view type) {
 }
 
 // The documents of a missing or filter aggregation.
-std::string CountedBy(const SearchTarget& target, const Aggregation& agg) {
-  const auto where = Where(target.spec);
-  if (agg.kind == Aggregation::Kind::kMissing) {
-    return Both(where, absl::StrCat(agg.column, " IS NULL"));
-  }
-  return Both(where, FilterSql(target, agg.filters.front().filter));
+Condition CountedBy(const SearchTarget& target, const Aggregation& agg) {
+  return Condition::All(
+    {target.spec.where,
+     agg.kind == Aggregation::Kind::kMissing
+       ? Condition{absl::StrCat(agg.column, " IS NULL")}
+       : FilterCondition(target, agg.filters.front().filter)});
 }
 
 // Which of the filters each document matches.
@@ -224,7 +219,8 @@ std::string FilterFlags(const SearchTarget& target, const Aggregation& agg) {
   std::string sql;
   for (size_t i = 0; i < agg.filters.size(); ++i) {
     absl::StrAppend(&sql, i == 0 ? "" : ", ", "coalesce(",
-                    FilterSql(target, agg.filters[i].filter),
+                    FilterCondition(target, agg.filters[i].filter)
+                      .Sql(Condition::Use::Filter),
                     ", FALSE) AS \"_f", i, "\"");
   }
   return sql;
@@ -436,8 +432,9 @@ void SearchNearest(SearchTarget& target) {
   };
   auto relation =
     top(absl::StrCat("*, ", nearest.distance, " AS ", kDistanceColumn),
-        absl::StrCat(SearchRelation(target),
-                     spec.where.empty() ? "" : " WHERE ", Where(spec)),
+        absl::StrCat(
+          SearchRelation(target), spec.where.MatchesAll() ? "" : " WHERE ",
+          spec.where.MatchesAll() ? "" : spec.where.Sql(UseOf(spec))),
         nearest.candidates);
   spec.relation = nearest.candidates > nearest.k
                     ? top("*", absl::StrCat(relation, " AS t"), nearest.k)
@@ -454,7 +451,7 @@ std::string SearchRelation(const SearchTarget& target) {
   }
   return absl::StrCat(
     "\"es\".",
-    SqlIdentifier(target.spec.uses_match || target.spec.ranks
+    SqlIdentifier(target.spec.uses_match || target.spec.Ranks()
                     ? absl::StrCat(target.index, connector::kEsTextIndexSuffix)
                     : target.index));
 }
@@ -468,49 +465,38 @@ bool ApplyFilters(SearchTarget& target, HttpResponseWriter& writer) {
                         writer)) {
     return false;
   }
-  auto& where = target.spec.where;
+  auto& spec = target.spec;
+  auto& where = spec.where;
   std::erase_if(
-    filters, [](const Filter& filter) { return filter.where == kMatchNone; });
+    filters, [](const Filter& filter) { return filter.where.MatchesNone(); });
   if (filters.empty()) {
-    target.spec.where = kMatchNone;
-    target.spec.optional.clear();
-    target.spec.score_sql.clear();
-    target.spec.ranks = false;
-    target.spec.varies = false;
-    target.spec.best.clear();
-    target.spec.uses_match = false;
+    where = Condition::None();
+    spec.optional = {};
+    spec.score_sql.clear();
+    spec.index_score = IndexScore::None;
+    spec.best = {};
+    spec.uses_match = false;
   }
-  if (where == kMatchNone || absl::c_any_of(filters, [](const Filter& filter) {
-        return filter.where == "TRUE";
+  if (where.MatchesNone() || absl::c_any_of(filters, [](const Filter& filter) {
+        return filter.where.MatchesAll();
       })) {
     return true;
   }
-  const auto any = [&](auto sql) {
-    return absl::StrJoin(filters, " OR ",
-                         [&](std::string* out, const Filter& filter) {
-                           absl::StrAppend(out, "(", sql(filter), ")");
-                         });
-  };
-  if (absl::c_all_of(filters, &Filter::indexed)) {
-    where = Both(where, HiddenSql(any([](const Filter& filter) {
-                   return std::string_view{filter.where};
-                 })));
-    target.spec.uses_match |= absl::c_any_of(filters, &Filter::uses_match);
-  } else {
-    where = Both(where, ColumnsSql(any([&](const Filter& filter) {
-                   return FilterSql(target, filter);
-                 })));
+  const bool indexed = absl::c_all_of(filters, &Filter::indexed);
+  std::vector<Condition> options;
+  options.reserve(filters.size());
+  for (auto& filter : filters) {
+    options.push_back(indexed ? std::move(filter.where)
+                              : FilterCondition(target, filter));
   }
+  const auto any = Condition::Any(options);
+  where = Condition::All({where, indexed ? any.Hidden() : any.OnColumns()});
+  spec.uses_match |= indexed && absl::c_any_of(filters, &Filter::uses_match);
   return true;
 }
 
-std::string FilterSql(const SearchTarget& target, const Filter& filter) {
-  return filter.uses_match
-           ? absl::StrCat("\"_id\" IN (SELECT \"_id\" FROM \"es\".",
-                          SqlIdentifier(absl::StrCat(
-                            target.index, connector::kEsTextIndexSuffix)),
-                          " WHERE ", filter.where, ")")
-           : filter.where;
+Condition FilterCondition(const SearchTarget& target, const Filter& filter) {
+  return filter.uses_match ? InText(target.index, filter.where) : filter.where;
 }
 
 std::vector<const SearchTarget*> Matching(
@@ -518,7 +504,7 @@ std::vector<const SearchTarget*> Matching(
   std::vector<const SearchTarget*> matching;
   matching.reserve(targets.size());
   for (const auto& target : targets) {
-    if (target.spec.where != kMatchNone) {
+    if (!target.spec.where.MatchesNone()) {
       matching.push_back(&target);
     }
   }
@@ -556,7 +542,7 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
         "Can't sort on field [", field,
         "]; the field has incompatible sort types across the indices"));
     }
-    if (!spec.after.empty() && !column.cast.empty()) {
+    if (!spec.after.MatchesAll() && !column.cast.empty()) {
       return refuse(absl::StrCat(
         "[search_after] on the field [", field,
         "], whose type differs between the indices, is not supported yet"));
@@ -567,13 +553,13 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
   });
 }
 
-std::string From(const SearchTarget& target,
-                 std::initializer_list<std::string_view> conditions) {
+std::string From(const SearchTarget& target, Condition::Use use,
+                 std::initializer_list<const Condition*> conditions) {
   auto sql = absl::StrCat(" FROM ", SearchRelation(target), " AS t");
   std::string_view separator = " WHERE ";
-  for (const auto condition : conditions) {
-    if (!condition.empty()) {
-      absl::StrAppend(&sql, separator, "(", condition, ")");
+  for (const auto* const condition : conditions) {
+    if (condition && !condition->MatchesAll()) {
+      absl::StrAppend(&sql, separator, "(", condition->Sql(use), ")");
       separator = " AND ";
     }
   }
@@ -582,8 +568,8 @@ std::string From(const SearchTarget& target,
 
 std::string ExplanationColumns(const SearchRequest& spec) {
   return absl::StrCat(
-    TotalScoreSql(spec.ranks, spec.score_sql), " AS \"_score\", ",
-    spec.ranks ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
+    TotalScoreSql(spec.Ranks(), spec.score_sql), " AS \"_score\", ",
+    spec.Ranks() ? "ts_explain_json(ts_explain(t.tableoid))" : "''",
     " AS \"_explanation\", (",
     spec.score_sql.empty() ? "0" : std::string_view{spec.score_sql},
     ")::FLOAT AS \"_constant\"");
@@ -598,14 +584,14 @@ bool ReadsScores(const std::vector<SearchTarget>& targets) {
   return targets.front().spec.sort_fields.empty() &&
          (RanksByScore(targets) ||
           absl::c_any_of(targets, [](const SearchTarget& target) {
-            return target.spec.ranks;
+            return target.spec.Ranks();
           }));
 }
 
 bool Explains(const std::vector<SearchTarget>& targets) {
   return targets.front().spec.explain &&
          absl::c_any_of(targets, [](const SearchTarget& target) {
-           return target.spec.ranks || target.spec.varies;
+           return target.spec.Ranks() || target.spec.Varies();
          });
 }
 
@@ -617,10 +603,10 @@ RankedRows RowsToRank(const std::vector<SearchTarget>& targets) {
   return {.offset = spec.from, .limit = spec.size};
 }
 
-std::string_view BestHits(const std::vector<SearchTarget>& targets) {
+Condition BestHits(const std::vector<SearchTarget>& targets) {
   return targets.size() == 1 && RanksByScore(targets)
-           ? std::string_view{targets.front().spec.best}
-           : std::string_view{};
+           ? targets.front().spec.best
+           : Condition{};
 }
 
 // Query-then-fetch, like ES: rank by score/sort WITHOUT projecting _source
@@ -628,7 +614,7 @@ std::string_view BestHits(const std::vector<SearchTarget>& targets) {
 // stored doc for EVERY match before the limit prunes -- seconds for a common
 // term). _source is fetched for the final page only.
 std::string RankSql(const std::vector<SearchTarget>& targets,
-                    const RankedRows& rows, std::string_view only) {
+                    const RankedRows& rows, const Condition& only) {
   const bool several = targets.size() > 1;
   // Relevance order: real BM25 over the index scan (pushes TopK down);
   // explicit field sorts render null scores like ES. A score all hits share
@@ -646,13 +632,13 @@ std::string RankSql(const std::vector<SearchTarget>& targets,
     if (explains) {
       absl::StrAppend(&sql, ", ", ExplanationColumns(spec));
     } else if (scores) {
-      absl::StrAppend(&sql, ", ", TotalScoreSql(spec.ranks, spec.score_sql),
+      absl::StrAppend(&sql, ", ", TotalScoreSql(spec.Ranks(), spec.score_sql),
                       " AS \"_score\"");
     }
     absl::StrAppend(
-      &sql, From(target, {asks ? RankedSql(spec.where) : Where(spec),
-                          asks ? RankedSql(spec.optional) : "", spec.after,
-                          RankedSql(only)}));
+      &sql,
+      From(target, asks ? Condition::Use::Score : UseOf(spec),
+           {&spec.where, asks ? &spec.optional : nullptr, &spec.after, &only}));
     if (relevance) {
       absl::StrAppend(&sql, " ORDER BY \"_score\" DESC, \"_id\"");
     } else {
@@ -730,16 +716,19 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
   if (kind == Aggregation::Kind::kMissing ||
       kind == Aggregation::Kind::kFilter) {
     if (targets.size() == 1) {
-      return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-              CountedBy(targets.front(), request)};
+      return {
+        absl::StrCat(SearchRelation(targets.front()), " AS t"),
+        CountedBy(targets.front(), request).Sql(UseOf(targets.front().spec))};
     }
     return {rows([](const SearchTarget& target, const Aggregation& each) {
-      return absl::StrCat("SELECT 1", From(target, {CountedBy(target, each)}));
+      const auto counted = CountedBy(target, each);
+      return absl::StrCat("SELECT 1",
+                          From(target, UseOf(target.spec), {&counted}));
     })};
   }
   if (targets.size() == 1) {
     return {absl::StrCat(SearchRelation(targets.front()), " AS t"),
-            Where(targets.front().spec), column,
+            targets.front().spec.where.Sql(UseOf(targets.front().spec)), column,
             AggregatedType(TypeIn(targets.front(), field))};
   }
   const auto common = FindColumn(targets, field);
@@ -760,8 +749,8 @@ AggregationSource AggregationInput(const std::vector<SearchTarget>& targets,
       kind == Aggregation::Kind::kDateHistogram ? "TIMESTAMP" : "DOUBLE",
       " AS \"_value\" WHERE FALSE");
   }
-  return {
-    absl::StrCat(sql, ") AS t"), {}, "\"_value\"", AggregatedType(common.type)};
+  return {absl::StrCat(sql, ") AS t"), "TRUE", "\"_value\"",
+          AggregatedType(common.type)};
 }
 
 }  // namespace sdb::network::http::es

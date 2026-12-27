@@ -9394,3 +9394,53 @@ def test_constant_scores_order_indices(conn, fresh_indices):
     status, answer = _search(conn, f"{first},{second}", {"query": {"bool": {"should": scored}}})
     assert status == 200, answer
     assert [(hit["_index"], hit["_score"]) for hit in answer["hits"]["hits"]] == [(second, 1000001), (first, 1000000)]
+
+
+@pytest.fixture()
+def mixed(conn, fresh_indices):
+    index = fresh_indices("mixed")
+    off = {"index": False}
+    fields = {"t": {"type": "text"}, "n": {"type": "long"}, "k": {"type": "keyword"}, "u": {"type": "keyword", **off}, "un": {"type": "long", **off}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, index, [{"t": "red fox", "n": 1, "k": "a", "u": "x", "un": 1}, {"t": "red", "n": 5, "k": "a", "u": "x", "un": 2},
+                         {"t": "fox", "n": 9, "k": "b", "u": "x", "un": 3}, {"t": "fox", "n": 0, "k": "b", "u": "y", "un": 1}])
+    return index
+
+
+N4, KA, UX, UN1, RED = {"range": {"n": {"gte": 4}}}, {"term": {"k": "a"}}, {"term": {"u": "x"}}, {"term": {"un": 1}}, {"match": {"t": "red"}}
+
+
+def _should(*queries, **options):
+    return {"bool": {"should": list(queries), **options}}
+
+
+def _must(*queries, **options):
+    return {"bool": {"must": list(queries), **options}}
+
+
+@pytest.mark.parametrize("query, hits", [
+    (_must(_should(N4, KA), UX), [("1", 2.6931472), ("2", 2), ("0", 1.6931472)]),
+    (_must(_should(N4, KA), UN1), [("0", 1.6931472)]),
+    (_must(_should(N4, KA), UX, UN1), [("0", 2.6931472)]),
+    (_must(N4, KA, UX, UN1), []),
+    (_must(_should(N4, KA)), [("1", 1.6931472), ("2", 1), ("0", 0.6931472)]),
+    (_must(_should(N4, RED), UX), [("1", 2.75491), ("2", 2), ("0", 1.55654)]),
+    (_must(_should(KA, UX), RED), [("1", 2.44806), ("0", 2.24969)]),
+    (_should(KA, UX, RED, minimum_should_match=2), [("1", 2.44806), ("0", 2.24969)]),
+    (_must(UX, should=[KA, RED]), [("1", 2.44806), ("0", 2.24969), ("2", 1)]),
+    (_must(_should(KA, UX), filter=[N4]), [("1", 1.6931472), ("2", 1)]),
+    (_must(_should(N4, KA, boost=3), UN1, boost=2), [("0", 6.15888)]),
+    (_should(_must(KA, UX, boost=2), _must(N4, UN1)), [("0", 3.3862944), ("1", 3.3862944)]),
+    (_must({"bool": {"must_not": [N4]}}, _should(KA, UX)), [("0", 1.6931472)]),
+    ({"constant_score": {"filter": _must(_should(KA, UX), RED), "boost": 3}}, [("0", 3), ("1", 3)]),
+    (_should(KA, KA, UX), [("0", 2.3862944), ("1", 2.3862944), ("2", 1)]),
+    (_must({"multi_match": {"query": "a red", "fields": ["k", "t"]}}, UX), [("1", 1.75491), ("0", 1.55654)]),
+    (_should(N4, {"exists": {"field": "k"}}, {"match_all": {"boost": 2}}, UX), [("1", 5), ("2", 5), ("0", 4), ("3", 3)]),
+    (_must({"prefix": {"k": "a"}}, _should({"wildcard": {"t": "re*"}}, UN1)), [("0", 3), ("1", 2)])])
+def test_scores_beside_a_field_without_index(conn, mixed, query, hits):
+    status, answer = _search(conn, mixed, {"query": query})
+    assert status == 200, answer
+    assert [(hit["_id"], pytest.approx(hit["_score"], abs=1e-5)) for hit in answer["hits"]["hits"]] == hits
+    status, page = _search(conn, mixed, {"query": query, "size": 1})
+    assert (status, page["hits"]["hits"], page["hits"]["max_score"]) == (
+        200, answer["hits"]["hits"][:1], answer["hits"]["max_score"])

@@ -127,9 +127,9 @@ std::string SearchRelation(const SearchTarget& target);
 // among the documents of the query.
 void SearchNearest(SearchTarget& target);
 
-// FROM the relation as t, WHERE all the conditions that aren't empty hold.
-std::string From(const SearchTarget& target,
-                 std::initializer_list<std::string_view> conditions);
+// FROM the relation as t, WHERE all the conditions hold. A null one is none.
+std::string From(const SearchTarget& target, Condition::Use use,
+                 std::initializer_list<const Condition*> conditions);
 
 // The score of a hit, without the constant part that spec.score has, how
 // it came about, and the part of it that isn't BM25.
@@ -162,18 +162,19 @@ RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
 
 // only = a condition on the hits.
 std::string RankSql(const std::vector<SearchTarget>& targets,
-                    const RankedRows& rows, std::string_view only);
+                    const RankedRows& rows, const Condition& only);
 
-// A condition whose hits, if they fill the page, are the page; empty = none.
-std::string_view BestHits(const std::vector<SearchTarget>& targets);
+// A condition whose hits, if they fill the page, are the page; every row =
+// there is none.
+Condition BestHits(const std::vector<SearchTarget>& targets);
 std::string CountSql(const std::vector<SearchTarget>& targets);
 
 // The filter as a condition for either relation of the index.
-std::string FilterSql(const SearchTarget& target, const Filter& filter);
+Condition FilterCondition(const SearchTarget& target, const Filter& filter);
 
 struct AggregationSource {
   std::string relation;
-  std::string where;
+  std::string where = "TRUE";
   std::string column;
   std::string_view type;  // of the field in the mapping
 };

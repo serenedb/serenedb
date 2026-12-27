@@ -17,6 +17,7 @@ target_sources(
         http/result_texts.cpp
         http/es/aliases.cpp
         http/es/common.cpp
+        http/es/condition.cpp
         http/es/dsl.cpp
         http/es/lucene_query.cpp
         http/es/lucene_regexp.cpp

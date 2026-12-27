@@ -34,14 +34,12 @@
 #include "connector/functions/es_alias.hpp"
 #include "connector/functions/es_date.hpp"
 #include "network/http/es/common.hpp"
+#include "network/http/es/condition.hpp"
 #include "network/http/es/source_filter.hpp"
 #include "network/http/request.hpp"
 #include "network/http/response_writer.hpp"
 
 namespace sdb::network::http::es {
-
-// What a query on an unmapped field translates to.
-inline constexpr std::string_view kMatchNone = "FALSE";
 
 // Field name -> ES type, from the index mapping. Translation is type-aware:
 // text fields query through the inverted index, everything else through
@@ -84,9 +82,17 @@ struct FieldTypes : irs::containers::NodeHashMap<std::string, FieldType> {
 // ({"properties":{"f":{"type":"text"},...}}).
 bool ParseFieldTypes(std::string_view mappings_json, FieldTypes& out);
 
+// The BM25 that the index gives a hit.
+enum class IndexScore : uint8_t {
+  None,
+  // The same for every hit.
+  Constant,
+  Varying,
+};
+
 // A query that only selects documents.
 struct Filter {
-  std::string where;
+  Condition where;
   bool uses_match = false;
   bool indexed = false;
 };
@@ -176,8 +182,8 @@ inline constexpr std::string_view kDistanceColumn = "\"knn.distance\"";
 
 // A kNN search among the documents of the query.
 struct Nearest {
-  std::string distance;   // as SQL, empty = the field has no vectors
-  std::string condition;  // on what is found
+  std::string distance;  // as SQL, empty = the field has no vectors
+  Condition condition;   // on what is found
   int64_t k = 0;
   // How many documents the search has to consider for them.
   int64_t candidates = 0;
@@ -190,19 +196,19 @@ struct SearchRequest {
   std::string index;  // set by the caller, before it parses a body
   Lookups lookups;
 
-  std::string where;  // translated query, empty = match_all
+  Condition where;
   // A condition every row passes, for the scores of optional clauses.
-  std::string optional;
-  // The score of a hit is BM25 where ranks is set, plus score, plus the SQL.
+  Condition optional;
+  // The score of a hit is BM25 where the index scores, plus score, plus the
+  // SQL.
   std::string score_sql;
   // Holds for all documents with the highest possible score and no other;
-  // empty = not known.
-  std::string best;
+  // every row = not known.
+  Condition best;
   double score = 1;
-  bool ranks = false;
-  bool varies = false;  // the score, between the hits
+  IndexScore index_score = IndexScore::None;
   bool has_min_score = false;
-  std::string after;  // search_after as a predicate, empty = none
+  Condition after;  // search_after
   // The raw "query" JSON, byte-exact; a scroll id carries it so every page
   // re-translates instead of round-tripping SQL through the client.
   std::string query_raw;
@@ -225,6 +231,12 @@ struct SearchRequest {
   bool uses_match = false;
   bool explain = false;
   bool shows_id = true;
+
+  bool Ranks() const { return index_score != IndexScore::None; }
+  // Whether the score differs between the hits.
+  bool Varies() const {
+    return index_score == IndexScore::Varying || !score_sql.empty();
+  }
 };
 
 // Parses a _search body ('' = match_all) and the URL parameters, which win over
@@ -258,18 +270,8 @@ std::string QueryError(std::string_view query, std::string_view mappings);
 std::string TotalScoreSql(bool ranks, std::string_view score);
 std::string WholeScoreSql(const SearchRequest& request);
 
-// A query for a statement that asks for scores: what tells the index how to
-// score each clause becomes code.
-std::string RankedSql(std::string_view sql);
-
-// A query that only filters, without the index where the column is faster.
-std::string ScannedSql(std::string_view sql);
-
-// A condition that the index answers without scoring it.
-std::string HiddenSql(std::string_view sql);
-
-// A condition that the index can't answer whole and must not score in part.
-std::string ColumnsSql(std::string_view sql);
+// The condition for a relation without the inverted index.
+Condition InText(std::string_view index, const Condition& condition);
 
 // Parses a _count body: only {"query": {...}} (or nothing) is legal; fills
 // where/uses_match. On failure writes the error envelope and returns false.

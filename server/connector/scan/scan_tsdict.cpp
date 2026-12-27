@@ -184,6 +184,8 @@ struct TsDictLocalState final : public ScanLocalState {
   void CountField();
   bool CountsEveryTerm(const TsDictField& field,
                        const irs::TermReader& reader) const;
+  uint32_t CountedTerms(const TsDictField& field,
+                        const irs::TermReader& reader) const;
   irs::detail::LazyBitset& Live();
   uint32_t LiveDocs(const irs::PostingMeta& term, bool count_all,
                     uint32_t ordinal = irs::count::TermCounts::kNoOrdinal);
@@ -596,6 +598,19 @@ bool TsDictLocalState::CountsEveryTerm(const TsDictField& field,
                      2 * having->TermsToRead(reader) >= reader.size());
 }
 
+uint32_t TsDictLocalState::CountedTerms(const TsDictField& field,
+                                        const irs::TermReader& reader) const {
+  if (CountsEveryTerm(field, reader)) {
+    return static_cast<uint32_t>(reader.size());
+  }
+  uint32_t terms = 0;
+  const auto cursor = MakeDictSource(*field.request, reader);
+  while (cursor->skip()) {
+    ++terms;
+  }
+  return terms;
+}
+
 void TsDictLocalState::CountField() {
   const auto& field = fields[_field];
   const auto& request = *field.request;
@@ -605,7 +620,7 @@ void TsDictLocalState::CountField() {
   }
   auto& counts = Counts();
   counts.opened.Call([&] {
-    counts.Open(reader ? static_cast<uint32_t>(reader->size()) : 0,
+    counts.Open(reader ? CountedTerms(field, *reader) : 0,
                 request.groups.size());
   });
   const bool count_all = field.slots.Has(TsDictColumn::Count);

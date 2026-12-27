@@ -168,6 +168,7 @@ class FakeS3(FakeStore):
         self.throttled = threading.Event()
         self.session_tokens: set[str] | None = None
         self.put_error: str | None = None
+        self.asks_part_checksums = False
         self.stalling: tuple[str, str] | None = None
         self.stalled = threading.Event()
         self.release = threading.Event()
@@ -600,9 +601,16 @@ class _Handler(Handler):
                            "or did not validate against our published schema.</Message></Error>")
             return
         numbers = [int(element.text or "0") for element in root.iter() if element.tag.endswith("PartNumber")]
+        checksums = [_decode_crc32c(element.text or "") for element in root.iter()
+                     if element.tag.endswith("ChecksumCRC32C")]
         with self.fake.lock:
-            upload = self.fake.uploads.pop(upload_id, None)
-        if upload is None or any(number not in upload.parts for number in numbers):
+            upload = self.fake.uploads.get(upload_id)
+            refused = upload is None or any(number not in upload.parts for number in numbers) or (
+                self.fake.asks_part_checksums and upload.full_object_crc32c and
+                checksums != [upload.parts[number][1] for number in numbers])
+            if not refused:
+                del self.fake.uploads[upload_id]
+        if refused:
             self._xml(400, "<Error><Code>InvalidPart</Code></Error>")
             return
         parts = [upload.parts[number] for number in numbers]

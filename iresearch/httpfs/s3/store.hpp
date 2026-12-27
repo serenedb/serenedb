@@ -83,6 +83,8 @@ class S3Store final : public Store {
   bool Refresh(const Config& failed, const void* used);
   void ApplyEncryption(const Config& config, Op op,
                        http::HeaderMap& headers) const;
+  bool TryPostXml(Call& call, std::string_view xml, std::string& body,
+                  Failure& failure);
   std::string PostXml(Call& call, std::string_view xml);
 
   mutable absl::Mutex _mutex;

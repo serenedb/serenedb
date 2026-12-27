@@ -163,6 +163,18 @@
         "id": 206,
         "name": "parts",
         "type": "std::vector<sdb::catalog::Oid>"
+      },
+      {
+        "id": 207,
+        "name": "match_mode",
+        "type": "GraphMatchMode",
+        "default": "GraphMatchMode::REPEATABLE_ELEMENTS"
+      },
+      {
+        "id": 208,
+        "name": "keep",
+        "type": "GraphPathPrefix",
+        "default": "GraphPathPrefix()"
       }
     ]
   },

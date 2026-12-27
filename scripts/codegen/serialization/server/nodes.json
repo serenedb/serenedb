@@ -917,6 +917,33 @@
     "pointer_type": "none"
   },
   {
+    "class": "GraphPathPrefix",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "search",
+        "type": "GraphPathSearch",
+        "default": "GraphPathSearch::ALL"
+      },
+      {
+        "id": 101,
+        "name": "mode",
+        "type": "GraphPathMode",
+        "default": "GraphPathMode::WALK"
+      },
+      {
+        "id": 102,
+        "name": "count",
+        "type": "idx_t",
+        "default": "1"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
     "class": "GraphPathPattern",
     "includes": [
       "server/parser/tableref/graph_table_ref.hpp"
@@ -929,24 +956,12 @@
       },
       {
         "id": 101,
-        "name": "search",
-        "type": "GraphPathSearch",
-        "default": "GraphPathSearch::ALL"
+        "name": "prefix",
+        "type": "GraphPathPrefix",
+        "default": "GraphPathPrefix()"
       },
       {
         "id": 102,
-        "name": "search_count",
-        "type": "idx_t",
-        "default": "1"
-      },
-      {
-        "id": 103,
-        "name": "mode",
-        "type": "GraphPathMode",
-        "default": "GraphPathMode::WALK"
-      },
-      {
-        "id": 104,
         "name": "variable",
         "type": "Identifier"
       }

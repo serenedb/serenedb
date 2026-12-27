@@ -367,14 +367,38 @@ PEGTransformerFactory::TransformGraphTableColumns(
 }
 
 std::unique_ptr<GraphTableRef> PEGTransformerFactory::TransformGraphPattern(
-  PEGTransformer& transformer, std::vector<GraphPathPattern> paths,
+  PEGTransformer& transformer, const std::optional<GraphMatchMode>& match_mode,
+  std::vector<GraphPathPattern> paths,
+  const std::optional<GraphPathPrefix>& keep,
   std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
   auto result = std::make_unique<GraphTableRef>();
+  result->match_mode = match_mode.value_or(GraphMatchMode::REPEATABLE_ELEMENTS);
   result->path_patterns = std::move(paths);
+  if (keep) {
+    if (absl::c_any_of(result->path_patterns, [](const GraphPathPattern& path) {
+          return path.prefix.search != GraphPathSearch::ALL;
+        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("KEEP cannot be combined with a path pattern that has a path "
+                "search prefix"));
+    }
+    result->keep = *keep;
+  }
   if (where_clause) {
     result->where_clause = std::move(*where_clause);
   }
   return result;
+}
+
+GraphMatchMode PEGTransformerFactory::TransformRepeatableElements(
+  PEGTransformer& transformer) {
+  return GraphMatchMode::REPEATABLE_ELEMENTS;
+}
+
+GraphMatchMode PEGTransformerFactory::TransformDifferentEdges(
+  PEGTransformer& transformer) {
+  return GraphMatchMode::DIFFERENT_EDGES;
 }
 
 GraphPathPattern PEGTransformerFactory::TransformPathPattern(
@@ -384,9 +408,7 @@ GraphPathPattern PEGTransformerFactory::TransformPathPattern(
     path.variable = *variable;
   }
   if (prefix) {
-    path.search = prefix->search;
-    path.search_count = prefix->count;
-    path.mode = prefix->mode;
+    path.prefix = *prefix;
   }
   return path;
 }

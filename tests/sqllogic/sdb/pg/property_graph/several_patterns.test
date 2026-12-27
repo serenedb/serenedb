@@ -715,7 +715,7 @@ Dee	Ann	Ann
 statement error
 SELECT * FROM GRAPH_TABLE (sp_g MATCH (a)-[k IS knows]->+(b), (b)-[l IS knows]->(c) COLUMNS (a.id));
 ----
-db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST or a path mode such as TRAIL
 
 
 statement error

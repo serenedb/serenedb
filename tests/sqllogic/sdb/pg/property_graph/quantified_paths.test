@@ -651,7 +651,7 @@ id	hops
 statement error
 SELECT * FROM GRAPH_TABLE (gq_g MATCH (a)-[e]->*(b) COLUMNS (b.id));
 ----
-db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST or a path mode such as TRAIL
 
 
 query

@@ -86,7 +86,7 @@ A path variable names the path, and functions read it. The people on the shortes
 
 ```sql
 GRAPH_TABLE ( graph_name
-    MATCH path_pattern [, ...] [ WHERE condition ]
+    MATCH [ match_mode ] path_pattern [, ...] [ KEEP path_prefix ] [ WHERE condition ]
     COLUMNS ( expression [ AS column_name ] [, ...] )
 ) [ [ AS ] alias ]
 ```
@@ -94,7 +94,13 @@ GRAPH_TABLE ( graph_name
 where `path_pattern` is:
 
 ```sql
-[ path_variable = ] [ path_search_prefix ] [ path_mode ] [ PATH | PATHS ] element_pattern [ ... ]
+[ path_variable = ] [ path_prefix ] element_pattern [ ... ]
+```
+
+and `path_prefix` is:
+
+```sql
+[ path_search_prefix ] [ path_mode ] [ PATH | PATHS ]
 ```
 
 A path pattern alternates vertex and edge patterns, and starts and ends with a vertex:
@@ -115,7 +121,7 @@ A `WHERE` inside an element pattern refers only to that element's own variable. 
 
 A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property, and a plain call of an [element or path function](#element-and-path-functions) after the function.
 
-Path patterns that share a variable match the same element there, and it satisfies the label expressions of all of them. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path search prefix and path mode, and the `WHERE` after the last one refers to the variables of all of them.
+Path patterns that share a variable match the same element there, and it satisfies the label expressions of all of them. Patterns that share none are combined in every possible way, like the tables of a cross join. Each pattern has its own path prefix, unless [`KEEP`](#one-prefix-for-several-patterns) gives them one, and the `WHERE` after the last pattern refers to the variables of all of them. A [match mode](#match-modes) decides whether they can use the same edge.
 
 ### Label expressions
 
@@ -189,11 +195,11 @@ A path mode restricts the paths before any selection:
 
 The mode follows the prefix, before `GROUP`: `ANY SHORTEST TRAIL`, `SHORTEST 2 ACYCLIC GROUP`. The words `PATH` or `PATHS` after them, and `GROUPS` for `GROUP`, only make a query easier to read.
 
-A quantifier without an upper bound (`*`, `+`, `{n,}`) needs a path search prefix, or a path mode other than `WALK`.
+A quantifier without an upper bound (`*`, `+`, `{n,}`) needs a path search prefix, a path mode other than `WALK`, or the match mode `DIFFERENT EDGES`.
 
 A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTEST (a)-[e WHERE e.weight < 10]->*(b)` finds the shortest path among those that use only light edges, and `ANY SHORTEST ((a)-[e]->{1,10}(b) WHERE sum(e.weight) < 10)` the shortest among those whose weight is under 10. The `WHERE` after the pattern filters the selected paths: `ANY SHORTEST (a)-[e]->*(b) WHERE sum(e.weight) < 10` returns the shortest path of each pair, and only where its weight is under 10.
 
-A quantified part that a `WHERE` inside the pattern aggregates over needs an upper bound, or a path mode other than `WALK`. Every path through that part is checked, so such a query gets slower fast as the upper bound grows.
+A quantified part that a `WHERE` inside the pattern aggregates over needs an upper bound, a path mode other than `WALK`, or the match mode `DIFFERENT EDGES`. Every path through that part is checked, so such a query gets slower fast as the upper bound grows.
 
 ### Cheapest paths
 
@@ -221,6 +227,29 @@ The shortest way by road from Berlin to every city, in kilometres:
 <SqlLogicTest id="reference/sql/select/graph-table/example_014" />
 
 `COST` takes any numeric expression over the edge's own variable and the columns of tables listed earlier in the `FROM` clause. The cost of an edge must be finite and neither negative nor `NULL`: a search that reads such an edge fails. An edge pattern without `COST` costs nothing, and a pattern with `ANY CHEAPEST` needs at least one with it.
+
+### One prefix for several patterns
+
+`KEEP` after the last path pattern gives all of them the same path prefix. The shortest way from Leipzig to Nuremberg that passes through Hamburg:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_017" />
+
+A pattern that has a path mode of its own follows both modes. `KEEP` can't be combined with a pattern that has a path search prefix of its own.
+
+### Match modes
+
+A match mode, written before the first path pattern, says whether an edge can appear in a match more than once:
+
+| Match mode | Matches |
+|---|---|
+| `REPEATABLE ELEMENTS` | all, the default: path patterns can share edges, and so can the parts of one path |
+| `DIFFERENT EDGES` | that use every edge once at most, over all path patterns together |
+
+Vertices can repeat in both. A round trip between Berlin and Munich that takes no road twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_018" />
+
+With `DIFFERENT EDGES`, a path search prefix needs `MATCH` to have a single path pattern. `EDGE`, `EDGE BINDINGS`, `RELATIONSHIPS`, `RELATIONSHIP` and `RELATIONSHIP BINDINGS` mean the same as `EDGES`, and `ELEMENT` and `ELEMENT BINDINGS` the same as `ELEMENTS`.
 
 ## Element predicates
 

@@ -1,0 +1,543 @@
+statement ok
+CREATE TABLE mm_people (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE mm_cities (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE mm_knows (id int PRIMARY KEY, src int, dst int, km int);
+
+
+statement ok
+CREATE TABLE mm_visits (id int PRIMARY KEY, person int, city int, km int);
+
+
+statement ok
+INSERT INTO mm_people VALUES (1, 'ann'), (2, 'bob'), (3, 'cat'), (4, 'dan');
+
+
+statement ok
+INSERT INTO mm_cities VALUES (1, 'oslo'), (2, 'rome');
+
+
+statement ok
+INSERT INTO mm_knows VALUES (10, 1, 2, 5), (11, 2, 1, 1), (12, 2, 3, 1), (13, 3, 4, 1), (14, 4, 4, 1), (15, 1, 2, 2);
+
+
+statement ok
+INSERT INTO mm_visits VALUES (20, 1, 1, 9), (21, 3, 1, 1), (22, 3, 2, 1), (23, 4, 2, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH mm_g
+    VERTEX TABLES (
+        mm_people LABEL person PROPERTIES (id, name),
+        mm_cities LABEL city PROPERTIES (id, name)
+    )
+    EDGE TABLES (
+        mm_knows SOURCE KEY (src) REFERENCES mm_people (id) DESTINATION KEY (dst) REFERENCES mm_people (id)
+            LABEL knows PROPERTIES (id AS eid, km),
+        mm_visits SOURCE KEY (person) REFERENCES mm_people (id) DESTINATION KEY (city) REFERENCES mm_cities (id)
+            LABEL visits PROPERTIES (id AS eid, km)
+    );
+
+
+query
+SELECT
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS plain,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH REPEATABLE ELEMENTS ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS elements,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH REPEATABLE ELEMENT ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS element,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH REPEATABLE ELEMENT BINDINGS ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS bindings;
+----
+plain	elements	element	bindings
+36	36	36	36
+
+
+query
+SELECT
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS edges,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGE ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS edge,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGE BINDINGS ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS edge_bindings,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT RELATIONSHIPS ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS relationships,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT RELATIONSHIP ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS relationship,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT RELATIONSHIP BINDINGS ()-[e IS knows]->(), ()-[f IS knows]->() COLUMNS (e.eid))) AS relationship_bindings;
+----
+edges	edge	edge_bindings	relationships	relationship	relationship_bindings
+30	30	30	30	30	30
+
+
+query
+SELECT count(*) AS n FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES ()-[e]->(), ()-[f]->() COLUMNS (e.eid));
+----
+n
+90
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person)-[e IS knows]->(b), (a)-[f IS knows]->(c)
+    COLUMNS (a.name AS a, e.eid AS e, f.eid AS f))
+ORDER BY a, e, f;
+----
+a	e	f
+ann	10	15
+ann	15	10
+bob	11	12
+bob	12	11
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a)-[e IS knows]->(b)-[f IS knows]->(a)
+    COLUMNS (a.id AS a, b.id AS b, e.eid AS e, f.eid AS f))
+ORDER BY a, b, e, f;
+----
+a	b	e	f
+1	2	10	11
+1	2	15	11
+2	1	11	10
+2	1	11	15
+
+
+query
+SELECT
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e]->(b), (a)-[e]->(b) COLUMNS (e.eid))) AS repeatable,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES (a)-[e]->(b), (a)-[e]->(b) COLUMNS (e.eid))) AS different;
+----
+repeatable	different
+10	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person WHERE a.id = 1)-[e IS knows]->*(b)
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+WHERE b < 3
+ORDER BY b, path;
+----
+b	path
+1	10,11
+1	15,11
+1	NULL
+2	10
+2	10,11,15
+2	15
+2	15,11,10
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person WHERE a.id = 1)-[e IS knows]->+(b), (a)-[f IS knows]->(c)
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path, f.eid AS f))
+ORDER BY b, path, f;
+----
+b	path	f
+1	10,11	15
+1	15,11	10
+2	10	15
+2	15	10
+3	10,12	15
+3	15,12	10
+4	10,12,13	15
+4	10,12,13,14	15
+4	15,12,13	10
+4	15,12,13,14	10
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person WHERE a.id = 2)-[e IS knows]->+(b), (b)-[f IS knows]->{1,2}(c)
+    COLUMNS (b.id AS b, c.id AS c, string_agg(e.eid::text, ',') AS path, string_agg(f.eid::text, ',') AS more))
+ORDER BY b, c, path, more;
+----
+b	c	path	more
+1	2	11	10
+1	2	11	15
+1	3	11	10,12
+1	3	11	15,12
+2	3	11,10	12
+2	3	11,15	12
+2	4	11,10	12,13
+2	4	11,15	12,13
+3	4	11,10,12	13
+3	4	11,10,12	13,14
+3	4	11,15,12	13
+3	4	11,15,12	13,14
+3	4	12	13
+3	4	12	13,14
+4	4	11,10,12,13	14
+4	4	11,15,12,13	14
+4	4	12,13	14
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES ACYCLIC (a IS person WHERE a.id = 1)-[e IS knows]->+(b), SIMPLE (b)-[f IS knows]->+(c)
+    COLUMNS (b.id AS b, c.id AS c, string_agg(e.eid::text, ',') AS path, string_agg(f.eid::text, ',') AS more))
+ORDER BY b, c, path, more;
+----
+b	c	path	more
+2	1	10	11
+2	1	15	11
+2	2	10	11,15
+2	2	15	11,10
+2	3	10	12
+2	3	15	12
+2	4	10	12,13
+2	4	15	12,13
+3	4	10,12	13
+3	4	15,12	13
+4	4	10,12,13	14
+4	4	15,12,13	14
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person WHERE a.id = 1)-[e IS knows]-(b), (b)-[f IS knows]-{1,2}(c)
+    COLUMNS (b.id AS b, c.id AS c, e.eid AS e, string_agg(f.eid::text, ',') AS path))
+ORDER BY b, c, e, path;
+----
+b	c	e	path
+2	1	10	11
+2	1	10	15
+2	1	11	10
+2	1	11	15
+2	1	15	10
+2	1	15	11
+2	2	10	11,15
+2	2	10	15,11
+2	2	11	10,15
+2	2	11	15,10
+2	2	15	10,11
+2	2	15	11,10
+2	3	10	12
+2	3	11	12
+2	3	15	12
+2	4	10	12,13
+2	4	11	12,13
+2	4	15	12,13
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES (a IS person WHERE a.id = 3)-[e]-{1,2}(b), (b)<-[f IS visits]-(c)
+    COLUMNS (b.name AS b, count(e.*) AS m, c.id AS c, string_agg(e.eid::text, ',') AS path, f.eid AS f))
+ORDER BY b, m, c;
+----
+b	m	c	path	f
+oslo	1	1	21	20
+rome	1	4	22	23
+rome	2	3	13,23	22
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH SIMPLE (a IS person WHERE a.id = 1)-[e IS knows]-(b)-[f IS knows]-(a)
+    COLUMNS (b.id AS b, e.eid AS e, f.eid AS f))
+ORDER BY b, e, f;
+----
+b	e	f
+2	10	10
+2	10	11
+2	10	15
+2	11	10
+2	11	11
+2	11	15
+2	15	10
+2	15	11
+2	15	15
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES SIMPLE (a IS person WHERE a.id = 1)-[e IS knows]-(b)-[f IS knows]-(a)
+    COLUMNS (b.id AS b, e.eid AS e, f.eid AS f))
+ORDER BY b, e, f;
+----
+b	e	f
+2	10	11
+2	10	15
+2	11	10
+2	11	15
+2	15	10
+2	15	11
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH DIFFERENT EDGES ANY SHORTEST (a)-[e IS knows]->{3,}(b)
+    COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n))
+ORDER BY a, b;
+----
+a	b	n
+1	2	3
+1	3	4
+1	4	3
+2	3	3
+2	4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH (a IS person WHERE a.id = 1)-[e IS knows]->*(b), (b)-[f]->*(c IS city)
+    KEEP ANY SHORTEST PATHS
+    COLUMNS (a.id AS a, b.id AS b, c.id AS c, count(e.*) AS n, count(f.*) AS m))
+ORDER BY b, c;
+----
+a	b	c	n	m
+1	1	1	0	1
+1	1	2	0	3
+1	2	1	1	2
+1	2	2	1	2
+1	3	1	2	1
+1	3	2	2	1
+1	4	2	3	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH ACYCLIC (a IS person WHERE a.id = 1)-[e IS knows]->*(b) KEEP SHORTEST 2
+    COLUMNS (b.id AS b, count(e.*) AS n))
+ORDER BY b, n;
+----
+b	n
+1	0
+2	1
+2	1
+3	2
+3	2
+4	3
+4	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH (a)-[e IS knows]->+(b) KEEP TRAIL WHERE a.id = 1 AND b.id = 4
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+4	10,11,15,12,13
+4	10,11,15,12,13,14
+4	10,12,13
+4	10,12,13,14
+4	15,11,10,12,13
+4	15,11,10,12,13,14
+4	15,12,13
+4	15,12,13,14
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH SIMPLE (a IS person WHERE a.id = 1)-[e IS knows]-+(b) KEEP TRAIL PATHS
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+1	10,11
+1	10,15
+1	11,10
+1	11,15
+1	15,10
+1	15,11
+2	10
+2	11
+2	15
+3	10,12
+3	11,12
+3	15,12
+4	10,12,13
+4	11,12,13
+4	15,12,13
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH TRAIL (a IS person WHERE a.id = 1)-[e IS knows]-+(b) KEEP SIMPLE
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+WHERE b < 3
+ORDER BY b, path;
+----
+b	path
+1	10,11
+1	10,15
+1	11,10
+1	11,15
+1	15,10
+1	15,11
+2	10
+2	11
+2	15
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH SIMPLE (a IS person WHERE a.id = 1)-[e IS knows]-+(b) KEEP WALK
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+1	10,10
+1	10,11
+1	10,15
+1	11,10
+1	11,11
+1	11,15
+1	15,10
+1	15,11
+1	15,15
+2	10
+2	11
+2	15
+3	10,12
+3	11,12
+3	15,12
+4	10,12,13
+4	11,12,13
+4	15,12,13
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH SIMPLE (a IS person WHERE a.id = 1)-[e IS knows]-+(b) KEEP ACYCLIC
+    COLUMNS (b.id AS b, string_agg(e.eid::text, ',') AS path))
+ORDER BY b, path;
+----
+b	path
+2	10
+2	11
+2	15
+3	10,12
+3	11,12
+3	15,12
+4	10,12,13
+4	11,12,13
+4	15,12,13
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH p = (a IS person)-[e COST e.km]->*(b IS person), q = (b)-[f COST f.km]->+(c IS city) KEEP ANY CHEAPEST
+    WHERE a.id = 1 AND b.id < 3
+    COLUMNS (b.id AS b, c.id AS c, path_cost(p) AS p, path_cost(q) AS q))
+ORDER BY b, c;
+----
+b	c	p	q
+1	1	0	4
+1	2	0	4
+2	1	2	2
+2	2	2	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (mm_g
+    MATCH different = (repeatable)-[edges IS knows]->(elements), keep = (elements)-[bindings IS visits]->(element)
+    COLUMNS (repeatable.id AS different, edges.eid AS edges, bindings.eid AS relationships, element.name AS keep, path_length(keep) AS elements))
+ORDER BY different, edges, relationships;
+----
+different	edges	relationships	keep	elements
+2	11	20	oslo	1
+2	12	21	oslo	1
+2	12	22	rome	1
+3	13	23	rome	1
+4	14	23	rome	1
+
+
+query
+SELECT 1 different, 2 repeatable, 3 element, 4 elements, 5 bindings, 6 edges, 7 relationships, 8 keep;
+----
+different	repeatable	element	elements	bindings	edges	relationships	keep
+1	2	3	4	5	6	7	8
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->*(b), (b)-[f IS knows]->*(c) COLUMNS (a.id AS a));
+----
+db error: ERROR: a quantifier without an upper bound needs a path search prefix such as ANY SHORTEST or a path mode such as TRAIL
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH ANY SHORTEST (a)-[e]->*(b), (b)-[f]->(c) KEEP TRAIL COLUMNS (a.id AS a));
+----
+db error: ERROR: KEEP cannot be combined with a path pattern that has a path search prefix
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES ANY SHORTEST (a)-[e]->*(b), (b)-[f]->(c) COLUMNS (a.id AS a));
+----
+db error: ERROR: DIFFERENT EDGES with a path search prefix needs a single path pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES (a)-[e]->*(b), (b)-[f]->(c) KEEP ANY SHORTEST COLUMNS (a.id AS a));
+----
+db error: ERROR: DIFFERENT EDGES with a path search prefix needs a single path pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH (a)-[e COST e.km]->*(b), (b)-[f]->+(c) KEEP ANY CHEAPEST COLUMNS (a.id AS a));
+----
+db error: ERROR: ANY CHEAPEST needs the COST of an edge pattern
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH DIFFERENT NODES (a)-[e]->(b) COLUMNS (a.id AS a));
+----
+db error: ERROR: syntax error at or near "NODES"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES BINDINGS (a)-[e]->(b) COLUMNS (a.id AS a));
+----
+db error: ERROR: syntax error at or near "("
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (mm_g MATCH (a)-[e]->(b) KEEP COLUMNS (a.id AS a));
+----
+db error: ERROR: syntax error at or near "COLUMNS"
+
+
+statement ok
+CREATE VIEW mm_views AS
+SELECT
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH REPEATABLE ELEMENTS (a)-[e IS knows]->(b) COLUMNS (a.id))) AS repeatable,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT RELATIONSHIPS (a)-[e IS knows]->*(b) COLUMNS (a.id))) AS one_pattern,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES (a)-[e IS knows]->(b), (b)-[f IS knows]->{1,2}(c) COLUMNS (a.id))) AS two_patterns,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->*(b), ACYCLIC (b)-[f]->*(c) KEEP SHORTEST TRAIL PATHS GROUPS WHERE c.id = 2 COLUMNS (a.id))) AS kept,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH SIMPLE (a)-[e IS knows]-+(b) KEEP TRAIL COLUMNS (a.id))) AS two_modes,
+    (SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->(b) KEEP ALL PATHS COLUMNS (a.id))) AS every_path;
+
+
+query
+SELECT * FROM mm_views;
+----
+repeatable	one_pattern	two_patterns	kept	two_modes	every_path
+6	39	15	24	37	6
+
+
+query
+SELECT regexp_replace(definition, '\(SELECT', E'\n(SELECT', 'g') AS definition FROM pg_views WHERE viewname = 'mm_views';
+----
+definition
+SELECT \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->(b) COLUMNS (a.id))) AS repeatable, \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES (a)-[e IS knows]->{0,}(b) COLUMNS (a.id))) AS one_pattern, \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH DIFFERENT EDGES (a)-[e IS knows]->(b), (b)-[f IS knows]->{1,2}(c) COLUMNS (a.id))) AS two_patterns, \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->{0,}(b), ACYCLIC (b)-[f]->{0,}(c) KEEP SHORTEST 1 TRAIL GROUP WHERE (c.id = 2) COLUMNS (a.id))) AS kept, \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH SIMPLE (a)-[e IS knows]-{1,}(b) KEEP TRAIL COLUMNS (a.id))) AS two_modes, \n(SELECT count(*) FROM GRAPH_TABLE (mm_g MATCH (a)-[e IS knows]->(b) COLUMNS (a.id))) AS every_path;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('mm_views'::regclass));
+----
+repeatable	one_pattern	two_patterns	kept	two_modes	every_path
+6	39	15	24	37	6
+
+
+statement ok
+ALTER PROPERTY GRAPH mm_g ALTER VERTEX TABLE mm_cities ADD LABEL place NO PROPERTIES;
+
+
+query
+SELECT * FROM mm_views;
+----
+repeatable	one_pattern	two_patterns	kept	two_modes	every_path
+6	39	15	24	37	6

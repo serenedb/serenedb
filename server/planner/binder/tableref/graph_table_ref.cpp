@@ -181,9 +181,14 @@ class GraphTablePlanner {
   };
 
   struct PathPattern {
+    bool IsWalk() const noexcept {
+      return mode == GraphPathMode::WALK && !trail;
+    }
+
     Identifier variable;
     GraphPathSearch search = GraphPathSearch::ALL;
     GraphPathMode mode = GraphPathMode::WALK;
+    bool trail = false;
     idx_t count = 1;
     std::vector<GraphElementPattern> elements;
     std::vector<std::unique_ptr<ParsedExpression>> conditions;
@@ -325,6 +330,7 @@ class GraphTablePlanner {
     const KeyLayout& walk;
     Identifier seeds;
     GraphPathMode mode;
+    bool trail;
     bool weighted;
     bool backward;
     bool spanning;
@@ -1202,11 +1208,11 @@ class GraphTablePlanner {
         ERR_MSG("a quantified path pattern must contain an edge pattern"));
     }
     const bool bounded = element.max_count.IsValid();
-    if (!bounded && path.search == GraphPathSearch::ALL &&
-        path.mode == GraphPathMode::WALK) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("a quantifier without an upper bound needs a "
-                              "path search prefix such as ANY SHORTEST"));
+    if (!bounded && path.search == GraphPathSearch::ALL && path.IsWalk()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("a quantifier without an upper bound needs a path search "
+                "prefix such as ANY SHORTEST or a path mode such as TRAIL"));
     }
     if (bounded &&
         element.max_count.GetIndex() < element.min_count.GetIndex()) {
@@ -1423,16 +1429,39 @@ class GraphTablePlanner {
                        : "COST needs the path search prefix ANY CHEAPEST"));
   }
 
+  bool HasDifferentEdges() const {
+    return _ref.match_mode == GraphMatchMode::DIFFERENT_EDGES;
+  }
+
+  void CheckMatchMode() const {
+    if (HasDifferentEdges() && _paths.size() > 1 &&
+        absl::c_any_of(_paths, [](const PathPattern& path) {
+          return path.search != GraphPathSearch::ALL;
+        })) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("DIFFERENT EDGES with a path search prefix needs a single "
+                "path pattern"));
+    }
+  }
+
   void CheckPatterns() {
     _paths.reserve(_ref.path_patterns.size());
     for (const auto& written : _ref.path_patterns) {
       auto& path = _paths.emplace_back();
+      const auto& own = written.prefix;
+      const auto& kept = _ref.keep;
+      const auto& chosen = kept.search == GraphPathSearch::ALL ? own : kept;
+      const auto mode = std::max(own.mode, kept.mode);
       path.variable = written.variable;
-      path.search = written.search;
-      path.mode = written.mode;
-      path.count = written.search_count;
+      path.search = chosen.search;
+      path.count = chosen.count;
+      path.mode = mode == GraphPathMode::TRAIL ? GraphPathMode::WALK : mode;
+      path.trail = own.mode == GraphPathMode::TRAIL ||
+                   kept.mode == GraphPathMode::TRAIL || HasDifferentEdges();
       Normalize(written.elements, path.elements, path.conditions, false);
     }
+    CheckMatchMode();
     for (const auto& path : _paths) {
       for (const auto& element : path.elements) {
         Declare(element.variable);
@@ -1510,8 +1539,7 @@ class GraphTablePlanner {
 
   void FilterBy(Group& group, const Identifier& variable) const {
     const auto& path = _paths[group.path];
-    if (path.mode == GraphPathMode::WALK &&
-        !path.elements[group.element].max_count.IsValid()) {
+    if (path.IsWalk() && !path.elements[group.element].max_count.IsValid()) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("element variable \"", variable,
@@ -1525,8 +1553,7 @@ class GraphTablePlanner {
 
   bool FindsOnePathPerPair(idx_t path_number) const {
     const auto& path = _paths[path_number];
-    if (path.mode != GraphPathMode::WALK || path.count != 1 ||
-        path.elements.size() != 3 ||
+    if (!path.IsWalk() || path.count != 1 || path.elements.size() != 3 ||
         (path.search != GraphPathSearch::ANY &&
          path.search != GraphPathSearch::ANY_SHORTEST &&
          path.search != GraphPathSearch::ANY_CHEAPEST)) {
@@ -1655,11 +1682,12 @@ class GraphTablePlanner {
     }
     keep(path.variable);
     selection.query = std::make_unique<GraphTableRef>();
+    selection.query->match_mode = MatchModeOf(std::exchange(path.trail, false));
     selection.query->path_patterns.push_back({
       .variable = std::exchange(path.variable, {}),
-      .search = std::exchange(path.search, GraphPathSearch::ALL),
-      .mode = std::exchange(path.mode, GraphPathMode::WALK),
-      .search_count = std::exchange(path.count, 1),
+      .prefix = {.search = std::exchange(path.search, GraphPathSearch::ALL),
+                 .mode = std::exchange(path.mode, GraphPathMode::WALK),
+                 .count = std::exchange(path.count, 1)},
       .elements = std::move(elements),
     });
     selection.query->where_clause =
@@ -2386,11 +2414,17 @@ class GraphTablePlanner {
     }
   }
 
+  static GraphMatchMode MatchModeOf(bool trail) {
+    return trail ? GraphMatchMode::DIFFERENT_EDGES
+                 : GraphMatchMode::REPEATABLE_ELEMENTS;
+  }
+
   static std::unique_ptr<GraphTableRef> StepOf(const PathFactor& factor,
-                                               GraphPathMode mode) {
+                                               GraphPathMode mode, bool trail) {
     auto step = std::make_unique<GraphTableRef>();
+    step->match_mode = MatchModeOf(trail);
     step->path_patterns.push_back({.variable = Hidden("step"),
-                                   .mode = mode,
+                                   .prefix = {.mode = mode},
                                    .elements = CopyOf(factor.step)});
     step->where_clause = CopyOf(factor.step_where);
     step->columns = CopyOf(factor.payloads);
@@ -2426,7 +2460,7 @@ class GraphTablePlanner {
   }
 
   void ResolveSteps(PathFactor& factor) {
-    const auto step = StepOf(factor, GraphPathMode::WALK);
+    const auto step = StepOf(factor, GraphPathMode::WALK, false);
     GraphTablePlanner planner{*this, *step, Part::STEP};
     planner.Prepare();
     planner.Walk([&](const std::vector<Route>& routes) {
@@ -2509,16 +2543,18 @@ class GraphTablePlanner {
 
   std::vector<idx_t> TrackedTables(const PathFactor& factor,
                                    const ClosureShape& shape) const {
-    const auto mode = PathOf(factor).mode;
+    const auto& pattern = PathOf(factor);
     std::vector<idx_t> tables;
-    if (mode == GraphPathMode::WALK) {
-      return tables;
-    }
     for (const auto& step : factor.steps) {
-      if (shape.within[step.vertices.front()] &&
-          shape.within[step.vertices.back()]) {
-        absl::c_copy(mode == GraphPathMode::TRAIL ? step.edges : step.vertices,
-                     std::back_inserter(tables));
+      if (!shape.within[step.vertices.front()] ||
+          !shape.within[step.vertices.back()]) {
+        continue;
+      }
+      if (pattern.mode != GraphPathMode::WALK) {
+        absl::c_copy(step.vertices, std::back_inserter(tables));
+      }
+      if (pattern.trail) {
+        absl::c_copy(step.edges, std::back_inserter(tables));
       }
     }
     irs::containers::SortUnique(tables);
@@ -3185,12 +3221,11 @@ class GraphTablePlanner {
   }
 
   void RestrictElements(
-    const PathPattern& pattern, const std::vector<idx_t>& path,
+    const PathPattern& pattern, bool edges, const std::vector<idx_t>& path,
     Outputs& outputs,
     std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
-    const bool trail = pattern.mode == GraphPathMode::TRAIL;
-    const bool simple = pattern.mode == GraphPathMode::SIMPLE;
-    const auto& order = trail ? pattern.edge_order : pattern.vertex_order;
+    const bool simple = !edges && pattern.mode == GraphPathMode::SIMPLE;
+    const auto& order = edges ? pattern.edge_order : pattern.vertex_order;
     for (idx_t i = 0; i < order.size(); ++i) {
       for (idx_t j = i + 1; j < order.size(); ++j) {
         const auto left = order[i];
@@ -3201,7 +3236,7 @@ class GraphTablePlanner {
           continue;
         }
         std::vector<std::unique_ptr<ParsedExpression>> either;
-        if (!trail) {
+        if (!edges) {
           if (auto same = Coincide(pattern, i, j)) {
             either.push_back(std::move(same));
           }
@@ -3227,18 +3262,17 @@ class GraphTablePlanner {
   }
 
   void RestrictClosures(
-    const PathPattern& pattern, const std::vector<idx_t>& path,
+    const PathPattern& pattern, bool edges, const std::vector<idx_t>& path,
     Outputs& outputs,
     std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
     const auto visited = [&](idx_t closure, idx_t table) {
       return std::make_unique<ColumnRefExpression>(Hidden("l", table),
                                                    _factors[closure].alias);
     };
-    const auto& edges = pattern.edge_order;
-    const auto& order =
-      pattern.mode == GraphPathMode::TRAIL ? edges : pattern.vertex_order;
-    for (idx_t i = 0; i < edges.size(); ++i) {
-      const auto closure = edges[i];
+    const auto& links = pattern.edge_order;
+    const auto& order = edges ? links : pattern.vertex_order;
+    for (idx_t i = 0; i < links.size(); ++i) {
+      const auto closure = links[i];
       if (!Traverses(closure)) {
         continue;
       }
@@ -3251,13 +3285,14 @@ class GraphTablePlanner {
                      Pack("k", KeyOf(position, path, outputs)))));
         }
       }
-      for (idx_t j = i + 1; j < edges.size(); ++j) {
-        const auto other = edges[j];
+      for (idx_t j = i + 1; j < links.size(); ++j) {
+        const auto other = links[j];
         if (!Traverses(other)) {
           continue;
         }
         for (const auto table : _shapes[other].tracked) {
-          if (absl::c_binary_search(shape.tracked, table)) {
+          if (_elements[table].edge == edges &&
+              absl::c_binary_search(shape.tracked, table)) {
             conditions.push_back(Not(Call(
               "list_has_any", visited(closure, table), visited(other, table))));
           }
@@ -3637,9 +3672,11 @@ class GraphTablePlanner {
 
   std::unique_ptr<QueryNode> StepRelation(const ClosureSpec& spec) {
     const auto step =
-      StepOf(spec.factor, spec.mode == GraphPathMode::SIMPLE && !spec.spanning
-                            ? GraphPathMode::ACYCLIC
-                            : spec.mode);
+      StepOf(spec.factor,
+             spec.mode == GraphPathMode::SIMPLE && !spec.spanning
+               ? GraphPathMode::ACYCLIC
+               : spec.mode,
+             spec.trail);
     GraphTablePlanner planner{*this, *step, Part::STEP, &spec};
     planner.Prepare();
     auto steps = planner.Queries([&](const Route& route) {
@@ -3671,7 +3708,7 @@ class GraphTablePlanner {
       Add(*node, Of("steps", "cost"), Hidden("cost"));
     }
     for (const auto table : spec.shape.tracked) {
-      if (spec.mode == GraphPathMode::TRAIL) {
+      if (_elements[table].edge) {
         Add(*node, Of("steps", "trk", table), Hidden("trk", table));
         continue;
       }
@@ -3947,13 +3984,13 @@ class GraphTablePlanner {
   void VisitTables(
     const ClosureSpec& spec, SelectNode& node,
     std::vector<std::unique_ptr<ParsedExpression>>& conditions) const {
-    const bool trail = spec.mode == GraphPathMode::TRAIL;
     for (const auto table : spec.shape.tracked) {
+      const bool edge = _elements[table].edge;
       auto visited = Of("walks", "l", table);
-      auto found = Of("edges", trail ? "trk" : "new", table);
+      auto found = Of("edges", edge ? "trk" : "new", table);
       conditions.push_back(
         Not(Call("list_has_any", visited->Copy(), found->Copy())));
-      if (trail) {
+      if (edge) {
         node.select_list.push_back(
           Call("list_concat", std::move(visited), std::move(found)));
         continue;
@@ -4058,8 +4095,7 @@ class GraphTablePlanner {
                      }
                      std::vector<std::unique_ptr<ParsedExpression>> conditions;
                      VisitTables(spec, *node, conditions);
-                     if (spec.mode != GraphPathMode::TRAIL &&
-                         (!spec.spanning || spec.interior)) {
+                     if (!spec.spanning || spec.interior) {
                        LeaveStart(spec, conditions);
                      }
                      if (spec.spanning) {
@@ -4088,8 +4124,6 @@ class GraphTablePlanner {
       }
     }
     walk = LayOut(std::move(tables));
-    const bool vertices = pattern.mode == GraphPathMode::ACYCLIC ||
-                          pattern.mode == GraphPathMode::SIMPLE;
     const ClosureSpec spec{
       .factor = factor,
       .shape = shape,
@@ -4099,6 +4133,7 @@ class GraphTablePlanner {
         StartKeys(closure, backward ? FarVertex(closure) : NearVertex(closure),
                   backward ? chosen.far : chosen.near, start, routes),
       .mode = pattern.mode,
+      .trail = pattern.trail,
       .weighted =
         pattern.search == GraphPathSearch::ANY_CHEAPEST && HasCost(factor.step),
       .backward = backward,
@@ -4106,13 +4141,14 @@ class GraphTablePlanner {
         pattern.mode == GraphPathMode::SIMPLE &&
         absl::c_all_of(pattern.edge_order,
                        [&](idx_t edge) { return _factors[edge].closure; }),
-      .interior = vertices && absl::c_any_of(factor.steps,
-                                             [](const StepShape& step) {
-                                               return step.vertices.size() > 2;
-                                             }),
+      .interior = pattern.mode != GraphPathMode::WALK &&
+                  absl::c_any_of(factor.steps,
+                                 [](const StepShape& step) {
+                                   return step.vertices.size() > 2;
+                                 }),
     };
     const auto name = [&] {
-      if (pattern.mode != GraphPathMode::WALK || factor.filtered) {
+      if (!pattern.IsWalk() || factor.filtered) {
         return RestrictedClosure(spec);
       }
       switch (pattern.search) {
@@ -4483,12 +4519,22 @@ class GraphTablePlanner {
       }
     }
     if (whole) {
+      const auto restrict = [&](const PathPattern& pattern, bool edges) {
+        RestrictElements(pattern, edges, path, outputs, conditions);
+        RestrictClosures(pattern, edges, path, outputs, conditions);
+      };
+      PathPattern whole_match;
       for (const auto& pattern : _paths) {
         if (pattern.mode != GraphPathMode::WALK) {
-          RestrictElements(pattern, path, outputs, conditions);
-          RestrictClosures(pattern, path, outputs, conditions);
+          restrict(pattern, false);
+        }
+        if (HasDifferentEdges()) {
+          whole_match.edge_order.append_range(pattern.edge_order);
+        } else if (pattern.trail) {
+          restrict(pattern, true);
         }
       }
+      restrict(whole_match, true);
     }
     auto node = std::make_unique<SelectNode>();
     items(*node, outputs);
@@ -4561,7 +4607,7 @@ class GraphTablePlanner {
     };
     const std::span<const idx_t> vertices{pattern.vertex_order};
     for (const auto table : _spec->shape.tracked) {
-      if (_spec->mode == GraphPathMode::TRAIL) {
+      if (_elements[table].edge) {
         list("trk", table, pattern.edge_order);
         continue;
       }
@@ -4716,6 +4762,8 @@ void ResolveGraphTable(ClientContext& context, const GraphTableRef& ref,
   const auto binder = Binder::CreateBinder(context);
   const auto definition = sdb::catalog::WithoutGone(binder->View(), graph);
   GraphTableRef copy;
+  copy.match_mode = ref.match_mode;
+  copy.keep = ref.keep;
   copy.path_patterns = irs::utils::CopyOf(ref.path_patterns);
   copy.where_clause = irs::utils::CopyOf(ref.where_clause);
   copy.columns = irs::utils::CopyOf(ref.columns);

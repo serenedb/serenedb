@@ -47,7 +47,13 @@ AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(Lis
 
 GraphTableRef <- 'GRAPH_TABLE' '(' QualifiedName 'MATCH' GraphPattern GraphTableColumns ')' TableAlias?
 GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
-GraphPattern <- List(PathPattern) WhereClause?
+GraphPattern <- GraphMatchMode? List(PathPattern) KeepClause? WhereClause?
+GraphMatchMode <- RepeatableElements / DifferentEdges
+RepeatableElements <- 'REPEATABLE' ElementBindings
+ElementBindings <- 'ELEMENTS' / ('ELEMENT' 'BINDINGS'?)
+DifferentEdges <- 'DIFFERENT' EdgeBindings
+EdgeBindings <- 'EDGES' / 'RELATIONSHIPS' / (EdgeSynonym 'BINDINGS'?)
+KeepClause <- 'KEEP' PathPatternPrefix
 PathPattern <- PathVariable? PathPatternPrefix? PathTerm
 PathVariable <- ColId '='
 PathPatternPrefix <- ShortestGroupPrefix / PathSearchPrefix / PathModePrefix

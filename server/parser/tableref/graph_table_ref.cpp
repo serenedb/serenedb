@@ -104,38 +104,6 @@ void AppendPath(std::string& result,
   }
 }
 
-void AppendPrefix(std::string& result, const GraphPathPattern& path) {
-  if (!path.variable.empty()) {
-    absl::StrAppend(&result, SQLIdentifier::ToString(path.variable), " = ");
-  }
-  switch (path.search) {
-    case GraphPathSearch::ALL:
-      break;
-    case GraphPathSearch::ANY:
-      absl::StrAppend(&result, "ANY ", path.search_count, " ");
-      break;
-    case GraphPathSearch::ANY_SHORTEST:
-      absl::StrAppend(&result, "ANY SHORTEST ");
-      break;
-    case GraphPathSearch::ANY_CHEAPEST:
-      absl::StrAppend(&result, "ANY CHEAPEST ");
-      break;
-    case GraphPathSearch::ALL_SHORTEST:
-      absl::StrAppend(&result, "ALL SHORTEST ");
-      break;
-    case GraphPathSearch::SHORTEST:
-    case GraphPathSearch::SHORTEST_GROUP:
-      absl::StrAppend(&result, "SHORTEST ", path.search_count, " ");
-      break;
-  }
-  if (path.mode != GraphPathMode::WALK) {
-    absl::StrAppend(&result, magic_enum::enum_name(path.mode), " ");
-  }
-  if (path.search == GraphPathSearch::SHORTEST_GROUP) {
-    absl::StrAppend(&result, "GROUP ");
-  }
-}
-
 bool PathEquals(const std::vector<GraphElementPattern>& left,
                 const std::vector<GraphElementPattern>& right) {
   return absl::c_equal(
@@ -149,6 +117,37 @@ std::string OperandToString(const GraphLabelExpression& operand) {
 }
 
 }  // namespace
+
+std::string GraphPathPrefix::ToString() const {
+  std::vector<std::string> words;
+  switch (search) {
+    case GraphPathSearch::ALL:
+      break;
+    case GraphPathSearch::ANY:
+      words.push_back(absl::StrCat("ANY ", count));
+      break;
+    case GraphPathSearch::ANY_SHORTEST:
+      words.emplace_back("ANY SHORTEST");
+      break;
+    case GraphPathSearch::ANY_CHEAPEST:
+      words.emplace_back("ANY CHEAPEST");
+      break;
+    case GraphPathSearch::ALL_SHORTEST:
+      words.emplace_back("ALL SHORTEST");
+      break;
+    case GraphPathSearch::SHORTEST:
+    case GraphPathSearch::SHORTEST_GROUP:
+      words.push_back(absl::StrCat("SHORTEST ", count));
+      break;
+  }
+  if (mode != GraphPathMode::WALK) {
+    words.emplace_back(magic_enum::enum_name(mode));
+  }
+  if (search == GraphPathSearch::SHORTEST_GROUP) {
+    words.emplace_back("GROUP");
+  }
+  return absl::StrJoin(words, " ");
+}
 
 std::string GraphLabelExpression::ToString() const {
   const auto join = [&](std::string_view separator) {
@@ -199,26 +198,32 @@ bool GraphElementPattern::Equals(const GraphElementPattern& other) const {
 
 GraphPathPattern GraphPathPattern::Copy() const {
   return {.variable = variable,
-          .search = search,
-          .mode = mode,
-          .search_count = search_count,
+          .prefix = prefix,
           .elements = irs::utils::CopyOf(elements)};
 }
 
 bool GraphPathPattern::Equals(const GraphPathPattern& other) const {
-  return variable == other.variable && search == other.search &&
-         mode == other.mode && search_count == other.search_count &&
+  return variable == other.variable && prefix == other.prefix &&
          PathEquals(elements, other.elements);
 }
 
 std::string GraphTableRef::ToString() const {
   auto result = absl::StrCat(
     "GRAPH_TABLE (", graph_name.ToString(), " MATCH ",
-    absl::StrJoin(path_patterns, ", ",
-                  [](std::string* out, const GraphPathPattern& path) {
-                    AppendPrefix(*out, path);
-                    AppendPath(*out, path.elements);
-                  }));
+    match_mode == GraphMatchMode::DIFFERENT_EDGES ? "DIFFERENT EDGES " : "",
+    absl::StrJoin(
+      path_patterns, ", ", [](std::string* out, const GraphPathPattern& path) {
+        if (!path.variable.empty()) {
+          absl::StrAppend(out, SQLIdentifier::ToString(path.variable), " = ");
+        }
+        if (path.prefix != GraphPathPrefix{}) {
+          absl::StrAppend(out, path.prefix.ToString(), " ");
+        }
+        AppendPath(*out, path.elements);
+      }));
+  if (keep != GraphPathPrefix{}) {
+    absl::StrAppend(&result, " KEEP ", keep.ToString());
+  }
   if (where_clause) {
     absl::StrAppend(&result, " WHERE ", where_clause->ToString());
   }
@@ -242,10 +247,11 @@ bool GraphTableRef::Equals(const TableRef& other_ref) const {
     return false;
   }
   const auto& other = downCast<GraphTableRef>(other_ref);
-  return graph_name == other.graph_name &&
+  return graph_name == other.graph_name && match_mode == other.match_mode &&
          absl::c_equal(
            path_patterns, other.path_patterns,
            [](const auto& a, const auto& b) { return a.Equals(b); }) &&
+         keep == other.keep &&
          ParsedExpression::Equals(where_clause, other.where_clause) &&
          ParsedExpression::ListEquals(columns, other.columns);
 }
@@ -253,7 +259,9 @@ bool GraphTableRef::Equals(const TableRef& other_ref) const {
 std::unique_ptr<TableRef> GraphTableRef::Copy() {
   auto copy = std::make_unique<GraphTableRef>();
   copy->graph_name = graph_name;
+  copy->match_mode = match_mode;
   copy->path_patterns = irs::utils::CopyOf(path_patterns);
+  copy->keep = keep;
   copy->where_clause = irs::utils::CopyOf(where_clause);
   copy->columns = irs::utils::CopyOf(columns);
   copy->reference = reference;

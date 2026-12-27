@@ -358,6 +358,34 @@ a	b	cost	vertices	element_id	hops	c
 2	2	24	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{"table":"rp_e","key":{"id":10}}	1	1
 
 
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH DIFFERENT RELATIONSHIPS (x IS adult)-[e IS rp_e]->*(y), (y)-[f IS rp_e]->(z)
+    COLUMNS (x.id AS a, y.id AS b, z.id AS c, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	c	hops
+1	1	2	0
+1	2	1	1
+2	1	2	1
+2	2	1	0
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH SIMPLE (x IS adult)-[e IS rp_e]-+(y) KEEP SHORTEST 2 TRAIL PATHS GROUPS WHERE x.id = 1
+    COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	2
+1	1	2
+1	2	1
+1	2	1
+
+
 statement ok
 SET sdb_faults = '-verify_statement_reparse';
 
@@ -408,6 +436,34 @@ a
 b
 
 
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH DIFFERENT RELATIONSHIPS (x IS adult)-[e IS rp_e]->*(y), (y)-[f IS rp_e]->(z)
+    COLUMNS (x.id AS a, y.id AS b, z.id AS c, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	c	hops
+1	1	2	0
+1	2	1	1
+2	1	2	1
+2	2	1	0
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH SIMPLE (x IS adult)-[e IS rp_e]-+(y) KEEP SHORTEST 2 TRAIL PATHS GROUPS WHERE x.id = 1
+    COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	2
+1	1	2
+1	2	1
+1	2	1
+
+
 statement ok
 SET sdb_faults = '-verify_statement_copy';
 
@@ -456,6 +512,34 @@ SELECT * FROM GRAPH_TABLE (rp_g2
 name
 a
 b
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH DIFFERENT RELATIONSHIPS (x IS adult)-[e IS rp_e]->*(y), (y)-[f IS rp_e]->(z)
+    COLUMNS (x.id AS a, y.id AS b, z.id AS c, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	c	hops
+1	1	2	0
+1	2	1	1
+2	1	2	1
+2	2	1	0
+
+
+query
+SELECT *
+FROM GRAPH_TABLE (rp_g2
+    MATCH SIMPLE (x IS adult)-[e IS rp_e]-+(y) KEEP SHORTEST 2 TRAIL PATHS GROUPS WHERE x.id = 1
+    COLUMNS (x.id AS a, y.id AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+1	1	2
+1	1	2
+1	2	1
+1	2	1
 
 
 statement ok

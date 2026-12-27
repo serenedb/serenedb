@@ -1975,6 +1975,13 @@ GraphTableRef:
   rules:
     - GraphPattern
 
+GraphMatchMode:
+  type: "GraphMatchMode"
+  rules:
+    - GraphMatchMode
+    - RepeatableElements
+    - DifferentEdges
+
 GraphPathPattern:
   type: "GraphPathPattern"
   rules:
@@ -1984,6 +1991,7 @@ GraphPathPattern:
 GraphPathPrefix:
   type: "GraphPathPrefix"
   rules:
+    - KeepClause
     - PathPatternPrefix
     - ShortestGroupPrefix
     - PathSearchPrefix

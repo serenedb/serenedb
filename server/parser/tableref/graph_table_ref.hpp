@@ -59,6 +59,11 @@ constexpr bool IsEdge(GraphElementPatternKind kind) noexcept {
          kind == GraphElementPatternKind::EDGE_ANY;
 }
 
+enum class GraphMatchMode : uint8_t {
+  REPEATABLE_ELEMENTS = 0,
+  DIFFERENT_EDGES = 1,
+};
+
 enum class GraphPathSearch : uint8_t {
   ALL = 0,
   ANY = 1,
@@ -72,11 +77,17 @@ enum class GraphPathSearch : uint8_t {
 enum class GraphPathMode : uint8_t {
   WALK = 0,
   TRAIL = 1,
-  ACYCLIC = 2,
-  SIMPLE = 3,
+  SIMPLE = 2,
+  ACYCLIC = 3,
 };
 
 struct GraphPathPrefix {
+  bool operator==(const GraphPathPrefix& other) const = default;
+
+  std::string ToString() const;
+  void Serialize(Serializer& serializer) const;
+  static GraphPathPrefix Deserialize(Deserializer& deserializer);
+
   GraphPathSearch search = GraphPathSearch::ALL;
   GraphPathMode mode = GraphPathMode::WALK;
   idx_t count = 1;
@@ -164,9 +175,7 @@ struct GraphPathPattern {
   static GraphPathPattern Deserialize(Deserializer& deserializer);
 
   Identifier variable;
-  GraphPathSearch search = GraphPathSearch::ALL;
-  GraphPathMode mode = GraphPathMode::WALK;
-  idx_t search_count = 1;
+  GraphPathPrefix prefix;
   std::vector<GraphElementPattern> elements;
 };
 
@@ -183,7 +192,9 @@ class GraphTableRef final : public TableRef {
   static std::unique_ptr<TableRef> Deserialize(Deserializer& deserializer);
 
   QualifiedName graph_name;
+  GraphMatchMode match_mode = GraphMatchMode::REPEATABLE_ELEMENTS;
   std::vector<GraphPathPattern> path_patterns;
+  GraphPathPrefix keep;
   std::unique_ptr<ParsedExpression> where_clause;
   std::vector<std::unique_ptr<ParsedExpression>> columns;
   Reference reference;

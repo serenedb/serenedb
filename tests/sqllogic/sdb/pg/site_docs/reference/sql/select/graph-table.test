@@ -365,3 +365,35 @@ name	bob_follows
 Ann	f
 Ann	t
 Cid	t
+
+# DOCS_TEST: example_017
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH p = (a WHERE a.name = 'Leipzig')-[r COST r.km]-+(b WHERE b.name = 'Hamburg'),
+          q = (b)-[s COST s.km]-+(c WHERE c.name = 'Nuremberg')
+    KEEP ANY CHEAPEST
+    COLUMNS (path_cost(p) AS km_to_hamburg, path_cost(q) AS km_from_hamburg)
+);
+----
+km_to_hamburg	km_from_hamburg
+480	760
+
+# DOCS_TEST: example_018
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH DIFFERENT EDGES (a WHERE a.name = 'Berlin')-[r]-+(b WHERE b.name = 'Munich'), (b)-[s]-+(a)
+    COLUMNS (sum(r.km) AS km_there, sum(s.km) AS km_back)
+)
+ORDER BY km_there;
+----
+km_there	km_back
+640	1080
+1080	640

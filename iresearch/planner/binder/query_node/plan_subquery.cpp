@@ -438,7 +438,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
         for (idx_t i = 0; i < expr.GetChildTypes().size(); i++) {
           auto& child_type = expr.GetChildTypes()[i];
           auto& compare_type = expr.GetChildTargets()[i];
-          auto colref = BoundCastExpression::AddDefaultCastToType(
+          auto colref = BoundCastExpression::AddCastToType(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[i]),
             compare_type);
@@ -471,7 +472,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
              child_idx++) {
           auto& child_type = expr.GetChildTypes()[child_idx];
           auto& compare_type = expr.GetChildTargets()[child_idx];
-          auto right_expr = BoundCastExpression::AddDefaultCastToType(
+          auto right_expr = BoundCastExpression::AddCastToType(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[child_idx]),
             compare_type);
@@ -669,7 +671,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       auto left_expr = std::move(expr.GetChildrenMutable()[0]);
       auto& child_type = expr.GetChildTypes()[0];
       auto& compare_type = expr.GetChildTargets()[0];
-      auto right_expr = BoundCastExpression::AddDefaultCastToType(
+      auto right_expr = BoundCastExpression::AddCastToType(
+        binder,
         std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[0]),
         compare_type);
       const auto collation_type =

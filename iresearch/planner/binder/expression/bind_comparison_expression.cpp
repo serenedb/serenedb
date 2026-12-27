@@ -142,6 +142,10 @@ bool BoundComparisonExpression::TryBindComparison(
           throw BinderException(
             "Cannot combine types with different collation!");
         }
+        if (res.IsNamed() &&
+            !(left_collation.empty() && right_collation.empty())) {
+          res = left_collation.empty() ? right_type : left_type;
+        }
       }
       break;
     default:

@@ -76,8 +76,8 @@ std::unique_ptr<Expression> DateTruncSimplificationRule::Apply(
 
   // Check whether trunc(date_part, constant_rhs) = constant_rhs.
   const bool is_truncated = DateIsTruncated(rewriter.context, date_part, rhs);
-  auto column = BoundCastExpression::AddDefaultCastToType(column_part.Copy(),
-                                                          rhs.GetReturnType());
+  auto column = BoundCastExpression::AddCastToType(
+    rewriter.context, column_part.Copy(), rhs.GetReturnType());
 
   switch (rhs_comparison_type) {
     case ExpressionType::COMPARE_EQUAL:

@@ -9,7 +9,6 @@ CREATE TABLE tbl_ProductSales (ColID int, Product_Category  varchar(64), Product
 statement ok
 INSERT INTO tbl_ProductSales VALUES (1,'Game','Mobo Game',200),(2,'Game','PKO Game',400),(3,'Fashion','Shirt',500),(4,'Fashion','Shorts',100);
 
-# serened names a GROUPING() column ?column?: https://github.com/serenedb/serenedb/issues/3677
 query rowsort
 SELECT
     GROUPING(Product_Category, Product_Name, ColID), GROUPING(ColID, Product_Category, Product_Name),
@@ -17,7 +16,7 @@ SELECT
 FROM tbl_ProductSales
 GROUP BY ROLLUP(Product_Category, Product_Name, ColID)
 ----
-?column?	?column?	?column?	?column?
+grouping	grouping	grouping	grouping
 0	0	0	0
 0	0	0	0
 0	0	0	0
@@ -41,7 +40,7 @@ SELECT
 FROM tbl_ProductSales
 GROUP BY ROLLUP(Product_Category, Product_Name, ColID)
 ----
-?column?	?column?	?column?	?column?	sum
+grouping	grouping	grouping	?column?	sum
 0	0	0	0	1
 0	0	0	0	2
 0	0	0	0	3

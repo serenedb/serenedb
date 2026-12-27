@@ -2,6 +2,7 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 #include "iresearch/common/types/value.hpp"
 
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -212,7 +213,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 			if (set_names.size() == names.size()) {
 				bool match = true;
 				for (idx_t i = 0; i < set_columns.Size(); i++) {
-					if (set_names[i] != names[i]) {
+					if (!absl::EqualsIgnoreCase(set_names[i], names[i])) {
 						absl::StrAppend(
 						    &error,
 						    match ? "The Column names set by the user do not match the ones found by the sniffer. \n"

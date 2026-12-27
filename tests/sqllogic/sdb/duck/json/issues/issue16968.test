@@ -7,19 +7,29 @@ select from_hex('aa')::json;
 ----
 "\\\\xAA"
 
-# serened's json() of a JSON value returns NULL, and a BLOB argument becomes JSON first: https://github.com/serenedb/serenedb/issues/3689
 query
 select json(from_hex('aa'));
 ----
-NULL
+"\\\\xAA"
 
 query
 select '1101'::BIT::JSON
 ----
 "1101"
 
-# as above, for a BIT argument
 query
 select json('1101'::BIT)
 ----
+"1101"
+
+query
+select json('{"a":  1}'), json('{"a":  1}'::JSON), json(NULL)
+----
+{"a":1}	{"a":1}	NULL
+
+query
+select json(j) from (values (1, '{"a":  1}'::JSON), (2, NULL), (3, '[1,  2]')) v(i, j) order by i
+----
+{"a":1}
 NULL
+[1,2]

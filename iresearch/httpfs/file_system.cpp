@@ -31,23 +31,16 @@
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/file_system_logger.hpp>
-#include <iresearch/logging/log_manager.hpp>
-#include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/main/query_profiler.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/utils/assert.hpp>
 
 namespace irs::httpfs {
 namespace {
-
-using duckdb::DefaultLogType;
-using duckdb::FileSystemLogType;
-using duckdb::Logger;
-using duckdb::LogLevel;
 
 constexpr uint64_t kMinBandwidthSample = 1 << 16;
 
@@ -207,10 +200,8 @@ void FileState::Abandon() {
 std::shared_ptr<QueryState> QueryState::Get(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
-  if (!context) {
-    return std::make_shared<QueryState>();
-  }
-  return context->registered_state->GetOrCreate<QueryState>("http_state");
+  const auto make = [] { return std::make_shared<QueryState>(); };
+  return context ? context->http_state.Get(make) : make();
 }
 
 std::shared_ptr<FileState> QueryState::File(const std::string& path) {
@@ -227,7 +218,7 @@ void QueryState::Forget(const std::string& path) {
   _files.erase(path);
 }
 
-void QueryState::QueryEnd(duckdb::ClientContext&) {
+void QueryState::QueryEnd() {
   for (auto* counters : {&stats, &azure}) {
     for (auto& requests : counters->requests) {
       requests.store(0, std::memory_order_relaxed);
@@ -237,11 +228,12 @@ void QueryState::QueryEnd(duckdb::ClientContext&) {
   }
   stats_used.store(false, std::memory_order_relaxed);
   azure_used.store(false, std::memory_order_relaxed);
+  metadata.Clear();
   absl::MutexLock lock{&_mutex};
   _files.clear();
 }
 
-void QueryState::WriteProfilingInformation(std::string* out) {
+void QueryState::WriteProfilingInformation(std::string* out) const {
   constexpr duckdb::idx_t kWidth = 35;
   auto line = [&](std::string_view text) {
     absl::StrAppend(out, "││", duckdb::QueryProfiler::DrawPadded(text, kWidth),
@@ -310,11 +302,9 @@ void MetadataCache::Erase(std::string_view path) {
   _entries.erase(path);
 }
 
-void MetadataCache::QueryEnd(duckdb::ClientContext&) {
-  if (!_global) {
-    absl::MutexLock lock{&_mutex};
-    _entries.clear();
-  }
+void MetadataCache::Clear() {
+  absl::MutexLock lock{&_mutex};
+  _entries.clear();
 }
 
 RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
@@ -382,7 +372,7 @@ void RemoteHandle::Close() {
 }
 
 void RemoteHandle::LogClose() {
-  DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+  DUCKDB_LOG_FILE_SYSTEM_CLOSE(*this);
   logger.reset();
 }
 
@@ -472,12 +462,8 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   if (!handle) {
     return nullptr;
   }
-  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-    handle->logger = context->logger;
-  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-    handle->logger = db->GetLogManager().GlobalLoggerReference();
-  }
-  DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
+  handle->logger = duckdb::Logger::Of(opener);
+  DUCKDB_LOG_FILE_SYSTEM_OPEN(*handle);
   return handle;
 }
 
@@ -500,10 +486,8 @@ std::unique_ptr<RemoteHandle> RemoteFileSystem::OpenRemote(
 void RemoteFileSystem::Configure(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   auto context = duckdb::FileOpener::TryGetClientContext(opener);
-  auto db = duckdb::FileOpener::TryGetDatabase(opener);
   handle.allocator = context ? &duckdb::BufferAllocator::Get(*context)
-                     : db    ? &duckdb::BufferAllocator::Get(*db)
-                             : &duckdb::Allocator::DefaultAllocator();
+                             : &duckdb::BufferAllocator::Get();
   handle.force_download = Setting(opener, "force_download", false);
   handle.download_threshold =
     Setting<uint64_t>(opener, "force_download_threshold", 0);
@@ -512,19 +496,18 @@ void RemoteFileSystem::Configure(
   handle.validate_etag = !Setting(opener, "unsafe_disable_etag_checks", false);
   handle.pin_versions =
     handle.pin_versions && Setting(opener, "s3_version_id_pinning", false);
-  duckdb::Value external;
   handle.ignore_freshness =
     context &&
-    context->TryGetCurrentUserSetting(
-      duckdb::EnableExternalFileCacheSetting::SettingIndex, external) &&
-    external.GetValue<bool>();
-  if (db) {
+    duckdb::RuntimeConfig::GetConfig(*context).user_settings.IsSet(
+      duckdb::EnableExternalFileCacheSetting::SettingIndex) &&
+    duckdb::Settings::Get<duckdb::EnableExternalFileCacheSetting>(*context);
+  if (opener) {
     duckdb::OpenFileInfo info{handle.path};
     info.extended_info = handle.extended;
     handle.ignore_freshness =
       handle.ignore_freshness ||
-      duckdb::ExternalFileCacheUtil::GetCacheValidationMode(
-        info, context, *db) == duckdb::CacheValidationMode::NO_VALIDATION;
+      duckdb::ExternalFileCacheUtil::GetCacheValidationMode(info, context) ==
+        duckdb::CacheValidationMode::NO_VALIDATION;
   }
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
@@ -573,12 +556,11 @@ void RemoteFileSystem::Initialize(
   RemoteHandle& handle, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Configure(handle, opener);
   std::shared_ptr<MetadataCache> cache;
-  if (duckdb::FileOpener::TryGetDatabase(opener)) {
+  if (opener) {
     if (Setting(opener, "enable_http_metadata_cache", false)) {
       cache = GlobalCache();
-    } else if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-      cache = context->registered_state->GetOrCreate<MetadataCache>(
-        "http_cache", false);
+    } else if (duckdb::FileOpener::TryGetClientContext(opener)) {
+      cache = {handle.query, &handle.query->metadata};
     }
   }
   const bool reading = handle.flags.OpenForReading();

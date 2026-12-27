@@ -42,12 +42,7 @@ struct ProfilerPrintFormat {
 		return ProfilerPrintFormat("mermaid");
 	}
 
-	bool operator==(const ProfilerPrintFormat &other) const {
-		return format == other.format;
-	}
-	bool operator!=(const ProfilerPrintFormat &other) const {
-		return !(*this == other);
-	}
+	bool operator==(const ProfilerPrintFormat &other) const = default;
 
 	//! The canonical (lowercase) format name.
 	const std::string &ToString() const {

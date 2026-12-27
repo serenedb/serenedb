@@ -13,8 +13,8 @@
 #include "iresearch/storage/storage_index.hpp"
 
 namespace duckdb {
+
 class Serializer;
-class Deserializer;
 class Expression;
 
 enum class OrderByStatistics : uint8_t { MIN, MAX };
@@ -47,7 +47,6 @@ struct RowGroupOrderOptions {
 	std::shared_ptr<const Expression> row_offset_expression;
 
 	void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<RowGroupOrderOptions> Deserialize(Deserializer &deserializer);
 };
 
 } // namespace duckdb

@@ -1,9 +1,8 @@
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/hugeint.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/windows_undefs.hpp"
@@ -80,10 +79,10 @@ bool CastBigintToFloating(hugeint_t input, REAL_T &result) {
 	switch (input.upper) {
 	case -1:
 		// special case for upper = -1 to avoid rounding issues in small negative numbers
-		result = -REAL_T(NumericLimits<uint64_t>::Maximum() - input.lower) - 1;
+		result = -REAL_T(std::numeric_limits<uint64_t>::max() - input.lower) - 1;
 		break;
 	default:
-		result = REAL_T(input.lower) + REAL_T(input.upper) * (REAL_T(NumericLimits<uint64_t>::Maximum()) + 1);
+		result = REAL_T(input.lower) + REAL_T(input.upper) * (REAL_T(std::numeric_limits<uint64_t>::max()) + 1);
 		break;
 	}
 	return true;
@@ -123,8 +122,8 @@ bool ConvertFloatingToBigint(REAL_T value, hugeint_t &result) {
 	if (negative) {
 		value = -value;
 	}
-	result.lower = (uint64_t)fmod(value, REAL_T(NumericLimits<uint64_t>::Maximum()));
-	result.upper = (int64_t)(value / REAL_T(NumericLimits<uint64_t>::Maximum()));
+	result.lower = (uint64_t)fmod(value, REAL_T(std::numeric_limits<uint64_t>::max()));
+	result.upper = (int64_t)(value / REAL_T(std::numeric_limits<uint64_t>::max()));
 	if (negative) {
 		Hugeint::NegateInPlace(result);
 	}

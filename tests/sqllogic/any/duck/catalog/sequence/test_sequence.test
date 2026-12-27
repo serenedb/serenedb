@@ -103,7 +103,7 @@ DROP SEQUENCE seq;
 statement error
 DROP SEQUENCE seq;
 ----
-<REGEX>:.*Sequence.*does not exist.*
+<REGEX>:.*[Ss]equence.*does not exist.*
 
 
 # but doesn't fail with IF EXISTS
@@ -426,14 +426,14 @@ SELECT currval('"a"."seq"'), currval('"b".seq');
 statement error
 SELECT nextval('"a"."seq');
 ----
-<REGEX>:.*Unterminated quote.*
+<REGEX>:.*(Unterminated quote|invalid name syntax).*
 
 
-# a deeper qualification is read as a nested schema path
+# DuckDB reads a deeper qualification as a nested schema path, serened has no schemas in schemas, as PostgreSQL has none
 statement error
 SELECT nextval('a.b.c.d');
 ----
-<REGEX>:.*does not exist.*
+<REGEX>:.*(does not exist|too many dotted names\): a\.b\.c\.d).*
 
 
 # start exceeds max value
@@ -461,7 +461,7 @@ CREATE SEQUENCE seq MINVALUE 7 MAXVALUE 5;
 statement error
 CREATE SEQUENCE seq INCREMENT 0;
 ----
-<REGEX>:.*Increment must not be zero.*
+<REGEX>:.*(Increment|INCREMENT) must not be zero.*
 
 
 statement ok
@@ -532,7 +532,7 @@ CREATE SEQUENCE fresh;
 statement error
 select currval('fresh');
 ----
-<REGEX>:.*sequence is not yet defined in this session.*
+<REGEX>:.*sequence ("fresh" )?is not yet defined in this session.*
 
 
 # convert inputs into varchar if that's not the case
@@ -572,34 +572,34 @@ CREATE SEQUENCE wrongseq INCREMENT 2 INCREMENT BY -1;
 statement error
 CREATE SEQUENCE wrongseq START NULL;
 ----
-<REGEX>:.*START value must not be NULL.*
+<REGEX>:.*(START value must not be NULL|invalid input syntax for type bigint: "NULL").*
 
 
 statement error
 CREATE SEQUENCE wrongseq START WITH NULL;
 ----
-<REGEX>:.*START value must not be NULL.*
+<REGEX>:.*(START value must not be NULL|invalid input syntax for type bigint: "NULL").*
 
 
 statement error
 CREATE SEQUENCE wrongseq MINVALUE NULL;
 ----
-<REGEX>:.*MINVALUE must not be NULL.*
+<REGEX>:.*(MINVALUE must not be NULL|invalid input syntax for type bigint: "NULL").*
 
 
 statement error
 CREATE SEQUENCE wrongseq MAXVALUE NULL;
 ----
-<REGEX>:.*MAXVALUE must not be NULL.*
+<REGEX>:.*(MAXVALUE must not be NULL|invalid input syntax for type bigint: "NULL").*
 
 
 statement error
 CREATE SEQUENCE wrongseq INCREMENT BY NULL;
 ----
-<REGEX>:.*INCREMENT must not be NULL.*
+<REGEX>:.*(INCREMENT must not be NULL|invalid input syntax for type bigint: "NULL").*
 
 
 statement error
 CREATE SEQUENCE wrongseq CYCLE START NULL;
 ----
-<REGEX>:.*START value must not be NULL.*
+<REGEX>:.*(START value must not be NULL|invalid input syntax for type bigint: "NULL").*

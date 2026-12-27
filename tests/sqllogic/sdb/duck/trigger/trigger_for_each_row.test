@@ -363,7 +363,7 @@ CREATE TABLE t_from_new (id INTEGER);
 statement ok
 CREATE TABLE t_from_new_log (id INTEGER);
 
-statement error Table with name new does not exist
+statement error relation "new" does not exist
 CREATE TRIGGER trg_from_new AFTER INSERT ON t_from_new FOR EACH ROW
     INSERT INTO t_from_new_log SELECT id FROM new;
 

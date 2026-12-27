@@ -192,12 +192,28 @@ SELECT current_setting('threads')::BIGINT < 1000;
 t
 
 
+connection default
+query
+SELECT scope FROM sdb_settings() WHERE name = 'threads';
+----
+scope
+GLOBAL
+
+
 connection other
 query
 SHOW threads;
 ----
 threads
 2
+
+
+connection other
+query
+SELECT value, scope FROM sdb_settings() WHERE name = 'threads';
+----
+value	scope
+2	LOCAL
 
 
 connection other

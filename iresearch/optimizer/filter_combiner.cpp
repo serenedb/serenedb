@@ -1,6 +1,5 @@
 #include "iresearch/optimizer/filter_combiner.hpp"
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -1015,7 +1014,7 @@ static Value MakeTemporalValue(LogicalTypeId type_id, int64_t result) {
 		return Value::TIMESTAMPNS(timestamp_ns_t(result));
 	case LogicalTypeId::DATE:
 		return Value::DATE(date_t(static_cast<int32_t>(std::max<int64_t>(
-		    std::min<int64_t>(result, NumericLimits<int32_t>::Maximum()), NumericLimits<int32_t>::Minimum()))));
+		    std::min<int64_t>(result, std::numeric_limits<int32_t>::max()), std::numeric_limits<int32_t>::min()))));
 	default:
 		throw InternalException("MakeTemporalValue: unsupported type");
 	}

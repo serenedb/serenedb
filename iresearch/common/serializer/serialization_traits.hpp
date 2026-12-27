@@ -4,7 +4,6 @@
 #include <atomic>
 
 #include "iresearch/common/identifier.hpp"
-#include "iresearch/parser/role_spec.hpp"
 #include <vector>
 #include <map>
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -27,10 +26,6 @@ class Deserializer; // Forward declare
 
 typedef uint16_t field_id_t;
 const field_id_t MESSAGE_TERMINATOR_FIELD_ID = 0xFFFF;
-
-// Backport to c++11
-template <class...>
-using void_t = void;
 
 // NOLINTBEGIN: match STL case
 // Check for anything implementing a `void Serialize(Serializer &Serializer)` method
@@ -321,16 +316,6 @@ struct SerializationDefaultValue {
 
 	template <typename T = void>
 	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, Identifier>::value, T>::type &value) {
-		return value.empty();
-	}
-
-	template <typename T = void>
-	static inline typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type GetDefault() {
-		return T();
-	}
-
-	template <typename T = void>
-	static inline bool IsDefault(const typename std::enable_if<std::is_same<T, RoleSpec>::value, T>::type &value) {
 		return value.empty();
 	}
 

@@ -13,6 +13,7 @@
 #include "iresearch/common/sql_identifier.hpp"
 
 #include <ostream>
+#include <span>
 #include <vector>
 
 namespace duckdb {
@@ -52,7 +53,7 @@ public:
 		const char *ptr = value;
 		return CreateFormatValue<const char *>(ptr);
 	}
-	static std::string Format(std::string_view msg, std::vector<ExceptionFormatValue> &values);
+	static std::string Format(std::string_view msg, std::span<const ExceptionFormatValue> values);
 };
 
 template <>

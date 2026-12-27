@@ -25,15 +25,16 @@ pytestmark = pytest.mark.skipif(
 
 class _Server(Serened):
     def argv(self):
-        return [self.binary, self.datadir,
-                f"--listen=postgres://{self.host}:{self.port},"
-                f"https://{self.host}:{self.http_port}?api=es",
+        listen = f"postgres://{self.host}:{self.port}"
+        for params, port in zip(self.http, self.http_ports):
+            listen += f",https://{self.host}:{port}?{params}"
+        return [self.binary, self.datadir, f"--listen={listen}",
                 f"--tls_cert={CERT}", f"--tls_key={CERT}", *self.extra_args]
 
 
-def _serve(root: Path, *extra_args: str):
+def _serve(root: Path, *extra_args: str, http: str | None = "api=es"):
     serened = _Server(SERENED_BIN, datadir_root=str(root),
-                      log_path=str(root / "serened.log"), http="api=es",
+                      log_path=str(root / "serened.log"), http=http,
                       extra_args=extra_args)
     serened.start()
     try:
@@ -54,7 +55,7 @@ def own_tls_server(tmp_path):
 
 @pytest.fixture()
 def own_tls_server_two_io_threads(tmp_path):
-    yield from _serve(tmp_path, "--io_threads=2")
+    yield from _serve(tmp_path, "--io_threads=2", http=None)
 
 
 class _Tls:

@@ -57,7 +57,7 @@ std::vector<TableIndex> LogicalJoin::GetTableIndex() const {
 
 std::string LogicalJoin::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings && join_type == JoinType::MARK) {
+	if (RuntimeOptions::debug_print_bindings && join_type == JoinType::MARK) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", mark_index.index);
 	}
 #endif

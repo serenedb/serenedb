@@ -107,6 +107,24 @@ def test_csv_stdin_escape_differs_from_quote(conn: psycopg.Connection,
     assert first == "it's 0\\;\nend"
 
 
+@pytest.mark.parametrize("fmt", ["text", "csv", "binary"])
+def test_generated_columns_are_left_out(conn: psycopg.Connection, table: str,
+                                        fmt: str) -> None:
+    _create(conn, table,
+            "a INT, b INT GENERATED ALWAYS AS (a * 2) STORED, "
+            "v INT GENERATED ALWAYS AS (a + 1) VIRTUAL, c INT")
+    with conn.cursor() as cur:
+        cur.execute(f'INSERT INTO public."{table}" (a, c) VALUES (1, 10)')
+        with cur.copy(f'COPY public."{table}" TO STDOUT (FORMAT {fmt})') as cp:
+            data = b"".join(cp)
+    if fmt == "text":
+        assert data == b"1\t10\n"
+    _copy_in(conn, f'COPY public."{table}" FROM STDIN (FORMAT {fmt})', data)
+    with conn.cursor() as cur:
+        cur.execute(f'SELECT a, b, v, c FROM public."{table}"')
+        assert cur.fetchall() == [(1, 2, 2, 10), (1, 2, 2, 10)]
+
+
 def test_value_error_names_line_column_and_value(conn: psycopg.Connection,
                                                  table: str) -> None:
     _create(conn, table, "a INT, b TEXT")

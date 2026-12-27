@@ -16,10 +16,10 @@
 namespace duckdb {
 
 // common Iceberg table property keys
-const std::string WRITE_UPDATE_MODE = "write.update.mode";
-const std::string WRITE_DELETE_MODE = "write.delete.mode";
-const std::string WRITE_MERGE_MODE = "write.merge.mode";
-const std::string WRITE_DELETE_ISOLATION_LEVEL = "write.delete.isolation-level";
+inline constexpr std::string_view WRITE_UPDATE_MODE = "write.update.mode";
+inline constexpr std::string_view WRITE_DELETE_MODE = "write.delete.mode";
+inline constexpr std::string_view WRITE_MERGE_MODE = "write.merge.mode";
+inline constexpr std::string_view WRITE_DELETE_ISOLATION_LEVEL = "write.delete.isolation-level";
 
 struct IcebergMetadataLogItem {
 public:
@@ -87,7 +87,6 @@ public:
 	optional_ptr<const IcebergSnapshot> GetSnapshotByTimestampMS(timestamp_ms_t timestamp) const;
 
 	//! Version extraction and identification
-	static bool UnsafeVersionGuessingEnabled(ClientContext &context);
 	static std::string GetTableVersionFromHint(const std::string &path, FileSystem &fs, std::string version_format);
 	static std::string GuessTableVersion(const std::string &meta_path, FileSystem &fs, const IcebergOptions &options);
 	static std::string PickTableVersion(std::vector<OpenFileInfo> &found_metadata, std::string &version_pattern, std::string &glob);
@@ -109,11 +108,11 @@ public:
 	bool HasLastPartitionId() const;
 	int32_t GetLastPartitionFieldId() const;
 
-	const case_insensitive_map_t<std::string> &GetTableProperties() const;
-	std::string GetTableProperty(std::string property_string) const;
+	const irs::containers::NodeHashMap<std::string, std::string> &GetTableProperties() const;
+	std::string_view GetTableProperty(std::string_view name) const;
 	//! Whether the given write mode property (write.delete.mode, write.update.mode or write.merge.mode) allows
 	//! writing merge-on-read delete files
-	bool AllowsMergeOnRead(const std::string &write_mode_property) const;
+	bool AllowsMergeOnRead(std::string_view write_mode_property) const;
 	std::string ToJSON() const;
 	void WriteMetadata(ClientContext &context, const std::string &path) const;
 	bool WriteVersionHint(ClientContext &context, const std::string &path, const std::string &metadata_json_path) const;
@@ -163,12 +162,8 @@ public:
 	std::vector<std::pair<int64_t /*snapshot_id*/, timestamp_ms_t>> snapshot_log;
 	std::vector<IcebergFieldMapping> mappings;
 
-	//! Custom write paths from table properties
-	std::string write_data_path;
-	std::string write_metadata_path;
-
 	//! table properties
-	case_insensitive_map_t<std::string> table_properties;
+	irs::containers::NodeHashMap<std::string, std::string> table_properties;
 
 	std::vector<IcebergMetadataLogItem> metadata_log;
 

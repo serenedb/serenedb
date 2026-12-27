@@ -1,0 +1,24 @@
+# The condition of a CHECK is a boolean, a column of another type isn't cast to one.
+
+statement error argument of CHECK must be type boolean, not type
+CREATE TABLE cmb_t (a NUMERIC(4,1), CHECK (a));
+
+
+statement error argument of CHECK must be type boolean, not type
+CREATE DOMAIN cmb_d AS INTEGER CHECK (VALUE);
+
+
+statement ok
+CREATE TABLE cmb_t (a NUMERIC(4,1), CHECK (a > 0));
+
+
+statement error argument of CHECK must be type boolean, not type
+ALTER TABLE cmb_t ADD CHECK (a);
+
+
+statement ok
+INSERT INTO cmb_t VALUES (0.4);
+
+
+statement error new row for relation "cmb_t" violates check constraint "cmb_t_a_check"
+INSERT INTO cmb_t VALUES (0);

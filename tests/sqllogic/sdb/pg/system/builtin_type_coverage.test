@@ -17,8 +17,8 @@ aclitem bit bool box bpchar bytea cardinal_number char character_data cid cidr c
 statement ok
 CREATE TABLE btc_every_type (
   c_aclitem aclitem, c_bit bit, c_bool bool, c_bpchar bpchar, c_bytea bytea,
-  c_cardinal_number cardinal_number, c_char "char",
-  c_character_data character_data, c_cid cid, c_date date, c_float4 float4,
+  c_cardinal_number information_schema.cardinal_number, c_char "char",
+  c_character_data information_schema.character_data, c_cid cid, c_date date, c_float4 float4,
   c_float8 float8, c_inet inet, c_int2 int2, c_int4 int4, c_int8 int8,
   c_interval interval, c_json json, c_name name, c_numeric numeric,
   c_oid oid, c_pg_node_tree pg_node_tree, c_regclass regclass,
@@ -26,10 +26,10 @@ CREATE TABLE btc_every_type (
   c_regdictionary regdictionary, c_regnamespace regnamespace,
   c_regoper regoper, c_regoperator regoperator, c_regproc regproc,
   c_regprocedure regprocedure, c_regrole regrole, c_regtype regtype,
-  c_sql_identifier sql_identifier, c_text text, c_tid tid, c_time time,
-  c_time_stamp time_stamp, c_timestamp timestamp, c_timestamptz timestamptz,
+  c_sql_identifier information_schema.sql_identifier, c_text text, c_tid tid, c_time time,
+  c_time_stamp information_schema.time_stamp, c_timestamp timestamp, c_timestamptz timestamptz,
   c_timetz timetz, c_uuid uuid, c_varbit varbit, c_varchar varchar,
-  c_xid xid, c_xid8 xid8, c_yes_or_no yes_or_no)
+  c_xid xid, c_xid8 xid8, c_yes_or_no information_schema.yes_or_no)
 
 
 query
@@ -61,6 +61,32 @@ c_timetz	time with time zone
 c_varbit	bit varying
 c_varchar	text
 c_yes_or_no	information_schema.yes_or_no
+
+
+# The printed definition of a table and the stored one of a view keep the
+# schema and the quotes that the name of a built-in type needs.
+query
+SELECT regexp_replace(sql, '.*(c_cardinal_number .*"char").*', '\1') AS shown
+FROM sdb_tables()
+WHERE database_name = current_database() AND table_name = 'btc_every_type';
+----
+shown
+c_cardinal_number information_schema.cardinal_number, c_char "char"
+
+
+statement ok
+CREATE VIEW btc_read AS SELECT 'a'::information_schema.sql_identifier AS name, 'c'::"char" AS mark;
+
+
+query
+SELECT name, mark FROM btc_read;
+----
+name	mark
+a	c
+
+
+statement ok
+DROP VIEW btc_read;
 
 
 query

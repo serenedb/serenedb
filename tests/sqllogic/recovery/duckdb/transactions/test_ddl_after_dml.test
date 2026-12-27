@@ -50,8 +50,7 @@ select * from t1;
 2	aaaaa
 
 # Test 3: INSERT followed by ADD COLUMN in the same transaction.
-# This test the LocalStorage Flush path: the new LocalTableStorage created
-# by ALTER must still be able to find the post-ALTER DuckTableEntry at commit.
+# The commit has to write the rows in the layout that the table has by then.
 statement ok
 CREATE TABLE t2 (id INT)
 

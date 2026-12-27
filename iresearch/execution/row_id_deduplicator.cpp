@@ -15,8 +15,7 @@ RowIdDeduplicator::RowIdDeduplicator(ClientContext &context, std::vector<Logical
 	hash_table = std::make_unique<GroupedAggregateHashTable>(context, Allocator::Get(context), row_id_types);
 }
 
-RowIdDeduplicator::~RowIdDeduplicator() {
-}
+RowIdDeduplicator::~RowIdDeduplicator() = default;
 
 LockedRowIdSet::LockedRowIdSet(ClientContext &context, std::vector<LogicalType> row_id_types)
     : rows(context, std::move(row_id_types)) {

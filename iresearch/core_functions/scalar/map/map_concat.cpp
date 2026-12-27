@@ -101,7 +101,7 @@ void MapConcatFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	}
 	std::vector<MapConcatSource> key_sources;
 	std::vector<MapConcatSource> value_sources;
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
+	absl::flat_hash_map<string_t, idx_t, StringHash> positions;
 	auto result_data = FlatVector::Writer<list_entry_t>(result, count);
 	for (idx_t row = 0; row < count; row++) {
 		const auto row_start = key_sources.size();

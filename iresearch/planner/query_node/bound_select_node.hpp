@@ -31,7 +31,12 @@ struct BoundUnnestNode {
 	TableIndex index;
 	//! The set of expressions
 	std::vector<std::unique_ptr<Expression>> expressions;
-	std::vector<std::pair<std::unique_ptr<ParsedExpression>, std::unique_ptr<Expression>>> calls;
+	struct Call {
+		std::unique_ptr<ParsedExpression> written;
+		std::unique_ptr<Expression> value;
+		bool is_volatile;
+	};
+	std::vector<Call> calls;
 };
 
 using BoundUnnestMap = irs::containers::NodeHashMap<idx_t, BoundUnnestNode>;

@@ -24,15 +24,11 @@ struct double_na_equal {
 		return val;
 	}
 
-	bool operator==(const double &right) const {
-		if (std::isnan(val) && std::isnan(right)) {
+	bool operator==(const double_na_equal &right) const {
+		if (std::isnan(val) && std::isnan(right.val)) {
 			return true;
 		}
-		return val == right;
-	}
-
-	bool operator!=(const double &right) const {
-		return !(*this == right);
+		return val == right.val;
 	}
 
 	double val;
@@ -48,15 +44,11 @@ struct float_na_equal {
 		return val;
 	}
 
-	bool operator==(const float &right) const {
-		if (std::isnan(val) && std::isnan(right)) {
+	bool operator==(const float_na_equal &right) const {
+		if (std::isnan(val) && std::isnan(right.val)) {
 			return true;
 		}
-		return val == right;
-	}
-
-	bool operator!=(const float &right) const {
-		return !(*this == right);
+		return val == right.val;
 	}
 
 	float val;

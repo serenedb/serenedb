@@ -75,7 +75,7 @@ struct ListSearchState : public FunctionLocalState {
 	bool built = false;
 	idx_t scanned_rows = 0;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_map<string_t, int32_t, StringHash, StringEquality> positions;
+	absl::flat_hash_map<string_t, int32_t, StringHash> positions;
 	int32_t null_position = 0;
 };
 

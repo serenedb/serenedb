@@ -168,7 +168,7 @@ void JsonSerializer::WriteValue(uhugeint_t value) {
 }
 
 static JSONBuildValue *DoubleToJSONValue(JSONBuilder &builder, double value) {
-	if (Value::DoubleIsFinite(value)) {
+	if (std::isfinite(value)) {
 		// simple - finite json
 		return builder.Double(value);
 	}

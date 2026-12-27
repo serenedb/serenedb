@@ -40,7 +40,7 @@
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/virtual_file_system.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/default_init_allocator.hpp>
 #include <span>
 #include <string>
@@ -432,8 +432,8 @@ TEST_F(FileIOTest, ScatteredReadsFillBuffersInOrder) {
     handle->Write(QueryContext(), bytes.data(), kSize, 0);
     handle->Sync();
   }
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   VirtualFileSystem vfs;
   FileSystem* wrappers[] = {
     fs.get(),
@@ -510,9 +510,9 @@ TEST_F(FileIOTest, BufferedReaderContinuesFromEachSeek) {
 }
 
 TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
-  auto& vfs = FileSystem::GetFileSystem(*db.instance);
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
+  auto& vfs = irs::Runtime::Get().Files();
   auto& client = FileSystem::GetFileSystem(*con.context);
   const auto path = (test_dir() / "wrapped_writer.bin").string();
   std::array<char, 5000> written;
@@ -536,8 +536,8 @@ TEST_F(FileIOTest, FileSystemWrappersForwardWritersAndWritebackHints) {
 }
 
 TEST_F(FileIOTest, GzipAndZstdRoundTripWritesOfDifferentSizes) {
-  auto db = tests::NewInstance();
-  duckdb::Connection con{db};
+  duckdb::Connection con;
+  tests::BeginStatement(*con.context);
   auto& fs = FileSystem::GetFileSystem(*con.context);
   std::string data;
   data.reserve(3 * CompressedFile::PIECE_BYTES + 8);

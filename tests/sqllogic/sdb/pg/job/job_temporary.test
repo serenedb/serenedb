@@ -27,14 +27,14 @@ query
 SELECT database_name, schema_name, suspended, sql FROM sdb_jobs() WHERE job_name = 'jtmp_every';
 ----
 database_name	schema_name	suspended	sql
-temp	pg_temp	t	CREATE TEMPORARY JOB pg_temp.jtmp_every EVERY INTERVAL '00:00:01' SUSPENDED AS INSERT INTO jtmp_scratch (VALUES (1));
+pg_temp	pg_temp	t	CREATE TEMPORARY JOB pg_temp.jtmp_every EVERY INTERVAL '00:00:01' SUSPENDED AS INSERT INTO jtmp_scratch VALUES (1);
 
 
 query
 SELECT DISTINCT database_name, schema_name, trigger, success FROM sdb_job_runs() WHERE job_name = 'jtmp_every';
 ----
 database_name	schema_name	trigger	success
-temp	pg_temp	schedule	t
+pg_temp	pg_temp	schedule	t
 
 
 connection other
@@ -57,7 +57,7 @@ connection other
 statement error
 EXECUTE JOB jtmp_every;
 ----
-db error: ERROR: Job with name jtmp_every does not exist!<slt:ignore>
+db error: ERROR: job "jtmp_every" does not exist<slt:ignore>
 
 
 connection other
@@ -107,7 +107,7 @@ t
 statement error
 CREATE TEMPORARY JOB ${__DATABASE__}.public.jtmp_misplaced AFTER 1 HOUR AS SELECT 1;
 ----
-db error: ERROR: <slt:ignore>can *only* use the "temp" catalog<slt:ignore>
+db error: ERROR: cannot create temporary relation in non-temporary schema<slt:ignore>
 
 
 statement ok
@@ -127,7 +127,7 @@ DISCARD TEMP;
 
 
 query
-SELECT count(*) AS jobs FROM sdb_jobs() WHERE database_name = 'temp';
+SELECT count(*) AS jobs FROM sdb_jobs() WHERE temporary;
 ----
 jobs
 0

@@ -1,9 +1,5 @@
-# DROP TRIGGER names a table, and duckdb's DROP TRIGGER operator used to reach the
-# trigger set through an unchecked downcast to DuckTableEntry. A serenedb relation is
-# a TableCatalogEntry that is not a DuckTableEntry, so the cast was undefined behaviour
-# in release and an assertion in debug -- reachable by any user with one statement.
-# A relation that owns no trigger set has no trigger by that name, which is what both
-# spellings must report.
+# DROP TRIGGER names a table. A table without a trigger of that name has none to
+# drop, which is what both spellings must report.
 
 statement ok
 CREATE TABLE dtr (a INT);
@@ -16,7 +12,7 @@ DROP TRIGGER IF EXISTS nope ON dtr;
 statement error
 DROP TRIGGER nope ON dtr;
 ----
-db error: ERROR: Trigger with name "nope" does not exist on table "dtr"
+db error: ERROR: trigger "nope" for table "dtr" does not exist
 
 
 # The connection is still usable, and so is the table.

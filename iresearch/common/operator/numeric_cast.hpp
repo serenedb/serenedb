@@ -190,7 +190,7 @@ bool TryCastWithOverflowCheck(double input, float &result) {
 		return true;
 	}
 	auto res = float(input);
-	if (!Value::FloatIsFinite(res)) {
+	if (!std::isfinite(res)) {
 		return false;
 	}
 	result = res;

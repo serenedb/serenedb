@@ -43,7 +43,7 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::share
 
 	// We do a copy of the options to not pollute the options of the first file.
 	idx_t max_files_to_sniff = static_cast<idx_t>(options.files_to_sniff == -1)
-	                               ? NumericLimits<idx_t>::Maximum()
+	                               ? std::numeric_limits<idx_t>::max()
 	                               : static_cast<idx_t>(options.files_to_sniff);
 	idx_t files_to_sniff = file_paths.size() > max_files_to_sniff ? max_files_to_sniff : file_paths.size();
 	while (total_number_of_rows < required_number_of_lines && current_file < files_to_sniff) {
@@ -97,12 +97,9 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(ClientContext &context, std::share
 		                            "file contains a header or data row.");
 	}
 	if (replace_null_with_varchar && only_header_or_empty_files == current_file && !options.columns_set) {
+		const auto types = options.TypesByName(names);
 		for (idx_t i = 0; i < return_types.size(); i++) {
-			if (!options.sql_types_per_column.empty()) {
-				if (options.sql_types_per_column.find(names[i]) != options.sql_types_per_column.end()) {
-					continue;
-				}
-			} else if (i < options.sql_type_list.size()) {
+			if (options.sql_types_per_column.empty() ? i < options.sql_type_list.size() : types[i].IsValid()) {
 				continue;
 			}
 			// we default to varchar if all files are empty or only have a header after all the sniffing

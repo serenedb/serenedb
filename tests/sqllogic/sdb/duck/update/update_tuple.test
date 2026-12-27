@@ -18,7 +18,7 @@ SELECT * FROM t1;
 a	b	c	d	e
 10	20	30	40	SIX
 
-statement error Multiple assignments to same column "a"
+statement error multiple assignments to same column "a"
 UPDATE t1 SET (a, b) = (1, 2), a = 3
 
 statement error expected 2 values, got 3

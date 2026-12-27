@@ -33,8 +33,7 @@ public:
 	ReadStream &operator=(const ReadStream &) {
 		return *this;
 	}
-	virtual ~ReadStream() {
-	}
+	virtual ~ReadStream() = default;
 
 	// Reads a set amount of data from the stream into the specified buffer and moves the stream forward accordingly
 	[[gnu::always_inline]] void ReadData(data_ptr_t buffer, idx_t read_size) {

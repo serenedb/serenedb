@@ -405,7 +405,7 @@ TEST(WildcardNGramFilterTest, query) {
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
 
   {
     auto writer = dir.Session(tests::IndexOptions{});
@@ -536,7 +536,7 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
-  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto writer = dir.Session(tests::IndexOptions{});
     WildcardField field;
@@ -852,7 +852,7 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
 
   for (const auto n : {size_t{2}, size_t{3}}) {
     irs::analysis::WildcardTokenizer analyzer{nullptr, n};
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     {
       auto writer = dir.Session(tests::IndexOptions{});
       WildcardField field;

@@ -28,10 +28,11 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/owning_string_map.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/limits.hpp"
 
+#include <bit>
 #include <type_traits>
 #include <cstring>
+#include <limits>
 
 namespace duckdb {
 
@@ -45,7 +46,7 @@ namespace duckdb {
 // vector<VariantValue>, a VariantIterator (unshredding), or a ParquetVariantIterator (the parquet reader).
 
 //! Sentinel marking an array child (whose 'key_id' is NULL)
-constexpr uint32_t VARIANT_INVALID_KEY = NumericLimits<uint32_t>::Maximum();
+constexpr uint32_t VARIANT_INVALID_KEY = std::numeric_limits<uint32_t>::max();
 
 inline void VariantBuilderAppendVarint(std::string &blob, uint32_t value) {
 	auto size = EncodingUtil::LEB128Size(value);
@@ -556,7 +557,7 @@ void EmitIterator(const NODE &root, VariantBuilder &builder) {
 			auto children = CollectObjectChildren(node);
 			auto n = children.size();
 			if (stack.size() >= stack.capacity()) {
-				stack.reserve(NextPowerOfTwo(stack.size() + 1));
+				stack.reserve(std::bit_ceil(stack.size() + 1));
 			}
 			auto block = builder.BeginContainer(VariantLogicalType::OBJECT, n);
 			if (block.IsValid()) {
@@ -572,7 +573,7 @@ void EmitIterator(const NODE &root, VariantBuilder &builder) {
 			auto array_iter = node.GetArrayChildren();
 			auto n = array_iter.size();
 			if (stack.size() >= stack.capacity()) {
-				stack.reserve(NextPowerOfTwo(stack.size() + 1));
+				stack.reserve(std::bit_ceil(stack.size() + 1));
 			}
 			auto block = builder.BeginContainer(VariantLogicalType::ARRAY, n);
 			if (block.IsValid()) {
@@ -660,10 +661,10 @@ void BuildVariant(SOURCE &source, idx_t count, Vector &result) {
 		builder.BeginRow();
 		bool is_null = source.Emit(row, builder);
 		size_t temp = builder.blob.size();
-		if (temp > NumericLimits<uint32_t>::Maximum()) {
+		if (temp > std::numeric_limits<uint32_t>::max()) {
 			throw InvalidInputException(
 			    "Cannot convert value to VARIANT: encoded row size exceeds the maximum supported %u bytes",
-			    NumericLimits<uint32_t>::Maximum());
+			    std::numeric_limits<uint32_t>::max());
 		}
 		blob_writer.WriteValue(string_t(builder.blob.data(), NumericCast<uint32_t>(builder.blob.size())));
 		if (is_null) {

@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/bitpacking_kernels.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/helper.hpp>
 #include <iresearch/utils/cpu_features.hpp>

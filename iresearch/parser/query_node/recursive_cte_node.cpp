@@ -19,7 +19,7 @@ bool RecursiveCTENode::Equals(const QueryNode *other_p) const {
 	}
 	auto &other = other_p->Cast<RecursiveCTENode>();
 
-	if (other.union_all != union_all) {
+	if (other.union_all != union_all || other.ctename != ctename || other.aliases != aliases) {
 		return false;
 	}
 

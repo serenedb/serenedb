@@ -29,7 +29,6 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
-#include "iresearch/utils/misc.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -531,7 +530,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
   }
   auto& input = _chain == 0 ? sink : _head->writer;
   auto* const input_rejects = input.BindRejects(sink.Rejects());
-  Finally unbind = [&]() noexcept { input.BindRejects(input_rejects); };
+  absl::Cleanup unbind = [&] { input.BindRejects(input_rejects); };
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   ctx.traits = ComputeBlockTraits(fmt, count, data, _wanted_traits, ctx.traits);
@@ -540,7 +539,7 @@ void PipelineTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt,
   }
   _head->SetAscii(ctx.traits.ascii || _split_mixed_blocks);
   TokenConsumer* prev = nullptr;
-  Finally restore = [&]() noexcept {
+  absl::Cleanup restore = [&] {
     if (!prev) {
       return;
     }

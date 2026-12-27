@@ -39,7 +39,8 @@ SELECT date_trunc('hour', ts)::VARCHAR AS h, count(*) AS c, min(v) AS lo FROM tz
 ----
 h	c	lo
 2025-10-26 01:00:00+02	1	1089
-2025-10-26 02:00:00+01	3	1090
+2025-10-26 02:00:00+01	1	1092
+2025-10-26 02:00:00+02	2	1090
 2025-10-26 03:00:00+01	2	1093
 
 query
@@ -85,7 +86,8 @@ SELECT date_trunc('hour', ts)::VARCHAR AS h, count(*) AS c FROM tz_fall WHERE ts
 ----
 h	c
 2025-11-02 00:00:00-04	1
-2025-11-02 01:00:00-05	3
+2025-11-02 01:00:00-04	1
+2025-11-02 01:00:00-05	2
 2025-11-02 02:00:00-05	2
 
 statement ok
@@ -150,7 +152,8 @@ SELECT date_trunc('hour', ts)::VARCHAR AS h, count(*) AS c, min(v) AS lo FROM tz
 ----
 h	c	lo
 2025-10-26 01:00:00+02	1	1089
-2025-10-26 02:00:00+01	3	1090
+2025-10-26 02:00:00+01	1	1092
+2025-10-26 02:00:00+02	2	1090
 2025-10-26 03:00:00+01	2	1093
 
 query
@@ -179,3 +182,53 @@ db error: ERROR: Time zone bucket outside the supported range: the statistics of
 
 statement ok
 SET TimeZone = 'Etc/UTC';
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+query
+SELECT date_trunc('day', ts) AS d, date_trunc('hour', ts) AS h, strftime(ts, '%Y-%m-%d %H') AS l, count(*) AS c, min(v) AS lo FROM tz_minutes WHERE ts >= '2025-10-25 23:30:00+00' AND ts < '2025-10-26 03:00:00+00' GROUP BY 1, 2, 3 ORDER BY 1, 2, 3;
+----
+d	h	l	c	lo
+2025-10-26 00:00:00+02	2025-10-26 01:00:00+02	2025-10-26 01	1	19
+2025-10-26 00:00:00+02	2025-10-26 02:00:00+02	2025-10-26 02	2	20
+2025-10-26 00:00:00+02	2025-10-26 02:00:00+01	2025-10-26 02	1	22
+2025-10-26 00:00:00+02	2025-10-26 03:00:00+01	2025-10-26 03	2	23
+
+query
+EXPLAIN (FORMAT compact) SELECT date_trunc('day', ts) AS d, date_trunc('hour', ts) AS h, date_trunc('minute', ts) AS m, strftime(ts, '%Y-%m-%d %H') AS l, count(*) AS c FROM tz_minutes GROUP BY 1, 2, 3, 4;
+----
+QUERY PLAN
+PROJECTION (est=50) Projections: d, h, __internal_icu_date_trunc_unbucket('minute', #0), l, #1
+  PERFECT_HASH_GROUP_BY (est=50) Groups: #0; Aggregates: count_star()
+    PROJECTION (est=100) Projections: __internal_icu_date_trunc_bucket('minute', ts)
+      IRESEARCH_SCAN (est=100) Table: tz_minutes; Projections: ts
+
+query
+SELECT date_trunc('hour', ts) + INTERVAL '1 day' AS h, count(*) AS c, min(v) AS lo FROM tz_minutes WHERE ts >= '2025-10-25 23:30:00+00' AND ts < '2025-10-26 03:00:00+00' GROUP BY 1 ORDER BY 1;
+----
+h	c	lo
+2025-10-27 01:00:00+01	1	19
+2025-10-27 02:00:00+01	3	20
+2025-10-27 03:00:00+01	2	23
+
+query
+SELECT date_trunc('hour', ts) + INTERVAL '24 hours' AS h, count(*) AS c, min(v) AS lo FROM tz_minutes WHERE ts >= '2025-10-25 23:30:00+00' AND ts < '2025-10-26 03:00:00+00' GROUP BY 1 ORDER BY 1;
+----
+h	c	lo
+2025-10-27 00:00:00+01	1	19
+2025-10-27 01:00:00+01	2	20
+2025-10-27 02:00:00+01	1	22
+2025-10-27 03:00:00+01	2	23
+
+statement ok
+SET TimeZone = 'America/Goose_Bay';
+
+query
+SELECT date_trunc('day', ts) AS d, date_trunc('hour', ts) AS h, count(*) AS c, min(v) AS lo FROM (SELECT TIMESTAMPTZ '2009-11-01 02:50:00+00' + INTERVAL (i * 5) MINUTE AS ts, i AS v FROM range(16) t(i)) GROUP BY 1, 2 ORDER BY 1, 2;
+----
+d	h	c	lo
+2009-10-31 00:00:00-03	2009-10-31 23:00:00-03	2	0
+2009-10-31 00:00:00-03	2009-11-01 00:00:00-03	11	3
+2009-11-01 00:00:00-04	2009-11-01 00:00:00-03	1	2
+2009-11-01 00:00:00-04	2009-11-01 00:00:00-04	2	14

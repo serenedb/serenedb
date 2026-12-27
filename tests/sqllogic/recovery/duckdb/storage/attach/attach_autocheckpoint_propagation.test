@@ -13,7 +13,7 @@ statement ok
 CREATE DATABASE a;
 
 statement ok
-CREATE TABLE a.tbl(i INTEGER);
+CREATE TABLE a.public.tbl(i INTEGER);
 
 # serened has no wal_autocheckpoint_entries: it checkpoints in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
 statement error
@@ -26,11 +26,11 @@ Did you mean: "checkpoint_timeout"
 
 # as above, so the commit writes no checkpoint
 statement ok
-INSERT INTO a.tbl VALUES (1), (2), (3);
+INSERT INTO a.public.tbl VALUES (1), (2), (3);
 
 # as above, so a stays valid
 statement ok
-SELECT COUNT(*) FROM a.tbl;
+SELECT COUNT(*) FROM a.public.tbl;
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -42,6 +42,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT COUNT(*) FROM a.tbl;
+SELECT COUNT(*) FROM a.public.tbl;
 ----
 3

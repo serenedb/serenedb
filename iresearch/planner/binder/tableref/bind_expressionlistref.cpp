@@ -121,7 +121,7 @@ BoundStatement Binder::Bind(ExpressionListRef &expr) {
 		}
 	}
 	auto bind_index = GenerateTableIndex();
-	bind_context.AddGenericBinding(bind_index, expr.alias, result.names, result.types, expr.case_sensitive_names);
+	bind_context.AddGenericBinding(bind_index, expr.alias, result.names, result.types);
 
 	// values list, first plan any subqueries in the list
 	std::unique_ptr<LogicalOperator> root = std::make_unique<LogicalDummyScan>(GenerateTableIndex());

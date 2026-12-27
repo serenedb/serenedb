@@ -17,7 +17,7 @@
 #include "iresearch/common/allocator.hpp"
 #include <array>
 #include "iresearch/common/assert.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/helper.hpp"
@@ -47,14 +47,14 @@ static idx_t BitmapAllocationSize(idx_t word_count) {
 	if (size < 64ULL * 1024 * 1024 || size > 4ULL * 1024 * 1024 * 1024) {
 		return size;
 	}
-	const auto rounded = NextPowerOfTwo(size);
+	const auto rounded = std::bit_ceil(size);
 	// Reuse allocator size classes only when padding adds at most 1/16.
 	return rounded - size <= size / 16 ? rounded : size;
 }
 
 idx_t PrefixRangeFilter::ExactBitmapSize(uhugeint_t span) {
 	// LookupKeys uses 32-bit word indices.
-	if (span.upper || (span.lower >> 6) > NumericLimits<uint32_t>::Maximum()) {
+	if (span.upper || (span.lower >> 6) > std::numeric_limits<uint32_t>::max()) {
 		return 0;
 	}
 	return BitmapAllocationSize((span.lower >> 6) + 1);
@@ -738,7 +738,6 @@ ScalarFunction PrefixRangeScalarFun::GetFunction(const LogicalType &input_type) 
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(PrefixRangeScalarFun::FilterPrune);
 	func.SetSerializeCallback(TableFilterFunctionSerialize);
-	func.SetDeserializeCallback(TableFilterFunctionDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

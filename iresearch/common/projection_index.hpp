@@ -10,6 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/constants.hpp"
+#include <compare>
 #include <functional>
 
 namespace duckdb {
@@ -30,24 +31,7 @@ struct ProjectionIndex {
 		}
 		return index;
 	}
-	inline bool operator==(const ProjectionIndex &rhs) const {
-		return index == rhs.index;
-	};
-	inline bool operator<(const ProjectionIndex &rhs) const {
-		return index < rhs.index;
-	};
-	bool operator!=(const ProjectionIndex &other) const {
-		return !(*this == other);
-	}
-	bool operator>(const ProjectionIndex &other) const {
-		return other < *this;
-	}
-	bool operator<=(const ProjectionIndex &other) const {
-		return !(other < *this);
-	}
-	bool operator>=(const ProjectionIndex &other) const {
-		return !(*this < other);
-	}
+	auto operator<=>(const ProjectionIndex &rhs) const = default;
 	ProjectionIndex &operator++() {
 		index++;
 		return *this;
@@ -74,9 +58,7 @@ struct ProjectionIndex {
 				++current;
 				return *this;
 			}
-			bool operator!=(const Iterator &other) const {
-				return current != other.current;
-			}
+			bool operator==(const Iterator &other) const = default;
 		};
 
 		idx_t count;

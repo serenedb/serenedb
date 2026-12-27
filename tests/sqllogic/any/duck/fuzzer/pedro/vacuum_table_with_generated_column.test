@@ -14,13 +14,24 @@ CREATE TABLE test (x INT, y AS (x + 100));
 statement error
 ANALYZE test(x, x);
 ----
-<REGEX>:.*cannot vacuum.*the same column twice.*
+<REGEX>:.*(cannot vacuum.*the same column twice|column "x" of relation "test" appears more than once).*
 
 
+onlyif duckdb
 statement error cannot vacuum or analyze generated column "y"
 ANALYZE test(y);
 
+onlyif duckdb
 statement error cannot vacuum or analyze generated column "y"
+ANALYZE test(y, x);
+
+# SereneDB takes generated columns too, as PostgreSQL does
+skipif duckdb
+statement ok
+ANALYZE test(y);
+
+skipif duckdb
+statement ok
 ANALYZE test(y, x);
 
 statement ok

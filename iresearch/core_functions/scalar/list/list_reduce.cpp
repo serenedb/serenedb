@@ -290,9 +290,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	// the list column and the bound lambda expression
 	D_ASSERT(arguments.size() == 2 || arguments.size() == 3);
-	if (arguments[1]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw BinderException("Invalid lambda expression!");
-	}
+	LambdaFunctions::RequireLambda(*arguments[1]);
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
 

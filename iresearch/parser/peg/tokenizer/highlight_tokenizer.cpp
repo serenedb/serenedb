@@ -7,9 +7,6 @@ HighlightTokenizerBehavior::HighlightTokenizerBehavior(std::string_view sql, std
 }
 
 void HighlightTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool unterminated) {
-	if (start >= end) {
-		return;
-	}
 	const auto text = sql.substr(start, end - start);
 	AddToken(text, start, type, unterminated ? TokenClass::UNTERMINATED : Tokenizer::GetTokenClass(type, text));
 }

@@ -24,6 +24,7 @@
 #include <absl/time/time.h>
 
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/timeout.hpp>
 #include <memory>
 #include <utility>
 
@@ -85,7 +86,8 @@ void LogListening(const ListenSpec& spec, bool tls) {
 }
 
 std::chrono::milliseconds AuthTimeout() {
-  return absl::ToChronoMilliseconds(absl::GetFlag(FLAGS_auth_timeout));
+  return irs::BoundedTimeout<std::chrono::milliseconds>(
+    absl::GetFlag(FLAGS_auth_timeout));
 }
 
 }  // namespace sdb::network

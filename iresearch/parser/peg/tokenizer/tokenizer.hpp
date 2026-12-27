@@ -31,6 +31,7 @@ enum class TokenizeState {
 
 enum class StandardByteClass : uint8_t {
 	SPACE,
+	UNICODE_SPACE,
 	STRING_QUOTE,
 	QUOTED_IDENTIFIER,
 	SEMICOLON,
@@ -58,6 +59,7 @@ public:
 	virtual void OnStatementEnd(idx_t pos);
 	virtual void OnLastToken(TokenizeState state, std::string_view last_word, idx_t last_pos);
 	virtual void OnInvalidPrefixedInteger(idx_t start, idx_t end);
+	virtual void OnMarkedName(idx_t start);
 
 	//! Sentinel appended at the end of the token vector on a clean exit. Override to return
 	//! `END_OF_INPUT_AUTOCOMPLETE` for autocomplete behavior. Dirty exits (unterminated comment /
@@ -70,14 +72,10 @@ public:
 	void AddWord(std::string_view text, idx_t offset);
 	void AddOperator(std::string_view text, idx_t offset);
 
-private:
-	void MarkPrecedingTrivia();
-
 public:
 	std::string_view sql;
 	std::vector<MatcherToken> &tokens;
 	optional_ptr<const GrammarLiteralTable> literals;
-	idx_t last_block_comment_position = 0;
 };
 
 class Tokenizer {
@@ -106,10 +104,10 @@ private:
 	bool IsCompoundColonToken(std::string_view sql, idx_t pos, idx_t &token_length) const;
 	static bool IsHashOperatorToken(std::string_view sql, idx_t pos, idx_t &token_length);
 	static const std::array<StandardByteClass, 256> &StandardByteClasses();
-	void TokenizeWord(TokenizerBehavior &behavior, idx_t &i, idx_t &last_pos, TokenizeState &state) const;
 	static bool IsExponent(std::string_view sql, idx_t pos);
 
 public:
+	static idx_t SkipWhitespace(std::string_view sql, idx_t pos);
 	static bool IsSingleByteOperator(char c) {
 		switch (c) {
 		case '(':
@@ -222,7 +220,6 @@ public:
 		}
 		return false;
 	}
-	static bool IsValidDollarTagCharacter(char c);
 	static TokenType TokenizeStateToType(TokenizeState state);
 	static TokenClass GetTokenClass(TokenType type, std::string_view text);
 

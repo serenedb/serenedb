@@ -38,7 +38,9 @@ id	v
 statement error
 SELECT * FROM csr_a.t;
 ----
-db error: ERROR: Table with name "csr_a.t" does not exist because schema "csr_a" does not exist.
+db error: ERROR: relation "csr_a.t" does not exist
+DETAIL: There is no schema, server or database "csr_a" here.
+HINT: Did you mean "csr_b.t"?
 
 
 # The SERIAL default, the index and the enum column keep working under the new name.
@@ -180,8 +182,8 @@ ALTER SCHEMA csr_b RENAME TO public;
 db error: ERROR: schema "public" already exists
 
 
-# Two renames of one schema conflict like any two alters of one entry, and the
-# loser touches nothing: the children still name the schema the winner gave it.
+# Two renames of one schema conflict like any two changes of one object, and the
+# loser touches nothing: what is in it still names the schema the winner gave it.
 connection s1
 statement ok
 BEGIN;
@@ -190,12 +192,13 @@ connection s1
 statement ok
 ALTER SCHEMA csr_b RENAME TO csr_c;
 
-connection s2
-statement error
-ALTER SCHEMA csr_b RENAME TO csr_d;
-----
-db error: ERROR: could not serialize access due to concurrent update of "csr_b"
+connection s3
+statement ok
+BEGIN;
 
+connection s3
+statement ok
+ALTER SCHEMA csr_b RENAME TO csr_d;
 
 connection s1
 query
@@ -221,6 +224,13 @@ csr_b	csr_b	csr_b	csr_b
 connection s1
 statement ok
 COMMIT;
+
+connection s3
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "csr_b"
+
 
 connection s2
 query
@@ -282,7 +292,7 @@ COPY FROM DATABASE ${__DATABASE__} TO csr_copy_${__DATABASE__};
 statement error
 DROP TYPE csr_copy_${__DATABASE__}.csr_copy_b.mood;
 ----
-db error: ERROR: cannot drop type mood because other objects depend on it
+db error: ERROR: cannot drop type csr_copy_<slt:ignore>.csr_copy_b.mood because other objects depend on it
 <slt:ignore>
 
 

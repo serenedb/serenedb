@@ -1,5 +1,3 @@
-control substitution on
-
 # description: Statement syntax the PEG grammar accepted by accident is rejected
 
 # PERSISTENT only applies to secrets
@@ -8,9 +6,6 @@ CREATE PERSISTENT TABLE x (a INTEGER);
 
 statement error PERSISTENT is only supported for CREATE SECRET
 CREATE PERSISTENT MACRO m() AS 1;
-
-statement ok
-SET secret_directory='${__TEST_DIR__}/reject_accidental_statement_syntax';
 
 statement ok
 CREATE TEMPORARY TABLE x (a INTEGER);

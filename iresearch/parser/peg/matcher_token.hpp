@@ -46,8 +46,7 @@ struct MatcherToken {
 	uint16_t symbol;
 	TokenType type;
 	TokenClass token_class = TokenClass::OTHER;
-	bool preceded_by_newline = false;
-	bool preceded_by_block_comment = false;
+	bool continues_string = false;
 };
 
 } // namespace duckdb

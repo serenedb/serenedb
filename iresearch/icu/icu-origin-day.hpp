@@ -56,10 +56,6 @@ struct ICUOriginDay {
 		}
 		return true;
 	}
-
-	[[gnu::always_inline]] static inline bool TryBucketStart(const ZoneLUT &lut, int64_t first_day, int64_t &start) {
-		return lut.TryResolveDay(first_day - DateTruncTable::FIRST_DAY, first_day * Interval::MICROS_PER_DAY, start);
-	}
 };
 
 } // namespace duckdb

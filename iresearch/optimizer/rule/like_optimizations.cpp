@@ -18,8 +18,8 @@ LikeOptimizationRule::LikeOptimizationRule(ExpressionRewriter &rewriter) : Rule(
 	func->matchers.push_back(std::make_unique<ConstantExpressionMatcher>());
 	func->policy = SetMatcher::Policy::ORDERED;
 	// we match on LIKE ("~~"), NOT LIKE ("!~~"), GLOB ("~~~"), NOT GLOB ("!~~~"), ILIKE ("~~*"), and NOT ILIKE ("!~~*")
-	static const case_insensitive_set_view_t like_functions {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&like_functions);
+	static constexpr std::string_view kLikeFunctions[] {"!~~", "~~", "!~~~", "~~~", "~~*", "!~~*"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kLikeFunctions);
 	root = std::move(func);
 }
 

@@ -89,7 +89,7 @@ connection c2 user=xmb_eoc_mop password=xmb_eoc_mop_pw
 statement error
 SELECT * FROM xmb_eoc_clickclack;
 ----
-db error: ERROR: Table with name xmb_eoc_clickclack does not exist!<slt:ignore>
+db error: ERROR: relation "xmb_eoc_clickclack" does not exist<slt:ignore>
 
 
 # ---- INHERIT TRUE again: privilege flow restored, SET still true ----

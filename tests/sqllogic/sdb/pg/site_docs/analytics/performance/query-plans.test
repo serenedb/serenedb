@@ -282,7 +282,7 @@ CALL enable_profiling(
     metrics := ['QUERY_NAME', 'LATENCY', 'OPERATOR_TIMING']
 );
 ----
-Success
+success
 
 # DOCS_TEST: profiling_003
 
@@ -291,7 +291,7 @@ Success
 query
 CALL enable_profiling(['LATENCY', 'RESULT_SET_SIZE']);
 ----
-Success
+success
 
 # DOCS_TEST: profiling_004
 
@@ -300,7 +300,7 @@ Success
 query
 CALL disable_profiling();
 ----
-Success
+success
 
 # DOCS_TEST: profiling_005
 

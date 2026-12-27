@@ -4,7 +4,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/prepared_statement.hpp"
 
 namespace duckdb {
@@ -36,7 +36,7 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression &expr, idx_t dep
 	if (binder.GetBindingMode() != BindingMode::PREPARE &&
 	    PreparedStatement::AllowsUserVariableFallback(parameter_id)) {
 		Value variable_value;
-		if (ClientConfig::GetConfig(context).GetUserVariable(parameter_id, variable_value)) {
+		if (context.config.GetUserVariable(parameter_id, variable_value)) {
 			auto constant = std::make_unique<BoundConstantExpression>(variable_value);
 			constant->SetAlias(expr.GetAlias());
 			return BindResult(std::move(constant));

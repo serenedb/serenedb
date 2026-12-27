@@ -2,11 +2,13 @@
 
 #include "iresearch/common/allocator.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 MemoryStream::MemoryStream(Allocator &allocator_p, idx_t capacity_p)
     : allocator(&allocator_p), capacity(capacity_p), data(allocator_p.AllocateData(capacity_p)) {
-	D_ASSERT(capacity_p != 0 && IsPowerOfTwo(capacity_p));
+	D_ASSERT(std::has_single_bit(capacity_p));
 }
 
 MemoryStream::MemoryStream(idx_t capacity) : MemoryStream(Allocator::DefaultAllocator(), capacity) {

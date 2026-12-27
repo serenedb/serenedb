@@ -1,124 +1,117 @@
-#include "iresearch/parser/parsed_data/comment_on_column_info.hpp"
-#include "iresearch/parser/statement/alter_statement.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/parser/parsed_data/alter_info.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/alter_statement.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-std::vector<std::string>
-PEGTransformerFactory::TransformCommentStringLiteralIdentifier(PEGTransformer &transformer,
-                                                               const Identifier &string_literal_identifier) {
-	return {string_literal_identifier.GetIdentifierName()};
+std::unique_ptr<CommentInfo> CommentOn(AlterTarget target) {
+  auto info = std::make_unique<CommentInfo>();
+  info->target = std::move(target);
+  return info;
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(PEGTransformer &transformer,
-                                                                          const CatalogType &comment_on_type,
-                                                                          const std::vector<std::string> &comment_target,
-                                                                          const Value &comment_value) {
-	auto result = std::make_unique<AlterStatement>();
-	std::unique_ptr<AlterInfo> info;
+}  // namespace
 
-	Identifier column_name;
-	if (comment_on_type == CatalogType::INVALID) {
-		// Column type returned
-		column_name = Identifier(comment_target.back());
-		if (comment_target.size() == 1) {
-			throw ParserException("Invalid column reference: %s", SQLIdentifier::ToString(column_name));
-		}
-		info = std::make_unique<SetColumnCommentInfo>(
-		    StringToQualifiedName(std::span<const std::string>(comment_target).first(comment_target.size() - 1)),
-		    std::move(column_name), comment_value, OnEntryNotFound::THROW_EXCEPTION);
-	} else if (comment_on_type == CatalogType::DATABASE_ENTRY || comment_on_type == CatalogType::ROLE_ENTRY) {
-		if (comment_target.size() != 1) {
-			throw ParserException("syntax error at or near \".\"");
-		}
-		info = std::make_unique<SetCommentInfo>(comment_on_type, QualifiedName(Identifier(comment_target[0])),
-		                                        comment_value, OnEntryNotFound::THROW_EXCEPTION);
-	} else if (comment_on_type == CatalogType::SCHEMA_ENTRY) {
-		throw NotImplementedException("Adding comments to schemas is not implemented");
-	} else {
-		info = std::make_unique<SetCommentInfo>(comment_on_type, StringToQualifiedName(comment_target), comment_value,
-		                                        OnEntryNotFound::THROW_EXCEPTION);
-	}
-	if (!info) {
-		throw NotImplementedException("Cannot comment on this type");
-	}
-	result->info = std::move(info);
-	return std::move(result);
+std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(
+  PEGTransformer& transformer, std::unique_ptr<AlterInfo> info,
+  const Value& comment) {
+  if (!comment.IsNull()) {
+    info->Cast<CommentInfo>().comment = StringValue::Get(comment);
+  }
+  return std::make_unique<AlterStatement>(std::move(info));
 }
 
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformCommentDomainStatement(PEGTransformer &transformer,
-                                                       const std::vector<std::string> &comment_target,
-                                                       const Value &comment_value) {
-	auto info = std::make_unique<SetCommentInfo>(CatalogType::TYPE_ENTRY, StringToQualifiedName(comment_target),
-	                                             comment_value, OnEntryNotFound::THROW_EXCEPTION);
-	info->is_domain = true;
-	auto result = std::make_unique<AlterStatement>();
-	result->info = std::move(info);
-	return std::move(result);
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentRoutine(
+  PEGTransformer& transformer, const ObjectType& type,
+  const ObjectName& routine) {
+  return CommentOn({.type = type, .object = routine});
 }
 
-std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentRoutineStatement(PEGTransformer &transformer,
-                                                                                 ParseResult &parse_result) {
-	auto &list_pr = parse_result.Cast<ListParseResult>();
-	auto &signature = list_pr.Child<ListParseResult>(3);
-	auto info = std::make_unique<SetCommentInfo>(
-	    CatalogType::MACRO_ENTRY, transformer.Transform<QualifiedName>(signature.GetChild(0)),
-	    transformer.Transform<Value>(list_pr.GetChild(5)), OnEntryNotFound::THROW_EXCEPTION);
-	TransformRoutineKind(list_pr.GetChild(2), info->include_functions, info->include_procedures);
-	info->has_func_args =
-	    TransformFunctionArgumentTypes(transformer, signature.Child<OptionalParseResult>(1), info->func_parameters);
-	auto result = std::make_unique<AlterStatement>();
-	result->info = std::move(info);
-	return std::move(result);
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentColumn(
+  PEGTransformer& transformer, const std::vector<std::string>& path) {
+  auto name = QualifiedColumnName::FromParts(StringsToIdentifiers(path));
+  if (name.table.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("column name must be qualified"));
+  }
+  auto info = CommentOn(TargetOf(ObjectType::Table, false, name.table));
+  info->column = std::move(name.column);
+  return info;
 }
 
-CatalogType PEGTransformerFactory::TransformCommentTable(PEGTransformer &transformer) {
-	return CatalogType::TABLE_ENTRY;
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentConstraint(
+  PEGTransformer& transformer, const Identifier& name,
+  const QualifiedName& table) {
+  auto info = CommentOn(TargetOf(ObjectType::Table, false, table));
+  info->constraint = name;
+  return info;
 }
 
-CatalogType PEGTransformerFactory::TransformCommentSequence(PEGTransformer &transformer) {
-	return CatalogType::SEQUENCE_ENTRY;
+std::unique_ptr<AlterInfo>
+PEGTransformerFactory::TransformCommentDomainConstraint(
+  PEGTransformer& transformer, const Identifier& name,
+  const QualifiedName& domain) {
+  auto info = CommentOn(TargetOf(ObjectType::Domain, false, domain));
+  info->constraint = name;
+  return info;
 }
 
-CatalogType PEGTransformerFactory::TransformCommentMacroTable(PEGTransformer &transformer) {
-	return CatalogType::TABLE_MACRO_ENTRY;
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentTrigger(
+  PEGTransformer& transformer, const Identifier& name,
+  const QualifiedName& table) {
+  auto info = CommentOn(TargetOf(ObjectType::Trigger, false, name));
+  info->table = table;
+  return info;
 }
 
-CatalogType PEGTransformerFactory::TransformCommentMacro(PEGTransformer &transformer) {
-	return CatalogType::MACRO_ENTRY;
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentPlace(
+  PEGTransformer& transformer, const ObjectType& type,
+  const QualifiedName& name) {
+  return CommentOn(TargetOf(type, false, name));
 }
 
-CatalogType PEGTransformerFactory::TransformCommentView(PEGTransformer &transformer) {
-	return CatalogType::VIEW_ENTRY;
+ObjectType PEGTransformerFactory::TransformCommentPlaceType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-CatalogType PEGTransformerFactory::TransformCommentDatabase(PEGTransformer &transformer) {
-	return CatalogType::DATABASE_ENTRY;
+std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformCommentNamed(
+  PEGTransformer& transformer, const ObjectType& type,
+  const QualifiedName& name) {
+  return CommentOn(TargetOf(type, false, name));
 }
 
-CatalogType PEGTransformerFactory::TransformCommentIndex(PEGTransformer &transformer) {
-	return CatalogType::INDEX_ENTRY;
+ObjectType PEGTransformerFactory::TransformCommentNamedType(
+  PEGTransformer& transformer, ParseResult& parse_result) {
+  return ObjectTypeOf(parse_result);
 }
 
-CatalogType PEGTransformerFactory::TransformCommentSchema(PEGTransformer &transformer) {
-	return CatalogType::SCHEMA_ENTRY;
+Value PEGTransformerFactory::TransformStringLiteralValue(
+  PEGTransformer& transformer, std::string literal) {
+  return Value{std::move(literal)};
 }
 
-CatalogType PEGTransformerFactory::TransformCommentType(PEGTransformer &transformer) {
-	return CatalogType::TYPE_ENTRY;
-}
-
-CatalogType PEGTransformerFactory::TransformCommentColumn(PEGTransformer &transformer) {
-	return CatalogType::INVALID;
-}
-
-CatalogType PEGTransformerFactory::TransformCommentRole(PEGTransformer &transformer) {
-	return CatalogType::ROLE_ENTRY;
-}
-
-Value PEGTransformerFactory::TransformStringLiteralValue(PEGTransformer &transformer, const std::string &string_literal) {
-	return Value(string_literal);
-}
-
-} // namespace duckdb
+}  // namespace duckdb

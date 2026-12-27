@@ -3,7 +3,6 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/error_data.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -24,14 +23,12 @@ static bool GeometryToBlobCast(Vector &source, Vector &result, idx_t count, Cast
 struct TryCastBlobToGeometry {
 	template <class SRC, class DST>
 	static bool Operation(SRC input, DST &result, Vector &result_vector, CastParameters &parameters) {
-		try {
-			return Geometry::FromBinary(input, result, StringVector::GetStringHeap(result_vector), true);
-		} catch (InvalidInputException &ex) {
-			ErrorData error(ex);
-			HandleCastError::AssignError(absl::StrCat("Could not convert BLOB to GEOMETRY: ", error.RawMessage()),
-			                             parameters);
-			return false;
+		std::string error;
+		if (Geometry::TryFromBinary(input, result, StringVector::GetStringHeap(result_vector), error)) {
+			return true;
 		}
+		HandleCastError::AssignError(absl::StrCat("Could not convert BLOB to GEOMETRY: ", error), parameters);
+		return false;
 	}
 };
 

@@ -28,19 +28,18 @@ db error: ERROR: Referenced column "proisagg" not found in FROM clause!
 Candidate bindings: "prolang", "pronargs", "proacl", "probin", "prosrc"
 
 
-# pg_proc gives type OIDs and no argument names for a built-in, as PostgreSQL does, and leaves out the variadic parameter: https://github.com/serenedb/serenedb/issues/3630
+# pg_proc gives type OIDs and no argument names for a built-in, as PostgreSQL does
 query
 select provariadic, prorettype, proargtypes, proargnames FROM pg_proc WHERE proname='printf';
 ----
-0	25	25	NULL
+2276	25	25 2276	NULL
 
 query
 SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random' 
 ----
 f	v
 
-# serened keeps a macro's body in prosrc and leaves prosqlbody NULL: https://github.com/serenedb/serenedb/issues/2916
 query
-SELECT length(prosqlbody) > 0 FROM pg_proc WHERE proname = 'add_default1'
+SELECT prosrc, prosqlbody FROM pg_proc WHERE proname = 'add_default1'
 ----
-NULL
+a + b	NULL

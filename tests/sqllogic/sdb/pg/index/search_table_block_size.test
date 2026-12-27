@@ -51,7 +51,7 @@ SELECT relname, reloptions FROM pg_class WHERE relname IN ('bsz_small', 'bsz_def
 ----
 relname	reloptions
 bsz_default	{compaction_interval=0}
-bsz_small	{compaction_interval=0,block_size=16384}
+bsz_small	{block_size=16384,compaction_interval=0}
 
 
 query

@@ -337,8 +337,7 @@ PlannedScan* PlanIndex::AddScan(duckdb::LogicalGet& get, bool padded) {
   if (inserted) {
     auto& scan = _scans.emplace_back(get);
     _stores_expressions =
-      _stores_expressions ||
-      scan.Bind().relation.ScannedIndex().StoresExpressions();
+      _stores_expressions || scan.Bind().relation.config->StoresExpressions();
     it->second = {.scan = &scan, .padded = padded};
   }
   SDB_ASSERT(it->second.scan && &it->second.scan->Get() == &get);

@@ -14,6 +14,8 @@
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 //! Local state for parallel partitioning
@@ -128,7 +130,7 @@ protected:
 
 	//! If the buffer is half full, we append to the partition
 	inline idx_t HalfBufferSize() const {
-		D_ASSERT(IsPowerOfTwo(BufferSize()));
+		D_ASSERT(std::has_single_bit(BufferSize()));
 		return BufferSize() / 2;
 	}
 	//! Create a new shared allocator

@@ -74,8 +74,8 @@ void OverlayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		auto start = start_entry.GetValue();
 
 		idx_t byte_start = CharPosToByte(input_ptr, input_size, start);
-		int64_t end_pos = (char_count > 0 && start > NumericLimits<int64_t>::Maximum() - char_count)
-		                      ? NumericLimits<int64_t>::Maximum()
+		int64_t end_pos = (char_count > 0 && start > std::numeric_limits<int64_t>::max() - char_count)
+		                      ? std::numeric_limits<int64_t>::max()
 		                      : start + char_count;
 		idx_t byte_end = CharPosToByte(input_ptr, input_size, end_pos);
 		idx_t after_size = input_size - byte_end;

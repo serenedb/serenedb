@@ -8,9 +8,9 @@
 
 #pragma once
 
+#include "iresearch/common/identifier.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/parser/qualified_name.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
 
 namespace duckdb {
@@ -24,7 +24,6 @@ struct WindowRangeCast {
 	bool default_cast;
 
 	void Serialize(Serializer &serializer) const;
-	static WindowRangeCast Deserialize(Deserializer &deserializer);
 
 	static bool Capture(const Expression &expression, optional_ptr<const Expression> input,
 	                    std::vector<WindowRangeCast> &casts);
@@ -35,7 +34,7 @@ struct WindowRangeCast {
 struct WindowRangeBoundary {
 	WindowBoundary boundary = WindowBoundary::INVALID;
 	OrderType direction = OrderType::INVALID;
-	QualifiedName function_name;
+	Identifier function_name;
 	std::vector<LogicalType> arguments;
 	LogicalType return_type;
 	LogicalType order_type;
@@ -44,7 +43,6 @@ struct WindowRangeBoundary {
 	std::vector<WindowRangeCast> result_casts;
 
 	void Serialize(Serializer &serializer) const;
-	static std::unique_ptr<WindowRangeBoundary> Deserialize(Deserializer &deserializer);
 
 	static std::unique_ptr<WindowRangeBoundary> Capture(const Expression &expression, optional_ptr<const Expression> order,
 	                                               optional_ptr<const Expression> offset);

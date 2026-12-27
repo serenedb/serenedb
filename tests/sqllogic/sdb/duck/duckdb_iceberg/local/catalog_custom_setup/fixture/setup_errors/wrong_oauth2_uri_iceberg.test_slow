@@ -28,13 +28,30 @@ attach '' as my_datalake (
 	oauth2_server_uri 'test'
 )
 
+statement error secret "wrong_oauth2_test" does not exist
+attach '' as my_datalake (
+	TYPE ICEBERG,
+	AUTHORIZATION_TYPE 'oauth2',
+	SECRET 'wrong_oauth2_test'
+)
+
+statement ok
+CREATE SECRET wrong_oauth2_test (
+	TYPE ICEBERG,
+	TOKEN 'test'
+)
+
 statement error
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	AUTHORIZATION_TYPE 'oauth2',
 	CLIENT_ID 'root',
 	oauth2_server_uri 'test',
-	SECRET 'test'
+	SECRET 'wrong_oauth2_test'
 )
 ----
 <slt:ignore>Both 'secret' and the following oauth2 option(s) were given: client_id, oauth2_server_uri. These are mutually exclusive<slt:ignore>
+
+
+statement ok
+DROP SECRET wrong_oauth2_test

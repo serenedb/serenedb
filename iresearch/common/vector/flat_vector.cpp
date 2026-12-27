@@ -95,25 +95,25 @@ void StandardVectorBuffer::VerifyInternal(const LogicalType &type, const Selecti
 	}
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &type, idx_t offset, idx_t end) {
 	D_ASSERT(end <= capacity);
 	auto count = count_t(end - offset);
 	auto offset_ptr = data_ptr + type_size * offset;
-	auto result = make_buffer<StandardVectorBuffer>(offset_ptr, count, type_size);
+	auto result = std::make_shared<StandardVectorBuffer>(offset_ptr, count, type_size);
 	result->GetValidityMask().Slice(validity, offset, count);
 	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
-	auto result = make_buffer<StandardVectorBuffer>(data_ptr, count, type_size);
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::ConstantSliceInternal(const LogicalType &type, count_t count) {
+	auto result = std::make_shared<StandardVectorBuffer>(data_ptr, count, type_size);
 	result->GetValidityMask().Set(0, validity.RowIsValid(0));
 	result->SetVectorType(VectorType::CONSTANT_VECTOR);
 	result->AddAuxiliaryData(std::make_unique<VectorBufferHolder>(shared_from_this()));
 	return result;
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                              idx_t count) {
 	if (!sel.IsSet()) {
 		// Incremental selection (rows 0..count-1): produce a flat offset-based sub-view
@@ -122,11 +122,11 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::SliceInternal(const LogicalType &
 	}
 	Vector child_vector(type, shared_from_this());
 	auto entry = std::make_shared<DictionaryEntry>(std::move(child_vector));
-	return make_buffer<DictionaryBuffer>(sel, count, std::move(entry));
+	return std::make_shared<DictionaryBuffer>(sel, count, std::move(entry));
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::CreateBuffer(AllocatedData &&new_data, count_t count) const {
-	return make_buffer<StandardVectorBuffer>(std::move(new_data), count, type_size);
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::CreateBuffer(AllocatedData &&new_data, count_t count) const {
+	return std::make_shared<StandardVectorBuffer>(std::move(new_data), count, type_size);
 }
 
 void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
@@ -188,7 +188,7 @@ void FlattenVectorBuffer(data_ptr_t target, const_data_ptr_t source, const Selec
 	}
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::Flatten(const LogicalType &type) const {
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(const LogicalType &type) const {
 	if (vector_type == VectorType::FLAT_VECTOR) {
 		// already a flat vector - bail
 		return nullptr;
@@ -196,7 +196,7 @@ buffer_ptr<VectorBuffer> StandardVectorBuffer::Flatten(const LogicalType &type) 
 	return FlattenSlice(type, *FlatVector::IncrementalSelectionVector(), Size());
 }
 
-buffer_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
                                                                     idx_t count) const {
 	// allocate the new buffer
 	auto allocated_count = std::max<idx_t>(STANDARD_VECTOR_SIZE, count);
@@ -477,12 +477,12 @@ void FlatVector::SetData(Vector &vector, data_ptr_t data, count_t count) {
 	auto old_validity = std::move(vector.BufferMutable().GetValidityMask());
 	if (vector.GetType().InternalType() == PhysicalType::LIST) {
 		auto &current_buffer = vector.BufferMutable().Cast<VectorListBuffer>();
-		vector.SetBuffer(make_buffer<VectorListBuffer>(data, count, current_buffer.GetChild()));
+		vector.SetBuffer(std::make_shared<VectorListBuffer>(data, count, current_buffer.GetChild()));
 	} else if (vector.GetType().InternalType() == PhysicalType::VARCHAR) {
-		vector.SetBuffer(make_buffer<VectorStringBuffer>(data, count));
+		vector.SetBuffer(std::make_shared<VectorStringBuffer>(data, count));
 	} else {
 		auto type_size = GetTypeIdSize(vector.GetType().InternalType());
-		vector.SetBuffer(make_buffer<StandardVectorBuffer>(data, count, type_size));
+		vector.SetBuffer(std::make_shared<StandardVectorBuffer>(data, count, type_size));
 	}
 	vector.BufferMutable().GetValidityMask() = std::move(old_validity);
 	// set the size of the new buffer so child->size() works for list parents using GetChildSize()

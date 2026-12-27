@@ -4,6 +4,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
+#include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
@@ -151,6 +152,17 @@ ScalarFunction GetExtractAtFunction() {
 	                   PropagateStructExtractStats);
 	fun.GetSignature().AddParameter("struct", LogicalTypeId::STRUCT).AddParameter("index", LogicalType::BIGINT);
 	return fun;
+}
+
+std::unique_ptr<Expression> ExtractField(std::unique_ptr<Expression> value, idx_t field) {
+	BoundScalarFunction function(GetExtractAtFunction());
+	function.SetReturnType(StructType::GetChildType(value->GetReturnType(), field));
+	std::vector<std::unique_ptr<Expression>> arguments;
+	arguments.reserve(2);
+	arguments.push_back(std::move(value));
+	arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(static_cast<int64_t>(field + 1))));
+	return std::make_unique<BoundFunctionExpression>(std::move(function), std::move(arguments),
+	                                                 StructExtractAtFun::GetBindData(field));
 }
 
 ScalarFunctionSet StructExtractFun::GetFunctions() {

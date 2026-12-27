@@ -57,6 +57,12 @@ db error: ERROR: unrecognized subscription parameter: "bogus"
 
 
 statement error
+CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, connect = true);
+----
+db error: ERROR: conflicting or redundant options
+
+
+statement error
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (binary = maybe);
 ----
 db error: ERROR: binary requires a Boolean value
@@ -66,6 +72,12 @@ statement error
 CREATE SUBSCRIPTION cs_bad CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (origin = 'bogus');
 ----
 db error: ERROR: unrecognized origin value: "bogus"
+
+
+statement error
+CREATE SUBSCRIPTION cs_bad CONNECTION 'nonsense' PUBLICATION pub1 WITH (connect = false);
+----
+db error: ERROR: invalid connection string syntax: missing "=" after "nonsense" in connection info string
 
 
 statement error
@@ -148,7 +160,7 @@ t	none	t	remote_apply	t	t	t	p	d
 statement error
 CREATE SUBSCRIPTION cs_hidden CONNECTION 'host=localhost dbname=mydb' PUBLICATION pub1 WITH (connect = false, slot_name = NONE, synchronous_commit = 'YES');
 ----
-db error: ERROR: invalid value for parameter "synchronous_commit": "yes"
+db error: ERROR: invalid value for parameter "synchronous_commit": "YES"
 
 
 query

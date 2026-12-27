@@ -23,8 +23,6 @@ PhysicalResultSink::PhysicalResultSink(PhysicalPlan &physical_plan, PreparedStat
 //===--------------------------------------------------------------------===//
 class ResultSinkGlobalState : public GlobalSinkState {
 public:
-	//! This is weak to avoid creating a cyclical reference
-	std::weak_ptr<ClientContext> context;
 	//! The buffer behind the result. It holds the retention decision and the format
 	std::shared_ptr<BufferedData> buffered_data;
 	absl::Mutex glock;
@@ -52,7 +50,6 @@ void PhysicalResultSink::SetResultBuffer(std::shared_ptr<BufferedData> buffer) {
 
 std::unique_ptr<GlobalSinkState> PhysicalResultSink::GetGlobalSinkState(ClientContext &context) const {
 	auto state = std::make_unique<ResultSinkGlobalState>();
-	state->context = context.shared_from_this();
 	D_ASSERT(result_buffer);
 	state->buffered_data = result_buffer;
 	return std::move(state);
@@ -267,10 +264,6 @@ std::unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &stat
 	auto &gstate = state.Cast<ResultSinkGlobalState>();
 	// A draining sink hands its units to the consumer through the buffer, never through a result
 	D_ASSERT(CurrentLifetime(gstate) == ResultLifetime::RETAINED);
-	auto cc = gstate.context.lock();
-	if (!cc) {
-		throw ConnectionException("Connection has already been closed");
-	}
 	auto &buffered_data = *gstate.buffered_data;
 	std::unique_ptr<RetainedResultCollection> collection;
 	{
@@ -280,8 +273,7 @@ std::unique_ptr<QueryResult> PhysicalResultSink::GetResult(GlobalSinkState &stat
 	// Finalize already built and finalized it, inside the pipeline's finish task
 	D_ASSERT(collection);
 	return std::make_unique<QueryResult>(statement_type, properties, types, names, std::move(collection),
-	                              buffered_data.SharedFormat(), buffered_data.SharedFormatState(),
-	                              cc->GetClientProperties());
+	                              buffered_data.SharedFormat(), buffered_data.SharedFormatState());
 }
 
 OperatorPartitionInfo PhysicalResultSink::RequiredPartitionInfo() const {

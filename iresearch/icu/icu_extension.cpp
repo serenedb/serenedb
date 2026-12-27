@@ -1,14 +1,12 @@
-#include "iresearch/catalog/catalog.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
+#include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar_function.hpp"
-#include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/main/connection.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/parser/parsed_data/create_collation_info.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-current.hpp"
 #include "iresearch/icu/icu-dateadd.hpp"
@@ -23,7 +21,6 @@
 #include "iresearch/icu/icu-timezone.hpp"
 #include "iresearch/icu/icu-zone-transitions.hpp"
 #include "iresearch/optimizer/rule/monotone_predicate.hpp"
-#include "iresearch/duckdb.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/collation/collation_collator.hpp"
 #include "iresearch/icu/datetime/calendar.hpp"
@@ -51,6 +48,13 @@ static collation::CollationSettings SettingsFromTag(const std::string &tag) {
 	}
 	throw InvalidInputException("Unknown collation tag %s", tag);
 }
+
+struct CollationTag final : ScalarFunctionInfo {
+	explicit CollationTag(std::string tag) : tag(std::move(tag)) {
+	}
+
+	std::string tag;
+};
 
 struct IcuBindData : public FunctionData {
 	collation::Collator collator;
@@ -176,8 +180,8 @@ static std::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &inp
 	auto &bound_function = input.GetBoundFunction();
 
 	//! Return a tagged collator
-	if (!bound_function.GetExtraInfo().empty()) {
-		return std::make_unique<IcuBindData>(bound_function.GetExtraInfo());
+	if (bound_function.HasExtraFunctionInfo()) {
+		return std::make_unique<IcuBindData>(bound_function.GetExtraFunctionInfo().Cast<CollationTag>().tag);
 	}
 
 	return BindLanguageCollation(IcuBindData::DecodeFunctionName(bound_function.GetName()));
@@ -185,36 +189,20 @@ static std::unique_ptr<FunctionData> ICUCollateBind(BindScalarFunctionInput &inp
 
 static std::unique_ptr<FunctionData> ICUSortKeyBind(BindScalarFunctionInput &input) {
 	auto &context = input.GetClientContext();
-	auto &bound_function = input.GetBoundFunction();
 
 	auto val = input.GetNonNullConstant(1).CastAs(context, LogicalType::VARCHAR);
-	//! Verify tagged collation
-	if (!bound_function.GetExtraInfo().empty()) {
-		return std::make_unique<IcuBindData>(bound_function.GetExtraInfo());
-	}
 	return BindLanguageCollation(StringValue::Get(val));
 }
 
-//! The function a collation pushes into a query, it writes the sort key as a blob
+template <bool HEX>
 static ScalarFunction GetCollateFunction(const std::string &collation, const std::string &tag) {
-	std::string fname = IcuBindData::EncodeFunctionName(collation);
-	ScalarFunction result(Identifier(fname), {}, LogicalType::BLOB, ICUCollateFunction<false>, ICUCollateBind);
-	result.GetSignature().AddParameter("str", LogicalType::VARCHAR);
-	//! collation tag is added into the Function extra info
-	result.extra_info = tag;
-	result.SetInitStateCallback(CollatorLocalState::Init);
-	result.SetSerializeCallback(IcuBindData::Serialize);
-	result.SetDeserializeCallback(IcuBindData::Deserialize);
-	return result;
-}
-
-//! The function collations used before they wrote blobs, it is kept registered so that
-//! queries and plans that call it directly keep working
-static ScalarFunction GetICUCollateFunction(const std::string &collation, const std::string &tag) {
-	std::string fname = IcuBindData::EncodeHexFunctionName(collation);
-	ScalarFunction result(Identifier(fname), {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUCollateBind);
-	result.GetSignature().AddParameter("str", LogicalType::VARCHAR);
-	result.extra_info = tag;
+	ScalarFunction result(HEX ? IcuBindData::EncodeHexFunctionName(collation)
+	                          : IcuBindData::EncodeFunctionName(collation),
+	                      {{"str", LogicalType::VARCHAR}}, HEX ? LogicalType::VARCHAR : LogicalType::BLOB,
+	                      ICUCollateFunction<HEX>, ICUCollateBind);
+	if (!tag.empty()) {
+		result.SetExtraFunctionInfo<CollationTag>(tag);
+	}
 	result.SetInitStateCallback(CollatorLocalState::Init);
 	result.SetSerializeCallback(IcuBindData::Serialize);
 	result.SetDeserializeCallback(IcuBindData::Deserialize);
@@ -408,10 +396,7 @@ static void ICUCalendarFunction(ClientContext &context, TableFunctionInput &data
 	}
 }
 
-void CalendarSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
-	if (parameter.IsNull()) {
-		throw InvalidInputException("Calendar setting cannot be NULL");
-	}
+void CalendarSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
 	const auto name = parameter.Value::GetValueUnsafe<std::string>();
 	//	Try to be friendlier: look for a case insensitive match, and if we don't find one,
 	//	make a suggestion
@@ -444,11 +429,14 @@ static bool IsTimeZoneName(std::string_view name) {
 }
 
 void RegisterIcu(BuiltinFunctions &loader) {
-	// iterate over all the collations
+	const auto add_collation = [&](std::string_view name, const std::string &collation, const std::string &tag) {
+		auto function = GetCollateFunction<false>(collation, tag);
+		loader.AddFunction(function);
+		loader.AddCollation(name, std::move(function));
+		loader.AddFunction(GetCollateFunction<true>(collation, tag));
+	};
 	for (auto &collation : collation::Collator::GetCollations()) {
-		CreateCollationInfo info(Identifier(collation), GetCollateFunction(collation, ""), false, false);
-		loader.AddCollation(info);
-		loader.AddFunction(GetICUCollateFunction(collation, ""));
+		add_collation(collation, collation, "");
 	}
 
 	/**
@@ -461,9 +449,7 @@ void RegisterIcu(BuiltinFunctions &loader) {
 	 * e.g. "und@colcaselevel=yes;colstrength=primary"
 	 *
 	 */
-	CreateCollationInfo info("icu_noaccent", GetCollateFunction("noaccent", "und-u-ks-level1-kc-true"), false, false);
-	loader.AddCollation(info);
-	loader.AddFunction(GetICUCollateFunction("noaccent", "und-u-ks-level1-kc-true"));
+	add_collation("icu_noaccent", "noaccent", "und-u-ks-level1-kc-true");
 
 	ScalarFunction sort_key("icu_sort_key", {}, LogicalType::VARCHAR, ICUCollateFunction<true>, ICUSortKeyBind);
 	sort_key.GetSignature().AddParameter("str", LogicalType::VARCHAR).AddParameter("collator", LogicalType::VARCHAR);

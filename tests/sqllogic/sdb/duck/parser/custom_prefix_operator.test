@@ -103,7 +103,7 @@ a1b
 statement error
 SELECT -@ 5;
 ----
-<REGEX>:.*Scalar Function with name -@ does not exist.*
+<REGEX>:.*function "-@" does not exist.*
 
 
 # |/ is PostgreSQL's square root

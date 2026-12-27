@@ -1,6 +1,9 @@
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
 
@@ -15,13 +18,11 @@ const std::vector<std::vector<ProjectionIndex>> &GroupedAggregateData::GetGroupi
 namespace {
 
 bool HasUncollatedComparison(const LogicalType &type, bool collated) {
+	const bool parts_collated = collated && !ExpressionBinder::HasOwnOrder(type);
 	if (StructType::IsStruct(type)) {
-		for (auto &child : StructType::GetChildTypes(type)) {
-			if (HasUncollatedComparison(child.second, collated && !type.HasAlias())) {
-				return true;
-			}
-		}
-		return false;
+		return absl::c_any_of(StructType::GetChildTypes(type), [&](const auto &field) {
+			return HasUncollatedComparison(field.second, parts_collated);
+		});
 	}
 	switch (type.id()) {
 	case LogicalTypeId::INTERVAL:
@@ -30,9 +31,9 @@ bool HasUncollatedComparison(const LogicalType &type, bool collated) {
 	case LogicalTypeId::VARIANT:
 		return !collated;
 	case LogicalTypeId::LIST:
-		return HasUncollatedComparison(ListType::GetChildType(type), collated && !type.HasAlias());
+		return HasUncollatedComparison(ListType::GetChildType(type), parts_collated);
 	case LogicalTypeId::ARRAY:
-		return HasUncollatedComparison(ArrayType::GetChildType(type), collated && !type.HasAlias());
+		return HasUncollatedComparison(ArrayType::GetChildType(type), parts_collated);
 	case LogicalTypeId::MAP:
 		return HasUncollatedComparison(MapType::KeyType(type), false) ||
 		       HasUncollatedComparison(MapType::ValueType(type), false);

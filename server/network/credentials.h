@@ -38,14 +38,6 @@ struct Credential {
   std::string md5;
 };
 
-class CredentialProvider {
- public:
-  virtual ~CredentialProvider() = default;
-  virtual std::optional<Credential> LookupCredential(
-    std::string_view username) const = 0;
-  virtual irs::pg::ScramVerifier MockScram(std::string_view username) const = 0;
-};
-
 // Parse "SCRAM-SHA-256$<iters>:<b64 salt>$<b64 StoredKey>:<b64 ServerKey>".
 std::optional<irs::pg::ScramVerifier> ParseScramVerifier(
   std::string_view verifier);

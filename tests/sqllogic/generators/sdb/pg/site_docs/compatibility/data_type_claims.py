@@ -14,7 +14,7 @@ for name, mark in claims.type_rows():
             "AND typnamespace = 'pg_catalog'::regnamespace", ["listed"], [[1]])
     cast = f'SELECT NULL::"{name}" IS NULL'
     if mark == "🔴":
-        t.error(cast, f"db error: ERROR: Type with name {name} does not exist")
+        t.error(cast, f'db error: ERROR: type "{name}" does not exist')
     else:
         t.statement(cast)
 t.write()

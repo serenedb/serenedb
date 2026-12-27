@@ -140,7 +140,7 @@ static const bool *GetNullMask(const ListSegment *segment) {
 
 static uint16_t GetCapacityForNewSegment(uint16_t capacity) {
 	auto next_power_of_two = idx_t(capacity) * 2;
-	if (next_power_of_two >= NumericLimits<uint16_t>::Maximum()) {
+	if (next_power_of_two >= std::numeric_limits<uint16_t>::max()) {
 		return capacity;
 	}
 	return uint16_t(next_power_of_two);
@@ -697,7 +697,7 @@ idx_t ListSegmentFunctions::Scan(ListSegmentScanState &state, Vector &result) co
 void ListSegmentFunctions::BuildListVector(const LinkedList &linked_list, Vector &result, idx_t total_count) const {
 	ListSegmentScanState state;
 	InitializeScan(linked_list, state);
-	scan_data(*this, state, NumericLimits<idx_t>::Maximum(), result, total_count);
+	scan_data(*this, state, std::numeric_limits<idx_t>::max(), result, total_count);
 }
 
 void ListSegmentFunctions::BuildLists(const std::vector<LinkedList> &linked_lists, Vector &result, idx_t offset) const {

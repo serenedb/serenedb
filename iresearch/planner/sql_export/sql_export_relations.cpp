@@ -7,7 +7,6 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
@@ -27,6 +26,8 @@
 #include "iresearch/planner/operator/logical_sample.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression/bound_unnest_expression.hpp"
+
+#include <limits>
 
 namespace duckdb {
 
@@ -94,7 +95,7 @@ static LogicalPlanSQLExportResult ExportContextExpressions(LogicalOperator &op, 
 		select->select_list.push_back(LogicalPlanSQLExportHelpers::ChildColumn(child.GetValue(), i, plain));
 	}
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(context.GetClientContext(), {child.GetValue()}, {plain});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()}, {plain});
 	for (idx_t i = 0; i < op.expressions.size(); i++) {
 		auto expression_path = LogicalPlanSQLExportHelpers::PlanExpressionPath(path, i);
 		auto expression = exporter(op.expressions[i]->Cast<EXPRESSION>(), expression_context, expression_path);
@@ -140,7 +141,7 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(LogicalPlanSQLExportContext &exp
 	}
 	std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> child_references {child.GetValue()};
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), child_references, {plain});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext(child_references, {plain});
 	optional_ptr<const SelectNode> composed;
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(filter);
 	std::vector<std::unique_ptr<ParsedExpression>> predicates;
@@ -193,7 +194,7 @@ LogicalPlanSQLExportResult LogicalProjection::ToSQL(LogicalPlanSQLExportContext 
 	auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
 	std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> child_references {child.GetValue()};
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), child_references, {plain});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext(child_references, {plain});
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(projection);
 	auto select = std::make_unique<SelectNode>();
 	for (idx_t expression_index = 0; expression_index < projection.expressions.size(); expression_index++) {
@@ -257,7 +258,7 @@ static LogicalPlanSQLExportResult ExportOrderedRelation(LogicalOperator &op, Log
 	LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(), {child.GetValue()});
 	auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(context.GetClientContext(), {child.GetValue()}, {plain});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()}, {plain});
 	auto select = context.ForwardFields(child.GetValue(), fields.GetValue(), plain);
 	auto modifier = ExportOrderModifier(op, context, path, orders, expression_context, 0);
 	if (modifier.HasError()) {
@@ -280,7 +281,7 @@ LogicalPlanSQLExportResult LogicalSample::ToSQL(LogicalPlanSQLExportContext &exp
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "sample_repeatability", "SQL sampling seeds imply repeatable sampling")});
 	}
-	if (sampling.seed.IsValid() && sampling.seed.GetIndex() > idx_t(NumericLimits<int64_t>::Maximum())) {
+	if (sampling.seed.IsValid() && sampling.seed.GetIndex() > idx_t(std::numeric_limits<int64_t>::max())) {
 		return LogicalPlanSQLExportResult::Failure({LogicalPlanSQLExportHelpers::PlanUnsupportedFeature(
 		    path, "sample_seed", "The sampling seed has no SQL spelling")});
 	}
@@ -356,7 +357,7 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(LogicalPlanSQLExportContext &
 	auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
 	std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> child_references {child.GetValue()};
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), child_references, {plain});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext(child_references, {plain});
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(aggregate);
 	for (idx_t group_index = 0; group_index < aggregate.groups.size(); group_index++) {
 		ApplySemanticType(fields.GetValue()[group_index], *aggregate.groups[group_index], expression_context);
@@ -385,7 +386,7 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(LogicalPlanSQLExportContext &
 		child.GetValue() = {{std::move(input), std::move(input_fields)}, export_context.NextRelationAlias()};
 		plain = nullptr;
 		expression_context =
-		    LogicalPlanSQLExportHelpers::CreateBindingContext(export_context.GetClientContext(), {child.GetValue()});
+		    LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()});
 	}
 	optional_ptr<const SelectNode> composed;
 	auto select = std::make_unique<SelectNode>();
@@ -451,7 +452,7 @@ LogicalPlanSQLExportResult LogicalDistinct::ToSQL(LogicalPlanSQLExportContext &c
 	}
 	LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(), {child.GetValue()});
 	auto expression_context =
-	    LogicalPlanSQLExportHelpers::CreateBindingContext(context.GetClientContext(), {child.GetValue()});
+	    LogicalPlanSQLExportHelpers::CreateBindingContext({child.GetValue()});
 	auto select = context.ForwardFields(child.GetValue(), fields.GetValue());
 	auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(op);
 	auto modifier = std::make_unique<DistinctModifier>();

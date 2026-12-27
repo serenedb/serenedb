@@ -64,37 +64,20 @@ db error: ERROR: syntax error at or near "1"
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TABLE "Orders" (id INTEGER);
-
-query
-SELECT count(*)
-FROM "Orders";
-----
-count
-0
-
-statement error
-SELECT count(*)
-FROM orders;
-----
-db error: ERROR: Table with name orders does not exist!
-Did you mean "Orders"?
-
-
-# DOCS_TEST: unquoted_case
-
-# DOCS_TEST_BODY
-
-statement ok
 CREATE TABLE Customers (id INTEGER);
 
-statement error
-SELECT count(*)
-FROM "Customers";
-----
-db error: ERROR: Table with name Customers does not exist!
-Did you mean "customers"?
+statement ok
+CREATE TABLE "Customers" (id INTEGER);
 
+query
+SELECT table_name
+FROM information_schema.tables
+WHERE lower(table_name) = 'customers'
+ORDER BY table_name;
+----
+table_name
+Customers
+customers
 
 # DOCS_TEST: ascii_folding
 
@@ -116,12 +99,65 @@ table_name	column_name
 
 # DOCS_TEST_BODY
 
+statement ok
+CREATE TABLE "Logins" ("UserId" INTEGER, "Host" TEXT);
+
+statement ok
+INSERT INTO logins (userid, host) VALUES (1, 'db1');
+
 query
-SELECT total
-FROM (SELECT 42 AS "Total");
+SELECT userid, logins.HOST, "USERID" AS id
+FROM Logins;
 ----
-Total
-42
+UserId	Host	id
+1	db1	1
+
+# DOCS_TEST: several_spellings
+
+# DOCS_TEST_BODY
+
+query
+SELECT Total, "Total"
+FROM (SELECT 1 AS total, 2 AS "Total");
+----
+total	Total
+1	2
+
+statement error
+SELECT total
+FROM (SELECT 1 AS "Total", 2 AS "TOTAL");
+----
+db error: ERROR: column reference "total" is ambiguous
+HINT: Several names differ only in case. Write the one you mean with quotes.
+
+
+# DOCS_TEST: subquery_column
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE people (userid INTEGER, name TEXT);
+
+statement ok
+INSERT INTO people VALUES (1, 'anna'), (2, 'bert');
+
+statement error
+SELECT name
+FROM people
+WHERE userid IN (SELECT userid FROM (SELECT 2 AS "UserId") found);
+----
+db error: ERROR: column reference "userid" is ambiguous
+DETAIL: It could refer to "UserId", which is nearer, or to "userid", which is written the same way.
+HINT: Write "UserId" with quotes, or "userid" with the name of its table or function.
+
+
+query
+SELECT name
+FROM people
+WHERE userid IN (SELECT found.userid FROM (SELECT 2 AS "UserId") found);
+----
+name
+bert
 
 # DOCS_TEST: keywords_case
 
@@ -168,7 +204,7 @@ catcode	catdesc	keywords
 C	unreserved (cannot be function or type name)	49
 R	reserved	76
 T	reserved (can be function or type name)	29
-U	unreserved	350
+U	unreserved	345
 
 # DOCS_TEST: reserved_names
 
@@ -261,28 +297,6 @@ FROM pairs;
 id	id_1
 1	2
 
-# DOCS_TEST: temp_name
-
-# DOCS_TEST_BODY
-
-statement error
-CREATE DATABASE temp;
-----
-db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
-
-
-# DOCS_TEST: temp_database
-
-# DOCS_TEST_BODY
-
-query
-SELECT database_name
-FROM sdb_databases()
-WHERE database_name = 'temp';
-----
-database_name
-temp
-
 # DOCS_TEST: map_keys
 
 # DOCS_TEST_BODY
@@ -302,7 +316,7 @@ lower_key	upper_key
 query
 SELECT
     ({'a': 1}).A AS struct_field,
-    union_extract(union_value(a := 2), 'A') AS union_tag;
+    union_extract(union_value(a := 2), 'a') AS union_tag;
 ----
 struct_field	union_tag
 1	2
@@ -311,49 +325,13 @@ struct_field	union_tag
 
 # DOCS_TEST_BODY
 
-statement error
-SELECT {'a': 1, 'A': 2};
-----
-db error: ERROR: Duplicate named argument "A" in function call to "struct_pack"
-
-
-# DOCS_TEST: preserve_case
-
-# DOCS_TEST_BODY
-
-statement ok
-SET preserve_identifier_case = 'preserve_case';
-
-statement ok
-CREATE TABLE Invoices (InvoiceId INTEGER);
-
 query
-SELECT table_name, column_name
-FROM information_schema.columns
-WHERE table_name = 'Invoices';
+SELECT ({'a': 1, 'A': 2})."A" AS upper_field;
 ----
-table_name	column_name
-Invoices	InvoiceId
+upper_field
+2
 
 statement error
-SELECT invoiceid
-FROM Invoices;
+SELECT {'a': 1, 'a': 2};
 ----
-db error: ERROR: Referenced column "invoiceid" not found in FROM clause!
-Candidate bindings: "InvoiceId"
-
-
-# DOCS_TEST_END
-
-statement ok
-RESET preserve_identifier_case;
-
-# DOCS_TEST: show_setting
-
-# DOCS_TEST_BODY
-
-query
-SHOW preserve_identifier_case;
-----
-preserve_identifier_case
-lowercase
+db error: ERROR: Duplicate named argument "a" in function call to "struct_pack"

@@ -130,7 +130,7 @@ static int64_t StartOfYear(int32_t year, bool &failed) {
 		day += 1;
 	}
 
-	if (day > NumericLimits<int32_t>::Maximum() || day < NumericLimits<int32_t>::Minimum()) {
+	if (day > std::numeric_limits<int32_t>::max() || day < std::numeric_limits<int32_t>::min()) {
 		failed = true;
 		return 0;
 	}
@@ -310,7 +310,7 @@ int32_t HebrewCalendar::HandleGetExtendedYear() {
 
 void HebrewCalendar::HandleComputeFields(int32_t julian_day) {
 	const auto days = int64_t(julian_day) - HEBREW_EPOCH;
-	if (days > NumericLimits<int32_t>::Maximum() || days < NumericLimits<int32_t>::Minimum()) {
+	if (days > std::numeric_limits<int32_t>::max() || days < std::numeric_limits<int32_t>::min()) {
 		Fail();
 		return;
 	}

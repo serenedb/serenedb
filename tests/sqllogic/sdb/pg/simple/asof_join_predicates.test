@@ -55,7 +55,7 @@ EXPLAIN (FORMAT compact) SELECT l.id, r.id AS rid FROM ajp_t l ASOF JOIN ajp_t r
 QUERY PLAN
 PROJECTION (est=4) Projections: id, rid
   PROJECTION (est=4) Projections: #1, #2, #3
-    HASH_GROUP_BY (est=4) Groups: #4; Aggregates: "\\"first\\"(#2), \\"first\\"(#3), arg_max_null(#1, #5)"
+    HASH_GROUP_BY (est=4) Groups: #4; Aggregates: first(#2), first(#3), arg_max_null(#1, #5)
       PROJECTION (est=4) Projections: #0, #1, #2, #3, #4, id
         NESTED_LOOP_JOIN (est=4) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, id <= id
           IRESEARCH_SCAN (est=4) Table: ajp_t; Projections: k, id
@@ -101,7 +101,7 @@ EXPLAIN (FORMAT compact) SELECT l.id, l.k, r.id AS rid, r.k AS rk FROM ajp_t l A
 QUERY PLAN
 PROJECTION (est=4) Projections: id, k, rid, rk
   PROJECTION (est=4) Projections: #1, #2, #3, #4
-    HASH_GROUP_BY (est=4) Groups: #4; Aggregates: "\\"first\\"(#2), \\"first\\"(#3), arg_max_null(#0, #5), arg_max_null(#1, #5)"
+    HASH_GROUP_BY (est=4) Groups: #4; Aggregates: first(#2), first(#3), arg_max_null(#0, #5), arg_max_null(#1, #5)
       PROJECTION (est=4) Projections: #0, #1, #2, #3, #4, id
         NESTED_LOOP_JOIN (est=4) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, id <= id, (id != id)
           IRESEARCH_SCAN (est=4) Table: ajp_t; Projections: k, id

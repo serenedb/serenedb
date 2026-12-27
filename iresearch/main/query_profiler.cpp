@@ -14,13 +14,12 @@
 #include "iresearch/execution/operator/scan/physical_column_data_scan.hpp"
 #include "iresearch/execution/operator/scan/physical_table_scan.hpp"
 #include "iresearch/execution/physical_operator.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/httpfs/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/client_data.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/main/profiler/profiling_utils.hpp"
 #include "iresearch/main/profiler/gathered_metrics.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
@@ -82,7 +81,7 @@ QueryProfiler::QueryProfiler(ClientContext &context_p)
 }
 
 bool QueryProfiler::IsEnabled() const {
-	return is_explain_analyze || (query_running ? profiles_query : ClientConfig::GetConfig(context).enable_profiler);
+	return is_explain_analyze || (query_running ? profiles_query : context.config.enable_profiler);
 }
 
 std::unique_ptr<TreeRenderer> QueryProfiler::CreateProfiler(const std::string &name) const {
@@ -93,7 +92,7 @@ std::unique_ptr<TreeRenderer> QueryProfiler::GetRenderer(const ProfilerPrintForm
 	if (format == ProfilerPrintFormat::Default()) {
 		// use the configured default profiler format; "no_output" still renders as a query tree when explicitly asked
 		// for output (e.g. EXPLAIN ANALYZE), so fall back to it here
-		auto name = ClientConfig::GetConfig(context).profiler_print_format;
+		auto name = context.config.profiler_print_format;
 		return CreateProfiler(name == "no_output" ? "query_tree" : name);
 	}
 	// resolve the explain format name (text/json/html/...) and create the matching renderer
@@ -105,7 +104,7 @@ bool QueryProfiler::PrintOptimizerOutput() const {
 		return metrics->MetricIsTracked("optimizer.join_order");
 	}
 	// Fall back to checking tracked_metrics patterns directly
-	auto &config = ClientConfig::GetConfig(context);
+	auto &config = context.config;
 	for (const auto &pattern : config.tracked_metrics) {
 		if (pattern == "*" || absl::StartsWith(pattern, "optimizer")) {
 			return true;
@@ -115,11 +114,11 @@ bool QueryProfiler::PrintOptimizerOutput() const {
 }
 
 std::string QueryProfiler::GetSaveLocation() const {
-	return is_explain_analyze ? std::string() : ClientConfig::GetConfig(context).profiler_save_location;
+	return is_explain_analyze ? std::string() : context.config.profiler_save_location;
 }
 
 QueryProfiler &QueryProfiler::Get(ClientContext &context) {
-	return *ClientData::Get(context).profiler;
+	return *context.profiler;
 }
 
 void QueryProfiler::Start(std::string_view query) {
@@ -142,7 +141,7 @@ void QueryProfiler::Reset() {
 void QueryProfiler::StartQuery(std::string_view query, bool is_explain_analyze_p, bool start_at_optimizer) {
 	absl::MutexLock guard(lock);
 	query_running = true;
-	profiles_query = ClientConfig::GetConfig(context).enable_profiler;
+	profiles_query = context.config.enable_profiler;
 	// Always reset byte counters at the start of each query so the progress bar shows per-query values
 	query_metrics.bytes_read = 0;
 	query_metrics.bytes_written = 0;
@@ -177,7 +176,7 @@ void QueryProfiler::AddParserTime(const Profiler &parser_timer) {
 }
 
 bool QueryProfiler::OperatorRequiresProfiling(const PhysicalOperatorType op_type) {
-	const auto &config = ClientConfig::GetConfig(context);
+	const auto &config = context.config;
 	if (config.profiling_coverage == ProfilingCoverage::ALL) {
 		return true;
 	}
@@ -244,7 +243,7 @@ void QueryProfiler::EndQuery() {
 
 	// Print or output the query profiling after query termination.
 	// EXPLAIN ANALYZE output is not written by the profiler, and the "no_output" format emits no output.
-	if (!is_explain_analyze && ClientConfig::GetConfig(context).profiler_print_format != "no_output") {
+	if (!is_explain_analyze && context.config.profiler_print_format != "no_output") {
 		emit_output = true;
 	}
 
@@ -619,15 +618,15 @@ void QueryProfiler::RenderQueryTree(BaseTreeRenderer &ss) const {
 		return;
 	}
 
-	std::string state_info;
-	for (auto &state : context.registered_state->States()) {
-		state->WriteProfilingInformation(&state_info);
+	if (const auto *http = context.http_state.TryGet()) {
+		std::string http_info;
+		http->WriteProfilingInformation(&http_info);
+		ss << http_info;
 	}
-	ss << state_info;
 
 	// "deterministic" renderer setting: zero out non-deterministic values (timing, IO bytes) so
 	// EXPLAIN ANALYZE output is byte-stable in tests.
-	auto &render_settings = ClientConfig::GetConfig(context).profiling_renderer_settings;
+	auto &render_settings = context.config.profiling_renderer_settings;
 	auto det_entry = render_settings.find("deterministic");
 	bool deterministic =
 	    det_entry != render_settings.end() && det_entry->second.DefaultCastAs(LogicalType::BOOLEAN).GetValue<bool>();
@@ -857,9 +856,8 @@ std::string QueryProfiler::ToJSON() const {
 }
 
 void QueryProfiler::WriteToFile(const char *path, std::string &info) const {
-	auto &fs = FileSystem::GetFileSystem(*context.db);
 	auto flags = FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
-	auto file = fs.OpenFile(path, flags);
+	auto file = irs::Runtime::Get().Files().OpenFile(path, flags);
 	if (!file) {
 		throw IOException("Could not open the profiling output file \"%s\" for writing", path);
 	}
@@ -913,14 +911,14 @@ void QueryProfiler::Initialize(const PhysicalOperator &root_op) {
 		tree_map.clear();
 		root = nullptr;
 	} else {
-		auto &client_config = ClientConfig::GetConfig(context);
+		auto &client_config = context.config;
 		metrics = std::make_unique<GatheredMetrics>(client_config.tracked_metrics);
 	}
 }
 
 void QueryProfiler::Render(const ProfilingNode &node, BaseTreeRenderer &ss) const {
 	TextTreeRenderer renderer;
-	renderer.Configure(ClientConfig::GetConfig(context).profiling_renderer_settings);
+	renderer.Configure(context.config.profiling_renderer_settings);
 	renderer.Render(node, ss);
 }
 

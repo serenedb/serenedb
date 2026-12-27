@@ -8,7 +8,7 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_delim_join.hpp"
 #include "iresearch/execution/operator/set/physical_cte.hpp"
-#include "iresearch/main/client_config.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -24,7 +24,7 @@ static idx_t ColumnDataScanBatchCount(idx_t count, idx_t batch_size) {
 
 static idx_t GetColumnDataScanBatchSize(ClientContext &context, idx_t collection_count,
                                         const OperatorPartitionInfo &partition_info) {
-	if (ClientConfig::GetConfig(context).verify_parallelism) {
+	if (context.config.verify_parallelism) {
 		return STANDARD_VECTOR_SIZE;
 	}
 	if (!partition_info.RequiresBatchIndex()) {

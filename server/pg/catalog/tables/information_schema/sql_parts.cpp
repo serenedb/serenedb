@@ -50,6 +50,7 @@ constexpr auto kPart = Shape<kInfoSqlPartsSql, const SqlPart>(
 
 }  // namespace
 
-SystemTable gInfoSqlParts = SystemTableOf<StaticTable<kPart, kParts>>();
+constinit const SystemTable gInfoSqlParts =
+  SystemTableOf<StaticTable<kPart, kParts>>();
 
 }  // namespace sdb::pg

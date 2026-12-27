@@ -8,10 +8,10 @@ CREATE DATABASE new_database;
 
 # specify database but use a default schema
 statement ok
-CREATE TABLE new_database.integers(i INTEGER)
+CREATE TABLE new_database.public.integers(i INTEGER)
 
 statement ok
-INSERT INTO new_database.integers VALUES (42);
+INSERT INTO new_database.public.integers VALUES (42);
 
 # plus schema
 statement ok
@@ -22,7 +22,7 @@ statement error does not exist
 SELECT * FROM integers
 
 query
-SELECT * FROM new_database.integers ORDER BY i
+SELECT * FROM new_database.public.integers ORDER BY i
 ----
 42
 84
@@ -36,11 +36,11 @@ SELECT * FROM new_database.public.integers ORDER BY i
 
 # database + column name does not work
 statement error not found
-SELECT * FROM new_database.integers ORDER BY new_database.i
+SELECT * FROM new_database.public.integers ORDER BY new_database.public.i
 
 # database + table name + column name works
 query
-SELECT * FROM new_database.integers ORDER BY new_database.integers.i
+SELECT * FROM new_database.public.integers ORDER BY new_database.public.integers.i
 ----
 42
 84

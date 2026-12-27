@@ -82,7 +82,7 @@ connection c2a user=sqc_vedernikoff password=sqc_vedernikoff_pw
 statement error
 SELECT id FROM sqc_alpha WHERE id IN (SELECT id FROM sqc_beta);
 ----
-db error: ERROR: Table with name sqc_beta does not exist!<slt:ignore>
+db error: ERROR: relation "sqc_beta" does not exist<slt:ignore>
 
 
 # EXISTS (subquery) reads sqc_beta -> refused on sqc_beta.
@@ -99,7 +99,7 @@ connection c2b user=sqc_vedernikoff password=sqc_vedernikoff_pw
 statement error
 SELECT id FROM sqc_alpha WHERE EXISTS (SELECT 1 FROM sqc_beta WHERE sqc_beta.id = sqc_alpha.id);
 ----
-db error: ERROR: Table with name sqc_beta does not exist!<slt:ignore>
+db error: ERROR: relation "sqc_beta" does not exist<slt:ignore>
 
 
 # = ANY (subquery) reads sqc_beta -> refused on sqc_beta.
@@ -116,7 +116,7 @@ connection c2c user=sqc_vedernikoff password=sqc_vedernikoff_pw
 statement error
 SELECT id FROM sqc_alpha WHERE id = ANY (SELECT id FROM sqc_beta);
 ----
-db error: ERROR: Table with name sqc_beta does not exist!<slt:ignore>
+db error: ERROR: relation "sqc_beta" does not exist<slt:ignore>
 
 
 # === CASE 3: correlated subquery on an ungranted column ===
@@ -186,7 +186,7 @@ connection c6a user=sqc_vedernikoff password=sqc_vedernikoff_pw
 statement error
 SELECT a.id FROM sqc_alpha a, LATERAL (SELECT bv FROM sqc_beta b WHERE b.id = a.id) lj;
 ----
-db error: ERROR: Table with name sqc_beta does not exist!<slt:ignore>
+db error: ERROR: relation "sqc_beta" does not exist<slt:ignore>
 
 
 # LATERAL subquery references ungranted sqc_alpha.secret -> refused on sqc_alpha.
@@ -213,7 +213,7 @@ connection c7 user=sqc_vedernikoff password=sqc_vedernikoff_pw
 statement error
 WITH inner_cte AS (SELECT id FROM sqc_beta), outer_cte AS (SELECT id FROM inner_cte) SELECT id FROM outer_cte;
 ----
-db error: ERROR: Table with name sqc_beta does not exist!<slt:ignore>
+db error: ERROR: relation "sqc_beta" does not exist<slt:ignore>
 
 
 # === CASE 8: positive controls + SELECT * pruning trap ===

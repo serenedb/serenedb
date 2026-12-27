@@ -16,8 +16,7 @@ namespace duckdb {
 struct ArrowAuxiliaryData : public AuxiliaryDataHolder {
 	explicit ArrowAuxiliaryData(std::shared_ptr<ArrowArrayWrapper> arrow_array_p) : arrow_array(std::move(arrow_array_p)) {
 	}
-	~ArrowAuxiliaryData() override {
-	}
+	~ArrowAuxiliaryData() override = default;
 
 	std::shared_ptr<ArrowArrayWrapper> arrow_array;
 };

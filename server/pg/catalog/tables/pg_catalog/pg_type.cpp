@@ -18,12 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/pg/types/mapping.hpp>
-#include <type_traits>
+#include <optional>
+#include <string>
 
+#include "catalog/names.h"
+#include "catalog/print.h"
 #include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/tables/tables.h"
@@ -31,22 +31,20 @@
 #include "pg/catalog/utils/types.h"
 
 using irs::pg::BuiltinType;
-using irs::pg::TypeArrayOid;
+using sdb::catalog::Kind;
+using sdb::catalog::Object;
+using sdb::catalog::Oid;
 
 namespace sdb::pg {
 namespace {
 
-constexpr duckdb::CatalogType kTypes[] = {
-  duckdb::CatalogType::TYPE_ENTRY,
-  duckdb::CatalogType::TABLE_ENTRY,
-  duckdb::CatalogType::VIEW_ENTRY,
-};
+constexpr Kind kWithType[] = {Kind::Type, Kind::Table, Kind::View};
 
-constexpr SystemKindTypes kTypeKinds[] = {
-  {'b', kTypes},
-  {'c', kTypes},
-  {'d', kTypeTypes},
-  {'e', kTypeTypes},
+constexpr SystemKinds kTypeKinds[] = {
+  {'b', kWithType},
+  {'c', kWithType},
+  {'d', kTypes},
+  {'e', kTypes},
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -58,7 +56,9 @@ constexpr SystemIndex kIndexes[] = {
   {kPgTypeSql["typelem"], SystemLookup::Object},
 };
 
-SystemRows<BuiltinType> LoadBuiltinTypes(SystemScan&) { return BuiltinTypes(); }
+SystemRows<BuiltinType> LoadBuiltinTypes(duckdb::ClientContext&) {
+  return BuiltinTypes();
+}
 
 void FindNamed(const SystemRows<BuiltinType>&, const SystemFilter& filter,
                std::vector<const BuiltinType*>& picked) {
@@ -116,83 +116,78 @@ consteval auto TypeColumns(auto base, auto align) {
     Col<"typstorage">([=](const auto& row) { return base(row).storage; })};
 }
 
-class UserType {
+class DomainRow {
  public:
-  explicit UserType(const duckdb::TypeCatalogEntry& entry) : _entry{entry} {}
-
-  const duckdb::TypeCatalogEntry& Entry() const noexcept { return _entry; }
+  explicit DomainRow(const Object& object)
+    : object{object}, type{object.As<catalog::TypeDefinition>()} {}
 
   const ColumnType& Base() const {
     if (!_base) {
-      _base = DescribeColumnType(_entry.user_type);
+      _base = DescribeColumnType(type.type);
     }
     return *_base;
   }
 
-  uint32_t BaseTypeOid() const {
-    if (!_entry.IsDomain()) {
-      return Base().oid;
-    }
-    if (const auto base = _entry.domain_info->base_domain_oid) {
-      return static_cast<uint32_t>(base);
-    }
-    return irs::pg::CatalogTypeOid(
-      duckdb::TypeCatalogEntry::WithoutDomain(_entry.user_type));
-  }
-
   const BuiltinType& Builtin() const {
     if (!_builtin) {
-      const auto id = _entry.user_type.id();
-      if (id == duckdb::LogicalTypeId::ENUM) {
+      const auto base = type.type.Base();
+      const bool is_builtin = base.Oid() != 0 && catalog::IsBuiltin(base.Oid());
+      if (base.id() == duckdb::LogicalTypeId::ENUM) {
         _builtin = &kEnum;
-      } else if (duckdb::StructType::IsStruct(id)) {
+      } else if (!is_builtin && duckdb::StructType::IsStruct(base)) {
         _builtin = &kComposite;
       } else {
-        const auto* builtin = FindBuiltinType(Base().oid);
+        const auto* builtin =
+          FindBuiltinType(irs::pg::CatalogTypeOid(base.WithBases()));
         _builtin = builtin ? builtin : &kNoBuiltin;
       }
     }
     return *_builtin;
   }
 
+  const Object& object;
+  const catalog::TypeDefinition& type;
+
  private:
   static constexpr BuiltinType kNoBuiltin{.category = 'U'};
 
-  const duckdb::TypeCatalogEntry& _entry;
   mutable std::optional<ColumnType> _base;
   mutable const BuiltinType* _builtin = nullptr;
 };
 
-struct ArrayType {
-  const duckdb::CatalogEntry& owner;
-  duckdb::idx_t element;
+struct ArrayRow {
+  const Object& owner;
   char align;
-  const UserType* domain;
+  const DomainRow* domain;
   ArrayTypeNames& names;
 
   char Align() const { return domain ? domain->Base().align : align; }
 };
 
-constexpr std::tuple kUserTypeColumns{
-  Col<"oid">([](const auto& row) { return row.Entry().oid; }),
-  Col<"typname">(
-    [](const auto& row) -> const auto& { return row.Entry().name; }),
-  Col<"typnamespace">(
-    [](const auto& row) { return row.Entry().ParentSchemaOid(); }),
-  Col<"typowner">(
-    [](const auto& row) { return row.Entry().permissions.owner; }),
-  Col<"typarray">(
-    [](const auto& row) { return TypeArrayOid(row.Entry().oid); }),
-  Col<"typacl">(
-    [](const auto& row) { return AclOf(row.Entry().permissions); })};
-
 constexpr std::tuple kTypeTraits{
-  Col<"typisdefined">([](const auto&) { return true; }),
-  Col<"typdelim">([](const auto&) { return ','; })};
+  Col<"typisdefined">(kAlways<true>),
+  Col<"typdelim">(kAlways<','>),
+};
 
-auto Visible(duckdb::idx_t oid) {
-  return [oid](const Session& session) {
-    return TypeIsVisible(session, oid).value_or(false);
+consteval auto OwnColumns(auto object) {
+  return std::tuple{
+    Col<"oid">([=](const auto& row) { return object(row).header.oid; }),
+    Col<"typname">([=](const auto& row) { return kName(object(row)); }),
+    Col<"typnamespace">([=](const auto& row, SystemScan& scan) {
+      return scan.SchemaOf(object(row));
+    }),
+    Col<"typowner">([=](const auto& row, SystemScan& scan) {
+      return scan.OwnerOf(object(row));
+    }),
+    Col<"typarray">([=](const auto& row) { return ArrayTypeOf(object(row)); }),
+    Col<"typacl">([=](const auto& row, SystemScan& scan) {
+      return scan.AclOf(object(row));
+    })};
+}
+
+auto Visible(auto oid) {
+  return [=](const Session& session) {
+    return TypeIsVisible(session, oid()).value_or(false);
   };
 }
 
@@ -204,7 +199,12 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
 
   static constexpr std::tuple kSources{
     ArraySource<BuiltinType>{&LoadBuiltinTypes, kBuiltinKeys, kBuiltinFacts},
-    CatalogSource{kTypes, SystemSchemas::Skip, kIndexes}};
+    CatalogSource{
+      .scope = SystemScope::Schemas,
+      .kinds = kWithType,
+      .indexes = kIndexes,
+      .of_all_sessions = true,
+    }};
 
   static constexpr SystemVisibility kVisibility{kSql["oid"],
                                                 "pg_type_is_visible"};
@@ -212,13 +212,13 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
   static constexpr auto kBuiltinType = Shape<kSql, const BuiltinType>(
     Col<"oid">(&BuiltinType::oid), Col<"typname">(&BuiltinType::name),
     Col<"typnamespace">(&BuiltinType::nsp),
-    Col<"typowner">([](const auto&) { return kRootUser; }),
+    Col<"typowner">(kAlways<catalog::kBootstrapRole>),
     TypeColumns([](const auto& type) -> const BuiltinType& { return type; },
                 [](const auto& type) { return type.align; }),
     Col<"typispreferred">(&BuiltinType::preferred),
-    Col<"typisdefined">([](const auto&) { return true; }),
-    Col<"typdelim">(&BuiltinType::delim), Col<"typelem">(&BuiltinType::elem),
-    Col<"typarray">(&BuiltinType::array), Col<"typmodin">(&BuiltinType::modin),
+    Col<"typisdefined">(kAlways<true>), Col<"typdelim">(&BuiltinType::delim),
+    Col<"typelem">(&BuiltinType::elem), Col<"typarray">(&BuiltinType::array),
+    Col<"typmodin">(&BuiltinType::modin),
     Col<"typmodout">(&BuiltinType::modout),
     Col<"typbasetype">(&BuiltinType::basetype),
     Col<"typcollation">(&BuiltinType::collation),
@@ -228,123 +228,126 @@ class PgType final : public SystemTableScan<kPgTypeSql> {
     Col<"typdefault">(
       [](const auto& type) { return NonEmpty(type.default_text); }));
 
-  static constexpr auto kEnumType = Shape<kSql, const UserType>(
-    kUserTypeColumns, kTypeTraits,
+  static constexpr auto kOwnColumns =
+    OwnColumns([](const Object& object) -> const Object& { return object; });
+
+  static constexpr auto kEnumType = Shape<kSql, const Object>(
+    kOwnColumns, kTypeTraits,
     TypeColumns([](const auto&) -> const BuiltinType& { return kEnum; },
                 [](const auto&) { return kEnum.align; }),
-    Col<"typtypmod">([](const auto&) { return -1; }));
+    Col<"typtypmod">(kAlways<-1>));
 
-  static constexpr auto kStructType = Shape<kSql, const UserType>(
-    kUserTypeColumns, kTypeTraits,
+  static constexpr auto kStructType = Shape<kSql, const Object>(
+    kOwnColumns, kTypeTraits,
     TypeColumns([](const auto&) -> const BuiltinType& { return kComposite; },
                 [](const auto&) { return kComposite.align; }),
-    Col<"typrelid">([](const auto& row) { return row.Entry().oid; }),
-    Col<"typtypmod">([](const auto&) { return -1; }));
+    Col<"typrelid">(kOid), Col<"typtypmod">(kAlways<-1>));
 
-  static constexpr auto kDomainType = Shape<kSql, const UserType>(
-    kUserTypeColumns, kTypeTraits,
-    Col<"typlen">([](const auto& row) { return row.Base().len; }),
+  static constexpr auto kDomainType = Shape<kSql, const DomainRow>(
+    OwnColumns(
+      [](const DomainRow& row) -> const Object& { return row.object; }),
+    kTypeTraits, Col<"typlen">([](const auto& row) { return row.Base().len; }),
     Col<"typbyval">([](const auto& row) { return row.Base().byval; }),
-    Col<"typtype">([](const auto&) { return kDomain.type; }),
+    Col<"typtype">(kAlways<kDomain.type>),
     Col<"typcategory">([](const auto& row) { return row.Builtin().category; }),
-    Col<"typinput">([](const auto&) { return kDomain.input; }),
+    Col<"typinput">(kAlways<kDomain.input>),
     Col<"typoutput">([](const auto& row) { return row.Builtin().output; }),
-    Col<"typreceive">([](const auto&) { return kDomain.receive; }),
+    Col<"typreceive">(kAlways<kDomain.receive>),
     Col<"typsend">([](const auto& row) { return row.Builtin().send; }),
     Col<"typanalyze">([](const auto& row) { return row.Builtin().analyze; }),
     Col<"typalign">([](const auto& row) { return row.Base().align; }),
     Col<"typstorage">([](const auto& row) { return row.Base().storage; }),
-    Col<"typbasetype">([](const auto& row) { return row.BaseTypeOid(); }),
+    Col<"typbasetype">([](const auto& row) { return row.Base().oid; }),
     Col<"typtypmod">([](const auto& row) { return row.Base().typmod; }),
     Col<"typndims">([](const auto& row) { return row.Base().ndims; }),
     Col<"typcollation">([](const auto& row) { return row.Base().collation; }),
     Col<"typnotnull">([](const auto& row) {
-      const auto& domain = row.Entry().domain_info;
-      return domain && domain->IsNotNull();
+      return row.type.domain && row.type.domain->not_null;
     }),
-    Col<"typdefault">([](const auto& row) -> std::optional<std::string> {
-      const auto& domain = row.Entry().domain_info;
-      if (!domain || !domain->default_value) {
-        return std::nullopt;
-      }
-      return domain->default_value->ToString();
-    }));
+    Col<"typdefault">(
+      [](const auto& row, SystemScan& scan) -> std::optional<std::string> {
+        const auto& domain = row.type.domain;
+        if (!domain || !domain->default_value) {
+          return std::nullopt;
+        }
+        return scan.PrinterForReader().Expression(*domain->default_value);
+      }));
 
-  static constexpr auto kRowType = Shape<kSql, const duckdb::CatalogEntry>(
-    Col<"oid">([](const auto& relation) { return RowTypeOid(relation); }),
-    Col<"typname">(&duckdb::CatalogEntry::name),
-    Col<"typnamespace">(&duckdb::CatalogEntry::ParentSchemaOid),
-    Col<"typowner">(
-      [](const auto& relation) { return relation.permissions.owner; }),
-    Col<"typarray">(
-      [](const auto& relation) { return TypeArrayOid(RowTypeOid(relation)); }),
+  static constexpr auto kRowType = Shape<kSql, const Object>(
+    Col<"oid">(&TypeOidOf), Col<"typname">(kName), Col<"typnamespace">(kSchema),
+    Col<"typowner">(kOwner), Col<"typarray">(&ArrayTypeOf),
     TypeColumns([](const auto&) -> const BuiltinType& { return kComposite; },
                 [](const auto&) { return kComposite.align; }),
-    kTypeTraits, Col<"typrelid">(&duckdb::CatalogEntry::oid),
-    Col<"typtypmod">([](const auto&) { return -1; }));
+    kTypeTraits, Col<"typrelid">(kOid), Col<"typtypmod">(kAlways<-1>));
 
-  static constexpr auto kArrayType = Shape<kSql, const ArrayType>(
-    Col<"oid">([](const auto& row) { return TypeArrayOid(row.element); }),
-    Col<"typnamespace">(
-      [](const auto& row) { return row.owner.ParentSchemaOid(); }),
-    Col<"typowner">(
-      [](const auto& row) { return row.owner.permissions.owner; }),
+  static constexpr auto kArrayType = Shape<kSql, const ArrayRow>(
+    Col<"oid">([](const auto& row) { return ArrayTypeOf(row.owner); }),
+    Col<"typnamespace">([](const auto& row, SystemScan& scan) {
+      return scan.SchemaOf(row.owner);
+    }),
+    Col<"typowner">([](const auto& row, SystemScan& scan) {
+      return scan.OwnerOf(row.owner);
+    }),
     TypeColumns([](const auto&) -> const BuiltinType& { return kArray; },
                 [](const auto& row) { return row.Align() == 'd' ? 'd' : 'i'; }),
-    kTypeTraits, Col<"typtypmod">([](const auto&) { return -1; }),
-    Col<"typelem">(&ArrayType::element),
-    Col<"typname">([](const auto& row) { return row.names.Of(row.owner); }));
+    kTypeTraits, Col<"typtypmod">(kAlways<-1>),
+    Col<"typelem">([](const auto& row) { return TypeOidOf(row.owner); }),
+    Col<"typname">([](const auto& row, SystemScan& scan) {
+      return row.names.Of(scan.Version(), row.owner);
+    }));
 
-  static constexpr SystemTypeShape kTypeShapes[] = {
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kEnumType>::kProvided},
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kStructType>::kProvided},
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kDomainType>::kProvided},
-    {duckdb::CatalogType::TYPE_ENTRY, SystemShapeOf<kArrayType>::kProvided},
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kRowType>::kProvided},
-    {duckdb::CatalogType::TABLE_ENTRY, SystemShapeOf<kArrayType>::kProvided},
-    {duckdb::CatalogType::VIEW_ENTRY, SystemShapeOf<kRowType>::kProvided},
-    {duckdb::CatalogType::VIEW_ENTRY, SystemShapeOf<kArrayType>::kProvided},
+  static constexpr SystemKindShape kShapes[] = {
+    {Kind::Type, SystemShapeOf<kEnumType>::kProvided},
+    {Kind::Type, SystemShapeOf<kStructType>::kProvided},
+    {Kind::Type, SystemShapeOf<kDomainType>::kProvided},
+    {Kind::Type, SystemShapeOf<kArrayType>::kProvided},
+    {Kind::Table, SystemShapeOf<kRowType>::kProvided},
+    {Kind::Table, SystemShapeOf<kArrayType>::kProvided},
+    {Kind::View, SystemShapeOf<kRowType>::kProvided},
+    {Kind::View, SystemShapeOf<kArrayType>::kProvided},
   };
 
   void Row(const BuiltinType& type) {
-    Emit<kBuiltinType>(type, Visible(type.oid));
+    Emit<kBuiltinType>(type,
+                       Visible([&] { return static_cast<Oid>(type.oid); }));
   }
 
-  void Row(const duckdb::TypeCatalogEntry& entry) {
-    const UserType type{entry};
-    const auto id = entry.user_type.id();
-    const auto array = Visible(TypeArrayOid(entry.oid));
-    if (entry.IsDomain() || (id != duckdb::LogicalTypeId::ENUM &&
-                             !duckdb::StructType::IsStruct(id))) {
-      Emit<kDomainType>(type, Visible(entry.oid));
-      Emit<kArrayType>({entry, entry.oid, char{}, &type, _arrays}, array);
-    } else if (id == duckdb::LogicalTypeId::ENUM) {
-      Emit<kEnumType>(type, Visible(entry.oid));
-      Emit<kArrayType>({entry, entry.oid, 'i', nullptr, _arrays}, array);
+  void Row(const Object& object, const catalog::TypeDefinition& type) {
+    const auto visible = Visible([&] { return object.header.oid; });
+    const auto array = Visible([&] { return type.array_type; });
+    if (HasBaseType(object)) {
+      const DomainRow domain{object};
+      Emit<kDomainType>(domain, visible);
+      Emit<kArrayType>({object, char{}, &domain, _arrays}, array);
+    } else if (IsComposite(object)) {
+      Emit<kStructType>(object, visible);
+      Emit<kArrayType>({object, kComposite.align, nullptr, _arrays}, array);
     } else {
-      Emit<kStructType>(type, Visible(entry.oid));
-      Emit<kArrayType>({entry, entry.oid, kComposite.align, nullptr, _arrays},
-                       array);
+      Emit<kEnumType>(object, visible);
+      Emit<kArrayType>({object, kEnum.align, nullptr, _arrays}, array);
     }
   }
 
-  template<typename Relation>
-    requires std::is_same_v<Relation, duckdb::TableCatalogEntry> ||
-             std::is_same_v<Relation, duckdb::ViewCatalogEntry>
-  void Row(const Relation& relation) {
-    const auto oid = relation.row_type_oid;
-    SDB_ASSERT(oid != irs::pg::kInvalidOid);
-    Emit<kRowType>(relation, Visible(oid));
-    Emit<kArrayType>({relation, oid, kComposite.align, nullptr, _arrays},
-                     Visible(TypeArrayOid(oid)));
+  void Row(const Object& object, const catalog::TableDefinition&) {
+    RowType(object);
+  }
+
+  void Row(const Object& object, const catalog::ViewDefinition&) {
+    RowType(object);
   }
 
  private:
-  ArrayTypeNames _arrays{*this};
+  void RowType(const Object& relation) {
+    Emit<kRowType>(relation, Visible([&] { return TypeOidOf(relation); }));
+    Emit<kArrayType>({relation, kComposite.align, nullptr, _arrays},
+                     Visible([&] { return ArrayTypeOf(relation); }));
+  }
+
+  ArrayTypeNames _arrays;
 };
 
 }  // namespace
 
-SystemTable gPgType = SystemTableOf<PgType>();
+constinit const SystemTable gPgType = SystemTableOf<PgType>();
 
 }  // namespace sdb::pg

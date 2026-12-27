@@ -100,13 +100,6 @@ CREATE TABLE ctas AS SELECT l.id AS id, count(r.*) AS r_star FROM l LEFT JOIN r 
 statement ok
 PREPARE p AS SELECT count(r.*) FROM l LEFT JOIN r ON l.id = r.id WHERE l.id > ?;
 
-# macro
-statement ok
-CREATE MACRO count_rows() AS count(t.*);
-
-statement ok
-CREATE MACRO count_rows_over() AS count(t.*) OVER ();
-
 # PIVOT - the aggregate is rewritten, the pivot group keys are unaffected
 statement ok
 CREATE TABLE piv(g INT, y VARCHAR);

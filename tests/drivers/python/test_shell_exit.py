@@ -78,7 +78,6 @@ def test_negative_exit_code(shell):
     ("dot-command", "missing_command"),
     ("import", "-ascii mode is no longer supported"),
     ("-manual", "not a valid function name"),
-    ("-connect", "expected TYPE[:SECRET]"),
 ])
 def test_errors_stop_the_command_line(shell, tmp_path, mode, expected):
     if mode in ("-c", "-cmd"):
@@ -93,10 +92,8 @@ def test_errors_stop_the_command_line(shell, tmp_path, mode, expected):
         arguments = ["-c", ".missing_command"]
     elif mode == "import":
         arguments = ["-c", ".import -ascii unused.csv saved"]
-    elif mode == "-manual":
-        arguments = ["-manual", "too.many.name.components"]
     else:
-        arguments = ["-connect", ":secret"]
+        arguments = ["-manual", "too.many.name.components"]
     result = run_shell(shell, [*arguments, "-c", NEXT], NEXT + "\n")
     assert result.status_code == 1, result.stderr
     assert expected in result.stderr

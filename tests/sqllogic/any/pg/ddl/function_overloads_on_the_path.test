@@ -1,0 +1,169 @@
+# A call without a schema chooses among the functions of all schemas of the
+# search_path: the one whose arguments fit best, and of two with the same
+# arguments the one of the earlier schema.
+
+statement ok
+CREATE SCHEMA fop1;
+
+statement ok
+CREATE SCHEMA fop2;
+
+statement ok
+CREATE FUNCTION fop1.by_type(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 text'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_type(int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 int'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_type(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 text'$$;
+
+statement ok
+CREATE FUNCTION fop1.by_width(bigint) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 bigint'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_width(int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 int'$$;
+
+statement ok
+CREATE FUNCTION fop1.by_count(int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1 one'$$;
+
+statement ok
+CREATE FUNCTION fop2.by_count(int, int) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 two'$$;
+
+statement ok
+CREATE FUNCTION fop1.rows_of(int) RETURNS SETOF int LANGUAGE sql
+AS $$SELECT 1$$;
+
+statement ok
+CREATE FUNCTION fop2.rows_of(text) RETURNS SETOF int LANGUAGE sql
+AS $$SELECT 2$$;
+
+statement ok
+CREATE FUNCTION fop1.lower(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'never called without its schema'$$;
+
+statement ok
+CREATE FUNCTION fop2.abs(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2 abs'$$;
+
+statement ok
+CREATE FUNCTION fop1.only_one(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop1'$$;
+
+statement ok
+CREATE FUNCTION fop2.only_one(text) RETURNS text LANGUAGE sql
+AS $$SELECT 'fop2'$$;
+
+statement ok
+SET search_path = fop1, fop2;
+
+query
+SELECT by_type(1) AS i, by_type('x'::text) AS t, by_type('x') AS u,
+       by_width(1) AS w4, by_width(1::bigint) AS w8,
+       by_count(1) AS c1, by_count(1, 2) AS c2;
+----
+i	t	u	w4	w8	c1	c2
+fop2 int	fop1 text	fop1 text	fop2 int	fop1 bigint	fop1 one	fop2 two
+
+query
+SELECT * FROM rows_of(5) AS a(n), rows_of('5'::text) AS b(t);
+----
+n	t
+1	2
+
+query
+SELECT lower('A') AS builtin, abs(-1) AS number, abs('a'::text) AS own,
+       only_one('') AS earlier;
+----
+builtin	number	own	earlier
+a	1	fop2 abs	fop1
+
+statement error
+SELECT 'by_type'::regproc;
+----
+db error: ERROR: more than one function named "by_type"
+
+
+query
+SELECT 'only_one'::regproc::text AS only,
+       'by_width(int)'::regprocedure::text AS w4,
+       'by_width(bigint)'::regprocedure::text AS w8;
+----
+only	w4	w8
+only_one	by_width(integer)	by_width(bigint)
+
+query
+SELECT n.nspname AS schema, p.proname AS name,
+       p.oid::regproc::text AS regproc,
+       p.oid::regprocedure::text AS regprocedure,
+       pg_function_is_visible(p.oid) AS visible
+FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+WHERE n.nspname IN ('fop1', 'fop2')
+  AND p.proname IN ('by_type', 'only_one', 'lower')
+ORDER BY 1, 2, 4;
+----
+schema	name	regproc	regprocedure	visible
+fop1	by_type	fop1.by_type	by_type(text)	t
+fop1	lower	fop1.lower	fop1.lower(text)	f
+fop1	only_one	only_one	only_one(text)	t
+fop2	by_type	fop2.by_type	by_type(integer)	t
+fop2	by_type	fop2.by_type	fop2.by_type(text)	f
+fop2	only_one	fop2.only_one	fop2.only_one(text)	f
+
+statement error
+DROP FUNCTION by_width;
+----
+db error: ERROR: function name "by_width" is not unique
+HINT: Specify the argument list to select the function unambiguously.
+
+
+statement ok
+DROP FUNCTION only_one;
+
+query
+SELECT only_one('');
+----
+only_one
+fop2
+
+statement ok
+SET search_path = fop2, fop1;
+
+query
+SELECT by_type(1) AS i, by_type('x'::text) AS t, by_width(1::bigint) AS w8,
+       by_count(1) AS c1;
+----
+i	t	w8	c1
+fop2 int	fop2 text	fop1 bigint	fop1 one
+
+statement ok
+CREATE TABLE fop1.sees_all(a int, b text DEFAULT by_width(1::bigint),
+                           CHECK (by_type(a) = 'fop2 int'));
+
+statement ok
+INSERT INTO fop1.sees_all VALUES (1);
+
+query
+SELECT * FROM fop1.sees_all;
+----
+a	b
+1	fop1 bigint
+
+statement ok
+RESET search_path;
+
+query
+SELECT pg_get_expr(adbin, adrelid) LIKE 'fop1.by_width(%' AS qualified
+FROM pg_attrdef WHERE adrelid = 'fop1.sees_all'::regclass;
+----
+qualified
+t
+
+statement ok
+DROP SCHEMA fop1, fop2 CASCADE;

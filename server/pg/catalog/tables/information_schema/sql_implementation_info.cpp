@@ -65,7 +65,7 @@ constexpr auto kInfo =
 
 }  // namespace
 
-SystemTable gInfoSqlImplementationInfo =
+constinit const SystemTable gInfoSqlImplementationInfo =
   SystemTableOf<StaticTable<kInfo, kInfos>>();
 
 }  // namespace sdb::pg

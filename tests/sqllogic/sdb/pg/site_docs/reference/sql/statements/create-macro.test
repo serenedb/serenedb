@@ -391,6 +391,26 @@ evens
 4
 6
 
+# DOCS_TEST: example_051
+
+statement ok
+CREATE TABLE towns (name text, country text);
+
+statement ok
+INSERT INTO towns VALUES ('Bern', 'CH'), ('Graz', 'AT'), ('Zug', 'CH');
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE FUNCTION towns_in(code text) RETURNS SETOF towns LANGUAGE sql AS 'SELECT * FROM towns WHERE country = code';
+
+query
+SELECT * FROM towns_in('CH') ORDER BY name;
+----
+name	country
+Bern	CH
+Zug	CH
+
 # DOCS_TEST: example_038
 
 # DOCS_TEST_BODY
@@ -404,6 +424,16 @@ SELECT * FROM numbered(2);
 i	label
 1	#1
 2	#2
+
+# DOCS_TEST: example_052
+
+# DOCS_TEST_BODY
+
+query
+SELECT numbered.label, evens.evens FROM numbered(2) JOIN evens(4) ON evens.evens = numbered.i;
+----
+label	evens
+#2	2
 
 # DOCS_TEST: example_039
 
@@ -629,3 +659,77 @@ SELECT percentage(2, 3) AS share;
 ----
 share
 67
+
+# DOCS_TEST: macro_text
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE prices (amount INTEGER);
+
+statement ok
+INSERT INTO prices VALUES (10), (20);
+
+statement ok
+CREATE MACRO all_prices() AS TABLE SELECT * FROM prices;
+
+statement ok
+ALTER TABLE prices ADD COLUMN currency TEXT DEFAULT 'EUR';
+
+query
+SELECT * FROM all_prices() ORDER BY amount;
+----
+amount	currency
+10	EUR
+20	EUR
+
+statement ok
+ALTER TABLE prices RENAME TO old_prices;
+
+statement error
+SELECT * FROM all_prices();
+----
+db error: ERROR: relation "prices" does not exist<slt:ignore>
+
+
+# DOCS_TEST: aggregate_macro
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE MACRO spread(x) AS max(x) - min(x);
+
+query
+SELECT
+    i % 2 AS parity,
+    spread(i) AS spread,
+    spread(i) FILTER (WHERE i > 3) AS spread_above_3
+FROM range(10) t(i)
+GROUP BY parity
+ORDER BY parity;
+----
+parity	spread	spread_above_3
+0	8	4
+1	8	4
+
+# DOCS_TEST: parameter_default
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SEQUENCE invoice;
+
+statement ok
+CREATE FUNCTION invoice_name(n bigint DEFAULT nextval('invoice')) RETURNS text LANGUAGE sql AS 'SELECT ''I-'' || n';
+
+query
+SELECT invoice_name() AS name;
+----
+name
+I-1
+
+query
+SELECT invoice_name() AS name;
+----
+name
+I-2

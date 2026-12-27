@@ -9,8 +9,9 @@ CREATE DATABASE db1;
 statement ok
 CREATE TABLE album(artistid INTEGER, albumname TEXT, albumcover TEXT, UNIQUE (artistid, albumname));
 
-statement error Table with name album does not exist
-CREATE TABLE db1.song(songid INTEGER, songartist INTEGER, songalbum TEXT, songname TEXT, FOREIGN KEY(songartist, songalbum) REFERENCES album(artistid, albumname));
+# serened finds the album of the current database, and a foreign key stays inside of one database
+statement error a foreign key cannot reference "album" because it is in another database
+CREATE TABLE db1.public.song(songid INTEGER, songartist INTEGER, songalbum TEXT, songname TEXT, FOREIGN KEY(songartist, songalbum) REFERENCES album(artistid, albumname));
 
 statement ok
 USE db1;
@@ -32,4 +33,4 @@ USE db2;
 
 # check that foreign key is correctly resolved even when different catalog search path is used
 statement ok
-INSERT INTO db1.song VALUES (11, 1, 'A', 'A_song'), (12, 2, 'B', 'B_song'), (13, 3, 'C', 'C_song');
+INSERT INTO db1.public.song VALUES (11, 1, 'A', 'A_song'), (12, 2, 'B', 'B_song'), (13, 3, 'C', 'C_song');

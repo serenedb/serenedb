@@ -21,28 +21,15 @@ DROP VIEW crpd_v
 
 
 connection replacer
-statement error
+statement ok
 CREATE OR REPLACE VIEW crpd_v AS SELECT a + 10 AS a FROM crpd_t
-----
-db error: ERROR: could not serialize access due to concurrent update of "crpd_v"
 
 
 connection dropper
-statement ok
-ROLLBACK
-
-
-connection replacer
-query
-SELECT sum(a) AS s FROM crpd_v;
+statement error
+COMMIT
 ----
-s
-3
-
-
-connection replacer
-statement ok
-CREATE OR REPLACE VIEW crpd_v AS SELECT a + 10 AS a FROM crpd_t
+db error: ERROR: could not serialize access due to concurrent update of "crpd_v"
 
 
 connection replacer
@@ -51,6 +38,42 @@ SELECT sum(a) AS s FROM crpd_v;
 ----
 s
 23
+
+
+connection dropper
+statement ok
+BEGIN
+
+
+connection dropper
+statement ok
+DROP VIEW crpd_v
+
+
+connection replacer
+statement ok
+BEGIN
+
+
+connection replacer
+statement ok
+CREATE OR REPLACE VIEW crpd_v AS SELECT a + 20 AS a FROM crpd_t
+
+
+connection dropper
+statement ok
+COMMIT
+
+
+connection replacer
+statement error
+COMMIT
+----
+db error: ERROR: could not serialize access due to concurrent update of "crpd_v"
+
+
+statement ok
+CREATE VIEW crpd_v AS SELECT a FROM crpd_t
 
 
 statement ok

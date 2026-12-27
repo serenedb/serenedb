@@ -1,0 +1,165 @@
+statement ok
+CREATE TABLE cke_users (email VARCHAR COLLATE nocase PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cke_users VALUES ('Ann@example.com');
+
+
+statement error
+INSERT INTO cke_users VALUES ('ANN@EXAMPLE.COM');
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_users_pkey"
+DETAIL: Key (email)=(ANN@EXAMPLE.COM) already exists.
+
+
+statement error
+INSERT INTO cke_users VALUES ('Eve@Example.com'), ('EVE@example.com');
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_users_pkey"
+DETAIL: Key (email)=(EVE@example.com) already exists.
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO cke_users VALUES ('Kim@Example.com');
+
+
+statement error
+INSERT INTO cke_users VALUES ('kim@example.com');
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_users_pkey"
+DETAIL: Key (email)=(kim@example.com) already exists.
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE cke_orders (email VARCHAR COLLATE nocase REFERENCES cke_users (email));
+
+
+statement error
+INSERT INTO cke_orders VALUES ('Bob@Example.com');
+----
+db error: ERROR: insert or update on table "cke_orders" violates foreign key constraint "cke_orders_email_fkey"
+DETAIL: Key (email)=(Bob@Example.com) is not present in table "cke_users".
+
+
+statement ok
+INSERT INTO cke_orders VALUES ('ANN@example.com');
+
+
+statement error
+DELETE FROM cke_users;
+----
+db error: ERROR: update or delete on table "cke_users" violates foreign key constraint "cke_orders_email_fkey" on table "cke_orders"
+DETAIL: Key (email)=(Ann@example.com) is still referenced from table "cke_orders".
+
+
+statement error
+UPDATE cke_users SET email = 'Zoe@Example.com';
+----
+db error: ERROR: update or delete on table "cke_users" violates foreign key constraint "cke_orders_email_fkey" on table "cke_orders"
+DETAIL: Key (email)=(Ann@example.com) is still referenced from table "cke_orders".
+
+
+statement ok
+CREATE TABLE cke_late (email VARCHAR COLLATE nocase);
+
+
+statement ok
+INSERT INTO cke_late VALUES ('Nobody@Example.com');
+
+
+statement error
+ALTER TABLE cke_late ADD FOREIGN KEY (email) REFERENCES cke_users;
+----
+db error: ERROR: insert or update on table "cke_late" violates foreign key constraint "cke_late_email_fkey"
+DETAIL: Key (email)=(Nobody@Example.com) is not present in table "cke_users".
+
+
+statement ok
+CREATE TABLE cke_cities (name VARCHAR COLLATE noaccent PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cke_cities VALUES ('Cafe');
+
+
+statement error
+INSERT INTO cke_cities VALUES ('Café');
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_cities_pkey"
+DETAIL: Key (name)=(Café) already exists.
+
+
+statement ok
+CREATE TABLE cke_words (w VARCHAR COLLATE de, n INT, UNIQUE (w, n));
+
+
+statement ok
+INSERT INTO cke_words VALUES ('Ann', 1), ('abc', 2);
+
+
+statement error
+INSERT INTO cke_words VALUES ('Ann', 1);
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_words_w_n_key"
+DETAIL: Key (w, n)=(Ann, 1) already exists.
+
+
+statement error
+INSERT INTO cke_words VALUES ('abc', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_words_w_n_key"
+DETAIL: Key (w, n)=(abc, 2) already exists.
+
+
+statement ok
+CREATE TABLE cke_names (name VARCHAR COLLATE nocase, id INT);
+
+
+statement ok
+INSERT INTO cke_names VALUES ('Ann', 1), ('Ann', 2);
+
+
+statement error
+CREATE UNIQUE INDEX cke_names_name ON cke_names (name);
+----
+db error: ERROR: could not create unique index "cke_names_name"
+DETAIL: Key (name)=(Ann) is duplicated.
+
+
+statement ok
+CREATE UNIQUE INDEX cke_names_prefix ON cke_names (left(name, 3), id);
+
+
+statement error
+INSERT INTO cke_names VALUES ('aNNabel', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_names_prefix"
+DETAIL: Key ("left"(name, 3), id)=(aNN, 2) already exists.
+
+
+statement ok
+CREATE TABLE cke_many (s VARCHAR COLLATE nocase PRIMARY KEY);
+
+
+statement ok
+INSERT INTO cke_many SELECT 'Row' || i FROM range(300000) AS r(i);
+
+
+statement error
+INSERT INTO cke_many SELECT 'New' || i FROM range(300000) AS r(i) UNION ALL SELECT 'ROW7';
+----
+db error: ERROR: duplicate key value violates unique constraint "cke_many_pkey"
+DETAIL: Key (s)=(ROW7) already exists.
+
+
+statement ok
+DROP TABLE cke_many, cke_names, cke_words, cke_cities, cke_late, cke_orders, cke_users;

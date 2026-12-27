@@ -1,6 +1,5 @@
 #include "iresearch/iceberg/core/metadata/puffin/iceberg_puffin_metadata.hpp"
 
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "iresearch/common/allocator.hpp"
 
 #include "iresearch/common/json_document.hpp"
@@ -15,11 +14,12 @@ constexpr data_t PUFFIN_MAGIC[4] = {0x50, 0x46, 0x41, 0x31};
 constexpr idx_t FOOTER_TRAILER_SIZE = sizeof(int32_t) + sizeof(uint32_t) + sizeof(PUFFIN_MAGIC);
 constexpr idx_t FOOTER_FIXED_SIZE = sizeof(PUFFIN_MAGIC) + FOOTER_TRAILER_SIZE;
 
-std::string ParseProperties(std::optional<case_insensitive_map_t<std::string>> &target, JSONValue properties_val) {
+std::string ParseProperties(std::optional<irs::containers::NodeHashMap<std::string, std::string>> &target,
+                            JSONValue properties_val) {
 	if (!properties_val.IsObject()) {
 		return "properties is not an object";
 	}
-	case_insensitive_map_t<std::string> properties;
+	irs::containers::NodeHashMap<std::string, std::string> properties;
 	std::string error;
 	properties_val.IterateObject([&](std::string_view key, JSONValue val) {
 		if (!val.IsString()) {

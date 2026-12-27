@@ -1,5 +1,4 @@
-# A domain is defined only over a domain of its own database: the chain of domains is looked up in the database of
-# the domain over it, and PostgreSQL refers to no other database.
+# A domain over a domain of another database, which PostgreSQL has no name for.
 
 statement ok
 DROP DATABASE IF EXISTS dom_xdb;
@@ -10,8 +9,37 @@ CREATE DATABASE dom_xdb;
 statement ok
 CREATE DOMAIN dom_xdb.public.dom_xdb_pos AS int4 CHECK (VALUE > 0);
 
-statement error db error: ERROR: cross-database references are not implemented: dom_xdb.public.dom_xdb_pos
-CREATE DOMAIN dom_over_xdb AS dom_xdb.public.dom_xdb_pos;
+statement ok
+CREATE DOMAIN dom_over_xdb AS dom_xdb.public.dom_xdb_pos CHECK (VALUE < 100);
+
+query
+SELECT 5::dom_over_xdb AS v, pg_typeof(5::dom_over_xdb) AS type;
+----
+v	type
+5	dom_over_xdb
+
+statement error
+SELECT (-5)::dom_over_xdb;
+----
+db error: ERROR: value for domain dom_over_xdb violates check constraint "dom_xdb_pos_check"
+
+
+statement error
+SELECT 500::dom_over_xdb;
+----
+db error: ERROR: value for domain dom_over_xdb violates check constraint "dom_over_xdb_check"
+
+
+statement error
+DROP DATABASE dom_xdb;
+----
+db error: ERROR: cannot drop database dom_xdb because other objects depend on it
+DETAIL: type dom_over_xdb depends on type dom_xdb.public.dom_xdb_pos
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP DOMAIN dom_over_xdb;
 
 statement ok
 DROP DATABASE dom_xdb;

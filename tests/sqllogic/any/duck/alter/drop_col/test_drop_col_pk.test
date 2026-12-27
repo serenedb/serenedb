@@ -9,8 +9,40 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # cannot drop primary key column
+onlyif duckdb
 statement error
 ALTER TABLE test DROP COLUMN i
+
+# SereneDB drops the key with its column, as PostgreSQL does
+skipif duckdb
+statement ok
+BEGIN
+
+skipif duckdb
+statement ok
+ALTER TABLE test DROP COLUMN i
+
+skipif duckdb
+statement ok
+INSERT INTO test VALUES (2)
+
+skipif duckdb
+query rowsort
+SELECT * FROM test
+----
+1
+2
+2
+
+skipif duckdb
+query
+SELECT count(*) FROM pg_constraint WHERE conrelid = 'test'::regclass
+----
+0
+
+skipif duckdb
+statement ok
+ROLLBACK
 
 # but we can drop column "j"
 statement ok

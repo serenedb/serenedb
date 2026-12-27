@@ -69,7 +69,7 @@ struct LogicalPlanSQLExportHelpers {
 	static LogicalPlanSQLFieldResult CreateFields(LogicalOperator &op, const LogicalPlanVerificationPath &path);
 
 	static BoundExpressionSQLExportContext
-	CreateBindingContext(ClientContext &context, const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
+	CreateBindingContext(const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
 	                     const std::vector<optional_ptr<const SelectNode>> &plain_scopes = {});
 
 	static void PropagateSemanticTypes(std::vector<LogicalPlanSQLExportField> &fields,

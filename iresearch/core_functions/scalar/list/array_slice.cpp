@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <utility>
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -135,10 +136,10 @@ void ClampIndex(INDEX_TYPE &index, const INPUT_TYPE &value, const INDEX_TYPE len
 template <typename INPUT_TYPE, typename INDEX_TYPE, typename OP>
 bool ClampSlice(const INPUT_TYPE &value, INDEX_TYPE &begin, INDEX_TYPE &end) {
 	// Clamp offsets
-	begin = (begin != 0 && begin != (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) ? begin - 1 : begin;
+	begin = (begin != 0 && begin != (INDEX_TYPE)std::numeric_limits<int64_t>::min()) ? begin - 1 : begin;
 
 	bool is_min = false;
-	if (begin == (INDEX_TYPE)NumericLimits<int64_t>::Minimum()) {
+	if (begin == (INDEX_TYPE)std::numeric_limits<int64_t>::min()) {
 		begin++;
 		is_min = true;
 	}
@@ -321,6 +322,7 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput &input) {
 	D_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 	D_ASSERT(bound_function.GetArguments().size() == 3 || bound_function.GetArguments().size() == 4);
 
+	FunctionBinder::DropDomain(context, arguments[0]);
 	switch (arguments[0]->GetReturnType().id()) {
 	case LogicalTypeId::ARRAY: {
 		// Cast to list

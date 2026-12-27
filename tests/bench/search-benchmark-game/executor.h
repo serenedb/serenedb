@@ -41,8 +41,7 @@ namespace bench {
 
 inline constexpr std::string_view kSegmentListFile = "segments";
 
-tests::Reader OpenIndex(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
-                        std::string_view root);
+tests::Reader OpenIndex(std::string_view root);
 
 struct BenchConfig {
   std::string_view scorer = "bm25";

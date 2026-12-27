@@ -139,7 +139,7 @@ std::vector<LexedRow> ReadRows(const RowLexer& lexer, RowSource& source) {
                    lexer,
                    source,
                    0,
-                   NumericLimits<idx_t>::Maximum(),
+                   std::numeric_limits<idx_t>::max(),
                    DConstants::INVALID_INDEX,
                    true};
   idx_t range = 0;
@@ -177,8 +177,8 @@ std::vector<LexedRow> ReadRanges(RowRanges& ranges) {
 
 std::vector<LexedRow> ReadRanges(const RowLexer& lexer, RowSource& source,
                                  idx_t range_bytes) {
-  RowRanges ranges{Allocator::DefaultAllocator(),   lexer,       source, 0,
-                   NumericLimits<idx_t>::Maximum(), range_bytes, true};
+  RowRanges ranges{Allocator::DefaultAllocator(),     lexer,       source, 0,
+                   std::numeric_limits<idx_t>::max(), range_bytes, true};
   return ReadRanges(ranges);
 }
 
@@ -303,13 +303,13 @@ std::string RandomField(std::mt19937_64& rng, const RowDialect& dialect) {
 TEST(RowRangesTest, LiveReaderEmitsRowsBeforeEof) {
   RowLexer lexer{RowDialect::PostgresText('\t'),
                  2,
-                 NumericLimits<idx_t>::Maximum(),
+                 std::numeric_limits<idx_t>::max(),
                  true,
                  false,
                  true};
   LiveRowStream source;
-  RowRanges ranges{Allocator::DefaultAllocator(),   lexer,   source, 0,
-                   NumericLimits<idx_t>::Maximum(), 1 << 21, true};
+  RowRanges ranges{Allocator::DefaultAllocator(),     lexer,   source, 0,
+                   std::numeric_limits<idx_t>::max(), 1 << 21, true};
   RowRangeReader reader{ranges};
   std::vector<LexedRow> rows;
   source.Append("1\t2\n3\t4\n5\t");
@@ -333,7 +333,7 @@ TEST(RowRangesTest, LiveRangesMatchWholeInput) {
     const auto dialect = text ? RowDialect::PostgresText('\t')
                               : RowDialect::PostgresCsv(',', '"', '"');
     const auto input = LineitemRows(rng, text ? '\t' : ',', 200, 400);
-    RowLexer lexer{dialect, 16,    NumericLimits<idx_t>::Maximum(),
+    RowLexer lexer{dialect, 16,    std::numeric_limits<idx_t>::max(),
                    true,    false, true};
     RowRangesTestStream whole{input};
     const auto expected = ReadRows(lexer, whole);
@@ -358,7 +358,7 @@ TEST(RowRangesTest, ConcurrentLiveRangesMatchWholeInput) {
     const auto dialect = text ? RowDialect::PostgresText('\t')
                               : RowDialect::PostgresCsv(',', '"', '"');
     const auto input = LineitemRows(rng, text ? '\t' : ',', 3000, 3000);
-    RowLexer lexer{dialect, 16,    NumericLimits<idx_t>::Maximum(),
+    RowLexer lexer{dialect, 16,    std::numeric_limits<idx_t>::max(),
                    true,    false, true};
     RowRangesTestStream whole{input};
     auto expected = ReadRows(lexer, whole);
@@ -369,7 +369,7 @@ TEST(RowRangesTest, ConcurrentLiveRangesMatchWholeInput) {
                      lexer,
                      live,
                      0,
-                     NumericLimits<idx_t>::Maximum(),
+                     std::numeric_limits<idx_t>::max(),
                      idx_t{1024} << (rng() % 4),
                      true};
     std::array<std::future<std::vector<LexedRow>>, 8> readers;
@@ -435,7 +435,7 @@ TEST(RowRangesTest, LivePiecesMatchWholeInput) {
     if (!input.empty() && rng() % 3 == 0) {
       input.resize(input.size() - 1);
     }
-    RowLexer lexer{dialect, columns, NumericLimits<idx_t>::Maximum(),
+    RowLexer lexer{dialect, columns, std::numeric_limits<idx_t>::max(),
                    true,    false,   true};
     RowRangesTestStream whole{input};
     const auto expected = ReadRows(lexer, whole);
@@ -487,7 +487,7 @@ TEST(RowRangesTest, WaitingRangeComputesMissingTransfers) {
     RowDialect::PostgresCsv(',', '"', '"'),
     RowDialect::DuckDB(TestGrammar(',', false, NewLineIdentifier::SINGLE_N))};
   for (auto& dialect : dialects) {
-    RowLexer lexer{dialect, 2, NumericLimits<idx_t>::Maximum(), true};
+    RowLexer lexer{dialect, 2, std::numeric_limits<idx_t>::max(), true};
     RowRangesTestStream source{data};
     RowRanges lazy{
       Allocator::DefaultAllocator(), lexer, source, 0, data.size(), 13, true};
@@ -529,7 +529,7 @@ TEST(RowRangesTest, LongRowReadsAreBoundedByRangeSize) {
     CSVState::NOT_SET, CSVState::RECORD_SEPARATOR, CSVState::CARRIAGE_RETURN,
     CSVState::QUOTED,  CSVState::QUOTED_NEW_LINE,  CSVState::STANDARD};
   for (auto& [dialect, data] : cases) {
-    RowLexer lexer{dialect, 2, NumericLimits<idx_t>::Maximum(), true};
+    RowLexer lexer{dialect, 2, std::numeric_limits<idx_t>::max(), true};
     CountingRowSource source{data};
     RowRanges ranges{Allocator::DefaultAllocator(),
                      lexer,
@@ -634,7 +634,7 @@ TEST(RowRangesTest, IntakeWaitsForPendingCut) {
   const std::string data = "{\"a\":1}\n{\"a\":2}\n";
   PlainRowStream source{data};
   RowRanges ranges{Allocator::DefaultAllocator(), source, 0,
-                   NumericLimits<idx_t>::Maximum(), 1 << 20};
+                   std::numeric_limits<idx_t>::max(), 1 << 20};
   ASSERT_TRUE(ranges.Intake());
   idx_t first = DConstants::INVALID_INDEX;
   idx_t second = DConstants::INVALID_INDEX;
@@ -687,14 +687,14 @@ TEST(RowRangesTest, ShortRowsStayNearRangeSize) {
     for (idx_t i = 0; i < 5000; ++i) {
       input += test.row;
     }
-    RowLexer lexer{test.dialect, 1,     NumericLimits<idx_t>::Maximum(),
+    RowLexer lexer{test.dialect, 1,     std::numeric_limits<idx_t>::max(),
                    true,         false, true};
     RowRangesTestStream source{std::move(input)};
     RowRanges ranges{Allocator::DefaultAllocator(),
                      lexer,
                      source,
                      0,
-                     NumericLimits<idx_t>::Maximum(),
+                     std::numeric_limits<idx_t>::max(),
                      test.range_bytes,
                      true};
     RowRangeReader reader{ranges};
@@ -726,7 +726,7 @@ TEST(RowRangesTest, EmptyLineRunsKeepEveryRow) {
     input.append(3000, '\n');
     RowLexer lexer{RowDialect::PostgresText('\t'),
                    1,
-                   NumericLimits<idx_t>::Maximum(),
+                   std::numeric_limits<idx_t>::max(),
                    true,
                    false,
                    true};
@@ -752,7 +752,7 @@ TEST(RowRangesTest, UnquotedEscapesStartingMidStream) {
   for (idx_t row = 0; row < 400; ++row) {
     absl::StrAppend(&input, row, row < 200 ? ",plain\n" : ",x\\,y\n");
   }
-  RowLexer lexer{dialect, 2,     NumericLimits<idx_t>::Maximum(),
+  RowLexer lexer{dialect, 2,     std::numeric_limits<idx_t>::max(),
                  true,    false, true};
   RowRangesTestStream whole{input};
   const auto expected = ReadRows(lexer, whole);
@@ -800,7 +800,7 @@ TEST(RowRangesTest, OversizedRowsCarryOverIntact) {
     input += "end";
     input += delimiter;
     input += test.long_value;
-    RowLexer lexer{test.dialect, 2,     NumericLimits<idx_t>::Maximum(),
+    RowLexer lexer{test.dialect, 2,     std::numeric_limits<idx_t>::max(),
                    true,         false, true};
     RowRangesTestStream whole{input};
     const auto expected = ReadRows(lexer, whole);
@@ -822,7 +822,7 @@ TEST(RowRangesTest, OversizedRowsCarryOverIntact) {
 TEST(RowRangesTest, FailedIntakeReleasesWaitingReaders) {
   PlainRowStream source{"{\"a\":1}\n{\"a\":2}\n"};
   RowRanges ranges{Allocator::DefaultAllocator(), source, 0,
-                   NumericLimits<idx_t>::Maximum(), 1 << 20};
+                   std::numeric_limits<idx_t>::max(), 1 << 20};
   idx_t pieces[4];
   for (auto& piece : pieces) {
     ASSERT_TRUE(ranges.Claim(piece));

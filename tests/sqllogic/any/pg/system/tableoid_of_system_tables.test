@@ -1,0 +1,40 @@
+query
+SELECT count(*) > 0 AS every, count(*) FILTER (WHERE tableoid <> 'pg_class'::regclass) AS others
+FROM pg_class
+WHERE tableoid = 'pg_class'::regclass;
+----
+every	others
+t	0
+
+
+query
+SELECT count(*) AS types_among_relations
+FROM pg_class
+WHERE tableoid = 'pg_type'::regclass;
+----
+types_among_relations
+0
+
+
+query
+SELECT DISTINCT c.relname
+FROM pg_type t JOIN pg_class c ON t.tableoid = c.oid;
+----
+relname
+pg_type
+
+
+query
+SELECT count(*) > 0 AS described
+FROM pg_proc p JOIN pg_description d ON p.oid = d.objoid AND p.tableoid = d.classoid;
+----
+described
+t
+
+
+query
+SELECT count(t.tableoid) AS without_a_row
+FROM (VALUES (1)) v (a) LEFT JOIN pg_type t ON t.oid = 0;
+----
+without_a_row
+0

@@ -46,7 +46,7 @@ public:
 	}
 
 	static bool TryNegate(hugeint_t input, hugeint_t &result) {
-		if (input.upper == NumericLimits<int64_t>::Minimum() && input.lower == 0) {
+		if (input.upper == std::numeric_limits<int64_t>::min() && input.lower == 0) {
 			return false;
 		}
 		result = -input;

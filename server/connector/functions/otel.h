@@ -21,7 +21,7 @@
 #pragma once
 
 #include <array>
-#include <iresearch/main/database.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <string_view>
 
 #include "otel/model.h"
@@ -46,7 +46,7 @@ namespace sdb::connector {
 //
 // Columns the schema does not know are left NULL, so a deployment may add
 // promoted columns to its own DDL without breaking the INSERT.
-void RegisterOtelFunctions(duckdb::DatabaseInstance& db);
+void RegisterOtelFunctions(duckdb::BuiltinFunctions& loader);
 
 inline constexpr std::string_view kOtelSourceLogsFunction = "otel_source_logs";
 inline constexpr std::string_view kOtelSourceTracesFunction =

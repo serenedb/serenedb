@@ -9,7 +9,6 @@ namespace duckdb {
 class LogicalSpatialJoin final : public LogicalExtensionOperator {
 public:
 	static constexpr auto TYPE = LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR;
-	static constexpr auto OPERATOR_TYPE_NAME = "logical_spatial_join";
 
 public:
 	//! The type of the join (INNER, OUTER, etc...)
@@ -52,7 +51,6 @@ public:
 
 public:
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalExtensionOperator> Deserialize(Deserializer &reader);
 
 public:
 	std::string GetName() const override {

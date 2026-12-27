@@ -1,0 +1,94 @@
+control substitution on
+
+statement ok
+SET temp_directory = '${__TEST_DIR__}/order_writes_what_does_not_fit';
+
+statement ok
+SET threads = 4;
+
+statement ok
+CREATE TABLE numbers AS SELECT hash(i)::UBIGINT AS k, hash(i + 1)::UBIGINT AS v FROM range(16000000) t(i);
+
+statement ok
+CREATE TABLE points AS SELECT hash(i) % 1000000 AS x, i FROM range(1000000) t(i);
+
+statement ok
+CREATE TABLE spans AS SELECT hash(i + 1) % 1000000 AS s, hash(i + 1) % 1000000 + 2 AS e, i FROM range(1000000) t(i);
+
+statement ok
+SET disabled_optimizers = 'row_group_pruner';
+
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET tracked_metrics = ['system.total_bytes_spilled'];
+
+statement ok
+SET memory_limit = '200MB';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/order_writes_the_rest.json';
+
+query
+SELECT v IS NOT NULL AS found FROM numbers ORDER BY k OFFSET 15999999;
+----
+found
+t
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/order_of_two_inputs.json';
+
+query
+SELECT k IS NOT NULL AS found FROM (SELECT k FROM numbers UNION ALL SELECT v FROM numbers) t ORDER BY k OFFSET 31999999;
+----
+found
+t
+
+statement ok
+SET memory_limit = '1GB';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/order_that_fits.json';
+
+query
+SELECT v IS NOT NULL AS found FROM numbers ORDER BY k OFFSET 15999999;
+----
+found
+t
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/join_that_fits.json';
+
+query
+SELECT count(*) > 1000000 AS many FROM points JOIN spans ON x >= s AND x < e;
+----
+many
+t
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 220000000 AS only_the_rest FROM read_json('${__TEST_DIR__}/order_writes_the_rest.json') prof;
+----
+only_the_rest
+t
+
+query
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 270000000 AS at_most_once FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
+----
+at_most_once
+t
+
+query
+SELECT prof.system.total_bytes_spilled AS bytes FROM read_json('${__TEST_DIR__}/order_that_fits.json') prof;
+----
+bytes
+0
+
+query
+SELECT prof.system.total_bytes_spilled AS bytes FROM read_json('${__TEST_DIR__}/join_that_fits.json') prof;
+----
+bytes
+0

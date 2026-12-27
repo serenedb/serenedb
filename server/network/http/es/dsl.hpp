@@ -155,12 +155,14 @@ inline constexpr int64_t kDefaultTotalHits = 10000;
 
 struct SortField {
   std::string name;
-  std::string column;  // the field as SQL
-  std::string shown;   // the value to return, as SQL
+  std::string column;              // the field as SQL
+  std::string shown;               // the value to return, as SQL
+  std::string unmapped_type = {};  // where the index has no such field
   // The value a document without the field sorts by, as JSON.
-  std::string_view missing;
+  std::string_view missing = {};
   bool is_score = false;
   bool descending = false;
+  bool nulls_first = false;
   bool by_millisecond = false;
   bool nanos = false;  // a date_nanos
   bool is_distance = false;

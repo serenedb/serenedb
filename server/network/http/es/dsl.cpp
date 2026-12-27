@@ -3554,8 +3554,41 @@ Field SortableField(const FieldTypes& fields, std::string_view name) {
   return field;
 }
 
+// A field that no document has, of the type its sort names.
+Field MissingField(std::string_view name, std::string_view type) {
+  static constexpr std::pair<std::string_view, std::string_view> kTypes[] = {
+    {"boolean", "BOOLEAN"},
+    {"byte", "TINYINT"},
+    {"date", "TIMESTAMP"},
+    {"date_nanos", "TIMESTAMP_NS"},
+    {"double", "DOUBLE"},
+    {"float", "FLOAT"},
+    {"half_float", "FLOAT"},
+    {"integer", "INTEGER"},
+    {"ip", "INET"},
+    {"keyword", "VARCHAR"},
+    {"long", "BIGINT"},
+    {"short", "SMALLINT"},
+    {"unsigned_long", "UBIGINT"},
+    {"wildcard", "VARCHAR"},
+  };
+  const auto* const found = absl::c_find_if(
+    kTypes, [&](const auto& each) { return each.first == type; });
+  if (found == std::end(kTypes)) {
+    Fail(absl::StrCat("[unmapped_type] with the type [", type,
+                      "] is not supported"));
+  }
+  const auto sql = absl::StrCat("CAST(NULL AS ", found->second, ")");
+  return {.name = name,
+          .kind = KindOf(type),
+          .type = found->first,
+          .column = sql,
+          .sql = sql};
+}
+
 // Documents have no fixed place here, so their order is that of the rows.
-Field SortedField(const FieldTypes& fields, std::string_view name) {
+Field SortedField(const FieldTypes& fields, std::string_view name,
+                  std::string_view unmapped_type) {
   if (name == "_score") {
     return {.name = name, .kind = FieldKind::Number, .type = "float"};
   }
@@ -3570,7 +3603,9 @@ Field SortedField(const FieldTypes& fields, std::string_view name) {
         "can't sort on geo_point or point field without using specific "
         "sorting feature, like geo_distance");
     }
-    return field;
+    return field.kind == FieldKind::Unmapped && !unmapped_type.empty()
+             ? MissingField(name, unmapped_type)
+             : field;
   }
   if (fields.contains("rowid")) {
     Fail(absl::StrCat("sorting by [", name,
@@ -3584,25 +3619,25 @@ Field SortedField(const FieldTypes& fields, std::string_view name) {
           .sql = "rowid"};
 }
 
-std::string_view MissingValue(const Field& field, bool descending) {
+std::string_view MissingValue(const Field& field, bool lowest) {
   if (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip ||
       field.kind == FieldKind::Unmapped) {
     return "null";
   }
-  if (IsNanos(field) && descending) {
+  if (IsNanos(field) && lowest) {
     return "0";
   }
   if (field.type == "unsigned_long") {
-    return descending ? "0" : "18446744073709551615";
+    return lowest ? "0" : "18446744073709551615";
   }
   if (IsWhole(field) && field.type != "long") {
-    return descending ? "-2147483648" : "2147483647";
+    return lowest ? "-2147483648" : "2147483647";
   }
   if (field.type == "double" || field.type == "float" ||
       field.type == "half_float" || field.type == "scaled_float") {
-    return descending ? R"("-Infinity")" : R"("Infinity")";
+    return lowest ? R"("-Infinity")" : R"("Infinity")";
   }
-  return descending ? "-9223372036854775808" : "9223372036854775807";
+  return lowest ? "-9223372036854775808" : "9223372036854775807";
 }
 
 // The values that Elasticsearch sorts, aggregates and returns: a scaled_float
@@ -3625,14 +3660,130 @@ std::string ValueSql(const Field& field) {
                           ") * ", DoubleSql(1 / field.factor), ")");
 }
 
-void AddSort(std::string_view name, std::string_view order,
-             const FieldTypes& fields, SearchRequest& out,
-             std::string_view format = {}) {
-  if (order != "asc" && order != "desc") {
-    Fail(absl::StrCat("unknown sort order [", order, "]"));
+// The scaled_floats next to a value that a search returned, see ValueSql.
+Operand ShownOperand(double value, const Field& field) {
+  auto last =
+    static_cast<double>(connector::ScaleEsNumber(value, field.factor));
+  auto first = last;
+  const auto shown = last * (1 / field.factor);
+  last -= shown > value;
+  first += shown < value;
+  return {DoubleSql(first / field.factor), DoubleSql(last / field.factor)};
+}
+
+struct SortOptions {
+  std::string order;
+  std::string format = {};
+  std::string unmapped_type = {};
+  // What a document without a value sorts by: _last, _first or a value.
+  std::string missing = "_last";
+  bool missing_is_number = false;
+  std::string mode = {};
+};
+
+// Picks one of the values of a field, which has one at most here.
+void CheckSortMode(const Field& field, std::string_view mode) {
+  if (mode.empty() || mode == "min" || mode == "max") {
+    return;
   }
+  if (mode != "avg" && mode != "sum" && mode != "median") {
+    Fail(absl::StrCat("Unknown SortMode [", mode, "]"));
+  }
+  if (field.kind == FieldKind::Keyword || field.kind == FieldKind::Ip) {
+    Fail("we only support AVG, MEDIAN and SUM on number based fields",
+         "query_shard_exception");
+  }
+}
+
+// The value as SQL that stands for a missing one; empty = it stays null.
+std::string MissingSql(const Field& field, const SortOptions& options,
+                       std::string_view missing) {
+  const auto& text = options.missing;
+  if (text == "_first" || text == "_last" || field.column == "rowid") {
+    // Documents can have the value that stands for a missing one.
+    return field.type == "unsigned_long"      ? std::string{missing}
+           : IsNanos(field) && missing == "0" ? NanosSql(0)
+                                              : std::string{};
+  }
+  const auto refuse = [&] {
+    Fail(absl::StrCat("For input string: \"", text, "\""),
+         "number_format_exception");
+  };
+  const auto refuse_type = [&] {
+    Fail(absl::StrCat("[missing] with the value [", text,
+                      "] in a sort by the field [", field.name, "] of type [",
+                      field.type, "] is not supported yet"));
+  };
+  if (field.kind == FieldKind::Keyword) {
+    return SqlLiteral(text);
+  }
+  if (field.kind == FieldKind::Ip || field.type == "unsigned_long") {
+    refuse_type();
+  }
+  const auto number = ReadDouble(text);
+  if (!number) {
+    refuse();
+  }
+  if (!std::isfinite(*number)) {
+    refuse_type();
+  }
+  if (field.type == "float" || field.type == "half_float") {
+    return FloatSql(static_cast<float>(*number));
+  }
+  if (field.kind == FieldKind::Number && !IsWhole(field)) {
+    if (field.factor != 0) {
+      const auto near = ShownOperand(*number, field);
+      if (near.first != near.last) {
+        refuse_type();
+      }
+    }
+    return DoubleSql(*number);
+  }
+  int64_t whole = 0;
+  if (!absl::SimpleAtoi(text, &whole)) {
+    if (!options.missing_is_number) {
+      refuse();
+    }
+    if (std::abs(*number) >= 0x1p63) {
+      refuse_type();
+    }
+    whole = static_cast<int64_t>(*number);
+  }
+  if (field.kind == FieldKind::Boolean) {
+    if (whole != 0 && whole != 1) {
+      refuse_type();
+    }
+    return whole == 1 ? "TRUE" : "FALSE";
+  }
+  if (IsNanos(field)) {
+    if (whole < 0) {
+      refuse_type();
+    }
+    return NanosSql(whole);
+  }
+  if (field.kind == FieldKind::Date) {
+    const auto date = connector::EsDateFromEpochMs(whole);
+    if (!date) {
+      refuse_type();
+    }
+    return DateLiteral(date->first);
+  }
+  if (field.type != "long" && !std::in_range<int32_t>(whole)) {
+    refuse_type();
+  }
+  return absl::StrCat(whole);
+}
+
+void AddSort(std::string_view name, const SortOptions& options,
+             const FieldTypes& fields, SearchRequest& out) {
+  const auto order = absl::AsciiStrToLower(options.order);
+  if (order != "asc" && order != "desc") {
+    Fail(absl::StrCat("unknown sort order [", options.order, "]"));
+  }
+  const auto& format = options.format;
   const bool descending = order == "desc";
-  auto field = SortedField(fields, name);
+  const auto field = SortedField(fields, name, options.unmapped_type);
+  CheckSortMode(field, options.mode);
   if (!format.empty() && field.kind != FieldKind::Date &&
       field.kind != FieldKind::Unmapped) {
     Fail(absl::StrCat("Field [", name, "] of type [", field.type,
@@ -3644,23 +3795,27 @@ void AddSort(std::string_view name, std::string_view order,
     auto& previous = out.sort_fields.back();
     previous.by_millisecond = FindField(fields, previous.name).type == "date";
   }
-  const auto missing = MissingValue(field, descending);
-  // Documents can have the value that stands for a missing one.
-  if (field.type == "unsigned_long") {
-    field.sql = absl::StrCat("coalesce(", field.sql, ", ", missing, ")");
-  } else if (IsNanos(field) && descending) {
-    field.sql = absl::StrCat("coalesce(", field.sql, ", ", NanosSql(0), ")");
+  const bool nulls_first = options.missing == "_first";
+  const auto missing = MissingValue(field, descending != nulls_first);
+  const auto as_missing = MissingSql(field, options, missing);
+  const auto filled = [&](std::string sql) {
+    return as_missing.empty()
+             ? sql
+             : absl::StrCat("coalesce(", sql, ", ", as_missing, ")");
+  };
+  auto shown = filled(ValueSql(field));
+  if (field.kind == FieldKind::Boolean) {
+    shown += "::INTEGER";
   }
-  auto shown = field.kind == FieldKind::Boolean
-                 ? absl::StrCat(field.sql, "::INTEGER")
-                 : ValueSql(field);
   out.sort_fields.push_back({
     .name = std::string{name},
-    .column = field.kind == FieldKind::Ip ? shown : field.sql,
+    .column = field.kind == FieldKind::Ip ? shown : filled(field.sql),
     .shown = std::move(shown),
+    .unmapped_type = options.unmapped_type,
     .missing = missing,
     .is_score = name == "_score",
     .descending = descending,
+    .nulls_first = nulls_first,
     .nanos = IsNanos(field),
     .format =
       format.empty() ? std::nullopt : std::optional{ParseFormat(format)},
@@ -3766,41 +3921,56 @@ Operand DistanceCursor(JsonValue value, const SortField& key, size_t position) {
                                            : DoubleSql(distance));
 }
 
+SortOptions ReadSortOptions(JsonValue value, std::string_view name) {
+  SortOptions out{.order = std::string{DefaultOrder(name)}};
+  for (auto param : Object(value, "sort")) {
+    const auto key = Key(param);
+    auto given = Value(param);
+    if (key == "order") {
+      out.order = String(given, "sort.order");
+    } else if (key == "format") {
+      out.format = String(given, "sort.format");
+    } else if (name == "_score") {
+      Fail(absl::StrCat("[_score] unknown field [", key, "]"),
+           "x_content_parse_exception");
+    } else if (key == "unmapped_type") {
+      out.unmapped_type = String(given, "sort.unmapped_type");
+    } else if (key == "missing") {
+      const auto type = Type(given, key);
+      if (type != simdjson::ondemand::json_type::null) {
+        out.missing_is_number = type == simdjson::ondemand::json_type::number;
+        out.missing = Text(given, key);
+      }
+    } else if (key == "mode") {
+      out.mode = absl::AsciiStrToLower(String(given, "sort.mode"));
+    } else {
+      Fail(absl::StrCat("[sort] parameter [", key, "] is not supported yet"));
+    }
+  }
+  return out;
+}
+
 // "field" | {"field": "desc"} | {"field": {"order": "desc"}}
 void TranslateSort(JsonValue value, const FieldTypes& fields,
                    SearchRequest& out) {
   auto add_entry = [&](JsonValue entry) {
     if (Type(entry, "sort") == simdjson::ondemand::json_type::string) {
       const auto field = String(entry, "sort");
-      AddSort(field, DefaultOrder(field), fields, out);
+      AddSort(field, {.order = std::string{DefaultOrder(field)}}, fields, out);
       return;
     }
     for (auto field : Object(entry, "sort")) {
       const auto name = std::string{Key(field)};
       auto body = Value(field);
       if (Type(body, "sort") == simdjson::ondemand::json_type::string) {
-        AddSort(name, String(body, "sort"), fields, out);
+        AddSort(name, {.order = String(body, "sort")}, fields, out);
         continue;
       }
       if (name == kGeoSort) {
         AddGeoSort(body, fields, out);
         continue;
       }
-      std::string order{DefaultOrder(name)};
-      std::string format;
-      for (auto param : Object(body, "sort")) {
-        const auto key = Key(param);
-        if (key == "format") {
-          format = String(Value(param), "sort.format");
-          continue;
-        }
-        if (key != "order") {
-          Fail(
-            absl::StrCat("[sort] parameter [", key, "] is not supported yet"));
-        }
-        order = String(Value(param), "sort.order");
-      }
-      AddSort(name, order, fields, out, format);
+      AddSort(name, ReadSortOptions(body, name), fields, out);
     }
   };
 
@@ -3809,17 +3979,6 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
   } else {
     add_entry(value);
   }
-}
-
-// The scaled_floats next to a value that a search returned, see ValueSql.
-Operand ShownOperand(double value, const Field& field) {
-  auto last =
-    static_cast<double>(connector::ScaleEsNumber(value, field.factor));
-  auto first = last;
-  const auto shown = last * (1 / field.factor);
-  last -= shown > value;
-  first += shown < value;
-  return {DoubleSql(first / field.factor), DoubleSql(last / field.factor)};
 }
 
 // The value of a cursor as SQL; nullopt = the document has no value.
@@ -3855,7 +4014,7 @@ std::optional<Operand> ReadCursor(JsonValue value, const Field& field,
     }
     return ExactOperand(text);
   }
-  if (IsNanos(field) && (key.descending || text != missing)) {
+  if (IsNanos(field) && (missing == "0" || text != missing)) {
     if (type == simdjson::ondemand::json_type::number) {
       int64_t nanos = 0;
       if (!absl::SimpleAtoi(text, &nanos) ||
@@ -3922,7 +4081,8 @@ std::string TranslateSearchAfter(JsonValue value,
         ++count;
         return;
       }
-      const auto field = SortedField(fields, keys[count].name);
+      const auto field =
+        SortedField(fields, keys[count].name, keys[count].unmapped_type);
       if (field.kind == FieldKind::Unmapped) {
         Fail(absl::StrCat("No mapping found for [", field.name,
                           "] in order to sort on"),
@@ -3950,13 +4110,17 @@ std::string TranslateSearchAfter(JsonValue value,
                         ? std::string{}
                         : absl::StrCat("(", same, " AND ", after, ")");
     if (!at) {
-      after = tied.empty() ? "FALSE" : tied;
+      after = !keys[i].nulls_first
+                ? tied.empty() ? "FALSE" : tied
+                : absl::StrCat("(", name, " IS NOT NULL",
+                               tied.empty() ? "" : " OR ", tied, ")");
       continue;
     }
-    after =
-      absl::StrCat("(", name, keys[i].descending ? " < " : " > ",
-                   keys[i].descending ? at->first : at->last, " OR ", name,
-                   " IS NULL", tied.empty() ? "" : " OR ", tied, ")");
+    after = absl::StrCat(
+      "(", name, keys[i].descending ? " < " : " > ",
+      keys[i].descending ? at->first : at->last,
+      keys[i].nulls_first ? "" : absl::StrCat(" OR ", name, " IS NULL"),
+      tied.empty() ? "" : " OR ", tied, ")");
   }
   return after;
 }
@@ -4466,10 +4630,10 @@ void ApplyUrl(std::span<const HttpParam> query, const FieldTypes& fields,
       for (const std::string_view entry : absl::StrSplit(param.value, ',')) {
         const auto colon = entry.rfind(':');
         const auto field = entry.substr(0, colon);
-        AddSort(field,
-                colon == std::string_view::npos ? DefaultOrder(field)
-                                                : entry.substr(colon + 1),
-                fields, out);
+        const auto order = colon == std::string_view::npos
+                             ? DefaultOrder(field)
+                             : entry.substr(colon + 1);
+        AddSort(field, {.order = std::string{order}}, fields, out);
       }
     }
   }

@@ -5299,6 +5299,107 @@ def test_search_after_refuses_scroll(conn, corpus):
     assert "scroll context" in body["error"]["reason"]
 
 
+# --- missing, unmapped_type and mode in a sort --------------------------------
+
+
+LONG_MAX, LONG_MIN = 2 ** 63 - 1, -(2 ** 63)
+
+
+@pytest.mark.parametrize("field, options, expected", [
+    ("i", {"missing": "_last"}, 2147483647),
+    ("i", {"missing": "_first"}, -2147483648),
+    ("i", {"missing": "_first", "order": "desc"}, 2147483647),
+    ("i", {"missing": None}, 2147483647),
+    ("i", {"missing": 6}, 6), ("i", {"missing": "6"}, 6), ("i", {"missing": 6.7}, 6),
+    ("l", {"missing": "_first"}, LONG_MIN), ("l", {"missing": -1}, -1),
+    ("f", {"missing": "_first"}, "-Infinity"), ("d", {"missing": 0.25}, 0.25),
+    ("b", {"missing": "_first"}, LONG_MIN), ("b", {"missing": 1}, 1),
+    ("k", {"missing": "_first"}, None), ("k", {"missing": "it's"}, "it's"),
+    ("t", {"missing": "_first"}, LONG_MIN),
+    ("t", {"missing": 1578268800000}, 1578268800000),
+    ("t", {"missing": 1578268800000, "format": "yyyy-MM-dd"}, "2020-01-06"),
+])
+def test_sort_missing(conn, pages, field, options, expected):
+    sort = [{field: options}, "_id"]
+    status, body = _search(conn, pages, {"sort": sort, "size": 100})
+    assert status == 200, body
+    hits = body["hits"]["hits"]
+    without = [hit for hit in hits if field not in hit["_source"]]
+    assert without and all(hit["sort"][0] == expected for hit in without)
+    if options.get("missing") == "_first":
+        assert hits[:len(without)] == without
+    elif isinstance(expected, (int, float)) and "format" not in options:
+        values = [hit["sort"][0] for hit in hits]
+        assert values == sorted(values, reverse=options.get("order") == "desc")
+    for size in (1, 5) if "format" not in options else ():
+        assert _walk(conn, pages, {"sort": sort, "size": size}) == hits
+
+
+@pytest.mark.parametrize("type, first, last", [
+    ("long", LONG_MIN, LONG_MAX), ("integer", -2147483648, 2147483647),
+    ("double", "-Infinity", "Infinity"), ("keyword", None, None),
+    ("date", LONG_MIN, LONG_MAX), ("boolean", LONG_MIN, LONG_MAX), ("ip", None, None),
+])
+def test_sort_unmapped_type(conn, pages, type, first, last):
+    for missing, expected in (("_first", first), ("_last", last)):
+        sort = [{"nope": {"unmapped_type": type, "missing": missing}}, "_id"]
+        status, body = _search(conn, pages, {"sort": sort, "size": 100})
+        assert status == 200, body
+        hits = body["hits"]["hits"]
+        assert [hit["sort"] for hit in hits] == [[expected, f"{n:02}"] for n in range(1, 25)]
+        assert _walk(conn, pages, {"sort": sort, "size": 7}) == hits
+
+
+def test_sort_unmapped_type_across_indices(conn, fresh_indices):
+    one, two = fresh_indices("sort_mapped"), fresh_indices("sort_unmapped")
+    for name, properties in ((one, {"n": {"type": "long"}, "o": {"type": "long"}}), (two, {"o": {"type": "long"}})):
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": properties}})[0] == 200
+    _write(conn, one, [{"n": 5, "o": 1}, {"o": 2}])
+    _write(conn, two, [{"o": 3}])
+    both = f"{one},{two}"
+
+    def sorts(options):
+        status, body = _search(conn, both, {"sort": [{"n": options}, "o"]})
+        assert status == 200, body
+        return [hit["sort"] for hit in body["hits"]["hits"]]
+
+    assert sorts({"unmapped_type": "long"}) == [[5, 1], [LONG_MAX, 2], [LONG_MAX, 3]]
+    assert sorts({"unmapped_type": "long", "missing": "_first"}) == [[LONG_MIN, 2], [LONG_MIN, 3], [5, 1]]
+    assert sorts({"unmapped_type": "long", "missing": 4}) == [[4, 2], [4, 3], [5, 1]]
+    status, body = _search(conn, both, {"sort": ["n"]})
+    assert status == 400 and body["error"]["type"] == "query_shard_exception", body
+
+
+@pytest.mark.parametrize("field, mode", [
+    ("i", "min"), ("i", "max"), ("k", "MIN"), ("i", "avg"), ("d", "sum"), ("t", "median"),
+])
+def test_sort_mode_of_single_values(conn, pages, field, mode):
+    plain = _search(conn, pages, {"sort": [field, "_id"], "size": 100})[1]["hits"]
+    assert _search(conn, pages, {"sort": [{field: {"mode": mode}}, "_id"], "size": 100})[1]["hits"] == plain
+
+
+@pytest.mark.parametrize("field, options, type", [
+    ("i", {"missing": "x"}, "number_format_exception"),
+    ("i", {"missing": "6.7"}, "number_format_exception"),
+    ("i", {"missing": 2 ** 40}, "illegal_argument_exception"),
+    ("l", {"missing": 1e30}, "illegal_argument_exception"),
+    ("i", {"missing": [1]}, None),
+    ("b", {"missing": 5}, "illegal_argument_exception"),
+    ("t", {"missing": "2020-01-01"}, "number_format_exception"),
+    ("k", {"mode": "avg"}, "query_shard_exception"),
+    ("i", {"mode": "zzz"}, None),
+    ("nope", {"missing": "_first"}, "query_shard_exception"),
+    ("nope", {"unmapped_type": "zz"}, None),
+    ("nope", {"unmapped_type": "text"}, None),
+    ("i", {"numeric_type": "double"}, None),
+    ("_score", {"missing": "_first"}, "x_content_parse_exception"),
+])
+def test_sort_options_refuse(conn, pages, field, options, type):
+    status, body = _search(conn, pages, {"sort": [{field: options}]})
+    assert status == 400, body
+    assert type is None or body["error"]["type"] == type, body
+
+
 # --- _msearch and _mget across indices ---------------------------------------
 
 

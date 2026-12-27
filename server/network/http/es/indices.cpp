@@ -166,11 +166,12 @@ struct FieldColumn {
   bool everywhere = true;
 };
 
-FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
-                       std::string_view field) {
+template<typename TypeOf>
+FieldColumn JoinColumns(const std::vector<SearchTarget>& targets,
+                        TypeOf type_of) {
   FieldColumn column;
   for (const auto& target : targets) {
-    const auto type = TypeIn(target, field);
+    const auto type = type_of(target);
     if (type.empty()) {
       column.everywhere = false;
     } else if (column.type.empty()) {
@@ -187,6 +188,20 @@ FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
     }
   }
   return column;
+}
+
+FieldColumn FindColumn(const std::vector<SearchTarget>& targets,
+                       std::string_view field) {
+  return JoinColumns(
+    targets, [&](const SearchTarget& target) { return TypeIn(target, field); });
+}
+
+FieldColumn SortedColumn(const std::vector<SearchTarget>& targets, size_t i) {
+  return JoinColumns(targets, [&](const SearchTarget& target) {
+    const auto& field = target.spec.sort_fields[i];
+    const auto type = TypeIn(target, field.name);
+    return type.empty() ? std::string_view{field.unmapped_type} : type;
+  });
 }
 
 std::string Cast(std::string_view sql, std::string_view type) {
@@ -206,7 +221,7 @@ std::string SortColumns(const std::vector<SearchTarget>& targets,
       continue;
     }
     // Where the types differ, so do the values that stand for a missing one.
-    const auto cast = FindColumn(targets, field.name).cast;
+    const auto cast = SortedColumn(targets, i).cast;
     absl::StrAppend(
       &sql, ", ",
       cast.empty() || cast == "VARCHAR"
@@ -233,7 +248,8 @@ std::string OrderBy(const SearchRequest& spec, bool several) {
                     field.by_millisecond
                       ? absl::StrCat("date_trunc('milliseconds', ", column, ")")
                       : column,
-                    field.descending ? " DESC NULLS LAST" : " ASC NULLS LAST");
+                    field.descending ? " DESC" : " ASC",
+                    field.nulls_first ? " NULLS FIRST" : " NULLS LAST");
   }
   return sql;
 }
@@ -676,9 +692,9 @@ bool RefusesTogether(const std::vector<SearchTarget>& targets,
   if (spec.nearest) {
     return refuse("[knn] over several indices is not supported yet");
   }
-  for (const auto& sort : spec.sort_fields) {
-    const auto& field = sort.name;
-    const auto column = FindColumn(targets, field);
+  for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
+    const auto& field = spec.sort_fields[i].name;
+    const auto column = SortedColumn(targets, i);
     if (!column.everywhere) {
       WriteError(
         writer, HttpStatus::BadRequest, "query_shard_exception",

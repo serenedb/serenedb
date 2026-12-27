@@ -771,7 +771,7 @@ The path can name several indices, as in `/articles,notes/_search`:
 | `expand_wildcards` | `open` | `none` turns patterns off; the other Elasticsearch values work like `open` |
 
 - Every index computes scores from its own statistics, as each Elasticsearch shard does, and `_shards.total` is the number of indices.
-- A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400`; an aggregation skips that index.
+- A clause on a field that one of the indices does not map matches nothing there. A `sort` on such a field answers `400` without `unmapped_type`; an aggregation skips that index.
 - A `keyword` subfield uses the `ignore_above` of each index. A `sort` or aggregation on a field that is `text` in one of the indices answers `400`.
 - A `sort` or aggregation over a field combines different numeric types, except `unsigned_long` with others and `cardinality` over whole and fractional ones. Other different types answer `400`, and so does ordering by score when the queried field is `text` in one index and another type in another.
 - `search_after` needs the same type of each `sort` field in every index. Otherwise it answers `400`.
@@ -1027,11 +1027,13 @@ curl -s -u postgres: http://127.0.0.1:9200/articles/_search \
 - `{"_geo_distance": {"<field>": {"lat": 52.5, "lon": 13.4}, "order": "asc", "unit": "km"}}` sorts a `geo_point` field by the distance to a point. The `sort` value is the distance in the `unit`, meters by default, and `"Infinity"` for a document without a point, which comes first when the order is `desc`.
 - `_doc` alone is the cheapest order: the hits come as they are read, and `sort` holds the position of the hit. The order can differ between two searches, so `search_after` fails with `400` then. Use a [scroll](#scroll) to read everything.
 - `_shard_doc`, and `_doc` beside other fields or descending, sort by the order in which the documents are stored. Their values grow but have gaps, and they change when the index is compacted.
-- Documents without a value sort last in both directions.
+- Documents without a value sort last in both directions. `"missing": "_first"` puts them first, and `"missing": <value>` sorts them as if they had that value. It is a number for numeric fields, epoch milliseconds for a `date`, nanoseconds for a `date_nanos`, `0` or `1` for a `boolean`, and text for a `keyword`. A value that does not fit the type fails with `400`, and so does any value for an `ip` or `unsigned_long`.
+- `"unmapped_type": "long"` lets a `sort` name a field that is not in the mapping. Its documents sort like documents without a value of that type.
+- `mode` accepts `min`, `max`, `avg`, `sum` and `median` and changes nothing, because a field holds one value.
 - Each hit carries its `sort` values, with dates as epoch milliseconds, a `date_nanos` as nanoseconds and booleans as `1` and `0`. A missing value is `null` for a string, an `ip` and a date with a `format`. For other types it is the value Elasticsearch puts there: the largest or smallest number of the type, or `"Infinity"` or `"-Infinity"`.
 - Dates sort by the millisecond when another field follows them.
 - Sorting by a `text` field fails with `400 illegal_argument_exception`. Sort by its `keyword` subfield.
-- Sorting by a field that is not in the mapping fails with `400 query_shard_exception`. Other sort parameters, such as `missing`, fail with `400`.
+- Sorting by a field that is not in the mapping without `unmapped_type` fails with `400 query_shard_exception`. Other sort parameters, such as `numeric_type` and `nested`, fail with `400`.
 - `from` and `size` reach at most 10000 hits deep, or as deep as the `max_result_window` in the settings of the index. Use `search_after` or a [scroll](#scroll) to read further.
 - `search_after` takes the `sort` values of the last hit of a page, one per field, and returns the hits behind it. Hits with exactly these values are skipped, so end `sort` with a field that is different in every document. `hits.total` and the aggregations still cover every match.
 - `search_after` requires a `sort`, cannot be used with `from`, in a scroll or on a `text` field, and fails with `400` otherwise.

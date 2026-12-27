@@ -1898,6 +1898,9 @@ static BoundCastInfo AnyToJSONCastBind(BindCastInput& input,
 }
 
 void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
+  auto& casts = loader.Casts();
+  const auto null_to_text =
+    casts.ImplicitCastCost(LogicalType::SQLNULL, LogicalType::VARCHAR);
   // Anything can be cast to JSON
   for (const auto& type : LogicalType::AllTypes()) {
     if (type.id() == LogicalTypeId::VARCHAR) {
@@ -1923,11 +1926,10 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions& loader) {
       }
     }();
     // We prefer going to JSON over going to VARCHAR if a function can do either
-    const auto source_to_json_cost = std::max<int64_t>(
-      loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR) - 1,
-      0);
+    const auto to_text =
+      casts.ImplicitCastCost(source_type, LogicalType::VARCHAR);
     loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind,
-                           source_to_json_cost);
+                           (to_text < 0 ? null_to_text : to_text) - 1);
   }
 }
 

@@ -531,13 +531,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
     }
   }
 
-  auto& result_child = ArrayVector::GetChildMutable(result);
   auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool cast_result = cast_data.child_cast_info.Cast(
-    varchar_vector, result_child, child_count, child_parameters);
+  const bool cast_result = ArrayBoundCastData::CastElements(
+    cast_data.child_cast_info, varchar_vector, result, child_count, parameters);
 
   return all_lengths_match && cast_result && vector_cast_data.all_converted;
 }

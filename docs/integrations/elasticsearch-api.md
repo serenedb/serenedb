@@ -940,8 +940,17 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 
 `multi_match` looks for the same text in several fields. A number after `^` multiplies the field's score.
 
-- With `"type": "best_fields"`, which is the default, a document scores as its best field does. With `"type": "most_fields"`, the scores of its fields add up. Other types and `tie_breaker` fail with `400`.
+| `type` | In each field, the text is what it is in | Score |
+|---|---|---|
+| `best_fields`, the default | `match` | that of the best field |
+| `most_fields` | `match` | the sum of the fields |
+| `phrase` | `match_phrase`, with `slop` | that of the best field |
+| `phrase_prefix` | `match_phrase_prefix`, with `max_expansions` | that of the best field |
+| `bool_prefix` | `match_bool_prefix` | the sum of the fields |
+
+- `tie_breaker`, a number from `0` to `1`, is the share of the score of the other fields that is added to that of the best one. It is what the type says by default: `0` for the best field alone, `1` for the sum.
 - `"operator": "and"` requires all terms in one field.
+- Other types, such as `cross_fields`, fail with `400`.
 - `fields` is required and takes names, without wildcards.
 
 ### Lucene syntax

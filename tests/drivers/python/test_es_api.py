@@ -4144,8 +4144,7 @@ def test_clauses(conn, clauses, query, expected):
     {"multi_match": {"fields": ["title"]}},
     {"multi_match": {"query": "x", "fields": ["*"]}},
     {"multi_match": {"query": "x", "fields": ["title^x"]}},
-    {"multi_match": {"query": "x", "fields": ["title"], "type": "phrase"}},
-    {"multi_match": {"query": "x", "fields": ["title"], "tie_breaker": 0.3}},
+    {"multi_match": {"query": "x", "fields": ["title"], "type": "cross_fields"}},
     {"multi_match": {"query": "x", "fields": ["title"], "operator": "nor"}},
     {"bool": {"should": [FOX], "minimum_should_match": "x"}},
     {"terms": {"year": [1e30]}},
@@ -9759,3 +9758,51 @@ def test_match_prefix_refused(conn, phrases):
         _refused(_search(conn, phrases, {"query": query}), reason)
     _refused(_search(conn, phrases, {"query": {"match_phrase_prefix": {"_id": "1"}}}),
              "Can only use phrase prefix queries on text fields", kind="query_shard_exception")
+
+
+FIELDS = [("quick fox", "brown fox", "a"), ("quick brown fox", "lazy", "b"), ("lazy dog", "quick fox jumps", "a"),
+          ("quick quick", "fox", "b"), ("fox", "quick dog", "a"), ("brown lazy fox", "brown", "quick")]
+
+
+@pytest.fixture
+def two_texts(client, fresh_indices):
+    name = fresh_indices("two_texts")
+    client.indices.create(index=name, mappings={"properties": {
+        "t": {"type": "text"}, "b": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "integer"}}})
+    client.bulk(index=name, refresh=True, operations=[
+        line for n, (t, b, k) in enumerate(FIELDS) for line in ({"index": {"_id": str(n)}}, {"t": t, "b": b, "k": k, "n": n})])
+    return name
+
+
+def _multi(text, fields=("t", "b"), **options):
+    return {"multi_match": {"query": text, "fields": list(fields), **options}}
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_multi("quick fox", type="phrase"), "2:1.29797 0:1.17186"),
+    (_multi("fox quick", type="phrase", slop=2), "0:.56848 2:.56066"),
+    (_multi("quick f", type="phrase_prefix"), "2:1.29797 0:1.17186"),
+    (_multi("quick br", type="bool_prefix"), "5:2 0:1.71567 1:1.59891 3:.97415 4:.95175 2:.77574"),
+    (_multi("quick f", type="bool_prefix", operator="and"), "2:1.77574 0:1.71567 1:1.59891"),
+    (_multi("quick f", type="bool_prefix", tie_breaker=.5), "0:2.21567 2:1.77574 1:1.59891 3:1.48708 4:1.47587 5:1"),
+    (_multi("quick fox", tie_breaker=.3, boost=2), "0:2.72815 2:2.59595 3:2.44556 4:2.24349 1:1.96136 5:.76353"),
+    (_multi("quick fox", type="most_fields", tie_breaker=0), "2:1.29797 0:1.17186 1:.98068 3:.97415 4:.95175 5:.38176"),
+    (_multi("quick fox", tie_breaker=1), "0:1.81258 3:1.80292 4:1.51840 2:1.29797 1:.98068 5:.38176"),
+    (_multi("quick", ("t^2", "k"), tie_breaker=.4), "3:1.94831 5:1.54045 0:1.43134 1:1.19783"),
+    (_multi("quick", ("t", "nope"), type="phrase", tie_breaker=.2), "3:.97415 0:.71567 1:.59891"),
+    (_multi("2", ("t", "n"), type="phrase"), "2:1"),
+    ({"bool": {"must": [_multi("quick fox", tie_breaker=.3)], "should": [{"term": {"n": 0}}], "filter": [{"range": {"n": {"lt": 2}}}]}},
+     "0:2.36407 1:.98068"),
+    ({"bool": {"must_not": [_multi("quick fox", tie_breaker=.3)]}}, "")])
+def test_es9_multi_match_types(conn, two_texts, query, scores):
+    _scored(conn, two_texts, query, scores)
+
+
+@pytest.mark.parametrize("options, reason", [
+    ({"tie_breaker": 2}, "tieBreakerMultiplier must be in [0, 1]"), ({"tie_breaker": "x"}, "tieBreakerMultiplier must be in [0, 1]"),
+    ({"type": "phrase", "fuzziness": 1}, "[fuzziness] not allowed for type [phrase]"),
+    ({"type": "bool_prefix", "slop": 1}, "[slop] not allowed for type [bool_prefix]"),
+    ({"type": "nope"}, "type [nope] is not supported")])
+def test_multi_match_options_refused(conn, two_texts, options, reason):
+    status, answer = _search(conn, two_texts, {"query": _multi("a", **options)})
+    assert status == 400 and reason in answer["error"]["reason"], answer

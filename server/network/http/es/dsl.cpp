@@ -1242,7 +1242,7 @@ Clause EqualityClause(const Scope& scope, const Field& field, Operand value) {
 Clause TranslateQuery(JsonValue value, const Scope& scope);
 Clause AllOf(const Scope& scope, std::vector<Clause> clauses);
 Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
-             bool best);
+             bool best, double tie = 0);
 Clause LikeClause(const Scope& scope, const Field& field,
                   std::string_view pattern, bool wildcard);
 int64_t MinShouldMatch(std::string_view text, int64_t count);
@@ -2218,6 +2218,19 @@ Condition JoinIndexed(const Scope& scope, std::span<const Clause> clauses,
   return out;
 }
 
+// An OR that scores the best of its options and a part of the others: the sum
+// and the maximum, each with its share.
+Condition JoinTied(const Scope& scope, std::span<const Clause> clauses,
+                   double tie) {
+  const auto share = [&](bool best, double factor) {
+    auto out = JoinIndexed(scope, clauses, 1, best);
+    out.Append(ScoringSql(absl::StrCat("::boost(", NumberSql(factor), ")")));
+    return out;
+  };
+  return Condition::Cat("(", share(false, tie),
+                        Condition::Cat(" AND ", share(true, 1 - tie)), ")");
+}
+
 Condition ColumnCondition(const Scope& scope, const Clause& clause) {
   auto out = clause.condition.Without(Condition::Use::Score);
   return clause.uses_match ? InText(scope.index, out) : out;
@@ -2322,9 +2335,10 @@ Clause AllOf(const Scope& scope, std::vector<Clause> clauses) {
 }
 
 // At least min_match of the clauses. best = the score is that of the best one,
-// otherwise the sum.
+// otherwise the sum. tie = how much of the score of the others counts too.
 Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
-             bool best) {
+             bool best, double tie) {
+  best &= tie != 1;
   std::erase_if(clauses, [](const Clause& clause) {
     return clause.condition.MatchesNone();
   });
@@ -2347,13 +2361,15 @@ Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
   if (absl::c_all_of(clauses, [](const Clause& clause) {
         return clause.indexed && clause.score.varying.empty();
       })) {
+    const bool ties = best && tie != 0 && scope.Scored();
     Clause out{
-      .condition = JoinIndexed(scope, clauses, min_match, best),
+      .condition = ties ? JoinTied(scope, clauses, tie)
+                        : JoinIndexed(scope, clauses, min_match, best),
       .uses_match =
         min_match > 1 || absl::c_any_of(clauses, &Clause::uses_match),
       .indexed = true,
       .index_score = scope.Scored() ? IndexScore::Varying : IndexScore::None,
-      .open_or = min_match == 1,
+      .open_or = min_match == 1 && !ties,
     };
     if (best) {
       out.terms.reset();
@@ -2403,14 +2419,26 @@ Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
     AddOptional(scope, clauses, out);
     return out;
   }
+  std::vector<std::string> scores;
+  for (const auto& clause : clauses) {
+    scores.push_back(OwnScore(scope, clause));
+  }
   out.score.varying =
-    absl::StrCat("greatest(",
-                 absl::StrJoin(clauses, ", ",
-                               [&](std::string* sql, const Clause& clause) {
-                                 absl::StrAppend(sql, OwnScore(scope, clause));
-                               }),
-                 ")");
+    absl::StrCat("greatest(", absl::StrJoin(scores, ", "), ")");
+  if (tie != 0) {
+    out.score.varying =
+      absl::StrCat("(", out.score.varying, " * ", NumberSql(1 - tie), " + (",
+                   absl::StrJoin(scores, " + "), ") * ", NumberSql(tie), ")");
+  }
   return out;
+}
+
+double ReadTie(JsonValue value) {
+  const auto tie = ReadDouble(Text(value, "tie_breaker"));
+  if (!tie || !(*tie >= 0 && *tie <= 1)) {
+    Fail("tieBreakerMultiplier must be in [0, 1]");
+  }
+  return *tie;
 }
 
 struct MatchField {
@@ -2427,14 +2455,34 @@ MatchField ReadMatchField(std::string_view text) {
           ReadFactor(text.substr(caret + 1), text)};
 }
 
+struct MultiMatchType {
+  std::string_view name;
+  bool phrase;
+  bool prefix;
+  double tie;
+};
+
+const MultiMatchType& ReadMultiMatchType(std::string_view name) {
+  static constexpr MultiMatchType kTypes[] = {
+    {"best_fields", false, false, 0}, {"most_fields", false, false, 1},
+    {"phrase", true, false, 0},       {"phrase_prefix", true, true, 0},
+    {"bool_prefix", false, true, 1},
+  };
+  const auto* const type = absl::c_find_if(
+    kTypes, [&](const auto& each) { return each.name == name; });
+  if (type == std::end(kTypes)) {
+    Fail(absl::StrCat("[multi_match] type [", name, "] is not supported yet"));
+  }
+  return *type;
+}
+
 Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
   std::optional<std::string> query;
   std::vector<MatchField> fields;
-  bool best = true;
-  bool conjunction = false;
+  const auto* type = &ReadMultiMatchType("best_fields");
+  std::optional<double> tie;
+  MatchOptions options;
   double boost = 1;
-  std::optional<Fuzziness> fuzziness;
-  FuzzyOptions fuzzy;
 
   const auto add = [&](JsonValue item) {
     auto field = ReadMatchField(String(item, "multi_match.fields"));
@@ -2463,22 +2511,14 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
         ForEachElement(body, "multi_match.fields", add);
       }
     } else if (key == "type") {
-      const auto type = String(body, "multi_match.type");
-      if (type != "best_fields" && type != "most_fields") {
-        Fail(
-          absl::StrCat("[multi_match] type [", type, "] is not supported yet"));
-      }
-      best = type == "best_fields";
-    } else if (key == "operator") {
-      conjunction = IsConjunction(body);
+      type = &ReadMultiMatchType(String(body, "multi_match.type"));
+    } else if (key == "tie_breaker") {
+      tie = ReadTie(body);
+    } else if (key == "slop") {
+      options.slop = CheckedSlop(Int(body, key));
     } else if (key == "boost") {
       boost = ReadBoost(body, "multi_match");
-    } else if (key == "fuzziness") {
-      fuzziness = ParseFuzziness(Text(body, key));
-    } else if (key == "fuzzy_transpositions") {
-      fuzzy.transpositions = Bool(body, key);
-    } else if (fuzzy.Read(key, body)) {
-    } else {
+    } else if (!options.Read(key, body)) {
       Fail(absl::StrCat("[multi_match] parameter [", key,
                         "] is not supported yet"));
     }
@@ -2489,25 +2529,36 @@ Clause TranslateMultiMatch(JsonValue value, const Scope& scope) {
   if (fields.empty()) {
     Fail("[multi_match] without fields is not supported yet");
   }
-  fuzzy.fuzziness = fuzziness.value_or(Fuzziness{});
+  options.phrase = type->phrase;
+  options.prefix = type->prefix;
+  const auto refuse = [&](std::string_view what) {
+    Fail(absl::StrCat("[", what, "] not allowed for type [", type->name, "]"),
+         "parsing_exception");
+  };
+  if (options.fuzziness && options.phrase) {
+    refuse("fuzziness");
+  }
+  if (options.slop != 0 && options.prefix && !options.phrase) {
+    refuse("slop");
+  }
 
-  std::vector<Clause> options;
+  std::vector<Clause> clauses;
   for (const auto& [name, factor] : fields) {
     const auto field = FindField(scope, name);
     if (field.kind == FieldKind::Unmapped) {
       continue;
     }
     RequireSearchable(field);
-    const auto within = scope.Boosted(boost * factor);
-
-    options.push_back(
-      fuzziness ? FuzzyTextClause(within, field, *query, fuzzy, conjunction)
-      : field.kind == FieldKind::Text
-        ? TextClause(within, field, *query,
-                     conjunction ? TextMatch::All : TextMatch::Any)
-        : EqualityClause(within, field, TextOperand(*query, field)));
+    const bool as_text = field.kind == FieldKind::Text || options.prefix ||
+                         options.fuzziness.has_value();
+    clauses.push_back(
+      MatchOnField(scope.Boosted(boost * factor), field,
+                   {.operand = as_text ? Operand{} : TextOperand(*query, field),
+                    .text = *query},
+                   options));
   }
-  return AnyOf(scope, std::move(options), 1, best);
+  return AnyOf(scope, std::move(clauses), 1, /*best=*/true,
+               tie.value_or(type->tie));
 }
 
 std::unique_ptr<duckdb::datetime::TimeZone> ReadTimeZone(JsonValue value) {

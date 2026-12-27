@@ -5888,6 +5888,54 @@ def test_highlight_refuses_scroll(conn, marked):
     assert _search(conn, marked, {"query": FIND_FOX, "highlight": {"fields": {"t": {}}}}, "?scroll=1m")[0] == 400
 
 
+# --- several features in one request -----------------------------------------
+
+
+@pytest.mark.parametrize("query, matches", [
+    ({"match_phrase": {"t": {"query": "quick fox", "slop": 2}}}, {"a": 1, "b": 1}),
+    ({"function_score": {"query": {"match": {"t": "quick"}}, "field_value_factor": {"field": "n"}}}, {"a": 2, "b": 1}),
+    ({"dis_max": {"queries": [{"knn": NEAR_FOXES}, {"match": {"t": "bread"}}]}}, {"a": 2, "b": 1}),
+])
+def test_everything_in_one_request(conn, sloppy, query, matches):
+    total = sum(matches.values())
+    aggs = {"k": {"terms": {"field": "k", "order": {"_key": "asc"}}, "aggs": {
+        "quick": {"filter": {"match_phrase_prefix": {"t": "quick bro"}}}, "n": {"max": {"field": "n"}}}}}
+    rest = {
+        "collapse": {"field": "k"}, "sort": [{"n": {"missing": "_first", "order": "desc"}}],
+        "highlight": {"fields": {"t": {}}, "highlight_query": {"match": {"t": "quick"}}}}
+    bodies = [{"query": query, "aggs": aggs, **more} for more in ({}, rest, {**rest, "size": 0}, {**rest, "size": 1, "from": 1})]
+    status, body = _msearch(conn, "/_msearch", *(line for body in bodies for line in ({"index": sloppy}, body)))
+    assert status == 200, body
+    plain, whole, nothing, page = body["responses"]
+    for body, response in zip(bodies, (plain, whole, nothing, page)):
+        assert response["hits"]["total"]["value"] == total, response
+        assert response["aggregations"] == plain["aggregations"]
+        assert _search(conn, sloppy, body)[1]["hits"] == response["hits"]
+    assert {bucket["key"]: bucket["doc_count"] for bucket in plain["aggregations"]["k"]["buckets"]} == matches
+    assert [len(response["hits"]["hits"]) for response in (plain, whole, nothing, page)] == [total, 2, 0, 1]
+    assert page["hits"]["hits"] == whole["hits"]["hits"][1:]
+    assert all("<em>" in hit["highlight"]["t"][0] for hit in whole["hits"]["hits"])
+
+
+@pytest.mark.parametrize("query, ids", [
+    ({"match_phrase": {"t": {"query": "quick fox", "slop": 2}}}, "01"),
+    ({"match_phrase_prefix": {"t": "quick bro"}}, "02"),
+    ({"dis_max": {"queries": [{"match": {"t": "bread"}}, {"term": {"n": 0}}]}}, "02"),
+    ({"function_score": {"query": {"match": {"t": "lazy"}}, "weight": 2}}, "0"),
+    ({"knn": NEAR_FOXES}, "01"),
+])
+def test_by_query_clauses(conn, sloppy, fresh_indices, query, ids):
+    copy = fresh_indices("by_query_copy")
+    status, body = _update_by_query(conn, sloppy, {"query": query})
+    assert (status, body["updated"]) == (200, len(ids)), body
+    status, body = _reindex(conn, {"index": sloppy, "query": query}, copy)
+    assert (status, body["created"]) == (200, len(ids)), body
+    assert "".join(sorted(_documents(conn, copy))) == ids
+    status, body = _request(conn, "POST", f"/{sloppy}/_delete_by_query?refresh=true", {"query": query})
+    assert (status, body["deleted"]) == (200, len(ids)), body
+    assert not set(_documents(conn, sloppy)) & set(ids)
+
+
 # --- _msearch and _mget across indices ---------------------------------------
 
 
@@ -7796,6 +7844,19 @@ def test_update_by_query_through_an_alias(conn, rewritten):
     status, body = _update_by_query(conn, "drv_ubq")
     assert (status, body["updated"]) == (200, 1), body
     assert _found(conn, rewritten, {"exists": {"field": "year"}}) == "3"
+
+
+def test_by_query_date_math_through_an_alias(conn, fresh_indices):
+    name, copy = fresh_indices("dated"), fresh_indices("dated_copy")
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"d": {"type": "date"}}}})[0] == 200
+    _write(conn, name, [{"d": "2001-01-01"}, {"d": "2003-05-01"}, {"d": "2100-01-01"}])
+    past = {"range": {"d": {"lt": "now/d"}}}
+    assert _aliases(conn, {"add": {"index": name, "alias": "drv_past", "filter": past}})[0] == 200
+    status, body = _update_by_query(conn, "drv_past")
+    assert (status, body["updated"]) == (200, 2), body
+    status, body = _reindex(conn, {"index": "drv_past", "query": {"range": {"d": {"gte": "2004-01-01||-1y/y"}}}}, copy)
+    assert (status, body["created"]) == (200, 1), body
+    assert set(_documents(conn, copy)) == {"1"}
 
 
 @pytest.mark.parametrize("body, qs, reason", [

@@ -1,4 +1,4 @@
-# stats() writes the bounds of a BYTEA column as a cast to text does.
+# The bounds of a BYTEA column are BYTEA values, in stats() and in the metadata of a Parquet file.
 statement ok
 CREATE TABLE sob_t AS SELECT x FROM (VALUES ('\xaabb'::BYTEA), ('\x00'), ('\x41')) v(x);
 
@@ -8,10 +8,33 @@ VACUUM (FLUSH_TABLE) sob_t;
 
 
 query
+SELECT s.min AS min, s.max AS max, variant_typeof(s.min) AS type, s.min::BYTEA = '\x00' AS same FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1);
+----
+
+
+query
 SELECT s.min::TEXT AS min, s.max::TEXT AS max, (SELECT min(x)::TEXT FROM sob_t) AS smallest, (SELECT max(x)::TEXT FROM sob_t) AS largest FROM (SELECT stats(x) AS s FROM sob_t LIMIT 1);
 ----
-min	max	smallest	largest
-\\x00	\\xaabb	\\x00	\\xaabb
+
+
+statement ok
+COPY sob_t TO '${__TEST_DIR__}/stats_of_bytea.parquet' (FORMAT parquet);
+
+
+query
+SELECT stats_min_value, stats_max_value FROM parquet_metadata('${__TEST_DIR__}/stats_of_bytea.parquet');
+----
+
+
+query
+SELECT count(*) AS found FROM read_parquet('${__TEST_DIR__}/stats_of_bytea.parquet') WHERE x = '\xaabb';
+----
+
+
+# a BYTEA in a VARIANT has the same text as in to_json()
+query
+SELECT '\xaabb'::BYTEA::VARIANT AS variant, '\xaabb'::BYTEA::VARIANT::JSON AS json, to_json('\xaabb'::BYTEA) AS to_json, {'b': '\xaabb'::BYTEA}::VARIANT AS field;
+----
 
 
 statement ok

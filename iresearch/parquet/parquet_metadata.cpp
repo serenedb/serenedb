@@ -264,6 +264,7 @@ class ParquetRowGroupMetadataProcessor : public ParquetMetadataFileProcessor {
                idx_t row_idx, ParquetReader& reader) override;
 
  private:
+  optional_ptr<ClientContext> context;
   std::vector<ParquetColumnSchema> column_schemas;
 };
 
@@ -385,14 +386,15 @@ void ParquetMetaDataOperator::BindSchema<
   return_types.emplace_back(LogicalType::BIGINT);
 }
 
-static Value ConvertParquetStats(const LogicalType& type,
+static Value ConvertParquetStats(ClientContext& context,
+                                 const LogicalType& type,
                                  const ParquetColumnSchema& schema_ele,
                                  bool stats_is_set, std::string_view stats) {
   if (!stats_is_set) {
     return Value(LogicalType::VARCHAR);
   }
   return ParquetStatisticsUtils::ConvertValue(type, schema_ele, stats)
-    .DefaultCastAs(LogicalType::VARCHAR);
+    .CastAs(context, LogicalType::VARCHAR);
 }
 
 static Value ConvertParquetGeoStatsBBOX(
@@ -479,7 +481,8 @@ static Value ConvertParquetGeoStatsTypes(
 }
 
 void ParquetRowGroupMetadataProcessor::InitializeInternal(
-  ClientContext& context, ParquetReader& reader) {
+  ClientContext& context_p, ParquetReader& reader) {
+  context = context_p;
   auto meta_data = reader.GetFileMetadata();
   column_schemas.clear();
   for (idx_t schema_idx = 0; schema_idx < meta_data->schema.size();
@@ -539,11 +542,11 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   // type
   output[9].get().Append(duckdb_parquet::to_string(col_meta.type));
   // stats_min
-  output[10].get().Append(ConvertParquetStats(column_type, column_schema,
-                                              stats.__isset.min, stats.min));
+  output[10].get().Append(ConvertParquetStats(
+    *context, column_type, column_schema, stats.__isset.min, stats.min));
   // stats_max
-  output[11].get().Append(ConvertParquetStats(column_type, column_schema,
-                                              stats.__isset.max, stats.max));
+  output[11].get().Append(ConvertParquetStats(
+    *context, column_type, column_schema, stats.__isset.max, stats.max));
   // stats_null_count
   output[12].get().Append(
     ParquetElementBigint(stats.null_count, stats.__isset.null_count));
@@ -551,11 +554,13 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   output[13].get().Append(
     ParquetElementBigint(stats.distinct_count, stats.__isset.distinct_count));
   // stats_min_value
-  output[14].get().Append(ConvertParquetStats(
-    column_type, column_schema, stats.__isset.min_value, stats.min_value));
+  output[14].get().Append(
+    ConvertParquetStats(*context, column_type, column_schema,
+                        stats.__isset.min_value, stats.min_value));
   // stats_max_value
-  output[15].get().Append(ConvertParquetStats(
-    column_type, column_schema, stats.__isset.max_value, stats.max_value));
+  output[15].get().Append(
+    ConvertParquetStats(*context, column_type, column_schema,
+                        stats.__isset.max_value, stats.max_value));
   // compression
   output[16].get().Append(duckdb_parquet::to_string(col_meta.codec));
   // encodings

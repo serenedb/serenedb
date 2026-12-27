@@ -6283,6 +6283,36 @@ def test_normalizers(conn, fresh_indices):
              "[normalizer] on field [x] is not supported yet", kind="mapper_parsing_exception")
 
 
+def test_normalizer_with_ignore_above(conn, fresh_indices):
+    name = fresh_indices("normalized_limit")
+    folded = {"type": "keyword", "normalizer": "lowercase"}
+    limited = {**folded, "ignore_above": 5}
+    fields = {"new": limited, "late": folded, "off": {**limited, "index": False}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, name, [dict.fromkeys(fields, value) for value in ("fox", "FoX", "too long", "dog")])
+
+    def check(names):
+        for field in names:
+            for query in ({"term": {field: "FOX"}}, {"terms": {field: ["foX", "TOO LONG"]}}, {"match": {field: "fox"}}):
+                status, answer = _search(conn, name, {"query": query})
+                assert (status, sorted(_hits(answer))) == (200, ["0", "1"]), query
+
+    check(["new", "off"])
+    assert _request(conn, "PUT", f"/{name}/_mapping", {"properties": {"late": limited}})[0] == 200
+    check(fields)
+
+
+def test_read_that_fails(conn, fresh_indices):
+    view = fresh_indices("failing_view")
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"""CREATE VIEW es."{view}" AS SELECT '1' AS _id, error('no source today')::VARCHAR AS _source""")
+        try:
+            status, answer = _request(conn, "GET", f"/{view}/_doc/1")
+            assert status != 404 and "no source today" in answer["error"]["reason"], answer
+        finally:
+            pg.execute(f'DROP VIEW es."{view}"')
+
+
 @pytest.mark.parametrize("normalizer, reason", [
     ({"type": "custom", "tokenizer": "standard"}, "Custom normalizer [n] cannot configure a tokenizer"),
     ({"type": "x"}, "Unknown normalizer type [x] for [n]"),

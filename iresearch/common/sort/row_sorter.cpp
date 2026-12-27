@@ -133,6 +133,9 @@ double RowSorter::SortedPart() const {
     return 1;
   }
   const auto sorted = static_cast<double>(SortedRows());
+  if (sorted == 0) {
+    return 0;
+  }
   const auto collected =
     static_cast<double>(collecting *
                         _unit_rows.load(std::memory_order_relaxed)) /

@@ -21,9 +21,12 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <utility>
+#include <vector>
 
 namespace irs {
 
@@ -93,6 +96,38 @@ inline double DrawsPerRareValue(const TimesDrawn& seen, double growth) {
                     draws_if_even);
 }
 
+class DifferentKeys {
+ public:
+  void Start(size_t most) {
+    _slots.assign(std::bit_ceil(2 * std::max<size_t>(most, 1)), kFree);
+    _shift = std::countl_zero(uint64_t{_slots.size() - 1});
+    _has_free = false;
+    _count = 0;
+  }
+  void Add(uint64_t key) {
+    constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
+    if (key == kFree) {
+      _count += !std::exchange(_has_free, true);
+      return;
+    }
+    size_t at = key * kSpread >> _shift;
+    while (_slots[at] != kFree && _slots[at] != key) {
+      at = (at + 1) & (_slots.size() - 1);
+    }
+    _count += _slots[at] == kFree;
+    _slots[at] = key;
+  }
+  size_t Count() const { return _count; }
+
+ private:
+  static constexpr uint64_t kFree = 0;
+
+  std::vector<uint64_t> _slots;
+  int _shift = 0;
+  bool _has_free = false;
+  size_t _count = 0;
+};
+
 class DistinctLooks {
  public:
   bool IsDue(const DistinctSeen& now) const {
@@ -101,17 +136,29 @@ class DistinctLooks {
   }
   void Note(const DistinctSeen& now) {
     if (IsDue(now)) {
-      _before = std::exchange(_last, now);
+      _earlier = std::exchange(_before, std::exchange(_last, now));
     }
   }
   bool Compares() const { return _before.draws != 0; }
   double RareValues(const DistinctSeen& now, double most) const {
-    const bool is_last_far = 2 * now.draws >= 3 * _last.draws;
-    return irs::RareValues(is_last_far ? _last : _before, now,
+    return irs::RareValues(IsLastFar(now) ? _last : _before, now,
                            std::max(most, now.distinct));
+  }
+  bool FindsMoreAndMore(const DistinctSeen& now, double most) const {
+    constexpr double kMostRise = 1.25;
+    const auto [from, to] =
+      IsLastFar(now) ? std::pair{_before, _last} : std::pair{_earlier, _before};
+    return from.draws != 0 &&
+           RareValues(now, most) >
+             kMostRise * irs::RareValues(from, to, std::max(most, to.distinct));
   }
 
  private:
+  bool IsLastFar(const DistinctSeen& now) const {
+    return 2 * now.draws >= 3 * _last.draws;
+  }
+
+  DistinctSeen _earlier;
   DistinctSeen _before;
   DistinctSeen _last;
 };

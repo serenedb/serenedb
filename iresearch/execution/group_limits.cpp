@@ -1621,22 +1621,14 @@ void BoundedGroups::Count(const NewGroups& groups) {
 }
 
 size_t BoundedGroups::DistinctGroups(std::span<const ordering::WordRow> rows) {
-  constexpr size_t kBitsPerRow = 32;
-  constexpr size_t kBits = 64;
   if (!_may_repeat) {
     return rows.size();
   }
-  _seen.assign(std::bit_ceil(rows.size() * kBitsPerRow / kBits), 0);
-  const size_t mask = _seen.size() - 1;
-  size_t groups = 0;
+  _seen.Start(rows.size());
   for (const auto& item : rows) {
-    const auto hash = _hashes[item.row];
-    uint64_t& word = _seen[(hash >> 6) & mask];
-    const uint64_t bit = uint64_t{1} << (hash % kBits);
-    groups += (word & bit) == 0;
-    word |= bit;
+    _seen.Add(_hashes[item.row]);
   }
-  return groups;
+  return _seen.Count();
 }
 
 bool BoundedGroups::CountInRange(const NewGroups& groups) {

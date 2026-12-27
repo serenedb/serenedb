@@ -1208,7 +1208,7 @@ bool RadixHTGlobalSinkState::GrowingPays(const double table_bytes,
   const auto share = static_cast<double>(
     irs::CpuGroups::OfProcess().CacheBytesPerThread(number_of_threads));
   const auto cached_bytes = std::min(MOST_CACHED_BYTES, share) / tables_of_row;
-  const auto misses_per_row = radix_ht.GetLayout().AllConstant() ? 1 : 2;
+  const auto misses_per_row = radix_ht.GetLayout().AllConstant() ? 1 : 3;
   const auto missed_part = 1 - std::min(1., cached_bytes / table_bytes);
   const auto misses_per_narrow_row = HasFewThreads()       ? 0.35
                                      : ThreadsShareCores() ? 0.6
@@ -1240,8 +1240,9 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
                       gstate.first_groups->Most(), gstate.number_of_threads))
                   : MOST_GROUPS;
   const auto groups = lstate.looks.RareValues(seen, most_groups);
-  if (!shares_groups && (groups > MOST_KNOWN_GROUPS ||
-                         seen.distinct < LEAST_SEEN_PART * groups)) {
+  if (!shares_groups &&
+      (groups > MOST_KNOWN_GROUPS || seen.distinct < LEAST_SEEN_PART * groups ||
+       lstate.looks.FindsMoreAndMore(seen, MOST_GROUPS))) {
     return false;
   }
   const auto rare_part =

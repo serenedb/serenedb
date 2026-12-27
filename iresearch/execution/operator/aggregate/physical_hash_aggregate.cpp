@@ -256,9 +256,10 @@ class HashAggregateGlobalSinkState : public GlobalSinkState {
   HashAggregateGlobalSinkState(const PhysicalHashAggregate& op,
                                ClientContext& context)
     : op(op) {
-    AggregateInput input{.rows = op.InputCardinality(),
-                         .tables = op.groupings.size(),
-                         .knows_rows = KnowsRows(context, op.children[0])};
+    AggregateInput input{
+      .rows = op.InputCardinality(),
+      .tables = op.groupings.size(),
+      .knows_rows = !op.children.empty() && KnowsRows(context, op.children[0])};
     for (const auto& grouping : op.groupings) {
       input.tables +=
         grouping.HasDistinct() ? grouping.distinct_data->TableCount() : 0;

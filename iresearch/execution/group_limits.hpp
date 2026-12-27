@@ -52,6 +52,7 @@
 #include "iresearch/planner/group_limit.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/math_utils.hpp"
 
@@ -690,7 +691,7 @@ class BoundedGroups {
   ScratchVector<duckdb::hash_t> _counted;
   std::vector<GroupCounter::Step> _steps;
   std::vector<size_t> _ranks;
-  std::vector<uint64_t> _seen;
+  DifferentKeys _seen;
   BatchKeys _batch_keys;
   std::vector<KnownRows::Point> _points_in_ranges;
   std::string _first_key;

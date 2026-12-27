@@ -321,3 +321,84 @@ answers
 endloop
 
 endloop
+
+statement ok
+SET enable_profiling = 'json'
+
+statement ok
+SET tracked_metrics = ['query.total_rows_scanned']
+
+foreach table rep_filter_runs rep_filter_rows
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_every.json'
+
+query
+SELECT count(DISTINCT d) AS n FROM ${table} WHERE d % 10 = 0
+----
+n
+900
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_none.json'
+
+query
+SELECT count(DISTINCT d) AS n FROM ${table} WHERE d % 10 = 3
+----
+n
+0
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_entries.json'
+
+query
+SELECT count(DISTINCT d) AS n FROM ${table} WHERE d < 4500
+----
+n
+450
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_runs.json'
+
+query
+SELECT count(DISTINCT r) AS n FROM ${table} WHERE r % 2 = 0
+----
+n
+1229
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/${table}_columns.json'
+
+query
+SELECT count(*) AS n FROM (SELECT DISTINCT r, u FROM ${table} WHERE r % 2 = 0) q
+----
+n
+2949
+
+endloop
+
+statement ok
+RESET enable_profiling
+
+query
+SELECT 'every' AS filter, r.query.total_rows_scanned AS runs, p.query.total_rows_scanned AS plain
+FROM '${__TEST_DIR__}/rep_filter_runs_every.json' r, '${__TEST_DIR__}/rep_filter_rows_every.json' p
+UNION ALL SELECT 'none', r.query.total_rows_scanned, p.query.total_rows_scanned
+FROM '${__TEST_DIR__}/rep_filter_runs_none.json' r, '${__TEST_DIR__}/rep_filter_rows_none.json' p
+----
+filter	runs	plain
+every	98304	98304
+none	0	0
+
+query
+SELECT 'entries' AS filter, abs(r.query.total_rows_scanned::BIGINT - p.query.total_rows_scanned::BIGINT) < 1000 AS about_the_same
+FROM '${__TEST_DIR__}/rep_filter_runs_entries.json' r, '${__TEST_DIR__}/rep_filter_rows_entries.json' p
+UNION ALL SELECT 'runs', abs(r.query.total_rows_scanned::BIGINT - p.query.total_rows_scanned::BIGINT) < 1000
+FROM '${__TEST_DIR__}/rep_filter_runs_runs.json' r, '${__TEST_DIR__}/rep_filter_rows_runs.json' p
+UNION ALL SELECT 'columns', abs(r.query.total_rows_scanned::BIGINT - p.query.total_rows_scanned::BIGINT) < 1000
+FROM '${__TEST_DIR__}/rep_filter_runs_columns.json' r, '${__TEST_DIR__}/rep_filter_rows_columns.json' p
+----
+filter	about_the_same
+entries	t
+runs	t
+columns	t

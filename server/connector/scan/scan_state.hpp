@@ -794,6 +794,8 @@ struct ValueCounter {
   EntryList few_rows;
   bool counts_block = false;
   bool keeps_blocks = false;
+  uint64_t accepted = 0;
+  uint64_t rows_seen = 0;
   bool emits = false;
   irs::codecs::DictionaryBlock* block = nullptr;
   std::vector<uint32_t> counts;

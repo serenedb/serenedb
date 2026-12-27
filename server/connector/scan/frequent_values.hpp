@@ -94,7 +94,7 @@ class FrequentValues {
  public:
   FrequentValues(duckdb::ClientContext& context, uint64_t limit,
                  uint64_t minimum, uint64_t rows, uint64_t blocks,
-                 uint64_t plain, uint32_t workers);
+                 uint64_t counted, uint64_t plain, uint32_t workers);
 
   static uint64_t ChosenAtOnce(uint64_t limit, uint64_t values) noexcept {
     return values / kValuesPerChoice < limit ? 0 : 2 * limit;
@@ -109,12 +109,13 @@ class FrequentValues {
     return _values.load(std::memory_order_relaxed) <= STANDARD_VECTOR_SIZE;
   }
   bool GivesUp() const noexcept {
-    return _gives_up.load(std::memory_order_relaxed);
+    return _way.load(std::memory_order_relaxed) == Way::PassOn;
   }
 
   uint64_t Add(uint32_t worker, const duckdb::Vector& values,
                const duckdb::Vector& counts);
   bool AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+                uint64_t rows_seen, uint64_t texts,
                 std::span<const uint32_t> counts, EntryList& chosen);
   bool SetThresholds();
   void ListFrequent(CountedBlock& block, EntryList& entries) const;
@@ -127,8 +128,14 @@ class FrequentValues {
  private:
   static constexpr uint64_t kValuesPerChoice = 32;
   static constexpr uint64_t kMostPerSlot = 8;
-  static constexpr uint32_t kFewValues = 128;
-  static constexpr uint64_t kRowsPerAdded = 64;
+  static constexpr uint32_t kFewValues = 64;
+
+  enum class Way : uint8_t {
+    Open,
+    AddFew,
+    Choose,
+    PassOn,
+  };
 
   struct ABSL_CACHELINE_ALIGNED Worker {
     explicit Worker(duckdb::Allocator& allocator) : arena{allocator} {}
@@ -142,6 +149,8 @@ class FrequentValues {
 
   void Add(Worker& worker, duckdb::string_t value, uint64_t count);
   void CheckRoom(const Worker& worker, uint64_t added) noexcept;
+  Way FindWay(uint64_t rows, uint64_t values, uint64_t rows_seen,
+              uint64_t texts) noexcept;
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   double ShareAdded(double left_out_per_weight) const;
   uint64_t LeastToWin() const;
@@ -152,6 +161,8 @@ class FrequentValues {
   const uint64_t _limit;
   const uint64_t _minimum;
   const uint64_t _rows;
+  const uint64_t _blocks_to_count;
+  const uint64_t _rows_to_count;
   const uint64_t _plain;
   const std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   const uint64_t _room;
@@ -164,7 +175,7 @@ class FrequentValues {
   uint64_t _least_listed = 2;
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t _values{0};
   std::atomic_uint64_t _unsearched{0};
-  std::atomic_bool _gives_up{false};
+  std::atomic<Way> _way{Way::Open};
 };
 
 }  // namespace sdb::connector

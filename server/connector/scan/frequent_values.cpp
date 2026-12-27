@@ -48,10 +48,13 @@ uint64_t CountAtLeast(std::span<const uint8_t> counts, uint32_t least) {
 
 FrequentValues::FrequentValues(duckdb::ClientContext& context, uint64_t limit,
                                uint64_t minimum, uint64_t rows, uint64_t blocks,
-                               uint64_t plain, uint32_t workers)
+                               uint64_t counted, uint64_t plain,
+                               uint32_t workers)
   : _limit{limit},
     _minimum{minimum},
     _rows{rows},
+    _blocks_to_count{blocks},
+    _rows_to_count{counted},
     _plain{plain},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)},
     _room{_memory->GetReservation() / workers} {
@@ -122,7 +125,7 @@ void FrequentValues::CheckRoom(const Worker& worker, uint64_t added) noexcept {
     _values.fetch_add(added, std::memory_order_relaxed) + added;
   if (values > kMostPerSlot << (64 - _shift) ||
       worker.arena.AllocationSize() > _room) {
-    _gives_up.store(true, std::memory_order_relaxed);
+    _way.store(Way::PassOn, std::memory_order_relaxed);
   }
 }
 
@@ -145,7 +148,33 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
+FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t values,
+                                            uint64_t rows_seen,
+                                            uint64_t texts) noexcept {
+  auto way = _way.load(std::memory_order_relaxed);
+  if (way != Way::Open) {
+    return way;
+  }
+  auto found = Way::Choose;
+  if (rows < texts) {
+    const auto usual_values =
+      values * _rows_to_count / (_blocks_to_count * rows_seen);
+    const bool can_choose = _limit == 0
+                              ? _minimum > _blocks_to_count
+                              : ChosenAtOnce(_limit, usual_values) != 0;
+    if (usual_values <= kFewValues) {
+      found = Way::AddFew;
+    } else if (!can_choose) {
+      found = Way::PassOn;
+    }
+  }
+  const bool is_first =
+    _way.compare_exchange_strong(way, found, std::memory_order_relaxed);
+  return is_first ? found : way;
+}
+
 bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
+                              uint64_t rows_seen, uint64_t texts,
                               std::span<const uint32_t> counts,
                               EntryList& chosen) {
   SDB_ASSERT(counts.size() % kCountsAlignment == 0);
@@ -160,7 +189,9 @@ bool FrequentValues::AddBlock(uint32_t worker, uint32_t seg, uint32_t block,
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
   own.rows += rows;
-  if (values <= kFewValues) {
+  const auto way = FindWay(rows, values, rows_seen, texts);
+  const bool adds_all = way == Way::AddFew && rows < texts;
+  if (values <= kFewValues || adds_all || way == Way::PassOn) {
     ListEntries<uint8_t>(packed, chosen, 1);
     arena.ShrinkHead(counts.size());
     return false;
@@ -262,14 +293,14 @@ bool FrequentValues::SetThresholds() {
     weight += block.weight;
     values += block.values;
   }
-  const uint64_t least = _gives_up ? 0 : LeastToWin();
+  const uint64_t least = GivesUp() ? 0 : LeastToWin();
   double per_weight = 0;
   double added = 0;
   if (!_blocks.empty()) {
     per_weight = 2.0 / 3.0 * static_cast<double>(least) / weight;
     added = values * ShareAdded(per_weight);
   }
-  if (least == 0 || (4 * added > values && kRowsPerAdded * added > _rows)) {
+  if (least == 0 || 4 * added > values) {
     ListCandidates(0);
     return false;
   }
@@ -303,7 +334,7 @@ bool FrequentValues::FindCandidates() {
   _unsearched = left_out;
   _least = LeastToWin();
   ListCandidates(_least - std::min(_least, left_out));
-  if (_gives_up || _candidates.size() * _blocks.size() > values) {
+  if (GivesUp() || _candidates.size() * _blocks.size() > values) {
     ListCandidates(0);
     return false;
   }

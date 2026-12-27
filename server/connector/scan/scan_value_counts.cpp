@@ -113,6 +113,7 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   }
   c.window = column->Locate(row);
   c.counts_block = CountsBlock(*column, c.window.block);
+  c.accepted = 0;
   if (!g.plain_rows.empty() && SharesRows(*column, c.window.block)) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
     return;
@@ -127,6 +128,7 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   if (accepted == 0) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
   } else {
+    c.accepted = accepted;
     scanner.KeepEveryRow(2 * accepted >= block.EntryCount());
   }
 }
@@ -212,10 +214,12 @@ Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
   auto& c = l.counter;
   auto& scanner = *l.scanner;
   c.block = nullptr;
+  c.rows_seen = 0;
   for (;;) {
     const auto end = std::min<uint64_t>(c.window.end, l.doc_end);
     while (const auto rows = NextColRows(g, l, end, output)) {
       l.doc_cursor += rows.count;
+      c.rows_seen += rows.count;
       l.produced_rows += rows.kept;
       if (!c.counts_block) {
         ProjectRows(g, l, rows, output);
@@ -332,8 +336,11 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
     case Counted::Block:
       AddNulls(top, std::exchange(c.counts[0], 0));
       c.keeps_blocks |= top.frequent->AddBlock(
-        l.worker, l.unit.seg, c.window.block, c.counts, c.entries);
-      AddEntries(g, l, c.counts, scratch);
+        l.worker, l.unit.seg, c.window.block, c.rows_seen,
+        c.accepted != 0 ? c.accepted : c.counts.size(), c.counts, c.entries);
+      if (!top.frequent->GivesUp()) {
+        AddEntries(g, l, c.counts, scratch);
+      }
       break;
   }
   return StagePiece::Done;
@@ -546,7 +553,8 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   uint64_t rows = 0;
   uint64_t plain = 0;
   uint64_t blocks = 0;
-  bool chooses = spec.limit == 0 && spec.minimum > 1;
+  uint64_t counted = 0;
+  uint64_t chosen_from = 0;
   for (uint32_t seg = 0; seg != g.reader.size(); ++seg) {
     const auto* column = CountedColumn(g, seg);
     if (!column) {
@@ -558,8 +566,10 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
       const auto block_rows = column->DataBlocks()[block].tuple_count;
       if (CountsBlock(*column, block)) {
         ++blocks;
-        chooses |=
-          FrequentValues::ChosenAtOnce(spec.limit, block_rows / 2) != 0;
+        counted += block_rows;
+        if (FrequentValues::ChosenAtOnce(spec.limit, block_rows / 2) != 0) {
+          chosen_from += block_rows;
+        }
       }
       if (!HasPlainRows(*column, block)) {
         plain -= block_rows;
@@ -570,10 +580,12 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
     return;
   }
   g.plain_rows = ListPlainRows(g);
-  if (chooses) {
+  const bool chooses =
+    spec.limit == 0 ? spec.minimum > 1 : 2 * chosen_from >= counted;
+  if (chooses && blocks != 0) {
     g.top_values = std::make_unique<TopValues>();
     g.top_values->frequent.emplace(context, spec.limit, spec.minimum, rows,
-                                   blocks, plain, g.workers);
+                                   blocks, counted, plain, g.workers);
   }
 }
 

@@ -24,12 +24,14 @@ class PhysicalReservoirSample : public PhysicalOperator {
   PhysicalReservoirSample(PhysicalPlan& physical_plan,
                           std::vector<LogicalType> types,
                           std::unique_ptr<SampleOptions> options,
-                          idx_t estimated_cardinality)
+                          idx_t estimated_cardinality, bool fills_vectors)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::RESERVOIR_SAMPLE,
                        std::move(types), estimated_cardinality),
-      options(std::move(options)) {}
+      options(std::move(options)),
+      fills_vectors(fills_vectors) {}
 
   std::unique_ptr<SampleOptions> options;
+  const bool fills_vectors;
 
  public:
   // Source interface

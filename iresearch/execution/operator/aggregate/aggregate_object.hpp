@@ -51,6 +51,8 @@ struct AggregateObject {  // NOLINT: work-around bug in clang-tidy
   bool IsDistinct() const { return aggr_type == AggregateType::DISTINCT; }
   static std::vector<AggregateObject> CreateAggregateObjects(
     const std::vector<BoundAggregateExpression*>& bindings);
+  static bool AnyDependsOnOrder(
+    const std::vector<std::unique_ptr<Expression>>& aggregates);
 };
 
 struct AggregateFilterData {

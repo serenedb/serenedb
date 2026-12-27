@@ -196,7 +196,9 @@ class WireSinkContext {
       }
       ready.swap(_blocked);
     }
-    duckdb::CallbackAll(ready);
+    for (auto& state : ready) {
+      state.Callback();
+    }
   }
 
  private:

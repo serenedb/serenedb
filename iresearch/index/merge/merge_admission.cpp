@@ -42,7 +42,9 @@ void MergeWaker::Wake() {
     absl::MutexLock guard{_state->lock};
     blocked = _state->TakeBlockedTasks();
   }
-  duckdb::CallbackAll(blocked);
+  for (const auto& task : blocked) {
+    task.Callback();
+  }
 }
 
 void MergeWaker::Detach() noexcept {

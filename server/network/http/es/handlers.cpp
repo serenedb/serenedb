@@ -1541,22 +1541,28 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const auto ranked = RowsToRank(targets);
   std::unique_ptr<duckdb::QueryResult> result;
   const auto best = BestHits(targets);
-  if (!best.MatchesAll()) {
+  // No hits are asked for: the count and the aggregations answer.
+  const bool ranks = spec.size > 0;
+  if (ranks && !best.MatchesAll()) {
     result = co_await reader.Run(RankSql(targets, ranked, best), index);
     if (!result) {
       co_return {};
     }
   }
-  if (!result || static_cast<int64_t>(result->RowCount()) < ranked.limit) {
+  if (ranks &&
+      (!result || static_cast<int64_t>(result->RowCount()) < ranked.limit)) {
     result = co_await reader.Run(RankSql(targets, ranked, {}), index);
     if (!result) {
       co_return {};
     }
   }
-  const ColumnTexts ids{*result, 0, CellText::kSqlText};
-  const auto returned = static_cast<int64_t>(ids.size());
+  std::optional<ColumnTexts> ids;
+  if (ranks) {
+    ids.emplace(*result, 0, CellText::kSqlText);
+  }
+  const auto returned = ranks ? static_cast<int64_t>(ids->size()) : 0;
   const auto ordinals =
-    targets.size() == 1
+    targets.size() == 1 || !ranks
       ? std::vector<int64_t>{}
       : ColumnValues<int64_t>(*result, result->ColumnCount() - 1);
   const auto target_of = [&](size_t row) -> size_t {
@@ -1570,7 +1576,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
       })) {
     std::vector<std::vector<std::string_view>> in(targets.size());
     for (auto row = ranked.skipped; row < returned; ++row) {
-      in[target_of(row)].push_back(ids[row]);
+      in[target_of(row)].push_back((*ids)[row]);
     }
     for (size_t i = 0; i < targets.size(); ++i) {
       if (in[i].empty()) {
@@ -1615,13 +1621,13 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   const duckdb::idx_t score_column = sort_base + spec.sort_fields.size();
   const duckdb::idx_t explanation_column = score_column + 1;
   std::vector<float> scores;
-  if (explains || ReadsScores(targets)) {
+  if (ranks && (explains || ReadsScores(targets))) {
     scores = ColumnValues<float>(*result, score_column);
   }
   scores.resize(returned);
   std::vector<float> constants(returned);
   std::optional<ColumnTexts> explanations;
-  if (explains) {
+  if (ranks && explains) {
     explanations.emplace(*result, explanation_column, CellText::kSqlText);
     constants = ColumnValues<float>(*result, explanation_column + 1);
   }
@@ -1632,7 +1638,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
   }
   std::vector<ColumnTexts> sorts;
   sorts.reserve(spec.sort_fields.size());
-  for (size_t i = 0; i < spec.sort_fields.size(); ++i) {
+  for (size_t i = 0; ranks && i < spec.sort_fields.size(); ++i) {
     // Elasticsearch writes a float as itself here and as a double elsewhere.
     const auto type = result->GetTypes()[sort_base + i].id();
     sorts.emplace_back(*result, sort_base + i, CellText::kEsJson,
@@ -1668,7 +1674,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
     sb.AppendQuoted(targets[target_of(row)].index);
     if (spec.shows_id) {
       sb.AppendRaw(R"(,"_id":)");
-      sb.AppendQuoted(ids[row]);
+      sb.AppendQuoted((*ids)[row]);
     }
     sb.AppendRaw(",\"_score\":");
     if (score_sort != spec.sort_fields.end()) {
@@ -1685,7 +1691,7 @@ yaclib::Task<> Search(RequestContext& ctx, const HttpRequest& request,
         scores[row], constants[row]);
     }
     const auto& found = sources[target_of(row)];
-    const auto* const place = found.Find(ids[row]);
+    const auto* const place = found.Find((*ids)[row]);
     if (spec.source.fetch) {
       sb.AppendRaw(",\"_source\":");
       // A doc deleted between rank and fetch leaves an empty object.

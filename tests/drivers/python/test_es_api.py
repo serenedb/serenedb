@@ -9569,3 +9569,22 @@ def test_reads_any_number_of_ids(conn, fresh_indices):
         status, answer = _search(conn, index, {"size": size, "sort": ["n"]})
         assert status == 200
         assert [hit["_source"]["n"] for hit in answer["hits"]["hits"]] == list(range(size))
+
+
+def test_search_without_hits(conn, fresh_indices):
+    index, other = fresh_indices("no_hits"), fresh_indices("no_hits_other")
+    for name, count in ((index, 3), (other, 2)):
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": {"type": "text"}, "n": {"type": "long"}}}})[0] == 200
+        _write(conn, name, [{"t": "fox", "n": n} for n in range(count)])
+    for body in ({}, {"from": 1}, {"sort": ["n"]}, {"sort": ["_score"]}, {"explain": True}, {"track_total_hits": 1}):
+        body = {"size": 0, "query": {"match": {"t": "fox"}}, "aggs": {"m": {"max": {"field": "n"}}}, **body}
+        for names, total in ((index, 3), (f"{index},{other}", 5)):
+            status, answer = _search(conn, names, body)
+            assert status == 200, answer
+            limited = "track_total_hits" in body
+            assert answer["hits"] == {
+                "total": {"value": 1 if limited else total, "relation": "gte" if limited else "eq"},
+                "max_score": None,
+                "hits": [],
+            }
+            assert answer["aggregations"] == {"m": {"value": 2.0}}

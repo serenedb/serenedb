@@ -18,13 +18,14 @@
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/group_limit.hpp"
+#include "iresearch/storage/statistics/base_statistics.hpp"
 
 namespace duckdb {
 
 class GroupedAggregateData {
  public:
-  // Unpartitioned hash tables become expensive to Combine at large sizes
-  static constexpr idx_t MAXIMUM_UNPARTITIONED_GROUPS = 100000;
+  static idx_t MostUnpartitionedGroups(ClientContext& context,
+                                       bool keys_in_order = false);
 
   GroupedAggregateData() {}
   //! The groups
@@ -33,6 +34,7 @@ class GroupedAggregateData {
   std::vector<std::vector<ProjectionIndex>> grouping_functions;
   //! The group types
   std::vector<LogicalType> group_types;
+  std::vector<std::unique_ptr<BaseStatistics>> group_stats;
 
   //! The aggregates that have to be computed
   std::vector<std::unique_ptr<Expression>> aggregates;
@@ -51,6 +53,10 @@ class GroupedAggregateData {
 
  public:
   idx_t GroupCount() const;
+  bool StopsAtLimit() const {
+    return aggregates.empty() && group_limit.TakesFirstGroups();
+  }
+  bool KeepsValues() const;
 
   const std::vector<std::vector<ProjectionIndex>>& GetGroupingFunctions() const;
 
@@ -58,11 +64,11 @@ class GroupedAggregateData {
     std::span<const std::unique_ptr<Expression>> groups,
     std::span<const std::unique_ptr<Expression>> aggregates,
     std::span<const GroupingSet> grouping_sets, bool has_grouping_functions);
+  static bool LimitFitsInMemory(ClientContext& context, idx_t limit);
   static bool LimitCutsGroups(ClientContext& context, idx_t limit,
-                              idx_t group_count);
-  static bool SortKeysMatchValues(
-    std::span<const std::unique_ptr<Expression>> keys);
-  static bool SortKeysMatchValues(const LogicalType& type);
+                              idx_t groups);
+  static bool TopCutsGroups(ClientContext& context, idx_t limit, idx_t groups,
+                            bool keys_in_order);
 
   void InitializeGroupby(
     std::vector<std::unique_ptr<Expression>> groups,

@@ -159,6 +159,7 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
  protected:
   //! The map of column references
   column_binding_map_t<ReferencedColumn> column_references;
+  bool moves_failing_casts = false;
 
  private:
   //! The current mode of the pruner, enables/disables certain behaviors
@@ -206,6 +207,7 @@ class RemoveUnusedColumns : public BaseColumnPruner {
 
  private:
   void PruneOperator(std::unique_ptr<LogicalOperator>& op_ref);
+  void VisitRowExpressions(LogicalOperator& op);
   void PruneCTEReferences(
     LogicalOperator& subtree,
     const irs::containers::NodeHashMap<

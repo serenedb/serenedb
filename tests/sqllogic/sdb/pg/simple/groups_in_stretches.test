@@ -1,0 +1,76 @@
+control substitution on
+
+# description: A GROUP BY finds all rows of its groups when each group comes many times in one stretch of the table and never again
+
+statement ok
+CREATE TABLE stretches AS
+SELECT (i // 40000) * 5000 + (hash(i) % 5000)::BIGINT AS k, 'user ' || ((i // 40000) * 5000 + (hash(i) % 5000)::BIGINT) AS name, i % 7 AS v
+FROM range(4000000) r(i);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM stretches GROUP BY k;
+
+foreach threads 4 16 32
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) = (SELECT count(*) FROM by_k) AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM stretches GROUP BY k) f JOIN by_k t ON f.k = t.k;
+----
+has_all	incomplete
+t	0
+
+query
+SELECT count(*) = (SELECT count(*) FROM by_k) AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT name, min(k) AS k, count(*) AS c, sum(v) AS s FROM stretches GROUP BY name) f JOIN by_k t ON f.k = t.k;
+----
+has_all	incomplete
+t	0
+
+query
+SELECT count(DISTINCT k) = (SELECT count(*) FROM by_k) AS numbers, count(DISTINCT name) = (SELECT count(*) FROM by_k) AS texts FROM stretches;
+----
+numbers	texts
+t	t
+
+endloop
+
+# The table begins with few groups, later a fifth of the groups has most of the rows, and in between come rows whose groups never return.
+statement ok
+CREATE TABLE uneven AS
+SELECT CASE WHEN i < 1000000 THEN (hash(i, 2) % 22000)::BIGINT * 1000003
+            WHEN i BETWEEN 6000000 AND 6199999 THEN 1000000000000 + i
+            WHEN hash(i, 1) % 5 < 4 THEN (hash(i, 2) % 28000)::BIGINT * 1000003
+            ELSE (hash(i, 2) % 140000)::BIGINT * 1000003 END AS k, i % 7 AS v
+FROM range(12000000) r(i);
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE uneven_by_k AS SELECT k, count(*) AS c, sum(v) AS s FROM uneven GROUP BY k;
+
+foreach threads 3 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) = (SELECT count(*) FROM uneven_by_k) AS has_all, count(*) FILTER (WHERE f.c <> t.c OR f.s <> t.s) AS incomplete
+FROM (SELECT k, count(*) AS c, sum(v) AS s FROM uneven GROUP BY k) f JOIN uneven_by_k t ON f.k = t.k;
+----
+has_all	incomplete
+t	0
+
+query
+SELECT count(DISTINCT k) = (SELECT count(*) FROM uneven_by_k) AS numbers FROM uneven;
+----
+numbers
+t
+
+endloop

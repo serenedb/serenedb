@@ -44,6 +44,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_expanded_expression.hpp"
+#include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_binder/column_alias_binder.hpp"
 #include "iresearch/planner/expression_binder/constant_binder.hpp"
 #include "iresearch/planner/expression_binder/group_binder.hpp"
@@ -547,6 +548,17 @@ void Binder::NormalizeFilterStarExpressions(SelectNode& statement) {
   }
 }
 
+static void NameAfterSubquery(const Expression& expr, Identifier& name) {
+  if (name.GetIdentifierName() != BaseExpression::ANONYMOUS_COLUMN_NAME ||
+      expr.GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
+    return;
+  }
+  const auto& subquery = downCast<BoundSubqueryExpression>(expr);
+  if (subquery.GetSubqueryType() == SubqueryType::SCALAR) {
+    name = subquery.Subquery().names[0];
+  }
+}
+
 static void InlineLateralAliases(std::unique_ptr<Expression>& expr,
                                  const BoundSelectNode& node) {
   if (!node.lateral_index.IsValid()) {
@@ -853,6 +865,9 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     }
     if (expr->HasSubquery()) {
       bind_state.SetExpressionHasSubquery(i);
+      if (is_original_column && !has_alias[i]) {
+        NameAfterSubquery(*expr, result.names[i]);
+      }
     }
     bind_state.AddRegularColumn();
 

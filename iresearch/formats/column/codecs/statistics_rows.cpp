@@ -339,7 +339,6 @@ bool HoldRows(const BaseStatistics& stats, const ScanColumn& output,
   const auto held = output.ForBlock(stats).Output();
   const bool lengths = held == ColumnOutput::ByteLength;
   return (lengths || held == ColumnOutput::Values) && stats.CanHaveNoNull() &&
-         stats.NullCount().IsValid() &&
          (!answer.bounds || HoldsBounds(stats, lengths)) &&
          (!answer.sum || SumOf(stats, answer.bounds));
 }

@@ -247,6 +247,32 @@ DROP TABLE sbt CASCADE;
 endloop
 
 
+# Of these no sum is kept, so nothing is asked.
+foreach type narrow wide uhuge bignum span
+
+
+statement ok
+CREATE TABLE sbt WITH (compaction_interval = 0, row_group_size = 8192, block_size = 16384) AS SELECT i, i // 16384 AS k, ${type} AS v FROM sbt_values ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbt;
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT k, sum(v) FROM sbt GROUP BY k;
+----
+QUERY PLAN
+<!REGEX>:(?s).*Answered Blocks.*
+
+
+statement ok
+DROP TABLE sbt;
+
+
+endloop
+
+
 # The ends of every type that has a sum. A part holds only the smallest value, only the largest, both in turn, the smallest once among zeros, the largest in every third row and nothing else, nothing at all, the largest once in the last row and nothing else, and the smallest first, the largest last and ones between them.
 statement ok
 CREATE TABLE sbt_ends AS

@@ -26,7 +26,7 @@ BoundCastInfo DefaultCasts::BlobCastSwitch(BindCastInput& input,
     case LogicalTypeId::UUID:
       // blob to uuid
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, hugeint_t,
+        &VectorCastHelpers::TryCastStringLoop<string_t, hugeint_t,
                                               duckdb::TryCastBlobToUUID>);
     case LogicalTypeId::BIT:
       return BoundCastInfo(

@@ -615,6 +615,10 @@ const Vector& TextHashes::Get(const Vector& texts,
 }
 
 void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
+  if (count == 0) {
+    FlatVector::SetSize(result, count_t(0));
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
     Vector input_hashes(
@@ -629,6 +633,10 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
 
 void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
+  if (count == 0) {
+    FlatVector::SetSize(result, count_t(0));
+    return;
+  }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
     Vector input_hashes(DictionaryVector::GetCachedHashes(input, &sel, count),

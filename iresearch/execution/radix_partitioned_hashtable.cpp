@@ -702,7 +702,8 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
   }
 
   const absl::MutexLock guard{sink.lock};
-  if (may_grow()) {
+  const bool grows = may_grow();
+  if (grows) {
     if (external) {
       const auto partition_multiplier =
         RadixPartitioning::NumberOfPartitions(radix_bits_p) /
@@ -712,7 +713,7 @@ void RadixHTConfig::SetRadixBitsInternal(const idx_t radix_bits_p,
     }
     sink_radix_bits = radix_bits_p;
   }
-  if (external) {
+  if (external && (grows || sink_radix_bits != 0)) {
     sink.external = true;
   }
 }

@@ -20,6 +20,7 @@
 #include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -55,7 +56,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
     return false;
   }
 
-  auto& logical_limit = op.Cast<LogicalLimit>();
+  auto& logical_limit = downCast<LogicalLimit>(op);
   GetLimitAndOffset(logical_limit, row_limit, row_offset);
   auto logical_order = FindLogicalOrder(logical_limit);
   if (!logical_order) {
@@ -89,7 +90,7 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
 
   ColumnIndex column_index;
   const auto& order_key =
-    logical_order->orders[0].expression->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*logical_order->orders[0].expression);
   auto logical_get =
     FindOrderedScan(JoinFilterPushdownOptimizer::GetPushdownFilterTargets(
                       *logical_order->children[0], order_key.Binding(), true),
@@ -151,7 +152,7 @@ optional_ptr<LogicalOrder> RowGroupPruner::FindLogicalOrder(
     return nullptr;
   }
 
-  auto& logical_order = current_op.get().Cast<LogicalOrder>();
+  auto& logical_order = downCast<LogicalOrder>(current_op.get());
   auto order_column_type = logical_order.orders[0].expression->GetReturnType();
   if (!order_column_type.IsNumeric() && !order_column_type.IsTemporal() &&
       order_column_type != LogicalType::VARCHAR) {
@@ -285,7 +286,7 @@ RowGroupPruner::CreateRowGroupReordererOptions(
   const StorageIndex& storage_index, LogicalLimit& logical_limit,
   const bool single_order_key, const bool push_limit) const {
   const auto& colref =
-    primary_order.expression->Cast<BoundColumnRefExpression>();
+    downCast<BoundColumnRefExpression>(*primary_order.expression);
   const auto column_type = colref.GetReturnType() == LogicalType::VARCHAR
                              ? OrderByColumnType::STRING
                              : OrderByColumnType::NUMERIC;

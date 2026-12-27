@@ -13,6 +13,7 @@
 
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -20,10 +21,10 @@ bool ComparisonExpression::IsRowConstructor(
   const ParsedExpression& expression) {
   std::reference_wrapper<const ParsedExpression> current = expression;
   while (current.get().GetExpressionClass() == ExpressionClass::CAST) {
-    current = current.get().Cast<CastExpression>().Child();
+    current = downCast<CastExpression>(current.get()).Child();
   }
   return current.get().GetExpressionClass() == ExpressionClass::FUNCTION &&
-         current.get().Cast<FunctionExpression>().FunctionName() == "row";
+         downCast<FunctionExpression>(current.get()).FunctionName() == "row";
 }
 
 ExpressionType ComparisonExpression::ValueComparison(

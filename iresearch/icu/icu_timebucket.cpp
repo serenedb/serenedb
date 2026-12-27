@@ -26,6 +26,7 @@
 #include "iresearch/icu/icu_datefunc.hpp"
 #include "iresearch/icu/icu_timebucket_fast.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -153,8 +154,8 @@ struct ICUTimeBucket : public ICUDateFunc {
                             Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar(info.calendar->Copy());
 
     BinaryExecutor::Execute<TA, TB, TR>(
@@ -168,8 +169,8 @@ struct ICUTimeBucket : public ICUDateFunc {
                              Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
     CalendarPtr calendar(info.calendar->Copy());
 
     TernaryExecutor::Execute<TA, TB, TC, TR>(
@@ -415,10 +416,10 @@ struct ICUTimeBucket : public ICUDateFunc {
                                     Vector& result) {
     D_ASSERT(args.ColumnCount() == 2);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     if (ICUTimeBucketFast::TryBinary(args, result)) {
@@ -486,10 +487,10 @@ struct ICUTimeBucket : public ICUDateFunc {
                                           Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& offset_arg = args.data[2];
@@ -565,10 +566,10 @@ struct ICUTimeBucket : public ICUDateFunc {
                                           Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& origin_arg = args.data[2];
@@ -653,10 +654,10 @@ struct ICUTimeBucket : public ICUDateFunc {
                                             Vector& result) {
     D_ASSERT(args.ColumnCount() == 3);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     const auto& bucket_width_arg = args.data[0];
     const auto& ts_arg = args.data[1];
     const auto& tz_arg = args.data[2];
@@ -742,10 +743,10 @@ struct ICUTimeBucket : public ICUDateFunc {
                                                   Vector& result) {
     D_ASSERT(args.ColumnCount() == 4);
 
-    auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-    auto& info = func_expr.BindInfo()->Cast<BindData>();
-    auto& cache =
-      ExecuteFunctionState::GetFunctionState(state)->Cast<CalendarCacheState>();
+    auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+    auto& info = downCast<BindData>(*func_expr.BindInfo());
+    auto& cache = downCast<CalendarCacheState>(
+      *ExecuteFunctionState::GetFunctionState(state));
     if (ICUTimeBucketFast::TryTimeZoneOrigin(args, result)) {
       return;
     }

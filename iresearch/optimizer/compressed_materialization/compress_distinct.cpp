@@ -12,12 +12,13 @@
 #include "iresearch/optimizer/compressed_materialization.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_distinct.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void CompressedMaterialization::CompressDistinct(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& distinct = op->Cast<LogicalDistinct>();
+  auto& distinct = downCast<LogicalDistinct>(*op);
   auto& distinct_targets = distinct.distinct_targets;
 
   column_binding_set_t referenced_bindings;

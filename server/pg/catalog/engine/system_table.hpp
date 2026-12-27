@@ -47,6 +47,7 @@
 #include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/dispatch.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -1176,7 +1177,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> SystemScanInit(
 template<typename T>
 void SystemScanRun(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  input.global_state->Cast<SystemScanState<T>>().Next(output);
+  irs::utils::downCast<SystemScanState<T>>(*input.global_state).Next(output);
 }
 
 template<typename T>

@@ -58,6 +58,7 @@
 #include "iresearch/planner/definition_recorder.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -115,7 +116,7 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
     return;
   }
   if (expression->GetExpressionClass() == ExpressionClass::PARAMETER) {
-    const auto& written = expression->Cast<ParameterExpression>();
+    const auto& written = downCast<ParameterExpression>(*expression);
     const auto position = PositionOf(written);
     if (position == 0 || position > names.size()) {
       ThrowNoParameter(written);
@@ -131,7 +132,7 @@ void NameParameters(std::unique_ptr<ParsedExpression>& expression,
   };
   if (expression->GetExpressionClass() == ExpressionClass::SUBQUERY) {
     ParsedExpressionIterator::EnumerateQueryNodeChildren(
-      *expression->Cast<SubqueryExpression>().SubqueryMutable()->node, name);
+      *downCast<SubqueryExpression>(*expression).SubqueryMutable()->node, name);
   }
   ParsedExpressionIterator::EnumerateChildren(*expression, name);
 }
@@ -328,7 +329,7 @@ bool GivesFields(const FunctionDefinition& function, const QueryNode& body) {
   }
   const auto* node = &body;
   while (node->type == QueryNodeType::SET_OPERATION_NODE) {
-    node = node->Cast<SetOperationNode>().children.front().get();
+    node = downCast<SetOperationNode>(*node).children.front().get();
   }
   const auto* outputs = OutputsOf(*node);
   return outputs && !outputs->empty() &&

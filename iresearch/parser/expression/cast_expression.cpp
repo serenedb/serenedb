@@ -62,8 +62,7 @@ std::unique_ptr<ParsedExpression> CastExpression::Deserialize(
     deserializer
       .ReadPropertyWithExplicitDefault<std::unique_ptr<ParsedExpression>>(
         203, "type_expr", nullptr);
-  result->cast_type =
-    irs::utils::downCast<TypeExpression>(std::move(type_expression));
+  result->cast_type = downCast<TypeExpression>(std::move(type_expression));
   return std::move(result);
 }
 

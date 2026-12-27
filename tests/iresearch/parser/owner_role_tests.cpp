@@ -25,6 +25,7 @@
 #include <iresearch/parser/parser.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <string_view>
 
 #include "tests_shared.hpp"
@@ -55,9 +56,10 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
       SCOPED_TRACE(sql);
       parser.ParseQuery(sql);
       ASSERT_EQ(parser.statements.size(), 1);
-      const auto& alter =
-        parser.statements.front()->Cast<duckdb::AlterStatement>();
-      const auto& change = alter.info->Cast<duckdb::SetOwnerInfo>();
+      const auto& alter = irs::utils::downCast<duckdb::AlterStatement>(
+        *parser.statements.front());
+      const auto& change =
+        irs::utils::downCast<duckdb::SetOwnerInfo>(*alter.info);
       EXPECT_EQ(change.owner.ToString(), expected);
     }
     auto parser = duckdb::Parser::GetBuiltinParser();
@@ -67,8 +69,9 @@ TEST(OwnerRoleTest, DistinguishesIdentifiersFromRoleKeywords) {
     parser.ParseQuery(sql);
     ASSERT_EQ(parser.statements.size(), 1);
     const auto& create =
-      parser.statements.front()->Cast<duckdb::CreateStatement>();
-    const auto& tablespace = create.info->Cast<duckdb::CreateTablespaceInfo>();
+      irs::utils::downCast<duckdb::CreateStatement>(*parser.statements.front());
+    const auto& tablespace =
+      irs::utils::downCast<duckdb::CreateTablespaceInfo>(*create.info);
     EXPECT_EQ(tablespace.owner.ToString(), expected);
   }
 }

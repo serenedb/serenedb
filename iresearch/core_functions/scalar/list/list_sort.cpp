@@ -35,6 +35,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -107,7 +108,7 @@ std::unique_ptr<FunctionData> ListSortBindData::Copy() const {
 }
 
 bool ListSortBindData::Equals(const FunctionData& other_p) const {
-  auto& other = other_p.Cast<ListSortBindData>();
+  auto& other = downCast<ListSortBindData>(other_p);
   return order_type == other.order_type && null_order == other.null_order &&
          return_type == other.return_type && child_type == other.child_type &&
          is_grade_up == other.is_grade_up &&
@@ -118,7 +119,7 @@ bool ListSortBindData::Equals(const FunctionData& other_p) const {
 void ListSortBindData::Serialize(Serializer& serializer,
                                  const optional_ptr<FunctionData> bind_data,
                                  const BoundScalarFunction&) {
-  auto& data = bind_data->Cast<ListSortBindData>();
+  auto& data = downCast<ListSortBindData>(*bind_data);
   serializer.WriteProperty(100, "order_type", data.order_type);
   serializer.WriteProperty(101, "null_order", data.null_order);
   serializer.WriteProperty(102, "return_type", data.return_type);
@@ -217,7 +218,7 @@ static std::unique_ptr<FunctionLocalState> ListSortInitLocalState(
   ExpressionState& state, const BoundFunctionExpression& expr,
   FunctionData* bind_data) {
   return std::make_unique<ListSortLocalState>(
-    state, bind_data->Cast<ListSortBindData>());
+    state, downCast<ListSortBindData>(*bind_data));
 }
 
 static void CreateListSortKeys(ListSortLocalState& lstate,
@@ -269,10 +270,10 @@ static void ListSortFunction(DataChunk& args, ExpressionState& state,
     return;
   }
 
-  auto& func_expr = state.expr.Cast<BoundFunctionExpression>();
-  auto& info = func_expr.BindInfo()->Cast<ListSortBindData>();
-  auto& lstate =
-    ExecuteFunctionState::GetFunctionState(state)->Cast<ListSortLocalState>();
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  auto& info = downCast<ListSortBindData>(*func_expr.BindInfo());
+  auto& lstate = downCast<ListSortLocalState>(
+    *ExecuteFunctionState::GetFunctionState(state));
   auto& child = ListVector::GetChild(input_lists);
   auto list_entries = input_lists.Values<list_entry_t>();
 
@@ -501,7 +502,7 @@ static std::unique_ptr<ParsedExpression> ListSortUnbind(
   if (input.children.empty() || !input.expression.BindInfo()) {
     return nullptr;
   }
-  auto& data = input.expression.BindInfo()->Cast<ListSortBindData>();
+  auto& data = downCast<ListSortBindData>(*input.expression.BindInfo());
   if (!data.default_collation ||
       TypeVisitor::Contains(data.child_type, [](const LogicalType& type) {
         return type.IsNamed();

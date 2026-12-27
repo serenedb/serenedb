@@ -79,7 +79,7 @@ class PostingHeads final : public PreparedStateVisitor {
       SDB_ASSERT(!file || file == &in);
       file = &in;
       extents.push_back(
-        {.offset = offset, .size = duckdb::PageResidency::PAGE_SIZE});
+        {.offset = offset, .size = duckdb::PageResidency::kPageSize});
     }
     void Prefetch() {
       if (file) {

@@ -89,6 +89,7 @@ bool OrderModifier::Equals(const std::unique_ptr<OrderModifier>& left,
 
 std::unique_ptr<ResultModifier> OrderModifier::Copy() const {
   auto copy = std::make_unique<OrderModifier>();
+  copy->orders.reserve(orders.size());
   for (auto& order : orders) {
     copy->orders.emplace_back(order.type, order.null_order,
                               order.expression->Copy());

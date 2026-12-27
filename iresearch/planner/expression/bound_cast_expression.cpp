@@ -363,12 +363,6 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType& source_type,
   return true;
 }
 
-//! The child type of a LIST or ARRAY
-static const LogicalType& ListOrArrayChildType(const LogicalType& type) {
-  return type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(type)
-                                           : ListType::GetChildType(type);
-}
-
 //! Whether a cast of a nested type can throw a runtime error
 //! Nested casts are executed on the child types, so they throw if any of the
 //! child casts throws, or if the structure of the source does not fit into the

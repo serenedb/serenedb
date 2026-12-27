@@ -1,0 +1,33 @@
+# A phrase is found wherever it stands in a long text, also when words before it were removed.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY plt_words AS
+    split_text(case := 'lower') | expand_solr_synonyms('car, automobile') | remove_stopwords(['the'])
+    WITH (frequency, position);
+
+
+statement ok
+CREATE TABLE plt (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+INSERT INTO plt SELECT r, string_agg('w' || i || CASE WHEN i <= 250 THEN ' the' ELSE '' END, ' ' ORDER BY i) FROM range(1, 4) t(r), range(1, 3001) w(i) GROUP BY r;
+
+
+statement ok
+CREATE INDEX plt_idx ON plt USING inverted (id, body plt_words);
+
+
+query
+SELECT (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1 w2')) AS w1,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w250 w251')) AS w250,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w772 w773')) AS w772,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w773 w774')) AS w773,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w774 w775')) AS w774,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w775 w776')) AS w775,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1797 w1798')) AS w1797,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w1798 w1799')) AS w1798,
+  (SELECT count(*) FROM plt_idx WHERE body @@ ts_phrase('w2999 w3000')) AS w2999;
+----
+w1	w250	w772	w773	w774	w775	w1797	w1798	w2999
+3	3	3	3	3	3	3	3	3

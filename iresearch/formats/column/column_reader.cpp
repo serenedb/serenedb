@@ -37,7 +37,6 @@
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/common/vector_operations/vector_operations.hpp>
-#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/storage/buffer/buffer_handle.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/statistics/array_stats.hpp>
@@ -49,6 +48,7 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/filter_selection.hpp"
 #include "iresearch/formats/column/internal/column_reader_scan.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/variant_column_reader.hpp"
@@ -1072,8 +1072,7 @@ duckdb::idx_t ColumnReader::FilterBlock(
     function.filter(seg, s.st, span, result, sel, approved, filter,
                     filter_state);
   };
-  if (codec_filter && duckdb::ExpressionExecutor::Evaluate(
-                        filter_state.speculative, filter_codec)) {
+  if (codec_filter && RunFilter(filter_state, filter_codec)) {
     Advance(s, span);
     SkipValidity(s, span);
   } else if (within_segment && null_check != NullCheckKind::None &&

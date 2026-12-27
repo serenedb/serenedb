@@ -104,7 +104,7 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
   const auto filter = [&] {
     FilterSelection(rows, values, filter_state, count, approved);
   };
-  if (!duckdb::ExpressionExecutor::Evaluate(filter_state.speculative, filter)) {
+  if (!RunFilter(filter_state, filter)) {
     filter_state.failed = true;
     return sel_count;
   }

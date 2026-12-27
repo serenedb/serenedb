@@ -23,6 +23,7 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 
 namespace irs {
@@ -35,5 +36,13 @@ duckdb::idx_t FilterSelection(duckdb::SelectionVector& sel,
 
 bool ListsWindowRows(const duckdb::SelectionVector& sel, duckdb::idx_t count,
                      duckdb::idx_t span);
+
+bool RunFilter(const duckdb::TableFilterState& filter_state, auto&& filter) {
+  if (filter_state.speculative) {
+    return duckdb::ExpressionExecutor::Speculate(filter);
+  }
+  filter();
+  return true;
+}
 
 }  // namespace irs

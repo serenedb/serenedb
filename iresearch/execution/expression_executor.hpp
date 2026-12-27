@@ -143,13 +143,6 @@ class ExpressionExecutor {
       return false;
     }
   }
-  static bool Evaluate(bool speculative, auto&& evaluate) {
-    if (speculative) {
-      return Speculate(evaluate);
-    }
-    evaluate();
-    return true;
-  }
 
  protected:
   static bool IsSystemError(const std::exception& ex);

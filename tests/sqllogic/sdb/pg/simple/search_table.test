@@ -951,7 +951,8 @@ statement error
 CREATE TABLE search_bad_interval (a INTEGER PRIMARY KEY)
   WITH (compaction_interval = 'x');
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'x' to UINT32
+db error: ERROR: invalid value for parameter "compaction_interval": "x"
+HINT: The parameter has the type UINTEGER.
 
 
 # The config variable (shared with inverted indexes) governs the default when
@@ -1025,7 +1026,8 @@ statement error
 CREATE TABLE search_seg_bad (a INTEGER PRIMARY KEY)
   WITH (segment_memory_max = 'x');
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'x' to UINT64
+db error: ERROR: invalid value for parameter "segment_memory_max": "x"
+HINT: The parameter has the type UBIGINT.
 
 
 # The shared config variable governs the default when no WITH override is given.

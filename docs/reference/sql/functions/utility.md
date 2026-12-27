@@ -397,11 +397,15 @@ Returns a random version 4 UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv4" />
 
+<a id="uuidv7"></a>
+
 #### `uuidv7([shift])` {#uuidv7shift}
 
 Returns a version 7 UUID, such as `81964ebe-00b1-7e1d-b0f9-43c29b6fb8f5`. It begins with the time it was made, and the rest is random. With `shift`, an `INTERVAL`, it begins with that time plus `shift`: `uuidv7(INTERVAL '-1 day')`.
 
 <SqlLogicTest id="reference/sql/functions/utility/uuidv7" />
+
+<a id="uuid_extract_timestampuuidv7"></a>
 
 #### `uuid_extract_timestamp(uuid)`
 

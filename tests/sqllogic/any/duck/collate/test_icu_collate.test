@@ -145,3 +145,13 @@ SELECT 'Á' COLLATE "ICU_NOACCENT.NOACCENT"
 
 statement ok
 SELECT 'Á' COLLATE "NOACCENT.ICU_NOACCENT"
+
+# an explicit binary ORDER BY key of an ordered aggregate is kept under an ICU default collation
+statement ok
+SET default_collation = 'de';
+
+skipif duckdb
+query
+SELECT list(s ORDER BY s COLLATE "binary") FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+[A, B, a, b]

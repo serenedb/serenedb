@@ -80,10 +80,6 @@ std::unique_ptr<Expression> EmptyNeedleRemovalRule::Apply(
     return TryRemoveEmptyStringConcat(rewriter.context, root);
   }
   D_ASSERT(root.GetChildren().size() == 2);
-  if (bindings[1].get().GetReturnType().InternalType() !=
-      PhysicalType::VARCHAR) {
-    return nullptr;
-  }
   auto& prefix_expr = bindings[2].get();
 
   // the constant_expr is a scalar expression that we have to fold

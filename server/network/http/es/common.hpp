@@ -83,5 +83,6 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
                                         HttpResponseWriter& writer);
 
 std::string NumberSql(double value);
+std::string DoubleSql(double value);
 
 }  // namespace sdb::network::http::es

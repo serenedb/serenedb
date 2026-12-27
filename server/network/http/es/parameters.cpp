@@ -462,27 +462,37 @@ std::string NotSupported(std::string_view name) {
   return absl::StrCat("request parameter [", name, "] is not supported yet");
 }
 
-std::string TimeError(std::string_view name, std::string_view value) {
+}  // namespace
+
+std::expected<double, std::string> ReadTime(std::string_view name,
+                                            std::string_view value) {
   if (value == "-1" || value == "0") {
-    return {};
+    return value == "0" ? 0 : -1;
   }
-  const auto lower = absl::AsciiStrToLower(value);
+  // Every unit but the one of months has any case.
+  const auto lower =
+    value.ends_with('M') ? std::string{value} : absl::AsciiStrToLower(value);
   std::string_view number = lower;
-  constexpr std::array<std::string_view, 7> kUnits{"nanos", "micros", "ms", "s",
-                                                   "m",     "h",      "d"};
-  if (!absl::c_any_of(kUnits, [&](std::string_view unit) {
-        return absl::ConsumeSuffix(&number, unit);
-      })) {
-    return absl::StrCat("failed to parse setting [", name, "] with value [",
-                        value,
-                        "] as a time value: unit is missing or unrecognized");
+  constexpr std::pair<std::string_view, double> kUnits[] = {
+    {"nanos", 1e-6}, {"micros", 1e-3}, {"ms", 1},     {"s", 1e3},
+    {"m", 6e4},      {"h", 3.6e6},     {"d", 8.64e7},
+  };
+  const auto* const unit = absl::c_find_if(kUnits, [&](const auto& each) {
+    return absl::ConsumeSuffix(&number, each.first);
+  });
+  if (unit == std::end(kUnits)) {
+    return std::unexpected{
+      absl::StrCat("failed to parse setting [", name, "] with value [", value,
+                   "] as a time value: unit is missing or unrecognized")};
   }
   int64_t parsed = 0;
   if (!absl::SimpleAtoi(number, &parsed) || parsed < 0) {
-    return absl::StrCat("failed to parse [", value, "]");
+    return std::unexpected{absl::StrCat("failed to parse [", value, "]")};
   }
-  return {};
+  return static_cast<double>(parsed) * unit->second;
 }
+
+namespace {
 
 std::string ShardsError(std::string_view value) {
   int32_t count = 0;
@@ -520,7 +530,7 @@ std::string ValueError(const Parameter& parameter, std::string_view value) {
                ? std::string{}
                : absl::StrCat("Unknown value for refresh: [", value, "].");
     case Check::Time:
-      return TimeError(parameter.name, value);
+      return ReadTime(parameter.name, value).error_or("");
     case Check::Shards:
       return ShardsError(value);
     case Check::Json:

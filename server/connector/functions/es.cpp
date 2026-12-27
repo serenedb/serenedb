@@ -104,6 +104,16 @@ std::unique_ptr<duckdb::FunctionData> BindEsIndexArgs(
   return data;
 }
 
+namespace {
+
+[[noreturn]] void FailFunction(duckdb::DataChunk& input,
+                               duckdb::ExpressionState&, duckdb::Vector&) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(input.data[0].GetValue(0).ToString()));
+}
+
+}  // namespace
+
 void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterEsIndexFunctions(loader);
   RegisterEsAliases(loader);
@@ -116,6 +126,10 @@ void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterEsBulk(loader);
   RegisterEsActions(loader);
   RegisterEsUpdate(loader);
+  loader.AddFunction(duckdb::ScalarFunction{duckdb::Identifier{kEsFailFunction},
+                                            {duckdb::LogicalType::VARCHAR},
+                                            duckdb::LogicalType::DOUBLE,
+                                            FailFunction});
 }
 
 }  // namespace sdb::connector

@@ -60,43 +60,16 @@
 #include "network/http/common.hpp"
 #include "network/http/es/common.hpp"
 #include "network/http/es/dsl_error.hpp"
+#include "network/http/es/function_score.hpp"
 #include "network/http/es/indices.hpp"
 #include "network/http/es/json_value.hpp"
 #include "network/http/es/lucene_query.hpp"
 #include "network/http/es/lucene_regexp.hpp"
+#include "network/http/es/parameters.hpp"
 #include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::network::http::es {
 namespace {
-
-// As Java reads it, except for hexadecimal digits.
-std::optional<double> ReadDouble(std::string_view text) {
-  text = absl::StripAsciiWhitespace(text);
-  const bool negative = absl::ConsumePrefix(&text, "-");
-  if (!negative) {
-    absl::ConsumePrefix(&text, "+");
-  }
-  double value = 0;
-  if (text == "NaN") {
-    value = std::numeric_limits<double>::quiet_NaN();
-  } else if (text == "Infinity") {
-    value = std::numeric_limits<double>::infinity();
-  } else {
-    if (text.empty() ||
-        !(absl::ascii_isdigit(text.front()) || text.front() == '.')) {
-      return std::nullopt;
-    }
-    if (std::string_view{"dDfF"}.contains(text.back())) {
-      text.remove_suffix(1);
-    }
-    const auto* const end = text.data() + text.size();
-    const auto [ptr, ec] = fast_float::from_chars(text.data(), end, value);
-    if (ec == std::errc::invalid_argument || ptr != end) {
-      return std::nullopt;
-    }
-  }
-  return negative ? -value : value;
-}
 
 enum class FieldKind : uint8_t {
   Unmapped,
@@ -409,10 +382,6 @@ constexpr std::string_view kInfinite = "'Infinity'::FLOAT";
 bool IsWhole(const Field& field) {
   return field.type == "long" || field.type == "integer" ||
          field.type == "short" || field.type == "byte";
-}
-
-std::string DoubleSql(double value) {
-  return absl::StrCat(connector::EsShortText(value), "::DOUBLE");
 }
 
 std::string FloatSql(double value) {
@@ -1150,6 +1119,7 @@ Clause EqualityClause(const Scope& scope, const Field& field, Operand value) {
 
 Clause TranslateQuery(JsonValue value, const Scope& scope);
 Clause TranslateKnn(JsonValue value, const Scope& scope);
+Clause TranslateFunctionScore(JsonValue value, const Scope& outer);
 Clause AllOf(const Scope& scope, std::vector<Clause> clauses);
 Clause AnyOf(const Scope& scope, std::vector<Clause> clauses, int64_t min_match,
              bool best, double tie = 0);
@@ -2158,9 +2128,9 @@ std::string OwnScore(const Scope& scope, const Clause& clause) {
                  " THEN ", score, " ELSE 0 END");
   }
   return absl::StrCat(
-    "coalesce((SELECT \"s\" FROM (SELECT \"_id\" AS \"i\", "
-    "BM25(t.tableoid) + ",
-    score, " AS \"s\" FROM ", TextRelation(scope.index), " AS t WHERE ",
+    "coalesce((SELECT \"s\" FROM (SELECT \"_id\" AS \"i\", ",
+    clause.index_score == IndexScore::Read ? "" : "BM25(t.tableoid) + ", score,
+    " AS \"s\" FROM ", TextRelation(scope.index), " AS t WHERE ",
     WithOptional(clause).Sql(Condition::Use::Score),
     ") WHERE \"i\" = \"_id\"), 0)");
 }
@@ -2171,6 +2141,18 @@ void AddTerms(const Clause& from, Clause& to) {
   } else if (to.terms) {
     absl::c_copy(*from.terms, std::back_inserter(*to.terms));
   }
+}
+
+// Has the clause score by itself if its score reads that of the index, which is
+// about to have more in it.
+void SeparateScore(const Scope& scope, Clause& clause) {
+  if (clause.index_score != IndexScore::Read) {
+    return;
+  }
+  clause.score = {.varying = OwnScore(scope, clause)};
+  clause.index_score = IndexScore::None;
+  clause.optional = {};
+  HideScore(clause);
 }
 
 // Adds what the clauses score where they match, without requiring any of them.
@@ -2193,6 +2175,7 @@ void AddOptional(const Scope& scope, std::span<const Clause> clauses,
     }
   }
   if (!indexed.empty()) {
+    SeparateScore(scope, out);
     const std::vector<Condition> options{
       JoinIndexed(scope, indexed, 1, /*best=*/false), {}};
     out.optional = Condition::Cat("(", Condition::Any(options), ")");
@@ -2205,9 +2188,13 @@ Clause AllOf(const Scope& scope, std::vector<Clause> clauses) {
     return std::move(clauses.front());
   }
   Clause out{.indexed = true};
+  const bool several = absl::c_count_if(clauses, &Clause::Ranks) > 1;
   for (auto& clause : clauses) {
     if (clause.condition.MatchesNone()) {
       return MatchNone();
+    }
+    if (several) {
+      SeparateScore(scope, clause);
     }
     out.uses_match |= clause.uses_match;
     out.indexed &= clause.indexed;
@@ -3633,18 +3620,41 @@ class QueryStringClause {
 // What Elasticsearch has and this API doesn't: other names are errors there
 // too.
 constexpr std::string_view kOtherQueries[] = {
-  "boosting",       "combined_fields", "distance_feature",
-  "function_score", "geo_grid",        "geo_polygon",
-  "geo_shape",      "has_child",       "has_parent",
-  "intervals",      "match_none",      "more_like_this",
-  "nested",         "parent_id",       "percolate",
-  "pinned",         "rank_feature",    "rule",
-  "script",         "script_score",    "semantic",
-  "shape",          "span_containing", "span_field_masking",
-  "span_first",     "span_multi",      "span_near",
-  "span_not",       "span_or",         "span_term",
-  "span_within",    "sparse_vector",   "terms_set",
-  "text_expansion", "weighted_tokens", "wrapper",
+  "boosting",
+  "combined_fields",
+  "distance_feature",
+  "geo_grid",
+  "geo_polygon",
+  "geo_shape",
+  "has_child",
+  "has_parent",
+  "intervals",
+  "match_none",
+  "more_like_this",
+  "nested",
+  "parent_id",
+  "percolate",
+  "pinned",
+  "rank_feature",
+  "rule",
+  "script",
+  "script_score",
+  "semantic",
+  "shape",
+  "span_containing",
+  "span_field_masking",
+  "span_first",
+  "span_multi",
+  "span_near",
+  "span_not",
+  "span_or",
+  "span_term",
+  "span_within",
+  "sparse_vector",
+  "terms_set",
+  "text_expansion",
+  "weighted_tokens",
+  "wrapper",
 };
 
 constexpr std::string_view kOtherAggregations[] = {
@@ -3790,6 +3800,8 @@ Clause TranslateQuery(JsonValue value, const Scope& scope) {
       out = TranslateBool(Value(entry), scope);
     } else if (key == "dis_max") {
       out = TranslateDisMax(Value(entry), scope);
+    } else if (key == "function_score") {
+      out = TranslateFunctionScore(Value(entry), scope);
     } else if (key == "knn") {
       out = TranslateKnn(Value(entry), scope);
     } else if (absl::c_linear_search(kOtherQueries, key)) {
@@ -3821,6 +3833,176 @@ Field SortableField(const FieldTypes& fields, std::string_view name) {
                       "sorting. Please use a keyword field instead."));
   }
   return field;
+}
+
+std::string MetersSql(const Field& field, connector::EsPoint center) {
+  return absl::StrCat(connector::kEsGeoMetersFunction, "(", field.sql, ", ",
+                      connector::EsLongitudeSql(field.column), ", ",
+                      DoubleSql(center.lat), ", ", DoubleSql(center.lon), ")");
+}
+
+Decay ReadDecay(const Scope& scope, std::string_view name, JsonValue value) {
+  auto field = SortableField(scope.fields, name);
+  const auto fail = [](auto... reason) {
+    Fail(absl::StrCat("failed to create query: ", reason...),
+         "query_shard_exception");
+  };
+  const bool geo = field.kind == FieldKind::Geo;
+  const bool date = field.kind == FieldKind::Date && !IsNanos(field);
+  if (field.kind == FieldKind::Unmapped) {
+    Fail(absl::StrCat("unknown field [", name, "]"), "parsing_exception");
+  }
+  if (field.kind != FieldKind::Number && !geo && !date) {
+    fail("the distance on the field [", name, "] of type [", field.type,
+         "] is not supported yet");
+  }
+  const auto number = [&](JsonValue given, std::string_view key) {
+    const auto text = Text(given, key);
+    const auto parsed = ReadDouble(text);
+    if (!parsed || !std::isfinite(*parsed)) {
+      fail("For input string: \"", text, "\"");
+    }
+    return *parsed;
+  };
+  const auto length = [&](JsonValue given, std::string_view key) {
+    if (geo) {
+      return ReadMeters(Text(given, key), 1);
+    }
+    if (!date) {
+      return number(given, key);
+    }
+    const auto time = ReadTime(key, Text(given, key));
+    if (!time) {
+      fail(time.error());
+    }
+    return *time;
+  };
+  std::string from;
+  double offset = 0;
+  Decay out;
+  for (auto param : Object(value, name)) {
+    const auto key = Key(param);
+    if (key == "scale") {
+      out.scale = length(Value(param), key);
+    } else if (key == "offset") {
+      offset = length(Value(param), key);
+    } else if (key == "decay") {
+      out.decay = number(Value(param), key);
+    } else if (key != "origin") {
+      fail("parameter [", key, "] not supported!");
+    } else if (geo) {
+      const auto center = ReadPoint(Value(param), key);
+      CheckPoint(center);
+      from = MetersSql(field, center);
+    } else if (date) {
+      const auto text = Text(Value(param), key);
+      const auto at = WithFormat([&] {
+        return connector::ReadEsQueryDate(text, field.format, scope.dates);
+      });
+      if (!at) {
+        fail(at.error());
+      }
+      from = absl::StrCat(duckdb::Timestamp::GetEpochMs(at->first));
+    } else {
+      from = DoubleSql(number(Value(param), key));
+    }
+  }
+  if (from.empty() && date) {
+    from = absl::StrCat(scope.dates.clock->Now());
+  }
+  if (from.empty()) {
+    fail("both [scale] and [origin] must be set for the field [", name, "].");
+  }
+  if (!(out.scale > 0)) {
+    fail("function_score : scale must be > 0.0.");
+  }
+  if (!(out.decay > 0 && out.decay < 1)) {
+    fail("function_score : decay must be in the range [0..1].");
+  }
+  if (!(offset >= 0)) {
+    fail("function_score : offset must be > 0.0");
+  }
+  if (!geo) {
+    from = absl::StrCat(date ? "epoch_ms(" : "(", field.sql, ") - ", from);
+  }
+  // A document without a value is at the origin.
+  out.distance = absl::StrCat("greatest(abs(", from, ")::DOUBLE - ",
+                              DoubleSql(offset), ", 0)");
+  return out;
+}
+
+// A field as field_value_factor reads it.
+std::string FactorSql(const Field& field) {
+  switch (field.kind) {
+    case FieldKind::Unmapped:
+      return {};
+    case FieldKind::Number:
+      return field.sql;
+    case FieldKind::Boolean:
+      return absl::StrCat("(", field.sql, ")::INTEGER");
+    case FieldKind::Date:
+      return IsNanos(field)
+               ? absl::StrCat("epoch_ns(", field.sql, ") // 1000000")
+               : absl::StrCat("epoch_ms(", field.sql, ")");
+    default:
+      Fail(absl::StrCat("[field_value_factor] on the field [", field.name,
+                        "] of type [", field.type, "] is not supported"));
+  }
+}
+
+// The documents of the query, whose scores the functions change.
+Clause TranslateFunctionScore(JsonValue value, const Scope& outer) {
+  constexpr std::string_view kWhat = "function_score";
+  auto params = Object(value, kWhat);
+  const auto scope = outer.Boosted(ScanBoost(params, kWhat));
+  const auto filter = [&](JsonValue given) -> std::string {
+    auto unscored = scope;
+    unscored.scoring = Scoring::None;
+    const auto clause = TranslateQuery(given, unscored);
+    return clause.condition.MatchesAll() ? ""
+           : clause.condition.MatchesNone()
+             ? "FALSE"
+             : ColumnCondition(scope, clause).Sql(Condition::Use::Filter);
+  };
+  const auto field_sql = [&](std::string_view name, bool number) {
+    const auto field = SortableField(scope.fields, name);
+    return number                              ? FactorSql(field)
+           : field.kind == FieldKind::Unmapped ? std::string{}
+                                               : field.sql;
+  };
+  const auto decay = [&](std::string_view name, JsonValue given) {
+    return ReadDecay(scope, name, given);
+  };
+  const FunctionFields fields{
+    .filter = filter, .value = field_sql, .decay = decay};
+  FunctionScore functions;
+  auto out = MatchAll(scope);
+  for (auto param : params) {
+    const auto key = std::string{Key(param)};
+    if (key == "query") {
+      out = TranslateQuery(Value(param), scope);
+    } else if (key != "boost" && !functions.Read(key, Value(param), fields)) {
+      Fail(absl::StrCat("failed to parse [function_score] query. field [", key,
+                        "] is not supported"),
+           "parsing_exception");
+    }
+  }
+  if (functions.Empty() || !scope.Scored() || out.condition.MatchesNone()) {
+    return out;
+  }
+  out.terms.reset();
+  if (functions.ReplacesScore()) {
+    out.index_score = IndexScore::None;
+    out.optional = {};
+    HideScore(out);
+  }
+  auto score = ScoreSql(out.score);
+  if (out.Ranks() && out.index_score != IndexScore::Read) {
+    score = absl::StrCat("BM25(t.tableoid) + ", score);
+    out.index_score = IndexScore::Read;
+  }
+  out.score = {.varying = functions.Sql(score)};
+  return out;
 }
 
 // Documents have no fixed place here, so their order is that of the rows.
@@ -4006,11 +4188,8 @@ void AddGeoSort(JsonValue value, const FieldTypes& fields, SearchRequest& out) {
     auto& previous = out.sort_fields.back();
     previous.by_millisecond = FindField(fields, previous.name).type == "date";
   }
-  auto sql =
-    absl::StrCat("coalesce(", connector::kEsGeoMetersFunction, "(", field.sql,
-                 ", ", connector::EsLongitudeSql(field.column), ", ",
-                 DoubleSql(center.lat), ", ", DoubleSql(center.lon), ")", " / ",
-                 DoubleSql(unit), ", ", kInfiniteDistance, ")");
+  auto sql = absl::StrCat("coalesce(", MetersSql(field, center), " / ",
+                          DoubleSql(unit), ", ", kInfiniteDistance, ")");
   out.sort_fields.push_back({
     .name = std::move(name),
     .column = sql,
@@ -4748,16 +4927,22 @@ float ReadMinScore(std::string_view text) {
   return static_cast<float>(*bound);
 }
 
+void RequireExplainable(const SearchRequest& request) {
+  if (request.index_score == IndexScore::Read) {
+    Fail("[explain] of a [function_score] query is not supported yet");
+  }
+}
+
 void FinishQuery(Clause clause, std::optional<float> min_score,
                  SearchRequest& out) {
   auto& score = clause.score;
   const bool varies =
-    clause.index_score == IndexScore::Varying || !score.varying.empty();
+    clause.index_score >= IndexScore::Varying || !score.varying.empty();
   if (min_score) {
     if (clause.Ranks() || varies) {
       clause.condition =
         Condition::Cat("(", WithOptional(clause), ") AND ",
-                       TotalScoreSql(clause.Ranks(), ScoreSql(score)),
+                       TotalScoreSql(clause.index_score, ScoreSql(score)),
                        " >= ", NumberSql(*min_score), "::FLOAT");
       clause.optional = {};
       out.has_min_score = true;
@@ -5327,6 +5512,9 @@ void ReadSearch(std::string_view body, std::span<const HttpParam> query,
     }
     FinishQuery(std::move(clause), min_score, out);
   }
+  if (out.explain) {
+    RequireExplainable(out);
+  }
   if (!FindParam(query, "scroll").empty()) {
     if (out.total_up_to && *out.total_up_to != kAllHits) {
       Fail(
@@ -5725,11 +5913,13 @@ Condition InText(std::string_view index, const Condition& condition) {
                         ")");
 }
 
-std::string TotalScoreSql(bool ranks, std::string_view score) {
+std::string TotalScoreSql(IndexScore index_score, std::string_view score) {
+  const bool adds =
+    index_score != IndexScore::None && index_score != IndexScore::Read;
   if (score == "0" || score.empty()) {
-    return ranks ? "BM25(t.tableoid)" : "0::FLOAT";
+    return adds ? "BM25(t.tableoid)" : "0::FLOAT";
   }
-  return absl::StrCat("(", ranks ? "BM25(t.tableoid) + " : "", score,
+  return absl::StrCat("(", adds ? "BM25(t.tableoid) + " : "", score,
                       ")::FLOAT");
 }
 
@@ -5738,7 +5928,7 @@ std::string WholeScoreSql(const SearchRequest& request) {
   if (request.score != 0) {
     AddTerm(sum, NumberSql(request.score));
   }
-  return TotalScoreSql(request.Ranks(), sum);
+  return TotalScoreSql(request.index_score, sum);
 }
 
 bool ParseCountBody(std::string_view body, std::span<const HttpParam> query,
@@ -5806,6 +5996,7 @@ bool ParseExplainBody(std::string_view body, std::span<const HttpParam> query,
                .filters = out.filters},
               std::nullopt, /*required=*/true, out,
               [](std::string_view, JsonValue) { return false; });
+    RequireExplainable(out);
   });
 }
 

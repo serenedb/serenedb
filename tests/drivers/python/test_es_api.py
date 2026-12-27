@@ -9967,3 +9967,139 @@ def test_metadata_fields_refused(conn, near_words, field):
 def test_es9_routing_is_nowhere(conn, near_words):
     for query in ({"term": {"_routing": "1"}}, {"term": {"_primary_term": 1}}, {"range": {"_size": {"gte": 0}}}):
         assert _near_hits(conn, near_words, {"query": query})[1] == {}
+
+
+def _function(**body):
+    return {"function_score": body}
+
+
+@pytest.fixture
+def rescored(client, fresh_indices):
+    name = fresh_indices("rescored")
+    client.indices.create(index=name, mappings={"properties": {
+        "t": {"type": "text"}, "k": {"type": "keyword"}, "n": {"type": "integer"}, "f": {"type": "float"}, "b": {"type": "boolean"},
+        "d": {"type": "date"}, "u": {"type": "date_nanos"}, "g": {"type": "geo_point"}}})
+    docs = [("quick fox", "a", 1, 1.5, "2026-01-01T00:00:00Z", "10,10"), ("quick brown fox", "b", 4, .5, "2026-01-05T00:00:00Z", "10,11"),
+            ("lazy dog", "a", 10, 0, "2026-02-01T00:00:00Z", "20,20"), ("quick quick dog", "b", 100, 3, "2025-12-20T12:00:00Z", "10.1,10")]
+    docs = [dict(zip("tknfdug", (*doc[:5], doc[4], doc[5]))) for doc in docs] + [{"t": "brown quick", "k": "c"}]
+    client.bulk(index=name, refresh=True, operations=[line for n, doc in enumerate(docs) for line in ({"index": {"_id": str(n)}}, doc)])
+    return name
+
+
+BROWN = {"match": {"t": "brown"}}
+ADDED = _function(query=QUICK, field_value_factor={"field": "n", "missing": 1}, boost_mode="sum")
+FUNCTIONS = [{"filter": {"term": {"k": "a"}}, "weight": 3},
+             {"filter": {"match": {"t": "quick"}}, "weight": 2},
+             {"filter": {"range": {"n": {"gte": 4}}}, "field_value_factor": {"field": "n", "missing": 1, "factor": 0.5}, "weight": 4}]
+
+
+@pytest.mark.parametrize("query, scores", [
+    (_function(), "0:1 1:1 2:1 3:1 4:1"),
+    (_function(weight=2), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(query=QUICK, weight=3, boost=2), "0:1.85239 1:1.56594 3:2.21746 4:1.85239"),
+    (_function(query=QUICK, field_value_factor={"field": "n", "missing": 1}), "0:0.308732 1:1.04396 3:36.9577 4:0.308732"),
+    (_function(query=QUICK, field_value_factor={"field": "n", "missing": 1, "factor": 2, "modifier": "sqrt"}, boost_mode="sum"), "0:1.72295 1:3.08942 3:14.5117 4:1.72295"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "LOG"}), "0:0 1:0.60206 2:1 3:2 4:0.477121"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "log1p"}), "0:0.30103 1:0.69897 2:1.04139 3:2.00432 4:0.60206"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "log2p"}), "0:0.477121 1:0.778151 2:1.07918 3:2.0086 4:0.69897"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln"}), "0:0 1:1.38629 2:2.30259 3:4.60517 4:1.09861"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln1p"}), "0:0.693147 1:1.60944 2:2.3979 3:4.61512 4:1.38629"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "ln2p"}), "0:1.09861 1:1.79176 2:2.48491 3:4.62497 4:1.60944"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "square"}), "0:1 1:16 2:100 3:10000 4:9"),
+    (_function(field_value_factor={"field": "n", "missing": 3, "modifier": "reciprocal"}), "0:1 1:0.25 2:0.1 3:0.01 4:0.333333"),
+    (_function(field_value_factor={"field": "f", "missing": 0, "modifier": "reciprocal"}), "0:0.666667 1:2 2:3.40282e+38 3:0.333333 4:3.40282e+38"),
+    (_function(field_value_factor={"field": "b", "missing": 2}), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(field_value_factor={"field": "u", "missing": 0, "factor": 1e-12}), "0:1.76723 1:1.76757 2:1.7699 3:1.76623 4:0"),
+    (_function(field_value_factor={"field": "nope", "missing": 2}), "0:2 1:2 2:2 3:2 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="multiply"), "0:1.85239 1:4.17584 3:147.831 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="sum"), "0:1.54366 1:2.6099 3:74.6546 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="avg"), "0:0.308732 1:0.434983 3:12.4424 4:0.308732"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="first"), "0:0.926196 1:0.52198 3:0.739154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="max"), "0:0.926196 1:2.08792 3:73.9154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, score_mode="min"), "0:0.617464 1:0.52198 3:0.739154 4:0.617464"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="replace"), "0:6 1:16 3:400 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="sum"), "0:6.30873 1:16.261 3:400.37 4:2.30873"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="avg"), "0:3.15437 1:8.13049 3:200.185 4:1.15437"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="max"), "0:6 1:16 3:400 4:2"),
+    (_function(query=QUICK, functions=FUNCTIONS, boost_mode="min"), "0:0.308732 1:0.26099 3:0.369577 4:0.308732"),
+    (_function(query=QUICK, functions=FUNCTIONS, max_boost=5), "0:1.54366 1:1.30495 3:1.84788 4:0.617464"),
+    (_function(functions=[{"filter": {"term": {"k": "a"}}, "weight": 3}], score_mode="sum", boost_mode="replace"), "0:3 1:1 2:3 3:1 4:1"),
+    (_function(functions=[{"weight": 0}], score_mode="avg"), "0:0 1:0 2:0 3:0 4:0"),
+    (_function(functions=[{"field_value_factor": {"field": "n", "missing": 1}, "weight": 3}], score_mode="avg"), "0:3 1:12 2:30 3:300 4:3"),
+    (_function(functions=[{"filter": {"exists": {"field": "t"}}, "weight": 0}], score_mode="sum"), "0:1 1:1 2:1 3:1 4:1"),
+    (_function(gauss={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.824782 2:0.0458596 3:0 4:1"),
+    (_function(exp={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.617801 2:0.145678 3:5.64386e-11 4:1"),
+    (_function(linear={"n": {"origin": 1, "scale": 5, "offset": 1, "decay": 0.3}}), "0:1 1:0.72 2:0 3:0 4:1"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "2d", "offset": "12h"}}), "0:0.677128 1:0.677128 2:0 3:1.91198e-13 4:1"),
+    (_function(linear={"d": {"origin": "2026-01-03||+1d/d", "scale": "10D"}}), "0:0.85 1:0.95 2:0 3:0.275 4:1"),
+    (_function(exp={"g": {"origin": "10,10", "scale": "100km"}}), "0:1 1:0.468118 2:2.23774e-05 3:0.925821 4:1"),
+    (_function(gauss={"g": {"origin": {"lat": 10, "lon": 10}, "scale": "50km", "offset": "10km"}}), "0:1 1:0.0642324 2:0 3:0.999653 4:1"),
+    ({"bool": {"must": [ADDED, BROWN]}}, "1:5.05523 4:2.24826"),
+    ({"bool": {"should": [ADDED, BROWN]}}, "0:1.30873 1:5.05523 3:100.37 4:2.24826"),
+    ({"bool": {"must": [BROWN], "should": [ADDED]}}, "1:5.05523 4:2.24826"),
+    ({"bool": {"must": [ADDED], "should": [{"term": {"k": "b"}}], "boost": 2}}, "0:1.61746 1:6.27292 3:102.49 4:1.61746"),
+    ({"dis_max": {"queries": [ADDED, BROWN], "tie_breaker": 0.3}}, "0:1.30873 1:4.49926 3:100.37 4:1.59059"),
+    ({"constant_score": {"filter": ADDED}}, "0:1 1:1 3:1 4:1"),
+    ({"bool": {"must_not": [ADDED]}}, "2:0"),
+    (_function(query=ADDED, functions=[{"filter": ADDED, "weight": 5}], boost=3), "0:9.63098 1:23.9149 3:505.544 4:9.63098")])
+def test_es9_function_score(conn, rescored, query, scores):
+    status, answer = _search(conn, rescored, {"query": query})
+    assert status == 200, answer
+    wanted = {id: float(score) for id, score in (hit.split(":") for hit in scores.split())}
+    assert {hit["_id"]: hit["_score"] for hit in answer["hits"]["hits"]} == pytest.approx(wanted, rel=1e-5, abs=1e-9)
+    assert _request(conn, "POST", f"/{rescored}/_count", {"query": query})[1]["count"] == len(wanted)
+
+
+@pytest.mark.parametrize("query, reason", [
+    (_function(field_value_factor={"field": "n"}), "Missing value for field [n]"),
+    (_function(field_value_factor={"field": "n", "missing": 1, "factor": -1}), "must not produce negative scores"),
+    (_function(field_value_factor={"field": "nope"}), "No 'missing' value defined"),
+    (_function(field_value_factor={"factor": 2}), "required field 'field' missing"),
+    (_function(field_value_factor={"field": "n", "zz": 2}), "does not support [zz]"),
+    (_function(field_value_factor={"field": "n", "modifier": "zz"}), "zz"),
+    (_function(weight=-1), "[weight] cannot be negative"),
+    (_function(functions=[{"filter": {"match_all": {}}}]), "missing a function"),
+    (_function(functions=[{"random_score": {}, "gauss": {"n": {"origin": 1, "scale": 1}}}]), "now encountering [gauss]"),
+    (_function(weight=2, random_score={}), "already found"),
+    (_function(functions=[], weight=2), "already found"),
+    (_function(zz=1), "[zz] is not supported"),
+    (_function(score_mode="zz", weight=1), "zz"),
+    (_function(random_score={"zz": 1}), "does not support [zz]"),
+    (_function(gauss={"nope": {"origin": 1, "scale": 1}}), "unknown field [nope]"),
+    (_function(gauss={"n": {"scale": 1}}), "must be set"),
+    (_function(gauss={"n": {"origin": 1, "scale": 0}}), "scale must be > 0.0"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "decay": 1}}), "decay must be in the range"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "offset": -1}}), "offset must be > 0.0"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1, "zz": 1}}), "[zz] not supported"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "2M"}}), "[2M]"),
+    (_function(gauss={"d": {"origin": "2026-01-03", "scale": "1.5d"}}), "[1.5d]"),
+    (_function(random_score={"field": "nope", "seed": 1}), "[nope] is not mapped"),
+    (_function(script_score={"script": "1"}), "[script_score] is not supported yet"),
+    (_function(min_score=1, weight=2), "[min_score] is not supported yet"),
+    (_function(gauss={"u": {"origin": "2026-01-03", "scale": "1d"}}), "[date_nanos] is not supported yet"),
+    (_function(gauss={"n": {"origin": 1, "scale": 1}, "multi_value_mode": "min"}), "[multi_value_mode] is not supported yet")])
+def test_function_score_refused(conn, rescored, query, reason):
+    status, answer = _search(conn, rescored, {"query": query})
+    assert status == 400 and reason in answer["error"]["reason"] and "SELECT" not in str(answer), answer
+
+
+def test_random_score(conn, rescored):
+    def scores(**random):
+        return _near_hits(conn, rescored, {"query": _function(random_score=random)})[1]
+
+    assert all(0 <= score < 1 for score in scores().values()) and scores() != scores()
+    assert scores(seed=5) == scores(seed=5) != scores(seed=6)
+    assert scores(seed="x", field="n") != scores(seed="x")
+
+
+def test_function_score_in_a_search(conn, client, rescored, fresh_indices):
+    other = fresh_indices("rescored_other")
+    client.indices.create(index=other, mappings={"properties": {"t": {"type": "text"}, "n": {"type": "integer"}}})
+    client.index(index=other, id="9", document={"t": "quick thing", "n": 7}, refresh=True)
+    replaced = _function(query=QUICK, field_value_factor={"field": "n", "missing": 1}, boost_mode="replace")
+    assert _near_hits(conn, f"{rescored},{other}", {"query": replaced})[1] == {"0": 1, "1": 4, "3": 100, "4": 1, "9": 7}
+    assert set(_near_hits(conn, rescored, {"query": ADDED, "min_score": 4})[1]) == {"1", "3"}
+    answer = _near_hits(conn, rescored, {"query": ADDED, "size": 1, "aggs": {"a": {"avg": {"field": "n"}}}})[0]
+    assert [hit["_id"] for hit in answer["hits"]["hits"]] == ["3"] and answer["aggregations"]["a"]["value"] == 35
+    _refused(_search(conn, rescored, {"query": ADDED, "explain": True}), "[explain]")
+    _refused(_request(conn, "POST", f"/{rescored}/_explain/1", {"query": ADDED}), "[explain]")

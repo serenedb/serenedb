@@ -88,6 +88,8 @@ enum class IndexScore : uint8_t {
   // The same for every hit.
   Constant,
   Varying,
+  // The SQL of the score reads it, so it isn't added.
+  Read,
 };
 
 // A query that only selects documents.
@@ -238,7 +240,7 @@ struct SearchRequest {
   bool Ranks() const { return index_score != IndexScore::None; }
   // Whether the score differs between the hits.
   bool Varies() const {
-    return index_score == IndexScore::Varying || !score_sql.empty();
+    return index_score >= IndexScore::Varying || !score_sql.empty();
   }
 };
 
@@ -270,7 +272,7 @@ bool TranslateFilters(std::string_view filters_json, const FieldTypes& fields,
 std::string QueryError(std::string_view query, std::string_view mappings);
 
 // The score of a row of the relation, called t.
-std::string TotalScoreSql(bool ranks, std::string_view score);
+std::string TotalScoreSql(IndexScore index_score, std::string_view score);
 std::string WholeScoreSql(const SearchRequest& request);
 
 // The condition for a relation without the inverted index.

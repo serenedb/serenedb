@@ -30,6 +30,7 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
+#include "connector/functions/es_number.hpp"
 #include "network/pg/wire_frames.hpp"
 #include "utils/json_builder.hpp"
 
@@ -133,5 +134,9 @@ std::optional<std::string> ReadTextBody(const HttpRequest& request,
 }
 
 std::string NumberSql(double value) { return absl::StrFormat("%.9g", value); }
+
+std::string DoubleSql(double value) {
+  return absl::StrCat(connector::EsShortText(value), "::DOUBLE");
+}
 
 }  // namespace sdb::network::http::es

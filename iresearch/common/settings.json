@@ -614,10 +614,14 @@
     },
     {
         "name": "memory_limit",
-        "description": "The maximum memory of the system (e.g. 1GB).",
+        "description": "The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.",
         "type": "VARCHAR",
-        "scope": "global",
-        "initial_value": "80%"
+        "scope": "global_local",
+        "initial_value": "80%",
+        "resets": [
+            "local"
+        ],
+        "context": "user"
     },
     {
         "name": "merge_join_threshold",

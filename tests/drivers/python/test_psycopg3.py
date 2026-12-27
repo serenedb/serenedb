@@ -1958,3 +1958,33 @@ def test_jsonb_parameter(fmt):
         assert c.execute(
             f"SELECT {fmt}", ([Jsonb({"a": 1}), Jsonb([2])],)
         ).fetchone() == ([{"a": 1}, [2]],)
+
+
+def test_search_over_another_serenedb_server():
+    kwargs = conn_kwargs()
+    name = f"{schema_name(DRIVER_KEY)}_far"
+    with psycopg.connect(**kwargs, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{name}"')
+        try:
+            with psycopg.connect(**{**kwargs, "dbname": name}, autocommit=True) as far:
+                far.execute("CREATE TABLE books (id BIGINT PRIMARY KEY, title TEXT, price INTEGER)")
+                far.execute(
+                    "INSERT INTO books VALUES (1, 'Rust is fast', 900), (2, 'Go and Rust', 700), (3, 'Zig', 800)"
+                )
+            c.execute(
+                f'CREATE SERVER "{name}_server" FOREIGN DATA WRAPPER postgres_fdw '
+                f"OPTIONS (host '{kwargs['host']}', port '{kwargs['port']}', database '{name}', "
+                f"user '{kwargs['user']}')"
+            )
+            c.execute(f'CREATE SCHEMA "{name}"')
+            c.execute(f'CREATE TEXT SEARCH DICTIONARY "{name}".words AS split_text(case := \'lower\')')
+            c.execute(f'CREATE VIEW "{name}".books AS SELECT id, title, price FROM "{name}_server".public.books')
+            c.execute(f'CREATE INDEX books_idx ON "{name}".books USING inverted(id, title "{name}".words)')
+            found = c.execute(
+                f"SELECT title, price FROM \"{name}\".books_idx WHERE title @@ ts_phrase('rust') ORDER BY id"
+            ).fetchall()
+            assert found == [("Rust is fast", 900), ("Go and Rust", 700)]
+        finally:
+            c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
+            c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
+            c.execute(f'DROP DATABASE IF EXISTS "{name}"')

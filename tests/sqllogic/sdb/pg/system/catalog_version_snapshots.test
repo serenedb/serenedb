@@ -270,8 +270,8 @@ query
 SELECT typname FROM pg_type WHERE typnamespace = 'tinker_arrays'::regnamespace ORDER BY 1
 ----
 typname
-___tinkerarr_mood
 __tinkerarr_mood
+__tinkerarr_mood_1
 _tinkerarr_many
 _tinkerarr_mood
 tinkerarr_many

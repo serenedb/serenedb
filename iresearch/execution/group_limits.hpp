@@ -328,8 +328,15 @@ class GroupSample {
 
 class KnownRanges {
  public:
-  bool Take(const std::string& first, const std::string& end,
-            const std::optional<std::string>& bound);
+  enum class Answer : uint8_t {
+    Taken,
+    Overlaps,
+    Busy,
+  };
+
+  Answer Take(const std::string& first, const std::string& end,
+              const std::optional<std::string>& bound)
+    ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Reset();
 
  private:

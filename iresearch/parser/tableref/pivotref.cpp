@@ -25,6 +25,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -173,7 +174,7 @@ bool PivotRef::Equals(const TableRef& other_p) const {
   if (!TableRef::Equals(other_p)) {
     return false;
   }
-  auto& other = other_p.Cast<PivotRef>();
+  auto& other = downCast<PivotRef>(other_p);
   if (!source->Equals(*other.source)) {
     return false;
   }

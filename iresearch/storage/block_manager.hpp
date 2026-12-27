@@ -71,18 +71,6 @@ class BlockManager {
     return block_alloc_size.GetIndex() - block_header_size.GetIndex();
   }
 
- public:
-  template<typename TARGET>
-  TARGET& Cast() {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<TARGET&>(*this);
-  }
-  template<typename TARGET>
-  const TARGET& Cast() const {
-    DynamicCastCheck<TARGET>(this);
-    return reinterpret_cast<const TARGET&>(*this);
-  }
-
  protected:
   //! A flag to be flipped in the destructor of the subclass, which is called
   //! first. Relevant for some Windows edge cases.

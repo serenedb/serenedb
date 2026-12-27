@@ -16,6 +16,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -54,7 +55,7 @@ ClientContext& ExpressionState::GetContext() {
   if (!HasContext()) {
     throw BinderException(
       "Cannot use %s in this context",
-      (expr.Cast<BoundFunctionExpression>()).Function().GetName());
+      (downCast<BoundFunctionExpression>(expr)).Function().GetName());
   }
   return root.executor->GetContext();
 }

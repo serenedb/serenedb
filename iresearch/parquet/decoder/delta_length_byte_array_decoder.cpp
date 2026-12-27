@@ -24,6 +24,7 @@
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/parquet/reader/string_column_reader.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -94,14 +95,14 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
     }
   }
 
-  const auto& string_column_reader = reader.Cast<StringColumnReader>();
+  const auto& string_column_reader = downCast<StringColumnReader>(reader);
   string_column_reader.SetCurrentResult(result);
 
   // JSON and non-strict modes require individual validation: bytes are
   // rewritten and the fast path discards its return value so it can't sanitize
   const bool needs_full_individual_validation =
     reader.Type().IsJSONType() ||
-    reader.Cast<StringColumnReader>()
+    downCast<StringColumnReader>(reader)
         .reader.parquet_options.utf8_validation_option !=
       Utf8Validation::STRICT_UTF8;
 

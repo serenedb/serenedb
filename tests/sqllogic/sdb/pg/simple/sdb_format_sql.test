@@ -1,3 +1,4 @@
+
 query
 SELECT sdb_format_sql('select cast(a as tuple(x integer)), b::tuple(y varchar), c::struct(z integer)') AS formatted;
 ----
@@ -66,12 +67,14 @@ query
 SELECT sdb_format_sql(E'SELECT 1 AS "a\nb", ''--'' AS c, ''é — ü'' AS d WHERE x = ''AND OR''') AS f;
 ----
 f
-SELECT 1 AS "a\nb", '--' AS c, 'é — ü' AS d\nWHERE x = 'AND OR'
+SELECT 1 AS "a\nb",\n    '--' AS c,\n    'é — ü' AS d\nWHERE x = 'AND OR'
 
 
 query
 SELECT sdb_format_sql('SELECT 1. AS x, a[::-2], a[1:], t.* EXCEPT (i, j), * EXCLUDE (k) FROM t EXCEPT (SELECT 2, 3)') AS f;
 ----
+f
+SELECT 1. AS x, a [: : - 2], a [1:], t.* EXCEPT (i, j), * EXCLUDE (k)\nFROM t\nEXCEPT (\n        SELECT 2, 3\n    )
 
 
 # The formatted text of a statement is read as the same statement.

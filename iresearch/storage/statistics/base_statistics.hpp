@@ -59,8 +59,8 @@ class BaseStatistics {
   friend struct NumericStats;
   friend struct StringStats;
   friend struct StructStats;
-  friend struct ListStats;
-  friend struct ArrayStats;
+  template<typename TYPE>
+  friend struct ElementStats;
   friend struct GeometryStats;
   friend struct VariantStats;
 

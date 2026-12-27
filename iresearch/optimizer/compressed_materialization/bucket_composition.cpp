@@ -1373,7 +1373,7 @@ std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
 
 std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(
   ClientContext& context,
-  const std::vector<std::reference_wrapper<Expression>>& groups) {
+  std::span<const std::reference_wrapper<Expression>> groups) {
   struct CoordinateSet {
     optional_ptr<Expression> input;
     DateCoordinates coordinates;

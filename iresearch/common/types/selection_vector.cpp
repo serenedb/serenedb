@@ -11,8 +11,6 @@
 
 #include "iresearch/common/types/selection_vector.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -23,6 +21,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace duckdb {
@@ -119,8 +118,9 @@ idx_t SelectionVector::SelectFromBoolean(
 }
 
 void SelectionVector::Sort(idx_t count) {
-  const std::span<sel_t> selection(sel_vector, count);
-  absl::c_sort(selection);
+  irs::ordering::RadixSortInPlace(
+    std::span<sel_t>{sel_vector, count},
+    irs::ordering::OneWord{[](const sel_t row) { return row; }});
 }
 
 // LCOV_EXCL_STOP

@@ -14,9 +14,9 @@
 namespace duckdb {
 
 IcebergScanStatistics::IcebergScanStatistics(
-  const std::vector<BoundIcebergManifestListEntry>& data_manifests_p,
+  std::span<const BoundIcebergManifestListEntry> data_manifests_p,
   const std::vector<bool>& data_manifest_matches_p,
-  const std::vector<BoundIcebergManifestListEntry>& delete_manifests_p,
+  std::span<const BoundIcebergManifestListEntry> delete_manifests_p,
   const std::vector<bool>& delete_manifest_matches_p)
   : data_manifests(data_manifests_p),
     data_manifest_matches(data_manifest_matches_p),

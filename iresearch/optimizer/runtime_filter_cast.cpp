@@ -74,21 +74,18 @@ static bool RuntimeFilterCastNeedsTryCast(const BoundFunctionExpression& cast) {
          !RuntimeFilterCastUtil::IsBuiltinCast(cast);
 }
 
+static bool ExpressionUsesTryCast(const Expression& expr) {
+  if (BoundCastExpression::IsCast(expr) &&
+      RuntimeFilterCastNeedsTryCast(downCast<BoundFunctionExpression>(expr))) {
+    return true;
+  }
+  return ExpressionIterator::AnyChild(expr, ExpressionUsesTryCast);
+}
+
 bool RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(
   const JoinFilterPushdownColumn& column) {
-  if (!column.input_expression) {
-    return false;
-  }
-  bool result = false;
-  ExpressionIterator::VisitExpressionClass(
-    *column.input_expression, ExpressionClass::BOUND_FUNCTION,
-    [&](const Expression& expr) {
-      if (BoundCastExpression::IsCast(expr)) {
-        result |= RuntimeFilterCastNeedsTryCast(
-          downCast<BoundFunctionExpression>(expr));
-      }
-    });
-  return result;
+  return column.input_expression &&
+         ExpressionUsesTryCast(*column.input_expression);
 }
 
 static bool ExpressionPreservesStorageOrdering(const Expression& expr) {

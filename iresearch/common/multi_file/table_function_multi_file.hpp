@@ -13,6 +13,8 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <span>
+
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -149,13 +151,13 @@ struct TableFunctionFileInitInput {
 //! individually into one schema
 struct TableFunctionCombineSchemaInput {
   TableFunctionCombineSchemaInput(
-    const std::vector<std::reference_wrapper<const FunctionData>>& bind_data_p,
+    std::span<const std::reference_wrapper<const FunctionData>> bind_data_p,
     bool union_by_name_p)
     : bind_data(bind_data_p), union_by_name(union_by_name_p) {}
 
   //! The bind data of each of the files whose schemas are being combined - in
   //! file order
-  const std::vector<std::reference_wrapper<const FunctionData>>& bind_data;
+  std::span<const std::reference_wrapper<const FunctionData>> bind_data;
   //! Whether the schemas are combined because of union_by_name - the files are
   //! then expected to have different columns, which are unified by name.
   //! Otherwise the files are expected to have the same columns, and the schemas
@@ -622,7 +624,7 @@ class TableFunctionMultiFileWrapper {
                   std::vector<Identifier>& names, MultiFileBindData& bind_data);
   void CombineSchemas(
     ClientContext& context,
-    const std::vector<std::shared_ptr<BaseUnionData>>& union_data,
+    std::span<const std::shared_ptr<BaseUnionData>> union_data,
     bool union_by_name, std::vector<LogicalType>& return_types,
     std::vector<Identifier>& names);
   void FinalizeBindData(MultiFileBindData& multi_file_data);
@@ -672,7 +674,7 @@ class TableFunctionMultiFileWrapper {
                            TableFunctionFileReaderOptions& options) const;
   //! Release the per-file bind data that is only needed while combining schemas
   static void ReleaseBindData(
-    const std::vector<std::shared_ptr<BaseUnionData>>& union_data);
+    std::span<const std::shared_ptr<BaseUnionData>> union_data);
 
  public:
   const std::shared_ptr<const TableFunctionMultiFileInfo> info;

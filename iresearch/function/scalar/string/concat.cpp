@@ -597,7 +597,7 @@ void ReadQuotedArray(ClientContext& context,
 
 std::unique_ptr<FunctionData> BindListConcat(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
+  std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   if (is_operator && arguments.size() == 2) {
     ReadQuotedArray(context, arguments[0], arguments[1]->GetReturnType());
     ReadQuotedArray(context, arguments[1], arguments[0]->GetReturnType());
@@ -685,7 +685,7 @@ std::unique_ptr<FunctionData> BindListConcat(
 
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   ClientContext& context, BoundScalarFunction& bound_function,
-  std::vector<std::unique_ptr<Expression>>& arguments, bool is_operator) {
+  std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
   bool has_unknown = false;

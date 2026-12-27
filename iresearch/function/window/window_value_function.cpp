@@ -38,14 +38,15 @@ class WindowValueGlobalState : public WindowExecutorGlobalState {
   WindowValueGlobalState(ClientContext& client, const WindowExecutor& executor,
                          const idx_t payload_count,
                          const ValidityMask& partition_mask,
-                         const ValidityMask& order_mask)
+                         const ValidityMask& order_mask,
+                         const bool unique = false)
     : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
                                 order_mask),
       value_idx(executor.child_idx[0]) {
     if (!executor.arg_order_idx.empty()) {
       value_tree = std::make_unique<WindowIndexTree>(
         client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
-        payload_count);
+        payload_count, unique);
     }
   }
 
@@ -311,7 +312,7 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
                            const ValidityMask& partition_mask,
                            const ValidityMask& order_mask)
     : WindowValueGlobalState(client, executor, payload_count, partition_mask,
-                             order_mask) {
+                             order_mask, true) {
     if (value_tree) {
       use_framing = true;
 
@@ -335,6 +336,25 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
         value_tree.reset();
       }
     }
+  }
+
+  //! The rows with a value in front of the row, which has the rank own_row
+  //! among all rows
+  idx_t ValuesBefore(const SubFrames& frames, const idx_t row_idx,
+                     const idx_t own_row) const {
+    const auto token = row_tree->Token(row_idx);
+    idx_t first = 0;
+    idx_t last = own_row;
+    while (first < last) {
+      const auto middle = first + (last - first) / 2;
+      const auto [row, overflow] = value_tree->SelectNth(frames, middle);
+      if (overflow == 0 && row_tree->Token(row) < token) {
+        first = middle + 1;
+      } else {
+        last = middle;
+      }
+    }
+    return first;
   }
 
   //! Flag that we are using framing, even if we don't need the trees
@@ -759,6 +779,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
     auto& frames = llstate.frames;
     frames.resize(1);
     auto& frame = frames[0];
+    const auto& has_value = *llstate.ignore_nulls;
+    const bool skips_rows = !has_value.CannotHaveNull();
+    const bool is_lead =
+      wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     for (idx_t i = 0; i < count; ++i, ++row_idx) {
       rows[i] = DConstants::INVALID_INDEX;
       int64_t offset = 1;
@@ -773,11 +797,19 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
       // (1) compute the ROW_NUMBER of the own row
       frame =
         FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
-      const auto own_row =
+      auto own_row =
         glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
+      const bool is_skipped = skips_rows && !has_value.RowIsValid(row_idx);
+      if (is_skipped && offset == 0) {
+        FlatVector::SetNull(result, i, true);
+        continue;
+      }
+      if (skips_rows) {
+        own_row = glstate.ValuesBefore(frames, row_idx, own_row);
+      }
       // (2) adjust the row number by adding or subtracting an offset
       auto val_idx = NumericCast<int64_t>(own_row);
-      if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
+      if (is_lead) {
         val_idx =
           AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
@@ -786,17 +818,22 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
           SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
       }
+      // the next value already has the place of a row without one
+      if (is_skipped && (offset > 0) == is_lead) {
+        --val_idx;
+      }
       const auto frame_width = NumericCast<int64_t>(frame.end - frame.start);
       if (val_idx >= 0 && val_idx < frame_width) {
         // (3) find the row at that offset
         const auto n = NumericCast<idx_t>(val_idx);
         const auto nth_index = glstate.value_tree->SelectNth(frames, n);
         // (4) evaluate the expression provided to LEAD/LAG on this row.
-        if (nth_index.second) {
-          // Overflow
-          FlatVector::SetNull(result, i, true);
-        } else {
+        if (nth_index.second == 0) {
           rows[i] = nth_index.first;
+        } else if (has_default) {
+          leadlag_default.CopyCell(result, i);
+        } else {
+          FlatVector::SetNull(result, i, true);
         }
       } else if (has_default) {
         leadlag_default.CopyCell(result, i);

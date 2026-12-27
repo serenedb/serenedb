@@ -34,7 +34,7 @@ query
 SELECT pg_get_viewdef('"dwc_Shop"."Labels"') AS def;
 ----
 def
-SELECT i."Label" AS "L", max(l.id) AS "Top", max(l."Size"."Wide") AS wide FROM ("dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON ((l."Item" = i."Id"))) GROUP BY i."Label" ORDER BY "L";
+SELECT i."Label" AS "L", max(l.id) AS "Top", max((l."Size")."Wide") AS wide FROM ("dwc_Shop"."Item" AS i LEFT JOIN "dwc_Shop"."Line" AS l ON ((l."Item" = i."Id"))) GROUP BY i."Label" ORDER BY "L";
 
 
 query

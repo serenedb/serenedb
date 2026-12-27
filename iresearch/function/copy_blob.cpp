@@ -63,7 +63,8 @@ std::unique_ptr<FunctionData> WriteBlobBind(
 
   auto result = std::make_unique<WriteBlobBindData>();
 
-  for (auto& [option_name, option_values] : input.info.options) {
+  for (const auto* option : CopyOptionsByName(input.info.options)) {
+    const auto& option_name = option->first;
     if (option_name != "compression" && option_name != "compression_level") {
       throw BinderException("Unrecognized option for COPY (FORMAT BLOB): %s",
                             SQLIdentifier::ToString(option_name));

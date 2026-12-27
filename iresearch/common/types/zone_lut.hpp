@@ -152,6 +152,7 @@ class ZoneLUT {
 
   static bool MidnightRepeats(const ZoneDay& entry, int64_t local_day);
   ZoneOffsets Offsets(int64_t first, int64_t last) const;
+  bool TryCommonOffset(int64_t first, int64_t last, int64_t& offset) const;
   bool OriginDaysSupported(int64_t origin_day, int64_t lo_day,
                            int64_t hi_day) const;
 

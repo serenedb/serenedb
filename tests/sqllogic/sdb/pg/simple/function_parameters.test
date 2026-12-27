@@ -1,3 +1,6 @@
+control substitution on
+
+
 statement ok
 CREATE TEXT SEARCH DICTIONARY fpa_dict AS split_text(case := 'lower') WITH (frequency, position, offset, norm);
 

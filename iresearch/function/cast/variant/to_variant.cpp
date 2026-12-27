@@ -23,6 +23,7 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -163,7 +164,7 @@ struct VariantLocalData : FunctionLocalState {
 
 std::unique_ptr<FunctionLocalState> CastToVariantLocalState(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = parameters.cast_data->Cast<VariantCastData>();
+  auto& cast_data = downCast<VariantCastData>(*parameters.cast_data);
   auto& allocator = parameters.context
                       ? BufferAllocator::Get(*parameters.context)
                       : Allocator::DefaultAllocator();
@@ -220,7 +221,7 @@ static bool TryToShreddedCast(Vector& source, Vector& result, idx_t count,
   if (!SupportsShreddedCast(source.GetType())) {
     return false;
   }
-  auto& local_data = parameters.local_state->Cast<VariantLocalData>();
+  auto& local_data = downCast<VariantLocalData>(*parameters.local_state);
   auto& shredded_vector = local_data.GetShreddedVector(count);
   // emit a shredded vector that references the source directly
   auto& top_shredded = StructVector::GetEntries(shredded_vector);
@@ -239,7 +240,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   if (TryToShreddedCast(source, result, count, parameters)) {
     return true;
   }
-  auto& local_data = parameters.local_state->Cast<VariantLocalData>();
+  auto& local_data = downCast<VariantLocalData>(*parameters.local_state);
   DataChunk offsets;
   offsets.Initialize(Allocator::DefaultAllocator(),
                      {LogicalType::UINTEGER, LogicalType::UINTEGER,

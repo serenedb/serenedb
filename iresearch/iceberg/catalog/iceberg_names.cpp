@@ -34,6 +34,7 @@
 #include <iresearch/parser/query_node.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/planner/binder.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string_view>
@@ -85,8 +86,8 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
           if (relation.type != duckdb::TableReferenceType::TABLE_FUNCTION) {
             return;
           }
-          const auto& call = relation.Cast<duckdb::TableFunctionRef>()
-                               .function->Cast<duckdb::FunctionExpression>();
+          const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(
+            *irs::utils::downCast<duckdb::TableFunctionRef>(relation).function);
           const auto& arguments = call.GetArguments();
           if (call.FunctionName() != kIcebergScan || arguments.empty()) {
             return;
@@ -97,7 +98,8 @@ std::string ScannedBy(const catalog::Object& view, const std::string& name) {
             return;
           }
           const auto& literal =
-            argument.Cast<duckdb::ConstantExpression>().GetLiteral();
+            irs::utils::downCast<duckdb::ConstantExpression>(argument)
+              .GetLiteral();
           if (literal.kind == duckdb::LiteralKind::STRING) {
             location = &literal.text;
           }

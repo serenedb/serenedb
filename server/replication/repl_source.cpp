@@ -52,6 +52,7 @@
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/pg/deserialize.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
@@ -358,7 +359,8 @@ struct ReplSourceBindData final : public duckdb::FunctionData {
     return r;
   }
   bool Equals(const duckdb::FunctionData& other) const override {
-    return return_types == other.Cast<ReplSourceBindData>().return_types;
+    return return_types ==
+           irs::utils::downCast<ReplSourceBindData>(other).return_types;
   }
 };
 
@@ -407,12 +409,12 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> InitGlobalReplSource(
 
 void ScanReplSource(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                     duckdb::DataChunk& output) {
-  auto& g = input.global_state->Cast<ReplSourceGlobalState>();
+  auto& g = irs::utils::downCast<ReplSourceGlobalState>(*input.global_state);
   if (g.finished || g.batch == nullptr || g.batch->stream == nullptr) {
     output.SetCardinalityUnsafe(0);
     return;
   }
-  const auto& bind = input.bind_data->Cast<ReplSourceBindData>();
+  const auto& bind = irs::utils::downCast<ReplSourceBindData>(*input.bind_data);
   if (g.deser.empty() && !bind.return_types.empty()) {
     g.deser.reserve(bind.return_types.size());
     for (const auto& type : bind.return_types) {

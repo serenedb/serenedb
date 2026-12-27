@@ -93,6 +93,16 @@ void ProjectionPullup::ReplaceAbove(ColumnBindingReplacer& replacer,
   ancestors.Verify(*root, replaced);
 }
 
+void ProjectionPullup::ClearProjectionMapsAbove() {
+  for (idx_t path_idx = path.size() - 1; path_idx > 0; path_idx--) {
+    auto& above = *path[path_idx - 1].get();
+    if (above.type == LogicalOperatorType::LOGICAL_PROJECTION) {
+      return;
+    }
+    ClearProjectionMaps(above);
+  }
+}
+
 void ProjectionPullup::InsertProjectionBelowOp(
   std::unique_ptr<LogicalOperator>& op, std::unique_ptr<LogicalOperator>& child,
   bool reads_by_position) {
@@ -169,20 +179,12 @@ void ProjectionPullup::PullUpColrefProjection(
   replacer.stop_operator = proj.children[0];
   replacer.VisitOperator(*root);
 
-  for (auto& parent : parents) {
-    for (idx_t child_index = 0; child_index < parent.get().children.size();
-         child_index++) {
-      if (auto projection_map = GetProjectionMap(parent.get(), child_index)) {
-        projection_map->clear();
-      }
-    }
-  }
-
   // Re-run optimization after removing this projection.
   // Binding rewrites can make parent projections redundant, and without
   // another pass they would not be eliminated.
   auto child = std::move(op->children[0]);
   op = std::move(child);
+  ClearProjectionMapsAbove();
   Optimize(op);
 
   return;
@@ -243,6 +245,7 @@ void ProjectionPullup::PullUpNonColrefProjection(
                                          proj_bindings.end());
   auto projection_to_move = std::move(op);
   op = std::move(projection_to_move->children[0]);
+  ClearProjectionMapsAbove();
   projection_to_move->has_estimated_cardinality =
     insert_at_node.has_estimated_cardinality;
   projection_to_move->estimated_cardinality =

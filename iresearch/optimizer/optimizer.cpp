@@ -160,18 +160,6 @@ void Optimizer::RunOptimizer(OptimizerType type,
 
 void Optimizer::Verify(LogicalOperator& op) { LogicalPlanVerifier::Verify(op); }
 
-// RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match a
-// stale binding to a different column rather than dropping it
-static void ClearProjectionMaps(LogicalOperator& op) {
-  for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
-    if (auto projection_map =
-          LogicalOperatorVisitor::GetProjectionMap(op, child_index)) {
-      projection_map->clear();
-    }
-    ClearProjectionMaps(*op.children[child_index]);
-  }
-}
-
 static bool ContainsDML(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_INSERT:
@@ -572,7 +560,9 @@ void Optimizer::RunBuiltInOptimizers() {
   // nothing references any more - prune them again
   if (removed_expressions) {
     RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
-      ClearProjectionMaps(*plan);
+      // RemoveUnusedColumns renumbers bindings, so RemapProjectionMap can match
+      // a stale binding to a different column rather than dropping it
+      LogicalOperatorVisitor::ClearPlanProjectionMaps(*plan);
       RemoveUnusedColumns unused(*this);
       unused.VisitOperator(plan);
     });

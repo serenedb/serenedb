@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
+#include <ranges>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -47,8 +48,8 @@ class ChildSelections {
     }
   }
   void Restore() {
-    for (; !selections.empty(); selections.pop_back()) {
-      selections.back().Restore();
+    for (auto& selection : std::views::reverse(selections)) {
+      selection.Restore();
     }
   }
 
@@ -82,6 +83,8 @@ class LogicalOperatorVisitor {
     std::vector<ProjectionIndex>& projection_map,
     const std::vector<ColumnBinding>& child_bindings_before,
     const std::vector<ColumnBinding>& child_bindings_after);
+  static void ClearProjectionMaps(LogicalOperator& op);
+  static void ClearPlanProjectionMaps(LogicalOperator& plan);
   static void RewriteChild(
     LogicalOperator& op, idx_t child_index,
     absl::FunctionRef<void(std::unique_ptr<LogicalOperator>&)> rewrite);

@@ -89,6 +89,21 @@ void LogicalOperatorVisitor::RemapProjectionMap(
   }
 }
 
+void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator& op) {
+  for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
+    if (auto projection_map = GetProjectionMap(op, child_index)) {
+      projection_map->clear();
+    }
+  }
+}
+
+void LogicalOperatorVisitor::ClearPlanProjectionMaps(LogicalOperator& plan) {
+  ClearProjectionMaps(plan);
+  for (auto& child : plan.children) {
+    ClearPlanProjectionMaps(*child);
+  }
+}
+
 ChildSelection::ChildSelection(LogicalOperator& op, idx_t child_index)
   : ChildSelection(op, child_index, op.children[child_index]) {}
 
@@ -106,10 +121,13 @@ ChildSelection::ChildSelection(
 }
 
 void ChildSelection::Restore() {
-  if (projection_map) {
-    LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before,
-                                               new_child->GetColumnBindings());
+  if (!projection_map || projection_map->empty()) {
+    return;
   }
+  auto bindings_after = new_child->GetColumnBindings();
+  LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before,
+                                             bindings_after);
+  bindings_before = std::move(bindings_after);
 }
 
 void LogicalOperatorVisitor::RewriteChild(

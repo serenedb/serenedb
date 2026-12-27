@@ -78,7 +78,7 @@ class RelationManager {
   bool AddRelationWithChildren(
     JoinOrderOptimizer& optimizer, LogicalOperator& op,
     LogicalOperator& input_op, optional_ptr<LogicalOperator> parent,
-    RelationStats& child_stats, optional_ptr<LogicalOperator> limit_op,
+    RelationStats& child_stats, ChildSelections& selections,
     std::vector<std::reference_wrapper<LogicalOperator>>& datasource_filters);
   std::vector<std::unique_ptr<SingleJoinRelation>> GetRelations();
 

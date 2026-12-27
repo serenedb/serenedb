@@ -45,7 +45,6 @@ static bool CanReuseAlignedStats(LogicalOperatorType op_type) {
   }
   switch (op_type) {
     case LogicalOperatorType::LOGICAL_FILTER:
-    case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
       return true;
@@ -177,6 +176,7 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
     case LogicalOperatorType::LOGICAL_WINDOW:
     case LogicalOperatorType::LOGICAL_SAMPLE:
+    case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return true;
     default:
@@ -337,18 +337,6 @@ static bool HasNonReorderableChild(LogicalOperator& op, bool in_recursive_cte) {
   return tmp->children.empty();
 }
 
-static void ModifyStatsIfLimit(optional_ptr<LogicalOperator> limit_op,
-                               RelationStats& stats) {
-  if (!limit_op) {
-    return;
-  }
-  auto& limit = downCast<LogicalLimit>(*limit_op);
-  if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    stats.cardinality =
-      std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
-  }
-}
-
 static std::optional<RelationStats> CombineNonReorderableStats(
   LogicalOperator& op, const std::vector<RelationStats>& child_stats,
   ClientContext& context) {
@@ -432,21 +420,23 @@ static std::optional<RelationStats> CombineNonReorderableStats(
 }
 
 static void OptimizeChild(JoinOrderOptimizer& optimizer, LogicalOperator& op,
-                          idx_t child_idx, RelationStats& stats) {
+                          idx_t child_idx, RelationStats& stats,
+                          ChildSelections& selections) {
   LogicalOperatorVisitor::RewriteChild(
     op, child_idx, [&](std::unique_ptr<LogicalOperator>& child) {
       child = optimizer.Optimize(std::move(child), &stats);
     });
+  selections.Restore();
 }
 
 bool RelationManager::AddRelationWithChildren(
   JoinOrderOptimizer& optimizer, LogicalOperator& op, LogicalOperator& input_op,
   optional_ptr<LogicalOperator> parent, RelationStats& child_stats,
-  optional_ptr<LogicalOperator> limit_op,
+  ChildSelections& selections,
   std::vector<std::reference_wrapper<LogicalOperator>>& datasource_filters) {
   D_ASSERT(!op.children.empty());
   auto child_optimizer = optimizer.CreateChildOptimizer();
-  OptimizeChild(child_optimizer, op, 0, child_stats);
+  OptimizeChild(child_optimizer, op, 0, child_stats, selections);
   std::vector<std::reference_wrapper<const RelationStats>> children_stats{
     child_stats};
   auto operator_stats =
@@ -460,7 +450,6 @@ bool RelationManager::AddRelationWithChildren(
       LossyNumericCast<idx_t>(static_cast<double>(operator_stats->cardinality) *
                               RelationStatisticsHelper::DEFAULT_SELECTIVITY);
   }
-  ModifyStatsIfLimit(limit_op.get(), *operator_stats);
   return AddRelation(input_op, parent, *operator_stats);
 }
 
@@ -488,7 +477,6 @@ bool RelationManager::ExtractRelations(
   in_recursive_cte = !optimizer.recursive_cte_indexes.empty();
   optional_ptr<LogicalOperator> op = &input_op;
   std::vector<std::reference_wrapper<LogicalOperator>> datasource_filters;
-  optional_ptr<LogicalOperator> limit_op = nullptr;
   // pass through single child operators (but never past a non-reorderable op
   // such as a DML node, which must be preserved as its own relation rather than
   // skipped over and dropped during reconstruction)
@@ -499,9 +487,6 @@ bool RelationManager::ExtractRelations(
         datasource_filters.push_back(*op);
       }
       filter_operators.push_back(*op);
-    }
-    if (op->type == LogicalOperatorType::LOGICAL_LIMIT) {
-      limit_op = op;
     }
     op = op->children[0].get();
   }
@@ -533,7 +518,7 @@ bool RelationManager::ExtractRelations(
     for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
       auto stats = RelationStats();
       auto child_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(child_optimizer, *op, child_idx, stats);
+      OptimizeChild(child_optimizer, *op, child_idx, stats, selections);
       children_stats.push_back(stats);
     }
 
@@ -557,7 +542,7 @@ bool RelationManager::ExtractRelations(
       // optimize children
       RelationStats child_stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(child_optimizer, *op, 0, child_stats);
+      OptimizeChild(child_optimizer, *op, 0, child_stats, selections);
       auto& aggr = downCast<LogicalAggregate>(*op);
       auto operator_stats =
         RelationStatisticsHelper::ExtractAggregationStats(aggr, child_stats);
@@ -572,14 +557,13 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
       return AddRelation(input_op, parent, *operator_stats);
     }
     case LogicalOperatorType::LOGICAL_WINDOW: {
       // optimize children
       RelationStats child_stats;
       auto child_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(child_optimizer, *op, 0, child_stats);
+      OptimizeChild(child_optimizer, *op, 0, child_stats, selections);
       auto& window = downCast<LogicalWindow>(*op);
       auto operator_stats =
         RelationStatisticsHelper::ExtractWindowStats(window, child_stats);
@@ -594,8 +578,29 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), child_stats);
       return AddRelation(input_op, parent, *operator_stats);
+    }
+    case LogicalOperatorType::LOGICAL_LIMIT: {
+      RelationStats stats;
+      auto child_optimizer = optimizer.CreateChildOptimizer();
+      OptimizeChild(child_optimizer, *op, 0, stats, selections);
+      if (!stats.stats_initialized) {
+        stats_complete = false;
+        return false;
+      }
+      auto& limit = downCast<LogicalLimit>(*op);
+      if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
+        stats.cardinality =
+          std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
+      }
+      limit.SetEstimatedCardinality(stats.cardinality);
+      if (!datasource_filters.empty()) {
+        stats.cardinality =
+          std::max<idx_t>(1, LossyNumericCast<idx_t>(
+                               static_cast<double>(stats.cardinality) *
+                               RelationStatisticsHelper::DEFAULT_SELECTIVITY));
+      }
+      return AddRelation(input_op, parent, stats);
     }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW: {
       RelationStats child_stats;
@@ -629,14 +634,14 @@ bool RelationManager::ExtractRelations(
           static_cast<double>(stats.cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), stats);
       return AddRelation(input_op, parent, stats);
     }
     case LogicalOperatorType::LOGICAL_UNNEST: {
       // optimize children of unnest
       RelationStats child_stats;
       return AddRelationWithChildren(optimizer, *op, input_op, parent,
-                                     child_stats, limit_op, datasource_filters);
+                                     child_stats, selections,
+                                     datasource_filters);
     }
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalComparisonJoin>(*op);
@@ -663,7 +668,7 @@ bool RelationManager::ExtractRelations(
         RelationStats child_stats;
         // optimize the child and copy the stats
         auto child_optimizer = optimizer.CreateChildOptimizer();
-        OptimizeChild(child_optimizer, *op, 1, child_stats);
+        OptimizeChild(child_optimizer, *op, 1, child_stats, selections);
         if (!AddRelation(*op->children[1], op, child_stats)) {
           return false;
         }
@@ -713,7 +718,7 @@ bool RelationManager::ExtractRelations(
       if (!op->children.empty()) {
         RelationStats child_stats;
         return AddRelationWithChildren(optimizer, *op, input_op, parent,
-                                       child_stats, limit_op,
+                                       child_stats, selections,
                                        datasource_filters);
       }
       auto stats = RelationStatisticsHelper::ExtractGetStats(get, context);
@@ -725,14 +730,13 @@ bool RelationManager::ExtractRelations(
           (double)1, double(stats.cardinality) *
                        RelationStatisticsHelper::DEFAULT_SELECTIVITY);
       }
-      ModifyStatsIfLimit(limit_op.get(), stats);
       return AddRelation(input_op, parent, stats);
     }
     case LogicalOperatorType::LOGICAL_PROJECTION: {
       RelationStats child_stats;
       // optimize the child and copy the stats
       auto child_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(child_optimizer, *op, 0, child_stats);
+      OptimizeChild(child_optimizer, *op, 0, child_stats, selections);
       auto& proj = downCast<LogicalProjection>(*op);
       // Projection can create columns so we need to add them here
       auto proj_stats =
@@ -742,7 +746,6 @@ bool RelationManager::ExtractRelations(
         return false;
       }
       proj.SetEstimatedCardinality(proj_stats->cardinality);
-      ModifyStatsIfLimit(limit_op.get(), *proj_stats);
       if (!AddRelation(input_op, parent, *proj_stats)) {
         return false;
       }
@@ -765,7 +768,7 @@ bool RelationManager::ExtractRelations(
       RelationStats lhs_stats;
       // optimize the lhs child and copy the stats
       auto lhs_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
+      OptimizeChild(lhs_optimizer, *op, 0, lhs_stats, selections);
       // optimize the rhs child
       auto rhs_optimizer = optimizer.CreateChildOptimizer();
       auto table_index = downCast<LogicalCTE>(*op).table_index;
@@ -778,7 +781,7 @@ bool RelationManager::ExtractRelations(
         op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
         rhs_optimizer.recursive_cte_indexes.insert(table_index).second;
       RelationStats rhs_stats;
-      OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
+      OptimizeChild(rhs_optimizer, *op, 1, rhs_stats, selections);
       if (added_stats) {
         rhs_optimizer.RemoveMaterializedCTEStats(table_index);
       }
@@ -859,7 +862,7 @@ bool RelationManager::ExtractRelations(
       // optimize LHS (duplicate-eliminated) child
       RelationStats lhs_stats;
       auto lhs_optimizer = optimizer.CreateChildOptimizer();
-      OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
+      OptimizeChild(lhs_optimizer, *op, 0, lhs_stats, selections);
 
       // create dummy aggregation for the duplicate elimination
       auto dummy_aggr = std::make_unique<LogicalAggregate>(
@@ -882,7 +885,7 @@ bool RelationManager::ExtractRelations(
       RelationStats rhs_stats;
       auto rhs_optimizer = optimizer.CreateChildOptimizer();
       rhs_optimizer.AddDelimScanStats(*lhs_delim_stats);
-      OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
+      OptimizeChild(rhs_optimizer, *op, 1, rhs_stats, selections);
 
       RelationStats dj_stats;
       switch (delim_join.join_type) {

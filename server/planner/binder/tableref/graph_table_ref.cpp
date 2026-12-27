@@ -59,7 +59,6 @@
 #include "server/parser/expression/lambda.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/star.hpp"
-#include "server/parser/expression/subquery.hpp"
 #include "server/parser/expression/window.hpp"
 #include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
@@ -94,7 +93,8 @@ using sdb::catalog::Oid;
 using sdb::catalog::PropertyGraphDefinition;
 
 constexpr idx_t kEnumerateInterruptInterval = 1024;
-constexpr idx_t kUnrollLimit = 8;
+constexpr idx_t kMaxUnrolledLength = 8;
+constexpr idx_t kMaxTableSequences = 64;
 
 class FunctionFinder final : public ExpressionBinder {
  public:
@@ -138,14 +138,11 @@ class GraphTablePlanner {
 
   std::unique_ptr<QueryNode> Plan() {
     Prepare();
-    std::vector<std::unique_ptr<QueryNode>> paths;
-    Walk([&](const std::vector<idx_t>& path) {
-      paths.push_back(PathQuery(path));
-    });
+    auto paths = Queries([](const Route&) { return true; });
     if (!_groups.empty() && _binder.GetRecorder()) {
       BindEmptyQuery();
     }
-    return paths.empty() ? EmptyQuery() : Union(std::move(paths));
+    return paths ? std::move(paths) : EmptyQuery();
   }
 
   void Resolve() {
@@ -159,11 +156,22 @@ class GraphTablePlanner {
   }
 
  private:
+  using Route = std::vector<idx_t>;
+
   struct Connection {
     idx_t start = 0;
     idx_t end = 0;
 
     auto operator<=>(const Connection&) const = default;
+  };
+
+  struct KeyLayout {
+    bool IsTagged() const noexcept { return tables.size() > 1; }
+
+    std::vector<idx_t> tables;
+    std::vector<idx_t> offsets;
+    std::vector<LogicalType> slots;
+    bool mixed = false;
   };
 
   struct StepShape {
@@ -202,6 +210,7 @@ class GraphTablePlanner {
   struct Restriction {
     Identifier keys;
     Identifier alias;
+    KeyLayout layout;
   };
 
   struct PathFactor {
@@ -239,12 +248,20 @@ class GraphTablePlanner {
   struct LinkState {
     bool ready = false;
     bool filtered = false;
-    std::unique_ptr<QueryNode> query;
     Identifier name;
+    KeyLayout near;
+    KeyLayout far;
+    std::vector<Connection> connections;
   };
 
   struct Start {
     std::vector<bool> active;
+    bool filtered = false;
+  };
+
+  struct Candidate {
+    Start near;
+    Start far;
     bool filtered = false;
   };
 
@@ -260,7 +277,7 @@ class GraphTablePlanner {
     idx_t edge = 0;
     const GraphEndpoint* endpoint = nullptr;
     optional_idx vertex;
-    optional_idx closure;
+    optional_idx link;
   };
 
   struct Orientation {
@@ -292,26 +309,19 @@ class GraphTablePlanner {
   struct ClosureShape {
     std::vector<bool> within;
     std::vector<idx_t> tracked;
-    bool traverses = false;
-    bool tagged = false;
   };
 
   struct ClosureSpec {
     const PathFactor& factor;
     const ClosureShape& shape;
-    Start start;
+    const KeyLayout& start;
+    const KeyLayout& walk;
+    Identifier seeds;
     GraphPathMode mode;
     bool weighted;
     bool backward;
     bool spanning;
     bool interior;
-    bool mixed = false;
-    idx_t seed;
-    idx_t origin;
-    idx_t target;
-    idx_t width;
-    std::vector<idx_t> offsets;
-    std::vector<LogicalType> slots;
   };
 
   using Extension = absl::FunctionRef<std::unique_ptr<SelectNode>(
@@ -517,12 +527,16 @@ class GraphTablePlanner {
   }
 
   static std::unique_ptr<QueryNode> Union(
-    std::vector<std::unique_ptr<QueryNode>> nodes) {
+    std::vector<std::unique_ptr<QueryNode>> nodes, bool all = true) {
     if (nodes.size() == 1) {
+      if (!all) {
+        nodes.front()->modifiers.push_back(
+          std::make_unique<DistinctModifier>());
+      }
       return std::move(nodes.front());
     }
     return std::make_unique<SetOperationNode>(SetOperationType::UNION,
-                                              std::move(nodes), true);
+                                              std::move(nodes), all);
   }
 
   static std::unique_ptr<TableRef> Named(QualifiedName name,
@@ -569,7 +583,7 @@ class GraphTablePlanner {
     }
   }
 
-  void Walk(absl::FunctionRef<void(const std::vector<idx_t>&)> leaf) {
+  void Walk(absl::FunctionRef<void(std::vector<Route>)> each) {
     bool checked = _part != Part::TABLE || _resolving;
     do {
       auto patterns = Expand();
@@ -581,9 +595,30 @@ class GraphTablePlanner {
       for (auto& factor : _factors) {
         ResolveFactor(factor);
       }
-      std::vector<idx_t> path(_factors.size());
-      Enumerate(path, 0, leaf);
+      std::vector<Route> routes;
+      Route route(_factors.size());
+      Enumerate(route, 0, routes);
+      each(std::move(routes));
     } while (NextExpansion());
+  }
+
+  std::unique_ptr<QueryNode> Queries(
+    absl::FunctionRef<bool(const Route&)> accepts) {
+    std::vector<std::unique_ptr<QueryNode>> queries;
+    Walk([&](std::vector<Route> routes) {
+      std::erase_if(routes,
+                    [&](const Route& route) { return !accepts(route); });
+      PlanLinks(routes);
+      for (const auto& route : routes) {
+        queries.push_back(PathQuery(route));
+      }
+    });
+    if (queries.empty()) {
+      return nullptr;
+    }
+    auto query = Union(std::move(queries));
+    query->cte_map = std::move(_shared);
+    return query;
   }
 
   void ResolveFactor(PathFactor& factor) {
@@ -616,13 +651,12 @@ class GraphTablePlanner {
     return types;
   }
 
-  Connection EndsOf(const std::vector<idx_t>& path) const {
+  Connection EndsOf(const Route& path) const {
     const auto& vertices = _paths.front().vertex_order;
     return {.start = path[vertices.front()], .end = path[vertices.back()]};
   }
 
-  std::unique_ptr<QueryNode> Select(std::unique_ptr<QueryNode> paths,
-                                    const Connection& ends) const {
+  std::unique_ptr<QueryNode> Select(std::unique_ptr<QueryNode> paths) const {
     const auto& pattern = _paths.front();
     auto window = Window([&] -> std::string_view {
       switch (pattern.search) {
@@ -635,14 +669,16 @@ class GraphTablePlanner {
       }
     }());
     auto selected = std::make_unique<SelectNode>();
-    const auto key = [&](std::string_view side, idx_t element) {
-      for (idx_t k = 0; k < _elements[element].key.size(); ++k) {
-        window->PartitionsMutable().push_back(Of("paths", side, k));
-        Add(*selected, Of("paths", side, k), Hidden(side, k));
+    const auto key = [&](std::string_view side, const KeyLayout& layout) {
+      for (const auto& name : KeyColumns(side, layout)) {
+        auto column =
+          std::make_unique<ColumnRefExpression>(name, Hidden("paths"));
+        window->PartitionsMutable().push_back(column->Copy());
+        Add(*selected, std::move(column), name);
       }
     };
-    key("n", ends.start);
-    key("f", ends.end);
+    key("n", _ends.front().layout);
+    key("f", _ends.back().layout);
     if (pattern.search != GraphPathSearch::ANY) {
       window->OrderByMutable().emplace_back(OrderType::ASCENDING,
                                             OrderByNullType::NULLS_LAST,
@@ -1025,7 +1061,7 @@ class GraphTablePlanner {
     group.path = path_number;
     group.element = position;
     group.questioned = element.questioned;
-    group.closure = !bounded || element.max_count.GetIndex() > kUnrollLimit;
+    group.closure = !Unrolls(path, position);
     if (!group.closure) {
       group.min = element.min_count.GetIndex();
       group.max = element.max_count.GetIndex();
@@ -1050,6 +1086,85 @@ class GraphTablePlanner {
                   " pattern cannot be used in another element pattern"));
       }
     }
+  }
+
+  bool Unrolls(const PathPattern& path, idx_t position) {
+    const auto& element = path.elements[position];
+    if (!element.max_count.IsValid() ||
+        element.max_count.GetIndex() > kMaxUnrolledLength) {
+      return false;
+    }
+    const auto sequences = TableSequences(path, position);
+    if (sequences > kMaxTableSequences && !element.questioned) {
+      return false;
+    }
+    _sequences = std::max<idx_t>(sequences, 1);
+    return true;
+  }
+
+  idx_t TableSequences(const PathPattern& path, idx_t position) {
+    const auto& element = path.elements[position];
+    const bool nested = element.kind == GraphElementPatternKind::NESTED_PATH;
+    PathFactor factor;
+    factor.kind = nested ? GraphElementPatternKind::EDGE_RIGHT : element.kind;
+    const auto add = [&](const GraphElementPattern& written,
+                         GraphElementPatternKind kind) {
+      factor.step.push_back(
+        {.kind = kind, .variable = written.variable, .labels = written.labels});
+    };
+    if (nested) {
+      for (const auto& inner : element.path) {
+        add(inner, inner.kind);
+      }
+    } else {
+      add(element, GraphElementPatternKind::EDGE_RIGHT);
+    }
+    ResolveSteps(factor);
+    std::vector<idx_t> reached(_elements.size());
+    for (const auto table : VertexTables(path, position - 1)) {
+      reached[table] = _sequences;
+    }
+    const auto ends = VertexTables(path, position + 1);
+    idx_t sequences = 0;
+    for (idx_t length = 0;; ++length) {
+      if (length >= element.min_count.GetIndex()) {
+        for (const auto table : ends) {
+          sequences += reached[table];
+        }
+      }
+      if (length == element.max_count.GetIndex()) {
+        return sequences;
+      }
+      std::vector<idx_t> next(_elements.size());
+      const auto walk = [&](idx_t from, idx_t to) {
+        next[to] = std::min(next[to] + reached[from], kMaxTableSequences + 1);
+      };
+      for (const auto& step : factor.steps) {
+        const auto start = step.vertices.front();
+        const auto end = step.vertices.back();
+        if (factor.kind != GraphElementPatternKind::EDGE_LEFT) {
+          walk(start, end);
+        }
+        if (factor.kind != GraphElementPatternKind::EDGE_RIGHT &&
+            (factor.kind != GraphElementPatternKind::EDGE_ANY ||
+             start != end)) {
+          walk(end, start);
+        }
+      }
+      reached = std::move(next);
+    }
+  }
+
+  std::vector<idx_t> VertexTables(const PathPattern& path,
+                                  idx_t position) const {
+    PathFactor vertex;
+    if (position < path.elements.size() &&
+        path.elements[position].kind == GraphElementPatternKind::VERTEX) {
+      vertex.written_labels = path.elements[position].labels;
+      vertex.has_labels = !vertex.written_labels.empty();
+    }
+    ResolveCandidates(vertex);
+    return std::move(vertex.candidates);
   }
 
   bool UsedElsewhere(const Identifier& variable, idx_t path_number,
@@ -1988,11 +2103,12 @@ class GraphTablePlanner {
       _paths[p].edge_order.clear();
       BuildFactors(p, patterns[p]);
     }
-    for (idx_t i = 0; i < _restrictions.size(); ++i) {
+    for (idx_t i = 0; i < _ends.size(); ++i) {
       const auto& order = _paths.front().vertex_order;
-      if (!_restrictions[i].empty()) {
-        _factors[i == 0 ? order.front() : order.back()].restrictions.push_back(
-          {.keys = _restrictions[i], .alias = Fresh()});
+      if (!_ends[i].keys.empty()) {
+        auto& restriction = _factors[i == 0 ? order.front() : order.back()]
+                              .restrictions.emplace_back(_ends[i]);
+        restriction.alias = Fresh();
       }
     }
     for (auto& factor : _factors) {
@@ -2158,11 +2274,11 @@ class GraphTablePlanner {
     if (!selection.resolved) {
       GraphTablePlanner planner{*this, *selection.query, Part::SELECTION};
       planner.Prepare();
-      planner.Walk([&](const std::vector<idx_t>& path) {
-        const auto ends = planner.EndsOf(path);
-        if (!absl::c_linear_search(selection.pairs, ends)) {
-          selection.pairs.push_back(ends);
+      planner.Walk([&](const std::vector<Route>& routes) {
+        for (const auto& route : routes) {
+          selection.pairs.push_back(planner.EndsOf(route));
         }
+        irs::containers::SortUnique(selection.pairs);
       });
       if (_resolving) {
         selection.types.assign(selection.query->columns.size(),
@@ -2182,18 +2298,20 @@ class GraphTablePlanner {
     const auto step = StepOf(factor, GraphPathMode::WALK);
     GraphTablePlanner planner{*this, *step, Part::STEP};
     planner.Prepare();
-    planner.Walk([&](const std::vector<idx_t>& path) {
-      const auto chosen = [&](const std::vector<idx_t>& order) {
-        std::vector<idx_t> elements;
-        elements.reserve(order.size());
-        for (const auto position : order) {
-          elements.push_back(path[position]);
-        }
-        return elements;
-      };
+    planner.Walk([&](const std::vector<Route>& routes) {
       const auto& taken = planner._paths.front();
-      factor.steps.push_back({.edges = chosen(taken.edge_order),
-                              .vertices = chosen(taken.vertex_order)});
+      for (const auto& route : routes) {
+        const auto chosen = [&](const std::vector<idx_t>& order) {
+          std::vector<idx_t> elements;
+          elements.reserve(order.size());
+          for (const auto position : order) {
+            elements.push_back(route[position]);
+          }
+          return elements;
+        };
+        factor.steps.push_back({.edges = chosen(taken.edge_order),
+                                .vertices = chosen(taken.vertex_order)});
+      }
     });
     if (_resolving) {
       factor.payload_types.assign(factor.payloads.size(), LogicalType::SQLNULL);
@@ -2248,20 +2366,24 @@ class GraphTablePlanner {
       .GetIndex();
   }
 
-  ClosureShape ShapeOf(const std::vector<idx_t>& path, idx_t closure) const {
+  Connection LinkEnds(idx_t link, const Route& route) const {
+    return {.start = route[NearVertex(link)], .end = route[FarVertex(link)]};
+  }
+
+  std::vector<bool> Between(idx_t closure, const Connection& ends) const {
     const auto& pairs = _factors[closure].pairs;
-    const auto from = Reach(pairs, path[NearVertex(closure)], true);
-    const auto to = Reach(pairs, path[FarVertex(closure)], false);
-    ClosureShape shape;
-    shape.within.reserve(_elements.size());
-    for (idx_t i = 0; i < _elements.size(); ++i) {
-      shape.within.push_back(from[i] && to[i]);
+    auto within = Reach(pairs, ends.start, true);
+    const auto to = Reach(pairs, ends.end, false);
+    for (idx_t i = 0; i < within.size(); ++i) {
+      within[i] = within[i] && to[i];
     }
-    shape.traverses = absl::c_any_of(pairs, [&](const Connection& pair) {
-      return shape.within[pair.start] && shape.within[pair.end];
+    return within;
+  }
+
+  bool HasStep(idx_t closure, const std::vector<bool>& within) const {
+    return absl::c_any_of(_factors[closure].pairs, [&](const auto& pair) {
+      return within[pair.start] && within[pair.end];
     });
-    shape.tagged = absl::c_count(shape.within, true) > 1;
-    return shape;
   }
 
   const PathPattern& PathOf(const PathFactor& factor) const {
@@ -2353,9 +2475,7 @@ class GraphTablePlanner {
     return factor.closure ? EmptyList(type) : NullOf(type);
   }
 
-  bool Traverses(idx_t link) const {
-    return _factors[link].selection.IsValid() || _shapes[link].traverses;
-  }
+  bool Traverses(idx_t link) const { return _traversed[link]; }
 
   std::unique_ptr<ParsedExpression> LinkValue(idx_t link,
                                               const Identifier& name) const {
@@ -2622,13 +2742,16 @@ class GraphTablePlanner {
     if (source.vertex.IsValid()) {
       return KeyReference(source.vertex.GetIndex(), path, outputs, column);
     }
-    if (source.closure.IsValid()) {
-      const auto closure = source.closure.GetIndex();
-      const auto& key = _elements[path[position]].key;
+    if (source.link.IsValid()) {
+      const auto link = source.link.GetIndex();
+      const auto table = path[position];
+      const auto& key = _elements[table].key;
+      const bool near = position == NearVertex(link);
+      const auto& layout = near ? _links[link].near : _links[link].far;
       return std::make_unique<ColumnRefExpression>(
-        Hidden(position == NearVertex(closure) ? "n" : "f",
-               absl::c_find(key, column) - key.begin()),
-        _factors[closure].alias);
+        Hidden(near ? "n" : "f", layout.offsets[table] +
+                                   (absl::c_find(key, column) - key.begin())),
+        _factors[link].alias);
     }
     const ColumnRefExpression key{
       ColumnName(_elements[path[position]], column)};
@@ -2654,7 +2777,7 @@ class GraphTablePlanner {
     std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
     const auto& source = _key_sources[vertex];
     const bool promised = source.endpoint == &endpoint && source.edge == edge;
-    if (promised && _spec && !_spec->mixed) {
+    if (promised && _spec && !_spec->walk.mixed) {
       return;
     }
     for (size_t i = 0; i != endpoint.key.size(); ++i) {
@@ -2698,7 +2821,7 @@ class GraphTablePlanner {
                         const std::vector<bool>& active,
                         const std::vector<ElementOutput>& needed) const {
     KeySource promise;
-    optional_idx closure;
+    optional_idx link;
     bool promised = true;
     for (idx_t edge = 0; edge < _factors.size(); ++edge) {
       const auto& factor = _factors[edge];
@@ -2708,9 +2831,8 @@ class GraphTablePlanner {
         continue;
       }
       if (factor.IsLink()) {
-        if (!closure.IsValid() && Traverses(edge) &&
-            (!factor.closure || !_shapes[edge].tagged)) {
-          closure = edge;
+        if (!link.IsValid() && Traverses(edge)) {
+          link = edge;
         }
         continue;
       }
@@ -2726,8 +2848,8 @@ class GraphTablePlanner {
         ReadsOnly(needed, promise.endpoint->references)) {
       return promise;
     }
-    if (closure.IsValid() && ReadsOnly(needed, _elements[path[vertex]].key)) {
-      return {.closure = closure};
+    if (link.IsValid() && ReadsOnly(needed, _elements[path[vertex]].key)) {
+      return {.link = link};
     }
     return {};
   }
@@ -2844,10 +2966,10 @@ class GraphTablePlanner {
       pattern.mode == GraphPathMode::TRAIL ? edges : pattern.vertex_order;
     for (idx_t i = 0; i < edges.size(); ++i) {
       const auto closure = edges[i];
-      const auto& shape = _shapes[closure];
-      if (!shape.traverses) {
+      if (!Traverses(closure)) {
         continue;
       }
+      const auto& shape = _shapes[closure];
       for (const auto position : order) {
         if (!_factors[position].closure &&
             absl::c_binary_search(shape.tracked, path[position])) {
@@ -2858,7 +2980,7 @@ class GraphTablePlanner {
       }
       for (idx_t j = i + 1; j < edges.size(); ++j) {
         const auto other = edges[j];
-        if (!_shapes[other].traverses) {
+        if (!Traverses(other)) {
           continue;
         }
         for (const auto table : _shapes[other].tracked) {
@@ -3060,51 +3182,50 @@ class GraphTablePlanner {
     }
   }
 
-  static std::vector<Identifier> PairColumns(const ClosureSpec& spec) {
+  static std::vector<Identifier> KeyColumns(std::string_view side,
+                                            const KeyLayout& layout) {
     std::vector<Identifier> columns;
-    columns.reserve(spec.width + 1 + spec.slots.size());
-    for (idx_t k = 0; k < spec.width; ++k) {
-      columns.push_back(Hidden("a", k));
+    columns.reserve(layout.slots.size() + 1);
+    if (layout.IsTagged()) {
+      columns.push_back(Hidden(side, "t"));
     }
-    if (spec.shape.tagged) {
-      columns.push_back(Hidden("t"));
-    }
-    for (idx_t s = 0; s < spec.slots.size(); ++s) {
-      columns.push_back(Hidden("v", s));
+    for (idx_t s = 0; s < layout.slots.size(); ++s) {
+      columns.push_back(Hidden(side, s));
     }
     return columns;
   }
 
-  static std::vector<std::unique_ptr<ParsedExpression>> Slots(
-    const ClosureSpec& spec, idx_t element,
-    std::vector<std::unique_ptr<ParsedExpression>> key) {
-    std::vector<std::unique_ptr<ParsedExpression>> slots;
-    slots.reserve(spec.slots.size());
-    for (const auto& type : spec.slots) {
-      slots.push_back(NullOf(type));
-    }
-    absl::c_move(key, slots.begin() + spec.offsets[element]);
-    return slots;
+  static std::vector<Identifier> PairColumns(const ClosureSpec& spec) {
+    auto columns = KeyColumns("a", spec.start);
+    absl::c_move(KeyColumns("v", spec.walk), std::back_inserter(columns));
+    return columns;
   }
 
   static std::vector<std::unique_ptr<ParsedExpression>> SeedPair(
     const ClosureSpec& spec) {
-    auto pair = Columns("seeds", "k", 0, spec.width);
-    if (spec.shape.tagged) {
-      pair.push_back(Tag(spec.origin));
+    auto pair = Columns("seeds", KeyColumns("k", spec.start));
+    if (spec.walk.IsTagged()) {
+      pair.push_back(StartTag(spec, "seeds", "k"));
     }
-    absl::c_move(Slots(spec, spec.origin, Columns("seeds", "k", 0, spec.width)),
-                 std::back_inserter(pair));
+    const auto width = spec.start.slots.size();
+    absl::c_move(Columns("seeds", "k", 0, width), std::back_inserter(pair));
+    for (idx_t s = width; s < spec.walk.slots.size(); ++s) {
+      pair.push_back(NullOf(spec.walk.slots[s]));
+    }
     return pair;
+  }
+
+  static std::unique_ptr<ParsedExpression> StartTag(const ClosureSpec& spec,
+                                                    std::string_view table,
+                                                    std::string_view side) {
+    return spec.start.IsTagged() ? Of(table, side, "t")
+                                 : Tag(spec.start.tables.front());
   }
 
   static std::vector<std::unique_ptr<ParsedExpression>> NextPair(
     const ClosureSpec& spec) {
-    auto pair = Columns("walks", "a", 0, spec.width);
-    if (spec.shape.tagged) {
-      pair.push_back(Of("edges", "qt"));
-    }
-    absl::c_move(Columns("edges", "q", 0, spec.slots.size()),
+    auto pair = Columns("walks", KeyColumns("a", spec.start));
+    absl::c_move(Columns("edges", KeyColumns("q", spec.walk)),
                  std::back_inserter(pair));
     return pair;
   }
@@ -3114,11 +3235,11 @@ class GraphTablePlanner {
   }
 
   static std::unique_ptr<ParsedExpression> SameSlot(
-    const ClosureSpec& spec, std::unique_ptr<ParsedExpression> left,
+    const KeyLayout& layout, std::unique_ptr<ParsedExpression> left,
     std::unique_ptr<ParsedExpression> right) {
     return std::make_unique<ComparisonExpression>(
-      spec.mixed ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
-                 : ExpressionType::COMPARE_EQUAL,
+      layout.mixed ? ExpressionType::COMPARE_NOT_DISTINCT_FROM
+                   : ExpressionType::COMPARE_EQUAL,
       std::move(left), std::move(right));
   }
 
@@ -3126,12 +3247,10 @@ class GraphTablePlanner {
     const ClosureSpec& spec, std::string_view table,
     std::vector<std::unique_ptr<ParsedExpression>> pair) {
     auto columns = Columns(table, PairColumns(spec));
-    const auto first_slot = columns.size() - spec.slots.size();
+    const auto walked = columns.size() - KeyColumns("v", spec.walk).size();
     for (idx_t i = 0; i < columns.size(); ++i) {
-      columns[i] =
-        i < first_slot
-          ? Equal(std::move(columns[i]), std::move(pair[i]))
-          : SameSlot(spec, std::move(columns[i]), std::move(pair[i]));
+      columns[i] = SameSlot(i < walked ? spec.start : spec.walk,
+                            std::move(columns[i]), std::move(pair[i]));
     }
     return columns;
   }
@@ -3167,41 +3286,64 @@ class GraphTablePlanner {
     return Pack("x", std::move(lists));
   }
 
-  void LayOutSlots(ClosureSpec& spec) const {
-    struct KeyLayout {
+  KeyLayout LayOut(std::vector<idx_t> tables) const {
+    struct Part {
       std::vector<LogicalType> types;
       idx_t offset;
     };
-    std::vector<KeyLayout> layouts;
-    spec.offsets.resize(_elements.size());
-    for (idx_t i = 0; i < _elements.size(); ++i) {
-      if (!spec.shape.within[i]) {
-        continue;
+    KeyLayout layout;
+    std::vector<Part> parts;
+    layout.offsets.resize(_elements.size());
+    for (const auto table : tables) {
+      auto types = KeyTypes(_elements[table]);
+      auto part = absl::c_find_if(
+        parts, [&](const Part& known) { return known.types == types; });
+      if (part == parts.end()) {
+        const auto offset = layout.slots.size();
+        absl::c_copy(types, std::back_inserter(layout.slots));
+        parts.push_back({.types = std::move(types), .offset = offset});
+        part = parts.end() - 1;
       }
-      auto types = KeyTypes(_elements[i]);
-      auto layout = absl::c_find_if(
-        layouts, [&](const KeyLayout& known) { return known.types == types; });
-      if (layout == layouts.end()) {
-        const auto offset = spec.slots.size();
-        absl::c_copy(types, std::back_inserter(spec.slots));
-        layouts.push_back({.types = std::move(types), .offset = offset});
-        layout = layouts.end() - 1;
-      }
-      spec.offsets[i] = layout->offset;
+      layout.offsets[table] = part->offset;
     }
-    spec.mixed = layouts.size() > 1;
+    layout.tables = std::move(tables);
+    layout.mixed = parts.size() > 1;
+    return layout;
   }
 
-  std::unique_ptr<QueryNode> StartKeys(idx_t vertex, const Start& start,
-                                       const std::vector<idx_t>& path) {
-    auto node =
-      Assemble(path, start.active, [&](SelectNode& query, Outputs& outputs) {
-        AddKey(query, "k", vertex, path, outputs);
-      });
-    if (absl::c_count(start.active, true) > 1) {
-      node->modifiers.push_back(std::make_unique<DistinctModifier>());
+  static std::vector<idx_t> EndTables(
+    const std::vector<Connection>& connections, bool start) {
+    std::vector<idx_t> tables;
+    tables.reserve(connections.size());
+    for (const auto& connection : connections) {
+      tables.push_back(start ? connection.start : connection.end);
     }
-    return node;
+    irs::containers::SortUnique(tables);
+    return tables;
+  }
+
+  Identifier StartKeys(idx_t link, idx_t vertex, const Start& start,
+                       const KeyLayout& layout, std::span<const Route> routes) {
+    std::vector<Route> planned;
+    std::vector<std::unique_ptr<QueryNode>> nodes;
+    for (auto part : routes) {
+      if (!Connects(link, part)) {
+        continue;
+      }
+      for (idx_t i = 0; i < part.size(); ++i) {
+        part[i] = start.active[i] ? part[i] : 0;
+      }
+      if (absl::c_linear_search(planned, part)) {
+        continue;
+      }
+      nodes.push_back(
+        Assemble(part, start.active, [&](SelectNode& query, Outputs& outputs) {
+          AddKey(query, layout, "k", vertex, part, outputs);
+        }));
+      planned.push_back(std::move(part));
+    }
+    const bool unique = absl::c_count(start.active, true) == 1;
+    return Share(Union(std::move(nodes), unique));
   }
 
   std::unique_ptr<QueryNode> StepRelation(const ClosureSpec& spec) {
@@ -3211,33 +3353,30 @@ class GraphTablePlanner {
                             : spec.mode);
     GraphTablePlanner planner{*this, *step, Part::STEP, &spec};
     planner.Prepare();
-    std::vector<std::unique_ptr<QueryNode>> steps;
-    planner.Walk([&](const std::vector<idx_t>& path) {
-      const auto ends = planner.EndsOf(path);
-      if (spec.shape.within[ends.start] && spec.shape.within[ends.end]) {
-        steps.push_back(planner.PathQuery(path));
-      }
+    auto steps = planner.Queries([&](const Route& route) {
+      const auto ends = planner.EndsOf(route);
+      return spec.shape.within[ends.start] && spec.shape.within[ends.end];
     });
     _generated = planner._generated;
-    SDB_ASSERT(!steps.empty());
-    return Union(std::move(steps));
+    SDB_ASSERT(steps);
+    return steps;
   }
 
   std::unique_ptr<QueryNode> DirectedSteps(const ClosureSpec& spec,
                                            bool reversed) {
-    const std::string_view from = reversed ? "q" : "p";
-    const std::string_view to = reversed ? "p" : "q";
+    const auto from = KeyColumns(reversed ? "q" : "p", spec.walk);
+    const auto to = KeyColumns(reversed ? "p" : "q", spec.walk);
+    const auto near = KeyColumns("p", spec.walk);
+    const auto far = KeyColumns("q", spec.walk);
     auto node = std::make_unique<SelectNode>();
+    const auto column = [](const Identifier& name) {
+      return std::make_unique<ColumnRefExpression>(name, Hidden("steps"));
+    };
     std::vector<std::unique_ptr<ParsedExpression>> differs;
-    if (spec.shape.tagged) {
-      Add(*node, Of("steps", from, "t"), Hidden("pt"));
-      Add(*node, Of("steps", to, "t"), Hidden("qt"));
-      differs.push_back(Differ(Of("steps", "pt"), Of("steps", "qt")));
-    }
-    for (idx_t s = 0; s < spec.slots.size(); ++s) {
-      Add(*node, Of("steps", from, s), Hidden("p", s));
-      Add(*node, Of("steps", to, s), Hidden("q", s));
-      differs.push_back(Differ(Of("steps", "p", s), Of("steps", "q", s)));
+    for (idx_t i = 0; i < near.size(); ++i) {
+      Add(*node, column(from[i]), near[i]);
+      Add(*node, column(to[i]), far[i]);
+      differs.push_back(Differ(column(near[i]), column(far[i])));
     }
     for (idx_t i = 0; i < spec.factor.payloads.size(); ++i) {
       const bool from_near = reversed == spec.backward;
@@ -3285,13 +3424,11 @@ class GraphTablePlanner {
 
   std::unique_ptr<TableRef> Extended(const ClosureSpec& spec,
                                      std::unique_ptr<TableRef> walked) {
-    std::vector<std::unique_ptr<ParsedExpression>> conditions;
-    if (spec.shape.tagged) {
-      conditions.push_back(Equal(Of("edges", "pt"), Of("walks", "t")));
-    }
-    for (idx_t s = 0; s < spec.slots.size(); ++s) {
-      conditions.push_back(
-        SameSlot(spec, Of("edges", "p", s), Of("walks", "v", s)));
+    auto conditions = Columns("edges", KeyColumns("p", spec.walk));
+    auto walk = Columns("walks", KeyColumns("v", spec.walk));
+    for (idx_t i = 0; i < conditions.size(); ++i) {
+      conditions[i] =
+        SameSlot(spec.walk, std::move(conditions[i]), std::move(walk[i]));
     }
     if (spec.factor.limit.IsValid()) {
       conditions.push_back(std::make_unique<ComparisonExpression>(
@@ -3314,16 +3451,14 @@ class GraphTablePlanner {
     return Derived(std::move(node), Hidden("counts"));
   }
 
-  Identifier Recurse(const ClosureSpec& spec, const std::vector<idx_t>& path,
-                     SelectNode& holder, const std::vector<Identifier>& columns,
-                     idx_t keys,
+  Identifier Recurse(const ClosureSpec& spec,
+                     const std::vector<Identifier>& columns, idx_t keys,
                      std::vector<std::unique_ptr<ParsedExpression>> start,
                      Extension extend) {
     const auto name = Fresh();
     auto seed = std::make_unique<SelectNode>();
     seed->select_list = std::move(start);
-    seed->from_table =
-      Derived(StartKeys(spec.seed, spec.start, path), Hidden("seeds"));
+    seed->from_table = Named(spec.seeds, "seeds");
     NameItems(*seed, columns);
     for (idx_t i = 0; i < spec.factor.lower; ++i) {
       seed = extend(Derived(std::move(seed), Hidden("walks")), nullptr);
@@ -3339,14 +3474,11 @@ class GraphTablePlanner {
       recursive->key_targets.push_back(
         std::make_unique<ColumnRefExpression>(columns[i], name));
     }
-    auto info = std::make_unique<CommonTableExpressionInfo>();
-    info->query_node = std::move(recursive);
-    holder.cte_map.map.insert(Identifier{name}, std::move(info));
+    Share(name, std::move(recursive));
     return name;
   }
 
-  Identifier OneClosure(const ClosureSpec& spec, const std::vector<idx_t>& path,
-                        SelectNode& holder) {
+  Identifier OneClosure(const ClosureSpec& spec) {
     const bool payload = !spec.factor.payloads.empty();
     auto columns = PairColumns(spec);
     const auto keys = columns.size();
@@ -3358,7 +3490,7 @@ class GraphTablePlanner {
       start.push_back(EmptyPayload(spec));
     }
     return Recurse(
-      spec, path, holder, columns, keys, std::move(start),
+      spec, columns, keys, std::move(start),
       [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
         auto node = std::make_unique<SelectNode>();
         node->from_table = Extended(spec, std::move(walked));
@@ -3370,34 +3502,26 @@ class GraphTablePlanner {
             Aggregate("any_value", NextPayload(spec)));
         }
         if (closure) {
-          node->where_clause =
-            NotSeen(*closure, SamePair(spec, "seen", NextPair(spec)));
+          node->from_table = Unseen(std::move(node->from_table), *closure,
+                                    SamePair(spec, "seen", NextPair(spec)));
         }
         return node;
       });
   }
 
-  static std::unique_ptr<ParsedExpression> NotSeen(
-    const Identifier& closure,
-    std::vector<std::unique_ptr<ParsedExpression>> conditions) {
-    auto seen = std::make_unique<SelectNode>();
-    seen->select_list.push_back(ConstantExpression::Integer(1));
-    seen->from_table = Named({Identifier{"recurring"}, closure}, "seen");
-    seen->where_clause = ConjunctionExpression::Conjoin(std::move(conditions));
-    auto exists = std::make_unique<SubqueryExpression>();
-    exists->GetSubqueryTypeMutable() = SubqueryType::EXISTS;
-    exists->SubqueryMutable() =
-      std::make_unique<SelectStatement>(std::move(seen));
-    return Not(std::move(exists));
+  static std::unique_ptr<TableRef> Unseen(
+    std::unique_ptr<TableRef> found, const Identifier& closure,
+    std::vector<std::unique_ptr<ParsedExpression>> same) {
+    return Join(std::move(found),
+                Named({Identifier{"recurring"}, closure}, "seen"),
+                std::move(same), JoinType::ANTI);
   }
 
   static std::unique_ptr<ParsedExpression> NextCost() {
     return Call("+", Of("walks", "cost"), Of("edges", "cost"));
   }
 
-  Identifier CheapestClosure(const ClosureSpec& spec,
-                             const std::vector<idx_t>& path,
-                             SelectNode& holder) {
+  Identifier CheapestClosure(const ClosureSpec& spec) {
     const bool payload = !spec.factor.payloads.empty();
     const auto pair = PairColumns(spec);
     auto columns = pair;
@@ -3411,7 +3535,7 @@ class GraphTablePlanner {
     columns.push_back(Hidden("cost"));
     start.push_back(NoCost());
     return Recurse(
-      spec, path, holder, columns, pair.size(), std::move(start),
+      spec, columns, pair.size(), std::move(start),
       [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
         auto found = std::make_unique<SelectNode>();
         found->from_table = Extended(spec, std::move(walked));
@@ -3429,19 +3553,18 @@ class GraphTablePlanner {
         NameItems(*found, columns);
         auto node = std::make_unique<SelectNode>();
         node->select_list = Columns("candidates", columns);
-        node->from_table = Derived(std::move(found), Hidden("candidates"));
         auto conditions = SamePair(spec, "seen", Columns("candidates", pair));
         conditions.push_back(std::make_unique<ComparisonExpression>(
           ExpressionType::COMPARE_LESSTHANOREQUALTO, Of("seen", "cost"),
           Of("candidates", "cost")));
-        node->where_clause = NotSeen(*closure, std::move(conditions));
+        node->from_table =
+          Unseen(Derived(std::move(found), Hidden("candidates")), *closure,
+                 std::move(conditions));
         return node;
       });
   }
 
-  Identifier CountedClosure(const ClosureSpec& spec,
-                            const std::vector<idx_t>& path,
-                            SelectNode& holder) {
+  Identifier CountedClosure(const ClosureSpec& spec) {
     const bool payload = !spec.factor.payloads.empty();
     auto columns = PairColumns(spec);
     auto start = SeedPair(spec);
@@ -3455,7 +3578,7 @@ class GraphTablePlanner {
       start.push_back(EmptyPayload(spec));
     }
     return Recurse(
-      spec, path, holder, columns, keys, std::move(start),
+      spec, columns, keys, std::move(start),
       [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
         auto found = std::make_unique<SelectNode>();
         found->from_table = Extended(spec, std::move(walked));
@@ -3485,9 +3608,7 @@ class GraphTablePlanner {
       });
   }
 
-  Identifier ShortestLengths(const ClosureSpec& spec,
-                             const std::vector<idx_t>& path,
-                             SelectNode& holder) {
+  Identifier ShortestLengths(const ClosureSpec& spec) {
     const auto pair = PairColumns(spec);
     auto columns = pair;
     auto start = SeedPair(spec);
@@ -3497,7 +3618,7 @@ class GraphTablePlanner {
     columns.push_back(Hidden("len"));
     start.push_back(BigInt(0));
     return Recurse(
-      spec, path, holder, columns, keys, std::move(start),
+      spec, columns, keys, std::move(start),
       [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
         auto found = std::make_unique<SelectNode>();
         found->from_table = Extended(spec, std::move(walked));
@@ -3526,10 +3647,8 @@ class GraphTablePlanner {
       });
   }
 
-  Identifier GroupedClosure(const ClosureSpec& spec,
-                            const std::vector<idx_t>& path,
-                            SelectNode& holder) {
-    const auto lengths = ShortestLengths(spec, path, holder);
+  Identifier GroupedClosure(const ClosureSpec& spec) {
+    const auto lengths = ShortestLengths(spec);
     const bool payload = !spec.factor.payloads.empty();
     auto columns = PairColumns(spec);
     auto start = SeedPair(spec);
@@ -3540,7 +3659,7 @@ class GraphTablePlanner {
       start.push_back(EmptyPayload(spec));
     }
     return Recurse(
-      spec, path, holder, columns, 0, std::move(start),
+      spec, columns, 0, std::move(start),
       [&](std::unique_ptr<TableRef> walked, const Identifier* closure) {
         auto node = std::make_unique<SelectNode>();
         node->from_table = Extended(spec, std::move(walked));
@@ -3576,13 +3695,13 @@ class GraphTablePlanner {
       }
       if (spec.shape.within[table]) {
         auto passed = List(Started());
-        if (spec.shape.tagged) {
-          passed.push_back(Equal(Of("walks", "t"), Tag(table)));
+        if (spec.walk.IsTagged()) {
+          passed.push_back(Equal(Of("walks", "v", "t"), Tag(table)));
         }
         auto left =
           Choose(ConjunctionExpression::Conjoin(std::move(passed)),
                  Call("list_value",
-                      Pack("k", Columns("walks", "v", spec.offsets[table],
+                      Pack("k", Columns("walks", "v", spec.walk.offsets[table],
                                         _elements[table].key.size()))),
                  EmptyList(PackedKeyType(_elements[table])));
         visited = Call("list_concat", std::move(visited), std::move(left));
@@ -3604,17 +3723,19 @@ class GraphTablePlanner {
     const ClosureSpec& spec,
     std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
     auto closed = List(Started());
+    if (spec.walk.IsTagged()) {
+      closed.push_back(
+        Equal(Of("walks", "v", "t"), StartTag(spec, "walks", "a")));
+    }
+    for (idx_t s = 0; s < spec.start.slots.size(); ++s) {
+      closed.push_back(
+        SameSlot(spec.start, Of("walks", "v", s), Of("walks", "a", s)));
+    }
+    auto from = Columns("edges", KeyColumns("p", spec.walk));
+    auto to = Columns("edges", KeyColumns("q", spec.walk));
     std::vector<std::unique_ptr<ParsedExpression>> open;
-    if (spec.shape.tagged) {
-      closed.push_back(Equal(Of("walks", "t"), Tag(spec.origin)));
-      open.push_back(Differ(Of("edges", "pt"), Of("edges", "qt")));
-    }
-    for (idx_t k = 0; k < spec.width; ++k) {
-      closed.push_back(Equal(Of("walks", "v", spec.offsets[spec.origin] + k),
-                             Of("walks", "a", k)));
-    }
-    for (idx_t s = 0; s < spec.slots.size(); ++s) {
-      open.push_back(Differ(Of("edges", "p", s), Of("edges", "q", s)));
+    for (idx_t i = 0; i < from.size(); ++i) {
+      open.push_back(Differ(std::move(from[i]), std::move(to[i])));
     }
     open.push_back(Equal(Of("walks", "len"), BigInt(0)));
     conditions.push_back(
@@ -3622,9 +3743,25 @@ class GraphTablePlanner {
     conditions.push_back(Either(std::move(open)));
   }
 
-  Identifier RestrictedClosure(const ClosureSpec& spec,
-                               const std::vector<idx_t>& path,
-                               SelectNode& holder) {
+  void LeaveStart(
+    const ClosureSpec& spec,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) const {
+    for (const auto table : spec.start.tables) {
+      if (!absl::c_binary_search(spec.shape.tracked, table)) {
+        continue;
+      }
+      auto apart = List(Not(
+        Call("list_contains", Of("edges", spec.spanning ? "mid" : "new", table),
+             Pack("k", Columns("walks", "a", spec.start.offsets[table],
+                               _elements[table].key.size())))));
+      if (spec.start.IsTagged()) {
+        apart.push_back(Differ(Of("walks", "a", "t"), Tag(table)));
+      }
+      conditions.push_back(Either(std::move(apart)));
+    }
+  }
+
+  Identifier RestrictedClosure(const ClosureSpec& spec) {
     const bool payload = !spec.factor.payloads.empty();
     auto columns = PairColumns(spec);
     auto start = SeedPair(spec);
@@ -3642,52 +3779,60 @@ class GraphTablePlanner {
       columns.push_back(Hidden("l", table));
       start.push_back(EmptyList(PackedKeyType(_elements[table])));
     }
-    return Recurse(
-      spec, path, holder, columns, 0, std::move(start),
-      [&](std::unique_ptr<TableRef> walked, const Identifier*) {
-        auto node = std::make_unique<SelectNode>();
-        node->from_table = Extended(spec, std::move(walked));
-        node->select_list = NextPair(spec);
-        node->select_list.push_back(NextLength());
-        if (payload) {
-          node->select_list.push_back(NextPayload(spec));
-        }
-        if (spec.weighted) {
-          node->select_list.push_back(NextCost());
-        }
-        std::vector<std::unique_ptr<ParsedExpression>> conditions;
-        VisitTables(spec, *node, conditions);
-        if (spec.mode != GraphPathMode::TRAIL &&
-            (!spec.spanning || spec.interior) &&
-            absl::c_binary_search(spec.shape.tracked, spec.origin)) {
-          conditions.push_back(
-            Not(Call("list_contains",
-                     Of("edges", spec.spanning ? "mid" : "new", spec.origin),
-                     Pack("k", Columns("walks", "a", 0, spec.width)))));
-        }
-        if (spec.spanning) {
-          CloseOnce(spec, conditions);
-        }
-        node->where_clause =
-          ConjunctionExpression::Conjoin(std::move(conditions));
-        return node;
-      });
+    return Recurse(spec, columns, 0, std::move(start),
+                   [&](std::unique_ptr<TableRef> walked, const Identifier*) {
+                     auto node = std::make_unique<SelectNode>();
+                     node->from_table = Extended(spec, std::move(walked));
+                     node->select_list = NextPair(spec);
+                     node->select_list.push_back(NextLength());
+                     if (payload) {
+                       node->select_list.push_back(NextPayload(spec));
+                     }
+                     if (spec.weighted) {
+                       node->select_list.push_back(NextCost());
+                     }
+                     std::vector<std::unique_ptr<ParsedExpression>> conditions;
+                     VisitTables(spec, *node, conditions);
+                     if (spec.mode != GraphPathMode::TRAIL &&
+                         (!spec.spanning || spec.interior)) {
+                       LeaveStart(spec, conditions);
+                     }
+                     if (spec.spanning) {
+                       CloseOnce(spec, conditions);
+                     }
+                     node->where_clause =
+                       ConjunctionExpression::Conjoin(std::move(conditions));
+                     return node;
+                   });
   }
 
-  std::unique_ptr<QueryNode> ClosureQuery(idx_t closure, Start start,
-                                          bool backward,
-                                          const std::vector<idx_t>& path) {
+  void PlanClosure(idx_t closure, const Candidate& chosen,
+                   std::span<const Route> routes) {
     const auto& factor = _factors[closure];
     const auto& pattern = PathOf(factor);
-    const auto near = NearVertex(closure);
-    const auto far = FarVertex(closure);
-    const auto seed = backward ? far : near;
+    const auto& shape = _shapes[closure];
+    auto& state = _links[closure];
+    const bool backward = !chosen.near.filtered && chosen.far.filtered;
+    auto& start = backward ? state.far : state.near;
+    auto& walk = backward ? state.near : state.far;
+    auto tables = EndTables(state.connections, !backward);
+    start = LayOut(tables);
+    for (idx_t i = 0; i < shape.within.size(); ++i) {
+      if (shape.within[i] && !absl::c_linear_search(start.tables, i)) {
+        tables.push_back(i);
+      }
+    }
+    walk = LayOut(std::move(tables));
     const bool vertices = pattern.mode == GraphPathMode::ACYCLIC ||
                           pattern.mode == GraphPathMode::SIMPLE;
-    ClosureSpec spec{
+    const ClosureSpec spec{
       .factor = factor,
-      .shape = _shapes[closure],
-      .start = std::move(start),
+      .shape = shape,
+      .start = start,
+      .walk = walk,
+      .seeds =
+        StartKeys(closure, backward ? FarVertex(closure) : NearVertex(closure),
+                  backward ? chosen.far : chosen.near, start, routes),
       .mode = pattern.mode,
       .weighted =
         pattern.search == GraphPathSearch::ANY_CHEAPEST && HasCost(factor.step),
@@ -3700,42 +3845,36 @@ class GraphTablePlanner {
                                              [](const StepShape& step) {
                                                return step.vertices.size() > 2;
                                              }),
-      .seed = seed,
-      .origin = path[seed],
-      .target = path[backward ? near : far],
-      .width = _elements[path[seed]].key.size(),
     };
-    LayOutSlots(spec);
-    auto node = std::make_unique<SelectNode>();
     const auto name = [&] {
       if (pattern.mode != GraphPathMode::WALK || factor.filtered) {
-        return RestrictedClosure(spec, path, *node);
+        return RestrictedClosure(spec);
       }
       switch (pattern.search) {
         case GraphPathSearch::ALL:
-          return RestrictedClosure(spec, path, *node);
+          return RestrictedClosure(spec);
         case GraphPathSearch::ALL_SHORTEST:
         case GraphPathSearch::SHORTEST_GROUP:
-          return GroupedClosure(spec, path, *node);
+          return GroupedClosure(spec);
         default:
           break;
       }
       if (spec.weighted) {
-        return CheapestClosure(spec, path, *node);
+        return CheapestClosure(spec);
       }
-      return pattern.count > 1 ? CountedClosure(spec, path, *node)
-                               : OneClosure(spec, path, *node);
+      return pattern.count > 1 ? CountedClosure(spec) : OneClosure(spec);
     }();
-    const auto add = [&](std::string_view side,
-                         std::vector<std::unique_ptr<ParsedExpression>> key) {
-      for (idx_t k = 0; k < key.size(); ++k) {
-        Add(*node, std::move(key[k]), Hidden(side, k));
+    auto node = std::make_unique<SelectNode>();
+    const auto add = [&](std::string_view side, std::string_view read,
+                         const KeyLayout& layout) {
+      const auto names = KeyColumns(side, layout);
+      auto columns = Columns("walks", KeyColumns(read, layout));
+      for (idx_t i = 0; i < names.size(); ++i) {
+        Add(*node, std::move(columns[i]), names[i]);
       }
     };
-    const auto first = spec.offsets[spec.target];
-    const auto width = _elements[spec.target].key.size();
-    add(backward ? "f" : "n", Columns("walks", "a", 0, spec.width));
-    add(backward ? "n" : "f", Columns("walks", "v", first, width));
+    add(backward ? "f" : "n", "a", start);
+    add(backward ? "n" : "f", "v", walk);
     Add(*node, Of("walks", "len"), Hidden("len"));
     if (spec.weighted) {
       Add(*node, Of("walks", "cost"), Hidden("cost"));
@@ -3746,67 +3885,95 @@ class GraphTablePlanner {
     for (const auto table : spec.shape.tracked) {
       Add(*node, Of("walks", "l", table), Hidden("l", table));
     }
-    std::vector<std::unique_ptr<ParsedExpression>> reached;
-    if (spec.shape.tagged) {
-      reached.push_back(Equal(Of("walks", "t"), Tag(spec.target)));
+    if (!walk.mixed) {
+      std::vector<std::unique_ptr<ParsedExpression>> known;
+      for (auto& column : Columns("walks", "v", 0, walk.slots.size())) {
+        known.push_back(IsNotNull(std::move(column)));
+      }
+      node->where_clause = ConjunctionExpression::Conjoin(std::move(known));
     }
-    for (auto& column : Columns("walks", "v", first, width)) {
-      reached.push_back(IsNotNull(std::move(column)));
-    }
-    node->where_clause = ConjunctionExpression::Conjoin(std::move(reached));
     node->from_table = Named(name, "walks");
-    return node;
+    state.name = Share(std::move(node));
   }
 
-  Identifier Share(QueryNode& holder, std::unique_ptr<QueryNode> query) {
-    const auto name = Fresh();
+  void Share(const Identifier& name, std::unique_ptr<QueryNode> query) {
     auto info = std::make_unique<CommonTableExpressionInfo>();
     info->query_node = std::move(query);
-    holder.cte_map.map.insert(Identifier{name}, std::move(info));
+    _shared.map.insert(Identifier{name}, std::move(info));
+  }
+
+  Identifier Share(std::unique_ptr<QueryNode> query) {
+    auto name = Fresh();
+    Share(name, std::move(query));
     return name;
   }
 
-  std::unique_ptr<QueryNode> SelectionQuery(idx_t link, const Start& near,
-                                            const Start& far,
-                                            const std::vector<idx_t>& path,
-                                            QueryNode& holder) {
-    const auto& factor = _factors[link];
-    const auto& selection = _selections[factor.selection.GetIndex()];
-    const auto keys = [&](idx_t vertex, const Start& start) {
-      return start.filtered ? Share(holder, StartKeys(vertex, start, path))
-                            : Identifier{};
+  void PlanSelection(idx_t link, const Candidate& chosen,
+                     std::span<const Route> routes) {
+    const auto& selection = _selections[_factors[link].selection.GetIndex()];
+    auto& state = _links[link];
+    std::vector<Restriction> ends;
+    const auto restrict = [&](idx_t vertex, const Start& start,
+                              KeyLayout& layout, bool near) {
+      layout = LayOut(EndTables(state.connections, near));
+      ends.push_back({.keys = start.filtered
+                                ? StartKeys(link, vertex, start, layout, routes)
+                                : Identifier{},
+                      .layout = layout});
     };
+    restrict(NearVertex(link), chosen.near, state.near, true);
+    restrict(FarVertex(link), chosen.far, state.far, false);
     GraphTablePlanner planner{*this, *selection.query, Part::SELECTION};
-    planner._restrictions = {keys(NearVertex(link), near),
-                             keys(FarVertex(link), far)};
-    planner._generated = _generated;
-    const Connection ends{.start = path[NearVertex(link)],
-                          .end = path[FarVertex(link)]};
+    planner._ends = std::move(ends);
     planner.Prepare();
-    std::vector<std::unique_ptr<QueryNode>> paths;
-    planner.Walk([&](const std::vector<idx_t>& inner) {
-      if (planner.EndsOf(inner) == ends) {
-        paths.push_back(planner.PathQuery(inner));
-      }
+    auto paths = planner.Queries([&](const Route& route) {
+      return absl::c_binary_search(state.connections, planner.EndsOf(route));
     });
     _generated = planner._generated;
-    SDB_ASSERT(!paths.empty());
-    return planner.Select(Union(std::move(paths)), ends);
+    SDB_ASSERT(paths);
+    state.name = Share(planner.Select(std::move(paths)));
   }
 
-  void PlanLinks(const std::vector<idx_t>& path, QueryNode& holder) {
-    struct Candidate {
-      Start near;
-      Start far;
-      bool filtered = false;
-    };
+  void Connect(idx_t link, std::span<const Route> routes) {
+    const auto& factor = _factors[link];
+    auto& connections = _links[link].connections;
+    connections.reserve(routes.size());
+    for (const auto& route : routes) {
+      connections.push_back(LinkEnds(link, route));
+    }
+    irs::containers::SortUnique(connections);
+    if (!factor.closure) {
+      return;
+    }
+    auto& shape = _shapes[link];
+    shape.within.resize(_elements.size());
+    std::erase_if(connections, [&](const Connection& ends) {
+      const auto between = Between(link, ends);
+      const bool stays = !HasStep(link, between);
+      for (idx_t i = 0; !stays && i < between.size(); ++i) {
+        shape.within[i] = shape.within[i] || between[i];
+      }
+      return stays;
+    });
+    shape.tracked = TrackedTables(factor, shape);
+  }
+
+  bool Connects(idx_t link, const Route& route) const {
+    return absl::c_binary_search(_links[link].connections,
+                                 LinkEnds(link, route));
+  }
+
+  void PlanLinks(std::span<const Route> routes) {
+    _shapes.assign(_factors.size(), {});
+    _links.clear();
+    _links.resize(_factors.size());
     std::vector<idx_t> waiting;
     for (idx_t i = 0; i < _factors.size(); ++i) {
       if (_factors[i].IsLink()) {
-        if (Traverses(i)) {
+        Connect(i, routes);
+        _links[i].ready = _links[i].connections.empty();
+        if (!_links[i].ready) {
           waiting.push_back(i);
-        } else {
-          _links[i].ready = true;
         }
       }
     }
@@ -3830,73 +3997,58 @@ class GraphTablePlanner {
       }
       const auto link = *next;
       waiting.erase(next);
-      const bool backward = !chosen.near.filtered && chosen.far.filtered;
-      const auto use = [&](const Start& start) {
-        for (idx_t i = 0; i < _factors.size(); ++i) {
-          if (start.active[i] && _links[i].query) {
-            _links[i].name = Share(holder, std::move(_links[i].query));
-          }
-        }
-      };
-      auto& state = _links[link];
-      state.filtered = chosen.filtered;
       if (_factors[link].closure) {
-        auto& start = backward ? chosen.far : chosen.near;
-        use(start);
-        state.query = ClosureQuery(link, std::move(start), backward, path);
+        PlanClosure(link, chosen, routes);
       } else {
-        use(chosen.near);
-        use(chosen.far);
-        state.query =
-          SelectionQuery(link, chosen.near, chosen.far, path, holder);
+        PlanSelection(link, chosen, routes);
       }
-      state.ready = true;
+      _links[link].filtered = chosen.filtered;
+      _links[link].ready = true;
     }
   }
 
-  std::unique_ptr<TableRef> LinkRef(idx_t link) {
-    auto& state = _links[link];
-    const auto& alias = _factors[link].alias;
-    return state.query ? Derived(std::move(state.query), alias)
-                       : SharedRef(state.name, alias);
+  static void MatchKey(
+    const Identifier& alias, std::string_view side, const KeyLayout& layout,
+    idx_t table, std::vector<std::unique_ptr<ParsedExpression>> key,
+    std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
+    const auto column = [&](const Identifier& name) {
+      return std::make_unique<ColumnRefExpression>(name, alias);
+    };
+    if (layout.IsTagged()) {
+      conditions.push_back(Equal(column(Hidden(side, "t")), Tag(table)));
+    }
+    for (idx_t k = 0; k < key.size(); ++k) {
+      conditions.push_back(Equal(
+        std::move(key[k]), column(Hidden(side, layout.offsets[table] + k))));
+    }
   }
 
-  void JoinLink(idx_t closure, const std::vector<idx_t>& path, Outputs& outputs,
+  void JoinLink(idx_t link, const Route& path, Outputs& outputs,
                 std::vector<std::unique_ptr<ParsedExpression>>& conditions) {
-    const auto near = NearVertex(closure);
-    const auto far = FarVertex(closure);
-    const auto join = [&](
-                        std::vector<std::unique_ptr<ParsedExpression>> left,
-                        std::vector<std::unique_ptr<ParsedExpression>> right) {
-      for (idx_t k = 0; k < left.size(); ++k) {
-        conditions.push_back(Equal(std::move(left[k]), std::move(right[k])));
-      }
-    };
-    if (!Traverses(closure)) {
+    const auto near = NearVertex(link);
+    const auto far = FarVertex(link);
+    if (!Traverses(link)) {
       if (near != far) {
-        join(KeyOf(near, path, outputs), KeyOf(far, path, outputs));
+        auto left = KeyOf(near, path, outputs);
+        auto right = KeyOf(far, path, outputs);
+        for (idx_t k = 0; k < left.size(); ++k) {
+          conditions.push_back(Equal(std::move(left[k]), std::move(right[k])));
+        }
       }
       return;
     }
-    const auto end = [&](std::string_view side, idx_t vertex) {
-      std::vector<std::unique_ptr<ParsedExpression>> key;
-      for (idx_t k = 0; k < _elements[path[vertex]].key.size(); ++k) {
-        key.push_back(std::make_unique<ColumnRefExpression>(
-          Hidden(side, k), _factors[closure].alias));
-      }
-      return key;
+    const auto join = [&](std::string_view side, const KeyLayout& layout,
+                          idx_t vertex, bool read) {
+      MatchKey(_factors[link].alias, side, layout, path[vertex],
+               read ? std::vector<std::unique_ptr<ParsedExpression>>{}
+                    : KeyOf(vertex, path, outputs),
+               conditions);
     };
     const auto read = [&](idx_t vertex) {
-      return _key_sources[vertex].closure == optional_idx{closure};
+      return _key_sources[vertex].link == optional_idx{link};
     };
-    if (near == far) {
-      join(end("n", near), end("f", far));
-    } else if (!read(far)) {
-      join(KeyOf(far, path, outputs), end("f", far));
-    }
-    if (!read(near)) {
-      join(KeyOf(near, path, outputs), end("n", near));
-    }
+    join("n", _links[link].near, near, read(near));
+    join("f", _links[link].far, far, near != far && read(far));
   }
 
   void JoinEdge(idx_t position, const std::vector<idx_t>& path,
@@ -3942,29 +4094,20 @@ class GraphTablePlanner {
     };
   }
 
-  std::unique_ptr<QueryNode> PathQuery(const std::vector<idx_t>& path) {
-    _shapes.assign(_factors.size(), {});
-    for (idx_t i = 0; i < _factors.size(); ++i) {
-      if (_factors[i].closure) {
-        _shapes[i] = ShapeOf(path, i);
-        _shapes[i].tracked = TrackedTables(_factors[i], _shapes[i]);
-      }
-    }
-    _links.clear();
-    _links.resize(_factors.size());
-    SelectNode holder;
-    PlanLinks(path, holder);
-    auto node = Assemble(path, std::vector<bool>(_factors.size(), true),
-                         [&](SelectNode& query, Outputs& outputs) {
-                           AddItems(query, path, outputs);
-                         });
-    node->cte_map = std::move(holder.cte_map);
-    return node;
+  std::unique_ptr<QueryNode> PathQuery(const Route& path) {
+    return Assemble(path, std::vector<bool>(_factors.size(), true),
+                    [&](SelectNode& query, Outputs& outputs) {
+                      AddItems(query, path, outputs);
+                    });
   }
 
   std::unique_ptr<SelectNode> Assemble(const std::vector<idx_t>& path,
                                        const std::vector<bool>& active,
                                        Items items) {
+    _traversed.assign(_factors.size(), false);
+    for (idx_t i = 0; i < _factors.size(); ++i) {
+      _traversed[i] = active[i] && _factors[i].IsLink() && Connects(i, path);
+    }
     auto sources =
       std::exchange(_key_sources, std::vector<KeySource>(_factors.size()));
     Outputs needed(_factors.size());
@@ -3993,13 +4136,13 @@ class GraphTablePlanner {
       const auto& factor = _factors[i];
       if (factor.IsLink()) {
         if (Traverses(i)) {
-          add(LinkRef(i));
+          add(SharedRef(_links[i].name, factor.alias));
         }
         continue;
       }
       const auto& source = _key_sources[i];
       const bool skipped =
-        source.endpoint || source.vertex.IsValid() || source.closure.IsValid();
+        source.endpoint || source.vertex.IsValid() || source.link.IsValid();
       if (!skipped) {
         add(ElementRef(factor, _elements[path[i]], outputs[i]));
       } else if (whole) {
@@ -4050,12 +4193,8 @@ class GraphTablePlanner {
         add(*where);
       }
       for (const auto& restriction : factor.restrictions) {
-        auto key = KeyOf(i, path, outputs);
-        for (idx_t k = 0; k < key.size(); ++k) {
-          conditions.push_back(
-            Equal(std::move(key[k]), std::make_unique<ColumnRefExpression>(
-                                       Hidden("k", k), restriction.alias)));
-        }
+        MatchKey(restriction.alias, "k", restriction.layout, path[i],
+                 KeyOf(i, path, outputs), conditions);
       }
     }
     for (const auto& identity : _identities) {
@@ -4091,11 +4230,21 @@ class GraphTablePlanner {
     return node;
   }
 
-  void AddKey(SelectNode& node, std::string_view side, idx_t vertex,
-              const std::vector<idx_t>& path, Outputs& outputs) {
-    auto key = KeyOf(vertex, path, outputs);
-    for (idx_t k = 0; k < key.size(); ++k) {
-      Add(node, std::move(key[k]), Hidden(side, k));
+  void AddKey(SelectNode& node, const KeyLayout& layout, std::string_view side,
+              idx_t vertex, const Route& path, Outputs& outputs) {
+    std::vector<std::unique_ptr<ParsedExpression>> slots;
+    slots.reserve(layout.slots.size());
+    for (const auto& type : layout.slots) {
+      slots.push_back(NullOf(type));
+    }
+    const auto table = path[vertex];
+    absl::c_move(KeyOf(vertex, path, outputs),
+                 slots.begin() + layout.offsets[table]);
+    if (layout.IsTagged()) {
+      Add(node, Tag(table), Hidden(side, "t"));
+    }
+    for (idx_t s = 0; s < slots.size(); ++s) {
+      Add(node, std::move(slots[s]), Hidden(side, s));
     }
   }
 
@@ -4106,8 +4255,10 @@ class GraphTablePlanner {
     }
     if (_part == Part::SELECTION) {
       const auto& pattern = _paths.front();
-      AddKey(node, "n", pattern.vertex_order.front(), path, outputs);
-      AddKey(node, "f", pattern.vertex_order.back(), path, outputs);
+      AddKey(node, _ends.front().layout, "n", pattern.vertex_order.front(),
+             path, outputs);
+      AddKey(node, _ends.back().layout, "f", pattern.vertex_order.back(), path,
+             outputs);
       if (pattern.search != GraphPathSearch::ANY) {
         Add(node,
             pattern.search == GraphPathSearch::ANY_CHEAPEST
@@ -4123,16 +4274,9 @@ class GraphTablePlanner {
 
   void AddStepEnds(SelectNode& node, const std::vector<idx_t>& path,
                    Outputs& outputs) {
-    const auto end = [&](std::string_view side, idx_t vertex) {
-      Add(node, Tag(path[vertex]), Hidden(side, "t"));
-      auto slots = Slots(*_spec, path[vertex], KeyOf(vertex, path, outputs));
-      for (idx_t s = 0; s < slots.size(); ++s) {
-        Add(node, std::move(slots[s]), Hidden(side, s));
-      }
-    };
     const auto& pattern = _paths.front();
-    end("p", pattern.vertex_order.front());
-    end("q", pattern.vertex_order.back());
+    AddKey(node, _spec->walk, "p", pattern.vertex_order.front(), path, outputs);
+    AddKey(node, _spec->walk, "q", pattern.vertex_order.back(), path, outputs);
     if (_spec->weighted) {
       Add(node, CostOf(pattern, path, outputs), Hidden("cost"));
     }
@@ -4166,7 +4310,7 @@ class GraphTablePlanner {
 
   bool ClosureConnects(const std::vector<idx_t>& path, idx_t closure) const {
     if (_factors[closure].lower != 0) {
-      return ShapeOf(path, closure).traverses;
+      return HasStep(closure, Between(closure, LinkEnds(closure, path)));
     }
     return Reach(_factors[closure].pairs, path[NearVertex(closure)],
                  true)[path[FarVertex(closure)]];
@@ -4205,19 +4349,18 @@ class GraphTablePlanner {
     });
   }
 
-  void Enumerate(std::vector<idx_t>& path, idx_t position,
-                 absl::FunctionRef<void(const std::vector<idx_t>&)> leaf) {
+  void Enumerate(Route& path, idx_t position, std::vector<Route>& routes) {
     if (++_enumerated % kEnumerateInterruptInterval == 0) {
       _context.InterruptCheck();
     }
     if (position == _factors.size()) {
-      leaf(path);
+      routes.push_back(path);
       return;
     }
     for (const auto candidate : _factors[position].candidates) {
       path[position] = candidate;
       if (ConnectsChosen(path, position)) {
-        Enumerate(path, position + 1, leaf);
+        Enumerate(path, position + 1, routes);
       }
     }
   }
@@ -4277,7 +4420,7 @@ class GraphTablePlanner {
   const ClosureSpec* _spec = nullptr;
   std::vector<PathPattern> _paths;
   std::vector<Selection> _selections;
-  std::vector<Identifier> _restrictions;
+  std::vector<Restriction> _ends;
   std::vector<Identifier> _variables;
   std::vector<Identifier> _path_variables;
   std::vector<Group> _groups;
@@ -4292,10 +4435,13 @@ class GraphTablePlanner {
   std::vector<Identity> _identities;
   std::vector<ClosureShape> _shapes;
   std::vector<LinkState> _links;
+  std::vector<bool> _traversed;
+  CommonTableExpressionMap _shared;
   std::vector<KeySource> _key_sources;
   std::vector<Oid> _parts;
   bool _has_subquery = false;
   bool _resolving = false;
+  idx_t _sequences = 1;
   idx_t _enumerated = 0;
   idx_t _generated = 0;
 };

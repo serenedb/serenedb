@@ -1261,6 +1261,7 @@ template<bool COLLECT_METRICS>
 void RecursiveCTEKeyedState::ApplyPreaggregatedUsingKeyUpdates(
   GroupedAggregateHashTable& epoch_ht, idx_t& delta_work_ns) {
   AggregateHTScanState epoch_scan_state;
+  epoch_ht.FinishAppend();
   epoch_ht.InitializeScan(epoch_scan_state);
   while (epoch_ht.ScanGroups(epoch_scan_state, distinct_rows)) {
     if (distinct_rows.size() == 0) {
@@ -1430,6 +1431,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdates() {
   } else {
     CommitUsingKeyUpdatesInternal<false>();
   }
+  ht->FinishAppend();
   // No readers exist between the commit and the next iteration, so replaced
   // strings can be reclaimed here.
   finalized.MaybeCompact(*ht);

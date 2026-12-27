@@ -23,6 +23,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -163,7 +164,7 @@ std::unique_ptr<PartitionedTupleData>
 GroupedAggregateHashTable::AcquirePartitionedData(
   std::unique_ptr<PartitionedTupleData> replacement) {
   // Flush/unpin partitioned data
-  partitioned_data->FlushAppendState(partitioned_append);
+  FinishAppend();
   partitioned_data->Unpin();
 
   // Return and re-initialize
@@ -177,7 +178,7 @@ GroupedAggregateHashTable::AcquirePartitionedData(
 
 std::unique_ptr<PartitionedTupleData>
 GroupedAggregateHashTable::TakePinnedData() {
-  partitioned_data->FlushAppendState(partitioned_append);
+  FinishAppend();
   return std::move(partitioned_data);
 }
 
@@ -435,7 +436,7 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   if (Count() != 0 && adopted_rows) {
     ReinsertEntries(old_entries, old_capacity);
   } else if (Count() != 0) {
-    partitioned_data->FlushAppendState(partitioned_append);
+    FinishAppend();
     ReinsertTuples(*partitioned_data);
   }
 
@@ -512,7 +513,7 @@ void GroupedAggregateHashTable::KeepRows(const data_ptr_t* rows,
 }
 
 std::span<const data_t> GroupedAggregateHashTable::OldestRows() {
-  partitioned_data->FlushAppendState(partitioned_append);
+  FinishAppend();
   auto& rows = *partitioned_data->GetPartitions()[0];
   if (rows.Count() == 0) {
     return {};
@@ -555,7 +556,7 @@ void GroupedAggregateHashTable::CompactRows(TupleDataChunkState& input,
                                             data_ptr_t* rows,
                                             const idx_t row_count,
                                             const idx_t new_capacity) {
-  partitioned_data->FlushAppendState(partitioned_append);
+  FinishAppend();
   auto old_data = std::move(partitioned_data);
   absl::Cleanup destroy = [&] { DestroyStates(*old_data); };
   InitializePartitionedData();
@@ -2266,16 +2267,23 @@ idx_t GroupedAggregateHashTable::PartitionChunks::Finish() {
   return group_count;
 }
 
-void GroupedAggregateHashTable::InitializeScan(
-  AggregateHTScanState& scan_state) {
+void GroupedAggregateHashTable::FinishAppend() {
   partitioned_data->FlushAppendState(partitioned_append);
+}
+
+void GroupedAggregateHashTable::InitializeScan(
+  AggregateHTScanState& scan_state) const {
+  SDB_ASSERT(absl::c_all_of(partitioned_append.cursors,
+                            [](const TupleDataCursor& cursor) {
+                              return cursor.rows.Uncommitted() == 0;
+                            }));
   scan_state.partition_idx = 0;
   auto& partition = partitioned_data->GetPartitions()[scan_state.partition_idx];
   partition->InitializeScan(scan_state.scan_states, GroupColumns(*layout_ptr));
 }
 
 bool GroupedAggregateHashTable::ScanGroups(AggregateHTScanState& scan_state,
-                                           DataChunk& distinct_rows) {
+                                           DataChunk& distinct_rows) const {
   if (scan_state.partition_idx >= partitioned_data->PartitionCount()) {
     return false;
   }

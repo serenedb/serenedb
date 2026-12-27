@@ -230,7 +230,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool MayRepeatNewRows() const { return skip_lookups || new_rows_repeat; }
   template<typename VISIT>
   void VisitRows(VISIT&& visit) {
-    partitioned_data->FlushAppendState(partitioned_append);
+    FinishAppend();
     for (auto& rows : partitioned_data->GetPartitions()) {
       if (rows->Count() == 0) {
         continue;
@@ -279,9 +279,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void FetchAggregates(DataChunk& groups, DataChunk& result);
 
   static std::vector<column_t> GroupColumns(const TupleDataLayout& layout);
-  void InitializeScan(AggregateHTScanState& scan_state);
+  void FinishAppend();
+  void InitializeScan(AggregateHTScanState& scan_state) const;
   //! Scans group columns without reading or finalizing aggregate states.
-  bool ScanGroups(AggregateHTScanState& scan_state, DataChunk& distinct_rows);
+  bool ScanGroups(AggregateHTScanState& scan_state,
+                  DataChunk& distinct_rows) const;
   bool Scan(AggregateHTScanState& scan_state, DataChunk& distinct_rows,
             DataChunk& payload_rows);
 

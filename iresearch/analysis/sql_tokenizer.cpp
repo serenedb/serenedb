@@ -473,7 +473,6 @@ bool SqlTokenizer::Fill(const duckdb::string_t& value, TokenSink& sink,
 
 void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
                         doc_id_t first_doc, TokenSink& sink, FillCtx ctx) {
-  SDB_ASSERT(ctx.layout != TokenLayout::TermsPosOffs);
   SDB_ASSERT(_call);
   auto& call = *_call;
   const auto* data =
@@ -494,7 +493,8 @@ void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
       call.Run(staged);
       const ResultRows rows{call.result};
       for (uint32_t v = 0; v < staged; ++v) {
-        sink.BeginValue(first_doc + call.rows[v], 0);
+        sink.BeginValue(first_doc + call.rows[v],
+                        static_cast<uint32_t>(call.values[v].GetSize()));
         if (rows.Valid(v)) {
           rows.Emit<Layout>(v, sink);
         } else {

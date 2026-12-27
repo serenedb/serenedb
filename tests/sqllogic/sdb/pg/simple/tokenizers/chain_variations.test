@@ -425,7 +425,26 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY feat_union AS [split_text_csv(','), lower()] WITH (frequency, position, norm);
 
 statement error Unsupported index features
-CREATE TEXT SEARCH DICTIONARY feat_bad AS split_text_csv(',') | upper() WITH (frequency, position, offset);
+CREATE TEXT SEARCH DICTIONARY feat_bad AS split_text_csv(',') | string_split(' ') WITH (frequency, position, offset);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY feat_sql_offset AS split_text_csv(',') | (lambda x: x || '!') WITH (frequency, position, offset);
+
+statement ok
+CREATE TABLE feat_docs(id INTEGER PRIMARY KEY, body TEXT);
+
+statement ok
+INSERT INTO feat_docs VALUES (1, 'red,green,blue'), (2, 'blue,red');
+
+statement ok
+CREATE INDEX feat_idx ON feat_docs USING inverted(id, body feat_sql_offset);
+
+query
+SELECT id, ts_offsets(body) AS offsets FROM feat_idx WHERE body @@ ts_phrase('red,green') OR body @@ ts_phrase('blue') ORDER BY id;
+----
+id	offsets
+1	{0,9,10,14}
+2	{0,4}
 
 # --- functions and dictionaries agree ---
 

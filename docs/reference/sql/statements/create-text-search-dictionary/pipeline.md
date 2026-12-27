@@ -41,7 +41,7 @@ The check runs only for a chain of two or more stages left after dropped `keywor
 
 The template supports the `FREQUENCY`, `POSITION` and `NORM` [feature flags](./index.md#feature-flags). `OFFSET` requires every stage to report offsets. One of these stages makes `WITH (frequency, position, offset)` fail when the dictionary is created, with `Unsupported index features are specified: offset`:
 
-- [`sql`](./sql.md) and [`union`](./union.md)
+- [`sql`](./sql.md) with an expression that returns a list, and [`union`](./union.md)
 - [`generate_sparse_ngrams`](../../functions/search/tokenizers/generate-sparse-ngrams.md)
 - [`encode_geopoint`](../../functions/search/tokenizers/encode-geopoint.md) and [`encode_geojson`](../../functions/search/tokenizers/encode-geojson.md)
 - [`generate_shingles`](../../functions/search/tokenizers/generate-shingles.md) over a nested tokenizer that reports no offsets

@@ -87,6 +87,40 @@ CALL sdb_es_update_aliases('{"actions":[{"add":{"index":"slt_al_a","alias":"slt_
 statement error (?i)specify the corresponding concrete indices
 CALL es_drop_index('slt_al');
 
+# A write through an alias goes to its write index.
+query
+CALL sdb_es_apply_bulk('slt_al_w', '{"index":{"_id":"w"}}
+{"title":"by alias","n":1}
+{"index":{"_id":"w"}}
+{"title":"again","n":2}
+{"update":{"_id":"w"}}
+{"doc":{"n":3}}
+{"create":{"_id":"w"}}
+{"n":4}
+');
+----
+ordinal	action	_index	_id	result	error
+1	index	slt_al_a	w	created	NULL
+2	index	slt_al_a	w	updated	NULL
+3	update	slt_al_a	w	updated	NULL
+4	create	slt_al_a	w	NULL	document already exists
+
+query
+SELECT _id, title, n FROM es.slt_al_a WHERE _id = 'w';
+----
+_id	title	n
+w	again	3
+
+query
+CALL sdb_es_apply_bulk('slt_al', '{"index":{"_id":"w"}}
+{"n":1}
+{"delete":{"_index":"slt_al_w","_id":"w"}}
+');
+----
+ordinal	action	_index	_id	result	error
+1	index	slt_al	w	NULL	no write index is defined for alias [slt_al]. The write index may be explicitly disabled using is_write_index=false or the alias points to multiple indices without one being designated as a write index
+2	delete	slt_al_a	w	deleted	NULL
+
 # Changing an index's own columns ignores its aliases.
 statement ok
 ALTER TABLE es.slt_al_a ADD COLUMN extra int;

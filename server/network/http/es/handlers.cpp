@@ -138,14 +138,20 @@ QueryTask ReadFrom(RequestContext& ctx, std::string& index,
     const auto code = connector::ResultErrcode(*result);
     const bool missed =
       !result->HasError() && oid != 0 && result->RowCount() == 0;
-    if (attempt == kAttempts || (!missed && !connector::MissesEsIndex(code))) {
+    if (attempt == kAttempts || (!missed && !connector::MayMissEsIndex(code))) {
       co_return result;
     }
     connector::EsReadIndex target;
     try {
       target = ResolveReadIndex(ctx, name);
     } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+      duckdb::ErrorData error{ex};
+      // The name is no alias, so the failure has another reason.
+      if (!missed && code != ERRCODE_UNDEFINED_TABLE &&
+          irs::pg::ToSqlError(error).errcode == ERRCODE_UNDEFINED_TABLE) {
+        co_return result;
+      }
+      co_return std::make_unique<duckdb::QueryResult>(std::move(error));
     }
     if (missed ? target.oid == oid
                : target.index == index && code != ERRCODE_UNDEFINED_TABLE) {
@@ -199,7 +205,8 @@ class HttpWriter final : public connector::EsWriter {
     for (int attempt = 1;; ++attempt) {
       auto result =
         co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
-      if (!RetriesConflict(_ctx, *result, attempt, statement.index)) {
+      if (!RetriesConflict(_ctx, *result, attempt, statement.index,
+                           _wait_left)) {
         co_return result;
       }
     }

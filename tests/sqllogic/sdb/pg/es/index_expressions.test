@@ -1,0 +1,280 @@
+hash-threshold 200
+
+# A boolean and a keyword with a normalizer are indexed by what a function
+# makes of them, which every clause has to ask for in the same way.
+
+statement ok
+CALL es_create_index('slt_es_expr', '{"settings":{"analysis":{"normalizer":{"fold":{"type":"custom","filter":["lowercase","asciifolding"]}}}},"mappings":{"properties":{"b":{"type":"boolean"},"low":{"type":"keyword","normalizer":"lowercase"},"fold":{"type":"keyword","normalizer":"fold"},"off":{"type":"keyword","normalizer":"lowercase","index":false}}}}');
+
+statement count 4
+INSERT INTO es.slt_es_expr SELECT * FROM es_bulk('slt_es_expr', '{"index":{"_id":"1"}}
+{"b":true,"low":"Café","fold":"Café"}
+{"index":{"_id":"2"}}
+{"b":false,"low":"DOG","fold":"DOG"}
+{"index":{"_id":"3"}}
+{"b":true,"low":"ant","fold":"ant"}
+{"index":{"_id":"4"}}
+{}
+');
+
+query
+CALL es_refresh('slt_es_expr');
+----
+acknowledged
+t
+
+query
+SELECT pg_get_indexdef('es."slt_es_expr$text"'::regclass) AS definition;
+----
+definition
+CREATE INDEX "slt_es_expr$text" ON es.slt_es_expr USING inverted (sdb_es_boolean(b), sdb_es_ascii_fold(sdb_es_lower(fold)), sdb_es_lower(low))
+
+query
+SELECT b, sdb_es_boolean(b) AS t, v, sdb_es_lower(v) AS l FROM (VALUES (true, 'ÀB'), (false, ''), (NULL, NULL)) AS t(b, v);
+----
+b	t	v	l
+t	true	ÀB	àb
+f	false	(empty)	(empty)
+NULL	NULL	NULL	NULL
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) = 'true';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Term {Field: sdb_es_boolean(b)(string); Value: true}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) = 'true';
+----
+_id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) IN ('true', 'false');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Or
+      Terms {Field: sdb_es_boolean(b)(string); Values: 'false', 'true'}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) IN ('true', 'false');
+----
+_id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) BETWEEN 'false' AND 'g';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Range {Field: sdb_es_boolean(b)(string); Range: >=false, <=g}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) BETWEEN 'false' AND 'g';
+----
+_id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) IS NOT NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Not
+      Terms {Field: sdb_es_boolean(b)(null)}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_boolean(b) IS NOT NULL;
+----
+_id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) = 'dog';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Term {Field: sdb_es_lower(low)(string); Value: dog}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) = 'dog';
+----
+_id
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) IN ('dog', 'ant');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Or
+      Terms {Field: sdb_es_lower(low)(string); Values: 'ant', 'dog'}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) IN ('dog', 'ant');
+----
+_id
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) BETWEEN 'b' AND 'd';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Range {Field: sdb_es_lower(low)(string); Range: >=b, <=d}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) BETWEEN 'b' AND 'd';
+----
+_id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) IS NOT NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Not
+      Terms {Field: sdb_es_lower(low)(null)}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_lower(low) IS NOT NULL;
+----
+_id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) = 'cafe';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Term {Field: sdb_es_ascii_fold(sdb_es_lower(fold))(string); Value: cafe}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) = 'cafe';
+----
+_id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) IN ('cafe', 'ant');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Or
+      Terms {Field: sdb_es_ascii_fold(sdb_es_lower(fold))(string); Values: 'ant', 'cafe'}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) IN ('cafe', 'ant');
+----
+_id
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) BETWEEN 'b' AND 'd';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Range {Field: sdb_es_ascii_fold(sdb_es_lower(fold))(string); Range: >=b, <=d}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) BETWEEN 'b' AND 'd';
+----
+_id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) IS NOT NULL;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: slt_es_expr$text; Lookup: search; Projections: _id
+  Index Filter:
+    Not
+      Terms {Field: sdb_es_ascii_fold(sdb_es_lower(fold))(null)}
+
+query rowsort
+SELECT _id FROM es."slt_es_expr$text" WHERE sdb_es_ascii_fold(sdb_es_lower(fold)) IS NOT NULL;
+----
+_id
+1
+2
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" ORDER BY b NULLS LAST, _id LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #1 ASC, _id ASC
+  IRESEARCH_SCAN (est=4) Index: slt_es_expr$text; Lookup: search; Projections: _id, b
+
+query
+SELECT _id FROM es."slt_es_expr$text" ORDER BY b NULLS LAST, _id LIMIT 3;
+----
+_id
+2
+1
+3
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" ORDER BY sdb_es_lower(low) NULLS LAST, _id LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #1 ASC, _id ASC
+  PROJECTION (est=4) Projections: _id, sdb_es_lower(low)
+    IRESEARCH_SCAN (est=4) Index: slt_es_expr$text; Lookup: search; Projections: _id, low
+
+query
+SELECT _id FROM es."slt_es_expr$text" ORDER BY sdb_es_lower(low) NULLS LAST, _id LIMIT 3;
+----
+_id
+3
+1
+2
+
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es."slt_es_expr$text" ORDER BY sdb_es_ascii_fold(sdb_es_lower(fold)) NULLS LAST, _id LIMIT 3;
+----
+QUERY PLAN
+TOP_N (est=3) Top: 3; Order By: #1 ASC, _id ASC
+  PROJECTION (est=4) Projections: _id, sdb_es_ascii_fold(sdb_es_lower(fold))
+    IRESEARCH_SCAN (est=4) Index: slt_es_expr$text; Lookup: search; Projections: _id, fold
+
+query
+SELECT _id FROM es."slt_es_expr$text" ORDER BY sdb_es_ascii_fold(sdb_es_lower(fold)) NULLS LAST, _id LIMIT 3;
+----
+_id
+3
+1
+2
+
+# Without an index the comparison doesn't build the lowered text.
+query
+EXPLAIN (FORMAT compact) SELECT _id FROM es.slt_es_expr WHERE sdb_es_lower(off) = 'dog';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: slt_es_expr; Projections: _id; Column Filter: (off ~~* 'dog')
+
+statement ok
+CALL es_drop_index('slt_es_expr');

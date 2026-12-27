@@ -446,7 +446,7 @@ yaclib::Task<bool> DocumentCopier::Map(std::string_view index,
     const duckdb::ErrorData error{ex};
     // Run() finds out whether the other request mapped everything.
     if (connector::IsEsMappingRace(irs::pg::ToSqlError(error).errcode) &&
-        connector::AwaitEsConflict(context, index)) {
+        connector::AwaitEsConflict(context, index, _reader.WaitLeft())) {
       connector::AwaitEsCommits();
       co_return true;
     }

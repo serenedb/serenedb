@@ -79,6 +79,8 @@ class EsAnalyzers {
   std::map<std::string, std::string, std::less<>> _normalizers;
 };
 
+[[noreturn]] void RefuseEsSetting(std::string_view reason);
+
 // The analyzers that `settings` define, with their dictionaries.
 std::map<std::string, std::string> ReadEsAnalyzers(const EsSettings& settings);
 

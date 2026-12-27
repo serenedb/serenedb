@@ -130,11 +130,16 @@ double CoerceDouble(simdjson::ondemand::value& value, const EsFieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
+bool IsPlainInteger(std::string_view digits) {
+  return !digits.empty() && digits.front() != '0' &&
+         absl::c_all_of(digits, absl::ascii_isdigit);
+}
+
 std::string_view NumberText(simdjson::ondemand::value value,
                             std::string_view index, std::string_view field,
                             std::string_view expected) {
   const auto text = absl::StripTrailingAsciiWhitespace(value.raw_json_token());
-  if (!IsJson(value)) {
+  if (!IsPlainInteger(text) && !IsJson(value)) {
     ThrowFieldParseError(index, field, expected);
   }
   return text;
@@ -151,8 +156,7 @@ IRS_NO_INLINE std::string_view ScalarText(simdjson::ondemand::value value,
        value.get_bool().error() == simdjson::SUCCESS) ||
       (type == JsonType::number &&
        (value.get_number().error() == simdjson::SUCCESS ||
-        (!digits.empty() && digits.front() != '0' &&
-         absl::c_all_of(digits, absl::ascii_isdigit))))) {
+        IsPlainInteger(digits)))) {
     return token;
   }
   ThrowFieldParseError(index, field, "a string");

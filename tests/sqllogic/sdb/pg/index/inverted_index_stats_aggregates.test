@@ -129,6 +129,59 @@ SELECT id, n FROM sag_idx ORDER BY n LIMIT 2 OFFSET 149
 id	n
 150	400
 
+query
+EXPLAIN (FORMAT compact) SELECT count(*), sum(n), avg(n), sum(n + 1), count(n), min(n), min(s) FROM sag_idx
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: "count_star(), sum(n), \\"/\\"(CAST(#2 AS DOUBLE), CAST(#7 AS DOUBLE)), \\"+\\"(#3, \\"*\\"(CAST(#8 AS HUGEINT), CAST(1 AS HUGEINT))), count(n), min(n), min(s)"
+  COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(*), sum(n), avg(n), sum(n + 1), count(n), min(n), min(s) FROM sag_idx
+----
+count	sum	avg	sum	count	min	min
+150	26475	176.5	26625	150	-47	v1
+
+query
+EXPLAIN (FORMAT compact) SELECT count(s), sum(n) FROM sag_idx
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: s, n
+
+query
+SELECT count(s), sum(n) FROM sag_idx
+----
+count	sum
+100	26475
+
+query
+EXPLAIN (FORMAT compact) SELECT count(s), sum(n) FROM sag
+----
+QUERY PLAN
+COLUMN_DATA_SCAN (est=1)
+
+query
+SELECT count(s), sum(n) FROM sag
+----
+count	sum
+100	26475
+
+query
+EXPLAIN (FORMAT compact) SELECT sum(n) FROM sag_idx WHERE body @@ 'fox'
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0)
+  IRESEARCH_SCAN (est=30) Index: sag_idx; Lookup: search; Projections: n
+    Index Filter:
+      Term {Field: body(string); Value: fox}
+
+query
+SELECT sum(n) FROM sag_idx WHERE body @@ 'fox'
+----
+sum
+5150
+
 statement ok
 PREPARE sag_p AS SELECT count(*), max(n) FROM sag_idx
 

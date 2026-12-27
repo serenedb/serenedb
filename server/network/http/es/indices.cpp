@@ -347,7 +347,8 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
 }
 
 bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
-                     int attempt, std::string_view index) {
+                     int attempt, std::string_view index,
+                     absl::Duration& wait_left) {
   constexpr int kAttempts = 256;
   constexpr int kAttemptsPerWait = 32;
   if (!result.HasError() || attempt == kAttempts) {
@@ -364,14 +365,14 @@ bool RetriesConflict(RequestContext& ctx, duckdb::QueryResult& result,
   if (attempt % kAttemptsPerWait == 0) {
     connector::AwaitEsCommits();
   }
-  return attempt == 1 || connector::AwaitEsConflict(context, index);
+  return attempt == 1 || connector::AwaitEsConflict(context, index, wait_left);
 }
 
 QueryTask IndexReader::Run(std::string_view sql, std::string_view index,
                            bool writes) {
   auto result = co_await _ctx.RunQuery(sql, writes);
-  for (int attempt = 1; RetriesConflict(_ctx, *result, attempt, index);
-       ++attempt) {
+  for (int attempt = 1;
+       RetriesConflict(_ctx, *result, attempt, index, _wait_left); ++attempt) {
     result = co_await _ctx.RunQuery(sql, writes);
   }
   if (!result->HasError()) {

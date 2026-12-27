@@ -203,7 +203,8 @@ class HttpWriter final : public connector::EsWriter {
     for (int attempt = 1;; ++attempt) {
       auto result =
         co_await _ctx.RunPrepared(*prepared.statement, statement.Values(input));
-      if (!RetriesConflict(_ctx, *result, attempt, statement.index)) {
+      if (!RetriesConflict(_ctx, *result, attempt, statement.index,
+                           _wait_left)) {
         co_return result;
       }
     }

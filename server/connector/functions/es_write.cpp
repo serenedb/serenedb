@@ -672,7 +672,7 @@ void EsWriter::MapFields(std::span<EsWriteItem*> items, const char* limit,
     const duckdb::ErrorData error{ex};
     const auto code = irs::pg::ToSqlError(error).errcode;
     if (_own_transactions && !last && IsEsMappingRace(code) &&
-        AwaitEsConflict(_context, index)) {
+        AwaitEsConflict(_context, index, _wait_left)) {
       AwaitEsCommits();
       for (auto* item : items) {
         _unmapped.Add(*item);

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/functional/function_ref.h>
+#include <absl/time/time.h>
 #include <simdjson.h>
 
 #include <iresearch/main/client_context.hpp>
@@ -201,8 +202,11 @@ void AwaitEsMapping(duckdb::ClientContext& context, std::string_view index);
 void AwaitEsCommits();
 // Waits for the transaction that changes the index and for the commits under
 // way, so that the next statement sees what they did. False = the transaction
-// is still open.
-bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index);
+// is still open. All waits of a request share the time that is left.
+bool AwaitEsConflict(duckdb::ClientContext& context, std::string_view index,
+                     absl::Duration& left);
+
+inline constexpr absl::Duration kEsConflictWait = absl::Seconds(10);
 
 bool IsEsMappingRace(int errcode) noexcept;
 

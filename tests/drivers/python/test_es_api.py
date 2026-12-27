@@ -3826,6 +3826,22 @@ def test_a_wait_ends_with_the_change(conn, fresh_indices, statements, end, kept)
         assert status == ((200 if path == "_mapping" else 201) if kept else dropped), answer
 
 
+def test_waits_of_a_request_share_their_time(conn, fresh_indices):
+    names = [fresh_indices(f"wait_{x}") for x in "ab"]
+    for name in names:
+        assert _request(conn, "PUT", f"/{name}")[0] == 200
+    held = [_held(*(statement.format(name) for statement in CHANGES_INDEX)) for name in names]
+    with held[0] as first, held[1], ThreadPoolExecutor(1) as pool:
+        start = time.monotonic()
+        waiting = pool.submit(lambda: _request(
+            _connect(), "PUT", f"/{','.join(names)}/_mapping", {"properties": {"z": {"type": "long"}}}))
+        time.sleep(6)
+        first.commit()
+        status, answer = waiting.result()
+        assert (status, answer["error"]["type"]) == (429, "es_rejected_execution_exception"), answer
+        assert 9 < time.monotonic() - start < 14
+
+
 def test_first_indices_of_a_server_at_once(tmp_path):
     with _serened(tmp_path) as server:
         server.start()

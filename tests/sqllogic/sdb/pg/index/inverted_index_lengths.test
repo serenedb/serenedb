@@ -47,6 +47,29 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: sum_no_overflow(#0), count(#0), max(#1)
 
 
 query
+SELECT count(*) AS empties, sum(octet_length(raw)) AS bytes, count(octet_length(raw)) AS lengths FROM ibl_idx WHERE raw = '\x'::BYTEA;
+----
+empties	bytes	lengths
+13	0	13
+
+
+query
+SELECT count(*) AS nulls, sum(octet_length(body)) AS bytes, count(octet_length(body)) AS lengths FROM ibl_idx WHERE body IS NULL;
+----
+nulls	bytes	lengths
+25	NULL	0
+
+
+query
+SELECT id, left(extra, 2) AS start, octet_length(raw) AS bytes FROM ibl_idx WHERE raw = '\x'::BYTEA AND id < 20 ORDER BY id;
+----
+id	start	bytes
+6	x6	0
+12	x1	0
+18	x1	0
+
+
+query
 SELECT sum(octet_length(body)) AS body_bytes FROM ibl WHERE body > 'quick é';
 ----
 body_bytes

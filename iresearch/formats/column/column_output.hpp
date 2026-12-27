@@ -232,6 +232,7 @@ struct ScanFilter {
 
   ScanColumn input;
   std::unique_ptr<duckdb::TableFilter> filter;
+  bool keeps_empty = false;
 };
 
 }  // namespace irs

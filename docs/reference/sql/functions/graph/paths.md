@@ -79,7 +79,7 @@ The distances of the whole graph, in edges. Only pairs of vertices with a path b
 | Column | Type | Meaning |
 | :--- | :--- | :--- |
 | `diameter` | `BIGINT` | The largest distance between two vertices |
-| `radius` | `BIGINT` | How far the farthest vertex is from the vertex that lies best, the smallest eccentricity |
+| `radius` | `BIGINT` | How far the farthest vertex is from the vertex that lies best, the smallest [eccentricity](./centrality.md#eccentricity) |
 | `average_distance` | `DOUBLE` | The mean distance between two different vertices, `NULL` without a path |
 | `connected` | `BOOLEAN` | Whether every vertex reaches every other |
 

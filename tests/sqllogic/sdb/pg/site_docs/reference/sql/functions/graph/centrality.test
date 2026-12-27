@@ -93,6 +93,69 @@ Dee	0.042
 Fay	0.036
 Gus	0
 
+# DOCS_TEST: article_rank
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (article_rank(social, weight := messages)
+    MATCH (p)
+    COLUMNS (p.name, round(p.rank, 3) AS rank)
+)
+ORDER BY rank DESC, name;
+----
+name	rank
+Ann	0.304
+Bob	0.297
+Eve	0.292
+Dee	0.282
+Fay	0.249
+Cid	0.221
+Gus	0.15
+
+# DOCS_TEST: eigenvector_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (eigenvector_centrality(social, directed := false)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Dee	0.452
+Eve	0.426
+Fay	0.426
+Cid	0.384
+Ann	0.362
+Bob	0.362
+Gus	0.148
+
+# DOCS_TEST: katz_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (katz_centrality(social, attenuation := 0.2, normalized := false)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Dee	1.716
+Eve	1.608
+Ann	1.513
+Fay	1.322
+Bob	1.303
+Cid	1.261
+Gus	1
+
 # DOCS_TEST: hubs_and_authorities
 
 # DOCS_TEST_BODY
@@ -131,3 +194,147 @@ rank	name
 2	Fay
 3	Cid
 4	Dee
+
+# DOCS_TEST: laplacian_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (laplacian_centrality(social, weight := messages)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Bob	0.599
+Ann	0.575
+Dee	0.305
+Fay	0.298
+Eve	0.261
+Cid	0.22
+Gus	0.022
+
+# DOCS_TEST: closeness_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (closeness_centrality(social)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Dee	0.6
+Eve	0.462
+Ann	0.333
+Fay	0.333
+Bob	0.222
+Cid	0.222
+Gus	0
+
+# DOCS_TEST: harmonic_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (harmonic_centrality(social, normalized := true)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Dee	0.722
+Eve	0.597
+Fay	0.436
+Ann	0.333
+Bob	0.25
+Cid	0.25
+Gus	0
+
+# DOCS_TEST: eccentricity
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (eccentricity(social)
+    MATCH (p)
+    COLUMNS (p.name, p.eccentricity, p.reachable, round(p.average_distance, 2) AS average_distance)
+)
+ORDER BY name;
+----
+name	eccentricity	reachable	average_distance
+Ann	5	5	3
+Bob	4	5	2.2
+Cid	3	5	1.8
+Dee	2	2	1.5
+Eve	2	2	1.5
+Fay	1	2	1
+Gus	3	3	2
+
+# DOCS_TEST: local_reaching_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (local_reaching_centrality(social)
+    MATCH (p)
+    COLUMNS (p.name, round(p.score, 3) AS score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Ann	0.833
+Bob	0.833
+Cid	0.833
+Gus	0.5
+Dee	0.333
+Eve	0.333
+Fay	0.333
+
+# DOCS_TEST: betweenness_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (betweenness_centrality(social, normalized := false)
+    MATCH (p)
+    COLUMNS (p.name, p.score)
+)
+ORDER BY score DESC, name;
+----
+name	score
+Dee	8
+Cid	6
+Eve	5
+Bob	4
+Ann	1
+Fay	1
+Gus	0
+
+# DOCS_TEST: edge_betweenness_centrality
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (edge_betweenness_centrality(social, normalized := false)
+    MATCH (a)-[w]->(b)
+    COLUMNS (a.name AS sender, b.name AS receiver, w.score)
+)
+ORDER BY score DESC, sender, receiver
+LIMIT 3;
+----
+sender	receiver	score
+Dee	Eve	10
+Cid	Dee	9
+Bob	Cid	8

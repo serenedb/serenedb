@@ -42,6 +42,28 @@ CREATE PROPERTY GRAPH cliques
     EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
 
 
+statement ok
+CREATE TABLE plan_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE plan_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO plan_v VALUES (1), (2), (3), (4), (5), (6), (7);
+
+
+statement ok
+INSERT INTO plan_e VALUES (1, 1, 2, 3), (2, 1, 3, 2), (3, 2, 4, 4), (4, 3, 4, 1), (5, 3, 5, 7), (6, 4, 6, 2), (7, 5, 6, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH plan
+    VERTEX TABLES (plan_v)
+    EDGE TABLES (plan_e SOURCE KEY (src) REFERENCES plan_v (id) DESTINATION KEY (dst) REFERENCES plan_v (id));
+
+
 query
 SELECT * FROM GRAPH_TABLE (degree(mixed, weight := weight)
     MATCH (v) COLUMNS (v.id, v.in_degree, v.out_degree, v.degree, round(v.weighted_in_degree, 6) AS weighted_in_degree, round(v.weighted_out_degree, 6) AS weighted_out_degree, round(v.weighted_degree, 6) AS weighted_degree)
@@ -150,6 +172,96 @@ id	rank
 
 
 query
+SELECT * FROM GRAPH_TABLE (article_rank(cliques, tolerance := 1e-13, iterations := 2000)
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+id	rank
+1	0.206579
+2	0.260577
+3	0.23667
+4	0.255964
+5	0.269276
+6	0.279508
+7	0.242967
+8	0.272458
+9	0.215134
+
+
+query
+SELECT * FROM GRAPH_TABLE (article_rank(mixed, damping := 0.5, directed := false, tolerance := 1e-13, iterations := 2000, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+id	rank
+1	0.668569
+2	0.851272
+3	0.621807
+4	0.597661
+5	0.5
+
+
+query
+SELECT * FROM GRAPH_TABLE (eigenvector_centrality(cliques, directed := false, tolerance := 1e-13, iterations := 2000)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.296516
+2	0.296516
+3	0.296516
+4	0.397133
+5	0.43661
+6	0.34509
+7	0.34509
+8	0.370671
+9	0.111001
+
+
+query
+SELECT * FROM GRAPH_TABLE (eigenvector_centrality(mixed, iterations := 50, tolerance := 0, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.194151
+2	0.725093
+3	0.582454
+4	0.311917
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (katz_centrality(cliques, tolerance := 1e-14)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.312707
+2	0.346795
+3	0.315806
+4	0.343977
+5	0.347142
+6	0.350586
+7	0.316185
+8	0.347459
+9	0.315872
+
+
+query
+SELECT * FROM GRAPH_TABLE (katz_centrality(mixed, attenuation := 0.05, normalized := false, directed := false, tolerance := 1e-14, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	1.889901
+2	2.224752
+3	1.470667
+4	1.369542
+5	1
+
+
+query
 SELECT * FROM GRAPH_TABLE (hubs_and_authorities(mixed, tolerance := 1e-13, iterations := 2000, weight := weight)
     MATCH (v) COLUMNS (v.id, round(v.hub, 6) AS hub, round(v.authority, 6) AS authority)
 ) ORDER BY id;
@@ -177,6 +289,36 @@ id	hub	authority
 7	0.119196	0.119196
 8	0.128032	0.128032
 9	0.038341	0.038341
+
+
+query
+SELECT * FROM GRAPH_TABLE (laplacian_centrality(cliques)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.262295
+2	0.262295
+3	0.262295
+4	0.377049
+5	0.393443
+6	0.278689
+7	0.278689
+8	0.344262
+9	0.081967
+
+
+query
+SELECT * FROM GRAPH_TABLE (laplacian_centrality(mixed, normalized := false, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	336
+2	420
+3	132
+4	96
+5	0
 
 
 query
@@ -213,6 +355,279 @@ id	rank
 9	NULL
 
 
+query
+SELECT * FROM GRAPH_TABLE (closeness_centrality(cliques)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.1875
+2	0.28125
+3	0.225
+4	0.28125
+5	0.4375
+6	0.382813
+7	0.291667
+8	0.382813
+9	0.333333
+
+
+query
+SELECT * FROM GRAPH_TABLE (closeness_centrality(cliques, directed := false)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.444444
+2	0.444444
+3	0.444444
+4	0.615385
+5	0.666667
+6	0.5
+7	0.5
+8	0.533333
+9	0.363636
+
+
+query
+SELECT * FROM GRAPH_TABLE (closeness_centrality(mixed, component_correction := false)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.5
+2	0.75
+3	0.6
+4	0.5
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (closeness_centrality(mixed, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.28125
+2	0.321429
+3	0.173077
+4	0.204545
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (closeness_centrality(cliques, samples := 4, seed := 3)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.111111
+2	0.5
+3	0.25
+4	0.333333
+5	0.75
+6	0.5
+7	0.333333
+8	0.571429
+9	0.363636
+
+
+query
+SELECT * FROM GRAPH_TABLE (harmonic_centrality(cliques)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	1.833333
+2	2.5
+3	2
+4	2.5
+5	4.166667
+6	3.916667
+7	3.033333
+8	3.916667
+9	3.366667
+
+
+query
+SELECT * FROM GRAPH_TABLE (harmonic_centrality(cliques, directed := false, normalized := true)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.59375
+2	0.59375
+3	0.59375
+4	0.729167
+5	0.75
+6	0.625
+7	0.625
+8	0.6875
+9	0.447917
+
+
+query
+SELECT * FROM GRAPH_TABLE (harmonic_centrality(mixed, weight := weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	1.583333
+2	1.333333
+3	0.733333
+4	1.416667
+5	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (local_reaching_centrality(plan)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.833333
+2	0.333333
+3	0.5
+4	0.166667
+5	0.166667
+6	0
+7	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (local_reaching_centrality(plan, samples := 3)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.5
+2	0.333333
+3	0.333333
+4	0.333333
+5	0.333333
+6	0
+7	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (betweenness_centrality(cliques)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.008929
+2	0.053571
+3	0.142857
+4	0.276786
+5	0.294643
+6	0.125
+7	0.071429
+8	0.133929
+9	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (betweenness_centrality(cliques, normalized := false, directed := false)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0
+2	0
+3	0
+4	15
+5	16
+6	0
+7	0
+8	7
+9	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (betweenness_centrality(cliques, samples := 4)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0
+2	0.035714
+3	0
+4	0.178571
+5	0.160714
+6	0.047619
+7	0.142857
+8	0.125
+9	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (edge_betweenness_centrality(mixed)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	0.075
+2	0.075
+3	0.15
+4	0
+5	0.25
+6	0.125
+7	0.125
+8	0.25
+
+
+query
+SELECT * FROM GRAPH_TABLE (edge_betweenness_centrality(cliques, normalized := false, directed := false)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.score, 6) AS score)
+) ORDER BY id;
+----
+id	score
+1	1
+2	1
+3	1
+4	6
+5	6
+6	6
+7	5
+8	1
+9	5
+10	10
+11	2
+12	2
+13	20
+14	8
+
+
+query
+SELECT * FROM GRAPH_TABLE (eccentricity(mixed)
+    MATCH (v) COLUMNS (v.id, v.eccentricity, v.reachable, round(v.average_distance, 6) AS average_distance)
+) ORDER BY id;
+----
+id	eccentricity	reachable	average_distance
+1	3	3	2
+2	2	3	1.333333
+3	3	3	2
+4	2	3	1.666667
+5	0	0	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (eccentricity(cliques, directed := false)
+    MATCH (v) COLUMNS (v.id, v.eccentricity, v.reachable, round(v.average_distance, 6) AS average_distance)
+) ORDER BY id;
+----
+id	eccentricity	reachable	average_distance
+1	4	8	2.25
+2	4	8	2.25
+3	4	8	2.25
+4	3	8	1.625
+5	2	8	1.5
+6	3	8	2
+7	3	8	2
+8	3	8	1.875
+9	4	8	2.75
+
+
 statement error
 SELECT * FROM GRAPH_TABLE (pagerank(cliques, damping := 1.1)
     MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
@@ -230,6 +645,14 @@ db error: ERROR: damping must be between 0 and 1
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (article_rank(cliques, damping := 'NaN')
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+db error: ERROR: damping must be between 0 and 1
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (pagerank(cliques, iterations := -1)
     MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
 ) ORDER BY id;
@@ -240,6 +663,30 @@ db error: ERROR: iterations must not be negative
 statement error
 SELECT * FROM GRAPH_TABLE (personalized_pagerank(cliques, iterations := -1)
     MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+db error: ERROR: iterations must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (article_rank(cliques, iterations := -1)
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+db error: ERROR: iterations must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (eigenvector_centrality(cliques, iterations := -1)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: iterations must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (katz_centrality(cliques, iterations := -1)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
 ) ORDER BY id;
 ----
 db error: ERROR: iterations must not be negative
@@ -270,6 +717,30 @@ db error: ERROR: tolerance must not be negative
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (article_rank(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (eigenvector_centrality(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (katz_centrality(cliques, tolerance := -1)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: tolerance must not be negative
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (hubs_and_authorities(cliques, tolerance := -1)
     MATCH (v) COLUMNS (v.id, round(v.hub, 6) AS hub, round(v.authority, 6) AS authority)
 ) ORDER BY id;
@@ -294,6 +765,22 @@ db error: ERROR: edge weights must not be negative
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (article_rank(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (eigenvector_centrality(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (hubs_and_authorities(cliques, weight := 1 - weight)
     MATCH (v) COLUMNS (v.id, round(v.hub, 6) AS hub, round(v.authority, 6) AS authority)
 ) ORDER BY id;
@@ -302,11 +789,83 @@ db error: ERROR: edge weights must not be negative
 
 
 statement error
+SELECT * FROM GRAPH_TABLE (closeness_centrality(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (harmonic_centrality(cliques, weight := 1 - weight)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: edge weights must not be negative
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (closeness_centrality(cliques, samples := 0)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: samples must be at least 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (harmonic_centrality(cliques, samples := 0)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: samples must be at least 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (local_reaching_centrality(cliques, samples := 0)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: samples must be at least 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (betweenness_centrality(cliques, samples := 0)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: samples must be at least 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (edge_betweenness_centrality(cliques, samples := 0)
+    MATCH ()-[e]->() COLUMNS (e.id, round(e.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: samples must be at least 1
+
+
+statement error
 SELECT * FROM GRAPH_TABLE (personalized_pagerank(cliques, sources := id = 99)
     MATCH (v) COLUMNS (v.id, round(v.rank, 6) AS rank)
 ) ORDER BY id;
 ----
 db error: ERROR: sources must hold for at least one vertex
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (katz_centrality(cliques, attenuation := 'Infinity')
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: attenuation must be a finite number
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (katz_centrality(cliques, attenuation := 0.9)
+    MATCH (v) COLUMNS (v.id, round(v.score, 6) AS score)
+) ORDER BY id;
+----
+db error: ERROR: attenuation 0.9 did not converge in 1000 iterations, every value below 0.5 converges
 
 
 statement error

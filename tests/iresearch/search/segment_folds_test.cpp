@@ -286,6 +286,7 @@ TEST(SegmentFoldsTest, a_list_is_found_among_those_that_check_it) {
   EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::Must), lead));
   EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::MustNot), lead));
   EXPECT_FALSE(held(*either(Occur::Must, 0, Occur::Must), lead));
+  EXPECT_FALSE(held(*irs::QueryBuilder::Empty(), lead));
 
   SegmentFolds folds{0.25};
   const FoldReachScope reach{{kUnitDocs, &folds}};

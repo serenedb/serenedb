@@ -133,7 +133,10 @@ void ValidityMask::CopySel(const ValidityMask& other,
   }
 
   if (!sel.IsSet()) {
-    SliceInPlace(other, target_offset, source_offset, copy_count);
+    if (IsMaskSet() ||
+        !other.CheckAllValid(source_offset + copy_count, source_offset)) {
+      SliceInPlace(other, target_offset, source_offset, copy_count);
+    }
     return;
   }
   const auto source = other.GetData();

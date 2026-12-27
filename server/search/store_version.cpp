@@ -270,8 +270,12 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
   for (const auto& [id, i] : before) {
     removed.push_back(prev._views[i]);
   }
-  if (const auto* prev_terms = prev._terms.TryGet()) {
+  if (prev._terms.Done()) {
     _terms.Get([&] {
+      const auto& prev_terms = prev.LoadedTerms();
+      if (added.empty() && removed.empty()) {
+        return prev_terms;
+      }
       Terms terms;
       terms.reserve(prev_terms->size());
       for (const auto& [key, stats] : *prev_terms) {
@@ -284,7 +288,7 @@ void StoreVersion::UpdateStats(const StoreVersion& prev) {
         AddTerms(terms, segment, /*keep_sorted=*/true);
       }
       PublishTerms(terms);
-      return terms;
+      return std::make_shared<const Terms>(std::move(terms));
     });
   }
   if (const auto* prev_columns = prev._columns.TryGet()) {
@@ -448,8 +452,10 @@ const StoreVersion::Columns& StoreVersion::LoadedColumns() const {
   return _columns.Get([&] { return BuildColumns(); });
 }
 
-const StoreVersion::Terms& StoreVersion::LoadedTerms() const {
-  return _terms.Get([&] { return BuildTerms(); });
+const std::shared_ptr<const StoreVersion::Terms>& StoreVersion::LoadedTerms()
+  const {
+  return _terms.Get(
+    [&] { return std::make_shared<const Terms>(BuildTerms()); });
 }
 
 void StoreVersion::LoadStats() const {
@@ -572,7 +578,7 @@ const duckdb::BaseStatistics* StoreVersion::ColumnStats(
 
 const FieldTermRange* StoreVersion::TermRange(irs::field_id field,
                                               irs::DictRef dict) const {
-  const auto& terms = LoadedTerms();
+  const auto& terms = *LoadedTerms();
   const auto it = terms.find(std::pair{field, dict});
   return it == terms.end() ? nullptr : &it->second.range;
 }

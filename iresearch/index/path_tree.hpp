@@ -102,6 +102,7 @@ class PathTree {
     return static_cast<uint32_t>(_nodes.size());
   }
   size_t Memory() const noexcept;
+  void Clear() noexcept;
 
   void ReadKey(uint32_t node, bstring& key) const;
   PathKeys KeysOf(std::vector<uint32_t> nodes) const;

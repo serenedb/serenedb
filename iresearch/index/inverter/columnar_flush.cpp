@@ -167,8 +167,7 @@ void ScatteredField::RemapLogDocs(const DocOrder& order) {
       for (auto i = begin; i != end; ++i) {
         keys.emplace_back(Get(docs, i));
       }
-      SortByDoc(keys, _s->doc_keys_alt, _s->radix_counts,
-                [](uint32_t doc) noexcept { return doc; });
+      SortByDoc(keys, _s->doc_keys_alt, _s->radix_counts, std::identity{});
       for (auto i = begin; const auto doc : keys) {
         Put(docs, i++, doc);
       }
@@ -229,6 +228,22 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
              kDocRadixCountsBytes;
   }
   SDB_UNREACHABLE();
+}
+
+std::span<const doc_id_t> ReorderedDocs(const DocRanges& ranges,
+                                        const DocOrder& order,
+                                        ScatterScratch& scratch) {
+  auto& docs = scratch.doc_keys;
+  docs.clear();
+  doc_id_t block[doc_limits::kBlockSize];
+  DocRangesCursor cursor{ranges};
+  while (const auto n = cursor.NextDocs(block, nullptr)) {
+    for (const auto doc : std::span{block, n}) {
+      docs.emplace_back(order.NewDoc(doc));
+    }
+  }
+  SortByDoc(docs, scratch.doc_keys_alt, scratch.radix_counts, std::identity{});
+  return {reinterpret_cast<const doc_id_t*>(docs.data()), docs.size()};
 }
 
 void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {

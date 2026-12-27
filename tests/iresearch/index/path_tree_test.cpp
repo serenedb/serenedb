@@ -70,7 +70,8 @@ TEST(PathTreeTest, AKeyIsItsRootAndSteps) {
   const auto key = KeyOf(tree, tree.Member(items, std::string_view{"a\0b", 3}));
   EXPECT_EQ(42, irs::PathKeyRoot(key));
   EXPECT_EQ(path, irs::PathKeyPath(key));
-  EXPECT_EQ("$.items[*].\"a\\u0000b\"", irs::PathText(irs::PathKeyPath(key)));
+  EXPECT_EQ((std::string_view{"$.items[*].\"a\0b\"", 16}),
+            irs::PathText(irs::PathKeyPath(key)));
 }
 
 TEST(PathTreeTest, EveryPathBelowAKeyIsAStepOfItsOwn) {
@@ -114,6 +115,35 @@ TEST(PathTreeTest, FindsANodeAgain) {
   EXPECT_FALSE(tree.ThroughArray(a));
   EXPECT_TRUE(tree.ThroughArray(elements));
   EXPECT_TRUE(tree.ThroughArray(tree.Member(elements, "b")));
+}
+
+TEST(PathTreeTest, NumbersNodesAnewOnceCleared) {
+  auto tree = MakeTree();
+  for (const irs::field_id id : {1, 2}) {
+    const auto root = tree.Root(id);
+    auto previous = irs::PathTree::kNoNode;
+    for (const auto* key : {"name", "size", "sku"}) {
+      previous = tree.MemberAfter(root, previous, key);
+      tree.Elements(previous);
+    }
+  }
+  EXPECT_EQ(14, tree.Size());
+  EXPECT_LT(0, tree.Memory());
+
+  tree.Clear();
+  EXPECT_EQ(0, tree.Size());
+  EXPECT_EQ(0, tree.Memory());
+
+  const auto root = tree.Root(2);
+  EXPECT_EQ(0, root);
+  const auto sku = tree.MemberAfter(root, irs::PathTree::kNoNode, "sku");
+  EXPECT_EQ(1, sku);
+  EXPECT_EQ(sku, tree.Member(root, "sku"));
+  EXPECT_TRUE(tree.FirstIn(tree.NextObject(), sku));
+  const auto key = KeyOf(tree, tree.Elements(sku));
+  EXPECT_EQ(3, tree.Size());
+  EXPECT_EQ(2, irs::PathKeyRoot(key));
+  EXPECT_EQ("$.sku[*]", irs::PathText(irs::PathKeyPath(key)));
 }
 
 TEST(PathTreeTest, FindsAMemberAfterAnyOther) {

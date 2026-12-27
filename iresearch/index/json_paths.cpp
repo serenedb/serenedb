@@ -76,11 +76,8 @@ JsonPaths::JsonPaths() : _parser{duckdb::JSON_TYPE_READ_FLAGS} {}
 void JsonPaths::Walk(PathTree& tree, uint32_t root, doc_id_t doc,
                      std::string_view json, duckdb::ArenaAllocator& strings,
                      std::vector<JsonPathLeaf>& leaves) {
-  duckdb::JSONParseError error;
-  const auto* value = _parser.ParseBorrowed(json.data(), json.size(), error);
-  if (!value) [[unlikely]] {
-    duckdb::JSONCommon::ThrowParseError(json.data(), json.size(), error);
-  }
+  const auto* value = &duckdb::JSONCommon::ReadBorrowedDocument(
+    _parser, json.data(), json.size());
   _frames.clear();
   auto node = root;
   while (true) {

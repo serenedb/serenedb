@@ -9,7 +9,6 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/atomic.hpp"
@@ -133,42 +132,6 @@ static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(
   return std::move(result);
 }
 
-//! Whether an object key can appear unquoted in a JSON path (as in "$.key").
-//! Mirrors SQLite's json_each/json_tree: only keys consisting of an ASCII
-//! letter followed by ASCII alphanumerics/underscores go unquoted
-static bool JSONPathKeyNeedsQuoting(const char* data, const idx_t len) {
-  if (len == 0 || !absl::ascii_isalpha(data[0])) {
-    return true;
-  }
-  for (idx_t i = 1; i < len; i++) {
-    if (!absl::ascii_isalnum(data[i]) && data[i] != '_') {
-      return true;
-    }
-  }
-  return false;
-}
-
-//! Appends ".key" to the path, quoting the key (as in "$.\"a.b\"") when needed
-//! so that the resulting path round-trips through JSON path extraction (issue
-//! #23148)
-static void AppendObjectPathElement(const JSONNode& vkey, std::string& path) {
-  const auto data = vkey.str;
-  const idx_t len = vkey.size;
-  path += '.';
-  if (!JSONPathKeyNeedsQuoting(data, len)) {
-    path.append(data, len);
-    return;
-  }
-  path += '"';
-  for (idx_t i = 0; i < len; i++) {
-    if (data[i] == '"' || data[i] == '\\') {
-      path += '\\';
-    }
-    path += data[i];
-  }
-  path += '"';
-}
-
 struct JSONTableInOutRecursionNode {
   JSONTableInOutRecursionNode(std::string path_p, const JSONNode* parent_val_p)
     : path(std::move(path_p)),
@@ -211,7 +174,7 @@ struct JSONTableInOutLocalState : LocalTableFunctionState {
                         const optional_idx arr_index) {
     std::string str;
     if (vkey) {
-      AppendObjectPathElement(*vkey, str);
+      JSONCommon::AppendPathKey(str, vkey->GetString());
     } else if (arr_index.IsValid()) {
       str = absl::StrCat("[", arr_index.GetIndex(), "]");
     }
@@ -332,7 +295,7 @@ struct JSONTableInOutResult {
     if (fullkey.enabled) {
       if (vkey) {  // Object field
         auto fullkey_str = path_str;
-        AppendObjectPathElement(*vkey, fullkey_str);
+        JSONCommon::AppendPathKey(fullkey_str, vkey->GetString());
         fullkey.data[count] =
           StringVector::AddString(fullkey.vector, fullkey_str);
       } else if (arr_el) {  // Array element

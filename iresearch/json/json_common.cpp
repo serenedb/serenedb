@@ -463,6 +463,37 @@ std::vector<JSONPathElement> JSONCommon::ParsePathElements(const char* ptr,
   return elements;
 }
 
+//! Whether an object key can appear unquoted in a JSON path (as in "$.key").
+//! Mirrors SQLite's json_each/json_tree: only keys consisting of an ASCII
+//! letter followed by ASCII alphanumerics/underscores go unquoted
+static bool JSONPathKeyNeedsQuoting(std::string_view key) {
+  if (key.empty() || !absl::ascii_isalpha(key[0])) {
+    return true;
+  }
+  for (const auto c : key) {
+    if (!absl::ascii_isalnum(c) && c != '_') {
+      return true;
+    }
+  }
+  return false;
+}
+
+void JSONCommon::AppendPathKey(std::string& path, std::string_view key) {
+  path += '.';
+  if (!JSONPathKeyNeedsQuoting(key)) {
+    path += key;
+    return;
+  }
+  path += '"';
+  for (const auto c : key) {
+    if (c == '"' || c == '\\') {
+      path += '\\';
+    }
+    path += c;
+  }
+  path += '"';
+}
+
 bool JSONCommon::ReadPointerToken(const char*& ptr, const char* end,
                                   std::string& token) {
   token.clear();

@@ -138,7 +138,9 @@ class SegmentWriter {
     if (!slot) [[unlikely]] {
       return false;
     }
-    return WithSlot(*slot, std::forward<Func>(func));
+    const bool written = WithSlot(*slot, std::forward<Func>(func));
+    CountGrowth(*slot);
+    return written;
   }
 
   template<typename Func>
@@ -283,9 +285,11 @@ class SegmentWriter {
       _token_sink->Discard();
       throw;
     }
+    CountGrowth(*slot);
     return _valid;
   }
 
+  void CountGrowth(FieldInverter& slot) noexcept;
   void CopyColumns();
   void SetDeferral() noexcept;
   void ResetState() noexcept;
@@ -305,6 +309,7 @@ class SegmentWriter {
   std::vector<CopiedRows> _copied_rows;
   KeptPart _kept;
   std::string _error;
+  uint64_t _reorder_bytes = 0;
   uint64_t _id = 0;
   doc_id_t _docs = 0;
   doc_id_t _batch_first = doc_limits::kEOF;

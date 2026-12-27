@@ -30,6 +30,8 @@
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge/sort_spec.hpp>
+#include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
@@ -156,6 +158,123 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
     ASSERT_EQ(0, writer->MemoryActive());
   }
+}
+
+TEST_F(SegmentWriterTests, memory_active_counts_the_terms_of_a_field) {
+  constexpr uint32_t kTerms = 4096;
+  constexpr size_t kTermsBytes = kTerms * sizeof(duckdb::string_t);
+  for (const bool tokens : {false, true}) {
+    SCOPED_TRACE(tokens);
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(
+      dir.Directory(), irs::SegmentWriterOptions{});
+    const auto insert = [&](irs::doc_id_t docs) {
+      irs::SegmentWriter::Batch batch{*writer, docs};
+      for (irs::doc_id_t doc = 0; doc != docs; ++doc) {
+        const auto value = absl::StrCat("sku", doc);
+        KeyField field{value};
+        ASSERT_TRUE(tokens ? tests::InsertField(batch, doc, field)
+                           : tests::InsertField(*writer, doc, field));
+      }
+    };
+    writer->Start(1);
+    insert(kTerms);
+    EXPECT_LE(kTermsBytes, writer->MemoryActive());
+    ASSERT_NE(nullptr, writer->Flush().segment);
+    writer->Clear();
+    EXPECT_EQ(0, writer->MemoryActive());
+
+    writer->Start(2);
+    insert(1);
+    EXPECT_LE(kTermsBytes, writer->MemoryActive());
+  }
+}
+
+TEST_F(SegmentWriterTests, memory_active_counts_the_reorder_of_a_field) {
+  constexpr irs::doc_id_t kDocs = 1000;
+  constexpr uint32_t kTerms = 100;
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  size_t memory[2];
+  for (const bool sorted : {false, true}) {
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(
+      dir.Directory(), SortedOptions(sorted ? &spec : nullptr));
+    writer->Start(1);
+    irs::SegmentWriter::Batch batch{*writer, kDocs};
+    for (irs::doc_id_t doc = 0; doc != kDocs; ++doc) {
+      const auto key = absl::StrCat(10000 + kDocs - doc);
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
+                               RawField{key});
+    }
+    ASSERT_TRUE(
+      batch.WithField(kKeyField, irs::StringLayout::kStrings,
+                      irs::IndexFeatures::None, [&](irs::FieldInverter& field) {
+                        return field.InvertKeywords([&](auto&& emit) {
+                          for (irs::doc_id_t doc = 0; doc != kDocs; ++doc) {
+                            for (uint32_t term = 0; term != kTerms; ++term) {
+                              const auto value = absl::StrCat(term);
+                              emit(duckdb::string_t{value}, doc);
+                            }
+                          }
+                        });
+                      }));
+    memory[sorted] = writer->MemoryActive();
+  }
+  constexpr size_t kOrder = 2 * sizeof(irs::doc_id_t) * kDocs;
+  constexpr size_t kReorder = 2 * sizeof(irs::doc_id_t) * kDocs * kTerms;
+  EXPECT_LE(memory[false] + kOrder + kReorder, memory[true]);
+}
+
+TEST_F(SegmentWriterTests, every_segment_starts_without_paths) {
+  constexpr irs::field_id kDoc = 7;
+  const auto dir = MemoryDir();
+  auto writer = std::make_unique<irs::SegmentWriter>(
+    dir.Directory(), irs::SegmentWriterOptions{});
+  const auto insert = [&](std::string_view key, uint32_t count) {
+    irs::SegmentWriter::Batch batch{*writer};
+    const auto doc = batch.DocId();
+    auto& paths = batch.Paths();
+    for (uint32_t i = 0; i != count; ++i) {
+      const auto path =
+        irs::PathFieldOf(paths.Member(paths.Root(kDoc), absl::StrCat(key, i)));
+      ASSERT_TRUE(batch.WithField(
+        path, irs::JsonLayout::kStrings, irs::IndexFeatures::None,
+        [&](irs::FieldInverter& field) {
+          return field.InvertKeywords(
+            [&](auto&& emit) { emit(duckdb::string_t{"blue"}, doc); });
+        }));
+      ASSERT_TRUE(batch.WithMemberDocs(
+        path, irs::DictLayout::Json, [&](irs::MemberDocs& docs) {
+          docs.Push(irs::DictMember::Present, doc);
+        }));
+    }
+  };
+
+  writer->Start(1);
+  EXPECT_EQ(0, writer->MemoryActive());
+  insert("sku", 1000);
+  EXPECT_EQ(1001, writer->Paths().Size());
+  const auto active = writer->MemoryActive();
+  EXPECT_LE(1000 * sizeof(irs::FieldInverter), active);
+  ASSERT_NE(nullptr, writer->Flush().segment);
+  writer->Clear();
+  EXPECT_EQ(0, writer->Paths().Size());
+  EXPECT_EQ(0, writer->MemoryActive());
+
+  writer->Start(2);
+  insert("size", 2);
+  EXPECT_EQ(3, writer->Paths().Size());
+  EXPECT_LT(writer->MemoryActive(), active / 10);
+  const auto written = writer->Flush();
+  ASSERT_NE(nullptr, written.segment);
+  const auto path_of = [&](std::string_view key) {
+    irs::bstring path;
+    irs::AppendKeyStep(path, key);
+    return written.segment->PathField(kDoc, path);
+  };
+  EXPECT_EQ(irs::PathFieldOf(1), path_of("size0"));
+  EXPECT_EQ(irs::PathFieldOf(2), path_of("size1"));
+  EXPECT_EQ(irs::field_limits::invalid(), path_of("sku0"));
 }
 
 // The sorted variants (six tests below) require the segment-writer's

@@ -214,6 +214,25 @@ WHERE database_name = current_database() AND index_name = 'jpd_text_idx'
 path
 $."été"
 
+query
+SELECT replace(p.path, E'\t', '<tab>') AS path, count(DISTINCT t.id) AS docs
+FROM sdb_index_paths() p
+JOIN jpd_text t ON json_extract(t.doc::VARCHAR, p.path) IS NOT NULL
+WHERE p.database_name = current_database() AND p.index_name = 'jpd_text_idx'
+GROUP BY p.path ORDER BY p.path;
+----
+path	docs
+$."$"	1
+$."$"."[*]"	1
+$."a key of more than twelve bytes"	1
+$."a.b"	1
+$."tab<tab>here"	1
+$."été"	2
+$."名前"	1
+$.a	1
+$.a.b	1
+$.emoji	1
+
 # One key holding every kind of value: a cast finds each one it converts.
 statement ok
 CREATE TABLE jpd_kinds (id INTEGER PRIMARY KEY, doc JSON);

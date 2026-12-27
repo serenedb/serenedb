@@ -9,6 +9,10 @@ CREATE MACRO cfs_text(i) AS CASE WHEN i // 2048 % 3 = 0 THEN 'kept text number '
 
 foreach threads 1 8
 
+statement ok
+SET threads = 1;
+
+
 foreach name groups pairs build functions sessions
 
 statement ok

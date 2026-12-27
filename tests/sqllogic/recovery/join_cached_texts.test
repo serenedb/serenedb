@@ -24,7 +24,7 @@ CREATE TABLE jct AS SELECT i, jct_text(i) AS t, jct_other(i) AS u FROM range(250
 
 
 statement ok
-SET disabled_optimizers = 'join_order,build_side_probe_side';
+SET disabled_optimizers = 'join_order,build_side_probe_side,filter_pullup';
 
 
 foreach setting threads=1 threads=8 memory_limit='128MB'
@@ -202,7 +202,7 @@ SET threads = 1;
 
 connection joins
 statement ok
-SET disabled_optimizers = 'join_order,build_side_probe_side';
+SET disabled_optimizers = 'join_order,build_side_probe_side,filter_pullup';
 
 
 loop run 0 3

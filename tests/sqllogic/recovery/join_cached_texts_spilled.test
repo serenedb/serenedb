@@ -32,7 +32,7 @@ CHECKPOINT;
 
 
 statement ok
-SET disabled_optimizers = 'join_order,build_side_probe_side';
+SET disabled_optimizers = 'join_order,build_side_probe_side,filter_pullup';
 
 
 statement ok

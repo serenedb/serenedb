@@ -101,6 +101,7 @@ The columns of an attached table, and of the result of `postgres_query`, take th
 | enum types | `ENUM` |
 | composite types | `STRUCT` with the type's fields |
 | PostGIS `geometry` | `GEOMETRY`, with the column's SRID as its CRS |
+| pgvector `vector(n)`, `halfvec(n)` | `FLOAT[n]` in a column of a table, so distance functions and [vector indexes](../../search/vector-search.md) take it as it is; elsewhere `VARCHAR`, like the types without a size |
 | `regclass` and the other `reg*` types, `aclitem`, `tsvector`, `tsquery`, domains and any other type | `VARCHAR`, holding PostgreSQL's text output of the value |
 
 A `numeric` value with more digits after the point than its `DECIMAL` is rounded; one with more digits before the point, or an infinite one, fails the query. A `NaN` reads as `NULL` while [`pg_numeric_nan_as_null`](../../reference/settings.md#database-connectors) is on, the default, and fails the query otherwise.

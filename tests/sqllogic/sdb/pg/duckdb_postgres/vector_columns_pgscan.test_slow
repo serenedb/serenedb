@@ -1,0 +1,229 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__}', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS pgvc_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'DO $$ DECLARE t text; BEGIN FOREACH t IN ARRAY ARRAY[''vector'', ''halfvec'', ''sparsevec''] LOOP EXECUTE replace(''CREATE TYPE @; CREATE FUNCTION @_in(cstring) RETURNS @ LANGUAGE internal IMMUTABLE STRICT AS ''''json_in''''; CREATE FUNCTION @_out(@) RETURNS cstring LANGUAGE internal IMMUTABLE STRICT AS ''''json_out''''; CREATE TYPE @ (INPUT = @_in, OUTPUT = @_out, TYPMOD_IN = bittypmodin, LIKE = json); CREATE FUNCTION @_to_real(v @, n int, explicit bool) RETURNS real[] LANGUAGE sql IMMUTABLE STRICT AS ''''SELECT translate(@_out(v)::text, ''''''''[]'''''''', ''''''''{}'''''''')::real[]''''; CREATE CAST (@ AS real[]) WITH FUNCTION @_to_real(@, int, bool) AS IMPLICIT'', ''@'', t); END LOOP; END $$');
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'CREATE TABLE items (id int PRIMARY KEY, title text, place vector(3), small halfvec(2), free vector, thin sparsevec(3))');
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'INSERT INTO items VALUES (1, ''one'', ''[1,2,3]'', ''[0.5,1]'', ''[1]'', ''[1,0,0]''), (2, ''two'', ''[4,5,6]'', ''[1.5,2]'', ''[1,2]'', NULL), (3, ''none'', NULL, NULL, NULL, NULL)');
+
+query
+SELECT * FROM pgvc_${__DATABASE__}.public.items ORDER BY id;
+----
+id	title	place	small	free	thin
+1	one	{1,2,3}	{0.5,1}	[1]	[1,0,0]
+2	two	{4,5,6}	{1.5,2}	[1,2]	NULL
+3	none	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, place <-> [1, 2, 4]::FLOAT[3] AS distance FROM pgvc_${__DATABASE__}.public.items ORDER BY distance, id;
+----
+id	distance
+1	1
+2	4.690416
+3	NULL
+
+
+query
+SELECT id FROM pgvc_${__DATABASE__}.public.items WHERE place = [4, 5, 6]::FLOAT[3];
+----
+id
+2
+
+
+query
+SELECT id FROM pgvc_${__DATABASE__}.public.items WHERE place IS NULL;
+----
+id
+3
+
+
+statement ok
+INSERT INTO pgvc_${__DATABASE__}.public.items VALUES (4, 'four', [7.25, -1e10, 0], [1, 2], '[3]', '[0,1,0]'), (5, NULL, NULL, NULL, NULL, NULL);
+
+statement ok
+INSERT INTO pgvc_${__DATABASE__}.public.items (id, title, place) SELECT i, 'many', [i, 1, 2]::FLOAT[3] FROM range(10, 3010) t(i);
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' AS pgvt_${__DATABASE__} (TYPE postgres, use_text_protocol true);
+
+statement ok
+INSERT INTO pgvt_${__DATABASE__}.public.items (id, place) VALUES (6, [6, 6, 6]);
+
+query
+SELECT id, place, small FROM pgvt_${__DATABASE__}.public.items WHERE id < 10 ORDER BY id;
+----
+id	place	small
+1	{1,2,3}	{0.5,1}
+2	{4,5,6}	{1.5,2}
+3	NULL	NULL
+4	{7.25,-1e+10,0}	{1,2}
+5	NULL	NULL
+6	{6,6,6}	NULL
+
+
+statement ok
+DETACH pgvt_${__DATABASE__};
+
+query
+SELECT * FROM postgres_query('pgvc_${__DATABASE__}', 'SELECT id, title, place::text AS place, small::text AS small, free::text AS free, thin::text AS thin FROM items WHERE id < 10 ORDER BY id');
+----
+id	title	place	small	free	thin
+1	one	[1,2,3]	[0.5,1]	[1]	[1,0,0]
+2	two	[4,5,6]	[1.5,2]	[1,2]	NULL
+3	none	NULL	NULL	NULL	NULL
+4	four	[7.25, -1e+10, 0]	[1, 2]	[3]	[0,1,0]
+5	NULL	NULL	NULL	NULL	NULL
+6	NULL	[6, 6, 6]	NULL	NULL	NULL
+
+
+query
+SELECT * FROM postgres_query('pgvc_${__DATABASE__}', 'SELECT count(*) AS n, min(place::text) AS low FROM items WHERE title = ''many''');
+----
+n	low
+3000	[1000, 1, 2]
+
+
+statement ok
+UPDATE pgvc_${__DATABASE__}.public.items SET place = [9, 9, 9] WHERE id = 1;
+
+statement ok
+UPDATE pgvc_${__DATABASE__}.public.items SET place = NULL, small = [3, 4] WHERE id = 2;
+
+query
+SELECT * FROM postgres_query('pgvc_${__DATABASE__}', 'SELECT id, place::text AS place, small::text AS small FROM items WHERE id < 3 ORDER BY id');
+----
+id	place	small
+1	[9, 9, 9]	[0.5,1]
+2	NULL	[3, 4]
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY pgvc_words AS split_text(case := 'lower') WITH (frequency, position, norm);
+
+statement ok
+CREATE VIEW pgvc_items AS SELECT id, title, place FROM pgvc_${__DATABASE__}.public.items;
+
+statement ok
+CREATE INDEX pgvc_items_idx ON pgvc_items USING inverted (id, title pgvc_words, place hnsw (metric = 'l2'));
+
+query
+SELECT id, title FROM pgvc_items_idx WHERE title @@ websearch_to_tsquery('many') ORDER BY place <-> [100.2, 1, 2]::FLOAT[3] LIMIT 3;
+----
+id	title
+100	many
+101	many
+99	many
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM pgvc_items_idx WHERE title @@ websearch_to_tsquery('many') ORDER BY place <-> [100.2, 1, 2]::FLOAT[3] LIMIT 3;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=601) Index: pg_temp.pgvc_items_idx; Score: l2_distance(place, FLOAT[3]); Top: 3; Projections: id
+  Index Filter:
+    Term {Field: title(string); Value: many}
+
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'CREATE FUNCTION vector_eq(vector, vector) RETURNS bool LANGUAGE sql IMMUTABLE AS ''SELECT $1::real[] = $2::real[]''');
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'CREATE OPERATOR = (LEFTARG = vector, RIGHTARG = vector, FUNCTION = vector_eq)');
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'CREATE FUNCTION real_to_vector(real[], int, bool) RETURNS vector LANGUAGE sql IMMUTABLE AS ''SELECT vector_in(array_to_json($1)::text::cstring)''');
+
+statement ok
+CALL postgres_execute('pgvc_${__DATABASE__}', 'CREATE CAST (real[] AS vector) WITH FUNCTION real_to_vector(real[], int, bool) AS ASSIGNMENT');
+
+statement ok
+CREATE INDEX pgvc_place_idx ON pgvc_items USING inverted (title pgvc_words) WITH (key_columns = 'place');
+
+query
+SELECT id, place FROM pgvc_place_idx WHERE title @@ websearch_to_tsquery('four');
+----
+id	place
+4	{7.25,-1e+10,0}
+
+statement ok
+DROP INDEX pgvc_place_idx;
+
+statement ok
+CREATE TABLE pgvc_copy AS SELECT * FROM pgvc_${__DATABASE__}.public.items;
+
+query
+SELECT typeof(place) AS place, typeof(small) AS small, typeof(free) AS free, typeof(thin) AS thin FROM pgvc_copy LIMIT 1;
+----
+place	small	free	thin
+FLOAT[3]	FLOAT[2]	VARCHAR	VARCHAR
+
+
+statement ok
+DROP TABLE pgvc_copy;
+
+statement ok
+DROP VIEW pgvc_items CASCADE;
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} application_name=elsewhere', 'DELETE FROM items WHERE id > 2');
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} application_name=elsewhere', 'ALTER TABLE items ALTER small TYPE vector(3) USING ''[1,2,3]''');
+
+statement error
+SELECT id, small FROM pgvc_${__DATABASE__}.public.items ORDER BY id;
+----
+db error: ERROR: incorrect binary data format
+
+
+query
+SELECT id, small, typeof(small) AS type FROM pgvc_${__DATABASE__}.public.items ORDER BY id;
+----
+id	small	type
+1	{1,2,3}	FLOAT[3]
+2	{1,2,3}	FLOAT[3]
+
+statement ok
+CALL postgres_execute('host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} application_name=elsewhere', 'ALTER TABLE items ALTER place TYPE text USING place::text');
+
+statement error
+INSERT INTO pgvc_${__DATABASE__}.public.items (id, place) SELECT i, [i, 1, 2]::FLOAT[3] FROM range(3, 5) t(i);
+----
+db error: ERROR: the type of column "place" of "public.items" has changed
+HINT: Run it again.
+
+
+query
+SELECT id, place, typeof(place) AS type FROM pgvc_${__DATABASE__}.public.items ORDER BY id;
+----
+id	place	type
+1	[9, 9, 9]	VARCHAR
+2	NULL	VARCHAR
+
+statement ok
+DETACH pgvc_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgdb_${__DATABASE__} (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pgdb_${__DATABASE__}', 'DROP DATABASE ${__DATABASE__} WITH (FORCE)', use_transaction = false);
+
+statement ok
+DETACH pgdb_${__DATABASE__};

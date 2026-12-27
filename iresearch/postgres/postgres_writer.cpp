@@ -183,44 +183,84 @@ void AddSrid(duckdb::Vector& from, duckdb::Vector& to, duckdb::idx_t count,
 struct SentColumns {
   void Add(const duckdb::LogicalType& type, const PostgresType& remote) {
     binary = binary && !WritesAsText(type, remote);
+    vectors.push_back(remote.read == PostgresType::Read::Vector);
     types.push_back(type);
     wire.push_back(WireType(remote));
   }
 
   std::vector<duckdb::LogicalType> types;
   std::vector<irs::pg::RemoteType> wire;
+  std::vector<bool> vectors;
   bool binary = true;
+};
+
+class SentRows final {
+ public:
+  SentRows(duckdb::ClientContext& context, const SentColumns& columns)
+    : _types{columns.types} {
+    bool same = true;
+    _srids.reserve(_types.size());
+    for (size_t i = 0; i != _types.size(); ++i) {
+      const auto srid =
+        _srids.emplace_back(columns.binary ? SridOf(columns.types[i]) : 0);
+      if (srid != 0) {
+        _types[i] = duckdb::LogicalType::BLOB;
+      } else if (columns.vectors[i]) {
+        _types[i] = duckdb::LogicalType::VARCHAR;
+      }
+      same = same && _types[i] == columns.types[i];
+    }
+    if (!same) {
+      _rows.Initialize(context, _types);
+    }
+  }
+
+  const std::vector<duckdb::LogicalType>& Types() const noexcept {
+    return _types;
+  }
+
+  const duckdb::DataChunk& Of(duckdb::DataChunk& rows) {
+    if (_rows.ColumnCount() == 0) {
+      return rows;
+    }
+    _rows.Reset();
+    for (size_t i = 0; i != _types.size(); ++i) {
+      auto& from = rows.data[i];
+      auto& to = _rows.data[i];
+      if (_srids[i] != 0) {
+        AddSrid(from, to, rows.size(), _srids[i]);
+      } else if (from.GetType() != _types[i]) {
+        duckdb::VectorOperations::DefaultCast(from, to, rows.size());
+      } else {
+        to.Reference(from);
+      }
+    }
+    _rows.SetCardinalityUnsafe(rows.size());
+    return _rows;
+  }
+
+ private:
+  std::vector<duckdb::LogicalType> _types;
+  std::vector<int32_t> _srids;
+  duckdb::DataChunk _rows;
 };
 
 class CopyWriter final {
  public:
   CopyWriter(duckdb::ClientContext& context, SentColumns columns)
-    : _types{std::move(columns.types)},
+    : _rows{context, columns},
       _binary{columns.binary},
       _context{RemoteText(&context)} {
     if (!_binary) {
       irs::pg::SetCopyText(_context, '\t', "\\N");
       columns.wire.clear();
     }
-    auto sent = _types;
-    if (_binary) {
-      _srids.reserve(_types.size());
-      for (auto& type : sent) {
-        if (_srids.emplace_back(SridOf(type)) != 0) {
-          type = duckdb::LogicalType::BLOB;
-        }
-      }
-    }
-    if (absl::c_all_of(_srids, [](int32_t srid) { return srid == 0; })) {
-      _srids.clear();
-    } else {
-      _sent.Initialize(context, sent);
-    }
-    const std::vector formats(sent.size(), _binary
-                                             ? irs::pg::VarFormat::Binary
-                                             : irs::pg::VarFormat::CopyText);
+    const auto& types = _rows.Types();
+    const std::vector formats(types.size(), _binary
+                                              ? irs::pg::VarFormat::Binary
+                                              : irs::pg::VarFormat::CopyText);
     _serializer = std::make_unique<irs::pg::ChunkSerializer>(
-      sent, formats, _context, columns.wire);
+      types, formats, _context, columns.wire);
   }
 
   std::string_view Format() const noexcept {
@@ -239,7 +279,7 @@ class CopyWriter final {
       shape.delimited = true;
       shape.after = _context.copy_newline;
     }
-    _serializer->Write(out, _context, Sent(rows), 0, rows.size(), shape);
+    _serializer->Write(out, _context, _rows.Of(rows), 0, rows.size(), shape);
   }
 
   bool End(irs::pg::Connection& wire) const {
@@ -253,28 +293,10 @@ class CopyWriter final {
   }
 
  private:
-  const duckdb::DataChunk& Sent(duckdb::DataChunk& rows) {
-    if (_srids.empty()) {
-      return rows;
-    }
-    _sent.Reset();
-    for (size_t i = 0; i != _srids.size(); ++i) {
-      if (_srids[i] != 0) {
-        AddSrid(rows.data[i], _sent.data[i], rows.size(), _srids[i]);
-      } else {
-        _sent.data[i].Reference(rows.data[i]);
-      }
-    }
-    _sent.SetCardinalityUnsafe(rows.size());
-    return _sent;
-  }
-
-  const std::vector<duckdb::LogicalType> _types;
+  SentRows _rows;
   const bool _binary;
   bool _header = false;
   irs::pg::SerializationContext _context;
-  std::vector<int32_t> _srids;
-  duckdb::DataChunk _sent;
   std::unique_ptr<irs::pg::ChunkSerializer> _serializer;
 };
 
@@ -414,15 +436,16 @@ class InsertSink final : public catalog::RemoteSink {
  public:
   InsertSink(duckdb::ClientContext& context, PostgresTransaction& transaction,
              catalog::RemotePath path, std::string target,
-             std::string on_conflict,
-             const std::vector<duckdb::LogicalType>& types)
+             std::string on_conflict, const SentColumns& columns)
     : _context{context},
       _transaction{transaction},
       _zero_bytes{context},
       _path{std::move(path)},
       _head{absl::StrCat("INSERT INTO ", target, " VALUES ")},
       _tail{std::move(on_conflict)},
+      _sent_rows{context, columns},
       _serialization{RemoteText(&context)} {
+    const auto& types = _sent_rows.Types();
     if (types.empty()) {
       return;
     }
@@ -435,7 +458,8 @@ class InsertSink final : public catalog::RemoteSink {
   void Write(duckdb::DataChunk& rows) final {
     if (_serializer) {
       _zero_bytes.Replace(rows);
-      _serializer->Write(_values, _serialization, rows, 0, rows.size(),
+      _serializer->Write(_values, _serialization, _sent_rows.Of(rows), 0,
+                         rows.size(),
                          {.delimited = true, .before = "(", .after = "),"});
     } else {
       duckdb::message::Writer writer{_values};
@@ -476,6 +500,7 @@ class InsertSink final : public catalog::RemoteSink {
   const catalog::RemotePath _path;
   const std::string _head;
   const std::string _tail;
+  SentRows _sent_rows;
   irs::pg::SerializationContext _serialization;
   std::unique_ptr<irs::pg::ChunkSerializer> _serializer;
   duckdb::message::Buffer _values{1 << 16, 1 << 24};
@@ -629,9 +654,10 @@ std::unique_ptr<catalog::RemoteSink> Insert(
   const bool copies = object.kind != catalog::RemoteKind::View &&
                       !given.empty() && !transaction.Source().UsesText();
   if (!copies) {
+    columns.binary = false;
     return std::make_unique<InsertSink>(context, transaction, object.path,
                                         std::move(target),
-                                        std::move(on_conflict), columns.types);
+                                        std::move(on_conflict), columns);
   }
   if (on_conflict.empty()) {
     return std::make_unique<CopySink>(context, transaction,

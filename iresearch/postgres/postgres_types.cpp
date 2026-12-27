@@ -145,6 +145,11 @@ duckdb::LogicalType Geometry(int32_t modifier) {
                   : duckdb::LogicalType::GEOMETRY();
 }
 
+bool IsVector(const PostgresTypeRow& row) noexcept {
+  return row.column && row.modifier > 0 && (row.kind == 0 || row.kind == 'b') &&
+         (row.name == "vector" || row.name == "halfvec");
+}
+
 duckdb::LogicalType Array(const PostgresTypeRow& row,
                           const irs::pg::BuiltinType* builtin,
                           PostgresType& type, FindPostgresType find) {
@@ -214,6 +219,11 @@ duckdb::LogicalType FromPostgres(const PostgresTypeRow& row, PostgresType& type,
   }
   if (row.name == "geometry") {
     return Geometry(row.modifier);
+  }
+  if (IsVector(row)) {
+    type.read = PostgresType::Read::Vector;
+    return duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT,
+                                      static_cast<duckdb::idx_t>(row.modifier));
   }
   if (row.schema.empty() ||
       (row.kind != 0 && row.kind != 'e' && row.kind != 'c')) {
@@ -353,6 +363,9 @@ std::optional<std::string_view> PostgresReadCast(
   if (remote.read == PostgresType::Read::AsText) {
     return "::varchar";
   }
+  if (remote.read == PostgresType::Read::Vector) {
+    return "::real[]";
+  }
   const auto* element = &remote;
   for (const auto* current = &type;
        current->id() == duckdb::LogicalTypeId::LIST &&
@@ -384,6 +397,7 @@ bool KeyIsSentAsText(const duckdb::LogicalType& type) noexcept {
 
 bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {
   if (remote.read == PostgresType::Read::AsText ||
+      remote.read == PostgresType::Read::Vector ||
       remote.oid == irs::pg::kJsonb) {
     return true;
   }
@@ -443,7 +457,9 @@ void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
   PostgresType now;
   const bool same =
     known.oid == 0
-      ? field.type >= kFirstOwnOid
+      ? field.type >= kFirstOwnOid ||
+          (known.read == PostgresType::Read::Vector &&
+           field.type == irs::pg::Type2Oid(type))
       : FromPostgres(
           {
             .oid = field.type,

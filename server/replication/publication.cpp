@@ -108,6 +108,7 @@ PublishedColumn ColumnOf(const irs::pg::Result& rows, size_t row) {
       .dimensions = NumberOf<uint32_t>(rows.Value(row, Field::Dimensions)),
       .kind = LetterOf(rows.Value(row, Field::TypeKind)),
       .element_kind = LetterOf(rows.Value(row, Field::ElementKind)),
+      .column = true,
     },
     remote, [](std::string_view, std::string_view) { return nullptr; });
   return {

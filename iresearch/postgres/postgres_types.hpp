@@ -42,6 +42,7 @@ struct PostgresType {
     AsIs,
     AsText,
     Trimmed,
+    Vector,
   };
 
   uint32_t oid = 0;
@@ -57,6 +58,7 @@ struct PostgresTypeRow {
   uint32_t dimensions = 0;
   char kind = 0;
   char element_kind = 0;
+  bool column = false;
 };
 
 struct PostgresOwn final : SqlOwn {

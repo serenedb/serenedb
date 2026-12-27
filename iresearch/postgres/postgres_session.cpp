@@ -436,6 +436,7 @@ class SchemaReader final {
           NumberOf<uint32_t>(columns.Value(row, Field::Dimensions), 0),
         .kind = LetterOf(columns.Value(row, Field::TypeKind)),
         .element_kind = LetterOf(columns.Value(row, Field::ElementKind)),
+        .column = true,
       },
       remote, object.version);
     const auto name = columns.Value(row, Field::Column);
@@ -444,8 +445,9 @@ class SchemaReader final {
     auto select = cast ? absl::StrCat(quoted, *cast) : std::string{};
     own.columns.push_back(
       {.name = std::move(quoted), .select = std::move(select)});
-    const bool comparable =
-      type.id() != duckdb::LogicalTypeId::VARCHAR || ComparesAsText(remote.oid);
+    const bool comparable = remote.read != PostgresType::Read::Vector &&
+                            (type.id() != duckdb::LogicalTypeId::VARCHAR ||
+                             ComparesAsText(remote.oid));
     const bool not_null = columns.Value(row, Field::NotNull) == "t";
     const char kind = LetterOf(columns.Value(row, Field::TypeKind));
     object.columns.push_back({
@@ -598,6 +600,9 @@ class PostgresSession final : public SqlSession {
         absl::StrAppend(&names, "k", i, ", ");
         absl::StrAppend(&equal, i == 0 ? "t." : " AND t.",
                         own.columns[key[i]].name, " = u.k", i, text ? "::" : "",
+                        own.types[key[i]].read == PostgresType::Read::Vector
+                          ? "real[]::"
+                          : "",
                         text ? type : "");
       }
       absl::StrAppend(&sql, ") WITH ORDINALITY AS u(", names, "ord) JOIN ",

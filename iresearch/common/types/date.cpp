@@ -666,8 +666,7 @@ int32_t Date::ExtractWeekNumberRegular(date_t date, bool monday_first) {
   // now figure out the first monday or sunday of the year
   // what day is January 1st?
   const auto day_of_week = Date::ExtractISODayOfTheWeek(date);
-  const auto day_of_jan_first =
-    (day_of_week + 6 - day_of_the_year % 7) % 7 + 1;
+  const auto day_of_jan_first = (day_of_week + 6 - day_of_the_year % 7) % 7 + 1;
   // monday = 1, sunday = 7
   int32_t first_week_start;
   if (monday_first) {

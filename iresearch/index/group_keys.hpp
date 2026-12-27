@@ -40,27 +40,22 @@ struct SummaryCounts {
 
 struct SummaryWork {
   struct Wait {
-    void Fail(uint64_t end, uint64_t rows) noexcept {
+    void Fail(uint64_t row, uint64_t rows) noexcept {
       pause = 2 * pause + rows;
-      next = end + pause;
+      next = row + pause;
     }
 
     uint64_t pause = 0;
     uint64_t next = 0;
   };
 
-  struct Column {
-    Wait proofs;
-    Wait looks;
-  };
-
   SummaryWork(const SummaryScope& scope, size_t slots, SummaryCounts* counts)
-    : scope{scope}, counts{counts}, columns(slots) {}
+    : scope{scope}, counts{counts}, waits(slots) {}
 
   const SummaryScope& scope;
   SummaryCounts* const counts;
   uint64_t rows = 0;
-  std::vector<Column> columns;
+  std::vector<Wait> waits;
 };
 
 class GroupKeys {
@@ -81,7 +76,7 @@ class GroupKeys {
   void BeginUnit(uint64_t begin);
   Groups Compare(uint64_t begin, uint64_t end);
   Groups Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
-              bool entered, SummaryWork::Column& waits);
+              bool entered, SummaryWork::Wait& wait);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
@@ -91,19 +86,17 @@ class GroupKeys {
   };
   struct KeyScan;
 
-  bool Pays(const SummaryWork::Wait& wait, uint64_t end,
-            const ColumnBlockMeta& block) const;
+  bool Pays(uint64_t begin, const ColumnBlockMeta& block,
+            const SummaryWork::Wait& wait) const;
   Groups Prove(uint64_t begin, uint64_t end) const;
   bool WasRead(uint64_t begin, uint64_t end) const noexcept {
     return _read_begin <= begin && end <= _read_end;
   }
   bool InMemory(uint64_t begin, uint64_t end) const;
-  bool OneRun(uint64_t begin, uint64_t end, SummaryWork::Wait& wait);
-  bool SameEnds(uint64_t begin, uint64_t end);
+  bool OneRun(uint64_t begin, uint64_t end);
   void ReadMore();
   KeyScan& Scan();
 
-  const SegmentView& _segment;
   const SummaryScope& _scope;
   SummaryCounts* const _counts;
   const uint64_t _rows_before;

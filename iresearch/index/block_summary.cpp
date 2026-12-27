@@ -62,7 +62,7 @@ BlockSummary::BlockSummary(const SegmentView& segment,
     _output{projection.output},
     _answer{projection.summary.answer},
     _keys{keys},
-    _waits{work.columns[projection.output_slot]},
+    _wait{work.waits[projection.output_slot]},
     _counts{work.counts} {}
 
 void BlockSummary::FinishBind(std::span<ColFilterChain::Col> filters) {
@@ -143,11 +143,11 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
     return Reject(block, end);
   }
   if (groups == GroupKeys::Groups::Unknown) {
-    groups = _keys.Look(begin, end, meta, entered, _waits);
+    groups = _keys.Look(begin, end, meta, entered, _wait);
   }
   switch (groups) {
     case GroupKeys::Groups::One:
-      _waits = {};
+      _wait = {};
       return reads[block] = read;
     case GroupKeys::Groups::Several:
       return Reject(block, _keys.KnownEnd());
@@ -221,18 +221,18 @@ BlockChoice* Summaries::Add(const ColumnReader& column,
   if (whole && !absl::c_all_of(filters, on_column)) {
     return nullptr;
   }
-  if (!MayHoldOneGroup(whole, _work.columns[projection.output_slot].proofs)) {
+  if (!MayHoldOneGroup(whole, _work.waits[projection.output_slot])) {
     return nullptr;
   }
   if (!_keys) {
     _keys.emplace(_segment, _work, _rows_before, _ctx, _context);
-    _columns.reserve(_work.columns.size());
+    _columns.reserve(_work.waits.size());
   }
   SDB_ASSERT(_columns.size() < _columns.capacity());
   return &_columns.emplace_back(_segment, column, projection, *_keys, _work);
 }
 
-bool Summaries::MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs) {
+bool Summaries::MayHoldOneGroup(bool whole, const SummaryWork::Wait& wait) {
   using enum GroupKeys::Groups;
   if (!_groups) {
     const auto& scope = _work.scope;
@@ -244,9 +244,9 @@ bool Summaries::MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs) {
     _groups = known ? GroupKeys::In(_segment, scope) : Several;
     _parts = known && _segment.Docs() > STANDARD_VECTOR_SIZE;
   }
-  const bool due = proofs.next <= _rows_before + _segment.Docs();
   return *_groups == One ||
-         (_parts && (!whole || (*_groups == Unknown && due)));
+         (_parts &&
+          (!whole || (*_groups == Unknown && _rows_before >= wait.next)));
 }
 
 void Summaries::FinishBind(ColFilterChain& filters) {

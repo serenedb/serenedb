@@ -56,7 +56,7 @@ class BlockSummary final : public BlockChoice {
   const ScanColumn _output;
   const Answer _answer;
   GroupKeys& _keys;
-  SummaryWork::Column& _waits;
+  SummaryWork::Wait& _wait;
   SummaryCounts* const _counts;
   std::vector<ColFilterChain::Col*> _others;
   bool _keeps_non_empty = false;
@@ -79,7 +79,7 @@ class Summaries {
   bool OneGroup(uint64_t begin, uint64_t end);
 
  private:
-  bool MayHoldOneGroup(bool whole, const SummaryWork::Wait& proofs);
+  bool MayHoldOneGroup(bool whole, const SummaryWork::Wait& wait);
 
   const SegmentView& _segment;
   SummaryWork& _work;

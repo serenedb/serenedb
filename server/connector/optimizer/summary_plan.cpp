@@ -53,6 +53,7 @@ class Inputs {
   explicit Inputs(const PlanIndex& plan) : _plan{plan} {}
 
   void Add(const duckdb::Expression& expr) {
+    _volatile |= expr.IsVolatile();
     duckdb::ExpressionIterator::VisitExpression<ColumnRef>(
       expr, [&](const ColumnRef& ref) {
         const auto [binding, computed] = _plan.Walk(ref.Binding());
@@ -66,11 +67,13 @@ class Inputs {
       });
   }
   std::span<const Input> All() const noexcept { return _all; }
+  bool Volatile() const noexcept { return _volatile; }
 
  private:
   const PlanIndex& _plan;
   duckdb::column_binding_set_t _seen;
   std::vector<Input> _all;
+  bool _volatile = false;
 };
 
 using SkipsCast = bool (*)(const duckdb::LogicalType& from,
@@ -223,6 +226,9 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   for (const auto& group : aggregate.groups) {
     keys.Add(*groups.emplace_back(&InputOf(plan, *group, BetweenIntegers)));
   }
+  if (keys.Volatile()) {
+    return;
+  }
   duckdb::column_binding_map_t<size_t> slots;
   for (const auto& [binding, computed] : keys.All()) {
     if (computed) {
@@ -253,18 +259,11 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
     return summary.keys.size() + summary.expressions.size() - 1;
   };
   for (const auto& [binding, computed] : keys.All()) {
-    if (!computed) {
-      continue;
+    if (computed) {
+      slots.emplace(binding, add(*computed));
     }
-    if (computed->IsVolatile() || computed->HasSubquery()) {
-      return;
-    }
-    slots.emplace(binding, add(*computed));
   }
   for (const auto* group : groups) {
-    if (group->IsVolatile() || group->HasSubquery()) {
-      return;
-    }
     summary.groups.push_back(group->GetExpressionClass() == ColumnRef::TYPE
                                ? slot_of(*group)
                                : add(*group));

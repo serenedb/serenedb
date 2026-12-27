@@ -119,7 +119,8 @@ void Binder::CheckCopyOptions(
   CopyInfo& info) {
   const auto mode =
     info.is_from ? CopyOptionMode::READ_ONLY : CopyOptionMode::WRITE_ONLY;
-  for (auto& [name, values] : info.options) {
+  for (auto* given_option : CopyOptionsByName(info.options)) {
+    auto& [name, values] = *given_option;
     const auto entry = known.find(name);
     if (entry == known.end()) {
       std::vector<std::string> names;

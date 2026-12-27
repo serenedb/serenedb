@@ -260,24 +260,6 @@ static void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
   }
 }
 
-//! Map a light routing glyph to the variant with a heavy DOWNWARD stroke, used
-//! where a heavier edge drops off the (light) horizontal bus into a child while
-//! still connecting along the bus: e.g. ┬ -> ┰ (heavy drop), ╮ -> ┒ (heavy
-//! drop, arm from the left), ├ -> ┟ (heavy drop, arm to the right).
-static const char* ThickDownVariant(const char* glyph) {
-  std::string_view g(glyph);
-  if (g == "┬") {
-    return "┰";
-  }
-  if (g == "╮") {
-    return "┒";
-  }
-  if (g == "├") {
-    return "┟";
-  }
-  return glyph;
-}
-
 //! The cap glyph where a tier-`tier` connector meets a *free* box border.
 //! `top`: the parent side (stem points down), otherwise the child side (stem
 //! points up). `right`: the second column of a 2-column wide pipe. (the wide
@@ -1491,8 +1473,11 @@ class ExplainBoxRenderer {
         }
         continue;
       }
-      const char* base = first ? "├" : (last ? "╮" : "┬");
-      bus[s - front] = tier >= 1 ? ThickDownVariant(base) : base;
+      if (tier >= 1) {
+        bus[s - front] = first ? "┟" : (last ? "┒" : "┰");
+      } else {
+        bus[s - front] = first ? "├" : (last ? "╮" : "┬");
+      }
     }
     ExplainLine routing_line;
     routing_line.emplace_back(absl::StrJoin(bus, ""), TreeRenderType::LAYOUT);

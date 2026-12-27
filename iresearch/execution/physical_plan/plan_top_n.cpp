@@ -10,8 +10,11 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/common/operator/add.hpp"
+#include "iresearch/execution/aggregate_state_spilling.hpp"
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
+#include "iresearch/execution/operator/aggregate/physical_perfecthash_aggregate.hpp"
 #include "iresearch/execution/operator/join/physical_join.hpp"
+#include "iresearch/execution/operator/order/physical_order.hpp"
 #include "iresearch/execution/operator/order/physical_top_n.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
@@ -23,43 +26,81 @@
 
 namespace duckdb {
 
-static bool TryLimitGroups(PhysicalOperator& plan, const LogicalTopN& op) {
-  auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+static bool MayOutgrowMemory(const TupleDataLayout& layout, const idx_t limit) {
+  return layout.HasDestructor() ||
+         AggregateStateSpilling::TryCreateSpillPlan(layout) ||
+         (limit > STANDARD_VECTOR_SIZE && !layout.AllConstant());
+}
+
+static void LimitPerfectHash(PhysicalPerfectHashAggregate& aggregate,
+                             PhysicalOperator& plan, const idx_t limit,
+                             const BoundOrderByNode& order) {
+  if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
+    return;
+  }
+  const auto source = PhysicalHashAggregate::AggregateColumn(
+    plan, downCast<BoundReferenceExpression>(*order.expression).Index());
+  if (source.column.IsValid() && !source.recoded) {
+    aggregate.LimitGroups(limit, source.column.GetIndex(),
+                          OrderModifiers(order.type, order.null_order));
+  }
+}
+
+static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
+                           const LogicalTopN& op) {
   idx_t limit;
-  if (!aggregate || !TryAddOperator::Operation(op.limit, op.offset, limit) ||
-      limit == 0) {
+  if (!TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
+    return false;
+  }
+  if (auto& input = PhysicalProjection::InputOf(plan);
+      input.type == PhysicalOperatorType::PERFECT_HASH_GROUP_BY) {
+    LimitPerfectHash(downCast<PhysicalPerfectHashAggregate>(input), plan, limit,
+                     op.orders[0]);
+    return false;
+  }
+  auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+  if (!aggregate) {
     return false;
   }
   auto& data = aggregate->grouped_aggregate_data;
-  if (!GroupedAggregateData::SortKeysMatchValues(data.groups)) {
-    return false;
-  }
   GroupLimit group_limit;
   group_limit.limit = limit;
+  group_limit.keys_in_order = data.group_limit.keys_in_order;
+  group_limit.needs_order = true;
   for (auto& order : op.orders) {
     if (order.expression->GetExpressionType() != ExpressionType::BOUND_REF) {
       return false;
     }
     const auto source = PhysicalHashAggregate::AggregateColumn(
       plan, downCast<BoundReferenceExpression>(*order.expression).Index());
-    if (!source.column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(
-                                      order.expression->GetReturnType())) {
+    if (!source.column.IsValid()) {
       return false;
     }
     group_limit.AddColumn(source.column.GetIndex(), order.type,
                           order.null_order);
   }
-  if (data.group_limit.FilterColumn() == group_limit.columns[0]) {
+  const auto filters_scan =
+    data.group_limit.FilterColumn() == group_limit.columns[0];
+  if (group_limit.LeadsByGroup(data.groups.size()) && !filters_scan &&
+      !GroupedAggregateData::TopCutsGroups(context, limit,
+                                           aggregate->estimated_cardinality,
+                                           group_limit.keys_in_order)) {
+    return false;
+  }
+  if (filters_scan) {
     group_limit.filter = std::move(data.group_limit.filter);
     group_limit.filter_column = group_limit.columns[0];
   }
   data.group_limit = std::move(group_limit);
+  const auto orders_all_groups =
+    data.group_limit.columns.size() == data.groups.size();
   if (data.group_limit.RanksByAggregate(data.groups.size()) ||
-      data.group_limit.columns.size() != data.groups.size()) {
+      (!orders_all_groups &&
+       MayOutgrowMemory(aggregate->groupings[0].Table().GetLayout(), limit))) {
     return false;
   }
-  aggregate->FuseTopN(op.offset);
-  return true;
+  return aggregate->TryFuseTopN(context, op.offset) &&
+         aggregate->groupings[0].ReturnsSortedGroups();
 }
 
 static std::vector<idx_t> RebaseColumns(
@@ -117,7 +158,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalTopN& op) {
   }
   auto& plan = CreatePlan(*op.children[0]);
   auto projections = PhysicalJoin::FillProjectionMap(plan, op.projection_map);
-  if (TryLimitGroups(plan, op)) {
+  if (TryLimitGroups(context, plan, op)) {
     if (op.projection_map.empty()) {
       return plan;
     }
@@ -131,10 +172,17 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalTopN& op) {
     projection.children.push_back(plan);
     return projection;
   }
-  auto& top_n = Make<PhysicalTopN>(
-    op.types, std::move(op.orders), NumericCast<idx_t>(op.limit),
-    NumericCast<idx_t>(op.offset), std::move(op.dynamic_filter),
-    op.estimated_cardinality, std::move(projections));
+  auto& top_n =
+    op.limit + op.offset > STANDARD_VECTOR_SIZE
+      ? Make<PhysicalOrder>(
+          context, plan.GetTypes(), op.types, std::move(op.orders),
+          std::move(projections),
+          SortTop{op.offset, op.limit, std::move(op.dynamic_filter),
+                  op.KeepsFewRows(context)},
+          op.estimated_cardinality)
+      : Make<PhysicalTopN>(op.types, std::move(op.orders), op.limit, op.offset,
+                           std::move(op.dynamic_filter),
+                           op.estimated_cardinality, std::move(projections));
   top_n.children.push_back(plan);
   return top_n;
 }

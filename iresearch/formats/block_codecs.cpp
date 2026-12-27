@@ -35,16 +35,15 @@
 #define LZ4_STATIC_LINKING_ONLY
 #define LZ4F_STATIC_LINKING_ONLY
 #define LZ4_HC_STATIC_LINKING_ONLY
+#include <zlib.h>
+
+#include <limits>
+
 #include "lz4.h"
 #include "lz4frame.h"
 #include "lz4hc.h"
 #include "snappy.h"
 #include "zstd.h"
-
-#define ZLIB_CONST
-#include <zlib.h>
-
-#include <limits>
 
 namespace duckdb {
 namespace {
@@ -439,7 +438,7 @@ std::optional<BlockCodec> ParseBlockCodecOption(
       }
     }
   }
-  throw BinderException(
+  throw InvalidInputException(
     "Unsupported COMPRESSION '%s' for %s, expected one of: %s", value, format,
     absl::StrJoin(names, ", "));
 }

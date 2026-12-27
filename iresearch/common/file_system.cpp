@@ -869,6 +869,8 @@ FileSyncParallelism FileSystem::SyncParallelism(FileHandle& handle) {
 void FileSystem::HintWriteback(FileHandle& handle, idx_t location,
                                idx_t nr_bytes) {}
 
+void FileSystem::HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) {}
+
 void FileSystem::SyncDirectory(const std::string& directory,
                                optional_ptr<FileOpener> opener) {}
 
@@ -1223,6 +1225,10 @@ void FileHandle::Sync() { file_system.FileSync(*this); }
 
 void FileHandle::HintWriteback(idx_t location, idx_t nr_bytes) {
   file_system.HintWriteback(*this, location, nr_bytes);
+}
+
+void FileHandle::HintRead(idx_t location, idx_t nr_bytes) {
+  file_system.HintRead(*this, location, nr_bytes);
 }
 
 void FileHandle::Truncate(int64_t new_size) {

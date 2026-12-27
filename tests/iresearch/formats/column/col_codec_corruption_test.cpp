@@ -986,13 +986,14 @@ TEST_F(ColCodecCorruptionTest, TextSegmentsRejectALargerFieldAtTheirLastEntry) {
     /*lengths=*/true, [](std::vector<uint32_t>& lengths) { ++lengths.back(); },
     [](irs::SegmentReader& r, const irs::ColumnReader& col) {
       constexpr duckdb::idx_t kHits = 65;
+      constexpr duckdb::idx_t kStride = 5;
       const uint64_t anchor =
         col.RowCount() / STANDARD_VECTOR_SIZE * uint64_t{STANDARD_VECTOR_SIZE};
       const auto span = static_cast<duckdb::idx_t>(col.RowCount() - anchor);
-      ASSERT_GT(span, kHits);
+      ASSERT_GT(span, kHits * kStride);
       duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
       for (duckdb::idx_t i = 0; i < kHits; ++i) {
-        sel.set_index(i, span - kHits + i);
+        sel.set_index(i, span - 1 - (kHits - 1 - i) * kStride);
       }
       auto state = col.InitScan(r.Ctx());
       duckdb::Vector out{LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};

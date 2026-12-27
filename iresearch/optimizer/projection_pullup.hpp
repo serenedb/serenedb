@@ -59,7 +59,7 @@ class ProjectionPullup : public LogicalOperatorVisitor {
                                bool reads_by_position);
   void CanPullThrough(
     column_binding_map_t<std::unique_ptr<Expression>>& projection_map,
-    bool& can_pull_through);
+    bool keeps_failing_filters, bool& can_pull_through);
   void PullUpColrefProjection(std::unique_ptr<LogicalOperator>& op,
                               LogicalProjection& proj,
                               std::span<ColumnBinding> proj_bindings);

@@ -20,10 +20,12 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <utility>
+#include <vector>
 
 namespace irs {
 
@@ -56,5 +58,13 @@ int64_t CountPhysicalCores(const irs::containers::FlatHashMap<
                              int64_t, std::pair<int64_t, int64_t>>& cpu_to_core,
                            const irs::containers::FlatHashSet<int64_t>& allowed,
                            int64_t cfs_quota_cores) noexcept;
+
+/// Distinct physical cores among the CPUs of the affinity, whatever a quota
+/// allows: a quota limits the time of the threads, not where they run.
+int64_t CountCoresOfAffinity();
+
+/// The CPUs that the threads of this process may run on, in order: all of the
+/// machine where the system has no affinity.
+std::vector<int64_t> CpusOfAffinity();
 
 }  // namespace irs

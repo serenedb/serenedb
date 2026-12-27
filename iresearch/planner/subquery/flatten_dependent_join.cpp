@@ -1838,10 +1838,13 @@ static bool ReadsMoreThanItReturns(const LogicalProjection& projection,
   idx_t read_width = 0;
   bool reads_unbounded = false;
   for (auto& expression : projection.expressions) {
+    if (expression->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
+      continue;
+    }
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
       *expression, [&](const BoundColumnRefExpression& column) {
-        if (column.Depth() > 0 || passed_through.contains(column.Binding()) ||
-            !read.insert(column.Binding()).second) {
+        if (column.Depth() > 0 || !read.insert(column.Binding()).second ||
+            passed_through.contains(column.Binding())) {
           return;
         }
         const auto type = column.GetReturnType().InternalType();

@@ -285,6 +285,7 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
 
   // Get bindings and types from filter to use in top-most operator later
   const auto topmost_bindings = filter.GetColumnBindings();
+  filter.ResolveOperatorTypes();
   const auto topmost_types = filter.types;
   std::vector<ColumnBinding> new_bindings;
   if (!TraverseProjectionBindings(topmost_bindings, child, new_bindings)) {

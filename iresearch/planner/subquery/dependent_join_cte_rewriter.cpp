@@ -177,14 +177,15 @@ static bool ExpressionReferencesChild(Expression& expr,
   return false;
 }
 
-static bool ExpressionNullRejectsRHS(Expression& expr,
-                                     LogicalDependentJoin& join) {
+static NullRejection ExpressionNullRejectsRHS(Expression& expr,
+                                              LogicalDependentJoin& join) {
   auto& rhs = *join.children[1];
   if (!ExpressionReferencesChild(expr, rhs)) {
-    return false;
+    return NullRejection::NONE;
   }
   if (BoundComparisonExpression::IsComparison(expr)) {
-    return expr.PropagatesNullValues();
+    return expr.PropagatesNullValues() ? NullRejection::COMPARISON
+                                       : NullRejection::NONE;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_OPERATOR &&
       expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL) {
@@ -199,22 +200,22 @@ static bool ExpressionNullRejectsRHS(Expression& expr,
       null_propagating_child |=
         ExpressionBecomesNull(child, column_becomes_null);
     });
-    return null_propagating_child;
+    return null_propagating_child ? NullRejection::NULL_TEST
+                                  : NullRejection::NONE;
   }
-  return false;
+  return NullRejection::NONE;
 }
 
-static bool FilterNullRejectsRHS(LogicalFilter& filter,
-                                 LogicalDependentJoin& join) {
+static NullRejection FilterNullRejectsRHS(LogicalFilter& filter,
+                                          LogicalDependentJoin& join) {
+  auto result = NullRejection::NONE;
   if (filter.HasProjectionMap() || join.join_type != JoinType::SINGLE) {
-    return false;
+    return result;
   }
   for (auto& expr : filter.expressions) {
-    if (ExpressionNullRejectsRHS(*expr, join)) {
-      return true;
-    }
+    result = std::max(result, ExpressionNullRejectsRHS(*expr, join));
   }
-  return false;
+  return result;
 }
 
 static bool ExpressionIsMarkerRef(Expression& expr, TableIndex mark_index) {
@@ -3166,7 +3167,7 @@ DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::MaterializeDomain(
   std::unique_ptr<LogicalOperator>& plan,
   const std::unique_ptr<LogicalOperator>& rewrite_root,
-  bool null_rejecting_filter_above, bool preserve_evidence_side,
+  NullRejection filter_above, bool preserve_evidence_side,
   bool preserve_nested_evidence_side,
   optional_ptr<LogicalMaterializedCTE> input_domain) {
   RewriteResult result;
@@ -3195,7 +3196,8 @@ DependentJoinCTERewriter::MaterializeDomain(
       if (!is_grouped) {
         unique_scalar_joins.insert(&join);
       }
-      if (null_rejecting_filter_above) {
+      if (filter_above == NullRejection::COMPARISON ||
+          (is_grouped && filter_above == NullRejection::NULL_TEST)) {
         join.join_type = JoinType::INNER;
       } else if (is_grouped) {
         join.join_type = JoinType::LEFT;
@@ -3360,7 +3362,7 @@ DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::RewriteDependentJoins(
   std::unique_ptr<LogicalOperator>& plan,
   const std::unique_ptr<LogicalOperator>& rewrite_root,
-  bool null_rejecting_filter_above, bool preserve_evidence_side) {
+  NullRejection filter_above, bool preserve_evidence_side) {
   StackDepth::Check();
   binder.context.InterruptCheck();
   RewriteResult result;
@@ -3381,18 +3383,17 @@ DependentJoinCTERewriter::RewriteDependentJoins(
     auto& child = plan->children[child_idx];
     auto old_child_bindings =
       ColumnBindingRewrite::CaptureChildBindings(*plan, child_idx);
-    bool child_null_rejecting_filter_above = false;
+    auto filter_above_child = NullRejection::NONE;
     bool child_preserve_evidence_side = false;
     if (plan->type == LogicalOperatorType::LOGICAL_FILTER &&
         child->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
       auto& filter = downCast<LogicalFilter>(*plan);
       auto& join = downCast<LogicalDependentJoin>(*child);
-      child_null_rejecting_filter_above = FilterNullRejectsRHS(filter, join);
+      filter_above_child = FilterNullRejectsRHS(filter, join);
       child_preserve_evidence_side = FilterNegatesMarker(filter, join);
     }
-    auto child_result = RewriteDependentJoins(child, rewrite_root,
-                                              child_null_rejecting_filter_above,
-                                              child_preserve_evidence_side);
+    auto child_result = RewriteDependentJoins(
+      child, rewrite_root, filter_above_child, child_preserve_evidence_side);
     if (child_idx == 0 && share_mark_domain) {
       input_domain = child_result.mark_domain;
     }
@@ -3416,7 +3417,7 @@ DependentJoinCTERewriter::RewriteDependentJoins(
         preserve_nested_marker_indexes.contains(join.mark_index);
     }
     auto materialized = MaterializeDomain(
-      plan, rewrite_root, null_rejecting_filter_above, preserve_evidence_side,
+      plan, rewrite_root, filter_above, preserve_evidence_side,
       preserve_nested_evidence_side, input_domain);
     result.mark_domain = materialized.mark_domain;
     for (auto& replacement : materialized.replacements.ScopedToBoundary(

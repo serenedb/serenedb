@@ -1093,6 +1093,25 @@ bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
   return true;
 }
 
+static bool ReadsCTE(const LogicalOperator& op, TableIndex cte_index) {
+  return (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+          downCast<LogicalCTERef>(op).cte_index == cte_index) ||
+         absl::c_any_of(op.children,
+                        [&](const std::unique_ptr<LogicalOperator>& child) {
+                          return ReadsCTE(*child, cte_index);
+                        });
+}
+
+static bool ReadSameCTE(const LogicalOperator& left,
+                        const LogicalOperator& right) {
+  return (left.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+          ReadsCTE(right, downCast<LogicalCTERef>(left).cte_index)) ||
+         absl::c_any_of(left.children,
+                        [&](const std::unique_ptr<LogicalOperator>& child) {
+                          return ReadSameCTE(*child, right);
+                        });
+}
+
 static void KeepPushedConditions(JoinFilterPushdownInfo& info) {
   std::vector<optional_idx> positions(info.join_condition.size());
   std::vector<idx_t> pushed_conditions;
@@ -1177,7 +1196,8 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
     std::vector<JoinFilterPushdownColumn> get_columns;
     for (auto& column : target.columns) {
       if (column.passes_compression &&
-          build_rows > scanned_rows / MIN_SCANNED_ROWS_PER_TEXT_KEY) {
+          (build_rows > scanned_rows / MIN_SCANNED_ROWS_PER_TEXT_KEY ||
+           ReadSameCTE(*join.children[1], *join.children[0]))) {
         continue;
       }
       const auto comparison =

@@ -30,6 +30,18 @@ EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*), sum(b.top) FROM few f JOIN (SELE
 ----
 <!REGEX>:(?s).*TRY_CAST.*
 
+# the keys that a subquery looks up have filtered the scan already, so the join above the groups doesn't filter it again
+
+query
+EXPLAIN (ANALYZE, FORMAT JSON) SELECT count(*) FROM few f WHERE (SELECT max(b.v) - min(b.v) FROM big b WHERE b.name = f.name AND f.v >= 50 HAVING count(*) > 1) IS NOT NULL;
+----
+<!REGEX>:(?s).*name IS NULL.*
+
+query
+SELECT count(*) FROM few f WHERE (SELECT max(b.v) - min(b.v) FROM big b WHERE b.name = f.name AND f.v >= 50 HAVING count(*) > 1) IS NOT NULL;
+----
+99
+
 # the known range of the other side is a filter of the scan
 
 query

@@ -90,6 +90,28 @@ HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
         IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: a, id, k
 
 
+# The column that sorts the rows counts as well: the value reads two and returns one.
+
+query
+EXPLAIN (FORMAT compact) SELECT o.id, (SELECT CASE WHEN e.a > 50 THEN e.a ELSE e.b END FROM slp_events e WHERE e.k = o.k ORDER BY e.a LIMIT 1) AS v FROM slp_outer o;
+----
+QUERY PLAN
+HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+  IRESEARCH_SCAN (est=1000) Table: slp_outer; Projections: id, k
+  PROJECTION (est=4000) Projections: #1, #0
+    PERFECT_HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_min(#1, #2)
+      PROJECTION (est=20000) Projections: k, #[8.0], #1
+        PROJECTION (est=20000) Projections: CASE  WHEN ((a > 50)) THEN (a) ELSE b END, a, k
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, a, b
+
+
+query
+SELECT count(v), sum(v) FROM (SELECT (SELECT CASE WHEN e.a > 50 THEN e.a ELSE e.b END FROM slp_events e WHERE e.k = o.k ORDER BY e.a LIMIT 1) AS v FROM slp_outer o) q;
+----
+count	sum
+1000	43920
+
+
 # A limit that reads nothing of the outer row runs once.
 
 query
@@ -185,3 +207,26 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
 
 statement ok
 DROP TABLE slp_outer, slp_events;
+
+
+# The pass that replaces the row number doesn't rely on another one to know the types.
+
+statement ok
+CREATE TABLE slp_types AS SELECT i AS id, i % 16 AS k, i % 9 AS v, i % 4 AS g FROM range(60) r(i);
+
+
+statement ok
+SET disabled_optimizers = 'statistics_propagation';
+
+
+query
+SELECT count(a) AS a, count(b) AS b, sum(b) AS total FROM (
+  SELECT (SELECT max(i.v) FROM (SELECT x.* FROM slp_types x JOIN slp_types y ON y.id = x.id AND y.id < 10) i WHERE i.k = o.k AND o.g = 2) AS a,
+         (SELECT i.v FROM (SELECT x.* FROM slp_types x JOIN slp_types y ON y.id = x.id AND y.id < 10) i WHERE i.v <> o.v AND i.k = o.k ORDER BY i.id LIMIT 1) AS b FROM slp_types o) q;
+----
+a	b	total
+8	30	108
+
+
+statement ok
+RESET disabled_optimizers;

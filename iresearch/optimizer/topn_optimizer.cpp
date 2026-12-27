@@ -359,8 +359,9 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN& op) {
   }
   const auto group = leading.GetIndex();
   if (group >= aggregate->groups.size()) {
-    if (idx_t largest; op.orders[0].type == OrderType::DESCENDING &&
-                       TryAddOperator::Operation(op.limit, op.offset, largest)) {
+    if (idx_t largest;
+        op.orders[0].type == OrderType::DESCENDING &&
+        TryAddOperator::Operation(op.limit, op.offset, largest)) {
       aggregate->group_limit.largest = largest;
     }
     return true;

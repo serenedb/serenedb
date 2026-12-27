@@ -503,8 +503,8 @@ TEST(PegGrammarTest, ResultsAndTokensAreCheckedForTheirBounds) {
   EXPECT_EQ(ErrorOf([&] { statement.GetChild(2); }),
             "Child index out of bounds");
   EXPECT_EQ(ErrorOf([&] { statement.Child<ListParseResult>(0); }),
-            "Failed to cast parse result of type OPTIONAL to type LIST for "
-            "rule Statement");
+            "Failed to cast duckdb::ParseResult to "
+            "duckdb::ParseResultList<(duckdb::ParseResultType)0>");
   EXPECT_EQ(ErrorOf([&] { match.iterator.GetToken(3); }),
             "Token index 3 is out of range (size 3)");
   EXPECT_EQ(ErrorOf([&] { match.iterator.SetPosition(4); }),

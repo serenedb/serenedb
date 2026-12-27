@@ -10,3 +10,57 @@ SELECT sdb_format_sql('select a, ''b c''　from t') AS formatted;
 ----
 formatted
 SELECT a, 'b c'\nFROM t
+
+
+# A string, a quoted name and a comment keep their text, whatever it holds.
+query
+SELECT sdb_format_sql(E'SELECT ''a\n   b'' AS x FROM t') AS f;
+----
+
+
+query
+SELECT sdb_format_sql(E'SELECT ''a''\n''b'' AS s FROM t') AS f;
+----
+
+
+query
+SELECT sdb_format_sql($q$SELECT CASE WHEN a = E'it\'s WHEN it is END of (it), or not' THEN 'one' WHEN b = 'two' THEN E'x\'y ELSE z' ELSE 'three' END AS a_long_column_name, other_column FROM t$q$) AS f;
+----
+
+
+query
+SELECT sdb_format_sql($q$SELECT coalesce($$it's (one, two$$, 'a, b', "a ""quoted"" (name", U&"\0061)", 'three' || $x$ WHEN ELSE END $x$, 'four, five', 'six, seven') AS a_long_column_name FROM t$q$) AS f;
+----
+
+
+query
+SELECT sdb_format_sql(E'SELECT a -- it''s the first, (one\n, b /* don''t\n   move */ FROM t -- the end') AS f;
+----
+
+
+query
+SELECT sdb_format_sql(E'SELECT {''a'': 1, -- the first\n ''b'': 2} AS s FROM t') AS f;
+----
+
+
+query
+SELECT sdb_format_sql(E'CREATE TABLE -- a comment\n t(a INT, b TEXT DEFAULT ''x, y'')') AS f;
+----
+
+
+query
+SELECT sdb_format_sql(E'SELECT 1 AS "a\nb", ''--'' AS c, ''é — ü'' AS d WHERE x = ''AND OR''') AS f;
+----
+
+
+# The formatted text of a statement is read as the same statement.
+query
+WITH q(s) AS (VALUES
+  (E'SELECT ''a\n   b'' AS x FROM t'), (E'SELECT ''a''\n''b'' AS s FROM t'),
+  ($q$SELECT CASE WHEN a = E'it\'s WHEN it is END of (it), or not' THEN 'one' WHEN b = 'two' THEN E'x\'y ELSE z' ELSE 'three' END AS a_long_column_name, other_column FROM t$q$),
+  (E'SELECT {''a'': 1, -- the first\n ''b'': 2} AS s FROM t'),
+  (E'SELECT a -- it''s the first, (one\n, b /* don''t\n   move */ FROM t -- the end'))
+SELECT count(*) AS n, bool_and(regexp_replace(json_serialize_sql(s)::TEXT, '"query_location":\d+', '', 'g') = regexp_replace(json_serialize_sql(sdb_format_sql(s))::TEXT, '"query_location":\d+', '', 'g')) AS same FROM q;
+----
+n	same
+5	t

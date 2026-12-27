@@ -637,6 +637,7 @@ class BoundedGroups {
   };
 
   void StartCounting(Counting counting);
+  void StartAlone();
   void AddPoints();
   void CountNewGroups(duckdb::GroupedAggregateHashTable& table);
   void StartOwn(duckdb::GroupedAggregateHashTable& table);
@@ -677,6 +678,7 @@ class BoundedGroups {
   size_t _requests = 0;
   size_t _uncounted_batches = 0;
   size_t _next_uncounted = 1;
+  const bool _may_count_alone;
   const size_t _most_uncounted;
   size_t _offered = 0;
   const size_t _batch_rows;

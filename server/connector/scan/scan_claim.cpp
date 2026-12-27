@@ -538,6 +538,7 @@ bool GainsFromSiblings(const ScanGlobalState& g) {
 bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   constexpr size_t kBlocksAsked = 8;
   constexpr double kFewRowsPerThread = 3;
+  constexpr duckdb::idx_t kMostGroupsOfSibling = 5000;
   if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
     return false;
   }
@@ -562,7 +563,9 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
     rows += block.tuple_count;
     bytes += block.byte_size;
   }
-  if (rows == 0 || !g.Bind().scan_order->group_limit.IsValid()) {
+  const auto& group_limit = g.Bind().scan_order->group_limit;
+  if (rows == 0 || !group_limit.IsValid() ||
+      group_limit.GetIndex() > kMostGroupsOfSibling) {
     return true;
   }
   const auto table_rows = absl::c_accumulate(

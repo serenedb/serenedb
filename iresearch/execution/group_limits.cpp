@@ -120,6 +120,24 @@ double RowsPerKeptGroup(size_t threads) {
   return threads <= kFewThreads ? 2 : 5;
 }
 
+bool SeesAllGroupsSoon(std::span<const duckdb::hash_t> hashes) {
+  constexpr size_t kSlotBits = 14;
+  constexpr uint8_t kOften = 4;
+  constexpr double kFewChunks = 8;
+  constexpr double kRowsPerGroup = 3;
+  std::array<uint8_t, size_t{1} << kSlotBits> times{};
+  for (const auto hash : hashes) {
+    auto& seen = times[hash >> (64 - kSlotBits)];
+    seen += seen < kOften;
+  }
+  const auto groups_seen = [&](uint8_t count) {
+    return static_cast<double>(absl::c_count(times, count));
+  };
+  const TimesDrawn seen{
+    .once = groups_seen(1), .twice = groups_seen(2), .thrice = groups_seen(3)};
+  return seen.once == 0 || DrawsPerRareValue(seen, kFewChunks) >= kRowsPerGroup;
+}
+
 size_t RoomyWhereCached(size_t fewest_slots, size_t cached_slots) {
   return std::max(fewest_slots, std::min(2 * fewest_slots, cached_slots));
 }
@@ -1263,6 +1281,7 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
     _own_rows{bound.limit, bound.boundary},
     _counter{bound.known_groups},
     _filter{allocator, bound},
+    _may_count_alone{parts == 1 && bound.limit <= STANDARD_VECTOR_SIZE},
     _most_uncounted{parts == 1 ? size_t{16} : 0},
     _batch_rows{std::clamp<size_t>(bound.limit / (kBatchesPerLimit * parts), 1,
                                    STANDARD_VECTOR_SIZE)},
@@ -1274,18 +1293,19 @@ BoundedGroups::BoundedGroups(duckdb::Allocator& allocator, GroupBound& bound,
   _gathered.Initialize(allocator, types);
   bound.keys.Initialize(allocator, _keyed);
   constexpr size_t kFewThreads = 2;
-  const bool finds_own_bound =
-    threads == 1 || (threads <= kFewThreads && parts == 1 &&
-                     bound.limit <= STANDARD_VECTOR_SIZE);
   if (bound.is_by_hash) {
     StartCounting(Counting::ByHash);
-  } else if (finds_own_bound) {
-    _counting = Counting::Alone;
-    _knows_first_key = false;
-    _knows_last_key = false;
+  } else if (threads == 1 || (threads <= kFewThreads && _may_count_alone)) {
+    StartAlone();
   } else {
     StartCounting(Counting::InRanges);
   }
+}
+
+void BoundedGroups::StartAlone() {
+  _counting = Counting::Alone;
+  _knows_first_key = false;
+  _knows_last_key = false;
 }
 
 void BoundedGroups::StartCounting(Counting counting) {
@@ -1355,6 +1375,12 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
                                  GroupsInBound& in_bound,
                                  duckdb::DataChunk& groups,
                                  duckdb::DataChunk& payload) {
+  constexpr size_t kLeastRows = STANDARD_VECTOR_SIZE / 4;
+  if (_may_count_alone && _counting == Counting::InRanges && !_keeps_all &&
+      table.Count() == 0 && in_bound.CountOfRuns() >= kLeastRows &&
+      SeesAllGroupsSoon(in_bound.HashesOfRuns())) {
+    StartAlone();
+  }
   if (!CanCountAhead(in_bound)) {
     return in_bound.Count();
   }

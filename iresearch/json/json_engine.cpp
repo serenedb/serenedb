@@ -378,8 +378,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
       auto& function = downCast<BoundFunctionExpression>(expr);
       auto type = function.GetExpressionType();
       if (!BoundComparisonExpression::IsComparison(type) ||
-          type == ExpressionType::COMPARE_DISTINCT_FROM ||
-          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+          ComparisonAcceptsNulls(type)) {
         return false;
       }
       auto& children = function.GetChildren();
@@ -1568,9 +1567,10 @@ JsonRecordResult JsonScan::DecodeStatus(JsonDecodeStatus status) {
   }
 }
 
-JsonRecordResult JsonScan::NonObjectRecord(
-  const char* json, idx_t len, idx_t readable, idx_t row, JsonDirectPass pass,
-  const std::vector<Vector*>& vectors) {
+JsonRecordResult JsonScan::NonObjectRecord(const char* json, idx_t len,
+                                           idx_t readable, idx_t row,
+                                           JsonDirectPass pass,
+                                           std::span<Vector* const> vectors) {
   JSONParseError error;
   if (!parser.Validate(json, len, readable, error)) {
     return JsonRecordResult::SYNTAX;
@@ -1591,7 +1591,7 @@ JsonRecordResult JsonScan::NonObjectRecord(
 
 JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value& value,
                                             idx_t row, JsonDirectPass pass,
-                                            const std::vector<Vector*>& vectors,
+                                            std::span<Vector* const> vectors,
                                             uint8_t* found) {
   namespace ondemand = simdjson::ondemand;
   const uint8_t* skips = global.PassSkips(pass);
@@ -1658,7 +1658,7 @@ JsonRecordResult JsonScan::DirectProperties(simdjson::ondemand::value& value,
 JsonRecordResult JsonScan::DirectRecord(const char* json, idx_t len,
                                         idx_t readable, idx_t row,
                                         JsonDirectPass pass,
-                                        const std::vector<Vector*>& vectors) {
+                                        std::span<Vector* const> vectors) {
   namespace ondemand = simdjson::ondemand;
   decoder.document_end = json + len;
   decoder.readable_end = json + readable;
@@ -1695,7 +1695,7 @@ JsonRecordResult JsonScan::DirectRecordAgain(
   JsonRecordResult result, simdjson::ondemand::document& document,
   simdjson::ondemand::object& object, const char* json, idx_t len,
   idx_t readable, idx_t row, JsonDirectPass pass,
-  const std::vector<Vector*>& vectors) {
+  std::span<Vector* const> vectors) {
   if (result == JsonRecordResult::RETRY) {
     document.rewind();
     if (document.get_object().get(object)) {
@@ -1742,7 +1742,7 @@ bool JsonScan::FindTwoSpellings(simdjson::ondemand::object& object,
 JsonRecordResult JsonScan::ContainerValue(const char* json, idx_t len,
                                           idx_t readable, idx_t row,
                                           JsonDirectPass pass,
-                                          const std::vector<Vector*>& vectors) {
+                                          std::span<Vector* const> vectors) {
   if (global.PassSkips(pass)[0] || !vectors[0]) {
     return JsonRecordResult::DECODED;
   }
@@ -1756,7 +1756,7 @@ JsonRecordResult JsonScan::CheckedFields(simdjson::ondemand::document& document,
                                          const char* json, idx_t len,
                                          idx_t readable, idx_t row,
                                          JsonDirectPass pass,
-                                         const std::vector<Vector*>& vectors) {
+                                         std::span<Vector* const> vectors) {
   return DirectFields<true>(document, object, json, len, readable, row, pass,
                             vectors);
 }
@@ -1789,7 +1789,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
                                         const char* json, idx_t len,
                                         idx_t readable, idx_t row,
                                         JsonDirectPass pass,
-                                        const std::vector<Vector*>& vectors) {
+                                        std::span<Vector* const> vectors) {
   namespace ondemand = simdjson::ondemand;
   const idx_t column_count = vectors.size();
   const uint8_t* skips = global.PassSkips(pass);
@@ -1927,7 +1927,7 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
 
 JsonRecordResult JsonScan::Redecode(std::string_view text, idx_t row,
                                     JsonDirectPass pass,
-                                    const std::vector<Vector*>& vectors) {
+                                    std::span<Vector* const> vectors) {
   auto bytes = std::make_shared<RowBytes>();
   bytes->owned = Allocator::DefaultAllocator().Allocate(
     text.size() + 2 + JSONTreeParser::PADDING);
@@ -1943,7 +1943,7 @@ JsonRecordResult JsonScan::Redecode(std::string_view text, idx_t row,
 
 JsonRecordResult JsonScan::Rewrite(const char* json, idx_t len, idx_t row,
                                    JsonDirectPass pass,
-                                   const std::vector<Vector*>& vectors,
+                                   std::span<Vector* const> vectors,
                                    JSONParseError& error, bool& parsed) {
   auto bytes = std::make_shared<RowBytes>();
   idx_t size;
@@ -1959,7 +1959,7 @@ JsonRecordResult JsonScan::Rewrite(const char* json, idx_t len, idx_t row,
 JsonRecordResult JsonScan::DecodeOwned(std::shared_ptr<RowBytes> bytes,
                                        idx_t len, idx_t row,
                                        JsonDirectPass pass,
-                                       const std::vector<Vector*>& vectors) {
+                                       std::span<Vector* const> vectors) {
   auto out = char_ptr_cast(bytes->owned.get());
   bytes->data = out;
   bytes->size = len;
@@ -1972,7 +1972,7 @@ JsonRecordResult JsonScan::DecodeOwned(std::shared_ptr<RowBytes> bytes,
 
 JsonRecordResult JsonScan::DecodeRecord(idx_t record, idx_t row,
                                         JsonDirectPass pass,
-                                        const std::vector<Vector*>& vectors) {
+                                        std::span<Vector* const> vectors) {
   const char* json;
   idx_t len;
   idx_t readable;
@@ -1991,7 +1991,7 @@ JsonRecordResult JsonScan::DecodeRecord(idx_t record, idx_t row,
 
 JsonRecordResult JsonScan::FailedRecord(idx_t record, idx_t row,
                                         JsonDirectPass pass,
-                                        const std::vector<Vector*>& vectors,
+                                        std::span<Vector* const> vectors,
                                         JsonRecordResult result) {
   if (result == JsonRecordResult::SYNTAX) {
     JSONParseError error;
@@ -2034,7 +2034,7 @@ void JsonScan::ConversionError(idx_t record) {
 }
 
 void JsonScan::NullRow(idx_t row, JsonDirectPass pass,
-                       const std::vector<Vector*>& vectors) {
+                       std::span<Vector* const> vectors) {
   const uint8_t* skips = global.PassSkips(pass);
   for (idx_t column = 0; column < vectors.size(); column++) {
     if (!vectors[column] || skips[column]) {
@@ -2045,7 +2045,7 @@ void JsonScan::NullRow(idx_t row, JsonDirectPass pass,
 }
 
 bool JsonScan::FinishDirect(idx_t rows, JsonDirectPass pass,
-                            const std::vector<Vector*>& vectors, bool remap) {
+                            std::span<Vector* const> vectors, bool remap) {
   const uint8_t* skips = global.PassSkips(pass);
   bool success = true;
   for (idx_t column = 0; column < vectors.size(); column++) {
@@ -2103,7 +2103,7 @@ void JsonScan::HoldBytes(const std::shared_ptr<RowBytes>& bytes) {
   }
 }
 
-void JsonScan::BindDirect(const std::vector<Vector*>& vectors) {
+void JsonScan::BindDirect(std::span<Vector* const> vectors) {
   string_targets.clear();
   for (idx_t column = 0; column < vectors.size(); column++) {
     decoder.Bind(global.column_nodes[column], *vectors[column],

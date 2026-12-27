@@ -152,7 +152,7 @@ class StreamingWindowState : public OperatorState {
   ~StreamingWindowState() override = default;
 
   void Initialize(ClientContext& client, DataChunk& input,
-                  const std::vector<std::unique_ptr<Expression>>& expressions) {
+                  std::span<const std::unique_ptr<Expression>> expressions) {
     states.resize(expressions.size());
 
     for (idx_t expr_idx = 0; expr_idx < expressions.size(); expr_idx++) {
@@ -217,9 +217,10 @@ bool PhysicalStreamingWindow::IsStreamingFunction(
     return false;
   }
   if (wexpr.GetExpressionType() == ExpressionType::WINDOW_AGGREGATE) {
-    // Aggregates with destructors (e.g., quantile) are too slow to repeatedly
-    // update/finalize
-    if (wexpr.AggregateFunction()->HasStateDestructorCallback()) {
+    // Aggregates with destructors (e.g., quantile) and those that sort their
+    // state are too slow to repeatedly update/finalize
+    if (wexpr.AggregateFunction()->HasStateDestructorCallback() ||
+        wexpr.AggregateFunction()->SortsToFinalize()) {
       return false;
     }
     // We can stream aggregates if they are "running totals"

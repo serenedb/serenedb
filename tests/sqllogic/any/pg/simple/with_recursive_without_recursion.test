@@ -1,0 +1,121 @@
+# A query under WITH RECURSIVE that doesn't read itself has the types and values of the same query under WITH
+statement ok
+CREATE SCHEMA with_recursive_without_recursion;
+
+
+statement ok
+SET search_path = with_recursive_without_recursion;
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT 1.5) SELECT sum(k) * 10 = 25 AS both FROM t;
+----
+both
+t
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT 1 UNION SELECT 1.2) SELECT count(*) AS rows FROM t;
+----
+rows
+2
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT 3000000000) SELECT k, pg_typeof(k) AS type FROM t ORDER BY k;
+----
+k	type
+1	bigint
+3000000000	bigint
+
+
+query
+WITH RECURSIVE t(k) AS (SELECT DATE '2026-01-01' UNION ALL SELECT TIMESTAMP '2026-01-02 10:00') SELECT k FROM t ORDER BY k;
+----
+k
+2026-01-01 00:00:00
+2026-01-02 10:00:00
+
+
+# The branches after the first two, and values
+query
+WITH RECURSIVE a(k) AS (SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 2.5), b(k) AS (VALUES (1) UNION ALL VALUES (1.5))
+SELECT (SELECT sum(k) FROM a) = 5.5 AS a, (SELECT sum(k) FROM b) = 2.5 AS b;
+----
+a	b
+t	t
+
+
+# Next to a query that does read itself, and reading one
+query
+WITH RECURSIVE steps(k) AS (SELECT 1 UNION ALL SELECT k + 1 FROM steps WHERE k < 3),
+               t(k) AS (SELECT 1 UNION ALL SELECT k + 0.5 FROM steps)
+SELECT count(*) AS rows, sum(k) = 8.5 AS all_values FROM t;
+----
+rows	all_values
+4	t
+
+
+# A string literal is still read as the type of the first branch
+query
+WITH RECURSIVE t(d) AS (SELECT DATE '2026-01-01' UNION ALL SELECT '2026-01-05') SELECT max(d) - min(d) AS days FROM t;
+----
+days
+4
+
+
+query
+WITH RECURSIVE t(d) AS (SELECT DATE '2026-01-01' UNION ALL (SELECT '2026-01-05' LIMIT 1)) SELECT max(d) - min(d) AS days FROM t;
+----
+days
+4
+
+
+# The values of a text column stay as they are
+statement ok
+CREATE TABLE names (name TEXT);
+
+
+statement ok
+INSERT INTO names VALUES ('007'), ('42');
+
+
+onlyif postgres
+statement error
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT name FROM names) SELECT k FROM t;
+----
+<REGEX>:.*UNION types integer and text cannot be matched.*
+
+
+skipif postgres
+query
+WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT name FROM names) SELECT k, pg_typeof(k) AS type FROM t ORDER BY k;
+----
+k	type
+007	text
+1	text
+42	text
+
+
+# The columns of a table and of a view
+statement ok
+CREATE TABLE made AS WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT 3000000000) SELECT k FROM t;
+
+
+statement ok
+CREATE VIEW seen AS WITH RECURSIVE t(k) AS (SELECT 1 UNION ALL SELECT 3000000000) SELECT k FROM t;
+
+
+query
+SELECT (SELECT max(k) FROM made) AS made, (SELECT max(k) FROM seen) AS seen;
+----
+made	seen
+3000000000	3000000000
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA with_recursive_without_recursion CASCADE;

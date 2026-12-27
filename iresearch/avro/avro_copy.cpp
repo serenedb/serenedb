@@ -224,8 +224,8 @@ struct JSONSchemaGenerator {
   };
 
  public:
-  JSONSchemaGenerator(const std::vector<Identifier>& names,
-                      const std::vector<LogicalType>& types)
+  JSONSchemaGenerator(std::span<const Identifier> names,
+                      std::span<const LogicalType> types)
     : names(names), types(types) {}
 
  public:
@@ -466,8 +466,8 @@ struct JSONSchemaGenerator {
   }
 
  private:
-  const std::vector<Identifier>& names;
-  const std::vector<LogicalType>& types;
+  std::span<const Identifier> names;
+  std::span<const LogicalType> types;
 
   bool sanitize_field_names = false;
   std::string root_name = "root";

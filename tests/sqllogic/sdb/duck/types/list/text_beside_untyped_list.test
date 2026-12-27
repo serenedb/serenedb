@@ -51,7 +51,7 @@ SELECT m FROM (SELECT MAP {} AS m UNION ALL SELECT '{a=1}') s;
 ----
 m
 {}
-{a=1}
+{"(a,1)"}
 
 
 # a list with a type still gives it to the text

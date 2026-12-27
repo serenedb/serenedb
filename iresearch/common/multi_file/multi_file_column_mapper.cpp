@@ -1039,8 +1039,8 @@ Value MultiFileColumnMapper::GetConstantValue(
   MultiFileGlobalIndex global_index) {
   auto global_column_id = global_column_ids[global_index].GetPrimaryIndex();
   auto& expr = reader_data.expressions[global_index];
-  if (expr->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    return downCast<BoundConstantExpression>(*expr).GetValue();
+  if (expr->IsFoldable()) {
+    return ExpressionExecutor::EvaluateScalar(context, *expr);
   }
   for (idx_t i = 0; i < reader_data.constant_map.size(); i++) {
     auto& constant_map_entry =

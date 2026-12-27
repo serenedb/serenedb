@@ -276,8 +276,7 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
                delim_sink->type == PhysicalOperatorType::RIGHT_DELIM_JOIN);
       auto& delim_join = downCast<PhysicalDelimJoin>(*delim_sink);
       current.AddDependency(delim_dependency);
-      state.SetPipelineSource(current,
-                              downCast<PhysicalOperator>(delim_join.distinct));
+      state.SetPipelineSource(current, delim_join.distinct);
       return;
     }
     case PhysicalOperatorType::CTE_SCAN: {

@@ -78,6 +78,10 @@ Run the I/O of one transaction's queries without async tasks:
 
 <SqlLogicTest id="reference/sql/statements/set/time_zone" />
 
+### Client Encoding
+
+`SET NAMES 'UTF8'` sets the `client_encoding` option, and `SET NAMES DEFAULT` or `SET NAMES` alone resets it. `UTF8` is the only encoding, so any other name is an error. `SET LOCAL NAMES` and `SET SESSION NAMES` take the scope.
+
 ## Syntax
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />

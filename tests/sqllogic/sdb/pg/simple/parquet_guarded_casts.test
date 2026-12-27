@@ -1,0 +1,45 @@
+# A cast of a struct's field in a Parquet file only fails in rows for which the query needs it.
+control substitution on
+
+
+statement ok
+COPY (SELECT i AS id, {'d': CASE WHEN i % 2 = 0 THEN '2023-01-01' ELSE '' END} AS s FROM range(5000) t(i)) TO '${__TEST_DIR__}/pgc.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048);
+
+
+query
+SELECT count(CASE WHEN (s).d <> '' THEN (s).d::DATE END) AS dates FROM '${__TEST_DIR__}/pgc.parquet';
+----
+dates
+2500
+
+
+query
+SELECT count(TRY((s).d::DATE)) AS dates FROM '${__TEST_DIR__}/pgc.parquet';
+----
+dates
+2500
+
+
+query
+SELECT count(*) AS dates FROM '${__TEST_DIR__}/pgc.parquet' WHERE (s).d <> '' AND (s).d::DATE > DATE '2020-01-01';
+----
+dates
+2500
+
+
+query
+SELECT (s).d::DATE AS day FROM (SELECT * FROM '${__TEST_DIR__}/pgc.parquet' LIMIT 1) AS q;
+----
+day
+2023-01-01
+
+
+query
+SELECT count((s).d::DATE) AS dates, max((s).d::DATE) AS last FROM '${__TEST_DIR__}/pgc.parquet' WHERE id % 2 = 0;
+----
+dates	last
+2500	2023-01-01
+
+
+statement error (22P02)
+SELECT max((s).d::DATE) FROM '${__TEST_DIR__}/pgc.parquet';

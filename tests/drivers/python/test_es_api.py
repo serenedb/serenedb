@@ -10745,6 +10745,27 @@ def test_ignore_malformed_later(conn, fresh_indices):
     assert _rows(name, "n, _ignored") == [(3, None)]
 
 
+def test_copies_name_a_stored_document_that_is_not_json(conn, fresh_indices):
+    name, copy, part = (fresh_indices(f"stored_{kind}") for kind in ("broken", "copy", "part"))
+    mappings = {"dynamic": False, "properties": {"n": {"type": "long"}}}
+    assert _request(conn, "PUT", f"/{name}", {"mappings": mappings})[0] == 200
+    _write(conn, name, [{"n": 0}])
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f"""INSERT INTO es.{name} (_id, n, _source) VALUES ('b', 1, '{{"n":1,"x":tru}}')""")
+    assert _request(conn, "POST", f"/{name}/_refresh")[0] == 200
+    reindex = {"source": {"index": name}, "dest": {"index": copy}}
+    for path, request in (("/_reindex", reindex), (f"/{name}/_update_by_query", None)):
+        status, body = _request(conn, "POST", path, request)
+        assert (status, body["total"], body["updated"], len(body["failures"])) == (400, 2, 0, 1)
+        failure = body["failures"][0]
+        assert (failure["id"], failure["cause"]["type"]) == ("b", "document_parsing_exception")
+    others = {"source": {"index": name, "query": {"term": {"n": 0}}}, "dest": {"index": part}}
+    assert _request(conn, "POST", "/_reindex", others)[1]["created"] == 1
+    status, body = _request(conn, "POST", f"/{name}/_delete_by_query?refresh=true", {"query": {"term": {"n": 1}}})
+    assert (status, body["deleted"]) == (200, 1)
+    assert _request(conn, "POST", "/_reindex", reindex)[1]["created"] == 1
+
+
 @pytest.mark.parametrize("ignore", [False, True])
 def test_number_tokens_that_are_not_json(conn, fresh_indices, ignore):
     name = fresh_indices("number_tokens")

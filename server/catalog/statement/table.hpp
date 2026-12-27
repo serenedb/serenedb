@@ -53,12 +53,19 @@ void CheckCodec(std::string_view column, const duckdb::LogicalType& type,
                 duckdb::CompressionType codec, uint32_t level);
 
 template<typename Taken>
-std::string FirstFree(std::string_view stem, Taken&& taken) {
-  std::string name{stem};
-  for (uint32_t suffix = 1; taken(name); ++suffix) {
-    name = absl::StrCat(stem, suffix);
+std::string FirstFree(std::string_view stem, uint32_t& suffix, Taken&& taken) {
+  for (;; ++suffix) {
+    auto name = suffix == 0 ? std::string{stem} : absl::StrCat(stem, suffix);
+    if (!taken(name)) {
+      return name;
+    }
   }
-  return name;
+}
+
+template<typename Taken>
+std::string FirstFree(std::string_view stem, Taken&& taken) {
+  uint32_t suffix = 0;
+  return FirstFree(stem, suffix, taken);
 }
 
 std::string FreeRelationName(const Change& change, Oid schema,

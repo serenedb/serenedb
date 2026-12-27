@@ -268,7 +268,7 @@ std::shared_ptr<const PreparedStatementData> ClientContext::BindStatement(
     Planner planner{*this};
     planner.CreatePlan(std::move(statement));
     if (planner.plan) {
-      OnBoundPlan(*planner.binder, *planner.plan, *bound);
+      OnShownPlan(*planner.binder, *planner.plan, *bound);
     }
     bound->names = std::move(planner.names);
     bound->types = std::move(planner.types);

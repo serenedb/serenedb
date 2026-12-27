@@ -809,8 +809,8 @@ statement error
 SELECT *
 FROM regexp_split_to_table('1a2A3', 'a', 'i');
 ----
-db error: ERROR: Macro regexp_split_to_table() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
+db error: ERROR: Function regexp_split_to_table() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
 	regexp_split_to_table(text, pattern)
 
 

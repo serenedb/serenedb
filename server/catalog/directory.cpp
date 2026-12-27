@@ -28,6 +28,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <cstdlib>
 #include <filesystem>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -42,6 +43,7 @@
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <utility>
@@ -267,6 +269,12 @@ void ReleaseLocation(Oid tablespace) noexcept {
 
 }  // namespace
 
+std::string ResolvedPath(const std::string& path) {
+  const std::unique_ptr<char, decltype(&std::free)> resolved{
+    ::realpath(path.c_str(), nullptr), &std::free};
+  return resolved ? std::string{resolved.get()} : std::string{};
+}
+
 std::string ServerDirectory::DefaultWal(std::string_view directory) {
   return duckdb::FileSystem::JoinPath(directory, kWalDir);
 }
@@ -375,8 +383,8 @@ void RequireStoreDir(const std::string& store) {
              "directory if the location was recreated empty."));
 }
 
-const std::shared_ptr<std::atomic_uint64_t>& SegmentIds() {
-  static const auto gIds = std::make_shared<std::atomic_uint64_t>(0);
+std::atomic_uint64_t& SegmentIds() noexcept {
+  static constinit std::atomic_uint64_t gIds{0};
   return gIds;
 }
 

@@ -16,6 +16,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/lambda_functions.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -336,21 +337,15 @@ std::unique_ptr<Expression> BuildListComprehensionRewrite(
 
 }  // namespace
 
-ListComprehensionRewriteRule::ListComprehensionRewriteRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  root = std::make_unique<ExpressionMatcher>(ExpressionClass::BOUND_FUNCTION);
-}
-
 std::unique_ptr<Expression> ListComprehensionRewriteRule::Apply(
-  LogicalOperator&, std::vector<std::reference_wrapper<Expression>>& bindings,
-  bool&, bool) {
+  ExpressionRewriter& rewriter, LogicalOperator&, ExpressionBindings& bindings,
+  bool&, bool) const {
   auto& root = downCast<BoundFunctionExpression>(bindings[0].get());
   auto match = MatchListComprehensionRewrite(root);
   if (!match) {
     return nullptr;
   }
-  return BuildListComprehensionRewrite(GetContext(), *match);
+  return BuildListComprehensionRewrite(rewriter.context, *match);
 }
 
 }  // namespace duckdb

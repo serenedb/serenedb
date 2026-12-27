@@ -1960,6 +1960,36 @@ def test_jsonb_parameter(fmt):
         ).fetchone() == ([{"a": 1}, [2]],)
 
 
+def test_search_over_another_serenedb_server():
+    kwargs = conn_kwargs()
+    name = f"{schema_name(DRIVER_KEY)}_far"
+    with psycopg.connect(**kwargs, autocommit=True) as c:
+        c.execute(f'CREATE DATABASE "{name}"')
+        try:
+            with psycopg.connect(**{**kwargs, "dbname": name}, autocommit=True) as far:
+                far.execute("CREATE TABLE books (id BIGINT PRIMARY KEY, title TEXT, price INTEGER)")
+                far.execute(
+                    "INSERT INTO books VALUES (1, 'Rust is fast', 900), (2, 'Go and Rust', 700), (3, 'Zig', 800)"
+                )
+            c.execute(
+                f'CREATE SERVER "{name}_server" FOREIGN DATA WRAPPER postgres_fdw '
+                f"OPTIONS (host '{kwargs['host']}', port '{kwargs['port']}', database '{name}', "
+                f"user '{kwargs['user']}')"
+            )
+            c.execute(f'CREATE SCHEMA "{name}"')
+            c.execute(f'CREATE TEXT SEARCH DICTIONARY "{name}".words AS split_text(case := \'lower\')')
+            c.execute(f'CREATE VIEW "{name}".books AS SELECT id, title, price FROM "{name}_server".public.books')
+            c.execute(f'CREATE INDEX books_idx ON "{name}".books USING inverted(id, title "{name}".words)')
+            found = c.execute(
+                f"SELECT title, price FROM \"{name}\".books_idx WHERE title @@ ts_phrase('rust') ORDER BY id"
+            ).fetchall()
+            assert found == [("Rust is fast", 900), ("Go and Rust", 700)]
+        finally:
+            c.execute(f'DROP SCHEMA IF EXISTS "{name}" CASCADE')
+            c.execute(f'DROP SERVER IF EXISTS "{name}_server" CASCADE')
+            c.execute(f'DROP DATABASE IF EXISTS "{name}"')
+
+
 @pytest.mark.parametrize("prepare", [False, True])
 @pytest.mark.parametrize(
     "query, params, columns, rows",
@@ -2026,33 +2056,6 @@ def test_a_file_named_by_a_parameter_keeps_its_columns(tmp_path):
         cur = c.execute("SELECT * FROM read_csv(%s) ORDER BY sku", (str(path),))
         assert [d.name for d in cur.description] == ["sku", "amount"]
         assert cur.fetchall() == [("a1", 3), ("b2", 5)]
-
-
-def test_a_search_reads_the_table_of_another_serenedb():
-    with psycopg.connect(**conn_kwargs(), autocommit=True) as c:
-        options = {
-            "host": c.info.host,
-            "port": c.info.port,
-            "dbname": c.info.dbname,
-            "user": c.info.user,
-            "password": c.info.password,
-        }
-        listed = ", ".join(f"{name} '{value}'" for name, value in options.items() if value)
-        c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
-        c.execute("DROP TABLE IF EXISTS far_docs")
-        c.execute("CREATE TABLE far_docs (id BIGINT PRIMARY KEY, title TEXT)")
-        try:
-            c.execute("INSERT INTO far_docs VALUES (1, 'red fox'), (2, 'blue owl')")
-            c.execute(
-                f"CREATE SERVER other_serenedb FOREIGN DATA WRAPPER postgres_fdw OPTIONS ({listed})"
-            )
-            c.execute("CREATE VIEW near_docs AS SELECT id, title FROM other_serenedb.public.far_docs")
-            c.execute("CREATE INDEX near_docs_i ON near_docs USING inverted(id, title)")
-            found = c.execute("SELECT id, title FROM near_docs_i WHERE title @@ 'red fox'")
-            assert found.fetchall() == [(1, "red fox")]
-        finally:
-            c.execute("DROP SERVER IF EXISTS other_serenedb CASCADE")
-            c.execute("DROP TABLE far_docs")
 
 
 def test_a_statement_that_refuses_a_parameter_value_can_run_again():

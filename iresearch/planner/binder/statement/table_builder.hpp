@@ -67,7 +67,6 @@ class TableBuilder final {
   const sdb::catalog::Object* session_object = nullptr;
 
  private:
-  const sdb::catalog::CatalogView& After();
   void RequireNewName() const;
   void AddSerial(sdb::catalog::Column& column);
   void AddCheck(const ParsedConstraint& constraint);
@@ -78,7 +77,6 @@ class TableBuilder final {
 
   Binder& _binder;
   sdb::catalog::Change& _change;
-  std::optional<sdb::catalog::CatalogView> _after;
   std::shared_ptr<sdb::catalog::TableDefinition> _definition;
   sdb::catalog::Object _table;
   std::shared_ptr<Binder> _types;

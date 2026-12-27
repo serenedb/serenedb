@@ -105,6 +105,7 @@ uint32_t IterationTracker::gSIteration = (std::numeric_limits<uint32_t>::max)();
 
 const std::string kIresOutputPath("ires_output_path");
 const std::string kIresResourceDir("ires_resource_dir");
+constexpr std::string_view kTemporaryDir = "temporary";
 
 }  // namespace
 
@@ -226,6 +227,8 @@ int TestEnv::initialize(int argc, char* argv[],
   if (!prepare()) {
     return -1;
   }
+  irs::Runtime::Get().Config().SetOptionByName(
+    "temp_directory", duckdb::Value{(gResDir / kTemporaryDir).string()});
 
   ::testing::AddGlobalTestEnvironment(new IterationTracker());
   ::testing::InitGoogleTest(&gArgc, gArgv);
@@ -300,6 +303,7 @@ int RunIResearchTests(int argc, char* argv[], const char* command,
   const int code =
     TestEnv::initialize(static_cast<int>(args.size()) - 1, args.data(), mine);
   tests::CloseEngineContext();
+  std::filesystem::remove_all(TestEnv::test_results_dir() / kTemporaryDir);
   if (code < 0) {
     sdb::app::StopEmbedded();
     return EXIT_FAILURE;

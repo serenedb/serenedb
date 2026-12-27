@@ -89,6 +89,36 @@ void AggregateFinalizeInputData::InitializeLocalState() {
   }
 }
 
+void SetStateAddresses(Vector& addresses, data_ptr_t states, idx_t state_size,
+                       idx_t count) {
+  auto writer = FlatVector::Writer<data_ptr_t>(addresses, count);
+  for (idx_t i = 0; i < count; ++i) {
+    writer.WriteValue(states + i * state_size);
+  }
+}
+
+AggregateStates::AggregateStates(const BoundAggregateFunction& function,
+                                 optional_ptr<FunctionData> bind_data,
+                                 Vector& addresses, idx_t count,
+                                 ArenaAllocator& allocator)
+  : _function{function},
+    _bind_data{bind_data},
+    _addresses{addresses},
+    _count{count},
+    _allocator{allocator} {
+  AggregateStateInput state_input{function, bind_data.get()};
+  function.GetStateInitCallback()(
+    state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
+}
+
+AggregateStates::~AggregateStates() {
+  if (_count == 0 || !_function.HasStateDestructorCallback()) {
+    return;
+  }
+  AggregateInputData input{_function, _bind_data, _allocator};
+  _function.GetStateDestructorCallback()(_addresses, input, _count);
+}
+
 AggregateFunction::AggregateFunction(
   Identifier name, std::vector<LogicalType> arguments, LogicalType return_type,
   aggregate_size_t state_size, aggregate_initialize_t initialize,

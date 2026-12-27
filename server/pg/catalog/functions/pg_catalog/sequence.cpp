@@ -60,7 +60,8 @@ std::optional<int64_t> LastValue(const Session& session, uint64_t oid) {
   if (!HasAny(session, object, AclMode::Select | AclMode::Usage)) {
     return std::nullopt;
   }
-  const auto value = object.RunningAs<catalog::Counter>().Value();
+  const auto value =
+    session.View().NewestOf(object).RunningAs<catalog::Counter>().Value();
   return value.called ? std::optional{value.last} : std::nullopt;
 }
 
@@ -100,7 +101,8 @@ constexpr auto kWriteData = [](const Session& session, int64_t oid,
       is_called.WriteNull();
       return;
     }
-    const auto value = sequence->RunningAs<catalog::Counter>().Value();
+    const auto value =
+      session.View().NewestOf(*sequence).RunningAs<catalog::Counter>().Value();
     last_value.WriteValue(value.last);
     is_called.WriteValue(value.called);
   });

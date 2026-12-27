@@ -134,7 +134,7 @@ void GetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], args.data[1], result, args.size(),
     [](const duckdb::string_t& data, int32_t offset) -> int32_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                         ERR_MSG("index ", offset, " out of valid range, 0..",
                                 static_cast<int32_t>(data.GetSize()) - 1));
       }
@@ -151,7 +151,7 @@ void SetByteFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     [&](const duckdb::string_t& data, int32_t offset,
         int32_t value) -> duckdb::string_t {
       if (offset < 0 || offset >= static_cast<int32_t>(data.GetSize())) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                         ERR_MSG("index ", offset, " out of valid range, 0..",
                                 static_cast<int32_t>(data.GetSize()) - 1));
       }
@@ -173,7 +173,7 @@ void GetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (bit_offset < 0 ||
           bit_offset >= static_cast<int64_t>(data.GetSize()) * 8) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
           ERR_MSG("index ", bit_offset, " out of valid range, 0..",
                   static_cast<int64_t>(data.GetSize()) * 8 - 1));
       }
@@ -194,7 +194,7 @@ void SetBitFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (bit_offset < 0 ||
           bit_offset >= static_cast<int64_t>(data.GetSize()) * 8) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
           ERR_MSG("index ", bit_offset, " out of valid range, 0..",
                   static_cast<int64_t>(data.GetSize()) * 8 - 1));
       }

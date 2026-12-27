@@ -686,8 +686,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   irs::containers::FlatHashMap<std::string, CopyOption> GetFullCopyOptionsList(
     const CopyFunction& function, CopyOptionMode mode);
 
-  static bool IsQualifiedCountStar(const ParsedExpression& expr);
-  void CountRowOfOuterTable(ParsedExpression& expr);
+  //! The tbl of COUNT(tbl.*), or nullptr for any other expression
+  static const Identifier* CountedRelation(const ParsedExpression& expr);
+  void CountRowOfOuterTable(WindowExpression& window);
   std::unique_ptr<ParsedExpression> TryRewriteQualifiedCountStar(
     const ParsedExpression& expr, ExpressionBinder* reader);
   static optional_ptr<LogicalGet> GetPassthroughTableFunctionGet(

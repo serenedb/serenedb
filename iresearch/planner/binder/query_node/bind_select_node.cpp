@@ -548,12 +548,27 @@ void Binder::NormalizeFilterStarExpressions(SelectNode& statement) {
   }
 }
 
-static void NameAfterSubquery(const Expression& expr, Identifier& name) {
-  if (name.GetIdentifierName() != BaseExpression::ANONYMOUS_COLUMN_NAME ||
-      expr.GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
+static void NameAfterSubquery(const BoundSelectNode& node,
+                              const Expression& expr, Identifier& name) {
+  if (name.GetIdentifierName() != BaseExpression::ANONYMOUS_COLUMN_NAME) {
     return;
   }
-  const auto& subquery = downCast<BoundSubqueryExpression>(expr);
+  const auto* part = &expr;
+  if (part->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    const auto& column = downCast<BoundColumnRefExpression>(*part).Binding();
+    if (column.table_index != node.group_index) {
+      return;
+    }
+    part = node.groups.group_expressions[column.column_index].get();
+  }
+  while (BoundCastExpression::IsCast(*part)) {
+    part =
+      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*part));
+  }
+  if (part->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
+    return;
+  }
+  const auto& subquery = downCast<BoundSubqueryExpression>(*part);
   if (subquery.GetSubqueryType() == SubqueryType::SCALAR) {
     name = subquery.Subquery().names[0];
   }
@@ -861,9 +876,9 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     }
     if (expr->HasSubquery()) {
       bind_state.SetExpressionHasSubquery(i);
-      if (is_original_column && !has_alias[i]) {
-        NameAfterSubquery(*expr, result.names[i]);
-      }
+    }
+    if (is_original_column && !has_alias[i]) {
+      NameAfterSubquery(result, *expr, result.names[i]);
     }
     bind_state.AddRegularColumn();
 

@@ -169,7 +169,7 @@ StarExpressionType Binder::FindStarExpression(
   }
   // the star of COUNT(tbl.*) is rewritten when the aggregate is bound
   optional_ptr<const ParsedExpression> count_star;
-  if (IsQualifiedCountStar(*expr)) {
+  if (CountedRelation(*expr)) {
     count_star = &GetFunctionArguments(*expr)[0].GetExpression();
   }
   ParsedExpressionIterator::EnumerateChildren(
@@ -454,25 +454,24 @@ static const ParsedExpression* WhatIsCounted(const ParsedExpression& expr) {
   return arguments.size() == 1 ? &arguments[0].GetExpression() : nullptr;
 }
 
-bool Binder::IsQualifiedCountStar(const ParsedExpression& expr) {
+const Identifier* Binder::CountedRelation(const ParsedExpression& expr) {
   const auto* counted = WhatIsCounted(expr);
-  return counted && IsQualifiedStar(*counted);
+  return counted && IsQualifiedStar(*counted)
+           ? &downCast<StarExpression>(*counted).RelationName()
+           : nullptr;
 }
 
-void Binder::CountRowOfOuterTable(ParsedExpression& expr) {
-  if (!IsQualifiedCountStar(expr)) {
+void Binder::CountRowOfOuterTable(WindowExpression& window) {
+  const auto* counted = CountedRelation(window);
+  if (!counted) {
     return;
   }
-  auto& counted = GetFunctionArgumentsMutable(expr)[0];
-  const auto& star = downCast<StarExpression>(counted.GetExpression());
-  const QualifiedName relation{star.RelationName()};
-  if (bind_context.GetBinding(relation) ||
-      bind_context.FindColumn({.name = relation.name}, star.GetQueryLocation())
-        .table) {
+  const QualifiedName relation{*counted};
+  if (bind_context.GetBinding(relation)) {
     return;
   }
   if (const auto table = bind_context.FindNearest(relation).only) {
-    counted = FunctionArgument(RowOf(*table));
+    window.GetArgumentsMutable()[0] = FunctionArgument(RowOf(*table));
   }
 }
 
@@ -513,6 +512,10 @@ static std::vector<std::unique_ptr<ParsedExpression>> ColumnsOfRow(
 static std::unique_ptr<ParsedExpression> WhatCountsRows(
   BindContext& tables, const Binding& table, const ParsedExpression& row,
   ExpressionBinder* reader) {
+  if (table.row_is_value) {
+    return ColumnRefExpression::Resolved(table.GetColumnNames().front(),
+                                         table.GetBindingAlias());
+  }
   if (!table.IsNullExtended()) {
     return nullptr;
   }

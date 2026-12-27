@@ -41,3 +41,63 @@ SELECT count(*) FROM gcp;
 ----
 count
 2
+
+
+# A position in an expression of a table means the column that is there now, also after another column is dropped.
+statement ok
+CREATE TABLE gcp_kept (a INT, b INT, x INT, c INT AS (#2 * 10), s INT GENERATED ALWAYS AS (#2 * 100) STORED, CONSTRAINT gcp_kept_b CHECK (#2 > 0));
+
+
+statement ok
+INSERT INTO gcp_kept (a, b, x) VALUES (1, 2, 3);
+
+
+statement ok
+CREATE UNIQUE INDEX gcp_kept_idx ON gcp_kept ((#2 * 2)) WHERE #3 > 0;
+
+
+query
+SELECT pg_get_expr(adbin, adrelid) AS value FROM pg_attrdef WHERE adrelid = 'gcp_kept'::regclass ORDER BY adnum;
+----
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'gcp_kept_b';
+----
+
+
+query
+SELECT pg_get_indexdef('gcp_kept_idx'::regclass) AS def;
+----
+
+
+statement ok
+ALTER TABLE gcp_kept DROP COLUMN a;
+
+
+statement ok
+INSERT INTO gcp_kept (b, x) VALUES (4, 5);
+
+
+query
+SELECT b, x, c, s FROM gcp_kept ORDER BY b;
+----
+
+
+statement error
+INSERT INTO gcp_kept (b, x) VALUES (-4, 5);
+----
+
+
+statement error
+INSERT INTO gcp_kept (b, x) VALUES (4, 6);
+----
+
+
+statement error
+ALTER TABLE gcp_kept DROP COLUMN b;
+----
+
+
+statement ok
+DROP TABLE gcp_kept;

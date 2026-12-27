@@ -456,8 +456,12 @@ QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read) {
   }
   std::vector<duckdb::Value> values;
   values.reserve(count);
-  for (const auto id : read.ids) {
-    values.emplace_back(std::string{id});
+  try {
+    for (const auto id : read.ids) {
+      values.emplace_back(id);
+    }
+  } catch (const std::exception& ex) {
+    co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
   }
   values.resize(count, values.back());
   co_return co_await ctx.RunPrepared(*prepared.statement, std::move(values));

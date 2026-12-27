@@ -9682,8 +9682,8 @@ def test_alias_name_is_not_sql(conn, fresh_indices, name):
 
 
 @pytest.fixture()
-def typed(conn, fresh_indices):
-    index = fresh_indices("typed")
+def scalars(conn, fresh_indices):
+    index = fresh_indices("scalars")
     types = {"t": "text", "k": "keyword", "n": "long", "f": "float", "b": "boolean", "d": "date"}
     assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {k: {"type": v} for k, v in types.items()}}})[0] == 200
     _write(conn, index, [{"t": "red fox", "k": "a", "n": 1, "f": 1.5, "b": True, "d": "2020-01-31"},
@@ -9712,34 +9712,34 @@ def typed(conn, fresh_indices):
     ({"aggs": {"a": {"date_histogram": {"field": "f", "calendar_interval": "day"}}}}, "of type [float] is not supported yet"),
     ({"aggs": {"a": {"date_histogram": {"field": "b", "calendar_interval": "day"}}}},
      "Field [b] of type [boolean] is not supported for aggregation [date_histogram]")])
-def test_search_out_of_range(conn, typed, body, reason):
-    status, answer = _search(conn, typed, body)
+def test_search_out_of_range(conn, scalars, body, reason):
+    status, answer = _search(conn, scalars, body)
     assert (status, reason in answer["error"]["reason"]) == (400, True), answer
 
 
 @pytest.mark.parametrize("qs", ["size=9223372036854775807&from=1", "from=9223372036854775807&size=9223372036854775807"])
-def test_search_url_out_of_range(conn, typed, qs):
-    _refused(_search(conn, typed, qs="?" + qs), "Failed to parse int parameter")
+def test_search_url_out_of_range(conn, scalars, qs):
+    _refused(_search(conn, scalars, qs="?" + qs), "Failed to parse int parameter")
 
 
 @pytest.mark.parametrize("body", [
     '{"query":{"term":{"k":truex}}}', '{"query":{"match":{"t":12abc}}}', '{"query":{"match_all":{"boost":1x}}}', '{"min_score":1x}',
     '{"query":{"match":{"t":nulls}}}', '{"query":{"term":{"b":falsey}}}', '{"query":{"term":{"f":1.5.5}}}'])
-def test_search_malformed_scalar(conn, typed, body):
-    conn.request("POST", f"/{typed}/_search", body=body, headers={"Content-Type": "application/json"})
+def test_search_malformed_scalar(conn, scalars, body):
+    conn.request("POST", f"/{scalars}/_search", body=body, headers={"Content-Type": "application/json"})
     response = conn.getresponse()
     assert (response.status, "error" in json.loads(response.read())) == (400, True)
 
 
-def test_search_large_boost(conn, typed):
-    status, answer = _search(conn, typed, {"query": {"match": {"t": {"query": "red", "boost": 1e30}}}})
+def test_search_large_boost(conn, scalars):
+    status, answer = _search(conn, scalars, {"query": {"match": {"t": {"query": "red", "boost": 1e30}}}})
     assert (status, _hits(answer)) == (200, ["1", "0"])
     assert all(1e29 < hit["_score"] < 1e30 for hit in answer["hits"]["hits"])
 
 
 @pytest.mark.parametrize("change", [{"s": 10001}, {"s": 2**62}, {"s": -1}, {"s": 0}, {"n": 2**63 - 1}, {"n": -1}])
-def test_scroll_id_out_of_range(conn, typed, change):
-    status, answer = _search(conn, typed, {"size": 1, "sort": ["_doc"]}, "?scroll=1m")
+def test_scroll_id_out_of_range(conn, scalars, change):
+    status, answer = _search(conn, scalars, {"size": 1, "sort": ["_doc"]}, "?scroll=1m")
     assert status == 200, answer
     state = json.loads(base64.urlsafe_b64decode(answer["_scroll_id"] + "=="))
     changed = base64.urlsafe_b64encode(json.dumps(state | change).encode()).decode()
@@ -9756,6 +9756,25 @@ def test_constant_scores_order_indices(conn, fresh_indices):
     status, answer = _search(conn, f"{first},{second}", {"query": {"bool": {"should": scored}}})
     assert status == 200, answer
     assert [(hit["_index"], hit["_score"]) for hit in answer["hits"]["hits"]] == [(second, 1000001), (first, 1000000)]
+
+
+@pytest.mark.parametrize("number", [" 1", "1 ", "1f", "1D", "+1.", "\t1e0 "])
+def test_search_number_spellings(conn, scalars, number):
+    for body in ({"query": {"match": {"t": {"query": "red", "boost": number}}}}, {"query": {"match_all": {}}, "min_score": number},
+                 {"query": {"match": {"t": {"query": "rad", "fuzziness": number}}}}):
+        status, answer = _search(conn, scalars, body)
+        assert status == 200 and answer["hits"]["total"]["value"] == 2, answer
+
+
+@pytest.mark.parametrize("number, reason", [
+    ("NaN", "boost must be a positive float, got NaN"), ("Infinity", "boost must be a positive float, got Infinity"),
+    ("-Infinity", "negative [boost]"), ("-0.0", "negative [boost]"), ("1ff", "malformed boost"), ("f", "malformed boost"),
+    ("+-1", "malformed boost"), (" ", "malformed boost"), ("1 f", "malformed boost")])
+def test_search_boost_refused(conn, scalars, number, reason):
+    for query in ({"match": {"t": {"query": "red", "boost": number}}}, {"match_all": {"boost": number}},
+                  {"multi_match": {"query": "red", "fields": ["t^" + number]}}):
+        status, answer = _search(conn, scalars, {"query": query})
+        assert status == 400 and reason in answer["error"]["reason"], answer
 
 
 @pytest.fixture()
@@ -9913,6 +9932,14 @@ def test_reads_by_id_follow_the_index(conn, fresh_indices):
     actions = [{"remove": {"index": index, "alias": alias}}, {"add": {"index": other, "alias": alias}}]
     assert _request(conn, "POST", "/_aliases", {"actions": actions})[0] == 200
     assert sources(alias) == [{"n": 4}, None]
+
+
+def test_read_of_a_malformed_id(conn, fresh_indices):
+    index = fresh_indices("malformed_id")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    for path in ("_doc", "_source"):
+        _refused(_request(conn, "GET", f"/{index}/{path}/%FF"), "Invalid unicode")
+    assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
 
 
 def test_reads_any_number_of_ids(conn, fresh_indices):

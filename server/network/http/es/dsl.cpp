@@ -1421,7 +1421,7 @@ Clause FuzzyTextClause(const Scope& scope, const Field& field,
 template<typename F>
 Field ReadFieldClause(JsonValue value, std::string_view what,
                       std::string_view shorthand, const Scope& scope,
-                      F&& read) {
+                      double& boost, F&& read) {
   std::optional<Field> field;
   for (auto entry : Object(value, what)) {
     if (field) {
@@ -1435,7 +1435,9 @@ Field ReadFieldClause(JsonValue value, std::string_view what,
     }
     for (auto param : Object(body, what)) {
       const auto key = Key(param);
-      if (!read(*field, key, Value(param))) {
+      if (key == "boost") {
+        boost = ReadBoost(Value(param), what);
+      } else if (!read(*field, key, Value(param))) {
         Fail(absl::StrCat("[", what, "] parameter [", key,
                           "] is not supported yet"));
       }
@@ -1485,7 +1487,7 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
   std::optional<Fuzziness> fuzziness;
   FuzzyOptions fuzzy;
   const auto field = ReadFieldClause(
-    value, what, "query", scope,
+    value, what, "query", scope, boost,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key == "query") {
         query = ReadNeedle(param, field);
@@ -1496,8 +1498,6 @@ Clause TranslateMatch(JsonValue value, const Scope& scope, bool phrase) {
       } else if (!phrase && fuzzy.Read(key, param)) {
       } else if (key == "operator" && !phrase) {
         conjunction = IsConjunction(param);
-      } else if (key == "boost") {
-        boost = ReadBoost(param, what);
       } else {
         return false;
       }
@@ -1525,7 +1525,7 @@ Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
   double boost = 1;
   FuzzyOptions options;
   const auto field =
-    ReadFieldClause(value, "fuzzy", "value", scope,
+    ReadFieldClause(value, "fuzzy", "value", scope, boost,
                     [&](const Field&, std::string_view key, JsonValue param) {
                       if (key == "value") {
                         word = Text(param, "fuzzy");
@@ -1533,8 +1533,6 @@ Clause TranslateFuzzy(JsonValue value, const Scope& scope) {
                         options.fuzziness = ReadEdits(Text(param, key));
                       } else if (key == "transpositions") {
                         options.transpositions = Bool(param, key);
-                      } else if (key == "boost") {
-                        boost = ReadBoost(param, "fuzzy");
                       } else {
                         return options.Read(key, param);
                       }
@@ -1555,12 +1553,10 @@ Clause TranslateTerm(JsonValue value, const Scope& scope) {
   std::optional<Needle> term;
   double boost = 1;
   const auto field = ReadFieldClause(
-    value, "term", "value", scope,
+    value, "term", "value", scope, boost,
     [&](const Field& field, std::string_view key, JsonValue param) {
       if (key == "value") {
         term = ReadNeedle(param, field);
-      } else if (key == "boost") {
-        boost = ReadBoost(param, "term");
       } else {
         return false;
       }
@@ -1853,7 +1849,7 @@ Clause TranslateRegexp(JsonValue value, const Scope& scope) {
   bool any_case = false;
   double boost = 1;
   const auto field =
-    ReadFieldClause(value, "regexp", "value", scope,
+    ReadFieldClause(value, "regexp", "value", scope, boost,
                     [&](const Field&, std::string_view key, JsonValue param) {
                       if (key == "value") {
                         pattern = Text(param, "regexp");
@@ -1861,8 +1857,6 @@ Clause TranslateRegexp(JsonValue value, const Scope& scope) {
                         flags = ParseRegexpFlags(String(param, "flags"));
                       } else if (key == "case_insensitive") {
                         any_case = Bool(param, key);
-                      } else if (key == "boost") {
-                        boost = ReadBoost(param, "regexp");
                       } else {
                         return false;
                       }
@@ -1917,14 +1911,12 @@ Clause TranslatePattern(JsonValue value, const Scope& scope, bool wildcard) {
   bool any_case = false;
   double boost = 1;
   const auto field =
-    ReadFieldClause(value, what, "value", scope,
+    ReadFieldClause(value, what, "value", scope, boost,
                     [&](const Field&, std::string_view key, JsonValue param) {
                       if (key == "value" || (wildcard && key == "wildcard")) {
                         pattern = Text(param, what);
                       } else if (key == "case_insensitive") {
                         any_case = Bool(param, key);
-                      } else if (key == "boost") {
-                        boost = ReadBoost(param, what);
                       } else {
                         return false;
                       }
@@ -3885,11 +3877,7 @@ Operand DistanceCursor(JsonValue value, const SortField& key, size_t position) {
 void TranslateSort(JsonValue value, const FieldTypes& fields,
                    SearchRequest& out) {
   auto add_entry = [&](JsonValue entry) {
-    simdjson::ondemand::json_type type;
-    if (entry.type().get(type) != simdjson::SUCCESS) {
-      Fail("malformed [sort]");
-    }
-    if (type == simdjson::ondemand::json_type::string) {
+    if (Type(entry, "sort") == simdjson::ondemand::json_type::string) {
       const auto field = String(entry, "sort");
       AddSort(field, DefaultOrder(field), fields, out);
       return;
@@ -3897,11 +3885,7 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
     for (auto field : Object(entry, "sort")) {
       const auto name = std::string{Key(field)};
       auto body = Value(field);
-      simdjson::ondemand::json_type body_type;
-      if (body.type().get(body_type) != simdjson::SUCCESS) {
-        Fail("malformed [sort]");
-      }
-      if (body_type == simdjson::ondemand::json_type::string) {
+      if (Type(body, "sort") == simdjson::ondemand::json_type::string) {
         AddSort(name, String(body, "sort"), fields, out);
         continue;
       }
@@ -3927,22 +3911,8 @@ void TranslateSort(JsonValue value, const FieldTypes& fields,
     }
   };
 
-  simdjson::ondemand::json_type type;
-  if (value.type().get(type) != simdjson::SUCCESS) {
-    Fail("malformed [sort]");
-  }
-  if (type == simdjson::ondemand::json_type::array) {
-    simdjson::ondemand::array array;
-    if (value.get_array().get(array) != simdjson::SUCCESS) {
-      Fail("malformed [sort]");
-    }
-    for (auto element : array) {
-      JsonValue entry;
-      if (element.get(entry) != simdjson::SUCCESS) {
-        Fail("malformed [sort]");
-      }
-      add_entry(entry);
-    }
+  if (Type(value, "sort") == simdjson::ondemand::json_type::array) {
+    ForEachElement(value, "sort", add_entry);
   } else {
     add_entry(value);
   }
@@ -4098,30 +4068,24 @@ std::string TranslateSearchAfter(JsonValue value,
   return after;
 }
 
-// ES calendar_interval (long and short forms) -> date_trunc unit.
+// The date_trunc unit of a calendar_interval.
 std::string_view TruncUnit(std::string_view interval) {
-  if (interval == "minute" || interval == "1m") {
-    return "minute";
+  struct Unit {
+    std::string_view name;
+    std::string_view symbol;
+  };
+  static constexpr Unit kUnits[] = {
+    {"minute", "1m"}, {"hour", "1h"},    {"day", "1d"},  {"week", "1w"},
+    {"month", "1M"},  {"quarter", "1q"}, {"year", "1y"},
+  };
+  const auto unit = absl::c_find_if(kUnits, [&](const Unit& each) {
+    return interval == each.name || interval == each.symbol;
+  });
+  if (unit == std::end(kUnits)) {
+    Fail(
+      absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
   }
-  if (interval == "hour" || interval == "1h") {
-    return "hour";
-  }
-  if (interval == "day" || interval == "1d") {
-    return "day";
-  }
-  if (interval == "week" || interval == "1w") {
-    return "week";
-  }
-  if (interval == "month" || interval == "1M") {
-    return "month";
-  }
-  if (interval == "quarter" || interval == "1q") {
-    return "quarter";
-  }
-  if (interval == "year" || interval == "1y") {
-    return "year";
-  }
-  Fail(absl::StrCat("calendar_interval [", interval, "] is not supported yet"));
+  return unit->name;
 }
 
 Aggregation::Bucket ReadAggregationFilter(std::string_view key, JsonValue value,
@@ -4183,6 +4147,38 @@ void ReadAggregationFilters(JsonValue value, const Scope& scope,
   }
 }
 
+Aggregation::Kind ReadAggregationKind(std::string_view type) {
+  using enum Aggregation::Kind;
+  struct Named {
+    std::string_view name;
+    Aggregation::Kind kind;
+  };
+  static constexpr Named kKinds[] = {
+    {"terms", kTerms},
+    {"date_histogram", kDateHistogram},
+    {"min", kMin},
+    {"max", kMax},
+    {"avg", kAvg},
+    {"sum", kSum},
+    {"value_count", kValueCount},
+    {"cardinality", kCardinality},
+    {"stats", kStats},
+    {"missing", kMissing},
+    {"filter", kFilter},
+    {"filters", kFilters},
+  };
+  const auto found = absl::c_find_if(
+    kKinds, [&](const Named& each) { return each.name == type; });
+  if (found != std::end(kKinds)) {
+    return found->kind;
+  }
+  if (absl::c_linear_search(kOtherAggregations, type)) {
+    Fail(absl::StrCat("aggregation type [", type, "] is not supported yet"));
+  }
+  Fail(absl::StrCat("Unknown aggregation type [", type, "]"),
+       "parsing_exception");
+}
+
 // scope is for its filters, which don't score.
 Aggregation TranslateAggregation(std::string_view name, JsonValue value,
                                  const Scope& scope) {
@@ -4203,28 +4199,8 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
     }
     has_kind = true;
     agg.type = key;
-    if (key == "terms") {
-      agg.kind = Aggregation::Kind::kTerms;
-    } else if (key == "date_histogram") {
-      agg.kind = Aggregation::Kind::kDateHistogram;
-    } else if (key == "min") {
-      agg.kind = Aggregation::Kind::kMin;
-    } else if (key == "max") {
-      agg.kind = Aggregation::Kind::kMax;
-    } else if (key == "avg") {
-      agg.kind = Aggregation::Kind::kAvg;
-    } else if (key == "sum") {
-      agg.kind = Aggregation::Kind::kSum;
-    } else if (key == "value_count") {
-      agg.kind = Aggregation::Kind::kValueCount;
-    } else if (key == "cardinality") {
-      agg.kind = Aggregation::Kind::kCardinality;
-    } else if (key == "stats") {
-      agg.kind = Aggregation::Kind::kStats;
-    } else if (key == "missing") {
-      agg.kind = Aggregation::Kind::kMissing;
-    } else if (key == "filter") {
-      agg.kind = Aggregation::Kind::kFilter;
+    agg.kind = ReadAggregationKind(key);
+    if (agg.kind == Aggregation::Kind::kFilter) {
       auto filter = Value(entry);
       if (Type(filter, key) != simdjson::ondemand::json_type::object) {
         Fail(absl::StrCat("Expected [START_OBJECT] under [filter] in [", name,
@@ -4233,15 +4209,10 @@ Aggregation TranslateAggregation(std::string_view name, JsonValue value,
       }
       agg.filters.push_back(ReadAggregationFilter({}, filter, scope));
       continue;
-    } else if (key == "filters") {
-      agg.kind = Aggregation::Kind::kFilters;
+    }
+    if (agg.kind == Aggregation::Kind::kFilters) {
       ReadAggregationFilters(Value(entry), scope, agg);
       continue;
-    } else if (absl::c_linear_search(kOtherAggregations, key)) {
-      Fail(absl::StrCat("aggregation type [", key, "] is not supported yet"));
-    } else {
-      Fail(absl::StrCat("Unknown aggregation type [", key, "]"),
-           "parsing_exception");
     }
     for (auto param : Object(Value(entry), key)) {
       const auto param_key = Key(param);

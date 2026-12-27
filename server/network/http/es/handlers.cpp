@@ -784,22 +784,17 @@ bool DecodeScrollId(std::string_view id, ScrollState& state) {
       }
       auto value = field.value();
       bool ok = true;
+      const auto read = [&](std::string& text) {
+        return value.get_string(text) == simdjson::SUCCESS;
+      };
       if (key == "i") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.index = v;
+        ok = read(state.index);
       } else if (key == "q") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.query = v;
+        ok = read(state.query);
       } else if (key == "f") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.filters = v;
+        ok = read(state.filters);
       } else if (key == "a") {
-        std::string_view v;
-        ok = value.get_string().get(v) == simdjson::SUCCESS;
-        state.last_id = v;
+        ok = read(state.last_id);
       } else if (key == "s") {
         ok = value.get_int64().get(state.size) == simdjson::SUCCESS;
       } else if (key == "t") {

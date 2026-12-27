@@ -68,6 +68,37 @@ count	sum
 138796	14373465629
 
 
+# NULLs only among the outer values, and only in the subquery
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.value IN (SELECT s.part FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN p.key IS NOT NULL THEN true WHEN o.value IS NULL AND g.key IS NOT NULL THEN NULL ELSE false END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT DISTINCT key FROM inside) AS g ON g.key = o.key
+      LEFT JOIN (SELECT DISTINCT key, part FROM inside) AS p ON p.key = o.key AND p.part = o.value) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	180505	0
+t	8069	0
+NULL	11426	0
+
+
+query
+SELECT asked.verdict, count(*), count(*) FILTER (WHERE asked.verdict IS DISTINCT FROM counted.verdict) AS wrong
+FROM (SELECT o.i, o.part IN (SELECT s.value FROM inside AS s WHERE s.key = o.key) AS verdict FROM outside AS o) AS asked
+JOIN (SELECT o.i, CASE WHEN p.key IS NOT NULL THEN true WHEN g.nulls > 0 THEN NULL ELSE false END AS verdict
+      FROM outside AS o
+      LEFT JOIN (SELECT key, count(*) FILTER (WHERE value IS NULL) AS nulls FROM inside GROUP BY key) AS g ON g.key = o.key
+      LEFT JOIN (SELECT DISTINCT key, value FROM inside) AS p ON p.key = o.key AND p.value = o.part) AS counted
+USING (i) GROUP BY asked.verdict ORDER BY asked.verdict
+----
+verdict	count	wrong
+f	130427	0
+t	51204	0
+NULL	18369	0
+
+
 # no NULL anywhere: nothing has to be looked up
 query
 SELECT verdict, count(*), sum(i)

@@ -32,11 +32,8 @@
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 #include "iresearch/parallel/sharded_counter.hpp"
-#include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/joinside.hpp"
-#include "iresearch/utils/pairwise_merge.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -220,50 +217,37 @@ class JoinHashTable {
   static constexpr const idx_t USE_SALT_THRESHOLD = 8192;
 #endif
 
-  class KeySet {
-   public:
-    void Add(ClientContext& context, DataChunk& keys);
-    void Take(KeySet& other);
-    bool Empty() const { return parts.empty(); }
-    const GroupedAggregateHashTable& Merged();
+  struct CorrelatedKeys {
+    CorrelatedKeys(const std::vector<LogicalType>& types,
+                   bool outer_can_be_null);
+    void Add(ClientContext& context, DataChunk& join_keys);
+    void Combine(CorrelatedKeys& other);
+    bool Empty() const { return !with_value && !with_null; }
+
+    std::unique_ptr<GroupedAggregateHashTable> with_value;
+    std::unique_ptr<GroupedAggregateHashTable> with_null;
 
    private:
-    using Part = irs::WeightedPart<GroupedAggregateHashTable>;
+    void AddRows(ClientContext& context, const DataChunk& join_keys,
+                 idx_t count, std::unique_ptr<GroupedAggregateHashTable>& keys);
 
-    std::vector<std::unique_ptr<GroupedAggregateHashTable>> parts;
-    SharedSteps steps{2};
-    irs::PairwiseMerge<Part> merge;
-    std::unique_ptr<GroupedAggregateHashTable> merged;
-  };
-
-  struct CorrelatedKeys {
-    explicit CorrelatedKeys(const std::vector<LogicalType>& types);
-    void Add(ClientContext& context, DataChunk& join_keys);
-    void Take(CorrelatedKeys& other);
-    bool Empty() const { return with_value.Empty() && with_null.Empty(); }
-
-    KeySet with_value;
-    KeySet with_null;
+    const bool outer_can_be_null;
     DataChunk groups;
     SelectionVector rows;
   };
 
   struct CorrelatedLookup {
     explicit CorrelatedLookup(const std::vector<LogicalType>& types);
-    void MarkUnknown(CorrelatedKeys& keys, const DataChunk& join_keys,
+    void MarkUnknown(const CorrelatedKeys& keys, const DataChunk& join_keys,
                      Vector& marks);
 
    private:
-    struct Lookup {
-      const GroupedAggregateHashTable& keys;
-      AggregateHTLookupState state;
-    };
-
-    void MarkFound(KeySet& keys, std::unique_ptr<Lookup>& lookup,
+    void MarkFound(const GroupedAggregateHashTable& keys,
+                   std::unique_ptr<AggregateHTLookupState>& state,
                    const DataChunk& join_keys, idx_t count, ValidityMask& mask);
 
-    std::unique_ptr<Lookup> with_value;
-    std::unique_ptr<Lookup> with_null;
+    std::unique_ptr<AggregateHTLookupState> with_value;
+    std::unique_ptr<AggregateHTLookupState> with_null;
     DataChunk groups;
     SelectionVector rows;
     SelectionVector found;
@@ -521,6 +505,7 @@ class JoinHashTable {
   //! join
   void InitializeUncorrelatedMarkJoin();
   bool HasUncorrelatedMarkJoin() const;
+  void InitializeCorrelatedMarkJoin();
   bool MarkCanBeUnknown() const;
   //! Construct a MARK result, including selective UNKNOWN refinement when
   //! enabled

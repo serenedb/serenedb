@@ -44,6 +44,7 @@
 #include "iresearch/storage/temporary_memory_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/number_of_cores.hpp"
+#include "iresearch/utils/pairwise_merge.hpp"
 
 namespace duckdb {
 
@@ -606,6 +607,8 @@ class HashJoinGlobalSinkState : public GlobalSinkState {
   //! Local hash tables whose ownership has been transferred during the normal
   //! one-shot finalize path
   std::vector<std::unique_ptr<JoinHashTable>> owned_local_hash_tables;
+  irs::PairwiseMerge<std::unique_ptr<JoinHashTable::CorrelatedKeys>>
+    correlated_keys;
 
   //! Excess probe data gathered during Sink
   std::vector<LogicalType> probe_types;
@@ -788,8 +791,7 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
       // - (2) the group containing a NULL value [in which case FALSE becomes
       // NULL]
       result->mark_join_info.correlated_types = delim_types;
-      result->mark_join_info.correlated_keys =
-        std::make_unique<JoinHashTable::CorrelatedKeys>(delim_types);
+      result->InitializeCorrelatedMarkJoin();
     }
   }
   const bool has_row_equality =
@@ -892,6 +894,11 @@ SinkCombineResultType PhysicalHashJoin::Combine(
   if (has_layout) {
     lstate.hash_table->GetSinkCollection().FlushAppendState(
       lstate.append_state);
+    if (auto& keys = lstate.hash_table->mark_join_info.correlated_keys) {
+      gstate.correlated_keys.Add(std::move(keys), [](auto& own, auto& waiting) {
+        own->Combine(*waiting);
+      });
+    }
   }
   {
     absl::MutexLock guard(gstate.lock);
@@ -1524,6 +1531,9 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
   auto& sink = downCast<HashJoinGlobalSinkState>(input.global_state);
   auto& ht = *sink.hash_table;
 
+  if (auto keys = sink.correlated_keys.Take()) {
+    ht.mark_join_info.correlated_keys = std::move(keys);
+  }
   // the filter covers the whole build side once Sink is done
   ht.SealBloomFilters();
 

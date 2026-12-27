@@ -47,7 +47,6 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
 #include "iresearch/utils/prefetch.hpp"
-#include "iresearch/utils/weighted_part.hpp"
 
 namespace duckdb {
 
@@ -447,7 +446,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   //! Uncombined exported data, aligned one-to-one with the partitions of
   //! uncombined_data
   std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
-  irs::PairwiseMerge<irs::WeightedPart<RadixHTSinkData>> sink_data;
+  irs::OrderedMerge<RadixHTSinkData> sink_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
   bool has_spare_data = false;
@@ -2189,10 +2188,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     gstate.stored_allocators_size +=
       gstate.stored_allocators.back()->AllocationSize();
   }
-  gstate.sink_data.Add({std::make_unique<RadixHTSinkData>(
-                         std::move(lstate.abandoned_data), lstate.table_count,
-                         ht.GetStringReferences())},
-                       irs::WeightedPart<RadixHTSinkData>::Merge);
+  gstate.sink_data.Add(std::make_unique<RadixHTSinkData>(
+    std::move(lstate.abandoned_data), lstate.table_count,
+    ht.GetStringReferences()));
   if (!lstate.abandoned_exported_data.empty()) {
     const absl::MutexLock guard{gstate.lock};
     if (gstate.uncombined_exported_data.empty()) {
@@ -2236,7 +2234,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
     gstate.group_bound->known_groups.Reset();
   }
   std::vector<idx_t> table_counts;
-  if (const auto sink_data = gstate.sink_data.Take().value) {
+  if (const auto sink_data = gstate.sink_data.Take()) {
     gstate.uncombined_data = std::move(sink_data->data);
     table_counts = std::move(sink_data->table_counts);
     absl::c_move(sink_data->spare_data, std::back_inserter(gstate.spare_data));

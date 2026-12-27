@@ -225,6 +225,14 @@ size_t RowSorter::RoomForPieces() const {
   return memory > 2 * collecting ? memory - collecting : memory / 2;
 }
 
+bool RowSorter::HasRoomFor(size_t used) const {
+  return !_has_spilled.load(std::memory_order_relaxed) &&
+         used <= RoomForPieces() &&
+         used + CollectingBytes() <=
+           std::min<size_t>({_asked_until, _memory->GetReservation(),
+                             _memory->GetRemainingSize()});
+}
+
 size_t RowSorter::SpillStep() const {
   const size_t room = RoomForPieces();
   return std::clamp(_spilled / 8, room / 8, room / 2);
@@ -366,8 +374,10 @@ void RowSorter::Finish(Local& local) {
   if (!local.pieces.empty() || local.pieces_bytes != 0) {
     AddPieces(local);
   }
-  MakeRoomToMerge();
-  Help(local);
+  if (_has_spilled.load(std::memory_order_relaxed)) {
+    MakeRoomToMerge();
+    Help(local);
+  }
 }
 
 void RowSorter::MakeRoomToMerge() {
@@ -416,15 +426,18 @@ void RowSorter::AddPieces(Local& local) {
   duckdb::QueryProfiler::Get(_context).TrackTotalMemoryAllocated(
     bytes - std::min(bytes, local.pieces_bytes));
   const size_t missing = MissingMemory(local);
+  const size_t used = _used += bytes - std::exchange(local.pieces_bytes, bytes);
+  if (may_cut && missing == 0 && HasRoomFor(used)) {
+    return;
+  }
   SortedPieces small;
   SpillPlan plan;
   bool may_wait = false;
   {
     const absl::MutexLock lock{&_mutex};
-    _used += bytes;
-    _used -= std::exchange(local.pieces_bytes, bytes);
     AskForMemory();
-    const size_t over = _used - std::min(_used, RoomForPieces());
+    const size_t held = _used;
+    const size_t over = held - std::min(held, RoomForPieces());
     const size_t not_freed = NotFreed(missing);
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
@@ -782,7 +795,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
     (runs == 0 ? 1 : kPeakOfReadingRuns) * MergingBytes(runs);
   AskFor(_context, *_memory, _used + _threads * merging_bytes);
   const size_t memory = _memory->GetReservation();
-  const size_t free = memory - std::min(memory, _used);
+  const size_t free = memory - std::min<size_t>(memory, _used);
   const size_t threads =
     runs == 0 ? _threads
               : std::clamp<size_t>(free / merging_bytes, 1, _threads);

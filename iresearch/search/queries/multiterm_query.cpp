@@ -41,6 +41,7 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/scorers/constant_score.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -77,21 +78,34 @@ QueryBuilder::ptr MultiTermQuery::Collected(
     std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
   query->_postings = docs;
   query->_leaves = static_cast<uint32_t>(terms.size());
-  query->Collect(terms, nullptr);
+  query->SetDocs(detail::BuildUnion(terms, nullptr,
+                                    detail::DocOf(*terms.front().state.reader),
+                                    static_cast<doc_id_t>(segment.Docs())));
   return query;
 }
 
-template<typename Term>
-void MultiTermQuery::Collect(std::span<const Term> terms,
-                             const TermReader* field) {
-  detail::BitsetStorage docs{static_cast<doc_id_t>(_segment.Docs())};
-  const auto* const doc = detail::DocOf(detail::FieldOf(terms.front(), field));
-  detail::OrBits bits{docs.Words()};
-  Resolve(doc, [&]<typename Input> {
-    detail::PostingReader<Input> reader{doc};
-    detail::ReadTerms(terms, field, reader, bits);
-  });
+QueryBuilder::ptr MultiTermQuery::Joined(QueryBuilder::ptr lhs,
+                                         QueryBuilder::ptr rhs) {
+  const auto& left = irs::utils::downCast<MultiTermQuery>(*lhs);
+  const auto& right = irs::utils::downCast<MultiTermQuery>(*rhs);
+  SDB_ASSERT(left.Docs() && right.Docs());
+  auto query = std::make_unique<MultiTermQuery>(left._segment, kNoBoost,
+                                                ScoreMergeType::Noop);
+  query->_postings = left._postings + right._postings;
+  query->_leaves = left._leaves + right._leaves;
+  detail::BitsetStorage docs{left._docs.End(), memory::kAllocateOnly};
+  auto* const words = docs.Words();
+  const auto* const left_words = left._docs.Words();
+  const auto* const right_words = right._docs.Words();
+  for (uint32_t w = 0, count = docs.WordCount(); w != count; ++w) {
+    words[w] = left_words[w] | right_words[w];
+  }
   docs.Trim();
+  query->SetDocs(std::move(docs));
+  return query;
+}
+
+void MultiTermQuery::SetDocs(detail::BitsetStorage&& docs) {
   const auto count = static_cast<uint32_t>(
     CountBits(std::as_const(docs).Words(), docs.WordCount()));
   _docs = std::move(docs);
@@ -105,10 +119,7 @@ void MultiTermQuery::Collect(std::span<const Term> terms,
 QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
                                          const PrepareContext& ctx) {
   auto& terms = query->_state.Terms();
-  uint64_t sum = 0;
-  for (const auto& entry : terms) {
-    sum += entry.cookie.docs_count;
-  }
+  const auto sum = detail::SumDocs(std::span{terms});
   if (sum == 0) {
     return QueryBuilder::Empty();
   }
@@ -116,8 +127,10 @@ QueryBuilder::ptr MultiTermQuery::Finish(std::unique_ptr<MultiTermQuery> query,
   query->_leaves = static_cast<uint32_t>(terms.size());
   if (ctx.workers > 1 && !ctx.KeepsTerms() &&
       CollectsOnce(query->_segment, terms.size(), sum)) {
-    query->Collect(std::span<const MultiTermState::Entry>{terms},
-                   query->_state.Reader());
+    const auto* const field = query->_state.Reader();
+    query->SetDocs(
+      detail::BuildUnion(terms, field, detail::DocOf(*field),
+                         static_cast<doc_id_t>(query->_segment.Docs())));
     return query;
   }
   const auto* const scorer = ctx.Record().scorer;

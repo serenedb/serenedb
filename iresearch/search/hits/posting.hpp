@@ -53,8 +53,7 @@ class BoostTerm {
                const SegmentView& segment, const TermReader& field,
                const irs::detail::ScoreArgs& args) {
     _leaf.Prepare(meta, doc_in, segment, field, args);
-    _score.score = _leaf.PrepareScore();
-    _score.norms = args.fetcher->Find(field.meta().norm);
+    _score = _leaf.PrepareFieldScore();
     _doc = doc_limits::kInvalid;
   }
 

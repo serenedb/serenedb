@@ -434,6 +434,58 @@ missing	extra
 0	0
 
 
+# === Words of two columns -- top-K equivalence ===
+#
+# A word is scored by the length of its own column. The two texts of a row
+# differ in length, so a mixed-up length shows in the top scores.
+
+statement ok
+CREATE TABLE prune_two (sku INTEGER PRIMARY KEY, name VARCHAR, body VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+
+statement ok
+CREATE TABLE plain_two (sku INTEGER PRIMARY KEY, name VARCHAR, body VARCHAR);
+
+
+statement ok
+INSERT INTO prune_two
+SELECT i,
+       'a ' || repeat('fox ', i % 4) || repeat('pad ', i % 7),
+       'a ' || repeat('dog ', i % 5) || repeat('lazy ', i % 3) || repeat('pad ', i % 11)
+FROM generate_series(1, 20000) AS s(i);
+
+
+statement ok
+INSERT INTO plain_two SELECT * FROM prune_two;
+
+
+statement ok
+CREATE INDEX prune_two_idx ON prune_two USING inverted(sku, name en_prune, body en_prune);
+
+
+statement ok
+CREATE INDEX plain_two_idx ON plain_two USING inverted(sku, name en_prune, body en_prune);
+
+
+query
+WITH w AS (SELECT round(BM25(prune_two_idx.tableoid), 4) AS score
+           FROM prune_two_idx
+           WHERE name @@ 'fox' AND body @@ 'dog' AND body @@ 'lazy'
+           ORDER BY BM25(prune_two_idx.tableoid) DESC
+           LIMIT 100),
+     p AS (SELECT round(BM25(plain_two_idx.tableoid), 4) AS score
+           FROM plain_two_idx
+           WHERE name @@ 'fox' AND body @@ 'dog' AND body @@ 'lazy'
+           ORDER BY BM25(plain_two_idx.tableoid) DESC
+           LIMIT 100)
+SELECT (SELECT COUNT(*) FROM w) AS found,
+       (SELECT COUNT(*) FROM (SELECT * FROM w EXCEPT ALL SELECT * FROM p) d) AS missing,
+       (SELECT COUNT(*) FROM (SELECT * FROM p EXCEPT ALL SELECT * FROM w) d) AS extra;
+----
+found	missing	extra
+100	0	0
+
+
 # === Non-engaging shapes still correct on the score-bound index ===
 
 # No LIMIT -- whole result set, ordered. Pruning is impossible (no k);

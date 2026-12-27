@@ -38,6 +38,7 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/explain/names.hpp"
+#include "iresearch/search/filters/resolve_field.hpp"
 #include "iresearch/search/probe/family.hpp"
 #include "iresearch/search/queries/boolean_query.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
@@ -47,6 +48,7 @@
 #include "iresearch/search/queries/term_query.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -62,30 +64,6 @@ enum class Outcome : uint8_t {
 const SlotStats* StatsOf(const StatsIndex& index, const byte_type* slot) {
   const auto it = index.find(slot);
   return it == index.end() ? nullptr : &it->second;
-}
-
-FieldRef NameOf(const SegmentView& segment, const TermReader& reader) {
-  const auto id = reader.meta().id;
-  if (!field_limits::IsPath(id)) {
-    return {.id = id};
-  }
-  const auto key = segment.Base().PathKeyOf(id);
-  return {.id = PathKeyRoot(key), .path = bstring{PathKeyPath(key)}};
-}
-
-Subject SubjectOf(const SegmentView& segment, const SlotStats* stats,
-                  const TermReader* field) {
-  const auto dict = field ? field->meta().dict : DictRef{};
-  if (stats) {
-    Subject subject{.field = stats->field, .dict = dict};
-    for (const auto& term : stats->terms) {
-      if (!term.term.empty()) {
-        subject.terms.push_back(term.term);
-      }
-    }
-    return subject;
-  }
-  return {.field = field ? NameOf(segment, *field) : FieldRef{}, .dict = dict};
 }
 
 std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
@@ -366,13 +344,50 @@ class Builder {
     return *_names;
   }
 
+  FieldRef FieldOf(const SlotStats* stats, const TermReader& reader) {
+    const auto id = reader.meta().id;
+    if (!field_limits::IsPath(id)) {
+      return {.id = id};
+    }
+    if (stats && !NamesManyFields(stats->field)) {
+      return stats->field;
+    }
+    if (_paths.empty()) {
+      _segment.Base().VisitPaths({}, [&](field_id path, bytes_view key) {
+        _paths.emplace(path, FieldRef{.id = PathKeyRoot(key),
+                                      .path = bstring{PathKeyPath(key)}});
+      });
+    }
+    const auto it = _paths.find(id);
+    SDB_ASSERT(it != _paths.end());
+    return it->second;
+  }
+
+  Subject SubjectOf(const SlotStats* stats, const TermReader* reader) {
+    Subject subject;
+    if (reader) {
+      subject.field = FieldOf(stats, *reader);
+      subject.dict = reader->meta().dict;
+    } else if (stats) {
+      subject.field = stats->field;
+    }
+    if (stats) {
+      for (const auto& term : stats->terms) {
+        if (!term.term.empty()) {
+          subject.terms.push_back(term.term);
+        }
+      }
+    }
+    return subject;
+  }
+
   LeafPart MakeClause(const detail::PostingClause& clause) {
     SDB_ASSERT(clause.state.reader);
     const auto& field = *clause.state.reader;
     const auto args = clause.Args(&_fetcher);
     const bool scored = args.stats != nullptr;
     const auto* stats = StatsOf(_stats, args.stats);
-    auto subject = SubjectOf(_segment, stats, &field);
+    auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
       if (const auto* name =
             Names().Find(field, clause.state.cookie, clause.state.positions)) {
@@ -419,26 +434,26 @@ class Builder {
         reader = phrase.state.reader;
         if (auto words = WordsOf(phrase, Names()); !words.empty()) {
           subject = {
-            .field = NameOf(_segment, *reader),
+            .field = FieldOf(stats, *reader),
             .dict = reader->meta().dict,
             .phrase = std::move(words),
             .slop = phrase.slop,
           };
         } else {
-          subject = SubjectOf(_segment, stats, reader);
+          subject = SubjectOf(stats, reader);
         }
       } break;
       case QueryKind::NGram: {
         const auto& ngram = utils::downCast<NGramSimilarityQuery>(query);
         reader = ngram.State().reader;
-        subject = SubjectOf(_segment, stats, reader);
+        subject = SubjectOf(stats, reader);
         if (ngram.Every()) {
           scale = static_cast<score_t>(ngram.Present()) /
                   static_cast<score_t>(ngram.TotalTerms());
         }
       } break;
       default:
-        subject = SubjectOf(_segment, stats, nullptr);
+        subject = SubjectOf(stats, nullptr);
         break;
     }
     Constant constant;
@@ -507,6 +522,7 @@ class Builder {
   const SegmentView& _segment;
   ColumnArgsFetcher& _fetcher;
   std::optional<TermNames> _names;
+  containers::FlatHashMap<field_id, FieldRef> _paths;
 };
 
 class Plan final : public Explainer {

@@ -177,8 +177,8 @@ Node::ptr MakeDisjunction(std::span<const Term> terms,
           return windowed;
         }
       } else {
-        return detail::BitsetNode<Node::ptr>::Make(
-          detail::DisjunctionBuckets(terms, field), doc, docs_count, nullptr);
+        return detail::BitsetNode<Node::ptr>::Of(
+          detail::BuildUnion(terms, field, doc, docs_count));
       }
     }
   }

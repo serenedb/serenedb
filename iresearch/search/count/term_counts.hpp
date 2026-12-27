@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <memory>
@@ -51,7 +50,7 @@ struct TermCounts {
   virtual bool Any(const PostingMeta& term) = 0;
 };
 
-TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
-                               size_t terms);
+TermCounts::ptr MakeTermCounts(detail::LazyBitset& set,
+                               const TermReader& field);
 
 }  // namespace irs::count

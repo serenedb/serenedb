@@ -23,6 +23,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/lead/impl.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
@@ -54,6 +55,8 @@ class ConstantScored {
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t) noexcept {}
 
   ScoreFunction PrepareScore() { return ScoreFunction::Constant(_constant); }
+
+  FieldScore PrepareFieldScore() { return {.score = PrepareScore()}; }
 
   void CollectScorers(std::vector<ScoreFunction>& out) {
     detail::AppendScorer(out, PrepareScore());

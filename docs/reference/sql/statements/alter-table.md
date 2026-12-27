@@ -116,7 +116,7 @@ To rename a column of a table, use the `RENAME` or `RENAME COLUMN` clauses:
 
 The `RENAME [COLUMN]` clause renames a single column within a table. Constraints, indexes, views, triggers and functions with a `RETURN` or `BEGIN ATOMIC` body that use the column follow it, and so does a trigger's `UPDATE OF` list. The columns of a view keep their own names.
 
-The row type of the table changes with its columns, and the functions, views and types that use it follow. Only stored rows of the type stand in the way. While a column of another table has the type, no column of the table can be renamed, added, dropped or changed in its type, and the statement fails with `cannot alter table "⟨table⟩" because column "⟨other table⟩.⟨column⟩" uses its row type`. A view or function whose query converts a value to the row type can stop the statement too, and the error names it.
+The row type of the table changes with its columns, and the functions, views and types that use it follow. Only stored rows of the type stand in the way. While a column of another table has the type, no column of the table can be renamed, added, dropped or changed in its type, and the statement fails with `cannot alter table "⟨table⟩" because column "⟨other table⟩.⟨column⟩" uses its row type`. A view or function whose query converts a value to the row type can stop the statement too, and the error names it. Temporary tables of other sessions and session variables don't stand in the way: a row that they hold keeps the fields that the table had, and a cast to the row type matches the fields by name.
 
 ## `ADD COLUMN`
 

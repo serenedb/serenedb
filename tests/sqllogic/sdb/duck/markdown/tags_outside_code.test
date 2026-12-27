@@ -1,0 +1,77 @@
+# md_extract_tags finds tags where CommonMark sees text, never in the code md_extract_code_blocks finds.
+
+statement ok
+CREATE TABLE tags_outside_code(id INTEGER, doc VARCHAR);
+
+
+statement count 22
+INSERT INTO tags_outside_code VALUES
+  (1, E'~~~\n```\n#secret\n~~~\n#after'),
+  (2, E'````\n```\n#secret\n````\n#after'),
+  (3, E'> ```\n> #secret\n> ```\n#after'),
+  (4, E'text\n\n    #secret\n\n#after'),
+  (5, E'```one `two` #one\n#two\n'),
+  (6, E'- item\n\n  ```\n  #secret\n  ```\n\n  #after'),
+  (7, E'> ```\n> #secret\n#after'),
+  (8, E'```\n#secret'),
+  (9, E'---\ntitle: x\n---\n#first\n```\n#secret\n```\n#last'),
+  (10, E'1. a #x\n\n   ```\n   #secret\n   ```\n\n2. b #y'),
+  (11, E'- a\n\n  ```\n  #secret\n#after'),
+  (12, E'- a\n  ```\n  #secret\n  \t```\n  #after'),
+  (13, E'- a\n\n      ```\n      #secret\n\n  #after'),
+  (14, E'- a #x\n\t- b #y\n\t\t- c #z'),
+  (15, E'<p>x</p>\n\n```\n#secret\n```\n#after'),
+  (16, E'<!--\n```\n-->\n#after'),
+  (17, E'<div>\n```\n</div>\n\n#after'),
+  (18, E'a\n\n    #secret\n\n    #secret\n\nb #after'),
+  (19, E'- a\n\n    #after\n\n      #secret'),
+  (20, E'# Title\n    #secret\n\n#after'),
+  (21, E'a\n    #after'),
+  (22, E'- a\n\n    ```\n    #secret\n       ```\n    #secret');
+
+
+query
+SELECT id, list_transform(md_extract_tags(doc), lambda t: t.tag || ':' || t.line_number) AS tags, len(md_extract_code_blocks(doc)) AS blocks
+FROM tags_outside_code ORDER BY id;
+----
+id	tags	blocks
+1	{after:5}	1
+2	{after:5}	1
+3	{after:4}	1
+4	{after:5}	1
+5	{one:1,two:2}	0
+6	{after:7}	1
+7	{after:3}	1
+8	{}	1
+9	{first:4,last:8}	1
+10	{x:1,y:7}	1
+11	{after:5}	1
+12	{after:5}	1
+13	{after:6}	1
+14	{x:1,y:2,z:3}	0
+15	{after:6}	1
+16	{after:4}	0
+17	{after:5}	0
+18	{after:7}	1
+19	{after:3}	1
+20	{after:4}	1
+21	{after:2}	0
+22	{}	1
+
+
+query
+SELECT count(*) AS n FROM tags_outside_code WHERE list_contains(list_transform(md_extract_tags(doc), lambda t: t.tag), 'secret');
+----
+n
+0
+
+
+query
+SELECT md_extract_tags('') AS empty, md_extract_tags('no tag') AS none, md_extract_tags(NULL) AS missing;
+----
+empty	none	missing
+{}	{}	NULL
+
+
+statement ok
+DROP TABLE tags_outside_code;

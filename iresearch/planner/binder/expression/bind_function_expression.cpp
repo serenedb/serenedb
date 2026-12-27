@@ -100,15 +100,15 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
 
 LogicalType WithRoomForManySteps(const LogicalType& type) {
   constexpr uint8_t kDigitsOfSteps = 8;
+  constexpr uint8_t kSumIsInt64 = Decimal::MAX_WIDTH_INT64 - 1;
   return TypeVisitor::VisitReplace(type, [](const LogicalType& child) {
     if (child.id() != LogicalTypeId::DECIMAL) {
       return child;
     }
     const auto needed = DecimalType::GetWidth(child) + kDigitsOfSteps;
-    return LogicalType::DECIMAL(needed <= Decimal::MAX_WIDTH_INT64
-                                  ? Decimal::MAX_WIDTH_INT64
-                                  : Decimal::MAX_WIDTH_DECIMAL,
-                                DecimalType::GetScale(child));
+    return LogicalType::DECIMAL(
+      needed <= kSumIsInt64 ? kSumIsInt64 : Decimal::MAX_WIDTH_DECIMAL,
+      DecimalType::GetScale(child));
   });
 }
 

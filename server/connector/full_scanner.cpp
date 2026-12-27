@@ -175,11 +175,22 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
   SDB_ASSERT(survivors != 0);
   const bool one_group =
     _binds_groups && _summaries->OneGroup(start_row, start_row + count);
+  const auto scan = [&](Binding& b, duckdb::idx_t rows, duckdb::Vector& out) {
+    const auto cursor = b.reader->GatherCursor(*b.state);
+    if (cursor != start_row) {
+      SDB_ASSERT(cursor <= start_row);
+      b.reader->Skip(*b.state, start_row - cursor);
+    }
+    SDB_ASSERT(duckdb::FlatVector::Validity(out).CheckAllValid(rows, 0),
+               "columnstore Scan requires an all-valid target; validity codec "
+               "AND-combines into out_vec");
+    b.reader->Scan(*b.state, out, rows);
+  };
   const auto project_group = [&](Binding& b, duckdb::Vector& out) {
     if (!one_group || !b.only_groups) {
       return false;
     }
-    b.reader->GatherDense(*b.state, start_row, {}, 1, 1, out);
+    scan(b, 1, out);
     RepeatFirst(out, survivors);
     return true;
   };
@@ -197,16 +208,7 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
       if (b.is_list_like) {
         duckdb::ListVector::SetListSize(out, 0);
       }
-      const auto cursor = b.reader->GatherCursor(*b.state);
-      if (cursor != start_row) {
-        SDB_ASSERT(cursor <= start_row);
-        b.reader->Skip(*b.state, start_row - cursor);
-      }
-      SDB_ASSERT(
-        duckdb::FlatVector::Validity(out).CheckAllValid(count, 0),
-        "columnstore Scan requires an all-valid target; validity codec "
-        "AND-combines into out_vec");
-      b.reader->Scan(*b.state, out, count);
+      scan(b, count, out);
     }
     FillAbsent(output);
     return;

@@ -7908,8 +7908,10 @@ TEST_F(ColumnReaderTest, AnEmptyValidityBlockReadsItsRowsAsValid) {
   meta.type = duckdb::LogicalType::BIGINT;
   const duckdb::LogicalType validity{duckdb::LogicalTypeId::VALIDITY};
   for (const uint64_t rows : {uint64_t{0}, uint64_t{10}}) {
+    auto statistics = duckdb::BaseStatistics::CreateEmpty(validity);
+    statistics.AddCounts(0, rows);
     meta.validity.push_back(irs::ColumnBlockMeta{
-      .statistics = duckdb::BaseStatistics::CreateEmpty(validity),
+      .statistics = std::move(statistics),
       .tuple_count = rows,
       .codec =
         irs::codecs::GetCodec(COMPRESSION_EMPTY, duckdb::PhysicalType::BIT),

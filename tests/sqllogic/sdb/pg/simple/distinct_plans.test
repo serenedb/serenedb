@@ -222,8 +222,8 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT ON (kind) kind, d
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  PROJECTION (est=100000) Projections: 42
-    ORDER_BY (est=100000) Order By: kind ASC
+  PROJECTION (est=500000) Projections: 42
+    ORDER_BY (est=500000) Order By: kind ASC
       PERFECT_HASH_GROUP_BY (est=500000) Groups: #0
         IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 
@@ -233,7 +233,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT ON (kind) kind, d
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  ORDER_BY (est=100000) Order By: kind ASC
+  ORDER_BY (est=500000) Order By: kind ASC
     PERFECT_HASH_GROUP_BY (est=500000) Groups: #0
       IRESEARCH_SCAN (est=500000) Table: ev; Projections: kind
 

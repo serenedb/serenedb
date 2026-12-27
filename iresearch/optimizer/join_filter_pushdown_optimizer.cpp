@@ -1124,6 +1124,23 @@ bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
   return true;
 }
 
+static void KeepPushedConditions(JoinFilterPushdownInfo& info) {
+  std::vector<optional_idx> positions(info.join_condition.size());
+  std::vector<idx_t> pushed_conditions;
+  for (auto& filter : info.probe_info) {
+    for (auto& column : filter.columns) {
+      auto& position = positions[column.join_filter_idx];
+      if (!position.IsValid()) {
+        position = pushed_conditions.size();
+        pushed_conditions.push_back(
+          info.join_condition[column.join_filter_idx]);
+      }
+      column.join_filter_idx = position.GetIndex();
+    }
+  }
+  info.join_condition = std::move(pushed_conditions);
+}
+
 void JoinFilterPushdownOptimizer::GenerateJoinFilters(
   LogicalComparisonJoin& join) {
   static constexpr idx_t MIN_SCANNED_ROWS_PER_TEXT_KEY = 32;
@@ -1251,6 +1268,8 @@ void JoinFilterPushdownOptimizer::GenerateJoinFilters(
       return;
     }
     pushdown_info->join_condition = {0};
+  } else {
+    KeepPushedConditions(*pushdown_info);
   }
 
   // set up the min/max aggregates for each of the filters

@@ -568,7 +568,7 @@ bool RelationManager::ExtractRelations(
       }
       // the extracted cardinality should be set for aggregate
       aggr.SetEstimatedCardinality(operator_stats->cardinality);
-      if (!datasource_filters.empty()) {
+      if (!datasource_filters.empty() && !aggr.removes_duplicates) {
         operator_stats->cardinality = LossyNumericCast<idx_t>(
           static_cast<double>(operator_stats->cardinality) *
           RelationStatisticsHelper::DEFAULT_SELECTIVITY);

@@ -1,3 +1,9 @@
+# Plans of lateral unnests.
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
 statement ok
 CREATE TABLE lup AS SELECT i AS id, i % 10 AS few, 'a,b,' || i % 10 AS tags, [i, 3] AS l FROM range(5000) r(i);
 
@@ -107,16 +113,12 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     IRESEARCH_SCAN (est=5000) Table: lup; Projections: few
     PROJECTION (est=250000) Projections: 42
       HASH_JOIN (est=250000) Join Type: INNER; Conditions: few IS NOT DISTINCT FROM few
-        PROJECTION (est=5000) Projections: CAST(#0 AS TINYINT)
-          CTE_SCAN (est=5000) CTE Index: 18
-        PROJECTION (est=500) Projections: CAST(#0 AS TINYINT)
-          PROJECTION (est=500) Projections: #0
-            FILTER (est=500) Expression: (x = 3)
-              UNNEST
-                PROJECTION (est=2500) Projections: CAST(#0 AS BIGINT)
-                  PERFECT_HASH_GROUP_BY (est=2500) Groups: #0
-                    PROJECTION (est=5000) Projections: CAST(#[0.0] AS TINYINT)
-                      CTE_SCAN (est=5000) CTE Index: 18
+        CTE_SCAN (est=5000) CTE Index: 18
+        PROJECTION (est=500) Projections: #0
+          FILTER (est=500) Expression: (x = 3)
+            UNNEST
+              PERFECT_HASH_GROUP_BY (est=2500) Groups: #0
+                CTE_SCAN (est=5000) CTE Index: 18
 
 
 query

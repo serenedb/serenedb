@@ -826,12 +826,12 @@ EXPLAIN (FORMAT compact) SELECT count(*), sum(t.v) FROM (SELECT DISTINCT ON (k) 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star(), sum_no_overflow(#0)
-  HASH_JOIN (est=400) Join Type: ANTI; Conditions: v = v
-    HASH_JOIN (est=2000) Join Type: SEMI; Conditions: k = #0
-      ORDER_BY (est=10000) Order By: k ASC
-        FILTER (est=10000) Expression: (k <= 899)
-          PROJECTION (est=10000) Projections: #0, #1
-            FILTER (est=10000) Expression: (id >= 3000)
+  HASH_JOIN (est=2000) Join Type: ANTI; Conditions: v = v
+    HASH_JOIN (est=10000) Join Type: SEMI; Conditions: k = #0
+      ORDER_BY (est=50000) Order By: k ASC
+        FILTER (est=50000) Expression: (k <= 899)
+          PROJECTION (est=50000) Projections: #0, #1
+            FILTER (est=50000) Expression: (id >= 3000)
               HASH_GROUP_BY (est=50000) Groups: #0; Aggregates: arg_min_null(#1, #2), arg_min_null(#3, #2)
                 PROJECTION (est=50000) Projections: k, #1, create_sort_key(v, 'DESC NULLS LAST', id, 'ASC NULLS LAST'), #2
                   IRESEARCH_SCAN (est=50000) Table: srf_big; Projections: k, v, id

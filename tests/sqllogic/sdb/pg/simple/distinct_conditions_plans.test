@@ -80,8 +80,8 @@ query
 EXPLAIN (FORMAT compact) SELECT k, v FROM (SELECT DISTINCT ON (k) k, v FROM dcp ORDER BY k, v DESC) q WHERE v < 3999;
 ----
 QUERY PLAN
-ORDER_BY (est=800) Order By: k ASC
-  FILTER (est=800) Expression: (v < 3999)
+ORDER_BY (est=4000) Order By: k ASC
+  FILTER (est=4000) Expression: (v < 3999)
     PERFECT_HASH_GROUP_BY (est=4000) Groups: #0; Aggregates: arg_max_nulls_last(#1, #1)
       IRESEARCH_SCAN (est=4000) Table: dcp; Projections: k, v
 

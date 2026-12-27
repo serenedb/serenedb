@@ -36,13 +36,10 @@ statement ok
 create or replace view v1 as
 from (select col+5 AS col from s1.t1);
 
-# serened names the scalar subquery's column ?column?, so the view would rename col: https://github.com/serenedb/serenedb/issues/3641
 onlyif view_version=subquery_expr
-statement error
+statement ok
 create or replace view v1 as
-select (from s1.t1)
-----
-db error: ERROR: cannot change name of view column "col" to "?column?"
+select (from s1.t1);
 
 
 query rowsort expected_res

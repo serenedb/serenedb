@@ -42,13 +42,19 @@ void CompressedMaterialization::CompressOrder(
     // be modified
     GetReferencedBindings(order_expression, referenced_bindings);
   }
-  const auto keeps_first_key =
-    is_top_n ? downCast<LogicalTopN>(order).dynamic_filter != nullptr
-             : PartitionedExecution::SplitsWithin(
-                 context, downCast<LogicalOrder>(order),
-                 std::numeric_limits<idx_t>::max());
-  if (keeps_first_key) {
-    GetReferencedBindings(*orders[0].expression, referenced_bindings);
+  optional_idx kept_key;
+  if (is_top_n) {
+    if (downCast<LogicalTopN>(order).dynamic_filter) {
+      kept_key = 0;
+    }
+  } else if (auto& sort = downCast<LogicalOrder>(order);
+             PartitionedExecution::SplitsWithin(
+               context, sort, std::numeric_limits<idx_t>::max())) {
+    kept_key = sort.split->key;
+  }
+  if (kept_key.IsValid()) {
+    GetReferencedBindings(*orders[kept_key.GetIndex()].expression,
+                          referenced_bindings);
   }
 
   // Create info for compression

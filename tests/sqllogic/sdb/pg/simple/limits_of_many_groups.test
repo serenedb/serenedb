@@ -182,3 +182,16 @@ DROP TABLE by_k;
 
 statement ok
 DROP TABLE by_page;
+
+# Groups that only one of many threads brings
+
+query
+SELECT count(*) AS groups, min(g) AS least, max(g) AS most, sum(c) = (SELECT count(*) FROM range(1, 3000001) t(i) WHERE i * 7919 % 2400000 < 1100000) AS has_all_rows
+FROM (
+  SELECT g, count(*) AS c
+  FROM (SELECT (row_number() OVER ()) * 7919 % 2400000 AS g FROM range(3000000)) q
+  GROUP BY g ORDER BY g LIMIT 1100000
+) l;
+----
+groups	least	most	has_all_rows
+1100000	0	1099999	t

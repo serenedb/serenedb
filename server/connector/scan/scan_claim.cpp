@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
@@ -523,22 +524,25 @@ duckdb::idx_t CostOfFilters(const ScanGlobalState& g) {
     });
 }
 
-bool GainsFromSiblings(const ScanGlobalState& g, uint64_t threads) {
+bool GainsFromSiblings(const ScanGlobalState& g) {
   constexpr duckdb::idx_t kMostKept = duckdb::idx_t{1} << 17;
   constexpr duckdb::idx_t kCostly = 50;
-  constexpr double kManyRowsPerThread = 8;
   const auto& order = *g.Bind().scan_order;
   const auto& kept =
     order.group_limit.IsValid() ? order.group_limit : order.row_limit;
   return !kept.IsValid() || kept.GetIndex() > kMostKept ||
          !duckdb::TypeIsConstantSize(g.order_type.InternalType()) ||
-         order.rows_per_group >=
-           kManyRowsPerThread * static_cast<double>(threads) ||
          std::saturating_add(CostOfFilters(g), order.cost_above) >= kCostly;
 }
 
-bool OrderColumnIsAtHand(const ScanGlobalState& g) {
+bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
   constexpr size_t kBlocksAsked = 8;
+  constexpr double kFewRowsPerThread = 3;
+  if (g.remote || g.total_segments == 0 || GainsFromSiblings(g)) {
+    return false;
+  }
+  uint64_t rows = 0;
+  uint64_t bytes = 0;
   for (size_t i = 0; i != kBlocksAsked; ++i) {
     const auto seg = static_cast<uint32_t>(i * g.total_segments / kBlocksAsked);
     const auto* const file = g.reader[seg].Base().Reader().File();
@@ -555,8 +559,20 @@ bool OrderColumnIsAtHand(const ScanGlobalState& g) {
         (block.byte_size != 0 && !file->IsResident(block.file_offset, 1))) {
       return false;
     }
+    rows += block.tuple_count;
+    bytes += block.byte_size;
   }
-  return true;
+  if (rows == 0 || !g.Bind().scan_order->group_limit.IsValid()) {
+    return true;
+  }
+  const auto table_rows = absl::c_accumulate(
+    g.reader, uint64_t{0}, [](uint64_t sum, const irs::SegmentView& segment) {
+      return sum + segment.LiveDocs();
+    });
+  const double most_keys =
+    std::exp2(8 * static_cast<double>(bytes) / static_cast<double>(rows));
+  return static_cast<double>(table_rows) / most_keys <
+         kFewRowsPerThread * static_cast<double>(threads);
 }
 
 }  // namespace
@@ -574,9 +590,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
 
   auto threads =
     static_cast<uint64_t>(duckdb::TaskScheduler::QueryThreads(context));
-  if (ordered && g.shape == ScanShape::ColScan && !g.remote &&
-      g.total_segments != 0 && !GainsFromSiblings(g, threads) &&
-      OrderColumnIsAtHand(g)) {
+  if (ordered && g.shape == ScanShape::ColScan &&
+      RunsOneThreadPerCore(g, threads)) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }

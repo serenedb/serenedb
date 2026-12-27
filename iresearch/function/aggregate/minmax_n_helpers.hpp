@@ -537,6 +537,7 @@ struct MinMaxNOperation {
     function.SetStateCombineCallback(
       AggregateFunction::StateCombine<STATE, MinMaxNOperation>);
     function.SetStateFinalizeCallback(Finalize<STATE>);
+    function.SetSortsToFinalize(true);
   }
 };
 

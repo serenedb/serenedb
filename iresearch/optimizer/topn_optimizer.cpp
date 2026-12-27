@@ -432,8 +432,10 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
 }
 
 static bool OneReaderKeepsUp(ClientContext& context, const LogicalTopN& topn) {
-  return topn.limit <= topn.children[0]->EstimateCardinality(context) /
-                         TaskScheduler::QueryThreads(context);
+  static constexpr idx_t MOST_TIMES_OVERESTIMATED = 4;
+  return topn.limit <=
+         topn.children[0]->EstimateCardinality(context) /
+           (MOST_TIMES_OVERESTIMATED * TaskScheduler::QueryThreads(context));
 }
 
 static bool ComputesNarrowerRows(const LogicalProjection& proj) {
@@ -565,8 +567,9 @@ static bool SortsInRanges(ClientContext& context, const LogicalLimit& limit) {
   while (child->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     child = child->children[0].get();
   }
-  return PartitionedExecution::SplitsWithin(
-    context, downCast<LogicalOrder>(*child), rows);
+  auto& order = downCast<LogicalOrder>(*child);
+  return !LogicalTopN::KeepsFewRows(context, rows, *order.children[0]) &&
+         PartitionedExecution::SplitsWithin(context, order, rows);
 }
 
 std::unique_ptr<LogicalOperator> TopN::Optimize(

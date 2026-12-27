@@ -15,6 +15,7 @@
 
 #include <algorithm>
 
+#include "iresearch/execution/aggregate_state_spilling.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -29,12 +30,13 @@ GroupedAggregateData::GetGroupingFunctions() const {
 }
 
 bool GroupedAggregateData::KeepsValues() const {
-  return absl::c_any_of(
-    bindings, [](const BoundAggregateExpression* aggregate) {
-      const auto& function = aggregate->Function();
-      return function.HasStateDestructorCallback() ||
-             function.GetConcatenation() != AggregateConcatenation::NONE;
-    });
+  return absl::c_any_of(bindings,
+                        [](const BoundAggregateExpression* aggregate) {
+                          const auto& function = aggregate->Function();
+                          return function.HasStateDestructorCallback() ||
+                                 AggregateStateSpilling::MayUseArena(
+                                   function, aggregate->BindInfo().get());
+                        });
 }
 
 bool GroupedAggregateData::CanLimitGroups(

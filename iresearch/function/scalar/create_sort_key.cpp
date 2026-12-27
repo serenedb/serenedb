@@ -751,7 +751,16 @@ bool DecodeExactly(const SortKeyVectorData& vector_data,
   const auto data =
     UnifiedVectorFormat::GetData<typename OP::TYPE>(vector_data.format);
   const auto& sel = *vector_data.format.sel;
+  const auto& validity = vector_data.format.validity;
   bool decode_exactly = true;
+  if (!validity.CannotHaveNull()) {
+    for (idx_t r = chunk.start; r < chunk.end; r++) {
+      const auto idx = sel.get_index(r);
+      decode_exactly = decode_exactly && (!validity.RowIsValidUnsafe(idx) ||
+                                          OP::DecodesExactly(data[idx]));
+    }
+    return decode_exactly;
+  }
   if (!sel.IsSet()) {
     for (idx_t r = chunk.start; r < chunk.end; r++) {
       decode_exactly &= OP::DecodesExactly(data[r]);

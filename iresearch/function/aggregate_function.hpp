@@ -404,6 +404,7 @@ struct AggregateFunctionProperties : FunctionProperties {
     AggregateDistinctDependent::DISTINCT_DEPENDENT;
   bool single_value_identity = false;
   bool is_holistic = false;
+  bool sorts_to_finalize = false;
   AggregateConcatenation concatenation = AggregateConcatenation::NONE;
 };
 
@@ -436,6 +437,10 @@ class BaseAggregateFunction
   }
   bool IsHolistic() const noexcept { return properties.is_holistic; }
   void SetIsHolistic(bool value) noexcept { properties.is_holistic = value; }
+  bool SortsToFinalize() const noexcept { return properties.sorts_to_finalize; }
+  void SetSortsToFinalize(bool value) noexcept {
+    properties.sorts_to_finalize = value;
+  }
   AggregateConcatenation GetConcatenation() const noexcept {
     return properties.concatenation;
   }

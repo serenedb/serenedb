@@ -250,7 +250,7 @@ static std::vector<LogicalType> GroupRankTypes(
 GroupRank::GroupRank(const RadixPartitionedHashTable& radix_ht,
                      const GroupLimit& group_limit)
   : limit(group_limit.limit.GetIndex()),
-    finishes_slowly(radix_ht.GetLayout().HasDestructor()),
+    finishes_slowly(radix_ht.op.KeepsValues()),
     keyed_rows(irs::PointersByKeys(
       GroupRankTypes(radix_ht, group_limit.columns), group_limit.order)),
     boundary(keyed_rows.OrderTypes()[0], group_limit.order[0], nullptr),
@@ -441,6 +441,7 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   std::atomic<idx_t> judgement{1};
   std::atomic<idx_t> judged_groups{0};
   std::atomic<idx_t> judged_rows{0};
+  std::atomic<idx_t> sinking_threads{0};
   double inverse_estimates ABSL_GUARDED_BY(lock) = 0;
   idx_t estimate_count ABSL_GUARDED_BY(lock) = 0;
   idx_t estimates_in_order ABSL_GUARDED_BY(lock) = 0;
@@ -522,6 +523,7 @@ void RadixHTGlobalSinkState::StartLimit() {
   }
   limit_use = LimitUse::CUTS_GROUPS;
   judged_rows = DConstants::INVALID_INDEX;
+  sinking_threads = 0;
   if (!first_groups && !group_bound) {
     return;
   }
@@ -788,13 +790,16 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
                      RadixHTGlobalSinkState& gstate);
   void CreateTable(ClientContext& context,
                    const RadixPartitionedHashTable& radix_ht,
-                   const RadixHTGlobalSinkState& gstate);
-  void StartTable(const RadixHTGlobalSinkState& gstate);
+                   RadixHTGlobalSinkState& gstate);
+  void StartTable(RadixHTGlobalSinkState& gstate);
   void AbandonTable();
   void DestroyData();
   double OfferedRows() const {
     return static_cast<double>(first_groups ? first_groups->OfferedRows()
                                             : ht->GetSinkCount());
+  }
+  idx_t AddedGroups() const {
+    return ht->GetMaterializedCount() + generation_count;
   }
   irs::DistinctSeen SeenInTable() const {
     return {static_cast<double>(ht->Count()),
@@ -812,6 +817,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   static constexpr idx_t ADAPTIVITY_THRESHOLD = 1048576;
   //! Whether we have decided to adapt our strategy
   bool adapted;
+  bool has_grown = false;
   bool sampled = false;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
@@ -821,6 +827,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   double offered_before = 0;
   idx_t expected_groups = 0;
   idx_t last_judgement = 0;
+  idx_t judged_groups = 0;
   idx_t roomy_groups = 0;
   //! Sink capacity for this thread
   idx_t local_sink_capacity;
@@ -905,6 +912,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   offered_before = 0;
   expected_groups = 0;
   last_judgement = 0;
+  judged_groups = 0;
   if (!ht) {
     adapted = false;
     local_sink_capacity = DConstants::INVALID_INDEX;
@@ -917,15 +925,17 @@ void RadixHTLocalSinkState::ResetForReuse(
 
 void RadixHTLocalSinkState::CreateTable(
   ClientContext& context, const RadixPartitionedHashTable& radix_ht,
-  const RadixHTGlobalSinkState& gstate) {
+  RadixHTGlobalSinkState& gstate) {
   ht = radix_ht.CreateHT(context, gstate.config.sink_capacity,
                          gstate.config.GetRadixBits());
   StartTable(gstate);
 }
 
-void RadixHTLocalSinkState::StartTable(const RadixHTGlobalSinkState& gstate) {
+void RadixHTLocalSinkState::StartTable(RadixHTGlobalSinkState& gstate) {
+  gstate.sinking_threads.fetch_add(1, std::memory_order_relaxed);
   local_sink_capacity = std::max(gstate.config.sink_capacity, ht->Capacity());
   roomy_groups = 0;
+  has_grown = false;
   adapted = gstate.config.GrowsTables();
   if (!adapted) {
     // Not using grow strategy, so we enable the HLL to potentially adapt later
@@ -1092,9 +1102,13 @@ void RadixHTGlobalSinkState::JudgeLimit(const double estimated_groups,
   static constexpr double MOST_PART_IN_ORDER = 2. / 3;
   static constexpr double ROWS_PER_SEEN = 2;
   const absl::MutexLock guard{lock};
+  if (limit_use != LimitUse::UNDECIDED) {
+    return;
+  }
   inverse_estimates += 1 / estimated_groups;
   estimates_in_order += gets_rows_in_order;
-  if (++estimate_count != EstimatesOfLimit(number_of_threads, input_rows)) {
+  const auto threads = std::min<idx_t>(number_of_threads, sinking_threads);
+  if (++estimate_count < EstimatesOfLimit(threads, input_rows)) {
     return;
   }
   const auto groups = static_cast<double>(estimate_count) / inverse_estimates;
@@ -1159,6 +1173,7 @@ static void HelpJudgeLimit(ClientContext& context,
                            RadixHTGlobalSinkState& gstate,
                            RadixHTLocalSinkState& lstate) {
   lstate.last_judgement = gstate.judgement;
+  lstate.judged_groups = lstate.AddedGroups();
   const auto gets_rows_in_order =
     gstate.group_bound && irs::ComeInOrder(BufferAllocator::Get(context),
                                            *gstate.group_bound, *lstate.ht);
@@ -1172,10 +1187,11 @@ static bool IsJudgementDue(const RadixHTGlobalSinkState& gstate,
   const auto read = [](const std::atomic<idx_t>& value) {
     return value.load(std::memory_order_relaxed);
   };
-  return lstate.last_judgement != read(gstate.judgement) &&
-         lstate.looks.Compares() &&
-         (lstate.ht->Count() >= read(gstate.judged_groups) ||
-          lstate.ht->GetSinkCount() >= read(gstate.judged_rows));
+  return lstate.looks.Compares() &&
+         (lstate.AddedGroups() >=
+            std::max(read(gstate.judged_groups), 2 * lstate.judged_groups) ||
+          (lstate.last_judgement != read(gstate.judgement) &&
+           lstate.ht->GetSinkCount() >= read(gstate.judged_rows)));
 }
 
 bool RadixHTGlobalSinkState::GrowingPays(const double table_bytes,
@@ -1247,9 +1263,16 @@ static bool PlanGrowth(const RadixHTGlobalSinkState& gstate,
   lstate.expected_groups = expected_groups;
   lstate.local_sink_capacity =
     pays_for(roomy) ? std::max(capacity, roomy) : capacity;
+  lstate.has_grown = true;
   lstate.adapted = true;
   ht.EnableHLL(false);
   return true;
+}
+
+static bool FindsFewGroups(const RadixHTLocalSinkState& lstate) {
+  static constexpr double MOST_NEW_PART = 0.95;
+  const auto seen = lstate.SeenInTable();
+  return seen.distinct > MOST_NEW_PART * seen.draws;
 }
 
 static void MakeRoom(const RadixHTGlobalSinkState& gstate,
@@ -1713,7 +1736,7 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
     RadixPartitioning::RadixBitsOfPowerOfTwo(partition_count);
   D_ASSERT(current_radix_bits <= config.GetRadixBits());
 
-  const auto rows = ht.GetMaterializedCount() + lstate.generation_count;
+  const auto rows = lstate.AddedGroups();
   const auto row_size_per_partition =
     std::max(rows, lstate.expected_groups) *
     ht.GetPartitionedData().GetLayout().GetRowWidth() / partition_count;
@@ -1826,7 +1849,14 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     // do this when running with 1 or 2 threads, it only makes sense when
     // there's many threads
     if (!grows) {
+      const auto shrinks =
+        lstate.has_grown && is_full && FindsFewGroups(lstate);
       lstate.AbandonTable();
+      if (shrinks) {
+        lstate.has_grown = false;
+        lstate.local_sink_capacity = gstate.config.sink_capacity;
+        ht.Resize(lstate.local_sink_capacity);
+      }
     }
   }
 

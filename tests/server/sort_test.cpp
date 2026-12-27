@@ -1763,6 +1763,57 @@ TEST_F(SortTest, PartsOfRunsWithSmallPages) {
   }
 }
 
+TEST_F(SortTest, OneLongTextManyTimesLeavesTheMergeItsParts) {
+  constexpr size_t kRuns = 8;
+  constexpr size_t kRows = 8000;
+  constexpr size_t kPageBytes = size_t{1} << 14;
+  constexpr size_t kParts = 9;
+  Run("SET threads = 2");
+  std::mt19937_64 rng{47};
+  const std::string repeated(400, 'm');
+  std::vector<std::string> expected;
+  std::vector<Table> tables;
+  for (size_t run = 0; run != kRuns; ++run) {
+    tables.push_back(TableOf(
+      {LogicalType::UBIGINT, LogicalType::VARCHAR}, kRows,
+      [&](size_t row, size_t) {
+        return Value{run == 3 && row % 80 == 0 ? repeated : TextFrom(rng, 40)};
+      }));
+  }
+  const RunsOfRows runs{*_connection.context, tables[0].types, OrderOf(false)};
+  const auto& format = runs.Format();
+  irs::SpilledRuns spilled;
+  for (const auto& table : tables) {
+    runs.Sort(table, true, RunsOfRows::Placed::Copied,
+              [&](const auto&, const auto& sorted) {
+                for (const auto& row : sorted) {
+                  expected.push_back(format.SortKeyOf(row.row));
+                }
+              });
+    spilled.push_back(runs.RunOf(table, kPageBytes));
+  }
+  absl::c_sort(expected);
+  irs::RowMerge merge{
+    *_connection.context, format, {}, std::move(spilled), {.count = kParts}};
+  EXPECT_GT(merge.Parts(), 2);
+  irs::RowMerge::Scan::Buffers buffers;
+  std::vector<irs::ordering::WordRow> rows(700);
+  size_t at = 0;
+  for (size_t part = 0; part != merge.Parts(); ++part) {
+    irs::RowMerge::Scan scan{merge, part, buffers};
+    while (const size_t count = scan.Next(rows)) {
+      for (const auto& row : std::span{rows}.first(count)) {
+        ASSERT_EQ(expected[at], format.SortKeyOf(row.row)) << at;
+        ++at;
+      }
+      scan.Forget();
+    }
+    scan.Finish();
+  }
+  EXPECT_EQ(expected.size(), at);
+  Run("RESET threads");
+}
+
 TEST_F(SortTest, SearchesAmongPagesOfLongKeys) {
   constexpr size_t kRows = 4000;
   std::mt19937_64 rng{43};

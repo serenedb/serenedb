@@ -230,17 +230,22 @@ size_t RowMerge::CountRows(const Slices& slices) {
 bool RowMerge::HasPagesThatStartAlike() const {
   const auto keys = _plan.SortKeys();
   const auto is_less = keys.LessFrom(0);
-  return absl::c_any_of(_runs, [&](const SpilledRun& run) {
+  size_t read_at_once = 0;
+  for (const SpilledRun& run : _runs) {
+    size_t most = 0;
+    size_t alike = 0;
     for (size_t page = 1; page < run.pages.size(); ++page) {
       const KeyBounds& bounds = run.pages[page].first_row;
-      if (!bounds.AreExact() &&
-          !is_less(keys.ItemOf(run.pages[page - 1].first_row.Least()),
-                   keys.ItemOf(bounds.Least()))) {
-        return true;
-      }
+      const bool starts_alike =
+        !bounds.AreExact() &&
+        !is_less(keys.ItemOf(run.pages[page - 1].first_row.Least()),
+                 keys.ItemOf(bounds.Least()));
+      alike = starts_alike ? alike + 1 : 0;
+      most = std::max(most, alike);
     }
-    return false;
-  });
+    read_at_once += most;
+  }
+  return read_at_once > _runs.size();
 }
 
 std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,

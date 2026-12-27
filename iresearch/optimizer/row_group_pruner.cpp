@@ -164,16 +164,6 @@ static idx_t CostOfKeptRows(ClientContext& context, LogicalOperator& groups,
   return LossyNumericCast<idx_t>(static_cast<double>(cost) * kept_part);
 }
 
-static void DescribeGroups(ClientContext& context, LogicalOperator& groups,
-                           LogicalGet& scan, const idx_t limit,
-                           RowGroupOrderOptions& options) {
-  options.cost_above = CostOfKeptRows(context, groups, scan, limit);
-  options.rows_per_group =
-    static_cast<double>(scan.EstimateCardinality(context)) /
-    static_cast<double>(
-      std::max<idx_t>(groups.EstimateCardinality(context), 1));
-}
-
 static bool TellGroupsApart(const JoinFilterPushdownColumn& column,
                             const LogicalType& type) {
   const auto is_the_column =
@@ -272,9 +262,8 @@ bool RowGroupPruner::TryOptimize(LogicalOperator& op) const {
   if (!options) {
     return false;
   }
-  if (groups) {
-    DescribeGroups(context, *groups, *logical_get, kept_groups, *options);
-  }
+  options->cost_above =
+    groups ? CostOfKeptRows(context, *groups, *logical_get, kept_groups) : 0;
   logical_get->SetScanOrder(context, std::move(options));
 
   return true;
@@ -376,7 +365,7 @@ bool RowGroupPruner::OrderScan(ClientContext& context, LogicalOperator& groups,
     optional_idx(), 0, 0, false,
     returns_its_keys ? optional_idx(limit) : optional_idx());
   options->keeps_any_groups = true;
-  DescribeGroups(context, groups, *logical_get, limit, *options);
+  options->cost_above = CostOfKeptRows(context, groups, *logical_get, limit);
   logical_get->SetScanOrder(context, std::move(options));
   return true;
 }

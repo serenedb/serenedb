@@ -1149,7 +1149,10 @@ size_t GroupsInBound::Select(duckdb::DataChunk& groups,
   if (_count == 0) {
     return 0;
   }
-  if (_bound.is_by_hash && has_keys) {
+  const bool takes_values =
+    _count == groups.size() &&
+    duckdb::GroupedAggregateHashTable::MayBeCompressed(groups);
+  if (_bound.is_by_hash && has_keys && !takes_values) {
     _selected.Take(groups, _hashes, payload, _sel, _count);
   } else {
     _selected.Take(groups, payload, _sel, _count);

@@ -302,7 +302,8 @@ std::unique_ptr<GroupedAggregateHashTable> GroupTopNRun::CreateTable() const {
 }
 
 void GroupTopNRun::SeekBound(const bool seeks) {
-  if (std::exchange(seeks_bound, seeks) != seeks) {
+  if (seeks_bound != seeks) {
+    seeks_bound = seeks;
     bounded.KeepAllGroups(*table, !seeks);
     table->EnableHLL(!seeks);
   }
@@ -421,9 +422,8 @@ bool GroupTopNRun::Shrink(const idx_t spare_bytes) {
 
 idx_t GroupTopNRun::MostGroups() const {
   static constexpr double MANY_ROWS_OF_THREAD = 8;
-  const auto rows_of_thread =
-    expected_rows_per_group / static_cast<double>(threads);
-  return knows_groups && rows_of_thread >= MANY_ROWS_OF_THREAD
+  return knows_groups && expected_rows_per_group >=
+                           MANY_ROWS_OF_THREAD * static_cast<double>(threads)
            ? GroupedAggregateHashTable::RoomyThreshold(table->Capacity(),
                                                        cached_bytes)
            : table->ResizeThreshold();
@@ -868,6 +868,9 @@ void GroupTopNGlobalSinkState::CountMemory(ClientContext& context,
     used_bytes.fetch_add(run.TakeGrowth(rows_of_thread).bytes,
                          std::memory_order_relaxed);
     return;
+  }
+  if (temporary_memory_state) {
+    temporary_memory_state->SetZero();
   }
   partitioned = std::make_unique<PartitionedGroups>(context, top_n, input);
   RadixPartitionedHashTable::LeaveMemoryWithin(*partitioned->sink,

@@ -7,7 +7,7 @@ control substitution on
 query
 SELECT fmod(1e16, 3.0), fmod(-1e16, 3.0), fmod(1e16, -3.0), fmod(-1e16, -3.0), fmod(1e300, 7.0), fmod(-1e-300, 3)
 ----
-1.0	2.0	-2.0	-1.0	1.0	3.0
+1	2	-2	-1	1	3
 
 # remainders use the stored DOUBLE values
 query
@@ -21,13 +21,13 @@ CREATE TABLE vals AS SELECT * FROM (VALUES (1e16::DOUBLE, 3), (1e16, -3), (-1e16
 query rowsort
 SELECT fmod(x, y) FROM vals
 ----
--1.0
--2.0
--2.0
-1.0
-1.0
-2.0
-2.0
+-1
+-2
+-2
+1
+1
+2
+2
 NULL
 NULL
 
@@ -40,13 +40,13 @@ FLOAT	FLOAT	DOUBLE	DOUBLE	DOUBLE	DOUBLE
 query
 SELECT fmod(1e16::FLOAT, 3::FLOAT), fmod(-10::FLOAT, 3::FLOAT)
 ----
-2.0	2.0
+2	2
 
 # an exact zero remainder is a positive zero
 query
 SELECT fmod(-6.0, 3)::VARCHAR, fmod(6.0, -3)::VARCHAR, fmod(-6::FLOAT, 3::FLOAT)::VARCHAR, fmod(6::FLOAT, -3::FLOAT)::VARCHAR
 ----
-0.0	0.0	0.0	0.0
+0	0	0	0
 
 # each argument is evaluated once
 statement ok
@@ -58,10 +58,10 @@ CREATE SEQUENCE divisors
 query rowsort
 SELECT fmod(nextval('dividends'), 4), fmod(10, nextval('divisors')) FROM range(4)
 ----
-0.0	2.0
-1.0	0.0
-2.0	0.0
-3.0	1.0
+0	2
+1	0
+2	0
+3	1
 
 query
 SELECT currval('dividends'), currval('divisors')
@@ -71,13 +71,13 @@ SELECT currval('dividends'), currval('divisors')
 query
 SELECT fmod(y := 3, x := -10)
 ----
-2.0
+2
 
 # infinite divisors keep the dividend, or the divisor when the signs differ
 query
 SELECT fmod(5, 'inf'::DOUBLE), fmod(-5, 'inf'::DOUBLE), fmod(5, '-inf'::DOUBLE), fmod(-5, '-inf'::DOUBLE)
 ----
-5.0	inf	-inf	-5.0
+5	Infinity	-Infinity	-5
 
 query
 SELECT isnan(fmod('inf'::DOUBLE, 3)), isnan(fmod('nan'::DOUBLE, 3)), isnan(fmod(3, 'nan'::DOUBLE))
@@ -142,7 +142,7 @@ SELECT fmod(x, y) FROM ${table}
 query rowsort
 SELECT TRY(fmod(x, y)) FROM ${table}
 ----
-1.0
+1
 NULL
 NULL
 

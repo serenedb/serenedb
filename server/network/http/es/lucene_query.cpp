@@ -51,6 +51,14 @@ std::string ToText(std::u32string_view points) {
   return out;
 }
 
+// The clause, unless its text has no words.
+std::optional<LuceneQuery> IfWords(LuceneQuery query, LuceneWords words) {
+  if (words(query.kind, query.field, query.text).empty()) {
+    return std::nullopt;
+  }
+  return query;
+}
+
 // A text as the clause of its field, or its words as clauses of their own.
 std::optional<LuceneQuery> MakeText(std::optional<std::string> field,
                                     std::string_view text, bool conjunction,
@@ -511,9 +519,10 @@ class QueryStringParser {
                            .field = field,
                            .text = ToText(image.substr(1, image.size() - 2))};
       case TokenKind::Prefix:
-        return Whole({.kind = Kind::Prefix,
-                      .field = field,
-                      .text = Unescape(image.substr(0, image.size() - 1))});
+        return IfWords({.kind = Kind::Prefix,
+                        .field = field,
+                        .text = Unescape(image.substr(0, image.size() - 1))},
+                       _words);
       case TokenKind::Quoted: {
         LuceneQuery out{.kind = Kind::Phrase,
                         .field = field,
@@ -522,7 +531,7 @@ class QueryStringParser {
         if (double slop = 0; fuzziness && absl::SimpleAtod(*fuzziness, &slop)) {
           out.slop = static_cast<int64_t>(std::clamp(slop, -1e9, 1e9));
         }
-        return Whole(std::move(out));
+        return IfWords(std::move(out), _words);
       }
       case TokenKind::Term:
       case TokenKind::BareOperator: {
@@ -538,13 +547,6 @@ class QueryStringParser {
       default:
         Refuse();
     }
-  }
-
-  std::optional<LuceneQuery> Whole(LuceneQuery query) const {
-    if (_words(query.kind, query.field, query.text).empty()) {
-      return std::nullopt;
-    }
-    return query;
   }
 
   LuceneQuery Range(const std::optional<std::string>& field,
@@ -711,7 +713,7 @@ class SimpleQueryParser {
     if (near) {
       phrase.slop = Edits(state);
     }
-    Add(state, Whole(std::move(phrase)));
+    Add(state, IfWords(std::move(phrase), _words));
     ++state.pos;
   }
 
@@ -747,7 +749,7 @@ class SimpleQueryParser {
       }
     } else if (prefix) {
       text.pop_back();
-      Add(state, Whole({.kind = Kind::Prefix, .text = ToText(text)}));
+      Add(state, IfWords({.kind = Kind::Prefix, .text = ToText(text)}, _words));
       return;
     }
     Add(state, MakeText(std::nullopt, ToText(text), _conjunction, _words));
@@ -765,13 +767,6 @@ class SimpleQueryParser {
     }
     int32_t out = 0;
     return absl::SimpleAtoi(ToText(digits), &out) ? std::max(out, 0) : 0;
-  }
-
-  std::optional<LuceneQuery> Whole(LuceneQuery query) const {
-    if (_words(query.kind, query.field, query.text).empty()) {
-      return std::nullopt;
-    }
-    return query;
   }
 
   void Add(State& state, std::optional<LuceneQuery> branch) const {

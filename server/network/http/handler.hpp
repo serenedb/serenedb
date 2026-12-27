@@ -55,6 +55,7 @@ enum class PreparedSlotId : uint8_t {
   OtelMetricsExponentialHistogram,
   OtelMetricsSummary,
   EsBulk,
+  EsDocuments,
   Begin,
   Commit,
   Rollback,
@@ -63,10 +64,12 @@ enum class PreparedSlotId : uint8_t {
 inline constexpr size_t kPreparedSlots =
   magic_enum::enum_count<PreparedSlotId>();
 
-inline constexpr size_t kEsBulkStatements = 8;
+inline constexpr size_t kEsStatements = 8;
 
 constexpr size_t PreparedSlotCapacity(PreparedSlotId slot) noexcept {
-  return slot == PreparedSlotId::EsBulk ? kEsBulkStatements : 1;
+  return slot == PreparedSlotId::EsBulk || slot == PreparedSlotId::EsDocuments
+           ? kEsStatements
+           : 1;
 }
 
 using PreparedCache = query::PreparedCache<std::string>;

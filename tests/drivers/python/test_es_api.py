@@ -9367,3 +9367,313 @@ def test_alias_name_is_not_sql(conn, fresh_indices, name):
         assert (status, _hits(answer), answer["hits"]["hits"][0]["_index"]) == (200, ["0"], index)
         status, answer = _request(conn, "GET", f"/{target}/_doc/1")
         assert (status, answer["_source"]) == (200, {"t": "cat"})
+
+
+@pytest.fixture()
+def scalars(conn, fresh_indices):
+    index = fresh_indices("scalars")
+    types = {"t": "text", "k": "keyword", "n": "long", "f": "float", "b": "boolean", "d": "date"}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {k: {"type": v} for k, v in types.items()}}})[0] == 200
+    _write(conn, index, [{"t": "red fox", "k": "a", "n": 1, "f": 1.5, "b": True, "d": "2020-01-31"},
+                         {"t": "red", "k": "b", "n": 100, "f": 2.5, "b": False, "d": "2020-04-01"}])
+    return index
+
+
+@pytest.mark.parametrize("body, reason", [
+    ({"size": 9223372036854775807, "from": 1}, "out of range of int"), ({"from": 9223372036854775807}, "out of range of int"),
+    ({"size": 2147483647, "from": 2147483647}, "but was [4294967294]"),
+    ({"query": {"match_all": {"boost": 1e39}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"match": {"t": {"query": "red", "boost": 1e300}}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"multi_match": {"query": "red", "fields": ["t^1e39"]}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"bool": {"boost": 1e20, "must": [{"match": {"t": {"query": "red", "boost": 1e20}}}]}}},
+     "boost must be a positive float, got Infinity"),
+    ({"query": {"constant_score": {"filter": {"match_all": {}}, "boost": 1e300}}}, "boost must be a positive float, got Infinity"),
+    ({"query": {"match_all": {"boost": 1e31}}}, "a [boost] above 1e30 is not supported yet"),
+    ({"query": {"match_all": {"boost": "0x1"}}}, "malformed boost"), ({"query": {"match_all": {"boost": "nan"}}}, "malformed boost"),
+    ({"query": {"match_all": {"boost": "inf"}}}, "malformed boost"), ({"min_score": "0x1"}, "Failed to parse float"),
+    ({"query": {"term": {"n": "0x10"}}}, 'For input string: "0x10"'), ({"query": {"range": {"n": {"gte": "0x10"}}}}, 'For input string: "0x10"'),
+    ({"query": {"term": {"n": "nan"}}}, 'For input string: "nan"'), ({"query": {"range": {"f": {"gte": "inf"}}}}, 'For input string: "inf"'),
+    ({"query": {"term": {"n": "1_0"}}}, 'For input string: "1_0"'), ({"query": {"range": {"f": {"gte": "1_0"}}}}, 'For input string: "1_0"'),
+    ({"query": {"fuzzy": {"t": {"value": "rad", "fuzziness": 1.5}}}}, "fuzziness needs to be one of 0.0, 1.0 or 2.0 but was 1.5"),
+    ({"query": {"fuzzy": {"t": {"value": "rad", "fuzziness": "0x1"}}}}, "fuzziness cannot be [0x1]"),
+    ({"aggs": {"a": {"date_histogram": {"field": "n", "calendar_interval": "day"}}}}, "of type [long] is not supported yet"),
+    ({"aggs": {"a": {"date_histogram": {"field": "f", "calendar_interval": "day"}}}}, "of type [float] is not supported yet"),
+    ({"aggs": {"a": {"date_histogram": {"field": "b", "calendar_interval": "day"}}}},
+     "Field [b] of type [boolean] is not supported for aggregation [date_histogram]")])
+def test_search_out_of_range(conn, scalars, body, reason):
+    status, answer = _search(conn, scalars, body)
+    assert (status, reason in answer["error"]["reason"]) == (400, True), answer
+
+
+@pytest.mark.parametrize("qs", ["size=9223372036854775807&from=1", "from=9223372036854775807&size=9223372036854775807"])
+def test_search_url_out_of_range(conn, scalars, qs):
+    _refused(_search(conn, scalars, qs="?" + qs), "Failed to parse int parameter")
+
+
+@pytest.mark.parametrize("body", [
+    '{"query":{"term":{"k":truex}}}', '{"query":{"match":{"t":12abc}}}', '{"query":{"match_all":{"boost":1x}}}', '{"min_score":1x}',
+    '{"query":{"match":{"t":nulls}}}', '{"query":{"term":{"b":falsey}}}', '{"query":{"term":{"f":1.5.5}}}'])
+def test_search_malformed_scalar(conn, scalars, body):
+    conn.request("POST", f"/{scalars}/_search", body=body, headers={"Content-Type": "application/json"})
+    response = conn.getresponse()
+    assert (response.status, "error" in json.loads(response.read())) == (400, True)
+
+
+def test_search_large_boost(conn, scalars):
+    status, answer = _search(conn, scalars, {"query": {"match": {"t": {"query": "red", "boost": 1e30}}}})
+    assert (status, _hits(answer)) == (200, ["1", "0"])
+    assert all(1e29 < hit["_score"] < 1e30 for hit in answer["hits"]["hits"])
+
+
+@pytest.mark.parametrize("change", [{"s": 10001}, {"s": 2**62}, {"s": -1}, {"s": 0}, {"n": 2**63 - 1}, {"n": -1}])
+def test_scroll_id_out_of_range(conn, scalars, change):
+    status, answer = _search(conn, scalars, {"size": 1, "sort": ["_doc"]}, "?scroll=1m")
+    assert status == 200, answer
+    state = json.loads(base64.urlsafe_b64decode(answer["_scroll_id"] + "=="))
+    changed = base64.urlsafe_b64encode(json.dumps(state | change).encode()).decode()
+    _refused(_request(conn, "POST", "/_search/scroll", {"scroll_id": changed}), "No search context found", 404,
+             "search_context_missing_exception")
+
+
+def test_constant_scores_order_indices(conn, fresh_indices):
+    first, second = fresh_indices("order_a"), fresh_indices("order_b")
+    for index, field in ((first, "x"), (second, "y")):
+        assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {field: {"type": "long"}}}})[0] == 200
+        _write(conn, index, [{field: 1}])
+    scored = [{"constant_score": {"filter": {"exists": {"field": field}}, "boost": boost}} for field, boost in (("x", 1000000), ("y", 1000001))]
+    status, answer = _search(conn, f"{first},{second}", {"query": {"bool": {"should": scored}}})
+    assert status == 200, answer
+    assert [(hit["_index"], hit["_score"]) for hit in answer["hits"]["hits"]] == [(second, 1000001), (first, 1000000)]
+
+
+@pytest.mark.parametrize("number", [" 1", "1 ", "1f", "1D", "+1.", "\t1e0 "])
+def test_search_number_spellings(conn, scalars, number):
+    for body in ({"query": {"match": {"t": {"query": "red", "boost": number}}}}, {"query": {"match_all": {}}, "min_score": number},
+                 {"query": {"match": {"t": {"query": "rad", "fuzziness": number}}}}):
+        status, answer = _search(conn, scalars, body)
+        assert status == 200 and answer["hits"]["total"]["value"] == 2, answer
+
+
+@pytest.mark.parametrize("number, reason", [
+    ("NaN", "boost must be a positive float, got NaN"), ("Infinity", "boost must be a positive float, got Infinity"),
+    ("-Infinity", "negative [boost]"), ("-0.0", "negative [boost]"), ("1ff", "malformed boost"), ("f", "malformed boost"),
+    ("+-1", "malformed boost"), (" ", "malformed boost"), ("1 f", "malformed boost")])
+def test_search_boost_refused(conn, scalars, number, reason):
+    for query in ({"match": {"t": {"query": "red", "boost": number}}}, {"match_all": {"boost": number}},
+                  {"multi_match": {"query": "red", "fields": ["t^" + number]}}):
+        status, answer = _search(conn, scalars, {"query": query})
+        assert status == 400 and reason in answer["error"]["reason"], answer
+
+
+@pytest.fixture()
+def mixed(conn, fresh_indices):
+    index = fresh_indices("mixed")
+    off = {"index": False}
+    fields = {"t": {"type": "text"}, "n": {"type": "long"}, "k": {"type": "keyword"}, "u": {"type": "keyword", **off}, "un": {"type": "long", **off}}
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": fields}})[0] == 200
+    _write(conn, index, [{"t": "red fox", "n": 1, "k": "a", "u": "x", "un": 1}, {"t": "red", "n": 5, "k": "a", "u": "x", "un": 2},
+                         {"t": "fox", "n": 9, "k": "b", "u": "x", "un": 3}, {"t": "fox", "n": 0, "k": "b", "u": "y", "un": 1}])
+    return index
+
+
+N4, KA, UX, UN1, RED = {"range": {"n": {"gte": 4}}}, {"term": {"k": "a"}}, {"term": {"u": "x"}}, {"term": {"un": 1}}, {"match": {"t": "red"}}
+
+
+def _should(*queries, **options):
+    return {"bool": {"should": list(queries), **options}}
+
+
+def _must(*queries, **options):
+    return {"bool": {"must": list(queries), **options}}
+
+
+@pytest.mark.parametrize("query, hits", [
+    (_must(_should(N4, KA), UX), [("1", 2.6931472), ("2", 2), ("0", 1.6931472)]),
+    (_must(_should(N4, KA), UN1), [("0", 1.6931472)]),
+    (_must(_should(N4, KA), UX, UN1), [("0", 2.6931472)]),
+    (_must(N4, KA, UX, UN1), []),
+    (_must(_should(N4, KA)), [("1", 1.6931472), ("2", 1), ("0", 0.6931472)]),
+    (_must(_should(N4, RED), UX), [("1", 2.75491), ("2", 2), ("0", 1.55654)]),
+    (_must(_should(KA, UX), RED), [("1", 2.44806), ("0", 2.24969)]),
+    (_should(KA, UX, RED, minimum_should_match=2), [("1", 2.44806), ("0", 2.24969)]),
+    (_must(UX, should=[KA, RED]), [("1", 2.44806), ("0", 2.24969), ("2", 1)]),
+    (_must(_should(KA, UX), filter=[N4]), [("1", 1.6931472), ("2", 1)]),
+    (_must(_should(N4, KA, boost=3), UN1, boost=2), [("0", 6.15888)]),
+    (_should(_must(KA, UX, boost=2), _must(N4, UN1)), [("0", 3.3862944), ("1", 3.3862944)]),
+    (_must({"bool": {"must_not": [N4]}}, _should(KA, UX)), [("0", 1.6931472)]),
+    ({"constant_score": {"filter": _must(_should(KA, UX), RED), "boost": 3}}, [("0", 3), ("1", 3)]),
+    (_should(KA, KA, UX), [("0", 2.3862944), ("1", 2.3862944), ("2", 1)]),
+    (_must({"multi_match": {"query": "a red", "fields": ["k", "t"]}}, UX), [("1", 1.75491), ("0", 1.55654)]),
+    (_should(N4, {"exists": {"field": "k"}}, {"match_all": {"boost": 2}}, UX), [("1", 5), ("2", 5), ("0", 4), ("3", 3)]),
+    (_must({"prefix": {"k": "a"}}, _should({"wildcard": {"t": "re*"}}, UN1)), [("0", 3), ("1", 2)])])
+def test_scores_beside_a_field_without_index(conn, mixed, query, hits):
+    status, answer = _search(conn, mixed, {"query": query})
+    assert status == 200, answer
+    assert [(hit["_id"], pytest.approx(hit["_score"], abs=1e-5)) for hit in answer["hits"]["hits"]] == hits
+    status, page = _search(conn, mixed, {"query": query, "size": 1})
+    assert (status, page["hits"]["hits"], page["hits"]["max_score"]) == (
+        200, answer["hits"]["hits"][:1], answer["hits"]["max_score"])
+
+
+def _count(conn, index, query):
+    status, answer = _request(conn, "POST", f"/{index}/_count", {"query": query})
+    assert status == 200, answer
+    return answer["count"]
+
+
+def test_search_follows_the_mapping(conn, fresh_indices):
+    index, other = fresh_indices("follow"), fresh_indices("follow_other")
+    mapping = {"mappings": {"dynamic": False, "properties": {"t": {"type": "text"}}}}
+    assert _request(conn, "PUT", f"/{index}", mapping)[0] == 200
+    _write(conn, index, [{"t": "Red Fox", "n": 1}])
+    phrase, exact, number = {"match": {"t": "fox"}}, {"term": {"t": "Red Fox"}}, {"exists": {"field": "n"}}
+    second = _connect()
+    try:
+        for each in (conn, second):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [1, 0, 0]
+        assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {"n": {"type": "long"}}})[0] == 200
+        _write(conn, index, [{"t": "Red Fox", "n": 1}], status=200)
+        for each in (second, conn):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [1, 0, 1]
+
+        assert _request(conn, "DELETE", f"/{index}")[0] == 200
+        assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "keyword"}}}})[0] == 200
+        _write(conn, index, [{"t": "Red Fox"}])
+        for each in (second, conn):
+            assert [_count(each, index, query) for query in (phrase, exact, number)] == [0, 1, 0]
+
+        assert _request(conn, "PUT", f"/{other}", mapping)[0] == 200
+        _write(conn, other, [{"t": "Red Fox"}])
+        alias = index + "_alias"
+        assert _request(conn, "PUT", f"/{index}/_alias/{alias}")[0] == 200
+        for each in (second, conn):
+            assert [_count(each, alias, query) for query in (phrase, exact)] == [0, 1]
+        actions = [{"remove": {"index": index, "alias": alias}}, {"add": {"index": other, "alias": alias}}]
+        assert _request(conn, "POST", "/_aliases", {"actions": actions})[0] == 200
+        for each in (second, conn):
+            assert [_count(each, alias, query) for query in (phrase, exact)] == [1, 0]
+            assert _request(each, "POST", f"/{alias}/_explain/0", {"query": phrase})[1]["matched"] is True
+    finally:
+        second.close()
+
+
+def test_search_ignores_an_uncommitted_mapping(conn, fresh_indices):
+    index = fresh_indices("uncommitted")
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    _write(conn, index, [{"t": "fox"}])
+    absent = {"bool": {"must_not": [{"exists": {"field": "n"}}]}}
+    known = {"size": 0, "aggs": {"a": {"terms": {"field": "n"}}}}
+
+    def knows():
+        assert _count(conn, index, absent) == 1
+        return _search(conn, index, {"sort": ["n"]})[0] == 200
+
+    assert not knows()
+    with psycopg.connect(**conn_kwargs()) as pg:
+        for commits in (False, True):
+            pg.execute(f'ALTER TABLE es."{index}" ADD COLUMN n BIGINT')
+            pg.execute("SELECT * FROM es_mapping(%s)", (index,)).fetchall()
+            assert not knows()
+            (pg.commit if commits else pg.rollback)()
+            assert knows() == commits
+    assert _search(conn, index, known)[0] == 200
+
+
+def test_reads_by_id_follow_the_index(conn, fresh_indices):
+    index, other = fresh_indices("reads"), fresh_indices("reads_other")
+    alias = index + "_alias"
+    vector = {"type": "dense_vector", "dims": 2, "index": False}
+
+    def sources(name):
+        found = [_request(conn, "GET", f"/{name}/_doc/{id}") for id in "ab"]
+        assert [status for status, _ in found] == [200 if doc["found"] else 404 for _, doc in found]
+        plain = [doc.get("_source") for _, doc in found]
+        status, answer = _request(conn, "POST", f"/{name}/_mget", {"ids": ["a", "b"]})
+        assert status == 200 and [doc.get("_source") for doc in answer["docs"]] == plain
+        for id, source in zip("ab", plain):
+            assert _request(conn, "GET", f"/{name}/_source/{id}")[0] == (200 if source else 404)
+            assert _request(conn, "HEAD", f"/{name}/_doc/{id}")[0] == (200 if source else 404)
+        hits = _search(conn, name, {"query": {"ids": {"values": ["a", "b"]}}})[1]["hits"]["hits"]
+        assert {hit["_id"]: hit["_source"] for hit in hits} == {id: s for id, s in zip("ab", plain) if s}
+        return plain
+
+    def put(name, id, doc):
+        assert _request(conn, "PUT", f"/{name}/_doc/{id}?refresh=true", doc)[0] in (200, 201)
+
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"t": {"type": "text"}}}})[0] == 200
+    put(index, "a", {"t": "one"})
+    assert sources(index) == [{"t": "one"}, None]
+    assert _request(conn, "PUT", f"/{index}/_mapping", {"properties": {"v": vector}})[0] == 200
+    put(index, "b", {"t": "two", "v": [1.0, 2.0]})
+    assert [source["t"] for source in sources(index)] == ["one", "two"]
+
+    assert _request(conn, "DELETE", f"/{index}")[0] == 200
+    assert _request(conn, "GET", f"/{index}/_doc/a")[0] == 404
+    assert _request(conn, "PUT", f"/{index}", {"mappings": {"properties": {"n": {"type": "long"}}}})[0] == 200
+    put(index, "b", {"n": 3})
+    assert sources(index) == [None, {"n": 3}]
+
+    assert _request(conn, "PUT", f"/{other}")[0] == 200
+    put(other, "a", {"n": 4})
+    assert _request(conn, "PUT", f"/{index}/_alias/{alias}")[0] == 200
+    assert sources(alias) == [None, {"n": 3}]
+    actions = [{"remove": {"index": index, "alias": alias}}, {"add": {"index": other, "alias": alias}}]
+    assert _request(conn, "POST", "/_aliases", {"actions": actions})[0] == 200
+    assert sources(alias) == [{"n": 4}, None]
+
+
+def test_read_of_a_malformed_id(conn, fresh_indices):
+    index = fresh_indices("malformed_id")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    for path in ("_doc", "_source"):
+        _refused(_request(conn, "GET", f"/{index}/{path}/%FF"), "Invalid unicode")
+    assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
+
+
+def test_read_by_id_through_a_view(conn, fresh_indices):
+    index = fresh_indices("read_view")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": 1}])
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        pg.execute(f'CREATE VIEW es."{index}_view" AS SELECT * FROM es."{index}"')
+        try:
+            assert _request(conn, "GET", f"/{index}_view/_source/0") == (200, {"n": 1})
+        finally:
+            pg.execute(f'DROP VIEW es."{index}_view"')
+
+
+def test_reads_any_number_of_ids(conn, fresh_indices):
+    index = fresh_indices("many_ids")
+    count = 1100
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    _write(conn, index, [{"n": n} for n in range(count)])
+    for size in (1, 2, 3, 4, 5, 8, 9, 100, 1024, 1025, count):
+        ids = [str(count - 1 - n) for n in range(size)] + ["absent", "0", "0"]
+        status, answer = _request(conn, "POST", f"/{index}/_mget", {"ids": ids})
+        assert status == 200
+        assert [doc["_id"] for doc in answer["docs"]] == ids
+        assert [doc.get("_source") for doc in answer["docs"]] == [
+            None if id == "absent" else {"n": int(id)} for id in ids
+        ]
+        status, answer = _search(conn, index, {"size": size, "sort": ["n"]})
+        assert status == 200
+        assert [hit["_source"]["n"] for hit in answer["hits"]["hits"]] == list(range(size))
+
+
+def test_search_without_hits(conn, fresh_indices):
+    index, other = fresh_indices("no_hits"), fresh_indices("no_hits_other")
+    for name, count in ((index, 3), (other, 2)):
+        assert _request(conn, "PUT", f"/{name}", {"mappings": {"properties": {"t": {"type": "text"}, "n": {"type": "long"}}}})[0] == 200
+        _write(conn, name, [{"t": "fox", "n": n} for n in range(count)])
+    for body in ({}, {"from": 1}, {"sort": ["n"]}, {"sort": ["_score"]}, {"explain": True}, {"track_total_hits": 1}):
+        body = {"size": 0, "query": {"match": {"t": "fox"}}, "aggs": {"m": {"max": {"field": "n"}}}, **body}
+        for names, total in ((index, 3), (f"{index},{other}", 5)):
+            status, answer = _search(conn, names, body)
+            assert status == 200, answer
+            limited = "track_total_hits" in body
+            assert answer["hits"] == {
+                "total": {"value": 1 if limited else total, "relation": "gte" if limited else "eq"},
+                "max_score": None,
+                "hits": [],
+            }
+            assert answer["aggregations"] == {"m": {"value": 2.0}}

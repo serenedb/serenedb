@@ -91,6 +91,20 @@ connector::EsReadIndex ResolveReadIndex(RequestContext& ctx,
 // Reads the indices a request resolved to. An index that is gone although the
 // request didn't name it was replaced behind its alias: the request starts
 // over instead of failing.
+// The documents with these ids, in any order. The columns see each of them as
+// kEsRow.
+struct DocumentsRead {
+  std::string_view index;
+  std::string_view columns;
+  std::span<const std::string_view> ids;
+  // The columns have values of the request, so another one can't use the
+  // statement again.
+  bool once = false;
+};
+
+// The result can be an error.
+QueryTask ReadDocuments(RequestContext& ctx, DocumentsRead read);
+
 class IndexReader {
  public:
   IndexReader(RequestContext& ctx, std::string_view name,
@@ -100,12 +114,16 @@ class IndexReader {
   // Resolves null after an error, or when the request starts over.
   QueryTask Run(std::string_view sql, std::string_view index,
                 bool writes = false);
+  QueryTask Run(const DocumentsRead& read);
   bool TakeRestart();
   // For a document that isn't found: whether the request starts over because
   // its name stands for another index by now.
   bool RestartsIfReplaced(duckdb::idx_t oid);
 
  private:
+  template<typename Execute>
+  QueryTask Retry(Execute execute, std::string_view index);
+
   RequestContext& _ctx;
   HttpResponseWriter& _writer;
   std::string_view _name;
@@ -114,13 +132,22 @@ class IndexReader {
   bool _restarts = false;
 };
 
+// Of the relation as the catalog has it, which includes changes of the own
+// transaction. Kept until something the types come from changes.
+std::shared_ptr<const FieldTypes> FieldTypesOf(
+  const catalog::LocalRelation& table);
+
 struct SearchTarget {
   std::string index;
-  FieldTypes fields;
+  std::shared_ptr<const FieldTypes> fields;
   SearchRequest spec;
   std::string filters;    // as in connector::EsIndex
   duckdb::idx_t oid = 0;  // of the index behind an alias, for a single document
 };
+
+// Sets the fields of the target, whose index can be an alias: then it becomes
+// the index behind it. Throws if there is none.
+void ReadFieldTypes(RequestContext& ctx, SearchTarget& target);
 
 // Narrows the translated query to the filters of the aliases. False = the error
 // is written.
@@ -132,9 +159,9 @@ std::string SearchRelation(const SearchTarget& target);
 // among the documents of the query.
 void SearchNearest(SearchTarget& target);
 
-// FROM the relation as t, WHERE all the conditions that aren't empty hold.
-std::string From(const SearchTarget& target,
-                 std::initializer_list<std::string_view> conditions);
+// FROM the relation as t, WHERE all the conditions hold. A null one is none.
+std::string From(const SearchTarget& target, Condition::Use use,
+                 std::initializer_list<const Condition*> conditions);
 
 // The score of a hit, without the constant part that spec.score has, how
 // it came about, and the part of it that isn't BM25.
@@ -167,18 +194,19 @@ RankedRows RowsToRank(const std::vector<SearchTarget>& targets);
 
 // only = a condition on the hits.
 std::string RankSql(const std::vector<SearchTarget>& targets,
-                    const RankedRows& rows, std::string_view only);
+                    const RankedRows& rows, const Condition& only);
 
-// A condition whose hits, if they fill the page, are the page; empty = none.
-std::string_view BestHits(const std::vector<SearchTarget>& targets);
+// A condition whose hits, if they fill the page, are the page; every row =
+// there is none.
+Condition BestHits(const std::vector<SearchTarget>& targets);
 std::string CountSql(const std::vector<SearchTarget>& targets);
 
 // The filter as a condition for either relation of the index.
-std::string FilterSql(const SearchTarget& target, const Filter& filter);
+Condition FilterCondition(const SearchTarget& target, const Filter& filter);
 
 struct AggregationSource {
   std::string relation;
-  std::string where;
+  std::string where = "TRUE";
   std::string column;
   std::string_view type;  // of the field in the mapping
 };

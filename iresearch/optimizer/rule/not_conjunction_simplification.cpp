@@ -14,6 +14,7 @@
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -31,7 +32,7 @@ std::unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(
   LogicalOperator& op,
   std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
   bool is_root) {
-  auto& not_expr = bindings[0].get().Cast<BoundOperatorExpression>();
+  auto& not_expr = downCast<BoundOperatorExpression>(bindings[0].get());
   D_ASSERT(not_expr.GetExpressionType() == ExpressionType::OPERATOR_NOT);
   D_ASSERT(not_expr.GetChildren().size() == 1);
 
@@ -41,7 +42,7 @@ std::unique_ptr<Expression> NotConjunctionSimplificationRule::Apply(
     return nullptr;
   }
 
-  auto& conjunction = child->Cast<BoundConjunctionExpression>();
+  auto& conjunction = downCast<BoundConjunctionExpression>(*child);
   D_ASSERT(conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_AND ||
            conjunction.GetExpressionType() == ExpressionType::CONJUNCTION_OR);
   if (conjunction.IsVolatile() || conjunction.CanThrow()) {

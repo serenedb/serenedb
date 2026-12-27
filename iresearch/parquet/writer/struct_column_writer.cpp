@@ -28,6 +28,7 @@
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_column_schema.hpp"
 #include "iresearch/parquet/parquet_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -75,7 +76,7 @@ bool StructColumnWriter::HasAnalyze() {
 void StructColumnWriter::Analyze(ColumnWriterState& state_p,
                                  ColumnWriterState* parent, Vector& vector,
                                  idx_t count) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   auto& child_vectors = StructVector::GetEntries(vector);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     // Need to check again. It might be that just one child needs it but the
@@ -89,7 +90,7 @@ void StructColumnWriter::Analyze(ColumnWriterState& state_p,
 }
 
 void StructColumnWriter::FinalizeAnalyze(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     // Need to check again. It might be that just one child needs it but the
     // rest not
@@ -103,7 +104,7 @@ void StructColumnWriter::Prepare(ColumnWriterState& state_p,
                                  ColumnWriterState* parent, Vector& vector,
                                  idx_t count,
                                  bool vector_can_span_multiple_pages) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
 
   auto& validity = FlatVector::ValidityMutable(vector);
   if (parent) {
@@ -129,7 +130,7 @@ void StructColumnWriter::Prepare(ColumnWriterState& state_p,
 }
 
 void StructColumnWriter::BeginWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     child_writers[child_idx]->BeginWrite(*state.child_states[child_idx]);
   }
@@ -137,7 +138,7 @@ void StructColumnWriter::BeginWrite(ColumnWriterState& state_p) {
 
 void StructColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
                                idx_t count) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   auto& child_vectors = StructVector::GetEntries(vector);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     child_writers[child_idx]->Write(*state.child_states[child_idx],
@@ -146,7 +147,7 @@ void StructColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
 }
 
 void StructColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   for (idx_t child_idx = 0; child_idx < child_writers.size(); child_idx++) {
     // we add the null count of the struct to the null count of the children
     state.child_states[child_idx]->null_count += state_p.null_count;
@@ -155,7 +156,7 @@ void StructColumnWriter::PrepareWrite(ColumnWriterState& state_p) {
 }
 
 void StructColumnWriter::FinalizeWrite(ColumnWriterState& state_p) {
-  auto& state = state_p.Cast<StructColumnWriterState>();
+  auto& state = downCast<StructColumnWriterState>(state_p);
   auto num_values = state.definition_levels.size() - state.parent_null_count;
   writer.FlushNestedColumnStats(SchemaIndex(), state.own_null_count,
                                 num_values);

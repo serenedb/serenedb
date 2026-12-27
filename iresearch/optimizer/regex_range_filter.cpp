@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -36,12 +37,12 @@ std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(
 
   for (auto& expr : op->expressions) {
     if (expr->GetExpressionType() == ExpressionType::BOUND_FUNCTION) {
-      auto& func = expr->Cast<BoundFunctionExpression>();
+      auto& func = downCast<BoundFunctionExpression>(*expr);
       if (func.Function().GetName() != "regexp_full_match" ||
           func.GetChildren().size() != 2) {
         continue;
       }
-      auto& info = func.BindInfo()->Cast<RegexpMatchesBindData>();
+      auto& info = downCast<RegexpMatchesBindData>(*func.BindInfo());
       if (!info.range_success) {
         continue;
       }

@@ -41,10 +41,11 @@ struct CartesianOptions {
 };
 
 std::vector<curve::Cell> CoverCartesianGeometry(
-  const duckdb::BoostGeometry& geometry, const CartesianOptions& options);
+  const duckdb::BoostGeometry& geometry, const CartesianOptions& options,
+  bool query = true);
 
-std::vector<curve::Cell> CoverCartesian(std::string_view wkb,
-                                        const CartesianOptions& options);
+std::vector<std::string> CartesianTerms(std::string_view wkb,
+                                        CartesianOptions options, bool query);
 
 std::vector<std::string> CartesianTerms(std::span<const curve::Cell> cells,
                                         bool hilbert, bool query);

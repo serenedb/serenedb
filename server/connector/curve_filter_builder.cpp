@@ -438,15 +438,14 @@ bool AddCartesianCandidates(
     if (duckdb::GeoType::HasCRS(shape->type())) {
       ValidateGeometryCartesian(shape->type(), "Cartesian query");
     }
-    const auto cells =
-      CoverCartesian(duckdb::StringValue::Get(*shape), spec->options);
-    if (cells.empty()) {
+    const auto terms =
+      CartesianTerms(duckdb::StringValue::Get(*shape), spec->options, true);
+    if (terms.empty()) {
       continue;
     }
     auto candidates = std::make_unique<irs::BooleanFilter>();
     candidates->SetScorer(&irs::ForceConstScore());
-    for (const auto& term :
-         CartesianTerms(cells, spec->options.hilbert, true)) {
+    for (const auto& term : terms) {
       AddTerm({candidates.get(), irs::Occur::Should}, field,
               irs::StringListLayout::kStrings,
               irs::ViewCast<irs::byte_type>(std::string_view{term}),

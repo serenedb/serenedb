@@ -39,8 +39,8 @@ inline constexpr CartesianOptions kCartesian{};
 
 bool Candidate(const BoostGeometry& indexed, const BoostGeometry& query,
                const CartesianOptions& options) {
-  const auto left = CartesianTerms(CoverCartesianGeometry(indexed, options),
-                                   options.hilbert, false);
+  const auto left = CartesianTerms(
+    CoverCartesianGeometry(indexed, options, false), options.hilbert, false);
   auto right = CartesianTerms(CoverCartesianGeometry(query, options),
                               options.hilbert, true);
   absl::c_sort(right);
@@ -75,6 +75,23 @@ TEST(CartesianCovering, ThinShapesAndBoundaries) {
       EXPECT_LE(CoverCartesianGeometry(thin, options).size(), budget);
     }
   }
+}
+
+TEST(CartesianCovering, KeepsContactsWithinPredicateTolerance) {
+  const BoostGeometry origin{BoostPoint{0, 0}};
+  const BoostGeometry line{BoostLinestring{{0, 0}, {1e-8, 1e-8}}};
+  const auto check = [&](const BoostGeometry& a, const BoostGeometry& b) {
+    ASSERT_TRUE(
+      duckdb::EvalPredicate(duckdb::BoostPredicate::INTERSECTS, a, b));
+    for (bool hilbert : {false, true}) {
+      const CartesianOptions options{.hilbert = hilbert};
+      EXPECT_TRUE(Candidate(a, b, options));
+      EXPECT_TRUE(Candidate(b, a, options));
+    }
+  };
+  EXPECT_EQ(CoverCartesianGeometry(origin, kCartesian, false).size(), 1);
+  check(origin, BoostGeometry{BoostPoint{1e-16, 0}});
+  check(line, BoostGeometry{BoostPoint{7.5e-9, 5e-9}});
 }
 
 TEST(CartesianCovering, HolesAndRecheck) {
@@ -281,8 +298,9 @@ TEST(CartesianCovering, RandomShapesHaveNoFalseNegatives) {
           absl::c_sort(query_terms.back());
         }
         for (const auto& shape : shapes) {
-          const auto indexed = CartesianTerms(
-            CoverCartesianGeometry(shape, options), options.hilbert, false);
+          const auto indexed =
+            CartesianTerms(CoverCartesianGeometry(shape, options, false),
+                           options.hilbert, false);
           for (size_t q = 0; q < queries.size(); ++q) {
             if (duckdb::EvalPredicate(duckdb::BoostPredicate::INTERSECTS, shape,
                                       queries[q])) {

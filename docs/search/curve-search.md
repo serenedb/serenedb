@@ -46,6 +46,8 @@ Use `GEOMETRY('SDB:CARTESIAN')` for shapes on a flat surface, such as rooms on a
 
 Query the index with a spatial predicate on the original shape and a constant geometry, in either order. The index can narrow the search for `ST_Intersects`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Touches`, `ST_Crosses` and `ST_Overlaps`. A match on the curve alone can include a point inside a polygon's hole. The spatial predicate decides which rows to return.
 
+Only the X and Y coordinates determine a match. The spatial predicates use floating-point tolerances, so two very close points or a point near a short segment can count as touching. With very short edges, the index can select more candidates for the spatial predicate to check.
+
 `sdb_cartesian` returns a list of binary keys, an empty list for an empty shape and NULL for NULL. Supply its options by name as constants.
 
 | Option | Default | Meaning |

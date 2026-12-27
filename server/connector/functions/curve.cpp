@@ -59,12 +59,11 @@ void CurveFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
 void CartesianFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  auto options =
+  const auto& options =
     irs::utils::downCast<CartesianSpec>(
       *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
          .BindInfo())
       .options;
-  options.max_cells = options.shape_cells;
   auto shapes = args.data[0].Values<duckdb::string_t>();
   result.SetVectorType(duckdb::VectorType::FLAT_VECTOR);
   duckdb::ListVector::SetListSize(result, 0);
@@ -78,8 +77,8 @@ void CartesianFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       out.WriteNull({offset, 0});
       continue;
     }
-    const auto cells = CoverCartesian(shape.GetValue().AsView(), options);
-    const auto terms = CartesianTerms(cells, options.hilbert, false);
+    const auto terms =
+      CartesianTerms(shape.GetValue().AsView(), options, false);
     duckdb::ListVector::SetListSize(result, offset);
     duckdb::ListVector::Reserve(result, offset + terms.size());
     auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(child);

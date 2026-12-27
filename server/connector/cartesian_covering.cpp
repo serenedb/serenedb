@@ -121,42 +121,33 @@ inline uint32_t CommonPrefixBits(const Code& a, const Code& b) noexcept {
 using Rectangle = bg::model::box<duckdb::BoostPoint>;
 using Segment = bg::model::segment<duckdb::BoostPoint>;
 
-inline constexpr uint32_t kWidenSteps = 4;
 inline constexpr size_t kClipBudgetBase = size_t{1} << 16;
 inline constexpr size_t kClipBudgetPerEdge = 16;
 
-double Widen(double value, bool up) {
-  for (uint32_t step = 0; step < kWidenSteps; ++step) {
-    if (value == 0) {
-      value = up ? std::numeric_limits<double>::denorm_min()
-                 : -std::numeric_limits<double>::denorm_min();
-    } else {
-      value = std::bit_cast<double>(std::bit_cast<uint64_t>(value) +
-                                    ((value > 0) == up ? 1 : -1));
-    }
-  }
-  return value;
-}
-
 class ShapeClassifier {
  public:
-  ShapeClassifier(const duckdb::BoostGeometry& geometry, const curve::Box& box)
-    : _box{box}, _areal{!geometry.IsCollection()} {
+  ShapeClassifier(const duckdb::BoostGeometry& geometry,
+                  const Rectangle& bounds)
+    : _areal{!geometry.IsCollection()} {
     for (const auto& part : geometry.Parts()) {
       boost::variant2::visit([&](const auto& shape) { Add(shape); }, part);
     }
     _clips.emplace_back(0, 0);
     _clip_budget = kClipBudgetBase + kClipBudgetPerEdge * _edges.size();
-    double magnitude = 1;
-    for (uint32_t axis = 0; axis < 2; ++axis) {
-      magnitude = std::max({
-        magnitude,
-        std::abs(DecodeDouble(box.min[axis])),
-        std::abs(DecodeDouble(box.max[axis])),
-      });
-    }
-    _slack = 4 * std::numeric_limits<double>::epsilon() * magnitude;
+    const auto& lo = bounds.min_corner();
+    const auto& hi = bounds.max_corner();
+    const auto magnitude = std::max({1., std::abs(lo.x()), std::abs(lo.y()),
+                                     std::abs(hi.x()), std::abs(hi.y())});
+    constexpr double kEpsilon = std::numeric_limits<double>::epsilon();
+    _slack =
+      4 * kEpsilon * std::max(magnitude, 1 / std::max(_shortest, kEpsilon));
+    _box.min = {curve::EncodeDouble(lo.x() - _slack),
+                curve::EncodeDouble(lo.y() - _slack)};
+    _box.max = {curve::EncodeDouble(hi.x() + _slack),
+                curve::EncodeDouble(hi.y() + _slack)};
   }
+
+  const curve::Box& Bounds() const noexcept { return _box; }
 
   curve::Relation operator()(const curve::Cell& cell, uint32_t& context) {
     const auto relation = curve::Classify(cell, _box, 2);
@@ -168,12 +159,10 @@ class ShapeClassifier {
       return curve::Relation::Boundary;
     }
     const auto lower = [&](uint32_t axis) {
-      return Widen(DecodeDouble(std::max(cell.min[axis], _box.min[axis])),
-                   false);
+      return DecodeDouble(std::max(cell.min[axis], _box.min[axis])) - _slack;
     };
     const auto upper = [&](uint32_t axis) {
-      return Widen(DecodeDouble(std::min(cell.Max(axis), _box.max[axis])),
-                   true);
+      return DecodeDouble(std::min(cell.Max(axis), _box.max[axis])) + _slack;
     };
     const Rectangle rectangle{{lower(0), lower(1)}, {upper(0), upper(1)}};
     const auto begin = _clipped.size();
@@ -286,7 +275,14 @@ class ShapeClassifier {
       Add(path.front());
     }
     for (size_t i = 1; i < path.size(); ++i) {
-      _edges.emplace_back(Segment{path[i - 1], path[i]}, false);
+      const auto& a = path[i - 1];
+      const auto& b = path[i];
+      const auto length =
+        std::max(std::abs(a.x() - b.x()), std::abs(a.y() - b.y()));
+      if (length > 0) {
+        _shortest = std::min(_shortest, length);
+      }
+      _edges.emplace_back(Segment{a, b}, false);
     }
   }
 
@@ -307,7 +303,8 @@ class ShapeClassifier {
     }
   }
 
-  const curve::Box _box;
+  curve::Box _box;
+  double _shortest = 1;
   const bool _areal;
   double _slack;
   size_t _clip_budget;
@@ -320,7 +317,8 @@ class ShapeClassifier {
 }  // namespace
 
 std::vector<curve::Cell> CoverCartesianGeometry(
-  const duckdb::BoostGeometry& geometry, const CartesianOptions& options) {
+  const duckdb::BoostGeometry& geometry, const CartesianOptions& options,
+  bool query) {
   if (geometry.IsEmpty()) {
     return {};
   }
@@ -352,30 +350,39 @@ std::vector<curve::Cell> CoverCartesianGeometry(
       !duckdb::IsValid(geometry)) {
     return {curve::Cell{}};
   }
-  const curve::Box box{
-    .min = {curve::EncodeDouble(x0), curve::EncodeDouble(y0)},
-    .max = {curve::EncodeDouble(x1), curve::EncodeDouble(y1)},
-  };
-  return Cover(options, ShapeClassifier{geometry, box},
-               [&](const curve::Cell& cell) {
-                 long double size = 1;
-                 for (uint32_t axis = 0; axis < 2; ++axis) {
-                   const long double lo =
-                     DecodeDouble(std::max(cell.min[axis], box.min[axis]));
-                   const long double hi =
-                     DecodeDouble(std::min(cell.Max(axis), box.max[axis]));
-                   if (box.min[axis] != box.max[axis]) {
-                     size *= hi - lo;
-                   }
-                 }
-                 return size;
-               });
+  if (!query && !geometry.IsCollection() &&
+      boost::variant2::holds_alternative<duckdb::BoostPoint>(
+        geometry.Single())) {
+    const auto mask = ~curve::LowBits(options.max_level);
+    return {curve::Cell{
+      .min = {curve::EncodeDouble(x0) & mask, curve::EncodeDouble(y0) & mask},
+      .level = options.max_level}};
+  }
+  ShapeClassifier classify{geometry, bounds};
+  const auto& box = classify.Bounds();
+  return Cover(options, classify, [&](const curve::Cell& cell) {
+    long double size = 1;
+    for (uint32_t axis = 0; axis < 2; ++axis) {
+      const long double lo =
+        DecodeDouble(std::max(cell.min[axis], box.min[axis]));
+      const long double hi =
+        DecodeDouble(std::min(cell.Max(axis), box.max[axis]));
+      if (box.min[axis] != box.max[axis]) {
+        size *= hi - lo;
+      }
+    }
+    return size;
+  });
 }
 
-std::vector<curve::Cell> CoverCartesian(std::string_view wkb,
-                                        const CartesianOptions& options) {
-  return CoverCartesianGeometry(
-    duckdb::BoostSerde::Deserialize(wkb.data(), wkb.size()), options);
+std::vector<std::string> CartesianTerms(std::string_view wkb,
+                                        CartesianOptions options, bool query) {
+  if (!query) {
+    options.max_cells = options.shape_cells;
+  }
+  const auto cells = CoverCartesianGeometry(
+    duckdb::BoostSerde::Deserialize(wkb.data(), wkb.size()), options, query);
+  return CartesianTerms(cells, options.hilbert, query);
 }
 
 std::vector<std::string> CartesianTerms(std::span<const Cell> cells,

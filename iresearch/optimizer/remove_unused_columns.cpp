@@ -17,6 +17,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/function_binder.hpp"
@@ -810,8 +811,8 @@ void RemoveUnusedColumns::PruneOperator(
             ExpressionClass::BOUND_COLUMN_REF) {
           continue;
         }
-        if (!cond.GetLHS().GetReturnType().EqualValuesAreIdentical() ||
-            !cond.GetRHS().GetReturnType().EqualValuesAreIdentical()) {
+        if (TypeVisitor::EqualValuesCanDiffer(cond.GetLHS().GetReturnType()) ||
+            TypeVisitor::EqualValuesCanDiffer(cond.GetRHS().GetReturnType())) {
           continue;
         }
         // comparison join between two bound column refs

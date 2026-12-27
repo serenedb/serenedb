@@ -18,6 +18,7 @@
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/execution/constant_in_list.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -216,7 +217,7 @@ void FilterCombiner::GenerateEquivalentFilters(
     candidate_columns;
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     filter, [&](const BoundColumnRefExpression& col) {
-      if (!col.GetReturnType().EqualValuesAreIdentical()) {
+      if (TypeVisitor::EqualValuesCanDiffer(col.GetReturnType())) {
         return;
       }
       auto entry = equivalence_set_map.find(col);

@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 #include "iresearch/planner/binder.hpp"
@@ -57,7 +58,7 @@ static bool AgreesOnEqualValues(const Expression& expr) {
   const bool compares = ComparesArguments(expr);
   return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
     if (child.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-      return compares || child.GetReturnType().EqualValuesAreIdentical();
+      return compares || !TypeVisitor::EqualValuesCanDiffer(child.GetReturnType());
     }
     return AgreesOnEqualValues(child);
   });

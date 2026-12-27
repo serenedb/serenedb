@@ -32,6 +32,7 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/table_binding.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -46,7 +47,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode& node) {
   if (auto expanded = TryExpandTriggers(node, target)) {
     return std::move(*expanded);
   }
-  const auto& get = scan.plan->Cast<LogicalGet>();
+  const auto& get = downCast<LogicalGet>(*scan.plan);
   auto root = std::move(scan.plan);
   std::unique_ptr<LogicalOperator> others;
   for (auto& clause : node.using_clauses) {

@@ -42,8 +42,7 @@ std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
                      })) {
     return nullptr;
   }
-  auto aggregate =
-    irs::utils::downCast<BoundAggregateExpression>(input.aggregate.Copy());
+  auto aggregate = downCast<BoundAggregateExpression>(input.aggregate.Copy());
 
   FunctionBinder binder(input.context);
   std::vector<std::unique_ptr<Expression>> sort_children;

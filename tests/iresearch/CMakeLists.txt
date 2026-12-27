@@ -339,6 +339,7 @@ add_library(
     utils/simd_test.cpp
     utils/static_init_features.cpp
     utils/string_distance_test.cpp
+    utils/term_ranking_test.cpp
     utils/string_tests.cpp
     utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp

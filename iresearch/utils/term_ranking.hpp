@@ -77,7 +77,8 @@ template<typename TermAt>
 void RankTerms(std::vector<RankedTerm>& ranked, std::vector<RankedTerm>& spare,
                std::vector<uint32_t>& counts, uint64_t min_key,
                uint64_t max_key, TermAt term_at) {
-  constexpr size_t kRadixThreshold = 2048;
+  constexpr size_t kRadixThreshold = 256;
+  constexpr size_t kWideDigitsThreshold = size_t{1} << 16;
   constexpr uint32_t kRekeyMinShared = 4;
   constexpr uint32_t kRekeyMaxSkip = 64;
   uint32_t skip = 0;
@@ -113,9 +114,12 @@ void RankTerms(std::vector<RankedTerm>& ranked, std::vector<RankedTerm>& spare,
     absl::c_sort(ranked, less);
     return;
   }
-  RadixSort<16, sizeof(uint64_t) / 2>(
-    ranked, spare, counts,
-    [](const RankedTerm& term) noexcept { return term.key; });
+  const auto by_key = [](const RankedTerm& term) noexcept { return term.key; };
+  if (ranked.size() < kWideDigitsThreshold) {
+    RadixSort<8, sizeof(uint64_t)>(ranked, spare, counts, by_key);
+  } else {
+    RadixSort<16, sizeof(uint64_t) / 2>(ranked, spare, counts, by_key);
+  }
   for (size_t lo = 0, n = ranked.size(); lo < n;) {
     size_t hi = lo + 1;
     while (hi < n && ranked[hi].key == ranked[lo].key) {

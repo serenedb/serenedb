@@ -453,15 +453,12 @@ TermsMeta ReadTerms(duckdb::BinaryDeserializer& in,
     in.ReadPropertyWithExplicitDefault<uint32_t>(kTermsBlocks, "blocks", 0);
   terms.first_page = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsFirstPage, "first_page", 0);
-  in.ReadOptionalList(
-    kTermsSpans, "spans",
-    [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
-      list.ReadObject([&](duckdb::BinaryDeserializer& span) {
-        terms.spans.push_back({
-          .block = span.ReadProperty<uint32_t>(kSpanBlock, "block"),
-          .extra = span.ReadProperty<uint32_t>(kSpanExtraPages, "extra_pages"),
-        });
-      });
+  in.ReadOptionalObjects(
+    kTermsSpans, "spans", terms.spans, [](duckdb::BinaryDeserializer& span) {
+      return SpanningBlock{
+        .block = span.ReadProperty<uint32_t>(kSpanBlock, "block"),
+        .extra = span.ReadProperty<uint32_t>(kSpanExtraPages, "extra_pages"),
+      };
     });
   terms.blocks_end = in.ReadPropertyWithExplicitDefault<uint64_t>(
     kTermsBlocksEnd, "blocks_end", 0);

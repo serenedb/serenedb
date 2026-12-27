@@ -97,8 +97,8 @@ void MarkRunStarts(const T* data, const ValidityMask& validity, idx_t count,
 }
 
 template<typename T>
-bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count, idx_t most,
-                   validity_t starts[]) {
+IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
+                                 idx_t most, validity_t starts[]) {
   static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   const auto data = UnifiedVectorFormat::GetData<T>(format);
   if (!format.sel->IsSet() &&

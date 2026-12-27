@@ -367,6 +367,42 @@ k	body
 {1,NULL,3}	doc 3
 
 
+# a key keeps its digits whatever the session prints
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_kty.flt (k float8[] PRIMARY KEY, body text)');
+
+
+statement ok
+CALL postgres_execute('pgkty_${__DATABASE__}', 'INSERT INTO s${__DATABASE__}_kty.flt VALUES (''{0.30000000000000004}'', ''red fox''), (''{0.3}'', ''old owl'')');
+
+
+statement ok
+CREATE VIEW pgkty_flt AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.flt;
+
+
+statement ok
+CREATE INDEX pgkty_flt_idx ON pgkty_flt USING inverted(body pgkty_en_${__DATABASE__}) WITH (key_columns = 'k');
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+query
+SELECT body FROM pgkty_flt_idx WHERE body @@ ts_phrase('fox');
+----
+body
+red fox
+
+
+statement ok
+RESET extra_float_digits;
+
+
+statement ok
+DROP VIEW pgkty_flt CASCADE;
+
+
 statement ok
 CREATE VIEW pgkty_row AS SELECT k, body FROM pgkty_${__DATABASE__}.s${__DATABASE__}_kty.row;
 

@@ -87,9 +87,13 @@ A `UNION` value casts to another `UNION` type that has all of its members. Membe
 
 <SqlLogicTest id="reference/sql/types/union/union_to_union" />
 
-The cast fails when the target lacks one of the members, even if no value holds that member. `TRY_CAST` gives `NULL` there:
+The cast fails when the target lacks one of the members, even if no value holds that member:
 
 <SqlLogicTest id="reference/sql/types/union/union_to_union_error" />
+
+`TRY_CAST` gives `NULL` there, also for the values of the other members:
+
+<SqlLogicTest id="reference/sql/types/union/union_to_union_try" />
 
 | From | To | Result |
 | --- | --- | --- |

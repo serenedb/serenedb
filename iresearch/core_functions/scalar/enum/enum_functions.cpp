@@ -16,6 +16,8 @@
 
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
 
@@ -176,6 +178,15 @@ static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(
   auto& arguments = input.GetArguments();
   CheckEnumParameter(*arguments[0]);
   CheckEnumParameter(*arguments[1]);
+  for (const idx_t i : {0, 1}) {
+    const auto type = arguments[1 - i]->GetReturnType();
+    if (type.id() == LogicalTypeId::ENUM &&
+        ExpressionBinder::GetExpressionReturnType(*arguments[i]).id() ==
+          LogicalTypeId::STRING_LITERAL) {
+      arguments[i] = BoundCastExpression::AddCastToType(
+        input.GetClientContext(), std::move(arguments[i]), type);
+    }
+  }
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM &&
       arguments[0]->GetReturnType() != LogicalType::SQLNULL) {
     throw BinderException("This function needs an ENUM as an argument");

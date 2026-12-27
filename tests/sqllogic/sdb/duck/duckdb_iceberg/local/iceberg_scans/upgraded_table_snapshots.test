@@ -74,7 +74,13 @@ id	league	ats_qty
 4	nhl	40
 6	nba	60
 
-statement error
-SELECT * FROM iceberg_scan('${__TEST_DIR__}/upgraded', allow_moved_paths => true, version => '4', snapshot_from_id => 381223374871251311);
+query
+SELECT * FROM iceberg_scan('${__TEST_DIR__}/upgraded', allow_moved_paths => true, version => '4', snapshot_from_id => 381223374871251311) ORDER BY id;
 ----
-db error: ERROR: Snapshot 381223374871251311 doesn't record its 'schema-id', so the schema it was written with is unknown
+id	league	ats_qty
+1	nfl	10
+2	nba	20
+3	mlb	30
+4	nhl	40
+5	nfl	50
+6	nba	60

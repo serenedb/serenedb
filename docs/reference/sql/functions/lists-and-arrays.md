@@ -77,7 +77,7 @@ Positions in a list start at 1.
 | [`array_value(arg, ...)`](#array_valuearg-) | Builds an `ARRAY` from the arguments. |
 | [`array_where(value_list, mask_list)`](#list_wherevalue_list-mask_list) | Same as `list_where`. |
 | [`array_zip(list_1, ..., list_n[, truncate])`](#list_ziplist_1--list_n-truncate) | Same as `list_zip`. |
-| [`cardinality(list)`](#cardinalitylist) | The number of elements in the list and in the lists inside it. |
+| [`cardinality(list)`](#cardinalitylist) | The number of elements of the innermost lists. |
 | [`char_length(list)`](#lengthlist) | Same as `length`. |
 | [`character_length(list)`](#lengthlist) | Same as `length`. |
 | [`concat(value, ...)`](#concatvalue-) | Joins strings or lists, skipping `NULL` arguments. |

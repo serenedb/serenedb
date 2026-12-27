@@ -195,27 +195,26 @@ optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetSnapshotById(
 IcebergSnapshotScanInfo IcebergTableMetadata::GetSnapshot(
   const IcebergSnapshotLookup& lookup) const {
   IcebergSnapshotScanInfo snapshot_info;
+  snapshot_info.schema_id = GetCurrentSchemaId();
   switch (lookup.GetSource()) {
     case SnapshotSource::LATEST:
       snapshot_info.snapshot = GetLatestSnapshot();
-      snapshot_info.schema_id = GetCurrentSchemaId();
       return snapshot_info;
     case SnapshotSource::FROM_ID:
       snapshot_info.snapshot = GetSnapshotById(lookup.GetSnapshotId());
-      snapshot_info.schema_id = snapshot_info.snapshot->GetSchemaId();
-      return snapshot_info;
+      break;
     case SnapshotSource::FROM_TIMESTAMP:
       snapshot_info.snapshot =
         GetSnapshotByTimestampMS(lookup.GetSnapshotTimestamp());
-      if (snapshot_info.snapshot) {
-        snapshot_info.schema_id = snapshot_info.snapshot->GetSchemaId();
-      } else {
-        snapshot_info.schema_id = GetCurrentSchemaId();
-      }
-      return snapshot_info;
+      break;
     default:
       throw InternalException("SnapshotSource type not implemented");
   }
+  if (snapshot_info.snapshot) {
+    snapshot_info.schema_id =
+      snapshot_info.snapshot->schema_id.value_or(snapshot_info.schema_id);
+  }
+  return snapshot_info;
 }
 
 //! ----------- Find Metadata -----------

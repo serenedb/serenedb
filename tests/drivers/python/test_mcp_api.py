@@ -141,7 +141,20 @@ def test_unknown_method(conn):
     assert body["error"]["code"] == -32601
 
 
-@pytest.mark.parametrize("raw", ["{not json", "not json", "nul", "[1,", '"a', "1 2"])
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "{not json",
+        "not json",
+        "nul",
+        "[1,",
+        '"a',
+        "1 2",
+        '{"jsonrpc":"2.0","id":1,}',
+        '{"jsonrpc":"2.0","id":1,"method":"ping"}}',
+        '{"jsonrpc":"2.0","id":1,"method":"ping"} {}',
+    ],
+)
 def test_parse_error(conn, raw):
     response, body = post(conn, None, raw=raw)
     assert response.status == 400

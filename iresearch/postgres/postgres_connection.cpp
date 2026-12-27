@@ -101,8 +101,7 @@ duckdb::Vector Keys(duckdb::ClientContext& context, duckdb::Vector& keys,
   if (!KeyIsSentAsText(keys.GetType())) {
     return ArrayOf(keys, count);
   }
-  irs::pg::SerializationContext serialization;
-  irs::pg::FillContext(context, serialization);
+  auto serialization = RemoteText(&context);
   duckdb::DataChunk rows;
   rows.InitializeEmpty({keys.GetType()});
   rows.data.front().Reference(keys);
@@ -363,8 +362,7 @@ void PostgresParameters::Serialize(
   duckdb::ClientContext& context, duckdb::DataChunk& row,
   std::span<const irs::pg::VarFormat> formats,
   std::span<const irs::pg::RemoteType> remote) {
-  irs::pg::SerializationContext serialization;
-  irs::pg::FillContext(context, serialization);
+  auto serialization = RemoteText(&context);
   irs::pg::ChunkSerializer serializer{row.GetTypes(), formats, serialization,
                                       remote};
   duckdb::message::Buffer out{1 << 10, 1 << 20};

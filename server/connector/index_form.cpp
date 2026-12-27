@@ -584,6 +584,9 @@ class FormBuilder final {
       return std::nullopt;
     }
     _form.remote_key = source->remote_key;
+    SDB_IF_FAILURE("index_without_remote_key") {
+      _form.remote_key = duckdb::LogicalType{};
+    }
     return source->GeneratedPkType();
   }
 

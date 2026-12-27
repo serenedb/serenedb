@@ -72,6 +72,50 @@ id	m	n	r
 1	08:00:2b:01:02:03	happy	[1,5)
 
 
+# numbers are sent with all their digits whatever the session prints
+statement ok
+CALL postgres_execute('pgpar_${__DATABASE__}', 'CREATE TABLE s${__DATABASE__}_par.digits (id int PRIMARY KEY, d float8, a float8[], j jsonb)');
+
+
+statement ok
+SET extra_float_digits = 0;
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}', 'SELECT $1::numeric::text AS n, $2 = 0.30000000000000004::float8 AS d', params=row(0.30000000000000004::float8, 0.30000000000000004::float8));
+----
+n	d
+0.30000000000000004	t
+
+
+statement ok
+INSERT INTO pgpar_${__DATABASE__}.s${__DATABASE__}_par.digits VALUES (1, 0.30000000000000004, [0.30000000000000004], '{}');
+
+
+statement ok
+INSERT INTO pgpar_${__DATABASE__}.s${__DATABASE__}_par.digits VALUES (1, 0, [0], '{}'), (2, 0.30000000000000004, [0.30000000000000004], '{}') ON CONFLICT DO NOTHING;
+
+
+query
+SELECT id FROM pgpar_${__DATABASE__}.s${__DATABASE__}_par.digits WHERE d = 0.30000000000000004 AND a = [0.30000000000000004::float8] ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT * FROM postgres_query('pgpar_${__DATABASE__}', 'SELECT id, d = 0.30000000000000004::float8 AS d, a = ARRAY[0.30000000000000004::float8] AS a FROM s${__DATABASE__}_par.digits ORDER BY id');
+----
+id	d	a
+1	t	t
+2	t	t
+
+
+statement ok
+RESET extra_float_digits;
+
+
 statement ok
 DROP SCHEMA pgpar_${__DATABASE__}.s${__DATABASE__}_par CASCADE;
 

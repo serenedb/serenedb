@@ -450,13 +450,16 @@ struct ParserContext {
 
   void AddNGram(std::string_view word) {
     SDB_ASSERT(ngram != nullptr);
-    ngram->mutable_options()->ngrams.emplace_back(Analyze(word));
+    if (auto term = TermOf(word)) {
+      ngram->mutable_options()->ngrams.push_back(std::move(*term));
+    }
   }
 
   irs::ByNGramSimilarity& EndNGram() {
     SDB_ASSERT(ngram != nullptr);
     auto& f = *ngram;
     ngram = nullptr;
+    _built_is_blank = f.options().ngrams.empty();
     return f;
   }
 
@@ -618,11 +621,6 @@ struct ParserContext {
   std::vector<OpenGroup> _open;
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
-                 std::string_view word) {
-    AddTermTo(node, occur, Analyze(word));
-  }
-
-  void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  irs::bytes_view word) {
     node.Add(
       irs::TermClause{
@@ -716,11 +714,16 @@ struct ParserContext {
     return value_tokens->terms();
   }
 
-  irs::bstring Analyze(std::string_view word) {
-    const auto text = Unescape(word);
+  std::optional<irs::bstring> TermOf(std::string_view word) {
+    auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.empty() ? irs::bstring{}
-                          : irs::bstring{tokens.front().AsBytesView()};
+    if (!tokens.empty()) {
+      return irs::bstring{tokens.front().AsBytesView()};
+    }
+    if (FieldTokenizer()) {
+      return std::nullopt;
+    }
+    return text;
   }
 
   irs::bstring Normalize(std::string_view word) {
@@ -841,31 +844,32 @@ struct ParserContext {
     }
   }
 
+  irs::BooleanFilter& FnTerms(irs::Occur occur) {
+    auto& f = Build<irs::BooleanFilter>();
+    for (const auto word : fn_terms) {
+      if (const auto term = TermOf(word)) {
+        AddTermTo(f, occur, *term);
+      }
+    }
+    _built_is_blank = f.Empty();
+    return f;
+  }
+
   irs::Filter& EndFnAny() {
     RequireTerms("fn:or");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Should, term);
-    }
+    auto& f = FnTerms(irs::Occur::Should);
     SetThreshold(f, 1);
     return f;
   }
 
   irs::Filter& EndFnAll() {
     RequireTerms("fn:unordered");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Must, term);
-    }
-    return f;
+    return FnTerms(irs::Occur::Must);
   }
 
   irs::Filter& EndFnAtLeast(int count) {
     RequireTerms("fn:atLeast");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Should, term);
-    }
+    auto& f = FnTerms(irs::Occur::Should);
     SetThreshold(f, static_cast<size_t>(count));
     return f;
   }

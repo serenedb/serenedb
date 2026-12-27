@@ -420,6 +420,15 @@ bool WritesAsText(const duckdb::LogicalType& type, const PostgresType& remote) {
   }
 }
 
+irs::pg::SerializationContext RemoteText(duckdb::ClientContext* context) {
+  irs::pg::SerializationContext text{};
+  if (context) {
+    irs::pg::FillContext(*context, text);
+  }
+  text.extra_float_digits = 1;
+  return text;
+}
+
 void CheckColumn(const catalog::RemoteObject& object, duckdb::column_t column,
                  const irs::pg::Field& field) {
   if (duckdb::IsVirtualColumn(column)) {

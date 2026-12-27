@@ -212,24 +212,19 @@ class McpHandler final : public HttpHandler {
     const std::string_view text{body.data(),
                                 body.size() - simdjson::SIMDJSON_PADDING};
     utils::JsonParser json;
-    simdjson::ondemand::object object;
-    if (json.Parse(text, body.size()) != simdjson::SUCCESS) {
+    duckdb::JSONParseError ignored;
+    if (!duckdb::JSONDocument::TryParse(text.data(), text.size(), ignored) ||
+        json.Parse(text, body.size()) != simdjson::SUCCESS) {
       writer.Json(HttpStatus::BadRequest,
                   Error({}, RpcCode::ParseError, "Parse error"));
       co_return {};
     }
     auto& doc = json.Document();
-    if (const auto error = doc.get_object().get(object);
-        error != simdjson::SUCCESS) {
-      duckdb::JSONParseError ignored;
-      writer.Json(
-        HttpStatus::BadRequest,
-        error == simdjson::INCORRECT_TYPE &&
-            duckdb::JSONDocument::TryParse(text.data(), text.size(), ignored)
-          ? Error({}, RpcCode::InvalidRequest,
-                  "Invalid Request: expected a single JSON-RPC "
-                  "object")
-          : Error({}, RpcCode::ParseError, "Parse error"));
+    simdjson::ondemand::object object;
+    if (doc.get_object().get(object) != simdjson::SUCCESS) {
+      writer.Json(HttpStatus::BadRequest,
+                  Error({}, RpcCode::InvalidRequest,
+                        "Invalid Request: expected a single JSON-RPC object"));
       co_return {};
     }
     // The envelope first, so a bad id or method is an invalid request while a

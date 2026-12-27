@@ -45,7 +45,9 @@ std::unique_ptr<irs::IndexSource> MakeIndexSource(
       ERR_MSG("materialising real columns from this view-backed inverted "
               "index is not yet supported -- view body must be a simple "
               "`SELECT * FROM <reader>(literal_args)` over a recognised "
-              "fast-path source (read_parquet/csv/json/...)"));
+              "fast-path source (read_parquet/csv/json/...)"),
+      ERR_HINT("A table on another server needs a primary key, or the index "
+               "WITH (key_columns = '...')."));
   }
   // Copy: the bind data outlives this execution, and the snapshot pin below
   // is per-execution state.

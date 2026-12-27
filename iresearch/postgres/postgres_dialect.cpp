@@ -61,8 +61,7 @@ std::string TextOf(const duckdb::Value& value) {
   row.SetChildCardinality(1);
   duckdb::DataChunk text;
   text.Initialize(allocator, {duckdb::LogicalType::VARCHAR}, 1);
-  irs::pg::SerializationContext context;
-  context.extra_float_digits = 1;
+  auto context = RemoteText(nullptr);
   irs::pg::RenderText(context, row, text);
   return text.data.front().GetValue(0).GetValue<std::string>();
 }

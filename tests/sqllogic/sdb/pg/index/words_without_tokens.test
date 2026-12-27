@@ -43,6 +43,20 @@ nothing_left	excluded	grouped	negated
 NULL	NULL	NULL	1,2,3
 
 
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:unordered(the database)')) AS unordered, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:or(the database)')) AS either, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:atLeast(2 the backup database)')) AS at_least, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:ordered(backup the database)')) AS ordered, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:ngram(0.9 the restore database)')) AS ngram;
+----
+unordered	either	at_least	ordered	ngram
+1,2	1,2	2	2	2
+
+
+query
+SELECT (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:unordered(the a)')) AS nothing_left, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:unordered(the a) AND database')) AS unordered, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:or(the a) AND database')) AS either, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:atLeast(1 the a) AND database')) AS at_least, (SELECT string_agg(id::TEXT, ',' ORDER BY id) FROM wwt_idx WHERE body @@ to_tsquery('fn:ngram(0.5 the a) AND database')) AS ngram;
+----
+nothing_left	unordered	either	at_least	ngram
+NULL	1,2	1,2	1,2	1,2
+
+
 statement ok
 DROP TABLE wwt_docs;
 

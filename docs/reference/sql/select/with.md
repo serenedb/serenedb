@@ -69,7 +69,7 @@ Generally, it is not recommended to use explicit materialization hints, as Seren
 
 `WITH RECURSIVE` allows the definition of CTEs which can refer to themselves. Note that the query must be formulated in a way that ensures termination, otherwise, it may run into an infinite loop.
 
-The columns of a recursive CTE have the types of its first branch, and the rows of the second branch are cast to them. If the first branch has an untyped `NULL` or an empty list `[]` in a column, the column takes its type from the second branch. A CTE that doesn't refer to itself has the types of an ordinary `UNION`, with or without the `RECURSIVE` keyword.
+The columns of a recursive CTE have the types of its first branch, and the rows of the second branch are cast to them. If the first branch has an untyped `NULL` or an empty list `[]` in a column, the column takes its type from the second branch. A CTE that doesn't refer to itself has the types of an ordinary `UNION`, except that a string constant of the second branch is read as the type of the first one.
 
 ### Example: Fibonacci Sequence
 

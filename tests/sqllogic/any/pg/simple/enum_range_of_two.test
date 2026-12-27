@@ -19,5 +19,25 @@ small	{small,medium,large,huge}
 huge	{huge}
 
 
+# one end in quotes is a value of the enum of the other one
+query
+SELECT enum_range('medium'::ert_size, 'large') AS last, enum_range('medium', 'huge'::ert_size) AS first;
+----
+last	first
+{medium,large}	{medium,large,huge}
+
+
+statement error
+SELECT enum_range('medium'::ert_size, 'tiny');
+----
+<REGEX>:.*tiny.*
+
+
+statement error
+SELECT enum_range('medium', 'large');
+----
+<REGEX>:.*
+
+
 statement ok
 DROP TYPE ert_size;

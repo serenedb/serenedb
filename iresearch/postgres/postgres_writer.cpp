@@ -195,8 +195,9 @@ struct SentColumns {
 class CopyWriter final {
  public:
   CopyWriter(duckdb::ClientContext& context, SentColumns columns)
-    : _types{std::move(columns.types)}, _binary{columns.binary} {
-    irs::pg::FillContext(context, _context);
+    : _types{std::move(columns.types)},
+      _binary{columns.binary},
+      _context{RemoteText(&context)} {
     if (!_binary) {
       irs::pg::SetCopyText(_context, '\t', "\\N");
       columns.wire.clear();
@@ -420,11 +421,11 @@ class InsertSink final : public catalog::RemoteSink {
       _zero_bytes{context},
       _path{std::move(path)},
       _head{absl::StrCat("INSERT INTO ", target, " VALUES ")},
-      _tail{std::move(on_conflict)} {
+      _tail{std::move(on_conflict)},
+      _serialization{RemoteText(&context)} {
     if (types.empty()) {
       return;
     }
-    irs::pg::FillContext(context, _serialization);
     irs::pg::SetCopyCsv(_serialization, ',', '\'', '\'', "NULL", "", false);
     const std::vector formats(types.size(), irs::pg::VarFormat::CopyCsvQuoted);
     _serializer = std::make_unique<irs::pg::ChunkSerializer>(types, formats,

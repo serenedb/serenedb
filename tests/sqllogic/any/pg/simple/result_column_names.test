@@ -202,10 +202,10 @@ f	NULL	NULL	NULL	NULL	NULL
 
 
 query
-SELECT 1 AS a, NULL::timestamp(0), NULL::timestamp(3), NULL::timestamp(6), CAST(NULL AS timestamp(3) without time zone), NULL::timestamp(2)[];
+SELECT 1 AS a, NULL::timestamp(0), NULL::timestamp(3), NULL::timestamp(6), CAST(NULL AS timestamp(3) without time zone), NULL::timestamp(2)[], NULL::timestamp(9);
 ----
-a	timestamp	timestamp	timestamp	timestamp	timestamp
-1	NULL	NULL	NULL	NULL	NULL
+a	timestamp	timestamp	timestamp	timestamp	timestamp	timestamp
+1	NULL	NULL	NULL	NULL	NULL	NULL
 
 
 query

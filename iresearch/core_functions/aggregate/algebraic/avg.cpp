@@ -178,8 +178,10 @@ struct TimeAverageOperation : public DiscreteAverageOperation {
     if (state.count == 0) {
       finalize_data.ReturnNull();
     } else {
-      target = Interval::FromMicro(
-        std::llrint(Hugeint::Cast<double>(state.value) / state.count));
+      target = {.months = 0,
+                .days = 0,
+                .micros = std::llrint(Hugeint::Cast<double>(state.value) /
+                                      state.count)};
     }
   }
 };

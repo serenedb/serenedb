@@ -42,12 +42,21 @@ bool HasUntypedNull(const LogicalType& type) {
   return TypeVisitor::Contains(type, LogicalTypeId::SQLNULL);
 }
 
+bool IsStringLiteral(const LogicalOperator& branch, idx_t column) {
+  if (branch.type == LogicalOperatorType::LOGICAL_LIMIT) {
+    return IsStringLiteral(*branch.children[0], column);
+  }
+  return branch.type == LogicalOperatorType::LOGICAL_PROJECTION &&
+         ExpressionBinder::GetExpressionReturnType(*branch.expressions[column])
+             .id() == LogicalTypeId::STRING_LITERAL;
+}
+
 LogicalType WidenColumn(ClientContext& context, const LogicalType& first,
-                        const LogicalType& second) {
-  const bool reads_text = second.id() == LogicalTypeId::VARCHAR &&
-                          first.id() != LogicalTypeId::SQLNULL;
-  return reads_text ? first
-                    : LogicalType::ForceMaxLogicalType(context, first, second);
+                        const BoundStatement& second, idx_t column) {
+  if (!HasUntypedNull(first) && IsStringLiteral(*second.plan, column)) {
+    return first;
+  }
+  return LogicalType::ForceMaxLogicalType(context, first, second.types[column]);
 }
 
 }  // namespace
@@ -98,10 +107,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   if (absl::c_any_of(left.types, HasUntypedNull)) {
     const auto types_binder = Binder::CreateBinder(context, this);
     add_ctes(*types_binder, left.types, left.types);
-    const auto types = types_binder->BindNode(*statement.right->Copy()).types;
-    for (idx_t i = 0; i < left.types.size() && i < types.size(); i++) {
+    const auto later = types_binder->BindNode(*statement.right->Copy());
+    for (idx_t i = 0; i < left.types.size() && i < later.types.size(); i++) {
       if (HasUntypedNull(left.types[i])) {
-        internal_types[i] = WidenColumn(context, left.types[i], types[i]);
+        internal_types[i] = WidenColumn(context, left.types[i], later, i);
       }
     }
   }
@@ -364,8 +373,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   const bool is_plain_union = !ref_cte && !ref_recurring && !is_using_key;
   if (is_plain_union) {
     for (idx_t i = 0; i < internal_types.size(); i++) {
-      internal_types[i] =
-        WidenColumn(context, internal_types[i], right.types[i]);
+      internal_types[i] = WidenColumn(context, internal_types[i], right, i);
     }
     result.types = internal_types;
   }

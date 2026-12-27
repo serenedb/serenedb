@@ -8,11 +8,11 @@ query
 WITH RECURSIVE r(i, k, v) AS (
   SELECT 0, k, w FROM rsw_dim
   UNION ALL
-  SELECT a.i + 1, a.k, a.v + b.v + c.w
+  (WITH r AS NOT MATERIALIZED (SELECT * FROM r) SELECT a.i + 1, a.k, a.v + b.v + c.w
   FROM (SELECT any_value(r.i) AS i, r.k, sum(r.v) AS v FROM r JOIN rsw_dim d ON d.k = r.k GROUP BY r.k) a
   JOIN (SELECT k, max(w) AS v FROM rsw_dim GROUP BY k) b ON b.k = a.k
   JOIN rsw_dim c ON c.k = a.k
-  WHERE a.i < 20
+  WHERE a.i < 20)
 )
 SELECT count(*) AS c, sum(v) AS s FROM r
 ----

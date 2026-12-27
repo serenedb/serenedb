@@ -980,6 +980,12 @@ inline void PostingsWriter::WriteSingle(SingleDoc single, PostingRecord& record,
 
 inline void PostingsWriter::WritePostings(const PostingRows& postings,
                                           PostingRecord& record, DocTee tee) {
+  if (postings.span.count == 1 &&
+      (_features & (IndexFeatures::Pos | IndexFeatures::Vec)) ==
+        IndexFeatures::None) {
+    WriteSingle({.doc = postings.span.docs[0], .freq = 1}, record, tee);
+    return;
+  }
   BeginTerm(record);
   ApplyToWriter([&](auto& writer) { writer.Reset(); });
 

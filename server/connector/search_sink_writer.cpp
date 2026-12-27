@@ -255,24 +255,8 @@ SearchSinkInsertBaseImpl::SearchSinkInsertBaseImpl(
     _trx{&trx},
     _pk{pk},
     _indexed_expressions{std::move(indexed_exprs)},
-    _constraint_keys{std::move(constraint_keys)} {
-  if (!config) {
-    return;
-  }
-  for (const auto& key : config->keys) {
-    if (!irs::field_limits::valid(key.column)) {
-      continue;
-    }
-    const auto* entry = config->FindEntry(key.field);
-    if (!entry || !entry->IsTermDict()) {
-      continue;
-    }
-    auto& fields = _terms_by_column[key.column];
-    if (!absl::c_linear_search(fields, key.field)) {
-      fields.push_back(key.field);
-    }
-  }
-}
+    _constraint_keys{std::move(constraint_keys)},
+    _config{config} {}
 
 template<typename Insert>
 void SearchSinkInsertBaseImpl::WriteColumnBlock(duckdb::idx_t count,
@@ -827,9 +811,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     }
     if (child_kind == duckdb::LogicalTypeId::VARCHAR ||
         child_kind == duckdb::LogicalTypeId::BLOB) {
-      auto& tokenizer = ResolveTokenizer(field_id);
-      _field.PrepareForStringValue(
-        tokenizer, {.layout = _layout, .member = irs::DictMember::Strings});
+      PrepareStringField(
+        entry, {.layout = _layout, .member = irs::DictMember::Strings});
     } else if (term_dict::IsNumeric(child_kind)) {
       _field.PrepareForNumericValue(
         {.layout = _layout, .member = irs::DictMember::Numbers});
@@ -851,8 +834,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
     case duckdb::LogicalTypeId::VARCHAR:
     case duckdb::LogicalTypeId::BLOB:
     case duckdb::LogicalTypeId::GEOMETRY: {
-      auto& tokenizer = ResolveTokenizer(field_id);
-      _field.PrepareForStringValue(tokenizer, irs::StringLayout::kStrings);
+      PrepareStringField(entry, irs::StringLayout::kStrings);
       append_stored();
       if (_field.keyword) {
         WriteKeywordColumn(_field, vec, count);
@@ -886,6 +868,16 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       SDB_ASSERT(matched);
       return;
     }
+  }
+}
+
+void SearchSinkInsertBaseImpl::PrepareStringField(
+  const search::FormField* entry, irs::DictRef dict) {
+  if (entry && !entry->HasTextDictionary()) {
+    _field.PrepareForBlockValue(dict);
+    _field.keyword = true;
+  } else {
+    _field.PrepareForStringValue(ResolveTokenizer(_id), dict);
   }
 }
 
@@ -967,14 +959,6 @@ void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
       slots[slot] = duckdb::StringVector::AddStringOrBlob(
         staging, bytes.GetData(), bytes.GetSize());
     });
-}
-
-void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
-  string_analyzer = nullptr;
-  store_column = irs::field_limits::invalid();
-  index_features = irs::IndexFeatures::None;
-  dict = irs::StringLayout::kStrings;
-  keyword = true;
 }
 
 void SearchSinkInsertBaseImpl::Field::PrepareForStringValue(

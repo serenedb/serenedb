@@ -74,6 +74,14 @@ class RunLog {
 
   void AddTokens(uint32_t n) { _doc_tokens.IncBack(n); }
 
+  void PushDocs(doc_id_t first, uint32_t n) {
+    SDB_ASSERT(n != 0);
+    BeginDoc(first);
+    AddTokens(1);
+    _runs.back().ndocs += n - 1;
+    _doc_tokens.Fill(1, n - 1);
+  }
+
   size_t DocCount() const noexcept { return _doc_tokens.Size(); }
   uint32_t LastTokens() const noexcept { return _doc_tokens.Back(); }
 
@@ -307,6 +315,11 @@ class PostingLog<TokenLayout::Terms> final : public PostingLogBase {
     _runlog.BeginDoc(doc);
     _term_ids.Push(term_id);
     _runlog.AddTokens(1);
+  }
+
+  void PushDocs(doc_id_t first, std::span<const uint32_t> term_ids) {
+    _runlog.PushDocs(first, static_cast<uint32_t>(term_ids.size()));
+    _term_ids.PushN(term_ids.data(), term_ids.size());
   }
 
   void PushBatch(doc_id_t doc, std::span<const uint32_t> term_ids) {

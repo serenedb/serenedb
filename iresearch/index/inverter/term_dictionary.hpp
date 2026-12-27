@@ -67,6 +67,10 @@ class TermDictionary : util::Noncopyable {
     const auto n = terms.size();
     SDB_ASSERT(n <= kBatch);
     SDB_ASSERT(n <= out_ids.size());
+    if (_entries.empty()) {
+      Reserve(n);
+      ReserveMap(n);
+    }
 
     uint32_t hashes[kBatch];
     for (size_t i = 0; i < n; ++i) {

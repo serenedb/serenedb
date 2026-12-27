@@ -108,11 +108,8 @@ class SearchSinkInsertBaseImpl {
 
   std::span<const irs::field_id> TermFieldsForColumn(
     ColumnId column) const noexcept {
-    const auto it = _terms_by_column.find(column);
-    if (it == _terms_by_column.end()) {
-      return {};
-    }
-    return it->second;
+    return _config ? _config->TermFields(column)
+                   : std::span<const irs::field_id>{};
   }
 
   auto IndexedExpressions(this auto& self) noexcept {
@@ -142,7 +139,6 @@ class SearchSinkInsertBaseImpl {
       return *string_analyzer;
     }
 
-    void PrepareForKeywordStringValue();
     // Binds (does not consume) the analyzer: the sink's tokenizer cache owns
     // the pool lease for its own lifetime.
     void PrepareForStringValue(search::ColumnTokenizer& column_analyzer,
@@ -236,6 +232,7 @@ class SearchSinkInsertBaseImpl {
   // per column per chunk, and re-resolving costs a catalog lookup plus an
   // analyzer pool round-trip each time.
   search::ColumnTokenizer& ResolveTokenizer(irs::field_id field_id);
+  void PrepareStringField(const search::FormField* entry, irs::DictRef dict);
 
   TokenizerProvider _tokenizer_provider;
   EntryInfoProvider _entry_info_provider;
@@ -291,8 +288,7 @@ class SearchSinkInsertBaseImpl {
   StoreAppender _store_appender;
   std::vector<IndexedExpression> _indexed_expressions;
   std::vector<ConstraintKeyEncoder> _constraint_keys;
-  irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
-    _terms_by_column;
+  const search::IndexConfig* _config;
 
   std::vector<double> _json_nums;
   std::vector<irs::doc_id_t> _json_num_docs;

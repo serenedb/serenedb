@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstring>
@@ -62,6 +63,11 @@ class PackedU32Column : util::Noncopyable {
       std::memcpy(dst, values, n * sizeof(uint32_t));
       values += n;
     });
+  }
+
+  void Fill(uint32_t value, size_t count) {
+    PushNImpl(count,
+              [&](uint32_t* dst, size_t n) { std::fill_n(dst, n, value); });
   }
 
   uint32_t PushNDelta(const uint32_t* values, size_t count, uint32_t base,

@@ -105,9 +105,7 @@ class FieldInverter : util::Noncopyable {
     return analysis::ForEachValidRun(fmt, n, [&](uint32_t r0, uint32_t len) {
       return InvertNumericImpl<P>(
         len, [&](size_t j) { return value_at(fmt.sel->get_index(r0 + j)); },
-        [&](size_t k) noexcept {
-          return first_doc + r0 + static_cast<doc_id_t>(k);
-        });
+        DocSequence{first_doc + static_cast<doc_id_t>(r0)});
     });
   }
 
@@ -116,8 +114,7 @@ class FieldInverter : util::Noncopyable {
     return StagePairs<P, TokenBatch::kCapacity>(
       for_each, [&](std::span<const P> vals, const doc_id_t* docs) {
         return InvertNumericImpl<P>(
-          vals.size(), [&](size_t j) { return vals[j]; },
-          [&](size_t k) noexcept { return docs[k]; });
+          vals.size(), [&](size_t j) { return vals[j]; }, docs);
       });
   }
 
@@ -129,11 +126,8 @@ class FieldInverter : util::Noncopyable {
       const auto rows = [&](uint32_t run, uint32_t len) {
         for (uint32_t base = 0; base < len; base += TokenBatch::kCapacity) {
           const auto n = std::min<uint32_t>(len - base, TokenBatch::kCapacity);
-          const auto doc_at = [first =
-                                 first_doc + run + base](size_t k) noexcept {
-            return first + static_cast<doc_id_t>(k);
-          };
-          if (!InvertKeywordImpl({data + run + base, n}, doc_at)) [[unlikely]] {
+          const DocSequence docs{first_doc + static_cast<doc_id_t>(run + base)};
+          if (!InvertKeywordImpl({data + run + base, n}, docs)) [[unlikely]] {
             return false;
           }
         }
@@ -157,8 +151,7 @@ class FieldInverter : util::Noncopyable {
     return StagePairs<duckdb::string_t, TokenBatch::kCapacity>(
       for_each,
       [&](std::span<const duckdb::string_t> vals, const doc_id_t* docs) {
-        return InvertKeywordImpl(vals,
-                                 [docs](size_t k) noexcept { return docs[k]; });
+        return InvertKeywordImpl(vals, docs);
       });
   }
 
@@ -283,6 +276,15 @@ class FieldInverter : util::Noncopyable {
   }
 
  private:
+  struct DocSequence {
+    doc_id_t operator[](size_t k) const noexcept {
+      return first + static_cast<doc_id_t>(k);
+    }
+    DocSequence operator+(size_t k) const noexcept { return {(*this)[k]}; }
+
+    doc_id_t first;
+  };
+
   static constexpr uint32_t kNoEntry = std::numeric_limits<uint32_t>::max();
 
   template<typename Log>
@@ -548,9 +550,8 @@ class FieldInverter : util::Noncopyable {
     return _term_ids.data();
   }
 
-  template<typename DocAt>
-  bool InvertKeywordImpl(std::span<const duckdb::string_t> values,
-                         DocAt doc_at) {
+  template<typename Docs>
+  bool InvertKeywordImpl(std::span<const duckdb::string_t> values, Docs docs) {
     SDB_ASSERT(!values.empty());
     SDB_ASSERT(values.size() <= TokenBatch::kCapacity);
     return VisitLog([&]<typename LogT>(LogT& log) {
@@ -558,12 +559,12 @@ class FieldInverter : util::Noncopyable {
       auto* const ids = ResolveTerms(values.data(), n);
       if constexpr (LogT::kLayout == TokenLayout::Terms) {
         if (!_norms) {
-          CaptureKeywordTerms(log, ids, n, doc_at);
+          CaptureTerms(log, {ids, n}, docs);
           return true;
         }
       }
       for (size_t k = 0; k < n; ++k) {
-        if (!PushKeyword(log, doc_at(k), values[k].GetSize(), ids[k]))
+        if (!PushKeyword(log, docs[k], values[k].GetSize(), ids[k]))
           [[unlikely]] {
           return false;
         }
@@ -595,8 +596,8 @@ class FieldInverter : util::Noncopyable {
     return ok;
   }
 
-  template<typename P, typename ValueAt, typename DocAt>
-  bool InvertNumericImpl(size_t n, ValueAt&& value_at, DocAt doc_at) {
+  template<typename P, typename ValueAt, typename Docs>
+  bool InvertNumericImpl(size_t n, ValueAt&& value_at, Docs docs) {
     constexpr size_t kMaxValues = TokenBatch::kCapacity;
     SDB_ASSERT(!_state.value_open);
     SDB_ASSERT(Layout() == TokenLayout::Terms);
@@ -615,29 +616,27 @@ class FieldInverter : util::Noncopyable {
       } else {
         AppendNumericTermsBlock<P>(terms, m, at, keys.data());
       }
-      auto* const ids = ResolveTerms(terms, m);
-      for (uint32_t k = 0; k < m; ++k) {
-        if (!PushDocTerms(log, doc_at(base + k), ids + k, 1)) [[unlikely]] {
-          return false;
-        }
-      }
+      CaptureTerms(log, {ResolveTerms(terms, m), m}, docs + base);
       base += m;
     }
     return true;
   }
 
-  template<typename Log, typename DocAt>
-  IRS_FORCE_INLINE void CaptureKeywordTerms(Log& log, const uint32_t* ids,
-                                            size_t n, DocAt doc_at) {
-    static_assert(Log::kLayout == TokenLayout::Terms);
+  template<typename Docs>
+  IRS_FORCE_INLINE void CaptureTerms(PostingLog<TokenLayout::Terms>& log,
+                                     std::span<const uint32_t> ids, Docs docs) {
     SDB_ASSERT(!_norms);
-    for (size_t j = 0; j < n; ++j) {
-      const doc_id_t doc = doc_at(j);
-      SDB_ASSERT(!doc_limits::eof(doc));
-      SDB_ASSERT(doc >= _state.last_doc);
-      log.PushOne(doc, ids[j]);
+    const auto last = docs[ids.size() - 1];
+    SDB_ASSERT(!doc_limits::eof(last));
+    SDB_ASSERT(docs[0] >= _state.last_doc);
+    if constexpr (std::is_same_v<Docs, DocSequence>) {
+      log.PushDocs(docs.first, ids);
+    } else {
+      for (size_t j = 0; j < ids.size(); ++j) {
+        log.PushOne(docs[j], ids[j]);
+      }
     }
-    Reset<TokenLayout::Terms>(doc_at(n - 1));
+    Reset<TokenLayout::Terms>(last);
     _state.AssumeKeywordTail();
   }
 

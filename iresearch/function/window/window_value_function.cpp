@@ -20,9 +20,8 @@
 #include "iresearch/function/window/window_aggregator.hpp"
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/function/window/window_executor.hpp"
-#include "iresearch/function/window/window_index_tree.hpp"
+#include "iresearch/function/window/window_order_index.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -35,25 +34,26 @@ namespace duckdb {
 class WindowValueGlobalState : public WindowExecutorGlobalState {
  public:
   using WindowCollectionPtr = std::unique_ptr<WindowCollection>;
-  WindowValueGlobalState(ClientContext& client, const WindowExecutor& executor,
-                         const idx_t payload_count,
-                         const ValidityMask& partition_mask,
-                         const ValidityMask& order_mask)
+  WindowValueGlobalState(
+    ClientContext& client, const WindowExecutor& executor,
+    const idx_t payload_count, const ValidityMask& partition_mask,
+    const ValidityMask& order_mask,
+    const WindowOrderIndex::Use use = WindowOrderIndex::Use::SELECT_ROWS)
     : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
                                 order_mask),
       value_idx(executor.child_idx[0]) {
     if (!executor.arg_order_idx.empty()) {
-      value_tree = std::make_unique<WindowIndexTree>(
+      arg_order = std::make_unique<WindowOrderIndex>(
         client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
-        payload_count);
+        payload_count, use, executor.wexpr.IgnoreNulls());
     }
   }
 
   //! The index of the value collection
   const column_t value_idx;
 
-  //! Merge sort tree to map unfiltered row number to value
-  std::unique_ptr<WindowIndexTree> value_tree;
+  //! The rows in the order of the ORDER BY arguments
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 //===--------------------------------------------------------------------===//
@@ -72,11 +72,8 @@ class WindowValueLocalState : public WindowExecutorLocalState {
     WindowAggregatorLocalState::InitSubFrames(
       frames, gvstate.executor.wexpr.WindowExclude());
 
-    if (gvstate.value_tree) {
-      local_value.emplace(context, *gvstate.value_tree);
-      if (gvstate.executor.wexpr.IgnoreNulls()) {
-        sort_nulls.Initialize();
-      }
+    if (gvstate.arg_order) {
+      local_order.emplace(context, *gvstate.arg_order);
     }
   }
 
@@ -91,9 +88,7 @@ class WindowValueLocalState : public WindowExecutorLocalState {
   //! The corresponding global value state
   const WindowValueGlobalState& gvstate;
   //! The optional sorting state for secondary sorts
-  std::optional<WindowIndexSort::Local> local_value;
-  //! Reusable selection vector for NULLs
-  SelectionVector sort_nulls;
+  std::optional<WindowOrderIndex::Local> local_order;
   //! The frame boundaries, used for EXCLUDE
   SubFrames frames;
 
@@ -109,30 +104,13 @@ class WindowValueLocalState : public WindowExecutorLocalState {
 void WindowValueLocalState::Sinker(ExecutionContext& context,
                                    DataChunk& sink_chunk, DataChunk& coll_chunk,
                                    idx_t input_idx, OperatorSinkInput& sink) {
-  auto& lvstate = downCast<WindowValueLocalState>(sink.local_state);
-  auto& local_value = lvstate.local_value;
-  if (local_value) {
+  auto& local_order =
+    downCast<WindowValueLocalState>(sink.local_state).local_order;
+  if (local_order) {
     const auto& gvstate = downCast<WindowValueGlobalState>(sink.global_state);
-    idx_t filtered = 0;
-    optional_ptr<SelectionVector> filter_sel;
-
-    // If we need to IGNORE NULLS for the child, and there are NULLs,
-    // then build an SV to hold them
-    const auto coll_count = coll_chunk.size();
-    const auto& values = coll_chunk.data[gvstate.value_idx];
-    auto validity = values.Validity();
-    auto& sort_nulls = lvstate.sort_nulls;
-    if (gvstate.executor.wexpr.IgnoreNulls() && validity.CanHaveNull()) {
-      for (sel_t i = 0; i < coll_count; ++i) {
-        if (validity.IsValid(i)) {
-          sort_nulls[filtered++] = i;
-        }
-      }
-      filter_sel = &sort_nulls;
-    }
-
-    local_value->Sink(context, sink_chunk, input_idx, filter_sel, filtered,
-                      sink.interrupt_state);
+    local_order->SinkValues(context, sink_chunk,
+                            coll_chunk.data[gvstate.value_idx], input_idx,
+                            sink.interrupt_state);
   }
 }
 
@@ -148,8 +126,8 @@ void WindowValueLocalState::Finalizer(ExecutionContext& context,
     lvstate.ignore_nulls = &collection->validities[value_idx];
   }
 
-  if (gvstate.value_tree) {
-    gvstate.value_tree->Build(context, sink.interrupt_state);
+  if (gvstate.arg_order) {
+    gvstate.arg_order->Build(context, sink.interrupt_state);
   }
 
   // Prepare to scan
@@ -300,8 +278,7 @@ std::unique_ptr<LocalSinkState> WindowValueExecutor::GetLocal(
 // (step 3). Both algorithms are in O(𝑛 log𝑛), so the overall algorithm
 // for LEAD/LAG is also O(𝑛 log𝑛).
 //
-// 4.4: unique WindowTokenTree
-// 4.5: WindowIndexTree
+// 4.4 and 4.5: WindowOrderIndex
 
 class WindowLeadLagGlobalState : public WindowValueGlobalState {
  public:
@@ -311,8 +288,9 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
                            const ValidityMask& partition_mask,
                            const ValidityMask& order_mask)
     : WindowValueGlobalState(client, executor, payload_count, partition_mask,
-                             order_mask) {
-    if (value_tree) {
+                             order_mask,
+                             WindowOrderIndex::Use::RANK_AND_SELECT_ROWS) {
+    if (arg_order) {
       use_framing = true;
 
       // If the argument order is prefix of the partition ordering,
@@ -320,29 +298,15 @@ class WindowLeadLagGlobalState : public WindowValueGlobalState {
       auto& wexpr = executor.wexpr;
       auto& arg_orders = executor.wexpr.ArgOrders();
       const auto optimize = Settings::Get<EnableOptimizerSetting>(client);
-      if (!optimize || BoundWindowExpression::GetSharedOrders(
-                         wexpr.OrderBy(), arg_orders) != arg_orders.size()) {
-        // "The ROW_NUMBER function can be computed by disambiguating duplicate
-        // elements based on their position in the input data, such that two
-        // elements never compare as equal." Note: If the user specifies an
-        // partial secondary sort, the disambiguation will use the partition's
-        // row numbers, not the secondary sort's row numbers.
-        row_tree = std::make_unique<WindowTokenTree>(
-          client, arg_orders, executor.arg_order_idx, payload_count, true);
-      } else {
-        // The value_tree is cheap to construct, so we just get rid of it if we
-        // now discover we don't need it.
-        value_tree.reset();
+      if (optimize && BoundWindowExpression::GetSharedOrders(
+                        wexpr.OrderBy(), arg_orders) == arg_orders.size()) {
+        arg_order.reset();
       }
     }
   }
 
-  //! Flag that we are using framing, even if we don't need the trees
+  //! Flag that we are using framing, even if we don't need the index
   bool use_framing = false;
-
-  //! Merge sort tree to map partition offset to row number (algorithm from
-  //! Section 4.5)
-  std::unique_ptr<WindowTokenTree> row_tree;
 };
 
 //===--------------------------------------------------------------------===//
@@ -352,11 +316,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
  public:
   WindowLeadLagLocalState(ExecutionContext& context,
                           const WindowLeadLagGlobalState& gstate)
-    : WindowValueLocalState(context, gstate) {
-    if (gstate.row_tree) {
-      local_row.emplace(context, *gstate.row_tree);
-    }
-  }
+    : WindowValueLocalState(context, gstate) {}
 
   static void GetBounds(WindowBoundsSet& required,
                         const BoundWindowExpression& wexpr) {
@@ -369,45 +329,7 @@ class WindowLeadLagLocalState : public WindowValueLocalState {
       required.insert(FRAME_END);
     }
   }
-
-  //! Accumulate the secondary sort values
-  static void Sinker(ExecutionContext& context, DataChunk& sink_chunk,
-                     DataChunk& coll_chunk, idx_t input_idx,
-                     OperatorSinkInput& sink);
-  //! Finish the sinking and prepare to scan
-  static void Finalizer(ExecutionContext& context, CollectionPtr collection,
-                        OperatorSinkInput& sink);
-
-  //! The optional sorting state for the secondary sort row mapping
-  std::optional<WindowIndexSort::Local> local_row;
 };
-
-void WindowLeadLagLocalState::Sinker(ExecutionContext& context,
-                                     DataChunk& sink_chunk,
-                                     DataChunk& coll_chunk, idx_t input_idx,
-                                     OperatorSinkInput& sink) {
-  WindowValueLocalState::Sinker(context, sink_chunk, coll_chunk, input_idx,
-                                sink);
-
-  auto& local_row =
-    downCast<WindowLeadLagLocalState>(sink.local_state).local_row;
-  if (local_row) {
-    local_row->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                    sink.interrupt_state);
-  }
-}
-
-void WindowLeadLagLocalState::Finalizer(ExecutionContext& context,
-                                        CollectionPtr collection,
-                                        OperatorSinkInput& sink) {
-  WindowValueLocalState::Finalizer(context, collection, sink);
-
-  auto& row_tree =
-    downCast<WindowLeadLagGlobalState>(sink.global_state).row_tree;
-  if (row_tree) {
-    row_tree->Build(context, sink.interrupt_state);
-  }
-}
 
 //===--------------------------------------------------------------------===//
 // WindowLeadLagStreamingState
@@ -754,8 +676,12 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
   auto frame_begin = FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
 
-  if (glstate.row_tree) {
+  if (glstate.arg_order) {
     // TODO: Handle subframes (SelectNth can handle it but Rank can't)
+    const auto& arg_order = *glstate.arg_order;
+    const auto& has_value = *llstate.ignore_nulls;
+    const bool is_lead =
+      wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD;
     auto& frames = llstate.frames;
     frames.resize(1);
     auto& frame = frames[0];
@@ -768,16 +694,19 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
           continue;
         }
         offset = leadlag_offset.GetCell<int64_t>(i);
+        if (offset == 0) {
+          rows[i] = row_idx;
+          continue;
+        }
       }
 
       // (1) compute the ROW_NUMBER of the own row
       frame =
         FrameBounds(frame_begin[i], std::max(frame_end[i], frame_begin[i]));
-      const auto own_row =
-        glstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
+      auto val_idx = NumericCast<int64_t>(
+        arg_order.Rank(frame.start, frame.end, row_idx) - 1);
       // (2) adjust the row number by adding or subtracting an offset
-      auto val_idx = NumericCast<int64_t>(own_row);
-      if (wexpr.GetExpressionType() == ExpressionType::WINDOW_LEAD) {
+      if (is_lead) {
         val_idx =
           AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
@@ -786,25 +715,18 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
           SubtractOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
             val_idx, offset);
       }
-      if (row_idx < frame.start || row_idx >= frame.end) {
-        if (offset == 0) {
-          rows[i] = row_idx;
-          continue;
-        }
-        val_idx -= val_idx > NumericCast<int64_t>(own_row);
-      }
-      const auto frame_width = NumericCast<int64_t>(frame.end - frame.start);
-      if (val_idx >= 0 && val_idx < frame_width) {
+      const bool is_counted = frame.start <= row_idx && row_idx < frame.end &&
+                              has_value.RowIsValid(row_idx);
+      const bool goes_forward = (offset > 0) == is_lead;
+      val_idx -= goes_forward && !is_counted;
+      std::pair<idx_t, idx_t> nth_index(0, 1);
+      if (val_idx >= 0) {
         // (3) find the row at that offset
-        const auto n = NumericCast<idx_t>(val_idx);
-        const auto nth_index = glstate.value_tree->SelectNth(frames, n);
-        // (4) evaluate the expression provided to LEAD/LAG on this row.
-        if (nth_index.second) {
-          // Overflow
-          FlatVector::SetNull(result, i, true);
-        } else {
-          rows[i] = nth_index.first;
-        }
+        nth_index = arg_order.SelectNth(frames, NumericCast<idx_t>(val_idx));
+      }
+      // (4) evaluate the expression provided to LEAD/LAG on this row.
+      if (!nth_index.second) {
+        rows[i] = nth_index.first;
       } else if (has_default) {
         leadlag_default.CopyCell(result, i);
       } else {
@@ -1029,14 +951,14 @@ void WindowFirstValueExecutor::GetData(ExecutionContext& context,
   WindowAggregator::EvaluateSubFrames(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
       rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
         }
 
         if (frame_width) {
-          const auto first_idx = gvstate.value_tree->SelectNth(frames, 0);
+          const auto first_idx = gvstate.arg_order->SelectNth(frames, 0);
           if (!first_idx.second && first_idx.first < cursor.Count()) {
             rows[i] = first_idx.first;
             return;
@@ -1164,7 +1086,7 @@ void WindowLastValueExecutor::GetData(ExecutionContext& context,
   WindowAggregator::EvaluateSubFrames(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t i) {
       rows[i] = DConstants::INVALID_INDEX;
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
@@ -1172,12 +1094,12 @@ void WindowLastValueExecutor::GetData(ExecutionContext& context,
 
         if (frame_width) {
           auto n = frame_width - 1;
-          auto last_idx = gvstate.value_tree->SelectNth(frames, n);
+          auto last_idx = gvstate.arg_order->SelectNth(frames, n);
           if (last_idx.second && last_idx.second <= n) {
             // Frame larger than data. Since we want last, we back off by the
             // overflow
             n -= last_idx.second;
-            last_idx = gvstate.value_tree->SelectNth(frames, n);
+            last_idx = gvstate.arg_order->SelectNth(frames, n);
           }
           if (!last_idx.second && last_idx.first < cursor.Count()) {
             rows[i] = last_idx.first;
@@ -1385,14 +1307,14 @@ void WindowNthValueExecutor::GetData(ExecutionContext& context,
       // Decrement as we go along.
       auto n = idx_t(n_param);
 
-      if (gvstate.value_tree) {
+      if (gvstate.arg_order) {
         idx_t frame_width = 0;
         for (const auto& frame : frames) {
           frame_width += frame.end - frame.start;
         }
 
         if (--n < frame_width) {
-          const auto nth_index = gvstate.value_tree->SelectNth(frames, n);
+          const auto nth_index = gvstate.arg_order->SelectNth(frames, n);
           if (!nth_index.second && nth_index.first < cursor.Count()) {
             rows[i] = nth_index.first;
             return;
@@ -1900,8 +1822,8 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
   auto value_func =
     GetFillValueFunction(wexpr.GetChildren()[0]->GetReturnType());
 
-  // Secondary sort - use the MSTs
-  if (gfstate.value_tree) {
+  // Secondary sort - use its index
+  if (gfstate.arg_order) {
     // Roughly what we need to do is find the previous and next non-null values
     // with non-null ordering values. This is essentially LEAD/LAG(IGNORE NULLS)
     auto slope_func =
@@ -1930,7 +1852,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
 
       // Find the own row number in the secondary sort
       const auto own_row =
-        gfstate.row_tree->Rank(frame.start, frame.end, row_idx) - 1;
+        gfstate.arg_order->Rank(frame.start, frame.end, row_idx) - 1;
 
       // Find the previous valid value, scanning backwards from the current row
       // Note that we can't reuse previous values as the scan order is not the
@@ -1938,7 +1860,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
       prev_valid = DConstants::INVALID_INDEX;
       idx_t prev_n = DConstants::INVALID_INDEX;
       for (idx_t n = own_row; n-- > 0;) {
-        auto j = gfstate.value_tree->SelectNth(frames, n).first;
+        auto j = gfstate.arg_order->SelectNth(frames, n).first;
         if (!order_value_func(j, order_cursor)) {
           break;
         }
@@ -1952,7 +1874,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
       // If there is nothing being us (missing early value) then scan forward
       if (prev_valid == DConstants::INVALID_INDEX) {
         for (idx_t n = own_row + 1; n < frame_width; ++n) {
-          auto j = gfstate.value_tree->SelectNth(frames, n).first;
+          auto j = gfstate.arg_order->SelectNth(frames, n).first;
           if (!order_value_func(j, order_cursor)) {
             break;
           }
@@ -1978,7 +1900,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
       // Find the next valid value after the previous
       next_valid = DConstants::INVALID_INDEX;
       for (idx_t n = prev_n + 1; n < frame_width; ++n) {
-        auto j = gfstate.value_tree->SelectNth(frames, n).first;
+        auto j = gfstate.arg_order->SelectNth(frames, n).first;
         if (!order_value_func(j, order_cursor)) {
           break;
         }
@@ -1991,7 +1913,7 @@ void WindowFillExecutor::GetData(ExecutionContext& context,
       // Nothing after, so scan backwards from the previous
       if (next_valid == DConstants::INVALID_INDEX && prev_n > 0) {
         for (idx_t n = prev_n; n-- > 0;) {
-          auto j = gfstate.value_tree->SelectNth(frames, n).first;
+          auto j = gfstate.arg_order->SelectNth(frames, n).first;
           if (!order_value_func(j, order_cursor)) {
             break;
           }

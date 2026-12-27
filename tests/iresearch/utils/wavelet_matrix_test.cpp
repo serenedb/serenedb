@@ -49,6 +49,7 @@ TEST(wavelet_matrix_test, ranks_bits_around_line_boundaries) {
     size_t ones = 0;
     for (size_t i = 0; i != size; ++i) {
       ASSERT_EQ(bits.Rank1(i), ones) << "size " << size << " at " << i;
+      ASSERT_EQ(bits.Contains(i), reference[i]) << "size " << size;
       ones += reference[i];
     }
     EXPECT_EQ(bits.Rank1(size), ones);
@@ -133,10 +134,30 @@ void ExpectSelects(const irs::WaveletMatrix& matrix,
   }
 }
 
+void ExpectCounts(const irs::WaveletMatrix& matrix,
+                  const std::vector<uint32_t>& values, std::mt19937_64& rng) {
+  const uint64_t limit = uint64_t{1} << matrix.Levels();
+  for (size_t query = 0; query != 2000; ++query) {
+    size_t begin = rng() % (values.size() + 1);
+    size_t end = rng() % (values.size() + 1);
+    if (begin > end) {
+      std::swap(begin, end);
+    }
+    const uint64_t value = rng() % (limit + 2);
+    ASSERT_EQ(matrix.CountLess({begin, end}, value),
+              std::count_if(values.begin() + begin, values.begin() + end,
+                            [&](uint32_t v) { return v < value; }))
+      << "size " << values.size() << " from " << begin << " to " << end
+      << " below " << value;
+  }
+}
+
 void ExpectBuilds(const std::vector<uint32_t>& values, size_t levels,
                   std::mt19937_64& rng) {
   for (const size_t chunk_lines : {1, 3, 100}) {
-    ExpectSelects(BuildInChunks(values, levels, chunk_lines, rng), values, rng);
+    const auto matrix = BuildInChunks(values, levels, chunk_lines, rng);
+    ExpectSelects(matrix, values, rng);
+    ExpectCounts(matrix, values, rng);
   }
 }
 

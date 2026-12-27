@@ -1,0 +1,140 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <tuple>
+#include <utility>
+#include <vector>
+
+#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/common/vector_operations/aggregate_executor.hpp"
+#include "iresearch/common/vector_size.hpp"
+#include "iresearch/function/window/window_index_sort.hpp"
+#include "iresearch/function/window/window_wavelet.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+
+namespace duckdb {
+
+class WindowOrderIndex final : public WindowIndexSort {
+ public:
+  enum class Use : uint8_t {
+    COMPARE_PEERS,
+    RANK_PEERS,
+    RANK_ROWS,
+    SELECT_ROWS,
+    RANK_AND_SELECT_ROWS,
+  };
+
+  class Local : public WindowIndexSort::Local {
+   public:
+    Local(ExecutionContext& context, WindowOrderIndex& index);
+
+    void SinkValues(ExecutionContext& context, DataChunk& chunk,
+                    const Vector& values, idx_t row_idx,
+                    InterruptState& interrupt);
+
+   private:
+    WindowOrderIndex& index;
+    SelectionVector counted;
+  };
+
+  WindowOrderIndex(ClientContext& client,
+                   const std::vector<BoundOrderByNode>& orders,
+                   std::vector<column_t> order_idx, idx_t count, Use use,
+                   bool skips_nulls = false);
+
+  void Build(ExecutionContext& context, InterruptState& interrupt);
+
+  idx_t Place(const idx_t row) const {
+    return ResolveIndex([&]<typename E> IRS_FORCE_INLINE -> idx_t {
+      return std::get<Places<E>>(places).by_row[row];
+    });
+  }
+
+  //! The rank of the row within the range, beginning with 1
+  idx_t Rank(idx_t lower, idx_t upper, idx_t row) const;
+
+  //! The end of the row's peers within the range
+  idx_t PeerEnd(idx_t lower, idx_t upper, idx_t row) const;
+
+  //! Returns {the n-th row of the frames, 0} or {0, how many rows are missing}
+  std::pair<idx_t, idx_t> SelectNth(const SubFrames& frames, idx_t n) const;
+
+ private:
+  static constexpr idx_t kScannedRows = STANDARD_VECTOR_SIZE;
+
+  template<typename E>
+  struct Places {
+    const E* AtLevel(const idx_t level) const {
+      if (level) {
+        return AfterLevel(level - 1);
+      }
+      return counted ? counted.get() : by_row.get();
+    }
+    E* AfterLevel(const idx_t level) const {
+      if (level % 2 == 0) {
+        return even.get();
+      }
+      return odd ? odd.get() : counted.get();
+    }
+
+    std::unique_ptr<E[]> rows;
+    std::unique_ptr<E[]> by_row;
+    std::unique_ptr<E[]> counted;
+    std::unique_ptr<E[]> even;
+    std::unique_ptr<E[]> odd;
+  };
+
+  bool HasPeers() const {
+    return use == Use::COMPARE_PEERS || use == Use::RANK_PEERS;
+  }
+  bool KeepsPlaces() const { return use != Use::SELECT_ROWS; }
+  bool KeepsRows() const {
+    return use == Use::SELECT_ROWS || use == Use::RANK_AND_SELECT_ROWS;
+  }
+
+  bool NeedsWavelet() const {
+    return KeepsRows() ||
+           (use != Use::COMPARE_PEERS && row_count > kScannedRows);
+  }
+
+  void Allocate(idx_t count) final;
+  void BuildBlocks(const Blocks& blocks) final;
+  void FinishBlocks(const Blocks& blocks) final;
+  void Finish() final;
+
+  template<typename E>
+  void PlaceRows(idx_t place, std::span<const E> rows);
+  idx_t CountBefore(idx_t lower, idx_t upper, idx_t place) const;
+
+  const Use use;
+  idx_t row_count = 0;
+  idx_t counted_count = 0;
+  WindowWavelet wavelet;
+  std::tuple<Places<uint32_t>, Places<uint64_t>> places;
+  irs::ScratchVector<uint8_t> deltas;
+  std::vector<idx_t> task_deltas;
+};
+
+}  // namespace duckdb

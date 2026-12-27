@@ -11,8 +11,8 @@
 
 #include "iresearch/function/window/rows_functions.hpp"
 #include "iresearch/function/window/window_executor.hpp"
+#include "iresearch/function/window/window_order_index.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/function/window_function.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -46,9 +46,9 @@ class WindowRowNumberGlobalState : public WindowExecutorGlobalState {
         // "The ROW_NUMBER function can be computed by disambiguating duplicate
         // elements based on their position in the input data, such that two
         // elements never compare as equal."
-        token_tree = std::make_unique<WindowTokenTree>(
-          client, executor.wexpr.ArgOrders(), executor.arg_order_idx,
-          payload_count, true);
+        arg_order = std::make_unique<WindowOrderIndex>(
+          client, arg_orders, executor.arg_order_idx, payload_count,
+          WindowOrderIndex::Use::RANK_ROWS);
       }
     }
   }
@@ -56,8 +56,8 @@ class WindowRowNumberGlobalState : public WindowExecutorGlobalState {
   //! Use framing instead of partitions (ORDER BY arguments)
   bool use_framing = false;
 
-  //! The token tree for ORDER BY arguments
-  std::unique_ptr<WindowTokenTree> token_tree;
+  //! The rows in the order of the ORDER BY arguments
+  std::unique_ptr<WindowOrderIndex> arg_order;
 };
 
 //===--------------------------------------------------------------------===//
@@ -68,8 +68,8 @@ class WindowRowNumberLocalState : public WindowExecutorLocalState {
   WindowRowNumberLocalState(ExecutionContext& context,
                             const WindowRowNumberGlobalState& grstate)
     : WindowExecutorLocalState(context, grstate), grstate(grstate) {
-    if (grstate.token_tree) {
-      local_tree.emplace(context, *grstate.token_tree);
+    if (grstate.arg_order) {
+      local_order.emplace(context, *grstate.arg_order);
     }
   }
 
@@ -84,28 +84,28 @@ class WindowRowNumberLocalState : public WindowExecutorLocalState {
   //! The corresponding global peer state
   const WindowRowNumberGlobalState& grstate;
   //! The optional sorting state for secondary sorts
-  std::optional<WindowIndexSort::Local> local_tree;
+  std::optional<WindowIndexSort::Local> local_order;
 };
 
 void WindowRowNumberLocalState::Sinker(ExecutionContext& context,
                                        DataChunk& sink_chunk,
                                        DataChunk& coll_chunk, idx_t input_idx,
                                        OperatorSinkInput& sink) {
-  auto& local_tree =
-    downCast<WindowRowNumberLocalState>(sink.local_state).local_tree;
-  if (local_tree) {
-    local_tree->Sink(context, sink_chunk, input_idx, nullptr, 0,
-                     sink.interrupt_state);
+  auto& local_order =
+    downCast<WindowRowNumberLocalState>(sink.local_state).local_order;
+  if (local_order) {
+    local_order->Sink(context, sink_chunk, input_idx, nullptr, 0,
+                      sink.interrupt_state);
   }
 }
 
 void WindowRowNumberLocalState::Finalizer(ExecutionContext& context,
                                           CollectionPtr collection,
                                           OperatorSinkInput& sink) {
-  auto& token_tree =
-    downCast<WindowRowNumberGlobalState>(sink.global_state).token_tree;
-  if (token_tree) {
-    token_tree->Build(context, sink.interrupt_state);
+  auto& arg_order =
+    downCast<WindowRowNumberGlobalState>(sink.global_state).arg_order;
+  if (arg_order) {
+    arg_order->Build(context, sink.interrupt_state);
   }
 }
 
@@ -229,11 +229,11 @@ void WindowRowNumberExecutor::GetData(ExecutionContext& context,
     auto frame_begin =
       FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
     auto frame_end = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-    if (grstate.token_tree) {
+    if (grstate.arg_order) {
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
         // Row numbers are unique ranks
         rdata.WriteValue(UnsafeNumericCast<int64_t>(
-          grstate.token_tree->Rank(frame_begin[i], frame_end[i], row_idx)));
+          grstate.arg_order->Rank(frame_begin[i], frame_end[i], row_idx)));
       }
     } else {
       for (idx_t i = 0; i < count; ++i, ++row_idx) {
@@ -352,10 +352,9 @@ void WindowNtileExecutor::GetData(ExecutionContext& context,
       int64_t n_size = (n_total / n_param);
       // find the row idx within the group
       idx_t partition_idx = 0;
-      if (grstate.token_tree) {
-        partition_idx =
-          std::min(grstate.token_tree->Rank(begin, end, row_idx) - 1,
-                   idx_t(n_total - 1));
+      if (grstate.arg_order) {
+        partition_idx = std::min(
+          grstate.arg_order->Rank(begin, end, row_idx) - 1, idx_t(n_total - 1));
       } else {
         const auto frame_row_idx =
           std::min(std::max(begin, row_idx), idx_t(end - 1));

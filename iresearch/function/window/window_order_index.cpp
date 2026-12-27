@@ -1,0 +1,260 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/function/window/window_order_index.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <algorithm>
+#include <numeric>
+#include <span>
+
+#include "iresearch/function/window/window_collection.hpp"
+#include "iresearch/function/window/window_counted_rows.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
+
+namespace duckdb {
+
+WindowOrderIndex::Local::Local(ExecutionContext& context,
+                               WindowOrderIndex& index)
+  : WindowIndexSort::Local(context, index), index(index) {
+  if (index.wavelet.included.Size()) {
+    counted.Initialize();
+  }
+}
+
+void WindowOrderIndex::Local::SinkValues(ExecutionContext& context,
+                                         DataChunk& chunk, const Vector& values,
+                                         const idx_t row_idx,
+                                         InterruptState& interrupt) {
+  auto& included = index.wavelet.included;
+  if (!included.Size()) {
+    Sink(context, chunk, row_idx, nullptr, 0, interrupt);
+    return;
+  }
+  WindowCountedRows rows(chunk.size());
+  rows.KeepValid(values);
+  rows.AddTo(included, row_idx);
+  if (index.KeepsPlaces()) {
+    Sink(context, chunk, row_idx, nullptr, 0, interrupt);
+    return;
+  }
+  const auto count = rows.Select(counted);
+  Sink(context, chunk, row_idx, counted, count, interrupt);
+}
+
+WindowOrderIndex::WindowOrderIndex(ClientContext& client,
+                                   const std::vector<BoundOrderByNode>& orders,
+                                   std::vector<column_t> order_idx,
+                                   const idx_t count, const Use use,
+                                   const bool skips_nulls)
+  : WindowIndexSort(client, orders, std::move(order_idx), count,
+                    use != Use::COMPARE_PEERS && use != Use::RANK_PEERS),
+    use(use),
+    wavelet(count) {
+  if (skips_nulls) {
+    wavelet.included = irs::RankBitVector(count);
+  }
+}
+
+void WindowOrderIndex::Build(ExecutionContext& context,
+                             InterruptState& interrupt) {
+  Finalize(context, interrupt);
+  if (!NeedsWavelet()) {
+    return;
+  }
+  ResolveIndex([&]<typename E> {
+    auto& data = std::get<Places<E>>(places);
+    wavelet.Build(context.client, data, [&] {
+      data.even.reset();
+      data.odd.reset();
+      if (!KeepsPlaces()) {
+        data.counted.reset();
+      }
+    });
+  });
+}
+
+void WindowOrderIndex::Allocate(const idx_t count) {
+  row_count = count;
+  wavelet.FinishIncluded();
+  const auto payload_count = wavelet.included.Size();
+  counted_count = payload_count ? wavelet.included.Rank1(payload_count) : count;
+  ResolveIndex([&]<typename E> {
+    auto& data = std::get<Places<E>>(places);
+    if (KeepsRows()) {
+      data.rows = std::make_unique_for_overwrite<E[]>(row_count);
+    }
+    if (KeepsPlaces()) {
+      data.by_row = std::make_unique_for_overwrite<E[]>(row_count);
+    }
+    if (!KeepsPlaces() || payload_count) {
+      data.counted = std::make_unique_for_overwrite<E[]>(counted_count);
+    }
+  });
+  if (HasPeers()) {
+    deltas.resize(count);
+    task_deltas.resize(Tasks());
+  }
+}
+
+void WindowOrderIndex::BuildBlocks(const Blocks& blocks) {
+  if (!HasPeers()) {
+    ResolveIndex([&]<typename E> {
+      ScanColumn<E>(IndexColumn(), blocks,
+                    [&](const idx_t place, std::span<const E> rows) {
+                      PlaceRows(place, rows);
+                    });
+    });
+    return;
+  }
+
+  if (!blocks.begin) {
+    // First block, so set up initial delta
+    deltas[0] = 0;
+  }
+
+  WindowDeltaScanner(
+    *sorted, blocks.begin, blocks.end, key_columns, key_columns.size(),
+    [&](const idx_t row_idx, DataChunk& prev, DataChunk& curr,
+        const idx_t ndistinct, SelectionVector& distinct,
+        const SelectionVector& matching) {
+      // Same as previous - token delta is 0
+      const auto count = std::min<idx_t>(prev.size(), curr.size());
+      const auto nmatch = count - ndistinct;
+      for (idx_t j = 0; j < nmatch; ++j) {
+        auto scan_idx = matching.get_index(j);
+        deltas[scan_idx + row_idx] = 0;
+      }
+
+      // Different value - token delta is 1
+      for (idx_t j = 0; j < ndistinct; ++j) {
+        auto scan_idx = distinct.get_index(j);
+        deltas[scan_idx + row_idx] = 1;
+      }
+      task_deltas[blocks.task] += ndistinct;
+    });
+}
+
+template<typename E>
+void WindowOrderIndex::PlaceRows(const idx_t place,
+                                 const std::span<const E> rows) {
+  auto& data = std::get<Places<E>>(places);
+  if (data.rows) {
+    absl::c_copy(rows, data.rows.get() + place);
+  }
+  if (data.by_row) {
+    for (idx_t i = 0; i < rows.size(); ++i) {
+      data.by_row[rows[i]] = static_cast<E>(place + i);
+    }
+  }
+  if (data.counted) {
+    const auto& included = wavelet.included;
+    irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
+      for (idx_t i = 0; i < rows.size(); ++i) {
+        idx_t row = rows[i];
+        if constexpr (INCLUDED) {
+          if (!included.Contains(row)) {
+            continue;
+          }
+          row = included.Rank1(row);
+        }
+        data.counted[row] = static_cast<E>(place + i);
+      }
+    });
+  }
+}
+
+void WindowOrderIndex::FinishBlocks(const Blocks& blocks) {
+  if (!HasPeers()) {
+    return;
+  }
+  ResolveIndex([&]<typename E> {
+    const auto by_row = std::get<Places<E>>(places).by_row.get();
+    auto place = static_cast<E>(std::accumulate(
+      task_deltas.begin(), task_deltas.begin() + blocks.task, idx_t(0)));
+    ScanColumn<E>(IndexColumn(), blocks,
+                  [&](const idx_t row, std::span<const E> rows) {
+                    const auto differs = deltas.data() + row;
+                    for (idx_t i = 0; i < rows.size(); ++i) {
+                      place += differs[i];
+                      by_row[rows[i]] = place;
+                    }
+                  });
+  });
+}
+
+void WindowOrderIndex::Finish() {
+  irs::containers::FreeMemory(deltas);
+  if (!NeedsWavelet()) {
+    return;
+  }
+  const auto last_place = HasPeers() ? absl::c_accumulate(task_deltas, idx_t(0))
+                                     : row_count - (row_count != 0);
+  wavelet.Allocate(counted_count, last_place);
+  ResolveIndex([&]<typename E> {
+    auto& data = std::get<Places<E>>(places);
+    data.even = std::make_unique_for_overwrite<E[]>(counted_count);
+    if (KeepsPlaces()) {
+      data.odd = std::make_unique_for_overwrite<E[]>(counted_count);
+    }
+  });
+}
+
+idx_t WindowOrderIndex::Rank(const idx_t lower, const idx_t upper,
+                             const idx_t row) const {
+  return CountBefore(lower, upper, Place(row)) + 1;
+}
+
+idx_t WindowOrderIndex::PeerEnd(const idx_t lower, const idx_t upper,
+                                const idx_t row) const {
+  return lower + CountBefore(lower, upper, Place(row) + 1);
+}
+
+idx_t WindowOrderIndex::CountBefore(const idx_t lower, const idx_t upper,
+                                    const idx_t place) const {
+  if (lower >= upper) {
+    return 0;
+  }
+  const auto range = wavelet.RangeOf({lower, upper});
+  const auto count = range.end - range.begin;
+  if (count > kScannedRows) {
+    return count == row_count && !HasPeers()
+             ? place
+             : wavelet.matrix.CountLess(range, place);
+  }
+  return ResolveIndex([&]<typename E> -> idx_t {
+    const auto counted = std::get<Places<E>>(places).AtLevel(0) + range.begin;
+    const auto limit = static_cast<E>(place);
+    E before = 0;
+    for (idx_t i = 0; i < count; ++i) {
+      before += counted[i] < limit;
+    }
+    return before;
+  });
+}
+
+std::pair<idx_t, idx_t> WindowOrderIndex::SelectNth(const SubFrames& frames,
+                                                    const idx_t n) const {
+  WindowWavelet::Ranges ranges;
+  const auto count = wavelet.FrameRanges(frames, ranges);
+  if (n >= count) {
+    return {0, n + 1 - count};
+  }
+  const auto place =
+    count == row_count ? n : wavelet.matrix.Select(ranges, frames.size(), n);
+  return {ResolveIndex([&]<typename E> -> idx_t {
+            return std::get<Places<E>>(places).rows[place];
+          }),
+          0};
+}
+
+}  // namespace duckdb

@@ -459,13 +459,12 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
     MapVector::MapConversionVerify(result, count);
     return vector_cast_data.all_converted;
   }
-  SelectionVector map_sel(1);
+  MapValidityChecker checker(result, result_key_child);
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
     if (!result_mask.RowIsValid(row_idx)) {
       continue;
     }
-    map_sel.set_index(0, row_idx);
-    const auto reason = MapVector::CheckMapValidity(result, 1, map_sel);
+    const auto reason = checker.CheckRow(row_idx);
     if (reason != MapInvalidReason::VALID) {
       HandleVectorCastError::Operation<string_t>(
         reason == MapInvalidReason::NULL_KEY ? "Map keys can not be NULL."

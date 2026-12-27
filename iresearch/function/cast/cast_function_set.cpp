@@ -90,10 +90,14 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     }
   }
 
-  if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
-      !source.IsJSONType()) {
-    return DefaultCasts::Reinterpreting(
-      GetCastFunction(source.WithoutName(), target, get_input));
+  const auto names_text = [](const LogicalType& type) {
+    return type.id() == LogicalTypeId::VARCHAR && type.IsNamed() &&
+           !type.IsJSONType();
+  };
+  if (names_text(source) || names_text(target)) {
+    return DefaultCasts::Reinterpreting(GetCastFunction(
+      names_text(source) ? source.WithoutName() : source,
+      names_text(target) ? target.WithoutName() : target, get_input));
   }
 
   // Built-in casts inherit generic propagation unless they provide a more

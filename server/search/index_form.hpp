@@ -74,7 +74,9 @@ struct FormField {
   }
 
   irs::field_id synthetic_column = irs::field_limits::invalid();
+  uint32_t curve_code_size = 0;
   Features features;
+  bool cartesian = false;
   bool store_values = false;
   bool term_dictionary = false;
   bool whole_value = false;
@@ -204,6 +206,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
   };
   struct FieldTokenizer {
     std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+    uint32_t curve_code_size = 0;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };

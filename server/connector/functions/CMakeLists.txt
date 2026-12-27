@@ -4,6 +4,7 @@ target_sources(
         array.cpp
         backup.cpp
         encode_key.cpp
+        curve.cpp
         es.cpp
         formatting.cpp
         functions.cpp

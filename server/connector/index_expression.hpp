@@ -40,6 +40,10 @@ namespace sdb::connector {
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
 
+std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
+  const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
+  duckdb::ClientContext& context);
+
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,
   std::span<const ColumnId> slot_to_col_id);

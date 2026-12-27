@@ -48,6 +48,7 @@
 #include <iresearch/utils/utf8_utils.hpp>
 
 #include "connector/explain_output.hpp"
+#include "connector/functions/curve.hpp"
 #include "connector/functions/minhash.hpp"
 #include "connector/functions/tokenizer_functions.hpp"
 #include "connector/functions/ts_common.hpp"
@@ -346,6 +347,7 @@ void RegisterSearchFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScorerFunctions(loader);
   RegisterPositionFunctions(loader);
   RegisterGeoFunctions(loader);
+  RegisterCurveFunctions(loader);
   RegisterTsLexize(loader);
   RegisterMinHash(loader);
   RegisterTsHighlight(loader);

@@ -77,6 +77,8 @@ void ClearSource(duckdb::Expression& expr) {
 
 const duckdb::TableIndex kRow{0};
 
+}  // namespace
+
 std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
   const duckdb::Expression& expr, std::span<const ColumnId> col_index_to_id,
   duckdb::ClientContext& context) {
@@ -95,8 +97,6 @@ std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
     });
   return copy;
 }
-
-}  // namespace
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,

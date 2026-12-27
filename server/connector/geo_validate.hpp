@@ -27,6 +27,19 @@
 
 namespace sdb::connector {
 
+inline constexpr std::string_view kCartesianCRS = "SDB:CARTESIAN";
+
+inline void ValidateGeometryCartesian(const duckdb::LogicalType& type,
+                                      std::string_view subject) {
+  if (type.id() != duckdb::LogicalTypeId::GEOMETRY ||
+      !duckdb::GeoType::HasCRS(type) ||
+      duckdb::GeoType::GetCRS(type).GetIdentifier() != kCartesianCRS) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(subject, " requires GEOMETRY('", kCartesianCRS, "')"));
+  }
+}
+
 // CRS84 covers GeoJSON / S2 / our index encoding. Compare by identifier
 // rather than attempting semantic CRS equivalence (which would need a
 // PROJ-style library): PROJJSON / WKT2 CRS84 definitions that don't hand

@@ -76,6 +76,7 @@
 #include <vector>
 
 #include "catalog/definition.hpp"
+#include "connector/curve_filter_builder.hpp"
 #include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_offsets.hpp"
@@ -1316,19 +1317,77 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   return false;
 }
 
+bool ClaimCurveFilters(
+  duckdb::ClientContext& context, PlannedScan& scan,
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters,
+  const connector::ExpressionGetter& expressions, irs::BooleanFilter& root) {
+  const auto& config = *scan.Bind().relation.config;
+  const auto is_curve = [&](const search::FormKey& key) {
+    if (key.expression.empty()) {
+      return false;
+    }
+    const auto& field = *config.FindEntry(key.field);
+    return field.curve_code_size || field.cartesian;
+  };
+  if (!config.HasExpressionKeys() || absl::c_none_of(config.keys, is_curve)) {
+    return false;
+  }
+  bool claimed = false;
+  const auto count = filters.size();
+  for (size_t i = 0; i < count; ++i) {
+    if (connector::ClaimCurveMatch(context, root, filters, i, expressions)) {
+      claimed = true;
+    }
+  }
+  if (claimed) {
+    return true;
+  }
+  const auto normalize = [&](const duckdb::Expression& component)
+    -> std::unique_ptr<duckdb::Expression> {
+    if (SingleReferencedTableIndex(component) != scan.Get().table_index) {
+      return nullptr;
+    }
+    return connector::NormalizeBoundExpression(component, scan.Ids(), context);
+  };
+  const auto ranges = connector::CollectCurveRanges(filters, normalize);
+  for (const auto& key : config.keys) {
+    if (!is_curve(key)) {
+      continue;
+    }
+    const bool cartesian = config.FindEntry(key.field)->cartesian;
+    if (!cartesian && ranges.empty()) {
+      continue;
+    }
+    const auto expr =
+      connector::DeserializeBoundExpression(key.expression, context);
+    if (cartesian) {
+      claimed |= connector::AddCartesianCandidates(context, root, filters,
+                                                   *expr, key.field, normalize);
+    } else {
+      claimed |= connector::AddCurveRangeCandidates(context, root, ranges,
+                                                    *expr, key.field);
+    }
+  }
+  return claimed;
+}
+
 bool ClaimSearchConjuncts(
   std::vector<std::unique_ptr<duckdb::Expression>>& filters,
-  connector::ScanBindData& scan, const SearchGetters& getters,
+  PlannedScan& planned, const SearchGetters& getters,
   duckdb::ClientContext& context) {
+  auto& scan = planned.Bind();
   auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
 
   auto root_and = std::make_unique<irs::BooleanFilter>();
-  bool any_claimed = false;
+  const bool claimed_curve =
+    ClaimCurveFilters(context, planned, filters, expr_getter, *root_and);
+  bool any_claimed = claimed_curve;
   connector::FilterScorers filter_scorers;
   DeferredClaimBuilder deferred;
   deferred.column_id = &column_id;
   DeferredClaimBuilder* const deferred_ptr =
-    scan.ts_dict.Active() || scan.offsets.Active() ? nullptr : &deferred;
+    claimed_curve || scan.ts_dict.Active() || scan.offsets.Active() ? nullptr
+                                                                    : &deferred;
   const auto stored_row = [&](const duckdb::Expression& conjunct)
     -> std::optional<connector::RowFilter> {
     auto form = RowFormOf(conjunct);
@@ -1437,7 +1496,7 @@ bool TryClaimSearchFilter(
   std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
   duckdb::ClientContext& context) {
   return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
-    return ClaimSearchConjuncts(filters, scan.Bind(), getters, context);
+    return ClaimSearchConjuncts(filters, scan, getters, context);
   });
 }
 

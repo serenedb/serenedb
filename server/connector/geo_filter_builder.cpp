@@ -43,7 +43,6 @@
 #include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
-namespace {
 
 // Peels a cast that's a metadata-only reinterpret -- same LogicalTypeId on
 // both sides and non-nested -- so geo signatures pinned to
@@ -67,6 +66,8 @@ const duckdb::Expression& PeelSameTypeIdCast(const duckdb::Expression& expr) {
   }
   return child;
 }
+
+namespace {
 
 // Populate the iresearch geo filter base options from the column's geo
 // analyzer. Calls into GeoTokenizer::prepare which fills in the indexer
@@ -377,7 +378,9 @@ bool FromGeoFilter(BoolTarget filter, const FilterContext& ctx,
       column_info->logical_type.id() != duckdb::LogicalTypeId::GEOMETRY) {
     return false;
   }
-  if (!column_info->tokenizer.analyzer) {
+  if (!column_info->tokenizer.analyzer ||
+      !irs::analysis::GeoTokenizer::IsGeoTokenizer(
+        *column_info->tokenizer.analyzer)) {
     return false;
   }
 

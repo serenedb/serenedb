@@ -125,7 +125,7 @@ struct Settings {
   static std::string CurrentText(ClientContext& context,
                                  const sdb::catalog::RunScope* scope,
                                  std::string_view name);
-  static Identifier PathName(const std::vector<Identifier>& path);
+  static Identifier PathName(std::span<const Identifier> path);
   static bool IsValidCustomName(std::string_view name);
   static bool IsCustomName(std::string_view name);
 

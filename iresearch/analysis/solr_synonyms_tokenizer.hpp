@@ -21,6 +21,7 @@
 #pragma once
 
 #include <iresearch/storage/shared_object_cache.hpp>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -96,7 +97,8 @@ class SolrSynonymsTokenizer final
   }
 
   static SynonymsLines ParseSynonymsLines(std::string_view input);
-  static SynonymsMap Parse(const SynonymsLines& lines);
+  static SynonymsMap Parse(
+    std::span<const SolrSynonymsTokenizer::SynonymsLine> lines);
   static std::unique_ptr<State> MakeState(std::string text);
 
   explicit SolrSynonymsTokenizer(std::shared_ptr<const State> state) noexcept;

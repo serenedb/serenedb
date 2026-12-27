@@ -748,7 +748,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
 
 void TableFunctionMultiFileWrapper::CombineSchemas(
   ClientContext& context,
-  const std::vector<std::shared_ptr<BaseUnionData>>& union_data,
+  std::span<const std::shared_ptr<BaseUnionData>> union_data,
   bool union_by_name, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names) {
   schema_combined = true;
@@ -842,7 +842,7 @@ void TableFunctionMultiFileWrapper::FinalizeBindData(
 //! itself - every file is re-bound against that combined schema, so what the
 //! files bound to on their own is of no use anymore
 void TableFunctionMultiFileWrapper::ReleaseBindData(
-  const std::vector<std::shared_ptr<BaseUnionData>>& union_data) {
+  std::span<const std::shared_ptr<BaseUnionData>> union_data) {
   for (auto& data : union_data) {
     downCast<TableFunctionUnionData>(*data).bind_data.reset();
   }

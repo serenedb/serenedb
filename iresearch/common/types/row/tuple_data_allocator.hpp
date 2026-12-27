@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
@@ -133,7 +135,7 @@ class TupleDataAllocator {
   void InitializeChunkStateInternal(
     TupleDataPinState& pin_state, TupleDataChunkState& chunk_state,
     bool init_heap,
-    std::vector<std::reference_wrapper<TupleDataChunkPart>>& parts);
+    std::span<std::reference_wrapper<TupleDataChunkPart>> parts);
   //! Internal function for ReleaseOrStoreHandles
   static void ReleaseOrStoreHandlesInternal(
     TupleDataSegment& segment, arena_vector<BufferHandle>& pinned_row_handles,

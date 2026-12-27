@@ -148,9 +148,18 @@ def test_the_training_knows_starts_tests_and_restarts(
     monkeypatch.setenv("HOME", str(home))
     monkeypatch.setattr(order_functions, "EXAMPLES", examples)
     monkeypatch.setattr(order_functions, "COMMON_TESTS", [])
-    monkeypatch.setattr(order_functions, "QUERIES", {"tpch": ["SELECT 1"]})
+    monkeypatch.setattr(order_functions, "SERVER_MEMORY", 1 << 60)
+    monkeypatch.setattr(order_functions, "QUERIES",
+                        {"tpch": ["SELECT 1"], "texts": []})
     monkeypatch.setattr(order_functions, "run_like_a_driver",
                         lambda server: None)
+    run_over_http = order_functions.run_over_http
+
+    def note_answers(server: trace_functions.Server) -> None:
+        with (server.directory / "answers").open("a") as answers:
+            print(*run_over_http(server), file=answers)
+
+    monkeypatch.setattr(order_functions, "run_over_http", note_answers)
     with socket.create_server(("127.0.0.1", 0)) as outside:
         url = f"http://127.0.0.1:{outside.getsockname()[1]}/x.csv"
         for number in range(2):
@@ -183,10 +192,13 @@ def test_the_training_knows_starts_tests_and_restarts(
 
     assert all("main" in names([start]) for start in starts)
     assert all(set(start) - elf.functions.keys() for start in starts)
-    for function in ("Csv", "StartSsl"):
+    for function in ("Csv", "StartSsl", "HttpSession"):
         assert any(function in name for name in names(calls))
     again = names([*starts[1::3], *starts[2::3]]) - names(starts[::3])
     assert any("Deserialize" in name for name in again)
+    rest = [*["200"] * 7, "404", *["200"] * 3]
+    assert (work / "texts/answers").read_text().split() == [
+        "200", "200", "200", "201", *rest, "200", "400", "409", "409", *rest]
 
     server = _Server(work / "examples0/data")
     try:
@@ -204,6 +216,43 @@ def test_the_training_knows_starts_tests_and_restarts(
     assert options == dict.fromkeys(
         ("a table", "plain", "of_a_view"), ["compaction_interval=0"])
     assert inserted == [(1, "once")]
+
+
+@pytest.mark.parametrize("openssl, reason", [
+    (None, "No such file or directory: 'openssl'"),
+    ("echo no such curve >&2; false", "no such curve"),
+], ids=["missing", "failing"])
+def test_the_training_goes_on_without_tls(
+        elf: Elf, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+        capfd: pytest.CaptureFixture, openssl: str | None,
+        reason: str) -> None:
+    program = tmp_path / "openssl"
+    if openssl:
+        program.write_text(f"#!/bin/sh\n{openssl}\n")
+        program.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    starts, _ = order_functions.train(elf, tmp_path, {"tpch": []})
+    assert len(starts) == 3
+    assert f"the training knows no TLS: {reason}" in re.sub(
+        r"\[Errno \d+\] ", "", capfd.readouterr().err)
+
+
+def test_a_program_that_does_not_start_says_why() -> None:
+    with pytest.raises(SystemExit, match="No such file or directory"):
+        trace_functions.run_traced(lambda: os.execv("/missing", ["missing"]))
+
+
+def test_a_kernel_brings_the_ones_for_other_processors() -> None:
+    kernels = "_ZN3irs14vector_kernels"
+    for names in (
+            ("5L2SqrEPKfS2_m", "8L2Sqr512EPKfS2_m"),
+            ("6L2Sqr4EPKfPKS2_m", "9L2Sqr4512EPKfPKS2_m"),
+            ("12_GLOBAL__N_17DotBase", "12_GLOBAL__N_16Dot512",
+             "12_GLOBAL__N_17DotVnni", "12_GLOBAL__N_17DotI8mm")):
+        assert len({order_functions.family(kernels + name)
+                    for name in names}) == 1, names
+    assert (order_functions.family(kernels + "5L2SqrEPKfS2_m")
+            != order_functions.family(kernels + "6L2Sqr4EPKfPKS2_m"))
 
 
 def test_a_late_server_counts(elf: Elf, tmp_path: Path,
@@ -408,10 +457,16 @@ def test_the_workers_end_with_their_parent() -> None:
     workers = [struct.unpack("I", os.read(read, 4))[0] for _ in range(2)]
     os.kill(parent, signal.SIGKILL)
     os.waitpid(parent, 0)
+
+    def runs(worker: int) -> bool:
+        try:
+            state = Path(f"/proc/{worker}/stat").read_text().split()[2]
+        except OSError:
+            return False
+        return state != "Z"
+
     deadline = time.monotonic() + 60
-    while any(Path(f"/proc/{worker}/stat").exists()
-              and Path(f"/proc/{worker}/stat").read_text().split()[2] != "Z"
-              for worker in workers):
+    while any(map(runs, workers)):
         assert time.monotonic() < deadline
         time.sleep(0.05)
 
@@ -420,30 +475,49 @@ def test_the_ordered_code_is_found_in_the_middle_of_a_large_program(
         tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(tmp_path)
     order = ["_start", "hot", "warm"]
-    function = ('.section .text.{0},"ax",%progbits\n.globl {0}\n'
-                ".type {0},%function\n{0}:\n.zero {1}\n.size {0},.-{0}\n")
-    Path("large.s").write_text(
-        "".join(function.format(f"cold{at}", 16 << 20) for at in range(8))
-        + "".join(function.format(name, 4096) for name in order)
-        + ".data\n.globl SdbStartTable\n.type SdbStartTable,%object\n"
-        "SdbStartTable: .zero 2048\n.size SdbStartTable,2048\n")
+
+    def function(name: str, size: int, code: str = "",
+                 section: str = ".text") -> str:
+        return (f'.section {section}.{name},"ax",%progbits\n.globl {name}\n'
+                f".type {name},%function\n{name}:\n{code}\n.zero {size}\n"
+                f".size {name},.-{name}\n")
+
+    Path("large.s").write_text("".join((
+        function("_start", 4096, "bl hot\nbl warm"),
+        function("cold0", 16 << 20, "bl apart"),
+        *(function(f"cold{at}", 16 << 20) for at in range(1, 9)),
+        *(function(f"small{at}", 4) for at in range(1000)),
+        function("hot", 4096), function("warm", 4096),
+        function("apart", 4, section="far"),
+        ".data\n.globl SdbStartTable\n.type SdbStartTable,%object\n"
+        "SdbStartTable: .zero 2048\n.size SdbStartTable,2048\n")))
     Path("order").write_text("\n".join(order))
-    for command in (
-            "clang --target=aarch64-linux-gnu -c large.s -o large.o",
-            "ld.lld -m aarch64linux -z separate-code --image-base=0x200000 "
-            "--symbol-ordering-file=order large.o -o large"):
+    link = ("ld.lld -m aarch64linux -z separate-code --image-base=0x200000 "
+            "large.o -o ")
+    for command in ("clang --target=aarch64-linux-gnu -c large.s -o large.o",
+                    link + "first", link + "second "
+                    "--symbol-ordering-file=order"):
         subprocess.run(command.split(), check=True)
-    elf = Elf(Path("large"))
-    at = {name: place for place, names in elf.functions.items()
-          for name in names}
-    assert elf.text.start < at["cold0"] + (16 << 20) <= at["_start"]
-    usual = [at["_start"], at["hot"]]
+    first, second = Elf(Path("first")), Elf(Path("second"))
+    thunks = [{name for name in (b"hot", b"apart")
+               if b"Thunk_" + name in elf.data} for elf in (first, second)]
+    assert thunks == [{b"hot", b"apart"}, {b"apart"}]
+    before, after = ({name: place for place, names in elf.functions.items()
+                      for name in names} for elf in (first, second))
+    assert before.keys() == after.keys()
+    assert not any("Thunk" in name for name in after)
+    assert after["cold0"] + (16 << 20) <= after["_start"] < after["cold8"]
+    usual = [before["_start"], before["hot"]]
+    del second.functions[after["cold1"]]
     order_functions.write_table(
-        elf, elf, find_variants(elf), [at[name] for name in order],
-        [usual, usual, [*usual, at["cold1"]]])
+        first, second, find_variants(first),
+        [before[name] for name in (*order, "cold1", "apart")],
+        [usual, usual, [*usual, before["cold1"]]])
     begin, end, common, count, *blocks = struct.unpack_from(
-        "<6H", Elf(Path("large")).data, elf.table.start)
-    listed = {elf.blocks(place).start for place in usual}
-    assert begin == elf.blocks(at["_start"]).start
-    assert end == elf.blocks(at["warm"]).stop
+        "<6H", Elf(Path("second")).data, second.table.start)
+    listed = {second.blocks(after[name]).start for name in order[:2]}
+    assert begin == second.blocks(after["_start"]).start
+    assert end == second.blocks(after["warm"]).stop
     assert common == count == len(listed) and {*blocks[:count]} == listed
+    with pytest.raises(SystemExit, match="functions of the first link are "):
+        order_functions.find_moved(first, SimpleNamespace(functions={}))

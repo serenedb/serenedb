@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import collections
 import functools
+import http.client
 import itertools
 import multiprocessing
 import os
@@ -89,6 +90,29 @@ QUERIES = {
     "tpcds": ("CALL dsdgen(sf := 0.1, overwrite := true)",
               *(f"PRAGMA tpcds({query})" for query in range(1, 100))),
 }
+NOTES = "".join(
+    f'{{"index": {{"_id": "{n}"}}}}\n{{"text": "the quick fox {n}", "tag": '
+    f'"t{n % 7}", "n": {n}, "day": "2026-01-02T03:04:05Z"}}\n'
+    for n in range(1000))
+REQUESTS = {
+    "es": """GET /
+PUT /notes {"mappings": {"properties": {"text": {"type": "text"}, "tag": {"type": "keyword"}, "n": {"type": "long"}, "day": {"type": "date"}}}}
+POST /notes/_bulk?refresh=true NOTES
+PUT /notes/_doc/one {"text": "one fox", "n": 1}
+GET /notes/_doc/one
+POST /notes/_count {"query": {"match": {"text": "fox"}}}
+POST /notes/_search {"query": {"match": {"text": "fox"}}}
+POST /notes/_search {"query": {"match_phrase": {"text": "quick fox"}}, "size": 5}
+POST /notes/_search {"query": {"bool": {"must": {"match": {"text": "fox"}}, "must_not": {"term": {"tag": "t1"}}, "filter": {"range": {"n": {"gte": 5}}}}}, "sort": {"day": "desc"}}
+POST /notes/_search {"size": 0, "aggs": {"tags": {"terms": {"field": "tag"}}}}
+GET /_cat/indices
+GET /missing/_search""",
+    "mcp": """POST /mcp {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-06-18"}}
+POST /mcp {"jsonrpc": "2.0", "id": 2, "method": "tools/list"}
+POST /mcp {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "check_sql", "arguments": {"sql": "SELECT count(*) FROM pg_class"}}}""",
+}
+HTTP_HEADERS = {"Authorization": "Basic cG9zdGdyZXM6",
+                "Content-Type": "application/json"}
 VALUES = {
     "int4": "1", "int2": "2", "int8": "3", "oid": "4", "bool": "true",
     "float4": "0.5", "float8": "1.5", "numeric(10, 2)": "2.25",
@@ -106,11 +130,13 @@ RECORD = re.compile(
 
 LOADER = "RemapExecutable"
 FEWEST_STARTS = 2
+SERVER_MEMORY = 1 << 30
 HUGE_PAGE = 2 << 20
 PR_SET_PDEATHSIG = 1
 
-CPU_IN_A_CPP_NAME = re.compile(
-    r"(\d+)([A-Za-z]*?)(Avx512|512|Wide|Vnni|Sve|Dotprod|haswell|icelake)")
+LENGTH = re.compile(r"(?<!L[a-z])(?<![\dST])[1-9]\d*")
+CPU_AT_THE_END = re.compile(
+    r"(?:Avx512|512|Wide|Vnni|Sve|Dotprod|I8mm|Base|Scalar|haswell|icelake)$")
 CPU_OR_WIDTH = re.compile(
     r"_(?:avx512|avx2?|amx|bf16|evex512|evex|v?pclmulqdq|vnni|rtm|sve|generic)"
     r"|(?<=MultipleStreamsI)\w+?(?=EE)|(?<=_on_first_use)\w+"
@@ -185,6 +211,22 @@ def run_like_a_driver(server: Server) -> None:
     client.close()
 
 
+def run_over_http(server: Server) -> list[int]:
+    statuses = []
+    for api, requests in REQUESTS.items():
+        client = http.client.HTTPConnection(*server.addresses[api])
+        for request in requests.splitlines():
+            method, path, *body = request.split(" ", 2)
+            client.request(
+                method, path, "".join(body).replace("NOTES", NOTES) or None,
+                HTTP_HEADERS)
+            answer = client.getresponse()
+            answer.read()
+            statuses.append(answer.status)
+        client.close()
+    return statuses
+
+
 def stop_merges(server: Server) -> None:
     client = Client(server)
     for database in client.column(
@@ -214,6 +256,7 @@ def plan_servers() -> dict[str, list[Test]]:
     servers = {name: [functools.partial(run_sql, sql=sql) for sql in queries]
                for name, queries in QUERIES.items()}
     servers["tpch"].insert(1, run_like_a_driver)
+    servers["texts"].append(run_over_http)
     for name, paths in (("common", COMMON_TESTS),
                         ("examples", sorted(EXAMPLES.rglob("*.test")))):
         tests = read_tests(paths)
@@ -233,19 +276,29 @@ def train(elf: Elf, directory: pathlib.Path, servers: dict[str, list[Test]]
           ) -> tuple[list[Calls], list[Calls]]:
     for name in servers:
         (directory / name).mkdir(parents=True)
-    if shutil.which("openssl"):
+    try:
         subprocess.run(
             "openssl req -x509 -nodes -newkey ec -pkeyopt ec_paramgen_curve:"
             "prime256v1 -subj /CN=localhost -keyout tls.pem -out tls.pem"
-            .split(), cwd=directory / "tpch", check=True, capture_output=True)
-    else:
-        print("order_functions.py: openssl is missing, so the training knows "
-              "no TLS", file=sys.stderr)
-    runs = run_together(
-        functools.partial(train_server, elf, directory / name, tests)
-        for name, tests in servers.items())
-    starts, calls = zip(*itertools.chain(*runs))
+            .split(), cwd=directory / "tpch", check=True, capture_output=True,
+            text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        print("order_functions.py: the training knows no TLS: "
+              f"{getattr(error, 'stderr', error)}", file=sys.stderr)
+        (directory / "tpch/tls.pem").unlink(missing_ok=True)
+    jobs = [functools.partial(train_server, elf, directory / name, tests)
+            for name, tests in servers.items()]
+    at_once = servers_at_once()
+    starts, calls = zip(*(
+        run for at in range(0, len(jobs), at_once)
+        for runs in run_together(jobs[at:at + at_once]) for run in runs))
     return starts, calls
+
+
+def servers_at_once() -> int:
+    available = re.search(r"MemAvailable: +(\d+)",
+                          pathlib.Path("/proc/meminfo").read_text())
+    return max(1, int(available[1]) * 1024 // SERVER_MEMORY)
 
 
 def run_together(jobs: Iterable[Callable[[], object]]) -> list:
@@ -277,9 +330,18 @@ def run_together(jobs: Iterable[Callable[[], object]]) -> list:
 
 @functools.cache
 def family(name: str) -> str:
-    name = CPU_IN_A_CPP_NAME.sub(
-        lambda found: f"{int(found[1]) - len(found[3])}{found[2]}", name)
-    return CPU_OR_WIDTH.sub("", name)
+    done = ""
+    while length := LENGTH.search(name):
+        end = length.end() + int(length[0])
+        word = name[length.end():end]
+        if end <= len(name) and word.isidentifier():
+            word = CPU_AT_THE_END.sub("", word)
+            done += f"{name[:length.start()]}{len(word)}{word}"
+        else:
+            end = length.end()
+            done += name[:end]
+        name = name[end:]
+    return CPU_OR_WIDTH.sub("", done + name)
 
 
 def find_variants(elf: Elf) -> dict[int, Calls]:
@@ -293,19 +355,28 @@ def find_variants(elf: Elf) -> dict[int, Calls]:
         for function, names in elf.functions.items()}
 
 
-def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
-                order: Calls, starts: list[Calls]) -> None:
+def find_moved(first: Elf, second: Elf) -> dict[int, int | None]:
     named = {name: function for function, names in second.functions.items()
              for name in names}
-    moved = {function: named[names[0]]
+    moved = {function: next(filter(None, map(named.get, names)), None)
              for function, names in first.functions.items()}
+    lost = list(moved.values()).count(None)
+    if lost > len(moved) // 1000:
+        fail(f"{lost} functions of the first link are not in the second")
+    return moved
+
+
+def write_table(first: Elf, second: Elf, variants: dict[int, Calls],
+                order: Calls, starts: list[Calls]) -> None:
+    moved = find_moved(first, second)
     loader = {function for function, names in first.functions.items()
               if any(LOADER in name for name in names)}
 
     def blocks(calls: Iterable[int]) -> dict[int, None]:
         places = (moved.get(variant, variant) for place in calls
                   for variant in variants.get(place, [place]))
-        return dict.fromkeys(itertools.chain(*map(second.blocks, places)))
+        return dict.fromkeys(itertools.chain(
+            *map(second.blocks, filter(None, places))))
 
     def most_touched(starts: Iterable[Iterable[int]]) -> list[int]:
         times = collections.Counter(itertools.chain(*map(blocks, starts)))

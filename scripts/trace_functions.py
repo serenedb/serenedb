@@ -7,6 +7,7 @@ import functools
 import os
 import pathlib
 import platform
+import re
 import signal
 import socket
 import ssl
@@ -20,7 +21,10 @@ from typing import NoReturn
 from embed_docs_index import (ELF_HEADER, PROGRAM_HEADER, PT_LOAD,
                               SECTION_HEADER)
 
-Test = Callable[["Server"], None]
+sys.path.append(str(pathlib.Path(__file__).parent / "ci"))
+from testlib.bench import pgwire  # noqa: E402
+
+Test = Callable[["Server"], object]
 
 TIME_LIMIT = 10 * 60
 TABLE = "SdbStartTable"
@@ -33,9 +37,10 @@ SHT_SYMTAB = 2
 STT_NOTYPE = 0
 STT_FUNC = 2
 STT_GNU_IFUNC = 10
+LINKER_SYMBOL = re.compile(
+    r"\$|__(?:AArch64(?:AbsLong|AbsXOLong|ADRP|BTI)Thunk|CortexA53843419)_")
 
 SSL_REQUEST = 80877103
-PROTOCOL = 3 << 16
 
 PTRACE_TRACEME = 0
 PTRACE_CONT = 7
@@ -107,7 +112,7 @@ class Elf:
                                    self.offset(address) + size)
             elif (info & 15 in (STT_NOTYPE, STT_FUNC, STT_GNU_IFUNC)
                   and 0 <= address - self.code < self.code_size
-                  and not name.startswith("$")):
+                  and not LINKER_SYMBOL.match(name)):
                 self.functions.setdefault(address, []).append(name)
                 self.sizes[address] = max(size, self.sizes.get(address, 1))
 
@@ -138,15 +143,21 @@ class Elf:
 
 
 def run_traced(program: Callable[[], object]) -> int:
+    reasons, reason = os.pipe()
     pid = os.fork()
     if pid == 0:
         try:
-            if libc.ptrace(PTRACE_TRACEME, 0, None, None) == 0:
-                program()
+            if libc.ptrace(PTRACE_TRACEME, 0, None, None) != 0:
+                raise OSError("a program cannot be traced here (ptrace)")
+            program()
+        except BaseException as error:
+            os.write(reason, str(error).encode())
         finally:
             os._exit(1)
-    if not os.WIFSTOPPED(os.waitpid(pid, 0)[1]):
-        fail("a program cannot be traced here (ptrace)")
+    os.close(reason)
+    with open(reasons) as text:
+        if not os.WIFSTOPPED(os.waitpid(pid, 0)[1]):
+            fail(text.read())
     return pid
 
 
@@ -163,23 +174,23 @@ def skip_connections_and_syncs() -> None:
                ctypes.byref(Filter(len(steps), code)))
 
 
-class Client:
+class Client(pgwire.Connection):
     def __init__(self, server: Server, database: str = "postgres",
                  family: int = socket.AF_INET) -> None:
-        self.socket = socket.socket(family)
-        self.socket.connect(server.addresses[family])
+        self.sock = socket.socket(family)
+        self.sock.connect(server.addresses[family])
         self.input: list[bytes] = []
         options = f"user\0postgres\0database\0{database}\0client_encoding\0UTF8\0"
         if family == socket.AF_UNIX:
             options += "application_name\0psql\0"
         else:
             self._send((b"", struct.pack("!I", SSL_REQUEST)))
-            if self.socket.recv(1) == b"S":
-                self.socket = ssl._create_unverified_context().wrap_socket(
-                    self.socket)
-        self.replies = self.socket.makefile("rb")
-        self._send((b"", struct.pack("!I", PROTOCOL) + options.encode() +
-                    b"\0"))
+            if self.sock.recv(1) == b"S":
+                self.sock = ssl._create_unverified_context().wrap_socket(
+                    self.sock)
+        self.reader = self.sock.makefile("rb")
+        self._send((b"", struct.pack("!I", pgwire.PROTOCOL) +
+                    options.encode() + b"\0"))
         self._wait()
 
     def run(self, sql: str) -> list[bytes]:
@@ -203,29 +214,27 @@ class Client:
                    (b"D", b"P\0"), (b"E", bytes(5)), (b"S", b""))
         return self._wait()
 
-    def close(self) -> None:
-        self.replies.close()
-        self.socket.close()
-
     def _send(self, *messages: tuple[bytes, bytes]) -> None:
-        self.socket.sendall(b"".join(
-            kind + struct.pack("!I", len(body) + 4) + body
-            for kind, body in messages))
+        self.sock.sendall(b"".join(
+            pgwire._message(kind, body) for kind, body in messages))
 
     def _wait(self) -> list[bytes]:
         rows = []
         kind = b""
         while kind != b"Z":
-            head = self.replies.read(5)
-            if len(head) < 5:
-                raise ConnectionError("the server closed the connection")
-            kind = head[:1]
-            body = self.replies.read(int.from_bytes(head[1:], "big") - 4)
+            kind, body = self._read()
             if kind == b"G":
                 self._send(*((b"d", part) for part in self.input), (b"c", b""))
             elif kind in (b"D", b"d", b"t"):
                 rows.append(body)
         return rows
+
+
+def reserve_address() -> socket.socket:
+    address = socket.socket()
+    address.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    address.bind(("127.0.0.1", 0))
+    return address
 
 
 class Server:
@@ -236,13 +245,12 @@ class Server:
         self.start_calls: list[int] = []
         self.calls: dict[int, None] = {}
         self.mapped = b""
-        self.port = socket.socket()
-        self.port.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        self.port.bind(("127.0.0.1", 0))
+        self.reserved = [reserve_address() for _ in range(3)]
+        self.addresses = dict(zip(
+            (socket.AF_INET, "es", "mcp"),
+            (address.getsockname() for address in self.reserved)))
         self.pid = run_traced(self._exec)
-        self.addresses = {
-            socket.AF_INET: self.port.getsockname(),
-            socket.AF_UNIX: f"/proc/{self.pid}/cwd/.s.PGSQL.1"}
+        self.addresses[socket.AF_UNIX] = f"/proc/{self.pid}/cwd/.s.PGSQL.1"
         libc.ptrace(PTRACE_SETOPTIONS, self.pid, None,
                     PTRACE_O_TRACECLONE | PTRACE_O_EXITKILL)
         self.memory = os.open(f"/proc/{self.pid}/mem", os.O_RDWR)
@@ -253,13 +261,14 @@ class Server:
         os.chdir(self.directory)
         os.dup2(os.open("log", os.O_WRONLY | os.O_CREAT | os.O_APPEND), 1)
         os.dup2(1, 2)
-        host, port = self.port.getsockname()
+        postgres, es, mcp = (f"127.0.0.1:{port}"
+                             for _, port in self.addresses.values())
         pathlib.Path("serened.conf").write_text("\n".join([
             "--server_directory=data", "--remap_executable=false",
-            f"--listen=postgres://{host}:{port},"
-            "postgres:///proc/self/cwd?port=1",
+            f"--listen=postgres://{postgres},postgres:///proc/self/cwd?port=1,"
+            f"http://{es}?api=es,http://{mcp}?api=mcp",
             "--log_level=info", "--log_storage=stdout",
-            "--auth_timeout=30s", "--max_connections=0",
+            f"--auth_timeout={TIME_LIMIT}s", "--max_connections=0",
             *(f"--tls_{file}=tls.pem" for file in ("cert", "key")
               if os.path.exists("tls.pem"))]))
         skip_connections_and_syncs()

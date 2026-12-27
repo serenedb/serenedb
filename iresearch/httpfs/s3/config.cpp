@@ -34,6 +34,7 @@
 #include <iresearch/cloud/gcp/credentials.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/httpfs/settings.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -64,15 +65,6 @@ bool ValidScheme(std::string_view scheme) {
     return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '+' ||
            c == '-' || c == '.';
   });
-}
-
-bool ReservedScheme(std::string_view scheme) {
-  const auto prefix = absl::StrCat(scheme, "://");
-  return absl::c_any_of(
-           kBuiltin,
-           [&](const auto& entry) { return entry.first == prefix; }) ||
-         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
-         scheme == "abfs";
 }
 
 bool ValidIpv4(std::string_view address) {
@@ -531,6 +523,16 @@ Config Finish(Raw raw, std::string_view path) {
 }
 
 }  // namespace
+
+bool ReservedScheme(std::string_view scheme) {
+  const auto prefix = absl::StrCat(scheme, "://");
+  return absl::c_any_of(
+           kBuiltin,
+           [&](const auto& entry) { return entry.first == prefix; }) ||
+         prefix == duckdb::MemoryFileSystem::PREFIX ||
+         duckdb::FileSystem::IsRemoteFile(prefix) || scheme == "file" ||
+         scheme == "abfs";
+}
 
 std::optional<Route> MatchBuiltin(std::string_view url) {
   for (const auto& [prefix, kind] : kBuiltin) {

@@ -20,28 +20,15 @@
 
 namespace duckdb {
 
-ContainsToInClauseRule::ContainsToInClauseRule(ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  static constexpr std::string_view kFunctions[]{
-    "contains", "list_contains", "list_has", "array_contains", "array_has"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-  func->matchers.push_back(std::make_unique<FoldableConstantMatcher>());
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  func->policy = SetMatcher::Policy::ORDERED;
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& list_arg = expr.GetChildren()[0];
   auto& probe_arg = expr.GetChildren()[1];
 
   Value list_val;
-  if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *list_arg,
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *list_arg,
                                                list_val)) {
     return nullptr;
   }
@@ -70,8 +57,8 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
   // No non-NULL elements: never contains any value.
   if (non_null_elements.empty()) {
     changes_made = true;
-    return ExpressionRewriter::ConstantOrNull(GetContext(), probe_arg->Copy(),
-                                              Value::BOOLEAN(false));
+    return ExpressionRewriter::ConstantOrNull(
+      rewriter.context, probe_arg->Copy(), Value::BOOLEAN(false));
   }
 
   // Fully constant probe: let constant folding handle it.

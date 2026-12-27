@@ -1,0 +1,121 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tnc_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tnc_tags AS split_text();
+
+
+statement ok
+CREATE TABLE tnc_docs (id INTEGER PRIMARY KEY, body VARCHAR, tag VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+
+statement ok
+CREATE INDEX tnc_docs_idx ON tnc_docs USING inverted(id, body tnc_words, tag tnc_tags);
+
+
+statement ok
+INSERT INTO tnc_docs
+SELECT i, CASE WHEN i % 3 = 0 THEN 'rare filler' WHEN i % 101 = 0 THEN 'common common' ELSE 'common filler' END,
+       CASE WHEN i % 2 = 0 THEN 'apple' ELSE 'apricot' END
+FROM generate_series(1, 40000) AS s(i);
+
+
+query
+SELECT count(*) AS best_rows FROM tnc_docs WHERE id % 3 <> 0 AND id % 101 = 0;
+----
+best_rows
+264
+
+
+query
+SELECT count(*) FILTER (WHERE id % 101 = 0) AS best_rows FROM (
+  SELECT id FROM tnc_docs_idx
+  WHERE body @@ 'common'::tsquery AND tag @@ ts_starts_with('ap')::score('indri_dirichlet()')::merge('sum')
+  ORDER BY BM25(tnc_docs_idx.tableoid) DESC LIMIT 300) t;
+----
+best_rows
+264
+
+
+query
+SELECT count(*) FILTER (WHERE id % 101 = 0) AS best_rows FROM (
+  SELECT id FROM tnc_docs_idx
+  WHERE body @@ 'common'::tsquery AND tag @@ ts_starts_with('ap')::score('constant(-1)')::merge('sum')
+  ORDER BY BM25(tnc_docs_idx.tableoid) DESC LIMIT 300) t;
+----
+best_rows
+264
+
+
+query
+SELECT count(*) FILTER (WHERE id % 101 = 0) AS best_rows FROM (
+  SELECT id FROM tnc_docs_idx
+  WHERE body @@ 'common'::tsquery AND tag @@ ts_starts_with('ap')::score('constant(1)')::merge('sum')
+  ORDER BY BM25(tnc_docs_idx.tableoid) DESC LIMIT 300) t;
+----
+best_rows
+264
+
+
+statement ok
+CREATE TABLE tnc_union (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
+
+
+statement ok
+CREATE INDEX tnc_union_idx ON tnc_union USING inverted(id, body tnc_words);
+
+
+statement ok
+INSERT INTO tnc_union
+SELECT i, CASE WHEN i % 3 = 0 THEN CASE WHEN i % 2 = 0 THEN 'rare1 filler' ELSE 'rare2 filler' END
+               WHEN i % 101 = 0 THEN 'common common' ELSE 'common filler' END
+FROM generate_series(1, 40000) AS s(i);
+
+
+query
+SELECT count(*) FILTER (WHERE id % 101 = 0 AND id % 3 <> 0) AS best_rows FROM (
+  SELECT id FROM tnc_union_idx
+  WHERE body @@ ('common'::tsquery || ts_starts_with('rare')::score('constant(-20)'))
+  ORDER BY BM25(tnc_union_idx.tableoid) DESC LIMIT 300) t;
+----
+best_rows
+264
+
+
+statement ok
+SET sdb_disable_top_k_optimization = true;
+
+
+query
+SELECT count(*) FILTER (WHERE id % 101 = 0 AND id % 3 <> 0) AS best_rows FROM (
+  SELECT id FROM tnc_union_idx
+  WHERE body @@ ('common'::tsquery || ts_starts_with('rare')::score('constant(-20)'))
+  ORDER BY BM25(tnc_union_idx.tableoid) DESC LIMIT 300) t;
+----
+best_rows
+264
+
+
+statement ok
+RESET sdb_disable_top_k_optimization;
+
+
+statement ok
+RESET threads;
+
+
+statement ok
+DROP TABLE tnc_docs, tnc_union;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tnc_words;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tnc_tags;

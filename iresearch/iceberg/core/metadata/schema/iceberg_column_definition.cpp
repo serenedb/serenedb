@@ -66,12 +66,10 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
       return Value::BOOLEAN(default_value.boolean_type_value->value);
     }
     case LogicalTypeId::INTEGER: {
-      auto& number = default_value.integer_type_value;
-      if (!number || (default_value.long_type_value &&
-                      default_value.long_type_value->value != number->value)) {
+      if (!default_value.integer_type_value) {
         break;
       }
-      return Value::INTEGER(number->value);
+      return Value::INTEGER(default_value.integer_type_value->value);
     }
     case LogicalTypeId::BIGINT: {
       if (!default_value.long_type_value) {

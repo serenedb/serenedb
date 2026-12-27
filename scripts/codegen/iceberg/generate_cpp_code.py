@@ -105,6 +105,7 @@ JSON_UTILS_HEADER_FORMAT = """
 
 #include "iresearch/common/json_document.hpp"
 #include <string>
+#include <utility>
 
 namespace duckdb {{
 namespace rest_api_objects {{
@@ -126,12 +127,22 @@ inline std::string GetString(const JSONValue &value) {{
 	return std::string(value.GetString());
 }}
 
-inline bool IsInteger(const JSONValue &value) {{
-	return value.IsInteger();
+template <typename T>
+bool IsInteger(const JSONValue &value) {{
+	switch (value.GetType()) {{
+	case JSONValueType::SIGNED_INTEGER:
+		return std::in_range<T>(value.GetSignedInteger());
+	case JSONValueType::UNSIGNED_INTEGER:
+		return std::in_range<T>(value.GetUnsignedInteger());
+	default:
+		return false;
+	}}
 }}
 
-inline bool IsUnsignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::UNSIGNED_INTEGER;
+template <typename T>
+T GetInteger(const JSONValue &value) {{
+	return value.GetType() == JSONValueType::SIGNED_INTEGER ? static_cast<T>(value.GetSignedInteger())
+	                                                        : static_cast<T>(value.GetUnsignedInteger());
 }}
 
 inline bool IsBoolean(const JSONValue &value) {{
@@ -146,19 +157,8 @@ inline bool IsNumber(const JSONValue &value) {{
 	return value.IsInteger() || value.GetType() == JSONValueType::DOUBLE;
 }}
 
-inline int64_t GetSignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::SIGNED_INTEGER ? value.GetSignedInteger()
-	                                                        : static_cast<int64_t>(value.GetUnsignedInteger());
-}}
-
-inline uint64_t GetUnsignedInteger(const JSONValue &value) {{
-	return value.GetType() == JSONValueType::UNSIGNED_INTEGER
-	           ? value.GetUnsignedInteger()
-	           : static_cast<uint64_t>(value.GetSignedInteger());
-}}
-
 inline double GetNumber(const JSONValue &value) {{
-	return value.IsInteger() ? static_cast<double>(GetSignedInteger(value)) : value.GetDouble();
+	return value.IsInteger() ? GetInteger<double>(value) : value.GetDouble();
 }}
 
 inline std::string GetTypeDescription(const JSONValue &value) {{
@@ -270,12 +270,14 @@ PRIMITIVE_TYPE_MAPPING = {
         type_check='json_utils::IsString', conversion='json_utils::GetString', cpp_type='std::string'
     ),
     'integer': PrimitiveTypeMapping(
-        type_check='json_utils::IsInteger',
-        conversion='json_utils::GetSignedInteger',
+        type_check='json_utils::IsInteger<int32_t>',
+        conversion='json_utils::GetInteger<int32_t>',
         cpp_type='int32_t',
         formats={
             'int64': PrimitiveTypeMapping(
-                type_check='json_utils::IsInteger', conversion='json_utils::GetSignedInteger', cpp_type='int64_t'
+                type_check='json_utils::IsInteger<int64_t>',
+                conversion='json_utils::GetInteger<int64_t>',
+                cpp_type='int64_t',
             )
         },
     ),
@@ -1129,37 +1131,12 @@ class CPPClass:
                 exit(1)
 
             type_mapping: PrimitiveTypeMapping = PRIMITIVE_TYPE_MAPPING[item_type]
-            specific_mapping = None
-            generic_mapping = None
-            if type_mapping.formats and property.format in type_mapping.formats:
-                assert item_type == 'integer'
-                specific_mapping = type_mapping.formats[property.format]
-            generic_mapping = type_mapping
-            # NOTE: no need to really check the 'format' of the 'property' here
+            type_mapping = type_mapping.formats.get(property.format, type_mapping)
             # FIXME: 'target' is not the property name in the spec, it's already been transformed to the cpp variable name
-            if specific_mapping:
-                res.extend(
-                    [
-                        f'{prefix}if ({specific_mapping.type_check}({source})) {{',
-                        f'{target} = {specific_mapping.conversion}({source});',
-                    ]
-                )
-                res.extend(
-                    [
-                        f'}} else if (json_utils::IsUnsignedInteger({source})) {{',
-                        f'{target} = json_utils::GetUnsignedInteger({source});',
-                    ]
-                )
-            else:
-                res.extend(
-                    [
-                        f'{prefix}if ({generic_mapping.type_check}({source})) {{',
-                        f'{target} = {generic_mapping.conversion}({source});',
-                    ]
-                )
-
             res.extend(
                 [
+                    f'{prefix}if ({type_mapping.type_check}({source})) {{',
+                    f'{target} = {type_mapping.conversion}({source});',
                     '} else {',
                     f"""return StringUtil::Format("{self.name} property '{target}' is not of type '{item_type}', found %s instead", json_utils::GetTypeDescription({source}).c_str());""",
                     '}',

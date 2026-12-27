@@ -26,7 +26,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
-#include "iresearch/utils/cache_line.hpp"
+#include "iresearch/utils/prefetch.hpp"
 
 namespace duckdb {
 namespace {

@@ -1,0 +1,29 @@
+# The default of a column is found by its number in every catalog that lists it.
+
+statement ok
+CREATE SEQUENCE pdd_s;
+
+statement ok
+CREATE TABLE pdd_t (a INT DEFAULT 1, b BIGINT DEFAULT nextval('pdd_s'));
+
+query
+SELECT d.adnum,
+       (SELECT count(*) FROM pg_depend p WHERE p.objid = d.oid) > 0 AS by_number,
+       (SELECT string_agg(p.refobjid::regclass::text, ',' ORDER BY p.refobjid::regclass::text)
+        FROM pg_depend p WHERE p.classid = 'pg_attrdef'::regclass AND p.objid = d.oid) AS uses
+FROM pg_attrdef d WHERE d.adrelid = 'pdd_t'::regclass ORDER BY 1;
+----
+adnum	by_number	uses
+1	t	pdd_t
+2	t	pdd_s,pdd_t
+
+statement ok
+SELECT set_config('pdd.oid', oid::text, false) FROM pg_attrdef WHERE adrelid = 'pdd_t'::regclass AND adnum = 1;
+
+query
+SELECT (SELECT count(*) FROM pg_depend WHERE objid = current_setting('pdd.oid')::oid) AS one,
+       (SELECT count(*) FROM pg_depend WHERE objid IN (current_setting('pdd.oid')::oid, 0)) AS listed,
+       (SELECT count(*) FROM pg_attrdef WHERE oid = current_setting('pdd.oid')::oid) AS itself;
+----
+one	listed	itself
+1	1	1

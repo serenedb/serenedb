@@ -36,9 +36,9 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "iresearch/utils/cache_line.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/prefetch.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace duckdb {

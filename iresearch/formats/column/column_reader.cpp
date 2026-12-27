@@ -67,7 +67,7 @@ using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
 using enum duckdb::CompressionType;
 
-constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::PAGE_SIZE;
+constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
@@ -249,12 +249,12 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {
-  if (_validity) {
-    stats.Merge(_validity->MergedStatistics());
-  } else if (_row_count > 0 && (!_children.empty() || _segments.empty())) {
-    SDB_ASSERT(!stats.CanHaveNull(),
-               "column without a validity payload carries null-bearing stats");
-    stats.SetHasNoNull();
+  const bool blocks_count_rows = _children.empty() && !_segments.empty();
+  if (!blocks_count_rows && _validity) {
+    const auto& validity = _validity->MergedStatistics();
+    stats.SetCounts(validity.NullCount(), validity.ValueCount());
+  } else if (!blocks_count_rows) {
+    stats.SetCounts(0, _row_count);
   }
   _stats = stats.ToUnique();
 }
@@ -431,7 +431,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       ahead.push_back({.offset = m.file_offset, .size = m.byte_size});
     }
     const auto cost =
-      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::PAGE_SIZE);
+      std::max<uint64_t>(m.byte_size, duckdb::PageResidency::kPageSize);
     if (budget <= cost) {
       break;
     }

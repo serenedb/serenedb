@@ -265,7 +265,7 @@ query
 SELECT stats(geom) AS bounds FROM nan_bounds LIMIT 1;
 ----
 bounds
-{"extent":{"x_max":Infinity,"x_min":-Infinity,"y_max":5.0,"y_min":2.0,"z_max":Infinity,"z_min":-Infinity},"has_empty_geom":false,"has_empty_part":false,"has_no_null":true,"has_non_empty_geom":true,"has_non_empty_part":true,"has_null":false}
+{"extent":{"x_max":Infinity,"x_min":-Infinity,"y_max":5.0,"y_min":2.0,"z_max":Infinity,"z_min":-Infinity},"has_empty_geom":false,"has_empty_part":false,"has_non_empty_geom":true,"has_non_empty_part":true,"null_count":0,"value_count":2}
 
 statement ok
 DROP TABLE nan_bounds;

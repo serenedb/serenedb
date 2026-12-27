@@ -105,7 +105,10 @@ class WindowHashGroup {
   // The processing stage for this group
   WindowGroupStage GetStage() const { return stage; }
 
-  bool TryPrepareNextStage() {
+  bool TryPrepareNextStage(const WindowGroupStage finished) {
+    if (finished == WindowGroupStage::GETDATA || finished != GetStage()) {
+      return false;
+    }
     absl::MutexLock prepare_guard(lock);
     switch (stage.load()) {
       case WindowGroupStage::SORT:
@@ -144,12 +147,11 @@ class WindowHashGroup {
         return false;
       case WindowGroupStage::GETDATA:
       case WindowGroupStage::DONE:
-        // GETDATA is the last stage with tasks
         return false;
     }
 
     // Stop Linux whinging about control flow...
-    return false;
+    return true;
   }
 
   bool TryNextTask(Task& task) {
@@ -483,7 +485,6 @@ class WindowGlobalSourceState : public GlobalSourceState {
   idx_t total_blocks = 0;
   //! The sorted list of (blocks, group_idx) pairs
   std::vector<PartitionBlock> partition_blocks;
-  //! The groups that may have tasks left in their stage
   std::vector<idx_t> open_groups;
   //! The number of started tasks
   std::atomic<idx_t> next_group;
@@ -508,13 +509,13 @@ class WindowGlobalSourceState : public GlobalSourceState {
 
   //! Build task list
   void CreateTaskList();
-  //! Get the next task given the current state, and the number of tasks others
-  //! can start now
-  bool TryNextTask(TaskPtr& task, Task& task_local, idx_t& opened_tasks)
+  //! Get the next task given the current state
+  bool TryNextTask(TaskPtr& task, Task& task_local)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Finish a task, handing over its hash group when that was the last one
   WindowHashGroupPtr FinishTask(TaskPtr task)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  idx_t OpenNextStage(TaskPtr task) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 };
 
 WindowGlobalSourceState::WindowGlobalSourceState(ClientContext& client,
@@ -1082,70 +1083,66 @@ SourceResultType WindowGlobalSourceState::AssignTask(
   TaskPtr& task, Task& task_local, const InterruptState& interrupt) {
   WindowHashGroupPtr finished_hash_group;
   std::vector<InterruptState> woken_tasks;
-  auto assigned = SourceResultType::HAVE_MORE_OUTPUT;
-  {
-    absl::MutexLock guard(lock);
-    finished_hash_group = FinishTask(task);
-    idx_t opened_tasks = 0;
-    const auto found = TryNextTask(task, task_local, opened_tasks);
-    // nobody has to wait once the last task is taken
-    woken_tasks =
-      HasMoreTasks() ? TakeBlockedTasks(opened_tasks) : TakeBlockedTasks();
-    if (!found) {
-      // if there are more tasks available, but we can't execute them yet
-      // block the source
-      assigned =
-        HasMoreTasks() ? BlockSource(interrupt) : SourceResultType::FINISHED;
-    }
+  const absl::Cleanup wake = [&] { CallbackAll(woken_tasks); };
+  absl::MutexLock guard(lock);
+  finished_hash_group = FinishTask(task);
+  const auto tasks_for_others = OpenNextStage(task);
+  const bool found = TryNextTask(task, task_local);
+  woken_tasks =
+    HasMoreTasks() ? TakeBlockedTasks(tasks_for_others) : TakeBlockedTasks();
+  if (found) {
+    return SourceResultType::HAVE_MORE_OUTPUT;
   }
-  CallbackAll(woken_tasks);
-  return assigned;
+  if (!HasMoreTasks()) {
+    // no more tasks - exit
+    return SourceResultType::FINISHED;
+  }
+  // there are more tasks available, but we can't execute them yet
+  // block the source
+  return BlockSource(interrupt);
 }
 
-bool WindowGlobalSourceState::TryNextTask(TaskPtr& task, Task& task_local,
-                                          idx_t& opened_tasks) {
-  const auto last_group = task ? task->group_idx : DConstants::INVALID_INDEX;
-  task = nullptr;
+bool WindowGlobalSourceState::TryNextTask(TaskPtr& task, Task& task_local) {
   if (!HasMoreTasks()) {
+    task = nullptr;
     return false;
   }
 
-  const auto try_group = [&](const idx_t group_idx) {
-    auto& window_hash_group = window_hash_groups[group_idx];
-    if (!window_hash_group || !window_hash_group->TryNextTask(task_local)) {
-      return false;
-    }
-    task = task_local;
-    ++started;
-    return true;
-  };
-
-  if (last_group != DConstants::INVALID_INDEX &&
-      window_hash_groups[last_group]) {
-    // Whoever finishes the last task of a stage opens the next one
-    auto& window_hash_group = *window_hash_groups[last_group];
-    if (window_hash_group.TryPrepareNextStage()) {
-      open_groups.emplace_back(last_group);
-      opened_tasks = window_hash_group.GetThreadCount() - 1;
-    }
-    if (try_group(last_group)) {
-      return true;
-    }
-  }
-
-  while (true) {
-    if (open_groups.empty()) {
-      // All started groups are busy, so start the next one (if any)
-      if (next_group == partition_blocks.size()) {
+  const auto try_group =
+    [&](const idx_t group_idx) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+      auto& window_hash_group = window_hash_groups[group_idx];
+      if (!window_hash_group || !window_hash_group->TryNextTask(task_local)) {
         return false;
       }
-      open_groups.emplace_back(partition_blocks[next_group++].second);
-    }
+      task = task_local;
+      ++started;
+      return true;
+    };
+
+  const auto last_group = task ? task->group_idx : DConstants::INVALID_INDEX;
+  if (task && window_hash_groups[last_group] && try_group(last_group)) {
+    return true;
+  }
+
+  while (!open_groups.empty()) {
     if (try_group(open_groups.back())) {
       return true;
     }
     open_groups.pop_back();
   }
+
+  // All active groups are busy or blocked, so start the next one (if any)
+  while (next_group < partition_blocks.size()) {
+    const auto group_idx = partition_blocks[next_group++].second;
+    open_groups.emplace_back(group_idx);
+    if (try_group(group_idx)) {
+      return true;
+    }
+  }
+
+  task = nullptr;
+
+  return false;
 }
 
 WindowGlobalSourceState::WindowHashGroupPtr WindowGlobalSourceState::FinishTask(
@@ -1166,6 +1163,19 @@ WindowGlobalSourceState::WindowHashGroupPtr WindowGlobalSourceState::FinishTask(
   // Count the global tasks completed.
   ++completed;
   return finished_hash_group;
+}
+
+idx_t WindowGlobalSourceState::OpenNextStage(TaskPtr task) {
+  if (!task) {
+    return 0;
+  }
+  const auto& window_hash_group = window_hash_groups[task->group_idx];
+  if (!window_hash_group ||
+      !window_hash_group->TryPrepareNextStage(task->stage)) {
+    return 0;
+  }
+  open_groups.emplace_back(task->group_idx);
+  return window_hash_group->GetThreadCount() - 1;
 }
 
 SourceResultType WindowLocalSourceState::AssignTask(

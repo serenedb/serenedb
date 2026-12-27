@@ -1,0 +1,86 @@
+show-column-names false
+
+
+statement ok
+CREATE TABLE lists AS
+SELECT i, '[' || string_agg(CASE WHEN j % 5 = 0 THEN 'NULL' WHEN j % 3 = 0 THEN '"a quoted text, number ' || j || '"' ELSE 'plain text number ' || j END, ', ' ORDER BY j) || ']' AS t,
+  list(CASE WHEN j % 5 = 0 THEN NULL WHEN j % 3 = 0 THEN 'a quoted text, number ' || j ELSE 'plain text number ' || j END ORDER BY j) AS l
+FROM range(300) r(i), range(60) s(j) WHERE j <= i % 60 GROUP BY i;
+
+
+query
+SELECT count(*), sum(len(t::VARCHAR[])), bool_and(t::VARCHAR[] IS NOT DISTINCT FROM l) FROM lists;
+----
+300	9150	t
+
+
+query
+SELECT count(*), bool_and(TRY_CAST(t AS VARCHAR[7]) IS NOT DISTINCT FROM CASE WHEN len(l) = 7 THEN l::VARCHAR[7] END), count(TRY_CAST(t AS VARCHAR[7])) FROM lists;
+----
+300	t	5
+
+
+statement ok
+CREATE TABLE maps AS
+SELECT i, '{' || string_agg('the key number ' || j || '=' || CASE WHEN j % 4 = 0 THEN 'NULL' ELSE '''it\''s value ' || j || '''' END, ', ' ORDER BY j) || '}' AS t,
+  map(list('the key number ' || j ORDER BY j), list(CASE WHEN j % 4 = 0 THEN NULL ELSE 'it''s value ' || j END ORDER BY j)) AS m
+FROM range(200) r(i), range(40) s(j) WHERE j <= i % 40 GROUP BY i;
+
+
+query
+SELECT count(*), sum(cardinality(t::MAP(VARCHAR, VARCHAR))), bool_and(t::MAP(VARCHAR, VARCHAR) IS NOT DISTINCT FROM m) FROM maps;
+----
+200	4100	t
+
+
+statement ok
+CREATE TABLE structs AS SELECT i, '{a: text number ' || i || ', ''b'': "quoted, number ' || i || '", c: [' || i || ', 2]}' AS t FROM range(5000) r(i);
+
+
+query
+SELECT count(*), bool_and((t::STRUCT(a VARCHAR, b VARCHAR, c INT[])) = {'a': 'text number ' || i, 'b': 'quoted, number ' || i, 'c': [i::INT, 2]}) FROM structs;
+----
+5000	t
+
+
+statement ok
+CREATE TABLE kept AS SELECT i, t::VARCHAR[] AS l FROM lists UNION ALL SELECT i, [t::STRUCT(a VARCHAR, b VARCHAR, c INT[]).b] FROM structs;
+
+
+statement ok
+DROP TABLE structs;
+
+
+query
+SELECT count(*), sum(len(l)), max(l[1]) FROM kept;
+----
+5300	14150	quoted, number 999
+
+
+query
+SELECT i, TRY_CAST(t AS VARCHAR[3]) FROM (VALUES (1, '[a, NULL, c]'), (2, '[a, b]'), (3, '[a, b, c, NULL, e]'), (4, '[x, y, z]'), (5, NULL), (6, '[p, q, r'), (7, '[k, "a longer quoted text", m]'), (8, '[s, t, u] v')) v(i, t) ORDER BY i;
+----
+1	{a,NULL,c}
+2	NULL
+3	NULL
+4	{x,y,z}
+5	NULL
+6	NULL
+7	{k,"a longer quoted text",m}
+8	NULL
+
+
+query
+SELECT i, TRY_CAST(t AS INT[]) FROM (VALUES (1, '[1, NULL, 3]'), (3, '[4, 5, 6]'), (4, '[7, NULL'), (5, '[]'), (6, ' [ 8 , 9 ] ')) v(i, t) ORDER BY i;
+----
+1	{1,NULL,3}
+3	{4,5,6}
+4	NULL
+5	{}
+6	{8,9}
+
+
+query
+SELECT len(l), l[1], l[100001] FROM (SELECT ('[' || repeat('a, ', 100000) || 'z]')::VARCHAR[] AS l) q;
+----
+100001	a	z

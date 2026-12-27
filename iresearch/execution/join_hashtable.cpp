@@ -34,7 +34,6 @@
 #include "iresearch/execution/perfect_hash_join_table.hpp"
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -267,6 +266,147 @@ bool JoinHashTable::HasUncorrelatedMarkJoin() const {
   return bool(mark_join_info.uncorrelated_condition_rows);
 }
 
+void JoinHashTable::InitializeCorrelatedMarkJoin() {
+  const auto& outer_stats = conditions.back().GetLeftStats();
+  mark_join_info.correlated_keys = std::make_unique<CorrelatedKeys>(
+    mark_join_info.correlated_types,
+    !outer_stats || outer_stats->CanHaveNull());
+}
+
+bool JoinHashTable::MarkCanBeUnknown() const {
+  const auto& keys = mark_join_info.correlated_keys;
+  return HasUncorrelatedMarkJoin() || (keys && !keys->Empty());
+}
+
+template<typename Wanted>
+static idx_t SelectRows(const idx_t count, SelectionVector& rows,
+                        const Wanted& wanted) {
+  idx_t selected = 0;
+  for (idx_t i = 0; i < count; i++) {
+    rows.set_index(selected, i);
+    selected += wanted(i);
+  }
+  return selected;
+}
+
+static void SelectKeys(const DataChunk& join_keys, const SelectionVector& rows,
+                       const idx_t count, DataChunk& groups) {
+  for (idx_t i = 0; i < groups.ColumnCount(); i++) {
+    if (count == join_keys.size()) {
+      groups.data[i].Reference(join_keys.data[i]);
+    } else {
+      groups.data[i].Slice(join_keys.data[i], rows, count);
+    }
+  }
+  groups.SetChildCardinality(count);
+}
+
+JoinHashTable::CorrelatedKeys::CorrelatedKeys(
+  const std::vector<LogicalType>& types, const bool outer_can_be_null)
+  : outer_can_be_null(outer_can_be_null), rows(STANDARD_VECTOR_SIZE) {
+  groups.InitializeEmpty(types);
+}
+
+void JoinHashTable::CorrelatedKeys::AddRows(
+  ClientContext& context, const DataChunk& join_keys, const idx_t count,
+  std::unique_ptr<GroupedAggregateHashTable>& keys) {
+  if (count == 0) {
+    return;
+  }
+  if (!keys) {
+    keys = std::make_unique<GroupedAggregateHashTable>(
+      context, BufferAllocator::Get(context), groups.GetTypes());
+  }
+  SelectKeys(join_keys, rows, count, groups);
+  for (idx_t i = 0; i < groups.ColumnCount(); i++) {
+    if (join_keys.data[i].GetVectorType() == VectorType::FLAT_VECTOR) {
+      groups.data[i].Flatten();
+    }
+  }
+  DataChunk no_payload;
+  keys->AddChunk(groups, no_payload, AggregateType::NON_DISTINCT);
+}
+
+void JoinHashTable::CorrelatedKeys::Add(ClientContext& context,
+                                        DataChunk& join_keys) {
+  const auto size = join_keys.size();
+  const auto values = join_keys.data[groups.ColumnCount()].Validity();
+  const auto null_count =
+    values.CannotHaveNull() ? 0 : SelectRows(size, rows, [&](const idx_t i) {
+      return !values.IsValid(i);
+    });
+  AddRows(context, join_keys, null_count, with_null);
+  if (!outer_can_be_null) {
+    return;
+  }
+  if (null_count != 0) {
+    SelectRows(size, rows, [&](const idx_t i) { return values.IsValid(i); });
+  }
+  AddRows(context, join_keys, size - null_count, with_value);
+}
+
+static void CombineKeys(std::unique_ptr<GroupedAggregateHashTable>& own,
+                        std::unique_ptr<GroupedAggregateHashTable>& other) {
+  if (!own || (other && own->Count() < other->Count())) {
+    std::swap(own, other);
+  }
+  if (other) {
+    own->Combine(*other);
+  }
+}
+
+void JoinHashTable::CorrelatedKeys::Combine(CorrelatedKeys& other) {
+  CombineKeys(with_value, other.with_value);
+  CombineKeys(with_null, other.with_null);
+}
+
+JoinHashTable::CorrelatedLookup::CorrelatedLookup(
+  const std::vector<LogicalType>& types)
+  : rows(STANDARD_VECTOR_SIZE), found(STANDARD_VECTOR_SIZE) {
+  groups.InitializeEmpty(types);
+}
+
+void JoinHashTable::CorrelatedLookup::MarkUnknown(const CorrelatedKeys& keys,
+                                                  const DataChunk& join_keys,
+                                                  Vector& marks) {
+  const auto matches = FlatVector::GetData<bool>(marks);
+  auto& mask = FlatVector::ValidityMutable(marks);
+  const auto size = join_keys.size();
+  const auto values = join_keys.data.back().Validity();
+  const bool has_null = values.CanHaveNull();
+  if (has_null && keys.with_value) {
+    const auto count =
+      SelectRows(size, rows, [&](const idx_t i) { return !values.IsValid(i); });
+    MarkFound(*keys.with_value, with_value, join_keys, count, mask);
+  }
+  if (keys.with_null) {
+    const auto count =
+      has_null
+        ? SelectRows(
+            size, rows,
+            [&](const idx_t i) { return !matches[i] && mask.RowIsValid(i); })
+        : SelectRows(size, rows, [&](const idx_t i) { return !matches[i]; });
+    MarkFound(*keys.with_null, with_null, join_keys, count, mask);
+  }
+}
+
+void JoinHashTable::CorrelatedLookup::MarkFound(
+  const GroupedAggregateHashTable& keys,
+  std::unique_ptr<AggregateHTLookupState>& state, const DataChunk& join_keys,
+  const idx_t count, ValidityMask& mask) {
+  if (count == 0) {
+    return;
+  }
+  if (!state) {
+    state = std::make_unique<AggregateHTLookupState>();
+  }
+  SelectKeys(join_keys, rows, count, groups);
+  const auto found_count = keys.LookupGroups(groups, *state, found);
+  for (idx_t i = 0; i < found_count; i++) {
+    mask.SetInvalid(rows.get_index(found.get_index(i)));
+  }
+}
+
 void JoinHashTable::Merge(JoinHashTable& other) {
   {
     absl::MutexLock guard(data_lock);
@@ -281,10 +421,6 @@ void JoinHashTable::Merge(JoinHashTable& other) {
     auto& info = mark_join_info;
     absl::MutexLock mj_lock(info.mj_lock);
     has_null = has_null || other.has_null;
-    if (!info.correlated_types.empty()) {
-      auto& other_info = other.mark_join_info;
-      info.correlated_counts->Combine(*other_info.correlated_counts);
-    }
     if (info.uncorrelated_condition_rows &&
         other.mark_join_info.uncorrelated_condition_rows) {
       info.uncorrelated_has_null = info.uncorrelated_has_null ||
@@ -1038,29 +1174,8 @@ void JoinHashTable::Build(PartitionedTupleDataAppendState& append_state,
   if (perfect_hash_candidate) {
     perfect_hash_candidate->UpdateBounds(keys.data[0]);
   }
-  // special case: correlated mark join
-  if (join_type == JoinType::MARK && !mark_join_info.correlated_types.empty()) {
-    auto& info = mark_join_info;
-    absl::MutexLock mj_lock(info.mj_lock);
-    // Correlated MARK join
-    // for the correlated mark join we need to keep track of COUNT(*) and
-    // COUNT(COLUMN) for each of the correlated columns push into the aggregate
-    // hash table
-    D_ASSERT(info.correlated_counts);
-    for (idx_t i = 0; i < info.correlated_types.size(); i++) {
-      info.group_chunk.data[i].Reference(keys.data[i]);
-    }
-    info.group_chunk.SetChildCardinality(keys.size());
-    if (info.correlated_payload.data.empty()) {
-      std::vector<LogicalType> types;
-      types.push_back(keys.data[info.correlated_types.size()].GetType());
-      info.correlated_payload.InitializeEmpty(types);
-    }
-    info.correlated_payload.data[0].Reference(
-      keys.data[info.correlated_types.size()]);
-    info.correlated_payload.SetChildCardinality(keys.size());
-    info.correlated_counts->AddChunk(info.group_chunk, info.correlated_payload,
-                                     AggregateType::NON_DISTINCT);
+  if (mark_join_info.correlated_keys) {
+    mark_join_info.correlated_keys->Add(context, keys);
   }
   if (mark_join_info.uncorrelated_condition_rows) {
     // Keep all rows: probe-side NULLs can be UNKNOWN against non-NULL rows in
@@ -1166,11 +1281,6 @@ idx_t JoinHashTable::PrepareKeys(
   }
 
   for (idx_t col_idx = 0; col_idx < keys.ColumnCount(); col_idx++) {
-    // see internal issue 3717.
-    if (join_type == JoinType::MARK &&
-        !mark_join_info.correlated_types.empty()) {
-      continue;
-    }
     if (null_values_are_equal[col_idx]) {
       continue;
     }
@@ -2315,6 +2425,7 @@ ScanStructure::ScanStructure(JoinHashTable& ht_p,
 
 void ScanStructure::Reset() {
   dictionary_gather_state.Reset();
+  correlated_lookup.reset();
   count = 0;
   finished = false;
   is_null = true;
@@ -3000,7 +3111,8 @@ void JoinHashTable::ConstructMarkJoinResult(
   auto bool_result = FlatVector::GetDataMutable<bool>(mark_vector);
   auto& mask = FlatVector::ValidityMutable(mark_vector);
   mask.SetAllValid(row_count);
-  if (!HasUncorrelatedMarkJoin()) {
+  const bool is_correlated = bool(mark_join_info.correlated_keys);
+  if (!HasUncorrelatedMarkJoin() && !is_correlated) {
     for (idx_t col_idx = 0; col_idx < join_keys.ColumnCount(); col_idx++) {
       if (null_values_are_equal[col_idx]) {
         continue;
@@ -3023,6 +3135,9 @@ void JoinHashTable::ConstructMarkJoinResult(
   // match was found
   for (idx_t i = 0; i < row_count; i++) {
     bool_result[i] = found_match && found_match.get()[i];
+  }
+  if (is_correlated) {
+    return;
   }
 
   // if the right side contains NULL values, the result of any FALSE becomes
@@ -3082,8 +3197,18 @@ void JoinHashTable::ConstructMarkJoinResult(
 
 void ScanStructure::ConstructMarkJoinResult(DataChunk& join_keys,
                                             DataChunk& probe_data,
-                                            DataChunk& result) {
-  ht.ConstructMarkJoinResult(join_keys, probe_data, result, found_match.get());
+                                            DataChunk& result,
+                                            optional_ptr<const bool> matches) {
+  ht.ConstructMarkJoinResult(join_keys, probe_data, result, matches);
+  const auto& keys = ht.mark_join_info.correlated_keys;
+  if (!keys || keys->Empty()) {
+    return;
+  }
+  if (!correlated_lookup) {
+    correlated_lookup =
+      std::make_unique<CorrelatedLookup>(ht.mark_join_info.correlated_types);
+  }
+  correlated_lookup->MarkUnknown(*keys, join_keys, result.data.back());
 }
 
 void ScanStructure::NextMarkJoin(DataChunk& keys, DataChunk& probe_data,
@@ -3095,79 +3220,7 @@ void ScanStructure::NextMarkJoin(DataChunk& keys, DataChunk& probe_data,
 
   ScanKeyMatches(keys, probe_data);
 
-  if (ht.mark_join_info.correlated_types.empty()) {
-    ConstructMarkJoinResult(keys, probe_data, result);
-  } else {
-    auto& info = ht.mark_join_info;
-    absl::MutexLock mj_lock(info.mj_lock);
-
-    // there are correlated columns
-    // first we fetch the counts from the aggregate hashtable corresponding to
-    // these entries
-    D_ASSERT(keys.ColumnCount() == info.group_chunk.ColumnCount() + 1);
-    for (idx_t i = 0; i < info.group_chunk.ColumnCount(); i++) {
-      info.group_chunk.data[i].Reference(keys.data[i]);
-    }
-    info.group_chunk.SetChildCardinality(keys.size());
-    info.correlated_counts->FetchAggregates(info.group_chunk,
-                                            info.result_chunk);
-
-    // extract OUTPUT columns from probe_data
-    result.SetChildCardinality(probe_data.size());
-    for (idx_t i = 0; i < ht.lhs_output_in_probe.size(); i++) {
-      idx_t probe_col_idx = ht.lhs_output_in_probe[i];
-      result.data[i].Reference(probe_data.data[probe_col_idx]);
-    }
-
-    // create the result matching vector
-    auto& last_key = keys.data.back();
-    auto& result_vector = result.data.back();
-    // first set the null mask based on whether there were NULL values in the
-    // join key
-    result_vector.SetVectorType(VectorType::FLAT_VECTOR);
-    auto bool_result = FlatVector::GetDataMutable<bool>(result_vector);
-    auto& mask = FlatVector::ValidityMutable(result_vector);
-
-    // Set null mask based on NULL values in join key
-    switch (last_key.GetVectorType()) {
-      case VectorType::CONSTANT_VECTOR:
-        if (ConstantVector::IsNull(last_key)) {
-          mask.SetAllInvalid(probe_data.size());
-        }
-        break;
-      case VectorType::FLAT_VECTOR:
-        mask.Copy(FlatVector::ValidityMutable(last_key), probe_data.size());
-        break;
-      default: {
-        UnifiedVectorFormat kdata;
-        last_key.ToUnifiedFormat(kdata);
-        for (idx_t i = 0; i < probe_data.size(); i++) {
-          auto kidx = kdata.sel->get_index(i);
-          mask.Set(i, kdata.validity.RowIsValid(kidx));
-        }
-        break;
-      }
-    }
-
-    auto count_star = FlatVector::GetData<int64_t>(info.result_chunk.data[0]);
-    auto count = FlatVector::GetData<int64_t>(info.result_chunk.data[1]);
-
-    // set the entries to either true or false based on whether a match was
-    // found
-    for (idx_t i = 0; i < probe_data.size(); i++) {
-      D_ASSERT(count_star[i] >= count[i]);
-      bool_result[i] = found_match ? found_match[i] : false;
-      if (!bool_result[i] && count_star[i] > count[i]) {
-        // RHS has NULL value and result is false: set to null
-        mask.SetInvalid(i);
-      }
-      if (count_star[i] == 0) {
-        // count == 0, set null mask to false (we know the result is false now)
-        mask.SetValid(i);
-      }
-    }
-    FlatVector::SetSize(result_vector, count_t(probe_data.size()));
-  }
+  ConstructMarkJoinResult(keys, probe_data, result, found_match.get());
   finished = true;
 }
 
@@ -3601,22 +3654,7 @@ void JoinHashTable::Reset() {
 static void ResetMarkJoinInfo(JoinHashTable& ht) {
   auto& info = ht.mark_join_info;
   if (!info.correlated_types.empty()) {
-    std::vector<AggregateObject> correlated_aggregates;
-    std::vector<LogicalType> payload_types;
-    correlated_aggregates.reserve(info.correlated_aggregates.size());
-    payload_types.reserve(info.correlated_aggregates.size());
-    for (auto& expr : info.correlated_aggregates) {
-      auto& aggr = downCast<BoundAggregateExpression>(*expr);
-      correlated_aggregates.emplace_back(aggr);
-      payload_types.push_back(aggr.GetReturnType());
-    }
-    auto& allocator = BufferAllocator::Get(ht.context);
-    info.correlated_counts = std::make_unique<GroupedAggregateHashTable>(
-      ht.context, allocator, info.correlated_types, payload_types,
-      std::move(correlated_aggregates));
-    info.group_chunk.Reset();
-    info.correlated_payload.Reset();
-    info.result_chunk.Reset();
+    ht.InitializeCorrelatedMarkJoin();
   }
   if (info.uncorrelated_condition_rows) {
     info.uncorrelated_has_null = false;

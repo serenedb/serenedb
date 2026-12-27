@@ -916,6 +916,7 @@ A date in a query can be computed: `now`, or a date followed by `||`, and then a
 
 - `"quick fox"` with a `slop` of `1` finds `quick brown fox`, and with `2` also `fox quick`.
 - The closer the words are, the higher a document scores.
+- A phrase with a `slop` that repeats a word, such as `"new york new"`, finds the same documents as in Elasticsearch, but can score them differently.
 
 `match_phrase_prefix` finds `quick brown fox` for `"quick br"`. The last word stands for the first `max_expansions` words of the index that begin with it, in alphabetical order, `50` by default and at most 1024. Together with a `slop`, and on a subfield or a field that is not `text`, it fails with `400`.
 

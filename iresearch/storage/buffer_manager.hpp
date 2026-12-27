@@ -24,6 +24,7 @@ namespace duckdb {
 
 class BlockMemory;
 class Allocator;
+class TemporaryRunFile;
 class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
@@ -84,12 +85,12 @@ class BufferManager {
     QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles);
   //! Unpin a pin of block memory.
   virtual void Unpin(BlockMemory& memory) = 0;
-  //! Registers an unloaded external file cache block of [block_size] bytes,
-  //! without a header. A block that keeps a copy and whose bytes have the name
+  //! Registers an unloaded block of [block_size] bytes, without a header, which
+  //! its owner loads. A block that keeps a copy and whose bytes have the name
   //! [copy_name] keeps it under that name, and starts with the copy an earlier
   //! block of the same name left
   virtual std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
-    idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
+    MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,
     const BlockCopyName& copy_name = BlockCopyName()) = 0;
   virtual BufferHandle LoadClaimed(const QueryContext& context,
                                    std::shared_ptr<BlockHandle>& handle) = 0;
@@ -146,6 +147,9 @@ class BufferManager {
   virtual void SetTemporaryDirectory(const std::string& new_dir);
   //! Returns true, if the path to the temporary file directory is not empty.
   virtual bool HasTemporaryDirectory() const;
+  virtual std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(
+    MemoryTag tag) = 0;
+  virtual idx_t RoomOnDisk() = 0;
 
   //! Construct a managed buffer.
   virtual std::unique_ptr<FileBuffer> ConstructManagedBuffer(

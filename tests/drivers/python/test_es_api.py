@@ -9572,6 +9572,14 @@ def test_reads_by_id_follow_the_index(conn, fresh_indices):
     assert sources(alias) == [{"n": 4}, None]
 
 
+def test_read_of_a_malformed_id(conn, fresh_indices):
+    index = fresh_indices("malformed_id")
+    assert _request(conn, "PUT", f"/{index}")[0] == 200
+    for path in ("_doc", "_source"):
+        _refused(_request(conn, "GET", f"/{index}/{path}/%FF"), "Invalid unicode")
+    assert _request(conn, "HEAD", f"/{index}/_doc/%FF")[0] == 400
+
+
 def test_reads_any_number_of_ids(conn, fresh_indices):
     index = fresh_indices("many_ids")
     count = 1100

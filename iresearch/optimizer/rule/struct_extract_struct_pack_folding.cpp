@@ -12,35 +12,16 @@
 #include "iresearch/optimizer/rule/struct_extract_struct_pack_folding.hpp"
 
 #include "iresearch/function/scalar/struct_utils.hpp"
-#include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
-StructExtractStructPackFoldingRule::StructExtractStructPackFoldingRule(
-  ExpressionRewriter& rewriter)
-  : Rule(rewriter) {
-  auto func = std::make_unique<FunctionExpressionMatcher>();
-  // a bracket subscript on a struct binds to the "array_extract" overload -
-  // fold both the same way
-  static constexpr std::string_view kFunctions[]{"struct_extract",
-                                                 "array_extract"};
-  func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
-  func->policy = SetMatcher::Policy::ORDERED;
-  auto packed = std::make_unique<FunctionExpressionMatcher>();
-  packed->function = std::make_unique<SpecificFunctionMatcher>("struct_pack");
-  packed->policy = SetMatcher::Policy::SOME;
-  func->matchers.push_back(std::move(packed));
-  func->matchers.push_back(std::make_unique<ExpressionMatcher>());
-  root = std::move(func);
-}
-
 std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
-  LogicalOperator& op,
-  std::vector<std::reference_wrapper<Expression>>& bindings, bool& changes_made,
-  bool is_root) {
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
   auto& extract = downCast<BoundFunctionExpression>(bindings[0].get());
   auto& packed = downCast<BoundFunctionExpression>(bindings[1].get());
   auto& bind_info = extract.BindInfo();
@@ -54,7 +35,7 @@ std::unique_ptr<Expression> StructExtractStructPackFoldingRule::Apply(
   }
   // struct_extract(struct_pack(e0, .., en), ki) is equivalent to ei
   auto result = std::move(packed_children[extract_data.index]);
-  return BoundCastExpression::AddCastToType(GetContext(), std::move(result),
+  return BoundCastExpression::AddCastToType(rewriter.context, std::move(result),
                                             extract.Function().GetReturnType());
 }
 

@@ -76,7 +76,7 @@ class Setting:
             ]
         result = []
         if self.generic and "reads_as" in spec:
-            result.append(("number", "Number", "uint64_t", "const Value& value"))
+            result.append(("number", "Number", "uint64_t", "std::string_view name, const Value& value"))
         if spec.get("on_callbacks"):
             result.append(("set_callback", "OnSet", "void", "SettingCallbackInfo& info, Value& input"))
         if self.generic:

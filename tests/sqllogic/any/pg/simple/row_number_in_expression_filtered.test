@@ -1,0 +1,57 @@
+# A filter on an expression over row_number() is no filter on the number itself.
+statement ok
+CREATE TABLE rnef_t (k INT, ts INT);
+
+
+statement ok
+INSERT INTO rnef_t SELECT i % 2, i FROM generate_series(0, 9) t(i);
+
+
+query
+WITH r AS MATERIALIZED (SELECT k, ts, row_number() OVER (PARTITION BY k ORDER BY ts) - 1 AS idx FROM rnef_t)
+SELECT k, ts, idx FROM r WHERE idx < 2 ORDER BY k, ts;
+----
+k	ts	idx
+0	0	0
+0	2	1
+1	1	0
+1	3	1
+
+
+query
+WITH r AS MATERIALIZED (SELECT k, ts, row_number() OVER (PARTITION BY k ORDER BY ts) + 10 AS idx FROM rnef_t)
+SELECT k, ts, idx FROM r WHERE idx <= 1;
+----
+k	ts	idx
+
+
+query
+WITH r AS MATERIALIZED (SELECT k, ts, row_number() OVER (PARTITION BY k ORDER BY ts) * 5 AS idx FROM rnef_t)
+SELECT k, ts, idx FROM r WHERE idx = 5 ORDER BY k;
+----
+k	ts	idx
+0	0	5
+1	1	5
+
+
+query
+WITH r AS (SELECT k, ts, row_number() OVER (PARTITION BY k ORDER BY ts) - 1 AS idx FROM rnef_t)
+SELECT a.k, a.ts, b.ts AS other FROM r a JOIN r b ON a.k = b.k AND a.idx = b.idx WHERE a.idx < 1 AND b.idx < 1 ORDER BY a.k;
+----
+k	ts	other
+0	0	0
+1	1	1
+
+
+query
+SELECT k, ts, n FROM (SELECT k, ts, n FROM (SELECT k, ts + 1 AS ts, row_number() OVER (PARTITION BY k ORDER BY ts) AS n FROM rnef_t) a) b WHERE n <= 2 ORDER BY k, ts;
+----
+k	ts	n
+0	1	1
+0	3	2
+1	2	1
+1	4	2
+
+
+statement ok
+DROP TABLE rnef_t;

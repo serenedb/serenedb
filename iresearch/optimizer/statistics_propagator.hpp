@@ -131,6 +131,8 @@ class StatisticsPropagator {
   FilterPropagateResult ClassifyFilter(Expression& condition);
   //! Simplify conjunctions using filter truth semantics
   bool SimplifyFilter(std::unique_ptr<Expression>& condition);
+  FilterPropagateResult PropagateCondition(
+    std::unique_ptr<Expression>& condition);
   //! Propagate a filter condition
   FilterPropagateResult HandleFilter(std::unique_ptr<Expression>& condition);
   //! Rewrite a join whose condition can never match; returns true if the

@@ -140,13 +140,12 @@ Groups GroupKeys::Compare(uint64_t begin, uint64_t end) {
            : Groups::Unknown;
 }
 
-Groups GroupKeys::Look(uint64_t begin, uint64_t end,
-                       const ColumnBlockMeta& block, bool entered,
-                       SummaryWork::Wait& wait) {
+bool GroupKeys::Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
+                     SummaryWork::Wait& wait) {
   const bool was_read = WasRead(begin, end);
   if (!was_read && !Pays(begin, block, wait)) {
     _known_end = wait.next - _rows_before;
-    return Groups::Several;
+    return false;
   }
   const bool one_range = end <= _known_end;
   const auto groups = one_range && _proved ? *_proved : Prove(begin, end);
@@ -154,25 +153,20 @@ Groups GroupKeys::Look(uint64_t begin, uint64_t end,
     _proved = groups;
   }
   if (groups == Groups::One) {
-    return groups;
+    return true;
   }
-  const auto fail = [&](uint64_t rows) {
-    if (!was_read) {
-      wait.Fail(_rows_before + begin, rows);
+  uint64_t rows = STANDARD_VECTOR_SIZE;
+  if (groups == Groups::Unknown && !_changes) {
+    if (OneRun(begin, end)) {
+      return true;
     }
-    return Groups::Several;
-  };
-  if (groups == Groups::Several || _changes) {
-    return fail(STANDARD_VECTOR_SIZE);
+    _known_end = end;
+    rows = std::max(rows, _read_end - begin);
   }
-  if (!was_read && !entered && !InMemory(begin, end)) {
-    return Groups::Unknown;
+  if (!was_read) {
+    wait.Fail(_rows_before + begin, rows);
   }
-  if (OneRun(begin, end)) {
-    return Groups::One;
-  }
-  _known_end = end;
-  return fail(std::max<uint64_t>(_read_end - begin, STANDARD_VECTOR_SIZE));
+  return false;
 }
 
 bool GroupKeys::Pays(uint64_t begin, const ColumnBlockMeta& block,
@@ -209,17 +203,6 @@ Groups GroupKeys::Prove(uint64_t begin, uint64_t end) const {
     return Groups::One;
   }
   return small ? Groups::Unknown : Groups::Several;
-}
-
-bool GroupKeys::InMemory(uint64_t begin, uint64_t end) const {
-  std::vector<duckdb::FileRange> ranges;
-  for (const auto* column : _columns) {
-    column->CollectBlocks(begin, end - 1, ranges);
-  }
-  const auto* file = _ctx.File();
-  return file && absl::c_all_of(ranges, [&](const auto& range) {
-           return file->IsResident(range.offset, range.size);
-         });
 }
 
 bool GroupKeys::OneRun(uint64_t begin, uint64_t end) {

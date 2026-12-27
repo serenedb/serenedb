@@ -523,7 +523,7 @@ uint64_t ColumnReader::AheadBytes(size_t block, const ScanState& s) const {
       s.ctx->File()->Warm(m.file_offset, bytes) == bytes) {
     return bytes;
   }
-  const auto source = s.choice->SourceOf(block, false);
+  const auto source = s.choice->SourceOf(block);
   return source.unread ? 0 : bytes_of(source.column);
 }
 

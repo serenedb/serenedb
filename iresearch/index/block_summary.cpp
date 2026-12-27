@@ -45,6 +45,10 @@ bool KeepsNonEmpty(const ColFilterChain::Col& filter) {
                *filter.column_state) == FILTER_ALWAYS_TRUE;
 }
 
+bool Answered(BlockRead read) noexcept {
+  return read == BlockRead::Emptiness || read == BlockRead::Nothing;
+}
+
 bool HoldsOnlyNonEmpty(const duckdb::BaseStatistics& stats) {
   const auto shortest = duckdb::StringStats::MinStringLength(stats);
   return !stats.CanHaveNull() && shortest.IsValid() && shortest.GetIndex() != 0;
@@ -80,29 +84,27 @@ void BlockSummary::FinishBind(std::span<ColFilterChain::Col> filters) {
 }
 
 void BlockSummary::BeginUnit(uint64_t begin, uint64_t end) {
-  _unit_begin = begin;
   _unit_end = end;
-  if (_counts && begin != end) {
-    _counts->blocks += CoveringBlocks{&_column, begin, end}.Blocks().size();
+  if (begin == end) {
+    return;
+  }
+  const CoveringBlocks unit{&_column, begin, end};
+  SDB_ASSERT(unit.HoldOnly(begin, end));
+  if (_counts) {
+    const std::span known{reads.data() + unit.first.block,
+                          unit.Blocks().size()};
+    _counts->blocks += known.size();
+    _counts->answered += absl::c_count_if(known, Answered);
   }
 }
 
 bool BlockSummary::Answers(uint64_t begin, uint64_t end) {
   _window = _column.Locate(begin, _window);
-  return end <= _window.end && Decide(_window.block, true) != BlockRead::Full;
+  return end <= _window.end && Answered(Decide(_window.block));
 }
 
-BlockSource BlockSummary::SourceOf(size_t block, bool entered) {
-  const auto read = Decide(block, entered);
-  if (entered) {
-    SDB_ASSERT(_column.DataBlockFirstRow(block) >= _unit_begin &&
-               _column.DataBlockFirstRow(block + 1) <= _unit_end);
-    if (_counts && block >= _counted) {
-      _counted = block + 1;
-      _counts->answered += read != BlockRead::Full;
-    }
-  }
-  switch (read) {
+BlockSource BlockSummary::SourceOf(size_t block) {
+  switch (Decide(block)) {
     case BlockRead::Nothing:
       return {
         .column = _output,
@@ -120,7 +122,7 @@ BlockSource BlockSummary::SourceOf(size_t block, bool entered) {
   }
 }
 
-BlockRead BlockSummary::Decide(size_t block, bool entered) {
+BlockRead BlockSummary::Decide(size_t block) {
   if (reads[block] != BlockRead::Undecided) {
     return reads[block];
   }
@@ -131,7 +133,7 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   if (read == BlockRead::Full) {
     return Reject(block, end);
   }
-  auto groups = _keys.Compare(begin, end);
+  const auto groups = _keys.Compare(begin, end);
   if (groups == GroupKeys::Groups::Several) {
     return Reject(block, _keys.KnownEnd());
   }
@@ -142,18 +144,15 @@ BlockRead BlockSummary::Decide(size_t block, bool entered) {
   if (deleted && deleted->CountInRange(begin, end) != 0) {
     return Reject(block, end);
   }
-  if (groups == GroupKeys::Groups::Unknown) {
-    groups = _keys.Look(begin, end, meta, entered, _wait);
+  if (groups == GroupKeys::Groups::Unknown &&
+      !_keys.Look(begin, end, meta, _wait)) {
+    return Reject(block, _keys.KnownEnd());
   }
-  switch (groups) {
-    case GroupKeys::Groups::One:
-      _wait = {};
-      return reads[block] = read;
-    case GroupKeys::Groups::Several:
-      return Reject(block, _keys.KnownEnd());
-    case GroupKeys::Groups::Unknown:
-      return BlockRead::Full;
+  _wait = {};
+  if (_counts && begin < _unit_end) {
+    ++_counts->answered;
   }
+  return reads[block] = read;
 }
 
 BlockRead BlockSummary::Reject(size_t block, uint64_t until) {

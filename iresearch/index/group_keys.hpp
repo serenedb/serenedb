@@ -75,8 +75,8 @@ class GroupKeys {
 
   void BeginUnit(uint64_t begin);
   Groups Compare(uint64_t begin, uint64_t end);
-  Groups Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
-              bool entered, SummaryWork::Wait& wait);
+  bool Look(uint64_t begin, uint64_t end, const ColumnBlockMeta& block,
+            SummaryWork::Wait& wait);
   uint64_t KnownEnd() const noexcept { return _known_end; }
 
  private:
@@ -92,7 +92,6 @@ class GroupKeys {
   bool WasRead(uint64_t begin, uint64_t end) const noexcept {
     return _read_begin <= begin && end <= _read_end;
   }
-  bool InMemory(uint64_t begin, uint64_t end) const;
   bool OneRun(uint64_t begin, uint64_t end);
   bool SameEnds(uint64_t begin, uint64_t end);
   void ReadMore();

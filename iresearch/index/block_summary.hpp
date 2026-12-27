@@ -40,13 +40,13 @@ class BlockSummary final : public BlockChoice {
                const ColumnstoreProjection& projection, GroupKeys& keys,
                SummaryWork& work);
 
-  BlockSource SourceOf(size_t block, bool entered) final;
+  BlockSource SourceOf(size_t block) final;
   void FinishBind(std::span<ColFilterChain::Col> filters);
   void BeginUnit(uint64_t begin, uint64_t end);
   bool Answers(uint64_t begin, uint64_t end);
 
  private:
-  BlockRead Decide(size_t block, bool entered);
+  BlockRead Decide(size_t block);
   BlockRead Reject(size_t block, uint64_t until);
   BlockRead Allows(const ColumnBlockMeta& block) const;
   uint64_t FailsUntil(uint64_t begin, uint64_t end) const;
@@ -61,9 +61,7 @@ class BlockSummary final : public BlockChoice {
   std::vector<ColFilterChain::Col*> _others;
   bool _keeps_non_empty = false;
   BlockWindow _window;
-  uint64_t _unit_begin = 0;
   uint64_t _unit_end = 0;
-  size_t _counted = 0;
 };
 
 class Summaries {

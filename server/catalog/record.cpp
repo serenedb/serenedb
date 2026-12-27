@@ -49,6 +49,7 @@ constexpr duckdb::field_id_t kUnreleased = 105;
 constexpr duckdb::field_id_t kRows = 106;
 constexpr duckdb::field_id_t kReleased = 107;
 constexpr duckdb::field_id_t kStopped = 108;
+constexpr duckdb::field_id_t kChanges = 109;
 
 template<typename T>
 void WriteField(duckdb::BinarySerializer& out, duckdb::field_id_t field,
@@ -124,6 +125,20 @@ void RecordWriter::Objects(std::span<const Object* const> objects,
   if (!drops.empty()) {
     WriteField(_serializer, kDrops, "drops", drops);
   }
+}
+
+void RecordWriter::Changes(std::span<const ObjectChange> changes) {
+  if (changes.empty()) {
+    return;
+  }
+  _serializer.OnPropertyBegin(kChanges, "changes");
+  _serializer.OnListBegin(changes.size());
+  for (const auto& [before, after] : changes) {
+    _serializer.WriteValue(after->header.oid);
+    WriteChange(_serializer, *before, *after);
+  }
+  _serializer.OnListEnd();
+  _serializer.OnPropertyEnd();
 }
 
 void RecordWriter::Oids(uint64_t next) {
@@ -257,6 +272,15 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
   for (const auto oid : drops) {
     Forget(contents, oid);
   }
+  in.ReadOptionalList(kChanges, "changes",
+                      [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {
+                        const Oid oid = in.ReadUnsignedInt32();
+                        const auto it = contents.objects.find(oid);
+                        if (it == contents.objects.end()) {
+                          ThrowBrokenLog(oid, "the definition");
+                        }
+                        ReadChange(in, *it->second);
+                      });
   uint64_t oids = 0;
   if (ReadField(in, kOids, "oids", oids)) {
     contents.oids = std::max(contents.oids, oids);
@@ -327,7 +351,7 @@ bool ChangesNothing(std::span<uint8_t> payload) {
     in.OnOptionalPropertyEnd(present);
     return !present;
   };
-  if (!lacks(kObjects) || !lacks(kDrops)) {
+  if (!lacks(kObjects) || !lacks(kDrops) || !lacks(kChanges)) {
     return false;
   }
   uint64_t oids = 0;

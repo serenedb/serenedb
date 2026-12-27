@@ -34,6 +34,7 @@
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -118,7 +119,7 @@ static bool ColumnTypeWasSpecified(const MultiFileBindData& bind_data,
   if (!file_bind_data) {
     return false;
   }
-  auto& options = file_bind_data->Cast<ReadCSVData>().options;
+  auto& options = downCast<ReadCSVData>(*file_bind_data).options;
   if (options.columns_set) {
     return true;
   }
@@ -133,9 +134,9 @@ static bool PushdownProjectionExpression(
   if (!BoundCastExpression::IsCast(input.expr)) {
     return false;
   }
-  const auto& cast = input.expr.Cast<BoundFunctionExpression>();
+  const auto& cast = downCast<BoundFunctionExpression>(input.expr);
   const auto& target_type = cast.GetReturnType();
-  auto& bind_data = input.get.bind_data->Cast<MultiFileBindData>();
+  auto& bind_data = downCast<MultiFileBindData>(*input.get.bind_data);
   const idx_t idx =
     input.get.GetColumnIds()[input.column_index].GetPrimaryIndex();
   // Hive-partition and filename columns are produced from the file path by
@@ -169,13 +170,13 @@ static bool PushdownProjectionExpressionMultiFile(
   if (!PushdownProjectionExpression(context, input)) {
     return false;
   }
-  auto& bind_data = input.get.bind_data->Cast<MultiFileBindData>();
-  auto& data = bind_data.bind_data->Cast<TableFunctionMultiFileData>();
+  auto& bind_data = downCast<MultiFileBindData>(*input.get.bind_data);
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
   const idx_t idx =
     input.get.GetColumnIds()[input.column_index].GetPrimaryIndex();
   if (idx < data.options.expected_types.size()) {
     data.options.expected_types[idx] =
-      input.expr.Cast<BoundFunctionExpression>().GetReturnType();
+      downCast<BoundFunctionExpression>(input.expr).GetReturnType();
   }
   return true;
 }

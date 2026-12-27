@@ -35,6 +35,7 @@
 #include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -229,8 +230,8 @@ class FixedBatchCopyLocalState : public LocalSinkState {
 SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext& context,
                                              DataChunk& chunk,
                                              OperatorSinkInput& input) const {
-  auto& state = input.local_state.Cast<FixedBatchCopyLocalState>();
-  auto& gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
+  auto& state = downCast<FixedBatchCopyLocalState>(input.local_state);
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(input.global_state);
   auto& memory_manager = gstate.memory_manager;
   auto batch_index = state.partition_info.batch_index.GetIndex();
   if (gstate.output_gate && input.interrupt_state.CanCallback() &&
@@ -295,8 +296,8 @@ SinkResultType PhysicalBatchCopyToFile::Sink(ExecutionContext& context,
 
 SinkCombineResultType PhysicalBatchCopyToFile::Combine(
   ExecutionContext& context, OperatorSinkCombineInput& input) const {
-  auto& state = input.local_state.Cast<FixedBatchCopyLocalState>();
-  auto& gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
+  auto& state = downCast<FixedBatchCopyLocalState>(input.local_state);
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(input.global_state);
   auto& memory_manager = gstate.memory_manager;
   gstate.rows_copied += state.rows_copied;
 
@@ -395,7 +396,7 @@ class ProcessRemainingBatchesEvent : public BasePipelineEvent {
 //===--------------------------------------------------------------------===//
 SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   ClientContext& context, GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   if (gstate.task_manager.TaskCount() != 0) {
     throw InternalException(
       "Unexecuted tasks are remaining in PhysicalFixedBatchCopy::FinalFlush!?");
@@ -420,7 +421,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
 SinkFinalizeType PhysicalBatchCopyToFile::Finalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorSinkFinalizeInput& input) const {
-  auto& gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(input.global_state);
   auto min_batch_index = idx_t(std::numeric_limits<int64_t>::max());
   // repartition any remaining batches
   RepartitionBatches(context, input.global_state, min_batch_index, true);
@@ -448,8 +449,9 @@ class RepartitionedFlushTask : public BatchCopyTask {
 
   void Execute(const PhysicalBatchCopyToFile& op, ClientContext& context,
                GlobalSinkState& gstate_p) override {
-    op.FlushBatchData(context, gstate_p,
-                      gstate_p.Cast<FixedBatchCopyGlobalState>().output_gate);
+    op.FlushBatchData(
+      context, gstate_p,
+      downCast<FixedBatchCopyGlobalState>(gstate_p).output_gate);
   }
 };
 
@@ -464,7 +466,7 @@ class PrepareBatchTask : public BatchCopyTask {
 
   void Execute(const PhysicalBatchCopyToFile& op, ClientContext& context,
                GlobalSinkState& gstate_p) override {
-    auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+    auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
     auto memory_usage = batch_data->memory_usage;
     const CopyFunctionBatchAnalyzer batch_analyzer(
       *batch_data->collection, op.batch_size, op.batch_size_bytes);
@@ -485,7 +487,7 @@ class PrepareBatchTask : public BatchCopyTask {
 void PhysicalBatchCopyToFile::AddRawBatchData(
   ClientContext& context, GlobalSinkState& gstate_p, idx_t batch_index,
   std::unique_ptr<FixedRawBatchData> raw_batch) const {
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
 
   // add the batch index to the set of raw batches
   absl::MutexLock l(gstate.lock);
@@ -539,7 +541,7 @@ void PhysicalBatchCopyToFile::RepartitionBatches(ClientContext& context,
                                                  GlobalSinkState& gstate_p,
                                                  idx_t min_index,
                                                  bool final) const {
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   auto& task_manager = gstate.task_manager;
 
   // repartition batches until the min index is reached
@@ -669,7 +671,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
   ClientContext& context, GlobalSinkState& gstate_p,
   optional_ptr<CopyOutputGate> gate,
   optional_ptr<const InterruptState> interrupt_state) const {
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   auto& memory_manager = gstate.memory_manager;
 
   // flush batch data to disk (if there are any to flush)
@@ -734,7 +736,7 @@ bool PhysicalBatchCopyToFile::FlushBatchData(
 //===--------------------------------------------------------------------===//
 bool PhysicalBatchCopyToFile::ExecuteTask(ClientContext& context,
                                           GlobalSinkState& gstate_p) const {
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   auto task = gstate.task_manager.GetTask();
   if (!task) {
     return false;
@@ -755,8 +757,8 @@ void PhysicalBatchCopyToFile::ExecuteTasks(ClientContext& context,
 void PhysicalBatchCopyToFile::AddLocalBatch(ClientContext& context,
                                             GlobalSinkState& gstate_p,
                                             LocalSinkState& lstate) const {
-  auto& state = lstate.Cast<FixedBatchCopyLocalState>();
-  auto& gstate = gstate_p.Cast<FixedBatchCopyGlobalState>();
+  auto& state = downCast<FixedBatchCopyLocalState>(lstate);
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(gstate_p);
   auto& memory_manager = gstate.memory_manager;
   if (!state.collection || state.collection->Count() == 0) {
     return;
@@ -790,8 +792,8 @@ void PhysicalBatchCopyToFile::AddLocalBatch(ClientContext& context,
 SinkNextBatchType PhysicalBatchCopyToFile::NextBatch(
   ExecutionContext& context, OperatorSinkNextBatchInput& input) const {
   auto& lstate = input.local_state;
-  auto& state = lstate.Cast<FixedBatchCopyLocalState>();
-  auto& gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
+  auto& state = downCast<FixedBatchCopyLocalState>(lstate);
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(input.global_state);
   auto& memory_manager = gstate.memory_manager;
 
   // add the previously finished batch (if any) to the state
@@ -808,7 +810,7 @@ SinkNextBatchType PhysicalBatchCopyToFile::NextBatch(
 
 SinkNextBatchType PhysicalBatchCopyToFile::UpdateMinBatchIndex(
   ExecutionContext&, OperatorSinkNextBatchInput& input) const {
-  auto& gstate = input.global_state.Cast<FixedBatchCopyGlobalState>();
+  auto& gstate = downCast<FixedBatchCopyGlobalState>(input.global_state);
   gstate.memory_manager.UpdateMinBatchIndex(
     input.local_state.partition_info.min_batch_index.GetIndex());
   return SinkNextBatchType::READY;
@@ -842,7 +844,7 @@ std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(
 SourceResultType PhysicalBatchCopyToFile::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  auto& g = sink_state->Cast<FixedBatchCopyGlobalState>();
+  auto& g = downCast<FixedBatchCopyGlobalState>(*sink_state);
   auto fp = use_tmp_file
               ? PhysicalCopyToFile::GetNonTmpFile(context.client, file_path)
               : file_path;

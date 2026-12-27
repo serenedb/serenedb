@@ -24,13 +24,14 @@
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/writer/list_column_writer.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 void ArrayColumnWriter::Analyze(ColumnWriterState& state_p,
                                 ColumnWriterState* parent, Vector& vector,
                                 idx_t count) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   auto& array_child = ArrayVector::GetChildMutable(vector);
   auto array_size = ArrayType::GetSize(vector.GetType());
   GetChildWriter().Analyze(*state.child_state, &state_p, array_child,
@@ -60,7 +61,7 @@ void ArrayColumnWriter::Prepare(ColumnWriterState& state_p,
                                 ColumnWriterState* parent, Vector& vector,
                                 idx_t count,
                                 bool vector_can_span_multiple_pages) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
 
   auto array_size = ArrayType::GetSize(vector.GetType());
   auto& validity = FlatVector::ValidityMutable(vector);
@@ -112,7 +113,7 @@ void ArrayColumnWriter::Prepare(ColumnWriterState& state_p,
 
 void ArrayColumnWriter::Write(ColumnWriterState& state_p, Vector& vector,
                               idx_t count) {
-  auto& state = state_p.Cast<ListColumnWriterState>();
+  auto& state = downCast<ListColumnWriterState>(state_p);
   auto array_size = ArrayType::GetSize(vector.GetType());
   auto& array_child = ArrayVector::GetChildMutable(vector);
   GetChildWriter().Write(*state.child_state, array_child, count * array_size);

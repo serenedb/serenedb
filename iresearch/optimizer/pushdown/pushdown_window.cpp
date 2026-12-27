@@ -16,6 +16,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression& partition,
   }
 
   // Must compare an expression to a constant
-  auto& func = filter.filter->Cast<BoundFunctionExpression>();
+  auto& func = downCast<BoundFunctionExpression>(*filter.filter);
   auto& children = func.GetChildren();
   idx_t const_idx = 0;
   for (; const_idx < children.size(); ++const_idx) {
@@ -67,7 +68,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression& partition,
   // Every partitioning must have a child equal to the free side of the
   // comparison
   const auto& expr = *children[1 - const_idx];
-  const auto& partition_func = partition.Cast<BoundFunctionExpression>();
+  const auto& partition_func = downCast<BoundFunctionExpression>(partition);
   if (!expr.Equals(*partition_func.GetChildren()[0])) {
     return nullptr;
   }
@@ -117,7 +118,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression& partition,
   // Generate an auxiliary filter b 𝜃 c => e(b) 𝜃' e(c)
   auto e_b = partition_func.Copy();
   auto c_b = partition_func.Copy();
-  c_b->Cast<BoundFunctionExpression>().GetChildrenMutable()[0] =
+  downCast<BoundFunctionExpression>(*c_b).GetChildrenMutable()[0] =
     children[const_idx]->Copy();
   auto aux_comp =
     BoundComparisonExpression::Create(aux_type, std::move(e_b), std::move(c_b));
@@ -133,7 +134,7 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(const Expression& partition,
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
   std::unique_ptr<LogicalOperator> op) {
   D_ASSERT(op->type == LogicalOperatorType::LOGICAL_WINDOW);
-  auto& window = op->Cast<LogicalWindow>();
+  auto& window = downCast<LogicalWindow>(*op);
   FilterPushdown pushdown(optimizer, convert_mark_joins, projection_mode);
 
   // 1. Loop through the expressions, find the window expressions and
@@ -145,7 +146,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_WINDOW) {
       continue;
     }
-    auto& window_expr = expr->Cast<BoundWindowExpression>();
+    auto& window_expr = downCast<BoundWindowExpression>(*expr);
     auto& partitions = window_expr.Partitions();
     if (partitions.empty()) {
       // If any window expression does not have partitions, we cannot push any
@@ -160,7 +161,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
         // TODO: Add expressions for function expressions like FLOOR, CEIL etc.
         case ExpressionType::BOUND_COLUMN_REF: {
           auto& partition_col =
-            partition_expr->Cast<BoundColumnRefExpression>();
+            downCast<BoundColumnRefExpression>(*partition_expr);
           partition_bindings.insert(partition_col.Binding());
           break;
         }
@@ -170,7 +171,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownWindow(
           // as long as e is order preserving.
           if (partition_expr->IsConsistent()) {
             auto& partition_func =
-              partition_expr->Cast<BoundFunctionExpression>();
+              downCast<BoundFunctionExpression>(*partition_expr);
             auto& children = partition_func.GetChildren();
             if (children.size() == 1) {
               window_partition_funcs[partition_func]++;

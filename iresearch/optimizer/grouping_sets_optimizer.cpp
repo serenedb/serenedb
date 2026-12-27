@@ -144,7 +144,7 @@ static bool FindCascade(const std::vector<GroupingSet>& grouping_sets,
 
 bool GroupingSetsOptimizer::TryExpandGroupingSets(
   std::unique_ptr<LogicalOperator>& op) {
-  auto& aggr = op->Cast<LogicalAggregate>();
+  auto& aggr = downCast<LogicalAggregate>(*op);
   const idx_t group_count = aggr.groups.size();
   const idx_t aggregate_count = aggr.expressions.size();
 
@@ -283,7 +283,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       op->children.size() != 1) {
     return false;
   }
-  auto& aggr = op->Cast<LogicalAggregate>();
+  auto& aggr = downCast<LogicalAggregate>(*op);
   if (aggr.grouping_sets.size() < 2 || aggr.expressions.empty()) {
     // the rewrite is only beneficial when multiple grouping sets are computed
     return false;
@@ -293,7 +293,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
         return false;
       }
-      auto& aggregate = expr->Cast<BoundAggregateExpression>();
+      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
       if (aggregate.Function().HasRewriteCallback() &&
           aggregate.Function().GetRewritePolicy() ==
             AggregateRewritePolicy::MANDATORY &&
@@ -309,7 +309,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     if (expr->GetExpressionClass() != ExpressionClass::BOUND_AGGREGATE) {
       return false;
     }
-    if (!CanRewriteAggregate(expr->Cast<BoundAggregateExpression>())) {
+    if (!CanRewriteAggregate(downCast<BoundAggregateExpression>(*expr))) {
       can_cascade = false;
     }
   }
@@ -341,8 +341,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       }
       // bind the aggregates
       for (auto& expr : aggr.expressions) {
-        auto aggregate_copy =
-          irs::utils::downCast<BoundAggregateExpression>(expr->Copy());
+        auto aggregate_copy = downCast<BoundAggregateExpression>(expr->Copy());
         auto export_aggregate =
           ExportAggregateFunction::Bind(std::move(aggregate_copy));
         if (!export_aggregate->GetReturnType().IsAggregateState()) {
@@ -434,7 +433,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       if (level.materialized) {
         return ColumnBinding(cte_ref_index, ProjectionIndex(output_pos));
       }
-      auto& branch_aggr = branch_child->Cast<LogicalAggregate>();
+      auto& branch_aggr = downCast<LogicalAggregate>(*branch_child);
       if (output_pos < grouping_set.size()) {
         return ColumnBinding(branch_aggr.group_index,
                              ProjectionIndex(output_pos));

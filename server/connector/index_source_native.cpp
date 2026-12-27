@@ -39,6 +39,7 @@
 #include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache_util.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <ranges>
 #include <string_view>
@@ -290,7 +291,8 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
   _source = _table ? BindIcebergFiles(context, _fast_path, std::move(files),
                                       FieldsToRead())
                    : BindFastPathSource(context, _fast_path, std::move(files));
-  auto& multi_bd = _source->bind_data->Cast<duckdb::MultiFileBindData>();
+  auto& multi_bd =
+    irs::utils::downCast<duckdb::MultiFileBindData>(*_source->bind_data);
   const auto add_column = [&](std::string_view column,
                               const duckdb::LogicalType& type) {
     const duckdb::Identifier name{column};

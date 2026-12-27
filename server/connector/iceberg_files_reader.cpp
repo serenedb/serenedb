@@ -21,6 +21,7 @@
 #include "connector/iceberg_files_reader.hpp"
 
 #include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/utils/down_cast.hpp>
 
 namespace sdb::connector {
 
@@ -33,7 +34,7 @@ bool IcebergFilesReader::Bind(duckdb::MultiFileOptions&, duckdb::MultiFileList&,
                               std::vector<duckdb::LogicalType>& types,
                               std::vector<duckdb::Identifier>& names,
                               duckdb::MultiFileReaderBindData& bind) {
-  bind.schema = function_info->Cast<IcebergFilesInfo>().columns;
+  bind.schema = irs::utils::downCast<IcebergFilesInfo>(*function_info).columns;
   bind.mapping = duckdb::MultiFileColumnMappingMode::BY_FIELD_ID;
   types.reserve(bind.schema.size());
   names.reserve(bind.schema.size());
@@ -51,7 +52,7 @@ duckdb::ReaderInitializeType IcebergFilesReader::InitializeReader(
   const std::vector<duckdb::ColumnIndex>& column_ids,
   duckdb::optional_ptr<duckdb::TableFilterSet> filters,
   duckdb::ClientContext& context, duckdb::MultiFileGlobalState& state) {
-  const auto& info = function_info->Cast<IcebergFilesInfo>();
+  const auto& info = irs::utils::downCast<IcebergFilesInfo>(*function_info);
   const auto file = reader_data.reader->file_list_idx.GetIndex();
   return InitializeTaskReader(reader_data, bind, columns, column_ids, filters,
                               context, state, {}, info.name_mappings, {},

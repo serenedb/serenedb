@@ -21,6 +21,7 @@
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_merge_into.hpp"
 #include "iresearch/planner/operator/logical_update.hpp"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ PhysicalOperator& PlanMergeActionSource(PhysicalPlanGenerator& planner,
   auto& source = planner.Make<PhysicalMergeActionSource>(
     merge_input.types, merge_input.estimated_cardinality, condition,
     action.action_type, true);
-  action.source = source.Cast<PhysicalMergeActionSource>();
+  action.source = downCast<PhysicalMergeActionSource>(source);
   action.source->merge_input = merge_input;
   if (action.expressions.empty()) {
     return source;

@@ -34,6 +34,7 @@ struct SessionMemory {
 
   SharedBudget budget;
   Allocator allocator{&budget};
+  Allocator sort_allocator{&budget, MemoryTag::ORDER_BY};
   TemporaryMemoryLevel temporary{budget};
 };
 

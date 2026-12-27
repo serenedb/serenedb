@@ -83,9 +83,12 @@ class BufferPool {
     TryChargeFunction charge, const GlobalObjectCache::Handle& requester = {});
   void ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                       TryChargeFunction charge);
+  idx_t MissingFor(QueryContext context, idx_t bytes);
   void Free(SharedBudget& account, MemoryTag tag, idx_t bytes) noexcept;
   idx_t GetTagMemory(MemoryTag tag) const noexcept;
-  Allocator& GetBufferAllocator() { return buffer_allocator; }
+  Allocator& GetBufferAllocator(MemoryTag tag = MemoryTag::ALLOCATOR) {
+    return buffer_allocators[static_cast<uint8_t>(tag)];
+  }
 
   class ABSL_CACHELINE_ALIGNED EvictionProgress {
    public:
@@ -147,9 +150,12 @@ class BufferPool {
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
     std::exception_ptr spill_error;
-    const SharedBudget* owner;
+    const SharedBudget* owner = nullptr;
     bool busy = false;
   };
+  bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,
+                EvictionGenerations seen,
+                const GlobalObjectCache::Handle& requester);
   idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,
                    idx_t keep);
@@ -193,7 +199,7 @@ class BufferPool {
   };
   std::array<TagUsage, SharedCounter::kSlots> tag_usage;
   SharedBudget root;
-  Allocator buffer_allocator;
+  std::array<Allocator, MEMORY_TAG_COUNT> buffer_allocators;
   //! If bulk deallocation larger than this occurs, flush outstanding
   //! allocations
   std::atomic<idx_t> allocator_bulk_deallocation_flush_threshold;

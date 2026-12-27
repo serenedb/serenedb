@@ -378,8 +378,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
       auto& function = downCast<BoundFunctionExpression>(expr);
       auto type = function.GetExpressionType();
       if (!BoundComparisonExpression::IsComparison(type) ||
-          type == ExpressionType::COMPARE_DISTINCT_FROM ||
-          type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+          ComparisonAcceptsNulls(type)) {
         return false;
       }
       auto& children = function.GetChildren();

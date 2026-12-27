@@ -103,9 +103,7 @@ void StatisticsPropagator::UpdateExpressionFilterStatistics(
       if (!constant) {
         break;
       }
-      auto is_compare_distinct =
-        compare_type == ExpressionType::COMPARE_DISTINCT_FROM ||
-        compare_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM;
+      const auto is_compare_distinct = ComparisonAcceptsNulls(compare_type);
       if (constant->GetValue().type().InternalType() ==
           input.GetType().InternalType()) {
         UpdateFilterStatistics(input, compare_type, constant->GetValue());
@@ -174,6 +172,7 @@ static bool CanReplaceConstantOrNull(const TableFilter& table_filter) {
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalGet& get, std::unique_ptr<LogicalOperator>& node_ptr) {
+  whole_columns = get.EmitsRowsAsRead();
   if (get.function.cardinality) {
     node_stats = get.function.cardinality(context, get.bind_data.get());
   }

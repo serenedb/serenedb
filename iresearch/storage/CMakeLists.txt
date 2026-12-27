@@ -16,6 +16,7 @@ add_library_unity(
   object_cache.cpp
   shared_object_cache.cpp
   standard_buffer_manager.cpp
+  temporary_compression.cpp
   temporary_file_manager.cpp
   storage_index.cpp
   storage_info.cpp

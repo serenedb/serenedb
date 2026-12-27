@@ -20,9 +20,12 @@
 
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
 
+#include <algorithm>
+#include <array>
 #include <span>
 #include <utility>
 
@@ -32,6 +35,7 @@
 #include "iresearch/common/heap.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -221,13 +225,20 @@ BufferPool& BufferPool::Get() {
   return *pool;
 }
 
-Allocator& BufferAllocator::Get() {
-  return BufferPool::Get().GetBufferAllocator();
+Allocator& BufferAllocator::Get(const MemoryTag tag) {
+  return BufferPool::Get().GetBufferAllocator(tag);
+}
+
+template<size_t... Tags>
+static std::array<Allocator, sizeof...(Tags)> AllocatorPerTag(
+  SharedBudget& budget, std::index_sequence<Tags...>) {
+  return {Allocator{&budget, static_cast<MemoryTag>(Tags)}...};
 }
 
 BufferPool::BufferPool()
   : root(RuntimeConfig::DefaultMaxMemory()),
-    buffer_allocator(&root),
+    buffer_allocators(
+      AllocatorPerTag(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
     allocator_bulk_deallocation_flush_threshold(
       RuntimeOptions::kBulkDeallocationFlushThreshold),
     external_file_cache_min_memory(DConstants::INVALID_INDEX),
@@ -448,22 +459,61 @@ bool BufferPool::EvictAny(QueryContext context, SharedBudget::Failure failure,
                           const GlobalObjectCache::Handle& requester,
                           idx_t reuse_size,
                           std::unique_ptr<FileBuffer>* buffer) {
-  const auto* owner = failure.full == &root ? nullptr : failure.full;
-  EvictionRequest request{context, reuse_size, buffer, {}, owner};
-  const auto bytes = failure.missing;
-  if (EvictQueues(request, bytes) ||
-      ((!owner || request.busy) && block_progress.Await(seen.blocks))) {
-    return true;
-  }
-  if (!owner &&
-      (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) ||
-       cache_progress.Await(seen.cache))) {
+  EvictionRequest request{context, reuse_size, buffer, {}};
+  if (TryEvict(request, failure, seen, requester)) {
     return true;
   }
   if (request.spill_error) {
     std::rethrow_exception(request.spill_error);
   }
   return false;
+}
+
+bool BufferPool::TryEvict(EvictionRequest& request,
+                          const SharedBudget::Failure failure,
+                          const EvictionGenerations seen,
+                          const GlobalObjectCache::Handle& requester) {
+  const auto bytes = failure.missing;
+  request.owner = failure.full == &root ? nullptr : failure.full;
+  request.busy = false;
+  if (EvictQueues(request, bytes) ||
+      ((!request.owner || request.busy) && block_progress.Await(seen.blocks))) {
+    return true;
+  }
+  return !request.owner &&
+         (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) ||
+          cache_progress.Await(seen.cache));
+}
+
+idx_t BufferPool::MissingFor(const QueryContext context, const idx_t bytes) {
+  static constexpr idx_t UNCOUNTED =
+    SharedCounter::kSlots * SharedCounter::kBatch;
+  static constexpr idx_t BYTES_AT_ONCE = idx_t(1) << 22;
+  const auto client = context.GetClientContext();
+  const std::array<const SharedBudget*, 2> budgets{
+    client ? &client->memory->budget : &root, &root};
+  if (absl::c_all_of(budgets, [&](const SharedBudget* budget) {
+        return budget->Estimate() + UNCOUNTED + bytes <= budget->Limit();
+      })) {
+    return 0;
+  }
+  const auto fits = [&]() -> SharedBudget::Failure {
+    for (const auto* budget : budgets) {
+      const auto wanted = budget->Used() + bytes;
+      const auto limit = budget->Limit();
+      if (wanted > limit) {
+        return {budget, wanted - limit};
+      }
+    }
+    return {};
+  };
+  EvictionRequest request{context, 0, nullptr, {}};
+  const auto failure = EvictUntil(
+    fits, [&](SharedBudget::Failure step, const EvictionGenerations seen) {
+      step.missing = std::min(step.missing, BYTES_AT_ONCE);
+      return TryEvict(request, step, seen, {});
+    });
+  return failure.missing;
 }
 
 idx_t BufferPool::EvictQueues(EvictionRequest& request, idx_t bytes) {

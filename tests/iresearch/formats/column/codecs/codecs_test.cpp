@@ -456,23 +456,25 @@ TEST_F(ColCodecsTest, AnFsst12TableImportedForAnotherFileIsNotReused) {
   irs::codecs::SharedScanState slot;
   first_segment->shared_state = &slot;
   second_segment->shared_state = &slot;
-  irs::codecs::ColumnScanState first_state;
-  first_state.scan_state = first_segment->function.init_scan(*first_segment);
+  const auto rows =
+    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
+  const auto scan = [&](const irs::codecs::ColumnSegment& segment) {
+    irs::codecs::ColumnScanState state;
+    state.scan_state = segment.function.init_scan(segment);
+    duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+    segment.function.scan(segment, state, rows, out, 0,
+                          duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+    for (duckdb::idx_t k = 0; k < rows; ++k) {
+      ExpectRow(out, k, k, value);
+    }
+  };
+  scan(*first_segment);
   ASSERT_EQ(slot.cache_id, first_segment->cache_slot.cache_id);
   const auto first_table = slot.decoded;
   ASSERT_TRUE(first_table);
-  irs::codecs::ColumnScanState second_state;
-  second_state.scan_state = second_segment->function.init_scan(*second_segment);
+  scan(*second_segment);
   EXPECT_EQ(slot.cache_id, second_segment->cache_slot.cache_id);
   EXPECT_NE(slot.decoded, first_table);
-  const auto rows =
-    std::min<duckdb::idx_t>(second_segment->count, STANDARD_VECTOR_SIZE);
-  duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
-  second_segment->function.scan(*second_segment, second_state, rows, out, 0,
-                                duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
-  for (duckdb::idx_t k = 0; k < rows; ++k) {
-    ExpectRow(out, k, k, value);
-  }
 }
 
 TEST(FsstEncoderTest, BatchesEncodeLikeSingleStrings) {
@@ -2761,6 +2763,146 @@ TEST_F(ColCodecsTest, DictionaryCompletedByPartialScansIsCached) {
   }
 }
 
+TEST_F(ColCodecsTest, LengthsAndSlicesCacheTheDictionariesValuesCache) {
+  using irs::ColumnOutput;
+  using irs::ScanColumn;
+  struct Rows {
+    std::string_view name;
+    std::function<bool(uint64_t)> taken;
+  };
+  const Rows selections[] = {
+    {"one of 8", [](uint64_t g) { return g % 8 == 1; }},
+    {"one of 12", [](uint64_t g) { return g % 12 == 1; }},
+    {"any fifth", [](uint64_t g) { return g * 0x9E3779B97F4A7C15 >> 61 == 1; }},
+    {"300 of 600", [](uint64_t g) { return g / 300 % 2 == 0; }},
+    {"100 of 800", [](uint64_t g) { return g / 100 % 8 == 1; }},
+    {"700 of 2100", [](uint64_t g) { return g / 700 % 3 == 1; }},
+  };
+  struct Strings {
+    uint64_t rows;
+    uint64_t bytes;
+    uint64_t repeats;
+  };
+  const ScanColumn outputs[] = {
+    ScanColumn{ColumnOutput::ByteLength},
+    ScanColumn{ColumnOutput::CharLength},
+    ScanColumn{ColumnOutput::Substring, 0, 40},
+    ScanColumn{ColumnOutput::Substring, 0, 5000},
+    ScanColumn{ColumnOutput::Substring, 90, 50},
+  };
+  const auto filled = tests::Compared(
+    duckdb::ExpressionType::COMPARE_GREATERTHAN, duckdb::Value::BIGINT(0));
+  const auto not_empty = tests::Compared(
+    duckdb::ExpressionType::COMPARE_NOTEQUAL, duckdb::Value{""});
+  const auto filled_state = filled.State();
+  const auto not_empty_state = not_empty.State();
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  for (const auto leaf :
+       {irs::codecs::ByteCodec::Fsst, irs::codecs::ByteCodec::Fsst12,
+        irs::codecs::ByteCodec::FsstPlus, irs::codecs::ByteCodec::OnPair,
+        irs::codecs::ByteCodec::Lz4, irs::codecs::ByteCodec::Zstd}) {
+    const auto codec =
+      irs::codecs::CodecOf(irs::codecs::Shape::Dictionary, leaf);
+    for (const auto& strings :
+         {Strings{40000, 40, 1}, Strings{9000, 460, 1}, Strings{6000, 4096, 4},
+          Strings{1500, 16384, 2}}) {
+      const Value value = [&](uint64_t g) -> std::optional<std::string> {
+        const auto id = g / (10 * strings.repeats) * 10 + g * 7 % 10;
+        std::string text;
+        for (uint64_t k = 0; text.size() < strings.bytes; ++k) {
+          absl::StrAppend(&text, absl::Hex((id * 1000 + k) * 0x9E3779B97F4A7C15,
+                                           absl::kZeroPad16));
+        }
+        text.resize(strings.bytes - id % 7);
+        return g % 9 == 0 ? std::nullopt : std::optional{std::move(text)};
+      };
+      tests::IndexDir dir{TestEnv::MemoryRoot()};
+      Write(dir, codec, {}, strings.rows, DEFAULT_ROW_GROUP_SIZE, value);
+      const auto cached = [&](const Rows& selection, const ScanColumn& column,
+                              bool filtered) {
+        cache.EvictToReduceMemory(size_t{1} << 40);
+        irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+        const auto& col = *r.Column(kField);
+        std::array<std::vector<bool>, 2> held;
+        for (auto& after_read : held) {
+          auto state = col.InitScan(r.Ctx());
+          state.column = column;
+          auto tested = col.InitScan(r.Ctx());
+          tested.column = ScanColumn{ColumnOutput::NonZeroLength};
+          tested.st.filter_only = true;
+          tested.projected = column;
+          if (filtered && column.Derived()) {
+            r.Ctx().PairScans(kField);
+          }
+          size_t block = 0;
+          for (uint64_t pos = 0; pos < strings.rows;
+               pos += STANDARD_VECTOR_SIZE) {
+            const auto span =
+              std::min<uint64_t>(strings.rows - pos, STANDARD_VECTOR_SIZE);
+            while (col.DataBlockFirstRow(block + 1) <= pos) {
+              ++block;
+            }
+            const bool filters =
+              filtered &&
+              (block % 2 == 1 || pos + span > col.DataBlockFirstRow(block + 1));
+            duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
+            duckdb::idx_t hits = 0;
+            for (duckdb::idx_t i = 0; i < span; ++i) {
+              sel.set_index(hits, i);
+              hits += selection.taken(pos + i);
+            }
+            duckdb::Vector out{column.Type(col.Type()), STANDARD_VECTOR_SIZE};
+            if (filters && !column.Derived() && hits != 0) {
+              col.GatherFilter(state, pos, span, sel, hits, *not_empty_state,
+                               irs::NullCheckKind::None, out);
+              continue;
+            }
+            if (filters && hits != 0) {
+              duckdb::Vector lengths{duckdb::LogicalType::BIGINT,
+                                     STANDARD_VECTOR_SIZE};
+              hits =
+                col.GatherFilter(tested, pos, span, sel, hits, *filled_state,
+                                 irs::NullCheckKind::None, lengths);
+            }
+            if (hits != 0) {
+              col.GatherDense(state, pos, sel, hits, span, out);
+            }
+          }
+          for (const auto& key : CacheKeys(r, col)) {
+            after_read.push_back(cache.Get<irs::codecs::DecodedDictionary>(
+                                   irs::Runtime::Get().Objects(), key) !=
+                                 nullptr);
+          }
+        }
+        return held;
+      };
+      for (const auto& selection : selections) {
+        for (const bool filtered : {false, true}) {
+          const auto values = cached(selection, {}, filtered);
+          for (const auto& column : outputs) {
+            const auto derived = cached(selection, column, filtered);
+            irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
+            const auto blocks = r.Column(kField)->DataBlocks();
+            for (size_t b = 0; b < blocks.size(); ++b) {
+              const auto output =
+                column.ForBlock(blocks[b].statistics).Output();
+              const auto what = absl::StrCat(
+                duckdb::CompressionTypeToString(codec), ", ", strings.bytes,
+                " bytes, ", selection.name, filtered ? ", not empty, " : ", ",
+                magic_enum::enum_name(output), " ", column.Args().take,
+                ", block ", b);
+              EXPECT_LE(derived[0][b], values[0][b]) << what;
+              if (!blocks[b].codec->Functions(output).prefix_bytes) {
+                EXPECT_GE(derived[1][b], values[1][b]) << what;
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 TEST_F(ColCodecsTest, GatherFilterReleasesPassedSegments) {
   const auto& value = kLowCardinalityWithNulls;
   constexpr uint64_t kRows = 40000;
@@ -4273,6 +4415,8 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
        h.entry_count = h.row_count + 2;
      },
      "Corrupted text segment: header is inconsistent"},
+    {"no_entries", [](irs::codecs::Header& h) { h.entry_count = 0; },
+     "Corrupted text segment: header is inconsistent"},
     {"raw_bytes",
      [](irs::codecs::Header& h) { h.raw_bytes = uint64_t{1} << 46; },
      "Corrupted text segment: frame table is inconsistent"},
@@ -4290,6 +4434,9 @@ TEST_F(ColCodecsTest, CorruptedSegmentSizesAreRejected) {
      "Corrupted text segment: header is inconsistent", COMPRESSION_DICT_FSST},
   };
   const Value values = [](uint64_t g) -> std::optional<std::string> {
+    if (g % 64 == 63) {
+      return std::nullopt;
+    }
     return "value-" + std::to_string((g * 0x9E3779B97F4A7C15ULL >> 40) % 1000);
   };
   for (const auto& c : cases) {

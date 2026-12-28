@@ -55,6 +55,7 @@ add_library(
     execution/index_scan/col_filter_leaf_test.cpp
     execution/index_scan/col_filter_share_test.cpp
     execution/index_scan/distance_explanation_test.cpp
+    execution/index_scan/length_scan_test.cpp
     execution/index_scan/profile_test.cpp
     execution/index_scan/score_filter_test.cpp
     execution/index_scan/units_test.cpp

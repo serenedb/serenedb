@@ -24,6 +24,8 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/filter_order.hpp"
+#include "server/formats/raw_predicates.hpp"
+#include "server/function/scalar/string/like_matcher.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/between.hpp"
@@ -830,6 +832,25 @@ idx_t ExpressionFilterExecutor::FilterSelection(SelectionVector& sel,
   }
   sel.Initialize(result_sel);
   return approved_tuple_count;
+}
+
+std::optional<TextNeedle> ExpressionFilterExecutor::Needle() {
+  if (!contains) {
+    contains.emplace();
+    std::vector<RawPredicate> predicates;
+    if (CollectRawPredicates(*expression.expressions[0], true, predicates) &&
+        predicates.size() == 1) {
+      auto& kind = predicates.front().kind;
+      contains_negated = kind == RawPredicateKind::NOT_LIKE;
+      kind = RawPredicateKind::LIKE;
+      contains = RawContains::TryCreate(predicates);
+    }
+  }
+  if (!*contains) {
+    return std::nullopt;
+  }
+  const auto& [text, finder] = (*contains)->Needle();
+  return TextNeedle{text, finder, contains_negated};
 }
 
 ExpressionFilterState::ExpressionFilterState(ClientContext& context_p,

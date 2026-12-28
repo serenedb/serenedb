@@ -75,7 +75,7 @@ For example:
 
 All general aggregate functions ignore `NULL`s, except for [`list`](#listarg) ([`array_agg`](#listarg)), [`first`](#firstarg) ([`arbitrary`](#firstarg)) and [`last`](#lastarg). To exclude `NULL`s from `list`, you can use a [`FILTER` clause](../select/index.md). To ignore `NULL`s from `first`, you can use the [`any_value` aggregate](#any_valuearg).
 
-All general aggregate functions except [`count`](#countarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These four return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
+All general aggregate functions except [`count`](#countarg), [`countif`](#countifarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These five return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
 
 ## General Aggregate Functions
 

@@ -842,6 +842,7 @@ TEST(AggregateHashTableTest, StatesAreDestroyedOnceAfterAConstantGroupFails) {
   auto& allocator = duckdb::BufferAllocator::Get(context);
   const std::vector<LogicalType> types{LogicalType::BIGINT};
   auto failing = CountOfRows();
+  failing.function.SetStateClusterUpdateCallback(nullptr);
   failing.function.SetStateUpdateCallback(
     [](duckdb::Vector[], duckdb::AggregateInputData&, duckdb::idx_t,
        duckdb::Vector&, duckdb::idx_t count) {

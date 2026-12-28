@@ -1,0 +1,202 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE bx_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO bx_shapes VALUES
+  (1, 'POINT(1 2)'), (2, 'LINESTRING(0 3, 4 1)'), (3, 'LINESTRING(0 0, 0 5)'), (4, 'POLYGON((0 0, 2 0, 2 2, 0 0))'), (5, 'LINESTRING Z (0 3 7, 4 1 9)'), (6, 'LINESTRING ZM (0 3 7 1, 4 1 9 2)'),
+  (7, 'POINT EMPTY'), (8, 'GEOMETRYCOLLECTION(POINT(-5 -5), POINT EMPTY, LINESTRING(1 1, 9 9))'), (9, NULL);
+
+
+query
+SELECT id, Box2D(shape)::text AS box_2d, Box3D(shape)::text AS box_3d, ST_AsText(ST_Envelope(shape)) AS envelope, ST_AsText(ST_BoundingDiagonal(shape)) AS diagonal FROM bx_shapes ORDER BY id;
+----
+id	box_2d	box_3d	envelope	diagonal
+1	BOX(1 2,1 2)	BOX3D(1 2 0,1 2 0)	POINT(1 2)	LINESTRING(1 2,1 2)
+2	BOX(0 1,4 3)	BOX3D(0 1 0,4 3 0)	POLYGON((0 1,0 3,4 3,4 1,0 1))	LINESTRING(0 1,4 3)
+3	BOX(0 0,0 5)	BOX3D(0 0 0,0 5 0)	LINESTRING(0 0,0 5)	LINESTRING(0 0,0 5)
+4	BOX(0 0,2 2)	BOX3D(0 0 0,2 2 0)	POLYGON((0 0,0 2,2 2,2 0,0 0))	LINESTRING(0 0,2 2)
+5	BOX(0 1,4 3)	BOX3D(0 1 7,4 3 9)	POLYGON((0 1,0 3,4 3,4 1,0 1))	LINESTRING Z (0 1 7,4 3 9)
+6	BOX(0 1,4 3)	BOX3D(0 1 7,4 3 9)	POLYGON((0 1,0 3,4 3,4 1,0 1))	LINESTRING ZM (0 1 7 1,4 3 9 2)
+7	NULL	NULL	POINT EMPTY	LINESTRING EMPTY
+8	BOX(-5 -5,9 9)	BOX3D(-5 -5 0,9 9 0)	POLYGON((-5 -5,-5 9,9 9,9 -5,-5 -5))	LINESTRING(-5 -5,9 9)
+9	NULL	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_Expand(shape, 1)) AS wider, ST_AsText(ST_Expand(shape, 1, 2)) AS by_axis FROM bx_shapes WHERE id < 7 ORDER BY id;
+----
+id	wider	by_axis
+1	POLYGON((0 1,0 3,2 3,2 1,0 1))	POLYGON((0 0,0 4,2 4,2 0,0 0))
+2	POLYGON((-1 0,-1 4,5 4,5 0,-1 0))	POLYGON((-1 -1,-1 5,5 5,5 -1,-1 -1))
+3	POLYGON((-1 -1,-1 6,1 6,1 -1,-1 -1))	POLYGON((-1 -2,-1 7,1 7,1 -2,-1 -2))
+4	POLYGON((-1 -1,-1 3,3 3,3 -1,-1 -1))	POLYGON((-1 -2,-1 4,3 4,3 -2,-1 -2))
+5	POLYGON Z ((-1 0 6,-1 4 6,5 4 10,5 0 10,-1 0 6))	POLYGON Z ((-1 -1 7,-1 5 7,5 5 9,5 -1 9,-1 -1 7))
+6	POLYGON ZM ((-1 0 6 0,-1 4 6 0,5 4 10 3,5 0 10 3,-1 0 6 0))	POLYGON ZM ((-1 -1 7 1,-1 5 7 1,5 5 9 2,5 -1 9 2,-1 -1 7 1))
+
+
+query
+SELECT ST_Expand('BOX(0 0, 2 2)'::box2d, 1)::text AS box_2d, ST_Expand('BOX(0 0, 2 2)'::box2d, 1, 2)::text AS by_axis, ST_Expand('BOX3D(0 0 0, 2 2 2)'::box3d, 1)::text AS box_3d, ST_Expand('BOX3D(0 0 0, 2 2 2)'::box3d, 1, 2, 3)::text AS by_axis_3d,
+       ST_AsText(ST_Expand('LINESTRING ZM (0 0 0 0, 1 1 1 1)'::geometry, 1, 2, 3, 4)) AS every_axis;
+----
+box_2d	by_axis	box_3d	by_axis_3d	every_axis
+BOX(-1 -1,3 3)	BOX(-1 -2,3 4)	BOX3D(-1 -1 -1,3 3 3)	BOX3D(-1 -2 -3,3 4 5)	POLYGON ZM ((-1 -2 -3 -4,-1 3 -3 -4,2 3 4 5,2 -2 4 5,-1 -2 -3 -4))
+
+
+query
+SELECT ST_Extent(shape)::text AS extent, ST_3DExtent(shape)::text AS extent_3d, ST_Extent(shape) FILTER (WHERE id = 7)::text AS of_empty, ST_Extent(shape) FILTER (WHERE id = 9)::text AS of_null FROM bx_shapes;
+----
+extent	extent_3d	of_empty	of_null
+BOX(-5 -5,9 9)	BOX3D(-5 -5 0,9 9 9)	NULL	NULL
+
+
+query
+SELECT id % 2 AS odd, ST_Extent(shape)::text AS extent FROM bx_shapes GROUP BY id % 2 ORDER BY odd;
+----
+odd	extent
+0	BOX(-5 -5,9 9)
+1	BOX(0 0,4 5)
+
+
+query
+SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'POINT(2 2)'::geometry)::text AS corners, ST_MakeBox2D('POINT(2 2)'::geometry, 'POINT(0 0)'::geometry)::text AS reversed, ST_MakeBox2D('POINT(1 1)'::geometry, 'POINT(1 1)'::geometry)::text AS flat,
+       ST_MakeBox2D('POINT Z (0 0 10)'::geometry, 'POINT Z (2 2 20)'::geometry)::text AS without_z, ST_3DMakeBox('POINT Z (0 0 10)'::geometry, 'POINT Z (2 2 20)'::geometry)::text AS with_z, ST_MakeBox2D(NULL, 'POINT(1 1)'::geometry) AS of_null;
+----
+corners	reversed	flat	without_z	with_z	of_null
+BOX(0 0,2 2)	BOX(0 0,2 2)	BOX(1 1,1 1)	BOX(0 0,2 2)	BOX3D(0 0 10,2 2 20)	NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: BOX2D_construct: arguments must be points
+
+
+
+skipif postgres
+statement error
+SELECT ST_MakeBox2D('POINT(0 0)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: ST_MakeBox2D takes only points
+
+
+
+query
+SELECT ST_XMin(box) AS x_min, ST_YMin(box) AS y_min, ST_ZMin(box) AS z_min, ST_XMax(box) AS x_max, ST_YMax(box) AS y_max, ST_ZMax(box) AS z_max FROM (SELECT 'BOX3D(1 2 3, 4 5 6)'::box3d AS box) AS t;
+----
+x_min	y_min	z_min	x_max	y_max	z_max
+1	2	3	4	5	6
+
+
+query
+SELECT ST_XMin(box) AS x_min, ST_YMin(box) AS y_min, ST_XMax(box) AS x_max, ST_YMax(box) AS y_max FROM (SELECT 'BOX(1 2, 4 5)'::box2d AS box) AS t;
+----
+x_min	y_min	x_max	y_max
+1	2	4	5
+
+
+# Boxes turn into shapes and into each other
+query
+SELECT ST_AsText('BOX(1 2, 4 5)'::box2d::geometry) AS polygon, ST_AsText('BOX(1 2, 1 5)'::box2d::geometry) AS line, ST_AsText('BOX(1 2, 1 2)'::box2d::geometry) AS point, 'BOX3D(1 2 3, 4 5 6)'::box3d::box2d::text AS without_z, 'BOX(1 2, 4 5)'::box2d::box3d::text AS with_z,
+       'LINESTRING(1 2, 4 5)'::geometry::box2d::text AS of_line, 'LINESTRING(1 2, 4 5)'::geometry::box3d::text AS of_line_3d, 'POLYGON((1 2, 4 2, 4 5, 1 2))'::geometry::box::text AS native;
+----
+polygon	line	point	without_z	with_z	of_line	of_line_3d	native
+POLYGON((1 2,1 5,4 5,4 2,1 2))	LINESTRING(1 2,1 5)	POINT(1 2)	BOX(1 2,4 5)	BOX3D(1 2 0,4 5 0)	BOX(1 2,4 5)	BOX3D(1 2 0,4 5 0)	(4,5),(1,2)
+
+
+query
+SELECT ST_AsText(ST_SetSRID('BOX(0 0, 1 1)'::box2d, 4326)) AS envelope, ST_Area('BOX(0 0, 3 2)'::box2d) AS area, ST_AsText(ST_Centroid('BOX(0 0, 3 2)'::box2d)) AS centroid;
+----
+envelope	area	centroid
+POLYGON((0 0,0 1,1 1,1 0,0 0))	6	POINT(1.5 1)
+
+
+onlyif postgres
+statement error
+SELECT 'BOX(1 2, 3)'::box2d;
+----
+db error: ERROR: box2d parser - couldn't parse.  It should look like: BOX(xmin ymin,xmax ymax)
+
+
+
+skipif postgres
+statement error
+SELECT 'BOX(1 2, 3)'::box2d;
+----
+db error: ERROR: invalid input syntax for type box2d: "BOX(1 2, 3)"
+
+
+
+onlyif postgres
+statement error
+SELECT 'nothing'::box3d;
+----
+db error: ERROR: BOX3D parser - doesn't start with BOX3D(
+
+
+
+skipif postgres
+statement error
+SELECT 'nothing'::box3d;
+----
+db error: ERROR: invalid input syntax for type box3d: "nothing"
+
+
+
+# The operators compare boxes, not shapes
+statement ok
+CREATE TABLE bx_pairs (name TEXT, a GEOMETRY, b GEOMETRY);
+
+
+statement ok
+INSERT INTO bx_pairs VALUES
+  ('apart', 'POINT(0 0)', 'POINT(5 5)'), ('overlap', 'LINESTRING(0 0, 3 3)', 'LINESTRING(2 2, 5 5)'), ('inside', 'LINESTRING(0 0, 9 9)', 'LINESTRING(2 2, 5 5)'), ('same box', 'LINESTRING(0 0, 3 3)', 'LINESTRING(0 3, 3 0)'),
+  ('touch', 'LINESTRING(0 0, 2 2)', 'LINESTRING(2 0, 4 2)'), ('above', 'POINT(0 9)', 'LINESTRING(0 0, 1 1)'), ('empty', 'POINT EMPTY', 'POINT(1 1)'), ('null', NULL, 'POINT(1 1)');
+
+
+query
+SELECT name, a && b AS meet, a ~ b AS contains, a @ b AS inside, a ~= b AS same, a << b AS strictly_left, a &< b AS not_right, a >> b AS strictly_right, a &> b AS not_left FROM bx_pairs WHERE name <> 'empty' ORDER BY name;
+----
+name	meet	contains	inside	same	strictly_left	not_right	strictly_right	not_left
+above	f	f	f	f	f	t	f	t
+apart	f	f	f	f	t	t	f	f
+inside	t	t	f	f	f	f	f	f
+null	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+overlap	t	f	f	f	f	t	f	f
+same box	t	t	t	t	f	t	f	t
+touch	t	f	f	f	f	t	f	f
+
+
+query
+SELECT name, a <<| b AS below, a &<| b AS not_above, a |>> b AS above, a |&> b AS not_below, a &&& b AS meet_in_space, a <#> b AS box_distance FROM bx_pairs WHERE name <> 'empty' ORDER BY name;
+----
+name	below	not_above	above	not_below	meet_in_space	box_distance
+above	f	f	t	t	f	8
+apart	t	t	f	f	f	7.0710678118654755
+inside	f	f	f	f	t	0
+null	NULL	NULL	NULL	NULL	NULL	NULL
+overlap	f	t	f	f	t	0
+same box	f	t	f	t	t	0
+touch	f	t	f	t	t	0
+
+
+query
+SELECT name, a && b AS meet, a << b AS strictly_left, a |>> b AS above FROM bx_pairs WHERE name = 'empty';
+----
+name	meet	strictly_left	above
+empty	f	f	f
+
+
+# Three axes count for &&& only
+query
+SELECT 'LINESTRING Z (0 0 0, 1 1 1)'::geometry && 'LINESTRING Z (0 0 5, 1 1 6)'::geometry AS on_plane, 'LINESTRING Z (0 0 0, 1 1 1)'::geometry &&& 'LINESTRING Z (0 0 5, 1 1 6)'::geometry AS in_space,
+       'LINESTRING(0 0, 1 1)'::geometry && 'BOX(1 1, 2 2)'::box2d AS shape_and_box, 'BOX(1 1, 2 2)'::box2d && 'BOX(0 0, 1 1)'::box2d AS boxes, 'BOX(0 0, 9 9)'::box2d ~ 'POINT(1 1)'::geometry AS box_contains, 'BOX(0 0, 1 1)'::box2d @ 'BOX(0 0, 2 2)'::box2d AS box_inside;
+----
+on_plane	in_space	shape_and_box	boxes	box_contains	box_inside
+t	f	t	t	t	t

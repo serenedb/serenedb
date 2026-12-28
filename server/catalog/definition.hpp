@@ -429,6 +429,7 @@ struct FunctionDefinition : Definition {
   bool strict = false;
   bool security_definer = false;
   bool integer_division = false;
+  bool returns_record = false;
   irs::Derived<duckdb::RoutineBody> prepared;
 };
 

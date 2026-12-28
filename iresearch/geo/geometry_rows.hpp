@@ -159,6 +159,11 @@ class BlobStream {
   Sink* _sink;
 };
 
+struct VertexColumns {
+  std::array<const double*, kAxes> axes;
+  duckdb::idx_t size;
+};
+
 class GeometryRows {
  public:
   explicit GeometryRows(const duckdb::Vector& rows)
@@ -180,6 +185,17 @@ class GeometryRows {
     }
   }
 
+  duckdb::GeometryShape ShapeAt(duckdb::idx_t row) const {
+    if (_rows && _rows->HasShape(row)) {
+      return _rows->ShapeAt(row);
+    }
+    const auto blob = _blobs[row].GetValueUnsafe();
+    const auto [type, vertex] =
+      duckdb::WKBReader{blob.GetData(), static_cast<uint32_t>(blob.GetSize())}
+        .ReadHeader();
+    return {type, vertex};
+  }
+
   std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
     return _rows && _rows->HasShape(row) ? _rows->LineVertices(row)
                                          : std::nullopt;
@@ -189,18 +205,25 @@ class GeometryRows {
 
   const duckdb::Vector* PointAxis(size_t axis) const;
 
+  std::optional<VertexColumns> AllVertices(duckdb::idx_t count) const;
+
  private:
   struct Shapes {
     explicit Shapes(const duckdb::Vector& rows);
+
+    bool HaveSameAxes() const;
 
     bool HasShape(duckdb::idx_t row) const {
       return arrays.rows.validity.RowIsValid(arrays.rows.sel->get_index(row));
     }
 
+    duckdb::GeometryShape ShapeAt(duckdb::idx_t row) const {
+      return duckdb::GeometryShape::Of(codes[kinds.sel->get_index(row)]);
+    }
+
     std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {
       using enum duckdb::GeometryType;
-      const auto type =
-        duckdb::GeometryShape::Of(codes[kinds.sel->get_index(row)]).type;
+      const auto type = ShapeAt(row).type;
       if (type == POINT || type == MULTIPOINT) {
         return std::nullopt;
       }
@@ -227,8 +250,7 @@ class GeometryRows {
 
     template<typename Sink>
     void Read(duckdb::idx_t row, Sink& sink) const {
-      const auto shape =
-        duckdb::GeometryShape::Of(codes[kinds.sel->get_index(row)]);
+      const auto shape = ShapeAt(row);
       const auto own = ListsOf(shape.type);
       const auto* const* lists =
         arrays.lists.data() + (arrays.layout.lists - own);

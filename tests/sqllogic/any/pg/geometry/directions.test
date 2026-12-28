@@ -1,0 +1,62 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+query
+SELECT name, round(degrees(ST_Azimuth('POINT(0 0)'::geometry, target))::numeric, 6)::float8 AS degrees FROM (VALUES ('east', 'POINT(1 0)'::geometry), ('empty', 'POINT EMPTY'), ('north', 'POINT(0 1)'), ('north east', 'POINT(2 2)'), ('nowhere', 'POINT(0 0)'), ('null', NULL), ('south', 'POINT(0 -3)'), ('west', 'POINT(-1 0)')) AS t (name, target) WHERE name <> 'empty' ORDER BY name;
+----
+name	degrees
+east	90
+north	0
+north east	45
+nowhere	NULL
+null	NULL
+south	180
+west	270
+
+
+query
+SELECT round(degrees(ST_Angle('POINT(0 0)'::geometry, 'POINT(10 10)'::geometry, 'POINT(20 0)'::geometry))::numeric, 6)::float8 AS at_corner, round(degrees(ST_Angle('LINESTRING(0 0, 0 1)'::geometry, 'LINESTRING(0 0, 1 0)'::geometry))::numeric, 6)::float8 AS between_lines,
+       round(degrees(ST_Angle('POINT(0 0)'::geometry, 'POINT(0 1)'::geometry, 'POINT(5 5)'::geometry, 'POINT(4 5)'::geometry))::numeric, 6)::float8 AS between_vectors, ST_Angle('POINT(0 0)'::geometry, 'POINT(0 0)'::geometry, 'POINT(1 1)'::geometry) AS of_nothing;
+----
+at_corner	between_lines	between_vectors	of_nothing
+270	90	270	NULL
+
+
+query
+SELECT ST_AsText(ST_Project('POINT(1 1)'::geometry, 10, radians(90)), 6) AS by_azimuth, ST_AsText(ST_Project('POINT(0 0)'::geometry, 'POINT(3 4)'::geometry, 5), 6) AS beyond;
+----
+by_azimuth	beyond
+POINT(11 1)	POINT(6 8)
+
+
+onlyif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: Argument must be POINT geometries
+
+
+
+skipif postgres
+statement error
+SELECT ST_Azimuth('LINESTRING(0 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_Azimuth takes only points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+----
+db error: ERROR: Argument must be POINT geometries
+
+
+
+skipif postgres
+statement error
+SELECT ST_Azimuth('POINT(0 0)'::geometry, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::geometry);
+----
+db error: ERROR: ST_Azimuth takes only points

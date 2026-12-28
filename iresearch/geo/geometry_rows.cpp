@@ -31,14 +31,48 @@ GeometryRows::Shapes::Shapes(const duckdb::Vector& rows)
   codes = duckdb::UnifiedVectorFormat::GetData<uint8_t>(kinds);
 }
 
+bool GeometryRows::Shapes::HaveSameAxes() const {
+  return !parts.HasOthers() &&
+         (arrays.layout.vertex == duckdb::VertexType::XY ||
+          parts.kinds.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR);
+}
+
 const ShapeArrays* GeometryRows::Points() const {
-  if (!_rows || _rows->arrays.layout.lists != 0 || _rows->parts.HasOthers()) {
-    return nullptr;
+  return _rows && _rows->arrays.layout.lists == 0 && _rows->HaveSameAxes()
+           ? &_rows->arrays
+           : nullptr;
+}
+
+std::optional<VertexColumns> GeometryRows::AllVertices(
+  duckdb::idx_t count) const {
+  if (!_rows || !_rows->HaveSameAxes()) {
+    return std::nullopt;
   }
-  const bool same_axes =
-    _rows->arrays.layout.vertex == duckdb::VertexType::XY ||
-    _rows->parts.kinds.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
-  return same_axes ? &_rows->arrays : nullptr;
+  const auto& arrays = _rows->arrays;
+  if (arrays.rows.sel->IsSet() || arrays.rows.validity.CanHaveNull()) {
+    return std::nullopt;
+  }
+  duckdb::idx_t first = 0;
+  auto last = count;
+  for (uint8_t level = 0; level != arrays.layout.lists && first != last;
+       ++level) {
+    const auto* entries = arrays.lists[level];
+    const auto start = entries[first].offset;
+    auto next = start;
+    for (auto at = first; at != last; ++at) {
+      if (entries[at].offset != next) {
+        return std::nullopt;
+      }
+      next += entries[at].length;
+    }
+    first = start;
+    last = next;
+  }
+  VertexColumns columns{.axes = arrays.axes, .size = last - first};
+  for (auto& axis : columns.axes) {
+    axis = axis ? axis + first : nullptr;
+  }
+  return columns;
 }
 
 const duckdb::Vector* GeometryRows::PointAxis(size_t axis) const {

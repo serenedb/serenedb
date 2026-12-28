@@ -9,8 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+
+#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/function.hpp"
+#include "iresearch/geo/sphere.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -27,6 +31,23 @@ bool TakesLambdaSource(const LogicalType& type) {
   const auto source = FunctionSignature::LambdaSourceType();
   return casts.HasExactRegisteredCast(source, type) &&
          casts.ImplicitCastCost(source, type) >= 0;
+}
+
+LogicalType GeoTypeOfConstant(ClientContext& context, const Expression& child,
+                              const LogicalType& type) {
+  if (child.GetReturnType().InternalType() != PhysicalType::VARCHAR ||
+      GeoType::IsGeo(child.GetReturnType()) || !child.IsFoldable()) {
+    return type;
+  }
+  Value constant;
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, child, constant) ||
+      constant.IsNull()) {
+    return type;
+  }
+  const auto srid = irs::geo::SridOf(StringValue::Get(constant));
+  return srid && *srid != 0
+           ? GeoType::WithCRS(type, absl::StrCat("EPSG:", *srid))
+           : type;
 }
 
 }  // namespace
@@ -52,6 +73,9 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   auto target_type = binder.BindLogicalType(expr.TargetType(), true);
   // the children have been successfully resolved
   auto child = std::move(result.expression);
+  if (GeoType::IsGeo(target_type) && !GeoType::NamesCRS(target_type)) {
+    target_type = GeoTypeOfConstant(context, *child, target_type);
+  }
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
       // no cast required: type matches

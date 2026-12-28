@@ -279,9 +279,9 @@ enum class GeometryStorageType : uint8_t {
   MULTIPOLYGON_XYZM = 102,
 };
 
-enum class MixedDimensions : uint8_t {
+enum class BrokenShapes : uint8_t {
   REJECT,
-  FILL,
+  KEEP,
 };
 
 struct WKBTypeCode {
@@ -461,18 +461,13 @@ class Geometry {
   //! Convert from WKB
   static bool FromBinary(const string_t& wkb, string_t& result,
                          StringHeap& heap, bool strict);
-  static bool FromBinary(const Vector& source, Vector& result, idx_t count,
-                         bool strict);
   static bool TryFromBinary(const string_t& wkb, string_t& result,
-                            StringHeap& heap, std::string& error_message);
+                            StringHeap& heap, BrokenShapes broken,
+                            std::string& error_message);
   static bool TryFromHexBinary(const string_t& hex, string_t& result,
-                               StringHeap& heap,
-                               MixedDimensions mixed_dimensions,
-                               std::string& error_message);
-  static bool TryNormalizeBinary(const string_t& wkb, string_t& result,
-                                 StringHeap& heap,
-                                 MixedDimensions mixed_dimensions,
-                                 std::string& error_message);
+                               StringHeap& heap, std::string& error_message);
+  static void FromStoredBinary(const Vector& source, Vector& result,
+                               idx_t count);
 
   //! Convert to WKB
   static void ToBinary(const Vector& source, Vector& result);

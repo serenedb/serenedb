@@ -128,11 +128,6 @@
 	url = https://github.com/serenedb/libstemmer_c.git
 	shallow = true
 	fetchRecurseSubmodules = false
-[submodule "third_party/geographiclib-c"]
-	path = third_party/geographiclib-c
-	url = https://github.com/serenedb/geographiclib-c.git
-	shallow = true
-	fetchRecurseSubmodules = false
 [submodule "tests/resources"]
 	path = tests/resources
 	url = https://github.com/serenedb/serenedb-resources.git

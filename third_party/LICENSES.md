@@ -87,7 +87,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [duckdb-spatial](https://github.com/duckdb/duckdb-spatial): `iresearch/spatial/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `iresearch/utils/LICENSE.fsst`
-* [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
+* [GeographicLib](https://geographiclib.sourceforge.io): `iresearch/LICENSE.geographiclib`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`

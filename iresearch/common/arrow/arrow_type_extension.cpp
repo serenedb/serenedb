@@ -543,11 +543,11 @@ struct ArrowGeometry {
   static void ArrowToDuck(ClientContext&, Vector& source, Vector& result,
                           idx_t count) {
     if (result.GetType().id() == LogicalTypeId::GEOMETRY) {
-      Geometry::FromBinary(source, result, count, true);
+      Geometry::FromStoredBinary(source, result, count);
       return;
     }
     Vector geometries{LogicalType::GEOMETRY(), count};
-    Geometry::FromBinary(source, geometries, count, true);
+    Geometry::FromStoredBinary(source, geometries, count);
     irs::geo::OntoGlobe(geometries, count, result);
   }
 

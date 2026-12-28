@@ -412,51 +412,6 @@ void RegisterUnaryBool(BuiltinFunctions& loader, const char* name,
 }  // namespace
 
 void RegisterBoostModule(BuiltinFunctions& loader) {
-  using PR = BoostPredicate;
-  using BB = GeometryPredicateBBox;
-
-  RegisterPredicate<PR::INTERSECTS, BB::INTERSECTS>(
-    loader, "ST_Intersects",
-    "Returns true if the geometries share any portion of space");
-  RegisterPredicate<PR::DISJOINT>(
-    loader, "ST_Disjoint",
-    "Returns true if the geometries share no portion of space");
-  RegisterPredicate<PR::CONTAINS, BB::ARG0_COVERS_ARG1>(
-    loader, "ST_Contains",
-    "Returns true if the first geometry contains the second geometry");
-  RegisterPredicate<PR::WITHIN, BB::ARG1_COVERS_ARG0>(
-    loader, "ST_Within",
-    "Returns true if the first geometry is within the second geometry");
-  RegisterPredicate<PR::COVERS, BB::ARG0_COVERS_ARG1>(
-    loader, "ST_Covers",
-    "Returns true if every point of the second geometry lies in the first "
-    "geometry");
-  RegisterPredicate<PR::COVERED_BY, BB::ARG1_COVERS_ARG0>(
-    loader, "ST_CoveredBy",
-    "Returns true if every point of the first geometry lies in the second "
-    "geometry");
-  RegisterPredicate<PR::TOUCHES, BB::INTERSECTS>(
-    loader, "ST_Touches",
-    "Returns true if the geometries meet only along their boundaries");
-  RegisterPredicate<PR::CROSSES, BB::INTERSECTS>(
-    loader, "ST_Crosses", "Returns true if the geometries cross each other");
-  RegisterPredicate<PR::OVERLAPS, BB::INTERSECTS>(
-    loader, "ST_Overlaps",
-    "Returns true if the geometries share interior space without either "
-    "containing the other");
-  RegisterPredicate<PR::EQUALS, BB::EQUALS>(
-    loader, "ST_Equals", "Returns true if the geometries cover the same space");
-  RegisterPredicate<PR::CONTAINS_PROPERLY, BB::ARG0_COVERS_ARG1>(
-    loader, "ST_ContainsProperly",
-    "Returns true if the second geometry lies in the interior of the first "
-    "geometry, touching no part of its "
-    "boundary");
-  RegisterPredicate<PR::WITHIN_PROPERLY, BB::ARG1_COVERS_ARG0>(
-    loader, "ST_WithinProperly",
-    "Returns true if the first geometry lies in the interior of the second "
-    "geometry, touching no part of its "
-    "boundary");
-
   RegisterBinaryGeometry(loader, "ST_Intersection",
                          ExecuteOverlay<BoostOverlay::INTERSECTION>,
                          "Returns the shared portion of the two geometries");
@@ -469,33 +424,14 @@ void RegisterBoostModule(BuiltinFunctions& loader) {
   RegisterBinaryGeometry(
     loader, "ST_SymDifference", ExecuteOverlay<BoostOverlay::SYM_DIFFERENCE>,
     "Returns the parts of both geometries that the other does not cover");
-  RegisterBinaryGeometry(
-    loader, "ST_ClosestPoint", ExecuteBinaryGeometryEmptyAsNull<ClosestPoint>,
-    "Returns the point on the first geometry closest to the second");
-  RegisterBinaryGeometry(
-    loader, "ST_ShortestLine", ExecuteBinaryGeometryEmptyAsNull<ShortestLine>,
-    "Returns the shortest line between the two geometries");
 
   RegisterUnaryGeometry(
     loader, "ST_ConvexHull", ExecuteUnaryGeometry<ConvexHull, OnEmpty::Input>,
     "Returns the smallest convex polygon enclosing the geometry");
-  RegisterUnaryGeometry(loader, "ST_Envelope",
-                        ExecuteUnaryGeometry<Envelope, OnEmpty::Input>,
-                        "Returns the bounding rectangle of the geometry");
   RegisterUnaryGeometry(
     loader, "ST_PointOnSurface",
     ExecuteUnaryGeometry<PointOnSurface, OnEmpty::EmptyPoint>,
     "Returns a point guaranteed to lie on the geometry");
-  RegisterUnaryGeometry(loader, "ST_Boundary",
-                        ExecuteUnaryGeometryCollectionAsNull<Boundary>,
-                        "Returns the boundary of the geometry");
-  RegisterUnaryGeometry(
-    loader, "ST_Normalize", ExecuteUnaryGeometry<Normalize, OnEmpty::Input>,
-    "Returns the geometry with its rings in canonical orientation");
-  RegisterUnaryGeometry(
-    loader, "ST_RemoveRepeatedPoints",
-    ExecuteUnaryGeometry<RemoveRepeatedPoints, OnEmpty::Input>,
-    "Returns the geometry with consecutive duplicate vertices removed");
 
   RegisterUnaryBool(loader, "ST_IsValid", ExecuteUnaryBool<IsValid, true>,
                     "Returns true if the geometry is well formed");

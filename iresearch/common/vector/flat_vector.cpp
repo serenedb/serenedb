@@ -549,9 +549,8 @@ Value StandardVectorBuffer::GetValue(const LogicalType& type,
     }
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY: {
-      auto str = reinterpret_cast<const string_t*>(data_ptr)[index];
-      return Value::GEO(const_data_ptr_cast(str.GetData()), str.GetSize(),
-                        type);
+      return Value::GEO(
+        reinterpret_cast<const string_t*>(data_ptr)[index].AsView(), type);
     }
     case LogicalTypeId::BIT: {
       auto str = reinterpret_cast<const string_t*>(data_ptr)[index];

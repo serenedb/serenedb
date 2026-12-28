@@ -11,89 +11,71 @@
 
 #include "iresearch/spatial/spatial_types.hpp"
 
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
-#include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/function/aggregate_function.hpp"
+#include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
 namespace {
 
-LogicalType Coordinates(const LogicalType& type,
-                        std::span<const std::string_view> names) {
-  child_list_t<LogicalType> children;
-  children.reserve(names.size());
-  for (const auto name : names) {
-    children.emplace_back(name, type);
-  }
-  return LogicalType::STRUCT(std::move(children));
+bool HasGeo(const LogicalType& type) {
+  return TypeVisitor::Contains(
+    type, [](const LogicalType& child) { return GeoType::IsGeo(child); });
 }
 
-constexpr std::string_view POINT_NAMES[] = {"x", "y", "z", "m"};
-constexpr std::string_view BOX_NAMES[] = {"min_x", "min_y", "max_x", "max_y"};
+LogicalType WithCRS(const LogicalType& type,
+                    const CoordinateReferenceSystem& crs) {
+  return TypeVisitor::VisitReplace(type, [&](const LogicalType& child) {
+    return GeoType::IsGeo(child) ? GeoType::WithCRS(child, crs) : child;
+  });
+}
 
-LogicalType Point(size_t dimensions) {
-  return Coordinates(LogicalType::DOUBLE,
-                     std::span(POINT_NAMES).first(dimensions));
+void PropagateTypes(BoundSimpleFunction& function,
+                    std::span<const std::unique_ptr<Expression>> arguments) {
+  const CoordinateReferenceSystem* shared = nullptr;
+  for (const auto& argument : arguments) {
+    TypeVisitor::Contains(
+      argument->GetReturnType(), [&](const LogicalType& type) {
+        const auto* crs = GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr;
+        if (crs && shared && !shared->SharesCoordinates(*crs)) {
+          throw BinderException(
+            argument->GetQueryLocation(),
+            "Cannot call function %s with geometries of different coordinate "
+            "reference systems (CRS).\n"
+            "First geometry type is in '%s' which is not compatible with "
+            "'%s'.\n"
+            " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry "
+            "expression, without performing a transformation.\n",
+            function.GetName(), shared->GetIdentifier(), crs->GetIdentifier());
+        }
+        shared = shared ? shared : crs;
+        return false;
+      });
+  }
+  if (!shared) {
+    return;
+  }
+  const auto crs = *shared;
+  for (size_t at = 0; at != arguments.size(); ++at) {
+    const auto& type = arguments[at]->GetReturnType();
+    const bool has_crs = TypeVisitor::Contains(type, [](const LogicalType& own) {
+      return GeoType::IsGeo(own) && GeoType::GetCRS(own);
+    });
+    if (has_crs) {
+      auto& parameter = function.GetArguments()[at];
+      parameter = HasGeo(parameter) ? WithCRS(parameter, crs) : type;
+    }
+  }
+  if (HasGeo(function.GetReturnType())) {
+    function.SetReturnType(WithCRS(function.GetReturnType(), crs));
+  }
 }
 
 }  // namespace
-
-LogicalType GeoTypes::POINT_2D() {
-  static const auto type =
-    LogicalType::Builtin(Point(2), irs::pg::kSdbPoint2D, "POINT_2D");
-  return type;
-}
-
-LogicalType GeoTypes::POINT_3D() {
-  static const auto type =
-    LogicalType::Builtin(Point(3), irs::pg::kSdbPoint3D, "POINT_3D");
-  return type;
-}
-
-LogicalType GeoTypes::POINT_4D() {
-  static const auto type =
-    LogicalType::Builtin(Point(4), irs::pg::kSdbPoint4D, "POINT_4D");
-  return type;
-}
-
-LogicalType GeoTypes::BOX_2D() {
-  static const auto type = LogicalType::Builtin(
-    Coordinates(LogicalType::DOUBLE, BOX_NAMES), irs::pg::kSdbBox2D, "BOX_2D");
-  return type;
-}
-
-LogicalType GeoTypes::BOX_2DF() {
-  static const auto type = LogicalType::Builtin(
-    Coordinates(LogicalType::FLOAT, BOX_NAMES), irs::pg::kSdbBox2DF, "BOX_2DF");
-  return type;
-}
-
-LogicalType GeoTypes::LINESTRING_2D() {
-  static const auto type = LogicalType::Builtin(
-    LogicalType::LIST(Point(2)), irs::pg::kSdbLinestring2D, "LINESTRING_2D");
-  return type;
-}
-
-LogicalType GeoTypes::LINESTRING_3D() {
-  static const auto type = LogicalType::Builtin(
-    LogicalType::LIST(Point(3)), irs::pg::kSdbLinestring3D, "LINESTRING_3D");
-  return type;
-}
-
-LogicalType GeoTypes::POLYGON_2D() {
-  static const auto type =
-    LogicalType::Builtin(LogicalType::LIST(LogicalType::LIST(Point(2))),
-                         irs::pg::kSdbPolygon2D, "POLYGON_2D");
-  return type;
-}
-
-LogicalType GeoTypes::POLYGON_3D() {
-  static const auto type =
-    LogicalType::Builtin(LogicalType::LIST(LogicalType::LIST(Point(3))),
-                         irs::pg::kSdbPolygon3D, "POLYGON_3D");
-  return type;
-}
 
 LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
                            std::span<const std::string_view> members) {
@@ -106,98 +88,16 @@ LogicalType GeoTypes::ENUM(sdb::catalog::Oid oid, std::string_view name,
                               std::string(name));
 }
 
-static bool HasGeo(const LogicalType& type) {
-  return TypeVisitor::Contains(
-    type, [](const LogicalType& child) { return GeoType::IsGeo(child); });
-}
-
-static LogicalType WithCRS(const LogicalType& type,
-                           const CoordinateReferenceSystem& crs) {
-  return TypeVisitor::VisitReplace(type, [&](const LogicalType& child) {
-    return GeoType::IsGeo(child) ? GeoType::WithCRS(child, crs) : child;
-  });
-}
-
-static std::unique_ptr<FunctionData> PropagateTypesInternal(
-  ClientContext& context, BoundSimpleFunction& bound_function,
-  std::span<const std::unique_ptr<Expression>> arguments) {
-  CoordinateReferenceSystem crs;
-  auto found_crs = false;
-
-  for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
-    const auto& arg = arguments[arg_idx];
-
-    auto has_crs = false;
-
-    TypeVisitor::Contains(arg->GetReturnType(), [&](const LogicalType& type) {
-      const auto* type_crs =
-        GeoType::IsGeo(type) ? GeoType::GetCRS(type) : nullptr;
-      if (!type_crs) {
-        return false;
-      }
-      has_crs = true;
-      if (!found_crs) {
-        found_crs = true;
-        crs = *type_crs;
-      } else if (!crs.SharesCoordinates(*type_crs)) {
-        throw BinderException(
-          arg->GetQueryLocation(),
-          "Cannot call function %s with geometries of different coordinate "
-          "reference systems (CRS).\n"
-          "First geometry type is in '%s' which is not compatible with '%s'.\n"
-          " * Use 'ST_SetCRS' to explicitly override the CRS of a geometry "
-          "expression, without performing a transformation.\n",
-          bound_function.GetName(), crs.GetIdentifier(),
-          type_crs->GetIdentifier());
-      }
-      return false;
-    });
-
-    if (has_crs) {
-      // Override the type so that we set the CRS
-      auto& parameter = bound_function.GetArguments()[arg_idx];
-      parameter =
-        HasGeo(parameter) ? WithCRS(parameter, crs) : arg->GetReturnType();
-    }
-  }
-
-  if (found_crs && HasGeo(bound_function.GetReturnType())) {
-    // If the return type is geometry, we need to set the CRS on it as well
-    bound_function.SetReturnType(WithCRS(bound_function.GetReturnType(), crs));
-  }
-
-  return nullptr;
-}
 std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
   BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  return PropagateTypesInternal(context, bound_function, arguments);
+  PropagateTypes(input.GetBoundFunction(), input.GetArguments());
+  return nullptr;
 }
 
 std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
   BindAggregateFunctionInput& input) {
-  auto& context = input.GetClientContext();
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-
-  return PropagateTypesInternal(context, bound_function, arguments);
-}
-
-void GeoTypes::Register(BuiltinFunctions& loader) {
-  loader.AddType("point_2d", GeoTypes::POINT_2D(), irs::pg::kSdbPoint2D);
-  loader.AddType("point_3d", GeoTypes::POINT_3D(), irs::pg::kSdbPoint3D);
-  loader.AddType("point_4d", GeoTypes::POINT_4D(), irs::pg::kSdbPoint4D);
-  loader.AddType("linestring_2d", GeoTypes::LINESTRING_2D(),
-                 irs::pg::kSdbLinestring2D);
-  loader.AddType("linestring_3d", GeoTypes::LINESTRING_3D(),
-                 irs::pg::kSdbLinestring3D);
-  loader.AddType("polygon_2d", GeoTypes::POLYGON_2D(), irs::pg::kSdbPolygon2D);
-  loader.AddType("polygon_3d", GeoTypes::POLYGON_3D(), irs::pg::kSdbPolygon3D);
-  loader.AddType("box_2d", GeoTypes::BOX_2D(), irs::pg::kSdbBox2D);
-  loader.AddType("box_2df", GeoTypes::BOX_2DF(), irs::pg::kSdbBox2DF);
+  PropagateTypes(input.GetBoundFunction(), input.GetArguments());
+  return nullptr;
 }
 
 }  // namespace duckdb

@@ -33,116 +33,6 @@ namespace duckdb {
 namespace {
 
 //======================================================================================================================
-// ST_TileEnvelope
-//======================================================================================================================
-
-struct ST_TileEnvelope {
-  static constexpr double RADIUS = 6378137.0;
-  static constexpr double CIRCUMFERENCE = 2 * std::numbers::pi * RADIUS;
-
-  static void ExecuteWebMercator(DataChunk& args, ExpressionState&,
-                                 Vector& result) {
-    TernaryExecutor::Execute<int32_t, int32_t, int32_t, string_t>(
-      args.data[0], args.data[1], args.data[2], result,
-      [&](int32_t tile_zoom, int32_t tile_x, int32_t tile_y) {
-        validate_tile_zoom_argument(tile_zoom);
-        uint32_t zoom_extent = 1u << tile_zoom;
-        validate_tile_index_arguments(zoom_extent, tile_x, tile_y);
-        return GeometryLocalState::Serialize(
-          result, get_tile_bbox(zoom_extent, tile_x, tile_y));
-      });
-  }
-
-  static void validate_tile_zoom_argument(int32_t tile_zoom) {
-    if ((tile_zoom < 0) || (tile_zoom > 30)) {
-      throw InvalidInputException(
-        "ST_TileEnvelope: tile_zoom must be in the range [0,30]");
-    }
-  }
-
-  static void validate_tile_index_arguments(uint32_t zoom_extent,
-                                            int32_t tile_x, int32_t tile_y) {
-    if ((tile_x < 0) || (static_cast<uint32_t>(tile_x) >= zoom_extent)) {
-      throw InvalidInputException(
-        "ST_TileEnvelope: tile_x is out of range for specified tile_zoom");
-    }
-    if ((tile_y < 0) || (static_cast<uint32_t>(tile_y) >= zoom_extent)) {
-      throw InvalidInputException(
-        "ST_TileEnvelope: tile_y is out of range for specified tile_zoom");
-    }
-  }
-
-  static sgl::box_polygon get_tile_bbox(uint32_t zoom_extent, int32_t tile_x,
-                                        int32_t tile_y) {
-    double single_tile_width = CIRCUMFERENCE / zoom_extent;
-    double single_tile_height = CIRCUMFERENCE / zoom_extent;
-    double tile_left = get_tile_left(tile_x, single_tile_width);
-    double tile_right = tile_left + single_tile_width;
-    double tile_top = get_tile_top(tile_y, single_tile_height);
-    double tile_bottom = tile_top - single_tile_height;
-
-    return {tile_left, tile_bottom, tile_right, tile_top};
-  }
-
-  static double get_tile_left(uint32_t tile_x, double single_tile_width) {
-    return -0.5 * CIRCUMFERENCE + (tile_x * single_tile_width);
-  }
-
-  static double get_tile_top(uint32_t tile_y, double single_tile_height) {
-    return 0.5 * CIRCUMFERENCE - (tile_y * single_tile_height);
-  }
-
-  //------------------------------------------------------------------------------------------------------------------
-  // Documentation
-  //------------------------------------------------------------------------------------------------------------------
-  static constexpr auto DESCRIPTION = R"(
-        The `ST_TileEnvelope` scalar function generates tile envelope rectangular polygons from specified zoom level and tile indices.
-
-        This is used in MVT generation to select the features corresponding to the tile extent. The envelope is in the Web Mercator
-        coordinate reference system (EPSG:3857). The tile pyramid starts at zoom level 0, corresponding to a single tile for the
-        world. Each zoom level doubles the number of tiles in each direction, such that zoom level 1 is 2 tiles wide by 2 tiles high,
-        zoom level 2 is 4 tiles wide by 4 tiles high, and so on. Tile indices start at `[x=0, y=0]` at the top left, and increase
-        down and right. For example, at zoom level 2, the top right tile is `[x=3, y=0]`, the bottom left tile is `[x=0, y=3]`, and
-        the bottom right is `[x=3, y=3]`.
-
-        ```sql
-        SELECT ST_TileEnvelope(2, 3, 1);
-        ```
-    )";
-  static constexpr auto EXAMPLE = R"(
-        SELECT ST_TileEnvelope(2, 3, 1);
-        ┌───────────────────────────────────────────────────────────────────────────────────────────────────────────┐
-        │                                         st_tileenvelope(2, 3, 1)                                          │
-        │                                                 geometry                                                  │
-        ├───────────────────────────────────────────────────────────────────────────────────────────────────────────┤
-        │ POLYGON ((1.00188E+07 0, 1.00188E+07 1.00188E+07, 2.00375E+07 1.00188E+07, 2.00375E+07 0, 1.00188E+07 0)) │
-        └───────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-    )";
-
-  //------------------------------------------------------------------------------------------------------------------
-  // Register
-  //------------------------------------------------------------------------------------------------------------------
-  static void Register(BuiltinFunctions& loader) {
-    FunctionBuilder::RegisterScalar(
-      loader, "ST_TileEnvelope", [](ScalarFunctionBuilder& func) {
-        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-          variant.AddParameter("tile_zoom", LogicalType::INTEGER);
-          variant.AddParameter("tile_x", LogicalType::INTEGER);
-          variant.AddParameter("tile_y", LogicalType::INTEGER);
-          variant.SetReturnType(LogicalType::GEOMETRY());
-          variant.SetFunction(ExecuteWebMercator);
-          variant.CanThrowErrors();
-        });
-
-        func.SetDescription(DESCRIPTION);
-        func.SetExample(EXAMPLE);
-
-        func.SetCategory("conversion");
-      });
-  }
-};
-
-//======================================================================================================================
 // ST_AsMVT
 //======================================================================================================================
 enum class MVTValueType : uint32_t {
@@ -1287,7 +1177,6 @@ struct ST_AsMVT {
 //  Register
 //======================================================================================================================
 void RegisterMapboxVectorTileModule(BuiltinFunctions& loader) {
-  ST_TileEnvelope::Register(loader);
   ST_AsMVT::Register(loader);
 }
 

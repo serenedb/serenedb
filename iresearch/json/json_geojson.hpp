@@ -1,37 +1,56 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// iresearch/LICENSE.duckdb
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "iresearch/json/json_common.hpp"
+#include <optional>
+#include <string>
+#include <string_view>
+
+#include "iresearch/common/json_document.hpp"
+#include "iresearch/common/types/string_heap.hpp"
+#include "iresearch/geo/columns.hpp"
+#include "iresearch/geo/shape_writer.hpp"
 
 namespace duckdb {
 
-class Vector;
+class GeoJSONReader {
+ public:
+  static bool IsShape(const JSONNode& value);
+  static std::optional<uint32_t> SridOf(const JSONNode& value);
 
-//! Conversion between the core GEOMETRY type (little-endian ISO WKB) and
-//! GeoJSON geometry fragments. GeoJSON has no M dimension, so M is dropped when
-//! writing and never produced when reading. Any "crs" or "bbox" members are
-//! ignored: geometries are assumed to already be in the intended CRS.
-struct JSONGeometry {
-  static void ToGeoJSON(const string_t& geometry, JSONStringWriter& writer);
-  //! Convert a GeoJSON geometry object to a GEOMETRY value stored in
-  //! result_vector's string heap. Returns false and sets error if val is not a
-  //! well-formed GeoJSON geometry.
-  static bool FromGeoJSON(const JSONNode* val, string_t& result,
-                          Vector& result_vector, std::string& error);
-  //! Whether val looks like a GeoJSON geometry fragment. Strict: "type" must be
-  //! a string holding one of the seven GeoJSON geometry names, with a matching
-  //! "coordinates" (or "geometries") array.
-  static bool IsGeoJSONGeometry(const JSONNode* val);
+  bool Read(const JSONNode& value, Vector& target, string_t& result,
+            std::string& error);
+
+ private:
+  bool Shape(const JSONNode& value);
+  bool Lines(const JSONNode& lines, std::string_view name);
+  bool Positions(const JSONNode& positions, std::string_view name);
+  bool Position(const JSONNode& position, std::string_view name);
+  bool Fail(std::string_view message);
+
+  StringHeap _heap;
+  irs::geo::ShapeWriter _writer{_heap};
+  irs::geo::Columns _vertices;
+  std::string _error;
+  VertexType _axes = VertexType::XY;
 };
 
 }  // namespace duckdb

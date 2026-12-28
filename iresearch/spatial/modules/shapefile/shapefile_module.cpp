@@ -29,6 +29,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/formats/shapefile.hpp"
 #include "iresearch/pg/catalog/builtin_types.hpp"
+#include "iresearch/pg/types/geometric.hpp"
 #include "iresearch/spatial/geometry/geometry_local_state.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 #include "iresearch/spatial/util/function_builder.hpp"
@@ -722,7 +723,7 @@ struct Shapefile_Meta {
     }();
     return_types.push_back(LogicalType::VARCHAR);
     return_types.push_back(shape_type);
-    return_types.push_back(GeoTypes::BOX_2D());
+    return_types.push_back(irs::pg::BOX2D());
     return_types.push_back(LogicalType::INTEGER);
     names.push_back("name");
     names.push_back("shape_type");

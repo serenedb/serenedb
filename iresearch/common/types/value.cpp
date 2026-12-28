@@ -938,12 +938,11 @@ Value Value::BIGNUM(std::string data) {
   return result;
 }
 
-Value Value::GEO(const_data_ptr_t data, idx_t len, LogicalType type) {
+Value Value::GEO(std::string_view wkb, LogicalType type) {
   D_ASSERT(GeoType::IsGeo(type));
   Value result{std::move(type)};
   result.is_null = false;
-  result.value_info_ = std::make_shared<StringValueInfo>(
-    std::string(const_char_ptr_cast(data), len));
+  result.value_info_ = std::make_shared<StringValueInfo>(std::string{wkb});
   return result;
 }
 

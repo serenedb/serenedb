@@ -1,4 +1,23 @@
-add_library_unity(duckdb_func_geometry OBJECT geometry_functions.cpp)
+add_library(
+    duckdb_func_geometry
+    OBJECT
+    accessor_functions.cpp
+    binary_functions.cpp
+    box_functions.cpp
+    cell_functions.cpp
+    constructor_functions.cpp
+    direction_functions.cpp
+    distance_functions.cpp
+    dump_functions.cpp
+    editor_functions.cpp
+    geo_function.cpp
+    geometry_functions.cpp
+    linear_functions.cpp
+    measure_functions.cpp
+    relation_functions.cpp
+    shape_functions.cpp
+    text_functions.cpp
+)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_func_geometry>

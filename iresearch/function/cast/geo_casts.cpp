@@ -46,13 +46,15 @@ bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
+template<BrokenShapes Broken>
 struct TryCastBlobToGeometry {
   template<typename SRC, typename DST>
   static bool Operation(SRC input, DST& result, Vector& result_vector,
                         CastParameters& parameters) {
     std::string error;
-    if (Geometry::TryFromBinary(
-          input, result, StringVector::GetStringHeap(result_vector), error)) {
+    if (Geometry::TryFromBinary(input, result,
+                                StringVector::GetStringHeap(result_vector),
+                                Broken, error)) {
       return true;
     }
     HandleCastError::AssignError(
@@ -117,7 +119,11 @@ BoundCastInfo DefaultCasts::StringToGeoCast(const LogicalType& target) {
 BoundCastInfo DefaultCasts::BlobToGeoCast(BindCastInput& input,
                                           const LogicalType& source,
                                           const LogicalType& target) {
-  return ToGeoCast<TryCastBlobToGeometry>(target);
+  return ToGeoCast<TryCastBlobToGeometry<BrokenShapes::REJECT>>(target);
+}
+
+BoundCastInfo DefaultCasts::StoredBlobToGeoCast(const LogicalType& target) {
+  return ToGeoCast<TryCastBlobToGeometry<BrokenShapes::KEEP>>(target);
 }
 
 BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,

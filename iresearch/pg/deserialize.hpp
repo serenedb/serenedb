@@ -216,8 +216,7 @@ struct ValueSink {
     if (!read(geometry, heap)) {
       return false;
     }
-    out = duckdb::Value::GEO(duckdb::const_data_ptr_cast(geometry.GetData()),
-                             geometry.GetSize(), type);
+    out = duckdb::Value::GEO(geometry.AsView(), type);
     return true;
   }
 

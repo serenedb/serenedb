@@ -200,8 +200,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       const auto found =
         FindFunctions(func_expr.GetQualifiedName(), func_expr.reference, {},
                       func_expr.GetQueryLocation());
-      if (!found.function ||
-          found.function->header.kind != sdb::catalog::Kind::Aggregate) {
+      const auto* function = found.Aggregate();
+      if (!function) {
         throw BinderException(expr->GetQueryLocation(),
                               "'%s' can't be used in the USING KEY clause.\n"
                               "It has to be either a column name as a key or a "
@@ -209,10 +209,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
                               expr->ToString());
       }
       if (auto recorder = GetRecorder()) {
-        recorder->Found(func_expr.node, *found.function);
+        recorder->Found(func_expr.node, *function);
       }
       auto& functions =
-        found.function->As<sdb::catalog::AggregateDefinition>().functions;
+        function->As<sdb::catalog::AggregateDefinition>().functions;
 
       std::vector<LogicalType> aggregation_input_types;
       std::vector<std::unique_ptr<Expression>> bound_children;
@@ -264,7 +264,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       // Find the best matching aggregate function
       auto best_function_idx = function_binder.BindFunction(
-        found.function->header.name, functions, aggregation_input_types, error);
+        function->header.name, functions, aggregation_input_types, error);
       if (!best_function_idx.IsValid()) {
         throw BinderException("No matching aggregate function\n%s",
                               error.Message());

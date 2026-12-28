@@ -191,6 +191,7 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
   const bool is_scalar = macro.query.empty();
   definition->type = is_scalar ? Type::ScalarMacro : Type::TableMacro;
   definition->body = std::string{is_scalar ? macro.expression : macro.query};
+  definition->returns_record = macro.returns_record;
   definition->parameters.reserve(macro.parameters.size());
   for (const auto& parameter : macro.parameters) {
     auto& added = definition->parameters.emplace_back();

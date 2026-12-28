@@ -357,7 +357,145 @@ uint32_t SridOf(std::string_view identifier) {
            : 0;
 }
 
+using Ellipsoid = CoordinateReferenceSystem::Ellipsoid;
+
+constexpr Ellipsoid kWgs84Ellipsoid{6378137, 298.257223563};
+
+Ellipsoid EllipsoidOf(uint32_t srid) {
+  constexpr Ellipsoid kGrs80{6378137, 298.257222101};
+  constexpr Ellipsoid kInternational{6378388, 297};
+  constexpr Ellipsoid kBessel{6377397.155, 299.1528128};
+  constexpr Ellipsoid kKrassowsky{6378245, 298.3};
+  constexpr Ellipsoid kAustralian{6378160, 298.25};
+  switch (srid) {
+    case 4152:
+    case 4167:
+    case 4171:
+    case 4173:
+    case 4258:
+    case 4269:
+    case 4283:
+    case 4490:
+    case 4612:
+    case 4617:
+    case 4619:
+    case 4674:
+    case 4955:
+    case 6668:
+    case 7844:
+      return kGrs80;
+    case 4123:
+    case 4181:
+    case 4207:
+    case 4208:
+    case 4218:
+    case 4225:
+    case 4230:
+    case 4231:
+    case 4236:
+    case 4247:
+    case 4248:
+    case 4265:
+    case 4272:
+    case 4274:
+    case 4313:
+    case 4806:
+      return kInternational;
+    case 4124:
+    case 4149:
+    case 4150:
+    case 4156:
+    case 4211:
+    case 4289:
+    case 4301:
+    case 4312:
+    case 4314:
+    case 4818:
+      return kBessel;
+    case 4178:
+    case 4179:
+    case 4200:
+    case 4284:
+      return kKrassowsky;
+    case 4202:
+    case 4203:
+    case 4618:
+      return kAustralian;
+    case 4242:
+    case 4267:
+      return {6378206.4, 294.978698213898};
+    case 4277:
+      return {6377563.396, 299.3249646};
+    case 4322:
+      return {6378135, 298.26};
+    case 4740:
+      return {6378136, 298.257839303};
+    default:
+      return kWgs84Ellipsoid;
+  }
+}
+
+const WKTKeyword* FindEllipsoid(const WKTValue& value) {
+  if (!value.IsKeyword()) {
+    return nullptr;
+  }
+  const auto& keyword = value.As<WKTKeyword>();
+  if (keyword.Match("ELLIPSOID") || keyword.Match("SPHEROID")) {
+    return &keyword;
+  }
+  for (const auto& child : keyword.GetChildren()) {
+    if (const auto* found = FindEllipsoid(*child)) {
+      return found;
+    }
+  }
+  return nullptr;
+}
+
+JSONValue FindEllipsoid(const JSONValue& crs) {
+  for (const std::string_view datum : {"datum", "datum_ensemble"}) {
+    if (const auto found = crs.GetMember(datum).GetMember("ellipsoid");
+        found.IsObject()) {
+      return found;
+    }
+  }
+  const auto base = crs.GetMember("base_crs");
+  return base.IsObject() ? FindEllipsoid(base) : JSONValue{};
+}
+
 }  // namespace
+
+CoordinateReferenceSystem::Ellipsoid CoordinateReferenceSystem::GetEllipsoid()
+  const {
+  if (type == CoordinateReferenceSystemType::WKT2_2019) {
+    const auto node = WKTParser::Parse(definition);
+    const auto* found = node ? FindEllipsoid(*node) : nullptr;
+    if (found && found->GetChildren().size() >= 3) {
+      const auto& radius = *found->GetChildren()[1];
+      const auto& flattening = *found->GetChildren()[2];
+      if (radius.IsNumber() && flattening.IsNumber()) {
+        return {radius.As<WKTNumber>().GetValue(),
+                flattening.As<WKTNumber>().GetValue()};
+      }
+    }
+  } else if (type == CoordinateReferenceSystemType::PROJJSON) {
+    JSONParseError error;
+    const auto doc =
+      JSONDocument::TryParse(definition.data(), definition.size(), error);
+    const auto found = doc ? FindEllipsoid(doc->GetRoot()) : JSONValue{};
+    if (const auto radius = found.GetMember("semi_major_axis").GetDouble();
+        radius > 0) {
+      const auto polar = found.GetMember("semi_minor_axis").GetDouble();
+      return {radius, polar > 0
+                        ? radius / (radius - polar)
+                        : found.GetMember("inverse_flattening").GetDouble()};
+    }
+    if (const auto radius = found.GetMember("radius").GetDouble();
+        radius > 0) {
+      return {radius, 0};
+    }
+  }
+  return EllipsoidOf(srid);
+}
 
 const CoordinateReferenceSystem& CoordinateReferenceSystem::Wgs84() {
   static const CoordinateReferenceSystem crs{"OGC:CRS84"};

@@ -44,7 +44,6 @@
 #include "iresearch/formats/value_parsers.hpp"
 #include "iresearch/geo/sphere.hpp"
 #include "iresearch/json/json_common.hpp"
-#include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
@@ -1093,7 +1092,7 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
       state.any_object = true;
       std::string message;
       auto& result = reinterpret_cast<string_t*>(state.data)[row];
-      if (JSONGeometry::FromGeoJSON(root, result, *state.target, message)) {
+      if (geojson.Read(*root, *state.target, result, message)) {
         state.validity->SetValid(row);
         return true;
       }

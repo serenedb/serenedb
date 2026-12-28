@@ -18,6 +18,7 @@
 
 #include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
+#include "iresearch/function/scalar/geometry/geo_function.hpp"
 #include "iresearch/optimizer/join_filter_pushdown_optimizer.hpp"
 #include "iresearch/optimizer/optimizer_pass.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/spatial/operators/spatial_join_logical.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
-#include "iresearch/spatial/util/distance_extract.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -106,13 +106,10 @@ static bool IsSpatialJoinPredicate(
 
   auto& func = downCast<BoundFunctionExpression>(*expr);
 
-  if (func.GetChildren().size() != 2) {
-    double distance;
-    if (func.GetChildren().size() != 3 ||
-        func.Function().GetName() != "st_dwithin" ||
-        !ST_DWithinHelper::TryGetConstDistance(func.BindInfo(), distance)) {
-      return false;
-    }
+  if (func.GetChildren().size() != 2 &&
+      (func.GetChildren().size() != 3 ||
+       func.Function().GetName() != "st_dwithin" || !ConstantDistance(func))) {
+    return false;
   }
 
   // The function must return a boolean
@@ -208,6 +205,13 @@ static void SetupFilterPushdown(LogicalSpatialJoin& join) {
   }
 }
 
+static void SetConstantDistance(LogicalSpatialJoin& join) {
+  const auto distance = ConstantDistance(
+    downCast<BoundFunctionExpression>(*join.spatial_predicate));
+  join.has_const_distance = distance.has_value();
+  join.const_distance = distance.value_or(0);
+}
+
 static bool TrySwapComparisonJoin(OptimizerPassInput& input,
                                   std::unique_ptr<LogicalOperator>& plan) {
   auto& op = *plan;
@@ -274,14 +278,7 @@ static bool TrySwapComparisonJoin(OptimizerPassInput& input,
   spatial_join->has_estimated_cardinality = cmp_join.has_estimated_cardinality;
   spatial_join->estimated_cardinality = cmp_join.estimated_cardinality;
 
-  // If this is ST_DWithin, try to extract the constant distance value
-  const auto& pred_func =
-    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
-  if (pred_func.Function().GetName() == "st_dwithin") {
-    // Try to get the constant distance value from the bind data;
-    spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
-      pred_func.BindInfo(), spatial_join->const_distance);
-  }
+  SetConstantDistance(*spatial_join);
 
   // Try to set up bounding-box filter pushdown into the probe-side scan(s)
   SetupFilterPushdown(*spatial_join);
@@ -391,14 +388,7 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
   spatial_join->has_estimated_cardinality = any_join.has_estimated_cardinality;
   spatial_join->estimated_cardinality = any_join.estimated_cardinality;
 
-  // If this is ST_DWithin, try to extract the constant distance value
-  const auto& pred_func =
-    downCast<BoundFunctionExpression>(*spatial_join->spatial_predicate);
-  if (pred_func.Function().GetName() == "st_dwithin") {
-    // Try to get the constant distance value from the bind data;
-    spatial_join->has_const_distance = ST_DWithinHelper::TryGetConstDistance(
-      pred_func.BindInfo(), spatial_join->const_distance);
-  }
+  SetConstantDistance(*spatial_join);
 
   // Try to set up bounding-box filter pushdown into the probe-side scan(s)
   SetupFilterPushdown(*spatial_join);

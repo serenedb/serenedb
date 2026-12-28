@@ -20,17 +20,15 @@
 
 #include "iresearch/geo/boxes.hpp"
 
-#include <algorithm>
 #include <array>
 #include <cmath>
 #include <iresearch/common/types/geometry.hpp>
 #include <iresearch/common/vector/constant_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <limits>
 #include <optional>
 #include <utility>
 
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
+#include "iresearch/geo/box_rows.hpp"
 #include "iresearch/geo/geometry_rows.hpp"
 #include "iresearch/geo/sphere.hpp"
 
@@ -39,80 +37,22 @@ namespace {
 
 using duckdb::idx_t;
 
-constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+constexpr auto kInfinity = Range::kInfinity;
 
-struct Range {
-  double min = kInfinity;
-  double max = -kInfinity;
-  bool nan = false;
-
-  void Add(double value) noexcept {
-    min = value < min ? value : min;
-    max = value > max ? value : max;
-    nan |= std::isnan(value);
-  }
-
-  void Add(const double* values, idx_t count) noexcept {
-    const auto bounds = codecs::numeric::FloatBoundsOf<double>(values, count);
-    min = std::min(min, bounds.lo);
-    max = std::max(max, bounds.hi);
-    nan |= bounds.nan;
-  }
-
-  bool Misses(const Range& other) const noexcept {
-    return !nan && !other.nan && (min > other.max || max < other.min);
-  }
-};
-
-struct PlaneBox {
-  Range x;
-  Range y;
-  bool empty = true;
-
-  bool Intersects(const PlaneBox& other) const noexcept {
-    return !empty && !other.empty && !x.Misses(other.x) && !y.Misses(other.y);
-  }
-};
-
-struct PlaneBoxSink {
-  static constexpr idx_t kLongRun = 16;
-
-  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
-    points = shape.type == duckdb::GeometryType::POINT ||
-             shape.type == duckdb::GeometryType::MULTIPOINT;
-  }
-
-  void Part(const Vertices& vertices) noexcept {
-    if (!points && vertices.size() >= kLongRun &&
-        vertices.Stride() == sizeof(double)) {
-      box.x.Add(vertices.Column(0), vertices.size());
-      box.y.Add(vertices.Column(1), vertices.size());
-      box.empty = false;
-      return;
+struct OnPlane {
+  struct Box {
+    bool Intersects(const Box& other) const noexcept {
+      return !empty && !other.empty && !x.Misses(other.x) && !y.Misses(other.y);
     }
-    for (idx_t i = 0; i != vertices.size(); ++i) {
-      if (points && vertices.IsEmpty(i)) {
-        continue;
-      }
-      box.x.Add(vertices.X(i));
-      box.y.Add(vertices.Y(i));
-      box.empty = false;
-    }
-  }
 
-  void End() noexcept {}
-
-  PlaneBox box;
-  bool points = false;
-};
-
-struct Plane {
-  using Box = PlaneBox;
+    Range x;
+    Range y;
+    bool empty;
+  };
 
   static Box BoxOf(const GeometryRows& rows, idx_t row) {
-    PlaneBoxSink sink;
-    rows.Read(row, sink);
-    return sink.box;
+    const auto sink = RangesOf<2>({rows, row});
+    return {.x = sink.ranges[0], .y = sink.ranges[1], .empty = sink.empty};
   }
 
   static void PointsInBox(const double* x, const double* y, const Box& box,
@@ -129,7 +69,7 @@ struct Plane {
   }
 };
 
-struct Sphere {
+struct OnSphere {
   struct Box {
     bool Intersects(const Box& other) const noexcept {
       return !empty && !other.empty &&
@@ -238,9 +178,9 @@ void Intersect(const duckdb::Vector& left, const duckdb::Vector& right,
 void BoxesIntersect(const duckdb::Vector& left, const duckdb::Vector& right,
                     idx_t count, duckdb::Vector& result) {
   if (duckdb::ModelOf(left.GetType()) == duckdb::GeometryModel::SPHERE) {
-    Intersect<Sphere>(left, right, count, result);
+    Intersect<OnSphere>(left, right, count, result);
   } else {
-    Intersect<Plane>(left, right, count, result);
+    Intersect<OnPlane>(left, right, count, result);
   }
 }
 

@@ -26,6 +26,7 @@ target_sources(
         types/float.cpp
         types/function.cpp
         types/geometric.cpp
+        types/geometry_casts.cpp
         types/json.cpp
         types/mac.cpp
         types/mapping.cpp

@@ -53,6 +53,7 @@ struct BuiltinMacro {
   std::initializer_list<MacroParameter> parameters;
   std::string_view expression;
   std::string_view query;
+  bool returns_record = false;
 };
 
 class BuiltinFunctions final {

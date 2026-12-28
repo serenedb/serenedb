@@ -25,35 +25,13 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <optional>
 
-#include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
-#include "iresearch/geo/geometry_rows.hpp"
+#include "iresearch/geo/box_rows.hpp"
+#include "iresearch/geo/evaluate.hpp"
 
 namespace irs::geo {
 namespace {
 
 using duckdb::idx_t;
-
-template<typename T, typename ValueOf>
-void MapRows(const duckdb::Vector& vector, const GeometryRows& rows,
-             idx_t count, duckdb::Vector& result, ValueOf&& value_of) {
-  const bool constant =
-    vector.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR;
-  result.SetVectorType(constant ? duckdb::VectorType::CONSTANT_VECTOR
-                                : duckdb::VectorType::FLAT_VECTOR);
-  auto* out = duckdb::FlatVector::GetDataMutableUnsafe<T>(result);
-  auto& valid = result.BufferMutable().GetValidityMask();
-  const auto distinct = constant ? idx_t{1} : count;
-  for (idx_t row = 0; row != distinct; ++row) {
-    const std::optional<T> value =
-      rows.IsValid(row) ? value_of(row) : std::nullopt;
-    if (value) {
-      out[row] = *value;
-    } else {
-      valid.SetInvalid(row);
-    }
-  }
-  duckdb::FlatVector::SetSize(result, count);
-}
 
 struct PointSink {
   void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
@@ -75,8 +53,9 @@ struct PointSink {
   bool is_point = false;
 };
 
-bool ReferencesAxis(const GeometryRows& rows, size_t axis, idx_t count,
+bool ReferencesAxis(const duckdb::Vector& vector, size_t axis, idx_t count,
                     duckdb::Vector& result) {
+  const GeometryRows rows{vector};
   const auto* values = rows.PointAxis(axis);
   if (!values || codecs::numeric::FloatBoundsOf<double>(
                    duckdb::FlatVector::GetData<double>(*values), count)
@@ -87,6 +66,28 @@ bool ReferencesAxis(const GeometryRows& rows, size_t axis, idx_t count,
   return true;
 }
 
+struct AxisSink {
+  void Begin(duckdb::GeometryShape, uint32_t) noexcept {}
+
+  void Part(const Vertices& vertices) noexcept {
+    if (!vertices.Has(axis)) {
+      return;
+    }
+    if (vertices.Stride() == sizeof(double)) {
+      range.Add(vertices.Column(axis), vertices.size());
+      return;
+    }
+    for (idx_t at = 0; at != vertices.size(); ++at) {
+      range.Add(vertices.At(axis, at));
+    }
+  }
+
+  void End() noexcept {}
+
+  size_t axis;
+  Range range;
+};
+
 struct CountSink {
   void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
     points = shape.type == duckdb::GeometryType::POINT ||
@@ -94,7 +95,7 @@ struct CountSink {
   }
 
   void Part(const Vertices& vertices) noexcept {
-    count += static_cast<uint32_t>(vertices.size());
+    count += static_cast<int32_t>(vertices.size());
     for (idx_t i = 0; points && i != vertices.size(); ++i) {
       count -= vertices.IsEmpty(i);
     }
@@ -102,7 +103,7 @@ struct CountSink {
 
   void End() noexcept {}
 
-  uint32_t count = 0;
+  int32_t count = 0;
   bool points = false;
 };
 
@@ -110,46 +111,63 @@ struct CountSink {
 
 void OrdinatesOfPoints(const duckdb::Vector& vector, size_t axis, idx_t count,
                        duckdb::Vector& result, std::string_view function) {
-  const GeometryRows rows{vector};
-  if (ReferencesAxis(rows, axis, count, result)) {
+  if (ReferencesAxis(vector, axis, count, result)) {
     return;
   }
-  MapRows<double>(vector, rows, count, result, [&](idx_t row) {
-    PointSink sink{.axis = axis};
-    rows.Read(row, sink);
-    if (!sink.is_point) {
-      throw duckdb::InvalidInputException("%s only supports POINT geometries",
-                                          function);
-    }
-    return sink.value;
-  });
+  Evaluate<double, GeometryRow>({&vector, 1}, count, result,
+                                [&](const GeometryRow& row) {
+                                  PointSink sink{.axis = axis};
+                                  row.Read(sink);
+                                  if (!sink.is_point) {
+                                    throw duckdb::InvalidInputException(
+                                      "%s only supports POINT geometries",
+                                      function);
+                                  }
+                                  return sink.value;
+                                });
 }
 
 void OrdinatesOrNull(const duckdb::Vector& vector, size_t axis, idx_t count,
                      duckdb::Vector& result) {
-  const GeometryRows rows{vector};
-  if (ReferencesAxis(rows, axis, count, result)) {
+  if (ReferencesAxis(vector, axis, count, result)) {
     return;
   }
-  MapRows<double>(vector, rows, count, result, [&](idx_t row) {
-    PointSink sink{.axis = axis};
-    rows.Read(row, sink);
-    return sink.value && std::isnan(*sink.value) ? std::nullopt : sink.value;
-  });
+  Evaluate<double, GeometryRow>(
+    {&vector, 1}, count, result, [&](const GeometryRow& row) {
+      PointSink sink{.axis = axis};
+      row.Read(sink);
+      return sink.value && std::isnan(*sink.value) ? std::nullopt : sink.value;
+    });
+}
+
+void BoundsOfRows(const duckdb::Vector& vector, size_t axis, bool max,
+                  idx_t count, duckdb::Vector& result) {
+  if (ReferencesAxis(vector, axis, count, result)) {
+    return;
+  }
+  Evaluate<double, GeometryRow>(
+    {&vector, 1}, count, result,
+    [&](const GeometryRow& row) -> std::optional<double> {
+      AxisSink sink{.axis = axis};
+      row.Read(sink);
+      if (sink.range.IsEmpty()) {
+        return std::nullopt;
+      }
+      return max ? sink.range.max : sink.range.min;
+    });
 }
 
 void VertexCounts(const duckdb::Vector& vector, idx_t count,
                   duckdb::Vector& result) {
-  const GeometryRows rows{vector};
-  MapRows<uint32_t>(vector, rows, count, result, [&](idx_t row) {
-    auto vertices = rows.LineVertices(row);
-    if (!vertices) {
+  Evaluate<int32_t, GeometryRow>(
+    {&vector, 1}, count, result, [](const GeometryRow& row) {
+      if (const auto vertices = row.LineVertices()) {
+        return static_cast<int32_t>(*vertices);
+      }
       CountSink sink;
-      rows.Read(row, sink);
-      vertices = sink.count;
-    }
-    return vertices;
-  });
+      row.Read(sink);
+      return sink.count;
+    });
 }
 
 }  // namespace irs::geo

@@ -32,6 +32,9 @@ void OrdinatesOfPoints(const duckdb::Vector& rows, size_t axis,
 void OrdinatesOrNull(const duckdb::Vector& rows, size_t axis,
                      duckdb::idx_t count, duckdb::Vector& result);
 
+void BoundsOfRows(const duckdb::Vector& rows, size_t axis, bool max,
+                  duckdb::idx_t count, duckdb::Vector& result);
+
 void VertexCounts(const duckdb::Vector& rows, duckdb::idx_t count,
                   duckdb::Vector& result);
 

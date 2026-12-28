@@ -759,6 +759,30 @@ void ShredVector(duckdb::Vector& rows, idx_t count) {
   rows.Shred(data, count);
 }
 
+void MakePoints(duckdb::VertexType vertex,
+                std::span<const duckdb::Vector> axes, idx_t count,
+                duckdb::Vector& result) {
+  const auto shape_type = ShapeType({.lists = 0, .vertex = vertex});
+  duckdb::Vector shapes{shape_type, count};
+  duckdb::FlatVector::SetSize(shapes, count);
+  auto& valid = duckdb::FlatVector::ValidityMutable(shapes);
+  auto& entries = duckdb::StructVector::GetEntries(shapes);
+  SDB_ASSERT(axes.size() == entries.size());
+  for (size_t axis = 0; axis != axes.size(); ++axis) {
+    entries[axis].Reference(axes[axis]);
+    entries[axis].Flatten();
+    valid.Combine(duckdb::FlatVector::Validity(entries[axis]), count);
+  }
+  const GeometryShape point{duckdb::GeometryType::POINT, vertex};
+  ShreddedRows rows{std::move(shapes),
+                    duckdb::Vector{duckdb::Value::UTINYINT(point.Code()),
+                                   duckdb::count_t{count}},
+                    NoOthers(result.GetType(), count)};
+  auto data =
+    std::move(rows).Assemble(ShreddedType(result.GetType(), shape_type), count);
+  result.Shred(data, count);
+}
+
 void Unshred(const ShreddedRows& shredded, idx_t count, duckdb::Vector& blobs,
              idx_t at) {
   const ArrayRows rows{shredded};

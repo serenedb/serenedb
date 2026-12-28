@@ -1,0 +1,319 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE ln_shapes (id INTEGER, line GEOMETRY);
+
+
+statement ok
+INSERT INTO ln_shapes VALUES
+  (1, 'LINESTRING(0 0, 10 10, 20 20)'), (2, 'LINESTRING ZM (0 5 0 0, 10 5 10 20, 20 5 20 25)'), (3, 'LINESTRING(0 0, 10 10, 10 10, 20 20)'), (4, 'LINESTRING(1 1, 1 1, 2 2)'),
+  (5, 'LINESTRING(5 5, 5 5)'), (6, 'LINESTRING EMPTY'), (7, 'LINESTRING ZM EMPTY'), (8, NULL);
+
+
+query
+SELECT id, ST_AsText(ST_LineInterpolatePoint(line, 0), 9) AS at_start, ST_AsText(ST_LineInterpolatePoint(line, 0.75), 9) AS at_three_quarters, ST_AsText(ST_LineInterpolatePoint(line, 1), 9) AS at_end FROM ln_shapes ORDER BY id;
+----
+id	at_start	at_three_quarters	at_end
+1	POINT(0 0)	POINT(15 15)	POINT(20 20)
+2	POINT ZM (0 5 0 0)	POINT ZM (15 5 15 22.5)	POINT ZM (20 5 20 25)
+3	POINT(0 0)	POINT(15 15)	POINT(20 20)
+4	POINT(1 1)	POINT(1.75 1.75)	POINT(2 2)
+5	POINT(5 5)	POINT(5 5)	POINT(5 5)
+6	POINT EMPTY	POINT EMPTY	POINT EMPTY
+7	POINT ZM EMPTY	POINT ZM EMPTY	POINT ZM EMPTY
+8	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_LineInterpolatePoints(line, 0.3), 9) AS each_third, ST_AsText(ST_LineInterpolatePoints(line, 0.51), 9) AS one, ST_AsText(ST_LineInterpolatePoints(line, 0.25, false), 9) AS not_repeated FROM ln_shapes WHERE id <> 5 ORDER BY id;
+----
+id	each_third	one	not_repeated
+1	MULTIPOINT((6 6),(12 12),(18 18))	POINT(10.2 10.2)	POINT(5 5)
+2	MULTIPOINT ZM ((6 5 6 12),(12 5 12 21),(18 5 18 24))	POINT ZM (10.2 5 10.2 20.1)	POINT ZM (5 5 5 10)
+3	MULTIPOINT((6 6),(12 12),(18 18))	POINT(10.2 10.2)	POINT(5 5)
+4	MULTIPOINT((1.3 1.3),(1.6 1.6),(1.9 1.9))	POINT(1.51 1.51)	POINT(1.25 1.25)
+6	POINT EMPTY	POINT EMPTY	POINT EMPTY
+7	POINT ZM EMPTY	POINT ZM EMPTY	POINT ZM EMPTY
+8	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_AsText(ST_LineSubstring(line, 0.25, 0.75), 9) AS middle, ST_AsText(ST_LineSubstring(line, 0, 1), 9) AS everything, ST_AsText(ST_LineSubstring(line, 0.5, 0.5), 9) AS nothing FROM ln_shapes WHERE id < 6 ORDER BY id;
+----
+id	middle	everything	nothing
+1	LINESTRING(5 5,10 10,15 15)	LINESTRING(0 0,10 10,20 20)	POINT(10 10)
+2	LINESTRING ZM (5 5 5 10,10 5 10 20,15 5 15 22.5)	LINESTRING ZM (0 5 0 0,10 5 10 20,20 5 20 25)	POINT ZM (10 5 10 20)
+3	LINESTRING(5 5,10 10,15 15)	LINESTRING(0 0,10 10,20 20)	POINT(10 10)
+4	LINESTRING(1.25 1.25,1.75 1.75)	LINESTRING(1 1,2 2)	POINT(1.5 1.5)
+5	POINT(5 5)	POINT(5 5)	POINT(5 5)
+
+
+query
+SELECT ST_AsText(ST_LineSubstring('MULTILINESTRING((0 0, 10 0), (20 0, 40 0))'::geometry, 0.1, 0.5), 9) AS across_lines;
+----
+across_lines
+MULTILINESTRING((3 0,10 0),(20 0,25 0))
+
+
+query
+SELECT ST_AsText(ST_3DLineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10, 10 0 10)'::geometry, 0.25), 9) AS in_space, ST_AsText(ST_LineInterpolatePoint('LINESTRING Z (0 0 0, 0 0 10, 10 0 10)'::geometry, 0.25), 9) AS on_plane;
+----
+in_space	on_plane
+POINT Z (0 0 5)	POINT Z (2.5 0 10)
+
+
+query
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT(5 1)'::geometry) AS beside, ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT(20 20)'::geometry) AS beyond;
+----
+beside	beyond
+0.25	1
+
+
+# An empty point is nowhere on a line
+onlyif postgres
+query
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT EMPTY'::geometry) AS of_empty;
+----
+of_empty
+0
+
+
+skipif postgres
+query
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 10 0, 10 10)'::geometry, 'POINT EMPTY'::geometry) AS of_empty;
+----
+of_empty
+NULL
+
+
+onlyif postgres
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 1.5);
+----
+db error: ERROR: line_interpolate_point: 2nd arg isn't within [0,1]
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(0 0, 1 1)'::geometry, 1.5);
+----
+db error: ERROR: ST_LineInterpolatePoint: a fraction is between 0 and 1
+
+
+
+onlyif postgres
+statement error
+SELECT ST_LineInterpolatePoint('POINT(0 0)'::geometry, 0.5);
+----
+db error: ERROR: line_interpolate_point: 1st arg isn't a line
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineInterpolatePoint('POINT(0 0)'::geometry, 0.5);
+----
+db error: ERROR: ST_LineInterpolatePoint takes only lines
+
+
+
+onlyif postgres
+statement error
+SELECT ST_LineSubstring('LINESTRING(0 0, 1 1)'::geometry, 0.7, 0.2);
+----
+db error: ERROR: 2nd arg must be smaller then 3rd arg
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineSubstring('LINESTRING(0 0, 1 1)'::geometry, 0.7, 0.2);
+----
+db error: ERROR: ST_LineSubstring: the first fraction must not be larger than the second
+
+
+
+onlyif postgres
+statement error
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: line_locate_point: 2nd arg isn't a point
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry);
+----
+db error: ERROR: ST_LineLocatePoint: the second argument must be a point
+
+
+
+query
+SELECT ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10, 0 0 20)'::geometry, 5)) AS twice, ST_AsText(ST_LocateAlong('MULTILINESTRING M ((1 2 3, 3 4 2, 9 4 3), (1 2 3, 5 4 5))'::geometry, 3)) AS at_points,
+       ST_AsText(ST_LocateAlong('LINESTRING M (0 0 5, 10 0 5)'::geometry, 5)) AS flat, ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10)'::geometry, 5, 2)) AS to_the_left, ST_AsText(ST_LocateAlong('LINESTRING M (0 0 0, 10 0 10)'::geometry, 50)) AS nowhere;
+----
+twice	at_points	flat	to_the_left	nowhere
+MULTIPOINT M ((5 0 5))	MULTIPOINT M ((1 2 3),(9 4 3),(1 2 3))	MULTIPOINT M ((5 0 5))	MULTIPOINT M ((5 2 5))	MULTIPOINT M EMPTY
+
+
+query
+SELECT ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10, 20 0 0)'::geometry, 4, 6)) AS two_parts, ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::geometry, 10, 20)) AS touch, ST_AsText(ST_LocateBetween('LINESTRING M (0 0 0, 10 0 10)'::geometry, 11, 20)) AS nothing,
+       ST_AsText(ST_LocateBetweenElevations('LINESTRING Z (0 0 0, 10 0 10)'::geometry, 2, 4)) AS by_height;
+----
+two_parts	touch	nothing	by_height
+MULTILINESTRING M ((4 0 4,6 0 6),(14 0 6,16 0 4))	GEOMETRYCOLLECTION M (POINT M (10 0 10))	MULTILINESTRING M EMPTY	MULTILINESTRING Z ((2 0 2,4 0 4))
+
+
+onlyif postgres
+statement error
+SELECT ST_LocateAlong('LINESTRING(0 0, 1 1)'::geometry, 1);
+----
+db error: ERROR: Input geometry does not have a measure dimension
+
+
+
+skipif postgres
+statement error
+SELECT ST_LocateAlong('LINESTRING(0 0, 1 1)'::geometry, 1);
+----
+db error: ERROR: ST_LocateAlong: the geometry has no M
+
+
+
+onlyif postgres
+statement error
+SELECT ST_LocateBetween('LINESTRING(0 0, 1 1)'::geometry, 1, 2);
+----
+db error: ERROR: This function only accepts geometries that have an M dimension.
+
+
+
+skipif postgres
+statement error
+SELECT ST_LocateBetween('LINESTRING(0 0, 1 1)'::geometry, 1, 2);
+----
+db error: ERROR: ST_LocateBetween: the geometry has no M
+
+
+
+query
+SELECT ST_AsText(ST_AddMeasure('LINESTRING(0 0, 10 0, 30 0)'::geometry, 1, 4)) AS line, ST_AsText(ST_AddMeasure('MULTILINESTRING((0 0, 10 0), (20 0, 50 0))'::geometry, 0, 4)) AS lines, ST_InterpolatePoint('LINESTRING M (0 0 0, 10 0 20)'::geometry, 'POINT(5 5)'::geometry) AS measure;
+----
+line	lines	measure
+LINESTRING M (0 0 1,10 0 2,30 0 4)	MULTILINESTRING M ((0 0 0,10 0 1),(20 0 1,50 0 4))	10
+
+
+query
+SELECT ST_AsText(ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, 5, 6)) AS both_ways, ST_AsText(ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, 5)) AS forward, ST_AsText(ST_LineExtend('LINESTRING Z (0 0 0, 1 0 1)'::geometry, 1, 1)) AS with_height;
+----
+both_ways	forward	with_height
+LINESTRING(0 -6,0 0,0 10,0 15)	LINESTRING(0 0,0 10,0 15)	LINESTRING Z (-1 0 -1,0 0 0,1 0 1,2 0 2)
+
+
+onlyif postgres
+statement error
+SELECT ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, -1);
+----
+db error: ERROR: lwline_extend: distances must be non-negative
+
+
+
+skipif postgres
+statement error
+SELECT ST_LineExtend('LINESTRING(0 0, 0 10)'::geometry, -1);
+----
+db error: ERROR: ST_LineExtend: a distance must not be negative
+
+
+
+query
+SELECT ST_AsText(ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry)) AS at_end, ST_AsText(ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 0)) AS at_start, ST_AsText(ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 1)) AS between,
+       ST_AsText(ST_SetPoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 1, 'POINT(9 9)'::geometry)) AS set_second, ST_AsText(ST_SetPoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, -1, 'POINT(9 9)'::geometry)) AS set_last, ST_AsText(ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 1)) AS removed,
+       ST_AsText(ST_Scroll('LINESTRING(0 0, 1 0, 1 1, 0 0)'::geometry, 'POINT(1 1)'::geometry)) AS scrolled;
+----
+at_end	at_start	between	set_second	set_last	removed	scrolled
+LINESTRING(0 0,1 1,2 2)	LINESTRING(2 2,0 0,1 1)	LINESTRING(0 0,2 2,1 1)	LINESTRING(0 0,9 9,2 2)	LINESTRING(0 0,1 1,9 9)	LINESTRING(0 0,2 2)	LINESTRING(1 1,0 0,1 0,1 1)
+
+
+onlyif postgres
+statement error
+SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 5);
+----
+db error: ERROR: LWGEOM_addpoint: Invalid offset
+
+
+
+skipif postgres
+statement error
+SELECT ST_AddPoint('LINESTRING(0 0, 1 1)'::geometry, 'POINT(2 2)'::geometry, 5);
+----
+db error: ERROR: There is no point 5 in a line of 2 points, counted from 0
+
+
+
+onlyif postgres
+statement error
+SELECT ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 3);
+----
+db error: ERROR: Point index out of range (0..2)
+
+
+
+skipif postgres
+statement error
+SELECT ST_RemovePoint('LINESTRING(0 0, 1 1, 2 2)'::geometry, 3);
+----
+db error: ERROR: There is no point 3 in a line of 3 points, counted from 0
+
+
+
+onlyif postgres
+statement error
+SELECT ST_RemovePoint('LINESTRING(0 0, 1 1)'::geometry, 0);
+----
+db error: ERROR: Can't remove points from a single segment line
+
+
+
+skipif postgres
+statement error
+SELECT ST_RemovePoint('LINESTRING(0 0, 1 1)'::geometry, 0);
+----
+db error: ERROR: ST_RemovePoint: a line keeps at least 2 points
+
+
+
+onlyif postgres
+statement error
+SELECT ST_SetPoint('LINESTRING(0 0, 1 1)'::geometry, 2, 'POINT(9 9)'::geometry);
+----
+db error: ERROR: abs(Point index) out of range (-)(0..1)
+
+
+
+skipif postgres
+statement error
+SELECT ST_SetPoint('LINESTRING(0 0, 1 1)'::geometry, 2, 'POINT(9 9)'::geometry);
+----
+db error: ERROR: There is no point 2 in a line of 2 points, counted from 0
+
+
+
+onlyif postgres
+statement error
+SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: ptarray_scroll_in_place: input POINTARRAY is not closed
+
+
+
+skipif postgres
+statement error
+SELECT ST_Scroll('LINESTRING(0 0, 1 0, 1 1)'::geometry, 'POINT(1 1)'::geometry);
+----
+db error: ERROR: ST_Scroll takes only closed lines

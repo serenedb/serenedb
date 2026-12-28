@@ -30,6 +30,7 @@
 #include "iresearch/common/json_raw_reader.hpp"
 #include "iresearch/formats/json_ranges.hpp"
 #include "iresearch/formats/value_parsers.hpp"
+#include "iresearch/json/json_geojson.hpp"
 #include "iresearch/json/json_scalar.hpp"
 #include "iresearch/json/json_transform.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -576,6 +577,7 @@ class JsonDirectDecoder {
   std::unique_ptr<simdjson::ondemand::parser> key_parser;
   std::vector<char> wrap;
   std::vector<char> key_wrap;
+  GeoJSONReader geojson;
   bool conversion = false;
   bool keep_going = false;
   bool failed = false;

@@ -71,8 +71,7 @@ struct ValueConverter {
     return Value::BIGNUM(const_data_ptr_cast(str.GetData()), str.GetSize());
   }
   static Value VisitGeo(VariantLogicalType type, const string_t& str) {
-    return Value::GEO(const_data_ptr_cast(str.GetData()), str.GetSize(),
-                      type == VariantLogicalType::GEOGRAPHY
+    return Value::GEO(str.AsView(), type == VariantLogicalType::GEOGRAPHY
                         ? LogicalType::GEOGRAPHY()
                         : LogicalType::GEOMETRY());
   }

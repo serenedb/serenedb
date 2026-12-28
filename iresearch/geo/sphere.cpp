@@ -88,13 +88,6 @@ struct Arc {
   double up_to;
 };
 
-double AreaToEquator(double turn, double from, double to) noexcept {
-  const auto tan_from = std::tan(from * kRadian / 2);
-  const auto tan_to = std::tan(to * kRadian / 2);
-  return 2 * std::atan2(std::tan(turn * kRadian / 2) * (tan_from + tan_to),
-                        1 + tan_from * tan_to);
-}
-
 bool IsOnGlobe(double x, double y) noexcept {
   return x >= kWestmost && x <= kEastmost && y >= -kPole && y <= kPole;
 }
@@ -165,32 +158,6 @@ std::optional<uint32_t> SridOfBinary(std::string_view ewkb) {
            : std::nullopt;
 }
 
-std::optional<uint32_t> SridOf(std::string_view input) {
-  constexpr size_t kHexDigits =
-    2 * (sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t));
-  if (input.empty()) {
-    return std::nullopt;
-  }
-  if (input[0] <= 1) {
-    return SridOfBinary(input);
-  }
-  if (input[0] == '0') {
-    std::string ewkb;
-    return absl::HexStringToBytes(input.substr(0, kHexDigits), &ewkb)
-             ? SridOfBinary(ewkb)
-             : std::nullopt;
-  }
-  input = absl::StripLeadingAsciiWhitespace(input);
-  uint32_t srid = 0;
-  if (!absl::StartsWithIgnoreCase(input, "SRID") ||
-      !absl::SimpleAtoi(input.substr(input.find('=') + 1,
-                                     input.find(';') - input.find('=') - 1),
-                        &srid)) {
-    return std::nullopt;
-  }
-  return srid;
-}
-
 bool AllOnGlobe(const duckdb::Vector& geometries, idx_t count) {
   const GeometryRows rows{geometries};
   GlobeCheck check;
@@ -203,6 +170,35 @@ bool AllOnGlobe(const duckdb::Vector& geometries, idx_t count) {
 }
 
 }  // namespace
+
+double Sphere::Distance(const Position& from,
+                        const Position& to) const noexcept {
+  const auto turn = HalfTurn(ShorterTurn(from.longitude, to.longitude));
+  const auto across = from.height.cos * to.height.cos;
+  const auto climb = std::sin((to.latitude - from.latitude) * (kRadian / 2));
+  const auto apart = climb * climb + across * turn.sin * turn.sin;
+  if (apart <= 0.5) {
+    return 2 * std::asin(std::sqrt(apart)) * _radius;
+  }
+  const auto sum = std::sin((to.latitude + from.latitude) * (kRadian / 2));
+  const auto rest = sum * sum + across * turn.cos * turn.cos;
+  return (std::numbers::pi - 2 * std::asin(std::sqrt(std::min(rest, 1.0)))) *
+         _radius;
+}
+
+Direction HalfTurn(double degrees) noexcept {
+  const auto radians = degrees * (kRadian / 2);
+  return {std::sin(radians), std::cos(radians)};
+}
+
+double AreaToEquator(const Direction& half_turn, const Direction& from,
+                     const Direction& to) noexcept {
+  const auto from_part = 1 + from.cos;
+  const auto to_part = 1 + to.cos;
+  return 2 * std::atan2(
+               half_turn.sin * (from.sin * to_part + to.sin * from_part),
+               half_turn.cos * (from_part * to_part + from.sin * to.sin));
+}
 
 double BulgeOf(double turn) noexcept {
   constexpr double kFactor = kRadian / 14;
@@ -338,7 +334,9 @@ void SphereBox::AddLine(const Vertices& vertices) noexcept {
     for_each_edge([&](idx_t from, idx_t to) {
       const auto turn = ShorterTurn(vertices.X(from), vertices.X(to));
       winding += turn;
-      area += AreaToEquator(turn, vertices.Y(from), vertices.Y(to));
+      area += AreaToEquator(HalfTurn(turn),
+                            Direction::OfDegrees(vertices.Y(from)),
+                            Direction::OfDegrees(vertices.Y(to)));
     });
     const auto turns = std::round(winding / kFullCircle);
     if (turns == 0) {
@@ -402,6 +400,32 @@ GeometryExtent SphereToPlane(const GeometryExtent& extent) {
     plane.x_max = std::min(extent.x_max + kLongitudeSlack, kEastmost);
   }
   return plane;
+}
+
+std::optional<uint32_t> SridOf(std::string_view input) {
+  constexpr size_t kHexDigits =
+    2 * (sizeof(uint8_t) + sizeof(uint32_t) + sizeof(uint32_t));
+  if (input.empty()) {
+    return std::nullopt;
+  }
+  if (input[0] <= 1) {
+    return SridOfBinary(input);
+  }
+  if (input[0] == '0') {
+    std::string ewkb;
+    return absl::HexStringToBytes(input.substr(0, kHexDigits), &ewkb)
+             ? SridOfBinary(ewkb)
+             : std::nullopt;
+  }
+  input = absl::StripLeadingAsciiWhitespace(input);
+  uint32_t srid = 0;
+  if (!absl::StartsWithIgnoreCase(input, "SRID") ||
+      !absl::SimpleAtoi(input.substr(input.find('=') + 1,
+                                     input.find(';') - input.find('=') - 1),
+                        &srid)) {
+    return std::nullopt;
+  }
+  return srid;
 }
 
 bool HasProjectedSrid(std::string_view input) {

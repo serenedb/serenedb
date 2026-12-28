@@ -98,6 +98,7 @@ class ColumnQualifier final {
   FoundFunctions QualifyFunction(
     FunctionExpression& function,
     const std::vector<identifier_set_t>& lambda_params = {});
+  std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
 
   optional_ptr<const DummyBinding> body_parameters;
   bool report_errors = true;
@@ -135,7 +136,6 @@ class ColumnQualifier final {
   void RecordTable(const ColumnRefExpression& column, size_t table_parts,
                    const Binding& table) const;
   bool IsColumnOfEnclosingTable(const ColumnRefExpression& column) const;
-  std::unique_ptr<ParsedExpression> WholeRow(const ColumnRefExpression& column);
   std::unique_ptr<ParsedExpression> ColumnOfRow(ParsedExpression& access);
   const LogicalType* TypeOf(const ParsedExpression& expression) const;
   void SpellField(ParsedExpression& access);

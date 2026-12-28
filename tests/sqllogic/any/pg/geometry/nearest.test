@@ -1,0 +1,59 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE nr_pairs (name TEXT, a GEOMETRY, b GEOMETRY);
+
+
+statement ok
+INSERT INTO nr_pairs VALUES
+  ('point and line', 'POINT(5 5)', 'LINESTRING(0 0, 10 0)'), ('point beside a corner', 'POINT(12 3)', 'LINESTRING(0 0, 10 0)'), ('crossing lines', 'LINESTRING(0 0, 10 10)', 'LINESTRING(0 10, 10 0)'), ('point in polygon', 'POINT(5 5)', 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'),
+  ('point in hole', 'POINT(5 5)', 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (3 3, 3 8, 8 8, 8 3, 3 3))'), ('polygons', 'POLYGON((0 0, 2 0, 2 2, 0 0))', 'POLYGON((5 0, 7 0, 7 2, 5 0))'), ('collection', 'GEOMETRYCOLLECTION(POINT(20 20), LINESTRING(0 0, 1 1))', 'POINT(2 2)'),
+  ('empty', 'POINT EMPTY', 'POINT(1 1)'), ('null', NULL, 'POINT(1 1)');
+
+
+query
+SELECT name, ST_Distance(a, b) AS distance, a <-> b AS operator, ST_AsText(ST_ClosestPoint(a, b)) AS closest_of_a, ST_AsText(ST_ClosestPoint(b, a)) AS closest_of_b, ST_AsText(ST_ShortestLine(a, b)) AS shortest_line FROM nr_pairs ORDER BY name;
+----
+name	distance	operator	closest_of_a	closest_of_b	shortest_line
+collection	1.4142135623730951	1.4142135623730951	POINT(1 1)	POINT(2 2)	LINESTRING(1 1,2 2)
+crossing lines	0	0	POINT(5 5)	POINT(5 5)	LINESTRING(5 5,5 5)
+empty	NULL	NULL	NULL	NULL	NULL
+null	NULL	NULL	NULL	NULL	NULL
+point and line	5	5	POINT(5 5)	POINT(5 0)	LINESTRING(5 5,5 0)
+point beside a corner	3.605551275463989	3.605551275463989	POINT(12 3)	POINT(10 0)	LINESTRING(12 3,10 0)
+point in hole	2	2	POINT(5 5)	POINT(3 5)	LINESTRING(5 5,3 5)
+point in polygon	0	0	POINT(5 5)	POINT(5 5)	LINESTRING(5 5,5 5)
+polygons	3	3	POINT(2 0)	POINT(5 0)	LINESTRING(2 0,5 0)
+
+
+query
+SELECT name, round(ST_MaxDistance(a, b)::numeric, 9)::float8 AS farthest, ST_AsText(ST_LongestLine(a, b)) AS longest_line, ST_DWithin(a, b, 5) AS within_5, ST_DWithin(a, b, 0) AS touching FROM nr_pairs ORDER BY name;
+----
+name	farthest	longest_line	within_5	touching
+collection	25.455844123	LINESTRING(20 20,2 2)	t	f
+crossing lines	10	LINESTRING(0 0,0 10)	t	t
+empty	NULL	NULL	f	f
+null	NULL	NULL	NULL	NULL
+point and line	7.071067812	LINESTRING(5 5,0 0)	t	f
+point beside a corner	12.369316877	LINESTRING(12 3,0 0)	t	f
+point in hole	7.071067812	LINESTRING(5 5,0 0)	t	f
+point in polygon	7.071067812	LINESTRING(5 5,0 0)	t	t
+polygons	7.280109889	LINESTRING(0 0,7 2)	t	f
+
+
+onlyif postgres
+statement error
+SELECT ST_DWithin('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero
+
+
+
+skipif postgres
+statement error
+SELECT ST_DWithin('POINT(0 0)'::geometry, 'POINT(1 1)'::geometry, -1);
+----
+db error: ERROR: Tolerance cannot be less than zero

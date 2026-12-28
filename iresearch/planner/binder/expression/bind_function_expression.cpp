@@ -416,6 +416,16 @@ idx_t LowestCost(const Object& builtin, std::span<const ArgumentType> types) {
     });
 }
 
+auto GivenArguments(const FunctionExpression& function,
+                    std::span<const LogicalType> types) {
+  auto given = ArgumentTypesOf(types);
+  const auto& arguments = function.GetArguments();
+  for (idx_t i = 0; i < arguments.size(); i++) {
+    given[i].name = arguments[i].GetName();
+  }
+  return given;
+}
+
 std::string SourceOf(Binder& binder, const ParsedExpression& lambda) {
   const auto tree = lambda.Copy();
   ReferToTypes(binder, *tree);
@@ -499,14 +509,8 @@ FoundFunctions ExpressionBinder::FindFunctions(FunctionExpression& function) {
   return found;
 }
 
-std::span<const Object* const> ExpressionBinder::RoutinesToCall(
-  const FunctionExpression& function, const FoundFunctions& found,
-  const Object* builtin, idx_t depth) {
-  const auto& routines = found.routines;
-  if (!builtin || routines.empty()) {
-    return routines;
-  }
-  const auto otherwise = found.BeforeBuiltin();
+std::optional<std::vector<LogicalType>> ExpressionBinder::ArgumentTypes(
+  const FunctionExpression& function, idx_t depth) {
   const auto& arguments = function.GetArguments();
   std::vector<LogicalType> types;
   types.reserve(arguments.size());
@@ -518,26 +522,54 @@ std::span<const Object* const> ExpressionBinder::RoutinesToCall(
     auto bound = probe.BindMacroArgumentType(copy, depth + 1);
     binder.correlated_columns = correlated_columns;
     if (bound.HasError()) {
-      return otherwise;
+      return std::nullopt;
     }
     types.push_back(GetExpressionReturnType(*bound.expression));
   }
-  const WrittenArguments written{arguments};
-  const auto routine_cost = CostOf(routines, written, types);
+  return types;
+}
+
+bool ExpressionBinder::CallsAggregate(const FunctionExpression& function,
+                                      const FoundFunctions& found,
+                                      idx_t depth) {
+  if (function.Distinct() || function.Filter() ||
+      !function.OrderBy()->orders.empty()) {
+    return true;
+  }
+  const auto types = ArgumentTypes(function, depth);
+  if (!types) {
+    return true;
+  }
+  const auto given = GivenArguments(function, *types);
+  return LowestCost(*found.aggregate_beside, given) <=
+         LowestCost(*found.function, given);
+}
+
+std::span<const Object* const> ExpressionBinder::RoutinesToCall(
+  const FunctionExpression& function, const FoundFunctions& found,
+  const Object* builtin, idx_t depth) {
+  const auto& routines = found.routines;
+  if (!builtin || routines.empty()) {
+    return routines;
+  }
+  const auto otherwise = found.BeforeBuiltin();
+  const auto types = ArgumentTypes(function, depth);
+  if (!types) {
+    return otherwise;
+  }
+  const WrittenArguments written{function.GetArguments()};
+  const auto routine_cost = CostOf(routines, written, *types);
   if (!routine_cost.IsValid()) {
     return {};
   }
-  auto given = ArgumentTypesOf(types);
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    given[i].name = arguments[i].GetName();
-  }
-  const auto builtin_cost = LowestCost(*builtin, given);
+  const auto builtin_cost =
+    LowestCost(*builtin, GivenArguments(function, *types));
   const auto beside = absl::c_find_if(otherwise, [&](const Object* routine) {
     return routine->header.parent == builtin->header.parent;
   });
   const bool takes_call =
     routine_cost.GetIndex() < builtin_cost ||
-    KeepsCall(CostOf({otherwise.begin(), beside}, written, types),
+    KeepsCall(CostOf({otherwise.begin(), beside}, written, *types),
               builtin_cost);
   return takes_call ? std::span<const Object* const>{routines}
                     : std::span<const Object* const>{};
@@ -683,7 +715,10 @@ BindResult ExpressionBinder::BindExpression(
   FunctionExpression& function, idx_t depth,
   std::unique_ptr<ParsedExpression>& expr_ptr) {
   const auto texts = binder.TextsOfCall();
-  const auto found = FindFunctions(function);
+  auto found = FindFunctions(function);
+  if (found.aggregate_beside && CallsAggregate(function, found, depth)) {
+    found.function = found.aggregate_beside;
+  }
   const auto routines = RoutinesToCall(
     function, found, found.function ? found.function : found.table_function,
     depth);

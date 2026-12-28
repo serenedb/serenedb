@@ -1,0 +1,473 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
+#include <absl/strings/str_split.h>
+#include <absl/strings/strip.h>
+
+#include <cmath>
+#include <numbers>
+#include <vector>
+
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/vector/string_vector.hpp"
+#include "iresearch/function/scalar/geometry/geo_function.hpp"
+#include "iresearch/function/scalar/geometry_functions.hpp"
+#include "iresearch/geo/measures.hpp"
+#include "iresearch/geo/plane_distance.hpp"
+#include "iresearch/geo/point_column.hpp"
+#include "iresearch/geo/shape_writer.hpp"
+#include "iresearch/spatial/spatial_types.hpp"
+
+namespace duckdb {
+namespace {
+
+using irs::geo::Evaluate;
+using irs::geo::GeometryRow;
+using irs::geo::Globe;
+using irs::geo::GlobeShape;
+using irs::geo::Nearest;
+using irs::geo::PlaneShape;
+using irs::geo::PointColumn;
+using irs::geo::ShapeWriter;
+
+struct PlaneState final : FunctionLocalState {
+  ShapeArgument<PlaneShape> left;
+  ShapeArgument<PlaneShape> right;
+  irs::geo::PlaneDistance distance;
+};
+
+
+template<typename Result, typename OnSquared, typename OnEmpty>
+bool EvaluatePoints(const DataChunk& args, Vector& result,
+                    OnSquared&& on_squared, OnEmpty&& on_empty) {
+  if (irs::geo::AreConstant(ArgumentsOf(args).first(2))) {
+    return false;
+  }
+  const PointColumn left{args.data[0]};
+  const PointColumn right{args.data[1]};
+  if (!left.IsReadable() || !right.IsReadable()) {
+    return false;
+  }
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto* out = FlatVector::GetDataMutableUnsafe<Result>(result);
+  auto& valid = result.BufferMutable().GetValidityMask();
+  const auto count = args.size();
+  for (idx_t row = 0; row != count; ++row) {
+    if (!left.IsValid(row) || !right.IsValid(row)) {
+      valid.SetInvalid(row);
+      continue;
+    }
+    const auto a = left.At(row);
+    const auto b = right.At(row);
+    const auto dx = a.x - b.x;
+    const auto dy = a.y - b.y;
+    const auto squared = dx * dx + dy * dy;
+    if (std::isnan(squared) &&
+        (PointColumn::IsEmpty(a) || PointColumn::IsEmpty(b))) [[unlikely]] {
+      on_empty(out, valid, row);
+    } else {
+      out[row] = on_squared(squared);
+    }
+  }
+  FlatVector::SetSize(result, count);
+  return true;
+}
+
+std::optional<double> DistanceOf(const PlaneShape& left,
+                                 const PlaneShape& right,
+                                 const Nearest& nearest) {
+  if (left.IsEmpty() || right.IsEmpty()) {
+    return std::nullopt;
+  }
+  return std::isinf(nearest.distance)
+           ? std::numeric_limits<double>::quiet_NaN()
+           : nearest.distance;
+}
+
+void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
+  if (EvaluatePoints<double>(
+        args, result, [](double squared) { return std::sqrt(squared); },
+        [](double*, ValidityMask& valid, idx_t row) {
+          valid.SetInvalid(row);
+        })) {
+    return;
+  }
+  auto& own = BeginChunk<PlaneState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      const auto& left = own.left.Of(left_row);
+      const auto& right = own.right.Of(right_row);
+      return DistanceOf(left, right, own.distance.Between(left, right));
+    });
+}
+
+[[noreturn]] IRS_NO_INLINE void ThrowNegativeDistance() {
+  throw InvalidInputException("Tolerance cannot be less than zero");
+}
+
+void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& limits = args.data[2];
+  if (limits.GetVectorType() == VectorType::CONSTANT_VECTOR &&
+      !ConstantVector::IsNull(limits)) {
+    const auto limit = *ConstantVector::GetData<double>(limits);
+    if (limit < 0) {
+      ThrowNegativeDistance();
+    }
+    if (EvaluatePoints<bool>(
+          args, result,
+          [&](double squared) { return std::sqrt(squared) <= limit; },
+          [](bool* out, ValidityMask&, idx_t row) { out[row] = false; })) {
+      return;
+    }
+  }
+  auto& own = BeginChunk<PlaneState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow, double>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row, const GeometryRow& right_row,
+        double limit) {
+      if (limit < 0) {
+        ThrowNegativeDistance();
+      }
+      const auto& left = own.left.Of(left_row);
+      const auto& right = own.right.Of(right_row);
+      return !left.IsEmpty() && !right.IsEmpty() &&
+             own.distance.Within(left, right, limit);
+    });
+}
+
+void PlaneFarthest(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<PlaneState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      const auto& left = own.left.Of(left_row);
+      const auto& right = own.right.Of(right_row);
+      return DistanceOf(left, right,
+                        irs::geo::PlaneDistance::Farthest(left, right));
+    });
+}
+
+enum class Ends : uint8_t {
+  Point,
+  Line,
+};
+
+string_t Write(ShapeWriter& writer, Ends ends, const irs::geo::Point& left,
+               const irs::geo::Point& right) {
+  return ends == Ends::Point
+           ? writer.Point(left)
+           : writer.Line(std::array<irs::geo::Point, 2>{left, right});
+}
+
+template<Ends E, bool Farthest>
+void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<PlaneState>(args, state);
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  Evaluate<string_t, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row,
+        const GeometryRow& right_row) -> std::optional<string_t> {
+      const auto& left = own.left.Of(left_row);
+      const auto& right = own.right.Of(right_row);
+      if (left.IsEmpty() || right.IsEmpty()) {
+        return std::nullopt;
+      }
+      const auto nearest =
+        Farthest ? irs::geo::PlaneDistance::Farthest(left, right)
+                 : own.distance.Between(left, right);
+      return Write(writer, E, nearest.left, nearest.right);
+    });
+}
+
+double Rounded(double meters) noexcept {
+  constexpr double kPerMeter = 1e8;
+  return std::round(meters * kPerMeter) / kPerMeter;
+}
+
+template<typename Measure>
+std::optional<double> GlobeDistanceOf(GlobeState& own,
+                                      const GeometryRow& left_row,
+                                      const GeometryRow& right_row,
+                                      Measure&& measure) {
+  if (left_row.IsPoint() && right_row.IsPoint()) {
+    const auto left = PointOf(left_row);
+    const auto right = PointOf(right_row);
+    if (left.empty || right.empty) {
+      return std::nullopt;
+    }
+    return measure(irs::geo::Point{left.at[0], left.at[1]},
+                   irs::geo::Point{right.at[0], right.at[1]});
+  }
+  const auto nearest =
+    own.distance.Between(own.left.Of(left_row), own.right.Of(right_row),
+                         S1ChordAngle::Infinity());
+  return nearest ? std::optional<double>{measure(nearest->left,
+                                                 nearest->right)}
+                 : std::nullopt;
+}
+
+void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right, bool use_spheroid) {
+      return GlobeDistanceOf(
+        own, left, right,
+        [&](const irs::geo::Point& from, const irs::geo::Point& to) {
+          return Rounded(globe.Distance(from, to, use_spheroid));
+        });
+    });
+}
+
+void SphereDistances(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return GlobeDistanceOf(
+        own, left, right,
+        [&](const irs::geo::Point& from, const irs::geo::Point& to) {
+          return globe.Distance(from, to, /*use_spheroid=*/false);
+        });
+    });
+}
+
+void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow, double, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right, double limit,
+        bool use_spheroid) {
+      return own.distance.Within(globe, own.left.Of(left), own.right.Of(right),
+                                 limit, use_spheroid);
+    });
+}
+
+template<Ends E>
+void GlobeEnds(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<GlobeState>(args, state);
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  Evaluate<string_t, GeometryRow, GeometryRow, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right,
+        bool) -> std::optional<string_t> {
+      const auto nearest = own.distance.Between(
+        own.left.Of(left), own.right.Of(right), S1ChordAngle::Infinity());
+      return nearest
+               ? std::optional{Write(writer, E, nearest->left, nearest->right)}
+               : std::nullopt;
+    });
+}
+
+irs::geo::Spheroid ParseSpheroid(std::string_view text) {
+  auto rest = absl::StripAsciiWhitespace(text);
+  if (absl::StartsWithIgnoreCase(rest, "SPHEROID[") &&
+      absl::EndsWith(rest, "]")) {
+    rest.remove_prefix(std::string_view{"SPHEROID["}.size());
+    rest.remove_suffix(1);
+    const std::vector<std::string_view> parts = absl::StrSplit(rest, ',');
+    double radius = 0;
+    double inverse = 0;
+    if (parts.size() >= 3 && absl::SimpleAtod(parts[1], &radius) &&
+        absl::SimpleAtod(parts[2], &inverse) && radius > 0 &&
+        (inverse == 0 || inverse > 1)) {
+      return {radius, inverse == 0 ? 0 : 1 / inverse};
+    }
+  }
+  throw InvalidInputException(
+    "Invalid spheroid \"%s\": expected SPHEROID[\"name\",equatorial "
+    "radius,inverse flattening]",
+    text);
+}
+
+void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow, double>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right, double radius) {
+      const Globe globe{irs::geo::Spheroid{radius, 0}};
+      return GlobeDistanceOf(
+        own, left, right,
+        [&](const irs::geo::Point& from, const irs::geo::Point& to) {
+          return globe.Distance(from, to, /*use_spheroid=*/false);
+        });
+    });
+}
+
+void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
+                           Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return GlobeDistanceOf(
+        own, left, right,
+        [&](const irs::geo::Point& from, const irs::geo::Point& to) {
+          return Rounded(globe.Distance(from, to, /*use_spheroid=*/false));
+        });
+    });
+}
+
+void DistanceSpheroid(DataChunk& args, ExpressionState& state,
+                      Vector& result) {
+  auto& own = BeginChunk<GlobeState>(args, state);
+  const auto distance = [&](const Globe& globe, const GeometryRow& left,
+                            const GeometryRow& right) {
+    return GlobeDistanceOf(
+      own, left, right,
+      [&](const irs::geo::Point& from, const irs::geo::Point& to) {
+        return globe.Distance(from, to, /*use_spheroid=*/true);
+      });
+  };
+  if (args.ColumnCount() == 2) {
+    const auto& globe = GlobeData::Get(state);
+    Evaluate<double, GeometryRow, GeometryRow>(
+      ArgumentsOf(args), args.size(), result,
+      [&](const GeometryRow& left, const GeometryRow& right) {
+        return distance(globe, left, right);
+      });
+    return;
+  }
+  Evaluate<double, GeometryRow, GeometryRow, string_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right,
+        const string_t& spheroid) {
+      return distance(Globe{ParseSpheroid(spheroid.AsView())}, left, right);
+    });
+}
+
+void LengthSpheroid(DataChunk& args, ExpressionState&, Vector& result) {
+  Evaluate<double, GeometryRow, string_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& row, const string_t& text) {
+      const auto spheroid = ParseSpheroid(text.AsView());
+      return irs::geo::LengthOnSpheroid(row, spheroid);
+    });
+}
+
+using MoreParameters = std::vector<GeoParameter>;
+
+ScalarFunction OfPlane(LogicalType result, scalar_function_t execute,
+                       const MoreParameters& more = {}) {
+  MoreParameters parameters{{"geom1", LogicalType::GEOMETRY()},
+                            {"geom2", LogicalType::GEOMETRY()}};
+  parameters.insert(parameters.end(), more.begin(), more.end());
+  auto function = MakeGeoFunction(parameters, std::move(result), execute,
+                                  GeoTypes::PropagateCRS);
+  function.SetInitStateCallback(InitGeoState<PlaneState>);
+  return function;
+}
+
+ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
+                       const MoreParameters& more = {}) {
+  MoreParameters parameters{{"geog1", LogicalType::GEOGRAPHY()},
+                            {"geog2", LogicalType::GEOGRAPHY()}};
+  parameters.insert(parameters.end(), more.begin(), more.end());
+  auto function = MakeGeoFunction(parameters, std::move(result), execute,
+                                  GlobeData::Bind);
+  function.SetInitStateCallback(InitGeoState<GlobeState>);
+  return function;
+}
+
+template<Ends E>
+ScalarFunctionSet NearestEnds() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfPlane(LogicalType::GEOMETRY(), PlaneEnds<E, false>));
+  set.AddFunction(
+    OfGlobe(LogicalType::GEOGRAPHY(), GlobeEnds<E>, {UseSpheroid()}));
+  return set;
+}
+
+}  // namespace
+
+ScalarFunctionSet StDistanceFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
+  set.AddFunction(
+    OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()}));
+  return set;
+}
+
+ScalarFunctionSet GeoDistanceFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, SphereDistances));
+  return set;
+}
+
+ScalarFunctionSet StDwithinFun::GetFunctions() {
+  const GeoParameter tolerance{"tolerance", LogicalType::DOUBLE};
+  ScalarFunctionSet set;
+  const auto add = [&](ScalarFunction function) {
+    function.SetFilterPruneCallback(PruneByDistance);
+    set.AddFunction(std::move(function));
+  };
+  add(OfPlane(LogicalType::BOOLEAN, PlaneWithin, {tolerance}));
+  add(OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()}));
+  return set;
+}
+
+ScalarFunction StMaxdistanceFun::GetFunction() {
+  return OfPlane(LogicalType::DOUBLE, PlaneFarthest);
+}
+
+ScalarFunctionSet StClosestpointFun::GetFunctions() {
+  return NearestEnds<Ends::Point>();
+}
+
+ScalarFunctionSet StShortestlineFun::GetFunctions() {
+  return NearestEnds<Ends::Line>();
+}
+
+ScalarFunction StLongestlineFun::GetFunction() {
+  return OfPlane(LogicalType::GEOMETRY(), PlaneEnds<Ends::Line, true>);
+}
+
+ScalarFunctionSet StDistancesphereFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, RoundedDistanceSphere));
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistanceSphere,
+                          {{"radius", LogicalType::DOUBLE}}));
+  return set;
+}
+
+ScalarFunctionSet StDistancespheroidFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistanceSpheroid));
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistanceSpheroid,
+                          {{"spheroid", LogicalType::VARCHAR}}));
+  return set;
+}
+
+ScalarFunction StLengthspheroidFun::GetFunction() {
+  return MakeGeoFunction(MoreParameters{{"geog", LogicalType::GEOGRAPHY()},
+                                        {"spheroid", LogicalType::VARCHAR}},
+                         LogicalType::DOUBLE, LengthSpheroid);
+}
+
+}  // namespace duckdb

@@ -25,6 +25,7 @@
 #include <iresearch/pg/types/float.hpp>
 #include <iresearch/pg/types/function.hpp>
 #include <iresearch/pg/types/geometric.hpp>
+#include <iresearch/pg/types/geometry_casts.hpp>
 #include <iresearch/pg/types/mac.hpp>
 #include <iresearch/pg/types/money.hpp>
 #include <iresearch/pg/types/pg_lsn.hpp>
@@ -57,6 +58,7 @@ void RegisterTypes(duckdb::BuiltinFunctions& loader) {
   irs::pg::RegisterXml(casts, functions);
   irs::pg::RegisterRange(casts, functions);
   irs::pg::RegisterGeometric(casts, functions);
+  irs::pg::RegisterGeometryCasts(casts);
   irs::pg::RegisterTimeZoneAbbreviations();
   RegisterDomain(casts);
   irs::pg::RegisterFunctions(loader, std::move(functions));

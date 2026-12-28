@@ -160,6 +160,7 @@ class JSONFunctions {
   static ScalarFunctionSet GetTransformStrictFunction();
 
   static ScalarFunctionSet GetAsGeoJSONFunction();
+  static ScalarFunction GetRowAsGeoJSONFunction();
   static ScalarFunctionSet GetGeomFromGeoJSONFunction();
 
   static ScalarFunctionSet GetArrayLengthFunction();

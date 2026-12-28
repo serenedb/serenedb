@@ -1,0 +1,79 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE ms_shapes (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO ms_shapes VALUES
+  (1, 'POINT(0 0)'), (2, 'MULTIPOINT(0 0, 1 1)'), (3, 'LINESTRING(0 0, 0 1, 0 2, 0 3, 1 3, 2 3)'), (4, 'LINESTRING EMPTY'),
+  (5, 'MULTILINESTRING((0 0, 0 1, 0 2, 0 3, 1 3, 2 3), (0 0, 0 1, 0 2, 0 3, 1 3, 2 3))'), (6, 'POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'),
+  (7, 'POLYGON((0 0, 8 0, 8 8, 0 8, 0 0), (2 2, 6 2, 6 6, 2 6, 2 2))'), (8, 'POLYGON((0 0, 0 8, 8 8, 8 0, 0 0), (2 2, 2 6, 6 6, 6 2, 2 2))'),
+  (9, 'MULTIPOLYGON(((0 0, 1 0, 1 1, 0 1, 0 0)), ((2 2, 3 2, 3 3, 2 3, 2 2)))'),
+  (10, 'MULTIPOLYGON(((0 0, 8 0, 8 8, 0 8, 0 0), (2 2, 6 2, 6 6, 2 6, 2 2)), ((20 20, 21 20, 21 21, 20 20)))'),
+  (11, 'GEOMETRYCOLLECTION(POINT(0 0), LINESTRING(0 0, 3 4), POLYGON((0 0, 1 0, 1 1, 0 1, 0 0)))'), (12, 'MULTIPOLYGON EMPTY'),
+  (13, 'LINESTRING Z (0 0 0, 3 4 12)'), (14, 'POLYGON Z ((0 0 0, 3 4 12, 0 4 0, 0 0 0))'), (15, 'LINESTRING M (0 0 0, 3 4 12)'), (16, NULL);
+
+
+query
+SELECT id, ST_Area(shape) AS area, ST_Length(shape) AS length, ST_Perimeter(shape) AS perimeter FROM ms_shapes ORDER BY id;
+----
+id	area	length	perimeter
+1	0	0	0
+2	0	0	0
+3	0	5	0
+4	0	0	0
+5	0	10	0
+6	1	0	4
+7	48	0	48
+8	48	0	48
+9	2	0	8
+10	48.5	0	51.41421356237309
+11	1	5	4
+12	0	0	0
+13	0	5	0
+14	6	0	12
+15	0	5	0
+16	NULL	NULL	NULL
+
+
+query
+SELECT id, ST_Length2D(shape) AS length_2d, ST_3DLength(shape) AS length_3d, ST_Perimeter2D(shape) AS perimeter_2d, ST_3DPerimeter(shape) AS perimeter_3d FROM ms_shapes ORDER BY id;
+----
+id	length_2d	length_3d	perimeter_2d	perimeter_3d
+1	0	0	0	0
+2	0	0	0	0
+3	5	5	0	0
+4	0	0	0	0
+5	10	10	0	0
+6	0	0	4	4
+7	0	0	48	48
+8	0	0	48	48
+9	0	0	8	8
+10	0	0	51.41421356237309	51.41421356237309
+11	5	5	4	4
+12	0	0	0	0
+13	5	13	0	0
+14	0	0	12	29.36931687685298
+15	5	5	0	0
+16	NULL	NULL	NULL	NULL
+
+
+# The holes of a polygon count for nothing whichever way its rings turn
+query
+SELECT round(ST_Area('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'::geometry)::numeric, 12)::float8 AS one_way,
+       round(ST_Area('POLYGON((0 0, 0 1, 1 1, 1 0, 0 0), (0.2 0.2, 0.8 0.2, 0.8 0.8, 0.2 0.8, 0.2 0.2))'::geometry)::numeric, 12)::float8 AS both_ways;
+----
+one_way	both_ways
+0.64	0.64
+
+
+# A small shape far from the origin keeps its digits
+query
+SELECT round((1e9 * ST_Area('POLYGON((-82.03623 29.60482, -82.0357 29.605, -82.03526 29.60513, -82.03623 29.60482))'::geometry))::numeric, 6)::float8 AS area;
+----
+area
+5.15

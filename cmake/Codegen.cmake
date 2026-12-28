@@ -47,7 +47,6 @@ function(sdb_add_codegen)
             ${irs}/json/settings.json
             ${irs}/parquet/settings.json
             ${irs}/postgres/settings.json
-            ${irs}/spatial/settings.json
         )
     endif()
     sdb_codegen(

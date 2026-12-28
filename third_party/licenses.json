@@ -247,8 +247,8 @@
       "name": "GeographicLib",
       "url": "https://geographiclib.sourceforge.io",
       "license": "MIT",
-      "files": ["third_party/geographiclib-c/LICENSE.txt"],
-      "paths": ["third_party/geographiclib-c"]
+      "files": ["iresearch/LICENSE.geographiclib"],
+      "paths": ["iresearch/geo/spheroid.cpp", "iresearch/geo/spheroid.hpp"]
     },
     {
       "name": "GNU C Library",

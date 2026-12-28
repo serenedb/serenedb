@@ -44,6 +44,8 @@ enum class Geometric : uint8_t {
   Path,
   Polygon,
   Circle,
+  Box2d,
+  Box3d,
 };
 
 duckdb::LogicalType POINT();
@@ -53,6 +55,8 @@ duckdb::LogicalType BOX();
 duckdb::LogicalType PATH();
 duckdb::LogicalType POLYGON();
 duckdb::LogicalType CIRCLE();
+duckdb::LogicalType BOX2D();
+duckdb::LogicalType BOX3D();
 
 std::optional<Geometric> GeometricOf(const duckdb::LogicalType& type);
 
@@ -76,6 +80,10 @@ struct GeometricAxis : irs::EnumAxis<Geometric> {
         return visit.template operator()<Geometric::Polygon>();
       case Geometric::Circle:
         return visit.template operator()<Geometric::Circle>();
+      case Geometric::Box2d:
+        return visit.template operator()<Geometric::Box2d>();
+      case Geometric::Box3d:
+        return visit.template operator()<Geometric::Box3d>();
     }
     SDB_UNREACHABLE();
   }

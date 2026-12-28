@@ -25,14 +25,44 @@
 #include <iresearch/common/types/string_heap.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <numbers>
+#include <optional>
 #include <string_view>
 
 #include "iresearch/geo/geometry_rows.hpp"
+#include "iresearch/geo/longitudes.hpp"
+#include "iresearch/geo/spheroid.hpp"
 
 namespace irs::geo {
 
 inline constexpr double kRadian = std::numbers::pi / 180;
 inline constexpr double kPole = 90;
+
+class Sphere {
+ public:
+  struct Position {
+    double longitude;
+    double latitude;
+    Direction height;
+  };
+
+  explicit Sphere(double radius) noexcept : _radius{radius} {}
+
+  double Radius() const noexcept { return _radius; }
+
+  Position At(double longitude, double latitude) const noexcept {
+    return {longitude, latitude, Direction::OfDegrees(latitude)};
+  }
+
+  double Distance(const Position& from, const Position& to) const noexcept;
+
+ private:
+  double _radius;
+};
+
+Direction HalfTurn(double degrees) noexcept;
+
+double AreaToEquator(const Direction& half_turn, const Direction& from,
+                     const Direction& to) noexcept;
 
 double BulgeOf(double turn) noexcept;
 
@@ -74,6 +104,8 @@ duckdb::GeometryExtent SphereToPlane(const duckdb::GeometryExtent& extent);
 
 inline constexpr std::string_view kOnlyLonLat =
   "Only lon/lat coordinate systems are supported in geography";
+
+std::optional<uint32_t> SridOf(std::string_view input);
 
 bool HasProjectedSrid(std::string_view input);
 

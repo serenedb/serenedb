@@ -73,7 +73,13 @@ class CoordinateReferenceSystem {
 
   static const CoordinateReferenceSystem& Wgs84();
 
+  struct Ellipsoid {
+    double equatorial_radius;
+    double inverse_flattening;
+  };
+
   uint32_t GetSrid() const { return srid; }
+  Ellipsoid GetEllipsoid() const;
   bool IsProjected() const;
   bool IsWgs84() const { return srid == kWgs84; }
 

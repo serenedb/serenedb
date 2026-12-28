@@ -24,8 +24,7 @@
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/function/scalar/geometry_functions.hpp"
-#include "iresearch/function/scalar_function.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/setting_info.hpp"
 #include "iresearch/parquet/column_reader.hpp"
@@ -34,7 +33,7 @@
 #include "iresearch/parquet/reader/expression_column_reader.hpp"
 #include "iresearch/parquet/reader/string_column_reader.hpp"
 #include "iresearch/planner/expression.hpp"
-#include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -419,18 +418,9 @@ std::unique_ptr<ColumnReader> GeometryColumnReader::Create(
   auto string_reader =
     std::make_unique<StringColumnReader>(reader, schema.children[0]);
 
-  // Wrap the string reader in a geometry reader
-  auto args = std::vector<std::unique_ptr<Expression>>();
-  std::unique_ptr<Expression> ref =
-    std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0);
-  args.push_back(std::move(ref));
-
-  const bool geography = schema.type.id() == LogicalTypeId::GEOGRAPHY;
-  auto func = geography ? StGeogfromwkbFun::GetFunction()
-                        : StGeomfromwkbFun::GetFunction();
-  func.SetName(geography ? "ST_GeogFromWKB" : "ST_GeomFromWKB");
-  func.SetReturnType(schema.type);
-  auto read_expr = func.Bind(context, std::move(args));
+  auto read_expr = BoundCastExpression::Create(
+    std::make_unique<BoundReferenceExpression>(LogicalTypeId::BLOB, 0),
+    schema.type, DefaultCasts::StoredBlobToGeoCast(schema.type));
   std::vector<std::unique_ptr<ColumnReader>> expression_children;
   expression_children.push_back(std::move(string_reader));
   return std::make_unique<ExpressionColumnReader>(

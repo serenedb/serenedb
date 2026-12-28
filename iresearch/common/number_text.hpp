@@ -995,6 +995,10 @@ struct NumberText {
   template<typename FORM, typename T>
   static char* WriteFloat(T value, char* out);
 
+  static constexpr int ALL_DECIMALS = 400;
+
+  static char* WriteRounded(double value, int decimals, char* out);
+
  private:
   template<bool NON_NEGATIVE, typename ARCH>
   using Policy =

@@ -196,12 +196,6 @@ std::vector<duckdb::Value> ScanVariantAll(const irs::ColumnReader& col,
   return out;
 }
 
-auto QueryInOrder(duckdb::Connection& con, const std::string& sql) {
-  const auto set = con.Query("SET SESSION preserve_insertion_order = true");
-  EXPECT_FALSE(set->HasError()) << set->GetError();
-  return con.Query(sql);
-}
-
 void WriteViaSql(const tests::IndexDir& dir, std::string_view segment,
                  irs::field_id id, const duckdb::LogicalType& type,
                  const std::string& sql, uint32_t rg_size,
@@ -211,7 +205,7 @@ void WriteViaSql(const tests::IndexDir& dir, std::string_view segment,
   options.row_group_size = rg_size;
   auto& cw = w.OpenColumn(id, type, options);
   duckdb::Connection con;
-  auto result = QueryInOrder(con, sql);
+  auto result = con.Query(sql);
   ASSERT_FALSE(result->HasError()) << result->GetError();
   while (auto chunk = result->Fetch()) {
     if (chunk->size() == 0) {
@@ -234,7 +228,7 @@ void WriteSparseViaSql(const tests::IndexDir& dir, std::string_view segment,
   irs::ColWriter w{dir.Tracker(segment)};
   auto& cw = w.OpenColumn(id, type, {.row_group_size = rg_size});
   duckdb::Connection con;
-  auto result = QueryInOrder(con, sql);
+  auto result = con.Query(sql);
   ASSERT_FALSE(result->HasError()) << result->GetError();
   uint64_t chunks = 0;
   while (auto chunk = result->Fetch()) {
@@ -841,8 +835,7 @@ TEST_F(ColumnValuesTest, ListCodesStayConsecutiveOnceDedupTurnsOff) {
   const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
   irs::ListIngest ingest{type, /*borrow=*/false};
   duckdb::Connection con;
-  auto result = QueryInOrder(
-    con,
+  auto result = con.Query(
     "SELECT CASE WHEN i % 7 = 0 THEN NULL WHEN i % 13 = 0 THEN "
     "[]::VARCHAR[] ELSE ['u' || i, 'v' || (i * 31)] END FROM range(8192) "
     "t(i)");

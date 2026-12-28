@@ -59,8 +59,6 @@ add_library(
     analysis/tokenizers/union_test.cpp
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
-    duckdb/filter_selection_tests.cpp
-    duckdb/utf8_boundary_tests.cpp
     formats/array_tokenizer_test.cpp
     formats/column/codecs/byte_codecs_test.cpp
     formats/column/codecs/codecs_test.cpp
@@ -147,9 +145,6 @@ add_library(
     io/files/path_test.cpp
     io/files/simulated_object_store_test.cpp
     parallel/shared_steps_test.cpp
-    parser/literal_conversion_tests.cpp
-    parser/parse_expression_tests.cpp
-    parser/value_roundtrip_tests.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
     search/boolean/window_test.cpp

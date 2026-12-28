@@ -515,8 +515,8 @@ class RowRangeReader {
   char ByteAt(const RowBytes& bytes, idx_t position) const;
   bool QuoteParityTerm(const RowBytes& bytes, idx_t from, idx_t read_to,
                        bool quoted, RowCursor& last) const;
-  idx_t LineEndBefore(const RowBytes& bytes, idx_t position, idx_t floor) const;
-  idx_t LineEndBeforeCut(idx_t cut) const;
+  idx_t LineEndBefore(const RowBytes& bytes, idx_t position, idx_t floor,
+                      idx_t end_before_floor) const;
   idx_t RowEndBefore(idx_t position) const;
   bool EscapeParityTerm(const RowBytes& bytes, idx_t from, idx_t limit,
                         idx_t floor, bool open, RowCursor& last) const;

@@ -1400,6 +1400,27 @@ static BindingReplacementGraph PlanLateralUnnest(
   return replacements;
 }
 
+void RecursiveDependentJoinPlanner::PlanChildren(
+  std::unique_ptr<LogicalOperator>& op, BindingReplacementGraph& replacements) {
+  auto conditions_above = std::exchange(
+    throwing_conditions, ThrowingConditionsBelow(throwing_conditions, *op));
+  for (idx_t i = 0; i < op->children.size(); i++) {
+    D_ASSERT(op->children[i]);
+    if (!NeedsPlanning(*op->children[i])) {
+      RegisterCTEs(*op->children[i]);
+      continue;
+    }
+    ColumnBindingRewrite::RewriteChild(
+      op, i,
+      [&](std::unique_ptr<LogicalOperator>& child,
+          BindingReplacementGraph& child_replacements) {
+        child_replacements = PlanOperator(child);
+        replacements.Merge(child_replacements);
+      });
+  }
+  throwing_conditions = std::move(conditions_above);
+}
+
 BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
   std::unique_ptr<LogicalOperator>& op_ptr) {
   StackDepth::Check();
@@ -1436,24 +1457,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
       }
     }
 
-    auto conditions_above =
-      std::exchange(throwing_conditions,
-                    ThrowingConditionsBelow(throwing_conditions, *op_ptr));
-    for (idx_t i = 0; i < op_ptr->children.size(); i++) {
-      D_ASSERT(op_ptr->children[i]);
-      if (!NeedsPlanning(*op_ptr->children[i])) {
-        RegisterCTEs(*op_ptr->children[i]);
-        continue;
-      }
-      ColumnBindingRewrite::RewriteChild(
-        op_ptr, i,
-        [&](std::unique_ptr<LogicalOperator>& child,
-            BindingReplacementGraph& child_replacements) {
-          child_replacements = PlanOperator(child);
-          operator_replacements.Merge(child_replacements);
-        });
-    }
-    throwing_conditions = std::move(conditions_above);
+    PlanChildren(op_ptr, operator_replacements);
     operator_replacements.Merge(NormalizeJoinConditionOperands(op_ptr));
   }
   const auto* before_unnest = op_ptr.get();
@@ -1522,17 +1526,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
   std::unique_ptr<LogicalOperator>& op_ptr) {
   const OutputValidation output_validation(*op_ptr);
   BindingReplacementGraph operator_replacements;
-
-  for (idx_t child_index = 0; child_index < op_ptr->children.size();
-       child_index++) {
-    ColumnBindingRewrite::RewriteChild(
-      op_ptr, child_index,
-      [&](std::unique_ptr<LogicalOperator>& child,
-          BindingReplacementGraph& child_replacements) {
-        child_replacements = PlanOperator(child);
-        operator_replacements.Merge(child_replacements);
-      });
-  }
+  PlanChildren(op_ptr, operator_replacements);
 
   BindingReplacementGraph pair_replacements;
   if (TryRewritePairDependentJoinCondition(binder, op_ptr, pair_replacements)) {
@@ -1547,16 +1541,7 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
   auto& join = downCast<LogicalAnyJoin>(*op_ptr);
   D_ASSERT(join.condition);
   PlanJoinSubqueries(join, join.condition, JoinSide::LEFT);
-  for (idx_t child_index = 0; child_index < join.children.size();
-       child_index++) {
-    ColumnBindingRewrite::RewriteChild(
-      op_ptr, child_index,
-      [&](std::unique_ptr<LogicalOperator>& child,
-          BindingReplacementGraph& child_replacements) {
-        child_replacements = PlanOperator(child);
-        operator_replacements.Merge(child_replacements);
-      });
-  }
+  PlanChildren(op_ptr, operator_replacements);
   output_validation.Validate(*op_ptr, operator_replacements);
   return operator_replacements;
 }

@@ -41,6 +41,7 @@
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_dependent_join.hpp"
+#include "iresearch/planner/subquery/computed_values.hpp"
 #include "iresearch/planner/subquery/equal_outer_values.hpp"
 #include "iresearch/planner/unique_keys.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -2957,6 +2958,7 @@ struct DependentJoinCTERewriter::RewriteResult {
   // The deduplicated correlation keys of this MARK, if both the producer and
   // its restriction survived.
   optional_ptr<LogicalMaterializedCTE> mark_domain;
+  bool selects_lookups = false;
 };
 
 namespace {
@@ -3200,8 +3202,8 @@ DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::MaterializeDomain(
   std::unique_ptr<LogicalOperator>& plan,
   const std::unique_ptr<LogicalOperator>& rewrite_root,
-  NullRejection filter_above, bool can_throw_above, bool preserve_evidence_side,
-  bool preserve_nested_evidence_side,
+  NullRejection filter_above, bool can_throw_above, bool conditions_stay_above,
+  bool preserve_evidence_side, bool preserve_nested_evidence_side,
   optional_ptr<LogicalMaterializedCTE> input_domain) {
   RewriteResult result;
   auto dependent_join = downCast<LogicalDependentJoin>(std::move(plan));
@@ -3209,10 +3211,14 @@ DependentJoinCTERewriter::MaterializeDomain(
   const auto dedup_cte_index = dependent_join->domain_index;
   const auto domain_columns = std::move(dependent_join->domain_columns);
   const bool reads_unkeyed_columns = dependent_join->reads_unkeyed_columns;
+  auto value = std::move(dependent_join->value);
   plan = LogicalDependentJoin::ToComparisonJoin(std::move(dependent_join));
 
   auto& join = downCast<LogicalComparisonJoin>(*plan);
-  join.computes_value_above = reads_unkeyed_columns;
+  if (value &&
+      value->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    join.value_above = std::move(value);
+  }
   idx_t dedup_ref_count;
   if (eliminate_domains) {
     auto domain_elimination_timer =
@@ -3234,6 +3240,7 @@ DependentJoinCTERewriter::MaterializeDomain(
         filter_above == NullRejection::COMPARISON && !can_throw_above;
       if (is_grouped ? filter_above != NullRejection::NONE : selects_lookups) {
         join.join_type = JoinType::INNER;
+        result.selects_lookups = !is_grouped;
       } else if (is_grouped) {
         join.join_type = JoinType::LEFT;
       }
@@ -3265,7 +3272,7 @@ DependentJoinCTERewriter::MaterializeDomain(
 
   const auto keep_conditions_above =
     [&](std::unique_ptr<LogicalOperator> rows) {
-      if (!can_throw_above) {
+      if (!conditions_stay_above) {
         return rows;
       }
       const auto old_bindings = rows->GetColumnBindings();
@@ -3408,6 +3415,25 @@ static bool CanShareMarkDomain(const LogicalDependentJoin& upper,
            lower_key->GetReturnType());
 }
 
+static bool ComparesSubquery(const LogicalFilter& filter,
+                             const LogicalDependentJoin& join) {
+  const auto columns = join.children[1]->GetColumnBindings();
+  ComputedValues values;
+  values.Collect(join);
+  return absl::c_any_of(
+    filter.expressions, [&](const std::unique_ptr<Expression>& condition) {
+      bool reads_subquery = false;
+      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+        *condition, [&](const BoundColumnRefExpression& column) {
+          reads_subquery =
+            reads_subquery || absl::c_linear_search(columns, column.Binding());
+        });
+      return reads_subquery && values.CombinedWithTables(*condition, join) &&
+             (!join.reads_unkeyed_columns ||
+              !values.ReplaceIn(*condition)->CanThrow());
+    });
+}
+
 DependentJoinCTERewriter::RewriteResult
 DependentJoinCTERewriter::RewriteDependentJoins(
   std::unique_ptr<LogicalOperator>& plan,
@@ -3421,10 +3447,20 @@ DependentJoinCTERewriter::RewriteDependentJoins(
   bool has_non_subquery_selection = false;
   bool share_mark_domain = false;
   bool can_throw_above = false;
+  bool conditions_stay_above = false;
   optional_ptr<LogicalMaterializedCTE> input_domain;
   if (plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(*plan);
     can_throw_above = ConditionsCross(throwing_conditions, join);
+    if (!throwing_conditions.empty()) {
+      ComputedValues values;
+      values.Collect(join);
+      conditions_stay_above =
+        can_throw_above ||
+        absl::c_any_of(throwing_conditions, [&](const Expression& condition) {
+          return values.ReplaceIn(condition)->CanThrow();
+        });
+    }
     share_mark_domain =
       eliminate_domains && CanShareMarkDomain(join, preserve_marker_indexes);
     preserve_nested_evidence_side = NestedJoinUsesAdditionalCorrelation(
@@ -3439,12 +3475,15 @@ DependentJoinCTERewriter::RewriteDependentJoins(
     auto old_child_bindings =
       ColumnBindingRewrite::CaptureChildBindings(*plan, child_idx);
     auto filter_above_child = NullRejection::NONE;
+    bool compares_child = false;
     bool child_preserve_evidence_side = false;
     if (plan->type == LogicalOperatorType::LOGICAL_FILTER &&
         child->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
       auto& filter = downCast<LogicalFilter>(*plan);
       auto& join = downCast<LogicalDependentJoin>(*child);
       filter_above_child = FilterNullRejectsRHS(filter, join);
+      compares_child = filter_above_child == NullRejection::COMPARISON &&
+                       ComparesSubquery(filter, join);
       child_preserve_evidence_side = FilterNegatesMarker(filter, join);
     }
     auto child_result =
@@ -3452,6 +3491,9 @@ DependentJoinCTERewriter::RewriteDependentJoins(
                             conditions_below, child_preserve_evidence_side);
     if (child_idx == 0 && share_mark_domain) {
       input_domain = child_result.mark_domain;
+    }
+    if (compares_child && child_result.selects_lookups) {
+      downCast<LogicalFilter>(*plan).compares_lookup = true;
     }
     ColumnBindingRewrite::ApplyToChild(plan, child_idx,
                                        std::move(old_child_bindings),
@@ -3473,9 +3515,10 @@ DependentJoinCTERewriter::RewriteDependentJoins(
         preserve_nested_marker_indexes.contains(join.mark_index);
     }
     auto materialized = MaterializeDomain(
-      plan, rewrite_root, filter_above, can_throw_above, preserve_evidence_side,
-      preserve_nested_evidence_side, input_domain);
+      plan, rewrite_root, filter_above, can_throw_above, conditions_stay_above,
+      preserve_evidence_side, preserve_nested_evidence_side, input_domain);
     result.mark_domain = materialized.mark_domain;
+    result.selects_lookups = materialized.selects_lookups;
     for (auto& replacement : materialized.replacements.ScopedToBoundary(
            plan->GetColumnBindings())) {
       // a dedup-ref elimination edge can race an edge recorded by an enclosed

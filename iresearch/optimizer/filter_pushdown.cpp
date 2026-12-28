@@ -356,7 +356,8 @@ bool FilterPushdown::ExtendScanFilters(Optimizer& optimizer,
   const bool has_estimate = op->has_estimated_cardinality;
   const auto estimate = op->estimated_cardinality;
   downCast<LogicalFilter>(*op).projection_map.clear();
-  FilterPushdown pushdown(optimizer, {.extends_scan_filters = true});
+  FilterPushdown pushdown(
+    optimizer, {.extends_scan_filters = true, .offers_scan_filters = false});
   op = pushdown.Rewrite(std::move(op));
   if (has_estimate) {
     op->SetEstimatedCardinality(estimate);

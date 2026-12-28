@@ -160,8 +160,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     }
   };
   const bool assigns_ordinality = get.ordinality_idx.IsValid();
-  const bool offers_filters = !options.extends_scan_filters;
-  if (offers_filters && get.function.pushdown_complex_filter &&
+  if (options.offers_scan_filters && get.function.pushdown_complex_filter &&
       !assigns_ordinality) {
     // for the remaining filters, check if we can push any of them into the scan
     // as well
@@ -189,7 +188,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
       f->ExtractBindings();
       filters.push_back(std::move(f));
     }
-  } else if (offers_filters) {
+  } else if (options.offers_scan_filters) {
     require_rebind();
   }
   // Partial type-based filter pushdown is not implemented for table in-out

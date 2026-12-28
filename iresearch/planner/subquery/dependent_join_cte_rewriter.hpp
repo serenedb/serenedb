@@ -50,7 +50,8 @@ class DependentJoinCTERewriter {
     std::unique_ptr<LogicalOperator>& plan,
     const std::unique_ptr<LogicalOperator>& rewrite_root,
     NullRejection filter_above, bool can_throw_above,
-    bool preserve_evidence_side, bool preserve_nested_evidence_side,
+    bool conditions_stay_above, bool preserve_evidence_side,
+    bool preserve_nested_evidence_side,
     optional_ptr<LogicalMaterializedCTE> input_domain);
 
  private:

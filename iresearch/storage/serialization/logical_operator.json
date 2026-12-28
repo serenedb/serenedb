@@ -56,6 +56,11 @@
         "id": 201,
         "name": "projection_map",
         "type": "std::vector<ProjectionIndex>"
+      },
+      {
+        "name": "compares_lookup",
+        "type": "bool",
+        "serialize_skip": true
       }
     ]
   },
@@ -484,8 +489,8 @@
         "serialize_skip": true
       },
       {
-        "name": "computes_value_above",
-        "type": "bool",
+        "name": "value_above",
+        "type": "std::unique_ptr<Expression>",
         "serialize_skip": true
       }
     ],

@@ -271,6 +271,7 @@ void Optimizer::RunBuiltInOptimizers() {
     default:
       break;
   }
+  const bool compares_lookup = FilterStatisticsOptimizer::ComparesLookup(*plan);
   OptimizerPassInput input{GetContext(), *this};
   RunOptimizer(OptimizerType::SEARCH_CONSTANT_FOLDING,
                [&] { FoldSearchConstants(input, plan); });
@@ -321,7 +322,7 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   if (!CTEContainsDML(*plan)) {
-    FilterStatisticsOptimizer filter_statistics(*this);
+    FilterStatisticsOptimizer filter_statistics(*this, compares_lookup);
     filter_statistics.Optimize(plan);
   }
 

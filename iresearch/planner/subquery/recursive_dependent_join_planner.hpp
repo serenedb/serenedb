@@ -46,6 +46,8 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
     const irs::containers::NodeHashSet<TableIndex>& left_bindings,
     JoinType join_type);
   BindingReplacementGraph PlanOperator(std::unique_ptr<LogicalOperator>& op);
+  void PlanChildren(std::unique_ptr<LogicalOperator>& op,
+                    BindingReplacementGraph& replacements);
   BindingReplacementGraph PlanAnyJoinCondition(
     std::unique_ptr<LogicalOperator>& op);
   BindingReplacementGraph NormalizeJoinConditionOperands(

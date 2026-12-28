@@ -542,7 +542,8 @@ static void PartitionedExecutionSplitPipeline(
     copy->children[0] = std::move(filter);
 
     // Now push it down
-    FilterPushdown filter_pushdown(optimizer, {.convert_mark_joins = false});
+    FilterPushdown filter_pushdown(
+      optimizer, {.convert_mark_joins = false, .extends_scan_filters = true});
     copy = filter_pushdown.Rewrite(std::move(copy));
 
     // Add cardinality estimates for the operators of this range

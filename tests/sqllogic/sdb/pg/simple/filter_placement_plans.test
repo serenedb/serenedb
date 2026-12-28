@@ -409,3 +409,50 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
               PERFECT_HASH_GROUP_BY (est=100) Groups: #0
                 PROJECTION (est=200) Projections: #[0.0]
                   CTE_SCAN (est=200) CTE Index: 18
+
+
+# So does one that combines it with an outer column in a function, or that compares a row found by its primary key.
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT k, sum(v) AS s FROM fpp_fact GROUP BY k)
+SELECT count(*) FROM c JOIN fpp_dim o ON c.k = o.k WHERE COALESCE((SELECT i.v + o.g FROM fpp_dim2 i WHERE i.id = o.k), o.g) > 5;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=8646) Groups: #0
+    IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    CTE (est=17) CTE Name: __correlated_rows_26; Table Index: 26; Execution Mode: PIPELINE_DEPENDENT
+      HASH_JOIN (est=86) Join Type: INNER; Conditions: k = k
+        CTE_SCAN (est=8646) CTE Index: 0
+        IRESEARCH_SCAN (est=100) Table: fpp_dim; Projections: k, g
+      PROJECTION (est=17) Projections: 42
+        FILTER (est=17) Expression: (COALESCE((v + g), g) > 5)
+          HASH_JOIN (est=86) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
+            CTE_SCAN (est=86) CTE Index: 26
+            PROJECTION (est=8) Projections: v, k
+              HASH_JOIN (est=8) Join Type: INNER; Conditions: id = k
+                IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+                  Index Filter:
+                    Granular Range {Field: id(numeric); Range: <=99}
+                PERFECT_HASH_GROUP_BY (est=43) Groups: #0
+                  PROJECTION (est=86) Projections: #[9.0]
+                    CTE_SCAN (est=86) CTE Index: 26
+
+
+query
+EXPLAIN (FORMAT compact) WITH c AS MATERIALIZED (SELECT k, sum(v) AS s FROM fpp_fact GROUP BY k)
+SELECT count(*) FROM c JOIN fpp_dim o ON c.k = o.k WHERE (SELECT i.v FROM fpp_dim2 i WHERE i.id = o.k) > o.g;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  PERFECT_HASH_GROUP_BY (est=8646) Groups: #0
+    IRESEARCH_SCAN (est=20000) Table: fpp_fact; Projections: k; Column Filter: (k <= 99)
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=34) Join Type: INNER; Conditions: k = k
+      CTE_SCAN (est=8646) CTE Index: 0
+      HASH_JOIN (est=4) Join Type: INNER; Conditions: k IS NOT DISTINCT FROM k, SUBQUERY > g
+        IRESEARCH_SCAN (est=200) Table: fpp_dim2; Column Filter: (id <= 99); Projections: id, v
+          Index Filter:
+            Granular Range {Field: id(numeric); Range: <=99}
+        IRESEARCH_SCAN (est=20) Table: fpp_dim; Projections: k, g; Column Filter: (g <= 6)

@@ -101,6 +101,28 @@ n
 2500
 
 
+# In the ON of an outer join, beside another subquery, when a condition above makes it an inner join.
+
+statement ok
+CREATE TABLE cas_small AS SELECT i::INT AS x, i::INT AS v FROM range(10) r(i);
+
+
+query
+SELECT count(*) AS n FROM (SELECT s.v FROM cas_outer o CROSS JOIN LATERAL unnest(o.l) u(x)
+  LEFT JOIN cas_small s ON s.x = u.x AND 100 / o.z > 3 AND o.k <= (SELECT max(i.k) FROM cas_inner i)) q WHERE q.v > 0;
+----
+n
+1000
+
+
+query
+SELECT count(*) AS n FROM (SELECT s.v FROM cas_outer o CROSS JOIN LATERAL unnest(o.l) u(x)
+  LEFT JOIN cas_small s ON s.x = u.x AND 100 / o.z > 3 AND o.k IN (SELECT i.k FROM cas_inner i)) q WHERE q.v > 0;
+----
+n
+1000
+
+
 # Comparing the value with an outer column doesn't make its cast run for the other rows of the subquery.
 
 statement ok

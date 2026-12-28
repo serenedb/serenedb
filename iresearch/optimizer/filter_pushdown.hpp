@@ -35,6 +35,7 @@ class FilterPushdown {
     bool convert_mark_joins = true;
     bool implied_by_join = false;
     bool extends_scan_filters = false;
+    bool offers_scan_filters = true;
     ProjectionMode projection_mode = ProjectionMode::ALLOW_COMPUTED_EXPRESSIONS;
   };
 

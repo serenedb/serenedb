@@ -497,6 +497,9 @@ static std::unique_ptr<Expression> CreateJoinFilterComparisonExpression(
   if (input.preserves_cast_errors || retain_nulls) {
     null_check_input = input.expression->Copy();
   }
+  if (comparison_type == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
+    comparison_type = ExpressionType::COMPARE_EQUAL;
+  }
   auto filter_expr = CreateComparisonExpressionFilter(
     comparison_type, std::move(input.expression), constant, input_type);
   if (!filter_expr) {

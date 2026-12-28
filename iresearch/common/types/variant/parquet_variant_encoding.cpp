@@ -27,6 +27,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
@@ -264,6 +265,7 @@ static idx_t AnalyzeValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
   std::vector<uint32_t>& offsets,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
   total_size++;
@@ -699,6 +701,7 @@ static void WriteValueData(
   data_ptr_t& value_data, std::span<const uint32_t> offsets,
   idx_t& offset_index,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  StackDepth::Check();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
     type_id = variant.GetTypeId(row, values_index);

@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/variant_comparison.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -59,6 +60,7 @@ static bool IsArrayEqual(const VariantNode& haystack,
 }
 
 static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
+  StackDepth::Check();
   const auto haystack_type = haystack.GetTypeId();
   const auto needle_type = needle.GetTypeId();
   const auto haystack_category = GetVariantComparisonType(haystack_type);
@@ -104,6 +106,7 @@ static bool IsEqual(const VariantNode& haystack, const VariantNode& needle) {
 
 static bool RecursiveHaystackWalk(const VariantNode& haystack,
                                   const VariantNode& needle) {
+  StackDepth::Check();
   if (IsEqual(haystack, needle)) {
     return true;
   }

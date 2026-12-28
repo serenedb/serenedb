@@ -25,6 +25,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 #include <sys/resource.h>
@@ -42,6 +44,7 @@
 
 #include "iresearch/common/build_info/build_info.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/path.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/http/client.hpp"
@@ -483,6 +486,26 @@ std::vector<std::string> RuntimeConfig::GetAllowedPaths() const {
   return {_allowed_paths.begin(), _allowed_paths.end()};
 }
 
+static bool HasRemoteParentFolder(std::string_view path) {
+  constexpr std::string_view kSchemeEnd = "://";
+  const auto scheme = path.find(kSchemeEnd);
+  if (scheme == std::string_view::npos || Path::FromString(path).IsLocal()) {
+    return false;
+  }
+  if (absl::StartsWithIgnoreCase(path, "http://") ||
+      absl::StartsWithIgnoreCase(path, "https://")) {
+    path = path.substr(0, path.find_first_of("?#"));
+  }
+  const auto begin = path.find_first_of("/\\", scheme + kSchemeEnd.size());
+  if (begin == std::string_view::npos) {
+    return false;
+  }
+  const auto decoded = absl::StrReplaceAll(
+    absl::AsciiStrToLower(path.substr(begin)),
+    {{"\\", "/"}, {"%2f", "/"}, {"%5c", "/"}, {"%2e", "."}});
+  return absl::c_linear_search(absl::StrSplit(decoded, '/'), "..");
+}
+
 bool RuntimeConfig::CanAccessFile(const std::string& path,
                                   FileType type) const {
   if (Settings::Get<EnableExternalAccessSetting>(*this)) {
@@ -492,6 +515,9 @@ bool RuntimeConfig::CanAccessFile(const std::string& path,
   absl::MutexLock lock{_mutex};
   if (_allowed_paths.contains(sanitized)) {
     return true;
+  }
+  if (HasRemoteParentFolder(path)) {
+    return false;
   }
   if (type == FileType::FILE_TYPE_DIR) {
     sanitized = AsDirectory(std::move(sanitized));

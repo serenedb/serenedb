@@ -679,6 +679,71 @@ def test_a_start_that_abandons_missing_files_keeps_the_other_rows(
             assert again.stop() == 0, again.output()
 
 
+def _in_stored_order(server: _Server) -> list[int]:
+    with server.connect() as conn:
+        conn.execute("SET SESSION preserve_insertion_order = on")
+        return [a for a, in conn.execute("SELECT a FROM t").fetchall()]
+
+
+@pytest.mark.parametrize("lost", [5000, 0, 3000])
+def test_a_start_that_abandons_missing_files_keeps_the_insertion_order(
+        tmp_path: Path, lost: int) -> None:
+    def rows(*firsts: int) -> list[int]:
+        return [a for first in firsts for a in range(first, first + 1000)]
+
+    with FakeS3() as fake:
+        prefix = f"ordered-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        died = _Server(url, tmp_path / "a", env)
+        try:
+            assert died.wait_ready(), died.output()
+            with died.connect() as conn:
+                conn.execute("SET GLOBAL preserve_insertion_order = on")
+                conn.execute(
+                    "CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
+                gone = ""
+                for first in (5000, 0, 3000):
+                    stored = _segments(fake, prefix)
+                    _insert(conn, first)
+                    if first == lost:
+                        gone = min(_segments(fake, prefix) - stored)
+                conn.execute("CHECKPOINT")
+                conn.execute("INSERT INTO t "
+                             "SELECT i FROM range(9000, 10000) r(i)")
+            assert _in_stored_order(died) == rows(5000, 0, 3000, 9000)
+        finally:
+            died.kill()
+        fake.delete("bucket", gone)
+
+        kept = [first for first in (5000, 0, 3000, 9000) if first != lost]
+        for flags, first, then in (
+                (["--abandon_missing_files"], 7000, "VACUUM (FLUSH_TABLE) t"),
+                ([], 2000, "VACUUM (COMPACT_TABLE) t"),
+                ([], 1000, "CHECKPOINT")):
+            again = _Server(url, tmp_path / "a", env, *flags)
+            try:
+                assert again.wait_ready(), again.output()
+                assert _in_stored_order(again) == rows(*kept)
+                with again.connect() as conn:
+                    conn.execute("SET GLOBAL preserve_insertion_order = on")
+                    conn.execute("INSERT INTO t SELECT i FROM "
+                                 f"range({first}, {first + 1000}) r(i)")
+                    conn.execute(then)
+                kept.append(first)
+                assert _in_stored_order(again) == rows(*kept)
+            finally:
+                again.kill()
+
+        last = _Server(url, tmp_path / "a", env)
+        try:
+            assert last.wait_ready(), last.output()
+            assert _in_stored_order(last) == rows(*kept)
+        finally:
+            assert last.stop() == 0, last.output()
+
+
 @pytest.mark.faults
 @pytest.mark.parametrize("clean", [False, True])
 def test_a_server_with_missing_files_starts_with_the_other_rows(

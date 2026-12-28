@@ -32,7 +32,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
@@ -204,7 +204,7 @@ class LiveSegments {
 
  private:
   std::shared_ptr<const StoreVersion> _state;
-  irs::containers::NodeHashMap<uint64_t, irs::DocumentMask> _removed;
+  irs::containers::FlatHashMap<uint64_t, irs::DocumentMask> _removed;
   std::vector<Segment> _segments;
 };
 

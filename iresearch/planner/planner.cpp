@@ -34,6 +34,7 @@
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -132,8 +133,8 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
       plan.type == LogicalOperatorType::LOGICAL_DELIM_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
-    irs::containers::NodeHashSet<TableIndex> left_bindings;
-    irs::containers::NodeHashSet<TableIndex> right_bindings;
+    irs::containers::FlatHashSet<TableIndex> left_bindings;
+    irs::containers::FlatHashSet<TableIndex> right_bindings;
     LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
     LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
     for (auto& condition : join.conditions) {
@@ -226,13 +227,18 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     auto bound = binder->Bind(*statement);
     binder->CheckPrivileges();
     timer.EndTimer();
-    PlannerPassInput input{context, *binder};
-    sdb::optimizer::WrapVariantOutputs(input, bound);
+    resolved = !parameters.assumes_result_types;
+    if (resolved) {
+      PlannerPassInput input{context, *binder};
+      sdb::optimizer::WrapVariantOutputs(input, bound);
+      plan = std::move(bound.plan);
+    }
     names = std::move(bound.names);
     types = std::move(bound.types);
-    plan = std::move(bound.plan);
   } catch (const std::exception& ex) {
-    if (ErrorData{ex}.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
+    const auto type = ErrorData{ex}.Type();
+    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
+        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
       throw;
     }
     names = {"unknown"};

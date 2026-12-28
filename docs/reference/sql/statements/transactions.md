@@ -55,6 +55,14 @@ If you are not in an active transaction, `ROLLBACK` and `ABORT` do nothing and w
 
 A statement that fails inside a transaction aborts the whole transaction: every later statement answers `current transaction is aborted, commands ignored until end of transaction block` until `ROLLBACK` (a `COMMIT` then rolls back as well). There are no savepoints, so no part of the transaction can be kept.
 
+### Starting the Next Transaction at Once
+
+`COMMIT AND CHAIN` and `ROLLBACK AND CHAIN` end the transaction and start the next one, with the same isolation level and the same `READ ONLY` or `READ WRITE`:
+
+<SqlLogicTest id="reference/sql/statements/transactions/chain" />
+
+Outside a transaction they fail. `AND NO CHAIN` is the default.
+
 ## Multi-Statement Transactions
 
 When multiple SQL statements are submitted together (e.g., separated by semicolons), they are executed within a single implicit transaction. If any statement fails, all preceding statements in the batch are rolled back. This also applies to a single statement that does the work of many, such as `COPY FROM DATABASE` or `IMPORT DATABASE`.

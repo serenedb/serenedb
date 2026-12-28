@@ -66,11 +66,11 @@ struct WriteTarget {
   WriteRequest Request() const noexcept {
     return {
       .kind = kind,
+      .in_merge = in_merge,
       .given = given,
       .defaults = defaults,
       .on_conflict = on_conflict.get(),
       .read = read,
-      .in_merge = in_merge,
     };
   }
 
@@ -104,14 +104,14 @@ struct WriteTarget {
 
   const SourceKind* source = nullptr;
   Oid server = 0;
+  WriteKind kind = WriteKind::Insert;
+  bool in_merge = false;
   std::shared_ptr<const RemoteObject> object;
   std::optional<Creation> creation;
   std::vector<uint32_t> given;
   std::vector<uint32_t> defaults;
   std::shared_ptr<const duckdb::OnConflictInfo> on_conflict;
   const duckdb::FunctionData* read = nullptr;
-  WriteKind kind = WriteKind::Insert;
-  bool in_merge = false;
 };
 
 struct PassedState final : duckdb::GlobalOperatorState {
@@ -291,11 +291,11 @@ WriteTarget TargetOf(const RemoteRelation& relation, WriteKind kind,
   return {
     .source = &SourceKindOf(*relation.server),
     .server = relation.server->header.oid,
+    .kind = kind,
+    .in_merge = ComesFromMerge(child),
     .object = relation.object,
     .read =
       kind == WriteKind::Insert ? nullptr : FindRead(child, *relation.object),
-    .kind = kind,
-    .in_merge = ComesFromMerge(child),
   };
 }
 

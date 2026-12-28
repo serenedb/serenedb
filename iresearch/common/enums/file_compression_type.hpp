@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <string_view>
 
 #include "iresearch/common/constants.hpp"
 
@@ -53,7 +54,7 @@ class FileCompressionType {
 
 std::string CompressionExtensionFromType(const FileCompressionType& type);
 
-bool IsFileCompressed(std::string path, const FileCompressionType& type);
+bool IsFileCompressed(std::string_view path, const FileCompressionType& type);
 
 void AppendCompressionExtension(std::string& extension,
                                 const FileCompressionType& type);

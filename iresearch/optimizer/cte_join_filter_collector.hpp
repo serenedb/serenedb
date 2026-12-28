@@ -13,7 +13,7 @@
 
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/planner/column_binding.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -33,11 +33,11 @@ class CTEJoinFilterCollector {
  public:
   static std::vector<CTEJoinFilter> Collect(
     LogicalOperator& op,
-    const irs::containers::NodeHashMap<TableIndex, TableIndex>& targets);
+    const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets);
 
  private:
   explicit CTEJoinFilterCollector(
-    const irs::containers::NodeHashMap<TableIndex, TableIndex>& targets);
+    const irs::containers::FlatHashMap<TableIndex, TableIndex>& targets);
   void VisitOperator(LogicalOperator& op);
   void PushFilter(LogicalOperator& op, const LogicalCTERef& source,
                   const std::vector<ColumnBinding>& source_keys,
@@ -49,7 +49,7 @@ class CTEJoinFilterCollector {
                  const std::vector<ExpressionType>& comparisons);
 
  private:
-  const irs::containers::NodeHashMap<TableIndex, TableIndex>& join_targets;
+  const irs::containers::FlatHashMap<TableIndex, TableIndex>& join_targets;
   std::vector<CTEJoinFilter> join_filters;
 };
 

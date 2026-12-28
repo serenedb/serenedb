@@ -23,6 +23,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -56,7 +57,7 @@ struct JSONKeyEquality {
 
 template<typename T>
 using json_key_map_t =
-  irs::containers::NodeHashMap<JSONKey, T, JSONKeyHash, JSONKeyEquality>;
+  irs::containers::FlatHashMap<JSONKey, T, JSONKeyHash, JSONKeyEquality>;
 
 //! The type of a single element of a JSON path
 enum class JSONPathElementType : uint8_t {
@@ -114,8 +115,8 @@ class JSONPathIterator {
   const char* ptr;
   const char* const end;
   const bool binder;
-  std::string pending_key;
   bool pending = false;
+  std::string pending_key;
 };
 
 enum class JSONPathForm : uint8_t {

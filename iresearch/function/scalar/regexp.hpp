@@ -124,9 +124,9 @@ struct RegexpMatchesBindData : public RegexpBaseBindData {
                         bool constant_pattern, std::string range_min,
                         std::string range_max, bool range_success);
 
+  bool range_success;
   std::string range_min;
   std::string range_max;
-  bool range_success;
 
   std::unique_ptr<FunctionData> Copy() const override;
 };

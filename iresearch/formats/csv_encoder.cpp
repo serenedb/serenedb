@@ -31,8 +31,13 @@ namespace duckdb {
 namespace {
 
 CsvQuoting QuotingOf(const CsvEncoding& encoding, bool force) {
-  return {encoding.quote,     encoding.escape, encoding.null_str,
-          &encoding.specials, false,           force};
+  return {
+    .quote = encoding.quote,
+    .escape = encoding.escape,
+    .force = force,
+    .null_str = encoding.null_str,
+    .specials = &encoding.specials,
+  };
 }
 
 bool ForceQuote(const CsvEncoding& encoding, idx_t column) {

@@ -86,11 +86,8 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(
     AccumulateSortKeyWidth(arguments[i]->GetReturnType(), all_constant,
                            constant_size);
   }
-  if (all_constant) {
-    if (constant_size <= sizeof(int64_t)) {
-      function.SetReturnType(LogicalType::BIGINT);
-    }
-  }
+  const bool fits_bigint = all_constant && constant_size <= sizeof(int64_t);
+  function.SetReturnType(fits_bigint ? LogicalType::BIGINT : LogicalType::BLOB);
   result->all_constant = all_constant;
   return std::move(result);
 }
@@ -469,18 +466,18 @@ struct SortKeyConstructInfo {
   SortKeyConstructInfo(OrderModifiers modifiers_p, std::span<idx_t> offsets,
                        data_ptr_t* result_data, SortKeyValues values)
     : modifiers(modifiers_p),
+      values(values),
       offsets(offsets),
-      result_data(result_data),
-      values(values) {
+      result_data(result_data) {
     flip_bytes = modifiers.order_type == OrderType::DESCENDING;
   }
 
   OrderModifiers modifiers;
+  SortKeyValues values;
+  bool flip_bytes;
+  bool decodes_exactly = true;
   std::span<idx_t> offsets;
   data_ptr_t* result_data;
-  bool flip_bytes;
-  SortKeyValues values;
-  bool decodes_exactly = true;
 };
 
 static void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
@@ -1123,8 +1120,8 @@ struct DecodeSortKeyVectorData {
 
   data_t null_byte;
   data_t valid_byte;
-  std::vector<DecodeSortKeyVectorData> child_data;
   bool flip_bytes;
+  std::vector<DecodeSortKeyVectorData> child_data;
 };
 
 struct DecodeSortKeyData {
@@ -1437,7 +1434,7 @@ void CreateSortKeyHelpers::DecodeSortKey(
 //===--------------------------------------------------------------------===//
 ScalarFunction CreateSortKeyFun::GetFunction() {
   ScalarFunction sort_key_function("create_sort_key", {LogicalType::ANY},
-                                   LogicalType::BLOB, CreateSortKeyFunction,
+                                   LogicalType::ANY, CreateSortKeyFunction,
                                    CreateSortKeyBind);
   sort_key_function.GetSignature().GetParameter(0).SetName("key1");
   sort_key_function.GetSignature().AddArgs("args", LogicalType::ANY);

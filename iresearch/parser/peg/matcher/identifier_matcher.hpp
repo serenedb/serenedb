@@ -106,9 +106,11 @@ class IdentifierMatcher : public AtomicMatcher {
  private:
   static std::string_view IdentifierText(MatchState& state,
                                          std::string_view text) {
-    return text.starts_with('"')
-             ? state.allocator->Unquote(text.substr(1, text.size() - 2), '"')
-             : state.allocator->Lower(text);
+    if (text.starts_with('"')) {
+      return state.allocator->Unquote(text.substr(1, text.size() - 2), '"');
+    }
+    return HasUnicodePrefix(text) ? state.allocator->UnquoteUnicode(text)
+                                  : state.allocator->Lower(text);
   }
 
   const SuggestionState suggestion_type;

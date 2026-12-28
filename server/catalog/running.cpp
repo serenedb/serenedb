@@ -18,24 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/running.hpp"
+#include "server/catalog/running.hpp"
 
-#include <iresearch/common/path.hpp>
-#include <iresearch/utils/assert.hpp>
 #include <utility>
 
-#include "catalog/definition.hpp"
-#include "catalog/directory.hpp"
-#include "catalog/progress.hpp"
-#include "catalog/secret.hpp"
-#include "catalog/sequence.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transactions.hpp"
-#include "jobs/scheduler.hpp"
-#include "pg/tsdictionary.hpp"
-#include "replication/subscription_engine.hpp"
-#include "search/layout.hpp"
-#include "search/store.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "server/app/job_scheduler.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/directory.hpp"
+#include "server/catalog/secret/secret.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/catalog/subscription_progress.hpp"
+#include "server/catalog/tokenizer/tsdictionary.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/remote/source.hpp"
+#include "server/replication/subscription_engine.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

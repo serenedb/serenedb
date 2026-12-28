@@ -24,8 +24,6 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <magic_enum/magic_enum_switch.hpp>
 #include <span>
@@ -34,16 +32,18 @@
 #include <type_traits>
 #include <utility>
 
-#include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/analysis/token_batch.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/noncopyable.hpp"
-#include "iresearch/utils/shared.hpp"
-#include "iresearch/utils/string.hpp"
-#include "iresearch/utils/utf8_character_utils.hpp"
-#include "iresearch/utils/utf8_utils.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "iresearch/utils/icu/utf8_character_utils.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/string/term_view.hpp"
 
 namespace irs {
 

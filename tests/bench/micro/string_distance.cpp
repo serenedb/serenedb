@@ -18,17 +18,19 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/distance/string_distance.hpp"
+
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/utils/string_distance.hpp>
 #include <random>
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "iresearch/types/string_type.hpp"
 
 namespace {
 

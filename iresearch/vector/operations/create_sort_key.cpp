@@ -972,11 +972,6 @@ void CreateSortKeyHelpers::CreateExactSortKey(
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(
-  const Vector& input, Vector& result, const OrderModifiers& modifiers) {
-  CreateSortKeyWithValidity(input, result, modifiers, input.size());
-}
-
-void CreateSortKeyHelpers::CreateSortKeyWithValidity(
   const Vector& input, Vector& result, const OrderModifiers& modifiers,
   idx_t count) {
   CreateSortKey(input, count, modifiers, result);
@@ -987,14 +982,8 @@ void CreateSortKeyHelpers::CopyValidity(const Vector& input, idx_t count,
                                         Vector& result) {
   UnifiedVectorFormat format;
   input.ToUnifiedFormat(format);
-  auto& validity = FlatVector::ValidityMutable(result);
-
-  for (idx_t i = 0; i < count; i++) {
-    auto idx = format.sel->get_index(i);
-    if (!format.validity.RowIsValid(idx)) {
-      validity.SetInvalid(i);
-    }
-  }
+  FlatVector::ValidityMutable(result).CopySel(format.validity, *format.sel, 0,
+                                              0, count);
 }
 
 void CreateSortKeyHelpers::CreateSortKeyOfArguments(

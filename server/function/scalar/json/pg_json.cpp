@@ -1680,7 +1680,7 @@ void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
     out.Raw("}");
     return true;
   });
-  writer.WriteValue(object);
+  writer.WriteStringRef(object);
 }
 
 void JsonObjectFromPairsFunction(duckdb::DataChunk& args,

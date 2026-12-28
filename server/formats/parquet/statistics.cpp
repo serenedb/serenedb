@@ -382,8 +382,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
         throw InternalException("TIMESTAMP_NS requires nanosecond type info");
       }
-      auto timestamp_value =
-        ParquetTimestampNsToTimestampNs(Load<int64_t>(stats_data));
+      const timestamp_ns_t timestamp_value(Load<int64_t>(stats_data));
       if (type.id() == LogicalTypeId::TIMESTAMP_TZ_NS) {
         return Value::TIMESTAMPTZNS(timestamp_tz_ns_t(timestamp_value));
       }

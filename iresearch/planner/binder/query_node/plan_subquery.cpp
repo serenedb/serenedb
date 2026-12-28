@@ -62,17 +62,6 @@
 
 namespace duckdb {
 
-static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
-  if (expr.GetChildren().size() != 1 || expr.GetChildren()[0]->IsVolatile()) {
-    return false;
-  }
-  auto cmp_type = expr.ComparisonType();
-  return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
-         cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
-         cmp_type == ExpressionType::COMPARE_LESSTHAN ||
-         cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
-}
-
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<Expression>>;
@@ -124,24 +113,14 @@ optional_ptr<const BoundFunctionExpression> RowCall(const Expression& row) {
            : nullptr;
 }
 
-Expressions RowFields(Binder& binder, const Expression& row,
-                      const std::vector<LogicalType>& types) {
-  const auto call = RowCall(row);
+Expressions RowFields(Binder& binder, const BoundSubqueryExpression& expr) {
+  const auto& types = expr.GetChildTargets();
+  const auto& written = RowCall(*expr.GetChildren()[0])->GetChildren();
   Expressions fields;
   fields.reserve(types.size());
   for (idx_t i = 0; i < types.size(); i++) {
-    std::unique_ptr<Expression> field;
-    if (call) {
-      field = call->GetChildren()[i]->Copy();
-    } else {
-      Expressions arguments;
-      arguments.push_back(row.Copy());
-      arguments.push_back(Constant(Value::BIGINT(static_cast<int64_t>(i + 1))));
-      field = BindBuiltinScalarFunction(binder.context, StructExtractFun::Name,
-                                        std::move(arguments));
-    }
     fields.push_back(
-      BoundCastExpression::AddCastToType(binder, std::move(field), types[i]));
+      BoundCastExpression::AddCastToType(binder, written[i]->Copy(), types[i]));
   }
   return fields;
 }
@@ -226,8 +205,7 @@ std::unique_ptr<Expression> PlanRowExtremum(
   aggregate->AddChild(std::move(plan));
   plan = std::move(aggregate);
 
-  auto fields =
-    RowFields(binder, *expr.GetChildren()[0], expr.GetChildTargets());
+  auto fields = RowFields(binder, expr);
   PushCollations(context, expr, fields);
   const auto compare = [&](NullFields nulls, idx_t extremum) {
     return BoundComparisonExpression::Create(
@@ -250,7 +228,7 @@ std::unique_ptr<Expression> CompareWithOuterRow(Binder& binder,
   const auto& types = expr.GetChildTargets();
   auto fields = expr.GetChildren().size() == types.size()
                   ? std::move(expr.GetChildrenMutable())
-                  : RowFields(binder, *expr.GetChildren()[0], types);
+                  : RowFields(binder, expr);
   auto columns = SubqueryColumns(binder, expr, plan);
 
   std::vector<bool> can_be_null(types.size());
@@ -331,6 +309,18 @@ void PlanRowEquality(Binder& binder, BoundSubqueryExpression& expr,
 }
 
 }  // namespace
+
+static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
+  if (expr.GetChildren().size() != 1 || expr.GetChildren()[0]->IsVolatile() ||
+      (expr.GetChildTypes().size() > 1 && !RowCall(*expr.GetChildren()[0]))) {
+    return false;
+  }
+  auto cmp_type = expr.ComparisonType();
+  return cmp_type == ExpressionType::COMPARE_GREATERTHAN ||
+         cmp_type == ExpressionType::COMPARE_GREATERTHANOREQUALTO ||
+         cmp_type == ExpressionType::COMPARE_LESSTHAN ||
+         cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+}
 
 static std::unique_ptr<Expression> PlanExtremumRewrite(
   Binder& binder, BoundSubqueryExpression& expr,
@@ -930,10 +920,13 @@ PulledUpValue PullUpValue(ClientContext& context,
 
 }  // namespace
 
-static bool ComparesEquality(const BoundSubqueryExpression& expr) {
-  return (expr.ComparisonType() == ExpressionType::COMPARE_EQUAL ||
+static bool IsRowEquality(const BoundSubqueryExpression& expr) {
+  const auto& children = expr.GetChildren();
+  return expr.GetChildTypes().size() > 1 &&
+         (expr.ComparisonType() == ExpressionType::COMPARE_EQUAL ||
           expr.ComparisonType() == ExpressionType::COMPARE_NOTEQUAL) &&
-         absl::c_none_of(expr.GetChildren(),
+         (children.size() > 1 || RowCall(*children[0])) &&
+         absl::c_none_of(children,
                          [](const auto& child) { return child->IsVolatile(); });
 }
 
@@ -941,8 +934,7 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
   Binder& binder, BoundSubqueryExpression& expr,
   std::unique_ptr<LogicalOperator>& root,
   std::unique_ptr<LogicalOperator> plan) {
-  if (expr.GetSubqueryType() == SubqueryType::ANY &&
-      expr.GetChildTypes().size() > 1 && ComparesEquality(expr)) {
+  if (expr.GetSubqueryType() == SubqueryType::ANY && IsRowEquality(expr)) {
     PlanRowEquality(binder, expr, *root, plan);
   }
   auto& correlated_columns = expr.GetBinder()->correlated_columns;

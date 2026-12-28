@@ -17,6 +17,7 @@
 
 #include "iresearch/common/clustered_aggregate.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/group_limits.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -83,6 +84,7 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   //! The minimum values for each of the group columns
   std::vector<Value> group_minima;
 
+  GroupRuns runs;
   SelectionVector new_groups;
   idx_t new_group_count = 0;
 
@@ -94,6 +96,9 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   ClusteredAggrState clustered_state;
 
  private:
+  uintptr_t* FindGroups(DataChunk& groups, idx_t count);
+  void CheckGroup(idx_t group) const;
+  void AddDistinctGroups(DataChunk& groups);
   //! Try adding a chunk using the clustered aggregation path. Returns false if
   //! not applicable.
   bool AddChunkClustered(uintptr_t* address_data, DataChunk& payload);

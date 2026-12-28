@@ -171,13 +171,16 @@ struct CorrelatedColumns {
  public:
   void AddColumn(CorrelatedColumnInfo info) {
     correlated_columns.insert(correlated_columns.begin(), std::move(info));
-    delim_index++;
+    row_number_index++;
   }
   void AddColumnToBack(CorrelatedColumnInfo info) {
     correlated_columns.push_back(std::move(info));
   }
-  void SetDelimIndexToZero() { delim_index = 0; }
-  idx_t GetDelimIndex() const { return delim_index; }
+  void AddRowNumber(CorrelatedColumnInfo info) {
+    AddColumn(std::move(info));
+    row_number_index = 0;
+  }
+  idx_t GetRowNumberIndex() const { return row_number_index; }
 
   const CorrelatedColumnInfo& operator[](idx_t index) const {
     return correlated_columns.at(index);
@@ -196,7 +199,7 @@ struct CorrelatedColumns {
 
  private:
   container_type correlated_columns;
-  idx_t delim_index = 1ULL << 63;
+  idx_t row_number_index = 1ULL << 63;
 };
 
 struct MacroParameterUse {
@@ -840,7 +843,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement FinishCTE(BoundCTEData& bound_cte,
                            BoundStatement&& child_data);
   std::unique_ptr<LogicalOperator> WithOpenCTEs(
-    std::unique_ptr<LogicalOperator> plan, idx_t column_count);
+    std::unique_ptr<LogicalOperator> plan);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>
@@ -870,6 +873,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   std::unique_ptr<LogicalOperator> VisitQueryNode(
     BoundQueryNode& node, std::unique_ptr<LogicalOperator> root);
+  std::unique_ptr<LogicalOperator> PlanDistinct(
+    BoundDistinctModifier& distinct, optional_ptr<BoundOrderModifier> order,
+    std::unique_ptr<LogicalOperator> root);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSelectNode& statement);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundSetOperationNode& node);
   std::unique_ptr<LogicalOperator> CreatePlan(BoundQueryNode& node);

@@ -68,9 +68,8 @@ AsyncRuntime::~AsyncRuntime() {
 std::shared_ptr<void> AsyncRuntime::CallAt(int64_t ticks,
                                            absl::AnyInvocable<void()> call) {
   auto timer = std::make_shared<asio_ns::steady_timer>(
-    _io.Next().Context(),
-    std::chrono::nanoseconds(
-      duckdb::TimePoint::ToNanos(ticks - duckdb::TimePoint::Now())));
+    _io.Next().Context(), std::chrono::nanoseconds(duckdb::TimePoint::ToNanos(
+                            ticks - duckdb::TimePoint::Now())));
   timer->async_wait(
     [call = std::move(call)](const asio_ns::error_code& canceled) mutable {
       if (!canceled) {

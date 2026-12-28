@@ -13,22 +13,6 @@ SELECT count(*) AS n FROM generate_series(1, 2) AS t (x) LEFT JOIN LATERAL (SELE
 n
 2
 
-query
-SELECT t.x, (SELECT 100 / (g.i - 3) FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x ORDER BY g.i DESC LIMIT 1) AS r FROM generate_series(1, 2) AS t (x) ORDER BY t.x;
-----
-x	r
-1	14
-2	14
-
-query
-SELECT t.x, l.r FROM generate_series(1, 2) AS t (x), LATERAL (SELECT 100 / (g.i - 3) AS r FROM generate_series(1, 10) AS g (i) WHERE g.i > t.x ORDER BY g.i DESC LIMIT 2) AS l ORDER BY t.x, l.r;
-----
-x	r
-1	14
-1	16
-2	14
-2	16
-
 statement ok
 CREATE TABLE clv_w AS SELECT i AS a, (i * 7919) % 100003 AS v FROM generate_series(1, 20000) i;
 

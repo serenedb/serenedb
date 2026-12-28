@@ -2040,23 +2040,30 @@ TEST(boolean_exclusion, optional_scores_are_the_same_in_lead_and_probe) {
 
 TEST(boolean_exclusion, any_of_a_list_except) {
   tests::EmptySegment segment{2048};
-
-  irs::BooleanFilter root;
-  AddDocs(root, irs::Occur::Should, {1, 5, 7});
-  AddDocs(root, irs::Occur::Should, {5, 9});
-  AddDocs(root, irs::Occur::MustNot, {7});
-  AsDisjunction(root);
-
-  tests::PreparedFilter prep{root, segment};
-  auto node = prep.Query(0)->PlanProbe({}, 16);
-  ASSERT_TRUE(bool(node));
-  std::vector<irs::doc_id_t> found;
-  for (irs::doc_id_t doc = irs::doc_limits::kMin; doc != 16; ++doc) {
-    if (node->Probe(doc) == doc) {
-      found.push_back(doc);
+  using Docs = std::vector<irs::doc_id_t>;
+  const auto check = [&](const Docs& must, const Docs& expected) {
+    irs::BooleanFilter root;
+    if (!must.empty()) {
+      AddDocs(root, irs::Occur::Must, must);
     }
-  }
-  EXPECT_EQ((std::vector<irs::doc_id_t>{1, 5, 9}), found);
+    AddDocs(root, irs::Occur::Should, {1, 5, 7});
+    AddDocs(root, irs::Occur::Should, {5, 9});
+    AddDocs(root, irs::Occur::MustNot, {7});
+    AsDisjunction(root);
+
+    tests::PreparedFilter prep{root, segment};
+    auto node = prep.Query(0)->PlanProbe({}, 16);
+    ASSERT_TRUE(bool(node));
+    Docs found;
+    for (irs::doc_id_t doc = irs::doc_limits::kMin; doc != 16; ++doc) {
+      if (node->Probe(doc) == doc) {
+        found.push_back(doc);
+      }
+    }
+    EXPECT_EQ(expected, found);
+  };
+  check({}, {1, 5, 9});
+  check({5, 7, 9, 11}, {5, 9});
 }
 
 TEST(boolean_exclusion, next) {

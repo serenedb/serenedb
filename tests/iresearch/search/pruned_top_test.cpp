@@ -1039,6 +1039,28 @@ TEST(PrunedExcludeCosts,
   EXPECT_NE(costs().Probed(), irs::detail::ExcludeForm::Bitset);
 }
 
+TEST(PrunedExcludeCosts, every_form_needs_a_plan_of_each_condition) {
+  using irs::detail::ExcludeForm;
+  constexpr auto kUse = irs::detail::ExcludeUse::PerDoc;
+  constexpr irs::doc_id_t kSegmentDocs = 65536;
+  constexpr irs::doc_id_t kUnitDocs = 2048;
+  const tests::EmptySegment segment{kSegmentDocs};
+  std::vector<irs::QueryBuilder::ptr> filters;
+  filters.push_back(irs::QueryBuilder::Empty());
+  const auto check = [&](uint64_t candidates, irs::doc_id_t span,
+                         ExcludeForm form) {
+    const irs::detail::FoldReachScope reach{span};
+    const irs::detail::ExcludeCosts costs{
+      {}, filters, candidates, kSegmentDocs, kSegmentDocs, kUse};
+    EXPECT_EQ(form, costs.Probed());
+    EXPECT_FALSE(irs::detail::PlanExclusion(kUse, {}, filters, segment,
+                                            candidates, kSegmentDocs));
+  };
+  check(1, 0, ExcludeForm::Probes);
+  check(kSegmentDocs, 0, ExcludeForm::Bitset);
+  check(kSegmentDocs, kUnitDocs, ExcludeForm::Window);
+}
+
 TEST(PrunedExcludeCosts, a_shared_bitset_beats_what_each_plan_would_read) {
   using irs::detail::ExcludeForm;
   constexpr irs::doc_id_t kSegmentDocs = 40000000;

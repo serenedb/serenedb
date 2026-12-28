@@ -195,6 +195,28 @@ TEST(ScanUnits, RunsAreCutAtRowGroupsAndClaimedInTheirOrder) {
   EXPECT_EQ(units.Size(), units.Claimed());
 }
 
+TEST(ScanUnits, ASegmentIsDoneWithTheLastUnitOfAllItsRuns) {
+  const auto groups = Groups(5);
+  ScanUnits units;
+  units.Reserve(3);
+  units.Add(0, groups, {.begin = 0, .end = 250}, {}, false, 0);
+  units.Add(1, groups, {.begin = 0, .end = 500}, {}, false, 250);
+  units.Add(0, groups, {.begin = 250, .end = 500}, {}, false, 750);
+  units.Seal(2, 1);
+  EXPECT_EQ(6, units.Left(0));
+  EXPECT_EQ(5, units.Left(1));
+
+  std::vector<std::array<uint32_t, 2>> done;
+  ScanUnits::Range range;
+  for (uint32_t run = 0; units.ClaimNext(range, run);) {
+    const auto unit = units.At(run, range.next);
+    if (units.Finish(unit)) {
+      done.push_back({range.next, unit.seg});
+    }
+  }
+  EXPECT_EQ((std::vector<std::array<uint32_t, 2>>{{7, 1}, {10, 0}}), done);
+}
+
 TEST(ScanUnits, EveryThreadClaimsRisingUnits) {
   constexpr uint32_t kSegments = 50;
   const auto groups = Groups(40);

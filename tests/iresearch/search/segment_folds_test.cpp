@@ -282,6 +282,8 @@ TEST(SegmentFoldsTest, a_list_is_found_among_those_that_check_it) {
       irs::ScoreMergeType::Sum);
   };
   EXPECT_TRUE(held(*either(Occur::Should, 1, Occur::Should), lead));
+  EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::Should),
+                    {.docs_count = 8, .first = 2, .last = 90}));
   EXPECT_FALSE(held(*either(Occur::Should, 2, Occur::Should), lead));
   EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::Must), lead));
   EXPECT_FALSE(held(*either(Occur::Should, 1, Occur::MustNot), lead));

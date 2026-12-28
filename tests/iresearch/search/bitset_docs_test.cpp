@@ -668,6 +668,7 @@ TEST(bitset_probe_test, a_plan_of_a_part_gets_the_next_document) {
   ASSERT_EQ(kBits, irs::probe::BitsetDocs{set}.Probe(4));
   const irs::detail::FoldReachScope part{kWindow};
   ASSERT_EQ(150 * kWindow, irs::probe::BitsetDocs{set}.Probe(4));
+  ASSERT_EQ(kBits, MakeProbe(kDocs, {3, 150 * kWindow}).Probe(4));
   for (const auto& docs : sets) {
     const auto reference = MakeSet(kDocs, docs);
     irs::probe::BitsetDocs it{MakeShared(kDocs, docs)};

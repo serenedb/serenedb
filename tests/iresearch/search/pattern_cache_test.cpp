@@ -21,9 +21,12 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <barrier>
+#include <cstddef>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <memory>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -105,6 +108,29 @@ TEST_F(PatternCacheTest, used_patterns_are_found_among_many_released_ones) {
   for (size_t i = 0; i != used.size(); ++i) {
     EXPECT_EQ(used[i], Cache().Get(B(absl::StrCat("a.*", 10 * i)),
                                    irs::PatternKind::RegexpPerl));
+  }
+}
+
+TEST_F(PatternCacheTest, threads_that_compile_a_pattern_at_once_share_it) {
+  for (const size_t capacity : {size_t{0}, size_t{1} << 20}) {
+    SCOPED_TRACE(testing::Message("capacity ") << capacity);
+    Cache().Clear();
+    Cache().SetCapacity(capacity);
+    std::vector<std::shared_ptr<const irs::RegexpAcceptor>> found(8);
+    std::barrier start{static_cast<std::ptrdiff_t>(found.size())};
+    std::vector<std::jthread> threads;
+    for (auto& acceptor : found) {
+      threads.emplace_back([&] {
+        start.arrive_and_wait();
+        acceptor =
+          Cache().Get(B("(ab?|cd?){1000}"), irs::PatternKind::RegexpPerl);
+      });
+    }
+    threads.clear();
+    ASSERT_NE(nullptr, found.front());
+    for (const auto& acceptor : found) {
+      EXPECT_EQ(found.front(), acceptor);
+    }
   }
 }
 

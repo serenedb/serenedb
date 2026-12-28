@@ -133,7 +133,7 @@ query
 EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
 ----
 QUERY PLAN
-LIMIT (est=0) Limit: 3; Offset: 2500
+LIMIT (est=1) Limit: 3; Offset: 2500
   IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
 
 query
@@ -150,7 +150,7 @@ query
 EXPLAIN (FORMAT compact) SELECT i FROM sio WHERE i % 1000 = 7 LIMIT 3 OFFSET 2500;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 3; Offset: 2500
+STREAMING_LIMIT (est=1) Limit: 3; Offset: 2500
   IRESEARCH_SCAN (est=1) Table: sio; Projections: i; Column Filter: ((i % 1000) = 7)
 
 query

@@ -20,7 +20,7 @@
         "description": "Throws the given error message",
         "example": "error('access_mode')",
         "type": "scalar_function",
-        "extra_functions": ["static bool IsError(const BoundScalarFunction &function);"]
+        "extra_functions": ["static bool IsError(const BoundScalarFunction &function);", "static void SetSubtype(class BoundFunctionExpression &error, std::string subtype);"]
     },
     {
         "name": "nullif",

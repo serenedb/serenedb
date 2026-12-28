@@ -3361,6 +3361,7 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
         ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
       if (match_count > 0) {
         throw InvalidInputException(
+          {{"error_subtype", "CARDINALITY_VIOLATION"}},
           "More than one row returned by a subquery used as an expression - "
           "scalar subqueries can only "
           "return a single row.");

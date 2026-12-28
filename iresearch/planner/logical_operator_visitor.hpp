@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <functional>
+#include <ranges>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/optional_ptr.hpp"
@@ -47,8 +48,8 @@ class ChildSelections {
     }
   }
   void Restore() {
-    for (; !selections.empty(); selections.pop_back()) {
-      selections.back().Restore();
+    for (auto& selection : std::views::reverse(selections)) {
+      selection.Restore();
     }
   }
 

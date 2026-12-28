@@ -379,10 +379,10 @@ EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.id * 2 FROM sj_plain p WHERE p.g
 QUERY PLAN
 HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: grp IS NOT DISTINCT FROM grp
   IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
-  PROJECTION (est=40000) Projections: #0, #3
-    FILTER (est=40000) Expression: (limit_rownum <= 1)
-      WINDOW (est=200000) Projections: limit_rownum
-        PROJECTION (est=200000) Projections: (id * 2), v, id, grp
+  PROJECTION (est=40000) Projections: (id * 2), grp
+    PROJECTION (est=40000) Projections: #0, #1
+      FILTER (est=40000) Expression: (limit_rownum <= 1)
+        WINDOW (est=200000) Projections: limit_rownum
           IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, id, v
 
 
@@ -620,7 +620,7 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, (SELECT p.name FROM sj_plain p WHERE p.id = f.ref) AS name FROM sj_few f LIMIT 3;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 3
+STREAMING_LIMIT (est=3) Limit: 3
   HASH_JOIN (est=2000) Join Type: SINGLE; Conditions: ref IS NOT DISTINCT FROM ref
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref
     IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: name, id; Column Filter: (id <= 13993)
@@ -800,8 +800,8 @@ query
 EXPLAIN (FORMAT compact) WITH recent AS (SELECT * FROM sj_keyed WHERE EXISTS (SELECT 1 FROM sj_few WHERE grp = 1)) SELECT a.id, b.name FROM recent a JOIN recent b ON b.id = a.id + 1 WHERE a.id = 7 LIMIT 3;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: id, name
-  STREAMING_LIMIT (est=0) Limit: 3
+PROJECTION (est=1) Projections: id, name
+  STREAMING_LIMIT (est=1) Limit: 3
     CROSS_PRODUCT
       HASH_JOIN (est=1) Join Type: INNER; Conditions: id = (id + 1)
         IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, name
@@ -918,7 +918,7 @@ query
 EXPLAIN (FORMAT compact) SELECT f.id, EXISTS (SELECT 1 FROM sj_plain p WHERE p.id = f.ref AND p.v > f.grp) AS found FROM sj_few f LIMIT 3;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 3
+STREAMING_LIMIT (est=3) Limit: 3
   CTE (est=2000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, ref, grp
     HASH_JOIN (est=2000) Join Type: MARK; Conditions: grp IS NOT DISTINCT FROM grp, ref IS NOT DISTINCT FROM ref
@@ -1086,7 +1086,7 @@ query
 EXPLAIN (FORMAT compact) WITH c AS (SELECT p.id, p.v, s.n FROM sj_plain p JOIN (SELECT id, count(grp / 2.0::FLOAT8) AS n FROM sj_few GROUP BY id) s USING (id)) SELECT * FROM c WHERE v = 1 UNION ALL SELECT * FROM c WHERE v = 2 LIMIT 3;
 ----
 QUERY PLAN
-STREAMING_LIMIT (est=0) Limit: 3
+STREAMING_LIMIT (est=3) Limit: 3
   CTE (est=84266) CTE Name: __common_subplan_1; Table Index: 44; Execution Mode: PIPELINE_DEPENDENT
     PERFECT_HASH_GROUP_BY (est=1264) Groups: #0; Aggregates: count(#1)
       PROJECTION (est=2000) Projections: id, (CAST(grp AS DOUBLE) // 2)

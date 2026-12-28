@@ -114,10 +114,13 @@ ChildSelection::ChildSelection(
 }
 
 void ChildSelection::Restore() {
-  if (projection_map) {
-    LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before,
-                                               new_child->GetColumnBindings());
+  if (!projection_map || projection_map->empty()) {
+    return;
   }
+  auto bindings_after = new_child->GetColumnBindings();
+  LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before,
+                                             bindings_after);
+  bindings_before = std::move(bindings_after);
 }
 
 void LogicalOperatorVisitor::RewriteChild(

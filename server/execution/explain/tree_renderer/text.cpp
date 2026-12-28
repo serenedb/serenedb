@@ -22,6 +22,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/icu/text_wrap.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -580,32 +581,6 @@ static ExplainSpan TimingSpan(double seconds, double total_time) {
   return ExplainSpan(std::move(text), TreeRenderType::TIMING_LOW);
 }
 
-static std::string TruncateText(const std::string& text, idx_t max_width) {
-  if (RenderLength(text) <= max_width) {
-    return text;
-  }
-  if (max_width <= 1) {
-    return "\u2026";
-  }
-  std::string result;
-  idx_t width = 0;
-  for (idx_t i = 0; i < text.size();) {
-    idx_t next = i + 1;
-    while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
-      next++;
-    }
-    auto char_width = RenderLength(text.c_str() + i, next - i);
-    if (width + char_width > max_width - 1) {
-      break;
-    }
-    result.append(text, i, next - i);
-    width += char_width;
-    i = next;
-  }
-  result += "\u2026";
-  return result;
-}
-
 //! Truncate keeping the tail visible (e.g. a qualified name's final component -
 //! the table - is the most important).
 static std::string TruncateHead(const std::string& text, idx_t max_width) {
@@ -641,74 +616,6 @@ static std::string TruncateHead(const std::string& text, idx_t max_width) {
                       std::string_view(text).substr(char_starts[start]));
 }
 
-static std::string CutToWidth(const std::string& text, idx_t width) {
-  if (RenderLength(text) <= width) {
-    return text;
-  }
-  std::string result;
-  idx_t rendered = 0;
-  for (idx_t i = 0; i < text.size();) {
-    idx_t next = i + 1;
-    while (next < text.size() && irs::utf8_utils::IsContinuation(text[next])) {
-      next++;
-    }
-    auto char_width = RenderLength(text.c_str() + i, next - i);
-    if (rendered + char_width > width) {
-      break;
-    }
-    result.append(text, i, next - i);
-    rendered += char_width;
-    i = next;
-  }
-  return result;
-}
-
-//! Word-wrap a single string across lines of the given budget, breaking at
-//! spaces (no line limit).
-static std::vector<std::string> WordWrap(const std::string& text,
-                                         idx_t budget) {
-  if (budget < 2) {
-    budget = 2;
-  }
-  std::vector<std::string> lines;
-  std::string line;
-  idx_t line_width = 0;
-  for (idx_t i = 0; i < text.size();) {
-    idx_t j = i;
-    while (j < text.size() && text[j] != ' ') {
-      j++;
-    }
-    std::string word = text.substr(i, j - i);
-    i = j < text.size() ? j + 1 : j;
-    if (word.empty()) {
-      continue;
-    }
-    if (RenderLength(word) > budget) {
-      word = TruncateText(word, budget);
-    }
-    idx_t word_width = RenderLength(word);
-    idx_t needed = word_width + (line.empty() ? 0 : 1);
-    if (line_width + needed <= budget) {
-      if (!line.empty()) {
-        line += ' ';
-        line_width++;
-      }
-      line += word;
-      line_width += word_width;
-    } else {
-      if (!line.empty()) {
-        lines.push_back(std::move(line));
-      }
-      line = std::move(word);
-      line_width = word_width;
-    }
-  }
-  if (!line.empty() || lines.empty()) {
-    lines.push_back(std::move(line));
-  }
-  return lines;
-}
-
 //! Wrap a list of values across up to max_lines lines of the given budget.
 static std::vector<std::string> WrapValues(std::span<const std::string> values,
                                            idx_t budget, idx_t max_lines) {
@@ -741,7 +648,7 @@ static std::vector<std::string> WrapValues(std::span<const std::string> values,
       cur = std::move(piece);
       cur_width = piece_width;
     } else {
-      auto sub = WordWrap(piece, budget);
+      auto sub = irs::utf8_utils::WordWrap(piece, budget);
       for (idx_t s = 0; s + 1 < sub.size(); s++) {
         lines.push_back(std::move(sub[s]));
       }
@@ -756,7 +663,8 @@ static std::vector<std::string> WrapValues(std::span<const std::string> values,
     lines.resize(max_lines);
     auto& last = lines.back();
     if (RenderLength(last) + 2 > budget) {
-      last = CutToWidth(last, budget >= 2 ? budget - 2 : 0);
+      last.resize(
+        irs::utf8_utils::CutToWidth(last, budget >= 2 ? budget - 2 : 0).size());
     }
     last += last.empty() ? "\u2026" : " \u2026";
   }
@@ -1130,8 +1038,8 @@ class ExplainBoxRenderer {
         content.emplace_back();
         return;
       }
-      auto shown =
-        TruncateText(title, content_width >= 2 ? content_width - 2 : 1);
+      auto shown = irs::utf8_utils::TruncateToWidth(
+        title, content_width >= 2 ? content_width - 2 : 1);
       delimiters.emplace_back(
         content.size(), TitledBorder("├", "┤", box_width, std::move(shown),
                                      TreeRenderType::KEY));
@@ -1186,7 +1094,8 @@ class ExplainBoxRenderer {
         // keep the trailing colon so a narrow detail reads the same as an
         // inline "Key: value" detail
         content.back().emplace_back(
-          TruncateText(absl::StrCat(entry.key, ":"), content_width),
+          irs::utf8_utils::TruncateToWidth(absl::StrCat(entry.key, ":"),
+                                           content_width),
           TreeRenderType::KEY);
         for (auto& value_line :
              WrapValues(entry.values, content_width, MaxDetailLines())) {
@@ -1199,7 +1108,8 @@ class ExplainBoxRenderer {
       std::string key = has_key ? absl::StrCat(entry.key, ": ") : std::string();
       idx_t key_width = RenderLength(key);
       if (has_key && key_width >= content_width) {
-        key = TruncateText(key, content_width >= 1 ? content_width - 1 : 1);
+        key = irs::utf8_utils::TruncateToWidth(
+          key, content_width >= 1 ? content_width - 1 : 1);
         key_width = RenderLength(key);
       }
       auto value_lines =
@@ -1239,9 +1149,9 @@ class ExplainBoxRenderer {
       content.push_back(std::move(line));
     }
 
-    std::string title =
-      TruncateText(DisplayName(node.name, upper_case),
-                   content_width >= 2 ? content_width - 2 : 1);
+    std::string title = irs::utf8_utils::TruncateToWidth(
+      DisplayName(node.name, upper_case),
+      content_width >= 2 ? content_width - 2 : 1);
 
     ExplainBlock block;
     block.lines.push_back(TitledBorder("╭", "╮", box_width, std::move(title),
@@ -1276,7 +1186,7 @@ class ExplainBoxRenderer {
   void AddGroupedRow(ExplainBlock& block, const std::string& label,
                      TreeRenderType label_type, ExplainLine metrics,
                      idx_t content_width) {
-    std::string text = TruncateText(label, content_width);
+    std::string text = irs::utf8_utils::TruncateToWidth(label, content_width);
     idx_t name_width = RenderLength(text);
     idx_t metrics_width = LineWidth(metrics);
     ExplainLine line;

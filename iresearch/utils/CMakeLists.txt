@@ -53,6 +53,7 @@ target_sources(
         icu/properties.cpp
         icu/transform.cpp
         icu/unit.cpp
+        icu/text_wrap.cpp
         icu/utf8_grapheme.cpp
         icu/utf8_utils.cpp
         json/path.cpp

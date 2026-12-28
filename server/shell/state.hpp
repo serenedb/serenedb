@@ -475,7 +475,6 @@ struct ShellState {
   static idx_t RenderLength(const std::string& str);
   void SetBinaryMode();
   void SetTextMode();
-  static idx_t StringLength(const char* z);
   void SetTableName(const char* zName);
   void Print(PrintOutput output, const char* str, idx_t len);
   void Print(PrintOutput output, const char* str);
@@ -539,7 +538,7 @@ struct ShellState {
   static void StartPagerDisplay();
   static void FinishPagerDisplay();
   void ClearTempFile();
-  void NewTempFile(const char* zSuffix);
+  void NewTempFile(std::string_view suffix);
   int DoMetaCommand(const std::string& zLine);
   int DoBackslashCommand(std::string_view line, std::string_view query_buffer,
                          bool& query_consumed);
@@ -568,7 +567,7 @@ struct ShellState {
   int ShellLoadHistory(const char* path);
   int ShellSaveHistory(const char* path);
   int ShellSetHistoryMaxLength(idx_t max_length);
-  char* OneInputLine(FILE* in, char*& zPrior, int isContinuation);
+  bool OneInputLine(std::string& line, bool is_continuation);
 
   int RunOneSqlLine(InputMode mode, const std::string& zSql);
   std::string GetDefaultDuckDBRC();
@@ -583,12 +582,8 @@ struct ShellState {
   static bool SQLEndsInsideLiteral(const char* zSql);
   static bool EndsWithBackslashCommand(const char* zSql);
   static bool IsSpace(char c);
-  static bool IsDigit(char c);
   static int64_t StringToInt(const std::string& arg);
   bool StringToBool(const std::string& zArg);
-  static void GenerateRandomBytes(int N, void* pBuf);
-  static bool StringGlob(const char* zGlobPattern, const char* zString);
-  static void Sleep(idx_t ms);
   void PrintUsage();
   void DetectDarkLightMode();
   //! Decide whether agent mode is active, from the -agent/-no-agent flags or

@@ -478,12 +478,6 @@ void ShellState::Print(duckdb::string_t str) {
 
 void ShellState::Print(const char* str) { Print(PrintOutput::STDOUT, str); }
 
-/* Indicate out-of-memory and exit. */
-static void shell_out_of_memory(void) {
-  fputs("Error: out of memory\n", stderr);
-  ShellState::Exit(1);
-}
-
 ShellState::ShellState() : seenInterrupt(0), program_name("serenedb") {
   nullValue = "NULL";
   strcpy(continuePrompt, "  ");
@@ -505,8 +499,6 @@ ShellState::~ShellState() {
 
 bool ShellState::IsSpace(char c) { return absl::ascii_isspace(c); }
 
-bool ShellState::IsDigit(char c) { return isdigit(c); }
-
 PagerState::~PagerState() {
 #if defined(_WIN32) || defined(WIN32)
   if (win_console_cp_before_pager > 0 &&
@@ -520,12 +512,6 @@ PagerState::~PagerState() {
     state = nullptr;
   }
 }
-
-/*
-** Compute a string length that is limited to what can be stored in
-** lower 30 bits of a 32-bit signed integer.
-*/
-idx_t ShellState::StringLength(const char* z) { return strlen(z); }
 
 /*
 ** Return the length of a string in characters.
@@ -609,50 +595,28 @@ static int notNormalFile(const char* zFile) {
 }
 #endif
 
-/*
-** This routine reads a line of text from FILE in, stores
-** the text in memory obtained from malloc() and returns a pointer
-** to the text.  NULL is returned at end of file, or if malloc()
-** fails.
-**
-** If zLine is not NULL then it is a malloced buffer returned from
-** a previous call to this routine that may be reused.
-*/
-static char* local_getline(char*& zLine, FILE* in) {
-  idx_t nLine = zLine == 0 ? 0 : 100;
-  idx_t n = 0;
-
-  while (1) {
-    if (n + 100 > nLine) {
-      nLine = nLine * 2 + 100;
-      auto* resized = (char*)realloc(zLine, nLine);
-      if (!resized) {
-        shell_out_of_memory();
-      }
-      zLine = resized;
-    }
-    if (fgets(&zLine[n], nLine - n, in) == 0) {
-      if (n == 0) {
-        free(zLine);
-        zLine = nullptr;
-        return 0;
-      }
-      zLine[n] = 0;
-      break;
-    }
-    while (zLine[n]) {
-      n++;
-    }
-    if (n > 0 && zLine[n - 1] == '\n') {
-      n--;
-      if (n > 0 && zLine[n - 1] == '\r') {
-        n--;
-      }
-      zLine[n] = 0;
+static bool ReadLine(FILE* in, std::string& line) {
+  line.clear();
+  char chunk[4096];
+  while (fgets(chunk, sizeof(chunk), in)) {
+    line += chunk;
+    if (line.ends_with('\n')) {
       break;
     }
   }
-  return zLine;
+  return !line.empty();
+}
+
+static bool ReadLineWithoutBreak(FILE* in, std::string& line) {
+  if (!ReadLine(in, line)) {
+    return false;
+  }
+  std::string_view text = line;
+  if (absl::ConsumeSuffix(&text, "\n")) {
+    absl::ConsumeSuffix(&text, "\r");
+  }
+  line.resize(text.size());
+  return true;
 }
 
 void ShellState::ReadCurrentPlace() {
@@ -669,55 +633,39 @@ void ShellState::ReadCurrentPlace() {
   });
 }
 
-/*
-** Retrieve a single line of input text.
-**
-** If in==0 then read from standard input and prompt before each line.
-** If isContinuation is true, then a continuation prompt is appropriate.
-** If isContinuation is zero, then the main prompt should be used.
-**
-** If zPrior is not NULL then it is a buffer from a prior call to this
-** routine that can be reused.
-**
-** The result is stored in space obtained from malloc() and must either
-** be freed by the caller or else passed back into this routine via the
-** zPrior argument for reuse.
-*/
-char* ShellState::OneInputLine(FILE* in, char*& zPrior, int isContinuation) {
+bool ShellState::OneInputLine(std::string& line, bool is_continuation) {
   if (in) {
-    // use local_getline when reading from a file
     // don't print prompt in this scenario
-    return local_getline(zPrior, in);
+    return ReadLineWithoutBreak(in, line);
   }
-  if (!isContinuation) {
+  if (!is_continuation) {
     ReadCurrentPlace();
   }
 
   if (rl_version == ReadLineVersion::LINENOISE) {
     // use linenoise
-    std::string prompt_str;
-    const char* prompt_text;
-    if (!isContinuation) {
-      prompt_str = main_prompt->GeneratePrompt(*this);
-      prompt_text = prompt_str.c_str();
-    } else {
-      prompt_text = continuePrompt;
+    std::string prompt;
+    if (!is_continuation) {
+      prompt = main_prompt->GeneratePrompt(*this);
     }
-    free(zPrior);
-    zPrior = nullptr;
     // probing the terminal inside the line editor is not possible - detect
     // before editing
     DetectDarkLightMode();
-    return linenoise(prompt_text);
+    char* text = linenoise(is_continuation ? continuePrompt : prompt.c_str());
+    if (!text) {
+      return false;
+    }
+    line = text;
+    free(text);
+    return true;
   }
-  // using local_getline to read from stdin - print the prompt
-  if (!isContinuation) {
+  if (!is_continuation) {
     main_prompt->PrintPrompt(*this, PrintOutput::STDOUT);
   } else {
     Print(continuePrompt);
   }
   fflush(stdout);
-  return local_getline(zPrior, stdin);
+  return ReadLineWithoutBreak(stdin, line);
 }
 
 /*
@@ -1698,7 +1646,7 @@ void ShellState::ResetOutput() {
           /* Give the start/open/xdg-open command some time to get
           ** going before we continue, and potentially delete the
           ** zTempFile data file out from under it */
-          Sleep(2000);
+          std::this_thread::sleep_for(std::chrono::seconds{2});
         }
       }
       PopOutputMode();
@@ -1824,21 +1772,6 @@ static bool optionMatch(const std::string& str, const std::string& zOpt) {
 }
 
 /*
-** Delete a file.
-*/
-int shellDeleteFile(const char* zFilename) {
-  int rc;
-#ifdef _WIN32
-  std::string str(zFilename);
-  auto z = ShellState::Win32Utf8ToUnicode(str);
-  rc = _wunlink(z.c_str());
-#else
-  rc = unlink(zFilename);
-#endif
-  return rc;
-}
-
-/*
 ** Try to delete the temporary file (if there is one) and free the
 ** memory used to hold the name of the temp file.
 */
@@ -1849,39 +1782,27 @@ void ShellState::ClearTempFile() {
   if (doXdgOpen) {
     return;
   }
-  if (shellDeleteFile(zTempFile.c_str())) {
+  if (unlink(zTempFile.c_str()) != 0) {
     return;
   }
   zTempFile.clear();
 }
 
-/*
-** Create a new temp file name with the given suffix.
-*/
-void ShellState::NewTempFile(const char* zSuffix) {
+void ShellState::NewTempFile(std::string_view suffix) {
   ClearTempFile();
-  zTempFile.clear();
-  /* If db is an in-memory database then the TEMPFILENAME file-control
-  ** will not work and we will need to fallback to guessing */
-  const char* zTemp;
-  uint64_t r;
-  GenerateRandomBytes(sizeof(r), &r);
-  zTemp = getenv("TEMP");
-  if (zTemp == 0) {
-    zTemp = getenv("TMP");
+  const char* directory = getenv("TEMP");
+  if (!directory) {
+    directory = getenv("TMP");
   }
-  if (zTemp == 0) {
-#ifdef _WIN32
-    zTemp = "\\tmp";
-#else
-    zTemp = "/tmp";
-#endif
+  zTempFile =
+    absl::StrCat(directory ? directory : "/tmp", "/serenedb-XXXXXX.", suffix);
+  const int fd =
+    mkstemps(zTempFile.data(), static_cast<int>(suffix.size() + 1));
+  if (fd < 0) {
+    throw duckdb::IOException("cannot create the temporary file '%s': %s",
+                              std::exchange(zTempFile, {}), strerror(errno));
   }
-  zTempFile = absl::StrCat(zTemp, "/temp", absl::Hex(r), ".", zSuffix);
-  if (zTempFile.empty()) {
-    Print(PrintOutput::STDERR, "out of memory\n");
-    ShellState::Exit(1);
-  }
+  close(fd);
 }
 
 MetadataResult ShellState::EnableSafeMode(ShellState& state,
@@ -2915,21 +2836,15 @@ bool ShellState::GetBailOnError(InputMode mode) {
 ** Return the number of errors.
 */
 int ShellState::ProcessInput(InputMode mode) {
-  char* zInput = nullptr;
-  char* zNextLine = nullptr;
-  char* zLine = nullptr; /* A single input line */
-  char* zSql = nullptr;  /* Accumulated SQL text */
-  idx_t nLine;           /* Length of current line */
-  idx_t nSql = 0;        /* Bytes of zSql[] used */
-  idx_t nAlloc = 0;      /* Allocated zSql[] space */
-  idx_t nSqlPrior = 0;   /* Bytes of zSql[] used by prior line */
-  int rc;                /* Error code */
-  idx_t errCnt = 0;      /* Number of errors seen */
+  std::string input;
+  std::optional<size_t> next;
+  std::string line;
+  std::string sql;
+  int rc;
+  idx_t errCnt = 0;
   idx_t numCtrlC = 0;
   absl::Cleanup release = [&,
                            outer_executing_from_input = executing_from_input] {
-    free(zSql);
-    free(zInput);
     executing_from_input = outer_executing_from_input;
   };
   executing_from_input = true;
@@ -2937,23 +2852,20 @@ int ShellState::ProcessInput(InputMode mode) {
   while (!quit_requested && (errCnt == 0 || !GetBailOnError(mode) ||
                              (!in && stdin_is_interactive))) {
     fflush(out);
-    if (zNextLine) {
-      zLine = zNextLine;
-    } else {
-      zInput = OneInputLine(in, zInput, nSql > 0);
-      zLine = zInput;
-    }
-    if (!zLine) {
-      /* End of input */
-      if (!in && stdin_is_interactive) {
-        fputs("\n", stdout);
+    if (!next) {
+      if (!OneInputLine(input, !sql.empty())) {
+        /* End of input */
+        if (!in && stdin_is_interactive) {
+          fputs("\n", stdout);
+        }
+        break;
       }
-      break;
+      next = 0;
     }
-    zNextLine = strchr(zLine, '\n');
-    if (zNextLine) {
-      *zNextLine++ = '\0';
-    }
+    const auto line_end = input.find('\n', *next);
+    line = input.substr(*next, line_end - *next);
+    next = line_end == std::string::npos ? std::nullopt
+                                         : std::optional{line_end + 1};
     // if we are receiving input after a query was interrupted
     // we need to clear the interrupt flag to be able to
     // print messages again
@@ -2963,9 +2875,9 @@ int ShellState::ProcessInput(InputMode mode) {
       }
       ClearInterrupt();
     }
-    if (*zLine == '\3') {
+    if (line.starts_with('\3')) {
       // ctrl c: reset sql statement
-      if (nSql == 0 && zLine[1] == '\0' && stdin_is_interactive) {
+      if (sql.empty() && line.size() == 1 && stdin_is_interactive) {
         // if in interactive mode and we press ctrl c twice
         // on an empty line, we print the ctrl d hint message
         numCtrlC++;
@@ -2973,13 +2885,12 @@ int ShellState::ProcessInput(InputMode mode) {
           Print("Interrupted, use Ctrl+D to exit\n");
         }
       }
-      nSql = 0;
+      sql.clear();
       continue;
     } else {
       numCtrlC = 0;
     }
-    if (mode == InputMode::DUCKDB_RC &&
-        !absl::StartsWith(zLine, ".startup_text")) {
+    if (mode == InputMode::DUCKDB_RC && !line.starts_with(".startup_text")) {
       if (startup_text == StartupText::ALL) {
         ShellHighlight highlight(*this);
         highlight.PrintText(
@@ -2990,21 +2901,21 @@ int ShellState::ProcessInput(InputMode mode) {
       mode = InputMode::FILE;
     }
     lineno++;
-    if (nSql == 0 && _all_whitespace(zLine)) {
+    if (sql.empty() && _all_whitespace(line.c_str())) {
       if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-        puts(zLine);
+        puts(line.c_str());
       }
       continue;
     }
-    if ((zLine[0] == '.' || zLine[0] == '#') && nSql == 0) {
+    if ((line[0] == '.' || line[0] == '#') && sql.empty()) {
       if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-        puts(zLine);
+        puts(line.c_str());
       }
-      if (zLine[0] == '.') {
-        if (mode == InputMode::STANDARD && *zLine && *zLine != '\3') {
-          ShellAddHistory(zLine);
+      if (line[0] == '.') {
+        if (mode == InputMode::STANDARD) {
+          ShellAddHistory(line.c_str());
         }
-        rc = DoMetaCommand(zLine);
+        rc = DoMetaCommand(line);
         if (rc == 2) { /* exit requested */
           break;
         } else if (rc) {
@@ -3013,33 +2924,31 @@ int ShellState::ProcessInput(InputMode mode) {
       }
       continue;
     }
-    if (zLine[0] == '!' && nSql == 0) {
+    if (line[0] == '!' && sql.empty()) {
       if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-        puts(zLine);
+        puts(line.c_str());
       }
       if (mode == InputMode::STANDARD) {
-        ShellAddHistory(zLine);
+        ShellAddHistory(line.c_str());
       }
-      if (RunSystemCommand(zLine + 1)) {
+      if (RunSystemCommand(line.substr(1))) {
         errCnt++;
       }
       continue;
     }
-    auto backslash_command = BackslashCommandStart(zLine);
-    if (backslash_command && (nSql == 0 || !SQLEndsInsideLiteral(zSql))) {
+    auto backslash_command = BackslashCommandStart(line.c_str());
+    if (backslash_command &&
+        (sql.empty() || !SQLEndsInsideLiteral(sql.c_str()))) {
       if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-        puts(zLine);
+        puts(line.c_str());
       }
       if (mode == InputMode::STANDARD) {
-        ShellAddHistory(zLine);
+        ShellAddHistory(line.c_str());
       }
       bool query_consumed = false;
-      rc = DoBackslashCommand(
-        backslash_command,
-        nSql ? std::string_view(zSql, nSql) : std::string_view(),
-        query_consumed);
+      rc = DoBackslashCommand(backslash_command, sql, query_consumed);
       if (query_consumed) {
-        nSql = 0;
+        sql.clear();
         if (outCount) {
           ResetOutput();
           outCount = 0;
@@ -3052,47 +2961,31 @@ int ShellState::ProcessInput(InputMode mode) {
       }
       continue;
     }
-    nLine = StringLength(zLine);
-    if (nSql + nLine + 2 >= nAlloc) {
-      nAlloc = nSql + nLine + 100;
-      auto* resized = (char*)realloc(zSql, nAlloc);
-      if (!resized) {
-        shell_out_of_memory();
-      }
-      zSql = resized;
-    }
-    nSqlPrior = nSql;
-    if (nSql == 0) {
-      int i;
-      for (i = 0; zLine[i] && IsSpace(zLine[i]); i++) {
-      }
-      assert(nAlloc > 0 && zSql);
-      memcpy(zSql, zLine + i, nLine + 1 - i);
-      nSql = nLine - i;
+    const auto prior = sql.size();
+    if (sql.empty()) {
+      sql = absl::StripLeadingAsciiWhitespace(line);
     } else {
-      zSql[nSql++] = '\n';
-      memcpy(zSql + nSql, zLine, nLine + 1);
-      nSql += nLine;
+      absl::StrAppend(&sql, "\n", line);
     }
-    if (nSql && line_contains_semicolon(&zSql[nSqlPrior], nSql - nSqlPrior) &&
-        SQLIsComplete(zSql)) {
-      errCnt += RunOneSqlLine(mode, zSql);
-      nSql = 0;
+    if (line_contains_semicolon(sql.data() + prior, sql.size() - prior) &&
+        SQLIsComplete(sql.c_str())) {
+      errCnt += RunOneSqlLine(mode, sql);
+      sql.clear();
       if (outCount) {
         ResetOutput();
         outCount = 0;
       } else {
         ClearTempFile();
       }
-    } else if (nSql && _all_whitespace(zSql)) {
+    } else if (!sql.empty() && _all_whitespace(sql.c_str())) {
       if (ShellHasFlag(ShellFlags::SHFLG_Echo)) {
-        puts(zSql);
+        puts(sql.c_str());
       }
-      nSql = 0;
+      sql.clear();
     }
   }
-  if (nSql && !quit_requested && !_all_whitespace(zSql)) {
-    errCnt += RunOneSqlLine(mode, zSql);
+  if (!sql.empty() && !quit_requested && !_all_whitespace(sql.c_str())) {
+    errCnt += RunOneSqlLine(mode, sql);
   }
   return errCnt > 0;
 }
@@ -3115,13 +3008,7 @@ bool ShellState::ReadCopyLine() {
   copy_in_line.clear();
   copy_in_offset = 0;
   if (in) {
-    char chunk[4096];
-    while (fgets(chunk, sizeof(chunk), in)) {
-      copy_in_line += chunk;
-      if (copy_in_line.back() == '\n') {
-        break;
-      }
-    }
+    ReadLine(in, copy_in_line);
   }
   if (copy_in_line.empty() || IsCopyEndMarker(copy_in_line)) {
     copy_in_line.clear();
@@ -3156,17 +3043,15 @@ void ShellState::OpenCopyInput(bool binary) {
       "signal.\n",
       stdout);
   }
-  char* line = nullptr;
+  std::string line;
   while (true) {
     fputs(">> ", stdout);
     fflush(stdout);
-    line = local_getline(line, stdin);
-    if (!line || strcmp(line, "\\.") == 0) {
+    if (!ReadLineWithoutBreak(stdin, line) || line == "\\.") {
       break;
     }
     absl::StrAppend(&copy_in_line, line, "\n");
   }
-  free(line);
   clearerr(stdin);
   copy_in_done = true;
 }
@@ -3450,7 +3335,7 @@ static char* linenoise_format(const char* zLine) {
 static void linenoise_completion(const char* zLine, linenoiseCompletions* lc) {
   auto& state = ShellState::Get();
   try {
-    idx_t nLine = ShellState::StringLength(zLine);
+    idx_t nLine = strlen(zLine);
     if (zLine[0] == '.') {
       // auto-complete dot command
       duckdb::idx_t argument_start = 0;

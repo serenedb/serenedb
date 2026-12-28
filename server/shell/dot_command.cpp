@@ -16,6 +16,8 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_replace.h>
 
+#include "iresearch/utils/string/fixed_string.hpp"
+#include "iresearch/utils/string/glob.hpp"
 #include "linenoise/linenoise.h"
 #include "linenoise/shortcuts.hpp"
 #include "server/app/build.hpp"
@@ -224,11 +226,43 @@ MetadataResult SetHighlightColors(ShellState& state,
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult ToggleHighlightErrors(ShellState& state,
-                                     std::span<const std::string> args) {
-  state.highlight_errors =
+template<auto Member>
+MetadataResult ToggleOption(ShellState& state,
+                            std::span<const std::string> args) {
+  state.*Member =
     state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
+}
+
+template<auto Member, irs::utils::detail::FixedString Name>
+MetadataResult NumberOption(ShellState& state,
+                            std::span<const std::string> args) {
+  if (args.size() > 2) {
+    return MetadataResult::PRINT_USAGE;
+  }
+  if (args.size() == 1) {
+    state.Print(absl::StrCat("current ", std::string_view{Name}, ": ",
+                             state.*Member, "\n"));
+  } else {
+    state.*Member = static_cast<size_t>(ShellState::StringToInt(args[1]));
+  }
+  return MetadataResult::SUCCESS;
+}
+
+MetadataResult SetMaxRows(ShellState& state,
+                          std::span<const std::string> args) {
+  if (args.size() == 3) {
+    state.max_analyze_rows =
+      static_cast<size_t>(ShellState::StringToInt(args[2]));
+    args = args.first(2);
+  }
+  return NumberOption<&ShellState::max_rows, "max rows">(state, args);
+}
+
+template<OutputCommand Command>
+MetadataResult SetOutput(ShellState& state, std::span<const std::string> args) {
+  return state.SetOutputFile(args, Command) ? MetadataResult::SUCCESS
+                                            : MetadataResult::FAIL;
 }
 
 MetadataResult ToggleHighlightMode(ShellState& state,
@@ -246,13 +280,6 @@ MetadataResult ToggleHighlightMode(ShellState& state,
   }
   ShellHighlight highlight(state);
   highlight.ToggleMode(state.highlight_mode);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult ToggleHighlightResult(ShellState& state,
-                                     std::span<const std::string> args) {
-  state.highlight_results =
-    state.StringToBool(args[1]) ? OptionType::ON : OptionType::OFF;
   return MetadataResult::SUCCESS;
 }
 
@@ -373,63 +400,6 @@ MetadataResult ToggleLog(ShellState& state, std::span<const std::string> args) {
   return MetadataResult::SUCCESS;
 }
 
-MetadataResult SetMaxBytes(ShellState& state,
-                           std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max bytes: ", state.max_bytes, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  state.max_bytes = (size_t)ShellState::StringToInt(args[1]);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxCellWidth(ShellState& state,
-                               std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(
-      absl::StrCat("current max cell width: ", state.max_cell_width, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  state.max_cell_width = (size_t)ShellState::StringToInt(args[1]);
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxRows(ShellState& state,
-                          std::span<const std::string> args) {
-  if (args.size() > 3) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max rows: ", state.max_rows, "\n"));
-    return MetadataResult::SUCCESS;
-  }
-  const auto max_rows = static_cast<size_t>(ShellState::StringToInt(args[1]));
-  if (args.size() > 2) {
-    state.max_analyze_rows = (size_t)ShellState::StringToInt(args[2]);
-  }
-  state.max_rows = max_rows;
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetMaxWidth(ShellState& state,
-                           std::span<const std::string> args) {
-  if (args.size() > 2) {
-    return MetadataResult::PRINT_USAGE;
-  }
-  if (args.size() == 1) {
-    state.Print(absl::StrCat("current max rows: ", state.max_width, "\n"));
-  } else {
-    state.max_width = (size_t)ShellState::StringToInt(args[1]);
-  }
-  return MetadataResult::SUCCESS;
-}
-
 MetadataResult SetColumnRendering(ShellState& state,
                                   std::span<const std::string> args) {
   state.columns = 1;
@@ -523,29 +493,6 @@ MetadataResult SetOutputMode(ShellState& state,
 
 MetadataResult QuitProcess(ShellState&, std::span<const std::string> args) {
   return MetadataResult::EXIT;
-}
-
-MetadataResult SetOutput(ShellState& state, std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::OUTPUT)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetOutputOnce(ShellState& state,
-                             std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::ONCE)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
-}
-
-MetadataResult SetOutputExcel(ShellState& state,
-                              std::span<const std::string> args) {
-  if (!state.SetOutputFile(args, OutputCommand::EXCEL)) {
-    return MetadataResult::FAIL;
-  }
-  return MetadataResult::SUCCESS;
 }
 
 MetadataResult ReadFromFile(ShellState& state,
@@ -940,7 +887,7 @@ static const MetadataCommand metadata_commands[] = {
    "If "
    "none of these are set, the default editor is vi\n\t* \\e can be used as an "
    "alias for .edit"},
-  {"excel", 0, SetOutputExcel, "",
+  {"excel", 0, SetOutput<OutputCommand::EXCEL>, "",
    "Display the output of next command in spreadsheet", 0,
    "--bom\tPut a UTF8 byte-order mark on intermediate file"},
   {"exit", 0, ExitProcess, "?CODE?", "Exit this program with return-code CODE",
@@ -953,12 +900,12 @@ static const MetadataCommand metadata_commands[] = {
    "Toggle syntax highlighting in the shell on/off", 0, ""},
   {"highlight_colors", 0, SetHighlightColors, "OPTIONS",
    "Configure highlighting colors", 0, ""},
-  {"highlight_errors", 2, ToggleHighlightErrors, "on|off",
+  {"highlight_errors", 2, ToggleOption<&ShellState::highlight_errors>, "on|off",
    "Turn highlighting of errors on or off", 0, ""},
   {"highlight_mode", 2, ToggleHighlightMode, "mixed|dark|light",
    "Toggle the highlight mode to dark or light mode", 0, ""},
-  {"highlight_results", 2, ToggleHighlightResult, "on|off",
-   "Turn highlighting of results on or off", 0, ""},
+  {"highlight_results", 2, ToggleOption<&ShellState::highlight_results>,
+   "on|off", "Turn highlighting of results on or off", 0, ""},
   {"history", 0, PrintHistory, "?N?",
    "Show the command history with syntax highlighting", 0,
    "If N is given, only the last N entries are shown.\nUse the shell_history() "
@@ -990,11 +937,12 @@ static const MetadataCommand metadata_commands[] = {
    "Displays the signatures, descriptions and examples of all overloads of "
    "FUNCTION.\n"
    "FUNCTION may be qualified: [database.][schema.]function."},
-  {"maxbytes", 0, SetMaxBytes, "COUNT",
+  {"maxbytes", 0, NumberOption<&ShellState::max_bytes, "max bytes">, "COUNT",
    "Sets the maximum number of bytes of rows for display (0 = all). Only for "
    "markdown mode in -agent mode.",
    0, ""},
-  {"maxcellwidth", 0, SetMaxCellWidth, "COUNT",
+  {"maxcellwidth", 0,
+   NumberOption<&ShellState::max_cell_width, "max cell width">, "COUNT",
    "Sets the maximum number of characters per cell (0 = all). Only for "
    "markdown mode in -agent mode.",
    0, ""},
@@ -1003,7 +951,7 @@ static const MetadataCommand metadata_commands[] = {
    "for duckbox mode and for markdown "
    "mode in -agent mode.",
    0, ""},
-  {"maxwidth", 0, SetMaxWidth, "COUNT",
+  {"maxwidth", 0, NumberOption<&ShellState::max_width, "max width">, "COUNT",
    "Sets the maximum width in characters. 0 defaults to terminal width. Only "
    "for duckbox mode.",
    0, ""},
@@ -1027,13 +975,13 @@ static const MetadataCommand metadata_commands[] = {
   {"nullvalue", 2, ShellState::SetNullValue, "STRING",
    "Use STRING in place of NULL values", 0, ""},
 
-  {"once", 0, SetOutputOnce, "?FILE?",
+  {"once", 0, SetOutput<OutputCommand::ONCE>, "?FILE?",
    "Output for the next SQL command only to FILE", 0,
    "If FILE begins with '|' then open as a pipe\n\t--bom\tPut a UTF8 "
    "byte-order mark at the beginning\n\t-e\tSend "
    "output to the system text editor\n\t-x\tSend output as CSV to a "
    "spreadsheet (same as \".excel\")"},
-  {"output", 0, SetOutput, "?FILE?",
+  {"output", 0, SetOutput<OutputCommand::OUTPUT>, "?FILE?",
    "Send output to FILE or stdout if FILE is omitted", 0,
    "If FILE begins with '|' then open as a pipe\n\t--bom\tPut a UTF8 "
    "byte-order mark at the beginning\n\t-e\tSend "
@@ -1116,7 +1064,9 @@ bool ShouldPrintCommand(const MetadataCommand& command,
     return true;
   }
   // explicit pattern provided - glob
-  return ShellState::StringGlob(glob_pattern.c_str(), command.command);
+  const std::string_view name = command.command;
+  return duckdb::Glob(name.data(), name.size(), glob_pattern.data(),
+                      glob_pattern.size());
 }
 
 struct PrintCommandInfo {

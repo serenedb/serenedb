@@ -29,8 +29,8 @@ BoundStatement Binder::Bind(ColumnDataRef& ref) {
   auto alias = AliasOrUnnamed(ref);
   auto columns =
     AliasColumnNames(alias, std::move(names), ref.column_name_alias);
-  auto binding = std::make_unique<Binding>(
-    BindingType::BASE, std::move(alias), types, std::move(columns), index);
+  auto binding = std::make_unique<Binding>(BindingType::BASE, std::move(alias),
+                                           types, std::move(columns), index);
   BoundStatement result{.types = types,
                         .names = binding->GetColumnDisplayNames()};
   bind_context.AddBinding(std::move(binding));

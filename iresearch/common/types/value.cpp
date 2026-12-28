@@ -2318,19 +2318,17 @@ static std::vector<Value> DeserializeChildren(Deserializer& deserializer,
   std::vector<Value> children;
   deserializer.ReadObject(102, "value", [&](Deserializer& value) {
     value.ReadList(100, "children", [&](Deserializer::List& list, idx_t i) {
-      value.RequirePart("type",
-                        physical_type != PhysicalType::STRUCT ||
-                          i < StructType::GetChildCount(parent_type));
+      value.RequirePart("type", physical_type != PhysicalType::STRUCT ||
+                                  i < StructType::GetChildCount(parent_type));
       const auto& type = GetChildType(parent_type, i);
       value.Set<const LogicalType&>(type);
       children.push_back(list.ReadElement<Value>());
       value.Unset<LogicalType>();
       if (type.InternalType() != PhysicalType::INVALID &&
           !SerializeTypeMatches(type, children.back().type())) {
-        value.ThrowInvalid(absl::StrCat("A child of type ",
-                                        children.back().type().ToString(),
-                                        " can't be in a ",
-                                        parent_type.ToString()));
+        value.ThrowInvalid(
+          absl::StrCat("A child of type ", children.back().type().ToString(),
+                       " can't be in a ", parent_type.ToString()));
       }
     });
   });
@@ -2452,10 +2450,9 @@ Value Value::Deserialize(Deserializer& deserializer) {
   }
   if (type.id() == LogicalTypeId::ENUM &&
       new_value.GetValue<uint32_t>() >= EnumType::GetSize(type)) {
-    deserializer.ThrowInvalid(absl::StrCat("An enum of ",
-                                           EnumType::GetSize(type),
-                                           " values has no value ",
-                                           new_value.GetValue<uint32_t>()));
+    deserializer.ThrowInvalid(
+      absl::StrCat("An enum of ", EnumType::GetSize(type),
+                   " values has no value ", new_value.GetValue<uint32_t>()));
   }
   return new_value;
 }

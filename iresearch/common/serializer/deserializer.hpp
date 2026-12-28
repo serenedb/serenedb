@@ -164,8 +164,8 @@ class Deserializer {
 
   void RequireNames(const char* tag, std::span<const Identifier> names) const {
     RequirePart(tag, !IsText() || absl::c_none_of(names, [](const auto& name) {
-      return name.empty();
-    }));
+                  return name.empty();
+                }));
   }
 
   template<typename DERIVED, typename BASE>

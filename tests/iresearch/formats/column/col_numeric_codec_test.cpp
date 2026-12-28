@@ -2090,10 +2090,11 @@ TEST_F(ColNumericCodecTest, WholeWideValueDictionariesScanAsDictionaryVectors) {
       }
     }
     using duckdb::VectorType;
-    const auto whole =
+    const auto first =
       with_nulls ? VectorType::FLAT_VECTOR : VectorType::DICTIONARY_VECTOR;
-    EXPECT_EQ(kinds,
-              (std::vector{whole, whole, whole, VectorType::FLAT_VECTOR}));
+    EXPECT_EQ(kinds, (std::vector{first, VectorType::DICTIONARY_VECTOR,
+                                  VectorType::DICTIONARY_VECTOR,
+                                  VectorType::FLAT_VECTOR}));
   }
 }
 

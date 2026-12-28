@@ -19,6 +19,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -286,6 +287,9 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
   auto target_member_is_mapped = std::vector<bool>(target_member_count);
 
+  auto& source_tag_vector = UnionVector::GetTags(source);
+  auto source_tag_entries = source_tag_vector.Values<union_tag_t>();
+
   // Perform the casts from source to target members
   bool all_converted = true;
   for (idx_t member_idx = 0; member_idx < source_member_count; member_idx++) {
@@ -298,8 +302,12 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
     CastParameters child_parameters(parameters, member_cast.GetCastData(),
                                     lstate.local_states[member_idx]);
-    if (!member_cast.Cast(source_member_vector, target_member_vector, count,
-                          child_parameters)) {
+    if (!VectorCastHelpers::CastPresentRows(
+          member_cast, source_member_vector, target_member_vector, count,
+          child_parameters, [&](idx_t row) {
+            const auto tag = source_tag_entries[row];
+            return tag.IsValid() && tag.GetValue() == member_idx;
+          })) {
       all_converted = false;
     }
 
@@ -320,7 +328,6 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
   }
 
   // Update the tags in the result vector
-  auto& source_tag_vector = UnionVector::GetTags(source);
   auto& result_tag_vector = UnionVector::GetTags(result);
 
   if (source.GetVectorType() == VectorType::CONSTANT_VECTOR) {
@@ -359,7 +366,6 @@ static bool UnionMemberToMemberCast(Vector& source, Vector& result, idx_t count,
 
     // We assume that a union tag vector validity matches the union vector
     // validity.
-    auto source_tag_entries = source_tag_vector.Values<union_tag_t>();
     std::vector<std::unique_ptr<VectorValidityIterator>> source_member_validity;
     if (!all_converted) {
       for (idx_t member_idx = 0; member_idx < source_member_count;

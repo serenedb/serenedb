@@ -1,0 +1,322 @@
+# The elements and fields of a NULL value are not values: a NOT NULL domain inside it does not reject them.
+
+statement ok
+CREATE DOMAIN np_nn AS int4 NOT NULL;
+
+statement ok
+CREATE DOMAIN np_check AS int4 CHECK (VALUE IS NOT NULL AND VALUE > 0);
+
+statement ok
+CREATE DOMAIN np_text AS text NOT NULL;
+
+statement ok
+CREATE TYPE np_pair AS (x np_nn, y int4);
+
+statement ok
+CREATE TYPE np_outer AS (p np_pair, z int4);
+
+statement ok
+CREATE DOMAIN np_whole AS np_pair NOT NULL;
+
+statement ok
+CREATE TABLE np (id int4, s STRUCT(x int4, y int4), a int4[2], st text, at text, u UNION(i int4, b text));
+
+statement ok
+INSERT INTO np VALUES (1, NULL, NULL, NULL, NULL, NULL), (2, {'x': 5, 'y': 6}, [1, 2], '{"x": 5, "y": 6}', '[1, 2]', 'a string longer than twelve'::UNION(i int4, b text)), (3, NULL, NULL, NULL, NULL, NULL), (4, {'x': 7, 'y': NULL}, [3, 4], '{"x": 7}', '[3, 4]', 5::UNION(i int4, b text));
+
+query
+SELECT id, s::np_pair AS p, s::STRUCT(x np_check, y int4) AS c FROM np ORDER BY id;
+----
+id	p	c
+1	NULL	NULL
+2	(5,6)	(5,6)
+3	NULL	NULL
+4	(7,)	(7,)
+
+query
+SELECT id, s::np_pair AS p FROM np WHERE s IS NULL ORDER BY id;
+----
+id	p
+1	NULL
+3	NULL
+
+query
+SELECT id, ({'p': s, 'z': id})::np_outer AS o, ([s])::np_pair[] AS l FROM np ORDER BY id;
+----
+id	o	l
+1	(,1)	{NULL}
+2	("(5,6)",2)	{"(5,6)"}
+3	(,3)	{NULL}
+4	("(7,)",4)	{"(7,)"}
+
+query
+SELECT id, s::MAP(text, np_nn) AS m FROM np WHERE id < 4 ORDER BY id;
+----
+id	m
+1	NULL
+2	{"(x,5)","(y,6)"}
+3	NULL
+
+query
+SELECT id, a::np_nn[2] AS a, a::np_check[] AS l, a::int4[]::np_nn[2] AS la FROM np ORDER BY id;
+----
+id	a	l	la
+1	NULL	NULL	NULL
+2	{1,2}	{1,2}	{1,2}
+3	NULL	NULL	NULL
+4	{3,4}	{3,4}	{3,4}
+
+query
+SELECT id, st::STRUCT(x np_nn, y int4) AS s, at::np_nn[2] AS a FROM np ORDER BY id;
+----
+id	s	a
+1	NULL	NULL
+2	(5,6)	{1,2}
+3	NULL	NULL
+4	(7,)	{3,4}
+
+query
+SELECT id, s::VARIANT::np_pair AS s, a::VARIANT::np_nn[2] AS a FROM np ORDER BY id;
+----
+id	s	a
+1	NULL	NULL
+2	(5,6)	{1,2}
+3	NULL	NULL
+4	(7,)	{3,4}
+
+query
+SELECT id, u::UNION(i np_nn, b np_text) AS u FROM np ORDER BY id;
+----
+id	u
+1	NULL
+2	a string longer than twelve
+3	NULL
+4	5
+
+query
+SELECT NULL::STRUCT(x int4, y int4)::np_pair AS s, NULL::int4[2]::np_nn[2] AS a, NULL::text::np_nn[2] AS t;
+----
+s	a	t
+NULL	NULL	NULL
+
+# The members of a union that are not chosen are NULL in the STRUCT it is cast from.
+
+statement ok
+CREATE TABLE np_union (id int4, s STRUCT(tag utinyint, i text, b text));
+
+statement ok
+INSERT INTO np_union VALUES (1, NULL), (2, {'tag': 0, 'i': '5', 'b': NULL}), (3, {'tag': 1, 'i': NULL, 'b': 'a string longer than twelve'});
+
+query
+SELECT id, s::UNION(i np_nn, b np_text) AS u FROM np_union ORDER BY id;
+----
+id	u
+1	NULL
+2	5
+3	a string longer than twelve
+
+query
+SELECT {'tag': NULL::utinyint, 'i': NULL::text, 'b': NULL::text}::UNION(i np_nn, b np_text) IS NULL AS n;
+----
+n
+t
+
+statement error
+SELECT {'tag': 7::utinyint, 'i': NULL::text, 'b': NULL::text}::UNION(i np_nn, b np_text);
+----
+db error: ERROR: One or more of the tags do not point to a valid union member
+
+
+statement ok
+INSERT INTO np_union VALUES (4, {'tag': 0, 'i': NULL, 'b': NULL});
+
+statement error
+SELECT s::UNION(i np_nn, b np_text) FROM np_union;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT {'tag': 1::utinyint, 'i': '5', 'b': 'q'}::UNION(i np_nn, b np_text);
+----
+db error: ERROR: One or more rows in the produced UNION have tags that don't point to the valid member
+
+
+# Such a value can be stored and read back.
+
+statement ok
+CREATE TABLE np_dst (id int4, p np_pair, a np_nn[2]);
+
+statement ok
+INSERT INTO np_dst SELECT id, s, a FROM np;
+
+query
+SELECT id, p, (p).x AS x, a FROM np_dst ORDER BY id;
+----
+id	p	x	a
+1	NULL	NULL	NULL
+2	(5,6)	5	{1,2}
+3	NULL	NULL	NULL
+4	(7,)	7	{3,4}
+
+# Arrays inside arrays and inside structs.
+
+statement ok
+CREATE TABLE np_deep (id int4, a int4[2][2], p STRUCT(x int4, y int4)[2], l STRUCT(v int4[], k int4));
+
+statement ok
+INSERT INTO np_deep VALUES (1, NULL, NULL, NULL), (2, [[1, 2], NULL], [{'x': 5, 'y': 6}, NULL], {'v': [7, 8], 'k': 1}), (3, [NULL, [3, 4]], [NULL, {'x': 7, 'y': NULL}], {'v': NULL, 'k': 2}), (4, NULL, NULL, NULL), (5, [[5, 6], [7, 8]], NULL, {'v': [9], 'k': 3});
+
+query
+SELECT id, a::np_nn[2][2]::text AS a, p::np_pair[2] AS p, l::STRUCT(v np_nn[], k np_nn) AS l FROM np_deep ORDER BY id;
+----
+id	a	p	l
+1	NULL	NULL	NULL
+2	[[1, 2], NULL]	{"(5,6)",NULL}	("{7,8}",1)
+3	[NULL, [3, 4]]	{NULL,"(7,)"}	(,2)
+4	NULL	NULL	NULL
+5	[[5, 6], [7, 8]]	NULL	({9},3)
+
+# A long list is cast once, not once more for every NULL row.
+
+statement ok
+CREATE TABLE np_long (id int4, s STRUCT(l int4[], k int4), u UNION(l int4[], t text));
+
+statement ok
+INSERT INTO np_long SELECT i, CASE WHEN i = 7 THEN {'l': range(1, 100001)::int4[], 'k': 1} END, CASE WHEN i = 7 THEN range(1, 100001)::int4[]::UNION(l int4[], t text) ELSE 'x'::text::UNION(l int4[], t text) END FROM generate_series(1, 2000) g(i);
+
+query
+SELECT count(c) AS n, sum(len(c.l)) AS l, sum(c.l[100000]) AS last, max(c.k) AS k FROM (SELECT s::STRUCT(l np_check[], k np_nn) AS c FROM np_long) q;
+----
+n	l	last	k
+1	100000	100000	1
+
+query
+SELECT count(c) AS n, sum(len(c.l)) AS l, sum(c.l[100000]) AS last, count(c.t) AS t FROM (SELECT u::UNION(l np_check[], t text) AS c FROM np_long) q;
+----
+n	l	last	t
+2000	100000	100000	1999
+
+# TRY_CAST keeps what it gives.
+
+query
+SELECT id, TRY_CAST(s AS np_pair) AS s, TRY_CAST(a AS np_nn[2]) AS a, TRY_CAST(at AS np_nn[2]) AS t FROM np ORDER BY id;
+----
+id	s	a	t
+1	NULL	NULL	NULL
+2	(5,6)	{1,2}	{1,2}
+3	NULL	NULL	NULL
+4	(7,)	{3,4}	{3,4}
+
+query
+SELECT v, TRY_CAST(v AS np_nn[2]) AS a FROM (VALUES (1, '[1]'), (2, '[1, 2]'), (3, NULL)) t(id, v) ORDER BY id;
+----
+v	a
+[1]	NULL
+[1, 2]	{1,2}
+NULL	NULL
+
+# A value that is not NULL is still checked, next to NULL ones too.
+
+statement ok
+INSERT INTO np VALUES (5, {'x': NULL, 'y': 1}, [1, NULL], '{"y": 1}', '[1, NULL]', NULL::int4::UNION(i int4, b text));
+
+statement error
+SELECT s::np_pair FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT s::STRUCT(x np_check, y int4) FROM np;
+----
+db error: ERROR: value for domain np_check violates check constraint "np_check_check"
+
+
+statement error
+SELECT s::MAP(text, np_nn) FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT a::np_nn[2] FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT a::np_nn[] FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT st::STRUCT(x np_nn, y int4) FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT at::np_nn[2] FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT u::UNION(i np_nn, b text) FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT ({'p': s, 'z': id})::np_outer FROM np;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+query
+SELECT id, TRY_CAST(s AS np_pair) AS s, TRY_CAST(s AS STRUCT(x np_check, y int4)) AS c FROM np ORDER BY id;
+----
+id	s	c
+1	NULL	NULL
+2	(5,6)	(5,6)
+3	NULL	NULL
+4	(7,)	(7,)
+5	(,1)	(,1)
+
+# A NOT NULL domain over the composite type itself still rejects NULL.
+
+statement error
+SELECT s::np_whole FROM np WHERE id = 1;
+----
+db error: ERROR: domain np_whole does not allow null values
+
+
+# More rows than one vector, with NULL first, and a violation far from the first row.
+
+statement ok
+CREATE TABLE np_many (id int4, s STRUCT(x int4, t text), a int4[2]);
+
+statement ok
+INSERT INTO np_many SELECT i, CASE WHEN i % 3 = 1 THEN NULL ELSE {'x': i, 't': 'a string longer than twelve ' || i} END, CASE WHEN i % 3 = 1 THEN NULL ELSE [i, i + 1] END FROM generate_series(1, 5000) g(i);
+
+query
+SELECT count(*) AS n, count(c) AS c, sum(c.x) AS x, count(DISTINCT c.t) AS t, sum(a[2]) AS a, bool_and(c.x = id AND c.t = 'a string longer than twelve ' || id AND a[1] = id) AS same FROM (SELECT id, s::STRUCT(x np_nn, t np_text) AS c, a::np_nn[2] AS a FROM np_many) q;
+----
+n	c	x	t	a	same
+5000	3333	8335000	3333	8338333	t
+
+statement ok
+INSERT INTO np_many VALUES (5001, {'x': NULL, 't': 'q'}, [1, NULL]);
+
+statement error
+SELECT count(c.x) FROM (SELECT s::STRUCT(x np_nn, t np_text) AS c FROM np_many) q;
+----
+db error: ERROR: domain np_nn does not allow null values
+
+
+statement error
+SELECT count(a[1]) FROM (SELECT a::np_nn[2] AS a FROM np_many) q;
+----
+db error: ERROR: domain np_nn does not allow null values

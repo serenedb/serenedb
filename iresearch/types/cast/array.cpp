@@ -62,8 +62,11 @@ bool ArrayBoundCastData::CastElements(const BoundCastInfo& element_cast,
   auto& elements = ArrayVector::GetChildMutable(array);
   CastParameters element_parameters(parameters, element_cast.GetCastData(),
                                     parameters.local_state);
-  const bool all_ok =
-    element_cast.Cast(source, elements, count, element_parameters);
+  const auto& validity = array.Buffer().GetValidityMask();
+  const auto array_size = ArrayType::GetSize(array.GetType());
+  const bool all_ok = VectorCastHelpers::CastPresentRows(
+    element_cast, source, elements, count, element_parameters,
+    [&](idx_t element) { return validity.RowIsValid(element / array_size); });
   elements.Flatten();
   return all_ok;
 }
@@ -128,8 +131,11 @@ static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
   CastParameters child_parameters(parameters,
                                   cast_data.child_cast_info.GetCastData(),
                                   parameters.local_state);
-  bool all_ok = cast_data.child_cast_info.Cast(source_child, result_child,
-                                               child_count, child_parameters);
+  const auto& validity = FlatVector::Validity(source);
+  bool all_ok = VectorCastHelpers::CastPresentRows(
+    cast_data.child_cast_info, source_child, result_child, child_count,
+    child_parameters,
+    [&](idx_t element) { return validity.RowIsValid(element / array_size); });
   // set the list size after the child cast, since the cast may have replaced
   // the child buffer
   ListVector::SetListSize(result, child_count);

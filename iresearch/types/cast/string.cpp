@@ -181,14 +181,18 @@ struct StringToListBoundCastData : public ListBoundCastData {
 
 static constexpr idx_t PARTS_PER_ROW = 4;
 
-template<typename PARTS_OF>
+static constexpr auto ALL_PARTS_PRESENT = [](idx_t) { return true; };
+
+template<typename PARTS_OF, typename IS_PRESENT = decltype(ALL_PARTS_PRESENT)>
 static bool CastParts(const BoundCastInfo& cast,
                       optional_ptr<FunctionLocalState> local_state,
                       Vector& texts, Vector& values, idx_t total,
                       Vector& result, idx_t count, bool fails_row,
-                      CastParameters& parameters, PARTS_OF&& parts_of) {
+                      CastParameters& parameters, PARTS_OF&& parts_of,
+                      const IS_PRESENT& is_present = ALL_PARTS_PRESENT) {
   CastParameters part_parameters(parameters, cast.GetCastData(), local_state);
-  if (cast.Cast(texts, values, total, part_parameters)) {
+  if (VectorCastHelpers::CastPresentRows(cast, texts, values, total,
+                                         part_parameters, is_present)) {
     return true;
   }
   if (!fails_row) {
@@ -375,7 +379,8 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
                    lstate.local_states[child_idx], child_vectors[child_idx],
                    result_children[child_idx], count, result, count,
                    parameters.nullify_parent, parameters,
-                   [](idx_t row) { return list_entry_t{row, 1}; })) {
+                   [](idx_t row) { return list_entry_t{row, 1}; },
+                   [&](idx_t row) { return result_mask.RowIsValid(row); })) {
       vector_cast_data.all_converted = false;
     }
   }
@@ -544,7 +549,8 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
     cast_data.child_cast_info, parameters.local_state, varchar_vector,
     result_child, child_count, result, count, parameters.nullify_parent,
     parameters,
-    [&](idx_t row) { return list_entry_t{row * array_size, array_size}; });
+    [&](idx_t row) { return list_entry_t{row * array_size, array_size}; },
+    [&](idx_t part) { return result_mask.RowIsValid(part / array_size); });
   result_child.Flatten();
 
   return all_lengths_match && parts_converted && vector_cast_data.all_converted;

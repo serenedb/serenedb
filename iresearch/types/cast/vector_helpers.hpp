@@ -21,8 +21,11 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/executor/unary.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
+#include "iresearch/vector/selection.hpp"
 
 namespace duckdb {
 
@@ -372,6 +375,48 @@ struct VectorCastHelpers {
       default:
         throw InternalException("Unimplemented internal type for decimal");
     }
+  }
+
+  template<typename IsPresent>
+  static bool CastPresentRows(const BoundCastInfo& cast, Vector& source,
+                              Vector& result, idx_t count,
+                              CastParameters& parameters,
+                              const IsPresent& is_present) {
+    if (!cast.checks_domain) {
+      return cast.Cast(source, result, count, parameters);
+    }
+    idx_t present = 0;
+    while (present < count && is_present(present)) {
+      ++present;
+    }
+    if (present == count) {
+      return cast.Cast(source, result, count, parameters);
+    }
+    SelectionVector rows(count);
+    SelectionVector positions(count);
+    SelectionVector absent(count);
+    idx_t missing = 0;
+    present = 0;
+    for (idx_t row = 0; row < count; ++row) {
+      const bool keep = is_present(row);
+      positions.set_index(row, keep ? present : 0);
+      rows.AppendIf(present, row, keep);
+      absent.AppendIf(missing, row, !keep);
+    }
+    if (present == 0) {
+      ConstantVector::SetNull(result, count_t(count));
+      result.Flatten();
+      return true;
+    }
+    Vector input(source, rows, present);
+    Vector output(result.GetType(), present);
+    const bool converted = cast.Cast(input, output, present, parameters);
+    result.Slice(output, positions, count);
+    result.Flatten();
+    for (idx_t i = 0; i < missing; ++i) {
+      FlatVector::SetNull(result, absent.get_index(i), true);
+    }
+    return converted;
   }
 
   template<bool STRUCT_KEY>

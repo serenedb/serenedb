@@ -19,7 +19,6 @@
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -164,12 +163,6 @@ void CTEJoinFilterCollector::PushFilter(
       break;
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
-      break;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      if (downCast<LogicalDistinct>(op).distinct_type !=
-          DistinctType::DISTINCT) {
-        return;
-      }
       break;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
       auto& aggregate = downCast<LogicalAggregate>(op);

@@ -45,7 +45,6 @@ class TopN {
   void PushdownDynamicFilters(LogicalTopN& op);
   void PushdownGroupLimitFilter(LogicalLimit& limit);
   bool PushdownGroupOrderBound(LogicalTopN& op);
-  bool PushdownDistinctOrderBound(LogicalTopN& op);
   void BoundGroups(const LogicalTopN& op, LogicalOperator& groups,
                    const BoundColumnRefExpression& key, idx_t column,
                    GroupLimit& group_limit);

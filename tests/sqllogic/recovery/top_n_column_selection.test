@@ -1,0 +1,70 @@
+# The values computed above a sort with a limit keep their positions when the sort key isn't read above and comes first.
+
+statement ok
+CREATE TABLE tncs AS SELECT i AS id, i % 7 AS v FROM range(20) r(i);
+
+
+statement ok
+SET sdb_faults = 'verify_column_bindings';
+
+
+query
+SELECT q.d, b.id FROM tncs b JOIN (SELECT t.id AS a, t.id * 2 AS c, t.v + 1 AS d FROM tncs t ORDER BY a LIMIT 3) q ON b.id = q.c ORDER BY 1, 2;
+----
+d	id
+1	0
+2	2
+3	4
+
+
+query
+SELECT q.d, b.id FROM (SELECT t.id AS a, t.id * 2 AS c, t.v + 1 AS d FROM tncs t ORDER BY a DESC LIMIT 12) q LEFT JOIN tncs b ON b.id = q.c ORDER BY 1, 2;
+----
+d	id
+1	NULL
+2	16
+2	NULL
+3	18
+3	NULL
+4	NULL
+4	NULL
+5	NULL
+5	NULL
+6	NULL
+6	NULL
+7	NULL
+
+
+query
+SELECT q.d FROM (SELECT t.id AS a, t.id * 2 AS c, t.v + 1 AS d FROM tncs t ORDER BY a LIMIT 3) q, tncs b WHERE q.c + b.v = 5 ORDER BY 1;
+----
+d
+1
+1
+1
+2
+2
+2
+3
+3
+3
+
+
+query
+SELECT b.id, (SELECT q.d FROM (SELECT t.id AS a, t.id * 2 AS c, t.v + b.v AS d FROM tncs t ORDER BY a LIMIT 3) q WHERE q.c = b.id) AS d FROM tncs b WHERE b.id < 6 ORDER BY 1;
+----
+id	d
+0	0
+1	NULL
+2	3
+3	NULL
+4	6
+5	NULL
+
+
+statement ok
+SET sdb_faults = '-verify_column_bindings';
+
+
+statement ok
+DROP TABLE tncs;

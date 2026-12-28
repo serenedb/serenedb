@@ -515,8 +515,9 @@ TEST(OrderingTest, TwoSeriesAreMergedInLittleRoom) {
   std::vector<KeyAndPlace> spare(kMostItems);
   for (size_t round = 0; round != 400; ++round) {
     const size_t n = 1 + rng() % (round % 2 == 0 ? 500 : kMostItems);
-    const size_t first = std::array{rng() % (n + 1), rng() % (n / 50 + 1),
-                                    n - rng() % (n / 50 + 1), n / 2}[round % 4];
+    const auto first =
+      std::array<size_t, 4>{rng() % (n + 1), rng() % (n / 50 + 1),
+                            n - rng() % (n / 50 + 1), n / 2}[round % 4];
     const uint64_t values = uint64_t{1} << (1 + rng() % 30);
     const uint64_t distance =
       std::array{uint64_t{0}, values / 2, values, 3 * values}[rng() % 4];

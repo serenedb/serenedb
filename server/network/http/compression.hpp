@@ -30,7 +30,7 @@
 #include <span>
 #include <string_view>
 
-#include "server/utils/message_buffer.hpp"
+#include "iresearch/utils/containers/message_buffer.hpp"
 
 namespace duckdb {
 

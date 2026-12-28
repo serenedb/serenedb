@@ -22,9 +22,9 @@
 
 #include <memory>
 
-#include "iresearch/search/detail/fold_reach.hpp"
-#include "iresearch/search/filters/query_profile.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/hits/empty.hpp"
+#include "iresearch/search/plan/profile.hpp"
 
 namespace irs::hits {
 

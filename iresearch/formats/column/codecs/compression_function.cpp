@@ -21,21 +21,20 @@
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 
 #include <algorithm>
-#include <iresearch/common/types.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/vector_iterator.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
-#include "iresearch/formats/column/filter_selection.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -94,7 +93,8 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
     duckdb::FlatVector::SetSize(values, count);
   }
   if (sel_count != count && !filter_state.speculative) {
-    return FilterSelection(sel, values, filter_state, count, sel_count);
+    return filter_state.executor->FilterSelection(sel, values, count,
+                                                  sel_count);
   }
   duckdb::SelectionVector rows;
   if (sel_count != count) {
@@ -102,9 +102,9 @@ duckdb::idx_t FilterRows(duckdb::SelectionVector& sel, duckdb::Vector& values,
   }
   auto approved = sel_count;
   const auto filter = [&] {
-    FilterSelection(rows, values, filter_state, count, approved);
+    filter_state.executor->FilterSelection(rows, values, count, approved);
   };
-  if (!RunFilter(filter_state, filter)) {
+  if (!filter_state.Run(filter)) {
     filter_state.failed = true;
     return sel_count;
   }

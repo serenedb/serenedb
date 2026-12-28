@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/start.hpp"
+#include "server/catalog/start.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -26,43 +26,43 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstdlib>
-#include <iresearch/common/error_data.hpp>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/path.hpp>
-#include <iresearch/common/query_context.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/temporary_file_manager.hpp>
-#include <iresearch/store/storage.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/log.hpp>
-#include <iresearch/utils/parallel_for.hpp>
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/static_strings.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
-#include "backup/pg_control.hpp"
-#include "backup/restore.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/log.hpp"
-#include "catalog/names.hpp"
-#include "catalog/pins.hpp"
-#include "catalog/record.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/running.hpp"
-#include "catalog/search_path.hpp"
-#include "catalog/transactions.hpp"
-#include "network/credentials.hpp"
-#include "search/store.hpp"
-#include "search/wal_recovery.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/files.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/io/buffer/temporary_file_manager.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/runtime/query_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/log/log.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/log/log.hpp"
+#include "server/catalog/log/record.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/running.hpp"
+#include "server/catalog/search_path.hpp"
+#include "server/catalog/static_strings.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/network/auth/credentials.hpp"
+#include "server/session/connection.hpp"
+#include "server/storage/backup/pg_control.hpp"
+#include "server/storage/backup/pins.hpp"
+#include "server/storage/backup/restore.hpp"
+#include "server/storage/log/wal_recovery.hpp"
+#include "server/storage/store.hpp"
 
 namespace sdb::catalog {
 namespace {

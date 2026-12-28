@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/routes.hpp"
+#include "server/network/http/routes.hpp"
 
 #include <algorithm>
 

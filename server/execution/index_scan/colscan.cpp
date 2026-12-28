@@ -1,0 +1,245 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <algorithm>
+
+#include "iresearch/index/docs_mask/docs_mask.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/execution/index_scan/state.hpp"
+#include "server/storage/full_scanner.hpp"
+
+namespace sdb::connector {
+namespace {
+
+void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
+  const auto& reader = g.reader;
+  if (l.full_scanners.size() < reader.size()) {
+    l.full_scanners.resize(reader.size());
+  }
+  if (l.scanner && l.scanner_seg != l.unit.seg && !g.Ordered()) {
+    l.full_scanners[l.scanner_seg].reset();
+  }
+  l.scanner_seg = l.unit.seg;
+  auto& slot = l.full_scanners[l.unit.seg];
+  if (slot && l.doc_cursor < slot->ScannedEnd()) {
+    slot.reset();
+  }
+  if (!slot) {
+    const auto& segment = reader[l.unit.seg];
+    std::vector<MultiColumnCheck> multi;
+    BuildMultiColumnChecks(g, segment, multi);
+    slot = std::make_unique<FullScanner>(
+      segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
+      l.filter_states, g.Bind().share_payloads);
+  }
+  l.scanner = slot.get();
+}
+
+uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {
+  l.counted_rows +=
+    l.doc_cursor - l.counted_end -
+    DeletedRows(g.reader[l.unit.seg], l.counted_end, l.doc_cursor);
+  l.counted_end = l.doc_cursor;
+  return l.counted_rows;
+}
+
+duckdb::idx_t SampleRows(const ScanGlobalState& g, ColScanLocalState& l,
+                         duckdb::idx_t take, duckdb::idx_t live) {
+  const bool every_row = live == take;
+  if (every_row) {
+    l.live_sel.Initialize(l.live_sel_data);
+  }
+  duckdb::idx_t kept = 0;
+  const auto first = RowsBeforeCursor(g, l);
+  for (duckdb::idx_t i = 0; i != live; ++i) {
+    const auto row = every_row ? i : l.live_sel.get_index(i);
+    if (g.sampling.KeepsRow(first + i)) {
+      l.live_sel.set_index(kept++, row);
+    }
+  }
+  return kept;
+}
+
+struct WindowPlace {
+  size_t window;
+  size_t offset;
+};
+
+WindowPlace PlaceOfCursor(const ScanGlobalState& g, ColScanLocalState& l) {
+  if (l.doc_cursor >= l.group_end) {
+    const auto& groups = g.segments[l.unit.seg].groups;
+    const auto rg = groups.Of(l.doc_cursor);
+    l.group_begin = groups.Begin(rg);
+    l.group_end = groups.End(rg);
+    l.group_window = g.first_windows[l.unit.seg][rg];
+  }
+  const auto row = l.doc_cursor - l.group_begin;
+  return {
+    .window = l.group_window + row / STANDARD_VECTOR_SIZE,
+    .offset = row % STANDARD_VECTOR_SIZE,
+  };
+}
+
+void CountRows(ScanGlobalState& g, ColScanLocalState& l, WindowPlace place,
+               duckdb::DataChunk& rows) {
+  if (!l.run_writer) {
+    l.run_writer = &g.counts->NewWriter();
+  }
+  l.run_writer->Write(rows, place.window, place.offset, l.scanner->Selection());
+}
+
+duckdb::idx_t SelectWinners(ScanGlobalState& g, ColScanLocalState& l,
+                            WindowPlace place, duckdb::idx_t take) {
+  if (!l.winner_reader) {
+    l.winner_reader = &g.counts->NewReader();
+  }
+  l.live_sel.Initialize(l.live_sel_data);
+  return l.winner_reader->Select(place.window, place.offset, take, l.live_sel);
+}
+
+duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
+                           duckdb::DataChunk& output) {
+  auto& scanner = *l.scanner;
+  const bool sampled = g.sampling.do_system_sample;
+  const bool sample_rows =
+    sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
+  const bool reads_winners = g.counts && g.counts->HasWinners();
+  while (l.doc_cursor < l.doc_end) {
+    auto dead_end = scanner.DeadUntil(l.doc_cursor);
+    WindowPlace place{};
+    auto end = l.doc_end;
+    if (g.counts) {
+      place = PlaceOfCursor(g, l);
+      end = std::min(end, l.group_end);
+    }
+    if (reads_winners) {
+      dead_end =
+        std::min(end, l.group_begin +
+                        (g.counts->NextLive(place.window) - l.group_window) *
+                          STANDARD_VECTOR_SIZE);
+    }
+    if (dead_end > l.doc_cursor) {
+      l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
+      continue;
+    }
+    if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
+      MoveReadAhead(g, l, l.doc_cursor);
+    }
+    const auto take = static_cast<duckdb::idx_t>(std::min<uint64_t>(
+      STANDARD_VECTOR_SIZE - place.offset, end - l.doc_cursor));
+    if (sampled && g.sampling.is_percentage &&
+        !g.sampling.KeepsVector(SampleRandom(g, l))) {
+      l.doc_cursor += take;
+      continue;
+    }
+    const irs::doc_id_t first = l.doc_cursor;
+    const duckdb::SelectionVector* live = nullptr;
+    duckdb::idx_t live_count = take;
+    if (reads_winners) {
+      live_count = SelectWinners(g, l, place, take);
+      live = &l.live_sel;
+    } else if (l.has_mask) {
+      l.live_sel.Initialize(l.live_sel_data);
+      live_count =
+        l.mask.FillLive(first, static_cast<uint32_t>(take), l.live_sel.data());
+      live = &l.live_sel;
+    }
+    if (sample_rows) {
+      live_count = SampleRows(g, l, take, live_count);
+      if (live_count == 0) {
+        l.doc_cursor += take;
+        continue;
+      }
+      live = &l.live_sel;
+    }
+    const auto produced =
+      scanner.Filter(l.doc_cursor, take, output, live, live_count);
+    if (produced == 0) {
+      l.doc_cursor += take;
+      output.Reset();
+      continue;
+    }
+    if (l.doc_cursor >= l.projected_until) [[unlikely]] {
+      DeclareProjected(g, l, l.doc_cursor);
+    }
+    scanner.Project(l.doc_cursor, take, produced, output);
+    if (g.counts) {
+      output.SetChildCardinality(produced);
+      if (!reads_winners) {
+        CountRows(g, l, place, output);
+        l.doc_cursor += take;
+        output.Reset();
+        continue;
+      }
+      l.winner_reader->NoteKeys(output);
+    }
+    if (g.NumbersRows()) {
+      SDB_ASSERT(produced == live_count);
+      output.data[g.numbering_output_idx].Sequence(
+        static_cast<int64_t>(RowsBeforeCursor(g, l)) + 1, 1, produced);
+    }
+    l.doc_cursor += take;
+    WriteRowPositions(g, l.unit.seg, first, scanner.Selection(), produced,
+                      output);
+    WriteVirtualColumns(g, produced, nullptr, output);
+    return produced;
+  }
+  return 0;
+}
+
+}  // namespace
+
+void RunColScan(duckdb::ClientContext& context,
+                duckdb::TableFunctionInput& data, ScanGlobalState& g,
+                ColScanLocalState& l, duckdb::DataChunk& output) {
+  if (!l.live_sel_data) {
+    l.live_sel_data = std::make_shared<duckdb::SelectionData>(
+      STANDARD_VECTOR_SIZE + irs::doc_limits::kDocsSlack);
+  }
+  for (;;) {
+    if (l.has_unit) {
+      const auto added = EmitFromUnit(g, l, output);
+      if (added != 0) {
+        output.SetChildCardinality(added);
+        return;
+      }
+      FinishUnit(g, l);
+    }
+    context.InterruptCheck();
+    if ((g.may_stop_early && data.enough_rows &&
+         data.enough_rows->load(std::memory_order_relaxed)) ||
+        !NextLiveUnit(g, l)) {
+      break;
+    }
+    const auto& sub = g.reader[l.unit.seg];
+    l.doc_cursor = l.unit.rows.begin;
+    l.doc_end = l.unit.rows.end;
+    l.group_end = 0;
+    l.counted_end = g.units.FirstRow(l.claimed_run);
+    l.counted_rows = g.units.RowsBefore(l.claimed_run);
+    l.has_mask = static_cast<bool>(sub.Deleted());
+    l.mask = irs::MakeGenericDocsMask(sub);
+    OpenScanner(g, l);
+  }
+  output.SetChildCardinality(0);
+}
+
+}  // namespace sdb::connector

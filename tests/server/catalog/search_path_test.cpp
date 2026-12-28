@@ -20,11 +20,11 @@
 
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <vector>
 
-#include "catalog/search_path.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/search_path.hpp"
 
 namespace sdb::catalog {
 namespace {

@@ -18,26 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/search/filters/geo.hpp"
+
 #include <simdjson.h>
 
 #include <algorithm>
 #include <array>
 #include <iostream>
-#include <iresearch/analysis/geo_tokenizer.hpp>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
-#include <iresearch/common/vector/string_vector.hpp>
-#include <iresearch/formats/column/column_writer.hpp>
-#include <iresearch/index/segment_session.hpp>
-#include <iresearch/index/segment_view.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/search/filters/geo_filter.hpp>
-#include <iresearch/utils/geo/shape_container.hpp>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "examples.hpp"
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/analysis/tokenizers/geo.hpp"
+#include "iresearch/formats/column/writer.hpp"
+#include "iresearch/index/segment/session.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/vector/string.hpp"
 #include "s2/s2latlng.h"
 #include "s2/s2loop.h"
 #include "s2/s2polygon.h"

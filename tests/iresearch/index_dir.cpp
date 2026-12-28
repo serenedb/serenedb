@@ -18,23 +18,22 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "index_dir.hpp"
+#include "tests/iresearch/index_dir.hpp"
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/formats/format_utils.hpp>
-#include <iresearch/formats/hnsw/hnsw_bases.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/index/document_mask.hpp>
-#include <iresearch/index/file_names.hpp>
-#include <iresearch/index/merge_writer.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/runtime/runtime_files.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
-
-#include "index/merge/support/parallel_merge.hpp"
+#include "iresearch/formats/hnsw/bases.hpp"
+#include "iresearch/formats/index_writer.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
+#include "iresearch/index/file_names.hpp"
+#include "iresearch/index/merge/writer.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/io/files/memory_file_system.hpp"
+#include "iresearch/runtime/files.hpp"
+#include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "tests/iresearch/index/merge/support/parallel_merge.hpp"
 
 namespace tests {
 namespace {

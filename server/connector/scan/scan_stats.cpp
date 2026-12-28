@@ -477,7 +477,7 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
   }
   const auto column_index = input.column_index.GetPrimaryIndex();
   const auto& reader = *bind.Read(context).version;
-  if (!input.column_index.HasChildren()) {
+  if (!input.column_index.IsPushdownExtract()) {
     auto stats = ColumnStats(bind, reader, column_index);
     SDB_ASSERT(!stats || stats->GetType() == bind.columns.types[column_index]);
     if (stats &&
@@ -486,9 +486,7 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     }
     return stats;
   }
-  if (column_index >= bind.columns.ids.size() ||
-      !input.column_index.IsPushdownExtract() ||
-      !input.column_index.HasType()) {
+  if (column_index >= bind.columns.ids.size()) {
     return nullptr;
   }
   const auto* stats =

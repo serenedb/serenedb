@@ -196,7 +196,10 @@ class Closure {
     const auto of = subject.part ? subject.part : header.oid;
     _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
       const auto* referring = _change.Find(key.object);
-      if (referring && key.object != header.oid && key.object != _replaced) {
+      const bool is_type_of_index_key =
+        key.kind == Kind::Index && key.part != 0;
+      if (referring && !is_type_of_index_key && key.object != header.oid &&
+          key.object != _replaced) {
         dependents.push_back(DependentOf(subject, *referring, key.part));
       }
     });
@@ -213,7 +216,6 @@ class Closure {
                         Oid part) const {
     const auto& view = _change.View();
     if (GoesAlong(referring, subject) ||
-        (referring.header.kind == Kind::Index && part != 0) ||
         (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
       return {{&referring}, true};
     }

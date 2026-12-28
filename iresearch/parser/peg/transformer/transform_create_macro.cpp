@@ -401,9 +401,9 @@ FunctionClause PEGTransformerFactory::TransformFunctionSetting(
                     ERR_DETAIL("A function can set only search_path."));
   }
   return {.attributes = {
-            .search_path = change.value,
             .current_search_path = change.from_current,
             .reset_search_path = !change.value && !change.from_current,
+            .search_path = change.value,
           }};
 }
 

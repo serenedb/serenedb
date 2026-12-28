@@ -119,6 +119,15 @@ inline size_t AsciiPrefix(const char* s, size_t len) noexcept {
     const auto high = word(len - sizeof(uint64_t)) & kMask;
     return high ? len - sizeof(uint64_t) + first(high) : len;
   }
+  if (len >= sizeof(uint32_t)) {
+    uint32_t head;
+    uint32_t tail;
+    std::memcpy(&head, s, sizeof(head));
+    std::memcpy(&tail, s + len - sizeof(tail), sizeof(tail));
+    const auto high =
+      (head | uint64_t{tail} << (len - sizeof(tail)) * 8) & kMask;
+    return high ? first(high) : len;
+  }
   while (i < len && !(static_cast<uint8_t>(s[i]) & 0x80)) {
     i++;
   }
@@ -316,6 +325,24 @@ IRS_FORCE_INLINE constexpr const byte_type* Prev(const byte_type* begin,
     --it;
   } while (IsContinuation(*it) && begin < it);
   return it;
+}
+
+inline size_t CharacterStart(std::string_view text, size_t offset) noexcept {
+  if (offset >= text.size() || !IsContinuation(text[offset])) {
+    return offset;
+  }
+  const auto* const begin = ViewCast<byte_type>(text).data();
+  return Prev(begin, begin + offset + 1) - begin;
+}
+
+inline size_t CharacterEnd(std::string_view text, size_t offset) noexcept {
+  if (offset >= text.size() || static_cast<uint8_t>(text[offset]) < 0x80) {
+    return offset + 1;
+  }
+  const auto bytes = ViewCast<byte_type>(text);
+  const auto* const begin = bytes.data();
+  return Next(begin + CharacterStart(text, offset), begin + bytes.size()) -
+         begin;
 }
 
 inline size_t Length(bytes_view str) {

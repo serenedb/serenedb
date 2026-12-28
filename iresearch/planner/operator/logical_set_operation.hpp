@@ -38,12 +38,11 @@ class LogicalSetOperation : public LogicalOperator {
                       std::vector<std::unique_ptr<LogicalOperator>> children,
                       LogicalOperatorType type, bool setop_all,
                       bool allow_out_of_order = true);
-
-  TableIndex table_index;
-  idx_t column_count;
   bool setop_all;
   //! Whether or not UNION statements can be executed out of order
   bool allow_out_of_order;
+  TableIndex table_index;
+  idx_t column_count;
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override {

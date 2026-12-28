@@ -20,8 +20,8 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -67,7 +67,7 @@ class RelationManager {
 
   //! Extract the set of relations referred to inside an expression
   bool ExtractBindings(const Expression& expression,
-                       irs::containers::NodeHashSet<RelationIndex>& bindings);
+                       irs::containers::FlatHashSet<RelationIndex>& bindings);
   bool TryNormalizeBinding(ColumnBinding binding,
                            ColumnBinding& normalized) const;
   bool HasCompleteStats() const;
@@ -85,7 +85,7 @@ class RelationManager {
   const std::vector<RelationStats> GetRelationStats();
   //! A mapping of base table index -> index into relations array (relation
   //! number)
-  irs::containers::NodeHashMap<TableIndex, RelationIndex> relation_mapping;
+  irs::containers::FlatHashMap<TableIndex, RelationIndex> relation_mapping;
 
  private:
   bool ExtractRelations(

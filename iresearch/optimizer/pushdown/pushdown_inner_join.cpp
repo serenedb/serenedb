@@ -15,6 +15,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -23,8 +24,8 @@ using Filter = FilterPushdown::Filter;
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownInnerJoin(
   std::unique_ptr<LogicalOperator> op,
-  irs::containers::NodeHashSet<TableIndex>& left_bindings,
-  irs::containers::NodeHashSet<TableIndex>& right_bindings) {
+  irs::containers::FlatHashSet<TableIndex>& left_bindings,
+  irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   auto& join = downCast<LogicalJoin>(*op);
   D_ASSERT(join.join_type == JoinType::INNER);
   if (op->type == LogicalOperatorType::LOGICAL_DELIM_JOIN) {

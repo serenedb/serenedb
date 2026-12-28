@@ -96,19 +96,19 @@ struct PgServerContext {
   bool allow_cleartext_without_tls = false;
   // sslmode=require/verify-ca/verify-full: reject a plaintext startup.
   bool require_tls = false;
-  CancelRegistry* cancel = nullptr;
   uint32_t max_message_bytes = kDefaultMaxMessageBytes;
+  CancelRegistry* cancel = nullptr;
   // Shared live-connection counter + the cap this listener enforces (0 =
   // unlimited). Over-cap connections get 53300 then close.
   std::atomic<uint32_t>* active = nullptr;
   uint32_t max_connections = 0;
+  // HAProxy PROXY-protocol preface policy (off / optional / require).
+  ProxyMode proxy = ProxyMode::Off;
   // Session Run() futures land here (slot taken by the acceptor at spawn) so
   // Server::stop() can wait for every session to complete.
   yaclib::WaitGroup<>* sessions = nullptr;
   // Deadline for TLS handshake + startup + auth (0 = off); slowloris guard.
   std::chrono::milliseconds auth_timeout{0};
-  // HAProxy PROXY-protocol preface policy (off / optional / require).
-  ProxyMode proxy = ProxyMode::Off;
   std::vector<hba::Subnet> proxy_from;
 };
 
@@ -151,13 +151,13 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
       _tls{ctx.tls},
       _allow_cleartext{ctx.allow_cleartext_without_tls},
       _require_tls{ctx.require_tls},
+      _proxy{ctx.proxy},
       _max_message{ctx.max_message_bytes},
       _active{ctx.active},
-      _max_conn{ctx.max_connections},
       _auth_timeout{ctx.auth_timeout},
-      _proxy{ctx.proxy},
       _proxy_from{ctx.proxy_from},
-      _frames{this->_recv} {}
+      _frames{this->_recv},
+      _max_conn{ctx.max_connections} {}
 
   void OnDeadline() { Stop(); }
   void Terminate() final { this->TerminateSoon(); }
@@ -332,11 +332,10 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   const ListenerTls* const _tls;
   bool _allow_cleartext = false;
   bool _require_tls = false;
+  ProxyMode _proxy = ProxyMode::Off;
   uint32_t _max_message = kDefaultMaxMessageBytes;
   std::atomic<uint32_t>* _active = nullptr;
-  uint32_t _max_conn = 0;
   std::chrono::milliseconds _auth_timeout{0};
-  ProxyMode _proxy = ProxyMode::Off;
   std::span<const hba::Subnet> _proxy_from;
   hba::HostLookup _host;
   std::string _system_user;
@@ -363,6 +362,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   std::shared_ptr<WireSinkContext> _wire_ctx;
   std::shared_ptr<IoResumer> _feeder_task;
   std::atomic<bool> _feeder_done{true};
+  uint32_t _max_conn = 0;
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.
   ProtocolState _proto;

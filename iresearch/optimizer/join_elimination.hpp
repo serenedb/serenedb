@@ -22,8 +22,8 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -32,7 +32,7 @@ class PipelineInfo;
 
 struct DistinctGroupRef {
   column_binding_set_t distinct_group;
-  irs::containers::NodeHashSet<ProjectionIndex> ref_column_ids;
+  irs::containers::FlatHashSet<ProjectionIndex> ref_column_ids;
 };
 
 class PlanPositions {
@@ -41,7 +41,7 @@ class PlanPositions {
   bool InSubtree(LogicalOperator& subtree_root, TableIndex table_index) const;
 
  private:
-  irs::containers::NodeHashMap<TableIndex, optional_idx> table_positions;
+  irs::containers::FlatHashMap<TableIndex, optional_idx> table_positions;
   reference_map_t<LogicalOperator, std::pair<idx_t, idx_t>> subtrees;
   idx_t next_position = 0;
 };
@@ -49,7 +49,7 @@ class PlanPositions {
 class PipelineInfo {
  public:
   std::unique_ptr<LogicalOperator> root = nullptr;
-  irs::containers::NodeHashMap<TableIndex, column_binding_set_t>
+  irs::containers::FlatHashMap<TableIndex, column_binding_set_t>
     distinct_groups;
 
   // pushdown filter condition(ex in table scan operator),
@@ -79,7 +79,7 @@ class JoinElimination : public LogicalOperatorVisitor {
   JoinElimination()
     : referenced_tables(own_referenced_tables), positions(own_positions) {}
   JoinElimination(
-    irs::containers::NodeHashMap<TableIndex, idx_t>& referenced_tables_p,
+    irs::containers::FlatHashMap<TableIndex, idx_t>& referenced_tables_p,
     PlanPositions& positions_p)
     : referenced_tables(referenced_tables_p), positions(positions_p) {}
 
@@ -122,8 +122,8 @@ class JoinElimination : public LogicalOperatorVisitor {
   bool ContainDistinctGroup(std::vector<ColumnBinding>& exprs);
 
   PipelineInfo pipe_info;
-  irs::containers::NodeHashMap<TableIndex, idx_t> own_referenced_tables;
-  irs::containers::NodeHashMap<TableIndex, idx_t>& referenced_tables;
+  irs::containers::FlatHashMap<TableIndex, idx_t> own_referenced_tables;
+  irs::containers::FlatHashMap<TableIndex, idx_t>& referenced_tables;
   PlanPositions own_positions;
   PlanPositions& positions;
   std::vector<TableIndex> references;

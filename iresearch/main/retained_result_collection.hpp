@@ -73,13 +73,13 @@ class ChunkRetainedCollection : public RetainedResultCollection {
 
  private:
   bool batch_ordered;
-  std::unique_ptr<ColumnDataCollection> collection;
-  ColumnDataAppendState append_state;
   bool append_initialized = false;
-  std::unique_ptr<BatchedDataCollection> batched;
-  ColumnDataScanState scan_state;
   bool scan_initialized = false;
   bool scan_exhausted = false;
+  std::unique_ptr<ColumnDataCollection> collection;
+  ColumnDataAppendState append_state;
+  std::unique_ptr<BatchedDataCollection> batched;
+  ColumnDataScanState scan_state;
 };
 
 namespace result_format_detail {

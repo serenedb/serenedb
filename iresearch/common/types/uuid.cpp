@@ -156,18 +156,16 @@ hugeint_t UUIDv4::GenerateRandomUUID() {
 // UUIDv7
 //////////////////
 hugeint_t UUIDv7::GenerateRandomUUID(RandomEngine& engine) {
-  std::array<uint8_t, 16> bytes;  // Intentionally no initialization.
+  const auto now = std::chrono::system_clock::now().time_since_epoch();
+  return GenerateRandomUUID(
+    engine, std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+}
 
-  const auto now = std::chrono::system_clock::now();
-  const auto time_ns =
-    std::chrono::time_point_cast<std::chrono::nanoseconds>(now);
-  const auto unix_ts_ns =
-    static_cast<uint64_t>(time_ns.time_since_epoch().count());
+hugeint_t UUIDv7::GenerateRandomUUID(RandomEngine& engine, int64_t unix_ts_ms) {
+  std::array<uint8_t, 16> bytes;  // Intentionally no initialization.
 
   // Begins with a 48 bit big-endian Unix Epoch timestamp with millisecond
   // granularity.
-  static constexpr uint64_t kNanoToMilli = 1000000;
-  const uint64_t unix_ts_ms = unix_ts_ns / kNanoToMilli;
   bytes[0] = static_cast<uint8_t>(unix_ts_ms >> 40);
   bytes[1] = static_cast<uint8_t>(unix_ts_ms >> 32);
   bytes[2] = static_cast<uint8_t>(unix_ts_ms >> 24);

@@ -283,7 +283,7 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 
 `enable_logging` turns the [logger](../operate/logging.md) on, `logging_level` sets the lowest level it records, and `logging_storage` sets where it keeps the messages. `CALL enable_logging(...)` sets them in one call. With the storage `memory`, `sdb_logs` returns the messages.
 
-`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. Its `log_type` parameter gives the message a type:
+`write_log(message, level := ..., scope := ...)` adds a message to the log and returns `NULL`. A `NULL` message adds nothing. Its `log_type` parameter gives the message a type:
 
 <SqlLogicTest id="reference/settings/write_log" />
 
@@ -827,7 +827,7 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 | `iceberg_unsafe_skip_puffin_verification` | Skips the structure check of Puffin deletion vector files, to read the invalid files some other Iceberg writers produce. | `BOOLEAN` | `GLOBAL` | `superuser` | `off` |
-| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `unsafe_disable_etag_checks` | Turns off the check that the ETag of a remote file stays the same while it is read, and since it was [indexed](../search/views.md#materializing-real-columns). | `BOOLEAN` | `SESSION` | `superuser` | `off` |
 
 ### Other
 

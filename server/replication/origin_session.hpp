@@ -22,8 +22,8 @@
 
 #include <string>
 
-#include "catalog/object.hpp"
-#include "catalog/progress.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/subscription_progress.hpp"
 
 namespace sdb::replication {
 

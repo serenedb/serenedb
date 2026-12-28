@@ -6,8 +6,8 @@
 #include "history.hpp"
 #include "terminal.hpp"
 #include "highlighting.hpp"
-#include "iresearch/common/string_util.hpp"
-#include "iresearch/shell/shell_highlight.hpp"
+#include "iresearch/utils/string/util.hpp"
+#include "server/shell/highlight.hpp"
 
 #if defined(_WIN32) || defined(WIN32)
 #define strdup _strdup

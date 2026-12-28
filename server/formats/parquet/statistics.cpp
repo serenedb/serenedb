@@ -732,19 +732,24 @@ ParquetStatisticsUtils::TransformColumnStatistics(
 
   // Otherwise, its a standard column with stats
   auto& column_chunk = columns[schema.column_index];
-  if (!column_chunk.__isset.meta_data ||
-      !column_chunk.meta_data.__isset.statistics) {
-    // no stats present for row group
+  if (!column_chunk.__isset.meta_data) {
     return nullptr;
   }
-  auto& parquet_stats = column_chunk.meta_data.statistics;
+  const auto& metadata = column_chunk.meta_data;
+  const bool has_geometry_box = type.id() == LogicalTypeId::GEOMETRY &&
+                                metadata.__isset.geospatial_statistics &&
+                                metadata.geospatial_statistics.__isset.bbox;
+  if (!metadata.__isset.statistics && !has_geometry_box) {
+    return nullptr;
+  }
+  const auto& parquet_stats = metadata.statistics;
   row_group_stats = TransformParquetStatistics(type, schema, parquet_stats,
                                                can_have_nan, &column_chunk);
 
   // null count is generic
   if (row_group_stats) {
     row_group_stats->Set(StatsInfo::CAN_HAVE_NULL_AND_VALID_VALUES);
-    const auto rows = column_chunk.meta_data.num_values;
+    const auto rows = metadata.num_values;
     if (const auto nulls = parquet_stats.null_count;
         parquet_stats.__isset.null_count && nulls >= 0 && nulls <= rows) {
       row_group_stats->SetCounts(static_cast<idx_t>(nulls),

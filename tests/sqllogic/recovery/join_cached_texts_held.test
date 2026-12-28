@@ -36,7 +36,7 @@ CREATE SEQUENCE jch_reached;
 
 
 statement ok
-CREATE VIEW jch_waits AS SELECT i, t FROM (SELECT i, t || '' AS t, CASE WHEN i = 100000 THEN (nextval('jch_reached'), pg_sleep(600)) END AS slept FROM jch) WHERE slept IS NULL;
+CREATE VIEW jch_waits AS SELECT i, t FROM (SELECT i, replace(t, '~none~', '') AS t, CASE WHEN i = 100000 THEN (nextval('jch_reached'), pg_sleep(600)) END AS slept FROM jch) WHERE slept IS NULL;
 
 
 statement ok
@@ -60,7 +60,7 @@ CREATE VIEW jch_semi(waits) AS SELECT a.t FROM jch_waits a WHERE (a.i, a.t) IN (
 
 
 statement ok
-CREATE VIEW jch_anti(waits) AS SELECT a.t FROM jch_waits a WHERE NOT EXISTS (SELECT 1 FROM jch b WHERE a.i = b.i AND a.t = b.t);
+CREATE VIEW jch_anti(waits) AS SELECT a.t FROM jch_waits a ANTI JOIN jch b ON a.i = b.i AND a.t = b.t;
 
 
 statement ok

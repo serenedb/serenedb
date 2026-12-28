@@ -23,7 +23,7 @@ FROM range(250000) r(i);
 
 
 statement ok
-CREATE VIEW gct_made AS SELECT i, n, t || '' AS t, u || '' AS u FROM gct;
+CREATE VIEW gct_made AS SELECT i, n, replace(t, '~none~', '') AS t, replace(u, '~none~', '') AS u FROM gct;
 
 
 query

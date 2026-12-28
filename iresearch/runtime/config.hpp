@@ -99,6 +99,7 @@ struct RuntimeConfig {
   static idx_t GetSystemMaxAsyncThreads();
   static idx_t GetSystemAvailableMemory();
   static idx_t DefaultMaxMemory();
+  static idx_t DefaultMaxMemory(idx_t available, idx_t machine);
   std::string UserAgent() const;
 
   std::vector<CompressionType> GetDisabledCompressionMethods() const;

@@ -1,0 +1,137 @@
+# The same constants inside structs, maps, unions and lists over many batches, next to NULLs
+
+statement ok
+CREATE TABLE filled AS SELECT i::INTEGER AS id, CASE WHEN i % 3 <> 0 THEN (i % 50)::INTEGER END AS n, CASE WHEN i % 4 <> 0 THEN 'text ' || (i % 20) END AS s FROM range(7000) r(i);
+
+query
+SELECT count(v) AS filled, sum(v.a) AS ones, min(v.b) AS b, max(v.b) AS last_b, sum(v.c) AS ids, count(v.d) AS nulls FROM (SELECT CASE WHEN id % 3 = 0 THEN NULL ELSE {'a': 1, 'b': 'a constant text that is not inlined', 'c': id, 'd': NULL::INTEGER} END AS v FROM filled) q;
+----
+filled	ones	b	last_b	ids	nulls
+4666	4666	a constant text that is not inlined	a constant text that is not inlined	16328667	0
+
+query
+SELECT count(v) AS filled, sum(v.a) AS a, sum(v.b.c) AS c, count(v.b.d) AS d, min(v.b.e) AS e FROM (SELECT CASE WHEN n > 40 THEN {'a': 5, 'b': NULL} WHEN n > 20 THEN {'a': 6, 'b': {'c': 2, 'd': s, 'e': 'x'}} ELSE NULL END AS v FROM filled) q;
+----
+filled	a	c	d	e
+2706	15396	3732	1400	x
+
+query
+SELECT count(*) AS rows, count(q.v) AS matched, sum(q.v.a) AS ones, min(q.v.b) AS b, sum(q.v.c) AS ids FROM filled LEFT JOIN (SELECT id, {'a': 1, 'b': 'a constant text that is not inlined', 'c': id} AS v FROM filled WHERE id % 5 = 0) q USING (id);
+----
+rows	matched	ones	b	ids
+7000	1400	1400	a constant text that is not inlined	4896500
+
+query
+SELECT sum(len(v)) AS elements, sum(list_sum(v)) AS total, count(v[3]) AS third, count(v) AS lists FROM (SELECT CASE WHEN id % 7 = 0 THEN NULL WHEN id % 7 = 1 THEN [1, 2] ELSE [1, n, NULL, 3] END AS v FROM filled) q;
+----
+elements	total	third	lists
+22000	104681	0	6000
+
+query
+SELECT sum(list_sum(list_transform([id, n, 1], lambda x: 7))) AS sevens, sum(list_sum(list_transform([id, n, 1], lambda x: x + 1))) AS total, sum(len(list_filter([1, n, 9], lambda x: x > 5))) AS kept FROM filled WHERE id % 1000 > 5;
+----
+sevens	total	kept
+146118	24510152	11064
+
+query
+SELECT count(m['k']) AS known, sum(m['one']) AS ones, sum(m['k']) AS total FROM (SELECT CASE WHEN id % 6 = 0 THEN NULL ELSE MAP {'one': 1, 'k': n} END AS m FROM filled) q;
+----
+known	ones	total
+4666	5833	114317
+
+query
+SELECT u.a AS a, u.b AS b, count(*) AS rows FROM (SELECT CASE WHEN id % 6 = 0 THEN NULL WHEN id % 6 < 3 THEN union_value(a := 1)::UNION(a INTEGER, b VARCHAR) ELSE union_value(b := 'a constant text that is not inlined')::UNION(a INTEGER, b VARCHAR) END AS u FROM filled) q GROUP BY ALL ORDER BY ALL;
+----
+a	b	rows
+1	NULL	2334
+NULL	a constant text that is not inlined	3499
+NULL	NULL	1167
+
+query
+SELECT sum(TRY(CASE WHEN id = 6000 THEN 1 // (id - 6000) ELSE 5 END)) AS total, count(TRY(CASE WHEN id = 6000 THEN 1 // (id - 6000) ELSE 5 END)) AS filled, sum(TRY(5)) AS fives FROM filled;
+----
+total	filled	fives
+34995	6999	35000
+
+query
+SELECT v, count(*) AS rows FROM (SELECT CASE WHEN id < 4096 THEN {'a': 1, 'b': [1, NULL]} WHEN id < 6144 THEN NULL ELSE {'a': 2, 'b': NULL} END AS v FROM filled) q GROUP BY v ORDER BY rows;
+----
+v	rows
+(2,)	856
+NULL	2048
+(1,"{1,NULL}")	4096
+
+# lists and arrays of plain values keep their elements from batch to batch; a NULL next to them must not reach the elements
+query
+SELECT count(v) AS filled, sum(v[1]) AS firsts, sum(v[2]) AS seconds, sum(list_sum(v::INTEGER[])) AS total FROM (SELECT CASE WHEN id % 3 = 0 THEN NULL ELSE [1, 20, 300]::INTEGER[3] END AS v FROM filled) q;
+----
+filled	firsts	seconds	total
+4666	4666	93320	1497786
+
+query
+SELECT count(*) AS rows, count(q.v) AS matched, sum(q.v[2]) AS seconds, min(q.w[1]) AS first, max(len(q.w)) AS length FROM filled LEFT JOIN (SELECT id, [1.5, 2.5]::DOUBLE[2] AS v, ['a constant text that is not inlined', 'b'] AS w FROM filled WHERE id % 5 = 0) q USING (id);
+----
+rows	matched	seconds	first	length
+7000	1400	3500	a constant text that is not inlined	2
+
+query
+SELECT count(*) AS rows, count(l.v) AS lefts, count(r.v) AS rights FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM filled WHERE id % 2 = 0) l FULL JOIN (SELECT id, [3, 4, 5] AS v FROM filled WHERE id % 3 = 0) r USING (id);
+----
+rows	lefts	rights
+4667	3500	2334
+
+query
+SELECT sum(array_distance([n, 1, id % 10]::FLOAT[3], [3, 1, 4]::FLOAT[3]) * 1000)::BIGINT AS distance, count(*) AS rows FROM filled WHERE n IS NOT NULL AND id % 40 < 3;
+----
+distance	rows
+6774356	350
+
+query
+SELECT sum(list_position([5, 17, 23, 42, 8, 15, 16, 4], n)) AS places, count(*) FILTER (WHERE list_contains(['text 3', 'text 17', 'a constant text that is not inlined'], s)) AS texts, count(*) FILTER (WHERE n = ANY([1, NULL, 3])) AS among_nulls FROM filled;
+----
+places	texts	among_nulls
+3359	700	186
+
+query
+SELECT v, len(w) AS lists, w[1][1] AS first, w[2] IS NULL AS gap, len(w[3]) AS third, count(*) AS rows FROM (SELECT CASE WHEN id < 4096 THEN [1, NULL, 3] WHEN id < 6144 THEN NULL ELSE [] END AS v, CASE WHEN id < 4096 THEN [[1, 2], NULL, [3]] ELSE [[4]] END AS w FROM filled) q GROUP BY ALL ORDER BY rows;
+----
+v	lists	first	gap	third	rows
+{}	1	4	t	NULL	856
+NULL	1	4	t	NULL	2048
+{1,NULL,3}	3	1	t	1	4096
+
+query
+SELECT sum(len(v)) AS elements, sum(list_sum(v)) AS total, sum(len(w)) AS constants FROM (SELECT list_concat([1, 2, 3], [n]) AS v, list_append([7, 8], id) AS w FROM filled) q;
+----
+elements	total	constants
+28000	156317	21000
+
+query
+SELECT coalesce(l, [9, 9]) AS v, count(*) AS rows FROM (SELECT CASE WHEN id % 3 = 0 THEN [id % 2] END AS l FROM filled) q GROUP BY v ORDER BY v;
+----
+v	rows
+{0}	1167
+{1}	1167
+{9,9}	4666
+
+query
+SELECT sum(len(e)) AS lists, count(DISTINCT e) AS different FROM (SELECT unnest([[1, 2], [3], [1, 2]]) AS e FROM filled) q;
+----
+lists	different
+35000	2
+
+# the same through parameters
+statement ok
+PREPARE among AS SELECT count(*) FILTER (WHERE list_contains($1::INTEGER[], n)) AS among, sum(n + $2::INTEGER) AS total, sum(array_distance([n, 1, 2]::FLOAT[3], $3::FLOAT[3]) * 1000)::BIGINT AS distance, count(*) FILTER (WHERE s = $4::VARCHAR) AS texts FROM filled WHERE n IS NOT NULL;
+
+query
+EXECUTE among([3, 7, 49], 5, [1, 2, 3], 'text 7');
+----
+among	total	distance	texts
+279	137647	110420004	233
+
+query
+EXECUTE among([NULL, 11], NULL, [0, 0, 0], 'a constant text that is not inlined');
+----
+among	total	distance	texts
+94	NULL	115429443	0

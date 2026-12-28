@@ -11,6 +11,10 @@
 
 #include "iresearch/common/vector/constant_vector.hpp"
 
+#include <algorithm>
+#include <memory>
+#include <utility>
+
 #include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -29,7 +33,10 @@ std::shared_ptr<VectorBuffer> CreateConstantBuffer(const Value& value,
   if (internal_type == PhysicalType::STRUCT) {
     result = std::make_shared<VectorStructBuffer>(value.type(), capacity);
   } else if (internal_type == PhysicalType::LIST) {
-    result = std::make_shared<VectorListBuffer>(capacity, value.type());
+    const idx_t length =
+      value.IsNull() ? 0 : ListValue::GetChildren(value).size();
+    result = std::make_shared<VectorListBuffer>(
+      capacity, value.type(), capacity_t(std::max<idx_t>(length, 1)));
   } else if (internal_type == PhysicalType::ARRAY) {
     result = std::make_shared<VectorArrayBuffer>(value.type(), capacity);
   } else if (internal_type == PhysicalType::VARCHAR) {
@@ -48,6 +55,26 @@ void ConstantVector::Reference(Vector& vector, const Value& value,
                                count_t count) {
   D_ASSERT(vector.GetType() == value.type());
   vector.SetBuffer(CreateConstantBuffer(value, count));
+}
+
+void ConstantVector::ReferenceElements(Vector& vector, const Vector& elements,
+                                       count_t count) {
+  const idx_t length = elements.size();
+  auto child = std::make_unique<Vector>(elements, 0, length);
+  std::shared_ptr<VectorBuffer> buffer;
+  if (vector.GetType().InternalType() == PhysicalType::ARRAY) {
+    buffer = std::make_shared<VectorArrayBuffer>(std::move(child), length,
+                                                 capacity_t(1ULL));
+  } else {
+    auto list = std::make_shared<VectorListBuffer>(
+      Allocator::DefaultAllocator(), capacity_t(1ULL), std::move(child));
+    list->SetChildSize(length);
+    *reinterpret_cast<list_entry_t*>(list->GetData()) = {0, length};
+    buffer = std::move(list);
+  }
+  buffer->SetVectorType(VectorType::CONSTANT_VECTOR);
+  buffer->SetVectorSize(count);
+  vector.SetBuffer(std::move(buffer));
 }
 
 void ConstantVector::SetNull(Vector& vector, count_t count) {

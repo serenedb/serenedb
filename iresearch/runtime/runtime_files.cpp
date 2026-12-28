@@ -87,9 +87,11 @@ std::shared_ptr<InputFile> RuntimeFileSystem::OpenBlockFile(
     file.extended_info->last_modified = known.validation.last_modified;
     return cache.OpenFile(path, known, false, OpenFile(file, flags));
   }
+  const auto observed_at = Timestamp::GetCurrentTimestamp();
   std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
   ExternalFileCacheFileInfo info;
-  info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
+  info.validation = ExternalFileCacheUtil::GetValidationInfo(handle->Stats());
+  info.validation.observed_at = observed_at;
   info.can_seek = handle->CanSeek();
   info.on_disk = handle->OnDiskFile();
   return cache.OpenFile(path, info, false, std::move(handle));
@@ -296,7 +298,7 @@ bool RuntimeFileSystem::TryRemoveFile(const std::string& filename,
   return true;
 }
 
-void RuntimeFileSystem::RemoveFiles(const std::vector<std::string>& filenames,
+void RuntimeFileSystem::RemoveFiles(std::span<const std::string> filenames,
                                     optional_ptr<FileOpener> opener) {
   // a removal that fails part way has removed some of the files: their cached
   // blocks go either way

@@ -15,6 +15,7 @@
 #include <stdint.h>
 
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -109,7 +110,7 @@ class PrimitiveColumnWriter : public ColumnWriter {
 
  protected:
   static void WriteLevels(Allocator& allocator, WriteStream& temp_writer,
-                          const std::vector<uint16_t>& levels, idx_t max_value,
+                          std::span<const uint16_t> levels, idx_t max_value,
                           idx_t start_offset, idx_t count,
                           optional_idx null_count = optional_idx());
 

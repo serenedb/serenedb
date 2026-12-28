@@ -19,7 +19,7 @@
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
-#include "iresearch/execution/operator/set/physical_recursive_cte_state.hpp"
+#include "iresearch/execution/operator/set/physical_recursive_cte_keyed_state.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -197,7 +197,7 @@ class RecursiveCTEKeyJoinState : public CachingOperatorState {
 
   OperatorResultType Execute(DataChunk& input, DataChunk& output,
                              const RecursiveCTEKeyJoinLayout& layout,
-                             RecursiveCTEState& recursive_state);
+                             RecursiveCTEKeyedState& recursive_state);
 
   bool SupportsReuse() const override { return true; }
 
@@ -211,17 +211,18 @@ class RecursiveCTEKeyJoinState : public CachingOperatorState {
   template<bool COLLECT_METRICS>
   OperatorResultType ExecuteInternal(DataChunk& input, DataChunk& output,
                                      const RecursiveCTEKeyJoinLayout& layout,
-                                     RecursiveCTEState& recursive_state);
+                                     RecursiveCTEKeyedState& recursive_state);
   void BindHashTable(GroupedAggregateHashTable& hash_table);
   RecursiveCTEKeyJoinResult ProbeCompleteKey(
     DataChunk& input, const RecursiveCTEKeyJoinLayout& layout,
-    RecursiveCTEState& recursive_state);
+    RecursiveCTEKeyedState& recursive_state);
   RecursiveCTEKeyJoinResult ProbePartialKey(
     DataChunk& input, const RecursiveCTEKeyJoinLayout& layout,
-    RecursiveCTEState& recursive_state);
+    RecursiveCTEKeyedState& recursive_state);
   void ExtractProbeKeys(DataChunk& input,
                         const RecursiveCTEKeyJoinLayout& layout);
-  void FinalizeStateRows(RecursiveCTEState& recursive_state, idx_t match_count);
+  void FinalizeStateRows(RecursiveCTEKeyedState& recursive_state,
+                         idx_t match_count);
   void EmitResult(DataChunk& input, DataChunk& output,
                   const RecursiveCTEKeyJoinLayout& layout, idx_t match_count);
 
@@ -260,7 +261,7 @@ std::unique_ptr<OperatorState> PhysicalRecursiveCTEKeyJoin::GetOperatorState(
 }
 
 static idx_t SelectNonNullKeys(DataChunk& keys,
-                               std::vector<UnifiedVectorFormat>& formats,
+                               std::span<UnifiedVectorFormat> formats,
                                SelectionVector& result) {
   for (idx_t key_idx = 0; key_idx < keys.ColumnCount(); key_idx++) {
     keys.data[key_idx].ToUnifiedFormat(formats[key_idx]);
@@ -281,7 +282,7 @@ static idx_t SelectNonNullKeys(DataChunk& keys,
 
 static idx_t SelectValidProbeKeys(DataChunk& keys,
                                   const RecursiveCTEKeyJoinLayout& layout,
-                                  std::vector<UnifiedVectorFormat>& formats,
+                                  std::span<UnifiedVectorFormat> formats,
                                   SelectionVector& result) {
   const auto& comparisons = layout.KeyComparisons();
   D_ASSERT(keys.ColumnCount() == comparisons.size());
@@ -326,7 +327,7 @@ void RecursiveCTEKeyJoinState::BindHashTable(
 
 RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbeCompleteKey(
   DataChunk& input, const RecursiveCTEKeyJoinLayout& layout,
-  RecursiveCTEState& recursive_state) {
+  RecursiveCTEKeyedState& recursive_state) {
   ExtractProbeKeys(input, layout);
   const auto current_probe_count =
     SelectValidProbeKeys(probe_keys, layout, key_formats, valid_probe_sel);
@@ -371,7 +372,7 @@ RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbeCompleteKey(
 
 RecursiveCTEKeyJoinResult RecursiveCTEKeyJoinState::ProbePartialKey(
   DataChunk& input, const RecursiveCTEKeyJoinLayout& layout,
-  RecursiveCTEState& recursive_state) {
+  RecursiveCTEKeyedState& recursive_state) {
   const auto& state_key_indices = layout.StateKeyIndices();
   auto& index = recursive_state.GetPartialKeyIndex(state_key_indices);
   auto& match_chunk_state = hash_table_state->match_chunk_state;
@@ -528,7 +529,7 @@ void RecursiveCTEKeyJoinState::ExtractProbeKeys(
 }
 
 void RecursiveCTEKeyJoinState::FinalizeStateRows(
-  RecursiveCTEState& recursive_state, idx_t match_count) {
+  RecursiveCTEKeyedState& recursive_state, idx_t match_count) {
   state_keys.CheckCardinality(match_count);
   recursive_state.FinalizeStateRows(row_state, matched_addresses, state_keys,
                                     aggregate_rows, state_rows);
@@ -538,13 +539,13 @@ void RecursiveCTEKeyJoinState::EmitResult(
   DataChunk& input, DataChunk& output, const RecursiveCTEKeyJoinLayout& layout,
   idx_t match_count) {
   idx_t output_idx = 0;
-  auto emit_probe = [&](const std::vector<idx_t>& projection_map) {
+  auto emit_probe = [&](std::span<const idx_t> projection_map) {
     for (auto probe_idx : projection_map) {
       output.data[output_idx++].Slice(input.data[probe_idx], matched_input_sel,
                                       match_count);
     }
   };
-  auto emit_state = [&](const std::vector<idx_t>& projection_map) {
+  auto emit_state = [&](std::span<const idx_t> projection_map) {
     for (auto state_idx : projection_map) {
       output.data[output_idx++].Reference(state_rows.data[state_idx]);
     }
@@ -567,7 +568,7 @@ void RecursiveCTEKeyJoinState::EmitResult(
 template<bool COLLECT_METRICS>
 OperatorResultType RecursiveCTEKeyJoinState::ExecuteInternal(
   DataChunk& input, DataChunk& output, const RecursiveCTEKeyJoinLayout& layout,
-  RecursiveCTEState& recursive_state) {
+  RecursiveCTEKeyedState& recursive_state) {
   const auto lookup_start = COLLECT_METRICS
                               ? std::chrono::steady_clock::now()
                               : std::chrono::steady_clock::time_point();
@@ -626,7 +627,7 @@ OperatorResultType RecursiveCTEKeyJoinState::ExecuteInternal(
 
 OperatorResultType RecursiveCTEKeyJoinState::Execute(
   DataChunk& input, DataChunk& output, const RecursiveCTEKeyJoinLayout& layout,
-  RecursiveCTEState& recursive_state) {
+  RecursiveCTEKeyedState& recursive_state) {
   if (recursive_state.GetMetrics().Enabled()) {
     return ExecuteInternal<true>(input, output, layout, recursive_state);
   }
@@ -641,7 +642,7 @@ OperatorResultType PhysicalRecursiveCTEKeyJoin::ExecuteInternal(
     throw InternalException("USING KEY direct probe has no recursive state");
   }
   auto& recursive_state =
-    downCast<RecursiveCTEState>(*state_scan.recursive_cte->sink_state);
+    downCast<RecursiveCTEKeyedState>(*state_scan.recursive_cte->sink_state);
   return downCast<RecursiveCTEKeyJoinState>(state_p).Execute(
     input, chunk, layout, recursive_state);
 }

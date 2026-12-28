@@ -25,6 +25,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
+#include "iresearch/pg/types/logical.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -50,7 +51,7 @@ ExpressionExecutor::ExpressionExecutor(ClientContext& context,
 }
 
 ExpressionExecutor::ExpressionExecutor(
-  ClientContext& context, const std::vector<std::unique_ptr<Expression>>& exprs)
+  ClientContext& context, std::span<const std::unique_ptr<Expression>> exprs)
   : ExpressionExecutor(context) {
   D_ASSERT(exprs.size() > 0);
   for (auto& expr : exprs) {
@@ -66,15 +67,6 @@ ExpressionExecutor::ExpressionExecutor(ExpressionState& parent_p,
                                        const Expression& expression)
   : ExpressionExecutor(parent_p) {
   AddExpression(expression);
-}
-
-ExpressionExecutor::ExpressionExecutor(
-  const std::vector<std::unique_ptr<Expression>>& exprs)
-  : context(nullptr) {
-  D_ASSERT(exprs.size() > 0);
-  for (auto& expr : exprs) {
-    AddExpression(*expr);
-  }
 }
 
 bool ExpressionExecutor::HasContext() { return GetContextPtr(); }
@@ -250,6 +242,7 @@ static bool TryFoldNestedValue(ClientContext& context, const Expression& expr,
     auto& index = values[1];
     if (name == "struct_extract" ||
         index.type().id() != LogicalTypeId::BIGINT ||
+        irs::pg::IsCatalogVector(input.type()) ||
         ListType::GetChildType(input.type()) != return_type) {
       return false;
     }
@@ -637,12 +630,23 @@ idx_t ExpressionExecutor::DefaultSelect(const Expression& expr,
                       STANDARD_VECTOR_SIZE);
   Execute(expr, state, sel, count, intermediate);
 
-  UnifiedVectorFormat idata;
-  intermediate.ToUnifiedFormat(idata);
-
   if (!sel) {
     sel = FlatVector::IncrementalSelectionVector();
   }
+  if (intermediate.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    const bool selected = !ConstantVector::IsNull(intermediate) &&
+                          *ConstantVector::GetData<bool>(intermediate);
+    if (auto* target = selected ? true_sel : false_sel) {
+      for (idx_t i = 0; i < count; i++) {
+        target->set_index(i, sel->get_index(i));
+      }
+    }
+    return selected ? count : 0;
+  }
+
+  UnifiedVectorFormat idata;
+  intermediate.ToUnifiedFormat(idata);
+
   if (idata.validity.CanHaveNull()) {
     return DefaultSelectSwitch<false>(idata, sel, count, true_sel, false_sel);
   } else {

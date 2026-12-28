@@ -214,7 +214,7 @@ statement error
 SELECT ts_highlight('foo', ARRAY[0::INTEGER, 3::INTEGER], opts)
 FROM (VALUES ('HighlightAll=true')) AS t(opts)
 ----
-db error: ERROR: ts_highlight: options must be a constant expression
+db error: ERROR: Argument #3 in function "ts_highlight" must be a constant expression
 
 
 # --- Bad offsets: odd-length array ---
@@ -919,7 +919,7 @@ statement error
 SELECT ts_highlight(name, 'body', ts_phrase('x'))
 FROM (VALUES ('hl_inplace_dict')) t(name)
 ----
-db error: ERROR: ts_offsets(): dict must be a constant expression
+db error: ERROR: Argument #1 in function "ts_offsets" must be a constant expression
 
 
 # Unknown dict resolves to an error at bind.

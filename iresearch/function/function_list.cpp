@@ -130,8 +130,8 @@ void RegisterFunctions(BuiltinFunctions& builtins,
       [&](auto make) {
         auto made = make();
         made.name = function.name;
-        auto& definition = builtins.AddFunction(std::move(made));
-        definition.alias_of = function.alias_of;
+        auto& definition =
+          builtins.AddFunction(std::move(made), function.alias_of);
         auto variants = SplitParts(function.parameters, '\1');
         if (variants.empty()) {
           variants.emplace_back();

@@ -408,7 +408,7 @@ def test_describe_object_prints_the_summary_of_a_table_row(conn):
     text, is_error = call_tool(conn, "describe_object", {"name": "memory_limit"})
     assert not is_error
     assert text.startswith("memory_limit (setting)\npath: reference/settings.md#")
-    assert "The maximum memory of the system" in text
+    assert "The most memory the queries of a session may use" in text
     assert "configuration options that can be used" not in text
 
 

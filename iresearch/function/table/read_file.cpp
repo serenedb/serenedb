@@ -124,15 +124,15 @@ struct ReadFileGlobalState final : public GlobalTableFunctionState {
 
   const OpenFileInfo& file;
   const LogicalType& content_type;
-  bool remote;
-  bool listed;
   std::vector<FileColumn> columns;
   optional_ptr<const TableFilterSet> filters;
-  bool reads_content = false;
-  bool reads_metadata = false;
   OpenedFile opened;
   std::atomic<bool> claimed{false};
   std::atomic<bool> done{false};
+  bool remote;
+  bool listed;
+  bool reads_content = false;
+  bool reads_metadata = false;
 };
 
 struct ReadFileLocalState final : public LocalTableFunctionState {

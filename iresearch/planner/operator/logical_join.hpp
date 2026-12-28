@@ -13,7 +13,7 @@
 
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -34,9 +34,9 @@ class LogicalJoin : public LogicalOperator {
  public:
   //! Gets the set of table references that are reachable from this node
   static void GetTableReferences(
-    LogicalOperator& op, irs::containers::NodeHashSet<TableIndex>& bindings);
+    LogicalOperator& op, irs::containers::FlatHashSet<TableIndex>& bindings);
   static void GetExpressionBindings(
-    const Expression& expr, irs::containers::NodeHashSet<TableIndex>& bindings);
+    const Expression& expr, irs::containers::FlatHashSet<TableIndex>& bindings);
   //! Moves the state shared by all logical joins when replacing one join
   //! operator with another
   static void MoveJoinState(LogicalJoin& source, LogicalJoin& target);

@@ -31,6 +31,9 @@ class ParserTokenizerBehavior : public TokenizerBehavior {
 
   static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start,
                                       idx_t end, TokenType type);
+
+ private:
+  void CheckName(idx_t start, idx_t end);
 };
 
 }  // namespace duckdb

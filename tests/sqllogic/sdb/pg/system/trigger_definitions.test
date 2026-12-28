@@ -1,0 +1,84 @@
+statement ok
+CREATE SCHEMA tdf;
+
+
+statement ok
+SET search_path = tdf;
+
+
+statement ok
+CREATE TABLE items (id int, "Name" text);
+
+
+statement ok
+CREATE TABLE log (n int, word text);
+
+
+statement ok
+CREATE TRIGGER last_word AFTER INSERT ON items FOR EACH STATEMENT INSERT INTO log VALUES (1, 'one'), (2, 'two'), (3, 'three') ORDER BY 1 DESC LIMIT 1;
+
+
+statement ok
+CREATE TRIGGER renamed AFTER UPDATE OF "Name" ON items FOR EACH STATEMENT INSERT INTO log VALUES (0, 'renamed');
+
+
+statement ok
+CREATE TRIGGER added AFTER INSERT ON items REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT INSERT INTO log SELECT id, "Name" FROM fresh;
+
+
+query
+SELECT trigger_name, sql FROM sdb_triggers() WHERE schema_name = 'tdf' AND database_name = current_database() ORDER BY trigger_name;
+----
+trigger_name	sql
+added	CREATE TRIGGER added AFTER INSERT ON tdf.items REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT INSERT INTO tdf.log SELECT id, "Name" FROM fresh;
+last_word	CREATE TRIGGER last_word AFTER INSERT ON tdf.items FOR EACH STATEMENT INSERT INTO tdf.log VALUES (1, 'one'), (2, 'two'), (3, 'three') ORDER BY 1 DESC NULLS LAST LIMIT 1;
+renamed	CREATE TRIGGER renamed AFTER UPDATE OF "Name" ON tdf.items FOR EACH STATEMENT INSERT INTO tdf.log VALUES (0, 'renamed');
+
+
+query
+SELECT pg_get_triggerdef(oid) AS definition FROM pg_trigger WHERE tgname = 'last_word' AND tgrelid = 'items'::regclass;
+----
+definition
+CREATE TRIGGER last_word AFTER INSERT ON tdf.items FOR EACH STATEMENT INSERT INTO log VALUES (1, 'one'), (2, 'two'), (3, 'three') ORDER BY 1 DESC LIMIT 1
+
+
+statement ok
+INSERT INTO items VALUES (7, 'seven');
+
+
+query
+SELECT n, word FROM log ORDER BY n;
+----
+n	word
+3	three
+7	seven
+
+
+statement ok
+DROP TRIGGER last_word ON items;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+CREATE TRIGGER last_word AFTER INSERT ON tdf.items FOR EACH STATEMENT INSERT INTO tdf.log (VALUES (1, 'one'), (2, 'two'), (3, 'three')) ORDER BY 1 DESC LIMIT 1;
+
+
+statement ok
+INSERT INTO tdf.items VALUES (8, 'eight');
+
+
+query
+SELECT n, word FROM tdf.log ORDER BY n, word;
+----
+n	word
+3	three
+3	three
+7	seven
+8	eight
+
+
+statement ok
+DROP SCHEMA tdf CASCADE;

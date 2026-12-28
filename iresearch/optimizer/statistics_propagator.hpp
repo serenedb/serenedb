@@ -21,7 +21,7 @@
 #include "iresearch/planner/logical_tokens.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/node_statistics.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -50,6 +50,7 @@ class StatisticsPropagator {
   }
   bool FilterBindingsChanged() const { return filter_bindings_changed; }
   bool HasRemovedExpressions() const { return removed_expressions; }
+  bool HasEmptiedOperators() const { return emptied_operators; }
 
   //! Evaluate a function when every argument is known to be constant from its
   //! statistics.
@@ -133,6 +134,8 @@ class StatisticsPropagator {
   FilterPropagateResult ClassifyFilter(Expression& condition);
   //! Simplify conjunctions using filter truth semantics
   bool SimplifyFilter(std::unique_ptr<Expression>& condition);
+  FilterPropagateResult PropagateCondition(
+    std::unique_ptr<Expression>& condition);
   //! Propagate a filter condition
   FilterPropagateResult HandleFilter(std::unique_ptr<Expression>& condition);
   //! Rewrite a join whose condition can never match; returns true if the
@@ -170,7 +173,8 @@ class StatisticsPropagator {
   void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator>& child,
                                  std::unique_ptr<Expression>& expr,
                                  const BaseStatistics& stats_before,
-                                 const BaseStatistics& stats_after);
+                                 const BaseStatistics& stats_after,
+                                 double max_kept_share);
 
   std::unique_ptr<BaseStatistics> PropagateExpression(
     std::unique_ptr<Expression>& expr);
@@ -232,10 +236,11 @@ class StatisticsPropagator {
     std::unique_ptr<NodeStatistics> node_stats;
   };
   //! The map of CTE index -> statistics of its definition
-  irs::containers::NodeHashMap<TableIndex, CTEStatistics> cte_stats_map;
+  irs::containers::FlatHashMap<TableIndex, CTEStatistics> cte_stats_map;
   //! Whether any expression, filter or join condition was removed, leaving
   //! columns that may now be unused
   bool removed_expressions = false;
+  bool emptied_operators = false;
   //! Node stats for the current node
   std::unique_ptr<NodeStatistics> node_stats;
   //! Whether statistics changed which relations a filter depends on

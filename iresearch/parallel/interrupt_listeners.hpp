@@ -20,10 +20,11 @@
 
 #pragma once
 
-#include <absl/base/thread_annotations.h>
 #include <absl/synchronization/mutex.h>
 
-#include <vector>
+#include <memory>
+
+#include "iresearch/common/optional_idx.hpp"
 
 namespace duckdb {
 
@@ -37,8 +38,11 @@ class InterruptListener {
 
 class InterruptListeners {
  public:
+  InterruptListeners();
+
   void Interrupt();
   void Clear();
+  void SetDeadline(optional_idx ticks);
   void Listen(InterruptListener& listener);
   void Unlisten(InterruptListener& listener);
   //! Waits for [duration] or an interrupt, whichever comes first: false on an
@@ -46,9 +50,9 @@ class InterruptListeners {
   bool Sleep(absl::Duration duration);
 
  private:
-  absl::Mutex lock;
-  bool interrupted ABSL_GUARDED_BY(lock) = false;
-  std::vector<InterruptListener*> listeners ABSL_GUARDED_BY(lock);
+  struct State;
+
+  const std::shared_ptr<State> state;
 };
 
 //! Raises a flag under [lock] when [listeners] fire while it lives, so that a

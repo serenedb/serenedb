@@ -44,6 +44,7 @@
 #include <iresearch/iceberg/iceberg_logging.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/commit_transaction_request.hpp>
 #include <iresearch/logging/logger.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <optional>
@@ -327,6 +328,7 @@ class Stage final {
 void RemoveFiles(
   duckdb::ClientContext& context, std::string_view what,
   absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept {
+  const duckdb::TaskScheduler::InterruptScope held;
   std::vector<std::string> files;
   try {
     collect(files);

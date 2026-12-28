@@ -41,6 +41,7 @@
 namespace sdb::remote {
 namespace {
 
+constexpr auto kResetLimit = std::chrono::seconds{5};
 struct Array {
   explicit Array(const duckdb::LogicalType& type) : element{&type} {
     for (; element->id() == duckdb::LogicalTypeId::LIST &&
@@ -149,6 +150,7 @@ bool PostgresConnection::Reset() noexcept {
     return false;
   }
   const duckdb::TaskScheduler::BlockingScope blocking;
+  _wire.SetDeadline(irs::network::Clock::now() + kResetLimit);
   const bool copying = _wire.InCopy();
   if (copying && _copies_out) {
     _wire.Cancel();
@@ -159,7 +161,9 @@ bool PostgresConnection::Reset() noexcept {
     return false;
   }
   irs::pg::Result result;
-  return _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
+  const bool reset = _wire.Execute("DISCARD ALL", &result) && !result.HasRows();
+  _wire.SetDeadline(irs::pg::kForever);
+  return reset;
 }
 
 template<typename Statement>

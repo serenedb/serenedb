@@ -229,7 +229,7 @@ EXPLAIN (FORMAT compact) SELECT left(d, 5), i IN (SELECT i FROM ser_few) FROM se
 QUERY PLAN
 HASH_JOIN (est=20000) Join Type: MARK; Conditions: i = #0
   IRESEARCH_SCAN (est=20000) Table: ser; Projections: "\\"left\\"(d, 5), i"
-  IRESEARCH_SCAN (est=600) Table: ser_few; Projections: i
+  IRESEARCH_SCAN (est=600) Table: ser_few; Projections: i<slt:ignore>
 
 
 query

@@ -48,8 +48,7 @@ std::optional<irs::ScanColumn> PushedOutputOf(const duckdb::Expression& expr) {
   constexpr int64_t kMax = std::numeric_limits<uint32_t>::max();
   const auto first = function->first;
   const auto count = function->count;
-  if (expr.GetReturnType().id() != duckdb::LogicalTypeId::VARCHAR ||
-      first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
+  if (first < 1 || first > kMax || count < 0 || first - 1 > kMax - count) {
     return std::nullopt;
   }
   return irs::ScanColumn{irs::ColumnOutput::Substring,

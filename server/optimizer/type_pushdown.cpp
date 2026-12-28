@@ -25,6 +25,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/typedefs.hpp"
+#include "server/execution/join/filter_pushdown.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/table_function.hpp"
@@ -37,6 +38,8 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/limit.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -94,6 +97,20 @@ void EmptinessAsLength(ClientContext& context,
       Value::BIGINT(emptiness->constant)));
 }
 
+void KeepFilterTargets(const LogicalComparisonJoin& join, Analyses& analyses) {
+  if (!join.filter_pushdown) {
+    return;
+  }
+  for (const auto& target : join.filter_pushdown->probe_info) {
+    for (const auto& column : target.columns) {
+      const auto [table_index, column_index] = column.probe_column_index;
+      if (const auto it = analyses.find(table_index); it != analyses.end()) {
+        it->second.col_to_expr[column_index] = nullptr;
+      }
+    }
+  }
+}
+
 }  // namespace
 
 // A passthrough projection only forwards its child columns, e.g. a VIEW's
@@ -116,6 +133,12 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_BUILD_INDEX:
       if (!casts) {
+        return;
+      }
+      break;
+    case LogicalOperatorType::LOGICAL_EXPLAIN:
+      if (downCast<LogicalExplain>(op).explain_type ==
+          ExplainType::EXPLAIN_SQL) {
         return;
       }
       break;
@@ -162,6 +185,9 @@ void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
 
   for (auto& child : op.children) {
     FindGetsAndProjections(*child, analyses, projections, casts, &op);
+  }
+  if (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    KeepFilterTargets(downCast<LogicalComparisonJoin>(op), analyses);
   }
 }
 

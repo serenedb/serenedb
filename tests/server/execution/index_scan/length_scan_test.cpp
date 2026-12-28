@@ -104,7 +104,7 @@ TEST_F(LengthScanTest, BlocksAreReadUpToTheirStrings) {
       mem.Seal("seg", *w.TakeReader());
     }
 
-    ScriptedFileSystem fs{mem.Fs()};
+    tests::ScriptedFileSystem fs{mem.Fs()};
     auto meta = mem.ReadMeta("seg");
     const auto written = tests::MakeSegment(
       1, kRows, kRows, 0,

@@ -631,15 +631,6 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
                                IRS_FORCE_INLINE { return values[code]; });
   }
 
-  void FilterEveryEntry(duckdb::FilterExecutor& filter,
-                        FilterVerdicts& verdicts) {
-    EnsureDictionary();
-    if (!FilterContaining(filter, verdicts)) {
-      FilterValues(entries.dictionary->data, entries.header.entry_count, filter,
-                   verdicts);
-    }
-  }
-
   bool AdoptCached() {
     looked_up = true;
     if (const auto cached = CachedDictionary(cache_slot)) {
@@ -1125,12 +1116,6 @@ struct Outputs {
             IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
   }
 
-  void FilterEveryEntry(duckdb::FilterExecutor& filter,
-                        FilterVerdicts& verdicts) {
-    FilterValues(Whole()->data, strings.entries.header.entry_count, filter,
-                 verdicts);
-  }
-
   IRS_NO_INLINE void DeriveAll(bool few = false) {
     if constexpr (!kFromSizes<Leaf, O>) {
       if (!strings.ReadsEncoded(few) || !HeadsSave()) {
@@ -1279,13 +1264,13 @@ struct DictionaryScan final : SegmentScanState {
       if (!strings.Resolve(filter, verdicts)) {
         if (every_entry && (dict_count < kLazyFilterEntries || dense ||
                             dictionary.FiltersAtOnce())) {
-          dictionary.FilterEveryEntry(filter, verdicts);
+          FilterEveryEntry(filter);
         } else {
           verdicts.Defer(dict_count, strings.nullable);
         }
       }
     } else if (every_entry && verdicts.Lazy() && dense) {
-      dictionary.FilterEveryEntry(filter, verdicts);
+      FilterEveryEntry(filter);
     }
     const bool lazy = verdicts.Lazy();
     if (!lazy && verdicts.Matches() == 0) {
@@ -1354,7 +1339,14 @@ struct DictionaryScan final : SegmentScanState {
     }
     count = verdicts.KeepAccepted(codes, rows, count, span);
     if (!filter_state.can_throw && verdicts.MostlyFiltered(dict_count)) {
-      dictionary.FilterEveryEntry(*filter_state.executor, verdicts);
+      FilterEveryEntry(*filter_state.executor);
+    }
+  }
+
+  void FilterEveryEntry(duckdb::FilterExecutor& filter) {
+    auto& values = dictionary.Whole()->data;
+    if (!dictionary.Strings().FilterContaining(filter, verdicts)) {
+      FilterValues(values, dict_count, filter, verdicts);
     }
   }
 

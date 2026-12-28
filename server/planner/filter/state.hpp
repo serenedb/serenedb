@@ -33,7 +33,7 @@ class ExpressionFilterExecutor final : public FilterExecutor {
  public:
   ExpressionFilterExecutor(ClientContext& context,
                            const Expression& expression_p)
-    : expression(context, expression_p), filter(expression_p) {}
+    : expression(context, expression_p) {}
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final;
@@ -42,7 +42,6 @@ class ExpressionFilterExecutor final : public FilterExecutor {
   ExpressionExecutor expression;
 
  private:
-  const Expression& filter;
   std::optional<std::shared_ptr<RawContains>> contains;
   bool contains_negated = false;
   //! Scratch selections reused across FilterSelection calls: the result is

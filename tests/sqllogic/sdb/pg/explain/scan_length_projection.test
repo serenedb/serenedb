@@ -376,3 +376,25 @@ SELECT (SELECT count(*) FROM slk_bytea WHERE b <> '\x'::BYTEA) AS nonempty,
 ----
 nonempty	by_length	nonempty_decoded	above	above_decoded
 4444	4444	4444	3332	3332
+
+
+# The SQL that EXPLAIN prints keeps the functions: a scan returns a length or a slice in place of a column only in a plan that runs.
+query
+EXPLAIN (SQL) SELECT sum(length(d)) AS total, max(octet_length(l)) AS longest FROM slk WHERE length(d) > 9;
+----
+QUERY PLAN
+SELECT sum(length(r0.column1)) AS total, CAST(max(octet_length(r0.column2)) AS bigint) AS longest FROM <slt:ignore>.public.slk AS r0(column0, column1, column2, column3, column4) WHERE (length(r0.column1) > CAST(9 AS bigint))
+
+
+query
+EXPLAIN (SQL) SELECT left(d, 3) AS p, count(*) AS n FROM slk WHERE a <> '' GROUP BY 1;
+----
+QUERY PLAN
+SELECT r2.c1 AS p, count(*) AS n FROM (SELECT r0.column1 AS c0, "left"(r0.column1, CAST(3 AS bigint)) AS c1 FROM <slt:ignore>.public.slk AS r0(column0, column1, column2, column3, column4)) AS r2(c0, c1) GROUP BY r2.c1
+
+
+query
+EXPLAIN (SQL) SELECT max(length(b)) AS longest FROM slk_bytea;
+----
+QUERY PLAN
+SELECT CAST(max(length(r0.column1)) AS bigint) AS longest FROM <slt:ignore>.public.slk_bytea AS r0(column0, column1)

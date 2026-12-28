@@ -25,9 +25,6 @@
 namespace duckdb {
 
 std::optional<std::string_view> TextLookup::KeyOf(const Value& constant) const {
-  if (constant.IsNull()) {
-    return std::nullopt;
-  }
   const auto type = constant.type().id();
   if (compares_lengths) {
     const bool empty =

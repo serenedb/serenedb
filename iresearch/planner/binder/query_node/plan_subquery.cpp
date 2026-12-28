@@ -62,9 +62,7 @@
 namespace duckdb {
 
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
-  // TODO/FIXME: Generalize this rewrite to multi-column subqueries
-  if (expr.GetChildren().size() != 1 || expr.GetChildTypes().size() != 1 ||
-      expr.GetChildTargets().size() != 1) {
+  if (expr.GetChildren().size() != 1 || expr.GetChildren()[0]->IsVolatile()) {
     return false;
   }
   auto cmp_type = expr.ComparisonType();
@@ -74,9 +72,161 @@ static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
          cmp_type == ExpressionType::COMPARE_LESSTHANOREQUALTO;
 }
 
+namespace {
+
+using Expressions = std::vector<std::unique_ptr<Expression>>;
+
+enum class NullFields : uint8_t {
+  Lowest,
+  Highest,
+};
+
+optional_ptr<const BoundFunctionExpression> RowCall(const Expression& row) {
+  if (row.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return nullptr;
+  }
+  auto& function = downCast<BoundFunctionExpression>(row);
+  if (function.Function().GetName() == RowFun::Name) {
+    return function;
+  }
+  return BoundCastExpression::IsCast(row) &&
+             !BoundCastExpression::IsTryCast(function)
+           ? RowCall(BoundCastExpression::Child(function))
+           : nullptr;
+}
+
+Expressions RowFields(Binder& binder, const Expression& row,
+                      const std::vector<LogicalType>& types) {
+  const auto call = RowCall(row);
+  Expressions fields;
+  fields.reserve(types.size());
+  for (idx_t i = 0; i < types.size(); i++) {
+    std::unique_ptr<Expression> field;
+    if (call) {
+      field = call->GetChildren()[i]->Copy();
+    } else {
+      Expressions arguments;
+      arguments.push_back(row.Copy());
+      arguments.push_back(std::make_unique<BoundConstantExpression>(
+        Value::BIGINT(static_cast<int64_t>(i + 1))));
+      field = BindBuiltinScalarFunction(binder.context, StructExtractFun::Name,
+                                        std::move(arguments));
+    }
+    fields.push_back(
+      BoundCastExpression::AddCastToType(binder, std::move(field), types[i]));
+    ExpressionBinder::PushCollation(binder.context, fields.back(), types[i]);
+  }
+  return fields;
+}
+
+std::unique_ptr<Expression> NullTest(ExpressionType type,
+                                     const Expression& value) {
+  auto test =
+    std::make_unique<BoundOperatorExpression>(type, LogicalType::BOOLEAN);
+  test->GetChildrenMutable().push_back(value.Copy());
+  return test;
+}
+
+std::unique_ptr<Expression> OrderedRow(ClientContext& context,
+                                       const Expressions& fields,
+                                       NullFields nulls) {
+  Expressions entries;
+  entries.reserve(fields.size() * 2);
+  for (const auto& field : fields) {
+    if (nulls == NullFields::Lowest) {
+      entries.push_back(NullTest(ExpressionType::OPERATOR_IS_NOT_NULL, *field));
+    } else {
+      entries.push_back(
+        std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
+    }
+    entries.push_back(field->Copy());
+  }
+  return BindBuiltinScalarFunction(context, RowFun::Name, std::move(entries));
+}
+
+std::unique_ptr<Expression> AnyOf(Expressions conditions) {
+  auto any = std::make_unique<BoundConjunctionExpression>(
+    ExpressionType::CONJUNCTION_OR);
+  any->GetChildrenMutable() = std::move(conditions);
+  return any;
+}
+
+std::unique_ptr<Expression> PlanRowExtremum(
+  Binder& binder, BoundSubqueryExpression& expr,
+  std::unique_ptr<LogicalOperator>& plan) {
+  auto& context = binder.context;
+  const auto comparison = expr.ComparisonType();
+  const bool is_max = comparison == ExpressionType::COMPARE_LESSTHAN ||
+                      comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO;
+  const auto against = is_max ? NullFields::Lowest : NullFields::Highest;
+  const auto in_favor = is_max ? NullFields::Highest : NullFields::Lowest;
+  const auto& types = expr.GetChildTargets();
+
+  const auto plan_columns = plan->GetColumnBindings();
+  Expressions columns;
+  Expressions null_tests;
+  for (idx_t i = 0; i < types.size(); i++) {
+    auto column = BoundCastExpression::AddCastToType(
+      binder,
+      std::make_unique<BoundColumnRefExpression>(expr.GetChildTypes()[i],
+                                                 plan_columns[i]),
+      types[i]);
+    null_tests.push_back(NullTest(ExpressionType::OPERATOR_IS_NULL, *column));
+    ExpressionBinder::PushCollation(context, column, types[i]);
+    columns.push_back(std::move(column));
+  }
+
+  Expressions extrema;
+  FunctionBinder function_binder(binder);
+  const auto add_extremum = [&](NullFields nulls,
+                                std::unique_ptr<Expression> filter) {
+    Expressions arguments;
+    arguments.push_back(OrderedRow(context, columns, nulls));
+    auto function =
+      GetBuiltinAggregateFunction(context, is_max ? MaxFun::Name : MinFun::Name,
+                                  {arguments[0]->GetReturnType()});
+    extrema.push_back(function_binder.BindAggregateFunction(
+      std::move(function), std::move(arguments), std::move(filter),
+      AggregateType::NON_DISTINCT));
+  };
+  add_extremum(against, nullptr);
+  add_extremum(in_favor, AnyOf(std::move(null_tests)));
+
+  const auto extremum_index = binder.GenerateTableIndex();
+  const auto row_type = extrema[0]->GetReturnType();
+  auto aggregate = std::make_unique<LogicalAggregate>(
+    binder.GenerateTableIndex(), extremum_index, std::move(extrema));
+  aggregate->AddChild(std::move(plan));
+  plan = std::move(aggregate);
+
+  const auto fields = RowFields(binder, *expr.GetChildren()[0], types);
+  const auto compare = [&](NullFields nulls, idx_t extremum) {
+    return BoundComparisonExpression::Create(
+      comparison, OrderedRow(context, fields, nulls),
+      std::make_unique<BoundColumnRefExpression>(
+        row_type, ColumnBinding(extremum_index, ProjectionIndex(extremum))));
+  };
+  Expressions maybe;
+  maybe.push_back(compare(against, 0));
+  maybe.push_back(compare(against, 1));
+  auto unless_true = std::make_unique<BoundCaseExpression>(
+    AnyOf(std::move(maybe)),
+    std::make_unique<BoundConstantExpression>(Value(LogicalType::BOOLEAN)),
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
+  return std::make_unique<BoundCaseExpression>(
+    compare(in_favor, 0),
+    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)),
+    std::move(unless_true));
+}
+
+}  // namespace
+
 static std::unique_ptr<Expression> PlanExtremumRewrite(
   Binder& binder, BoundSubqueryExpression& expr,
   std::unique_ptr<LogicalOperator>& plan) {
+  if (expr.GetChildTypes().size() > 1) {
+    return PlanRowExtremum(binder, expr, plan);
+  }
   auto& child_type = expr.GetChildTypes()[0];
   auto plan_columns = plan->GetColumnBindings();
   D_ASSERT(plan_columns.size() == 1);

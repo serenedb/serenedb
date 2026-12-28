@@ -1475,15 +1475,31 @@ static PartitionedTupleData& AbandonedData(ClientContext& context,
   return *lstate.abandoned_data;
 }
 
-static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
-                          PartitionedTupleData& abandoned_data) {
-  auto data = ht.AcquirePartitionedData();
+static void FoldGenerations(ClientContext& context,
+                            RadixHTLocalSinkState& lstate,
+                            PartitionedTupleData& target,
+                            const bool own_strings = false) {
+  for (auto& generation : lstate.generations) {
+    generation->Repartition(context, target, nullptr, own_strings);
+  }
+  lstate.generations.clear();
+  lstate.generation_count = 0;
+}
+
+static void AbandonHTData(ClientContext& context,
+                          RadixHTGlobalSinkState& gstate,
+                          RadixHTLocalSinkState& lstate) {
+  auto& ht = *lstate.ht;
+  const auto own_strings = !ht.GetStringReferences().Empty();
+  auto newest = ht.AcquirePartitionedData();
   absl::Cleanup destroy = [&] {
-    GroupedAggregateHashTable::DestroyStates(*data);
+    GroupedAggregateHashTable::DestroyStates(*newest);
   };
-  data->Repartition(context, abandoned_data, nullptr,
-                    !ht.GetStringReferences().Empty());
+  auto& abandoned_data =
+    AbandonedData(context, gstate, lstate, ht.GetRadixBits());
+  newest->Repartition(context, abandoned_data, nullptr, own_strings);
   std::move(destroy).Cancel();
+  FoldGenerations(context, lstate, abandoned_data, own_strings);
   ht.DropStringReferences();
 }
 
@@ -1661,17 +1677,6 @@ void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
                                                               remaining_size);
 }
 
-static void FoldGenerations(ClientContext& context,
-                            RadixHTLocalSinkState& lstate,
-                            PartitionedTupleData& target,
-                            const bool own_strings = false) {
-  for (auto& generation : lstate.generations) {
-    generation->Repartition(context, target, nullptr, own_strings);
-  }
-  lstate.generations.clear();
-  lstate.generation_count = 0;
-}
-
 static idx_t GenerationBytes(const RadixHTLocalSinkState& lstate) {
   return absl::c_accumulate(lstate.generations, idx_t(0),
                             [](const idx_t bytes, const auto& generation) {
@@ -1766,17 +1771,12 @@ static void KeepWithinLimit(ClientContext& context,
     }
   }
 
-  const auto own_strings = !references.Empty();
   if (total_size > gstate.GetThreadLimit() ||
-      (gstate.external && own_strings)) {
+      (gstate.external && !references.Empty())) {
     if (gstate.config.SetRadixBitsToExternal()) {
       // We're approaching the memory limit, unpin the data
-      const auto external_radix_bits = config.GetRadixBits();
-      auto& abandoned_data =
-        AbandonedData(context, gstate, lstate, external_radix_bits);
-      ht.SetRadixBits(external_radix_bits);
-      FoldGenerations(context, lstate, abandoned_data, own_strings);
-      AbandonHTData(context, ht, abandoned_data);
+      ht.SetRadixBits(config.GetRadixBits());
+      AbandonHTData(context, gstate, lstate);
     }
   }
 }
@@ -1868,8 +1868,7 @@ static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
                         RadixHTLocalSinkState& lstate) {
   auto& ht = *lstate.ht;
   lstate.AbandonTable();
-  AbandonHTData(context, ht,
-                AbandonedData(context, gstate, lstate, ht.GetRadixBits()));
+  AbandonHTData(context, gstate, lstate);
   if (gstate.spill_plan) {
     ExportAbandonedData(context, gstate, lstate);
     ht.GetAggregateAllocator()->Destroy();

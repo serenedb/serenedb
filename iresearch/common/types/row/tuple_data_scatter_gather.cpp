@@ -17,6 +17,7 @@
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/null_value.hpp"
+#include "iresearch/common/types/row/string_references.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector/array_vector.hpp"

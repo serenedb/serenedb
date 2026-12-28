@@ -243,9 +243,7 @@ class WireSinkContext {
     if (bytes != 0) {
       task->RequestRun();
     }
-    for (auto& state : ready) {
-      state.Callback();
-    }
+    duckdb::CallbackAll(ready);
   }
 
   // Session side: the whole accumulated chain, or nullopt. Its rows go out in
@@ -283,9 +281,7 @@ class WireSinkContext {
       }
       ready.swap(_blocked);
     }
-    for (auto& state : ready) {
-      state.Callback();
-    }
+    duckdb::CallbackAll(ready);
   }
 
   void Discard() {
@@ -300,9 +296,7 @@ class WireSinkContext {
       absl::c_move(_blocked, std::back_inserter(ready));
       _blocked.clear();
     }
-    for (auto& state : ready) {
-      state.Callback();
-    }
+    duckdb::CallbackAll(ready);
   }
 
  private:

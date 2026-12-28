@@ -98,12 +98,12 @@ void AddConstraint(Binder& binder, const Object& type, Domain& domain, Oid oid,
   }
   domain.checks.push_back({
     .oid = oid,
+    .validated = parsed.validated,
     .name = std::move(name),
     .expression =
       StoreTree(binder, {.place = StoredPlace::DomainCheck, .holder = type},
                 *parsed.check, session_object)
         .tree,
-    .validated = parsed.validated,
   });
 }
 

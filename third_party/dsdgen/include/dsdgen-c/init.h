@@ -37,6 +37,8 @@
 #ifndef DS_INIT_H
 #define DS_INIT_H
 
+#include <cstdint>
+
 struct InitConstants {
 	static thread_local int init_rand_init;
 	static thread_local int mk_address_init;
@@ -82,6 +84,7 @@ struct InitConstants {
 	static thread_local int set_pricing_init;
 	static thread_local int init_params_init;
 	static thread_local int get_rowcount_init;
+	static thread_local uint64_t state;
 
 	static void Reset();
 };

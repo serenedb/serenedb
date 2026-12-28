@@ -31,7 +31,7 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #undef CreateDirectory
 #undef MoveFile
@@ -131,7 +131,7 @@ struct FileMetadata {
 
   // A key-value pair of the extended file metadata, which could store any
   // attributes.
-  irs::containers::NodeHashMap<std::string, Value> extended_file_info;
+  irs::containers::FlatHashMap<std::string, Value> extended_file_info;
 };
 
 //! What the writer of a file knows of it once it is closed: a reader told this

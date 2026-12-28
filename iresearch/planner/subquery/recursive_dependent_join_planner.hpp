@@ -16,7 +16,8 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/planner/subquery/flatten_dependent_join.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -42,16 +43,20 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
     Binder& binder, std::unique_ptr<LogicalOperator> left,
     std::unique_ptr<LogicalOperator> right,
     std::unique_ptr<Expression> condition,
-    const irs::containers::NodeHashSet<TableIndex>& left_bindings,
+    const irs::containers::FlatHashSet<TableIndex>& left_bindings,
     JoinType join_type);
   BindingReplacementGraph PlanOperator(std::unique_ptr<LogicalOperator>& op);
+  void PlanChildren(std::unique_ptr<LogicalOperator>& op,
+                    BindingReplacementGraph& replacements);
   BindingReplacementGraph PlanAnyJoinCondition(
+    std::unique_ptr<LogicalOperator>& op);
+  BindingReplacementGraph NormalizeJoinConditionOperands(
     std::unique_ptr<LogicalOperator>& op);
   void PlanJoinChildFilters(LogicalOperator& op);
   void PlanJoinExpressions(LogicalOperator& op);
   void PlanJoinSubqueries(LogicalJoin& join, std::unique_ptr<Expression>& expr,
                           JoinSide uncorrelated_side);
-  bool HasUnplannedSubqueries(LogicalOperator& op);
+  bool NeedsPlanning(LogicalOperator& op);
   void RegisterCTEs(LogicalOperator& op);
   std::unique_ptr<Expression> VisitReplace(
     BoundSubqueryExpression& expr,
@@ -59,7 +64,8 @@ class RecursiveDependentJoinPlanner : public LogicalOperatorVisitor {
 
   std::unique_ptr<LogicalOperator> root;
   Binder& binder;
-  reference_map_t<LogicalOperator, bool> unplanned_subqueries;
+  conditions_t throwing_conditions;
+  reference_map_t<LogicalOperator, bool> needs_planning;
 };
 
 }  // namespace duckdb

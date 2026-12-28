@@ -27,7 +27,8 @@
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/operator/list.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -42,7 +43,6 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_TOP_N:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
       return GetExpandedColumnBindings(*op.children[0]);
     case LogicalOperatorType::LOGICAL_WINDOW:
     case LogicalOperatorType::LOGICAL_UNNEST: {
@@ -463,7 +463,7 @@ class PlanSignatureTableIndexMap {
           D_ASSERT(chunk_column_ids.empty());
           chunk_column_ids = get.GetColumnIds();
 
-          irs::containers::NodeHashSet<column_t> selected_columns;
+          irs::containers::FlatHashSet<column_t> selected_columns;
           for (auto column_id : chunk_column_ids) {
             if (!selected_columns.insert(column_id).second) {
               return false;
@@ -737,7 +737,6 @@ class PlanSignature {
       case LogicalOperatorType::LOGICAL_LIMIT:
       case LogicalOperatorType::LOGICAL_ORDER_BY:
       case LogicalOperatorType::LOGICAL_TOP_N:
-      case LogicalOperatorType::LOGICAL_DISTINCT:
       case LogicalOperatorType::LOGICAL_PIVOT:
       case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
       case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
@@ -772,11 +771,9 @@ class PlanSignature {
         // Unsupported:
         // - case LogicalOperatorType::LOGICAL_COPY_TO_FILE:
         // - case LogicalOperatorType::LOGICAL_SAMPLE:
-        // - case LogicalOperatorType::LOGICAL_DELIM_GET:
         // - case LogicalOperatorType::LOGICAL_EMPTY_RESULT:
         // - case LogicalOperatorType::LOGICAL_CTE_REF:
         // - case LogicalOperatorType::LOGICAL_JOIN:
-        // - case LogicalOperatorType::LOGICAL_DELIM_JOIN:
         // - case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
         // - case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
         // - case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
@@ -835,7 +832,7 @@ struct SubplanInfo {
 };
 
 using subplan_map_t =
-  irs::containers::NodeHashMap<std::reference_wrapper<PlanSignature>,
+  irs::containers::FlatHashMap<std::reference_wrapper<PlanSignature>,
                                SubplanInfo, PlanSignatureHash,
                                PlanSignatureEquality>;
 
@@ -1074,7 +1071,7 @@ class CommonSubplanFinder {
         // different subsets of the same work, widen the materialized producer
         // just enough to make every referenced output available, then project
         // each reader back to its original schema below.
-        ClearProjectionMaps(*primary_subplan.op.get());
+        LogicalOperatorVisitor::ClearProjectionMaps(*primary_subplan.op.get());
         primary_subplan.op.get()->ResolveOperatorTypes();
       }
 
@@ -1247,7 +1244,7 @@ class CommonSubplanFinder {
       // Subplan replacement changes child output bindings under existing
       // positional projection maps. Invalidate them here; column lifetime runs
       // again later and rebuilds the maps.
-      ClearProjectionMaps(*op);
+      LogicalOperatorVisitor::ClearProjectionMaps(*op);
     }
   }
 
@@ -1409,33 +1406,9 @@ class CommonSubplanFinder {
     return true;
   }
 
-  static void ClearProjectionMaps(LogicalOperator& op) {
-    switch (op.type) {
-      case LogicalOperatorType::LOGICAL_ANY_JOIN:
-      case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-      case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-        auto& join = downCast<LogicalJoin>(op);
-        join.left_projection_map.clear();
-        join.right_projection_map.clear();
-        break;
-      }
-      case LogicalOperatorType::LOGICAL_FILTER:
-        downCast<LogicalFilter>(op).projection_map.clear();
-        break;
-      case LogicalOperatorType::LOGICAL_ORDER_BY:
-        downCast<LogicalOrder>(op).projection_map.clear();
-        break;
-      default:
-        break;
-    }
-    for (auto& child : op.children) {
-      ClearProjectionMaps(*child);
-    }
-  }
-
   bool ShouldMaterialize(const SubplanInfo& subplan_info) const {
     auto& subplan = subplan_info.subplans[0].op.get();
-    return CTEInlining::EndsInAggregateOrDistinct(*subplan) ||
+    return CTEInlining::EndsInAggregate(*subplan) ||
            IsSelectiveMultiTablePlan(subplan);
   }
 
@@ -1510,7 +1483,7 @@ class CommonSubplanFinder {
   //! Mapping from subplan signature to subplan information
   subplan_map_t subplans;
   //! Mapping from original table index to canonical table index
-  irs::containers::NodeHashMap<TableIndex, TableIndex> to_canonical_table_index;
+  irs::containers::FlatHashMap<TableIndex, TableIndex> to_canonical_table_index;
   //! Mapping from generated CTE bindings to the original bindings they replaced
   column_binding_map_t<ColumnBinding> generated_binding_map;
   //! Minimum CTE index created by this optimizer

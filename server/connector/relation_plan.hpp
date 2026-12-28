@@ -86,6 +86,7 @@ duckdb::virtual_column_map_t TableVirtualColumns();
 duckdb::virtual_column_map_t VirtualColumnsOf(
   const catalog::Relation& relation);
 std::vector<duckdb::column_t> RowIdOf(const catalog::Relation& relation);
+std::vector<duckdb::column_t> RowAddressOf(const catalog::Relation& relation);
 std::optional<uint64_t> RowsOf(duckdb::ClientContext& context,
                                const catalog::Relation& relation);
 std::vector<RelationKey> KeysOf(const catalog::Relation& relation);

@@ -277,8 +277,8 @@ class CompressionState {
                       [](const duckdb::string_t& e) { return e.GetSize(); });
     EncodedFrames encoded{
       .codec = kCodec,
-      .frames = _frames,
       .max_length = rows.max_len,
+      .frames = _frames,
     };
     if constexpr (!kBatchFrames) {
       encoded.flags = Flags();

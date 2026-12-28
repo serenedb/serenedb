@@ -982,10 +982,12 @@ optional_idx GroupedAggregateHashTable::TryAddConstantGroups(
   }
   FlatVector::SetSize(state.addresses, row_count);
   state.addresses.SetVectorType(VectorType::CONSTANT_VECTOR);
+  const absl::Cleanup flatten = [&] {
+    state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
+  };
   // ht_offsets are only valid for the single constant group, not the full
   // payload
   UpdateAggregates(payload, filter, row_count, false);
-  state.addresses.SetVectorType(VectorType::FLAT_VECTOR);
 
   return new_group_count;
 }

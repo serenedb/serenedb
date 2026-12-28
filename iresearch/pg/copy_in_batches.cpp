@@ -174,7 +174,7 @@ void CopyInBatches::Abort() {
   bool space = false;
   {
     Guard guard{_waiters.lock};
-    _aborted = true;
+    _aborted.store(true, std::memory_order_release);
     while (_pushed != _taken) {
       _window.pop_back();
       _done.pop_back();
@@ -195,11 +195,6 @@ void CopyInBatches::Abort() {
   if (space && _on_wake) {
     _on_wake();
   }
-}
-
-bool CopyInBatches::Aborted() const {
-  Guard guard{_waiters.lock};
-  return _aborted;
 }
 
 void CopyInBatches::Nudge() {

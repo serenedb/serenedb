@@ -90,7 +90,9 @@ class CopyInBatches {
   void Finish();
   void Fail(std::exception_ptr error);
   void Abort();
-  bool Aborted() const;
+  bool Aborted() const noexcept {
+    return _aborted.load(std::memory_order_acquire);
+  }
   void Nudge();
   bool Ended() const;
   size_t Capacity() const noexcept { return _capacity; }
@@ -131,7 +133,7 @@ class CopyInBatches {
   uint64_t _parked = 0;
   std::exception_ptr _error;
   bool _finished = false;
-  bool _aborted = false;
+  std::atomic<bool> _aborted{false};
   bool _nudged = false;
   bool _space_waiter = false;
   std::function<void()> _on_wake;

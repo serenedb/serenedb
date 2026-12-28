@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -19,6 +20,7 @@
 #include <vector>
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -199,6 +201,40 @@ void ConcatOperator(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+bitstring_t ConcatBitsInlined(const bitstring_t& a, idx_t a_bits,
+                              const bitstring_t& b, idx_t b_bits) {
+  constexpr auto PADDING_AT =
+    8 * (sizeof(bitstring_t) - bitstring_t::INLINE_LENGTH);
+  constexpr auto BITS_AT = PADDING_AT + 8;
+  const auto load = [](const bitstring_t& value, idx_t bits) {
+    const auto bytes = std::bit_cast<__uint128_t>(value) >> BITS_AT;
+    return absl::gbswap_64(static_cast<uint64_t>(bytes)) << (-bits % 8);
+  };
+  const auto bits = a_bits + b_bits;
+  const auto padding = -bits % 8;
+  const auto joined = load(a, a_bits) | load(b, b_bits) >> a_bits;
+  const auto padded = joined >> padding | ~(~uint64_t{0} >> padding);
+  return std::bit_cast<bitstring_t>(
+    __uint128_t{absl::gbswap_64(padded)} << BITS_AT | padding << PADDING_AT |
+    ((bits + padding) / 8 + 1));
+}
+
+void BitConcatOperator(DataChunk& args, Vector& result) {
+  BinaryExecutor::Execute<bitstring_t, bitstring_t, bitstring_t>(
+    args.data[0], args.data[1], result,
+    [&](const bitstring_t& a, const bitstring_t& b) {
+      const auto a_bits = Bit::BitLength(a);
+      const auto b_bits = Bit::BitLength(b);
+      if (a_bits + b_bits <= 64 && b_bits != 0) {
+        return ConcatBitsInlined(a, a_bits, b, b_bits);
+      }
+      auto target = StringVector::EmptyString(
+        result, Bit::ComputeBitstringLen(a_bits + b_bits));
+      Bit::Concat(a, b, target);
+      return target;
+    });
+}
+
 std::unique_ptr<FunctionLocalState> InitConcatState(
   ExpressionState&, const BoundFunctionExpression&, FunctionData* bind_data) {
   const auto& info = downCast<ConcatFunctionData>(*bind_data);
@@ -218,6 +254,9 @@ void ConcatFunction(DataChunk& args, ExpressionState& state, Vector& result) {
     return ListConcat::Execute(args, info.roles, info.is_operator,
                                *ExecuteFunctionState::GetFunctionState(state),
                                result);
+  }
+  if (info.return_type.id() == LogicalTypeId::BIT) {
+    return BitConcatOperator(args, result);
   }
   if (info.is_operator) {
     if (args.ColumnCount() == 2) {
@@ -382,16 +421,23 @@ std::unique_ptr<FunctionData> BindListConcat(
                                               is_operator, std::move(roles));
 }
 
+bool IsBitStringLiteral(const Expression& literal) {
+  return literal.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+         downCast<BoundConstantExpression>(literal).GetValue().DefaultTryCastAs(
+           LogicalType::BIT);
+}
+
 std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   ClientContext& context, BoundScalarFunction& bound_function,
   std::span<std::unique_ptr<Expression>> arguments, bool is_operator) {
   bool list_concat = false;
   bool all_null = true;
   bool has_unknown = false;
-  bool has_blob = false;
-  // blob concat is only supported for the concat operator - regular concat
-  // converts to varchar
-  bool all_blob = is_operator ? true : false;
+  // blob and bit string concat is only supported for the concat operator -
+  // regular concat converts to varchar
+  auto bytes_type = LogicalTypeId::VARCHAR;
+  bool joins_text = !is_operator;
+  bool has_text_literal = false;
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
       has_unknown = true;
@@ -400,18 +446,22 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     }
     if (IsStringLiteral(*arg)) {
       all_null = false;
+      has_text_literal = has_text_literal || !IsBitStringLiteral(*arg);
       continue;
     }
     if (IsJoinedAsList(bound_function, arg->GetReturnType(), is_operator)) {
       list_concat = true;
     }
-    if (arg->GetReturnType().id() == LogicalTypeId::BLOB) {
-      has_blob = true;
-    } else {
-      all_blob = false;
+    const auto type = arg->GetReturnType().id();
+    if (type == LogicalTypeId::SQLNULL) {
+      continue;
     }
-    if (arg->GetReturnType().id() != LogicalTypeId::SQLNULL) {
-      all_null = false;
+    all_null = false;
+    if ((type == LogicalTypeId::BLOB || type == LogicalTypeId::BIT) &&
+        (bytes_type == LogicalTypeId::VARCHAR || bytes_type == type)) {
+      bytes_type = type;
+    } else {
+      joins_text = true;
     }
   }
   if (list_concat) {
@@ -442,11 +492,12 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
     return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(),
                                                 is_operator);
   }
-  auto return_type =
-    all_blob && has_blob ? LogicalType::BLOB : LogicalType::VARCHAR;
+  if (joins_text || (bytes_type == LogicalTypeId::BIT && has_text_literal)) {
+    bytes_type = LogicalTypeId::VARCHAR;
+  }
 
   // we can now assume that the input is a string or castable to a string
-  SetArgumentType(bound_function, return_type);
+  SetArgumentType(bound_function, bytes_type);
   return std::make_unique<ConcatFunctionData>(bound_function.GetReturnType(),
                                               is_operator);
 }

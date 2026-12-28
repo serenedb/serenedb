@@ -358,11 +358,11 @@ std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
                                   BoundSqlExpression& expression,
                                   std::string_view owner,
                                   const duckdb::LogicalType& input) {
-  const auto* shared = ctx.ReplaysLog() ? nullptr : &expression.Get(owner);
+  const auto& stored = expression.Stored();
+  const auto* shared = stored.types.empty() ? &expression.Get(owner) : nullptr;
   try {
     return shared ? std::make_unique<SqlCall>(ctx, *shared, input)
-                  : std::make_unique<SqlCall>(
-                      ctx, expression.Stored().Read(ctx), input);
+                  : std::make_unique<SqlCall>(ctx, stored.Read(ctx), input);
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(owner, e);
   }

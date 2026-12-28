@@ -159,7 +159,7 @@ connection after_second_replay
 statement error
 INSERT INTO iont_t VALUES (5, 'white owl', 5, 'ok', 'poplar');
 ----
-db error: ERROR: sql: value for domain iont_word violates check constraint "iont_short"
+db error: ERROR: value for domain iont_word violates check constraint "iont_short"
 
 
 connection after_second_replay
@@ -276,7 +276,7 @@ connection after_third_replay
 statement error
 INSERT INTO t VALUES (3, 3, 'ok', 'bad');
 ----
-db error: ERROR: sql: value for domain word violates check constraint "word_check"
+db error: ERROR: value for domain word violates check constraint "word_check"
 
 
 connection after_third_replay

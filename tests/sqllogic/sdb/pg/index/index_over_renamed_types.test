@@ -23,7 +23,7 @@ CREATE TABLE iort_t (id INTEGER, t TEXT, n INTEGER, m TEXT);
 
 
 statement ok
-CREATE INDEX iort_i ON iort_t USING inverted (id, (t::iort_name) iort_words, (n::iort_positive), ((m::iort_mood)::TEXT), ((ROW(n, t)::iort_pair).b), (n::iort_positive + 1) included());
+CREATE INDEX iort_i ON iort_t USING inverted (id, (t::iort_name) iort_words, (n::iort_positive), (lower((m::iort_mood)::TEXT)), ((ROW(n, t)::iort_pair).b), (n::iort_positive + 1) included());
 
 
 statement ok
@@ -73,7 +73,7 @@ physical_plan	<REGEX>:.*Index Filter.*Term.*
 
 
 query
-EXPLAIN SELECT id FROM iort_t WHERE (m::iort_feeling)::TEXT = 'ok';
+EXPLAIN SELECT id FROM iort_t WHERE lower((m::iort_feeling)::TEXT) = 'ok';
 ----
 explain_key	explain_value
 physical_plan	<REGEX>:.*Index Filter.*Term.*

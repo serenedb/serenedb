@@ -84,6 +84,7 @@ struct StoreWrites {
   std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
   LocalTableChangesEntry changes;
   std::vector<HeldSegment> own_segments;
+  uint64_t own_segment_rows = 0;
   std::vector<irs::DocMap> own_maps;
   uint64_t rows_generation = 0;
   std::shared_ptr<const StoreVersion> rebuilt;
@@ -115,6 +116,7 @@ struct StoreWrites {
   bool own_layout = false;
   bool reads_without_added = false;
   bool replaces_rows = false;
+  bool insertion_order = false;
   bool alone = false;
   // The keys the table enforces, and what this transaction's rows were
   // checked against: the keys of the rows it still buffers, how many of those
@@ -275,6 +277,12 @@ struct LogSection {
   StoreDelta delta;
 };
 
+struct PlacedRows {
+  uint64_t segment = 0;
+  uint64_t row = 0;
+  uint64_t rows = 0;
+};
+
 using Stores = absl::InlinedVector<Store*, 4>;
 
 struct NextLayout {
@@ -299,11 +307,11 @@ class Writes {
   void ReplaceRows(const std::shared_ptr<Store>& store);
   void Discard(const Store& store);
 
-  void RewriteOwn(duckdb::ClientContext& context,
-                  const std::shared_ptr<Store>& store,
-                  absl::FunctionRef<void(const irs::SegmentView&,
-                                         connector::SearchSinkInsertBaseImpl&)>
-                    feed);
+  void RewriteOwn(
+    duckdb::ClientContext& context, const std::shared_ptr<Store>& store,
+    absl::FunctionRef<void(const irs::SegmentView&, uint64_t begin,
+                           uint64_t end, connector::SearchSinkInsertBaseImpl&)>
+      feed);
   void TakePatches(duckdb::ClientContext& context, Store& store,
                    absl::FunctionRef<bool(const SegmentPatch&)> take,
                    absl::FunctionRef<void(const StoreVersion&, size_t,
@@ -313,10 +321,13 @@ class Writes {
   void Rewritten(const std::shared_ptr<Store>& store,
                  std::shared_ptr<const StoreVersion> state);
 
-  void AddOwnSegments(const std::shared_ptr<Store>& store,
+  void AddOwnSegments(duckdb::ClientContext& context,
+                      const std::shared_ptr<Store>& store,
                       std::unique_ptr<irs::SegmentSession> trx,
                       std::span<const irs::WrittenSegment> flushed,
-                      const NumbersPtr& holds);
+                      const NumbersPtr& holds, bool placed_later);
+  void PlaceRows(const std::shared_ptr<Store>& store,
+                 std::span<const PlacedRows> rows);
 
   void AddInlineRows(duckdb::ClientContext& context,
                      const std::shared_ptr<Store>& store,

@@ -1,0 +1,37 @@
+# A filter that compares columns of two tables is simplified before the aggregates below and above it are planned.
+
+statement ok
+CREATE TABLE fa AS SELECT i AS id, CASE WHEN i % 13 = 0 THEN NULL ELSE i % 9 END AS k, i % 4 AS g, (i * 53) % 97 AS v FROM generate_series(0, 89) r(i);
+
+
+statement ok
+CREATE TABLE fc AS SELECT i AS id, i % 6 AS k, i % 3 AS g, (i * 17) % 31 AS v FROM generate_series(0, 19) r(i);
+
+
+query
+SELECT count(*) AS n, count(s) AS sums, sum(s) AS total FROM (
+  SELECT o.id, (SELECT sum(x.v) FROM fc x WHERE x.k = o.k + o.g HAVING count(*) > 1) AS s FROM fa o) q;
+----
+n	sums	total
+90	42	1920
+
+
+query
+SELECT o.id, (SELECT sum(x.v) FROM fc x WHERE x.g = o.g AND x.g = o.id HAVING count(*) > 0) AS s FROM fc o ORDER BY o.id LIMIT 5;
+----
+id	s
+0	110
+1	105
+2	70
+3	NULL
+4	NULL
+
+
+query
+SELECT count(*) AS n, sum(s) AS total FROM (
+  SELECT t.id, (SELECT sum(x.v) FROM fa x WHERE x.v IS NOT DISTINCT FROM t.g AND x.v > 1) AS s FROM fa t
+  WHERE t.g <> 2 AND ((SELECT sum(y.v) FROM (SELECT z.* FROM fc z WHERE z.v = t.id % 5) y
+                       WHERE y.g > t.g AND (SELECT sum(w.v) FROM fa w WHERE w.k = t.k AND w.k = t.g) = 18) <> 10 OR t.id < 10)) q;
+----
+n	total
+8	6

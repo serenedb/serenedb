@@ -1,0 +1,37 @@
+control substitution on
+
+# description: The BIGNUM sums of several threads are added without losing a carry
+
+# One thread sums the smaller part to less than 2^63, which takes 8 bytes, the other one more, and both together reach 2^64
+
+statement ok
+CREATE TABLE numbers (g INT, v BIGINT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO numbers SELECT 1, 140737488355327 FROM range(60000);
+
+statement ok
+INSERT INTO numbers SELECT 1, 140737488355327 FROM range(122880);
+
+foreach threads 2 4
+
+statement ok
+SET threads = ${threads};
+
+loop i 0 40
+
+query
+SELECT sum(v::BIGNUM)::TEXT AS grouped, sum(-v::BIGNUM)::TEXT AS negative FROM numbers GROUP BY g;
+----
+grouped	negative
+25738071870422201760	-25738071870422201760
+
+query
+SELECT sum(v::BIGNUM)::TEXT AS total FROM numbers;
+----
+total
+25738071870422201760
+
+endloop
+
+endloop

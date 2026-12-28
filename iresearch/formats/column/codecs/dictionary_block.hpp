@@ -50,6 +50,7 @@ struct DictionaryBlock : SegmentScanState {
   virtual void ReadEntries(const duckdb::SelectionVector& entries,
                            duckdb::idx_t count, duckdb::Vector& result) = 0;
   virtual void FindEntries(std::span<const duckdb::string_t> keys,
+                           std::span<const uint8_t> counts, uint8_t most,
                            uint32_t* entries) = 0;
 };
 

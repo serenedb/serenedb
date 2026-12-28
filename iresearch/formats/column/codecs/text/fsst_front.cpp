@@ -471,7 +471,7 @@ struct Scan {
     auto writer = duckdb::FlatVector::Writer<duckdb::string_t>(result, count,
                                                                result_offset);
     auto& arena = duckdb::StringVector::GetStringAllocator(result);
-    auto f = group_frame;
+    auto f = s.sparse_frame;
     for (duckdb::idx_t i = 0; i < count;) {
       const auto e = static_cast<uint32_t>(entry_at(i));
       SDB_ASSERT(f == kNoFrame || e >= s.frames[f].first_entry);
@@ -530,7 +530,7 @@ struct Scan {
         writer.WriteStringRef(window[entry_at(i) - from]);
       }
     }
-    group_frame = f;
+    s.sparse_frame = f;
   }
 
   template<typename Frames>
@@ -749,7 +749,6 @@ struct Scan {
   static_assert(kChainRestart <= 8 * sizeof(uint16_t));
   ScratchVector<duckdb::string_t> window;
   uint64_t group_heap_bytes = 0;
-  uint32_t group_frame = kNoFrame;
   std::string probe;
   std::string chain;
 };

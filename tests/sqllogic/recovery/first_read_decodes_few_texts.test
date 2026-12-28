@@ -1,4 +1,4 @@
-# description: with an empty cache, a query decodes only the texts it needs, and it gives the same answer when no text is kept. The texts of a block are kept once all of them were decoded for the second time, so every group is read twice first
+# description: with an empty cache, a query decodes only the texts it needs, and it gives the same answer when no text is kept. The texts of a block are kept once all of them were decoded for the second time, so every group is read twice first. LZ4 and ZSTD decode many texts together: a query that needs most of these pieces decodes all of them, so they are kept from its second run on
 
 control substitution on
 
@@ -100,9 +100,58 @@ a rare text with the number 14623 and some more letters behind it	1
 a rare text with the number 15838 and some more letters behind it	1
 
 query
+SELECT count(*) AS groups, sum(c) AS rows, max(c) AS most FROM (SELECT t, count(*) AS c FROM texts WHERE n % 36 = 7 GROUP BY t);
+----
+groups	rows	most
+5000	11111	3
+
+query
 SELECT count(*) AS groups, sum(c) AS rows, max(c) AS most FROM (SELECT t, count(*) AS c FROM texts GROUP BY t);
 ----
 groups	rows	most
 45020	400000	5000
+
+endloop
+
+statement ok
+CREATE TABLE pieces (n BIGINT, lz4 TEXT USING COMPRESSION dict_lz4, zstd TEXT USING COMPRESSION dict_zstd) WITH (compaction_interval = 0);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO pieces SELECT n, t, t FROM texts ORDER BY n;
+
+statement ok
+VACUUM (FLUSH_TABLE) pieces;
+
+statement ok
+RESET threads;
+
+foreach column lz4 zstd
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
+RESET GLOBAL sdb_object_cache_size;
+
+foreach time first second
+
+query
+SELECT ${column} AS t, count(*) AS c FROM pieces WHERE n % 500 = 7 GROUP BY t ORDER BY c DESC, t LIMIT 3;
+----
+t	c
+a rare text with the number 15933 and some more letters behind it	7
+a rare text with the number 16433 and some more letters behind it	7
+a rare text with the number 16933 and some more letters behind it	7
+
+endloop
+
+query
+SELECT memory_usage_bytes > 1000000 AS is_kept FROM sdb_memory() WHERE tag = 'OBJECT_CACHE';
+----
+is_kept
+t
 
 endloop

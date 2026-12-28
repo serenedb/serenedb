@@ -26,6 +26,7 @@
 #include <algorithm>
 #include <atomic>
 #include <bit>
+#include <bitset>
 #include <cstring>
 #include <iresearch/common/bit_utils.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -969,7 +970,7 @@ struct DictionaryScan final : DictionaryBlock {
       }
       counts[code] += length;
     };
-    if (rows && row_count <= kSparseRows) {
+    if (rows && row_count * (STANDARD_VECTOR_SIZE / kSparseRows) <= count) {
       code_frames.Visit([&](auto& codes) {
         for (idx_t i = 0; i < row_count; ++i) {
           const auto next =
@@ -1007,22 +1008,49 @@ struct DictionaryScan final : DictionaryBlock {
     return verdicts.DropRejected(counts.first(EntryCount()));
   }
 
+  template<typename Entry>
+  bool TouchesHalf(idx_t count, Entry entry_at) const {
+    uint64_t bytes = 0;
+    uint32_t end = kFirstEntry;
+    for (idx_t i = 0; i < count; ++i) {
+      const auto e = static_cast<uint32_t>(entry_at(i));
+      if (e >= end) {
+        const auto f = entries.FrameOf(e);
+        end = entries.FrameEnd(f);
+        bytes += entries.frames[f].raw_len;
+      }
+    }
+    return 2 * bytes >= entries.header.raw_bytes;
+  }
+
   void ReadEntries(const duckdb::SelectionVector& codes, idx_t count,
                    duckdb::Vector& result) final {
     const auto entry_at = [&](idx_t i) { return codes.get_index(i); };
     const uint64_t span = entry_at(count - 1) - entry_at(0) + 1;
-    if constexpr (kReadsRows) {
-      if (!full && count * kChainRestart <= span) {
-        entries.EnsureRows(count, entry_at);
-        WriteCodes(result, 0, codes, count);
-        return;
-      }
+    const bool sparse =
+      entries.decoded_count == 0 && count * kChainRestart <= span;
+    const bool singly = sparse && Sorted(Leaf::kCodec);
+    if (!full && room && !singly && TouchesHalf(count, entry_at)) {
+      EnsureDictionary();
     }
-    EnsureEach(count, entry_at);
-    WriteCodes(result, 0, codes, count);
+    if (full || !sparse) {
+      EnsureEach(count, entry_at);
+      WriteCodes(result, 0, codes, count);
+      return;
+    }
+    const idx_t nulls = entry_at(0) == kNullEntry;
+    if (nulls != 0) {
+      duckdb::FlatVector::SetNull(result, 0, true);
+    }
+    entries.sparse_frame = kNoFrame;
+    entries.leaf->Select(
+      entries, result, nulls, count - nulls,
+      [&](idx_t i) { return entry_at(nulls + i); }, kFirstEntry, EntryCount());
   }
 
-  void FindEntries(std::span<const string_t> keys, uint32_t* found) final {
+  void FindEntries(std::span<const string_t> keys,
+                   std::span<const uint8_t> counts, uint8_t most,
+                   uint32_t* found) final {
     if (entries.header.sorted != 0) {
       for (size_t i = 0; i < keys.size(); ++i) {
         const auto entry = Find(keys[i].AsView());
@@ -1032,11 +1060,19 @@ struct DictionaryScan final : DictionaryBlock {
     }
     EnsureDictionary();
     std::fill_n(found, keys.size(), 0);
+    std::bitset<256> sizes;
+    for (const auto& key : keys) {
+      sizes.set(key.GetSize() % sizes.size());
+    }
     for (uint32_t e = kFirstEntry; e < EntryCount(); ++e) {
-      const auto value = entries.values[e].AsView();
-      const auto at = PartitionIndex(
-        0, keys.size(), [&](size_t i) { return keys[i].AsView() < value; });
-      if (at < keys.size() && keys[at].AsView() == value) {
+      const auto& value = entries.values[e];
+      if (counts[e] == 0 || counts[e] > most ||
+          !sizes.test(value.GetSize() % sizes.size())) {
+        continue;
+      }
+      const auto at = PartitionIndex(0, keys.size(),
+                                     [&](size_t i) { return keys[i] < value; });
+      if (at < keys.size() && keys[at] == value) {
         found[at] = e;
       }
     }

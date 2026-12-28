@@ -133,11 +133,15 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   }
 }
 
-bool KeepFew(ColScanLocalState& l, const ColRows& rows) {
+bool KeepFew(ColScanLocalState& l, const ColRows& rows, size_t most) {
   auto& c = l.counter;
+  if (c.accepted != 0) {
+    most = irs::codecs::kSparseRows - 1;
+  }
   const auto* selection = l.scanner->Selection();
   if (c.block || !selection || l.scanner->FiltersOutput() ||
-      c.few_rows.size() + rows.kept >= irs::codecs::kSparseRows) {
+      rows.kept >= irs::codecs::kSparseRows ||
+      c.few_rows.size() + rows.kept > most) {
     return false;
   }
   const auto first = static_cast<duckdb::sel_t>(rows.first - c.window.begin);
@@ -158,7 +162,8 @@ void CountRows(const ScanGlobalState& g, ColScanLocalState& l,
   }
   if (!c.few_rows.empty()) {
     const duckdb::SelectionVector few{c.few_rows.data(), c.few_rows.size()};
-    c.block->CountRows(0, 0, &few, c.few_rows.size(), c.counts.data());
+    c.block->CountRows(0, c.few_rows.back() + 1, &few, c.few_rows.size(),
+                       c.counts.data());
     c.few_rows.clear();
   }
   c.block->CountRows(rows.first - c.window.begin, rows.count,
@@ -210,7 +215,7 @@ enum class Counted : uint8_t {
 };
 
 Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
-                  duckdb::DataChunk& output) {
+                  duckdb::DataChunk& output, size_t most_few) {
   auto& c = l.counter;
   auto& scanner = *l.scanner;
   c.block = nullptr;
@@ -225,8 +230,12 @@ Counted CountNext(ScanGlobalState& g, ColScanLocalState& l,
         ProjectRows(g, l, rows, output);
         return Counted::Rows;
       }
-      if (!KeepFew(l, rows)) {
+      if (!KeepFew(l, rows, most_few)) {
         CountRows(g, l, rows);
+      } else if (c.few_rows.size() >
+                 STANDARD_VECTOR_SIZE - irs::codecs::kSparseRows) {
+        ProjectFew(g, l, output);
+        return Counted::Rows;
       }
       if (scanner.FiltersOutput() && !scanner.KeepsEveryRow()) {
         output.Reset();
@@ -329,7 +338,7 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
                        top.waits_for_plain++ < g.plain_rows.size();
     return stays ? StagePiece::NoneLeft : StagePiece::Quit;
   }
-  switch (CountNext(g, l, scratch)) {
+  switch (CountNext(g, l, scratch, irs::codecs::kSparseRows - 1)) {
     case Counted::Nothing:
       FinishUnit(g, l);
       break;
@@ -403,7 +412,8 @@ StagePiece FindPiece(const ScanGlobalState& g, ValueCounter& c) {
     frequent.ListOpen(c.open, c.texts);
     c.found.resize(c.open.size());
     OpenBlock(g, c, *block);
-    c.block->FindEntries(c.texts, c.found.data());
+    c.block->FindEntries(c.texts, block->counts, block->least_added - 1,
+                         c.found.data());
     frequent.AddFound(*block, c.open, c.found);
   }
   return StagePiece::Done;
@@ -523,7 +533,7 @@ duckdb::idx_t EmitValueCounts(ScanGlobalState& g, ColScanLocalState& l,
       return count;
     }
     g.client_context->InterruptCheck();
-    switch (CountNext(g, l, output)) {
+    switch (CountNext(g, l, output, STANDARD_VECTOR_SIZE)) {
       case Counted::Nothing:
         return 0;
       case Counted::Rows:
@@ -553,6 +563,7 @@ bool PassPlainRows(ScanGlobalState& g, ColScanLocalState& l,
 
 void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
   const auto& spec = g.Bind().value_counts;
+  SDB_ASSERT(!g.Bind().partitions_to_scan);
   uint64_t rows = 0;
   uint64_t plain = 0;
   uint64_t blocks = 0;

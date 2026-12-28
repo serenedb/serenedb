@@ -8,8 +8,6 @@ target_sources(
         dml/table_rewrite.cpp
         dml/table_write.cpp
         dml/update.cpp
-        group_counts.cpp
-        hash_runs.cpp
         index/build_index.cpp
         index/reindex.cpp
         index/reindex_removes.cpp
@@ -79,12 +77,14 @@ sdb_unity_sources(
     aggregate/base_hashtable.cpp
     aggregate/clustered.cpp
     aggregate/distinct_aggregate_data.cpp
+    aggregate/group_counts.cpp
     aggregate/group_limits.cpp
     aggregate/group_pruning.cpp
     aggregate/group_top_n_table.cpp
     aggregate/grouped_aggregate_data.cpp
     aggregate/grouping_set_table.cpp
     aggregate/hash_aggregate.cpp
+    aggregate/hash_runs.cpp
     aggregate/hashtable.cpp
     aggregate/object.cpp
     aggregate/partitioned_aggregate.cpp

@@ -13,7 +13,7 @@
 
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/utils/optional_idx.hpp"
-#include "server/execution/group_counts.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/operator.hpp"
 #include "server/execution/operator_states.hpp"
 #include "server/execution/scan/execution_strategy.hpp"

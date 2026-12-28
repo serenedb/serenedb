@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/execution/hash_runs.hpp"
+#include "server/execution/aggregate/hash_runs.hpp"
 
 #include <absl/algorithm/container.h>
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/execution/group_counts.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 
 #include <absl/algorithm/container.h>
 

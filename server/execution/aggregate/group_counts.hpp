@@ -39,9 +39,9 @@
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/execution/aggregate/hash_runs.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/execution/hash_runs.hpp"
 #include "server/planner/expression/expression.hpp"
 
 namespace irs {

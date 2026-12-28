@@ -337,8 +337,7 @@ void ListConcatFunction(DataChunk& args, ExpressionState& state, Vector& result,
       }
       const auto& list_entry = list_val.GetValue();
       list.Append(input.child_vec, *FlatVector::IncrementalSelectionVector(),
-                  list_entry.offset + list_entry.length, list_entry.offset,
-                  list_entry.length);
+                  list_entry.offset, list_entry.length);
     }
   }
 }

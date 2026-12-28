@@ -624,13 +624,12 @@ static std::vector<uint32_t> UnshreddedObjectChildren(
   DuckDBVariantShreddingState& shredding_state) {
   auto nested_data = VariantUtils::DecodeNestedData(variant, row, value_index);
 
-  auto shredded_fields = shredding_state.ObjectFields();
   std::vector<uint32_t> unshredded_children;
   unshredded_children.reserve(nested_data.child_count);
   for (uint32_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
     auto& key = variant.GetKey(row, keys_index);
-    if (shredded_fields.count(key.AsView())) {
+    if (shredding_state.shredded_fields.contains(key.AsView())) {
       continue;
     }
     unshredded_children.emplace_back(i);
@@ -904,10 +903,10 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
       continue;
     }
 
-    //! Allocate for the new data, use the same size as source
+    //! Allocate for the new data
     auto& blob_data = variant_data.blob_data[row];
-    auto original_data = variant.GetData(row);
-    blob_data = StringVector::EmptyString(data, original_data.GetSize());
+    const auto max_size = VariantNormalizer::MaxBlobSize(variant, row);
+    blob_data = StringVector::EmptyString(data, max_size);
 
     auto& keys_list_entry = variant_data.keys_data[row];
     keys_list_entry.offset = ListVector::GetListSize(keys);
@@ -943,8 +942,7 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
       VariantVisitor<VariantNormalizer>::Visit(variant, row, value_index, 0,
                                                normalizer_state);
     }
-    blob_data.SetSizeAndFinalize(normalizer_state.blob_size,
-                                 original_data.GetSize());
+    blob_data.SetSizeAndFinalize(normalizer_state.blob_size, max_size);
     keys_list_entry.length = normalizer_state.keys_size;
     children_list_entry.length = normalizer_state.children_size;
     values_list_entry.length = normalizer_state.values_size;

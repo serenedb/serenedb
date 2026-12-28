@@ -24,6 +24,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_join.h>
 
+#include "iresearch/utils/string/csv_quoting.hpp"
+
 namespace duckdb {
 namespace {
 
@@ -53,15 +55,13 @@ bool IsTakenByPostgres(std::string_view word) {
 }
 
 void AppendQuoted(std::string* out, std::string_view text, char quote) {
-  out->reserve(out->size() + text.size() + 2);
-  out->push_back(quote);
-  for (const char c : text) {
-    if (c == quote) {
-      out->push_back(quote);
-    }
-    out->push_back(c);
-  }
-  out->push_back(quote);
+  const auto start = out->size();
+  out->resize_and_overwrite(
+    start + text.size() + CsvEscapes(text, quote, quote) + 2,
+    [&](char* data, size_t size) {
+      CsvWriteQuoted(data + start, text, quote, quote);
+      return size;
+    });
 }
 
 std::string Quoted(std::string_view text, char quote) {

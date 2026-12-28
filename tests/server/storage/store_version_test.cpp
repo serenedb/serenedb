@@ -21,11 +21,16 @@
 #include <gtest/gtest.h>
 
 #include <initializer_list>
+#include <memory>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
 #include "iresearch/analysis/tokenizers/keyword.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/index/segment/session.hpp"
 #include "iresearch/index/segment/writer.hpp"
@@ -181,6 +186,43 @@ TEST(StoreVersionStatsTest, BuildsNoStatsFromUnopenedSegments) {
   EXPECT_EQ(irs::ViewCast<char>(updated->max), "D");
   EXPECT_EQ(4, updated->docs);
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
+}
+
+TEST(StoreVersionStatsTest, KeepsTermRangesWhenOnlyRowsAreDeleted) {
+  ::tests::IndexDir dir{MemoryRoot("stats_deleted_rows")};
+  CommitNames(dir, {"B", "D"});
+  CommitNames(dir, {"A", "C"});
+  CommitNames(dir, {"E"});
+  const auto reader = dir.Read();
+  const auto written = reader.Written();
+  std::vector<irs::WrittenSegment> segments{written.begin(), written.end()};
+  ASSERT_EQ(3, segments.size());
+  const auto check = [](const search::StoreVersion& version,
+                        std::string_view min, std::string_view max,
+                        uint64_t docs) {
+    const auto* terms = version.TermRange(kName, irs::StringLayout::kStrings);
+    ASSERT_NE(nullptr, terms);
+    EXPECT_EQ(irs::ViewCast<char>(terms->min), min);
+    EXPECT_EQ(irs::ViewCast<char>(terms->max), max);
+    EXPECT_EQ(docs, terms->docs);
+  };
+
+  const auto base = VersionOf(std::span{segments}.first(2));
+  check(*base, "A", "D", 4);
+
+  irs::DocumentMaskBuilder mask;
+  mask.Add(irs::doc_limits::kMin);
+  segments[1].deleted =
+    std::make_shared<const irs::DocumentMask>(std::move(mask).Finish());
+  const auto deleted = VersionOf(std::span{segments}.first(2), base.get());
+  EXPECT_EQ(3, deleted->LiveDocs());
+  check(*deleted, "A", "D", 4);
+  EXPECT_EQ(base->TermRange(kName, irs::StringLayout::kStrings),
+            deleted->TermRange(kName, irs::StringLayout::kStrings));
+
+  check(*VersionOf(segments, deleted.get()), "A", "E", 5);
+  check(*VersionOf(std::span{segments}.first(1), deleted.get()), "B", "D", 2);
+  check(*deleted, "A", "D", 4);
 }
 
 }  // namespace

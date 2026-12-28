@@ -18,6 +18,28 @@
 #include "iresearch/vector/operations/operations.hpp"
 
 namespace duckdb {
+namespace {
+
+SelectionVector SelectElements(const SelectionVector& sel, idx_t offset,
+                               idx_t count, idx_t array_size) {
+  SelectionVector elements(count * array_size);
+  for (idx_t i = 0; i < count; i++) {
+    const auto source = sel.get_index(offset + i) * array_size;
+    const auto target = i * array_size;
+    for (idx_t j = 0; j < array_size; j++) {
+      elements.set_index(target + j, source + j);
+    }
+  }
+  return elements;
+}
+
+bool HasOnlyValues(const VectorBuffer& elements) {
+  return elements.GetVectorType() == VectorType::FLAT_VECTOR &&
+         elements.GetBufferType() == VectorBufferType::STANDARD_BUFFER &&
+         elements.GetValidityMask().CannotHaveNull();
+}
+
+}  // namespace
 
 VectorArrayBuffer::VectorArrayBuffer(std::unique_ptr<Vector> child_vector,
                                      idx_t array_size,
@@ -120,21 +142,18 @@ std::shared_ptr<VectorBuffer> VectorArrayBuffer::Flatten(
 
 std::shared_ptr<VectorBuffer> VectorArrayBuffer::FlattenSliceInternal(
   const LogicalType& type, const SelectionVector& sel, idx_t count) const {
-  // now flatten the child vector
-  auto target_child_size = count * array_size;
-  auto child_result = std::make_unique<Vector>(Vector::Ref(*child));
-
-  SelectionVector child_sel(target_child_size);
-  for (idx_t array_idx = 0; array_idx < count; array_idx++) {
-    auto src_array_idx = sel.get_index(array_idx);
-    for (idx_t elem_idx = 0; elem_idx < array_size; elem_idx++) {
-      auto position = array_idx * array_size + elem_idx;
-      auto src_position = src_array_idx * array_size + elem_idx;
-      child_sel.set_index(position, src_position);
-    }
+  std::unique_ptr<Vector> child_result;
+  if (const auto& elements = child->Buffer(); HasOnlyValues(elements)) {
+    child_result = std::make_unique<Vector>(
+      child->GetType(), downCast<StandardVectorBuffer>(elements).FlattenArrays(
+                          sel, count, array_size));
+  } else {
+    child_result = std::make_unique<Vector>(Vector::Ref(*child));
+    child_result->Flatten(sel.IsSet()
+                            ? SelectElements(sel, 0, count, array_size)
+                            : SelectionVector(),
+                          count * array_size);
   }
-  // flatten the child using the child selection vector
-  child_result->Flatten(child_sel, target_child_size);
 
   // construct the result
   auto result = std::make_shared<VectorArrayBuffer>(
@@ -192,22 +211,28 @@ void VectorArrayBuffer::ToUnifiedFormat(UnifiedVectorFormat& format) const {
 
 void VectorArrayBuffer::CopyInternal(const Vector& source,
                                      const SelectionVector& source_sel,
-                                     idx_t source_count, idx_t source_offset,
-                                     idx_t target_offset, idx_t copy_count) {
+                                     idx_t source_offset, idx_t target_offset,
+                                     idx_t copy_count) {
   D_ASSERT(ArrayType::GetSize(source.GetType()) == array_size);
 
   auto& source_child = ArrayVector::GetChild(source);
-
-  // Create a selection vector for the child elements
-  SelectionVector child_sel(copy_count * array_size);
-  for (idx_t i = 0; i < copy_count; i++) {
-    auto source_idx = source_sel.get_index(source_offset + i);
-    for (idx_t j = 0; j < array_size; j++) {
-      child_sel.set_index(i * array_size + j, source_idx * array_size + j);
-    }
+  if (auto& elements = child->BufferMutable();
+      HasOnlyValues(source_child.Buffer()) && HasOnlyValues(elements)) {
+    downCast<StandardVectorBuffer>(elements).CopyArrays(
+      FlatVector::GetData(source_child), source_sel, source_offset,
+      target_offset, copy_count, array_size);
+    return;
   }
-  child->Copy(source_child, child_sel, source_count * array_size, 0,
-              target_offset * array_size, copy_count * array_size);
+  const auto target_element = target_offset * array_size;
+  const auto element_count = copy_count * array_size;
+  if (!source_sel.IsSet()) {
+    child->Copy(source_child, source_sel, source_offset * array_size,
+                target_element, element_count);
+    return;
+  }
+  child->Copy(source_child,
+              SelectElements(source_sel, source_offset, copy_count, array_size),
+              0, target_element, element_count);
 }
 
 void VectorArrayBuffer::SetValue(const LogicalType& type, idx_t index,

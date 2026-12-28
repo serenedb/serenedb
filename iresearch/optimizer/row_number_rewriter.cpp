@@ -16,7 +16,6 @@
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/planner/operator/logical_distinct.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
@@ -54,9 +53,6 @@ static bool ShowsInputOrder(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_TOP_N:
     case LogicalOperatorType::LOGICAL_FILL_TABLE:
       return false;
-    case LogicalOperatorType::LOGICAL_DISTINCT:
-      return downCast<LogicalDistinct>(op).distinct_type !=
-             DistinctType::DISTINCT;
     case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
       return absl::c_any_of(op.expressions, DependsOnInputOrder);
     case LogicalOperatorType::LOGICAL_INSERT: {

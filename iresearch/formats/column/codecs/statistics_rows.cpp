@@ -259,14 +259,12 @@ Survivors& ReadEmptiness(ColumnScanState& state, F&& read) {
 
 void FilterSurvivors(const ColumnSegment& segment, ColumnScanState& state,
                      idx_t span, duckdb::Vector& result, SelectionVector& sel,
-                     idx_t& count, const duckdb::TableFilter& filter,
-                     duckdb::TableFilterState& filter_state) {
+                     idx_t& count, duckdb::TableFilterState& filter_state) {
   const SelectionVector every_row;
   auto& survivors = ReadEmptiness(state, [&](const auto& emptiness) {
     if (emptiness.filter) {
       const auto filter_only = std::exchange(state.filter_only, true);
-      emptiness.filter(segment, state, span, result, sel, count, filter,
-                       filter_state);
+      emptiness.filter(segment, state, span, result, sel, count, filter_state);
       state.filter_only = filter_only;
       return;
     }

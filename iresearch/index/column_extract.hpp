@@ -31,7 +31,6 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/vector/vector.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 
@@ -61,22 +60,6 @@ struct ColumnstoreProjection {
   ColumnSummary summary;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
-};
-
-struct SummaryKey {
-  irs::field_id field;
-  duckdb::LogicalType type;
-};
-
-struct SummaryScope {
-  ColumnSummary Of(size_t column) const noexcept {
-    return column < columns.size() ? columns[column] : ColumnSummary{};
-  }
-
-  std::vector<ColumnSummary> columns;
-  std::vector<SummaryKey> keys;
-  std::vector<std::shared_ptr<const duckdb::Expression>> expressions;
-  std::vector<size_t> groups;
 };
 
 const irs::ColumnReader* DirectExtractLeaf(

@@ -28,8 +28,8 @@
 #include <vector>
 
 #include "iresearch/formats/column/reader.hpp"
-#include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "server/execution/index_scan/summary_scope.hpp"
 
 namespace irs {
 

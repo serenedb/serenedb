@@ -25,6 +25,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/types/cast/fidelity.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/modules.hpp"
@@ -94,12 +95,13 @@ using SkipsCast = bool (*)(const duckdb::LogicalType& from,
 
 bool KeepsValue(const duckdb::LogicalType& from,
                 const duckdb::LogicalType& to) {
-  return Cast::GetCastFidelity(from, to) == duckdb::CastFidelity::Value;
+  return duckdb::GetCastFidelity(from, to) == duckdb::CastFidelity::Value;
 }
 
 bool KeepsGroups(const duckdb::LogicalType& from,
                  const duckdb::LogicalType& to) {
-  return Cast::GetCastFidelity(from, to) >= duckdb::CastFidelity::Distinctness;
+  return duckdb::GetCastFidelity(from, to) >=
+         duckdb::CastFidelity::Distinctness;
 }
 
 const duckdb::Expression& WithoutCasts(const duckdb::Expression& expr,
@@ -199,7 +201,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   const auto asked = [&](const duckdb::BoundAggregateExpression& function) {
     const auto& input =
       InputOf(plan, *function.GetChildren()[0],
-              AsksBounds(function) ? Cast::CastKeepsOrder : KeepsValue);
+              AsksBounds(function) ? duckdb::CastKeepsOrder : KeepsValue);
     if (input.GetExpressionClass() != ColumnRef::TYPE) {
       return none;
     }
@@ -238,7 +240,7 @@ void PushSummary(const duckdb::LogicalAggregate& aggregate) {
   for (const auto* op = aggregate.children[0].get(); op != source;
        op = op->children[0].get()) {
     for (const auto& expr : op->expressions) {
-      if (WithoutCasts(*expr, Cast::CastKeepsOrder).GetExpressionClass() !=
+      if (WithoutCasts(*expr, duckdb::CastKeepsOrder).GetExpressionClass() !=
           ColumnRef::TYPE) {
         read.Add(*expr);
       }

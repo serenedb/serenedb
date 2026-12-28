@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/index/block_summary.hpp"
+#include "server/execution/index_scan/block_summary.hpp"
 
 #include <absl/algorithm/container.h>
 

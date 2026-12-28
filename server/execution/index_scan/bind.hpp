@@ -35,7 +35,6 @@
 #include <vector>
 
 #include "iresearch/formats/column/output.hpp"
-#include "iresearch/index/column_extract.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -45,6 +44,7 @@
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/relation.hpp"
+#include "server/execution/index_scan/summary_scope.hpp"
 #include "server/execution/operator.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/search/ts_offsets.hpp"

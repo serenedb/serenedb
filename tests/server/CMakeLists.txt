@@ -49,6 +49,7 @@ add_library(
     execution/collection/tuple_data_collection_test.cpp
     execution/cte/recursive_state_test.cpp
     execution/explain/tree_renderer/text_test.cpp
+    execution/group_runs_test.cpp
     execution/index/reindex_removes_test.cpp
     execution/index/sink_writer_test.cpp
     execution/index_scan/col_filter_leaf_test.cpp

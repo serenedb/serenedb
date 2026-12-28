@@ -1,7 +1,6 @@
 target_sources(
     iresearch
     PRIVATE
-        block_summary.cpp
         column_extract.cpp
         compaction_policy.cpp
         docs_mask/chunks.cpp
@@ -11,7 +10,6 @@ target_sources(
         file_names.cpp
         files.cpp
         flush_order.cpp
-        group_keys.cpp
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp

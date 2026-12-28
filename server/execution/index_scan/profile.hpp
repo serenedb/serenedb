@@ -27,11 +27,11 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/index/block_summary.hpp"
 #include "iresearch/search/plan/profile.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/explain/value.hpp"
+#include "server/execution/index_scan/group_keys.hpp"
 #include "server/execution/index_scan/source/index_source.hpp"
 #include "server/optimizer/search/filter_printer.hpp"
 #include "server/session/profiler/profiling_node.hpp"

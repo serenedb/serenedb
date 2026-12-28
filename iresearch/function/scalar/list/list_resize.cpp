@@ -86,8 +86,7 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
 
     auto list = result_entries.WriteDynamicList();
     list.Append(child_vector, *FlatVector::IncrementalSelectionVector(),
-                source_list.offset + copy_count, source_list.offset,
-                copy_count);
+                source_list.offset, copy_count);
     check_interrupt(copy_count);
 
     if (copy_count >= new_size) {
@@ -105,7 +104,7 @@ static void ListResizeFunction(DataChunk& args, ExpressionState& state,
       const auto& default_vector = args.data[2];
       while (remaining > 0) {
         const auto batch = std::min(remaining, LIST_RESIZE_BATCH);
-        list.Append(default_vector, sel, args.size(), 0, batch);
+        list.Append(default_vector, sel, 0, batch);
         remaining -= batch;
         check_interrupt(batch);
       }

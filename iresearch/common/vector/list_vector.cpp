@@ -193,8 +193,8 @@ std::shared_ptr<VectorBuffer> VectorListBuffer::CreateBuffer(
 
 void VectorListBuffer::CopyInternal(const Vector& source,
                                     const SelectionVector& source_sel,
-                                    idx_t source_count, idx_t source_offset,
-                                    idx_t target_offset, idx_t copy_count) {
+                                    idx_t source_offset, idx_t target_offset,
+                                    idx_t copy_count) {
   D_ASSERT(source.GetType().InternalType() == PhysicalType::LIST);
 
   auto& source_child = ListVector::GetChild(source);

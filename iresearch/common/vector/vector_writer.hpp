@@ -516,9 +516,8 @@ struct VectorWriter<list_entry_t> {
 //!     auto list = list_writer.WriteDynamicList();
 //!     for (auto &input : inputs) {
 //!         list.Append(input.child_vec,
-//!         *FlatVector::IncrementalSelectionVector(),
-//!                     entry.offset + entry.length, entry.offset,
-//!                     entry.length);
+//!                     *FlatVector::IncrementalSelectionVector(),
+//!                     entry.offset, entry.length);
 //!     }
 class DynamicListAppender {
  public:
@@ -538,16 +537,16 @@ class DynamicListAppender {
   }
 
   //! Copy `copy_count` rows out of `source` (selected via
-  //! source_sel/source_offset/source_count) into the list under construction.
-  //! Grows the parent's child vector as needed.
+  //! source_sel/source_offset) into the list under construction. Grows the
+  //! parent's child vector as needed.
   void Append(const Vector& source, const SelectionVector& source_sel,
-              idx_t source_count, idx_t source_offset, idx_t copy_count) {
+              idx_t source_offset, idx_t copy_count) {
     const idx_t target_offset = base_offset + current_length;
     VectorWriterReserveList(parent.list_vec, target_offset + copy_count);
     VectorWriterSetListSize(parent.list_vec, target_offset + copy_count);
     Vector& child_vec = VectorWriterGetListChild(parent.list_vec);
-    child_vec.Copy(source, source_sel, source_count, source_offset,
-                   target_offset, copy_count);
+    child_vec.Copy(source, source_sel, source_offset, target_offset,
+                   copy_count);
     current_length += copy_count;
   }
 

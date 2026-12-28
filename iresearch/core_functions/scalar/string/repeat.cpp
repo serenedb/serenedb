@@ -92,8 +92,7 @@ static void RepeatListFunction(DataChunk& args, ExpressionState& state,
     auto list = result_writer.WriteDynamicList();
     for (idx_t j = 0; j < copy_count; j++) {
       list.Append(source_child, *FlatVector::IncrementalSelectionVector(),
-                  list_input.offset + list_input.length, list_input.offset,
-                  list_input.length);
+                  list_input.offset, list_input.length);
       appended += list_input.length;
       if (appended >= REPEAT_CHECK_ELEMENTS) {
         state.InterruptCheck();

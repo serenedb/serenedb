@@ -470,7 +470,7 @@ echo "$2" >>{tmp_path}/pulls
     docker.chmod(0o755)
     monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
     waits = []
-    monkeypatch.setattr(services.time, "sleep", waits.append)
+    monkeypatch.setattr(services, "time", SimpleNamespace(sleep=waits.append))
     if failures < pulls:
         services._fetch("image")
     else:

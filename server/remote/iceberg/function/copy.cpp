@@ -36,6 +36,7 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/url.hpp"
 #include "server/function/copy_function.hpp"
 #include "server/parser/info/copy.hpp"
 #include "server/parser/info/create_table.hpp"

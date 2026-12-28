@@ -244,8 +244,8 @@ struct MinMaxSortKey {
 
   static void PrepareData(const Vector& input, EXTRA_STATE& extra_state,
                           UnifiedVectorFormat& format, const bool nulls_last) {
-    CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state,
-                                                    Modifiers(nulls_last));
+    CreateSortKeyHelpers::CreateSortKeyWithValidity(
+      input, extra_state, Modifiers(nulls_last), input.size());
     input.Flatten();
     extra_state.ToUnifiedFormat(format);
   }

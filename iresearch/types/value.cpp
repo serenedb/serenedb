@@ -2080,7 +2080,7 @@ std::optional<Value> Value::TryCastAs(CastFunctionSet& set,
     return Copy();
   }
   Vector input(*this, count_t(1));
-  Vector result(target_type);
+  Vector result(target_type, 1);
   // always pass an error string - VectorOperations::TryCast throws instead of
   // returning false without one
   std::string local_error;

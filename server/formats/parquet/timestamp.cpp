@@ -60,21 +60,9 @@ Int96 TimestampToImpalaTimestamp(timestamp_t& ts) {
   return impala_ts;
 }
 
-timestamp_t ParquetTimestampMicrosToTimestamp(const int64_t& raw_ts) {
-  return Timestamp::FromEpochMicroSeconds(raw_ts);
-}
-
 timestamp_t ParquetTimestampMsToTimestamp(const int64_t& raw_ts) {
   return Timestamp::FromEpochMsPossiblyInfinite(raw_ts);
 }
-
-timestamp_ns_t ParquetTimestampNsToTimestampNs(const int64_t& raw_ns) {
-  timestamp_ns_t result;
-  result.value = raw_ns;
-  return result;
-}
-
-date_t ParquetIntToDate(const int32_t& raw_date) { return date_t(raw_date); }
 
 template<typename T>
 static T ParquetWrapTime(const T& raw, const T day) {

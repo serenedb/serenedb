@@ -218,7 +218,7 @@ static ListSegment* CreateStructSegment(const ListSegmentFunctions& functions,
   // vector
   auto child_segments = GetStructData(segment);
   for (idx_t i = 0; i < functions.child_functions.size(); i++) {
-    auto child_function = functions.child_functions[i];
+    const auto& child_function = functions.child_functions[i];
     auto child_segment =
       child_function.create_segment(child_function, allocator, capacity);
     Store<ListSegment*>(child_segment, data_ptr_cast(child_segments + i));
@@ -911,13 +911,12 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       functions.nested_bytes = NestedBytesOfList;
       functions.value_bytes = sizeof(string_t);
 
-      ListSegmentFunctions child_function;
+      auto& child_function = functions.child_functions.emplace_back();
       child_function.create_segment = CreateVarcharDataSegment;
       child_function.write_data = nullptr;
       child_function.scan_data = nullptr;
       child_function.value_bytes = 1;
       child_function.initial_capacity = 16;
-      functions.child_functions.push_back(child_function);
       break;
     }
     case PhysicalType::LIST: {
@@ -939,7 +938,8 @@ static void GetVariableSizeFunctions(ListSegmentFunctions& functions,
       functions.scan_data = ScanStructData;
 
       // recurse
-      auto child_types = StructType::GetChildTypes(type);
+      const auto& child_types = StructType::GetChildTypes(type);
+      functions.child_functions.reserve(child_types.size());
       for (idx_t i = 0; i < child_types.size(); i++) {
         functions.child_functions.emplace_back();
         auto& child_functions = functions.child_functions.back();

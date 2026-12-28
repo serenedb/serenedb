@@ -278,8 +278,7 @@ void ListConcatNested(std::span<const ListConcatInputData> input_data,
       }
       const auto& list_entry = list_val.GetValue();
       list.Append(input.child_vec, *FlatVector::IncrementalSelectionVector(),
-                  list_entry.offset + list_entry.length, list_entry.offset,
-                  list_entry.length);
+                  list_entry.offset, list_entry.length);
     }
   }
 }

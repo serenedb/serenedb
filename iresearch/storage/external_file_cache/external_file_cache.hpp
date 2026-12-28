@@ -217,7 +217,8 @@ class ExternalFileCacheBlocks {
 
   const uint8_t block_shift;
   std::atomic<Directory*> current;
-  absl::Mutex lock;
+  absl::Mutex plan_lock;
+  absl::Mutex lock ABSL_ACQUIRED_AFTER(plan_lock);
   //! Every directory the slots had: readers may still look at an earlier one
   std::vector<std::unique_ptr<Directory>> directories ABSL_GUARDED_BY(lock);
   std::vector<std::unique_ptr<Chunk>> chunks ABSL_GUARDED_BY(lock);
@@ -650,7 +651,8 @@ class ExternalFileCache {
   //! inside a file that is fetched, a whole block of a file that is written
   BlockMemory& MemoryOf(const InputFile& file, ExternalFileCacheSlot& slot,
                         idx_t block, idx_t size);
-  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block);
+  optional_ptr<BlockMemory> ClaimMissing(InputFile& file, idx_t block)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(file.blocks->plan_lock);
   //! Lets the slots of [blocks] go, destroying their blocks and the copies of
   //! them at once or with their last pin; the copies its readers share go the
   //! same way

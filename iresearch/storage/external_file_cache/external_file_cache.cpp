@@ -1274,36 +1274,40 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
   const auto pieces = [&](idx_t count) { return (count + piece - 1) / piece; };
   RunPlan plan{block, {}, block, false};
   plan.claimed.reserve(blocks.BlockOf(MAX_REQUEST));
-  std::vector<optional_ptr<BlockMemory>> more;
-  absl::Cleanup abandon = [&] {
-    ReleaseClaims(plan.claimed);
-    ReleaseClaims(more);
-  };
+  absl::MutexLock guard(file.blocks->plan_lock);
+  absl::Cleanup abandon = [&] { ReleaseClaims(plan.claimed); };
   idx_t bytes = 0;
-  // claims the missing blocks from the plan's next one on, for a request that
-  // holds [before] blocks already
-  const auto claim = [&](std::vector<optional_ptr<BlockMemory>>& run,
-                         idx_t before) {
-    for (; plan.next < end &&
-           blocks.BlockStart(before + run.size() + 1) <= MAX_REQUEST;
-         plan.next++) {
-      if (!IsMissing(file.blocks->Load(plan.next))) {
-        return;
+  const auto count_missing = [&](idx_t first) {
+    auto next = first;
+    for (auto request_bytes = bytes;
+         next < end && blocks.BlockStart(next - block + 1) <= MAX_REQUEST;
+         next++) {
+      const auto block_bytes = file.BlockBytes(next);
+      const auto& memory =
+        MemoryOf(file, file.blocks->Get(next), next, block_bytes);
+      if (!IsMissing(&memory)) {
+        break;
       }
-      const auto block_bytes = file.BlockBytes(plan.next);
-      if (!admit(plan.next, bytes + block_bytes)) {
+      request_bytes += block_bytes;
+      if (!admit(next, request_bytes)) {
         plan.exhausted = true;
-        return;
+        break;
       }
-      const auto memory = ClaimMissing(file, plan.next);
-      if (!memory) {
-        return;
+    }
+    return next - first;
+  };
+  const auto claim = [&](idx_t first, idx_t count) {
+    file.blocks->plan_lock.AssertHeld();
+    for (auto next = first; next != first + count; next++) {
+      if (const auto memory = ClaimMissing(file, next)) {
+        plan.claimed.resize(next - block);
+        plan.claimed.push_back(memory);
+        plan.next = next + 1;
+        bytes += file.BlockBytes(next);
       }
-      run.push_back(memory);
-      bytes += block_bytes;
     }
   };
-  claim(plan.claimed, 0);
+  claim(block, count_missing(block));
   if (plan.claimed.empty() && !plan.exhausted) {
     // another reader fetches the block
     plan.next = block + 1;
@@ -1321,20 +1325,13 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
     // the run behind the gap joins this one when one request for both takes
     // fewer pieces than a request for each: the blocks of the gap are read
     // again for it
-    const auto held = bytes;
-    plan.next = behind;
-    claim(more, plan.claimed.size() + gap);
-    if (more.empty() || pieces(plan.claimed.size() + gap + more.size()) >=
-                          pieces(plan.claimed.size()) + pieces(more.size())) {
-      ReleaseClaims(more);
-      more.clear();
-      bytes = held;
+    const auto more = count_missing(behind);
+    if (pieces(behind + more - block) >=
+        pieces(plan.claimed.size()) + pieces(more)) {
       plan.next = behind;
       break;
     }
-    plan.claimed.resize(plan.claimed.size() + gap);
-    plan.claimed.insert(plan.claimed.end(), more.begin(), more.end());
-    more.clear();
+    claim(behind, more);
   }
   idx_t fetched = 0;
   for (auto& memory : plan.claimed) {

@@ -53,6 +53,7 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include <yaclib/algo/wait_group.hpp>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/doc_generator.hpp"
@@ -240,11 +241,12 @@ constexpr uint64_t kBlock = duckdb::ExternalFileCache::DEFAULT_BLOCK_SIZE;
 constexpr uint64_t kPieceSize = 4 * 1024 * 1024;
 constexpr uint64_t kBlocks = 16;
 
-std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir) {
+std::shared_ptr<duckdb::InputFile> WriteUncached(const tests::IndexDir& dir,
+                                                 uint64_t blocks = kBlocks) {
   const std::vector<irs::byte_type> block(kBlock, 0x5A);
   {
     auto out = dir.Create("blocks");
-    for (uint64_t i = 0; i != kBlocks; ++i) {
+    for (uint64_t i = 0; i != blocks; ++i) {
       out->WriteData(block.data(), block.size());
     }
     out->Close();
@@ -274,6 +276,64 @@ TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_at_once) {
   irs::bstring buf(kBlocks * kBlock, 0);
   in.ReadData(buf.data(), buf.size());
   EXPECT_EQ(1, tests::ObjectStore().Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, concurrent_readers_fetch_their_range_at_once) {
+  constexpr uint64_t kCachedBlock = 1;
+  constexpr uint64_t kFileBlocks = kCachedBlock + 1 + kPieceSize / kBlock;
+  constexpr size_t kReaders = 4;
+  constexpr size_t kRounds = 100;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, kFileBlocks);
+  irs::bstring buf(file->GetSize(), 0);
+  for (size_t round = 0; round != kRounds; ++round) {
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    std::ignore = file->Pin(kCachedBlock * kBlock, kBlock);
+    store.ResetRequests();
+    yaclib::WaitGroup<> start{1};
+    std::vector<std::thread> readers;
+    readers.reserve(kReaders);
+    for (size_t i = 0; i != kReaders; ++i) {
+      readers.emplace_back([&] {
+        duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+        start.Wait();
+        file->Prefetch({&range, 1});
+      });
+    }
+    start.Done();
+    for (auto& reader : readers) {
+      reader.join();
+    }
+    duckdb::InputFileReader in{*file};
+    in.ReadData(buf.data(), buf.size());
+    ASSERT_EQ(2, store.Requests().get) << "round " << round;
+  }
+}
+
+TEST(ObjectStoreIndexTest, a_reader_of_one_block_does_not_split_a_prefetch) {
+  constexpr size_t kRounds = 100;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  irs::bstring buf(file->GetSize(), 0);
+  for (size_t round = 0; round != kRounds; ++round) {
+    DropCachedBlocks(irs::Runtime::Get().FileCache());
+    store.ResetRequests();
+    yaclib::WaitGroup<> start{1};
+    std::thread reader{[&] {
+      start.Wait();
+      std::ignore = file->Pin(round % kBlocks * kBlock, kBlock);
+    }};
+    duckdb::FileRange range{.offset = 0, .size = file->GetSize()};
+    start.Done();
+    file->Prefetch({&range, 1});
+    reader.join();
+    duckdb::InputFileReader in{*file};
+    in.ReadData(buf.data(), buf.size());
+    ASSERT_GE(2, store.Requests().get) << "round " << round;
+    ASSERT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  }
 }
 
 TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_past_capped_hints) {

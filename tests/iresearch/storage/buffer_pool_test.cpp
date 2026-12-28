@@ -98,6 +98,20 @@ class CachedData final : public duckdb::ObjectCacheEntry {
   uint64_t _bytes;
 };
 
+class CachedBytes final : public duckdb::ObjectCacheEntry {
+ public:
+  explicit CachedBytes(uint64_t bytes) : _bytes(bytes) {}
+
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes.size(); }
+
+ private:
+  duckdb::CacheRank Rank() const final {
+    return duckdb::CacheRank::DecodedData;
+  }
+
+  std::vector<uint8_t> _bytes;
+};
+
 using CachedExtra = CachedData<duckdb::CacheRank::DerivedData>;
 using CachedDecoded = CachedData<duckdb::CacheRank::DecodedData>;
 
@@ -953,6 +967,23 @@ TEST_F(BufferPoolTest, DecodedDataGoesBeforeABlockIsWritten) {
   EXPECT_TRUE(cache.Get<CachedDecoded>(target, "new"));
   EXPECT_TRUE(cache.Get<CachedObject>(target, "object"));
 }
+
+#ifdef SERENEDB_HAVE_JEMALLOC
+TEST_F(BufferPoolTest, MemoryOfDataThatMakesRoomGoesBackToTheSystem) {
+  const MemoryLimit limit{64 * kMiB};
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const duckdb::GlobalObjectCache::Scope scope;
+  const duckdb::GlobalObjectCache::Handle target{scope};
+  for (const auto* key : {"a", "b", "c", "d", "e", "f", "g", "h", "i", "j"}) {
+    cache.Put(target, key, std::make_shared<CachedBytes>(5 * kMiB));
+  }
+  auto& buffers = irs::Runtime::Get().Buffers();
+  const auto large = buffers.Allocate(MemoryTag::EXTENSION, 56 * kMiB);
+  EXPECT_FALSE(cache.Get<CachedBytes>(target, "a"));
+  const auto next = buffers.Allocate(MemoryTag::EXTENSION, kMiB);
+  EXPECT_LT(duckdb::Heap::UnpurgedBytes().GetIndex(), 64 * kMiB / 16);
+}
+#endif
 
 TEST_F(BufferPoolTest, NoBlockIsWrittenToKeepDecodedData) {
   const MemoryLimit limit{16 * kMiB};

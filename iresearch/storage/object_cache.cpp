@@ -37,6 +37,7 @@ namespace duckdb {
 
 ObjectCacheEntry::~ObjectCacheEntry() {
   if (auto bytes = reserved.load(std::memory_order_relaxed)) {
+    BlockAllocator::Get().AddDeallocated(bytes);
     auto& pool = BufferPool::Get();
     pool.Free(pool.Root(), MemoryTag::OBJECT_CACHE, bytes);
   }

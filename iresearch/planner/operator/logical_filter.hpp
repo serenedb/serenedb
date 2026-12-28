@@ -30,6 +30,7 @@ class LogicalFilter : public LogicalOperator {
   LogicalFilter();
 
   std::vector<ProjectionIndex> projection_map;
+  bool compares_lookup = false;
 
  public:
   std::vector<ColumnBinding> GetColumnBindings() override;

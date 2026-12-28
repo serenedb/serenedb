@@ -91,10 +91,11 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
     MarkRunStarts(format.sel->data(), ValidityMask{}, count, starts);
     return;
   }
-  irs::Resolve<RunKeyAxis>(vector.GetType().InternalType(),
-                           [&]<typename T> IRS_FORCE_INLINE {
-                             MarkRunStarts<T>(format, count, starts);
-                           });
+  irs::Resolve<RunKeyAxis>(
+    vector.GetType().InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+      using Stored = std::conditional_t<std::is_same_v<T, bool>, uint8_t, T>;
+      MarkRunStarts<Stored>(format, count, starts);
+    });
 }
 
 }  // namespace

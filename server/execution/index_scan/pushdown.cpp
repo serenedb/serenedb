@@ -20,6 +20,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
@@ -98,12 +100,16 @@ duckdb::TableFilterPushdown HandleScoreFilter(ScanBindData& bind,
 }
 
 bool HasLateFilter(const ScanBindData& bind, const duckdb::LogicalGet& get) {
-  const bool has_row_filter = !bind.search.row_filters.empty();
+  const auto& [filter, index_only, duals, deferred, filter_scorers,
+               row_filters] = bind.search;
+  const bool has_vector_range =
+    bind.score.vector &&
+    bind.score.vector->radius != std::numeric_limits<float>::max();
   const bool has_unstored_column_filter =
-    absl::c_any_of(get.table_filters, [&](const auto& filter) {
-      return !IsStoreServed(bind, get.GetColumnIds()[filter.GetIndex()]);
+    absl::c_any_of(get.table_filters, [&](const auto& entry) {
+      return !IsStoreServed(bind, get.GetColumnIds()[entry.GetIndex()]);
     });
-  return has_row_filter || has_unstored_column_filter;
+  return !row_filters.empty() || has_vector_range || has_unstored_column_filter;
 }
 
 }  // namespace
@@ -176,7 +182,7 @@ bool IResearchPushdownExpression(duckdb::ClientContext&,
   }
   const auto col_id = bind.columns.ids[col_idx];
   if (col_id == kInvertedIndexScoreId) {
-    return true;
+    return !duckdb::ExpressionBarrier::Contains(expr);
   }
   if (col_id > kMaxRealColumnIdValue) {
     return bind.relation.StoresExpression(col_id);

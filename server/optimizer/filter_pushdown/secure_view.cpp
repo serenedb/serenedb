@@ -11,8 +11,6 @@
 
 #include "server/planner/operator/secure_view.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -63,8 +61,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
       op->children[0]->EstimateCardinality(optimizer.context));
   }
   FilterPushdown child_pushdown(optimizer, options);
-  absl::c_stable_partition(
-    filters, [](const std::unique_ptr<Filter>& f) { return !f->has_barrier; });
   for (auto& f : filters) {
     auto expr = std::move(f->filter);
     if (secure_view.has_source) {
@@ -77,8 +73,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownSecureView(
     // the operators inside the view are never shown - report the filter as part
     // of the boundary node instead
     secure_view.pushed_filters.push_back(expr->ToString());
-    if (ExpressionBarrier::Required(*expr) &&
-        !ExpressionBarrier::Contains(*expr)) {
+    if (ExpressionBarrier::Required(*expr)) {
       expr = ExpressionBarrier::Wrap(std::move(expr));
     }
     if (child_pushdown.AddFilter(std::move(expr)) ==

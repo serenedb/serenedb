@@ -120,7 +120,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
     // this operator can remove rows - barred expressions must be evaluated on
     // top of it instead of below it
     auto barrier_expressions =
-      ExtractFilters([](const Filter& f) { return f.has_barrier; });
+      ExtractFilters([](const Filter& f) { return f.HasBarrier(); });
     if (!barrier_expressions.empty()) {
       auto result = Rewrite(std::move(op));
       return AddLogicalFilter(std::move(result),
@@ -287,6 +287,9 @@ void FilterPushdown::GenerateFilters() {
     f->ExtractBindings();
     filters.push_back(std::move(f));
   });
+  absl::c_stable_sort(filters, [](const auto& left, const auto& right) {
+    return left->barrier_level < right->barrier_level;
+  });
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
@@ -299,10 +302,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
   // barred expressions are evaluated after every other expression in the
   // filter, so that they never run on rows that one of the other expressions
   // removes
-  absl::c_stable_partition(expressions,
-                           [](const std::unique_ptr<Expression>& expr) {
-                             return !ExpressionBarrier::Contains(*expr);
-                           });
+  ExpressionBarrier::Sort(expressions);
   auto filter = std::make_unique<LogicalFilter>();
   if (op->has_estimated_cardinality) {
     // set the filter's estimated cardinality as the child op's.
@@ -380,7 +380,7 @@ void FilterPushdown::Filter::ExtractBindings() {
 }
 
 void FilterPushdown::Filter::ExtractBarrier() {
-  has_barrier = ExpressionBarrier::Contains(*filter);
+  barrier_level = ExpressionBarrier::Level(*filter);
 }
 
 }  // namespace duckdb

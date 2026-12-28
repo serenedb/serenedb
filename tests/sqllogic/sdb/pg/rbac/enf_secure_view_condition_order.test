@@ -139,6 +139,15 @@ CREATE TEXT SEARCH DICTIONARY esvo_words AS split_text();
 
 
 statement ok
+CREATE SECURE VIEW esvo_split_later AS SELECT id, s FROM esvo_data WHERE id IS NULL OR (id > a - a AND a < b);
+
+
+statement ok
+CREATE SECURE VIEW esvo_join_now AS
+SELECT d.id, d.s FROM esvo_data d JOIN esvo_ids i ON d.id = i.id WHERE clock_timestamp() < '2020-01-01';
+
+
+statement ok
 CREATE TABLE esvo_points (id INT, s TEXT, body TEXT, a INT, b INT, emb FLOAT[3]);
 
 
@@ -160,6 +169,18 @@ SELECT id, s FROM esvo_points_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 0.5 AND a 
 
 
 statement ok
+INSERT INTO esvo_points VALUES (4, 'esvo_hidden', 'apple', 2, 1, [5, 5, 5]);
+
+
+statement ok
+CREATE SECURE VIEW esvo_range AS SELECT id, s FROM esvo_points_idx WHERE emb <-> [0, 0, 0]::FLOAT[3] < 0.5 AND id <> 2;
+
+
+statement ok
+CREATE SECURE VIEW esvo_distance AS SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS d FROM esvo_points_idx WHERE a < 2;
+
+
+statement ok
 COPY (SELECT id, s, body FROM esvo_points) TO '${__TEST_DIR__}/esvo.parquet' (FORMAT parquet);
 
 
@@ -172,7 +193,7 @@ CREATE INDEX esvo_file_idx ON esvo_file USING inverted(body esvo_words) INCLUDE 
 
 
 statement ok
-CREATE SECURE VIEW esvo_looked_up AS SELECT id, s FROM esvo_file_idx WHERE body @@ 'apple' AND id <> 2;
+CREATE SECURE VIEW esvo_looked_up AS SELECT id, s FROM esvo_file_idx WHERE body @@ 'apple' AND id NOT IN (2, 4);
 
 
 statement ok
@@ -192,7 +213,7 @@ reads_table	reads_view
 f	t
 
 
-foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near
+foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later
 
 connection esvo_r user=esvo_reader password=esvo_pw
 query
@@ -267,6 +288,22 @@ n
 connection esvo_r user=esvo_reader password=esvo_pw
 query
 SELECT count(*) AS n FROM esvo_outer WHERE b::TEXT::INT > 0 AND s::INT > 0;
+----
+n
+2
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_join_now WHERE s::INT = 7;
+----
+n
+0
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT count(*) AS n FROM esvo_distance WHERE CASE WHEN d > 1.5 THEN ('esvo' || d::TEXT)::INT = 1 ELSE true END;
 ----
 n
 2

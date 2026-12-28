@@ -63,17 +63,18 @@ class FilterPushdown {
   struct Filter {
     irs::containers::FlatHashSet<TableIndex> bindings;
     std::unique_ptr<Expression> filter;
-    //! Whether the filter contains a barrier - see ExpressionBarrier
-    bool has_barrier = false;
+    //! The filter's level - see ExpressionBarrier
+    idx_t barrier_level = 0;
 
     Filter() {}
     explicit Filter(std::unique_ptr<Expression> filter)
       : filter(std::move(filter)) {}
 
     void ExtractBindings();
-    //! Recompute has_barrier after the filter expression has been created or
+    //! Recompute barrier_level after the filter expression has been created or
     //! rewritten
     void ExtractBarrier();
+    bool HasBarrier() const { return barrier_level != 0; }
   };
 
  private:
@@ -115,6 +116,7 @@ class FilterPushdown {
   //! pushed into the scan as well
   void PushdownBarrierFilters(
     LogicalGet& get, std::vector<std::unique_ptr<Filter>>& barrier_filters);
+  bool PushdownBarrierFilter(LogicalGet& get, const Filter& filter);
   //! Push down a LogicalLimit op
   std::unique_ptr<LogicalOperator> PushdownLimit(
     std::unique_ptr<LogicalOperator> op);

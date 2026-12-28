@@ -72,12 +72,22 @@ physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
 query
 EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(a::INT = 42)
 ----
-physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*__internal_barrier[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*__internal_barrier[\s\S]*CAST\(c AS INTEGER\)[\s\S]*
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
 
 query
-SELECT * FROM (SELECT * FROM guarded) q WHERE b > 0 AND __internal_barrier(c::INT = 1) AND __internal_barrier(a::INT = 42)
+EXPLAIN SELECT * FROM (SELECT * FROM guarded) q WHERE __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(c::INT = 1) AND b > 0
+----
+physical_plan	<!REGEX>:[\s\S]*FILTER[\s\S]*
+
+query
+SELECT * FROM (SELECT * FROM guarded) q WHERE __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(c::INT = 1) AND b > 0
 ----
 42	2	1
+
+query
+EXPLAIN SELECT * FROM guarded WHERE length(c) < b AND __internal_barrier(a || c = '421') AND __internal_barrier(__internal_barrier(a::INT = 42)) AND __internal_barrier(b < 9)
+----
+physical_plan	<REGEX>:[\s\S]*FILTER[\s\S]*length[\s\S]*\|\|[\s\S]*CAST\(a AS INTEGER\)[\s\S]*IRESEARCH_SCAN[\s\S]*
 
 query
 EXPLAIN SELECT * FROM guarded WHERE b > 0 AND a <> 'x' AND __internal_barrier(a::INT = 42)

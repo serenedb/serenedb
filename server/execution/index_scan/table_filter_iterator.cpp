@@ -42,6 +42,7 @@
 #include "iresearch/vector/list.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
 #include "server/planner/expression/barrier.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace irs {
@@ -66,6 +67,29 @@ void SetNullColumn(duckdb::Vector& vector) {
 IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
                                 duckdb::idx_t span) {
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
+}
+
+[[maybe_unused]] bool RunsInBarrierOrder(const auto& cols) {
+  duckdb::idx_t highest = 0;
+  const auto runs_in_order = [&](const duckdb::Expression& conjunct) {
+    const auto level = duckdb::ExpressionBarrier::Level(conjunct);
+    return level == 0 || level >= highest;
+  };
+  for (const auto& c : cols) {
+    const auto& expr = *c.expr->expr;
+    const bool in_order =
+      expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND
+        ? absl::c_all_of(
+            utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+              .GetChildren(),
+            [&](const auto& child) { return runs_in_order(*child); })
+        : runs_in_order(expr);
+    if (!in_order) {
+      return false;
+    }
+    highest = std::max(highest, duckdb::ExpressionBarrier::Level(expr));
+  }
+  return true;
 }
 
 }  // namespace
@@ -279,9 +303,11 @@ void ColFilterChain::FinishBind() {
   } else {
     _adaptive.reset();
     if (_cols.size() > 1) {
-      absl::c_stable_partition(_cols, [](const Col& c) {
-        return !duckdb::ExpressionBarrier::Contains(*c.expr->expr);
+      absl::c_stable_sort(_cols, [](const Col& left, const Col& right) {
+        return duckdb::ExpressionBarrier::Level(*left.expr->expr) <
+               duckdb::ExpressionBarrier::Level(*right.expr->expr);
       });
+      SDB_ASSERT(RunsInBarrierOrder(_cols));
     }
   }
   _dense = nullptr;

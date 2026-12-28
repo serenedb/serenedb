@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
@@ -77,44 +79,55 @@ void FilterPushdown::PushdownBarrierFilters(
   if (!get.function.ordered_filter_pushdown) {
     return;
   }
-  idx_t pushed = 0;
-  ProjectionIndex last;
-  for (const auto& filter : get.table_filters) {
-    if (ExpressionBarrier::Contains(
-          *ExpressionFilter::GetExpressionFilter(filter.Filter(),
-                                                 "PushdownBarrierFilters")
-             .expr)) {
-      last = filter.GetIndex();
+  auto stuck_level = std::numeric_limits<idx_t>::max();
+  std::erase_if(barrier_filters, [&](const std::unique_ptr<Filter>& filter) {
+    if (filter->barrier_level <= stuck_level &&
+        PushdownBarrierFilter(get, *filter)) {
+      return true;
+    }
+    stuck_level = std::min(stuck_level, filter->barrier_level);
+    return false;
+  });
+}
+
+bool FilterPushdown::PushdownBarrierFilter(LogicalGet& get,
+                                           const Filter& filter) {
+  auto& expr = *filter.filter;
+  if (expr.IsVolatile()) {
+    return false;
+  }
+  // restrict this to single-column expressions - a multi-column expression is
+  // only pushed down partially, and is then also used for zone map pruning
+  std::vector<ColumnBinding> bindings;
+  ExtractFilterBindings(expr, bindings);
+  if (bindings.empty() ||
+      absl::c_any_of(bindings, [&](const ColumnBinding& binding) {
+        return binding != bindings[0];
+      })) {
+    return false;
+  }
+  // the scan runs all filters of a column together, and columns of the same
+  // level in their order
+  const auto column = bindings[0].column_index;
+  const bool shares_column = get.table_filters.HasFilter(column);
+  for (const auto& entry : get.table_filters) {
+    const auto& other = *ExpressionFilter::GetExpressionFilter(
+                           entry.Filter(), "PushdownBarrierFilter")
+                           .expr;
+    const auto level = ExpressionBarrier::Level(other);
+    if (level == 0) {
+      continue;
+    }
+    const bool runs_later =
+      level > filter.barrier_level ||
+      (level == filter.barrier_level && entry.GetIndex() > column &&
+       other.GetExpressionType() == ExpressionType::CONJUNCTION_AND);
+    if (runs_later || (shares_column && entry.GetIndex() != column)) {
+      return false;
     }
   }
-  for (; pushed < barrier_filters.size(); ++pushed) {
-    auto& expr = *barrier_filters[pushed]->filter;
-    if (expr.IsVolatile()) {
-      break;
-    }
-    // restrict this to single-column expressions - a multi-column expression is
-    // only pushed down partially, and is then also used for zone map pruning
-    std::vector<ColumnBinding> bindings;
-    ExtractFilterBindings(expr, bindings);
-    if (bindings.empty() ||
-        absl::c_any_of(bindings, [&](const ColumnBinding& binding) {
-          return binding != bindings[0];
-        })) {
-      break;
-    }
-    const auto column = bindings[0].column_index;
-    if (last.IsValid() && column != last &&
-        (column < last || get.table_filters.HasFilter(column))) {
-      break;
-    }
-    if (combiner.TryPushdownGenericExpression(get, expr) !=
-        FilterPushdownResult::PUSHED_DOWN_FULLY) {
-      break;
-    }
-    last = column;
-  }
-  barrier_filters.erase(barrier_filters.begin(),
-                        barrier_filters.begin() + pushed);
+  return combiner.TryPushdownGenericExpression(get, expr) ==
+         FilterPushdownResult::PUSHED_DOWN_FULLY;
 }
 
 std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
@@ -131,7 +144,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // on top of the scan would otherwise run after them
   std::vector<std::unique_ptr<Filter>> barrier_filters;
   for (idx_t i = 0; i < filters.size(); i++) {
-    if (!filters[i]->has_barrier) {
+    if (!filters[i]->HasBarrier()) {
       continue;
     }
     barrier_filters.push_back(std::move(filters[i]));

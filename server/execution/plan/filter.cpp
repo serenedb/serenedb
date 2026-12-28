@@ -17,6 +17,7 @@
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
 #include "server/planner/expression/aggregate.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
@@ -88,6 +89,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalFilter& op) {
   std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
   TrySetMinimum(plan, op.expressions);
   if (!op.expressions.empty()) {
+    ExpressionBarrier::Sort(op.expressions);
     // create a filter if there is anything to filter
     auto& filter =
       Make<PhysicalFilter>(plan.get().GetTypes(), std::move(op.expressions),

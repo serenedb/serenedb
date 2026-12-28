@@ -11,8 +11,6 @@
 
 #include "server/planner/operator/filter.hpp"
 
-#include <ranges>
-
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/planner/operator/empty_result.hpp"
@@ -29,9 +27,6 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownFilter(
     return FinishPushdown(std::move(op));
   }
   // filter: gather the filters and remove the filter from the set of operations
-  filter.expressions.append_range(
-    ExtractFilters([](const Filter& f) { return f.has_barrier; }) |
-    std::views::as_rvalue);
   for (auto& expression : filter.expressions) {
     if (AddFilter(std::move(expression)) == FilterResult::UNSATISFIABLE) {
       // filter statically evaluates to false, strip tree

@@ -11,6 +11,8 @@
 
 #include "server/planner/expression/barrier.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/generic/functions.hpp"
@@ -70,14 +72,19 @@ bool ExpressionBarrier::IsBarrier(const Expression& expr) {
          BarrierFun::Name;
 }
 
-bool ExpressionBarrier::Contains(const Expression& expr) {
-  if (IsBarrier(expr)) {
-    return true;
-  }
-  bool contains = false;
-  ExpressionIterator::EnumerateChildren(
-    expr, [&](const Expression& child) { contains |= Contains(child); });
-  return contains;
+idx_t ExpressionBarrier::Level(const Expression& expr) {
+  idx_t level = 0;
+  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
+    level = std::max(level, Level(child));
+  });
+  return level + (IsBarrier(expr) ? 1 : 0);
+}
+
+void ExpressionBarrier::Sort(
+  std::vector<std::unique_ptr<Expression>>& filters) {
+  absl::c_stable_sort(filters, [](const auto& left, const auto& right) {
+    return Level(*left) < Level(*right);
+  });
 }
 
 bool ExpressionBarrier::Required(const Expression& expr) {

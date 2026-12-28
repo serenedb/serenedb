@@ -1,0 +1,215 @@
+statement ok
+CREATE TABLE rcs (id INT, a INT, g TEXT);
+
+
+statement ok
+INSERT INTO rcs VALUES (1, 10, 'x'), (2, 20, 'y');
+
+
+statement ok
+CREATE TABLE rcs_other (id INT, note TEXT);
+
+
+statement ok
+INSERT INTO rcs_other VALUES (1, 'one'), (2, 'two');
+
+
+statement ok
+CREATE VIEW rcs_subquery AS SELECT id FROM (SELECT * FROM rcs) q;
+
+
+statement ok
+CREATE VIEW rcs_nested AS SELECT p.id, p.g FROM (SELECT q.* FROM (SELECT * FROM rcs) q) p;
+
+
+statement ok
+CREATE VIEW rcs_subquery_aliases AS SELECT q.x, q.g FROM (SELECT * FROM rcs) q (x);
+
+
+statement ok
+CREATE VIEW rcs_cte AS WITH q AS (SELECT * FROM rcs) SELECT id FROM q;
+
+
+statement ok
+CREATE VIEW rcs_cte_aliases AS WITH q (x) AS (SELECT * FROM rcs) SELECT x, g FROM q;
+
+
+statement ok
+CREATE VIEW rcs_shadowed AS WITH rcs AS (SELECT 5 AS id) SELECT id FROM rcs;
+
+
+statement ok
+CREATE VIEW rcs_lateral AS SELECT v FROM rcs, LATERAL (SELECT id + 1 AS v) q;
+
+
+statement ok
+CREATE VIEW rcs_union AS SELECT * FROM rcs UNION ALL SELECT id, 0, note FROM rcs_other ORDER BY id, a;
+
+
+statement ok
+CREATE VIEW rcs_recursive AS WITH RECURSIVE r AS (SELECT * FROM rcs UNION ALL SELECT id + 10, a, g FROM r WHERE id < 10) SELECT id, g FROM r;
+
+
+statement ok
+CREATE VIEW rcs_joined AS SELECT q.id, o.id AS other_id, note FROM (SELECT * FROM rcs) q JOIN rcs_other o ON o.id = q.id;
+
+
+statement ok
+CREATE VIEW rcs_positions AS SELECT x FROM rcs AS q (x);
+
+
+statement ok
+ALTER TABLE rcs RENAME COLUMN id TO ident;
+
+
+statement ok
+ALTER TABLE rcs RENAME COLUMN g TO grp;
+
+
+query
+SELECT id FROM rcs_subquery ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id, g FROM rcs_nested ORDER BY id;
+----
+id	g
+1	x
+2	y
+
+
+query
+SELECT x, g FROM rcs_subquery_aliases ORDER BY x;
+----
+x	g
+1	x
+2	y
+
+
+query
+SELECT id FROM rcs_cte ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT x, g FROM rcs_cte_aliases ORDER BY x;
+----
+x	g
+1	x
+2	y
+
+
+query
+SELECT id FROM rcs_shadowed;
+----
+id
+5
+
+
+query
+SELECT v FROM rcs_lateral ORDER BY v;
+----
+v
+2
+3
+
+
+query
+SELECT * FROM rcs_union;
+----
+id	a	g
+1	0	one
+1	10	x
+2	0	two
+2	20	y
+
+
+query
+SELECT id, g FROM rcs_recursive ORDER BY id;
+----
+id	g
+1	x
+2	y
+11	x
+12	y
+
+
+query
+SELECT id, other_id, note FROM rcs_joined ORDER BY id;
+----
+id	other_id	note
+1	1	one
+2	2	two
+
+
+query
+SELECT x FROM rcs_positions ORDER BY x;
+----
+x
+1
+2
+
+
+statement ok
+ALTER TABLE rcs_other RENAME COLUMN id TO key;
+
+
+query
+SELECT id, other_id, note FROM rcs_joined ORDER BY id;
+----
+id	other_id	note
+1	1	one
+2	2	two
+
+
+query
+SELECT * FROM rcs_union;
+----
+id	a	g
+1	0	one
+1	10	x
+2	0	two
+2	20	y
+
+
+statement ok
+DROP TABLE rcs_other CASCADE;
+
+
+statement ok
+DROP VIEW rcs_subquery, rcs_nested, rcs_subquery_aliases, rcs_cte, rcs_cte_aliases, rcs_lateral, rcs_recursive;
+
+
+statement error cannot drop column ident of table rcs because other objects depend on it
+ALTER TABLE rcs DROP COLUMN ident;
+
+
+query
+SELECT x FROM rcs_positions ORDER BY x;
+----
+x
+1
+2
+
+
+statement ok
+DROP VIEW rcs_positions;
+
+
+statement ok
+ALTER TABLE rcs DROP COLUMN ident;
+
+
+statement ok
+DROP VIEW rcs_shadowed;
+
+
+statement ok
+DROP TABLE rcs;

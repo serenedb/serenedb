@@ -105,20 +105,20 @@ struct LeafInfo {
     OTHER,
   };
   Kind kind = Kind::OTHER;
+  bool wall_clock = false;
+  bool crosses_clocks = false;
+  bool dynamic = false;
+  bool floating = false;
   int64_t granularity = 0;
   int64_t min_drift = 0;
   int64_t max_drift = 0;
   int64_t drift_step = 0;
-  bool wall_clock = false;
-  bool crosses_clocks = false;
   ZoneOffsets offsets;
   int64_t multiple_of = 1;
-  bool dynamic = false;
   double magnitude = 0;
   double scale = 1;
   double offset = 0;
   double exact_limit = EXACT_DOUBLE_LIMIT;
-  bool floating = false;
 
   void Date(int64_t multiple, bool wall_clock_p) {
     kind = Kind::DATE;
@@ -1373,7 +1373,7 @@ std::vector<std::unique_ptr<BucketRewrite>> CompositeBucketRewrites(
 
 std::vector<std::unique_ptr<BucketRewrite>> CoordinateBucketRewrites(
   ClientContext& context,
-  const std::vector<std::reference_wrapper<Expression>>& groups) {
+  std::span<const std::reference_wrapper<Expression>> groups) {
   struct CoordinateSet {
     optional_ptr<Expression> input;
     DateCoordinates coordinates;

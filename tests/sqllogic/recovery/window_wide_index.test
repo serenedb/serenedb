@@ -1,0 +1,36 @@
+# force_external gives the sort tree of an ordered value function 64-bit
+# positions, as a partition of more than 2^32 rows has: the answers don't change.
+
+foreach external on off
+
+onlyif external=on
+statement ok
+SET sdb_faults = 'force_external';
+
+onlyif external=off
+statement ok
+SET sdb_faults = '-force_external';
+
+
+query
+SELECT i,
+       first_value(i ORDER BY v DESC) OVER w AS largest,
+       nth_value(i, 2 ORDER BY v) OVER w AS second,
+       last_value(i ORDER BY v) OVER w AS last
+FROM (SELECT i, (i * 7) % 11 AS v FROM range(10) t(i))
+WINDOW w AS (ORDER BY i ROWS BETWEEN 3 PRECEDING AND 1 FOLLOWING)
+ORDER BY i;
+----
+i	largest	second	last
+0	1	1	1
+1	1	2	1
+2	3	2	3
+3	3	2	3
+4	3	2	3
+5	3	2	3
+6	3	7	3
+7	6	5	6
+8	6	5	6
+9	6	7	6
+
+endloop

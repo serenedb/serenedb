@@ -28,7 +28,7 @@ PhysicalResultCollector::PhysicalResultCollector(PhysicalPlan& physical_plan,
                      {LogicalType::BOOLEAN}, 0),
     statement_type(data.statement_type),
     properties(data.properties),
-    plan(data.physical_plan->Root()),
+    plan(*data.physical_plan),
     names(data.names) {
   types = data.types;
 }
@@ -52,7 +52,7 @@ std::unique_ptr<PhysicalOperator> PhysicalResultCollector::GetResultCollector(
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalResultCollector::GetChildren() const {
-  return {plan};
+  return {plan.Root()};
 }
 
 void PhysicalResultCollector::BuildPipelines(Pipeline& current,
@@ -70,7 +70,12 @@ void PhysicalResultCollector::BuildPipelines(Pipeline& current,
   // we create a new pipeline starting from the child
   auto& child_meta_pipeline =
     meta_pipeline.CreateChildMetaPipeline(current, *this);
-  child_meta_pipeline.Build(plan);
+  child_meta_pipeline.Build(plan.Root());
+}
+
+void PhysicalResultCollector::ClearStates() {
+  PhysicalOperator::ClearStates();
+  plan.ClearStates();
 }
 
 }  // namespace duckdb

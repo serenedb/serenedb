@@ -1,0 +1,75 @@
+control substitution on
+
+show-column-names false
+
+statement ok
+COPY (SELECT 1 AS id, TIMESTAMP '2024-01-01 00:00:00.000001' AS ts, TIME '12:00:00.000001' AS t, 1.5::DECIMAL(10, 1) AS d, 100::INTEGER AS i) TO '${__TEST_DIR__}/fff_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (
+    SELECT id, ts::TIMESTAMP_NS AS ts, t::TIME_NS AS t, d::DECIMAL(11, 2) AS d, i::BIGINT AS i
+    FROM (VALUES
+        (2, '2024-01-01 00:00:00.000000800', '12:00:00.0000008', 1.46, 100),
+        (3, '2024-01-01 00:00:00.000001000', '12:00:00.000001', 1.50, 101),
+        (4, '2024-01-01 00:00:00.000001400', '12:00:00.0000014', 1.54, 7)) v(id, ts, t, d, i)
+) TO '${__TEST_DIR__}/fff_2.parquet' (FORMAT parquet);
+
+statement ok
+CREATE VIEW fff AS SELECT * FROM read_parquet(['${__TEST_DIR__}/fff_1.parquet', '${__TEST_DIR__}/fff_2.parquet']);
+
+query
+SELECT * FROM fff ORDER BY id;
+----
+1	2024-01-01 00:00:00.000001	12:00:00.000001	1.5	100
+2	2024-01-01 00:00:00.000001	12:00:00.000001	1.5	100
+3	2024-01-01 00:00:00.000001	12:00:00.000001	1.5	101
+4	2024-01-01 00:00:00.000001	12:00:00.000001	1.5	7
+
+query
+SELECT id FROM fff WHERE ts = TIMESTAMP '2024-01-01 00:00:00.000001' ORDER BY id;
+----
+1
+2
+3
+4
+
+query
+SELECT count(*) FROM fff WHERE ts > TIMESTAMP '2024-01-01 00:00:00.000001';
+----
+0
+
+query
+SELECT count(*) FROM fff WHERE ts IN (TIMESTAMP '2024-01-01 00:00:00.000001', TIMESTAMP '2024-01-02 00:00:00');
+----
+4
+
+query
+SELECT count(*) FROM fff WHERE t = TIME '12:00:00.000001';
+----
+4
+
+query
+SELECT count(*) FROM fff WHERE d = 1.5;
+----
+4
+
+query
+SELECT count(*) FROM fff WHERE d > 1.5;
+----
+0
+
+query
+SELECT id FROM fff WHERE i = 100 ORDER BY id;
+----
+1
+2
+
+query
+SELECT id FROM fff WHERE i > 50 ORDER BY id;
+----
+1
+2
+3
+
+statement ok
+DROP VIEW fff;

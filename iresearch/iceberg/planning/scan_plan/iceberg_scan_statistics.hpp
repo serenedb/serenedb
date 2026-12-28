@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/bound_iceberg_manifest_list_entry.hpp"
 
 namespace duckdb {
@@ -21,9 +23,9 @@ namespace duckdb {
 class IcebergScanStatistics {
  public:
   IcebergScanStatistics(
-    const std::vector<BoundIcebergManifestListEntry>& data_manifests,
+    std::span<const BoundIcebergManifestListEntry> data_manifests,
     const std::vector<bool>& data_manifest_matches,
-    const std::vector<BoundIcebergManifestListEntry>& delete_manifests,
+    std::span<const BoundIcebergManifestListEntry> delete_manifests,
     const std::vector<bool>& delete_manifest_matches);
 
   std::optional<idx_t> EstimateCardinality() const;
@@ -32,9 +34,9 @@ class IcebergScanStatistics {
  private:
   std::optional<idx_t> CountDataRows() const;
 
-  const std::vector<BoundIcebergManifestListEntry>& data_manifests;
+  std::span<const BoundIcebergManifestListEntry> data_manifests;
   const std::vector<bool>& data_manifest_matches;
-  const std::vector<BoundIcebergManifestListEntry>& delete_manifests;
+  std::span<const BoundIcebergManifestListEntry> delete_manifests;
   const std::vector<bool>& delete_manifest_matches;
 };
 

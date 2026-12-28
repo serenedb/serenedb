@@ -24,6 +24,7 @@
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
@@ -130,12 +131,12 @@ optional_ptr<const IcebergSortOrder> IcebergTableMetadata::FindSortOrderById(
   return it->second;
 }
 
-const irs::containers::NodeHashMap<int32_t, IcebergSortOrder>&
+const irs::containers::FlatHashMap<int32_t, IcebergSortOrder>&
 IcebergTableMetadata::GetSortOrderSpecs() const {
   return sort_specs;
 }
 
-const irs::containers::NodeHashMap<int32_t, IcebergPartitionSpec>&
+const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
 IcebergTableMetadata::GetPartitionSpecs() const {
   return partition_specs;
 }
@@ -315,7 +316,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
 }
 
 std::string IcebergTableMetadata::PickTableVersion(
-  std::vector<OpenFileInfo>& found_metadata, std::string& version_pattern,
+  std::span<OpenFileInfo> found_metadata, std::string& version_pattern,
   std::string& glob) {
   // TODO: Different "table_version" strings could customize this
   // For now: just sort the versions and take the largest
@@ -460,7 +461,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
       "version is %d",
       table_metadata.format_version, MAX_ICEBERG_FORMAT_VERSION);
   }
-  irs::containers::NodeHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
+  irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
     schemas;
   if (table_metadata.schemas) {
     for (auto& schema : *table_metadata.schemas) {
@@ -642,7 +643,7 @@ IcebergTableMetadata IcebergTableMetadata::Copy() const {
   return res;
 }
 
-const irs::containers::NodeHashMap<std::string, std::string>&
+const irs::containers::FlatHashMap<std::string, std::string>&
 IcebergTableMetadata::GetTableProperties() const {
   return table_properties;
 }

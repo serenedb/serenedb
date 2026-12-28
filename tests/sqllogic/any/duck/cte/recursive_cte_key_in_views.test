@@ -1,0 +1,85 @@
+# the aggregates of USING KEY in a view
+
+
+statement ok
+CREATE TABLE key_in_views (n INT, m INT);
+
+
+statement ok
+INSERT INTO key_in_views VALUES (1, -5), (7, 2);
+
+
+statement ok
+CREATE VIEW key_in_views_max AS
+WITH RECURSIVE r (n, m) USING KEY (n, max(m)) AS (SELECT n, m FROM key_in_views UNION ALL SELECT n, m + 1 FROM r WHERE m < 3)
+SELECT n, m FROM r;
+
+
+query rowsort
+SELECT n, m FROM key_in_views_max;
+----
+n	m
+1	3
+7	3
+
+
+statement ok
+CREATE VIEW key_in_views_expression AS
+WITH RECURSIVE r (n, m) USING KEY (n, max(abs(m) * 10) AS m) AS (SELECT n, m FROM key_in_views UNION SELECT n, m FROM r WHERE false)
+SELECT n, m FROM r;
+
+
+query rowsort
+SELECT n, m FROM key_in_views_expression;
+----
+n	m
+1	50
+7	20
+
+
+statement ok
+CREATE VIEW key_in_views_two AS
+WITH RECURSIVE r (n, low, high) USING KEY (n, min(low), max(high)) AS (SELECT n, m, m FROM key_in_views UNION ALL SELECT n, low - 1, high + 1 FROM r WHERE high < 4)
+SELECT n, low, high FROM r;
+
+
+query rowsort
+SELECT n, low, high FROM key_in_views_two;
+----
+n	low	high
+1	-14	4
+7	0	4
+
+
+statement ok
+CREATE VIEW key_in_views_not_recursive AS
+WITH RECURSIVE r (n, m) USING KEY (n, max(m)) AS (SELECT n, m FROM key_in_views)
+SELECT n, m FROM r;
+
+
+query rowsort
+SELECT n, m FROM key_in_views_not_recursive;
+----
+n	m
+1	-5
+7	2
+
+
+statement ok
+DROP VIEW key_in_views_max;
+
+
+statement ok
+DROP VIEW key_in_views_expression;
+
+
+statement ok
+DROP VIEW key_in_views_two;
+
+
+statement ok
+DROP VIEW key_in_views_not_recursive;
+
+
+statement ok
+DROP TABLE key_in_views;

@@ -41,7 +41,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -225,8 +225,7 @@ class MultiFileFunction : public TableFunction {
   static std::unique_ptr<FunctionData> MultiFileBindInterface(
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p,
-    std::shared_ptr<MultiFileList> expanded = nullptr) {
+    std::unique_ptr<TableFunctionMultiFileWrapper> interface_p) {
     BindTypeNames(input);
     auto interface = std::move(interface_p);
     auto multi_file_reader = MultiFileReader::Create(input.table_function);
@@ -246,9 +245,9 @@ class MultiFileFunction : public TableFunction {
       }
     }
 
-    auto file_list = expanded ? std::move(expanded)
-                              : multi_file_reader->CreateFileList(
-                                  context, input.inputs[0], glob_input);
+    auto file_list = input.file_list ? std::move(input.file_list)
+                                     : multi_file_reader->CreateFileList(
+                                         context, input.inputs[0], glob_input);
 
     auto options = std::make_unique<TableFunctionFileReaderOptions>();
     for (auto& kv : input.named_parameters) {
@@ -261,6 +260,7 @@ class MultiFileFunction : public TableFunction {
       }
       throw NotImplementedException("Unimplemented option %s", kv.first);
     }
+    file_options.add_generated_columns = input.add_generated_columns;
     return MultiFileBindInternal(
       context, std::move(multi_file_reader), std::move(file_list), return_types,
       names, std::move(file_options), std::move(options), std::move(interface),
@@ -686,17 +686,6 @@ class MultiFileFunction : public TableFunction {
     }
   }
 
-  static void InitializeDecodeChunk(ClientContext& context,
-                                    MultiFileLocalState& lstate,
-                                    MultiFileGlobalState& gstate,
-                                    idx_t output_columns) {
-    auto& job = *lstate.job;
-    lstate.scans_into_output =
-      InitializeDecodeChunk(context, *job.reader, *job.reader_data, gstate,
-                            lstate.scan_chunk, lstate.executor, output_columns);
-    lstate.scan_chunk_file_index = job.file_index;
-  }
-
   static bool ScansIntoOutput(const BaseFileReader& reader,
                               const MultiFileReaderData& reader_data,
                               const MultiFileGlobalState& gstate,
@@ -717,11 +706,15 @@ class MultiFileFunction : public TableFunction {
     return true;
   }
 
-  static bool InitializeDecodeChunk(
-    ClientContext& context, BaseFileReader& reader,
-    MultiFileReaderData& reader_data, MultiFileGlobalState& gstate,
-    DataChunk& scan_chunk, ExpressionExecutor& executor, idx_t output_columns) {
+  static void InitializeDecodeChunk(ClientContext& context,
+                                    BaseFileReader& reader,
+                                    MultiFileReaderData& reader_data,
+                                    MultiFileGlobalState& gstate,
+                                    MultiFileDecodeState& state,
+                                    idx_t file_index, idx_t output_columns) {
     auto& projection_ids = gstate.projection_ids;
+    auto& scan_chunk = state.scan_chunk;
+    auto& executor = state.executor;
 
     if (!reader_data.extra_columns.empty()) {
       if (!gstate.multi_file_reader_state ||
@@ -767,10 +760,17 @@ class MultiFileFunction : public TableFunction {
         }
       }
     }
+    state.scan_chunk_file_index = file_index;
+    state.filter_executor.ClearExpressions();
+    if (reader_data.remaining_filter) {
+      state.filter_executor.AddExpression(*reader_data.remaining_filter);
+    }
     executor.ClearExpressions();
-    if (ScansIntoOutput(reader, reader_data, gstate, output_columns)) {
+    state.scans_into_output =
+      ScansIntoOutput(reader, reader_data, gstate, output_columns);
+    if (state.scans_into_output) {
       scan_chunk.Destroy();
-      return true;
+      return;
     }
     //! Initialize the intermediate chunk to be used by the underlying reader
     //! before being finalized
@@ -818,7 +818,25 @@ class MultiFileFunction : public TableFunction {
         executor.AddExpression(*expr);
       }
     }
-    return false;
+  }
+
+  static void ApplyRemainingFilter(MultiFileDecodeState& state,
+                                   DataChunk& chunk,
+                                   std::span<idx_t> survivors) {
+    if (state.filter_executor.expressions.empty() || chunk.size() == 0) {
+      return;
+    }
+    SelectionVector selected(chunk.size());
+    const auto count = state.filter_executor.SelectExpression(chunk, selected);
+    if (count == chunk.size()) {
+      return;
+    }
+    chunk.Slice(selected, count);
+    if (!survivors.empty()) {
+      for (idx_t i = 0; i < count; i++) {
+        survivors[i] = survivors[selected.get_index(i)];
+      }
+    }
   }
 
   //! Whether the plan pins the partitions the scan reads (rather than only
@@ -1144,7 +1162,7 @@ class MultiFileFunction : public TableFunction {
             "The files of the scan changed after the query was planned");
         }
       }
-      irs::containers::NodeHashSet<idx_t> wanted(to_scan.begin(),
+      irs::containers::FlatHashSet<idx_t> wanted(to_scan.begin(),
                                                  to_scan.end());
       std::vector<idx_t> kept;
       for (auto partition : order) {
@@ -1942,10 +1960,9 @@ class MultiFileFunction : public TableFunction {
     }
     auto& reader = *reader_data.reader;
     if (workspace.scan_chunk_file_index != group.file_index) {
-      workspace.scans_into_output = InitializeDecodeChunk(
-        context, reader, reader_data, gstate, workspace.scan_chunk,
-        workspace.executor, workspace.file_output.ColumnCount());
-      workspace.scan_chunk_file_index = group.file_index;
+      InitializeDecodeChunk(context, reader, reader_data, gstate, workspace,
+                            group.file_index,
+                            workspace.file_output.ColumnCount());
     }
     auto& scan_chunk = workspace.scans_into_output ? workspace.file_output
                                                    : workspace.scan_chunk;
@@ -1956,6 +1973,7 @@ class MultiFileFunction : public TableFunction {
       context, *gstate.global_state, *lstate.scan_states.at(group.file_index),
       std::span<const int64_t>(lstate.rows.data() + group.begin, count),
       workspace.survivors, scan_chunk);
+    ApplyRemainingFilter(workspace, scan_chunk, workspace.survivors);
     const auto read = scan_chunk.size();
     if (read == 0) {
       return;
@@ -2078,7 +2096,8 @@ class MultiFileFunction : public TableFunction {
     auto& job = *data.job;
     if (data.scan_chunk_file_index != job.file_index) {
       // if the file changes we need to initialize the chunk again
-      InitializeDecodeChunk(context, data, gstate, output.ColumnCount());
+      InitializeDecodeChunk(context, *job.reader, *job.reader_data, gstate,
+                            data, job.file_index, output.ColumnCount());
     }
     auto& scan_chunk = data.scans_into_output ? output : data.scan_chunk;
     if (!data.resuming_blocked_scan && !data.scans_into_output) {
@@ -2101,6 +2120,7 @@ class MultiFileFunction : public TableFunction {
                                        : MultiFileDecodeResult::CONTINUE;
     }
 
+    ApplyRemainingFilter(data, scan_chunk, {});
     if (!data.scans_into_output) {
       output.SetChildCardinality(scan_chunk.size());
     }
@@ -2635,17 +2655,6 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
   return MultiFileFunction::MultiFileBindInterface(
     context, input, return_types, names,
     Wrap(std::move(single_file_function), std::move(settings)));
-}
-
-std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBindWith(
-  ClientContext& context, TableFunctionBindInput& input,
-  std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
-  TableFunction single_file_function, TableFunctionMultiFileSettings settings,
-  std::vector<OpenFileInfo> expanded) {
-  return MultiFileFunction::MultiFileBindInterface(
-    context, input, return_types, names,
-    Wrap(std::move(single_file_function), std::move(settings)),
-    std::make_shared<SimpleMultiFileList>(std::move(expanded)));
 }
 
 static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(

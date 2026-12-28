@@ -46,15 +46,15 @@ struct GeneratedNames {
 //! row
 struct MatchRecognizeNavigation {
   bool last;
+  //! Whether it reads the classifier of the row reached, which the matcher
+  //! supplies in a field of its own: `slot` says which, counted with the other
+  //! fields the matcher supplies
+  bool classifier = false;
   //! The pattern variable navigated, empty for the match as a whole
   std::string symbol;
   //! Where the navigated expression sits in the projection below the matcher
   idx_t column;
   idx_t offset;
-  //! Whether it reads the classifier of the row reached, which the matcher
-  //! supplies in a field of its own: `slot` says which, counted with the other
-  //! fields the matcher supplies
-  bool classifier = false;
   idx_t slot = 0;
   //! Rows stepped through the partition from the row reached, backwards when
   //! negative
@@ -265,14 +265,14 @@ struct MatchRecognizeSteppedNavigation {
   //! An ordinary reference is RUNNING LAST already, so that is what a step
   //! without one reads with
   bool last = true;
+  //! Whether that keyword was FINAL, which reads rows a DEFINE condition has
+  //! not mapped yet
+  bool final_semantics = false;
   //! Which of the variable's rows, as written and as the number it is
   std::unique_ptr<ParsedExpression> offset;
   idx_t offset_value = 0;
   //! The RUNNING or FINAL written in front of the navigation
   std::unique_ptr<ParsedExpression> marker;
-  //! Whether that keyword was FINAL, which reads rows a DEFINE condition has
-  //! not mapped yet
-  bool final_semantics = false;
 
   //! Read the column the step landed in the way the step asked for it
   std::unique_ptr<ParsedExpression> Rebuild(const std::string& variable,

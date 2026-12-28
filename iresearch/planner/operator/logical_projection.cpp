@@ -15,6 +15,7 @@
 
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -137,7 +138,7 @@ bool LogicalProjection::TryInlineChild(LogicalOperator& op) {
 
 bool LogicalProjection::TryInlineChild(
   LogicalOperator& op,
-  const irs::containers::NodeHashSet<TableIndex>& children) {
+  const irs::containers::FlatHashSet<TableIndex>& children) {
   return op.children.size() == 1 &&
          op.children[0]->type == LogicalOperatorType::LOGICAL_PROJECTION &&
          children.contains(

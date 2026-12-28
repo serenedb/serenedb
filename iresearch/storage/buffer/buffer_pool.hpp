@@ -18,6 +18,7 @@
 
 #include <array>
 #include <exception>
+#include <expected>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -126,17 +127,21 @@ class BufferPool {
   std::vector<EvictionQueueInformation> GetEvictionQueueInfo() const;
 
  private:
-  [[nodiscard]] BufferPoolReservation EvictBlocks(
-    QueryContext context, MemoryTag tag, idx_t extra_memory,
-    std::unique_ptr<FileBuffer>* buffer = nullptr);
+  [[nodiscard]] std::expected<BufferPoolReservation, SharedBudget::Failure>
+  EvictBlocks(QueryContext context, SharedBudget& budget, MemoryTag tag,
+              idx_t extra_memory,
+              std::unique_ptr<FileBuffer>* buffer = nullptr);
   struct EvictionGenerations {
     uint64_t blocks;
     uint64_t cache;
   };
   SharedBudget::Failure EvictUntil(
     TryChargeFunction charge,
-    absl::FunctionRef<bool(idx_t missing, EvictionGenerations seen)> evict);
-  bool EvictAny(QueryContext context, idx_t bytes, EvictionGenerations seen,
+    absl::FunctionRef<bool(SharedBudget::Failure failure,
+                           EvictionGenerations seen)>
+      evict);
+  bool EvictAny(QueryContext context, SharedBudget::Failure failure,
+                EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester,
                 idx_t reuse_size = 0,
                 std::unique_ptr<FileBuffer>* buffer = nullptr);
@@ -145,8 +150,11 @@ class BufferPool {
     idx_t reuse_size;
     std::unique_ptr<FileBuffer>* buffer;
     std::exception_ptr spill_error;
+    const SharedBudget* owner = nullptr;
+    bool busy = false;
   };
-  bool TryEvict(EvictionRequest& request, idx_t bytes, EvictionGenerations seen,
+  bool TryEvict(EvictionRequest& request, SharedBudget::Failure failure,
+                EvictionGenerations seen,
                 const GlobalObjectCache::Handle& requester);
   idx_t EvictQueues(EvictionRequest& request, idx_t bytes);
   idx_t EvictQueue(EvictionRequest& request, EvictionQueue& queue, idx_t bytes,

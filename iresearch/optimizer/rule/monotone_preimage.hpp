@@ -19,8 +19,8 @@ namespace duckdb {
 //! is a monotone (ArgProperties) unary function over an exact integer/date
 //! column. The preimage boundary is found by bisecting the column's value
 //! domain, generalizing the hand-written inverses in move_constants /
-//! date_trunc_simplification / timestamp_comparison. Exact-or-bail: if an exact
-//! boundary cannot be established the rule leaves the expression untouched.
+//! timestamp_comparison. Exact-or-bail: if an exact boundary cannot be
+//! established the rule leaves the expression untouched.
 class MonotonePreimageRule final : public Rule {
  public:
   constexpr MonotonePreimageRule() : Rule{kPattern} {}

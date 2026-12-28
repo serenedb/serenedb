@@ -56,31 +56,6 @@ std::exception_ptr DecimalOverflow(const duckdb::LogicalType& type) {
     std::source_location::current()});
 }
 
-std::string TypeName(duckdb::ClientContext& context,
-                     const duckdb::LogicalType& type) {
-  const auto oid = Type2Oid(type);
-  if (const auto* builtin = FindBaseType(oid)) {
-    if (BuiltinLogicalType(*builtin).id() != type.id()) {
-      return absl::AsciiStrToLower(type.ToString());
-    }
-    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
-        !name.empty()) {
-      return std::string{name};
-    }
-  }
-  std::string name;
-  const auto format = [&] {
-    name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
-      sdb::pg::MakeSession(&context), oid, std::nullopt));
-  };
-  if (context.Session().HasTransaction()) {
-    format();
-  } else {
-    context.RunFunctionInTransaction(format);
-  }
-  return name;
-}
-
 std::string_view DateTimeTypeName(duckdb::LogicalTypeId type) {
   switch (type) {
     case duckdb::LogicalTypeId::DATE:
@@ -114,6 +89,31 @@ std::exception_ptr SqlError(int code, std::string message) {
 std::exception_ptr InvalidUtf8Error(std::string_view field) {
   return SqlError(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE,
                   duckdb::CopyInvalidUtf8(field));
+}
+
+std::string TypeName(duckdb::ClientContext& context,
+                     const duckdb::LogicalType& type) {
+  const auto oid = Type2Oid(type);
+  if (const auto* builtin = FindBaseType(oid)) {
+    if (BuiltinLogicalType(*builtin).id() != type.id()) {
+      return absl::AsciiStrToLower(type.ToString());
+    }
+    if (const auto name = SqlTypeName(static_cast<int32_t>(oid));
+        !name.empty()) {
+      return std::string{name};
+    }
+  }
+  std::string name;
+  const auto format = [&] {
+    name = sdb::pg::AsView(sdb::pg::FormatTypeOut(
+      sdb::pg::MakeSession(&context), oid, std::nullopt));
+  };
+  if (context.Session().HasTransaction()) {
+    format();
+  } else {
+    context.RunFunctionInTransaction(format);
+  }
+  return name;
 }
 
 std::exception_ptr InputError(duckdb::ClientContext& context,

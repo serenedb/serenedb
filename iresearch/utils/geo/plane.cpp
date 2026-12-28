@@ -23,90 +23,13 @@
 #include <array>
 #include <cstddef>
 
+#include "iresearch/utils/geo/expansion.hpp"
+#include "iresearch/utils/geo/precise.hpp"
+
 #pragma clang fp contract(off)
 
 namespace irs::geo {
 namespace {
-
-class ExactSum {
- public:
-  void AddProduct(double left, double right) noexcept {
-    const auto product = left * right;
-    Add(std::fma(left, right, -product));
-    Add(product);
-  }
-
-  int Sign() const noexcept {
-    return _size == 0 ? 0 : (_terms[_size - 1] > 0 ? 1 : -1);
-  }
-
- private:
-  void Add(double term) noexcept {
-    size_t kept = 0;
-    for (size_t at = 0; at != _size; ++at) {
-      const auto sum = term + _terms[at];
-      const auto part = sum - term;
-      const auto rest = (term - (sum - part)) + (_terms[at] - part);
-      if (rest != 0) {
-        _terms[kept++] = rest;
-      }
-      term = sum;
-    }
-    if (term != 0) {
-      _terms[kept++] = term;
-    }
-    _size = kept;
-  }
-
-  std::array<double, 12> _terms;
-  size_t _size = 0;
-};
-
-struct Precise {
-  static Precise Sum(double left, double right) noexcept {
-    const auto sum = left + right;
-    const auto part = sum - left;
-    return {sum, (left - (sum - part)) + (right - part)};
-  }
-
-  static Precise Difference(double left, double right) noexcept {
-    return Sum(left, -right);
-  }
-
-  static Precise Ordered(double high, double low) noexcept {
-    const auto sum = high + low;
-    return {sum, low - (sum - high)};
-  }
-
-  friend Precise operator+(const Precise& left, const Precise& right) noexcept {
-    const auto high = Sum(left.high, right.high);
-    const auto low = Sum(left.low, right.low);
-    const auto rough = Ordered(high.high, high.low + low.high);
-    return Ordered(rough.high, rough.low + low.low);
-  }
-
-  friend Precise operator-(const Precise& left, const Precise& right) noexcept {
-    return left + Precise{-right.high, -right.low};
-  }
-
-  friend Precise operator*(const Precise& left, const Precise& right) noexcept {
-    const auto product = left.high * right.high;
-    const auto rest = std::fma(left.high, right.high, -product);
-    return Ordered(product,
-                   rest + (left.high * right.low + left.low * right.high));
-  }
-
-  friend Precise operator/(const Precise& left, const Precise& right) noexcept {
-    const auto first = left.high / right.high;
-    const auto rest = left - right * Precise{first, 0};
-    const auto second = rest.high / right.high;
-    const auto last = rest - right * Precise{second, 0};
-    return Ordered(first, second) + Precise{last.high / right.high, 0};
-  }
-
-  double high;
-  double low;
-};
 
 int CompareWithArc(const Point& node, const Point& toward, const Point& from,
                    const Point& to) noexcept {
@@ -124,14 +47,12 @@ int CompareWithArc(const Point& node, const Point& toward, const Point& from,
 }  // namespace
 
 int ExactSide(const Point& from, const Point& to, const Point& point) noexcept {
-  ExactSum area;
-  area.AddProduct(from.x, to.y);
-  area.AddProduct(-from.x, point.y);
-  area.AddProduct(-point.x, to.y);
-  area.AddProduct(-from.y, to.x);
-  area.AddProduct(from.y, point.x);
-  area.AddProduct(point.y, to.x);
-  return area.Sign();
+  const auto difference = [](double left, double right) {
+    return Expansion<2>{Precise::Difference(left, right)};
+  };
+  return (difference(to.x, from.x) * difference(point.y, from.y) -
+          difference(to.y, from.y) * difference(point.x, from.x))
+    .Sign();
 }
 
 Point LinesCrossing(const Point& from, const Point& to, const Point& other_from,

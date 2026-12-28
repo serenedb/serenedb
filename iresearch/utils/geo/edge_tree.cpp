@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <cmath>
 #include <numeric>
 
 #include "iresearch/utils/geo/hilbert.hpp"
@@ -31,6 +32,7 @@ namespace irs::geo {
 void EdgeTree::Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
                    const double* xs, const double* ys) {
   const auto edges = connected ? size - 1 : size;
+  const auto first_leaf = _leaves.size();
   for (uint32_t edge = 0; edge < edges; edge += kFanout) {
     const Leaf leaf{
       .first = first + edge,
@@ -47,6 +49,43 @@ void EdgeTree::Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
     _boxes.push_back(box);
   }
   ++_runs;
+  if (!connected) {
+    SplitScattered(first_leaf, xs, ys);
+  }
+}
+
+void EdgeTree::SplitScattered(size_t first_leaf, const double* xs,
+                              const double* ys) {
+  constexpr size_t kFewest = 8;
+  constexpr double kMostScattered = 4;
+  const auto leaves = _leaves.size() - first_leaf;
+  if (leaves < kFewest) {
+    return;
+  }
+  const auto reach_of = [](const Box& box) {
+    return box.high.x - box.low.x + box.high.y - box.low.y;
+  };
+  auto bounds = Box::Nothing();
+  double reach = 0;
+  for (auto at = first_leaf; at != _boxes.size(); ++at) {
+    bounds.Add(_boxes[at]);
+    reach += reach_of(_boxes[at]);
+  }
+  if (reach <= kMostScattered * std::sqrt(leaves) * reach_of(bounds)) {
+    return;
+  }
+  const auto run = _leaves[first_leaf].run;
+  const auto first = _leaves[first_leaf].first;
+  const auto end = _leaves.back().first + _leaves.back().edges;
+  _leaves.resize(first_leaf);
+  _boxes.resize(first_leaf);
+  for (auto vertex = first; vertex != end; ++vertex) {
+    const Point at{xs[vertex], ys[vertex]};
+    _leaves.push_back(
+      {.first = vertex, .run = run, .edges = 1, .connected = false});
+    _boxes.push_back(Box::Of(at, at));
+  }
+  _is_scattered = true;
 }
 
 void EdgeTree::OrderLeaves() {
@@ -86,7 +125,7 @@ void EdgeTree::OrderLeaves() {
 }
 
 void EdgeTree::Finish() {
-  if (_runs > kFanout) {
+  if (_runs > kFanout || _is_scattered) {
     OrderLeaves();
   }
   _levels.assign(1, 0);

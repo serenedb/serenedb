@@ -730,21 +730,9 @@ bool ShapeLayers::HasZ() const noexcept {
                         [](const PlaneShape& layer) { return layer.HasZ(); });
 }
 
-void Overlay::ThrowConflict(const Point& conflict) const {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG(_function, ": the boundary of a shape crosses itself near (",
-            conflict.x, " ", conflict.y, ")"),
-    ERR_HINT("Such a shape is not valid. ST_MakeValid repairs it."));
-}
-
 void Overlay::CheckFinite(const ShapeLayers& shapes) const {
   for (const auto& layer : shapes.All()) {
-    if (!layer.IsEmpty() && (layer.HasNaN() || !layer.Bounds().IsFinite())) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(_function, " takes only shapes with finite coordinates"));
-    }
+    layer.CheckFinite(_function);
   }
 }
 
@@ -780,7 +768,7 @@ void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
                           noding, /*strict=*/false, result);
   });
   if (!done) {
-    ThrowConflict(*conflict);
+    ThrowCrossesItself(_function, *conflict);
   }
 }
 
@@ -895,7 +883,7 @@ void Overlay::ComputePair(OverlayKind kind, const PlaneShape& left,
 void Overlay::UniteAreas(const PlaneShape& areas, double grid_size,
                          PlaneResult& result) {
   if (!_dissolver.Unite(areas, grid_size, result)) {
-    ThrowConflict(_dissolver.Conflict());
+    ThrowCrossesItself(_function, _dissolver.Conflict());
   }
 }
 
@@ -907,7 +895,7 @@ void Overlay::SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
     return _edges.Split(areas, blade, noding, result);
   });
   if (!done) {
-    ThrowConflict(_edges.Conflict());
+    ThrowCrossesItself(_function, _edges.Conflict());
   }
 }
 

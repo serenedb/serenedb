@@ -192,6 +192,8 @@ class PlaneShape {
 
   double Area() const noexcept;
 
+  void CheckFinite(const char* function) const;
+
   const EdgeTree& Tree() const;
 
   Location Locate(const Point& point) const {
@@ -239,6 +241,8 @@ class PlaneShape {
   Role _role = Role::Point;
   bool _skipped = false;
 };
+
+[[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
 
 class PlaneShapeZ : public PlaneShape {
  public:

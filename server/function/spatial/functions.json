@@ -1918,5 +1918,213 @@
     "example": "ST_AsMVT(q, 'roads')",
     "categories": ["geometry"],
     "type": "aggregate_function_set"
+  },
+  {
+    "name": "st_3ddistance",
+    "parameters": "geom1,geom2",
+    "description": "Returns the shortest distance between two geometries in three dimensions",
+    "example": "ST_3DDistance('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dmaxdistance",
+    "parameters": "geom1,geom2",
+    "description": "Returns the longest distance between two geometries in three dimensions",
+    "example": "ST_3DMaxDistance('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3ddwithin",
+    "parameters": "geom1,geom2,distance",
+    "description": "Returns whether two geometries are at most a distance apart in three dimensions",
+    "example": "ST_3DDWithin('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY, 3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3ddfullywithin",
+    "parameters": "geom1,geom2,distance",
+    "description": "Returns whether all points of two geometries are at most a distance apart in three dimensions",
+    "example": "ST_3DDFullyWithin('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY, 7)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dintersects",
+    "parameters": "geom1,geom2",
+    "description": "Returns whether two geometries share a point in three dimensions",
+    "example": "ST_3DIntersects('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dclosestpoint",
+    "parameters": "geom1,geom2",
+    "description": "Returns the point of the first geometry that is closest to the second in three dimensions",
+    "example": "ST_3DClosestPoint('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dshortestline",
+    "parameters": "geom1,geom2",
+    "description": "Returns the shortest line between two geometries in three dimensions",
+    "example": "ST_3DShortestLine('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_3dlongestline",
+    "parameters": "geom1,geom2",
+    "description": "Returns the longest line between two geometries in three dimensions",
+    "example": "ST_3DLongestLine('LINESTRING Z (0 0 0, 4 4 0)'::GEOMETRY, 'LINESTRING Z (0 4 3, 4 0 3)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_dfullywithin",
+    "parameters": "geom1,geom2,distance",
+    "description": "Returns whether every point of the second geometry is at most a distance from the first",
+    "example": "ST_DFullyWithin('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(1 1, 8 2)'::GEOMETRY, 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumboundingradius",
+    "parameters": "geom",
+    "description": "Returns the center and the radius of the smallest circle around a geometry",
+    "example": "ST_MinimumBoundingRadius('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumboundingcircle",
+    "parameters": "inputgeom,segs_per_quarter",
+    "description": "Returns a polygon around the smallest circle that holds a geometry, with 48 segments for a quarter of the circle by default",
+    "example": "ST_MinimumBoundingCircle('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY, 8)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_maximuminscribedcircle",
+    "parameters": "geom",
+    "description": "Returns the center of the largest circle in a polygon, the nearest point of its boundary and the radius",
+    "example": "ST_MaximumInscribedCircle('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_largestemptycircle",
+    "parameters": "geom,tolerance,boundary",
+    "description": "Returns the center of the largest circle that touches no part of a geometry, the nearest part of it and the radius. The center lies in the boundary, by default the convex hull",
+    "example": "ST_LargestEmptyCircle('MULTIPOINT(0 0, 9 0, 9 9, 0 9)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_orientedenvelope",
+    "parameters": "geom",
+    "description": "Returns the smallest rectangle around a geometry, in any direction",
+    "example": "ST_OrientedEnvelope('MULTIPOINT(0 0, 2 2, 0 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumclearance",
+    "parameters": "geom",
+    "description": "Returns how far a vertex can move at least before the geometry can become invalid",
+    "example": "ST_MinimumClearance('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_minimumclearanceline",
+    "parameters": "geom",
+    "description": "Returns the line between the two places that ST_MinimumClearance measures",
+    "example": "ST_MinimumClearanceLine('POLYGON((0 0, 9 0, 9 4, 0 4, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_hausdorffdistance",
+    "parameters": "geom1,geom2,densifyfrac",
+    "description": "Returns the longest way from a vertex of one of two geometries to the other one. densifyfrac also measures from points between the vertices, that part of an edge apart",
+    "example": "ST_HausdorffDistance('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(0 0, 5 5, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "st_frechetdistance",
+    "parameters": "geom1,geom2,densifyfrac",
+    "description": "Returns how far two points must be apart at most to walk along both geometries, vertex by vertex. densifyfrac adds points between the vertices, that part of an edge apart",
+    "example": "ST_FrechetDistance('LINESTRING(0 0, 9 0)'::GEOMETRY, 'LINESTRING(0 0, 5 5, 9 0)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_geometricmedian",
+    "parameters": "geom,tolerance,max_iter,fail_if_not_converged",
+    "description": "Returns the point with the smallest sum of distances to the points of a MULTIPOINT, weighted by their M",
+    "example": "ST_GeometricMedian('MULTIPOINT(0 0, 1 1, 2 2, 99 99)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_delaunaytriangles",
+    "parameters": "g1,tolerance,flags",
+    "description": "Returns the Delaunay triangles of the vertices of a geometry as a GEOMETRYCOLLECTION, or their edges as a MULTILINESTRING when flags is 1. A vertex closer than tolerance to another one is left out",
+    "example": "ST_DelaunayTriangles('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_voronoipolygons",
+    "parameters": "g1,tolerance,extend_to",
+    "description": "Returns for each vertex of a geometry the polygon of all places that are nearer to it than to the other vertices, up to the edge of a box around the geometry that extend_to can make larger",
+    "example": "ST_VoronoiPolygons('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_voronoilines",
+    "parameters": "g1,tolerance,extend_to",
+    "description": "Returns the borders between the polygons of ST_VoronoiPolygons",
+    "example": "ST_VoronoiLines('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_triangulatepolygon",
+    "parameters": "g1",
+    "description": "Splits the polygons of a geometry into triangles between their vertices",
+    "example": "ST_TriangulatePolygon('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_concavehull",
+    "parameters": "param_geom,param_pctconvex,param_allow_holes",
+    "description": "Returns a polygon around a geometry that may be concave: the convex hull when param_pctconvex is 1, and the tightest one when it is 0",
+    "example": "ST_ConcaveHull('MULTIPOINT(0 0, 9 0, 9 9, 0 9, 5 1)'::GEOMETRY, 0.3)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_simplifypolygonhull",
+    "parameters": "geom,vertex_fraction,is_outer",
+    "description": "Removes vertices of polygons without cutting anything off, or without adding anything when is_outer is false, until about vertex_fraction of them are left",
+    "example": "ST_SimplifyPolygonHull('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY, 0.5)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_generatepoints",
+    "parameters": "area,npoints,seed",
+    "description": "Returns points at random places in polygons. The same seed gives the same points",
+    "example": "ST_GeneratePoints('POLYGON((0 0, 9 0, 9 9, 5 1, 0 9, 0 0))'::GEOMETRY, 5, 42)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
   }
 ]

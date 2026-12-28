@@ -48,6 +48,8 @@ class Dissolver {
   bool Fill(const PlaneShape& ring, PlaneResult& result);
   bool Fill(const LineSet& rings, FillRule rule, const Noding& noding,
             PlaneResult& result);
+  bool Fill(const LineSet& lines, FillRule rule, const Box& bounds,
+            PlaneResult& result);
 
   bool UniteCurves(const LineSet& curves, std::span<const uint32_t> elements,
                    PlaneResult& result);

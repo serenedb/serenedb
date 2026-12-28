@@ -26,6 +26,7 @@
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/orientation.hpp"
 
@@ -390,6 +391,22 @@ double PlaneShape::Area() const noexcept {
     }
   }
   return area;
+}
+
+void PlaneShape::CheckFinite(const char* function) const {
+  if (_has_nan || (!IsEmpty() && !_bounds.IsFinite())) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(function, " takes only shapes with finite coordinates"));
+  }
+}
+
+void ThrowCrossesItself(const char* function, const Point& near) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(function, ": the boundary of a shape crosses itself near (", near.x,
+            " ", near.y, ")"),
+    ERR_HINT("Such a shape is not valid. ST_MakeValid repairs it."));
 }
 
 bool PlaneShape::IsCounterClockwise(uint32_t run) const {

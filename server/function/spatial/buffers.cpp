@@ -169,11 +169,7 @@ class Buffers {
                    const Style& style) {
     RequireFinite(distance, kName);
     _shape.Read(row);
-    if (_shape.HasNaN() || (!_shape.IsEmpty() && !_shape.Bounds().IsFinite())) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG(kName, " takes only shapes with finite coordinates"));
-    }
+    _shape.CheckFinite(kName);
     const bool turns = style.on_right && _shape.HasLines();
     if (!_buffer.Compute(_shape, turns ? -distance : distance, style.buffer,
                          _result)) {

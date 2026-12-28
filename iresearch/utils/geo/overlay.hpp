@@ -186,7 +186,6 @@ class Overlay {
     double z;
   };
 
-  [[noreturn]] void ThrowConflict(const Point& conflict) const;
   void CheckFinite(const ShapeLayers& shapes) const;
 
   void ComputeEdges(OverlayKind kind, const PlaneShape& left,

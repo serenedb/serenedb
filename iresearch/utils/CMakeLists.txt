@@ -195,6 +195,8 @@ target_sources(
         geo/box_shape.cpp
         geo/boxes.cpp
         geo/buffer.cpp
+        geo/circles.cpp
+        geo/concave_hull.cpp
         geo/dissolve.cpp
         geo/edge_tree.cpp
         geo/geojson_writer.cpp
@@ -207,6 +209,8 @@ target_sources(
         geo/linework.cpp
         geo/make_valid.cpp
         geo/measures.cpp
+        geo/median.cpp
+        geo/mesh_outline.cpp
         geo/noder.cpp
         geo/normalize.cpp
         geo/offset_curves.cpp
@@ -217,7 +221,10 @@ target_sources(
         geo/plane_result.cpp
         geo/plane_shape.cpp
         geo/point_inside.cpp
+        geo/polygon_hull.cpp
+        geo/polygon_triangles.cpp
         geo/polygonizer.cpp
+        geo/reach.cpp
         geo/relate.cpp
         geo/ring_clipper.cpp
         geo/shape_filter.cpp
@@ -225,12 +232,16 @@ target_sources(
         geo/shape_writer.cpp
         geo/shredding.cpp
         geo/simplify.cpp
+        geo/sites.cpp
         geo/snapping.cpp
+        geo/space_distance.cpp
         geo/sphere.cpp
         geo/spheroid.cpp
         geo/statistics.cpp
         geo/tile.cpp
+        geo/triangulation.cpp
         geo/validity.cpp
+        geo/voronoi.cpp
 )
 
 if(IRESEARCH_BENCH)

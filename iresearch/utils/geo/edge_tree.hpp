@@ -59,6 +59,7 @@ class EdgeTree {
     _boxes.clear();
     _levels.clear();
     _runs = 0;
+    _is_scattered = false;
   }
 
   void Add(uint32_t run, uint32_t first, uint32_t size, bool connected,
@@ -161,12 +162,14 @@ class EdgeTree {
   }
 
  private:
+  void SplitScattered(size_t first_leaf, const double* xs, const double* ys);
   void OrderLeaves();
 
   std::vector<Leaf> _leaves;
   std::vector<Box> _boxes;
   std::vector<uint32_t> _levels;
   uint32_t _runs = 0;
+  bool _is_scattered = false;
 };
 
 struct EdgeAt {

@@ -87,6 +87,7 @@ target_sources(
         spatial/boxes.cpp
         spatial/buffers.cpp
         spatial/cells.cpp
+        spatial/circles.cpp
         spatial/constructors.cpp
         spatial/directions.cpp
         spatial/distances.cpp
@@ -99,8 +100,10 @@ target_sources(
         spatial/relations.cpp
         spatial/shapes.cpp
         spatial/simplify.cpp
+        spatial/space.cpp
         spatial/texts.cpp
         spatial/tiles.cpp
+        spatial/triangles.cpp
         spatial/types.cpp
         spatial/validity.cpp
         spatial/wkb.cpp

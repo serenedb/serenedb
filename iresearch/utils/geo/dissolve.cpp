@@ -198,6 +198,14 @@ bool Dissolver::Fill(const LineSet& rings, FillRule rule, const Noding& noding,
   return Compute(noding, result);
 }
 
+bool Dissolver::Fill(const LineSet& lines, FillRule rule, const Box& bounds,
+                     PlaneResult& result) {
+  _first_conflict.reset();
+  _rule = rule;
+  _lines = lines;
+  return ComputeRobustly(bounds, 0, result);
+}
+
 bool Dissolver::ComputeRobustly(const Box& bounds, double grid_size,
                                 PlaneResult& result) {
   return TryNodings(grid_size, bounds, [&](const Noding& noding) {

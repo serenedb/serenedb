@@ -39,6 +39,7 @@ target_sources(
         scalar/json/type.cpp
         scalar/json/valid.cpp
         scalar/json/value.cpp
+        scalar/list/list_distinct.cpp
         scalar/list/pg_array.cpp
         scalar/markdown/block_functions.cpp
         scalar/markdown/extraction_functions.cpp
@@ -311,7 +312,6 @@ sdb_unity_sources(
     scalar/list/contains_or_position.cpp
     scalar/list/flatten.cpp
     scalar/list/list_aggregates.cpp
-    scalar/list/list_distinct_strings.cpp
     scalar/list/list_extract.cpp
     scalar/list/list_filter.cpp
     scalar/list/list_has_any_or_all.cpp

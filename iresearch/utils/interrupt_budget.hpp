@@ -20,12 +20,33 @@
 
 #pragma once
 
-#include "iresearch/vector/data_chunk.hpp"
+#include <cstddef>
 
-namespace duckdb {
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/compiler.hpp"
 
-struct ListDistinctStrings {
-  static bool TryExecute(DataChunk& args, Vector& result);
+namespace irs {
+
+class InterruptBudget {
+ public:
+  explicit InterruptBudget(duckdb::ClientContext* context) noexcept
+    : _context{context} {}
+
+  IRS_FORCE_INLINE void Spend(size_t units) {
+    _spent += units;
+    if (_spent >= kUnitsPerCheck) [[unlikely]] {
+      _spent = 0;
+      if (_context) {
+        _context->InterruptCheck();
+      }
+    }
+  }
+
+ private:
+  static constexpr size_t kUnitsPerCheck = size_t{1} << 21;
+
+  duckdb::ClientContext* _context;
+  size_t _spent = 0;
 };
 
-}  // namespace duckdb
+}  // namespace irs

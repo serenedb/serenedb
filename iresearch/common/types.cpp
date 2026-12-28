@@ -217,6 +217,47 @@ struct BuiltinTypeInfos {
                                        [sizeof(LogicalTypeInfo)];
 };
 
+hash_t HashOfType(LogicalTypeId id, const LogicalTypeInfo& info) {
+  if (sdb::catalog::IsBuiltin(info.oid)) {
+    switch (info.type) {
+      case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
+        const auto& decimal = downCast<DecimalTypeInfo>(info);
+        return absl::HashOf(id, info.oid, decimal.width, decimal.scale);
+      }
+      case LogicalTypeInfoType::LIST_TYPE_INFO:
+        return absl::HashOf(id, info.oid,
+                            downCast<ListTypeInfo>(info).child_type);
+      case LogicalTypeInfoType::STRUCT_TYPE_INFO:
+        return absl::HashOf(id, info.oid,
+                            downCast<StructTypeInfo>(info).child_types);
+      case LogicalTypeInfoType::ARRAY_TYPE_INFO: {
+        const auto& array = downCast<ArrayTypeInfo>(info);
+        return absl::HashOf(id, info.oid, array.child_type, array.size);
+      }
+      case LogicalTypeInfoType::ENUM_TYPE_INFO: {
+        const auto& enumeration = downCast<EnumTypeInfo>(info);
+        const auto size = enumeration.GetDictSize();
+        if (size != 0) {
+          const auto* values =
+            FlatVector::GetData<string_t>(enumeration.GetValuesInsertOrder());
+          return absl::HashOf(id, info.oid, size, values[0], values[size - 1]);
+        }
+        break;
+      }
+      case LogicalTypeInfoType::ANY_TYPE_INFO: {
+        const auto& any = downCast<AnyTypeInfo>(info);
+        return absl::HashOf(id, info.oid, any.target_type, any.cast_score);
+      }
+      case LogicalTypeInfoType::TEMPLATE_TYPE_INFO:
+        return absl::HashOf(id, info.oid,
+                            downCast<TemplateTypeInfo>(info).template_name);
+      default:
+        break;
+    }
+  }
+  return absl::HashOf(id, info.oid);
+}
+
 }  // namespace
 
 const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
@@ -231,6 +272,7 @@ const LogicalTypeInfo* LogicalType::TryGetBuiltinTypeInfo(
                      LogicalTypeInfo(LogicalTypeInfoType::INVALID_TYPE_INFO);
       if (TryGetBuiltinPhysicalType(builtin_id, info.physical_type)) {
         info.id = builtin_id;
+        info.hash = HashOfType(builtin_id, info);
         info.immortal = true;
         result.infos[i] = &info;
       }
@@ -264,6 +306,7 @@ const LogicalTypeInfo& LogicalType::AdoptNewTypeInfo(
     throw InternalException("Invalid LogicalType %d", static_cast<uint8_t>(id));
   }
   type_info->id = id;
+  type_info->hash = HashOfType(id, *type_info);
   type_info->ref_count = 1;
   return *type_info.release();
 }
@@ -282,54 +325,6 @@ LogicalType LogicalType::CreateImmortal(
   LogicalTypeId id, std::unique_ptr<LogicalTypeInfo> type_info) {
   type_info->immortal = true;
   return LogicalType(id, std::move(type_info));
-}
-
-void LogicalType::HashParametersTo(absl::HashState state) const {
-  const auto& info = type_info_.get();
-  switch (info.type) {
-    case LogicalTypeInfoType::DECIMAL_TYPE_INFO: {
-      const auto& decimal = downCast<DecimalTypeInfo>(info);
-      absl::HashState::combine(std::move(state), decimal.width, decimal.scale);
-      return;
-    }
-    case LogicalTypeInfoType::LIST_TYPE_INFO:
-      absl::HashState::combine(std::move(state),
-                               downCast<ListTypeInfo>(info).child_type);
-      return;
-    case LogicalTypeInfoType::STRUCT_TYPE_INFO:
-      absl::HashState::combine(std::move(state),
-                               downCast<StructTypeInfo>(info).child_types);
-      return;
-    case LogicalTypeInfoType::ARRAY_TYPE_INFO: {
-      const auto& array = downCast<ArrayTypeInfo>(info);
-      absl::HashState::combine(std::move(state), array.child_type, array.size);
-      return;
-    }
-    case LogicalTypeInfoType::ENUM_TYPE_INFO: {
-      const auto& enumeration = downCast<EnumTypeInfo>(info);
-      const auto size = enumeration.GetDictSize();
-      state = absl::HashState::combine(std::move(state), size);
-      if (size != 0) {
-        const auto* values =
-          FlatVector::GetData<string_t>(enumeration.GetValuesInsertOrder());
-        absl::HashState::combine(std::move(state), values[0], values[size - 1]);
-      }
-      return;
-    }
-    case LogicalTypeInfoType::ANY_TYPE_INFO: {
-      const auto& any = downCast<AnyTypeInfo>(info);
-      absl::HashState::combine(std::move(state), any.target_type,
-                               any.cast_score);
-      return;
-    }
-    case LogicalTypeInfoType::TEMPLATE_TYPE_INFO:
-      absl::HashState::combine(
-        std::move(state),
-        std::string_view{downCast<TemplateTypeInfo>(info).template_name});
-      return;
-    default:
-      return;
-  }
 }
 
 bool LogicalType::HasParameters() const {

@@ -296,8 +296,8 @@ struct LogicalTypeInfo {
 
  private:
   friend struct LogicalType;
-  //! The id and physical type of the LogicalType that owns this info - set when
-  //! a LogicalType adopts it
+  //! The id, physical type and hash of the LogicalType that owns this info -
+  //! set when a LogicalType adopts it
   LogicalTypeId id = LogicalTypeId::INVALID;
   PhysicalType physical_type = PhysicalType::INVALID;
   //! Immortal infos (e.g. the one behind LogicalType::INTEGER) are shared
@@ -306,6 +306,7 @@ struct LogicalTypeInfo {
   //! Atomic intrusive ref-count. This comes after the other members to avoid
   //! extra padding.
   mutable std::atomic<uint32_t> ref_count{0};
+  hash_t hash = 0;
 
  public:
   sdb::catalog::Oid oid = 0;
@@ -447,16 +448,11 @@ struct LogicalType {
   bool IsNumeric() const;
   static bool IsNumeric(LogicalTypeId type);
   bool IsTemporal() const;
+  hash_t Hash() const { return type_info_.get().hash; }
   template<typename H>
   friend H AbslHashValue(H state, const LogicalType& type) {
-    state = H::combine(std::move(state), type.id(), type.Oid());
-    if (type.GetTypeInfo().HasEqualityParameters() &&
-        sdb::catalog::IsBuiltin(type.Oid())) {
-      type.HashParametersTo(absl::HashState::Create(&state));
-    }
-    return state;
+    return H::combine(std::move(state), type.Hash());
   }
-  void HashParametersTo(absl::HashState state) const;
 
   bool IsNamed() const {
     auto& info = type_info_.get();

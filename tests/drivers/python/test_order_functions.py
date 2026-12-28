@@ -165,7 +165,7 @@ def test_the_training_knows_starts_tests_and_restarts(
     monkeypatch.setattr(order_functions, "COMMON_TESTS", [])
     monkeypatch.setattr(order_functions, "SERVER_MEMORY", 1 << 60)
     monkeypatch.setattr(order_functions, "QUERIES",
-                        {"tpch": ["SELECT 1"], "texts": []})
+                        {"tpch": ["SELECT 1"], "texts": [], "driver": []})
     monkeypatch.setattr(order_functions, "run_like_a_driver",
                         lambda server: None)
     run_over_http = order_functions.run_over_http
@@ -285,6 +285,12 @@ def test_what_many_statements_call_is_shared(elf: Elf, tmp_path: Path) -> None:
     assert any("PhysicalWindow" in name for name in common)
 
 
+def test_every_starting_server_reads_what_a_driver_calls() -> None:
+    tests = order_functions.plan_servers()["driver"]
+    assert order_functions.run_like_a_driver in tests
+    assert trace_functions.SHARED * len(tests) < 1
+
+
 def test_a_late_server_counts(elf: Elf, tmp_path: Path,
                               capfd: pytest.CaptureFixture) -> None:
     def sleep(server: trace_functions.Server) -> None:
@@ -315,7 +321,8 @@ def test_the_statements_of_the_training_work(tmp_path: Path) -> None:
         assert server.wait_ready(), server.output()
         _execute(server, *(
             re.sub(r"(?<=generate_series\(1, )\d+", "5000", statement)
-            for statement in (*QUERIES["large"], *QUERIES["texts"])))
+            for name in ("large", "texts", "driver")
+            for statement in QUERIES[name]))
         order_functions.run_like_a_driver(SimpleNamespace(
             addresses={socket.AF_INET: ("127.0.0.1", server.port)}))
         [(rows,)] = _rows(server, "SELECT count(*) FROM typed")

@@ -89,6 +89,7 @@ QUERIES = {
              *(f"PRAGMA tpch({query})" for query in range(1, 23))),
     "tpcds": ("CALL dsdgen(sf := 0.1, overwrite := true)",
               *(f"PRAGMA tpcds({query})" for query in range(1, 100))),
+    "driver": ("CALL dbgen(sf := 0)",),
 }
 NOTES = "".join(
     f'{{"index": {{"_id": "{n}"}}}}\n{{"text": "the quick fox {n}", "tag": '
@@ -256,7 +257,7 @@ def read_tests(paths: Iterable[pathlib.Path]) -> list[Test]:
 def plan_servers() -> dict[str, list[Test]]:
     servers = {name: [functools.partial(run_sql, sql=sql) for sql in queries]
                for name, queries in QUERIES.items()}
-    servers["tpch"].insert(1, run_like_a_driver)
+    servers["driver"].append(run_like_a_driver)
     servers["texts"].append(run_over_http)
     for name, paths in (("common", COMMON_TESTS),
                         ("examples", sorted(EXAMPLES.rglob("*.test")))):

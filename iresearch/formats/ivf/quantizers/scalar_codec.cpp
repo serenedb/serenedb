@@ -283,21 +283,27 @@ constexpr size_t CodesPerTile() noexcept {
 template<VectorQuantization Q, bool L2, typename F, size_t NQ>
 IRS_FORCE_INLINE void ScoreQueries(const ScalarWeights* const* w,
                                    const uint8_t* const* codes, size_t d,
-                                   size_t m, float* out,
-                                   size_t stride) noexcept {
+                                   float* out, size_t stride) noexcept {
   constexpr size_t kNC = CodesPerTile<F, NQ>();
-  float tile[NQ * kTileCodes];
-  const bool full = m == kTileCodes;
-  float* dst = full ? out : tile;
-  const size_t dst_stride = full ? stride : kTileCodes;
   for (size_t k = 0; k < kTileCodes; k += kNC) {
-    ScoreTile<Q, L2, F, NQ, kNC>(w, codes + k, d, dst + k, dst_stride);
+    ScoreTile<Q, L2, F, NQ, kNC>(w, codes + k, d, out + k, stride);
   }
-  if (!full) {
-    for (size_t q = 0; q < NQ; ++q) {
-      std::copy_n(tile + q * kTileCodes, m, out + q * stride);
+}
+
+template<VectorQuantization Q, bool L2, typename F>
+IRS_FORCE_INLINE void ScoreRest(const ScalarWeights* w,
+                                const uint8_t* const* codes, size_t d, size_t m,
+                                float* out) noexcept {
+  size_t k = 0;
+  const auto score = [&]<size_t NC> IRS_FORCE_INLINE {
+    if (k + NC <= m) {
+      ScoreTile<Q, L2, F, 1, NC>(&w, codes + k, d, out + k, 0);
+      k += NC;
     }
-  }
+  };
+  score.template operator()<4>();
+  score.template operator()<2>();
+  score.template operator()<1>();
 }
 
 template<VectorQuantization Q, bool L2, typename F, bool kGathered>
@@ -307,31 +313,41 @@ IRS_FORCE_INLINE void ScoreRows(std::span<const ScalarWeights* const> queries,
   const size_t n = row.n;
   const size_t d = queries.front()->d;
   const size_t joint = queries.size() / kJointQueries * kJointQueries;
+  const size_t tiled = n / kTileCodes * kTileCodes;
+  const uint8_t* codes[kTileCodes];
   if constexpr (kGathered) {
     for (size_t i = 0; i < kRowsAhead; ++i) {
       row.Prefetch(i);
     }
   }
   Resolve<RestAxis>(queries.size() - joint, [&]<size_t Rest> IRS_FORCE_INLINE {
-    for (size_t i = 0; i < n; i += kTileCodes) {
-      const size_t m = std::min(kTileCodes, n - i);
-      const uint8_t* codes[kTileCodes];
+    for (size_t i = 0; i < tiled; i += kTileCodes) {
       for (size_t k = 0; k < kTileCodes; ++k) {
         if constexpr (kGathered) {
           row.Prefetch(i + kRowsAhead + k);
         }
-        codes[k] = row(k < m ? i + k : i);
+        codes[k] = row(i + k);
       }
       for (size_t q = 0; q < joint; q += kJointQueries) {
-        ScoreQueries<Q, L2, F, kJointQueries>(queries.data() + q, codes, d, m,
+        ScoreQueries<Q, L2, F, kJointQueries>(queries.data() + q, codes, d,
                                               out + q * stride + i, stride);
       }
       if constexpr (Rest != 0) {
-        ScoreQueries<Q, L2, F, Rest>(queries.data() + joint, codes, d, m,
+        ScoreQueries<Q, L2, F, Rest>(queries.data() + joint, codes, d,
                                      out + joint * stride + i, stride);
       }
     }
   });
+  if (tiled == n) {
+    return;
+  }
+  for (size_t k = 0; k < n - tiled; ++k) {
+    codes[k] = row(tiled + k);
+  }
+  for (size_t q = 0; q < queries.size(); ++q) {
+    ScoreRest<Q, L2, F>(queries[q], codes, d, n - tiled,
+                        out + q * stride + tiled);
+  }
 }
 
 template<VectorQuantization Q, bool L2, bool kGathered>

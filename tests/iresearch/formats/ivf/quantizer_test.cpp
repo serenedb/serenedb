@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cmath>
 #include <cstring>
@@ -3719,6 +3720,7 @@ INSTANTIATE_TEST_SUITE_P(simd, scalar_quantizer_isa_test, ::testing::Bool(),
 TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
   constexpr size_t n = 37;
   constexpr size_t nq = 6;
+  constexpr std::array<size_t, 9> kCounts{1, 2, 3, 4, 5, 6, 7, 8, n};
   for (const auto quant :
        {VectorQuantization::SQ8, VectorQuantization::USQ8,
         VectorQuantization::SQ4, VectorQuantization::USQ4,
@@ -3787,11 +3789,15 @@ TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
             ids[i] = static_cast<uint32_t>(n - 1 - i);
           }
           std::vector<score_t> gathered(n);
-          reader->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
-                                  gathered.data());
-          for (size_t i = 0; i < n; ++i) {
-            ASSERT_EQ(gathered[i], got[ids[i]])
-              << static_cast<int>(quant) << " d " << d << " row " << i;
+          for (const size_t count : kCounts) {
+            reader->ComputeGathered(f.codes.data(), f.record_size,
+                                    std::span{ids}.first(count), kNoPrune,
+                                    gathered.data());
+            for (size_t i = 0; i < count; ++i) {
+              ASSERT_EQ(gathered[i], got[ids[i]])
+                << static_cast<int>(quant) << " d " << d << " count " << count
+                << " row " << i;
+            }
           }
         }
         for (size_t group = 1; group <= nq; ++group) {
@@ -3799,11 +3805,17 @@ TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
           some.front()->StartBlocks(some);
           const std::vector<score_t> floors(group, kNoPrune);
           std::vector<score_t> joint(group * n);
-          some.front()->ComputeBlocks(some, f.codes, floors, joint.data(), n);
-          for (size_t i = 0; i < group * n; ++i) {
-            ASSERT_EQ(joint[i], single[i])
-              << static_cast<int>(quant) << " d " << d << " group " << group
-              << " at " << i;
+          for (const size_t count : kCounts) {
+            some.front()->ComputeBlocks(
+              some, std::span{f.codes}.first(count * f.record_size), floors,
+              joint.data(), n);
+            for (size_t i = 0; i < group * n; ++i) {
+              if (i % n < count) {
+                ASSERT_EQ(joint[i], single[i])
+                  << static_cast<int>(quant) << " d " << d << " group " << group
+                  << " count " << count << " at " << i;
+              }
+            }
           }
         }
       }

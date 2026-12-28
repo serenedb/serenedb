@@ -764,6 +764,55 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
   }
 }
 
+std::vector<duckdb::data_ptr_t> destroyed_addresses;
+
+TEST(AggregateHashTableTest, StatesAreDestroyedOnceAfterAConstantGroupFails) {
+  constexpr size_t kGroups = 100;
+  constexpr size_t kRows = 2;
+  constexpr size_t kFailingRows = 3;
+  auto& context = sdb::test::EngineContext();
+  auto& allocator = duckdb::BufferAllocator::Get(context);
+  const std::vector<LogicalType> types{LogicalType::BIGINT};
+  auto failing = CountOfRows();
+  failing.function.SetStateUpdateCallback(
+    [](duckdb::Vector[], duckdb::AggregateInputData&, duckdb::idx_t,
+       duckdb::Vector&, duckdb::idx_t count) {
+      if (count == kFailingRows) {
+        throw std::runtime_error{"enough"};
+      }
+    });
+  failing.function.SetStateDestructorCallback([](duckdb::Vector& states,
+                                                 duckdb::AggregateInputData&,
+                                                 duckdb::idx_t count) {
+    const auto addresses = states.Values<duckdb::data_ptr_t>();
+    for (duckdb::idx_t i = 0; i != count; ++i) {
+      destroyed_addresses.push_back(addresses[i].GetValueUnsafe());
+    }
+  });
+  destroyed_addresses.clear();
+  {
+    duckdb::GroupedAggregateHashTable table{context, allocator, types,
+                                            std::vector<LogicalType>{},
+                                            std::vector{failing}};
+    const auto add_group = [&](size_t group, size_t rows) {
+      duckdb::DataChunk chunk;
+      chunk.InitializeEmpty(types);
+      chunk.data[0].Reference(
+        duckdb::Value::BIGINT(static_cast<int64_t>(group)),
+        duckdb::count_t{rows});
+      chunk.SetChildCardinality(rows);
+      duckdb::DataChunk payload;
+      table.AddChunk(chunk, payload, {0});
+    };
+    for (size_t group = 1; group != kGroups; ++group) {
+      add_group(group, kRows);
+    }
+    EXPECT_THROW(add_group(kGroups, kFailingRows), std::runtime_error);
+  }
+  EXPECT_EQ(kGroups, destroyed_addresses.size());
+  EXPECT_EQ(kGroups, Distinct(destroyed_addresses).size());
+}
+
 TEST(AggregateHashTableTest, EntriesOfADictionaryFindTheirGroupsAfterTheyMove) {
   constexpr size_t kEntries = 100;
   constexpr size_t kRows = 1000;

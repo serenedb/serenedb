@@ -147,6 +147,12 @@ void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
   }
 }
 
+bool HasTokens(irs::analysis::Tokenizer& analyzer, std::string_view text) {
+  irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{analyzer.Traits()};
+  AnalyzeText(analyzer, text, tokens);
+  return !tokens.terms().empty();
+}
+
 void BuildFtsTokens(BoolTarget parent, const FilterContext& ctx,
                     const SearchColumnInfo& column_info, std::string_view text,
                     bool require_all) {

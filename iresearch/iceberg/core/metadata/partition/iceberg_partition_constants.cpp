@@ -48,7 +48,7 @@ optional_ptr<const LogicalType> IcebergPartitionConstants::GetType(
 }
 
 irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
-  int32_t spec_id, const std::vector<IcebergPartitionInfo>& partition_values,
+  int32_t spec_id, std::span<const IcebergPartitionInfo> partition_values,
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
   auto spec = metadata.partition_specs.find(spec_id);
   if (spec == metadata.partition_specs.end()) {
@@ -70,10 +70,11 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
       continue;
     }
     for (auto& partition : partition_values) {
-      if (partition.field_id == field.partition_field_id &&
-          !partition.value.IsNull()) {
-        constants.emplace(item.first, IcebergValue::TransformPartitionValue(
-                                        partition.value, *type));
+      if (partition.field_id == field.partition_field_id) {
+        constants.emplace(item.first, partition.value.IsNull()
+                                        ? Value(*type)
+                                        : IcebergValue::TransformPartitionValue(
+                                            partition.value, *type));
         break;
       }
     }

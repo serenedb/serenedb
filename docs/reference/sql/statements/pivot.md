@@ -156,6 +156,8 @@ Note that column names must be used rather than column positions (1, 2, etc.), a
 
 The `PIVOT` statement may be included within a `SELECT` statement as a CTE ([a Common Table Expression, or `WITH` clause](../select/with.md)), or a subquery. This allows for a `PIVOT` to be used alongside other SQL logic, as well as for multiple `PIVOT`s to be used in one query.
 
+An `INSERT`, `UPDATE`, `DELETE`, `MERGE` or `COPY` in the top-level `WITH` clause runs once per statement. Plain `EXPLAIN` skips the write. If discovering the pivot columns would require running the write, list the values explicitly with `ON ... IN (...)`.
+
 No `SELECT` is needed within the CTE, the `PIVOT` keyword can be thought of as taking its place.
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_012" />

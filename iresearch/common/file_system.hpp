@@ -306,6 +306,7 @@ struct FileHandle {
   //! Starts writing back [location, location + nr_bytes), already written, so a
   //! later Sync waits less
   void HintWriteback(idx_t location, idx_t nr_bytes);
+  void HintRead(idx_t location, idx_t nr_bytes);
   void Truncate(int64_t new_size);
   //! Abandon an incomplete write without publishing any buffered or staged
   //! data.
@@ -390,7 +391,7 @@ class FileSystem {
   //! it; readers that pinned its blocks keep them until they close. Either all
   //! of these files are copied or, when one fails, none. Any other file stays
   //! as it is
-  virtual void Compact(const std::vector<std::string>& paths);
+  virtual void Compact(std::span<const std::string> paths);
 
   //! Read exactly nr_bytes from the specified location in the file. Fails if
   //! nr_bytes could not be read. This is equivalent to calling
@@ -516,7 +517,7 @@ class FileSystem {
   //! Remove multiple files from disk - does not error if any file does not
   //! exist. A file that cannot be removed does not keep the others: its failure
   //! is thrown once all were tried
-  virtual void RemoveFiles(const std::vector<std::string>& filenames,
+  virtual void RemoveFiles(std::span<const std::string> filenames,
                            optional_ptr<FileOpener> opener = nullptr);
   //! Sync a file handle to disk
   virtual void FileSync(FileHandle& handle);
@@ -525,6 +526,7 @@ class FileSystem {
   //! written; does nothing by default
   virtual void HintWriteback(FileHandle& handle, idx_t location,
                              idx_t nr_bytes);
+  virtual void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes);
   //! Makes the names of the files created, moved or removed in [directory]
   //! durable; a filesystem without directory entries has nothing to sync
   virtual void SyncDirectory(const std::string& directory,
@@ -532,7 +534,7 @@ class FileSystem {
   //! Makes the bytes of the closed files at [paths] durable. A local file
   //! system starts writing all of them back before it waits for any, so their
   //! blocks are allocated in one journal transaction
-  virtual void SyncFiles(const std::vector<std::string>& paths,
+  virtual void SyncFiles(std::span<const std::string> paths,
                          optional_ptr<FileOpener> opener = nullptr);
   //! Abandon an incomplete write represented by this file handle.
   virtual void AbortFileWrite(FileHandle& handle);

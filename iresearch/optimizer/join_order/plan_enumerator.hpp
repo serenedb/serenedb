@@ -22,7 +22,7 @@
 #include "iresearch/parser/expression_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
@@ -65,18 +65,16 @@ class PlanEnumerator {
   const std::vector<std::reference_wrapper<NeighborInfo>>& GetConnections(
     JoinRelationSet& left, JoinRelationSet& right);
   const std::vector<std::reference_wrapper<JoinRelationSet>>&
-  GetAllNeighborRelationSets(std::vector<RelationIndex> neighbors);
+  GetAllNeighborRelationSets(const std::vector<RelationIndex>& neighbors);
 
-  bool EnumerateCmpRecursive(
-    JoinRelationSet& left, JoinRelationSet& right,
-    irs::containers::FlatHashSet<RelationIndex>& exclusion_set);
+  bool EnumerateCmpRecursive(JoinRelationSet& left, JoinRelationSet& right,
+                             irs::DynamicBitset& exclusion_set);
   //! Emit a relation set node
   bool EmitCSG(JoinRelationSet& node);
   //! Enumerate the possible connected subgraphs that can be joined together in
   //! the join graph
-  bool EnumerateCSGRecursive(
-    JoinRelationSet& node,
-    irs::containers::FlatHashSet<RelationIndex>& exclusion_set);
+  bool EnumerateCSGRecursive(JoinRelationSet& node,
+                             irs::DynamicBitset& exclusion_set);
   //! Solve the join order exactly using dynamic programming. Returns true if it
   //! was completed successfully (i.e. did not time-out)
   bool SolveJoinOrderExactly();
@@ -103,10 +101,9 @@ class PlanEnumerator {
                     std::vector<std::reference_wrapper<NeighborInfo>>>>
     connection_cache;
   irs::containers::NodeHashMap<
-    idx_t, std::vector<std::reference_wrapper<JoinRelationSet>>>
+    const JoinRelationSet*,
+    std::vector<std::reference_wrapper<JoinRelationSet>>>
     neighbor_set_cache;
-
-  irs::containers::FlatHashSet<std::string> join_nodes_in_full_plan;
 };
 
 }  // namespace duckdb

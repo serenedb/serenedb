@@ -115,6 +115,8 @@ struct ViewFastPath {
   bool supports_delta = false;
   catalog::RemotePath path;
   std::shared_ptr<const catalog::RemoteObject> remote;
+  duckdb::LogicalType remote_key;
+  bool key_changed = false;
   std::string function_name;
   // 0 = not pinned. Set at query time from the index's commit payload.
   int64_t pinned_snapshot = 0;
@@ -129,7 +131,10 @@ struct ViewFastPath {
 
 std::optional<ViewFastPath> ResolveViewFastPath(
   duckdb::ClientContext& context, const catalog::ViewDefinition& view,
-  const catalog::Options& index_options);
+  const catalog::Options& index_options,
+  const duckdb::LogicalType& stored_key = {});
+
+void RequireStoredKey(const ViewFastPath& fp, std::string_view index);
 
 std::vector<duckdb::idx_t> SourceColumnsOf(
   const ViewFastPath& view, std::span<const std::string_view> of_source);

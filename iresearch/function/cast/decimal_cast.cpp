@@ -110,6 +110,12 @@ struct DecimalScaleUpCheckOperator {
     }
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(input) * data.factor;
   }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE, RESULT_TYPE>& data) {
+    return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
+  }
 };
 
 template<typename SOURCE, typename DEST, typename POWERS_SOURCE,
@@ -156,6 +162,13 @@ struct DecimalScaleDownOperator {
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(
       RoundingNumerator(input, data) / data.factor);
   }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE>& data) {
+    return irs::casts::DivideRows(input, count, data.factor,
+                                  NumericLimits<int64_t>::Maximum(), result);
+  }
 };
 
 struct DecimalScaleDownCheckOperator {
@@ -168,6 +181,13 @@ struct DecimalScaleDownCheckOperator {
       return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
     }
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(numerator / data.factor);
+  }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE>& data) {
+    return irs::casts::DivideRows(input, count, data.factor, data.limit,
+                                  result);
   }
 };
 

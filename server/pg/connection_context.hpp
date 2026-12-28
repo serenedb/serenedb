@@ -147,6 +147,7 @@ class ConnectionContext final : public duckdb::ClientContext {
   void StartWith(std::string_view setting, std::string_view value,
                  const catalog::RoleAccess& role);
   void WorkForServer();
+  void LeaveRegistry();
 
   auto* GetSendBuffer() const noexcept { return _send_buffer; }
   auto* GetSendGate() const noexcept { return _send_gate; }

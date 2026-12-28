@@ -179,7 +179,7 @@ class FunctionBinder {
 
   static void BindSortedAggregate(
     ClientContext& context, BoundAggregateExpression& expr,
-    const std::vector<std::unique_ptr<Expression>>& groups,
+    std::span<const std::unique_ptr<Expression>> groups,
     optional_ptr<std::vector<GroupingSet>> grouping_sets);
   static void BindSortedAggregate(ClientContext& context,
                                   BoundWindowExpression& expr);

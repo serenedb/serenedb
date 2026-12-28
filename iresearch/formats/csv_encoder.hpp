@@ -184,7 +184,6 @@ void CsvWriteHeader(CsvQuoting quoting, char delimiter,
                     const std::vector<bool>& force_quote,
                     std::span<const Identifier> names, message::Writer& writer);
 void CsvEncodeHeader(const CsvEncoding& encoding,
-                     const std::vector<Identifier>& names,
-                     message::Buffer& out);
+                     std::span<const Identifier> names, message::Buffer& out);
 
 }  // namespace duckdb

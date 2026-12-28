@@ -9,8 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include "catalog/builtin.hpp"
 #include "iresearch/common/name_lookup.hpp"
+#include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -35,6 +38,30 @@
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+bool HasUntypedNull(const LogicalType& type) {
+  return TypeVisitor::Contains(type, LogicalTypeId::SQLNULL);
+}
+
+bool IsStringLiteral(const LogicalOperator& branch, idx_t column) {
+  if (branch.type == LogicalOperatorType::LOGICAL_LIMIT) {
+    return IsStringLiteral(*branch.children[0], column);
+  }
+  return branch.type == LogicalOperatorType::LOGICAL_PROJECTION &&
+         ExpressionBinder::GetExpressionReturnType(*branch.expressions[column])
+             .id() == LogicalTypeId::STRING_LITERAL;
+}
+
+LogicalType WidenColumn(ClientContext& context, const LogicalType& first,
+                        const BoundStatement& second, idx_t column) {
+  if (!HasUntypedNull(first) && IsStringLiteral(*second.plan, column)) {
+    return first;
+  }
+  return LogicalType::ForceMaxLogicalType(context, first, second.types[column]);
+}
+
+}  // namespace
 
 BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   // first recursively visit the recursive CTE operations
@@ -53,9 +80,6 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   auto left = left_binder->BindNode(*statement.left);
 
   BoundStatement result;
-  // the result types of the CTE are the types of the LHS
-  result.types = left.types;
-  std::vector<LogicalType> internal_types = left.types;
   std::vector<std::unique_ptr<Expression>> key_targets, payload_aggregates;
 
   // names are picked from the LHS, unless aliases are explicitly specified
@@ -64,6 +88,35 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   result.sources = left.sources;
   NameColumns(result, names);
   NotePositions(left.sources, statement.aliases.size());
+
+  // Add bindings of left side to temporary CTE bindings context
+  const QualifiedName recurring{"recurring", ctename};
+  const auto add_ctes = [&](Binder& binder,
+                            const std::vector<LogicalType>& last_types,
+                            const std::vector<LogicalType>& all_types) {
+    const auto add = [&](QualifiedName name,
+                         const std::vector<LogicalType>& types) {
+      auto binding = std::make_unique<CTEBinding>(
+        std::move(name), types, names, setop_index, CTEType::CAN_BE_REFERENCED);
+      binding->sources = left.sources;
+      binder.bind_context.AddCTEBinding(std::move(binding));
+    };
+    add(ctename, last_types);
+    add(recurring, all_types);
+  };
+
+  std::vector<LogicalType> internal_types = left.types;
+  if (absl::c_any_of(left.types, HasUntypedNull)) {
+    const auto types_binder = Binder::CreateBinder(context, this);
+    add_ctes(*types_binder, left.types, left.types);
+    const auto later = types_binder->BindNode(*statement.right->Copy());
+    for (idx_t i = 0; i < left.types.size() && i < later.types.size(); i++) {
+      if (HasUntypedNull(left.types[i])) {
+        internal_types[i] = WidenColumn(context, left.types[i], later, i);
+      }
+    }
+  }
+  result.types = internal_types;
 
   // This allows the right side to reference the CTE recursively
   bind_context.AddBinding(std::make_unique<Binding>(
@@ -288,19 +341,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   }
 
   auto right_binder = Binder::CreateBinder(context, this);
-
-  // Add bindings of left side to temporary CTE bindings context
-  const QualifiedName recurring{"recurring", ctename};
-  const auto add_cte = [&](QualifiedName name,
-                           const std::vector<LogicalType>& types) {
-    auto binding = std::make_unique<CTEBinding>(
-      std::move(name), types, names, setop_index, CTEType::CAN_BE_REFERENCED);
-    binding->sources = left.sources;
-    right_binder->bind_context.AddCTEBinding(std::move(binding));
-  };
-  add_cte(ctename, is_using_key && !union_all ? result.types : internal_types);
-  add_cte(recurring, result.types);
-
+  add_ctes(*right_binder,
+           is_using_key && !union_all ? result.types : internal_types,
+           result.types);
   auto right = right_binder->BindNode(*statement.right);
   for (auto& c : left_binder->correlated_columns) {
     right_binder->AddCorrelatedColumn(c);
@@ -325,6 +368,18 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   left_binder->is_outside_flattened = is_outside_flattened;
   right_binder->is_outside_flattened = is_outside_flattened;
 
+  auto recurring_binding = right_binder->GetCTEBinding(recurring);
+  bool ref_recurring = recurring_binding && recurring_binding->IsReferenced();
+  auto cte_binding = right_binder->GetCTEBinding(ctename);
+  bool ref_cte = cte_binding && cte_binding->IsReferenced();
+  const bool is_plain_union = !ref_cte && !ref_recurring && !is_using_key;
+  if (is_plain_union) {
+    for (idx_t i = 0; i < internal_types.size(); i++) {
+      internal_types[i] = WidenColumn(context, internal_types[i], right, i);
+    }
+    result.types = internal_types;
+  }
+
   auto left_node = std::move(left.plan);
   auto right_node = std::move(right.plan);
 
@@ -334,15 +389,10 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   right_node = CastLogicalOperatorToTypes(right.types, internal_types,
                                           std::move(right_node));
 
-  auto recurring_binding = right_binder->GetCTEBinding(recurring);
-  bool ref_recurring = recurring_binding && recurring_binding->IsReferenced();
-
   // Check if there is a reference to the recursive or recurring table, if not
   // create a set operator.
-  auto cte_binding = right_binder->GetCTEBinding(ctename);
-  bool ref_cte = cte_binding && cte_binding->IsReferenced();
   if (!ref_cte && !ref_recurring) {
-    if (!is_using_key) {
+    if (is_plain_union) {
       result.plan = std::make_unique<LogicalSetOperation>(
         setop_index, internal_types.size(), std::move(left_node),
         std::move(right_node), LogicalOperatorType::LOGICAL_UNION, union_all);

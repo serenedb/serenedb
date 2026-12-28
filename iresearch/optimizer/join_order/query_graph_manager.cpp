@@ -251,6 +251,15 @@ const JoinPredicateModel& QueryGraphManager::GetPredicateModel() const {
   return predicate_model;
 }
 
+JoinRelationSet& QueryGraphManager::GetTotalRelation() {
+  std::vector<RelationIndex> relations;
+  relations.reserve(relation_manager.NumRelations());
+  for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
+    relations.emplace_back(i);
+  }
+  return set_manager.GetJoinRelation(relations);
+}
+
 void QueryGraphManager::GetColumnBinding(const Expression& root_expr,
                                          ColumnBinding& binding) {
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
@@ -531,11 +540,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(
   // now we have to rewrite the plan
   ClearExtractedExpressions();
 
-  irs::containers::FlatHashSet<RelationIndex> bindings;
-  for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
-    bindings.emplace(i);
-  }
-  auto& total_relation = set_manager.GetJoinRelation(bindings);
+  auto& total_relation = GetTotalRelation();
 
   // first we will extract all relations from the main plan
   std::vector<std::unique_ptr<LogicalOperator>> extracted_relations;

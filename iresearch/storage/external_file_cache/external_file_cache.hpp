@@ -703,8 +703,8 @@ class ExternalFileCache {
   //! PieceBlocks, pinning each block read in [pins], which start at block
   //! [first]; throws the first error, and leaves the claims of pieces it did
   //! not fetch
-  void FetchConcurrently(InputFile& file, std::vector<RunPlan>& plans,
-                         idx_t first, std::vector<FilePin>& pins);
+  void FetchConcurrently(InputFile& file, std::span<RunPlan> plans, idx_t first,
+                         std::span<FilePin> pins);
   //! Waits while [memory] loads. A fetch of [memory] that no worker took yet
   //! starts on a thread of its own, so the wait depends on no worker and still
   //! ends with the first block of the fetch; it runs here when the scheduler

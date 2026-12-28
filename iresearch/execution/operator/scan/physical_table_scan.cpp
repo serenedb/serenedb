@@ -261,6 +261,7 @@ SourceResultType PhysicalTableScan::GetDataInternal(
     data.async_result = AsyncResultType::IMPLICIT;
     data.blockable = &g_state;
     data.enough_rows = g_state.enough_rows;
+    data.bound_keeper = context.bound_keeper;
 
     const auto initial_async_result = data.async_result.GetResultType();
     const auto execution_strategy =

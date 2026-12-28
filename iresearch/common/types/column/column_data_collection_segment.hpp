@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -136,9 +138,9 @@ class ColumnDataCollectionSegment {
 
   void InitializeChunkState(idx_t chunk_index, ChunkManagementState& state);
   void InitializeChunkState(idx_t chunk_index, ChunkManagementState& state,
-                            const std::vector<column_t>& column_ids);
+                            std::span<const column_t> column_ids);
   void ReadChunk(idx_t chunk_index, ChunkManagementState& state,
-                 DataChunk& chunk, const std::vector<column_t>& column_ids);
+                 DataChunk& chunk, std::span<const column_t> column_ids);
 
   idx_t ReadVector(ChunkManagementState& state, VectorDataIndex vector_index,
                    Vector& result);
@@ -164,7 +166,7 @@ class ColumnDataCollectionSegment {
 
   void FetchChunk(idx_t chunk_idx, DataChunk& result);
   void FetchChunk(idx_t chunk_idx, DataChunk& result,
-                  const std::vector<column_t>& column_ids);
+                  std::span<const column_t> column_ids);
 
   void Verify();
 

@@ -98,6 +98,7 @@ struct IndexForm {
   PkColumnKind pk = PkColumnKind::Has;
   std::optional<UniqueForm> unique;
   uint64_t query_number = 0;
+  duckdb::LogicalType remote_key;
 };
 
 struct ConstraintKey {
@@ -174,7 +175,9 @@ class IndexConfig final : public irs::IndexFieldOptions {
   }
   std::string_view StoredExpression(irs::field_id field) const noexcept;
   bool StoresExpressions() const noexcept { return _stores_expressions; }
+  bool StoresExpressionOf(const duckdb::LogicalType& type) const;
   bool HasExpressionKeys() const noexcept { return !_expressions.empty(); }
+  bool HasTermExpressions() const noexcept { return _has_term_expressions; }
   bool ReadsColumn(irs::field_id column) const noexcept {
     return HasExpressionKeys() || FindColumnInfo(column);
   }
@@ -214,6 +217,7 @@ class IndexConfig final : public irs::IndexFieldOptions {
   const FieldTokenizer& TokenizerOf(irs::field_id field) const;
 
   bool _stores_expressions = false;
+  bool _has_term_expressions = false;
   irs::containers::FlatHashMap<irs::field_id, uint32_t> _field_keys;
   irs::containers::FlatHashMap<irs::field_id, irs::field_id> _column_fields;
   irs::containers::FlatHashMap<std::string, ExpressionSlots> _expressions;

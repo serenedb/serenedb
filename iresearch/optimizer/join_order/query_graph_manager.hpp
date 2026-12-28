@@ -76,6 +76,7 @@ class QueryGraphManager {
   //! nodes and hypernodes.
   const QueryGraphEdges& GetQueryGraphEdges() const;
   const JoinPredicateModel& GetPredicateModel() const;
+  JoinRelationSet& GetTotalRelation();
 
  private:
   void GetColumnBinding(const Expression& expression, ColumnBinding& binding);

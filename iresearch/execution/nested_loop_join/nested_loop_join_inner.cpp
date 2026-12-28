@@ -203,10 +203,12 @@ idx_t NestedLoopJoinComparisonSwitch(
   }
 }
 
-idx_t NestedLoopJoinInner::Perform(
-  idx_t& lpos, idx_t& rpos, DataChunk& left_conditions,
-  DataChunk& right_conditions, SelectionVector& lvector,
-  SelectionVector& rvector, const std::vector<JoinCondition>& conditions) {
+idx_t NestedLoopJoinInner::Perform(idx_t& lpos, idx_t& rpos,
+                                   DataChunk& left_conditions,
+                                   DataChunk& right_conditions,
+                                   SelectionVector& lvector,
+                                   SelectionVector& rvector,
+                                   std::span<const JoinCondition> conditions) {
   D_ASSERT(left_conditions.ColumnCount() == right_conditions.ColumnCount());
   if (lpos >= left_conditions.size() || rpos >= right_conditions.size()) {
     return 0;

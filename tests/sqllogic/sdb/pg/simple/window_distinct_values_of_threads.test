@@ -1,0 +1,40 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE numbers AS
+SELECT i, i % 7 AS few_values, i * 7919 % 10007 AS some_values, i % 60000 AS many_values,
+       CASE WHEN i < 500000 THEN i % 500 ELSE i END AS few_then_different
+FROM range(1000000) t(i);
+
+
+foreach threads 1 8 32
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT
+  count(*) FILTER (WHERE few <> least(i + 1, 7)) AS wrong_few,
+  count(*) FILTER (WHERE some_of_them <> least(i + 1, 1000)) AS wrong_some,
+  count(*) FILTER (WHERE many <> least(i + 1, 60000)) AS wrong_many,
+  count(*) FILTER (WHERE mixed <> CASE
+    WHEN i < 500000 THEN least(i + 1, 500)
+    WHEN i < 500999 THEN i - 499999 + least(500, 500999 - i)
+    ELSE 1000 END) AS wrong_mixed
+FROM (
+  SELECT i,
+    count(DISTINCT few_values) OVER (ORDER BY i ROWS BETWEEN 999 PRECEDING AND CURRENT ROW) AS few,
+    count(DISTINCT some_values) OVER (ORDER BY i ROWS BETWEEN 999 PRECEDING AND CURRENT ROW) AS some_of_them,
+    count(DISTINCT many_values) OVER (ORDER BY i ROWS BETWEEN 89999 PRECEDING AND CURRENT ROW) AS many,
+    count(DISTINCT few_then_different) OVER (ORDER BY i ROWS BETWEEN 999 PRECEDING AND CURRENT ROW) AS mixed
+  FROM numbers
+) q;
+----
+wrong_few	wrong_some	wrong_many	wrong_mixed
+0	0	0	0
+
+
+endloop

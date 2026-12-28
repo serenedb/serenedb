@@ -1,0 +1,248 @@
+statement ok
+SET threads = 16;
+
+statement ok
+CREATE TABLE measured AS
+SELECT i % 7 AS host, i % 3000 AS client, (hash(i) % 1000)::INTEGER AS v, 'text ' || i % 50 AS s
+FROM range(600000) t(i);
+
+statement ok
+CREATE TABLE by_host AS
+SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+FROM measured
+GROUP BY host;
+
+statement ok
+CREATE TABLE by_client AS
+SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+FROM measured
+GROUP BY client;
+
+query
+SELECT count(*), count(DISTINCT host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        LIMIT 100
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	count
+7	7
+
+query
+SELECT count(*), max(host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        ORDER BY host
+        LIMIT 5
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	max
+5	4
+
+query
+SELECT count(*), count(DISTINCT client)
+FROM (
+    (
+        SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY client
+        LIMIT 2500
+    )
+    INTERSECT
+    FROM by_client
+) t;
+----
+count	count
+2500	2500
+
+query
+SELECT count(*), max(client)
+FROM (
+    (
+        SELECT client, count(*) AS n, mode(client + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY client
+        ORDER BY client
+        LIMIT 1500
+    )
+    INTERSECT
+    FROM by_client
+) t;
+----
+count	max
+1500	1499
+
+query
+SELECT count(*), max(host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        ORDER BY host
+        LIMIT 2
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	max
+2	1
+
+query
+SELECT count(*), count(DISTINCT host)
+FROM (
+    (
+        SELECT host, count(*) AS n, approx_quantile(v, 0.5) BETWEEN 450 AND 550 AS is_near, mode(host + v % 1) AS m, histogram(s) AS h, median(v) AS md, len(list(v)) AS l
+        FROM measured
+        GROUP BY host
+        LIMIT 2
+    )
+    INTERSECT
+    FROM by_host
+) t;
+----
+count	count
+2	2
+
+statement ok
+CREATE TABLE by_pair AS
+SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+FROM measured
+GROUP BY k;
+
+statement ok
+CREATE TABLE by_hash AS
+SELECT hash(host, client) % 20000 AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+FROM measured
+GROUP BY k;
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+        FROM measured
+        GROUP BY k
+        LIMIT 64
+    )
+    INTERSECT
+    FROM by_pair
+) t;
+----
+count	count
+64	64
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT hash(host, client) % 20000 AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+        FROM measured
+        GROUP BY k
+        LIMIT 5000
+    )
+    INTERSECT
+    FROM by_hash
+) t;
+----
+count	count
+5000	5000
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT {'h': host, 'c': client} AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+        FROM measured
+        GROUP BY k
+        LIMIT 64
+    )
+    INTERSECT
+    FROM by_pair
+) t;
+----
+count	count
+64	64
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT hash(host, client) % 20000 AS k, count(*) AS n, median(v) AS md, quantile_cont(v, 0.9) AS q
+        FROM measured
+        GROUP BY k
+        LIMIT 5000
+    )
+    INTERSECT
+    FROM by_hash
+) t;
+----
+count	count
+5000	5000
+
+statement ok
+SET threads = 16;
+
+statement ok
+CREATE TABLE skewed AS
+SELECT CASE WHEN i % 10 = 9 THEN i % 100000 ELSE 100000 + i % 8 END AS client, i
+FROM range(1000000) t(i);
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT [client] AS k, len(list(i)) AS l, median(i) AS m
+        FROM skewed
+        GROUP BY k
+        LIMIT 10
+    )
+    INTERSECT
+    SELECT [client] AS k, count(*) AS l, median(i) AS m
+    FROM skewed
+    GROUP BY k
+) t;
+----
+count	count
+10	10
+
+query
+SELECT count(*), count(DISTINCT k)
+FROM (
+    (
+        SELECT {'c': client} AS k, count(*) AS n, median(i) AS m
+        FROM skewed
+        GROUP BY k
+        LIMIT 3000
+    )
+    INTERSECT
+    SELECT {'c': client} AS k, count(*) AS n, median(i) AS m
+    FROM skewed
+    GROUP BY k
+) t;
+----
+count	count
+3000	3000
+
+query
+SELECT count(m), count(DISTINCT client), min(n) >= 1 AS have_rows
+FROM (SELECT client, count(*) AS n, median(i) AS m FROM skewed GROUP BY client LIMIT 3000) t;
+----
+count	count	have_rows
+3000	3000	t

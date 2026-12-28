@@ -181,9 +181,11 @@ class PgReplicationClient final : public SyncSession {
     _relation_index;
 
   irs::containers::FlatHashMap<uint32_t, SpillBuffer> _spools;
-  irs::containers::FlatHashMap<uint32_t,
-                               std::vector<std::pair<uint32_t, size_t>>>
-    _subxacts;
+  struct Subxacts {
+    std::vector<uint32_t> xids;
+    irs::containers::FlatHashMap<uint32_t, size_t> offsets;
+  };
+  irs::containers::FlatHashMap<uint32_t, Subxacts> _subxacts;
   std::optional<uint32_t> _streamed_xid;
   std::optional<uint32_t> _eager_candidate;
   std::optional<uint32_t> _eager_xid;

@@ -360,7 +360,7 @@ std::unique_ptr<FileWriter> MemoryFileSystem::OpenFileWriter(
   return std::make_unique<MemoryFileWriter>(*this, std::move(file));
 }
 
-void MemoryFileSystem::Compact(const std::vector<std::string>& paths) {
+void MemoryFileSystem::Compact(std::span<const std::string> paths) {
   std::vector<std::shared_ptr<MemoryFile>> sources;
   for (auto& path : paths) {
     auto file = FindExisting(path, "compact", false);

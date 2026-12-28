@@ -20,9 +20,11 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
 #include <optional>
+#include <span>
 
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/exception.hpp"
@@ -171,7 +173,7 @@ struct CsvOptionValue {
 
 CsvOptionValue ParseCopyOption(const CopyDialect& dialect,
                                const Identifier& key,
-                               const std::vector<Value>& values);
+                               std::span<const Value> values);
 
 void ApplyCopyOption(CopyFormatOptions& options, const CsvOptionValue& option);
 
@@ -197,7 +199,7 @@ void CheckCopyOptions(const CopyDialect& dialect, const CopyOptionView& view);
 
 std::string ParseDateFormatOption(LogicalTypeId type, const std::string& text);
 bool CopyOptionBool(const Value& value, const Identifier& key);
-bool CopyOptionBool(const std::vector<Value>& values, const Identifier& key);
+bool CopyOptionBool(std::span<const Value> values, const Identifier& key);
 std::string CopyOptionString(const Value& value, const Identifier& key);
 struct CopyCompression {
   FileCompressionType file = FileCompressionType::AUTO_DETECT;
@@ -247,12 +249,25 @@ void CheckCopyFormatOptions(const CopyFormatOptions& options, bool from);
 
 void NormalizeCopyErrorOptions(identifier_map_t<std::vector<Value>>& options);
 
+template<typename Options>
+auto CopyOptionsByName(Options& options) {
+  std::vector<decltype(&*options.begin())> sorted;
+  sorted.reserve(options.size());
+  for (auto& option : options) {
+    sorted.push_back(&option);
+  }
+  absl::c_sort(sorted, [](const auto* lhs, const auto* rhs) {
+    return lhs->first < rhs->first;
+  });
+  return sorted;
+}
+
 bool IsCopyFormatOption(const Identifier& key);
 
-CopyLogVerbosity ParseCopyLogVerbosity(const std::vector<Value>& values);
+CopyLogVerbosity ParseCopyLogVerbosity(std::span<const Value> values);
 
 std::vector<bool> CopyColumnMask(const CopyColumns& columns,
-                                 const std::vector<Identifier>& names,
+                                 std::span<const Identifier> names,
                                  const Identifier& option,
                                  CopyDialectKind dialect,
                                  bool require_all = true);

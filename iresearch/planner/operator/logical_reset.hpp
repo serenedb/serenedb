@@ -23,12 +23,16 @@ class LogicalReset : public LogicalOperator {
     LogicalOperatorType::LOGICAL_RESET;
 
  public:
-  LogicalReset(Identifier name_p, SetScope scope_p)
+  LogicalReset(Identifier name_p, SetScope scope_p,
+               std::string_view statement_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_RESET),
       scope(scope_p),
-      name(std::move(name_p)) {}
+      name(std::move(name_p)),
+      statement(statement_p) {}
+
   SetScope scope;
   Identifier name;
+  std::string_view statement;
 
  public:
   bool SupportSerialization() const final { return false; }

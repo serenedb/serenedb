@@ -11,7 +11,7 @@
 
 #include "iresearch/optimizer/rule/regex_optimizations.hpp"
 
-#include <absl/strings/str_cat.h>
+#include <span>
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
@@ -94,10 +94,16 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
 }
 
 static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
-  const auto num_subs = pattern.Regexp()->nsub();
-  const auto subs = pattern.Regexp()->sub();
-  const bool from_begin = subs[0]->op() == re2::kRegexpBeginText;
-  const bool to_end = subs[num_subs - 1]->op() == re2::kRegexpEndText;
+  std::span subs(pattern.Regexp()->sub(), pattern.Regexp()->nsub());
+  while (!subs.empty() && subs.front()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.subspan(1);
+  }
+  while (!subs.empty() && subs.back()->op() == re2::kRegexpEmptyMatch) {
+    subs = subs.first(subs.size() - 1);
+  }
+  const bool from_begin =
+    !subs.empty() && subs.front()->op() == re2::kRegexpBeginText;
+  const bool to_end = !subs.empty() && subs.back()->op() == re2::kRegexpEndText;
   LikeString ret;
   bool ends_in_wildcard = false;
   const auto add_wildcard = [&] {
@@ -109,7 +115,7 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
   if (!from_begin) {
     add_wildcard();
   }
-  for (int i = from_begin; i < num_subs - to_end; i++) {
+  for (size_t i = from_begin; i < subs.size() - to_end; i++) {
     switch (subs[i]->op()) {
       case re2::kRegexpAnyChar:
         ret.like_string += '_';
@@ -117,13 +123,14 @@ static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
         break;
       case re2::kRegexpStar:
         // .* is a Star operator is a anyChar operator as a child.
-        // any other child operator would represent a pattern LIKE cannot match.
-        if (subs[i]->nsub() != 1 ||
-            subs[i]->sub()[0]->op() != re2::kRegexpAnyChar) {
+        // any other child operator would represent a pattern LIKE cannot match,
+        // except after a wildcard or at the end, where it can match nothing.
+        if (subs[i]->sub()[0]->op() == re2::kRegexpAnyChar) {
+          add_wildcard();
+        } else if (!ends_in_wildcard && i + 1 != subs.size()) {
           ret.exists = false;
           return ret;
         }
-        add_wildcard();
         break;
       case re2::kRegexpLiteralString:
       case re2::kRegexpLiteral: {

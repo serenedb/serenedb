@@ -276,7 +276,7 @@ struct MergeActionLocalState {
 };
 
 struct MatchResult {
-  MatchResult(ClientContext& context, const std::vector<LogicalType>& types)
+  MatchResult(ClientContext& context, std::span<const LogicalType> types)
     : sel(STANDARD_VECTOR_SIZE), count(0) {
     chunk = std::make_unique<DataChunk>();
     chunk->Initialize(context, types);

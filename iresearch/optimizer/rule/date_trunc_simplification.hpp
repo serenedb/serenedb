@@ -91,23 +91,15 @@ class DateTruncSimplificationRule final : public Rule {
 
   static std::unique_ptr<Expression> CreateTrunc(
     ClientContext& context, const BoundConstantExpression& date_part,
-    const BoundConstantExpression& rhs, const LogicalType& return_type);
+    const BoundConstantExpression& rhs);
   static std::unique_ptr<Expression> CreateTruncAdd(
     ClientContext& context, const BoundConstantExpression& date_part,
-    const BoundConstantExpression& rhs, const LogicalType& return_type);
+    const BoundConstantExpression& rhs);
 
   static bool DateIsTruncated(ClientContext& context,
                               const BoundConstantExpression& date_part,
                               const BoundConstantExpression& rhs);
   static bool IsInfinity(const Value& value);
-  static void ReplaceDateTruncWithColumn(
-    ClientContext& context, std::unique_ptr<Expression>& column_side,
-    std::unique_ptr<Expression>& constant_side,
-    const BoundColumnRefExpression& column_part);
-
-  static std::unique_ptr<Expression> CastAndEvaluate(
-    ClientContext& context, std::unique_ptr<Expression> rhs,
-    const LogicalType& return_type);
 
  private:
   static constexpr std::string_view kFunctions[] = {"date_trunc"};

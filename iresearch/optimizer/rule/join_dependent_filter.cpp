@@ -47,7 +47,7 @@ static inline void ExtractConjunctedExpressions(
     for (auto& child : conjunction.GetChildren()) {
       ExtractConjunctedExpressions(*child, expressions);
     }
-  } else if (!expression.IsVolatile()) {
+  } else if (!expression.IsVolatile() && !expression.CanThrow()) {
     irs::containers::FlatHashSet<TableIndex> table_idxs;
     GetTableIndices(expression, table_idxs);
     if (table_idxs.size() != 1) {

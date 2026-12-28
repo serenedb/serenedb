@@ -12,6 +12,7 @@
 #pragma once
 
 #include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -45,7 +46,7 @@ struct ManifestPartitions {
   void Create(const IcebergTableMetadata& metadata,
               const IcebergTableSchema& target_schema,
               const IcebergPartitionSpec& partition_spec,
-              const std::vector<IcebergManifestEntry>& entries);
+              std::span<const IcebergManifestEntry> entries);
 
  public:
   bool has_partitions = false;
@@ -133,7 +134,7 @@ struct IcebergManifestFile {
   IcebergManifestFile(std::string manifest_path_p)
     : manifest_path(std::move(manifest_path_p)) {}
 
-  void SetCountsFromEntries(const std::vector<IcebergManifestEntry>& entries);
+  void SetCountsFromEntries(std::span<const IcebergManifestEntry> entries);
 };
 
 //! Snapshot metrics gathered for a manifest

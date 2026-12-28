@@ -557,7 +557,7 @@ LogicalType ArrowTypeExtensionData::GetInternalType() const {
 irs::containers::FlatHashMap<idx_t,
                              const std::shared_ptr<ArrowTypeExtensionData>>
 ArrowTypeExtensionData::GetExtensionTypes(
-  ClientContext& context, const std::vector<LogicalType>& duckdb_types) {
+  ClientContext& context, std::span<const LogicalType> duckdb_types) {
   irs::containers::FlatHashMap<idx_t,
                                const std::shared_ptr<ArrowTypeExtensionData>>
     extension_types;

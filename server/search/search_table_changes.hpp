@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <cstdint>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
@@ -31,6 +29,8 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/sort_keys.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -62,7 +62,7 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
 }
 
 struct SegmentRows {
-  std::vector<std::pair<uint64_t, duckdb::sel_t>> order;
+  std::vector<irs::ordering::WordRow> order;
   std::vector<uint64_t> rows;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
 };
@@ -75,7 +75,7 @@ void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
     return;
   }
   auto& order = scratch.order;
-  absl::c_sort(order);
+  irs::ordering::RadixSortInPlace(std::span{order}, irs::ordering::kByWord);
   if (!patches) {
     std::vector<SegmentPatchBuilder::Column> fields;
     fields.reserve(columns.size());
@@ -87,14 +87,14 @@ void PatchSegmentRows(std::optional<SegmentPatchBuilder>& patches,
   auto& rows = scratch.rows;
   auto& sel = scratch.sel;
   for (size_t i = 0; i < order.size();) {
-    const auto index = connector::RowPositionIndex(order[i].first);
+    const auto index = connector::RowPositionIndex(order[i].word);
     rows.clear();
     for (; i < order.size() &&
-           connector::RowPositionIndex(order[i].first) == index;
+           connector::RowPositionIndex(order[i].word) == index;
          ++i) {
-      sel.set_index(rows.size(), order[i].second);
+      sel.set_index(rows.size(), order[i].row);
       rows.push_back(
-        static_cast<uint32_t>(connector::RowPositionDoc(order[i].first)));
+        static_cast<uint32_t>(connector::RowPositionDoc(order[i].word)));
     }
     patches->Add(reader[index].Id(), rows, [&](size_t c) {
       return duckdb::Vector{chunk.data[columns[c].input], sel, rows.size()};

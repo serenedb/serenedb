@@ -47,6 +47,7 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
 
   // In case this is a ST_DWithin join, we store the constant distance here
   bool has_const_distance = false;
+  bool pairs_empty_geometries = false;
   double const_distance = 0.0;
 
   //! The condition of the join

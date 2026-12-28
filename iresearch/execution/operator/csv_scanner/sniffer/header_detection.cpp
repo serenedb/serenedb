@@ -127,7 +127,7 @@ static void ReplaceNames(
   irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
     best_sql_types_candidates_per_column_idx,
   CSVReaderOptions& options, const MultiFileOptions& file_options,
-  const std::vector<HeaderValue>& best_header_row,
+  std::span<const HeaderValue> best_header_row,
   CSVErrorHandler& error_handler) {
   auto& dialect_options = state_machine.dialect_options;
   if (!options.columns_set) {
@@ -179,7 +179,7 @@ static void ReplaceNames(
 // If our columns were set by the user, we verify if their names match with the
 // first row
 bool CSVSniffer::DetectHeaderWithSetColumn(
-  ClientContext& context, std::vector<HeaderValue>& best_header_row,
+  ClientContext& context, std::span<HeaderValue> best_header_row,
   const SetColumns& set_columns, CSVReaderOptions& options) {
   bool has_header = true;
   idx_t mismatch = 0;
@@ -257,7 +257,7 @@ bool EmptyHeader(const std::string& col_name, bool is_null, bool normalize) {
 }
 
 std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
-  ClientContext& context, std::vector<HeaderValue>& best_header_row,
+  ClientContext& context, std::span<HeaderValue> best_header_row,
   CSVStateMachine& state_machine, const SetColumns& set_columns,
   irs::containers::FlatHashMap<idx_t, std::vector<LogicalType>>&
     best_sql_types_candidates_per_column_idx,

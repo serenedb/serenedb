@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -199,18 +200,17 @@ class TextRows {
   static constexpr idx_t ROW_TAG_BYTES = 5;
   static constexpr idx_t FIELD_LENGTH_BYTES = 4;
 
-  void Measure(const std::vector<TextColumn>& columns, idx_t begin, idx_t count,
+  void Measure(std::span<const TextColumn> columns, idx_t begin, idx_t count,
                const TextRowShape& shape);
   idx_t RowSize(idx_t row) const { return row_sizes[row]; }
-  idx_t Write(const std::vector<TextColumn>& columns, const TextRowShape& shape,
+  idx_t Write(std::span<const TextColumn> columns, const TextRowShape& shape,
               idx_t first, idx_t last, char* base);
-  void WriteAt(const std::vector<TextColumn>& columns,
-               const TextRowShape& shape, idx_t first, idx_t last,
-               char** row_cursors);
+  void WriteAt(std::span<const TextColumn> columns, const TextRowShape& shape,
+               idx_t first, idx_t last, char** row_cursors);
 
  private:
-  void WriteRows(const std::vector<TextColumn>& columns,
-                 const TextRowShape& shape, idx_t first, idx_t rows);
+  void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
+                 idx_t first, idx_t rows);
 
   std::vector<uint32_t> field_sizes;
   std::vector<idx_t> row_sizes;

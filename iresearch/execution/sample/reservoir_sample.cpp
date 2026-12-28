@@ -112,7 +112,7 @@ std::unique_ptr<DataChunk> ReservoirSample::GetChunk() {
 }
 
 std::unique_ptr<DataChunk> ReservoirSample::CreateNewSampleChunk(
-  const std::vector<LogicalType>& types) const {
+  std::span<const LogicalType> types) const {
   auto new_sample_chunk = std::make_unique<DataChunk>();
   new_sample_chunk->Initialize(Allocator::DefaultAllocator(), types,
                                GetReservoirChunkCapacity<idx_t>());

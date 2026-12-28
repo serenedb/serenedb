@@ -13,13 +13,11 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
-#include <absl/synchronization/mutex.h>
 #include <stdint.h>
 
 #include <cstdlib>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -338,7 +336,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       } else if (roption == "V2") {
         bind_data->parquet_version = ParquetVersion::V2;
       } else {
-        throw BinderException("Expected parquet_version 'V1' or 'V2'");
+        throw InvalidInputException("Expected parquet_version 'V1' or 'V2'");
       }
     } else if (option_name == "geoparquet_version") {
       const auto roption = absl::AsciiStrToUpper(option_values[0].ToString());
@@ -351,15 +349,20 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       } else if (roption == "BOTH") {
         bind_data->geoparquet_version = GeoParquetVersion::BOTH;
       } else {
-        throw BinderException(
-          "Expected geoparquet_version 'NONE', 'V1' or 'BOTH'");
+        throw InvalidInputException(
+          "Expected geoparquet_version 'NONE', 'V1', 'V2' or 'BOTH'");
       }
     } else if (option_name == "write_timestamp_as_int96") {
       bind_data->write_timestamp_as_int96 =
         CopyOptionBool(option_values, option_name);
     } else if (option_name == "timestamp_is_adjusted_to_utc") {
-      bind_data->timestamp_is_adjusted_to_utc =
-        EnumFromString<TimeStampIsAdjustedToUTC>(option_values[0].ToString());
+      const auto adjusted = magic_enum::enum_cast<TimeStampIsAdjustedToUTC>(
+        option_values[0].ToString(), magic_enum::case_insensitive);
+      if (!adjusted) {
+        throw InvalidInputException(
+          "Expected timestamp_is_adjusted_to_utc 'AUTO', 'TRUE' or 'FALSE'");
+      }
+      bind_data->timestamp_is_adjusted_to_utc = *adjusted;
     } else {
       throw InternalException("Unrecognized option for PARQUET: %s",
                               option_name.c_str());
@@ -438,7 +441,7 @@ static void ParquetWriteSink(ExecutionContext& context,
     // if the chunk collection exceeds a certain size (rows/bytes) we flush it
     // to the parquet file
     local_state.append_state.current_chunk_state.handles.clear();
-    global_state.writer->Flush(local_state.buffer, local_state.transform_data);
+    global_state.writer->Flush(local_state.buffer);
     local_state.buffer.InitializeAppend(local_state.append_state);
   }
 }
@@ -447,53 +450,15 @@ static void ParquetWriteCombine(ExecutionContext& context,
                                 FunctionData& bind_data_p,
                                 GlobalFunctionData& gstate,
                                 LocalFunctionData& lstate) {
-  auto& bind_data = downCast<ParquetWriteBindData>(bind_data_p);
-  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
-  auto& local_state = downCast<ParquetWriteLocalState>(lstate);
-
-  if (local_state.buffer.Count() >= bind_data.row_group_size / 2 ||
-      local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes / 2) {
-    // local state buffer is more than half of the row_group_size(_bytes), just
-    // flush it
-    global_state.writer->Flush(local_state.buffer, local_state.transform_data);
-    return;
-  }
-
-  std::unique_lock<absl::Mutex> guard(global_state.lock);
-  if (global_state.combine_buffer) {
-    // There is still some data, combine it
-    global_state.combine_buffer->Combine(local_state.buffer);
-    if (global_state.combine_buffer->Count() >= bind_data.row_group_size / 2 ||
-        global_state.combine_buffer->SizeInBytes() >=
-          bind_data.row_group_size_bytes / 2) {
-      // After combining, the combine buffer is more than half of the
-      // row_group_size(_bytes), so we flush
-      auto owned_combine_buffer = std::move(global_state.combine_buffer);
-      guard.unlock();
-      // Lock free, of course
-      global_state.writer->Flush(*owned_combine_buffer,
-                                 local_state.transform_data);
-    }
-    return;
-  }
-
-  global_state.combine_buffer = std::make_unique<ColumnDataCollection>(
-    context.client, local_state.buffer.Types());
-  global_state.combine_buffer->Combine(local_state.buffer);
+  downCast<ParquetWriteGlobalState>(gstate).writer->Flush(
+    downCast<ParquetWriteLocalState>(lstate).buffer);
 }
 
 static void ParquetWriteFinalize(ClientContext& context,
                                  FunctionData& bind_data,
                                  GlobalFunctionData& gstate) {
-  auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
-  // flush the combine buffer (if it's there)
-  if (global_state.combine_buffer) {
-    global_state.writer->Flush(*global_state.combine_buffer,
-                               global_state.transform_data);
-  }
-
   // finalize: write any additional metadata to the file here
-  global_state.writer->Finalize();
+  downCast<ParquetWriteGlobalState>(gstate).writer->Finalize();
 }
 
 static std::unique_ptr<LocalFunctionData> ParquetWriteInitializeLocal(
@@ -523,9 +488,7 @@ static std::unique_ptr<PreparedBatchData> ParquetWritePrepareBatch(
   std::unique_ptr<ColumnDataCollection> collection) {
   auto& global_state = downCast<ParquetWriteGlobalState>(gstate);
   auto result = std::make_unique<ParquetWriteBatchData>();
-  std::unique_ptr<ParquetWriteTransformData> transform_data;
-  global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group,
-                                       transform_data);
+  global_state.writer->PrepareRowGroup(*collection, result->prepared_row_group);
   return std::move(result);
 }
 

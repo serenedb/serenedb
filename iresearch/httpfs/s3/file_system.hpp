@@ -23,6 +23,7 @@
 #include <iresearch/httpfs/file_system.hpp>
 #include <iresearch/httpfs/s3/store.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <span>
 
 namespace irs::httpfs::s3 {
 
@@ -36,7 +37,7 @@ class S3FileSystem final : public RemoteFileSystem {
 
   void RemoveFile(const std::string& path,
                   duckdb::optional_ptr<duckdb::FileOpener> opener) final;
-  void RemoveFiles(const std::vector<std::string>& paths,
+  void RemoveFiles(std::span<const std::string> paths,
                    duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   void CopyFile(const std::string& source, const std::string& target,
                 duckdb::optional_ptr<duckdb::FileOpener> opener) final;

@@ -180,9 +180,19 @@ struct StringToListBoundCastData : public ListBoundCastData {
 
 static constexpr idx_t PARTS_PER_ROW = 4;
 
-template<typename PARTS>
-static void NullifyFailedRows(const Vector& texts, const Vector& values,
-                              Vector& result, idx_t count, PARTS&& parts) {
+template<typename PARTS_OF>
+static bool CastParts(const BoundCastInfo& cast,
+                      optional_ptr<FunctionLocalState> local_state,
+                      Vector& texts, Vector& values, idx_t total,
+                      Vector& result, idx_t count, bool fails_row,
+                      CastParameters& parameters, PARTS_OF&& parts_of) {
+  CastParameters part_parameters(parameters, cast.GetCastData(), local_state);
+  if (cast.Cast(texts, values, total, part_parameters)) {
+    return true;
+  }
+  if (!fails_row) {
+    return false;
+  }
   const auto text_validity = texts.Validity();
   const auto value_validity = values.Validity();
   const auto& rows = FlatVector::Validity(result);
@@ -190,14 +200,15 @@ static void NullifyFailedRows(const Vector& texts, const Vector& values,
     if (!rows.RowIsValid(row)) {
       continue;
     }
-    const list_entry_t range = parts(row);
-    for (auto part = range.offset; part < range.offset + range.length; part++) {
+    const list_entry_t parts = parts_of(row);
+    for (auto part = parts.offset; part < parts.offset + parts.length; part++) {
       if (text_validity.IsValid(part) && !value_validity.IsValid(part)) {
         FlatVector::SetNull(result, row, true);
         break;
       }
     }
   }
+  return false;
 }
 
 template<bool CUSTOM_DELIMITER>
@@ -259,21 +270,14 @@ static bool StringToListCastLoop(const Vector& source,
   ListVector::Reserve(result, total);
   auto& result_child = ListVector::GetChildMutable(result);
   auto& cast_data = downCast<ListBoundCastData>(*parameters.cast_data);
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool all_converted =
-    cast_data.child_cast_info.Cast(varchar_vector, result_child, total,
-                                   child_parameters) &&
-    vector_cast_data.all_converted;
+  const bool parts_converted =
+    CastParts(cast_data.child_cast_info, parameters.local_state, varchar_vector,
+              result_child, total, result, count, parameters.nullify_parent,
+              parameters, [&](idx_t row) { return list_data[row]; });
   // set the list size after the child cast, since the cast may have replaced
   // the child buffer
   ListVector::SetListSize(result, total);
-  if (!all_converted && parameters.nullify_parent) {
-    NullifyFailedRows(varchar_vector, result_child, result, count,
-                      [&](idx_t row) { return list_data[row]; });
-  }
-  return all_converted;
+  return parts_converted && vector_cast_data.all_converted;
 }
 
 bool VectorStringToList::StringToNestedTypeCastLoop(
@@ -366,21 +370,12 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   D_ASSERT(cast_data.child_cast_info.size() == result_children.size());
 
   for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
-    auto& child_varchar_vector = child_vectors[child_idx];
-    auto& result_child_vector = result_children[child_idx];
-    auto& child_cast_info = cast_data.child_cast_info[child_idx];
-    CastParameters child_parameters(parameters, child_cast_info.GetCastData(),
-                                    lstate.local_states[child_idx]);
-    if (!child_cast_info.Cast(child_varchar_vector, result_child_vector, count,
-                              child_parameters)) {
+    if (!CastParts(cast_data.child_cast_info[child_idx],
+                   lstate.local_states[child_idx], child_vectors[child_idx],
+                   result_children[child_idx], count, result, count,
+                   parameters.nullify_parent, parameters,
+                   [](idx_t row) { return list_entry_t{row, 1}; })) {
       vector_cast_data.all_converted = false;
-    }
-  }
-  if (!vector_cast_data.all_converted && parameters.nullify_parent) {
-    for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
-      NullifyFailedRows(child_vectors[child_idx], result_children[child_idx],
-                        result, count,
-                        [](idx_t row) { return list_entry_t{row, 1}; });
     }
   }
   return vector_cast_data.all_converted;
@@ -452,43 +447,20 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
   auto& cast_data = downCast<MapBoundCastData>(*parameters.cast_data);
   auto& lstate = downCast<MapCastLocalState>(*parameters.local_state);
 
-  CastParameters key_params(parameters, cast_data.key_cast.GetCastData(),
-                            lstate.key_state);
-  if (!cast_data.key_cast.Cast(varchar_key_vector, result_key_child, total,
-                               key_params)) {
-    vector_cast_data.all_converted = false;
-  }
-  CastParameters val_params(parameters, cast_data.value_cast.GetCastData(),
-                            lstate.value_state);
-  if (!cast_data.value_cast.Cast(varchar_val_vector, result_val_child, total,
-                                 val_params)) {
-    vector_cast_data.all_converted = false;
-  }
+  const auto entries_of = [&](idx_t row) { return list_data[row]; };
+  const bool keys_converted = CastParts(
+    cast_data.key_cast, lstate.key_state, varchar_key_vector, result_key_child,
+    total, result, count, true, parameters, entries_of);
+  const bool values_converted =
+    CastParts(cast_data.value_cast, lstate.value_state, varchar_val_vector,
+              result_val_child, total, result, count, parameters.nullify_parent,
+              parameters, entries_of);
   // set the list size after the child casts, since the casts may have replaced
   // the child buffers
   ListVector::SetListSize(result, total);
 
-  if (!vector_cast_data.all_converted) {
-    auto& key_validity = FlatVector::ValidityMutable(result_key_child);
-    for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!result_mask.RowIsValid(row_idx)) {
-        continue;
-      }
-      auto list = list_data[row_idx];
-      for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-        auto idx = list.offset + list_idx;
-        if (!key_validity.RowIsValid(idx)) {
-          result_mask.SetInvalid(row_idx);
-        }
-      }
-    }
-  }
-  if (!vector_cast_data.all_converted && parameters.nullify_parent) {
-    NullifyFailedRows(varchar_val_vector, result_val_child, result, count,
-                      [&](idx_t row) { return list_data[row]; });
-  }
   MapVector::MapConversionVerify(result, count);
-  return vector_cast_data.all_converted;
+  return keys_converted && values_converted && vector_cast_data.all_converted;
 }
 
 //===--------------------------------------------------------------------===//
@@ -550,18 +522,13 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
 
   auto& result_child = ArrayVector::GetChildMutable(result);
   auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool cast_result = cast_data.child_cast_info.Cast(
-    varchar_vector, result_child, child_count, child_parameters);
-  if (!cast_result && parameters.nullify_parent) {
-    NullifyFailedRows(
-      varchar_vector, result_child, result, count,
-      [&](idx_t row) { return list_entry_t{row * array_size, array_size}; });
-  }
+  const bool parts_converted = CastParts(
+    cast_data.child_cast_info, parameters.local_state, varchar_vector,
+    result_child, child_count, result, count, parameters.nullify_parent,
+    parameters,
+    [&](idx_t row) { return list_entry_t{row * array_size, array_size}; });
 
-  return all_lengths_match && cast_result && vector_cast_data.all_converted;
+  return all_lengths_match && parts_converted && vector_cast_data.all_converted;
 }
 
 template<typename T>

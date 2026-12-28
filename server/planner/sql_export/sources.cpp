@@ -47,12 +47,7 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(
   optional_ptr<const LogicalPlanSQLExportField> ordinality) {
   auto& get = *this;
   D_ASSERT(get.children.size() <= 1);
-  if (get.has_pushed_projection) {
-    return LogicalPlanSQLExportResult::Failure(
-      {LogicalPlanSQLExportHelpers::UnsupportedSource(
-        path, LogicalPlanSQLExportHelpers::LogicalSourceIdentity(get),
-        "pushed_projection")});
-  }
+  D_ASSERT(!get.has_pushed_projection);
   auto fields = LogicalPlanSQLExportHelpers::CreateFields(get, path);
   if (fields.HasError()) {
     return LogicalPlanSQLExportResult::Failure(fields);

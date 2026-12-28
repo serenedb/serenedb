@@ -46,7 +46,7 @@ using namespace irs;
 using namespace analysis;
 using namespace irs::geo;
 
-namespace irs::tests {
+namespace tests {
 
 template<typename Owner>
 inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
@@ -56,7 +56,7 @@ inline irs::analysis::Tokenizer::ptr MakeAnalyzer(
     opts, {.input = input, .cache = irs::Runtime::Get().SharedObjects()});
 }
 
-}  // namespace irs::tests
+}  // namespace tests
 namespace {
 
 class WkbBuilder {
@@ -175,11 +175,10 @@ TEST(GeoBench, sizes) {
   GTEST_SKIP() << "It's just for check sizes, not comment out to allow compile";
 
   auto source_analyzer =
-    irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
+    tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
   GeoJsonTokenizer::Options opts;
   opts.coding = GeoJsonTokenizer::Coding::S2LatLngU32;
-  auto s2_analyzer =
-    irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+  auto s2_analyzer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
 
   auto store_size = [](irs::analysis::Tokenizer& a, std::string_view json) {
     irs::ValueAnalyzer analyzer;
@@ -310,7 +309,7 @@ TEST(GeoPointTokenizerTest, ctor) {
 }
 
 TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
-  auto json = irs::tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
+  auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
 
   irs::geo::ShapeContainer shape;
   json::ParseCoordinates<true>(json.value(), shape, false);
@@ -336,7 +335,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -362,14 +361,14 @@ TEST(GeoPointTokenizerTest, tokenizePointFromArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 }
 
 TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
-  auto json = irs::tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
-  auto json_object = irs::tests::FromJson(
-    R"({ "lat": 63.57789956676574, "lon": 53.72314453125 })");
+  auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
+  auto json_object =
+    tests::FromJson(R"({ "lat": 63.57789956676574, "lon": 53.72314453125 })");
 
   irs::geo::ShapeContainer shape;
   json::ParseCoordinates<true>(json.value(), shape, false);
@@ -397,7 +396,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -425,13 +424,13 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObject) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 }
 
 TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
-  auto json = irs::tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
-  auto json_object = irs::tests::FromJson(
+  auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
+  auto json_object = tests::FromJson(
     R"({ "subObj": { "lat": 63.57789956676574, "lon": 53.72314453125 } })");
 
   irs::geo::ShapeContainer shape;
@@ -460,7 +459,7 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -488,14 +487,14 @@ TEST(GeoPointTokenizerTest, tokenizePointFromObjectComplexPath) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 }
 
 TEST(GeoPointTokenizerTest, createFromOptions) {
   {
     GeoPointTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
@@ -513,7 +512,7 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
   {
     GeoPointTokenizer::Options opts;
     opts.options.max_cells = 1000;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
@@ -533,7 +532,7 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 2;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
@@ -552,7 +551,7 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
     GeoPointTokenizer::Options opts;
     opts.latitude = {"foo"};
     opts.longitude = {"bar"};
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
@@ -571,7 +570,7 @@ TEST(GeoPointTokenizerTest, createFromOptions) {
     GeoPointTokenizer::Options opts;
     opts.latitude = {"subObj", "foo"};
     opts.longitude = {"subObj", "bar"};
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoPointTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoPointTokenizer&>(*a);
 
@@ -600,7 +599,7 @@ TEST(GeoJsonTokenizerSourceTest, options) {
 }
 
 TEST(GeoJsonTokenizerSourceTest, ctor) {
-  auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
   ASSERT_TRUE(irs::analysis::GeoTokenizer::IsGeoTokenizer(*a));
   ASSERT_FALSE(a->Traits().offsets);
   ASSERT_FALSE(a->Traits().store);
@@ -608,7 +607,7 @@ TEST(GeoJsonTokenizerSourceTest, ctor) {
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "Polygon",
     "coordinates": [
       [
@@ -637,12 +636,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>({});
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -650,7 +649,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     auto terms = indexer.GetIndexTerms(*shape.region(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -658,7 +657,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -666,13 +665,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     auto terms = indexer.GetIndexTerms(*shape.region(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -680,7 +679,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -689,7 +688,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -697,19 +696,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLatLngRect) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "Polygon",
     "coordinates": [
       [
@@ -754,12 +753,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -767,7 +766,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     auto terms = indexer.GetIndexTerms(*shape.region(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -775,7 +774,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -783,13 +782,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     auto terms = indexer.GetIndexTerms(*shape.region(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -797,7 +796,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -806,7 +805,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -814,19 +813,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePolygon) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "LineString",
     "coordinates": [
       [
@@ -873,12 +872,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polyline, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -887,7 +886,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
@@ -895,7 +894,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -904,13 +903,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -918,7 +917,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -927,7 +926,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -935,19 +934,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeLineString) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "MultiPolygon",
     "coordinates": [
         [
@@ -1002,12 +1001,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Polygon, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1016,13 +1015,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1030,19 +1029,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolygon) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "MultiPoint",
     "coordinates": [
         [
@@ -1057,12 +1056,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(irs::geo::ShapeContainer::Type::S2Multipoint, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1071,7 +1070,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
@@ -1079,7 +1078,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1088,13 +1087,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1102,7 +1101,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1111,7 +1110,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1119,19 +1118,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "MultiLineString",
     "coordinates": [
         [
@@ -1218,12 +1217,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
   })");
 
   irs::geo::ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Multipolyline, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1232,7 +1231,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
@@ -1240,7 +1239,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1249,13 +1248,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     ASSERT_FALSE(terms.empty());
 
     ASSERT_LE(terms.size(), actual->size());
-    ASSERT_TRUE(irs::tests::StartsWithTerms(*actual, terms));
+    ASSERT_TRUE(tests::StartsWithTerms(*actual, terms));
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1263,7 +1262,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1272,7 +1271,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     const auto actual = FillGeoTerms(*a, json.text());
     ASSERT_TRUE(actual.has_value());
 
@@ -1280,19 +1279,19 @@ TEST(GeoJsonTokenizerSourceTest, tokenizeMultiPolyLine) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, json.text()).has_value());
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
-  auto json = irs::tests::FromJson(R"({
+  auto json = tests::FromJson(R"({
     "type": "Point",
     "coordinates": [
       53.72314453125,
@@ -1301,13 +1300,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
   })");
 
   ShapeContainer shape;
-  irs::tests::ParseRegion(json.value(), shape);
+  tests::ParseRegion(json.value(), shape);
   ASSERT_EQ(ShapeContainer::Type::S2Point, shape.type());
 
   {
     GeoJsonTokenizer::Options opts;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Shape, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1325,7 +1323,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1333,8 +1331,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Shape, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1352,14 +1349,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Centroid, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1377,7 +1373,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1386,8 +1382,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Centroid, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1405,14 +1400,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Point, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1430,7 +1424,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1439,8 +1433,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Point, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1458,12 +1451,12 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePoint) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
-  auto json = irs::tests::FromJson(R"([ 53.72314453125, 63.57789956676574 ])");
+  auto json = tests::FromJson(R"([ 53.72314453125, 63.57789956676574 ])");
 
   ShapeContainer shape;
   std::vector<S2LatLng> cache;
@@ -1473,8 +1466,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
 
   {
     GeoJsonTokenizer::Options opts;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     ASSERT_EQ(GeoJsonTokenizer::Type::Shape, a->shapeType());
     ASSERT_EQ(1, a->options().level_mod());
@@ -1492,7 +1484,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1500,8 +1492,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 3;
     opts.options.max_level = 22;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     ASSERT_EQ(GeoJsonTokenizer::Type::Shape, a->shapeType());
     ASSERT_EQ(1, a->options().level_mod());
@@ -1519,14 +1510,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Centroid, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1544,7 +1534,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1553,8 +1543,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Centroid, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1572,14 +1561,13 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Point, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1597,7 +1585,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 
   {
@@ -1606,8 +1594,7 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     opts.options.min_level = 3;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
     EXPECT_EQ(GeoJsonTokenizer::Type::Point, a->shapeType());
     EXPECT_EQ(1, a->options().level_mod());
@@ -1625,14 +1612,14 @@ TEST(GeoJsonTokenizerSourceTest, tokenizePointGeoJSONArray) {
     auto terms = indexer.GetIndexTerms(shape.centroid(), {});
     ASSERT_FALSE(terms.empty());
 
-    ASSERT_EQ(irs::tests::BinaryTerms(terms), *actual);
+    ASSERT_EQ(tests::BinaryTerms(terms), *actual);
   }
 }
 
 TEST(GeoJsonTokenizerSourceTest, invalidGeoJson) {
   {
     GeoJsonTokenizer::Options opts;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, R"({})").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, R"([])").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, "").has_value());
@@ -1645,7 +1632,7 @@ TEST(GeoJsonTokenizerSourceTest, invalidGeoJson) {
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, R"({})").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, R"([])").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, "").has_value());
@@ -1658,7 +1645,7 @@ TEST(GeoJsonTokenizerSourceTest, invalidGeoJson) {
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_FALSE(FillGeoTerms(*a, R"({})").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, R"([])").has_value());
     ASSERT_FALSE(FillGeoTerms(*a, "").has_value());
@@ -1675,8 +1662,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     opts.options.max_cells = 1000;
     opts.options.min_level = 2;
     opts.options.max_level = 22;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
     GeoFilterOptionsBase options;
@@ -1699,8 +1685,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     opts.options.min_level = 2;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
     GeoFilterOptionsBase options;
@@ -1723,8 +1708,7 @@ TEST(GeoJsonTokenizerSourceTest, prepareQuery) {
     opts.options.min_level = 2;
     opts.options.max_level = 22;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto tokenizer =
-      irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto tokenizer = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     auto a = static_cast<GeoJsonTokenizer*>(tokenizer.get());
 
     GeoFilterOptionsBase options;
@@ -1746,7 +1730,7 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Shape;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoJsonTokenizer&>(*a);
 
@@ -1764,7 +1748,7 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
     GeoJsonTokenizer::Options opts;
     opts.options.max_cells = 1000;
     opts.type = GeoJsonTokenizer::Type::Shape;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoJsonTokenizer&>(*a);
 
@@ -1785,7 +1769,7 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
     opts.options.max_level = 22;
     opts.options.optimize_for_space = true;
     opts.type = GeoJsonTokenizer::Type::Shape;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoJsonTokenizer&>(*a);
 
@@ -1802,7 +1786,7 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Centroid;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoJsonTokenizer&>(*a);
 
@@ -1819,7 +1803,7 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Point;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     auto& impl = dynamic_cast<GeoJsonTokenizer&>(*a);
 
@@ -1838,28 +1822,28 @@ TEST(GeoJsonTokenizerSourceTest, createFromOptions) {
     opts.type = GeoJsonTokenizer::Type::Shape;
     opts.coding = GeoJsonTokenizer::Coding::S2Point;
     ASSERT_NE(nullptr,
-              irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
+              tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
   }
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Shape;
     opts.coding = GeoJsonTokenizer::Coding::S2LatLngU32;
     ASSERT_NE(nullptr,
-              irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
+              tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
   }
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Shape;
     opts.coding = GeoJsonTokenizer::Coding::S2LatLngF64;
     ASSERT_NE(nullptr,
-              irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
+              tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
   }
   {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Shape;
     opts.coding = GeoJsonTokenizer::Coding::Source;
     ASSERT_NE(nullptr,
-              irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
+              tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts));
   }
 }
 
@@ -1867,7 +1851,7 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePoint) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
     opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
@@ -1889,7 +1873,7 @@ TEST(GeoJsonTokenizerShapeTest, tokenizePolygon) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Shape;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
     opts, duckdb::LogicalTypeId::GEOMETRY);
   ASSERT_NE(nullptr, a);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
@@ -1918,7 +1902,7 @@ TEST(GeoJsonTokenizerShapeTest, rejectsShapeVsTypeMismatch) {
   GeoJsonTokenizer::Options opts;
   opts.type = GeoJsonTokenizer::Type::Point;
   opts.coding = GeoJsonTokenizer::Coding::S2Point;
-  auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
+  auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(
     opts, duckdb::LogicalTypeId::GEOMETRY);
   auto* geo = dynamic_cast<GeoJsonTokenizer*>(a.get());
   ASSERT_NE(nullptr, geo);
@@ -1957,7 +1941,7 @@ TEST(GeoJsonTokenizerShapeTest, storedShapeDecodesToTheParsedShape) {
     GeoJsonTokenizer::Options opts;
     opts.type = GeoJsonTokenizer::Type::Shape;
     opts.coding = coding;
-    auto a = irs::tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
+    auto a = tests::MakeAnalyzer<irs::analysis::GeoJsonTokenizer>(opts);
     ASSERT_NE(nullptr, a);
     for (const auto shape : kShapes) {
       SCOPED_TRACE(testing::Message()
@@ -2024,7 +2008,7 @@ TEST(GeoPointTokenizerShapeTest, rejectsNonPoint) {
 }
 
 TEST(GeoPointTokenizerTest, native_fill_matches_pull) {
-  auto json = irs::tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
+  auto json = tests::FromJson(R"([ 63.57789956676574, 53.72314453125 ])");
   GeoPointTokenizer::Options opts;
   GeoPointTokenizer ref_a(opts);
   const auto expected =
@@ -2048,14 +2032,14 @@ TEST(GeoJsonTokenizerTest, native_fill_matches_pull) {
   for (const auto& text : inputs) {
     SCOPED_TRACE(text);
     GeoJsonTokenizer::Options opts;
-    auto ref_a = irs::tests::MakeAnalyzer<GeoJsonTokenizer>(opts);
+    auto ref_a = tests::MakeAnalyzer<GeoJsonTokenizer>(opts);
     const auto expected = FillGeoTerms(*ref_a, text, irs::TokenLayout::Terms);
     ASSERT_TRUE(expected.has_value());
     ASSERT_FALSE(expected->empty());
     for (const auto layout :
          {irs::TokenLayout::Terms, irs::TokenLayout::TermsPos,
           irs::TokenLayout::TermsPosOffs}) {
-      auto fill_a = irs::tests::MakeAnalyzer<GeoJsonTokenizer>(opts);
+      auto fill_a = tests::MakeAnalyzer<GeoJsonTokenizer>(opts);
       const auto filled = FillGeoTerms(*fill_a, text, layout);
       ASSERT_TRUE(filled.has_value());
       ASSERT_EQ(*expected, *filled);

@@ -26,7 +26,6 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
@@ -38,8 +37,8 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/session/connection.hpp"
-#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -78,7 +77,7 @@ TEST(LiteralConversionTest, ExpressionsPreserveVariantPayloadsAndSignedZero) {
   auto& context = *connection.context;
   Parser parser{context};
   const auto evaluate = [&](std::string_view sql) {
-    tests::BeginStatement(context);
+    sdb::test::BeginStatement(context);
     absl::Cleanup rollback = [&] { connection.Rollback(); };
     auto expression = parser.ParseSingleExpression(sql);
     auto binder = duckdb::Binder::CreateBinder(context);

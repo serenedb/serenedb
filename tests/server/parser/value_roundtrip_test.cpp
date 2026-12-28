@@ -28,7 +28,6 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/value_operations.hpp"
@@ -40,8 +39,8 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression_binder/constant.hpp"
 #include "server/session/connection.hpp"
-#include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/tests_shared.hpp"
+#include "tests/server/engine_context.hpp"
 
 namespace {
 
@@ -61,7 +60,7 @@ void ExpectSameValue(const Value& actual, const Value& expected) {
 class ValueRoundTripTest : public ::testing::Test {
  protected:
   Value Eval(std::unique_ptr<duckdb::ParsedExpression> expression) {
-    tests::BeginStatement(*_connection.context);
+    sdb::test::BeginStatement(*_connection.context);
     absl::Cleanup rollback = [this] { _connection.Rollback(); };
     auto& context = *_connection.context;
     auto binder = duckdb::Binder::CreateBinder(context);

@@ -1,0 +1,72 @@
+# The first temporary object of a session can name what its own statement makes:
+# itself, its sequences and its other overloads.
+
+connection tfo_table
+statement ok
+CREATE TEMP TABLE tfo_t (id SERIAL, also BIGINT DEFAULT nextval('tfo_t_id_seq'), CHECK (also <= currval('tfo_t_id_seq')));
+
+
+connection tfo_table
+statement ok
+INSERT INTO tfo_t DEFAULT VALUES;
+
+
+connection tfo_table
+query
+SELECT id + also AS sum FROM tfo_t;
+----
+sum
+3
+
+
+connection tfo_function
+statement ok
+CREATE FUNCTION pg_temp.tfo_f(x INT) RETURNS INT LANGUAGE sql RETURN CASE WHEN x > 0 THEN pg_temp.tfo_f(x - 1) ELSE 7 END;
+
+
+connection tfo_function
+query
+SELECT pg_get_functiondef(oid) LIKE '%THEN (tfo_f((x - 1)))%' AS names_itself FROM pg_proc WHERE proname = 'tfo_f';
+----
+names_itself
+t
+
+
+connection tfo_macro
+statement ok
+CREATE TEMP MACRO tfo_m(a) AS pg_temp.tfo_m(a, 1), (a, b) AS a + b;
+
+
+connection tfo_macro
+query
+SELECT pg_temp.tfo_m(3) AS one, pg_temp.tfo_m(3, 4) AS two;
+----
+one	two
+4	7
+
+
+# The order of the overloads makes no difference, and neither does the schema.
+statement ok
+CREATE MACRO tfo_add(a, b) AS a + b, (a) AS tfo_add(a, 1), () AS tfo_add(1);
+
+
+query
+SELECT tfo_add() AS none, tfo_add(3) AS one, tfo_add(3, 4) AS two;
+----
+none	one	two
+2	4	7
+
+
+statement ok
+CREATE OR REPLACE MACRO tfo_add(a) AS tfo_add(a, 100), (a, b) AS a * b, () AS tfo_add(2);
+
+
+query
+SELECT tfo_add() AS none, tfo_add(3) AS one, tfo_add(3, 4) AS two;
+----
+none	one	two
+200	300	12
+
+
+statement ok
+DROP MACRO tfo_add;

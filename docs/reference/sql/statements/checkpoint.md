@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/checkpoint
-title: CHECKPOINT
+title: "CHECKPOINT: write a snapshot to disk"
+sidebar_label: CHECKPOINT
 description: "Write a snapshot of the catalog and the tables with CHECKPOINT, so a restart replays less of the write-ahead log."
 split: headings
 sidebar_position: 7

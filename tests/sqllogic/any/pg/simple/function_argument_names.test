@@ -1,0 +1,182 @@
+statement ok
+CREATE TABLE fan_t (a INT, b INT);
+
+
+statement ok
+INSERT INTO fan_t VALUES (1, 10), (2, 20), (3, 30);
+
+
+statement ok
+CREATE FUNCTION fan_above(x INT) RETURNS TABLE (v INT) LANGUAGE sql AS 'SELECT a FROM fan_t WHERE a > x';
+
+
+query
+SELECT fan_t.a, s.v FROM fan_t, LATERAL fan_above(fan_t.a) AS s ORDER BY 1, 2;
+----
+a	v
+1	2
+1	3
+2	3
+
+
+query
+SELECT fan_t.a, s.v FROM fan_t LEFT JOIN LATERAL fan_above(a) AS s ON true ORDER BY 1, 2;
+----
+a	v
+1	2
+1	3
+2	3
+3	NULL
+
+
+query
+SELECT a, (SELECT count(*) FROM fan_above(fan_t.a)) AS qualified, (SELECT count(*) FROM fan_above(a)) AS plain,
+       (SELECT count(*) FROM fan_above(fan_t.a + 1)) AS expression
+FROM fan_t ORDER BY 1;
+----
+a	qualified	plain	expression
+1	2	2	1
+2	1	1	0
+3	0	0	0
+
+
+query
+SELECT a, (SELECT count(*) FROM fan_above((SELECT min(u.a) FROM fan_t u WHERE u.a >= fan_t.a))) AS subquery
+FROM fan_t ORDER BY 1;
+----
+a	subquery
+1	2
+2	1
+3	0
+
+
+statement ok
+CREATE FUNCTION fan_alias(x INT) RETURNS TABLE (v INT) LANGUAGE sql AS 'SELECT o.a FROM fan_t o WHERE o.a > x';
+
+
+query
+SELECT o.a, s.v FROM fan_t AS o, LATERAL fan_alias(o.a) AS s ORDER BY 1, 2;
+----
+a	v
+1	2
+1	3
+2	3
+
+
+statement ok
+CREATE FUNCTION fan_inner(x INT) RETURNS TABLE (n BIGINT) LANGUAGE sql AS 'SELECT count(*) FROM fan_t WHERE EXISTS (SELECT 1 FROM fan_t u WHERE u.a = fan_t.a AND u.a > x)';
+
+
+query
+SELECT fan_t.a, u.a AS u, s.n FROM fan_t JOIN fan_t u USING (b), LATERAL fan_inner(u.a) s ORDER BY 1;
+----
+a	u	n
+1	1	2
+2	2	1
+3	3	0
+
+
+statement ok
+CREATE FUNCTION fan_nested(x INT) RETURNS TABLE (v INT, w INT) LANGUAGE sql AS 'SELECT fan_t.a, s.v FROM fan_t, LATERAL fan_above(x) s WHERE fan_t.a = x';
+
+
+query
+SELECT fan_t.a, s.v, s.w FROM fan_t, LATERAL fan_nested(fan_t.a) s ORDER BY 1, 2, 3;
+----
+a	v	w
+1	1	2
+1	1	3
+2	2	3
+
+
+statement ok
+CREATE FUNCTION fan_nested_own(x INT) RETURNS TABLE (v INT, w INT) LANGUAGE sql AS 'SELECT fan_t.a, s.v + x FROM fan_t, LATERAL fan_above(fan_t.a) s';
+
+
+query
+SELECT fan_t.a, s.v, s.w FROM fan_t, LATERAL fan_nested_own(fan_t.a * 10) s WHERE fan_t.a > 1 ORDER BY 1, 2, 3;
+----
+a	v	w
+2	1	22
+2	1	23
+2	2	23
+3	1	32
+3	1	33
+3	2	33
+
+
+statement ok
+CREATE FUNCTION fan_groups(x INT) RETURNS TABLE (a INT, n BIGINT) LANGUAGE sql AS 'SELECT a % 2 AS b, count(*) + x FROM fan_t GROUP BY a % 2 HAVING count(*) + x > 2';
+
+
+query
+SELECT fan_t.b, s.a, s.n FROM fan_t, LATERAL fan_groups(b) s ORDER BY 1, 2;
+----
+b	a	n
+10	0	11
+10	1	12
+20	0	21
+20	1	22
+30	0	31
+30	1	32
+
+
+query
+SELECT fan_t.a, s.a AS parity, s.n FROM fan_t, LATERAL fan_groups(fan_t.a % 2) s ORDER BY 1, 2;
+----
+a	parity	n
+1	1	3
+3	1	3
+
+
+statement ok
+UPDATE fan_t SET b = (SELECT count(*)::INT FROM fan_above(fan_t.a));
+
+
+query
+SELECT a, b FROM fan_t ORDER BY 1;
+----
+a	b
+1	2
+2	1
+3	0
+
+
+statement ok
+DELETE FROM fan_t WHERE EXISTS (SELECT 1 FROM fan_above(a + 1));
+
+
+query
+SELECT a FROM fan_t ORDER BY 1;
+----
+a
+2
+3
+
+
+statement ok
+DROP FUNCTION fan_groups;
+
+
+statement ok
+DROP FUNCTION fan_nested_own;
+
+
+statement ok
+DROP FUNCTION fan_nested;
+
+
+statement ok
+DROP FUNCTION fan_inner;
+
+
+statement ok
+DROP FUNCTION fan_alias;
+
+
+statement ok
+DROP FUNCTION fan_above;
+
+
+statement ok
+DROP TABLE fan_t;

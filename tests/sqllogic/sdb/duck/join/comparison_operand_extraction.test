@@ -6,7 +6,7 @@ control substitution on
 # description: Inseparable comparison operands remain arbitrary join predicates
 
 statement ok
-SET debug_disable_optimizer=true;
+PRAGMA disable_optimizer;
 
 statement ok
 SET explain_output='optimized_only';

@@ -26,9 +26,9 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/column_id.h"
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
+#include "connector/column_id.hpp"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
 
 namespace sdb::connector {
 namespace {

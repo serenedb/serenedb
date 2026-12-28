@@ -10,10 +10,10 @@ statement ok
 CREATE SCHEMA db1.s1;
 
 statement ok
-CREATE TABLE db1.t(i INTEGER);
+CREATE TABLE db1.public.t(i INTEGER);
 
 statement ok
-INSERT INTO db1.t VALUES (42);
+INSERT INTO db1.public.t VALUES (42);
 
 statement ok
 CREATE TABLE db1.s1.t(i INTEGER);
@@ -23,21 +23,21 @@ INSERT INTO db1.s1.t VALUES (84);
 
 # base table ref - two-part and three-part qualification
 statement ok
-CREATE VIEW db1.v_base AS SELECT * FROM db1.t;
+CREATE VIEW db1.public.v_base AS SELECT * FROM db1.public.t;
 
 statement ok
-CREATE VIEW db1.v_full AS SELECT * FROM db1.public.t;
+CREATE VIEW db1.public.v_full AS SELECT * FROM db1.public.t;
 
 # qualified column references
 statement ok
-CREATE VIEW db1.v_colref AS SELECT db1.t.i FROM db1.t;
+CREATE VIEW db1.public.v_colref AS SELECT db1.public.t.i FROM db1.public.t;
 
 # subqueries and CTEs
 statement ok
-CREATE VIEW db1.v_subquery AS SELECT (SELECT max(i) FROM db1.t) AS i;
+CREATE VIEW db1.public.v_subquery AS SELECT (SELECT max(i) FROM db1.public.t) AS i;
 
 statement ok
-CREATE VIEW db1.v_cte AS WITH c AS (SELECT * FROM db1.t) SELECT * FROM c;
+CREATE VIEW db1.public.v_cte AS WITH c AS (SELECT * FROM db1.public.t) SELECT * FROM c;
 
 # a view living in a non-default schema
 statement ok
@@ -46,7 +46,7 @@ CREATE VIEW db1.s1.v_schema AS SELECT * FROM db1.s1.t;
 # a deferred-binding view is normalized as well
 # serened has no DEFER_BINDING: a view takes only the security_invoker option (docs/reference/sql/statements/create-view.md)
 statement error
-CREATE VIEW db1.v_deferred WITH (DEFER_BINDING) AS SELECT * FROM db1.t;
+CREATE VIEW db1.public.v_deferred WITH (DEFER_BINDING) AS SELECT * FROM db1.public.t;
 ----
 db error: ERROR: unrecognized parameter "defer_binding"
 
@@ -57,7 +57,7 @@ query
 SELECT view_name, trim(sql, chr(10)) FROM sdb_views() WHERE database_name='db1' AND NOT internal ORDER BY view_name;
 ----
 v_base	CREATE VIEW public.v_base AS SELECT * FROM public.t;
-v_colref	CREATE VIEW public.v_colref AS SELECT t.i FROM public.t;
+v_colref	CREATE VIEW public.v_colref AS SELECT public.t.i FROM public.t;
 v_cte	CREATE VIEW public.v_cte AS WITH c AS (SELECT * FROM public.t) SELECT * FROM c;
 v_full	CREATE VIEW public.v_full AS SELECT * FROM public.t;
 v_schema	CREATE VIEW s1.v_schema AS SELECT * FROM s1.t;
@@ -74,27 +74,27 @@ statement ok
 DROP DATABASE db1
 
 query
-SELECT * FROM db2.v_base;
+SELECT * FROM db2.public.v_base;
 ----
 42
 
 query
-SELECT * FROM db2.v_full;
+SELECT * FROM db2.public.v_full;
 ----
 42
 
 query
-SELECT * FROM db2.v_colref;
+SELECT * FROM db2.public.v_colref;
 ----
 42
 
 query
-SELECT * FROM db2.v_subquery;
+SELECT * FROM db2.public.v_subquery;
 ----
 42
 
 query
-SELECT * FROM db2.v_cte;
+SELECT * FROM db2.public.v_cte;
 ----
 42
 
@@ -105,10 +105,9 @@ SELECT * FROM db2.s1.v_schema;
 
 # there is no view v_deferred: CREATE VIEW failed above
 statement error
-SELECT * FROM db2.v_deferred;
+SELECT * FROM db2.public.v_deferred;
 ----
-db error: ERROR: Table with name v_deferred does not exist!
-Did you mean "v_colref"?
+db error: ERROR: relation "db2.public.v_deferred" does not exist<slt:ignore>
 
 
 # views referencing another catalog keep their qualification
@@ -116,22 +115,22 @@ statement ok
 CREATE DATABASE other;
 
 statement ok
-CREATE TABLE other.t(i INTEGER);
+CREATE TABLE other.public.t(i INTEGER);
 
 statement ok
-INSERT INTO other.t VALUES (7);
+INSERT INTO other.public.t VALUES (7);
 
 statement ok
-CREATE VIEW db2.v_other AS SELECT * FROM db2.t UNION ALL SELECT * FROM other.t;
+CREATE VIEW db2.public.v_other AS SELECT * FROM db2.public.t UNION ALL SELECT * FROM other.public.t;
 
 # serened prints a view's definition with its schemas
 query
 SELECT trim(sql, chr(10)) FROM sdb_views() WHERE view_name='v_other';
 ----
-CREATE VIEW public.v_other AS (SELECT * FROM public.t) UNION ALL (SELECT * FROM other.t);
+CREATE VIEW public.v_other AS (SELECT * FROM public.t) UNION ALL (SELECT * FROM other.public.t);
 
 query
-SELECT * FROM db2.v_other ORDER BY 1;
+SELECT * FROM db2.public.v_other ORDER BY 1;
 ----
 7
 42

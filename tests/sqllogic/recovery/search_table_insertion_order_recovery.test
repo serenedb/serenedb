@@ -94,6 +94,40 @@ COMMIT;
 statement ok
 INSERT INTO sir_started SELECT i, true FROM range(1000000, 1000010) t(i);
 
+# Tables that replaced an ordered one: with another order, with a sort key, and
+# without an order.
+
+foreach table sir_ordered sir_sorted sir_unordered
+
+statement ok
+CREATE TABLE ${table} WITH (compaction_interval = 0) AS SELECT i AS id, 0 AS k FROM range(300000) t(i);
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE sir_ordered WITH (compaction_interval = 0) AS SELECT 2 * i AS id, i % 7 AS k FROM range(400000) t(i);
+
+statement ok
+INSERT INTO sir_ordered SELECT i, 1 FROM range(800000, 800010) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE sir_sorted (id BIGINT, k BIGINT) SORTED BY (k) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO sir_sorted SELECT i, (i * 7919) % 300000 FROM range(300000) t(i);
+
+statement ok
+SET preserve_insertion_order = false;
+
+statement ok
+CREATE OR REPLACE TABLE sir_unordered WITH (compaction_interval = 0) AS SELECT i AS id, i % 7 AS k FROM range(400000) t(i);
+
+statement ok
+INSERT INTO sir_unordered SELECT i, 1 FROM range(400000, 400010) t(i);
+
+statement ok
+SET preserve_insertion_order = true;
+
 loop restart 0 2
 
 statement ok
@@ -145,10 +179,39 @@ FROM sir_started WHERE NOT ordered;
 n	in_front
 200006	t
 
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM sir_ordered);
+----
+n	misplaced
+400010	0
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids, sum(k) AS k FROM sir_sorted;
+----
+n	ids	k
+300000	300000	44999850000
+
+query
+SELECT count(*) AS n, count(DISTINCT id) AS ids FROM sir_unordered;
+----
+n	ids
+400010	400010
+
 statement ok
 CHECKPOINT;
 
 endloop
+
+statement ok
+VACUUM (COMPACT_TABLE) sir_sorted;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev > k) AS misplaced
+FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM sir_sorted);
+----
+n	misplaced
+300000	0
 
 # The option is off after the restart, and what follows keeps the order anyway.
 

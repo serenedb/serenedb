@@ -1,0 +1,36 @@
+statement ok
+CREATE TABLE src(k VARCHAR, v INT);
+
+statement ok
+INSERT INTO src VALUES ('a', 1);
+
+statement ok
+CREATE TABLE target(k VARCHAR, v INT);
+
+statement error
+PIVOT src ON k IN (
+    WITH i AS (INSERT INTO target VALUES ('a', 2) RETURNING k) SELECT k FROM i
+) USING sum(v);
+----
+db error: ERROR: WITH clause containing a data-modifying statement must be at the top level
+
+
+query
+SELECT count(*) AS n FROM target;
+----
+n
+0
+
+query
+WITH choices(name) AS (SELECT 'a'),
+     bump AS (UPDATE src SET v = v + 1 RETURNING v)
+PIVOT src ON k IN (SELECT name FROM choices) USING sum(v);
+----
+a
+1
+
+query
+SELECT v FROM src;
+----
+v
+2

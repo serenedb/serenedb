@@ -1,0 +1,96 @@
+control substitution on
+
+
+statement ok
+DROP ROLE IF EXISTS rsnc_r;
+
+
+statement ok
+CREATE ROLE rsnc_r;
+
+
+statement ok
+ALTER ROLE rsnc_r SET "TimeZone" = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE rsnc_r SET timezone = 'Europe/Berlin';
+
+
+query
+SELECT array_length(setconfig, 1) AS n, split_part(setconfig[1], '=', 2) AS v
+FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n	v
+1	Europe/Berlin
+
+statement ok
+ALTER ROLE rsnc_r SET APPLICATION_NAME = 'rsnc';
+
+
+statement ok
+ALTER ROLE rsnc_r RESET TIMEZONE;
+
+
+query
+SELECT array_length(setconfig, 1) AS n, lower(split_part(setconfig[1], '=', 1)) AS name
+FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n	name
+1	application_name
+
+statement ok
+ALTER ROLE rsnc_r RESET application_name;
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n
+0
+
+statement ok
+ALTER ROLE rsnc_r SET "TimeZone" = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE rsnc_r RESET timezone;
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n
+0
+
+statement ok
+ALTER ROLE rsnc_r IN DATABASE ${__DATABASE__} SET "TimeZone" = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE rsnc_r IN DATABASE ${__DATABASE__} SET timezone = 'Europe/Berlin';
+
+
+query
+SELECT setdatabase <> 0 AS in_database, array_length(setconfig, 1) AS n, split_part(setconfig[1], '=', 2) AS v
+FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+in_database	n	v
+t	1	Europe/Berlin
+
+statement ok
+ALTER ROLE rsnc_r IN DATABASE ${__DATABASE__} SET "TimeZone" = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE rsnc_r IN DATABASE ${__DATABASE__} RESET timezone;
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n
+0
+
+statement ok
+DROP ROLE rsnc_r;

@@ -6,12 +6,6 @@ control substitution on
 # description: Exact membership preserves inner-join selections and build-key outputs
 
 # Keep the operator logs across statements.
-# Serializer verification drops the join's runtime-filter setup.
-statement ok
-SET VARIABLE check_membership_activation =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer')
-    AND NOT current_setting('debug_verify_serializer');
-
 statement ok
 SET threads=1;
 
@@ -68,7 +62,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_membership_activation') OR count(*)=5
+SELECT count(*)=5
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='membership';
 ----
@@ -99,7 +93,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_membership_activation') OR count(*)=1
+SELECT count(*)=1
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup' AND info['backend']='membership';
 ----

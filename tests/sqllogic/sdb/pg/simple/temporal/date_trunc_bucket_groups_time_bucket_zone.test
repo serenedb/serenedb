@@ -130,7 +130,7 @@ SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c F
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
 
-Candidate time zones: "Asia/Omsk", "Asia/Muscat", "Europe/Oslo", "Asia/Srednekolymsk", "Asia/Thimphu"
+Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
 
 
 statement ok
@@ -221,7 +221,7 @@ SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c F
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
 
-Candidate time zones: "Asia/Omsk", "Asia/Muscat", "Europe/Oslo", "Asia/Srednekolymsk", "Asia/Thimphu"
+Candidate time zones: "Asia/Omsk", "Asia/Tomsk", "Asia/Colombo", "Asia/Thimphu", "Asia/Yakutsk"
 
 
 statement ok

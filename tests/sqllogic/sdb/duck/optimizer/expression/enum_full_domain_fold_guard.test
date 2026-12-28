@@ -75,19 +75,17 @@ INSERT INTO t_vol SELECT ['sad', 'ok', 'happy'][1 + (range % 3)]::mood FROM rang
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's scan keeps m IS NOT NULL: its tables give the nullability proof no statistics (https://github.com/serenedb/serenedb/issues/3695)
 query
 explain
 SELECT count(*) FROM t_vol WHERE m IN ('sad', 'ok', 'happy') AND random() > 0.5;
 ----
-physical_plan	<REGEX>:.*Column Filter: m IS NOT NULL.*
+physical_plan	<!REGEX>:.*Column Filter.*
 
-# as above
 query
 explain
 SELECT count(*) FROM (SELECT m, random() AS r FROM t_vol) t WHERE m IN ('sad', 'ok', 'happy') AND r > 0.5;
 ----
-physical_plan	<REGEX>:.*Column Filter: m IS NOT NULL.*
+physical_plan	<!REGEX>:.*Column Filter.*
 
 query
 SELECT count(*) FROM t_vol WHERE m IN ('sad', 'ok', 'happy');

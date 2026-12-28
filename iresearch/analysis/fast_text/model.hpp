@@ -31,6 +31,7 @@
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/shared_object_cache.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs::fast_text {
 
@@ -116,24 +117,32 @@ class Matrix {
 };
 
 class Model final : public duckdb::ObjectCacheEntry {
- public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_fasttext_model";
-  }
+  struct Scored {
+    float score;
+    int32_t id;
+  };
 
+  struct BetterScored {
+    bool operator()(const Scored& lhs, const Scored& rhs) const noexcept {
+      return lhs.score != rhs.score ? lhs.score > rhs.score : lhs.id < rhs.id;
+    }
+  };
+
+  using Best = ordering::TopValues<Scored, BetterScored>;
+
+ public:
   struct Scratch {
     std::vector<int32_t> ids;
     std::vector<int32_t> hashes;
     std::string word;
     std::vector<float> hidden;
     std::vector<float> output;
-    std::vector<std::pair<float, int32_t>> heap;
+    Best best{1};
   };
 
   explicit Model(const std::string& location);
 
-  std::string GetObjectType() final { return std::string{ObjectType()}; }
-  duckdb::optional_idx GetEstimatedCacheMemory() const final;
+  duckdb::idx_t GetEstimatedCacheMemory() const final;
 
   bool Supervised() const noexcept { return _kind == Kind::kSupervised; }
   void Predict(std::string_view text, int32_t k, float threshold,
@@ -183,11 +192,8 @@ class Model final : public duckdb::ObjectCacheEntry {
   void AddWordNgrams(Scratch& scratch) const;
   void Average(const int32_t* ids, size_t count, float* out) const noexcept;
   float Sigmoid(float x) const noexcept;
-  void FindKBest(int32_t k, float threshold, const std::vector<float>& output,
-                 std::vector<std::pair<float, int32_t>>& heap) const;
-  void Dfs(int32_t k, float threshold, int32_t node, float score,
-           const float* hidden,
-           std::vector<std::pair<float, int32_t>>& heap) const;
+  void Dfs(float threshold, int32_t node, float score, const float* hidden,
+           Best& best) const;
 
   int32_t _dim = 0;
   int32_t _word_ngrams = 0;

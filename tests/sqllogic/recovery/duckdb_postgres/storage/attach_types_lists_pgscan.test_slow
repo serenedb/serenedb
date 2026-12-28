@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test inserting/querying lists
@@ -40,13 +35,15 @@ INSERT INTO lists VALUES (NULL);
 statement ok
 INSERT INTO lists VALUES ([NULL]);
 
-query rowsort
-SELECT * FROM lists
+# Use SQL array order throughout so NULL lists, empty lists and lists containing NULL stay distinct.
+query
+SELECT * FROM lists ORDER BY i NULLS FIRST
 ----
+i
 NULL
+{}
 {1,2,3}
 {NULL}
-{}
 
 endloop
 
@@ -68,13 +65,14 @@ INSERT INTO lists VALUES (NULL);
 statement ok
 INSERT INTO lists VALUES ([NULL]);
 
-query rowsort
-SELECT * FROM lists
+query
+SELECT * FROM lists ORDER BY i NULLS FIRST
 ----
+i
 NULL
+{}
 {1,2,3}
 {NULL}
-{}
 
 endloop
 
@@ -139,28 +137,30 @@ INSERT INTO LISTS VALUES ([['a', '"', 'b']]);
 statement ok
 INSERT INTO LISTS VALUES ([['a', '''{}[]()";,\n\\', 'b'], ['a', '''{}[]()";,\n\\', 'b']]);
 
-query rowsort
-SELECT * FROM lists
+# In a VARCHAR[] the inner lists are strings. PostgreSQL array quoting applies around each string.
+query
+SELECT * FROM lists ORDER BY i NULLS FIRST
 ----
+i
 NULL
-{" 0 "}
-{"",""}
-{""}
-['[\\'\\', \\'\\']']
-['[\\'\\']']
-['[a, \\'  \\', b]']
-['[a, \\'"\\', b]']
-['[a, \\'\\']']
-['[a, \\'\\\\\\'{}[]()";,\\\\\\\\n\\\\\\\\\\\\\\\\\\', b]', '[a, \\'\\\\\\'{}[]()";,\\\\\\\\n\\\\\\\\\\\\\\\\\\', b]']
-['[a, \\'}\\', b]']
-{NULL,"string 123",s}
 {}
+{""}
+{"",""}
+{" 0 "}
+{"['', '']"}
+{['']}
+{"[a, '  ', b]"}
+{"[a, '\\"', b]"}
+{"[a, '']"}
+{"[a, '\\\\'{}[]()\\";,\\\\\\\\n\\\\\\\\\\\\\\\\', b]","[a, '\\\\'{}[]()\\";,\\\\\\\\n\\\\\\\\\\\\\\\\', b]"}
+{"[a, '}', b]"}
+{a,""}
 {a,"  ",b}
 {a,"\\"",b}
-{a,""}
-[a, '\\'{}[]()";,\\\\n\\\\\\\\', b]
+{a,"'{}[]()\\";,\\\\n\\\\\\\\",b}
 {a,"}",b}
 {"this is a string","this is another long string"}
+{NULL,"string 123",s}
 
 # timestamp list
 foreach type TIMESTAMP TIMESTAMP_MS TIMESTAMP_NS TIMESTAMP_S
@@ -180,12 +180,14 @@ INSERT INTO lists VALUES (NULL);
 statement ok
 INSERT INTO lists VALUES ([NULL, TIMESTAMP '1900-01-01 00:00:00']);
 
-query rowsort
-SELECT * FROM lists
+# Timestamp elements keep their wire spelling, including lowercase infinity.
+query
+SELECT * FROM lists ORDER BY ts NULLS FIRST
 ----
+ts
 NULL
-{"2010-01-01 01:23:45",Infinity,-Infinity}
-{NULL,"1900-01-01 00:00:00"}
 {}
+{"2010-01-01 01:23:45",infinity,-infinity}
+{NULL,"1900-01-01 00:00:00"}
 
 endloop

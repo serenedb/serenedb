@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/configuration/aws_credentials
     - /docs/configuration/secrets_manager
-title: Credentials and secrets
+title: "Secrets manager: CREATE SECRET and S3 keys"
+sidebar_label: Credentials and secrets
 description: "Store credentials for object stores, databases and AI providers with CREATE SECRET, tie them to paths, and choose the right AWS credential."
 sidebar_position: 4
 split: headings
@@ -17,7 +18,7 @@ The Secrets Manager stores the credentials that SereneDB needs to reach object s
 
 A query on `'s3://⟨my-bucket⟩/orders.parquet'` then uses this key without naming it, because the path starts with the secret's `SCOPE`. Each path finds its own secret, so one query can join files from several accounts.
 
-Secrets belong to the server and work in all of its databases and sessions. Only a superuser can create, drop and list them. [Who uses secrets](#who-uses-secrets) explains how other roles get to the data behind them.
+A secret works in all databases, but only for the session that created it. A [persistent secret](#persistent-secrets) belongs to the server and serves every session. Only a superuser can create, drop and list secrets. [Who uses secrets](#who-uses-secrets) explains how other roles get to the data behind them.
 
 ## Secret types {#types-of-secrets}
 
@@ -43,7 +44,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 
 <SqlLogicTest id="data/object-storage/credentials/options" />
 
-`sdb_secret_types()` lists the types. It also shows `rds`, a type that `CREATE SECRET` refuses.
+`sdb_secret_types()` lists the types.
 
 ## Create a secret {#creating-a-secret}
 
@@ -51,7 +52,7 @@ Secrets belong to the server and work in all of its databases and sessions. Only
 
 <SqlLogicTest id="data/object-storage/credentials/replace" />
 
-The next query uses the second key, also when it reads through a view. `CREATE SECRET IF NOT EXISTS` leaves an existing secret as it is.
+The next query uses the second key. Statements that are running take the new key of a persistent secret too, for the next file they open or when the old one is refused. `CREATE SECRET IF NOT EXISTS` leaves an existing secret as it is.
 
 - A secret created without a name is called `__default_` and its type, such as `__default_s3`. There can be one per type.
 - `CREATE SECRET` and `DROP SECRET` are part of their transaction, so `ROLLBACK` undoes them.
@@ -91,11 +92,13 @@ Different buckets can use different credentials in the same way, with one secret
 - When two scopes are equal, a temporary secret wins over a [persistent](#persistent-secrets) one. Within the same kind, the first name in alphabetical order wins.
 - When no secret matches, the query reads the path without one, which works for public files. Requests to `s3://` paths can still carry [the server's own credentials](#the-servers-own-credentials).
 
+SereneDB sends separate S3 bulk deletes for paths served by different S3 secrets, even if the secrets have the same keys, because each secret can refresh independently. Paths whose HTTP secrets set different proxies or headers are deleted separately too. When an Iceberg catalog renews S3 credentials, the retried request uses the refreshed secret's proxy settings and extra HTTP headers.
+
 <a id="temporary-secrets"></a>
 
 ## Temporary and persistent secrets {#persistent-secrets}
 
-A secret is temporary by default: the server keeps it in memory and forgets it when it stops. `CREATE PERSISTENT SECRET` creates one that is also there after a restart:
+A secret is temporary by default: only the session that created it sees and uses it, and it is gone when the session ends. `CREATE PERSISTENT SECRET` creates one for all sessions, which is also there after a restart:
 
 <SqlLogicTest id="data/object-storage/credentials/persistent" />
 
@@ -103,13 +106,20 @@ A secret is temporary by default: the server keeps it in memory and forgets it w
     Persistent secrets are stored unencrypted in the server's files. Anyone who can read these files or a backup of them can read the credentials. That includes the members of <code>pg_read_server_files</code>, who can read server files with SQL.
 </DocCallout>
 
-Tables and indexes in an object store need a persistent secret: see [Object store credentials](../../operate/storage.md#object-store-credentials). So does a [foreign server](#postgres-secrets) that names a secret.
+What other sessions use, or what runs outside of a session, needs a persistent secret:
 
-`CREATE OR REPLACE PERSISTENT SECRET` replaces a persistent secret. Without the word `PERSISTENT`, the statement creates a temporary secret with the same name beside it.
+- Views, except temporary ones and those with `security_invoker`, and the indexes on them. A new version of the secret also serves the views that exist.
+- [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions) functions.
+- [Jobs](../../reference/sql/statements/create-job.md).
+- Tables and indexes in an object store: see [Object store credentials](../../operate/storage.md#object-store-credentials).
+- [Foreign servers](#postgres-secrets) made with `CREATE SERVER`. `ATTACH` belongs to the session and finds its secrets too.
+- The default secret that `SET GLOBAL` names for the [AI functions](../../reference/sql/functions/ai.md#default-secret).
+
+`CREATE OR REPLACE PERSISTENT SECRET` replaces a persistent secret. Without the word `PERSISTENT`, the statement creates a temporary secret with the same name. Your session then uses this one, and all other sessions still use the persistent one.
 
 ## List secrets {#listing-secrets}
 
-[`sdb_secrets()`](../../reference/system-catalogs/sdb-functions.md#sdb_secrets) lists the secrets of the server:
+[`sdb_secrets()`](../../reference/system-catalogs/sdb-functions.md#sdb_secrets) lists the persistent secrets and the temporary ones of your session:
 
 <SqlLogicTest id="data/object-storage/credentials/list" />
 
@@ -142,7 +152,7 @@ Only a superuser can call `sdb_secrets()` and `which_secret`. Other roles get an
 
 <SqlLogicTest id="data/object-storage/credentials/drop" />
 
-When a temporary and a persistent secret have the same name, say which one to drop with `TEMPORARY` or `PERSISTENT`:
+When a temporary and a persistent secret have the same name, `DROP SECRET` removes the temporary one. `DROP TEMPORARY SECRET` and `DROP PERSISTENT SECRET` say which of the two you mean:
 
 <SqlLogicTest id="data/object-storage/credentials/drop_persistent" />
 
@@ -152,10 +162,10 @@ Files and URLs are read and written with secrets only for a superuser. The reque
 
 | Statement | Secrets it uses |
 |---|---|
-| A query or a `COPY` | All for a superuser, none for another role |
-| A query on a view | Those of the view's owner. With [`security_invoker`](../../reference/sql/statements/create-view.md#give-access-through-a-view), those of the role that runs the query |
-| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions), those of the function's owner |
-| A query on a [foreign server](../../reference/sql/statements/create-server.md) | Those of the server's owner |
+| A query or a `COPY` | For a superuser, the persistent ones and those of the session. None for another role |
+| A query on a view | The persistent ones when the view's owner is a superuser, otherwise none. With [`security_invoker`](../../reference/sql/statements/create-view.md#give-access-through-a-view), those of the role that runs the query |
+| An SQL function | Those of the role that calls it. With [`SECURITY DEFINER`](../../reference/sql/statements/create-macro.md#sql-functions), the persistent ones when the function's owner is a superuser, otherwise none |
+| A query on a [foreign server](../../reference/sql/statements/create-server.md) | The persistent ones when the server's owner is a superuser, otherwise none |
 | An AI function | For every role, the [default secret of the server](../../reference/sql/functions/ai.md#default-secret). Another secret only for a superuser |
 
 To share private files without sharing the key, a superuser creates a view over them and grants `SELECT` on it: see [Who can read and write](./index.md#who-can-read-and-write).
@@ -334,8 +344,8 @@ CREATE SERVER shop_server FOREIGN DATA WRAPPER postgres_fdw
 
 - Options in the statement win over those of the secret. `ATTACH 'dbname=archive' AS archive (TYPE postgres, SECRET shop_login)` opens another database with the same login.
 - A statement that names no secret takes the options it leaves out from the unnamed `postgres` secret, if there is one.
-- Write these options as `key=value` pairs, because a connection string in URI form doesn't combine with a secret. The secret itself can hold a `URI`, and the connection string is then empty.
-- A foreign server connects each time SereneDB starts, so its secret has to be persistent.
+- The connection string can be a URI or `key=value` pairs, and so can the `URI` of the secret. What the statement leaves out comes from the secret in both forms.
+- A foreign server belongs to all sessions, so its secret has to be persistent.
 
 ## ClickHouse secrets {#clickhouse-secrets}
 
@@ -343,13 +353,13 @@ A `clickhouse` secret holds the [connection options](../../integrations/database
 
 <SqlLogicTest id="data/object-storage/credentials/clickhouse" />
 
-This secret has no name, so it fills in every option that a ClickHouse `ATTACH` or a [`clickhouse_fdw` server](../../reference/sql/statements/create-server.md) leaves out:
+This secret has no name, so it fills in every option that a ClickHouse `ATTACH` leaves out. A persistent one does the same for a [`clickhouse_fdw` server](../../reference/sql/statements/create-server.md):
 
 ```sql
 ATTACH 'database=events' AS analytics (TYPE clickhouse);
 ```
 
-A connection string in URI form takes nothing from the secret. To use a secret with a name, write `ATTACH '' AS analytics (TYPE clickhouse, SECRET ⟨name⟩)`. A `clickhouse_fdw` server can't name a secret. [ClickHouse](../../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
+A connection string in URI form wins over the secret in the same way, part by part. To use a secret with a name, write `ATTACH '' AS analytics (TYPE clickhouse, SECRET ⟨name⟩)`. [ClickHouse](../../integrations/databases/clickhouse.md#clickhouse-secrets) shows a secret in use.
 
 ## AI provider secrets {#ai-secrets}
 

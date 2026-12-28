@@ -6,10 +6,6 @@ control substitution on
 # description: Try to checkpoint within a transaction that depends on another transactions' changes
 
 # load the DB from disk
-# the import dropped immediate_transaction_mode, which serened has too (docs/reference/settings.md): con2's BEGIN takes its snapshot before con1's update
-statement ok
-SET immediate_transaction_mode=true
-
 statement ok
 CREATE TABLE test (i INTEGER);
 
@@ -24,6 +20,13 @@ SELECT MIN(i), MAX(i), COUNT(*) FROM test;
 connection con2
 statement ok
 BEGIN TRANSACTION;
+
+# serened has no immediate_transaction_mode: con2 takes its snapshot with its first query, before con1's update
+connection con2
+query
+SELECT COUNT(*) FROM test;
+----
+1000000
 
 connection con1
 statement ok

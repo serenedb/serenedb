@@ -1,10 +1,13 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/planner/expression/bound_constant_expression.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
@@ -14,32 +17,31 @@
 namespace duckdb {
 
 class BoundConstantExpression : public Expression {
-public:
-	static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CONSTANT;
+ public:
+  static constexpr const ExpressionClass TYPE = ExpressionClass::BOUND_CONSTANT;
 
-public:
-	explicit BoundConstantExpression(Value value);
+ public:
+  explicit BoundConstantExpression(Value value);
 
-public:
-	const Value &GetValue() const {
-		return value;
-	}
-	void SetValue(Value value_p);
-	Value TakeValue();
-	void SetReturnType(LogicalType type) override;
-	std::string ToString() const override;
+ public:
+  const Value& GetValue() const { return value; }
+  void SetValue(Value value_p);
+  Value TakeValue();
+  void SetReturnType(LogicalType type) override;
+  std::string ToString() const override;
 
-	bool Equals(const BaseExpression &other) const override;
-	using Expression::Hash;
-	std::unique_ptr<Expression> Copy() const override;
+  bool Equals(const BaseExpression& other) const override;
+  using Expression::Hash;
+  std::unique_ptr<Expression> Copy() const override;
 
-	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<Expression> Deserialize(Deserializer &deserializer);
+  void Serialize(Serializer& serializer) const override;
+  static std::unique_ptr<Expression> Deserialize(Deserializer& deserializer);
 
-protected:
-	hash_t NodeHash() const override;
+ protected:
+  hash_t NodeHash() const override;
 
-private:
-	Value value;
+ private:
+  Value value;
 };
-} // namespace duckdb
+
+}  // namespace duckdb

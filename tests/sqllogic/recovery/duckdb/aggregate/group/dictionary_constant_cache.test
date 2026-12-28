@@ -7,7 +7,7 @@ statement ok
 SET threads=1
 
 statement ok
-SET debug_enable_caching_operators=false
+SET sdb_faults = 'disable_caching_operators'
 
 statement ok
 SET perfect_ht_threshold=0
@@ -28,9 +28,8 @@ SELECT id, CASE WHEN id%6144 BETWEEN 2048 AND 4095 THEN -1 ELSE m.v END g
 FROM input JOIN mapping m USING(k)
 
 query
-SELECT current_setting('debug_force_external') OR current_setting('debug_disable_optimizer')
-    OR (count(*) FILTER (WHERE vector_type(g)='DICTIONARY_VECTOR')=81920
-        AND count(*) FILTER (WHERE vector_type(g)='CONSTANT_VECTOR')=40960)
+SELECT count(*) FILTER (WHERE vector_type(g)='DICTIONARY_VECTOR')=81920
+    AND count(*) FILTER (WHERE vector_type(g)='CONSTANT_VECTOR')=40960
 FROM batches
 ----
 true

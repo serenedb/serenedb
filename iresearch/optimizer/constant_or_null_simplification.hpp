@@ -1,33 +1,41 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// duckdb/optimizer/constant_or_null_simplification.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include "iresearch/planner/logical_operator.hpp"
 
 namespace duckdb {
+
 class ClientContext;
 class NotNullExpressionAnalyzer;
 
 class ConstantOrNullSimplification {
-public:
-	explicit ConstantOrNullSimplification(ClientContext &context);
+ public:
+  explicit ConstantOrNullSimplification(ClientContext& context);
 
-	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
+  std::unique_ptr<LogicalOperator> Optimize(
+    std::unique_ptr<LogicalOperator> op);
 
-private:
-	std::unique_ptr<LogicalOperator> OptimizeInternal(std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects);
-	std::unique_ptr<Expression> SimplifyExpression(LogicalOperator &input, std::unique_ptr<Expression> expr,
-	                                          NotNullExpressionAnalyzer &analyzer, bool allow_folding);
-	std::unique_ptr<LogicalOperator> OptimizeFilter(std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects);
+ private:
+  std::unique_ptr<LogicalOperator> OptimizeInternal(
+    std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects);
+  std::unique_ptr<Expression> SimplifyExpression(
+    LogicalOperator& input, std::unique_ptr<Expression> expr,
+    NotNullExpressionAnalyzer& analyzer, bool allow_folding);
+  std::unique_ptr<LogicalOperator> OptimizeFilter(
+    std::unique_ptr<LogicalOperator> op, bool plan_has_side_effects);
 
-private:
-	ClientContext &context;
+ private:
+  ClientContext& context;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

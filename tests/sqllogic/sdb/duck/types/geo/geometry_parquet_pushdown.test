@@ -16,10 +16,10 @@ COPY (
 ) TO '${__TEST_DIR__}/points.parquet' (FORMAT 'parquet', GEOPARQUET_VERSION 'V2', ROW_GROUP_SIZE 1000);
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/output.json';
+SET profiling_output = '${__TEST_DIR__}/output.json';
 
 statement ok
 SET tracked_metrics = ['operator.type', 'operator.row_groups_scanned', 'operator.total_row_groups_to_scan'];

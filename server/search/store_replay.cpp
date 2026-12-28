@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "search/store_replay.h"
+#include "search/store_replay.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -27,7 +27,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <utility>
 
-#include "search/store.h"
+#include "search/store.hpp"
 
 namespace sdb::search {
 namespace {
@@ -89,7 +89,7 @@ void StoreReplay::Add(const irs::SegmentEntry& segment, RowRuns runs) {
 }
 
 void StoreReplay::Append(
-  duckdb::Catalog& catalog, uint64_t first,
+  uint64_t first,
   std::shared_ptr<const std::vector<connector::ColumnId>> columns,
   std::unique_ptr<duckdb::DataChunk> rows) {
   _replayed = true;
@@ -98,7 +98,6 @@ void StoreReplay::Append(
   if (rows->size() == 0) {
     return;
   }
-  _catalog = &catalog;
   _memory_end = first + rows->size();
   _chunks.push_back(
     {.first = first, .rows = std::move(rows), .columns = std::move(columns)});
@@ -181,7 +180,7 @@ std::vector<StoreReplay::Piece>& StoreReplay::Cut() {
 }
 
 std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
-  const Store& store) && {
+  const Store& store, const Layout& layout) && {
   std::vector<std::shared_ptr<StoreEntry>> entries;
   entries.reserve(_segments.size() + _pieces.size());
   const auto finish = [&](std::shared_ptr<StoreEntry> entry,
@@ -206,7 +205,8 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   for (auto& [id, segment] : _segments) {
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the WAL was never opened");
-    auto entry = store.SegmentEntry(std::move(segment.opened));
+    auto entry = store.SegmentEntry(
+      {.written = std::move(segment.opened), .holds = layout.Holds()});
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
@@ -217,8 +217,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
   }
   for (auto& piece : _pieces) {
     const auto chunks = Chunks(piece);
-    auto entry =
-      store.PieceEntry(std::move(piece.written), chunks.front().first, {});
+    auto entry = store.PieceEntry(
+      {.written = std::move(piece.written), .holds = layout.Holds()},
+      chunks.front().first, layout, {});
     if (_insertion_order) {
       entry->runs = OneRun(entry->first);
     }

@@ -47,8 +47,9 @@
 #include "iresearch/search/filters/term_filter.hpp"
 #include "iresearch/search/filters/wildcard_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
-#include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
+#include "iresearch/utils/text_unit.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_limits.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -115,7 +116,7 @@ struct ParserContext {
   // moved.
   void AddClause(Conjunction conj) {
     Place(conj == Conjunction::And);
-    _list = {.pending = std::move(_built),
+    _list = {.pending = _built_is_blank ? nullptr : std::move(_built),
              .pending_mod = last_mod,
              .pending_and = conj == Conjunction::And};
   }
@@ -172,6 +173,7 @@ struct ParserContext {
     *f.mutable_dict() = Dict();
     f.mutable_options()->term =
       tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
+    _built_is_blank = tokens.empty() && FieldTokenizer();
     return f;
   }
 
@@ -199,6 +201,7 @@ struct ParserContext {
     _list = std::move(open.outer);
     auto& node = *open.node;
     _built = std::move(open.node);
+    _built_is_blank = node.Empty();
     _open.pop_back();
     current_root = &irs::utils::downCast<irs::BooleanFilter>(*parent_root);
     return node;
@@ -252,6 +255,10 @@ struct ParserContext {
     return irs::field_limits::valid(field.id) ? field.bytes : default_bytes;
   }
 
+  irs::TextUnit Unit() const noexcept {
+    return Bytes() ? irs::TextUnit::Byte : irs::TextUnit::Character;
+  }
+
   irs::analysis::Tokenizer* FieldTokenizer() const noexcept {
     const auto field = CurrentField();
     return irs::field_limits::valid(field.id) ? field.tokenizer : tokenizer;
@@ -270,10 +277,29 @@ struct ParserContext {
     auto& f = *phrase;
     phrase = nullptr;
     f.options().CheckWidth();
+    _built_is_blank = f.options().empty();
     return f;
   }
 
   void SetGap(size_t min, size_t max) {
+    if (has_gap) {
+      const auto join = [](size_t before, size_t after) -> size_t {
+        if (irs::pos_limits::IsOpenGap(before) ||
+            irs::pos_limits::IsOpenGap(after)) {
+          return irs::pos_limits::kOpenGap;
+        }
+        const auto gap = std::max<size_t>(before + after, 1) - 1;
+        if (gap > irs::pos_limits::max()) {
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("phrase gaps around a word without tokens "
+                                  "add up to more than ",
+                                  irs::pos_limits::max()));
+        }
+        return gap;
+      };
+      min = join(offs_min, min);
+      max = join(offs_max, max);
+    }
     offs_min = min;
     offs_max = max;
     has_gap = true;
@@ -374,14 +400,14 @@ struct ParserContext {
 
   void AddPhrasePrefix(std::string_view word) {
     word.remove_suffix(1);
-    Emplace<irs::ByPrefixOptions>().term = Analyze(word);
+    Emplace<irs::ByPrefixOptions>().term = Normalize(word);
   }
 
   void AddPhraseWildcard(std::string_view word) {
     const auto wildcard = FindPattern(word);
     auto& part = Emplace<irs::ByWildcardOptions>();
     part.term =
-      Pattern(Analyze(word.substr(0, wildcard)), word.substr(wildcard));
+      Pattern(Normalize(word.substr(0, wildcard)), word.substr(wildcard));
     part.bytes = Bytes();
   }
 
@@ -399,12 +425,12 @@ struct ParserContext {
   irs::ByEditDistanceOptions& AddPhraseFuzzy(std::string_view word,
                                              bool has_value, float similarity) {
     auto& part = Emplace<irs::ByEditDistanceOptions>();
-    part.term = Analyze(word);
+    part.term = Normalize(word);
     part.max_distance =
       static_cast<uint8_t>(FuzzyDistance(part.term, has_value, similarity));
     part.max_terms = fuzzy_max_terms;
     part.with_transpositions = true;
-    part.bytes = Bytes();
+    part.unit = Unit();
     return part;
   }
 
@@ -424,13 +450,16 @@ struct ParserContext {
 
   void AddNGram(std::string_view word) {
     SDB_ASSERT(ngram != nullptr);
-    ngram->mutable_options()->ngrams.emplace_back(Analyze(word));
+    if (auto term = TermOf(word)) {
+      ngram->mutable_options()->ngrams.push_back(std::move(*term));
+    }
   }
 
   irs::ByNGramSimilarity& EndNGram() {
     SDB_ASSERT(ngram != nullptr);
     auto& f = *ngram;
     ngram = nullptr;
+    _built_is_blank = f.options().ngrams.empty();
     return f;
   }
 
@@ -527,6 +556,7 @@ struct ParserContext {
     auto filter = std::make_unique<Filter>();
     auto& ref = *filter;
     _built = std::move(filter);
+    _built_is_blank = false;
     return ref;
   }
 
@@ -587,12 +617,8 @@ struct ParserContext {
   ClauseList _list;
   const irs::analysis::Tokenizer* _tokens_for{nullptr};
   irs::Filter::ptr _built;
+  bool _built_is_blank = false;
   std::vector<OpenGroup> _open;
-
-  void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
-                 std::string_view word) {
-    AddTermTo(node, occur, Analyze(word));
-  }
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  irs::bytes_view word) {
@@ -688,11 +714,16 @@ struct ParserContext {
     return value_tokens->terms();
   }
 
-  irs::bstring Analyze(std::string_view word) {
-    const auto text = Unescape(word);
+  std::optional<irs::bstring> TermOf(std::string_view word) {
+    auto text = Unescape(word);
     const auto tokens = Tokens(text);
-    return tokens.empty() ? irs::bstring{}
-                          : irs::bstring{tokens.front().AsBytesView()};
+    if (!tokens.empty()) {
+      return irs::bstring{tokens.front().AsBytesView()};
+    }
+    if (FieldTokenizer()) {
+      return std::nullopt;
+    }
+    return text;
   }
 
   irs::bstring Normalize(std::string_view word) {
@@ -712,11 +743,6 @@ struct ParserContext {
     return part;
   }
 
-  // A term or a phrase may give a boost and a fuzziness in either order, and
-  // both orders mean the same thing. Reading the boost first leaves a plain
-  // term already built, and a fuzzy term is a different filter -- so the term
-  // is asked for again as the one it should have been, replacing the clause
-  // still being held. A phrase only needs its slop set.
   irs::Filter& ApplyFuzzy(irs::Filter* built, bool has_value, float value) {
     if (built->type() == irs::Type<irs::ByPhrase>::id()) {
       if (has_value) {
@@ -773,8 +799,8 @@ struct ParserContext {
     if (similarity <= 0.F) {
       return 0;
     }
-    const auto length =
-      static_cast<float>(irs::LevenshteinAcceptor::Length(value, Bytes()));
+    const auto length = static_cast<float>(
+      irs::string_distance::CountUnits(Unit(), irs::ViewCast<char>(value)));
     return std::min(static_cast<int>((1.F - similarity) * length), kMaxEdits);
   }
 
@@ -786,7 +812,7 @@ struct ParserContext {
     f.mutable_options()->max_distance = static_cast<uint8_t>(distance);
     f.mutable_options()->max_terms = fuzzy_max_terms;
     f.mutable_options()->with_transpositions = true;
-    f.mutable_options()->bytes = Bytes();
+    f.mutable_options()->unit = Unit();
     return f;
   }
 
@@ -818,31 +844,32 @@ struct ParserContext {
     }
   }
 
+  irs::BooleanFilter& FnTerms(irs::Occur occur) {
+    auto& f = Build<irs::BooleanFilter>();
+    for (const auto word : fn_terms) {
+      if (const auto term = TermOf(word)) {
+        AddTermTo(f, occur, *term);
+      }
+    }
+    _built_is_blank = f.Empty();
+    return f;
+  }
+
   irs::Filter& EndFnAny() {
     RequireTerms("fn:or");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Should, term);
-    }
+    auto& f = FnTerms(irs::Occur::Should);
     SetThreshold(f, 1);
     return f;
   }
 
   irs::Filter& EndFnAll() {
     RequireTerms("fn:unordered");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Must, term);
-    }
-    return f;
+    return FnTerms(irs::Occur::Must);
   }
 
   irs::Filter& EndFnAtLeast(int count) {
     RequireTerms("fn:atLeast");
-    auto& f = Build<irs::BooleanFilter>();
-    for (const auto term : fn_terms) {
-      AddTermTo(f, irs::Occur::Should, term);
-    }
+    auto& f = FnTerms(irs::Occur::Should);
     SetThreshold(f, static_cast<size_t>(count));
     return f;
   }

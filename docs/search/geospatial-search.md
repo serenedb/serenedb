@@ -3,7 +3,7 @@ redirect_from:
     - /docs/sql/indexes/inverted/geospatial-search
     - /docs/cookbook/search/geospatial-search
 title: Geospatial Search
-description: "Index GeoJSON or GEOMETRY columns with an inverted index. Find rows with ST_Intersects or ST_Contains, within a radius or distance band, and count points per cell for a heatmap."
+description: "Index GeoJSON or GEOMETRY columns with an inverted index. Find rows with ST_Intersects or ST_Contains, within a radius, and count points for a heatmap."
 sidebar_position: 10
 split: headings
 ---

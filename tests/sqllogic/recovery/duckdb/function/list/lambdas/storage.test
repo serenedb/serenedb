@@ -46,7 +46,7 @@ statement ok
 CREATE DATABASE deprecated_syntax;
 
 statement ok
-CREATE OR REPLACE FUNCTION deprecated_syntax.transpose(lst) AS (
+CREATE OR REPLACE FUNCTION deprecated_syntax.public.transpose(lst) AS (
 	SELECT list_transform(range(1, 1 + length(lst[1])),
 		lambda j: list_transform(range(1, length(lst) + 1),
 			lambda i: lst[i][j]
@@ -55,7 +55,7 @@ CREATE OR REPLACE FUNCTION deprecated_syntax.transpose(lst) AS (
 );
 
 query
-SELECT deprecated_syntax.transpose([[1, 2, 3], [4, 5, 6]]);
+SELECT deprecated_syntax.public.transpose([[1, 2, 3], [4, 5, 6]]);
 ----
 {{1,4},{2,5},{3,6}}
 
@@ -90,6 +90,6 @@ SELECT my_nested_lambdas([[40, NULL], [20, 21], [10, 10, 20]])
 {{20,21},{10,10,20}}
 
 query
-SELECT deprecated_syntax.transpose([[1, 2, 3], [4, 5, 6]]);
+SELECT deprecated_syntax.public.transpose([[1, 2, 3], [4, 5, 6]]);
 ----
 {{1,4},{2,5},{3,6}}

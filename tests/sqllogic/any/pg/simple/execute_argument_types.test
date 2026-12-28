@@ -1,0 +1,207 @@
+# EXECUTE converts an argument to the type that PREPARE found for its parameter
+statement ok
+CREATE TABLE eat (a INT, b BIGINT, n NUMERIC(10, 2), d DATE, f FLOAT8);
+
+
+statement ok
+INSERT INTO eat VALUES (1, 1, 1.24, '2024-01-01', 1.5);
+
+
+statement ok
+PREPARE eat_double AS SELECT $1 * 2 AS x;
+
+
+query
+EXECUTE eat_double(1.4);
+----
+x
+2
+
+
+query
+EXECUTE eat_double(1.6);
+----
+x
+4
+
+
+query
+EXECUTE eat_double(2::BIGINT);
+----
+x
+4
+
+
+query
+EXECUTE eat_double('3');
+----
+x
+6
+
+
+query
+EXECUTE eat_double(NULL);
+----
+x
+NULL
+
+
+statement error out of range
+EXECUTE eat_double(3000000000);
+
+statement ok
+PREPARE eat_next AS SELECT $1 + 1 AS x;
+
+
+query
+EXECUTE eat_next(1.5);
+----
+x
+3
+
+
+statement error
+EXECUTE eat_next(DATE '2024-01-01');
+----
+db error: ERROR: parameter $1 of type date cannot be coerced to the expected type integer
+HINT: You will need to rewrite or cast the expression.
+
+
+statement ok
+PREPARE eat_by_int AS SELECT b FROM eat WHERE a = $1;
+
+
+query
+EXECUTE eat_by_int(1.4);
+----
+b
+1
+
+
+query
+EXECUTE eat_by_int(1::BIGINT);
+----
+b
+1
+
+
+statement ok
+PREPARE eat_by_bigint AS SELECT a FROM eat WHERE b = $1;
+
+
+query
+EXECUTE eat_by_bigint(1);
+----
+a
+1
+
+
+query
+EXECUTE eat_by_bigint(1.4);
+----
+a
+1
+
+
+statement ok
+PREPARE eat_by_date AS SELECT a FROM eat WHERE d = $1;
+
+
+query
+EXECUTE eat_by_date(TIMESTAMP '2024-01-01 10:00');
+----
+a
+1
+
+
+query
+EXECUTE eat_by_date('2024-01-01');
+----
+a
+1
+
+
+statement error
+EXECUTE eat_by_date(1);
+----
+db error: ERROR: parameter $1 of type integer cannot be coerced to the expected type date
+HINT: You will need to rewrite or cast the expression.
+
+
+statement ok
+PREPARE eat_any AS SELECT 2 = ANY($1) AS x;
+
+
+query
+EXECUTE eat_any(ARRAY[1.4, 2.4]);
+----
+x
+t
+
+
+# A numeric keeps all its digits
+statement ok
+PREPARE eat_scale AS SELECT $1 * 1.5 AS x;
+
+
+query
+EXECUTE eat_scale(100.25);
+----
+x
+150.375
+
+
+statement ok
+PREPARE eat_by_numeric AS SELECT a FROM eat WHERE n = $1;
+
+
+query
+EXECUTE eat_by_numeric(1.24);
+----
+a
+1
+
+
+query
+EXECUTE eat_by_numeric(1.239);
+----
+a
+
+
+statement ok
+PREPARE eat_declared(INT) AS SELECT $1 * 2 AS x;
+
+
+query
+EXECUTE eat_declared(1.4);
+----
+x
+2
+
+
+statement error
+EXECUTE eat_declared(DATE '2024-01-01');
+----
+db error: ERROR: parameter $1 of type date cannot be coerced to the expected type integer
+HINT: You will need to rewrite or cast the expression.
+
+
+statement ok
+PREPARE eat_insert AS INSERT INTO eat (a, n) VALUES ($1, $2) RETURNING a, n;
+
+
+query
+EXECUTE eat_insert(1.6, 1.239);
+----
+a	n
+2	1.24
+
+
+query
+SELECT name, array_to_string(parameter_types, ',') AS parameter_types, array_to_string(result_types, ',') AS result_types
+FROM pg_prepared_statements WHERE name IN ('eat_double', 'eat_next', 'eat_by_bigint') ORDER BY name;
+----
+name	parameter_types	result_types
+eat_by_bigint	bigint	integer
+eat_double	integer	integer
+eat_next	integer	integer

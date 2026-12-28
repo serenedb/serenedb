@@ -31,11 +31,27 @@ INSERT INTO my_datalake.default_${__DATABASE__}.del_retry_append VALUES (1, 'a')
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin
 
 connection con1
 statement ok
 DELETE FROM my_datalake.default_${__DATABASE__}.del_retry_append WHERE id = 1;
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -49,7 +65,7 @@ connection con2
 statement ok
 commit
 
-# con1 commits after con2 — the delete retries against the refreshed tip and lands.
+# con1 commits after con2 -- the delete retries against the refreshed tip and lands.
 connection con1
 statement ok
 commit
@@ -81,11 +97,27 @@ INSERT INTO my_datalake.default_${__DATABASE__}.del_retry_conflict VALUES (1, 'a
 
 connection con3
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con3
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con3
+statement ok
 begin
 
 connection con3
 statement ok
 DELETE FROM my_datalake.default_${__DATABASE__}.del_retry_conflict WHERE id = 1;
+
+connection con4
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con4
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con4
 statement ok
@@ -99,7 +131,7 @@ connection con4
 statement ok
 commit
 
-# con3 commits after con4 — a concurrent delete touched the same data, so con3
+# con3 commits after con4 -- a concurrent delete touched the same data, so con3
 # aborts instead of re-applying unsafely.
 connection con3
 statement error conflicts with a concurrent commit

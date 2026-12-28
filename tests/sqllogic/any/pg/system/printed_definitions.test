@@ -1,0 +1,278 @@
+# What the catalog says about sequences, keys, defaults, checks and bodies.
+
+# A builtin function has its schema in front when the reader's path leads to
+# another one of its name first.
+statement ok
+CREATE SCHEMA pdf_hide;
+
+
+statement ok
+CREATE TABLE pdf_hide.t (x text);
+
+
+statement ok
+CREATE FUNCTION pdf_hide.lower(text) RETURNS text LANGUAGE sql AS 'SELECT $1';
+
+
+statement ok
+CREATE VIEW pdf_hide.v AS SELECT pg_catalog.lower(x) AS l, upper(x) AS u, count(*) OVER () AS n, current_date AS d FROM pdf_hide.t;
+
+
+query
+SELECT btrim(regexp_replace(pg_get_viewdef('pdf_hide.v'::regclass), '\s+', ' ', 'g')) AS definition;
+----
+definition
+SELECT lower(x) AS l, upper(x) AS u, count(*) OVER () AS n, CURRENT_DATE AS d FROM pdf_hide.t;
+
+
+statement ok
+SET search_path = pdf_hide, pg_catalog;
+
+
+query
+SELECT btrim(regexp_replace(pg_get_viewdef('pdf_hide.v'::regclass), '\s+', ' ', 'g')) AS definition;
+----
+definition
+SELECT pg_catalog.lower(x) AS l, upper(x) AS u, count(*) OVER () AS n, CURRENT_DATE AS d FROM t;
+
+
+statement ok
+RESET search_path;
+
+
+statement ok
+DROP SCHEMA pdf_hide CASCADE;
+
+
+statement ok
+CREATE SEQUENCE pdf_q AS SMALLINT;
+
+
+statement ok
+CREATE TABLE pdf_ser (a SERIAL, b BIGSERIAL, c SMALLSERIAL);
+
+
+query
+SELECT sequencename, data_type, start_value, max_value, increment_by
+FROM pg_sequences WHERE sequencename LIKE 'pdf%' ORDER BY sequencename;
+----
+sequencename	data_type	start_value	max_value	increment_by
+pdf_q	smallint	1	32767	1
+pdf_ser_a_seq	integer	1	2147483647	1
+pdf_ser_b_seq	bigint	1	9223372036854775807	1
+pdf_ser_c_seq	smallint	1	32767	1
+
+
+statement error
+CREATE SEQUENCE pdf_big AS SMALLINT MAXVALUE 40000;
+----
+db error: ERROR: MAXVALUE (40000) is out of range for sequence data type smallint
+
+
+query
+SELECT seqtypid::regtype AS type, seqmax FROM pg_sequence WHERE seqrelid = 'pdf_q'::regclass;
+----
+type	seqmax
+smallint	32767
+
+
+query
+SELECT setval('pdf_ser_c_seq', 32767) AS last;
+----
+last
+32767
+
+
+statement error
+INSERT INTO pdf_ser DEFAULT VALUES;
+----
+db error: ERROR: nextval: reached maximum value of sequence "pdf_ser_c_seq" (32767)
+
+
+statement ok
+DROP SEQUENCE pdf_q;
+
+
+statement ok
+DROP TABLE pdf_ser;
+
+
+statement ok
+CREATE TYPE pdf_mood AS ENUM ('ok');
+
+
+statement ok
+CREATE TABLE pdf_p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE pdf_r (r INT REFERENCES pdf_p, m pdf_mood DEFAULT 'ok');
+
+
+query
+SELECT conpfeqop, conppeqop, conffeqop
+FROM pg_constraint WHERE conrelid = 'pdf_r'::regclass AND contype = 'f';
+----
+conpfeqop	conppeqop	conffeqop
+{96}	{96}	{96}
+
+
+query
+SELECT classid::regclass AS of, deptype FROM pg_depend
+WHERE refclassid = 'pg_type'::regclass AND refobjid = 'pdf_mood'::regtype AND deptype = 'n'
+ORDER BY classid::regclass::text;
+----
+of	deptype
+pg_attrdef	n
+pg_class	n
+
+
+statement ok
+DROP TABLE pdf_r, pdf_p;
+
+
+statement ok
+DROP TYPE pdf_mood;
+
+
+# A body that isn't a text is shown as one, and not in prosrc.
+statement ok
+CREATE FUNCTION pdf_ret(a INT) RETURNS INT RETURN a + 1;
+
+
+statement ok
+CREATE FUNCTION pdf_atomic(a INT) RETURNS INT BEGIN ATOMIC SELECT a + 1; END;
+
+
+statement ok
+CREATE FUNCTION pdf_text(a INT) RETURNS INT LANGUAGE sql AS 'SELECT a + 1';
+
+
+query
+SELECT proname, prosrc, prosqlbody IS NOT NULL AS tree, regexp_replace(pg_get_function_sqlbody(oid), '\s+', ' ', 'g') AS body
+FROM pg_proc WHERE proname IN ('pdf_ret', 'pdf_atomic', 'pdf_text') ORDER BY proname;
+----
+proname	prosrc	tree	body
+pdf_atomic	(empty)	t	BEGIN ATOMIC SELECT (a + 1); END
+pdf_ret	(empty)	t	RETURN (a + 1)
+pdf_text	SELECT a + 1	f	NULL
+
+
+query
+SELECT pdf_ret(1) AS ret, pdf_atomic(2) AS atomic, pdf_text(3) AS text;
+----
+ret	atomic	text
+2	3	4
+
+
+statement ok
+DROP FUNCTION pdf_ret, pdf_atomic, pdf_text;
+
+
+statement ok
+CREATE TABLE pdf_d (a TEXT DEFAULT 'x', qty INT CHECK (qty > 0));
+
+
+query
+SELECT column_default FROM information_schema.columns WHERE table_name = 'pdf_d' AND column_name = 'a';
+----
+column_default
+'x'::text
+
+
+query
+SELECT pg_get_constraintdef(oid, true) AS pretty, pg_get_constraintdef(oid, false) AS plain
+FROM pg_constraint WHERE conrelid = 'pdf_d'::regclass;
+----
+pretty	plain
+CHECK (qty > 0)	CHECK ((qty > 0))
+
+
+statement ok
+DROP TABLE pdf_d;
+
+
+# Names keep the quotes that they need.
+statement ok
+CREATE TABLE "PdfOrders" ("Id" INT PRIMARY KEY, "order" INT);
+
+
+statement ok
+CREATE VIEW pdf_quoted AS SELECT "Id" AS "Total", "order" FROM "PdfOrders";
+
+
+query
+SELECT pg_get_viewdef('pdf_quoted'::regclass) LIKE '%"Id" AS "Total",%"order"%FROM %"PdfOrders";' AS quoted;
+----
+quoted
+t
+
+
+statement ok
+DROP VIEW pdf_quoted;
+
+
+statement ok
+DROP TABLE "PdfOrders";
+
+
+query
+SELECT obj_description('int4in'::regproc, 'pg_proc') AS function, obj_description('public'::regnamespace, 'pg_namespace') AS schema;
+----
+function	schema
+I/O	standard public schema
+
+
+query
+SELECT count(*) > 700 AS all_rows FROM information_schema.sql_features;
+----
+all_rows
+t
+
+
+query
+SELECT pg_get_function_result('generate_series(int4, int4)'::regprocedure) AS result;
+----
+result
+SETOF integer
+
+
+query
+SELECT attname, atttypid::regtype AS type FROM pg_attribute
+WHERE attrelid = 'pg_stat_subscription'::regclass AND attname IN ('received_lsn', 'latest_end_lsn')
+ORDER BY attname;
+----
+attname	type
+latest_end_lsn	pg_lsn
+received_lsn	pg_lsn
+
+
+# A printed body names every column of a system table, the tenth one too
+statement ok
+CREATE SCHEMA pdf_system;
+
+
+statement ok
+CREATE VIEW pdf_system.pages AS SELECT relpages FROM pg_class;
+
+
+statement ok
+CREATE VIEW pdf_system.everything AS SELECT * FROM pg_class;
+
+
+query
+SELECT btrim(regexp_replace(pg_get_viewdef('pdf_system.pages'::regclass), '\s+', ' ', 'g')) AS definition;
+----
+definition
+SELECT relpages FROM pg_class;
+
+
+query
+SELECT pg_get_viewdef('pdf_system.everything'::regclass) LIKE '%relpages%' AS names_it, pg_get_viewdef('pdf_system.everything'::regclass) LIKE '%""%' AS has_empty_name;
+----
+names_it	has_empty_name
+t	f
+
+
+statement ok
+DROP SCHEMA pdf_system CASCADE;

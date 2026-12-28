@@ -1,72 +1,143 @@
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/string_vector.hpp"
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/functional/overload.h>
+
 #include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
+#include "iresearch/parser/peg/transformer/peg_transformer.hpp"
+#include "iresearch/parser/statement/select_statement.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
 
-std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTypeStmt(PEGTransformer &transformer,
-                                                                           const std::optional<bool> &if_not_exists,
-                                                                           const QualifiedName &qualified_name,
-                                                                           std::unique_ptr<CreateTypeInfo> create_type) {
-	auto result = std::make_unique<CreateStatement>();
-	create_type->SetQualifiedName(qualified_name);
-	create_type->on_conflict =
-	    if_not_exists ? OnCreateConflict::IGNORE_ON_CONFLICT : OnCreateConflict::ERROR_ON_CONFLICT;
-	result->info = std::move(create_type);
-	return result;
+std::unique_ptr<CreateInfo> TypeOf(LogicalType type) {
+  auto info = std::make_unique<CreateTypeInfo>();
+  info->type = std::move(type);
+  return info;
 }
 
-std::unique_ptr<CreateTypeInfo> PEGTransformerFactory::TransformCreateTypeFromType(PEGTransformer &transformer,
-                                                                              const LogicalType &type) {
-	auto result = std::make_unique<CreateTypeInfo>();
-	result->type = type;
-	return result;
+}  // namespace
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeStmt(
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const QualifiedName& name, std::unique_ptr<CreateInfo> info) {
+  info->name = name;
+  if (if_not_exists) {
+    info->on_conflict = OnCreateConflict::IGNORE_ON_CONFLICT;
+  }
+  return info;
 }
 
-std::unique_ptr<CreateTypeInfo>
-PEGTransformerFactory::TransformCreateTypeComposite(PEGTransformer &transformer,
-                                                    const child_list_t<LogicalType> &col_id_type_list) {
-	auto result = std::make_unique<CreateTypeInfo>();
-	identifier_set_t seen;
-	std::vector<std::unique_ptr<ParsedExpression>> struct_children;
-	for (auto &col : col_id_type_list) {
-		if (!seen.insert(col.first).second) {
-			throw ParserException("column \"%s\" specified more than once", col.first.GetIdentifierName());
-		}
-		auto &type_expr = UnboundType::GetTypeExpression(col.second);
-		auto new_type_expr = type_expr->Copy();
-		new_type_expr->SetAlias(col.first);
-		struct_children.push_back(std::move(new_type_expr));
-	}
-	result->type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(Identifier("STRUCT"), std::move(struct_children)));
-	return result;
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeFromType(
+  PEGTransformer& transformer, const LogicalType& type) {
+  return TypeOf(type);
 }
 
-std::unique_ptr<CreateTypeInfo>
-PEGTransformerFactory::TransformEnumSelectType(PEGTransformer &transformer,
-                                               std::unique_ptr<SelectStatement> select_statement_internal) {
-	auto result = std::make_unique<CreateTypeInfo>();
-	result->query = std::move(select_statement_internal);
-	result->type = LogicalType::INVALID;
-	return result;
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTypeComposite(
+  PEGTransformer& transformer,
+  child_list_t<std::unique_ptr<ParsedExpression>> fields) {
+  irs::containers::FlatHashSet<std::string_view> seen;
+  seen.reserve(fields.size());
+  for (const auto& [name, type] : fields) {
+    if (!seen.insert(name).second) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+        ERR_MSG("column \"", name, "\" specified more than once"));
+    }
+  }
+  return TypeOf(
+    TransformType(transformer, NestedType("struct", std::move(fields))));
 }
 
-std::unique_ptr<CreateTypeInfo>
-PEGTransformerFactory::TransformEnumStringLiteralList(PEGTransformer &transformer,
-                                                      const std::optional<std::vector<std::string>> &string_literal) {
-	auto result = std::make_unique<CreateTypeInfo>();
-	idx_t enum_count = string_literal ? string_literal->size() : 0;
-	Vector enum_vector(LogicalType::VARCHAR, enum_count);
-	auto string_data = FlatVector::Writer<string_t>(enum_vector, enum_count);
-	if (string_literal) {
-		for (auto &literal : *string_literal) {
-			string_data.WriteValue(string_t(literal));
-		}
-	}
-	result->type = LogicalType::ENUM(enum_vector, enum_count);
-	return result;
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformEnumSelectType(
+  PEGTransformer& transformer, std::unique_ptr<SelectStatement> values) {
+  auto info = std::make_unique<CreateTypeInfo>();
+  info->values = std::move(values->node);
+  return info;
 }
 
-} // namespace duckdb
+std::unique_ptr<CreateInfo>
+PEGTransformerFactory::TransformEnumStringLiteralList(
+  PEGTransformer& transformer,
+  const std::optional<std::vector<std::string>>& literals) {
+  std::vector<std::string_view> labels;
+  if (literals) {
+    labels.assign(literals->begin(), literals->end());
+  }
+  return TypeOf(EnumOf(labels));
+}
+
+std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateDomainStmt(
+  PEGTransformer& transformer, const QualifiedName& name, const bool& as,
+  const LogicalType& type, std::optional<std::vector<ColumnClause>> clauses) {
+  auto info = std::make_unique<CreateTypeInfo>();
+  info->name = name;
+  info->type = type;
+  auto& domain = info->domain.emplace();
+  bool explicit_null = false;
+  bool has_collation = false;
+  if (clauses) {
+    for (auto& clause : *clauses) {
+      std::visit(absl::Overload{
+                   [&](NullClause) { explicit_null = true; },
+                   [&](DefaultClause& value) {
+                     if (domain.default_value) {
+                       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                                       ERR_MSG("multiple default expressions"));
+                     }
+                     domain.default_value = std::move(value.value);
+                   },
+                   [&](const CollationClause& collation) {
+                     if (std::exchange(has_collation, true)) {
+                       THROW_SQL_ERROR(
+                         ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                         ERR_MSG("multiple COLLATE clauses not allowed"));
+                     }
+                     info->type = WithCollation(info->type, collation.name);
+                   },
+                   [](const CompressionClause&) {},
+                   [&](ParsedConstraint& constraint) {
+                     domain.constraints.push_back(std::move(constraint));
+                   },
+                 },
+                 clause);
+    }
+  }
+  if (explicit_null &&
+      absl::c_any_of(domain.constraints, [](const auto& constraint) {
+        return constraint.type == sdb::catalog::Constraint::Type::NotNull;
+      })) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("conflicting NULL/NOT NULL constraints"));
+  }
+  return info;
+}
+
+ColumnClause PEGTransformerFactory::TransformNamedDomainConstraint(
+  PEGTransformer& transformer, const Identifier& name, ColumnClause clause) {
+  return TransformNamedColumnConstraint(transformer, name, std::move(clause));
+}
+
+}  // namespace duckdb

@@ -134,3 +134,38 @@ SELECT json_object_agg_unique_strict(k, v ORDER BY k) AS j FROM (VALUES ('a', 1)
 ----
 j
 { "a" : 1 }
+
+
+# the first key that comes again is named, also when its value is left out
+statement error
+SELECT json_object_agg_unique(k, v ORDER BY v) FROM (VALUES ('a', 1), ('b', 2), ('b', 3), ('a', 4), ('a', 5)) t(k, v);
+----
+db error: ERROR: duplicate JSON object key value: "b"
+
+
+statement error
+SELECT json_object_agg_unique_strict(k, v) FROM (VALUES ('a', NULL::int), ('a', 2)) t(k, v);
+----
+db error: ERROR: duplicate JSON object key value: "a"
+
+
+query
+SELECT json_object_agg_strict(k, v) AS strict, json_object_agg_unique_strict(k, v) AS both_rules FROM (VALUES ('a', NULL::int)) t(k, v);
+----
+strict	both_rules
+{  }	{  }
+
+
+query
+SELECT json_object_agg_strict(k, v) AS strict, json_object_agg_unique(k, v) AS unique_keys, json_object_agg_unique_strict(k, v) AS both_rules FROM (VALUES ('a', 1)) t(k, v) WHERE false;
+----
+strict	unique_keys	both_rules
+NULL	NULL	NULL
+
+
+query
+SELECT k, json_object_agg_strict(k, v) OVER (ORDER BY k) AS strict, json_object_agg_unique(k, v) OVER (ORDER BY k) AS unique_keys FROM (VALUES ('a', 1), ('b', NULL)) t(k, v) ORDER BY k;
+----
+k	strict	unique_keys
+a	{ "a" : 1 }	{ "a" : 1 }
+b	{ "a" : 1 }	{ "a" : 1, "b" : null }

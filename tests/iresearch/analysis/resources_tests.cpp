@@ -23,9 +23,8 @@
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/stopword_set.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer/buffer_pool.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <vector>
@@ -38,11 +37,23 @@ using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
-  duckdb::DuckDB db = tests::NewInstance();
-  duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
-  duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
-  duckdb::BufferPool& pool{
-    duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
+  SharedResourcesTest() {
+    object_cache.EvictToReduceMemory(size_t{1} << 40);
+    others = tests::Cache().GetEntryCount();
+    idle_others = object_cache.GetEntryCount(irs::Runtime::Get().Objects());
+  }
+
+  size_t Pools() const { return tests::Cache().GetEntryCount() - others; }
+  size_t IdlePools() const {
+    return object_cache.GetEntryCount(irs::Runtime::Get().Objects()) -
+           idle_others;
+  }
+
+  duckdb::SharedObjectCache cache;
+  duckdb::GlobalObjectCache& object_cache{duckdb::GlobalObjectCache::Get()};
+  duckdb::BufferPool& pool{duckdb::BufferPool::Get()};
+  size_t others = 0;
+  size_t idle_others = 0;
 
   std::shared_ptr<const StopwordSet> Stopwords(std::vector<std::string> words) {
     return StopwordSet::GetOrBuild(
@@ -72,7 +83,7 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
   const auto before = pool.GetUsedMemory();
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
-  const auto bytes = a->GetEstimatedCacheMemory().GetIndex();
+  const auto bytes = a->GetEstimatedCacheMemory();
   ASSERT_GT(bytes, 0u);
   EXPECT_EQ(before + bytes, pool.GetUsedMemory());
   EXPECT_EQ(bytes, cache.GetMemoryUsage());
@@ -93,9 +104,8 @@ irs::analysis::BoundTokenizerOptions KeywordConfig() {
   }};
 }
 
-std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                       std::string_view key) {
-  return TokenizerPool::Get(db, key, KeywordConfig);
+std::shared_ptr<TokenizerPool> GetPool(std::string_view key) {
+  return TokenizerPool::Get(key, KeywordConfig);
 }
 
 void Recycle(const std::shared_ptr<TokenizerPool>& pool) {
@@ -103,9 +113,9 @@ void Recycle(const std::shared_ptr<TokenizerPool>& pool) {
 }
 
 TEST_F(SharedResourcesTest, one_pool_per_key) {
-  auto a = GetPool(*db.instance, "42");
-  auto b = GetPool(*db.instance, "42");
-  auto c = GetPool(*db.instance, "43");
+  auto a = GetPool("42");
+  auto b = GetPool("42");
+  auto c = GetPool("43");
   EXPECT_EQ(a.get(), b.get());
   EXPECT_NE(a.get(), c.get());
 }
@@ -116,14 +126,14 @@ TEST_F(SharedResourcesTest, pool_binds_once_per_key) {
     ++binds;
     return KeywordConfig();
   };
-  auto a = TokenizerPool::Get(*db.instance, "42", bind);
-  auto b = TokenizerPool::Get(*db.instance, "42", bind);
+  auto a = TokenizerPool::Get("42", bind);
+  auto b = TokenizerPool::Get("42", bind);
   EXPECT_EQ(1u, binds);
   EXPECT_EQ(&a->Config(), &b->Config());
 }
 
 TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
-  auto pool_a = GetPool(*db.instance, "42");
+  auto pool_a = GetPool("42");
   EXPECT_EQ(0u, pool_a->IdleCount());
   auto first = TokenizerPool::Acquire(pool_a, nullptr);
   auto second = TokenizerPool::Acquire(pool_a, nullptr);
@@ -132,6 +142,7 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
   first.reset();
   second.reset();
   EXPECT_EQ(2u, pool_a->IdleCount());
+  EXPECT_EQ(1u, IdlePools());
   const auto second_again = TokenizerPool::Acquire(pool_a, nullptr);
   const auto first_again = TokenizerPool::Acquire(pool_a, nullptr);
   EXPECT_EQ(second_raw, second_again.get());
@@ -140,8 +151,7 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
 }
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
-  const auto small =
-    std::make_shared<TokenizerPool>(*db.instance, KeywordConfig(), 2);
+  const auto small = std::make_shared<TokenizerPool>(KeywordConfig(), 2);
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 3; ++i) {
     leases.push_back(TokenizerPool::Acquire(small, nullptr));
@@ -151,56 +161,40 @@ TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
 }
 
 TEST_F(SharedResourcesTest, idle_instances_yield_to_memory_pressure) {
-  auto pool_a = GetPool(*db.instance, "42");
+  auto pool_a = GetPool("42");
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, IdlePools());
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, pool_a->IdleCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, IdlePools());
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount());
+  EXPECT_EQ(1u, IdlePools());
 }
 
 TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   const auto before = pool.GetUsedMemory();
-  Recycle(GetPool(*db.instance, "42"));
-  auto again = GetPool(*db.instance, "42");
+  Recycle(GetPool("42"));
+  auto again = GetPool("42");
   EXPECT_EQ(1u, again->IdleCount());
   again.reset();
-  EXPECT_EQ(1u, cache.GetEntryCount());
+  EXPECT_EQ(1u, Pools());
   object_cache.EvictToReduceMemory(size_t{1} << 40);
-  EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, Pools());
+  EXPECT_EQ(0u, IdlePools());
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
 TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
   const auto before = pool.GetUsedMemory();
-  auto pool_a = GetPool(*db.instance, "42");
+  auto pool_a = GetPool("42");
   auto pool_b = pool_a;
   pool_a.reset();
   pool_b.reset();
-  EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount());
+  EXPECT_EQ(0u, Pools());
+  EXPECT_EQ(0u, IdlePools());
   EXPECT_EQ(before, pool.GetUsedMemory());
-}
-
-TEST(tokenizer_pool_test, pool_outlives_database) {
-  std::shared_ptr<TokenizerPool> survivor;
-  TokenizerPool::Lease late;
-  {
-    duckdb::DuckDB db = tests::NewInstance();
-    survivor = GetPool(*db.instance, "42");
-    late = TokenizerPool::Acquire(survivor, nullptr);
-    Recycle(survivor);
-    EXPECT_EQ(1u, survivor->IdleCount());
-  }
-  EXPECT_EQ(0u, survivor->IdleCount());
-  late.reset();
-  EXPECT_EQ(0u, survivor->IdleCount());
-  survivor.reset();
 }
 
 }  // namespace

@@ -5,10 +5,17 @@ show-column-names false
 statement ok
 CREATE TABLE integers(i integer, j integer, k BOOLEAN)
 
+onlyif duckdb
 statement error
 CREATE INDEX ON integers(i)
 ----
 <REGEX>:.*provide an index name.*
+
+
+# The index gets a name, as in PostgreSQL.
+skipif duckdb
+statement ok
+CREATE INDEX ON integers(i)
 
 
 statement error
@@ -39,7 +46,7 @@ CREATE INDEX i_index ON integers using blabla(i)
 statement error
 CREATE INDEX i_index ON integers(f)
 ----
-<REGEX>:.*does not have a column.*
+db error: ERROR: column "f" does not exist
 
 
 # index on list columns
@@ -58,8 +65,7 @@ db error: ERROR: relation "i_index" already exists
 
 
 # index on constant columns
-# serened built i_index above
 statement error
 create index i_index on integers(('hello'));
 ----
-db error: ERROR: relation "i_index" already exists
+db error: ERROR: indexed expression must reference at least one base table column

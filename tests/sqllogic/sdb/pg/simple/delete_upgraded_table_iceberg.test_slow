@@ -1,0 +1,80 @@
+control substitution on
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER dut_${__DATABASE__} FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA dut_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+CREATE TABLE dut_${__DATABASE__}.${__DATABASE__}.dut_t (id INTEGER) WITH ('format-version' = 2);
+
+statement count 10000
+INSERT INTO dut_${__DATABASE__}.${__DATABASE__}.dut_t SELECT s FROM generate_series(0, 9999) t(s);
+
+statement count 3334
+DELETE FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t WHERE id % 3 = 0;
+
+statement ok
+ALTER TABLE dut_${__DATABASE__}.${__DATABASE__}.dut_t SET ('format-version' = 3);
+
+query
+SELECT count(*), sum(id) FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t;
+----
+count	sum
+6666	33326667
+
+statement count 2732
+DELETE FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t WHERE id BETWEEN 1000 AND 5096;
+
+query
+SELECT content, file_format, sum(record_count) FROM iceberg_metadata('dut_${__DATABASE__}.${__DATABASE__}.dut_t') WHERE status <> 'DELETED' GROUP BY ALL ORDER BY ALL;
+----
+content	file_format	sum
+DATA	parquet	10000
+POSITION_DELETES	parquet	3334
+POSITION_DELETES	puffin	6066
+
+query
+SELECT count(*), sum(id) FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t;
+----
+count	sum
+3934	24999531
+
+query
+SELECT id FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t WHERE id IN (3, 4, 5, 998, 999, 1000, 5096, 5097, 5098, 9999) ORDER BY id;
+----
+id
+4
+5
+998
+5098
+
+statement count 1
+DELETE FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t WHERE id = 4;
+
+query
+SELECT content, file_format, sum(record_count) FROM iceberg_metadata('dut_${__DATABASE__}.${__DATABASE__}.dut_t') WHERE status <> 'DELETED' GROUP BY ALL ORDER BY ALL;
+----
+content	file_format	sum
+DATA	parquet	10000
+POSITION_DELETES	parquet	3334
+POSITION_DELETES	puffin	6067
+
+query
+SELECT count(*), sum(id) FROM dut_${__DATABASE__}.${__DATABASE__}.dut_t;
+----
+count	sum
+3933	24999527
+
+statement ok
+DROP TABLE dut_${__DATABASE__}.${__DATABASE__}.dut_t;
+
+statement ok
+DROP SCHEMA dut_${__DATABASE__}.${__DATABASE__};
+
+statement ok
+DROP SERVER dut_${__DATABASE__};

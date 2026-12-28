@@ -162,6 +162,7 @@ UPDATE t SET u = s.u, v = s.v FROM s WHERE t.id = s.id;
 # same transaction can take them, also when every row is deleted and inserted
 foreach force false true
 
+onlyif duckdb
 statement ok
 SET debug_force_update_to_del_and_insert = ${force};
 
@@ -310,6 +311,7 @@ INSERT INTO f_${force} VALUES (6000, 30, 0);
 
 endloop
 
+onlyif duckdb
 statement ok
 RESET debug_force_update_to_del_and_insert;
 

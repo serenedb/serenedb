@@ -1,0 +1,116 @@
+# description: SET and RESET of TIME ZONE and SCHEMA accept a scope keyword
+
+statement ok
+SET GLOBAL TIME ZONE 'UTC'
+
+query
+SELECT current_setting('TimeZone')
+----
+current_setting
+UTC
+
+statement ok
+SET SESSION TIME ZONE 'Europe/Amsterdam'
+
+query
+SELECT current_setting('TimeZone')
+----
+current_setting
+Europe/Amsterdam
+
+# the reset value depends on the machine, so capture what the plain RESET produces
+statement ok
+RESET TimeZone
+
+statement ok
+CREATE TABLE default_tz AS SELECT current_setting('TimeZone') AS tz
+
+statement ok
+SET SESSION TIME ZONE 'Asia/Tokyo'
+
+# RESET takes no scope, as in PostgreSQL, so the time zone stays
+statement error
+RESET SESSION TIME ZONE
+----
+db error: ERROR: syntax error at or near "ZONE"
+
+
+query
+SELECT current_setting('TimeZone') = (SELECT tz FROM default_tz)
+----
+?column?
+f
+
+statement ok
+SET SESSION TIME ZONE 'Asia/Tokyo'
+
+statement ok
+RESET TIME ZONE
+
+query
+SELECT current_setting('TimeZone') = (SELECT tz FROM default_tz)
+----
+?column?
+t
+
+statement ok
+SET SESSION TIME ZONE DEFAULT
+
+statement ok
+SET SESSION TIME ZONE LOCAL
+
+statement ok
+SET LOCAL TIME ZONE 'UTC'
+
+statement error
+RESET LOCAL TIME ZONE
+----
+db error: ERROR: syntax error at or near "ZONE"
+
+
+# a setting that happens to start with a scope keyword still works
+statement ok
+SET SESSION TimeZone = 'UTC'
+
+statement ok
+RESET SESSION TimeZone
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+SET SESSION SCHEMA 's1'
+
+query
+SELECT current_schema()
+----
+current_schema
+s1
+
+statement ok
+RESET SESSION SCHEMA
+
+query
+SELECT current_schema()
+----
+current_schema
+public
+
+# after a reset the default catalog may differ per test configuration, so use a schema that exists everywhere
+statement ok
+SET SCHEMA 'public'
+
+statement ok
+RESET SCHEMA
+
+query
+SELECT current_schema()
+----
+current_schema
+public
+
+statement ok
+SET LOCAL SCHEMA 's1'
+
+statement error cannot be set globally
+SET GLOBAL SCHEMA 's1'

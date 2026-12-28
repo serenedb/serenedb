@@ -37,7 +37,7 @@
 #include <cstdlib>
 #include <iresearch/network/await.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/runtime/async_runtime.hpp>
 #include <iresearch/utils/posix.hpp>
 #include <utility>
 
@@ -151,7 +151,7 @@ CommandResult RunCommand(std::string_view command,
   ::close(out[1]);
   ::close(err[1]);
   out[1] = err[1] = -1;
-  auto& io = Runtime::Get().IoPool().Next().Context();
+  auto& io = AsyncRuntime::Get().IoPool().Next().Context();
   Outputs outputs{
     .pipes = {
       {{.descriptor = {io, std::exchange(out[0], -1)}, .sink = result.out},
@@ -200,29 +200,6 @@ CommandResult RunCommand(std::string_view command,
 std::string Env(const char* name) {
   const char* value = std::getenv(name);
   return value ? std::string{value} : std::string{};
-}
-
-std::optional<std::string> ReadFile(const std::string& path) {
-  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
-    return std::nullopt;
-  }
-  absl::Cleanup close_file = [&] { ::close(fd); };
-  std::string content;
-  char buffer[16 * 1024];
-  while (true) {
-    const auto read = ::read(fd, buffer, sizeof(buffer));
-    if (read == 0) {
-      return content;
-    }
-    if (read < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return std::nullopt;
-    }
-    content.append(buffer, static_cast<size_t>(read));
-  }
 }
 
 std::string HomePath(std::string_view relative) {

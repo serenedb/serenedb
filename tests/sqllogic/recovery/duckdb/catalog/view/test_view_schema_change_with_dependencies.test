@@ -3,9 +3,6 @@ control comparemode duckdb
 
 # description: Test views with changing schema
 
-statement ok
-set enable_view_dependencies=true
-
 # create a table
 statement ok
 CREATE TABLE t1(i INTEGER)
@@ -59,7 +56,7 @@ statement ok
 CREATE TABLE t1(k INTEGER)
 
 # Was dropped by the CASCADE from earlier
-statement error Table with name v1 does not exist!
+statement error relation "v1" does not exist
 SELECT * FROM v1
 
 statement ok
@@ -68,7 +65,7 @@ DROP TABLE t1
 statement ok
 CREATE TABLE t1(i INTEGER)
 
-statement error Table with name v1 does not exist!
+statement error relation "v1" does not exist
 SELECT * FROM v1
 
 # Recreate the VIEW
@@ -76,8 +73,8 @@ statement ok
 CREATE VIEW v1 AS SELECT * FROM t1
 
 # Changing the types of the table can't be done because we have dependencies
-# serened lets ALTER COLUMN TYPE change a column that a view reads, and the view follows the new type: what refuses
-# the change is listed in docs/reference/sql/statements/alter-table.md, and views aren't on the list
+# serened lets ALTER COLUMN TYPE change a column that a view reads, and the view follows the new type
+# (docs/reference/sql/statements/alter-table.md)
 statement ok
 ALTER TABLE t1 ALTER i TYPE VARCHAR;
 
@@ -103,6 +100,4 @@ drop view v1;
 statement error
 ALTER TABLE t1 RENAME i TO j
 ----
-db error: ERROR: Table "t1" does not have a column with name "i"
-
-Did you mean: "j"
+db error: ERROR: column "i" of relation "t1" does not exist

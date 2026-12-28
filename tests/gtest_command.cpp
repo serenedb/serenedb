@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "gtest_command.h"
+#include "gtest_command.hpp"
 
 #include <absl/container/btree_set.h>
 #include <absl/strings/str_cat.h>

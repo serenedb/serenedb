@@ -22,8 +22,7 @@ ROLLBACK
 statement error
 SELECT count(*) FROM lineitem
 ----
-db error: ERROR: Table with name lineitem does not exist!
-Did you mean "pg_inherits"?
+db error: ERROR: relation "lineitem" does not exist<slt:ignore>
 
 
 # the generated rows are the same regardless of the thread count

@@ -32,31 +32,13 @@
 #include <string>
 
 #include "gtest/gtest.h"
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-#include <jemalloc/jemalloc.h>
-#endif
+#include "utils/thread_allocated_bytes.hpp"
 
 namespace {
 
 using irs::geo::ParseShapeWKB;
 using irs::geo::ShapeContainer;
-
-#ifdef SERENEDB_HAVE_JEMALLOC
-uint64_t ThreadAllocatedBytes() {
-  uint64_t epoch = 1;
-  size_t epoch_size = sizeof(epoch);
-  mallctl("epoch", &epoch, &epoch_size, &epoch, sizeof(epoch));
-  uint64_t allocated = 0;
-  size_t size = sizeof(allocated);
-  if (mallctl("thread.allocated", &allocated, &size, nullptr, 0) != 0) {
-    return 0;
-  }
-  return allocated;
-}
-#else
-uint64_t ThreadAllocatedBytes() { return 0; }
-#endif
+using tests::ThreadAllocatedBytes;
 
 // Little-endian WKB builder. Matches what native x86/arm emit by default.
 class WkbBuilder {

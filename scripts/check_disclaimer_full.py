@@ -14,18 +14,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-EXCEPTIONS = {
-    "iresearch/parser/lucene_parser.hpp",
-    "iresearch/parser/lucene_parser.cpp",
-    "iresearch/parser/lucene_lexer.cpp",
-    "server/utils/wyhash.h",
-    "iresearch/pg/protocol.hpp",
-    "server/pg/functions/interval.cpp",
-    "tests/bench/micro/call_once.cpp",
-    "tests/bench/micro/random.cpp",
-    "tests/bench/micro/function.cpp",
-}
-
+ROOT = Path(__file__).resolve().parent.parent
 BORDER = "/" * 80
 EXPECTED_SERENEDB_COMPANY = "SereneDB GmbH, Berlin, Germany"
 SERENEDB_FIRST_YEAR = 2025
@@ -46,9 +35,11 @@ EXPECTED_BOILERPLATE = [
     "/// limitations under the License.",
 ]
 
-COPYRIGHT_LINE_RE = re.compile(r"^/// Copyright (.+)$")
+COPYRIGHT_LINE_RE = re.compile(r"^/// (?:Portions )?Copyright (.+)$")
+PUBLIC_DOMAIN_RE = re.compile(r"^/// Author .+, released into the public domain$")
+LICENSE_FILE_RE = re.compile(r"^/// (?:Licensed|Released) under .+, the text of which is in$")
 YEAR_RE = re.compile(r"^(\d{4})(-(\d{4}))?$")
-COMPANY_RE = re.compile(r"^(\d{4}(-\d{4})?) (.+)$")
+COMPANY_RE = re.compile(r"^(?:\(c\) )?(\d{4}(-\d{4})?),? (.+)$")
 
 
 def similar(a: str, b: str) -> float:
@@ -127,13 +118,16 @@ def parse_disclaimer(lines: list[str], start: int) -> dict | None:
         return None
     i += 1
 
-    # One or more copyright lines
+    # One or more copyright lines, or the author of a work in the public domain
     copyright_lines = []
+    public_domain = i < len(lines) and PUBLIC_DOMAIN_RE.match(lines[i])
+    if public_domain:
+        i += 1
     while i < len(lines) and COPYRIGHT_LINE_RE.match(lines[i]) and "holder" not in lines[i]:
         copyright_lines.append((i + 1, lines[i]))
         i += 1
 
-    if not copyright_lines:
+    if not copyright_lines and not public_domain:
         return None
 
     if i >= len(lines) or lines[i] != "///":
@@ -142,21 +136,28 @@ def parse_disclaimer(lines: list[str], start: int) -> dict | None:
 
     # Boilerplate
     boilerplate = []
-    for _ in EXPECTED_BOILERPLATE:
-        if i >= len(lines):
-            break
-        boilerplate.append((i + 1, lines[i]))
-        i += 1
+    license_file = None
+    if i + 1 < len(lines) and LICENSE_FILE_RE.match(lines[i]):
+        license_file = (i + 2, lines[i + 1].removeprefix("/// "))
+        i += 2
+    else:
+        for _ in EXPECTED_BOILERPLATE:
+            if i >= len(lines):
+                break
+            boilerplate.append((i + 1, lines[i]))
+            i += 1
 
     if i >= len(lines) or lines[i] != "///":
         return None
     i += 1
 
     # Copyright holder line
-    if i >= len(lines) or not lines[i].startswith("/// Copyright holder"):
-        return None
-    holder = (i + 1, lines[i])
-    i += 1
+    holder = None
+    if not public_domain:
+        if i >= len(lines) or not lines[i].startswith("/// Copyright holder"):
+            return None
+        holder = (i + 1, lines[i])
+        i += 1
 
     # Skip optional trailing lines (e.g. @author) until closing border
     while i < len(lines) and lines[i] != BORDER:
@@ -168,6 +169,7 @@ def parse_disclaimer(lines: list[str], start: int) -> dict | None:
     return {
         "copyright_lines": copyright_lines,
         "boilerplate": boilerplate,
+        "license_file": license_file,
         "holder": holder,
     }
 
@@ -201,9 +203,15 @@ def check_file(path: str) -> list[str]:
         if err:
             errors.append(err)
 
-    lineno, holder_line = block["holder"]
-    for e in check_copyright_line(holder_line):
-        errors.append(f"line {lineno}: {e}")
+    if block["license_file"]:
+        lineno, license_file = block["license_file"]
+        if not (ROOT / license_file).is_file() and not license_file.startswith("third_party/"):
+            errors.append(f"line {lineno}: {license_file} does not exist")
+
+    if block["holder"]:
+        lineno, holder_line = block["holder"]
+        for e in check_copyright_line(holder_line):
+            errors.append(f"line {lineno}: {e}")
 
     return errors
 
@@ -230,8 +238,6 @@ def main() -> int:
 
     failed = 0
     for path in files:
-        if path in EXCEPTIONS:
-            continue
         abs_path = str(root / path) if not Path(path).is_absolute() else path
         errors = check_file(abs_path)
         if errors:

@@ -70,10 +70,10 @@ PROJECTION (est=1) Projections: name
 # DOCS_TEST: example_003
 
 statement ok
-PRAGMA explain_output = 'physical_only';
+SET explain_output = 'physical_only';
 
 # DOCS_TEST_RAW
-#| PRAGMA explain_output = 'physical_only';
+#| SET explain_output = 'physical_only';
 #| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
@@ -87,10 +87,10 @@ IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Colum
 # DOCS_TEST: example_004
 
 statement ok
-PRAGMA explain_output = 'optimized_only';
+SET explain_output = 'optimized_only';
 
 # DOCS_TEST_RAW
-#| PRAGMA explain_output = 'optimized_only';
+#| SET explain_output = 'optimized_only';
 #| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
@@ -105,10 +105,10 @@ PROJECTION (est=3) Expressions: id, name, col1, col2, Some Column Name, i, a, b,
 # DOCS_TEST: example_005
 
 statement ok
-PRAGMA explain_output = 'all';
+SET explain_output = 'all';
 
 # DOCS_TEST_RAW
-#| PRAGMA explain_output = 'all';
+#| SET explain_output = 'all';
 #| EXPLAIN (FORMAT compact) SELECT * FROM tbl;
 
 # DOCS_TEST_BODY
@@ -129,7 +129,7 @@ IRESEARCH_SCAN (est=3) Table: tbl; Projections: id, name, col1, col2, Some Colum
 # DOCS_TEST: example_006
 
 statement ok
-PRAGMA explain_output = 'physical_only';
+SET explain_output = 'physical_only';
 
 # DOCS_TEST_BODY
 
@@ -282,7 +282,7 @@ CALL enable_profiling(
     metrics := ['QUERY_NAME', 'LATENCY', 'OPERATOR_TIMING']
 );
 ----
-Success
+success
 
 # DOCS_TEST: profiling_003
 
@@ -291,7 +291,7 @@ Success
 query
 CALL enable_profiling(['LATENCY', 'RESULT_SET_SIZE']);
 ----
-Success
+success
 
 # DOCS_TEST: profiling_004
 
@@ -300,7 +300,7 @@ Success
 query
 CALL disable_profiling();
 ----
-Success
+success
 
 # DOCS_TEST: profiling_005
 

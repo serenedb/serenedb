@@ -114,7 +114,8 @@ INSERT INTO dropcol_check_kept VALUES (5);
 statement error
 INSERT INTO dropcol_check_kept VALUES (-5);
 ----
-db error: ERROR: CHECK constraint failed on table "dropcol_check_kept" with expression CHECK((a > 0))
+db error: ERROR: new row for relation "dropcol_check_kept" violates check constraint "dropcol_a_ck"
+DETAIL: Failing row contains (-5).
 
 
 query

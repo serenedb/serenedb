@@ -34,8 +34,9 @@ t
 
 query
 SELECT quote_ident('qualify') AS duckdb_reserved,
+       quote_ident('anti') AS duckdb_type_name,
        quote_ident('select') AS pg_reserved,
        quote_ident('name') AS unreserved;
 ----
-duckdb_reserved	pg_reserved	unreserved
-"qualify"	"select"	name
+duckdb_reserved	duckdb_type_name	pg_reserved	unreserved
+"qualify"	"anti"	"select"	name

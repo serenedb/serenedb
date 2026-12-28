@@ -44,7 +44,7 @@
 #include "iresearch/search/queries/approx_query.hpp"
 #include "iresearch/search/queries/geo_query.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
-#include "iresearch/search/queries/query_builder_impl.tpp"
+#include "iresearch/search/queries/query_builder_plans.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/types.hpp"

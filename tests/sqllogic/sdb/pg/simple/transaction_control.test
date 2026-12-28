@@ -45,7 +45,7 @@ BEGIN READ ONLY;
 statement error
 INSERT INTO txro VALUES (2, 20);
 ----
-db error: ERROR: Cannot write to database "<slt:ignore>" - transaction is launched in read-only mode
+db error: ERROR: cannot execute INSERT in a read-only transaction
 
 
 statement ok

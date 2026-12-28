@@ -22,7 +22,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <iresearch/formats/row_stream.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/pg/copy_in_stream.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -229,14 +228,11 @@ void CopyInStream::Nudge() {
 CopyInStreamOffer::CopyInStreamOffer(duckdb::ClientContext& context,
                                      const std::string& path,
                                      CopyInBatches& batches, size_t window)
-  : _context{context}, _key{duckdb::RowStreamKey(path)} {
-  _context.registered_state->Insert(
-    _key, std::make_shared<duckdb::RowStreamState>(
-            std::make_shared<CopyInStream>(batches, window)));
+  : _context{context} {
+  SDB_ASSERT(!_context.row_stream.source);
+  _context.row_stream = {path, std::make_shared<CopyInStream>(batches, window)};
 }
 
-CopyInStreamOffer::~CopyInStreamOffer() {
-  _context.registered_state->Remove(_key);
-}
+CopyInStreamOffer::~CopyInStreamOffer() { _context.row_stream = {}; }
 
 }  // namespace irs::pg

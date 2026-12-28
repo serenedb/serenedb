@@ -512,6 +512,69 @@ FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM siw_sorted);
 n	misplaced
 300000	0
 
+# A table that replaces another one settles anew which order it keeps.
+
+statement ok
+CREATE TABLE siw_replaced WITH (compaction_interval = 0) AS SELECT i AS id, 0 AS k FROM range(300000) t(i);
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced WITH (compaction_interval = 0) AS SELECT 2 * i AS id, i % 7 AS k FROM range(400000) t(i);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_replaced);
+----
+n	misplaced
+400000	0
+
+statement ok
+BEGIN;
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced WITH (compaction_interval = 0) AS SELECT 3 * i AS id, i % 7 AS k FROM range(400000) t(i);
+
+statement ok
+INSERT INTO siw_replaced VALUES (1200000, 1), (1200001, 2);
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_replaced);
+----
+n	misplaced
+400002	0
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev >= id) AS misplaced
+FROM (SELECT id, lag(id) OVER (ORDER BY rowid) AS prev FROM siw_replaced);
+----
+n	misplaced
+400002	0
+
+statement ok
+CREATE OR REPLACE TABLE siw_replaced (id BIGINT, k BIGINT) SORTED BY (k) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO siw_replaced SELECT i, (i * 7919) % 300000 FROM range(300000) t(i);
+
+statement ok
+INSERT INTO siw_replaced SELECT i, (i * 7919) % 300000 FROM range(300000, 600000) t(i);
+
+statement ok
+VACUUM (COMPACT_TABLE) siw_replaced;
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE prev > k) AS misplaced
+FROM (SELECT k, lag(k) OVER (ORDER BY rowid) AS prev FROM siw_replaced);
+----
+n	misplaced
+600000	0
+
+statement ok
+DROP TABLE siw_replaced;
+
 statement ok
 DROP TABLE siw;
 

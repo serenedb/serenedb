@@ -30,6 +30,7 @@
 #include <iresearch/common/open_file_info.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -57,7 +58,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     duckdb::timestamp_t written;
   };
 
-  static SimulatedObjectStore& Register(duckdb::DatabaseInstance& db);
+  static SimulatedObjectStore& Register();
 
   ObjectStoreRequests Requests() const noexcept;
   void ResetRequests() noexcept;
@@ -105,7 +106,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void RemoveFiles(
-    const std::vector<std::string>& filenames,
+    std::span<const std::string> filenames,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void MoveFile(
     const std::string& source, const std::string& target,

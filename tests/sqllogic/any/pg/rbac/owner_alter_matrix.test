@@ -100,7 +100,7 @@ connection c2 user=oam_iceberg password=oam_iceberg_pw
 statement error
 ALTER TABLE oam_clickclack OWNER TO oam_iceberg;
 ----
-db error: ERROR: Table with name oam_clickclack does not exist!<slt:ignore>
+db error: ERROR: relation "oam_clickclack" does not exist<slt:ignore>
 
 
 # owner unchanged after the failed transfers

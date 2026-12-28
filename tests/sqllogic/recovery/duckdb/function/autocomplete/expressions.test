@@ -102,3 +102,9 @@ query
 SELECT suggestion, suggestion_start FROM sql_auto_complete('SELECT a::DECIMAL(42), b::INT[3], []::INT[][][], d::ROW(i INT[], c ROW(d INTE') LIMIT 1;
 ----
 INTEGER	73
+
+# an unterminated dollar-quoted string has no completion
+query
+SELECT count(*) FROM sql_auto_complete('SELECT $$abc');
+----
+0

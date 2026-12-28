@@ -45,4 +45,4 @@ x	3
 y	3
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';

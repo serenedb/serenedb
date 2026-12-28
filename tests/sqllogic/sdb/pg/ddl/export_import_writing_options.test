@@ -1,0 +1,96 @@
+# What only says how the files are written isn't asked of the import.
+
+control substitution on
+
+statement ok
+CREATE DATABASE eiw_src_${__DATABASE__};
+
+
+statement ok
+USE eiw_src_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE eiw (a INT, t TEXT);
+
+
+statement ok
+INSERT INTO eiw VALUES (1, 'x'), (2, NULL);
+
+
+foreach format csv text binary json arrow parquet avro
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_${format}' (FORMAT ${format}, USE_TMP_FILE true, PRESERVE_ORDER true, WRITE_EMPTY_FILE true);
+
+statement ok
+CREATE DATABASE eiw_${format}_${__DATABASE__};
+
+statement ok
+USE eiw_${format}_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiw_${format}';
+
+query
+SELECT * FROM eiw ORDER BY a;
+----
+a	t
+1	x
+2	NULL
+
+statement ok
+USE eiw_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE eiw_${format}_${__DATABASE__};
+
+endloop
+
+
+# Options that one format writes only.
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_quoted' (FORMAT csv, FORCE_QUOTE *);
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_encoded' (FORMAT json, ENCODING 'utf-8');
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiw_packed' (FORMAT arrow, COMPRESSION 'zstd', COMPRESSION_LEVEL 3);
+
+
+foreach export quoted encoded packed
+
+statement ok
+CREATE DATABASE eiw_${export}_${__DATABASE__};
+
+statement ok
+USE eiw_${export}_${__DATABASE__};
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiw_${export}';
+
+query
+SELECT * FROM eiw ORDER BY a;
+----
+a	t
+1	x
+2	NULL
+
+statement ok
+USE eiw_src_${__DATABASE__};
+
+statement ok
+DROP DATABASE eiw_${export}_${__DATABASE__};
+
+endloop
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eiw_src_${__DATABASE__};

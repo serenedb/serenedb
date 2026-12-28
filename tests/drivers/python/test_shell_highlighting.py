@@ -10,20 +10,32 @@ from shell_harness import ShellTest, shell  # noqa: F401
 lineitem_ddl = 'CREATE TABLE lineitem(l_orderkey BIGINT NOT NULL, l_partkey BIGINT NOT NULL, l_suppkey BIGINT NOT NULL, l_linenumber BIGINT NOT NULL, l_quantity DECIMAL(15,2) NOT NULL, l_extendedprice DECIMAL(15,2) NOT NULL, l_discount DECIMAL(15,2) NOT NULL, l_tax DECIMAL(15,2) NOT NULL, l_returnflag VARCHAR NOT NULL, l_linestatus VARCHAR NOT NULL, l_shipdate DATE NOT NULL, l_commitdate DATE NOT NULL, l_receiptdate DATE NOT NULL, l_shipinstruct VARCHAR NOT NULL, l_shipmode VARCHAR NOT NULL, l_comment VARCHAR NOT NULL);'
 
 @pytest.mark.skipif(os.name == 'nt', reason="Windows highlighting does not use shell escapes")
-@pytest.mark.skip(reason="checks the colours of DuckDB's highlighting; the shell tests run with NO_COLOR")
 def test_highlight_column_header(shell):
     test = (
         ShellTest(shell)
+        .env_var("NO_COLOR", "")
         .statement(".highlight_results on")
         .statement('select NULL AS r;')
     )
     result = test.run()
     result.check_stdout('\x1b[90mNULL\x1b[00m')
+
+def test_highlight_results_off(shell):
+    test = (
+        ShellTest(shell)
+        .env_var("NO_COLOR", "")
+        .statement(".highlight_results on")
+        .statement(".highlight_results off")
+        .statement('select NULL AS r;')
+    )
+    result = test.run()
+    result.check_not_exist('\x1b')
+
 @pytest.mark.skipif(os.name == 'nt', reason="Windows highlighting does not use shell escapes")
-@pytest.mark.skip(reason="checks the colours of DuckDB's highlighting; the shell tests run with NO_COLOR")
 def test_custom_highlight(shell):
     test = (
         ShellTest(shell)
+        .env_var("NO_COLOR", "")
         .statement(".highlight_results on")
         .statement(".highlight_colors column_name red bold")
         .statement(".highlight_colors column_type yellow")
@@ -186,7 +198,7 @@ def test_mixed_colors_replace_the_previous_palette(shell, mode, command):
     ("-dark-mode", ".highlight_mode light", (25, 27, 92), (33, 39, 134, 135)),
 ])
 def test_mode_switch_leaves_no_previous_colors(shell, mode, command, colors, previous_colors):
-    arguments = [mode, '-cmd', command, '-cmd', 'CREATE TABLE tbl(i INTEGER)']
+    arguments = [mode, '-cmd', command, '-cmd', 'CREATE DATABASE shop; USE shop; CREATE TABLE tbl(i INTEGER)']
     status, output, flags = run_interactive_in_pty(shell, arguments, [b".tables\n", b".quit\n"])
     assert status == 0, output
     assert b'tbl' in output

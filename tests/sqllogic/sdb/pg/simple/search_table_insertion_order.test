@@ -73,6 +73,39 @@ i
 2000002
 2000004
 
+# A materialized CTE keeps the order when a statement that reads it needs it,
+# also through another CTE. Aggregates alone don't need it.
+
+query
+WITH c AS MATERIALIZED (SELECT i FROM sio WHERE i % 2 = 0),
+     e AS MATERIALIZED (SELECT i FROM c WHERE i % 3 = 0)
+SELECT (SELECT sum(i) FROM c) AS sum, (SELECT i FROM e LIMIT 1 OFFSET 300000) AS i;
+----
+sum	i
+2249998500000	1800000
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN ANALYZE WITH c AS MATERIALIZED (SELECT i FROM sio WHERE i % 2 = 0),
+     e AS MATERIALIZED (SELECT i FROM c WHERE i % 3 = 0)
+SELECT (SELECT sum(i) FROM c) AS sum, (SELECT i FROM e LIMIT 1 OFFSET 300000) AS i;
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Order Mode: BATCH_INDEX.*Order Mode: BATCH_INDEX.*
+
+query
+EXPLAIN ANALYZE WITH c AS MATERIALIZED (SELECT i FROM sio WHERE i % 2 = 0),
+     e AS MATERIALIZED (SELECT i FROM c WHERE i % 3 = 0)
+SELECT (SELECT sum(i) FROM e), (SELECT avg(i) FROM e), (SELECT count(*) FROM c);
+----
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*Order Mode: UNORDERED.*Order Mode: UNORDERED.*
+
+statement ok
+RESET explain_output_format;
+
 statement ok
 COPY sio TO '${__TEST_DIR__}/sio.parquet' (FORMAT parquet);
 
@@ -140,6 +173,30 @@ SELECT count(*) AS n, count(*) FILTER (WHERE a.i <> b.i) AS mismatched FROM sio 
 ----
 n	mismatched
 3000000	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE a.i <> b.i) AS mismatched
+FROM (SELECT i, random() AS r FROM sio) a POSITIONAL JOIN (SELECT i, random() AS r FROM sio_squares) b
+WHERE a.r >= 0 AND b.r >= 0;
+----
+n	mismatched
+3000000	0
+
+# A sample has no order, so its scan doesn't keep one, unlike a LIMIT below it.
+
+query
+EXPLAIN (FORMAT compact) SELECT i FROM sio USING SAMPLE 1000 ROWS (system, 7);
+----
+QUERY PLAN
+STREAMING_LIMIT (est=0) Limit: 1000
+  IRESEARCH_SCAN (est=0) Table: sio; Projections: i; Sample Method: System: 1000 rows
+
+query
+SELECT count(*) AS n, min(i) >= 0 AND max(i) < 5000 AS first_rows
+FROM (SELECT i FROM (SELECT i FROM sio LIMIT 5000) USING SAMPLE 50% (bernoulli, 7));
+----
+n	first_rows
+2524	t
 
 # Deleted rows leave no holes in the numbers of row_number(), and what a DELETE
 # returns as rowid is what a SELECT reads.

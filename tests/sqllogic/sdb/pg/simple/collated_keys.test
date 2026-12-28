@@ -10,7 +10,7 @@ statement error
 INSERT INTO ck_nocase VALUES ('A');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ck_nocase_pkey"
-DETAIL: Key (s)=(a) already exists.
+DETAIL: Key (s)=(A) already exists.
 
 
 query

@@ -63,7 +63,7 @@ struct DeserializeContext {
   std::shared_ptr<const duckdb::ZoneLUT> session_lut;
   irs::containers::FlatHashMap<std::string, std::unique_ptr<duckdb::Calendar>>
     named_calendars;
-  duckdb::optional_ptr<duckdb::ClientContext> client;
+  duckdb::ClientContext* client = nullptr;
   duckdb::timestamp_t today{0};
   std::optional<XmlOption> xml_option;
   std::exception_ptr column_error;
@@ -130,7 +130,7 @@ struct VectorSink {
 
   void Blob(duckdb::string_t v) {
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] =
-      duckdb::StringVector::AddStringOrBlob(vec, v);
+      duckdb::StringVector::CopyBlob(vec, v);
   }
 
   duckdb::TextParsed ByteaText(std::string_view text);
@@ -241,6 +241,8 @@ struct ValueSink {
 
 struct ColumnSink {};
 
+struct ElementsSink {};
+
 template<typename Sink>
 struct DecoderOf {
   using Type = bool (*)(DeserializeContext& context, std::string_view data,
@@ -253,6 +255,13 @@ struct DecoderOf<ColumnSink> {
                                  std::span<const std::string_view> fields,
                                  duckdb::Vector& vec, duckdb::idx_t offset,
                                  uint64_t* failed);
+};
+
+template<>
+struct DecoderOf<ElementsSink> {
+  using Type = bool (*)(DeserializeContext& context, std::string_view& data,
+                        duckdb::Vector& child, duckdb::idx_t first,
+                        duckdb::idx_t count);
 };
 
 template<typename Sink>

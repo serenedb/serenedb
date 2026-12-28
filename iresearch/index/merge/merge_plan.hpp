@@ -145,7 +145,7 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs);
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
 
 struct MergeKeptRange {
   uint64_t first = 0;
@@ -279,8 +279,7 @@ class MergePlan {
   FileTracker& _tracker;
   MergeDocMap& _doc_map;
   ScorerPtr _scorer;
-  duckdb::DatabaseInstance& _db;
-  duckdb::ObjectCache _cache;
+  duckdb::GlobalObjectCache::Scope _cache;
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;
   const irs::Workers* _workers;

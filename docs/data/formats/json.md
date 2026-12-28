@@ -15,8 +15,9 @@ redirect_from:
     - /docs/guides/import/json_export
     - /docs/preview/guides/file_formats/json_export
     - /docs/stable/guides/file_formats/json_export
-title: "Read and Write JSON Files with SQL"
-description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json': SereneDB finds the layout, the columns and their types. Load JSON into tables with COPY and write query results as JSON."
+title: "Import and query JSON files with SQL"
+sidebar_label: JSON
+description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json', load it into a table with COPY and write results as JSON. Types are detected."
 sidebar_position: 3
 split: headings
 ---
@@ -294,7 +295,8 @@ Values are written as follows:
 - `NULL` is written as `null`, with its key kept.
 - Lists and arrays become JSON arrays, and composite values become objects.
 - `json` and `jsonb` values are written as JSON.
-- Values of the date and time types, UUIDs, `inet` and `cidr` are written as strings.
+- Values of the date and time types, UUIDs, network addresses and the types of the system catalogs, such as `regclass`, are written as strings.
+- A `bytea` is written as a string in which `\x` and two digits stand for a byte that isn't printable, such as `\x00\xFFab`, and reads back the same. PostgreSQL's `to_json` writes this value as `\x00ff6162`: read a file with such values with [`rendering = 'postgres'`](#read-parameters).
 
 `DATEFORMAT` and `TIMESTAMPFORMAT` set how dates and timestamps are written:
 

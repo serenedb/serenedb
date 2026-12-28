@@ -98,10 +98,10 @@ NULL
 # Test nested sleep_ms with timing validation - inner sleep should execute
 # For nested sleep_ms(50) inside sleep_ms, we expect to see at least 0.05s (50ms) in the timing
 statement ok
-PRAGMA enable_profiling = 'json'
+SET enable_profiling = 'json'
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/sleep_nested_profiling.json'
+SET profiling_output = '${__TEST_DIR__}/sleep_nested_profiling.json'
 
 statement ok
 SELECT sleep_ms(sleep_ms(50)) FROM range(1)

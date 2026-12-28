@@ -130,7 +130,7 @@ Tables follow it too:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/insertion_order_of_a_table" />
 
-The first rows a statement writes to a table with the setting on settle it for that table: it keeps the order of its rows from then on, in every session. Deletes, [compaction](../../search/visibility-and-maintenance.md#background-compaction), [`VACUUM`](../sql/statements/vacuum.md) and a restart don't change it, also while the setting is off. Rows written while the setting is off go behind the rows that are there, in any order among themselves. An `UPDATE` can move the rows it changes to the end of the table.
+The first rows a statement writes to a table with the setting on settle it for that table: it keeps the order of its rows from then on, in every session. `CREATE OR REPLACE TABLE` settles it anew for the new rows. Deletes, [compaction](../../search/visibility-and-maintenance.md#background-compaction), [`VACUUM`](../sql/statements/vacuum.md) and a restart don't change it, also while the setting is off. Rows written while the setting is off go behind the rows that are there, in any order among themselves. An `UPDATE` can move the rows it changes to the end of the table.
 
 A table with a [sort key](../sql/statements/create-table.md#sort-keys) stores its rows in the order of the key, whatever the setting says. While the setting is off, use `ORDER BY` when the order of a table's rows matters.
 
@@ -153,6 +153,10 @@ Strings, lists and similar types start at 1:
 JSON arrays start at 0:
 
 <SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/indexing_json" />
+
+The vectors of the system catalogs, such as `pg_index.indkey`, start at 0 too, as in PostgreSQL. An array always starts at 1, also one that is cast from such a vector, where PostgreSQL's keeps the 0:
+
+<SqlLogicTest id="reference/postgresql-compatibility/behavior-differences/indexing_vector" />
 
 ## Types
 
@@ -215,7 +219,7 @@ When two columns have the same name, the first one hides the others:
 
 ### Case insensitivity for `SELECT`ing columns
 
-Column names are matched without regard to case. When `file.parquet` has a column `A` before a column `a`, `SELECT a FROM 'file.parquet'` returns `A`, also when written as `"a"`. The second column gets the name `a_1`, and `SELECT a_1` returns it.
+A query finds a column whatever its case is, with and without quotes, when no column has the exact name. When `file.parquet` has the columns `A` and `a`, `SELECT a` returns `a` and `SELECT "A"` returns `A`. See [Names in queries](../sql/identifiers-and-keywords.md#columns-in-queries).
 
 ### `USING SAMPLE`
 

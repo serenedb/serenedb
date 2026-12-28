@@ -1,38 +1,43 @@
-//===----------------------------------------------------------------------===//
-//                         DuckDB
-//
-// decoder/rle_decoder.hpp
-//
-//
-//===----------------------------------------------------------------------===//
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// iresearch/LICENSE.duckdb
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
 #include <stdint.h>
 
-#include "iresearch/duckdb.hpp"
-#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
-#include "iresearch/common/typedefs.hpp"
 #include <memory>
 
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/parquet/parquet_rle_bp_decoder.hpp"
+
 namespace duckdb {
+
 class ColumnReader;
 class ResizeableBuffer;
 class Vector;
 
 class RLEDecoder {
-public:
-	explicit RLEDecoder(ColumnReader &reader);
+ public:
+  explicit RLEDecoder(ColumnReader& reader);
 
-public:
-	void InitializePage();
-	void Read(uint8_t *defines, idx_t read_count, Vector &result, idx_t result_offset);
-	void Skip(uint8_t *defines, idx_t skip_count);
+ public:
+  void InitializePage();
+  void Read(uint8_t* defines, idx_t read_count, Vector& result,
+            idx_t result_offset);
+  void Skip(uint8_t* defines, idx_t skip_count);
 
-private:
-	ColumnReader &reader;
-	ResizeableBuffer &decoded_data_buffer;
-	std::unique_ptr<RleBpDecoder> rle_decoder;
+ private:
+  ColumnReader& reader;
+  ResizeableBuffer& decoded_data_buffer;
+  std::unique_ptr<RleBpDecoder> rle_decoder;
 };
 
-} // namespace duckdb
+}  // namespace duckdb

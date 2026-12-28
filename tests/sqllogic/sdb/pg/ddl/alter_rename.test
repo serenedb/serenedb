@@ -36,7 +36,7 @@ x
 statement error
 SELECT 'invoker'::regclass;
 ----
-db error: ERROR: relation "invoker" does not exist
+db error: ERROR: relation "invoker" does not exist<slt:ignore>
 
 
 statement ok
@@ -60,7 +60,7 @@ a
 statement error
 SELECT 'kostya.babsky'::regclass;
 ----
-db error: ERROR: relation "kostya.babsky" does not exist
+db error: ERROR: relation "kostya.babsky" does not exist<slt:ignore>
 
 
 statement ok
@@ -83,7 +83,7 @@ a	b
 statement error
 SELECT 'pudge_view'::regclass;
 ----
-db error: ERROR: relation "pudge_view" does not exist
+db error: ERROR: relation "pudge_view" does not exist<slt:ignore>
 
 
 statement ok
@@ -115,7 +115,7 @@ ALTER INDEX deadinside RENAME TO deadinside_renamed;
 statement error
 SELECT 'deadinside'::regclass;
 ----
-db error: ERROR: relation "deadinside" does not exist
+db error: ERROR: relation "deadinside" does not exist<slt:ignore>
 
 
 statement ok
@@ -146,8 +146,7 @@ ALTER FUNCTION clickclack RENAME TO clickclack_renamed;
 statement error
 SELECT * FROM clickclack();
 ----
-db error: ERROR: Table Function with name clickclack does not exist!
-Did you mean "<slt:ignore>"?
+db error: ERROR: function "clickclack" does not exist<slt:ignore>
 
 
 query
@@ -171,29 +170,25 @@ ALTER VIEW pudge RENAME TO something;
 statement error
 ALTER VIEW deadinside RENAME TO something;
 ----
-db error: ERROR: View with name deadinside does not exist!
-<slt:ignore>
+db error: ERROR: "deadinside" is not a view
 
 
 statement error
 ALTER TABLE nonexistent RENAME TO something;
 ----
-db error: ERROR: Table with name nonexistent does not exist!
-<slt:ignore>
+db error: ERROR: relation "nonexistent" does not exist<slt:ignore>
 
 
 statement error
 ALTER VIEW nonexistent RENAME TO something;
 ----
-db error: ERROR: View with name nonexistent does not exist!
-<slt:ignore>
+db error: ERROR: relation "nonexistent" does not exist<slt:ignore>
 
 
 statement error
 ALTER INDEX nonexistent RENAME TO something;
 ----
-db error: ERROR: Index with name nonexistent does not exist!
-<slt:ignore>
+db error: ERROR: relation "nonexistent" does not exist<slt:ignore>
 
 
 statement error
@@ -276,22 +271,19 @@ a
 statement error
 ALTER TABLE pudge RENAME COLUMN nonexistent TO something;
 ----
-db error: ERROR: Table "pudge" does not have a column with name "nonexistent"
-
-Did you mean: "a"
+db error: ERROR: column "nonexistent" of relation "pudge" does not exist
 
 
 statement error
 ALTER TABLE pudge RENAME COLUMN a TO b;
 ----
-db error: ERROR: Column with name "b" already exists!
+db error: ERROR: column "b" of relation "pudge" already exists
 
 
 statement error
 ALTER TABLE nonexistent RENAME COLUMN a TO b;
 ----
-db error: ERROR: Table with name nonexistent does not exist!
-<slt:ignore>
+db error: ERROR: relation "nonexistent" does not exist<slt:ignore>
 
 
 statement error
@@ -309,7 +301,7 @@ ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO constr_test_positiv
 statement error
 ALTER TABLE constr_test RENAME CONSTRAINT constr_test_pos TO something;
 ----
-db error: ERROR: constraint "constr_test_pos" of relation "constr_test" does not exist
+db error: ERROR: constraint "constr_test_pos" for table "constr_test" does not exist
 
 
 statement ok
@@ -378,16 +370,39 @@ statement ok
 ALTER TABLE IF EXISTS vedernikoff RENAME CONSTRAINT a TO b;
 
 
-statement error
+# A view's column gets a name of its own, as in PostgreSQL.
+statement ok
 ALTER TABLE pudge_view RENAME COLUMN a TO a_renamed;
+
+
+query
+SELECT * FROM pudge_view;
 ----
-db error: ERROR: cannot rename columns of a non-table relation
+a_renamed	b
+
+
+query
+SELECT pg_get_viewdef('pudge_view'::regclass) AS def;
+----
+def
+SELECT * FROM (SELECT * FROM pudge) AS pudge_view(a_renamed, b);
+
+
+statement ok
+ALTER VIEW pudge_view RENAME COLUMN a_renamed TO a;
+
+
+statement error
+ALTER VIEW pudge_view RENAME COLUMN a TO b;
+----
+db error: ERROR: column "b" of relation "pudge_view" already exists
 
 
 statement error
 ALTER TABLE pudge_view RENAME CONSTRAINT foo TO bar;
 ----
-db error: ERROR: constraint "foo" for table "pudge_view" does not exist
+db error: ERROR: ALTER action RENAME CONSTRAINT cannot be performed on relation "pudge_view"
+DETAIL: This operation is not supported for views.
 
 
 statement ok
@@ -412,8 +427,8 @@ statement ok
 DROP TABLE pudge;
 
 
-# A column a dependent view reads can be renamed; the view follows. A function
-# an index expression calls can't be renamed: the expression names it.
+# What uses an object follows its rename: a view a column, an index a function
+# that its expression calls and the schema of that function.
 statement ok
 CREATE TABLE arc(a INT, b INT, c INT);
 
@@ -457,11 +472,8 @@ statement ok
 CREATE INDEX arc_ft_idx ON arc_ft ((arc_f(a)));
 
 
-statement error
+statement ok
 ALTER FUNCTION arc_f RENAME TO arc_f2;
-----
-db error: ERROR: cannot rename macro function "arc_f" because other objects depend on it
-DETAIL: index "arc_ft_idx" depends on it by name
 
 
 statement ok
@@ -476,15 +488,29 @@ statement ok
 CREATE INDEX arc_ft_sidx ON arc_ft ((arc_s.arc_sf(a)));
 
 
-statement error
+statement ok
 ALTER SCHEMA arc_s RENAME TO arc_s2;
-----
-db error: ERROR: cannot rename macro function "arc_sf" because other objects depend on it
-DETAIL: index "arc_ft_sidx" depends on it by name
 
 
 statement count 1
 INSERT INTO arc_ft VALUES (1);
+
+
+query
+SELECT indexname, indexdef LIKE '%arc_f2(a)%' AS macro, indexdef LIKE '%arc_s2.arc_sf(a)%' AS in_schema
+FROM pg_indexes WHERE tablename = 'arc_ft' ORDER BY indexname;
+----
+indexname	macro	in_schema
+arc_ft_idx	t	f
+arc_ft_sidx	f	t
+
+
+statement error
+DROP FUNCTION arc_f2;
+----
+db error: ERROR: cannot drop function arc_f2(unknown) because other objects depend on it
+DETAIL: index arc_ft_idx depends on function arc_f2(unknown)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -492,11 +518,11 @@ DROP TABLE arc_ft;
 
 
 statement ok
-DROP SCHEMA arc_s CASCADE;
+DROP SCHEMA arc_s2 CASCADE;
 
 
 statement ok
-DROP MACRO arc_f;
+DROP MACRO arc_f2;
 
 
 statement ok

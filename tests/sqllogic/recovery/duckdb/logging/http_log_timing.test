@@ -14,7 +14,7 @@ statement ok
 SET http_retries=2
 
 statement error
-FROM "http://localhost:2338/test.csv"
+FROM 'http://localhost:2338/test.csv'
 
 # Confirm that our request timing returns something reasonable
 query rowsort

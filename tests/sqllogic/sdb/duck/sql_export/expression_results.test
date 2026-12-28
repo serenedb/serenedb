@@ -26,32 +26,32 @@ endloop
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
 query
 EXPLAIN (SQL) SELECT date_part('year', ts) FROM dates;
 ----
-sql	<REGEX>:.*pg_catalog[.]"?year"?[(].*
+sql	<REGEX>:.*[ (]year[(].*
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
 query
 EXPLAIN (SQL) SELECT date_part('dayofweek', ts) FROM dates;
 ----
-sql	<REGEX>:.*pg_catalog[.]"?dayofweek"?[(].*
+sql	<REGEX>:.*[ (]dayofweek[(].*
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
 query
 EXPLAIN (SQL) SELECT date_part('microseconds', ts) FROM dates;
 ----
-sql	<REGEX>:.*pg_catalog[.]"?microsecond"?[(].*
+sql	<REGEX>:.*[ (]microsecond[(].*
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
 query
 EXPLAIN (SQL) SELECT date_part('epoch', ts) FROM dates;
 ----
-sql	<REGEX>:.*pg_catalog[.]"?epoch"?[(].*
+sql	<REGEX>:.*[ (]epoch[(].*
 
-# serened's functions are in pg_catalog, as PostgreSQL's are, and it has no schema main
+# serened prints a built-in function's name alone: pg_catalog comes first on its search path, as in PostgreSQL
 query
 EXPLAIN (SQL) SELECT date_part('julian', ts) FROM dates;
 ----
-sql	<REGEX>:.*pg_catalog[.]"?julian"?[(].*
+sql	<REGEX>:.*[ (]julian[(].*

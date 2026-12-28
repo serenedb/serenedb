@@ -448,8 +448,25 @@ ts_lexize
 statement error
 CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS split_text_csv(',') | (x -> upper(x));
 ----
-db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
 
+
+statement error
+CREATE TEXT SEARCH DICTIONARY expr_lambda_arrow AS filter_tokens(x -> length(x) > 2);
+----
+db error: ERROR: "->" is the JSON operator, not a lambda
+HINT: Write a lambda as "lambda x: x + 1".
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY expr_json_arrow AS split_text_csv(trim((row(',') -> 0)::VARCHAR, '"'));
+
+query
+SELECT ts_lexize('expr_json_arrow', 'red,green');
+----
+ts_lexize
+{red,green}
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY opt_list AS remove_stopwords(['the', 'a']);
@@ -641,14 +658,14 @@ statement error
 CREATE TEXT SEARCH DICTIONARY bad_nested AS (lambda x: split_text(lower(x), 'en_US.UTF-8'));
 ----
 db error: ERROR: "split_text" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.split_text(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.split_text(...)
 
 
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_method AS split_text() | stem_words('en_US.UTF-8').stem('en_US.UTF-8');
 ----
 db error: ERROR: "stem_words" is a text search template and cannot be nested inside an SQL expression
-HINT: chain analyzers with |, or call the SQL function as main.stem_words(...)
+HINT: chain analyzers with |, or call the SQL function as pg_catalog.stem_words(...)
 
 
 statement error pipeline\(\) is not available in the expression form
@@ -762,7 +779,7 @@ CREATE TEXT SEARCH DICTIONARY bad_dict AS nosuchdict | stem_words('en_US.UTF-8')
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_reference AS a.b.c;
 ----
-db error: ERROR: invalid text search dictionary reference "a.b.c"
+db error: ERROR: text search dictionary "a.b.c" does not exist<slt:ignore>
 
 
 statement error option "template" is set by the expression
@@ -824,7 +841,7 @@ tokens
 statement error
 CREATE TEXT SEARCH DICTIONARY bad_nested_pipeline AS split_text(case := lower(pipeline()));
 ----
-db error: ERROR: Scalar Function with name pipeline does not exist!<slt:ignore>
+db error: ERROR: function "pipeline" does not exist<slt:ignore>
 
 
 statement ok
@@ -835,21 +852,3 @@ SELECT ts_lexize('no_stopwords', 'a b') AS tokens;
 ----
 tokens
 {a,b}
-
-statement ok
-CREATE SCHEMA expr_outer;
-
-statement ok
-CREATE SCHEMA expr_outer.expr_inner;
-
-statement ok
-CREATE TEXT SEARCH DICTIONARY expr_outer.expr_inner.expr_nested AS split_text(case := 'lower');
-
-query
-SELECT count(*) FROM pg_ts_dict WHERE dictname = 'expr_nested';
-----
-count
-1
-
-statement ok
-DROP SCHEMA expr_outer CASCADE;

@@ -13,9 +13,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'VARCHAR[]';
+SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 # background compaction is off for this table: it would merge the row groups that the file shreds on different types
 # (compaction_interval in docs/reference/settings.md)
@@ -50,11 +49,10 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # only nulls, so no min/max
-# serened's stats() returns a VARIANT, which it sends to the client as JSON, so its booleans are false and true
 query
-select s.has_no_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+select s.value_count from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-false
+0
 
 query
 select count(*) from tbl where col is null
@@ -65,9 +63,9 @@ select count(*) from tbl where col is null
 # the column holds only NULLs, so its lists have no elements, and serened, as DuckDB 2.0.1, finds no NULL among them;
 # DuckDB's test skips this record
 query
-select s.has_null from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
+select s.null_count from (select s.fully_shredded.child_stats.stats s from (select stats(col) s from tbl limit 1));
 ----
-false
+0
 
 # -------------------------- Shred 'tbl' on INTEGER[] --------------------------
 
@@ -75,9 +73,8 @@ false
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'INTEGER[]';
+SET sdb_faults = 'force_variant_shredding=INTEGER[]';
 
 statement ok
 insert into tbl select NULL from range(122880)
@@ -115,9 +112,8 @@ select s.shredding_state from (select stats(col) s from tbl limit 1);
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INTEGER, b VARCHAR, c BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b VARCHAR, c BOOLEAN)';
 
 # background compaction is off for this table too, as for tbl above: the restart above reset the session's setting
 statement ok
@@ -161,9 +157,8 @@ select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, a INTEGER, c BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c BOOLEAN)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)
@@ -201,9 +196,8 @@ select s.fully_shredded.a.type, s.fully_shredded.b.type, s.fully_shredded.c.type
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, a INTEGER, c INTEGER)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, a INTEGER, c INTEGER)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)
@@ -241,9 +235,8 @@ select s.fully_shredded.a.type, s.fully_shredded.b.type from (select stats(col) 
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(b VARCHAR, c BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(b VARCHAR, c BOOLEAN)';
 
 statement ok
 insert into tbl2 select NULL from range(122880)

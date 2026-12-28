@@ -27,7 +27,9 @@ function(add_bench name)
         SOURCE ${name}.cpp
         APPEND
         PROPERTY
-            COMPILE_OPTIONS -include ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.h
+            COMPILE_OPTIONS
+                -include
+                ${CMAKE_CURRENT_SOURCE_DIR}/bench_module.hpp
     )
 endfunction()
 
@@ -79,7 +81,7 @@ add_bench(path_hierarchy_tokenizer)
 add_bench(regexp_vs_wildcard)
 add_bench(regexp_engines)
 add_bench(packed_key_agg)
-add_bench(order_keys)
+add_bench(ordering)
 add_bench(http_codecs)
 add_bench(http_compression)
 add_bench(read_once_codecs)
@@ -123,10 +125,10 @@ add_bench(virtual_column_map)
 add_bench(tokenizer_fill)
 add_bench(geo_wkb)
 add_bench(stemming)
+add_bench(string_distance)
 add_bench(unicode_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
 add_bench(pg_row_description)
 add_bench(window_frames)

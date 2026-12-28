@@ -1,0 +1,73 @@
+control substitution on
+
+# description: Deeply nested type expressions bind; only the stack limit bounds their depth
+
+foreach depth 1 10 100
+
+query
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+?column?
+t
+
+query
+FROM query('SELECT (NULL::' || repeat('STRUCT(a ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+?column?
+t
+
+query
+FROM query('SELECT (NULL::' || repeat('UNION(u ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+?column?
+t
+
+query
+FROM query('SELECT (NULL::' || repeat('TUPLE(', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+?column?
+t
+
+endloop
+
+# maps and structs nested in turn
+query
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, STRUCT(a ', 100) || 'INTEGER[]' || repeat('))', 100) || ') IS NULL');
+----
+?column?
+t
+
+query
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', 200) || 'INTEGER' || repeat(')', 200) || ') IS NULL');
+----
+?column?
+t
+
+# deeper types bind where the stack has room, and fail with the stack error where it has not, as under the sanitizers
+foreach depth 1000 2000
+
+statement maybe
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement maybe
+FROM query('SELECT (NULL::' || repeat('STRUCT(a ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+statement maybe
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, STRUCT(a ', ${depth}) || 'INTEGER[]' || repeat('))', ${depth}) || ') IS NULL');
+----
+<REGEX>:.*stack depth limit exceeded.*
+
+
+endloop
+
+query
+SELECT typeof(NULL::MAP(INTEGER, STRUCT(a UNION(u TUPLE(INTEGER[], VARCHAR))))[]);
+----
+typeof
+MAP(INTEGER, STRUCT(a UNION(u TUPLE(INTEGER[], VARCHAR))))[]

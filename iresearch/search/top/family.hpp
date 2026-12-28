@@ -44,6 +44,8 @@ namespace irs::top {
 
 struct Family : irs::detail::ScoredRootFamily<Context> {
   using Result = Root::ptr;
+  using Member = UnionMember::ptr;
+  using Clause = PrunedClause::ptr;
   using ScoredContext = Context;
 
   template<typename Node, typename... Args>

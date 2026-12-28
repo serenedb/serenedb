@@ -6,8 +6,8 @@
 #include "highlighting.hpp"
 
 #include "iresearch/parser/parser.hpp"
-#include "iresearch/parser/peg/keyword_helper/duckdb_keyword_helper.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
+#include <span>
 #include <string>
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/parser/peg/tokenizer/highlight_tokenizer.hpp"
@@ -48,14 +48,16 @@ static std::vector<highlightToken> GetParseTokens(char *buf, size_t len) {
 	std::vector<highlightToken> tokens;
 	std::vector<MatcherToken> matcher_tokens;
 	HighlightTokenizerBehavior behavior(sql, matcher_tokens);
-	auto &keyword_helper = DuckDBKeywordHelper::Instance();
-	Tokenizer tokenizer(keyword_helper);
-	tokenizer.TokenizeInput(behavior);
+	auto &grammar = CompiledGrammar::Base();
+	auto &keyword_helper = grammar.GetKeywordHelper();
+	grammar.GetTokenizer().TokenizeInput(behavior);
 	tokens.reserve(matcher_tokens.size());
 	for (auto &token : matcher_tokens) {
 		highlightToken new_token;
-		if (token.unterminated) {
+		if (token.token_class == TokenClass::UNTERMINATED) {
 			new_token.type = tokenType::TOKEN_ERROR;
+		} else if (token.type == TokenType::IDENTIFIER && keyword_helper.IsGrammarWord(token.text)) {
+			new_token.type = tokenType::TOKEN_KEYWORD;
 		} else {
 			new_token.type = convertToken(token.type);
 		}
@@ -175,7 +177,7 @@ std::vector<highlightToken> Highlighting::Tokenize(char *buf, size_t len, bool i
 }
 
 std::string Highlighting::HighlightText(char *buf, size_t len, size_t start_pos, size_t end_pos,
-                                        const std::vector<highlightToken> &tokens) {
+                                        std::span<const highlightToken> tokens) {
 	std::string result;
 	size_t prev_pos = 0;
 	for (size_t i = 0; i < tokens.size(); i++) {

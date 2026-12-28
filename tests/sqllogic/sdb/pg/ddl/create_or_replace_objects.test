@@ -1,18 +1,19 @@
 # CREATE OR REPLACE across every object kind serenedb accepts it for.
 #
-# PostgreSQL has OR REPLACE only for views, functions and triggers; tables,
-# indexes, sequences, types, macros, secrets and schemas follow duckdb, where a
-# replace is a DROP of the old entry plus a CREATE of the new one in the same
-# transaction. That drop is RESTRICT: anything that depends on the old entry
-# refuses the replace and leaves it untouched. What the old entry owned (its
-# rows, indexes, triggers and comments) goes with it; its privileges are
-# carried onto the new entry.
+# PostgreSQL has OR REPLACE only for views, functions and triggers. A table, a
+# view, a function, a macro and a secret stay the same object, and what uses
+# them stays too, as long as it fits the new definition. A replaced table keeps
+# its owner, its privileges and the columns whose names come again; its rows,
+# indexes, constraints, triggers and comments go. An index, a sequence, a type,
+# a trigger and a schema are replaced by a new object: anything that uses the
+# old one refuses the replace and leaves it untouched.
 #
 # The replace is transactional: a ROLLBACK brings back the old definition and
-# the old data, and another connection keeps seeing the old entry until the
-# COMMIT. A second writer of the same name is refused with a write-write
-# conflict instead of waiting on a lock, and a dependent that another
-# transaction hangs off the old entry makes whichever side commits last fail.
+# the old data, and another connection keeps seeing the old object until the
+# COMMIT. Nobody waits: of two transactions that change the same object, or of
+# one that replaces it and one that adds something that uses it, the first to
+# commit wins and the other one fails at its COMMIT. Only a table that is being
+# replaced refuses another change of it at once.
 #
 # TEXT SEARCH DICTIONARY has no OR REPLACE form, as in PostgreSQL.
 
@@ -177,12 +178,12 @@ statement ok
 CREATE VIEW coro_dep_v AS SELECT id FROM coro_dep;
 
 
+# The view uses the column id, which the new table doesn't have.
 statement error
 CREATE OR REPLACE TABLE coro_dep (x INT);
 ----
-db error: ERROR: cannot drop table coro_dep because other objects depend on it
-DETAIL: view coro_dep_v depends on table coro_dep
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coro_dep because other objects depend on it
+DETAIL: view coro_dep_v depends on column id of table coro_dep
 
 
 # The refused replace left the table and its dependent as they were.
@@ -202,37 +203,100 @@ id
 2
 
 
+# A table that still has that column takes the place of the old one, and the
+# view reads it.
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT 'c' AS v, 3 AS id;
+
+
+query
+SELECT id FROM coro_dep_v;
+----
+id
+3
+
+
+# The column may change its type, and the views follow it. A view that doesn't
+# work with the new type refuses the replace.
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT '-4' AS id;
+
+
+query
+SELECT id, pg_typeof(id) AS type FROM coro_dep_v;
+----
+id	type
+-4	text
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT -5 AS id;
+
+
+statement ok
+CREATE VIEW coro_dep_abs AS SELECT abs(id) AS n FROM coro_dep;
+
+
+statement error
+CREATE OR REPLACE TABLE coro_dep AS SELECT '-4' AS id;
+----
+db error: ERROR: cannot replace table coro_dep because view coro_dep_abs does not fit it any more<slt:ignore>
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT -4::BIGINT AS id;
+
+
+query
+SELECT v.id, a.n, pg_typeof(a.n) AS type FROM coro_dep_v v, coro_dep_abs a;
+----
+id	n	type
+-4	4	bigint
+
+
+statement ok
+DROP VIEW coro_dep_abs;
+
+
 statement ok
 DROP VIEW coro_dep_v;
 
 
+# A star uses the columns of the day when the view was made.
 statement ok
-CREATE MACRO coro_dep_tm() AS TABLE SELECT * FROM coro_dep;
+CREATE VIEW coro_dep_star AS SELECT * FROM coro_dep;
 
 
 statement error
 CREATE OR REPLACE TABLE coro_dep AS SELECT 1 AS x;
 ----
-db error: ERROR: cannot drop table coro_dep because other objects depend on it
-DETAIL: function coro_dep_tm() depends on table coro_dep
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coro_dep because other objects depend on it
+DETAIL: view coro_dep_star depends on column id of table coro_dep
+
+
+statement ok
+DROP VIEW coro_dep_star;
+
+
+# A macro looks its names up at every call, so it stops nothing and its star
+# means the new columns.
+statement ok
+CREATE MACRO coro_dep_tm() AS TABLE SELECT * FROM coro_dep;
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_dep AS SELECT 1 AS x;
 
 
 query
-SELECT id, v FROM coro_dep_tm() ORDER BY id;
+SELECT * FROM coro_dep_tm();
 ----
-id	v
-1	a
-2	b
+x
+1
 
 
 statement ok
 DROP MACRO TABLE coro_dep_tm;
-
-
-# Once nothing depends on it, the same statement goes through.
-statement ok
-CREATE OR REPLACE TABLE coro_dep AS SELECT 1 AS x;
 
 
 query
@@ -259,9 +323,8 @@ CREATE TABLE coro_fk (id INT REFERENCES coro_pk (id));
 statement error
 CREATE OR REPLACE TABLE coro_pk (id INT PRIMARY KEY, z INT);
 ----
-db error: ERROR: cannot drop table coro_pk because other objects depend on it
-DETAIL: constraint coro_fk_id_fkey on table coro_fk depends on table coro_pk
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coro_pk because other objects depend on it
+DETAIL: constraint coro_fk_id_fkey on table coro_fk depends on index coro_pk_pkey
 
 
 statement ok
@@ -385,9 +448,8 @@ CREATE TRIGGER coro_src_trg AFTER INSERT ON coro_src FOR EACH STATEMENT
 statement error
 CREATE OR REPLACE TABLE coro_sink (x INT);
 ----
-db error: ERROR: cannot drop table coro_sink because other objects depend on it
-DETAIL: trigger coro_src_trg on table coro_src depends on table coro_sink
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coro_sink because other objects depend on it
+DETAIL: trigger coro_src_trg on table coro_src depends on column tag of table coro_sink
 
 
 statement count 1
@@ -401,12 +463,36 @@ tag	a
 fired	0
 
 
+# What a trigger writes has to fit the new table.
+statement ok
+CREATE TABLE coro_key (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TRIGGER coro_src_key AFTER INSERT ON coro_src REFERENCING NEW TABLE AS fresh FOR EACH STATEMENT
+  INSERT INTO coro_key SELECT id FROM fresh ON CONFLICT (id) DO NOTHING;
+
+
+statement error
+CREATE OR REPLACE TABLE coro_key (id INT);
+----
+db error: ERROR: cannot replace table coro_key because trigger coro_src_key on table coro_src does not fit it any more<slt:ignore>
+
+
+statement ok
+CREATE OR REPLACE TABLE coro_key (n INT, id INT PRIMARY KEY);
+
+
 statement ok
 DROP TABLE coro_src;
 
 
 statement ok
 DROP TABLE coro_sink;
+
+
+statement ok
+DROP TABLE coro_key;
 
 
 # --- OR REPLACE TABLE ... AS ------------------------------------------------
@@ -530,55 +616,55 @@ CREATE INDEX coro_ki ON coro_kt (a);
 statement error
 CREATE OR REPLACE TABLE coro_kv (a INT);
 ----
-db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Table
+db error: ERROR: "coro_kv" is not a table
 
 
 statement error
 CREATE OR REPLACE SEQUENCE coro_kt;
 ----
-db error: ERROR: Existing object "coro_kt" is of type Table, trying to replace with type Sequence
+db error: ERROR: "coro_kt" is not a sequence
 
 
 statement error
 CREATE OR REPLACE TABLE coro_ks (a INT);
 ----
-db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type Table
+db error: ERROR: "coro_ks" is not a table
 
 
 statement error
 CREATE OR REPLACE VIEW coro_ks AS SELECT 1 AS a;
 ----
-db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type View
+db error: ERROR: "coro_ks" is not a view
 
 
 statement error
 CREATE OR REPLACE SEQUENCE coro_kv;
 ----
-db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Sequence
+db error: ERROR: "coro_kv" is not a sequence
 
 
 statement error
 CREATE OR REPLACE TABLE coro_ki (a INT);
 ----
-db error: ERROR: Existing object "coro_ki" is of type Index, trying to replace with type Table
+db error: ERROR: "coro_ki" is not a table
 
 
 statement error
 CREATE OR REPLACE INDEX coro_kt ON coro_kt (a);
 ----
-db error: ERROR: Existing object "coro_kt" is of type Table, trying to replace with type Index
+db error: ERROR: "coro_kt" is not an index
 
 
 statement error
 CREATE OR REPLACE INDEX coro_kv ON coro_kt USING inverted (a);
 ----
-db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Index
+db error: ERROR: "coro_kv" is not an index
 
 
 statement error
 CREATE OR REPLACE INDEX coro_ks ON coro_kt (a);
 ----
-db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type Index
+db error: ERROR: "coro_ks" is not an index
 
 
 query
@@ -903,8 +989,8 @@ CREATE OR REPLACE TEMP TABLE coro_shadow (c INT);
 
 
 query
-SELECT database_name = 'temp' AS in_temp, temporary FROM sdb_tables()
-WHERE table_name = 'coro_shadow' AND database_name IN (current_database(), 'temp')
+SELECT database_name = 'pg_temp' AS in_temp, temporary FROM sdb_tables()
+WHERE table_name = 'coro_shadow' AND database_name IN (current_database(), 'pg_temp')
 ORDER BY temporary;
 ----
 in_temp	temporary
@@ -914,7 +1000,7 @@ t	t
 
 query
 SELECT column_name FROM sdb_columns()
-WHERE table_name = 'coro_shadow' AND database_name IN (current_database(), 'temp')
+WHERE table_name = 'coro_shadow' AND database_name IN (current_database(), 'pg_temp')
 ORDER BY column_name;
 ----
 column_name
@@ -1233,9 +1319,8 @@ CREATE OR REPLACE MACRO coro_tx_m(x) AS x;
 statement error
 CREATE OR REPLACE TABLE coro_tx (q INT);
 ----
-db error: ERROR: cannot drop table coro_tx because other objects depend on it
-DETAIL: view coro_tx_v depends on table coro_tx
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace table coro_tx because other objects depend on it
+DETAIL: view coro_tx_v depends on column id of table coro_tx
 
 
 statement error
@@ -1428,12 +1513,19 @@ id
 v
 
 
-# Writing into the old table is refused when that write commits.
+# The open replace doesn't stop writers either: what they commit before it is in
+# the old table and goes with it.
 connection s2
-statement error
+statement count 1
 INSERT INTO coro_mc VALUES (3, 'c');
+
+
+connection s2
+query
+SELECT count(*) AS n FROM coro_mc;
 ----
-db error: ERROR: Attempting to write to table coro_mc but another transaction is dropping it
+n
+3
 
 
 connection s1
@@ -1506,7 +1598,7 @@ connection s1
 statement error
 INSERT INTO coro_mc VALUES (3, 'c');
 ----
-db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "coro_mc"
 
 
 connection s1
@@ -1542,7 +1634,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "coro_mc"
 
 
 connection s2
@@ -1578,7 +1670,7 @@ connection s2
 statement error
 COMMIT;
 ----
-db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
+db error: ERROR: could not serialize access due to concurrent update of "coro_mc"
 
 
 connection s2
@@ -1605,21 +1697,27 @@ connection s2
 statement error
 CREATE OR REPLACE TABLE coro_mc (second INT);
 ----
-db error: ERROR: table <slt:ignore>
+db error: ERROR: table "coro_mc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
 
 
 connection s2
 statement error
 DROP TABLE coro_mc;
 ----
-db error: ERROR: table <slt:ignore>
+db error: ERROR: table "coro_mc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
 
 
 connection s2
 statement error
 ALTER TABLE coro_mc ADD COLUMN extra INT;
 ----
-db error: ERROR: table <slt:ignore>
+db error: ERROR: table "coro_mc" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
+HINT: Retry once that transaction commits or rolls back.
 
 
 connection s1
@@ -1639,8 +1737,8 @@ statement ok
 DROP TABLE coro_mc;
 
 
-# Racing OR REPLACE creates of names that do not exist yet: the first holds
-# each name and the second is refused, so every name ends up with one object.
+# Racing OR REPLACE creates of names that do not exist yet: the first to commit
+# has the names and the other one fails, so every name ends up with one object.
 connection s1
 statement ok
 BEGIN;
@@ -1672,43 +1770,35 @@ CREATE OR REPLACE TYPE coro_race_ty AS INT;
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE TABLE coro_race_t (b INT);
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE VIEW coro_race_v AS SELECT 2 AS a;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE MACRO coro_race_m(x) AS x + 1;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE SEQUENCE coro_race_s;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement ok
 CREATE OR REPLACE TYPE coro_race_ty AS TEXT;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s1
-statement ok
+statement error
 COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_race_<slt:ignore>"
 
 
 connection s2
@@ -1726,7 +1816,7 @@ query
 SELECT column_name FROM information_schema.columns WHERE table_name = 'coro_race_t';
 ----
 column_name
-a
+b
 
 
 connection s2
@@ -1734,7 +1824,7 @@ query
 SELECT coro_race_m(5) AS r, (SELECT a FROM coro_race_v) AS v;
 ----
 r	v
-5	1
+6	2
 
 
 connection s2
@@ -1795,7 +1885,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "coro_od" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "coro_od"
 
 
 query
@@ -1824,6 +1914,7 @@ statement error
 CREATE INDEX coro_od_idx ON coro_od (a);
 ----
 db error: ERROR: table "coro_od" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -1876,7 +1967,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "coro_od_seq" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "coro_od_seq"
 
 
 statement count 1
@@ -1936,7 +2027,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od" was dropped and re-created by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "coro_od"
 
 
 connection s1
@@ -1965,7 +2056,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od_seq" was dropped and re-created by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "coro_od_seq"
 
 
 connection s1
@@ -1994,7 +2085,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od_ty" was dropped and re-created by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "coro_od_ty"
 
 
 connection s1
@@ -2552,32 +2643,32 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 statement error
 CREATE OR REPLACE TEXT SEARCH DICTIONARY coro_dict AS keyword();
 ----
-db error: ERROR: syntax error at or near "TEXT"
+db error: ERROR: CREATE OR REPLACE is not supported for text search dictionaries
 
 
 statement error
 CREATE OR REPLACE TEXT SEARCH DICTIONARY coro_unused_dict AS keyword();
 ----
-db error: ERROR: syntax error at or near "TEXT"
+db error: ERROR: CREATE OR REPLACE is not supported for text search dictionaries
 
 
 # Neither is there one for a database, a role or a foreign server.
 statement error
 CREATE OR REPLACE DATABASE coro_db;
 ----
-db error: ERROR: syntax error at or near "DATABASE"
+db error: ERROR: CREATE OR REPLACE is not supported for databases
 
 
 statement error
 CREATE OR REPLACE ROLE coro_role;
 ----
-db error: ERROR: syntax error at or near "ROLE"
+db error: ERROR: CREATE OR REPLACE is not supported for roles
 
 
 statement error
 CREATE OR REPLACE SERVER coro_srv FOREIGN DATA WRAPPER postgres;
 ----
-db error: ERROR: syntax error at or near "SERVER"
+db error: ERROR: CREATE OR REPLACE is not supported for servers
 
 
 query
@@ -3145,6 +3236,7 @@ statement error
 CREATE OR REPLACE INDEX coro_ixs_inv ON coro_ixs USING inverted (id);
 ----
 db error: ERROR: table "coro_ixs" is being changed by another transaction
+DETAIL: Process <slt:ignore> is changing it.
 HINT: Retry once that transaction commits or rolls back.
 
 
@@ -3310,8 +3402,8 @@ SELECT parameters, macro_definition FROM sdb_functions()
 WHERE function_name = 'coro_m' AND database_name = current_database() ORDER BY parameters;
 ----
 parameters	macro_definition
-{x,y}	(x + y)
-{z}	(z + 1000)
+{x,y}	x + y
+{z}	z + 1000
 
 
 query
@@ -3360,7 +3452,8 @@ statement ok
 DROP MACRO coro_m_dflt;
 
 
-# The view still depends on the replaced macro.
+# The view still depends on the replaced macro, one of the three that the name
+# means.
 statement ok
 DROP MACRO coro_m_outer;
 
@@ -3368,7 +3461,7 @@ DROP MACRO coro_m_outer;
 statement error
 DROP MACRO coro_m;
 ----
-db error: ERROR: cannot drop function coro_m(unknown) because other objects depend on it
+db error: ERROR: cannot drop desired object(s) because other objects depend on them
 DETAIL: view coro_m_v depends on function coro_m(unknown)
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
@@ -3513,7 +3606,8 @@ INSERT INTO coro_mchk_t VALUES (1);
 statement error
 INSERT INTO coro_mchk_t VALUES (-1);
 ----
-db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+db error: ERROR: new row for relation "coro_mchk_t" violates check constraint "coro_mchk_t_a_check"
+DETAIL: Failing row contains (-1).
 
 
 statement ok
@@ -3527,7 +3621,8 @@ INSERT INTO coro_mchk_t VALUES (-1);
 statement error
 INSERT INTO coro_mchk_t VALUES (-10);
 ----
-db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
+db error: ERROR: new row for relation "coro_mchk_t" violates check constraint "coro_mchk_t_a_check"
+DETAIL: Failing row contains (-10).
 
 
 query
@@ -3793,8 +3888,8 @@ n
 1
 
 
-# Another connection keeps the committed body until the COMMIT, and cannot
-# replace the macro behind the open one.
+# Another connection keeps the committed body until the COMMIT, which fails when
+# that connection has replaced the macro first.
 connection s1
 statement ok
 BEGIN;
@@ -3821,13 +3916,6 @@ r
 3
 
 
-connection s2
-statement error
-CREATE OR REPLACE MACRO coro_mx(x) AS x + 60;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_mx"
-
-
 connection s1
 statement ok
 COMMIT;
@@ -3839,6 +3927,36 @@ SELECT coro_mx(0) AS r;
 ----
 r
 50
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE MACRO coro_mx(x) AS x + 60;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE MACRO coro_mx(x) AS x + 70;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_mx"
+
+
+connection s1
+query
+SELECT coro_mx(0) AS r;
+----
+r
+70
 
 
 statement ok
@@ -3885,7 +4003,7 @@ CREATE OR REPLACE SEQUENCE coro_seq START 100 INCREMENT 5;
 statement error
 SELECT currval('coro_seq');
 ----
-db error: ERROR: currval: sequence is not yet defined in this session
+db error: ERROR: currval of sequence "coro_seq" is not yet defined in this session
 
 
 query
@@ -3918,9 +4036,8 @@ CREATE TABLE coro_seq_t (id INT DEFAULT nextval('coro_seq'), v TEXT);
 statement error
 CREATE OR REPLACE SEQUENCE coro_seq START 1;
 ----
-db error: ERROR: cannot drop sequence coro_seq because other objects depend on it
+db error: ERROR: cannot replace sequence coro_seq because other objects depend on it
 DETAIL: default value for column id of table coro_seq_t depends on sequence coro_seq
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement count 1
@@ -3938,17 +4055,16 @@ statement ok
 DROP TABLE coro_seq_t;
 
 
-# So does a macro calling nextval() on it.
+# So does a function calling nextval() on it.
 statement ok
-CREATE MACRO coro_seq_next() AS nextval('coro_seq');
+CREATE FUNCTION coro_seq_next() RETURNS bigint RETURN nextval('coro_seq');
 
 
 statement error
 CREATE OR REPLACE SEQUENCE coro_seq START 1;
 ----
-db error: ERROR: cannot drop sequence coro_seq because other objects depend on it
+db error: ERROR: cannot replace sequence coro_seq because other objects depend on it
 DETAIL: function coro_seq_next() depends on sequence coro_seq
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 query
@@ -3959,7 +4075,7 @@ n
 
 
 statement ok
-DROP MACRO coro_seq_next;
+DROP FUNCTION coro_seq_next;
 
 
 statement ok
@@ -3978,9 +4094,8 @@ INSERT INTO coro_seq_ser (v) VALUES ('a');
 statement error
 CREATE OR REPLACE SEQUENCE coro_seq_ser_id_seq START 100;
 ----
-db error: ERROR: cannot drop sequence coro_seq_ser_id_seq because other objects depend on it
+db error: ERROR: cannot replace sequence coro_seq_ser_id_seq because other objects depend on it
 DETAIL: default value for column id of table coro_seq_ser depends on sequence coro_seq_ser_id_seq
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement count 1
@@ -4111,7 +4226,7 @@ n
 
 
 # Another connection keeps drawing from the committed sequence until the
-# replace commits, and cannot replace it behind the open one.
+# replace commits. When it replaces the sequence first, that COMMIT fails.
 connection s1
 statement ok
 BEGIN;
@@ -4138,13 +4253,6 @@ n
 72
 
 
-connection s2
-statement error
-CREATE OR REPLACE SEQUENCE coro_seq_tx START 900;
-----
-db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
-
-
 connection s1
 statement ok
 COMMIT;
@@ -4164,6 +4272,36 @@ SELECT start_value FROM pg_sequences WHERE sequencename = 'coro_seq_tx';
 ----
 start_value
 500
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE SEQUENCE coro_seq_tx START 700;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE SEQUENCE coro_seq_tx START 900;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_seq_tx"
+
+
+connection s1
+query
+SELECT nextval('coro_seq_tx') AS n;
+----
+n
+900
 
 
 statement ok
@@ -4202,9 +4340,8 @@ INSERT INTO coro_mood_t VALUES ('happy');
 statement error
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
-db error: ERROR: cannot drop type coro_mood because other objects depend on it
+db error: ERROR: cannot replace type coro_mood because other objects depend on it
 DETAIL: column m of table coro_mood_t depends on type coro_mood
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 query
@@ -4232,9 +4369,8 @@ CREATE VIEW coro_mood_v AS SELECT 'ok'::coro_mood AS m;
 statement error
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
-db error: ERROR: cannot drop type coro_mood because other objects depend on it
+db error: ERROR: cannot replace type coro_mood because other objects depend on it
 DETAIL: view coro_mood_v depends on type coro_mood
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 query
@@ -4249,19 +4385,18 @@ DROP VIEW coro_mood_v;
 
 
 statement ok
-CREATE MACRO coro_mood_f(x) AS CAST(x AS coro_mood);
+CREATE FUNCTION coro_mood_f(x text) RETURNS boolean RETURN CAST(x AS coro_mood) IS NOT NULL;
 
 
 statement error
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
-db error: ERROR: cannot drop type coro_mood because other objects depend on it
-DETAIL: function coro_mood_f(unknown) depends on type coro_mood
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
+db error: ERROR: cannot replace type coro_mood because other objects depend on it
+DETAIL: function coro_mood_f(text) depends on type coro_mood
 
 
 statement ok
-DROP MACRO coro_mood_f;
+DROP FUNCTION coro_mood_f;
 
 
 statement ok
@@ -4271,9 +4406,8 @@ CREATE TYPE coro_mood_wrap AS STRUCT(m coro_mood);
 statement error
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
-db error: ERROR: cannot drop type coro_mood because other objects depend on it
+db error: ERROR: cannot replace type coro_mood because other objects depend on it
 DETAIL: type coro_mood_wrap depends on type coro_mood
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -4284,7 +4418,7 @@ DROP TYPE coro_mood_wrap;
 statement error
 CREATE OR REPLACE TYPE coro_mood AS STRUCT(inner_mood coro_mood);
 ----
-db error: ERROR: CREATE OR REPLACE is not allowed to depend on itself
+db error: ERROR: composite type coro_mood cannot be made a member of itself
 
 
 query
@@ -4405,7 +4539,7 @@ connection s1
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "coro_mood" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "coro_mood"
 
 
 connection s1
@@ -4479,7 +4613,7 @@ coro_sec	s3	{s3://coro-objects-bucket}	t	f
 
 
 query
-SELECT which_secret('s3://coro-objects-bucket/f.parquet', 's3') AS s;
+SELECT name AS s FROM which_secret('s3://coro-objects-bucket/f.parquet', 's3');
 ----
 s
 coro_sec
@@ -4556,8 +4690,16 @@ name	type	committed_key
 coro_sec	gcs	t
 
 
-# Another connection keeps the committed secret until the COMMIT, and cannot
-# replace it behind the open one.
+statement ok
+DROP SECRET coro_sec;
+
+
+# Another connection keeps the committed persistent secret until the COMMIT,
+# which fails when that connection has replaced the secret first.
+statement ok
+CREATE PERSISTENT SECRET coro_sec (TYPE gcs, KEY_ID 'coro_k3', SECRET 'coro_s3', SCOPE 'gcs://coro-objects-bucket');
+
+
 connection s1
 statement ok
 BEGIN;
@@ -4565,7 +4707,7 @@ BEGIN;
 
 connection s1
 statement ok
-CREATE OR REPLACE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k6', SECRET 'coro_s6', SCOPE 's3://coro-objects-bucket');
+CREATE OR REPLACE PERSISTENT SECRET coro_sec (TYPE s3, KEY_ID 'coro_k6', SECRET 'coro_s6', SCOPE 's3://coro-objects-bucket');
 
 
 connection s2
@@ -4576,13 +4718,6 @@ type
 gcs
 
 
-connection s2
-statement error
-CREATE OR REPLACE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k7', SECRET 'coro_s7', SCOPE 's3://coro-objects-bucket');
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_sec"
-
-
 connection s1
 statement ok
 COMMIT;
@@ -4591,6 +4726,37 @@ COMMIT;
 connection s2
 query
 SELECT type, secret_string LIKE '%key_id=coro_k6%' AS committed_key
+FROM sdb_secrets() WHERE name = 'coro_sec';
+----
+type	committed_key
+s3	t
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET coro_sec (TYPE s3, KEY_ID 'coro_k7', SECRET 'coro_s7', SCOPE 's3://coro-objects-bucket');
+
+
+connection s2
+statement ok
+CREATE OR REPLACE PERSISTENT SECRET coro_sec (TYPE s3, KEY_ID 'coro_k8', SECRET 'coro_s8', SCOPE 's3://coro-objects-bucket');
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_sec"
+
+
+connection s1
+query
+SELECT type, secret_string LIKE '%key_id=coro_k8%' AS committed_key
 FROM sdb_secrets() WHERE name = 'coro_sec';
 ----
 type	committed_key
@@ -4818,23 +4984,6 @@ tag
 t2
 
 
-# A second replacer and a DROP of the same trigger are refused behind the open
-# replace.
-connection s2
-statement error
-CREATE OR REPLACE TRIGGER coro_trg AFTER INSERT ON coro_trg_t2 FOR EACH STATEMENT
-  INSERT INTO coro_audit VALUES ('t2_other', 0);
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_trg"
-
-
-connection s2
-statement error
-DROP TRIGGER coro_trg ON coro_trg_t2;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_trg"
-
-
 connection s1
 statement ok
 COMMIT;
@@ -4852,6 +5001,78 @@ SELECT tag FROM coro_audit ORDER BY tag;
 tag
 t2
 t2_new
+
+
+# An open replace of a trigger loses to another replace and to a DROP that
+# commit first.
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TRIGGER coro_trg AFTER INSERT ON coro_trg_t2 FOR EACH STATEMENT
+  INSERT INTO coro_audit VALUES ('t2_late', 0);
+
+
+connection s2
+statement ok
+CREATE OR REPLACE TRIGGER coro_trg AFTER INSERT ON coro_trg_t2 FOR EACH STATEMENT
+  INSERT INTO coro_audit VALUES ('t2_other', 0);
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_trg"
+
+
+connection s1
+statement count 1
+INSERT INTO coro_trg_t2 VALUES (3);
+
+
+connection s1
+query
+SELECT tag FROM coro_audit ORDER BY tag;
+----
+tag
+t2
+t2_new
+t2_other
+
+
+connection s1
+statement ok
+BEGIN;
+
+
+connection s1
+statement ok
+CREATE OR REPLACE TRIGGER coro_trg AFTER INSERT ON coro_trg_t2 FOR EACH STATEMENT
+  INSERT INTO coro_audit VALUES ('t2_late', 0);
+
+
+connection s2
+statement ok
+DROP TRIGGER coro_trg ON coro_trg_t2;
+
+
+connection s1
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_trg"
+
+
+query
+SELECT count(*) AS n FROM sdb_triggers()
+WHERE table_name = 'coro_trg_t2' AND database_name = current_database();
+----
+n
+0
 
 
 statement ok
@@ -4947,13 +5168,6 @@ a
 2
 
 
-connection s2
-statement error
-CREATE OR REPLACE VIEW coro_vv AS SELECT a FROM coro_vt WHERE a < 0;
-----
-db error: ERROR: could not serialize access due to concurrent update of "coro_vv"
-
-
 connection s1
 statement ok
 COMMIT;
@@ -4967,16 +5181,49 @@ a	b
 2	20
 
 
-# A view may be replaced by one that reads itself, as PostgreSQL allows; it
-# only fails when it is read.
+connection s1
 statement ok
-CREATE OR REPLACE VIEW coro_vv AS SELECT a, b FROM coro_vv;
+BEGIN;
 
 
+connection s1
+statement ok
+CREATE OR REPLACE VIEW coro_vv AS SELECT a, b FROM coro_vt WHERE a > 2;
+
+
+connection s2
+statement ok
+CREATE OR REPLACE VIEW coro_vv AS SELECT a, b FROM coro_vt WHERE a < 2;
+
+
+connection s1
 statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "coro_vv"
+
+
+connection s1
+query
+SELECT * FROM coro_vv ORDER BY a;
+----
+a	b
+1	10
+
+
+# A view that would read itself is refused, PostgreSQL takes it and fails when
+# it is read.
+statement error
+CREATE OR REPLACE VIEW coro_vv AS SELECT a, b FROM coro_vv;
+----
+db error: ERROR: infinite recursion detected in rules for relation "coro_vv"
+
+
+query
 SELECT * FROM coro_vv;
 ----
-db error: ERROR: infinite recursion detected: attempting to recursively bind view "coro_vv"
+a	b
+1	10
 
 
 statement ok
@@ -5001,9 +5248,8 @@ INSERT INTO coro_sch.coro_in_sch VALUES (1);
 statement error
 CREATE OR REPLACE SCHEMA coro_sch;
 ----
-db error: ERROR: cannot drop schema coro_sch because other objects depend on it
+db error: ERROR: cannot replace schema coro_sch because other objects depend on it
 DETAIL: table coro_sch.coro_in_sch depends on schema coro_sch
-HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 query

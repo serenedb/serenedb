@@ -38,10 +38,21 @@ statement ok
 USE ${__DATABASE__};
 
 
-statement error
+# A name that is written here is looked up here, also for an object of another database.
+
+statement ok
 CREATE TABLE dsd_other_${__DATABASE__}.public.dsd_checked (tag VARCHAR CHECK (len(ts_lexize(split_text() | 'dsd_upper', tag)) = 1));
+
+
+statement ok
+INSERT INTO dsd_other_${__DATABASE__}.public.dsd_checked VALUES ('a');
+
+
+statement error
+INSERT INTO dsd_other_${__DATABASE__}.public.dsd_checked VALUES ('a b');
 ----
-db error: ERROR: text search dictionary "dsd_upper" does not exist
+db error: ERROR: new row for relation "dsd_checked" violates check constraint "dsd_checked_tag_check"
+DETAIL: Failing row contains (a b).
 
 
 statement ok

@@ -50,3 +50,61 @@ FROM count_whole_row_a a FULL JOIN count_whole_row_b b ON a.id = b.id
 ----
 b_rows
 3
+
+statement ok
+CREATE TABLE count_whole_row_p (id INT PRIMARY KEY, v INT)
+
+statement ok
+INSERT INTO count_whole_row_p VALUES (2, NULL), (3, NULL), (5, 50)
+
+query
+SELECT a.id, p.id AS p_id, count(p.*) OVER () AS p_rows, count(p.id) OVER () AS p_ids
+FROM count_whole_row_a a FULL JOIN count_whole_row_p p ON a.id = p.id
+GROUP BY a.id, p.id, p.v
+ORDER BY a.id NULLS LAST, p.id NULLS LAST
+----
+id	p_id	p_rows	p_ids
+1	NULL	3	3
+2	2	3	3
+NULL	3	3	3
+NULL	5	3	3
+NULL	NULL	3	3
+
+query
+SELECT p.v, count(p.*) OVER (PARTITION BY p.v) AS p_rows
+FROM count_whole_row_a a FULL JOIN count_whole_row_p p ON a.id = p.id
+GROUP BY p.id, p.v
+ORDER BY p.v NULLS LAST, p_rows
+----
+v	p_rows
+50	1
+NULL	2
+NULL	2
+NULL	2
+
+skipif postgres
+query
+SELECT p.id
+FROM count_whole_row_a a FULL JOIN count_whole_row_p p ON a.id = p.id
+GROUP BY p.id, p.v
+QUALIFY count(p.*) OVER () = 3
+ORDER BY p.id NULLS LAST
+----
+id
+2
+3
+5
+NULL
+
+skipif postgres
+query
+SELECT p.id, count(p.*) OVER () AS p_rows
+FROM count_whole_row_a a FULL JOIN count_whole_row_p p ON a.id = p.id
+GROUP BY p.id, p.rowid
+ORDER BY p.id NULLS LAST
+----
+id	p_rows
+2	3
+3	3
+5	3
+NULL	3

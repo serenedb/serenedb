@@ -20,13 +20,12 @@
 
 #include <iresearch/pg/types/mapping.hpp>
 
-#include "pg/catalog/engine/builtin_functions.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
 
 namespace sdb::pg {
 namespace {
 
-constexpr ArrayKey<BuiltinFunction, BuiltinFunctions> kAggregateKeys[] = {
+constexpr ArrayKey<BuiltinFunction> kAggregateKeys[] = {
   {kPgAggregateSql["aggfnoid"], kBuiltinsByOid},
 };
 
@@ -35,15 +34,12 @@ class PgAggregate final : public SystemTableScan<kPgAggregateSql> {
   using SystemTableScan::SystemTableScan;
 
   static constexpr std::tuple kSources{
-    ArraySource<BuiltinFunction, BuiltinFunctions>{
-      &LoadBuiltins, kAggregateKeys, {}}};
+    ArraySource<BuiltinFunction>{&LoadBuiltins, kAggregateKeys, {}}};
 
   static constexpr auto kAggregate = Shape<kSql, const BuiltinFunction>(
-    Col<"aggfnoid">(&BuiltinFunction::oid),
-    Col<"aggkind">([](const auto&) { return 'n'; }),
-    Col<"aggfinalmodify">([](const auto&) { return 'r'; }),
-    Col<"aggmfinalmodify">([](const auto&) { return 'r'; }),
-    Col<"aggtranstype">([](const auto&) { return irs::pg::kInternal; }));
+    Col<"aggfnoid">(&BuiltinFunction::oid), Col<"aggkind">(kAlways<'n'>),
+    Col<"aggfinalmodify">(kAlways<'r'>), Col<"aggmfinalmodify">(kAlways<'r'>),
+    Col<"aggtranstype">(kAlways<irs::pg::kInternal>));
 
   void Row(const BuiltinFunction& function) {
     if (function.kind == 'a') {
@@ -54,6 +50,6 @@ class PgAggregate final : public SystemTableScan<kPgAggregateSql> {
 
 }  // namespace
 
-SystemTable gPgAggregate = SystemTableOf<PgAggregate>();
+constinit const SystemTable gPgAggregate = SystemTableOf<PgAggregate>();
 
 }  // namespace sdb::pg

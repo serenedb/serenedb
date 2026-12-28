@@ -1,0 +1,177 @@
+# DOCS_TEST: setup
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY articles_text AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE articles (
+    id INTEGER PRIMARY KEY,
+    title VARCHAR,
+    tag VARCHAR,
+    views BIGINT,
+    posted TIMESTAMP
+);
+
+statement ok
+INSERT INTO articles VALUES
+    (1, 'Postgres wire protocol explained', 'db', 120, '2026-09-01 10:00:00'),
+    (2, 'Search with BM25 ranking', 'search', 300, '2026-09-02 11:00:00'),
+    (3, 'Hybrid search in one SQL query', 'search', 80, '2026-09-10 09:30:00'),
+    (4, 'Vector search basics', 'vector', 45, '2026-09-15 08:00:00'),
+    (5, 'Faceted search with SQL', 'search', 210, '2026-10-01 12:00:00'),
+    (6, 'Full-text search in Postgres', 'db', 150, '2026-10-05 12:00:00');
+
+statement ok
+CREATE INDEX articles_idx ON articles
+    USING inverted (id, title articles_text, tag, views, posted);
+
+# DOCS_TEST: must_filter_must_not
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE title @@ 'search'
+  AND (tag = 'search')::score(NULL)
+  AND NOT title @@ 'hybrid'
+ORDER BY score DESC, id;
+----
+id	title	score
+2	Search with BM25 ranking	0.113181
+5	Faceted search with SQL	0.113181
+
+# DOCS_TEST: filter_scores
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE title @@ 'search'
+  AND tag = 'search'
+ORDER BY score DESC, id;
+----
+id	score
+2	0.428248
+5	0.428248
+3	0.409783
+
+# DOCS_TEST: ts_compound
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE title @@ ts_compound('search'::TSQUERY, 'hybrid'::TSQUERY, NULL::TSQUERY)
+  AND (tag = 'search')::score(NULL)
+ORDER BY score DESC, id;
+----
+id	title	score
+2	Search with BM25 ranking	0.113181
+5	Faceted search with SQL	0.113181
+
+# DOCS_TEST: should
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE (posted >= '2026-09-01' AND posted < '2026-10-01')::score(NULL)
+  AND (title @@ 'sql' OR title @@ 'bm25')
+ORDER BY score DESC, id;
+----
+id	title	score
+2	Search with BM25 ranking	0.722953
+3	Hybrid search in one SQL query	0.404382
+
+# DOCS_TEST: should_only
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title
+FROM articles_idx
+WHERE tag = 'vector'
+   OR views >= 200
+ORDER BY id;
+----
+id	title
+2	Search with BM25 ranking
+4	Vector search basics
+5	Faceted search with SQL
+
+# DOCS_TEST: nested
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title
+FROM articles_idx
+WHERE (tag = 'db' OR tag = 'vector')
+  AND NOT views < 100
+ORDER BY id;
+----
+id	title
+1	Postgres wire protocol explained
+6	Full-text search in Postgres
+
+# DOCS_TEST: min_match
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title
+FROM articles_idx
+WHERE (title @@ 'sql' OR title @@ 'search' OR views >= 200)::min_match(2)
+ORDER BY id;
+----
+id	title
+2	Search with BM25 ranking
+3	Hybrid search in one SQL query
+5	Faceted search with SQL
+
+# DOCS_TEST: mixed_should
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE title @@ 'sql'
+   OR (tag = 'db')::score(NULL)
+ORDER BY score DESC, id;
+----
+id	title	score
+5	Faceted search with SQL	0.483215
+3	Hybrid search in one SQL query	0.404382
+1	Postgres wire protocol explained	0
+6	Full-text search in Postgres	0
+
+# DOCS_TEST: boost
+# DOCS_TEST_BODY
+query
+SELECT
+    id,
+    title,
+    round(BM25(a.tableoid), 6) AS score
+FROM articles_idx AS a
+WHERE title @@ ('search'::TSQUERY || 'sql'::TSQUERY ^ 2.0)
+ORDER BY score DESC, id;
+----
+id	title	score
+5	Faceted search with SQL	1.079611
+3	Hybrid search in one SQL query	0.903481
+4	Vector search basics	0.125404
+2	Search with BM25 ranking	0.113181
+6	Full-text search in Postgres	0.103129

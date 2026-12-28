@@ -12,7 +12,7 @@ run_query() {
     "${SDB_DRV_SERENEDB_BIN}" shell --no-init --no-agent --batch --bail -c ".mode duckbox" -c ".maxrows 4" -c "
         SET threads = 2;
         SET preserve_insertion_order = $1;
-        SET memory_limit = '100MB';
+        SET GLOBAL memory_limit = '100MB';
         SET temp_directory = '$2';
         CREATE TABLE range AS FROM range_st(100_000_000);" -c ".print ready" -c "SELECT * FROM range;"
 }
@@ -21,6 +21,7 @@ for ordered in true false; do
     grep -Fxq ready "$__TEST_DIR__/result"
     grep -Fq 'Out of Memory Error: ' "$__TEST_DIR__/error"
     grep -Fq 'Unused blocks cannot be offloaded to disk.' "$__TEST_DIR__/error"
+    grep -Fq 'Or run SET temp_directory=' "$__TEST_DIR__/error"
     run_query "$ordered" "$__TEST_DIR__/spill" > "$__TEST_DIR__/result"
     grep -Exq ' *100000000 rows *' "$__TEST_DIR__/result"
 done

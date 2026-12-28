@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types/blob
     - /docs/sql/data_types/bitstring
-title: "Binary and bit string types: BYTEA, BLOB and BIT"
+title: "SQL BLOB and BYTEA types, and BIT strings"
+sidebar_label: Binary and bit string types
 description: "BYTEA, also called BLOB, stores raw bytes such as files and hashes, written in hex or escape format. BIT stores a string of bits such as B'1011'."
 sidebar_position: 4
 split: headings
@@ -77,7 +78,7 @@ These functions convert between `BYTEA` and text:
 | `convert_from(bytes, encoding)` | Reads `bytes` as text in `encoding`, such as `'UTF8'` or `'LATIN1'`. |
 | `convert_to(text, encoding)` | The bytes of `text` in `encoding`. |
 | `encode(bytes, format)` | `bytes` written as text in `format`: `'hex'`, `'base64'` in lines of 76 characters, or `'escape'`, which writes a zero byte and bytes from 128 as `\` and three octal digits and doubles a backslash. |
-| `decode(text, format)` | The bytes that `text` holds in `format`: `'hex'` or `'base64'`. Spaces and line breaks in `text` are skipped. |
+| `decode(text, format)` | The bytes that `text` holds in `format`: `'hex'`, `'base64'` or `'escape'`. In `'hex'` and `'base64'`, spaces and line breaks are skipped. |
 
 <SqlLogicTest id="reference/sql/types/binary/encode" />
 

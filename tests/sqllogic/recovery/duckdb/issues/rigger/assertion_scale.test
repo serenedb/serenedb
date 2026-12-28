@@ -7,9 +7,6 @@ statement ok
 BEGIN TRANSACTION;
 
 statement ok
-SET current_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 CREATE TABLE t0(c0 DOUBLE, c1 DOUBLE);;
 
 statement ok
@@ -18,7 +15,7 @@ INSERT INTO t0 VALUES(0.0,-1570504255.0);
 statement error ORDER BY non-integer literal has no effect
 CREATE VIEW v0(c0, c1) AS SELECT 888938716, '' FROM t0 GROUP BY t0.rowid, t0.rowid, t0.c1 ORDER BY 0.9507538105182436 OFFSET 686929302;
 
-# the binder error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
+# serened aborts a transaction on every error, as PostgreSQL does
 statement error
 SET order_by_non_integer_literal=true
 ----
@@ -35,9 +32,8 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 statement ok
 COMMIT;
 
-# the aborted transaction rolled back, so v0 doesn't exist: https://github.com/serenedb/serenedb/issues/3574
+# the aborted transaction rolled back, so v0 doesn't exist
 statement error
 SELECT MAX(agg0) FROM (SELECT MAX(v0.c1) AS agg0 FROM v0, t0 WHERE ((((UNICODE('b횐')) IS NOT NULL))AND((- ((0.8179740556303334)*(0.5235330721055326))))) UNION ALL SELECT MAX(v0.c1) AS agg0 FROM v0, t0 WHERE (NOT ((((UNICODE('b횐')) IS NOT NULL))AND((- ((0.8179740556303334)*(0.5235330721055326)))))) UNION ALL SELECT MAX(v0.c1) AS agg0 FROM v0, t0 WHERE ((((((UNICODE('b횐')) IS NOT NULL))AND((- ((0.8179740556303334)*(0.5235330721055326)))))) IS NULL)) as asdf;
 ----
-db error: ERROR: Table with name v0 does not exist!
-Did you mean "pg_views"?
+db error: ERROR: relation "v0" does not exist<slt:ignore>

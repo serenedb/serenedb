@@ -46,7 +46,7 @@ INSERT INTO ck_search VALUES (4, 'four');
 
 connection after_checkpoint
 statement ok
-SET debug_checkpoint_abort = 'before_header';
+SET sdb_faults = 'checkpoint_abort_before_header';
 
 connection after_checkpoint
 statement error Checkpoint aborted before header write

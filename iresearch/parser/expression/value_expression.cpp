@@ -20,7 +20,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/function/scalar/generic_common.hpp"
 #include "iresearch/parser/expression/case_expression.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
@@ -78,8 +77,7 @@ std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text) {
 //! contents)
 static bool RoundTrips(const Literal& literal, const Value& value) {
   auto bound = literal.ToValue();
-  return bound.type() == value.type() &&
-         !ValueOperations::DistinctFrom(bound, value);
+  return bound.type() == value.type() && bound.HasSameData(value);
 }
 
 static std::unique_ptr<ParsedExpression> CastTo(

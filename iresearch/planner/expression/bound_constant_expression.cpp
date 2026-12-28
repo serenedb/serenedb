@@ -12,7 +12,6 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 
 #include "iresearch/common/types/hash.hpp"
-#include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -44,8 +43,7 @@ bool BoundConstantExpression::Equals(const BaseExpression& other_p) const {
     return false;
   }
   auto& other = downCast<BoundConstantExpression>(other_p);
-  return value.type() == other.value.type() &&
-         !ValueOperations::DistinctFrom(value, other.value);
+  return value.type() == other.value.type() && value.HasSameData(other.value);
 }
 
 hash_t BoundConstantExpression::NodeHash() const {

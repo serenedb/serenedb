@@ -645,7 +645,7 @@ duckdb::BoundFunctionExpression* TokenizerListValue(duckdb::Expression& expr) {
              : nullptr;
   }
   return IsTokenizerList(call.GetReturnType()) &&
-             call.Function().GetName().GetIdentifierName() == "list_value"
+             call.Function().GetPrimaryName() == "list_value"
            ? &call
            : nullptr;
 }

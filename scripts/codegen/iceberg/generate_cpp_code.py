@@ -63,7 +63,7 @@ HEADER_FORMAT = """
 #pragma once
 
 #include "iresearch/common/json_document.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include <optional>
 #include <string>
 #include <vector>
@@ -1369,7 +1369,7 @@ class CPPClass:
             assert not object_property.properties
             if object_property.additional_properties:
                 variable_type = self.generate_variable_type(object_property.additional_properties)
-                return f'irs::containers::NodeHashMap<std::string, {variable_type}>'
+                return f'irs::containers::FlatHashMap<std::string, {variable_type}>'
             return 'JSONValue'
         elif schema.type == Property.Type.ARRAY:
             array_property = cast(ArrayProperty, schema)

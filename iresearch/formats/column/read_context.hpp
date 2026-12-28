@@ -107,8 +107,8 @@ class ReadContext final : public BlockManager {
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  duckdb::GlobalObjectCache::Handle _cache;
   bool _streams = false;
+  duckdb::GlobalObjectCache::Handle _cache;
 };
 
 std::shared_ptr<ReadContext> MergeReadContext(

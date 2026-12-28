@@ -17,7 +17,8 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ struct VariantColumnStatsData {
   idx_t total_count = 0;
   //! indices into the top-level 'columns' vector where the stats for the
   //! field/element live
-  irs::containers::NodeHashMap<std::string, idx_t> field_stats;
+  irs::containers::FlatHashMap<std::string, idx_t> field_stats;
   idx_t element_stats = DConstants::INVALID_INDEX;
 };
 
@@ -136,8 +137,8 @@ struct VariantShreddingState {
   bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
                        uint32_t values_index);
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
-  irs::containers::NodeHashSet<std::string> ObjectFields() const;
-  virtual const irs::containers::NodeHashSet<VariantLogicalType>&
+  irs::containers::FlatHashSet<std::string> ObjectFields() const;
+  virtual const irs::containers::FlatHashSet<VariantLogicalType>&
   GetVariantTypes() = 0;
 
  public:

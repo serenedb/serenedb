@@ -67,8 +67,8 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
 JSONReadFunctionData::JSONReadFunctionData(bool constant, std::string path_p,
                                            idx_t len, JSONPathType path_type_p)
   : constant(constant),
-    path(std::move(path_p)),
     path_type(path_type_p),
+    path(std::move(path_p)),
     len(len) {
   if (!constant) {
     return;

@@ -165,10 +165,12 @@ ObjectIdentity IdentifyType(const Session& session, uint64_t oid) {
   }
   const auto& object = *FindShownOwner(session, oid);
   identity.schema = SchemaNameOf(session, object);
-  identity.name = ArrayTypeOf(object) == oid
-                    ? catalog::ArrayTypeName(
-                        session.View().VersionOf(object.header.oid), object)
-                    : object.header.name;
+  catalog::ArrayNames known;
+  identity.name =
+    ArrayTypeOf(object) == oid
+      ? catalog::ArrayTypeName(session.View().VersionOf(object.header.oid),
+                               object, known)
+      : object.header.name;
   return identity;
 }
 

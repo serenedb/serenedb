@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -52,8 +54,8 @@ struct RowOperations {
   static void InitializeStates(TupleDataLayout& layout, Vector& addresses,
                                const SelectionVector& sel, idx_t count);
   //! destructor - unaligned addresses, updated
-  static void DestroyStates(RowOperationsState& state, TupleDataLayout& layout,
-                            Vector& addresses);
+  static void DestroyStates(RowOperationsState& state,
+                            const TupleDataLayout& layout, Vector& addresses);
   //! update - aligned addresses
   static void UpdateStates(
     RowOperationsState& state, AggregateObject& aggr, Vector& addresses,
@@ -66,7 +68,7 @@ struct RowOperations {
                                    DataChunk& payload, idx_t arg_idx);
   //! clustered update loop shared by grouped and perfect aggregate hash tables
   static void UpdateStatesClustered(RowOperationsState& state,
-                                    std::vector<AggregateObject>& aggregates,
+                                    std::span<AggregateObject> aggregates,
                                     AggregateFilterDataSet* filter_set,
                                     const std::vector<idx_t>* filter,
                                     Vector& addresses, DataChunk& payload,
@@ -78,11 +80,12 @@ struct RowOperations {
                             AggregateCombineType combine_type =
                               AggregateCombineType::ALLOW_DESTRUCTIVE);
   //! finalize - unaligned addresses, updated
-  static void FinalizeStates(RowOperationsState& state, TupleDataLayout& layout,
-                             Vector& addresses, DataChunk& result,
-                             idx_t aggr_idx);
-  static void FinalizeState(RowOperationsState& state, TupleDataLayout& layout,
-                            Vector& addresses, idx_t aggr_idx, Vector& result);
+  static void FinalizeStates(RowOperationsState& state,
+                             const TupleDataLayout& layout, Vector& addresses,
+                             DataChunk& result, idx_t aggr_idx);
+  static void FinalizeState(RowOperationsState& state,
+                            const TupleDataLayout& layout, Vector& addresses,
+                            idx_t aggr_idx, Vector& result);
 };
 
 }  // namespace duckdb

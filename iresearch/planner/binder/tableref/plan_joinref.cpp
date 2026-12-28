@@ -243,8 +243,7 @@ void LogicalComparisonJoin::ExtractJoinConditions(
         continue;
       }
     }
-    if (side == JoinSide::BOTH || type == JoinType::MARK ||
-        type == JoinType::RIGHT_SEMI || type == JoinType::RIGHT_ANTI) {
+    if (side == JoinSide::BOTH || type == JoinType::MARK) {
       if (IsComparisonExpression(*expr) &&
           IsJoinTypeCondition(type, ref_type, *expr) &&
           CreateJoinCondition(*expr, left_bindings, right_bindings,
@@ -521,6 +520,10 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundJoinRef& ref) {
       return LogicalPositionalJoin::Create(std::move(left), std::move(right));
     default:
       break;
+  }
+  if (ref.type == JoinType::RIGHT_SEMI || ref.type == JoinType::RIGHT_ANTI) {
+    ref.type = InverseJoinType(ref.type);
+    std::swap(left, right);
   }
   auto has_dependent_condition = ref.ref_type == JoinRefType::REGULAR &&
                                  ref.type != JoinType::INNER &&

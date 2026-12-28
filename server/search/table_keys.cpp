@@ -26,6 +26,7 @@
 #include <iresearch/common/vector_size.hpp>
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
+#include <iresearch/index/merge/term_merge.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -220,8 +221,6 @@ void ForEachSegmentKey(
   };
   std::vector<Cursor> cursors;
   cursors.reserve(segments.size());
-  std::vector<size_t> heap;
-  heap.reserve(segments.size());
   for (const auto& segment : segments) {
     const auto* reader = KeyField(segment.sub, field);
     if (!reader) {
@@ -247,31 +246,25 @@ void ForEachSegmentKey(
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
       auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
-      heap.push_back(cursors.size());
       cursors.push_back({.merged = std::move(merged),
                          .gone = gone,
                          .terms = std::move(terms),
                          .postings = std::move(postings)});
     }
   }
-  const auto later = [&](size_t lhs, size_t rhs) {
-    return cursors[lhs].terms->value() > cursors[rhs].terms->value();
-  };
-  absl::c_make_heap(heap, later);
+  irs::TermMerge merge;
+  merge.Start(cursors.size(), [&](size_t i) {
+    return std::optional{cursors[i].terms->value()};
+  });
   std::vector<size_t> at;
   at.reserve(cursors.size());
   irs::doc_id_t docs[irs::doc_limits::kBlockSize];
-  while (!heap.empty()) {
-    const auto least = cursors[heap.front()].terms->value();
+  while (!merge.Done()) {
+    const auto least = merge.Least();
     if (!range.to.empty() && Chars(least) >= range.to) {
       return;
     }
-    at.clear();
-    do {
-      absl::c_pop_heap(heap, later);
-      at.push_back(heap.back());
-      heap.pop_back();
-    } while (!heap.empty() && cursors[heap.front()].terms->value() == least);
+    merge.InputsOfLeast(at);
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
@@ -285,10 +278,9 @@ void ForEachSegmentKey(
       return;
     }
     for (const auto i : at) {
-      if (cursors[i].terms->next()) {
-        heap.push_back(i);
-        absl::c_push_heap(heap, later);
-      }
+      auto& terms = *cursors[i].terms;
+      merge.Advance(i,
+                    terms.next() ? std::optional{terms.value()} : std::nullopt);
     }
   }
 }

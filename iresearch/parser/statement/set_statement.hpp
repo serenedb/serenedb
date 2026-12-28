@@ -83,8 +83,8 @@ class SetTransactionStatement final : public SetStatement {
 
 class ResetVariableStatement final : public SetStatement {
  public:
-  ResetVariableStatement(Identifier name, SetScope scope)
-    : SetStatement{std::move(name), scope, SetType::RESET} {}
+  ResetVariableStatement(Identifier name, SetScope scope, SetType set_type)
+    : SetStatement{std::move(name), scope, set_type} {}
   ResetVariableStatement(const ResetVariableStatement&) = default;
 
   std::unique_ptr<SQLStatement> Copy() const final {

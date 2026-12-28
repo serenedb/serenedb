@@ -71,8 +71,7 @@ bool HasDictionary(const ArrowSchema& schema) {
 }
 
 //! Checks the blocks a footer lists against the file they are read from
-bool CheckFooterBlocks(const std::vector<ArrowIpcBlock>& blocks,
-                       idx_t file_size) {
+bool CheckFooterBlocks(std::span<const ArrowIpcBlock> blocks, idx_t file_size) {
   // A block naming bytes outside the file would send a positional read anywhere
   for (const auto& block : blocks) {
     // Messages start aligned after the leading magic, and a scan seeks straight
@@ -788,9 +787,9 @@ bool IPCFileStreamReader::FetchBlocks(bool whole, bool without_waiting) {
   return true;
 }
 
-void IPCFileStreamReader::PlanRuns(const std::vector<idx_t>& indexes,
+void IPCFileStreamReader::PlanRuns(std::span<const idx_t> indexes,
                                    bool headers_only,
-                                   std::vector<FetchedBlock>& fetched,
+                                   std::span<FetchedBlock> fetched,
                                    std::vector<FileRead>& reads) {
   const auto gap = CoalesceGap();
   auto end_of = [&](const ArrowIpcBlock& block) {
@@ -870,7 +869,7 @@ void IPCFileStreamReader::PlanProjectedBlock(const ArrowIpcBlock& block,
   }
 }
 
-bool IPCFileStreamReader::ReadAll(const std::vector<FileRead>& reads,
+bool IPCFileStreamReader::ReadAll(std::span<const FileRead> reads,
                                   bool without_waiting) {
   if (without_waiting) {
     for (const auto& read : reads) {
@@ -984,7 +983,7 @@ bool IPCFileStreamReader::NeedsDictionaries() {
 }
 
 void IPCFileStreamReader::LoadDictionaries(
-  const std::vector<ArrowIpcBlock>& blocks) {
+  std::span<const ArrowIpcBlock> blocks) {
   if (blocks.empty()) {
     return;
   }

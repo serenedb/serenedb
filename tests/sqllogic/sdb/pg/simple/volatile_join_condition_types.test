@@ -57,7 +57,7 @@ query
 SELECT currval('vjt_s') AS calls;
 ----
 calls
-30
+900
 
 
 statement ok
@@ -75,7 +75,7 @@ query
 SELECT currval('vjt_s') AS calls;
 ----
 calls
-30
+900
 
 
 statement ok

@@ -32,14 +32,13 @@ static bool IsPrefixPattern(std::string_view pattern) {
   return true;
 }
 
-GatheredMetrics::GatheredMetrics(
-  const std::vector<std::string>& tracked_metrics) {
+GatheredMetrics::GatheredMetrics(std::span<const std::string> tracked_metrics) {
   InitTrackedMetrics(tracked_metrics);
   ResetMetrics();
 }
 
 void GatheredMetrics::InitTrackedMetrics(
-  const std::vector<std::string>& patterns) {
+  std::span<const std::string> patterns) {
   for (const auto& pattern : patterns) {
     if (pattern == "*") {
       track_all = true;

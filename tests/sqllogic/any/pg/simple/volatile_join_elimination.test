@@ -191,7 +191,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) AS n FROM (SELECT i, nextval('vje_s') A
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   PROJECTION (est=1) Projections: v
-    HASH_GROUP_BY (est=3) Groups: #0
+    HASH_GROUP_BY (est=1) Groups: #0
       GENERATE_SERIES (est=3) Function: GENERATE_SERIES
 
 

@@ -104,8 +104,8 @@ void LoadBlock(BufferManager& buffers, BlockMemory& memory, data_t byte) {
 
 std::shared_ptr<BlockHandle> MakeCopyBlock(BufferManager& buffers,
                                            idx_t block) {
-  auto handle =
-    buffers.RegisterUnloadedMemory(kBlockSize, DestroyBufferUpon::KEEP_COPY);
+  auto handle = buffers.RegisterUnloadedMemory(
+    MemoryTag::EXTERNAL_FILE_CACHE, kBlockSize, DestroyBufferUpon::KEEP_COPY);
   LoadBlock(buffers, handle->GetMemory(), BlockByte(block));
   return handle;
 }
@@ -329,12 +329,11 @@ TEST_F(BufferManagerPinsTest,
   ASSERT_EQ(runtime.GetUsedSwap(), swap);
 
   const auto used = runtime.GetUsedMemory();
-  auto temporary =
-    buffers.AllocateTemporaryMemory(MemoryTag::IN_MEMORY_TABLE, kBlockSize);
+  auto temporary = MakeBlock(buffers, 1);
   {
     auto pin = buffers.Pin(temporary);
     ASSERT_TRUE(pin.IsValid());
-    std::memset(pin.GetDataMutable(), 1, kBlockSize);
+    ASSERT_EQ(pin.Ptr()[kBlockSize - 1], BlockByte(1));
     ASSERT_GT(runtime.GetUsedMemory(), used);
   }
   temporary.reset();

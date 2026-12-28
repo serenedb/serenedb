@@ -21,14 +21,14 @@
 #pragma once
 
 #include <cstddef>
-#include <iresearch/common/allocator.hpp>
-#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
 #include <string_view>
 #include <type_traits>
 
-#include "iresearch/utils/assert.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/buffer/pool_reservation.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/memory/allocator.hpp"
 
 namespace irs::codecs::text {
 

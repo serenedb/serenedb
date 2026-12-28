@@ -29,27 +29,27 @@
 #include <atomic>
 #include <cstdint>
 #include <forward_list>
-#include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "catalog/instance_directory.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/operation.hpp"
-#include "catalog/progress.hpp"
-#include "catalog/sequence.hpp"
-#include "catalog/source.hpp"
-#include "catalog/transactions.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
-#include "search/layout.hpp"
-#include "search/store.hpp"
-#include "search/writes.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "server/catalog/instance_directory.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/operation.hpp"
+#include "server/catalog/sequence.hpp"
+#include "server/catalog/subscription_progress.hpp"
+#include "server/catalog/transactions.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
+#include "server/remote/source.hpp"
+#include "server/storage/layout.hpp"
+#include "server/storage/store.hpp"
+#include "server/storage/writes.hpp"
 
 namespace sdb::catalog {
 

@@ -83,8 +83,8 @@ query
 EXPLAIN (FORMAT compact) SELECT left(d, 5), octet_length(p) FROM ser LIMIT 10;
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: "\\"left\\"(d, 5), octet_length(p)"
-  STREAMING_LIMIT (est=0) Limit: 10
+PROJECTION (est=10) Projections: "\\"left\\"(d, 5), octet_length(p)"
+  STREAMING_LIMIT (est=10) Limit: 10
     IRESEARCH_SCAN (est=20000) Table: ser; Projections: d, octet_length(p)
 
 

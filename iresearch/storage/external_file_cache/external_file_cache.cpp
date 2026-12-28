@@ -26,6 +26,7 @@
 
 #include <bit>
 #include <cstring>
+#include <new>
 
 #include "iresearch/common/enums/destroy_buffer_upon.hpp"
 #include "iresearch/common/exception.hpp"
@@ -1350,12 +1351,14 @@ ExternalFileCache::RunPlan ExternalFileCache::PlanRun(InputFile& file,
   plan.claimed.reserve(last - block);
   absl::Cleanup abandon = [&] { ReleaseClaims(plan.claimed); };
   idx_t fetched = 0;
+  SDB_PARK_ONCE_ON_FAILURE("pause_counted_run");
   for (auto next = block; next < last;) {
     if (IsMissing(blocks.Load(next))) {
       if (const auto memory = ClaimMissing(file, next, last - 1 - next)) {
         plan.claimed.resize(next - block);
         plan.claimed.push_back(memory);
         SDB_PARK_ONCE_ON_FAILURE("pause_claiming_run");
+        SDB_IF_FAILURE("fail_claiming_run") { throw std::bad_alloc(); }
         fetched++;
         next++;
         continue;

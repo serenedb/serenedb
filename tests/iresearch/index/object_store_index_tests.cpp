@@ -49,6 +49,7 @@
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -354,6 +355,51 @@ TEST(ObjectStoreIndexTest, readers_leave_a_run_that_is_being_claimed_alone) {
   EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
   EXPECT_EQ(1, store.Requests().get);
 }
+
+TEST(ObjectStoreIndexTest, a_run_leaves_out_a_piece_another_reader_took) {
+  constexpr std::string_view kPause = "pause_counted_run";
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, 3 * kPieceSize / kBlock);
+  std::future<void> counter;
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPause));
+  counter =
+    std::async(std::launch::async, [&] { file->Prefetch(0, file->GetSize()); });
+  while (!duckdb::FaultPoints::Armed(absl::StrCat(kPause, ":parked"))) {
+    ASSERT_EQ(std::future_status::timeout,
+              counter.wait_for(std::chrono::milliseconds{1}));
+  }
+  file->Prefetch(kPieceSize, kPieceSize);
+  ASSERT_TRUE(duckdb::FaultPoints::Arm(absl::StrCat(kPause, ":release")));
+  counter.get();
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(3, store.Requests().get);
+  EXPECT_EQ(file->GetSize(), store.Requests().bytes_read);
+}
+
+TEST(ObjectStoreIndexTest, a_run_that_fails_to_claim_lets_its_blocks_go) {
+  auto& store = tests::ObjectStore();
+  auto& cache = irs::Runtime::Get().FileCache();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir);
+  {
+    absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+    ASSERT_TRUE(duckdb::FaultPoints::Arm("fail_claiming_run"));
+    EXPECT_THROW(cache.Prefetch(*file, 0, file->GetSize()), std::bad_alloc);
+    EXPECT_FALSE(file->IsResident(0, kBlock));
+    EXPECT_THROW(cache.PinRange(*file, 0, file->GetSize()), std::bad_alloc);
+    EXPECT_FALSE(file->IsResident(0, kBlock));
+  }
+  irs::bstring buf(file->GetSize(), 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(buf.size(), 0x5A), buf);
+  EXPECT_EQ(1, store.Requests().get);
+}
 #endif
 
 TEST(ObjectStoreIndexTest, a_reader_of_one_block_does_not_split_a_prefetch) {
@@ -447,6 +493,27 @@ TEST(ObjectStoreIndexTest, large_reads_fetch_their_range_past_capped_hints) {
   in.Seek(0);
   in.ReadData(hinted.data(), hinted.size());
   EXPECT_EQ(kHinted / kPieceSize + 1, store.Requests().get);
+}
+
+TEST(ObjectStoreIndexTest, a_read_ahead_ends_with_the_bytes_in_flight) {
+  constexpr uint64_t kInFlight = duckdb::ExternalFileCache::MAX_FILE_IN_FLIGHT;
+  constexpr uint64_t kSize = kInFlight + kPieceSize;
+  constexpr uint64_t kAsked = kInFlight - kBlock;
+  auto& store = tests::ObjectStore();
+  const tests::IndexDir dir{Root()};
+  const auto file = WriteUncached(dir, kSize / kBlock);
+  {
+    const absl::MutexLock held{&store.Gate()};
+    file->Prefetch(kSize - kBlock, kBlock);
+    EXPECT_EQ(kAsked, file->ReadAhead(0, kSize, kBlock));
+    EXPECT_EQ(kAsked, file->ReadAhead(kAsked, kSize - kAsked, 0));
+    EXPECT_FALSE(file->IsResident(kAsked, kBlock));
+  }
+  irs::bstring buf(kSize, 0);
+  duckdb::InputFileReader in{*file};
+  in.ReadData(buf.data(), buf.size());
+  EXPECT_EQ(irs::bstring(kSize, 0x5A), buf);
+  EXPECT_EQ(kSize, store.Requests().bytes_read);
 }
 
 struct Rows {

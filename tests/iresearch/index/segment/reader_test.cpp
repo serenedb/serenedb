@@ -74,7 +74,7 @@ void CommitNames(const tests::IndexDir& dir,
       field.index_features = *indexed;
       ASSERT_TRUE(tests::InsertField(doc, field));
     }
-    irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), field);
+    tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), field);
   }
   dir.Commit(session);
 }
@@ -346,7 +346,7 @@ TEST(segment_test, open) {
       const auto* name =
         dynamic_cast<const tests::StringField*>(src->stored.get_by_id(kName));
       if (name) {
-        irs::tests::StoreFieldAt(*d.Columns(), kName, d.DocId(), *name);
+        tests::StoreFieldAt(*d.Columns(), kName, d.DocId(), *name);
       }
     }
     dir.Commit(session);
@@ -363,14 +363,14 @@ TEST(segment_test, open) {
 
     const auto* column = segment.Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     // read documents
-    ASSERT_EQ("A", irs::tests::ReadStoredStr<std::string_view>(values, 0));
-    ASSERT_EQ("B", irs::tests::ReadStoredStr<std::string_view>(values, 1));
-    ASSERT_EQ("C", irs::tests::ReadStoredStr<std::string_view>(values, 2));
-    ASSERT_EQ("D", irs::tests::ReadStoredStr<std::string_view>(values, 3));
-    ASSERT_EQ("E", irs::tests::ReadStoredStr<std::string_view>(values, 4));
+    ASSERT_EQ("A", tests::ReadStoredStr<std::string_view>(values, 0));
+    ASSERT_EQ("B", tests::ReadStoredStr<std::string_view>(values, 1));
+    ASSERT_EQ("C", tests::ReadStoredStr<std::string_view>(values, 2));
+    ASSERT_EQ("D", tests::ReadStoredStr<std::string_view>(values, 3));
+    ASSERT_EQ("E", tests::ReadStoredStr<std::string_view>(values, 4));
 
     ASSERT_TRUE(values.IsNull(5));  // read invalid document
 

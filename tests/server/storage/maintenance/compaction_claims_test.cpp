@@ -80,7 +80,7 @@ class CompactionClaimsTest : public ::testing::Test {
     return _dir.Merge(claim.Segments());
   }
 
-  ::tests::IndexDir _dir{MemoryRoot("compaction_claims")};
+  tests::IndexDir _dir{MemoryRoot("compaction_claims")};
   search::CompactionClaims _claims;
 };
 
@@ -105,9 +105,9 @@ TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
 }
 
 TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
-  const ::tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
-  const ::tests::EmptySegment one{1};
-  const ::tests::EmptySegment past{1};
+  const tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
+  const tests::EmptySegment one{1};
+  const tests::EmptySegment past{1};
   const std::vector<irs::SegmentView> segments{most, one, past};
   const auto claim =
     _claims.Select(BudgetedPolicy(segments.size()), segments, kNoMax, &Any);
@@ -126,7 +126,7 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
   {
     const auto before = _dir.Read();
     ASSERT_EQ(1, before.size());
-    files = ::tests::FilesOf(before[0], before[0].Base().Files().kinds).size();
+    files = tests::FilesOf(before[0], before[0].Base().Files().kinds).size();
     irs::DocRemovalBuilder removal;
     removal.Add(0, irs::doc_limits::kMin);
     _dir.Remove(*std::move(removal).Finish(before));

@@ -54,7 +54,7 @@
 namespace sdb::catalog {
 namespace {
 
-struct Header {
+struct FrameHeader {
   uint32_t crc = 0;
   uint32_t size = 0;
 };
@@ -76,7 +76,7 @@ struct LinkedChunk {
   duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
 };
 
-static_assert(sizeof(Header) == RecordBuffer::kFrameBytes);
+static_assert(sizeof(FrameHeader) == RecordBuffer::kFrameBytes);
 
 constexpr size_t kRecordMinGrowth = size_t{4} << 10;
 constexpr size_t kRecordMaxGrowth = size_t{64} << 20;
@@ -152,9 +152,9 @@ std::optional<std::vector<uint8_t>> ReadFile(duckdb::FileSystem& fs,
 template<typename Read, typename Apply>
 size_t ParseRecords(size_t size, Lsn base, Read&& read, Apply&& apply) {
   size_t end = 0;
-  while (end + sizeof(Header) <= size) {
-    const auto header = Load<Header>(read(end, sizeof(Header)), 0);
-    const auto begin = end + sizeof(Header);
+  while (end + sizeof(FrameHeader) <= size) {
+    const auto header = Load<FrameHeader>(read(end, sizeof(FrameHeader)), 0);
+    const auto begin = end + sizeof(FrameHeader);
     if (header.size == 0 || header.size > size - begin) {
       break;
     }
@@ -275,7 +275,7 @@ std::vector<uint8_t> SegmentsRecord(std::span<const uint64_t> segments) {
 std::vector<uint8_t> ReadRecordAt(duckdb::FileHandle& file,
                                   const std::string& path, uint64_t at,
                                   uint64_t file_size) {
-  Header frame;
+  FrameHeader frame;
   if (file_size < at + sizeof(frame)) {
     ThrowDamagedSnapshot(path);
   }
@@ -360,11 +360,11 @@ class SnapshotWriter {
     return static_cast<uint32_t>(payload);
   }
 
-  static Header Frame(uint32_t size, absl::crc32c_t crc) {
+  static FrameHeader Frame(uint32_t size, absl::crc32c_t crc) {
     return {.crc = static_cast<uint32_t>(crc), .size = size};
   }
 
-  void Put(const Header& header) { Put(&header, sizeof(header)); }
+  void Put(const FrameHeader& header) { Put(&header, sizeof(header)); }
 
   void Put(const void* data, size_t size) {
     const auto* from = static_cast<const uint8_t*>(data);
@@ -593,7 +593,7 @@ std::vector<uint64_t> Log::ReadSegments(duckdb::FileSystem& fs,
   CheckHeader(snapshot, header);
   return ParseSegments(
     snapshot,
-    ReadRecordAt(*file, snapshot, sizeof(Header) + header.size(), size));
+    ReadRecordAt(*file, snapshot, sizeof(FrameHeader) + header.size(), size));
 }
 
 uint64_t Log::Read(duckdb::FileSystem& fs, const std::string& dir,
@@ -783,7 +783,7 @@ Log::Range Log::Reserve(size_t payload_size, uint64_t file_bytes) {
                             kMaxRecordBytes, " a WAL record can hold"));
   }
   absl::MutexLock lock{&_mutex};
-  const auto bytes = sizeof(Header) + payload_size;
+  const auto bytes = sizeof(FrameHeader) + payload_size;
   SDB_ASSERT(!_chunks.empty());
   for (;;) {
     const auto current = _chunks.rbegin()->first;
@@ -883,14 +883,14 @@ RecordBuffer::~RecordBuffer() {
 
 void Log::Write(const Range& range, RecordBuffer& record) {
   const auto payload = record.PayloadBytes();
-  SDB_ASSERT(range.end.lsn - range.begin == sizeof(Header) + payload);
-  Header header{.size = static_cast<uint32_t>(payload)};
+  SDB_ASSERT(range.end.lsn - range.begin == sizeof(FrameHeader) + payload);
+  FrameHeader header{.size = static_cast<uint32_t>(payload)};
   auto crc = RecordSeed(range.begin, header.size);
   record.ForEachPayload([&](std::span<const uint8_t> part) {
     crc = absl::ExtendCrc32c(crc, View(part.data(), part.size()));
   });
   header.crc = static_cast<uint32_t>(crc);
-  record.SetFrame(std::span<const uint8_t, sizeof(Header)>{
+  record.SetFrame(std::span<const uint8_t, sizeof(FrameHeader)>{
     reinterpret_cast<const uint8_t*>(&header), sizeof(header)});
   try {
     auto offset = kChunkHeaderBytes + (range.begin - range.chunk->begin);

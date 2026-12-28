@@ -63,7 +63,7 @@ class IndexColumnTestCase : public ::testing::TestWithParam<bool> {};
 // tests' "stored a length-prefixed string per doc" pattern verbatim.
 irs::bstring EncodeStr(std::string_view s) {
   irs::bstring buf;
-  irs::tests::BstringDataOutput out{buf};
+  tests::BstringDataOutput out{buf};
   tests::WriteStr(out, s);
   return buf;
 }
@@ -93,7 +93,7 @@ void VisitAndExpect(const irs::SegmentReader& reader,
                     const irs::ColumnReader& column, uint64_t docs_count,
                     Present is_present, Payload expected_payload) {
   uint64_t visited = 0;
-  irs::tests::VisitBlobColumn(
+  tests::VisitBlobColumn(
     reader, column, [&](irs::doc_id_t doc, irs::bytes_view payload) {
       if (is_present(doc)) {
         const auto expected = expected_payload(doc);
@@ -342,17 +342,17 @@ TEST_P(IndexColumnTestCase, read_empty_doc_attributes) {
   constexpr std::string_view kSegment = "empty";
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     // No OpenColumn, no Append. With nothing opened, Commit at row 0 writes
     // no file (verified by the nullptr reads below).
     writer->Commit(/*target_row=*/0);
   }
 
   // First read: no file was written, so no reader.
-  EXPECT_EQ(nullptr, irs::tests::MakeCsReader(dir, kSegment));
+  EXPECT_EQ(nullptr, tests::MakeCsReader(dir, kSegment));
 
   // Re-read to confirm the missing-file shape is stable.
-  EXPECT_EQ(nullptr, irs::tests::MakeCsReader(dir, kSegment));
+  EXPECT_EQ(nullptr, tests::MakeCsReader(dir, kSegment));
 }
 
 // Basic write-then-read: 4 docs in a "name" column (A..D), 2 of them
@@ -374,25 +374,25 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
 
   // Write
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
 
-    auto& name_cw = irs::tests::OpenBlobColumn(*writer, kNameId);
+    auto& name_cw = tests::OpenBlobColumn(*writer, kNameId);
     for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < kEnd; ++doc) {
       const auto& v = kNameValues[doc];
       const auto enc = EncodeStr(v);
-      irs::tests::AppendBlob(name_cw, doc, AsBytes(enc));
+      tests::AppendBlob(name_cw, doc, AsBytes(enc));
     }
 
-    auto& prefix_cw = irs::tests::OpenBlobColumn(*writer, kPrefixId);
+    auto& prefix_cw = tests::OpenBlobColumn(*writer, kPrefixId);
     size_t prefix_i = 0;
     for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < kEnd; ++doc) {
       if (prefix_i < kPrefixValues.size() &&
           kPrefixValues[prefix_i].first == doc) {
         const auto enc = EncodeStr(kPrefixValues[prefix_i].second);
-        irs::tests::AppendBlob(prefix_cw, doc, AsBytes(enc));
+        tests::AppendBlob(prefix_cw, doc, AsBytes(enc));
         ++prefix_i;
       } else {
-        irs::tests::AppendNullBlob(prefix_cw, doc);
+        tests::AppendNullBlob(prefix_cw, doc);
       }
     }
 
@@ -414,11 +414,11 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
     // Full-column scan via VisitBlobColumn.
     {
       std::vector<std::pair<irs::doc_id_t, std::string>> seen;
-      irs::tests::VisitBlobColumn(
-        reader, *name_col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
-          seen.emplace_back(doc, ReadStr(payload));
-          return true;
-        });
+      tests::VisitBlobColumn(reader, *name_col,
+                             [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                               seen.emplace_back(doc, ReadStr(payload));
+                               return true;
+                             });
       ASSERT_EQ(kDocsCount, seen.size());
       for (size_t i = 0; i < kNameValues.size(); ++i) {
         EXPECT_EQ(i, seen[i].first);
@@ -444,11 +444,11 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
 
     {
       std::vector<std::pair<irs::doc_id_t, std::string>> seen;
-      irs::tests::VisitBlobColumn(
-        reader, *prefix_col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
-          seen.emplace_back(doc, ReadStr(payload));
-          return true;
-        });
+      tests::VisitBlobColumn(reader, *prefix_col,
+                             [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                               seen.emplace_back(doc, ReadStr(payload));
+                               return true;
+                             });
       ASSERT_EQ(kPrefixValues.size(), seen.size());
       for (size_t i = 0; i < kPrefixValues.size(); ++i) {
         EXPECT_EQ(kPrefixValues[i].first, seen[i].first);
@@ -508,14 +508,14 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes) {
 
   // First reader scope: scan + per-doc on both columns.
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     check_round_trip(*reader);
   }
 
   // Reopen-the-reader scope: same checks against a freshly-loaded file.
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     check_round_trip(*reader);
   }
@@ -538,15 +538,15 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
   };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
-    auto& id_cw = irs::tests::OpenBlobColumn(*writer, kIdId);
-    auto& label_cw = irs::tests::OpenBlobColumn(*writer, kLabelId);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
+    auto& id_cw = tests::OpenBlobColumn(*writer, kIdId);
+    auto& label_cw = tests::OpenBlobColumn(*writer, kLabelId);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       const auto id_enc = EncodeStr(IdValue(doc));
       const auto label_enc = EncodeStr(LabelValue(doc));
-      irs::tests::AppendBlob(id_cw, doc, AsBytes(id_enc));
-      irs::tests::AppendBlob(label_cw, doc, AsBytes(label_enc));
+      tests::AppendBlob(id_cw, doc, AsBytes(id_enc));
+      tests::AppendBlob(label_cw, doc, AsBytes(label_enc));
     }
     writer->Commit(kDocsCount);
     dir.Seal(kSegment, *writer->TakeReader());
@@ -564,7 +564,7 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
       {
         irs::doc_id_t expected_doc = irs::doc_limits::kMin;
         uint64_t visited = 0;
-        irs::tests::VisitBlobColumn(
+        tests::VisitBlobColumn(
           reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
             EXPECT_EQ(expected_doc, doc);
             EXPECT_EQ(value_of(doc), ReadStr(payload)) << "doc=" << doc;
@@ -646,14 +646,14 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_big) {
 
   // First reader.
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify_both(*reader);
   }
 
   // Reopen.
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify_both(*reader);
   }
@@ -675,11 +675,11 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
   constexpr uint32_t kRowGroupSize = 512;
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
-      irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
+      tests::AppendBlob(cw, doc, irs::bytes_view{});
     }
     writer->Commit(kDocsCount);
     dir.Seal(kSegment, *writer->TakeReader());
@@ -701,14 +701,14 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
     {
       irs::doc_id_t expected_doc = irs::doc_limits::kMin;
       uint64_t visited = 0;
-      irs::tests::VisitBlobColumn(
-        reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
-          EXPECT_EQ(expected_doc, doc);
-          EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
-          ++expected_doc;
-          ++visited;
-          return true;
-        });
+      tests::VisitBlobColumn(reader, *col,
+                             [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                               EXPECT_EQ(expected_doc, doc);
+                               EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
+                               ++expected_doc;
+                               ++visited;
+                               return true;
+                             });
       EXPECT_EQ(kDocsCount, visited);
     }
 
@@ -745,12 +745,12 @@ TEST_P(IndexColumnTestCase, read_write_doc_attributes_dense_column_dense_mask) {
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -770,19 +770,19 @@ TEST_P(IndexColumnTestCase,
 
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     out.Write<uint64_t>(static_cast<uint32_t>(doc) * 11 + 3);
     return buf;
   };
   auto always_present = [](irs::doc_id_t) { return true; };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       const auto payload = MakePayload(doc);
-      irs::tests::AppendBlob(cw, doc, AsBytes(payload));
+      tests::AppendBlob(cw, doc, AsBytes(payload));
     }
     writer->Commit(kDocsCount);
     dir.Seal(kSegment, *writer->TakeReader());
@@ -865,12 +865,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -890,17 +890,17 @@ TEST_P(IndexColumnTestCase,
   // Single payload value used for every row.
   const irs::bstring kPayload = [] {
     irs::bstring buf;
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     out.Write<uint32_t>(0xdeadbeef);
     return buf;
   }();
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
-      irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
+      tests::AppendBlob(cw, doc, AsBytes(kPayload));
     }
     writer->Commit(kDocsCount);
     dir.Seal(kSegment, *writer->TakeReader());
@@ -964,12 +964,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1000,12 +1000,12 @@ TEST_P(IndexColumnTestCase,
   auto always_present = [](irs::doc_id_t) { return true; };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       const auto enc = MakePayload(doc);
-      irs::tests::AppendBlob(cw, doc, AsBytes(enc));
+      tests::AppendBlob(cw, doc, AsBytes(enc));
     }
     writer->Commit(kDocsCount);
     dir.Seal(kSegment, *writer->TakeReader());
@@ -1022,7 +1022,7 @@ TEST_P(IndexColumnTestCase,
     {
       irs::doc_id_t expected_doc = irs::doc_limits::kMin;
       uint64_t visited = 0;
-      irs::tests::VisitBlobColumn(
+      tests::VisitBlobColumn(
         reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
           EXPECT_EQ(expected_doc, doc);
           EXPECT_EQ(Value(doc), ReadStr(payload)) << "doc=" << doc;
@@ -1065,12 +1065,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1089,21 +1089,21 @@ TEST_P(IndexColumnTestCase,
   auto IsPresent = [](irs::doc_id_t doc) { return doc % 2 == 0; };
   auto MakePayload = [](irs::doc_id_t doc) {
     irs::bstring buf;
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     out.Write<uint64_t>(static_cast<uint32_t>(doc) * 31 + 5);
     return buf;
   };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto payload = MakePayload(doc);
-        irs::tests::AppendBlob(cw, doc, AsBytes(payload));
+        tests::AppendBlob(cw, doc, AsBytes(payload));
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1176,12 +1176,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1198,7 +1198,7 @@ TEST_P(IndexColumnTestCase,
   constexpr uint32_t kRowGroupSize = 1024;
   const irs::bstring kPayload = [] {
     irs::bstring buf;
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     out.Write<uint32_t>(0xcafebabe);
     return buf;
   }();
@@ -1207,14 +1207,14 @@ TEST_P(IndexColumnTestCase,
   auto same_payload = [&](irs::doc_id_t) { return kPayload; };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
-        irs::tests::AppendBlob(cw, doc, AsBytes(kPayload));
+        tests::AppendBlob(cw, doc, AsBytes(kPayload));
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1282,12 +1282,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1314,15 +1314,15 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [&](irs::doc_id_t doc) { return EncodeStr(Value(doc)); };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto enc = MakePayload(doc);
-        irs::tests::AppendBlob(cw, doc, AsBytes(enc));
+        tests::AppendBlob(cw, doc, AsBytes(enc));
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1341,7 +1341,7 @@ TEST_P(IndexColumnTestCase,
     // validity bit is codec-dependent for sparse columns (see VisitAndExpect
     // comment); the authoritative per-doc null check uses the validity
     // track via BlobPointReader below.
-    irs::tests::VisitBlobColumn(
+    tests::VisitBlobColumn(
       reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
         if (IsPresent(doc)) {
           EXPECT_EQ(Value(doc), ReadStr(payload)) << "doc=" << doc;
@@ -1385,12 +1385,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1411,14 +1411,14 @@ TEST_P(IndexColumnTestCase,
   auto empty_payload = [](irs::doc_id_t) { return irs::bstring{}; };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
-        irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
+        tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1434,13 +1434,13 @@ TEST_P(IndexColumnTestCase,
     // Full scan: only present docs visited, payload always empty.
     {
       uint64_t visited = 0;
-      irs::tests::VisitBlobColumn(
-        reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
-          EXPECT_TRUE(IsPresent(doc)) << "doc=" << doc;
-          EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
-          ++visited;
-          return true;
-        });
+      tests::VisitBlobColumn(reader, *col,
+                             [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                               EXPECT_TRUE(IsPresent(doc)) << "doc=" << doc;
+                               EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
+                               ++visited;
+                               return true;
+                             });
       uint64_t expected_visits = 0;
       for (uint64_t i = 0; i < kDocsCount; ++i) {
         const irs::doc_id_t doc = i;
@@ -1489,12 +1489,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1515,14 +1515,14 @@ TEST_P(IndexColumnTestCase,
   auto empty_payload = [](irs::doc_id_t) { return irs::bstring{}; };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
-        irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
+        tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1538,13 +1538,13 @@ TEST_P(IndexColumnTestCase,
     // Full scan over the dense-mask present docs.
     {
       uint64_t visited = 0;
-      irs::tests::VisitBlobColumn(
-        reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
-          EXPECT_TRUE(IsPresent(doc)) << "doc=" << doc;
-          EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
-          ++visited;
-          return true;
-        });
+      tests::VisitBlobColumn(reader, *col,
+                             [&](irs::doc_id_t doc, irs::bytes_view payload) {
+                               EXPECT_TRUE(IsPresent(doc)) << "doc=" << doc;
+                               EXPECT_EQ(0u, payload.size()) << "doc=" << doc;
+                               ++visited;
+                               return true;
+                             });
       uint64_t expected_visits = 0;
       for (uint64_t i = 0; i < kDocsCount; ++i) {
         const irs::doc_id_t doc = i;
@@ -1592,12 +1592,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
@@ -1627,15 +1627,15 @@ TEST_P(IndexColumnTestCase,
   auto MakePayload = [&](irs::doc_id_t doc) { return EncodeStr(Value(doc)); };
 
   {
-    auto writer = irs::tests::MakeCsWriter(dir, kSegment);
+    auto writer = tests::MakeCsWriter(dir, kSegment);
     auto& cw = OpenBlobColumnSmallRg(*writer, kId, kRowGroupSize);
     for (uint64_t i = 0; i < kDocsCount; ++i) {
       const irs::doc_id_t doc = i;
       if (IsPresent(doc)) {
         const auto enc = MakePayload(doc);
-        irs::tests::AppendBlob(cw, doc, AsBytes(enc));
+        tests::AppendBlob(cw, doc, AsBytes(enc));
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     writer->Commit(kDocsCount);
@@ -1651,7 +1651,7 @@ TEST_P(IndexColumnTestCase,
     // Full scan over present docs only.
     {
       uint64_t visited = 0;
-      irs::tests::VisitBlobColumn(
+      tests::VisitBlobColumn(
         reader, *col, [&](irs::doc_id_t doc, irs::bytes_view payload) {
           EXPECT_TRUE(IsPresent(doc)) << "doc=" << doc;
           EXPECT_EQ(Value(doc), ReadStr(payload)) << "doc=" << doc;
@@ -1705,12 +1705,12 @@ TEST_P(IndexColumnTestCase,
   };
 
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }
   {
-    auto reader = irs::tests::MakeCsReader(dir, kSegment);
+    auto reader = tests::MakeCsReader(dir, kSegment);
     ASSERT_NE(nullptr, reader);
     verify(*reader);
   }

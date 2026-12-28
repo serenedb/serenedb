@@ -525,6 +525,6 @@ namespace irs {
 
 // use base irs::position type for ancestors
 template<>
-struct Type<::tests::FormatTestCase::Position> : Type<irs::PosAttr> {};
+struct Type<tests::FormatTestCase::Position> : Type<irs::PosAttr> {};
 
 }  // namespace irs

@@ -108,6 +108,26 @@ k	highest
 2	9
 
 
+statement ok
+PREPARE bounded(INT) AS SELECT k, min(i) AS lowest FROM hab GROUP BY k HAVING min(i) < $1 ORDER BY k;
+
+
+query
+EXECUTE bounded(5);
+----
+k	lowest
+2	0
+4	-3
+NULL	4
+
+
+query
+EXECUTE bounded(0);
+----
+k	lowest
+4	-3
+
+
 # NaN is above all other numbers
 query
 SELECT k, max(d) AS highest FROM hab GROUP BY k HAVING max(d) > 'Infinity' ORDER BY k;

@@ -94,9 +94,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FR
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=400) Join Type: RIGHT_SEMI; Conditions: grp = grp, id != id
-    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, grp
+  HASH_JOIN (est=400) Join Type: SEMI; Conditions: grp = #0, ((id != #3) OR (id != #4))
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, id
+    PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: min(#1), max(#1)
+      PROJECTION (est=200000) Projections: grp, id
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, grp
 
 
 query
@@ -104,24 +106,27 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE NOT EXISTS (SELECT 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=400) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  HASH_JOIN (est=400) Join Type: RIGHT_ANTI; Conditions: #0 = grp, #1 > id
+    PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: max(#1)
+      PROJECTION (est=200000) Projections: grp, id
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, grp
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, id
-    PROJECTION (est=400) Projections: 42
-      HASH_JOIN (est=400) Join Type: ANTI; Conditions: id IS NOT DISTINCT FROM id, grp IS NOT DISTINCT FROM grp
-        CTE_SCAN (est=2000) CTE Index: 18
-        PROJECTION (est=1259921) Projections: id, grp
-          HASH_JOIN (est=1259921) Join Type: INNER; Conditions: grp = grp, v > id
-            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
-            PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
-              PROJECTION (est=2000) Projections: #[0.1], #[0.0]
-                FILTER (est=2000) Expression: (#[0.1] <= 2)
-                  CTE_SCAN (est=2000) CTE Index: 18
 
 
 query
 EXPLAIN (FORMAT compact) SELECT f.id, EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp AND p.v >= f.id) AS found FROM sj_few f;
 ----
-X
+QUERY PLAN
+CTE (est=2000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: id, grp
+  HASH_JOIN (est=2000) Join Type: MARK; Conditions: id IS NOT DISTINCT FROM id, grp IS NOT DISTINCT FROM grp
+    CTE_SCAN (est=2000) CTE Index: 18
+    HASH_JOIN (est=1000) Join Type: RIGHT_SEMI; Conditions: #0 = grp, #1 >= id
+      PERFECT_HASH_GROUP_BY (est=10) Groups: #0; Aggregates: max(#1)
+        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v
+      PERFECT_HASH_GROUP_BY (est=1000) Groups: #0, #1
+        FILTER (est=2000) Expression: (#[0.0] <= 2)
+          CTE_SCAN (est=2000) CTE Index: 18
 
 
 # With few rows per key it joins the rows as they are.
@@ -129,7 +134,13 @@ X
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM sj_keyed k WHERE k.id = f.ref AND k.id > f.grp);
 ----
-X
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=400) Join Type: RIGHT_SEMI; Conditions: ref = ref, grp > grp
+    IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id, id
+      Index Filter:
+        Granular Range {Field: id(numeric); Range: <=13993}
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: ref, grp
 
 
 # Two ranges need every row of a key.
@@ -137,7 +148,21 @@ X
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE EXISTS (SELECT 1 FROM sj_plain p WHERE p.grp = f.grp AND p.v > f.id AND p.id < f.ref);
 ----
-X
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  CTE (est=400) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp, id, ref
+    PROJECTION (est=400) Projections: 42
+      HASH_JOIN (est=400) Join Type: SEMI; Conditions: ref IS NOT DISTINCT FROM ref, id IS NOT DISTINCT FROM id, grp IS NOT DISTINCT FROM grp
+        FILTER (est=2000) Expression: (id <= 2)
+          CTE_SCAN (est=2000) CTE Index: 18
+        PROJECTION (est=29240) Projections: ref, id, grp
+          HASH_JOIN (est=29240) Join Type: INNER; Conditions: grp = grp, v > id, id < ref
+            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp, v, id; Column Filter: (id <= 13993)
+            HASH_GROUP_BY (est=1000) Groups: #0, #1, #2
+              PROJECTION (est=2000) Projections: #[0.2], #[0.1], #[0.0]
+                FILTER (est=2000) Expression: (#[0.1] <= 2)
+                  CTE_SCAN (est=2000) CTE Index: 18
 
 
 # A join below IN only has to find one match for each row.
@@ -145,13 +170,29 @@ X
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.ref IN (SELECT w.id FROM sj_wide w JOIN sj_plain p ON p.grp = w.grp);
 ----
-X
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  HASH_JOIN (est=400) Join Type: SEMI; Conditions: CAST(ref AS BIGINT) = #0
+    IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: ref
+    HASH_JOIN (est=300) Join Type: RIGHT_SEMI; Conditions: grp = grp
+      IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: grp
+      IRESEARCH_SCAN (est=300) Table: sj_wide; Projections: grp, id
 
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.ref NOT IN (SELECT k.id FROM sj_plain p JOIN sj_keyed k ON p.id = k.id);
 ----
-X
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+  FILTER (est=400) Expression: (NOT SUBQUERY)
+    HASH_JOIN (est=2000) Join Type: MARK; Conditions: ref = #0
+      IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: ref
+      PROJECTION (est=200000) Projections: id
+        HASH_JOIN (est=200000) Join Type: INNER; Conditions: id = id
+          IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
+          IRESEARCH_SCAN (est=200000) Table: sj_keyed; Projections: id
+            Index Filter:
+              Granular Range {Field: id(numeric); Range: <=13993}
 
 
 # Without an equality it reads one row of the subquery.
@@ -161,17 +202,9 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE NOT EXISTS (SELECT 
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=400) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  NESTED_LOOP_JOIN (est=400) Join Type: ANTI; Conditions: grp < #0
     IRESEARCH_SCAN (est=2000) Table: sj_few; Projections: grp
-    PROJECTION (est=400) Projections: 42
-      HASH_JOIN (est=400) Join Type: ANTI; Conditions: grp IS NOT DISTINCT FROM grp
-        CTE_SCAN (est=2000) CTE Index: 18
-        PROJECTION (est=43088693) Projections: grp
-          PIECEWISE_MERGE_JOIN (est=43088693) Join Type: INNER; Conditions: v > grp
-            IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v
-            PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
-              FILTER (est=2000) Expression: (#[0.0] <= 2)
-                CTE_SCAN (est=2000) CTE Index: 18
+    COLUMN_DATA_SCAN (est=1)
 
 
 # Columns of different types are compared with the distinct outer values as well.
@@ -1244,11 +1277,10 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=400) Projections: 42
       HASH_JOIN (est=400) Join Type: ANTI; Conditions: grp IS NOT DISTINCT FROM grp
         CTE_SCAN (est=2000) CTE Index: 18
-        PROJECTION (est=500000) Projections: grp
-          HASH_JOIN (est=500000) Join Type: INNER; Conditions: (grp + 1) IS NOT DISTINCT FROM grp
-            IRESEARCH_SCAN (est=5000) Table: sjp_guess_inner; Projections: grp
-            PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
-              CTE_SCAN (est=2000) CTE Index: 18
+        HASH_JOIN (est=1000) Join Type: RIGHT_SEMI; Conditions: (grp + 1) = grp
+          IRESEARCH_SCAN (est=5000) Table: sjp_guess_inner; Projections: grp
+          PERFECT_HASH_GROUP_BY (est=1000) Groups: #0
+            CTE_SCAN (est=2000) CTE Index: 18
 
 
 query
@@ -1295,9 +1327,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_never_null o WHERE EXISTS (SELE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  HASH_JOIN (est=600) Join Type: RIGHT_SEMI; Conditions: k = k, w != w
-    IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v, k
+  HASH_JOIN (est=600) Join Type: SEMI; Conditions: k = #0, ((w != #3) OR (w != #4))
     IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: k, w
+    PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: min(#1), max(#1)
+      PROJECTION (est=20000) Projections: k, w
+        IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v, k
 
 
 query
@@ -1305,17 +1339,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_one_null o WHERE EXISTS (SELECT
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  HASH_JOIN (est=600) Join Type: SEMI; Conditions: k = #0, ((w != #3) OR (w != #4))
     IRESEARCH_SCAN (est=3000) Table: sj_one_null; Projections: k, w
-    PROJECTION (est=600) Projections: 42
-      HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
-        CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=904549) Projections: w, k
-          HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, v != w
-            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k, v
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
-              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=3000) CTE Index: 18
+    PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: min(#1), max(#1)
+      PROJECTION (est=20000) Projections: k, w
+        IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v, k
 
 
 query
@@ -1323,17 +1351,11 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_one_null o WHERE NOT EXISTS (SE
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
-  CTE (est=600) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: PIPELINE_DEPENDENT
+  HASH_JOIN (est=600) Join Type: ANTI; Conditions: k = #0, ((w != #3) OR (w != #4))
     IRESEARCH_SCAN (est=3000) Table: sj_one_null; Projections: k, w
-    PROJECTION (est=600) Projections: 42
-      HASH_JOIN (est=600) Join Type: ANTI; Conditions: w IS NOT DISTINCT FROM w, k IS NOT DISTINCT FROM k
-        CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=904549) Projections: w, k
-          HASH_JOIN (est=904549) Join Type: INNER; Conditions: k = k, v != w
-            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k, v
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0, #1
-              PROJECTION (est=3000) Projections: #[0.1], #[0.0]
-                CTE_SCAN (est=3000) CTE Index: 18
+    PERFECT_HASH_GROUP_BY (est=20) Groups: #0; Aggregates: min(#1), max(#1)
+      PROJECTION (est=20000) Projections: k, w
+        IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v, k
 
 
 query
@@ -1346,11 +1368,10 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: w IS NOT DISTINCT FROM w
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=904549) Projections: w
-          NESTED_LOOP_JOIN (est=904549) Join Type: INNER; Conditions: v != w
-            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              CTE_SCAN (est=3000) CTE Index: 18
+        NESTED_LOOP_JOIN (est=1500) Join Type: SEMI; Conditions: w != v
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            CTE_SCAN (est=3000) CTE Index: 18
+          IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: v
 
 
 # A large table below both sides doesn't make such a join build on the outer rows.
@@ -1791,12 +1812,11 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=300000) Projections: k
-          HASH_JOIN (est=300000) Join Type: INNER; Conditions: k = k
-            IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: (#[0.0] > 5)
-                CTE_SCAN (est=3000) CTE Index: 18
+        HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+          IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: (#[0.0] > 5)
+              CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -1809,12 +1829,11 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: ANTI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=300000) Projections: k
-          HASH_JOIN (est=300000) Join Type: INNER; Conditions: k = k
-            IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: (#[0.0] > 5)
-                CTE_SCAN (est=3000) CTE Index: 18
+        HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+          IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: (#[0.0] > 5)
+              CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -1845,12 +1864,11 @@ CTE (est=3000) CTE Name: __correlated_rows_18; Table Index: 18; Execution Mode: 
   IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: k
   HASH_JOIN (est=3000) Join Type: MARK; Conditions: k IS NOT DISTINCT FROM k
     CTE_SCAN (est=3000) CTE Index: 18
-    PROJECTION (est=300000) Projections: k
-      HASH_JOIN (est=300000) Join Type: INNER; Conditions: k = k
-        IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
-        PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-          FILTER (est=3000) Expression: (#[0.0] > 5)
-            CTE_SCAN (est=3000) CTE Index: 18
+    HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+      IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
+      PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+        FILTER (est=3000) Expression: (#[0.0] > 5)
+          CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -1864,13 +1882,12 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       FILTER (est=600) Expression: (SUBQUERY OR (w = 0))
         HASH_JOIN (est=3000) Join Type: MARK; Conditions: k IS NOT DISTINCT FROM k
           CTE_SCAN (est=3000) CTE Index: 18
-          PROJECTION (est=300000) Projections: k
-            HASH_JOIN (est=300000) Join Type: INNER; Conditions: k = k
-              IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
-              PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-                PROJECTION (est=3000) Projections: #1
-                  FILTER (est=3000) Expression: (#[0.1] > 5)
-                    CTE_SCAN (est=3000) CTE Index: 18
+          HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+            IRESEARCH_SCAN (est=4000) Table: sj_same_value; Projections: k; Column Filter: (k > 5)
+            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+              PROJECTION (est=3000) Projections: #1
+                FILTER (est=3000) Expression: (#[0.1] > 5)
+                  CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -1916,14 +1933,13 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
         FILTER (est=3000) Expression: (k = 5)
           CTE_SCAN (est=3000) CTE Index: 19
-        PROJECTION (est=176701) Projections: k
-          HASH_JOIN (est=176701) Join Type: INNER; Conditions: k = k
-            HASH_JOIN (est=2356) Join Type: INNER; Conditions: w = w
-              IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: w
-              IRESEARCH_SCAN (est=150) Table: sj_one_null; Projections: w, k; Column Filter: (k = 5)
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: (#[0.0] = 5)
-                CTE_SCAN (est=3000) CTE Index: 19
+        HASH_JOIN (est=1500) Join Type: SEMI; Conditions: k = k
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: (#[0.0] = 5)
+              CTE_SCAN (est=3000) CTE Index: 19
+          HASH_JOIN (est=150) Join Type: RIGHT_SEMI; Conditions: w = w
+            IRESEARCH_SCAN (est=3000) Table: sj_never_null; Projections: w
+            IRESEARCH_SCAN (est=150) Table: sj_one_null; Projections: w, k; Column Filter: (k = 5)
 
 
 # A condition that is no comparison would even be computed for every inner row.
@@ -1938,12 +1954,11 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=1500000) Projections: k
-          HASH_JOIN (est=1500000) Join Type: INNER; Conditions: k = k
-            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: ((#[0.0] < 3) OR (#[0.0] = 17))
-                CTE_SCAN (est=3000) CTE Index: 18
+        HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+          IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: ((#[0.0] < 3) OR (#[0.0] = 17))
+              CTE_SCAN (est=3000) CTE Index: 18
 
 
 query
@@ -1956,12 +1971,11 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: ANTI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=75000) Projections: k
-          HASH_JOIN (est=75000) Join Type: INNER; Conditions: k = k
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: ((#[0.0] % 5) = 2)
-                CTE_SCAN (est=3000) CTE Index: 18
-            IRESEARCH_SCAN (est=1000) Table: sj_same_value; Projections: k; Column Filter: ((k % 5) = 2)
+        HASH_JOIN (est=1500) Join Type: SEMI; Conditions: k = k
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: ((#[0.0] % 5) = 2)
+              CTE_SCAN (est=3000) CTE Index: 18
+          IRESEARCH_SCAN (est=1000) Table: sj_same_value; Projections: k; Column Filter: ((k % 5) = 2)
 
 
 query
@@ -1974,9 +1988,8 @@ UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     PROJECTION (est=600) Projections: 42
       HASH_JOIN (est=600) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=3000) CTE Index: 18
-        PROJECTION (est=1500000) Projections: k
-          HASH_JOIN (est=1500000) Join Type: INNER; Conditions: k = k
-            IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k
-            PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
-              FILTER (est=3000) Expression: ((#[0.0] = 3) OR (#[0.0] = 17))
-                CTE_SCAN (est=3000) CTE Index: 18
+        HASH_JOIN (est=1500) Join Type: RIGHT_SEMI; Conditions: k = k
+          IRESEARCH_SCAN (est=20000) Table: sj_same_value; Projections: k
+          PERFECT_HASH_GROUP_BY (est=1500) Groups: #0
+            FILTER (est=3000) Expression: ((#[0.0] = 3) OR (#[0.0] = 17))
+              CTE_SCAN (est=3000) CTE Index: 18

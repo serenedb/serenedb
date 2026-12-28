@@ -160,12 +160,11 @@ PERFECT_HASH_GROUP_BY (est=5) Groups: #0; Aggregates: count_star()
     FILTER (est=200) Expression: ((100 // z) > 3)
       HASH_JOIN (est=200) Join Type: SEMI; Conditions: k IS NOT DISTINCT FROM k
         CTE_SCAN (est=1000) CTE Index: 18
-        PROJECTION (est=5000) Projections: k
-          HASH_JOIN (est=5000) Join Type: INNER; Conditions: CAST(k AS BIGINT) = k
-            IRESEARCH_SCAN (est=10000) Table: cas_inner; Projections: k
-            PERFECT_HASH_GROUP_BY (est=500) Groups: #0
-              PROJECTION (est=1000) Projections: #[0.0]
-                CTE_SCAN (est=1000) CTE Index: 18
+        HASH_JOIN (est=500) Join Type: RIGHT_SEMI; Conditions: CAST(k AS BIGINT) = k
+          IRESEARCH_SCAN (est=10000) Table: cas_inner; Projections: k
+          PERFECT_HASH_GROUP_BY (est=500) Groups: #0
+            PROJECTION (est=1000) Projections: #[0.0]
+              CTE_SCAN (est=1000) CTE Index: 18
 
 
 query

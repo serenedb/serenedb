@@ -20,6 +20,7 @@
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -75,6 +76,14 @@ static bool ReadsAggregates(const LogicalAggregate& aggr,
   return reads_aggregates;
 }
 
+static bool IsColumnOrItsCast(const Expression& expr) {
+  const auto& value =
+    BoundCastExpression::IsCast(expr)
+      ? BoundCastExpression::Child(downCast<BoundFunctionExpression>(expr))
+      : expr;
+  return value.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
+}
+
 static bool BoundsInput(const LogicalAggregate& aggr,
                         const Expression& filter) {
   if (!BoundComparisonExpression::IsComparison(filter)) {
@@ -86,17 +95,19 @@ static bool BoundsInput(const LogicalAggregate& aggr,
     BoundComparisonExpression::Left(comparison);
   std::reference_wrapper<const Expression> limit =
     BoundComparisonExpression::Right(comparison);
-  if (!ReadsAggregates(aggr, output)) {
+  if (limit.get().GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     std::swap(output, limit);
     type = FlipComparisonExpression(type);
   }
+  const auto limit_class = limit.get().GetExpressionClass();
   if (output.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-      ReadsAggregates(aggr, limit)) {
+      (limit_class != ExpressionClass::BOUND_CONSTANT &&
+       limit_class != ExpressionClass::BOUND_PARAMETER)) {
     return false;
   }
   const auto input = aggr.BoundedInput(
     downCast<BoundColumnRefExpression>(output.get()).Binding(), type);
-  return input && !input->CanThrow();
+  return input && IsColumnOrItsCast(*input) && !input->CanThrow();
 }
 
 static std::unique_ptr<Expression> ReplaceFirstValues(

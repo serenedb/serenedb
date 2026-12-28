@@ -33,6 +33,25 @@ EXPLAIN FROM the_table WHERE the_id in [1,42,999,12345,99999,100001,-1000,-1001,
 ----
 logical_opt	<REGEX>:.*COMPARISON_JOIN.*
 
+statement ok
+SET VARIABLE contains_keys = range(0, 1000, 2);
+
+query
+EXPLAIN SELECT list_contains(getvariable('contains_keys'), the_id) AS hit FROM the_table;
+----
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*
+
+statement ok
+SET VARIABLE contains_keys = range(0, 262144, 2);
+
+query
+EXPLAIN SELECT list_contains(getvariable('contains_keys'), the_id) AS hit FROM the_table;
+----
+logical_opt	<!REGEX>:.*COMPARISON_JOIN.*
+
+statement ok
+RESET VARIABLE contains_keys;
+
 # Not yet implemented
 query
 EXPLAIN FROM the_table WHERE the_id NOT IN [1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20]
@@ -92,3 +111,26 @@ query
 EXPLAIN SELECT * FROM t WHERE list_contains([1, NULL, 2], a)
 ----
 physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+statement ok
+PREPARE contains_ids AS
+SELECT list_contains($1::VARCHAR[], id)
+FROM (VALUES ('a'), ('long string outside inline storage'), (NULL)) ids(id)
+ORDER BY id NULLS LAST;
+
+query
+EXECUTE contains_ids([NULL, 'long string outside inline storage', 'long string outside inline storage']);
+----
+f
+t
+NULL
+
+query
+EXECUTE contains_ids([NULL]);
+----
+f
+f
+NULL
+
+statement ok
+DEALLOCATE contains_ids;

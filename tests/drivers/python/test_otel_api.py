@@ -227,6 +227,26 @@ def test_missing_privilege_is_forbidden(conn):
             pg.execute(f"DROP ROLE {role}")
 
 
+def test_exports_after_columns_change(conn):
+    body = (FIXTURES / "logs/basic.json").read_bytes()
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as pg:
+        def exported():
+            before = pg.execute("SELECT count(*) FROM otel_logs").fetchone()[0]
+            for _ in range(2):
+                status, payload = _post(conn, "/v1/logs", body)
+                assert status == 200, payload
+            return pg.execute("SELECT count(*) FROM otel_logs").fetchone()[0] - before
+
+        rows = exported()
+        assert rows
+        pg.execute("ALTER TABLE otel_logs ADD COLUMN drv_extra INT")
+        try:
+            assert exported() == rows
+        finally:
+            pg.execute("ALTER TABLE otel_logs DROP COLUMN drv_extra")
+        assert exported() == rows
+
+
 def test_dropped_table_is_reported_missing(conn):
     body = (FIXTURES / "logs/basic.json").read_bytes()
     status, payload = _post(conn, "/v1/logs", body)

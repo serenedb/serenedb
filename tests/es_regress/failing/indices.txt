@@ -223,9 +223,7 @@ schema.10.4 index	{"failed":[],"metadata":{"forced_refresh":[true,"missing"]},"r
 schema.10.6 indices.get_mapping	{"failed":[],"response":{"http":200,"loose":{"mappings":{"properties":{"a":{"type":"keyword"}}}}}}
 schema.11.1 index	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 schema.11.2 indices.get_mapping	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
-schema.12.2 index	{"failed":[0,1],"response":{"error":{"type":"mapper_parsing_exception"},"http":400,"status":400}}
-schema.12.3 index	{"failed":[1],"response":{"error":{"type":"mapper_parsing_exception"},"http":400,"status":400}}
-schema.12.4 index	{"failed":[],"response":{"error":{"type":"mapper_parsing_exception"},"http":400,"status":400}}
+schema.12.2 index	{"failed":[0,1],"response":{"error":{"type":"document_parsing_exception"},"http":400,"status":400}}
 schema.12.6 count	{"failed":[1],"response":{"count":0,"http":200}}
 schema.13.3 index	{"failed":[],"metadata":{"forced_refresh":[true,"missing"]},"response":{"_id":"1","_index":"types","http":201,"result":"created"}}
 schema.13.5 cat.indices	{"failed":[0,1],"response":{"error":"not_found","http":404}}
@@ -244,7 +242,7 @@ aliases.1.12 indices.exists	{"failed":[1],"response":{"body":false,"http":404}}
 aliases.2.5 indices.refresh	{"failed":[0],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 aliases.2.6 indices.put_alias	{"failed":[0],"response":{"error":"not_found","http":404}}
 aliases.2.7 index	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
-aliases.2.8 bulk	{"failed":[0,1],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
+aliases.2.8 bulk	{"failed":[1],"metadata":{"items.0.index._primary_term":[true,"missing"],"items.0.index._seq_no":[true,"missing"],"items.0.index._shards.failed":[0,"missing"],"items.0.index._shards.successful":[true,"missing"],"items.0.index._shards.total":[true,"missing"],"items.0.index._version":[1,"missing"],"items.0.index.forced_refresh":[true,"missing"]},"response":{"errors":true,"http":200,"items":[{"index":{"_id":"4","_index":"logs","error":{"type":"index_not_found_exception"},"status":404}}]}}
 aliases.2.9 count	{"failed":[1],"response":{"count":1,"http":200}}
 aliases.3.5 indices.refresh	{"failed":[0],"response":{"error":{"type":"index_not_found_exception"},"http":404,"status":404}}
 aliases.3.6 indices.put_alias	{"failed":[0],"response":{"error":"not_found","http":404}}

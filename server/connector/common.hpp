@@ -21,11 +21,26 @@
 #pragma once
 
 #include <cstddef>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <memory>
+#include <string_view>
 
 namespace sdb::connector {
 
 // Measured empirically: below 4 MiB per worker, a worker's own insert state (a
 // search segment, a DuckDB batch) costs more than parallel parsing saves.
 inline constexpr size_t kInsertBytesPerWorker = 4 << 20;
+
+inline void SetString(duckdb::Vector& vector, duckdb::idx_t row,
+                      std::string_view text) {
+  auto* strings = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector);
+  if (text.size() <= duckdb::string_t::INLINE_LENGTH) {
+    std::construct_at(strings + row, text);
+  } else {
+    strings[row] = duckdb::StringVector::AddString(vector, text);
+  }
+}
 
 }  // namespace sdb::connector

@@ -253,7 +253,7 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
         }
         is_column = true;
       }
-      return is_column;
+      return is_column || names.back() == MERGE_ACTION_COLUMN;
     }
     default:
       break;
@@ -1181,8 +1181,9 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       const auto merge = MergeOf(node, target, std::move(arbiters), columns,
                                  indexes, std::move(rows));
       auto& bases = global_binder_state->trigger_bases;
-      if (bases.contains(&node)) {
-        bases.try_emplace(merge.get());
+      if (const auto base = bases.find(&node); base != bases.end()) {
+        auto moved = std::move(base->second);
+        bases.emplace(merge.get(), std::move(moved));
       }
       auto result = BindNode(*merge, true);
       bases.erase(merge.get());
@@ -1196,10 +1197,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
     return CountOf(std::move(insert));
   }
   insert->return_chunk = true;
+  const auto index = insert->table_index;
   auto returned = target.RowColumns();
-  auto result =
-    BindReturning(std::move(node.returning_list),
-                  WrittenRows(node, target, insert->table_index, returned));
+  auto result = BindReturning(std::move(node.returning_list),
+                              WrittenRows(node, target, index, returned));
+  ReturnVirtual(node, target, index, returned, result);
+  for (auto i = target.rows.size(); i < returned.size(); ++i) {
+    insert->returning_virtual_columns.push_back(returned[i].GetPrimaryIndex());
+  }
   result.plan->AddChild(std::move(insert));
   return result;
 }

@@ -20,7 +20,9 @@
 
 #pragma once
 
+#include <iresearch/common/identifier.hpp>
 #include <iresearch/main/query_result.hpp>
+#include <iresearch/planner/expression/bound_parameter_data.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
@@ -94,8 +96,9 @@ class RequestContext {
   // RunQuery for a statement prepared on Connection(), with no parameters.
   virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) = 0;
+  using StatementArgs = duckdb::identifier_map_t<duckdb::BoundParameterData>;
   virtual yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement) = 0;
+    std::unique_ptr<duckdb::SQLStatement> statement, StatementArgs* args) = 0;
   // A per-session slot for a statement prepared on Connection(); a handler
   // prepares into it once and re-executes it on later requests.
   virtual PreparedCache& PreparedSlot(PreparedSlotId slot) = 0;

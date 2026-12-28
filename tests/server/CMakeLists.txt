@@ -13,6 +13,7 @@ add_library(
     fd_table_test.cpp
     duckdb_roundtrip_test.cpp
     duckdb_threads_test.cpp
+    expression_executor_test.cpp
     frame_stream_test.cpp
     group_limits_test.cpp
     group_pruning_test.cpp

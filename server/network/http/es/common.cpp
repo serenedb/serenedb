@@ -51,56 +51,48 @@ void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index) {
              absl::StrCat("no such index [", index, "]"));
 }
 
-void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
-                   std::string_view index) {
+EsError DescribeError(const duckdb::ErrorData& error, std::string_view index) {
   auto data = irs::pg::ToSqlError(error);
   switch (data.errcode) {
     case ERRCODE_UNDEFINED_TABLE:
-      if (!index.empty()) {
-        WriteIndexNotFound(writer, index);
-      } else {
-        WriteError(writer, HttpStatus::NotFound, "index_not_found_exception",
-                   data.errmsg);
-      }
-      return;
+      return {HttpStatus::NotFound, "index_not_found_exception",
+              index.empty() ? std::move(data.errmsg)
+                            : absl::StrCat("no such index [", index, "]")};
     case ERRCODE_DUPLICATE_TABLE:
-      WriteError(writer, HttpStatus::BadRequest,
-                 "resource_already_exists_exception", data.errmsg);
-      return;
+      return {HttpStatus::BadRequest, "resource_already_exists_exception",
+              std::move(data.errmsg)};
     case ERRCODE_INVALID_NAME:
-      WriteError(writer, HttpStatus::BadRequest, "invalid_index_name_exception",
-                 data.errmsg);
-      return;
+      return {HttpStatus::BadRequest, "invalid_index_name_exception",
+              std::move(data.errmsg)};
     case ERRCODE_INVALID_PARAMETER_VALUE:
-      WriteError(writer, HttpStatus::BadRequest, "illegal_argument_exception",
-                 data.errmsg);
-      return;
+      return {HttpStatus::BadRequest, "illegal_argument_exception",
+              std::move(data.errmsg)};
     case ERRCODE_INVALID_TEXT_REPRESENTATION:
-      WriteError(writer, HttpStatus::BadRequest, "mapper_parsing_exception",
-                 data.errmsg);
-      return;
+      return {HttpStatus::BadRequest, "mapper_parsing_exception",
+              std::move(data.errmsg)};
     case ERRCODE_UNIQUE_VIOLATION:
-      WriteError(writer, HttpStatus::Conflict,
-                 "version_conflict_engine_exception", data.errmsg);
-      return;
+      return {HttpStatus::Conflict, "version_conflict_engine_exception",
+              std::move(data.errmsg)};
     case ERRCODE_UNDEFINED_COLUMN:
-      // Unknown field in a query/sort (BINDER errors land here too).
-      WriteError(writer, HttpStatus::BadRequest, "query_shard_exception",
-                 data.errmsg);
-      return;
+      return {HttpStatus::BadRequest, "query_shard_exception",
+              std::move(data.errmsg)};
     case ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION:
     case ERRCODE_INSUFFICIENT_PRIVILEGE:
-      WriteError(writer, HttpStatus::Forbidden, "security_exception",
-                 data.errmsg);
-      return;
+      return {HttpStatus::Forbidden, "security_exception",
+              std::move(data.errmsg)};
     case ERRCODE_TOO_MANY_CONNECTIONS:
-      WriteError(writer, HttpStatus::TooManyRequests,
-                 "es_rejected_execution_exception", data.errmsg);
-      return;
+    case ERRCODE_T_R_SERIALIZATION_FAILURE:
+      return {HttpStatus::TooManyRequests, "es_rejected_execution_exception",
+              std::move(data.errmsg)};
     default:
-      WriteError(writer, HttpStatus::InternalError, "exception", data.errmsg);
-      return;
+      return {HttpStatus::InternalError, "exception", std::move(data.errmsg)};
   }
+}
+
+void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
+                   std::string_view index) {
+  const auto failure = DescribeError(error, index);
+  WriteError(writer, failure.status, failure.type, failure.reason);
 }
 
 }  // namespace sdb::network::http::es

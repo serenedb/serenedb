@@ -123,12 +123,25 @@ bool IsEvaluatedOnce(const Expression& value) {
 
 virtual_column_map_t VirtualReturned(const QueryNode& node,
                                      const WriteTarget& target) {
+  const auto merge_action = [] {
+    return virtual_column_map_t{
+      {VIRTUAL_COLUMN_START,
+       TableColumn{Identifier{MERGE_ACTION_COLUMN}, LogicalType::VARCHAR}}};
+  };
   switch (node.type) {
     case QueryNodeType::DELETE_QUERY_NODE:
       return sdb::connector::VirtualColumnsOf(target.relation);
     case QueryNodeType::MERGE_QUERY_NODE:
-      return {{VIRTUAL_COLUMN_START,
-               TableColumn{"merge_action", LogicalType::VARCHAR}}};
+      return merge_action();
+    case QueryNodeType::INSERT_QUERY_NODE: {
+      const auto& conflict = downCast<InsertQueryNode>(node).on_conflict_info;
+      if (conflict && !target.source &&
+          (conflict->action_type == OnConflictAction::REPLACE ||
+           conflict->action_type == OnConflictAction::UPDATE)) {
+        return merge_action();
+      }
+      return {};
+    }
     default:
       return {};
   }

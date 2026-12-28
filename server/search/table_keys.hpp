@@ -92,6 +92,7 @@ class KeyProbe {
   explicit KeyProbe(irs::field_id field) : _field{field} {}
 
   void Add(const Segment& segment);
+  void RestrictTo(std::span<const Segment> segments);
   void Add(const Hot& hot) { _hots.push_back(hot); }
   void AddLive(const LiveSegments& live, const LiveSegments* since = nullptr);
   void AddLive(const LiveSegments& live,
@@ -99,25 +100,41 @@ class KeyProbe {
 
   bool Empty() const noexcept { return _segments.empty() && _hots.empty(); }
 
-  // Visits the live rows holding `key` until `visit` returns false.
-  void ForEach(std::string_view key,
-               absl::FunctionRef<bool(const KeyHolder&)> visit) const;
+  struct Missing {
+    irs::bytes_view key;
+    size_t index;
+  };
+
   void ForEachSorted(
-    std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+    size_t count, irs::TermReader::TermAt key, std::vector<Missing>& missing,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
   bool Exists(std::string_view key) const;
+  size_t FirstMatch(size_t count, irs::TermReader::TermAt key) const;
+  void ForEachMissing(size_t count, irs::TermReader::TermAt key,
+                      absl::FunctionRef<void(size_t index)> visit) const;
 
  private:
   struct Source {
     uint64_t id = 0;
     const irs::TermReader* field = nullptr;
     RowMasks masks;
+
+    irs::doc_id_t LiveDoc(const irs::PostingMeta& meta) const;
+    bool Holds(irs::bytes_view key) const;
+    void Lookup(
+      size_t count, irs::TermReader::TermAt key,
+      absl::FunctionRef<void(size_t index, irs::doc_id_t doc)> visit) const;
   };
+
+  bool Buffered(irs::bytes_view key) const;
 
   irs::field_id _field;
   std::vector<Source> _segments;
   std::vector<Hot> _hots;
 };
+
+const irs::TermReader* KeyField(const irs::SegmentView& sub,
+                                irs::field_id field);
 
 struct KeyRange {
   std::string_view from;

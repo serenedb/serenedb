@@ -511,3 +511,28 @@ DROP TABLE vsub;
 
 statement ok
 DROP TABLE goshandr_subscribers CASCADE;
+
+
+# PIVOT takes its columns only from the rows the index holds.
+
+statement ok
+CREATE TABLE pe_pivot (id INT PRIMARY KEY, k INT, t VARCHAR);
+
+statement ok
+INSERT INTO pe_pivot SELECT i, i % 4, 'cat' FROM generate_series(1, 100) AS g(i);
+
+statement ok
+CREATE INDEX pe_pivot_i ON pe_pivot USING inverted (t) WHERE k = 1;
+
+statement ok
+VACUUM (FLUSH_TABLE) pe_pivot;
+
+query
+PIVOT (SELECT k, id FROM pe_pivot_i) ON k USING count(id);
+----
+1
+25
+
+
+statement ok
+DROP TABLE pe_pivot;

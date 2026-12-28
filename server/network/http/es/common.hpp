@@ -55,6 +55,14 @@ void WriteError(HttpResponseWriter& writer, HttpStatus status,
 
 void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index);
 
+struct EsError {
+  HttpStatus status;
+  std::string_view type;
+  std::string reason;
+};
+
+EsError DescribeError(const duckdb::ErrorData& error, std::string_view index);
+
 // Maps a failed es_*() call to the ES error envelope. Rethrows the ErrorData
 // (which preserves the original exception) to recover the typed SqlException
 // and its sqlstate; raw DuckDB errors go through the wire-frame

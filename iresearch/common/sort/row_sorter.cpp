@@ -97,7 +97,7 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format,
     _known{known},
     _expected_rows{std::min(expected_rows, size_t{1} << 40)},
     _reader{reader},
-    _allocator{duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)},
+    _allocator{context.memory->sort_allocator},
     _threads{duckdb::TaskScheduler::QueryThreads(context)},
     _can_spill{
       duckdb::BufferManager::GetBufferManager(context).HasTemporaryDirectory()},
@@ -171,6 +171,14 @@ size_t RowSorter::MergingBytes(size_t runs) const {
                        _pieces.size() + runs, _threads) *
            sizeof(ordering::WordRow) +
          kPagesPerRun * page_of_each_run;
+}
+
+size_t RowSorter::WritingBytes() const {
+  const size_t pieces = _piece_count.load(std::memory_order_relaxed);
+  return _collecting.load(std::memory_order_relaxed) *
+         (4 * RoundRowsOf(_format.Width(), pieces, _threads) *
+            sizeof(ordering::WordRow) +
+          kPagesPerRun * PageBytes());
 }
 
 size_t RowSorter::RowBytes() const {
@@ -417,7 +425,7 @@ size_t RowSorter::MissingMemory(const Local& local) const {
     [](size_t rows, const SortedPiece& piece) { return rows + piece.size; });
   const size_t unit_rows = std::min(rows, local.unit_size.rows);
   return duckdb::BufferPool::Get().MissingFor(
-    _context, CollectingBytes(unit_rows) + KeptBytes());
+    _context, CollectingBytes(unit_rows) + KeptBytes() + WritingBytes());
 }
 
 void RowSorter::AddPieces(Local& local) {
@@ -442,6 +450,7 @@ void RowSorter::AddPieces(Local& local) {
     const bool spills = _can_spill && (over != 0 || not_freed != 0);
     if (spills || !may_cut) {
       absl::c_move(local.pieces, std::back_inserter(_pieces));
+      _piece_count = _pieces.size();
       local.pieces.clear();
       local.pieces_bytes = 0;
     }
@@ -498,6 +507,7 @@ SortedPieces RowSorter::TakeSmallPieces() {
                       std::make_move_iterator(taken.end())};
   const auto begin = _pieces.begin() + static_cast<ptrdiff_t>(first);
   _pieces.erase(begin, begin + static_cast<ptrdiff_t>(kTogether));
+  _piece_count = _pieces.size();
   _joined -= has_new ? 0 : kTogether;
   return pieces;
 }
@@ -521,6 +531,7 @@ void RowSorter::JoinPieces(Local& local, SortedPieces pieces) {
   _used -= 2 * bytes;
   _pieces.push_back(std::move(joined));
   std::swap(_pieces[_joined++], _pieces.back());
+  _piece_count = _pieces.size();
 }
 
 size_t RowSorter::NotFreed(size_t bytes) const {
@@ -558,6 +569,7 @@ RowSorter::SpillPlan RowSorter::TakePieces(size_t count) {
   SortedPieces pieces{std::make_move_iterator(_pieces.begin()),
                       std::make_move_iterator(end)};
   _pieces.erase(_pieces.begin(), end);
+  _piece_count = _pieces.size();
   _joined -= std::min(_joined, count);
   _used -= bytes;
   _spilling += bytes;

@@ -267,7 +267,7 @@ bool Pipeline::IsOrderDependent() const {
 }
 
 void Pipeline::SetExternalInput(
-  const std::vector<std::reference_wrapper<Pipeline>>& producer_pipelines) {
+  std::span<const std::reference_wrapper<Pipeline>> producer_pipelines) {
   D_ASSERT(!producer_pipelines.empty());
   input_mode = PipelineInputMode::EXTERNAL_INPUT;
   external_input_producers.clear();
@@ -1015,8 +1015,7 @@ struct RemovedOptionalPipelineDependency {
 };
 
 static bool RemoveOptionalDependencyInCycle(
-  const PipelineSchedule& schedule,
-  const std::vector<PipelineScheduleEdge>& cycle,
+  const PipelineSchedule& schedule, std::span<const PipelineScheduleEdge> cycle,
   std::vector<RemovedOptionalPipelineDependency>& removed_dependencies) {
   for (auto& edge : cycle) {
     auto& pipeline_stage = schedule.stages[edge.dependent];
@@ -1126,9 +1125,8 @@ static void SelectExternalInputCandidates(PipelineBuildStateData& data) {
 }
 
 static optional_ptr<PipelineExternalInputCandidate>
-FindExternalInputCandidateInCycle(
-  PipelineBuildStateData& data,
-  const std::vector<PipelineScheduleEdge>& cycle) {
+FindExternalInputCandidateInCycle(PipelineBuildStateData& data,
+                                  std::span<const PipelineScheduleEdge> cycle) {
   reference_set_t<const Pipeline> cycle_consumers;
   for (auto& edge : cycle) {
     if (edge.external_input_consumer) {
@@ -1534,7 +1532,7 @@ void PipelineBuildState::AddCTEPipelineSelection(
 }
 
 void PipelineBuildState::ResolveExternalInputs(
-  const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines,
+  std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines,
   bool schedule_runtime_filters) {
   if (data->external_input_candidates.empty() &&
       data->buffered_consumers.empty()) {

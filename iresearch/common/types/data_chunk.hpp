@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/vector.hpp"

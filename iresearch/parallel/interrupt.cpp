@@ -87,7 +87,7 @@ void InterruptState::Callback() const {
   }
 }
 
-void CallbackAll(const std::vector<InterruptState>& interrupts) {
+void CallbackAll(std::span<const InterruptState> interrupts) {
   for (auto& interrupt : interrupts) {
     interrupt.Callback();
   }

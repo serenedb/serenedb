@@ -160,6 +160,7 @@ class RowSorter {
   }
   size_t KeptBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t WritingBytes() const;
   size_t RunsPerThread() const;
   size_t MostRuns() const;
   size_t RowBytes() const;
@@ -222,6 +223,7 @@ class RowSorter {
 
   mutable absl::Mutex _mutex;
   SortedPieces _pieces ABSL_GUARDED_BY(_mutex);
+  std::atomic<size_t> _piece_count{0};
   size_t _joined ABSL_GUARDED_BY(_mutex) = 0;
   SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
   std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);

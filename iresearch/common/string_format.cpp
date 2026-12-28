@@ -546,7 +546,7 @@ void ParsePrintfFlags(std::string_view format, idx_t& pos, PrintfSpecs& specs) {
 
 int64_t ParsePrintfHeader(std::string_view format, idx_t& pos,
                           PrintfSpecs& specs,
-                          const std::vector<FormatArgument>& args,
+                          std::span<const FormatArgument> args,
                           FormatArgumentIds& ids) {
   int64_t arg_index = -1;
   auto c = format[pos];
@@ -729,7 +729,7 @@ void ParseFormatDynamicSpec(std::string_view format, idx_t& pos,
 }
 
 void AppendFormatField(std::string& out, std::string_view format, idx_t& pos,
-                       const std::vector<FormatArgument>& args,
+                       std::span<const FormatArgument> args,
                        fmt::format_args fmt_args, FormatArgumentIds& ids) {
   auto arg_index = ParseFormatArgId(format, pos, ids);
   auto& arg = args[arg_index];
@@ -877,21 +877,21 @@ void AppendFormatField(std::string& out, std::string_view format, idx_t& pos,
 }  // namespace
 
 std::string StringFormat::Printf(std::string_view format,
-                                 const std::vector<FormatArgument>& args) {
+                                 std::span<const FormatArgument> args) {
   std::string result;
   Printf(result, format, args);
   return result;
 }
 
 std::string StringFormat::Format(std::string_view format,
-                                 const std::vector<FormatArgument>& args) {
+                                 std::span<const FormatArgument> args) {
   std::string result;
   Format(result, format, args);
   return result;
 }
 
 void StringFormat::Printf(std::string& result, std::string_view format,
-                          const std::vector<FormatArgument>& args) {
+                          std::span<const FormatArgument> args) {
   result.clear();
   FormatArgumentIds ids(args.size());
   idx_t start = 0;
@@ -953,7 +953,7 @@ void StringFormat::Printf(std::string& result, std::string_view format,
 }
 
 void StringFormat::Format(std::string& result, std::string_view format,
-                          const std::vector<FormatArgument>& args) {
+                          std::span<const FormatArgument> args) {
   absl::InlinedVector<fmt::basic_format_arg<fmt::format_context>, 8>
     fmt_arg_values;
   fmt_arg_values.reserve(args.size());

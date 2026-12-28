@@ -46,9 +46,8 @@ using ValidityBytes = TupleDataLayout::ValidityBytes;
 GroupedAggregateHashTable::GroupedAggregateHashTable(
   ClientContext& context, Allocator& allocator,
   std::vector<LogicalType> group_types, std::vector<LogicalType> payload_types,
-  const std::vector<BoundAggregateExpression*>& bindings,
-  idx_t initial_capacity, idx_t radix_bits,
-  TupleDataValidityType group_validity)
+  std::span<BoundAggregateExpression* const> bindings, idx_t initial_capacity,
+  idx_t radix_bits, TupleDataValidityType group_validity)
   : GroupedAggregateHashTable(context, allocator, std::move(group_types),
                               std::move(payload_types),
                               AggregateObject::CreateAggregateObjects(bindings),

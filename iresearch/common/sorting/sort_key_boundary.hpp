@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <span>
 
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
@@ -63,7 +64,7 @@ class SortKeyBoundary {
 class SortKeyBoundaryFilter {
  public:
   SortKeyBoundaryFilter(Allocator& allocator,
-                        const std::vector<LogicalType>& types,
+                        std::span<const LogicalType> types,
                         std::vector<OrderModifiers> modifiers);
 
   idx_t Select(const SortKeyBoundary& boundary, DataChunk& keys, bool inclusive,

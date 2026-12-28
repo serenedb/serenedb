@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/reader/templated_column_reader.hpp"
@@ -53,7 +55,7 @@ class VariantColumnReader : public ColumnReader {
   idx_t GroupRowsAvailable() override;
   void Convert(Vector& metadata, Vector& group, Vector& result, idx_t count);
   void PrepareChunk(DataChunk& chunk, idx_t& capacity,
-                    const std::vector<LogicalType>& types, idx_t count);
+                    std::span<const LogicalType> types, idx_t count);
   uint64_t TotalCompressedSize() override;
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override;

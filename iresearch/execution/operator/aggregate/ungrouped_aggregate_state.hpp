@@ -13,6 +13,8 @@
 
 #include <absl/base/optimization.h>
 
+#include <span>
+
 #include "iresearch/common/arena_containers/arena_vector.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -45,7 +47,7 @@ struct GlobalUngroupedAggregateState {
  public:
   GlobalUngroupedAggregateState(
     Allocator& client_allocator,
-    const std::vector<std::unique_ptr<Expression>>& aggregates);
+    std::span<const std::unique_ptr<Expression>> aggregates);
 
   //! Client allocator
   Allocator& client_allocator;
@@ -81,7 +83,7 @@ struct UngroupedAggregateExecuteState {
   UngroupedAggregateExecuteState(
     ClientContext& context,
     const std::vector<std::unique_ptr<Expression>>& aggregates,
-    const std::vector<LogicalType>& child_types);
+    std::span<const LogicalType> child_types);
 
   //! The set of aggregates
   const std::vector<std::unique_ptr<Expression>>& aggregates;

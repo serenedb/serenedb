@@ -106,16 +106,14 @@ class IEJoinGlobalState : public GlobalSinkState {
     : child(1) {
     tables.resize(2);
     const auto& lhs = op.children[0].get();
-    std::vector<BoundOrderByNode> lhs_order;
-    lhs_order.emplace_back(op.lhs_orders[0].Copy());
     tables[0] = std::make_unique<GlobalSortedTable>(
-      context, lhs_order, lhs.GetTypes(), op, lhs.estimated_cardinality);
+      context, std::span(op.lhs_orders).first(1), lhs.GetTypes(), op,
+      lhs.estimated_cardinality);
 
     const auto& rhs = op.children[1].get();
-    std::vector<BoundOrderByNode> rhs_order;
-    rhs_order.emplace_back(op.rhs_orders[0].Copy());
     tables[1] = std::make_unique<GlobalSortedTable>(
-      context, rhs_order, rhs.GetTypes(), op, rhs.estimated_cardinality);
+      context, std::span(op.rhs_orders).first(1), rhs.GetTypes(), op,
+      rhs.estimated_cardinality);
 
     if (op.filter_pushdown) {
       skip_filter_pushdown = op.filter_pushdown->probe_info.empty();

@@ -128,6 +128,9 @@ class Collator {
 
  private:
   CollationSettings settings;
+  //! Whether the levels of the sort key are written the way the root collation
+  //! writes them
+  bool simple_settings = false;
   //! The tailoring of the collation, or nullptr when it uses the root collation
   const CollationTailoring* tailoring = nullptr;
   //! The characters below this limit are collated without decomposing anything,
@@ -143,9 +146,6 @@ class Collator {
   //! The lead byte permutation of the locale, or nullptr when it does not
   //! reorder
   const uint8_t* reorder_table = nullptr;
-  //! Whether the levels of the sort key are written the way the root collation
-  //! writes them
-  bool simple_settings = false;
 };
 
 }  // namespace collation

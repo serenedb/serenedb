@@ -1,0 +1,65 @@
+control substitution on
+
+statement ok
+CREATE DATABASE jtb_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE jtb_${__DATABASE__}.public.jtb_t (a INT);
+
+
+statement ok
+INSERT INTO jtb_${__DATABASE__}.public.jtb_t VALUES (1);
+
+
+statement ok
+CREATE JOB jtb_in_block AFTER 1 HOUR SUSPENDED AS $$
+    BEGIN;
+    DROP DATABASE jtb_${__DATABASE__};
+    ROLLBACK;
+$$;
+
+
+statement error
+EXECUTE JOB jtb_in_block;
+----
+db error: ERROR: DROP DATABASE cannot run inside a transaction block
+
+
+query
+SELECT a FROM jtb_${__DATABASE__}.public.jtb_t;
+----
+a
+1
+
+
+statement ok
+CREATE JOB jtb_after_block AFTER 1 HOUR SUSPENDED AS $$
+    BEGIN;
+    CREATE TABLE jtb_made (a INT);
+    COMMIT;
+    DROP DATABASE jtb_${__DATABASE__};
+$$;
+
+
+statement ok
+EXECUTE JOB jtb_after_block;
+
+
+query
+SELECT count(*) AS n FROM pg_database WHERE datname = 'jtb_${__DATABASE__}';
+----
+n
+0
+
+
+statement ok
+DROP TABLE jtb_made;
+
+
+statement ok
+DROP JOB jtb_in_block;
+
+
+statement ok
+DROP JOB jtb_after_block;

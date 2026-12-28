@@ -142,7 +142,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   virtual void AddNotice(irs::pg::SqlErrorData notice) = 0;
   virtual void WarnUserNoThrow(irs::pg::SqlErrorData warning) noexcept = 0;
   virtual void OnSettingChange(std::string_view name, SetScope scope,
-                               const Value& previous);
+                               OwnSetting previous);
   virtual void OnQueryBegin() {}
   virtual void OnQueryEnd() {}
   virtual void OnBoundPlan(std::unique_ptr<LogicalOperator>& plan) {}
@@ -257,6 +257,8 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<LogicalOperator> ExtractPlan(std::string_view query);
+  std::shared_ptr<const PreparedStatementData> BindStatement(
+    std::unique_ptr<SQLStatement> statement);
   void Destroy();
 
   std::unique_ptr<PreparedStatement> Prepare(std::string_view query,
@@ -354,7 +356,7 @@ class ClientContext : public std::enable_shared_from_this<ClientContext> {
   const SQLStatement& ExecutedBy(const SQLStatement& statement) const;
   void EnsureTransaction();
   void BeginBlock(const TransactionInfo& info);
-  void EndBlock(bool commit);
+  void EndBlock(const TransactionInfo& info);
   void ExecuteTransaction(const TransactionInfo& info);
   void EndTransaction(QueryEnd end);
 

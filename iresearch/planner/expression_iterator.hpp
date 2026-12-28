@@ -133,6 +133,8 @@ class ExpressionIterator {
 
   static bool CapturesErrors(const Expression& expr,
                              bool lazy_arguments = false);
+  static bool IsGuarded(const Expression& expr, const Expression& child,
+                        idx_t child_no);
 
  private:
   template<typename F>

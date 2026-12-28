@@ -92,6 +92,60 @@ action	files_added
 delta	1
 
 
+# The end of a file that can grow is read with them too.
+system ok
+(echo 'id,body'; echo '1,first line') > $__TEST_DIR__/evif_files/c1.csv
+
+
+statement ok
+CREATE VIEW evif_s.c AS SELECT * FROM read_csv('${__TEST_DIR__}/evif_files/c*.csv');
+
+
+statement ok
+CREATE INDEX evif_ci ON evif_s.c USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+ALTER VIEW evif_s.c OWNER TO evif_owner;
+
+
+statement ok
+GRANT SELECT, MAINTAIN ON evif_s.c TO evif_maintainer;
+
+
+system ok
+echo '2,second line' >> $__TEST_DIR__/evif_files/c1.csv
+
+
+statement ok
+SET ROLE evif_maintainer;
+
+
+statement ok
+REINDEX INDEX evif_s.evif_ci;
+
+
+query
+SELECT id, body FROM evif_s.evif_ci ORDER BY id;
+----
+id	body
+1	first line
+2	second line
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT action, files_changed FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'evif_ci';
+----
+action	files_changed
+delta	1
+
+
 # A changed view is read again from the start.
 statement ok
 CREATE OR REPLACE VIEW evif_s.v AS

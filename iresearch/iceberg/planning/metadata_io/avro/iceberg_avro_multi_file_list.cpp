@@ -12,6 +12,7 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_list.hpp"
 
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
        manifest_idx++) {
     manifest_locks.push_back(std::make_unique<absl::Mutex>());
   }
-  irs::containers::NodeHashSet<int32_t> partition_spec_ids;
+  irs::containers::FlatHashSet<int32_t> partition_spec_ids;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= manifest_files.size()) {
       throw InternalException("Manifest selection index %llu is out of bounds",

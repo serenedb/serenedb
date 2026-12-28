@@ -405,6 +405,18 @@ TEST(PgCopyInBatches, FailRethrowsAfterTheBatchesPushedBeforeIt) {
   EXPECT_THROW(queue.Next(), std::runtime_error);
 }
 
+TEST(PgCopyInBatches, EndsAfterItsLastBatchIsTaken) {
+  CopyInBatches queue;
+  queue.Nudge();
+  EXPECT_FALSE(queue.Next());
+  queue.Push(MakeBatch("0"), {});
+  queue.Finish();
+  EXPECT_FALSE(queue.Ended());
+  EXPECT_TRUE(queue.Next());
+  EXPECT_FALSE(queue.Next());
+  EXPECT_TRUE(queue.Ended());
+}
+
 TEST(PgCopyInBatches, AbortEndsConsumersAndDropsPushes) {
   CopyInBatches queue;
   queue.Abort();

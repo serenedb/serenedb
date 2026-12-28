@@ -76,10 +76,10 @@ Targets TargetsOf(Binder& binder, std::string_view command,
        FindRoutines(binder,
                     {
                       .type = target.type,
-                      .name = target.object,
-                      .use = use,
                       .if_exists = target.if_exists,
                       .named_as_written = info.type == AlterType::Comment,
+                      .name = target.object,
+                      .use = use,
                     },
                     &missing)) {
     targets.objects.push_back(routine->header.oid);
@@ -233,10 +233,10 @@ BoundStatement BindComment(Binder& binder, CommentInfo& info) {
         ? FindTrigger(binder, info.table, name.name.name, false)
         : FindTarget(binder, {
                                .type = type,
-                               .name = name,
-                               .use = AclMode::Own,
                                .if_exists = type == ObjectType::Database,
                                .any_relation = !info.column.empty(),
+                               .name = name,
+                               .use = AclMode::Own,
                              });
     if (type == ObjectType::Database && !found.object) {
       return BindChange(

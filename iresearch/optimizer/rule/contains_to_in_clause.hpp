@@ -25,10 +25,11 @@ class ContainsToInClauseRule final : public Rule {
                                     bool is_root) const final;
 
  private:
-  static constexpr std::string_view kFunctions[] = {
-    "contains", "list_contains", "list_has", "array_contains", "array_has"};
+  static constexpr std::string_view kFunctions[] = {"contains",
+                                                    "list_contains"};
   static constexpr ExpressionPattern kArguments[] = {
-    {.is = ExpressionPattern::Is::Foldable},
+    {.is = ExpressionPattern::Is::Foldable,
+     .type = {.is = TypePattern::Is::Id, .id = LogicalTypeId::LIST}},
     {},
   };
   static constexpr ExpressionPattern kPattern{

@@ -23,6 +23,7 @@ class LogicalSpatialJoin final : public LogicalExtensionOperator {
  public:
   //! The type of the join (INNER, OUTER, etc...)
   JoinType join_type;
+  bool has_const_distance = false;
   //! Table index used to refer to the MARK column (in case of a MARK join)
   TableIndex mark_index{};
 
@@ -38,8 +39,6 @@ class LogicalSpatialJoin final : public LogicalExtensionOperator {
   std::vector<ProjectionIndex> right_projection_map;
   //! Join Keys statistics (optional)
   std::vector<std::unique_ptr<BaseStatistics>> join_stats;
-
-  bool has_const_distance = false;
   double const_distance = 0.0;
 
   //! Probe-side targets into which we push a bounding-box filter derived from

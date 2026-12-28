@@ -211,8 +211,8 @@ ViewDefinition View(const Object& table) {
                      },
                      {
                        .name = "rowid",
-                       .type = duckdb::LogicalType::BIGINT,
                        .is_virtual = true,
+                       .type = duckdb::LogicalType::BIGINT,
                      },
                    }));
   view.names = {"id", "twice"};
@@ -249,9 +249,9 @@ TypeDefinition Type() {
   type.domain->default_value = duckdb::ConstantExpression::Integer(1);
   type.domain->checks = {{
     .oid = Stored(120),
+    .validated = false,
     .name = "mood_check",
     .expression = Call("is_positive", kFunction, Listed(ColumnRef({"value"}))),
-    .validated = false,
   }};
   type.domain->not_null = true;
   type.array_type = Stored(130);

@@ -44,6 +44,12 @@ class PreparedStatementData;
 
 namespace sdb::network::pg {
 
+struct RowShape {
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
+  bool returns_rows = false;
+};
+
 // Per-execution contract between the session and the wire collector: the
 // session arms a pointer to this in the ConnectionContext before PendingQuery
 // (the get_result_collector hook reads it while the executor is initialized,
@@ -91,9 +97,8 @@ class WireSinkContext {
   // but before any task can emit DataRows (the session no longer has a
   // pre-bound PreparedStatement to describe from).
   bool announce_rowdesc = false;
+  const RowShape* described = nullptr;
   bool engaged = false;
-  std::vector<irs::pg::VarFormat> formats;
-  irs::pg::SerializationContext proto;
   // Normal SELECT emits DataRow; COPY ... TO STDOUT emits PGCOPY rows
   // (CopyBinary) or PG-text rows (CopyText). The session brackets a COPY
   // stream -- CopyOutResponse before, trailer (binary) + CopyDone after --
@@ -108,12 +113,16 @@ class WireSinkContext {
   // is reached; a re-Execute raises the budget and unblocks. page_offset is the
   // row offset within the chunk DuckDB re-delivers after a mid-chunk suspend.
   bool paged = false;
+  // Filled by the collector.
+  Mode mode = Mode::Direct;
+
+  std::vector<irs::pg::VarFormat> formats;
+  irs::pg::SerializationContext proto;
   std::atomic<uint64_t> row_budget{0};
   duckdb::idx_t page_offset = 0;
   std::unique_ptr<duckdb::ColumnDataCollection> rest;
 
   // --- filled by the collector ---
-  Mode mode = Mode::Direct;
   std::atomic<uint64_t> rows{0};
   // Direct mode: committed bytes mirrored to an atomic after each chunk so
   // the session can evaluate backpressure (_send.TotalCommitted is plain and
@@ -131,6 +140,7 @@ class WireSinkContext {
   void Reset() {
     context.reset();
     announce_rowdesc = false;
+    described = nullptr;
     engaged = false;
     proto = irs::pg::SerializationContext{};
     row_encoding = RowEncoding::DataRow;

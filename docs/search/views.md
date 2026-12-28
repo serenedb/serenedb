@@ -29,7 +29,7 @@ Counts, relevance scores and the columns the index stores come straight from the
 
 <DocCallout type="tip">
 
-A view-backed index stores a **frozen snapshot of the postings** taken at `CREATE INDEX` time — it does not track later changes to the source. Column *values*, however, are read **live** from the source when a query materializes them (see [Materializing real columns](#materializing-real-columns)).
+A view-backed index stores a **frozen snapshot of the postings** taken at `CREATE INDEX` time — it does not track later changes to the source. Column *values*, however, are read **live** from the source when a query materializes them, and from a file only while it is the one the index was built from (see [Materializing real columns](#materializing-real-columns)).
 
 </DocCallout>
 
@@ -125,6 +125,8 @@ Besides losing [materialization](#materializing-real-columns), a generic view's 
 
 Two constructs keep the fast path but turn every refresh that finds a change into a full rebuild: a `LIMIT` in the view body, and a reader's `union_by_name` option. With a subquery in the `WHERE` clause or in a `REPLACE` every refresh is a full rebuild, because the tables it reads can have changed too.
 
+A view that reads a directory of several files by the path of the directory can't be indexed: name the files with a glob, `read_markdown('docs/*.md')` instead of `read_markdown('docs')`.
+
 ### Referencing the source
 
 Names in a view body are looked up once, when the view is created, along the `search_path` of the session that creates it. The view stays with what it found: it means the same for every session that queries it, and it follows a table or a server that gets another name. A table of a foreign server is found by the server and the path of the table there, so a table that is renamed in its own database is missing for the view.
@@ -167,13 +169,17 @@ Selecting a real source column that the index doesn't [store](#what-runs-without
 
 <SqlLogicTest id="search/views/materialize" />
 
-Because the read is live, if the underlying source changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. A file rewritten with rows removed also shifts the position or byte offset of every later row, so such an identity reads whatever row now sits there, and a file that disappeared raises an error; [refreshing the index](#refreshing-the-index) brings it back in line with the source. Edited content shows its new value. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)). Counts and scores, by contrast, still reflect the frozen build-time snapshot.
+Because the read is live, if a PostgreSQL or ClickHouse table under the view changed after the index was built, materialized values reflect the *current* source. A row is read back by the [row identity](#row-identity) the index stored: when the source no longer has a row with that identity, the row is left out of the result, never returned as `NULL`, while counts still include it. Edited content shows its new value. Counts and scores, by contrast, still reflect the frozen build-time snapshot.
 
-A column the index uses keeps the type it had when the index was built or last refreshed, whatever type the source gives it since then: searches, filters and stored columns go on with that type. A value that has to be read from the source and has another type there raises `index "<name>" is out of date: the type of column "<column>" changed`; [refreshing the index](#refreshing-the-index) takes over the new type.
+A column the index uses keeps the type it had when the index was built or last refreshed, whatever type the source gives it since then: searches, filters and stored columns go on with that type.
 
-Here the last row of the file is removed after the index was built: the count still sees two matches, while the materialized result has one row:
+A row of a file is found by its position or its byte offset in the file, so its columns can be read only from the file the index was built from. When the file was replaced since, the same position may hold another row, so a query with rows in it fails and asks for a [refresh](#refreshing-the-index). Here the last row of the file is removed after the index was built: the count still sees two matches, the query that reads the file fails, and after a `REINDEX` the removed row is gone:
 
 <SqlLogicTest id="search/views/deleted_source_row" />
+
+A query with rows in a deleted file fails too. Queries whose rows are all in other files keep working, and so do queries that return only stored columns, partition columns, `filename` and `file_row_number`, which are not read from the files. A local file that only grew, such as a log, is still read: its old rows are where they were, and the next refresh finds the new ones. A changed file is recognized by its size and its ETag, or without an ETag by its modification time: when a server sends neither of the two, a replaced file of the same size is read as it is, and so is a file whose ETag changed while [`unsafe_disable_etag_checks`](../reference/settings.md#debugging-and-unsafe-options) is on. A value of a `read_binary` file that cannot be decoded names its row by its byte offset ([Reading](../data/formats/postgres-binary.md#reading)).
+
+An Iceberg table never changes its data files, so its rows are read as of the last refresh: a row deleted or updated since comes back as it was, for as long as the table keeps the data file. The columns are found in the data files by their field ids and not by their names, so an `ALTER TABLE` needs no refresh: a renamed, reordered or widened column is read from older data files too, and a data file that was written before a column was added gives `NULL` or the default of the column.
 
 With `ORDER BY … LIMIT k`, `USING SAMPLE k ROWS`, or a `LIMIT k` that follows a search condition, a `WHERE` filter or an `OFFSET`, the index picks the `k` rows before their real columns are read, and only those rows are read from the source, for `k` up to [`late_materialization_lookup_max_rows`](../reference/settings.md#query-execution-and-the-optimizer) (2048 by default). The plan reads the source with a `LOOKUP_JOIN` whose right side is an `INDEX_SOURCE`, keyed by the row identity the index stores; its `Key` names that identity as the source does (`rowid`, `file_row_number`, the pair `file_index, file_row_number` for a glob, `file_offset`, `ctid`, or the key columns), or, when the query returns only columns the source provides and orders and filters by indexed columns, with the same `LOOKUP_JOIN` that reads the index ([Inspecting the query plan](./full-text-search.md#inspecting-the-query-plan)). A query can then return fewer than `k` rows when some of the picked rows were deleted from the source after the index was built; [refreshing the index](#refreshing-the-index) brings it back in line with the source.
 
@@ -217,11 +223,15 @@ What a pass detects — and how much work it does — depends on the source:
 | --- | --- | --- |
 | **Iceberg table** | the diff between the indexed snapshot and the table's current one, including row-level deletes | **delta** — only the difference is indexed |
 | **File glob** (Parquet/CSV/JSON/Avro, local or S3) | files that appeared, changed or disappeared | **delta** — unchanged files are not re-read |
+| **One file** | whether the file changed | **full rebuild** if it did, otherwise the file is not read |
 | **Everything else** (base tables, attached databases, generic views) | any change | **full rebuild** each pass |
+
+A file is unchanged when its size and its ETag are the ones it was indexed with. Without an ETag its modification time decides, and for a local file its device and inode as well. A pass that cannot tell reads the file again: when a server sends neither an ETag nor a modification time, and when a file without an ETag was indexed less than 10 seconds after it was modified, since a file written twice in that time can keep its modification time. A pass asks the store for these values even when [`enable_http_metadata_cache`](../reference/settings.md#other) or [`validate_external_file_cache`](../reference/settings.md#other) lets queries do without asking.
 
 The caveats:
 
 - If an Iceberg table's indexed snapshot has left the table's history (rollback, snapshot expiration), the pass falls back to a full rebuild — no sequence comparison can see deletes that were undone.
+- If a column of an Iceberg table was dropped and another one was added under the same name, the pass falls back to a full rebuild: the older data files have no values for the new column.
 - An index that cannot re-derive row identity takes the rebuild road regardless of source: one built `WITH (store_pk = 'none')`, or over a view whose body caps rows with `LIMIT`.
 
 The view has the [columns it was created with](../reference/sql/statements/create-view.md#change-the-tables-behind-a-view), whatever the source gets later. When the source has lost one of them, the pass fails with `column "<column>" of relation "<source>" does not exist`, and the index goes on serving its last published state. Bring the column back, or drop the view with `CASCADE` and create it and the index again without the column.

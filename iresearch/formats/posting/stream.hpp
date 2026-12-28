@@ -82,8 +82,8 @@ class PostingsStream : public PostingsCursor {
         .pay_in = _pay_in,
         .positions = &positions,
         .freq = meta.freq,
-        .enc_buf = _enc_buf,
         .scan = true,
+        .enc_buf = _enc_buf,
       };
       _pos.Prepare(state);
     }

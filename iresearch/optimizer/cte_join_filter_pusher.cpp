@@ -23,6 +23,7 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -69,7 +70,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
   // retained keys.
   static constexpr double MAX_SOURCE_RATIO = 0.25;
   static constexpr double MAX_KEY_RATIO = 0.5;
-  irs::containers::NodeHashMap<TableIndex, TableIndex> join_targets;
+  irs::containers::FlatHashMap<TableIndex, TableIndex> join_targets;
   ctes.clear();
   cte_info_map.clear();
   cte_count = 0;
@@ -88,7 +89,7 @@ void CTEJoinFilterPusher::Optimize(LogicalOperator& op) {
     return;
   }
 
-  irs::containers::NodeHashMap<TableIndex, RelationStats> restricted_stats;
+  irs::containers::FlatHashMap<TableIndex, RelationStats> restricted_stats;
   for (auto& target_info : ctes) {
     auto& info = *target_info;
     if (!HasValidDependency(info)) {

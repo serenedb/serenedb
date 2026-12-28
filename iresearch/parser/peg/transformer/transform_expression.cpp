@@ -1151,17 +1151,33 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsLiteral(
     expr_type, nullptr, ConstantExpression::FromValue(is_literal_value));
 }
 
-std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
-  PEGTransformer& transformer, const bool& has_result) {
-  auto is_document = std::make_unique<FunctionExpression>(
-    "xml_is_well_formed_document",
-    std::vector<std::unique_ptr<ParsedExpression>>());
-  if (!has_result) {
-    return std::move(is_document);
+static std::unique_ptr<ParsedExpression> IsFunction(
+  PEGTransformer& transformer, bool negated, const Identifier& name,
+  std::vector<std::unique_ptr<ParsedExpression>> arguments) {
+  auto function =
+    std::make_unique<FunctionExpression>(name, std::move(arguments));
+  if (!negated) {
+    return std::move(function);
   }
   transformer.AddDepth(1);
   return std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
-                                              std::move(is_document));
+                                              std::move(function));
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsDocument(
+  PEGTransformer& transformer, const bool& has_result) {
+  return IsFunction(transformer, has_result, "xml_is_well_formed_document", {});
+}
+
+std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformIsNormalized(
+  PEGTransformer& transformer, const bool& has_result,
+  const std::optional<std::string>& normal_form) {
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  if (normal_form) {
+    arguments.push_back(ConstantExpression::String(*normal_form));
+  }
+  return IsFunction(transformer, has_result, "is_normalized",
+                    std::move(arguments));
 }
 
 std::unique_ptr<ParsedExpression>

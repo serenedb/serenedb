@@ -16,8 +16,11 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
+#include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/re2.h"
 #include "re2/regexp.h"
@@ -161,6 +164,22 @@ idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base) {
     return 1;
   }
   return char_len;
+}
+
+idx_t SearchStart(const re2::StringPiece& input, int64_t start) {
+  const auto skipped = static_cast<idx_t>(start - 1);
+  const auto position = CharacterOffset(input.data(), input.size(), skipped);
+  const bool behind_end = position == input.size() &&
+                          Utf8CharacterCount(input.data(), position) < skipped;
+  return position + behind_end;
+}
+
+void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least) {
+  if (value < least) [[unlikely]] {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("invalid value for parameter \"", parameter, "\": ", value));
+  }
 }
 
 void VerifyUTF8Result(const char* data, idx_t size) {

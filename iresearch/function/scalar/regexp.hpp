@@ -52,6 +52,8 @@ inline bool NextMatch(const re2::RE2& pattern, const re2::StringPiece& input,
   }
   return true;
 }
+idx_t SearchStart(const re2::StringPiece& input, int64_t start);
+void CheckAtLeast(std::string_view parameter, int64_t value, int64_t least);
 //! Throws if a regex result is not valid UTF-8
 void VerifyUTF8Result(const char* data, idx_t size);
 [[noreturn]] void ThrowPatternError(const re2::RE2& pattern);

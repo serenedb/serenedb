@@ -16,6 +16,7 @@
 #include <array>
 #include <cstring>
 #include <limits>
+#include <utility>
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -124,7 +125,6 @@ static inline uint64_t slot_hash(uint64_t gid) {
 bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
                                  sel_t* arena, uint64_t* slots,
                                  GroupRun* runs) {
-  has_ranges = false;
   group_runs = runs;
 
   constexpr sel_t HALF_VEC = STANDARD_VECTOR_SIZE / 2;
@@ -308,12 +308,8 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
 
 void ClusteredAggr::SetSingleRun(data_ptr_t state_ptr, idx_t count) {
   D_ASSERT(group_runs == &single_run);
-  has_ranges = true;
   n_group_runs = 1;
-  group_runs[0].state = state_ptr;
-  group_runs[0].sel = nullptr;
-  group_runs[0].gid = 0;
-  group_runs[0].count = count;
+  single_run = {state_ptr, nullptr, 0, count, 0};
   cached_dict_sel = nullptr;
 }
 
@@ -323,20 +319,18 @@ void ClusteredAggr::AdvanceStates(idx_t payload_size) {
   }
 }
 
-const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
-  if (input.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
+const sel_t* ClusteredAggr::SelectedRows(
+  const UnifiedVectorFormat& format) const {
+  if (!format.sel->IsSet()) {
     return nullptr;
   }
-  auto& child = DictionaryVector::Child(input);
-  if (child.GetVectorType() != VectorType::FLAT_VECTOR) {
-    return nullptr;
-  }
-  const sel_t* dict_data = DictionaryVector::SelVector(input).data();
-  if (dict_data == nullptr) {
-    return nullptr;
-  }
-  auto run_range = runs();
-  if (run_range.size() == 1 && run_range[0].sel == nullptr) {
+  const auto* const dict_data = format.sel->data();
+  const auto run_range = runs();
+  idx_t covered = 0;
+  if (absl::c_all_of(run_range, [&](const GroupRun& run) {
+        return !run.sel &&
+               run.begin == std::exchange(covered, covered + run.count);
+      })) {
     return dict_data;
   }
   D_ASSERT(state);
@@ -351,8 +345,7 @@ const sel_t* ClusteredAggr::ClusterIter(const Vector& input) const {
   idx_t pos = 0;
   for (auto& run : run_range) {
     for (idx_t k = 0; k < run.count; k++) {
-      auto idx = run.sel ? run.sel[k] : k;
-      composed_sel_data[pos + k] = dict_data[idx];
+      composed_sel_data[pos + k] = dict_data[run.Row(k)];
     }
     pos += run.count;
   }
@@ -403,20 +396,14 @@ void ClusteredAggrState::BuildRuns(ClusteredAggr& clustered,
                                    const sel_t starts[], const idx_t runs,
                                    const data_ptr_t groups[],
                                    const idx_t state_offset) {
-  static const auto rows = [] {
-    std::array<sel_t, STANDARD_VECTOR_SIZE> result;
-    absl::c_iota(result, sel_t(0));
-    return result;
-  }();
   if (!group_runs) {
     group_runs = std::make_unique_for_overwrite<ClusteredAggr::GroupRun[]>(
       ClusteredAggr::MAX_RUNS);
   }
   for (idx_t run = 0; run < runs; run++) {
-    group_runs[run] = {groups[run] + state_offset, rows.data() + starts[run],
-                       run, idx_t(starts[run + 1] - starts[run])};
+    group_runs[run] = {groups[run] + state_offset, nullptr, run,
+                       idx_t(starts[run + 1] - starts[run]), starts[run]};
   }
-  clustered.has_ranges = true;
   clustered.group_runs = group_runs.get();
   clustered.n_group_runs = runs;
   clustered.state = this;

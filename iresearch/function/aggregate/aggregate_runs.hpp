@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <array>
+#include <vector>
 
 #include "iresearch/common/clustered_aggregate.hpp"
-#include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 
@@ -35,18 +34,15 @@ class AggregateRuns {
                      DataChunk& arguments, AggregateInputData& input,
                      data_ptr_t state);
 
-  void Clear() { runs = 0; }
-  void Add(const idx_t row, const data_ptr_t state) {
-    starts[runs] = UnsafeNumericCast<sel_t>(row);
-    states[runs++] = state;
+  idx_t Size() const { return runs.size(); }
+  void Add(const idx_t begin, const idx_t count, const data_ptr_t state) {
+    runs.push_back({state, nullptr, 0, count, begin});
   }
   void Update(const BoundAggregateFunction& function, DataChunk& arguments,
               AggregateInputData& input);
 
  private:
-  idx_t runs = 0;
-  std::array<sel_t, STANDARD_VECTOR_SIZE + 1> starts;
-  std::array<data_ptr_t, STANDARD_VECTOR_SIZE> states;
+  std::vector<ClusteredAggr::GroupRun> runs;
   Vector row_states{LogicalType::POINTER};
   ClusteredAggrState clustering;
 };

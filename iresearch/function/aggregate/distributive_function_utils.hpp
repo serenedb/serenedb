@@ -16,18 +16,23 @@
 namespace duckdb {
 
 struct ClusteredStateCopy {
-  template<typename STATE>
-  struct ClusteredLocalState {
-    typedef STATE Type;
-  };
-
-  template<typename STATE>
-  static void InitializeClusteredLocal(STATE& local, const STATE& state) {
-    local = state;
-  }
-
-  template<typename STATE>
-  static void FlushClusteredLocal(STATE& state, const STATE& local, bool) {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    const auto& validity = input.input_mask;
+    idx_t first = 0;
+    while (first < rows.count && !validity.RowIsValid(rows[first])) {
+      ++first;
+    }
+    if (first == rows.count) {
+      return;
+    }
+    STATE local = state;
+    const auto update = [&](idx_t row) {
+      OP::template Operation<INPUT_TYPE, STATE, OP>(local, values[row], input);
+    };
+    update(rows[first]);
+    rows.VisitValid(validity, first + 1, update);
     state = local;
   }
 };
@@ -43,22 +48,6 @@ struct ConstantInit {
 template<typename REDUCE_OP, typename INIT_OP>
 struct EmptyValAggregate : public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    local.is_set = true;
-    using value_type = decltype(local.val);
-    local.val =
-      REDUCE_OP::template Operation<value_type>(local.val, value_type(input));
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
 
   template<typename STATE>
   static void Initialize(STATE& state) {
@@ -87,7 +76,10 @@ struct EmptyValAggregate : public ClusteredStateCopy {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void Operation(STATE& state, const INPUT_TYPE& input,
                         AggregateUnaryInput&) {
-    UpdateClusteredLocal(state, input);
+    state.is_set = true;
+    using value_type = decltype(state.val);
+    state.val =
+      REDUCE_OP::template Operation<value_type>(state.val, value_type(input));
   }
 
   template<typename INPUT_TYPE, typename STATE, typename OP>

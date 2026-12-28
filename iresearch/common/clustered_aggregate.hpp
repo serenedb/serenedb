@@ -13,10 +13,13 @@
 
 #include <bit>
 #include <memory>
+#include <span>
 #include <string>
 
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/common/types/validity_range.hpp"
+#include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 
@@ -60,15 +63,83 @@ struct ClusteredAggr {
   static constexpr idx_t MAX_GID_COUNT = idx_t(1) << SLOT_GID_BITS;
   static constexpr uint64_t FREE_SLOT = ~uint64_t(0);
 
+  struct RowRange {
+    idx_t begin;
+    idx_t count;
+
+    idx_t operator[](idx_t i) const { return begin + i; }
+
+    template<typename Visit>
+    void VisitValid(const ValidityMask& validity, idx_t from,
+                    Visit&& visit) const {
+      if (validity.CannotHaveNull()) {
+        for (idx_t i = from; i < count; ++i) {
+          visit(begin + i);
+        }
+        return;
+      }
+      for (const auto [row, rows, valid] :
+           ValidityWords(validity, begin + from, begin + count)) {
+        if (valid == ValidityMask::EntryWithValidBits(rows)) {
+          for (idx_t i = 0; i < rows; ++i) {
+            visit(row + i);
+          }
+        } else {
+          for (auto bits = valid; bits != 0; bits &= bits - 1) {
+            visit(row + static_cast<idx_t>(std::countr_zero(bits)));
+          }
+        }
+      }
+    }
+  };
+
+  struct RowList {
+    const sel_t* rows;
+    idx_t count;
+
+    idx_t operator[](idx_t i) const { return rows[i]; }
+
+    template<typename Visit>
+    void VisitValid(const ValidityMask& validity, idx_t from,
+                    Visit&& visit) const {
+      if (validity.CannotHaveNull()) {
+        for (idx_t i = from; i < count; ++i) {
+          visit(idx_t(rows[i]));
+        }
+        return;
+      }
+      for (idx_t i = from; i < count; ++i) {
+        const idx_t row = rows[i];
+        if (validity.RowIsValidUnsafe(row)) {
+          visit(row);
+        }
+      }
+    }
+  };
+
   struct GroupRun {
     data_ptr_t state;  //! caller fills this after TryClustered; advanced
                        //! between aggregates
     const sel_t* sel;  //! points to the tuple positions for this run
     uint64_t gid;      //! raw group id for this run
     idx_t count;       //! number of tuples in this group
+    idx_t begin;       //! first tuple position of a run without sel
+
+    idx_t Row(idx_t i) const { return sel ? sel[i] : begin + i; }
+
+    template<typename Visit>
+    void VisitRows(Visit&& visit) const {
+      if (sel) {
+        visit(RowList{sel, count});
+      } else {
+        visit(RowRange{begin, count});
+      }
+    }
   };
 
   ClusteredAggr() : group_runs(&single_run) {}
+  ClusteredAggr(std::span<GroupRun> runs, const ClusteredAggrState& state)
+    : state(&state), n_group_runs(runs.size()), group_runs(runs.data()) {}
 
   struct RunRange {
     const GroupRun* begin_ptr;
@@ -82,9 +153,20 @@ struct ClusteredAggr {
     return RunRange{group_runs, group_runs + n_group_runs};
   }
 
-  const ClusteredAggrState* state = nullptr;
+  template<typename Visit>
+  void VisitRuns(const UnifiedVectorFormat& format, Visit&& visit) const {
+    const auto* selected = SelectedRows(format);
+    for (const auto& run : runs()) {
+      if (selected) {
+        visit(run.state, RowList{selected, run.count});
+        selected += run.count;
+      } else {
+        run.VisitRows([&](const auto& rows) { visit(run.state, rows); });
+      }
+    }
+  }
 
-  bool HasRanges() const { return has_ranges; }
+  const ClusteredAggrState* state = nullptr;
 
   //! Initialize a single run covering 0..count-1 for one aggregate state.
   void SetSingleRun(data_ptr_t state_ptr, idx_t count);
@@ -99,18 +181,16 @@ struct ClusteredAggr {
     }
   }
 
-  //! Returns a composed dict sel for simple dictionary input, or nullptr.
-  const sel_t* ClusterIter(const Vector& input) const;
-
  private:
   friend struct ClusteredAggrState;
+
+  const sel_t* SelectedRows(const UnifiedVectorFormat& format) const;
 
   //! Build a clustered permutation of 0..count-1 from group ids into runs.
   //! On success fills runs[].sel/gid/count.
   bool TryClustered(const uint64_t* group_ids, sel_t count, sel_t* arena,
                     uint64_t* slots, GroupRun* runs);
 
-  bool has_ranges = false;
   idx_t n_group_runs = 0;
   GroupRun single_run;
   GroupRun* group_runs;

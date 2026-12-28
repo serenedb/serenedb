@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
+
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/operator/aggregate_operators.hpp"
 #include "iresearch/common/types/bit.hpp"
@@ -134,34 +136,10 @@ struct BitwiseOperation {
 };
 
 template<typename OP>
-struct
-  NumericBitwiseOperation  // NOLINT(bugprone-crtp-constructor-accessibility)
-  : public BitwiseOperation,
-    public ClusteredStateCopy {
+struct NumericBitwiseOperation : public BitwiseOperation,
+                                 public ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    if (!local.is_set) {
-      Assign(local, input);
-      local.is_set = true;
-    } else {
-      OP::template Execute<INPUT_TYPE>(local, input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-};
-
-template<typename OP>
-struct SimpleBitwiseOperation
-  : public NumericBitwiseOperation<SimpleBitwiseOperation<OP>> {
   template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input) {
     state.value = OP::template Operation<typename STATE::value_type>(
@@ -169,34 +147,15 @@ struct SimpleBitwiseOperation
   }
 };
 
-using BitAndOperation = SimpleBitwiseOperation<BitAnd>;
-using BitOrOperation = SimpleBitwiseOperation<BitOr>;
+using BitAndOperation = NumericBitwiseOperation<BitAnd>;
+using BitOrOperation = NumericBitwiseOperation<BitOr>;
 
-struct BitXorOperation : public NumericBitwiseOperation<BitXorOperation> {
-  using NumericBitwiseOperation<BitXorOperation>::UpdateClusteredLocal;
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void Execute(STATE& state, INPUT_TYPE input) {
-    state.value = BitXor::template Operation<typename STATE::value_type>(
-      state.value, typename STATE::value_type(input));
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if ((count & 1) != 0) {
-      NumericBitwiseOperation<BitXorOperation>::template UpdateClusteredLocal<
-        INPUT_TYPE>(local, input);
-    } else if (count != 0 && !local.is_set) {
-      local.value = typename STATE::value_type(0);
-      local.is_set = true;
-    }
-  }
-
+struct BitXorOperation : public NumericBitwiseOperation<BitXor> {
   template<typename INPUT_TYPE, typename STATE, typename OP>
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput& unary_input, idx_t count) {
-    for (idx_t i = 0; i < count; i++) {
+    const auto repeats = std::min<idx_t>(count, 2 - count % 2);
+    for (idx_t i = 0; i < repeats; i++) {
       Operation<INPUT_TYPE, STATE, OP>(state, input, unary_input);
     }
   }

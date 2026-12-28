@@ -522,7 +522,7 @@ struct MinMaxNOperation {
     for (const auto& run : clustered.runs()) {
       auto& state = *reinterpret_cast<STATE*>(run.state);
       for (idx_t i = 0; i < run.count; i++) {
-        rows.Insert(state, run.sel ? run.sel[i] : i);
+        rows.Insert(state, run.Row(i));
       }
     }
   }

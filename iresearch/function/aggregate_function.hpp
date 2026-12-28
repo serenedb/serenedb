@@ -635,9 +635,7 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                              StateCombine<State, Op>,
                              StateFinalize<State, Result, Op>,
                              null_handling};
-    if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State>::value ||
-                  AggregateExecutor::HasClusteredOperation<Op, Input,
-                                                           State>::value) {
+    if constexpr (AggregateExecutor::HasClusteredOp<State, Input, Op>) {
       result.cluster_update = UnaryClusterUpdate<State, Input, Op>;
     }
     if constexpr (requires(State& state, AggregateInputData& data) {
@@ -736,10 +734,10 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   template<typename State, typename Input, typename Op>
   static void UnaryClusterUpdate(Vector inputs[], AggregateInputData& data,
                                  [[maybe_unused]] idx_t input_count,
-                                 const ClusteredAggr& clustered, idx_t count) {
+                                 const ClusteredAggr& clustered, idx_t) {
     SDB_ASSERT(input_count >= 1);
-    AggregateExecutor::ExecuteUnaryClustered<State, Input, Op>(
-      inputs[0], data, clustered, count);
+    AggregateExecutor::UnaryClustUpdate<State, Input, Op>(inputs[0], data,
+                                                          clustered);
   }
 
   template<typename State, typename A, typename B, typename Op>

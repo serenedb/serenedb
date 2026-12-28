@@ -57,6 +57,20 @@ SELECT md5(string_agg(concat_ws(',', part, a1::DECIMAL(38, 6), a4::DECIMAL(38, 6
 digest	parts
 fc451cbab68dd775557f962ea854d0bf	500
 
+# one result for all rows, with a NULL now and then
+
+query
+SELECT sum(i) AS si, avg(i)::DECIMAL(38, 6) AS ai, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(b) AS sb, sum(f) AS sf, min(f) AS mf, max(f) AS xf, sum(h) AS sh, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, product(p) AS pp, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT CASE WHEN id % 500 <> 17 THEN i4 END AS i, CASE WHEN id % 700 <> 63 THEN i8 END AS b, CASE WHEN id % 900 <> 64 THEN f4::DOUBLE END AS f, CASE WHEN id % 300 <> 1 THEN i8::HUGEINT * 1000 END AS h, CASE WHEN id % 400 <> 5 THEN 1 + id % 2 * 0.0001::DOUBLE END AS p FROM readings) q;
+----
+si	ai	mi	xi	ci	sb	sf	mf	xf	sh	band	bor	bxor	pp	vf
+-37251265	-2052.863717	-1000000	999934	18146	-150320372000000000	-19715.5	-12500	12500.25	-134924488000000000000	0	-1	-96751	2.7045897935598258	52080248.1744
+
+query
+SELECT md5(string_agg(concat_ws(',', part, si, mi, xi, ci, sf, band, bor, bxor, vf), ';' ORDER BY part)) AS digest, count(si) AS filled FROM (SELECT part, sum(i) AS si, min(i) AS mi, max(i) AS xi, count(i) AS ci, sum(f) AS sf, bit_and(i) AS band, bit_or(i) AS bor, bit_xor(i) AS bxor, var_pop(f)::DECIMAL(38, 4) AS vf FROM (SELECT part, CASE WHEN id % 90 <> 17 THEN i4 END AS i, CASE WHEN id % 70 <> 64 THEN f4::DOUBLE END AS f FROM readings) r GROUP BY part) q;
+----
+digest	filled
+b7556e93f535632734c2eddc473300bf	500
+
 # the same value many times over: joined columns and constants
 
 query
@@ -140,6 +154,20 @@ SELECT list_sum([]::INTEGER[]) AS empty, list_avg([NULL, NULL]::INTEGER[]) AS no
 ----
 empty	no_values	no_list	one	booleans	days	nested	text
 NULL	NULL	NULL	1	2	2 days	{3}	a
+
+# equal lists have equal results, whatever lists stand next to them
+
+query
+SELECT count(DISTINCT list_stddev_pop(v)) FILTER (WHERE id % 3 = 0) AS short, count(DISTINCT list_var_samp(v)) FILTER (WHERE id % 3 = 1) AS ten, count(DISTINCT list_sem(v)) FILTER (WHERE id % 3 = 2 AND id % 50 = 2) AS long, count(DISTINCT list_avg(v)) AS averages FROM (SELECT id, CASE id % 3 WHEN 0 THEN [0.1, 0.2, 0.7]::DOUBLE[] WHEN 1 THEN list_transform(range(10), lambda x: x * 0.1::DOUBLE + 0.1) ELSE list_transform(range(CASE WHEN id % 50 = 2 THEN 3000 ELSE id % 47 END), lambda x: x * 0.1::DOUBLE + 0.1) END AS v FROM range(6000) r(id)) q;
+----
+short	ten	long	averages
+1	1	1	48
+
+query
+SELECT md5(string_agg(concat_ws(',', id, list_sum(w), list_min(w), list_max(w), list_count(w), list_bit_and(w), list_last(w)), ';' ORDER BY id)) AS digest, count(list_sum(w)) AS sums FROM (SELECT id, v[2:4] AS w FROM lists) q;
+----
+digest	sums
+d1c69dd814c7ef52ad056359acdc62f4	2624
 
 # a list whose sum overflows leaves nothing behind for the next ones
 

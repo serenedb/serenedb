@@ -134,39 +134,6 @@ struct NumericMinMaxBase : public MinMaxBase, public ClusteredStateCopy {
   }
 
   template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
-    if (!local.is_set) {
-      local.value = input;
-      local.is_set = true;
-    } else {
-      local.value =
-        REDUCE_OP::template Operation<INPUT_TYPE>(local.value, input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
-                                   idx_t count) {
-    if (count != 0) {
-      UpdateClusteredLocal(local, input);
-    }
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
-  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
-                                      idx_t count) {
-    if (count == 0) {
-      return;
-    }
-    INPUT_TYPE value = local.is_set ? local.value : *input;
-    for (idx_t i = 0; i < count; ++i) {
-      value = REDUCE_OP::template Operation<INPUT_TYPE>(value, input[i]);
-    }
-    local.value = value;
-    local.is_set = true;
-  }
-
-  template<typename INPUT_TYPE, typename STATE>
   static void Execute(STATE& state, INPUT_TYPE input, AggregateInputData&) {
     state.value = REDUCE_OP::template Operation<INPUT_TYPE>(state.value, input);
   }

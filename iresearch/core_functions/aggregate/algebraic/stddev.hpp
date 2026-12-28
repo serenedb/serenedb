@@ -59,64 +59,30 @@ struct STDDevBaseOperation {
     }
   }
 
-  template<typename INPUT_TYPE, typename STATE_TYPE, bool ALL_VALID,
-           bool DIRECT>
-  static void ClusteredOpInternal(STATE_TYPE& state, const INPUT_TYPE* vals,
-                                  const sel_t* sel, const SelectionVector& isel,
-                                  const ValidityMask& validity, idx_t pos,
-                                  idx_t end) {
-    auto index = [&](idx_t k) {
-      return DIRECT ? k : isel.get_index(sel ? sel[k] : k);
-    };
-    double sum = 0;
-    uint64_t count = 0;
-    for (idx_t k = pos; k < end; k++) {
-      auto idx = index(k);
-      if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        sum += static_cast<double>(vals[idx]);
-        count++;
-      }
-    }
-    if (count == 0) {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    const auto& validity = input.input_mask;
+    if (rows.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
+      rows.VisitValid(validity, 0,
+                      [&](idx_t row) { Execute(state, values[row]); });
       return;
     }
-    const double mean = sum / static_cast<double>(count);
-    double dsquared = 0;
-    for (idx_t k = pos; k < end; k++) {
-      auto idx = index(k);
-      if (ALL_VALID || validity.RowIsValidUnsafe(idx)) {
-        const double delta = static_cast<double>(vals[idx]) - mean;
-        dsquared += delta * delta;
-      }
+    STATE run{};
+    double sum = 0;
+    rows.VisitValid(validity, 0, [&](idx_t row) {
+      sum += static_cast<double>(values[row]);
+      run.count++;
+    });
+    if (run.count == 0) {
+      return;
     }
-    STATE_TYPE chunk;
-    chunk.count = count;
-    chunk.mean = mean;
-    chunk.dsquared = dsquared;
-    CombineStates(chunk, state);
-  }
-
-  template<typename INPUT_TYPE, typename STATE_TYPE, typename OP>
-  static void ClusteredOp(STATE_TYPE& state, const INPUT_TYPE* vals,
-                          AggregateUnaryInput&, const sel_t* sel,
-                          const SelectionVector& isel,
-                          const ValidityMask& validity, idx_t pos, idx_t end) {
-    const bool direct = !sel && !isel.IsSet();
-    if (validity.CanHaveNull()) {
-      if (direct) {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, true>(
-          state, vals, sel, isel, validity, pos, end);
-      } else {
-        ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, false, false>(
-          state, vals, sel, isel, validity, pos, end);
-      }
-    } else if (direct) {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, true>(
-        state, vals, sel, isel, validity, pos, end);
-    } else {
-      ClusteredOpInternal<INPUT_TYPE, STATE_TYPE, true, false>(
-        state, vals, sel, isel, validity, pos, end);
-    }
+    run.mean = sum / static_cast<double>(run.count);
+    rows.VisitValid(validity, 0, [&](idx_t row) {
+      const double delta = static_cast<double>(values[row]) - run.mean;
+      run.dsquared += delta * delta;
+    });
+    CombineStates(run, state);
   }
 
   template<typename STATE>

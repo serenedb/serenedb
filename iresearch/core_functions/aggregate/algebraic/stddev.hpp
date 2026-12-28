@@ -64,8 +64,9 @@ struct STDDevBaseOperation {
                           AggregateUnaryInput& input, const ROWS& rows) {
     const auto& validity = input.input_mask;
     if (rows.count < ClusteredAggr::RUNLENGTH_THRESHOLD) {
-      rows.VisitValid(validity, 0,
-                      [&](idx_t row) { Execute(state, values[row]); });
+      rows.VisitValid(validity, 0, [&](idx_t row) {
+        Operation<INPUT_TYPE, STATE, OP>(state, values[row], input);
+      });
       return;
     }
     STATE run{};

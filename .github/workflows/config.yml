@@ -41,9 +41,6 @@ on:
       digest:
         description: "Input digest of the build"
         value: ${{ jobs.build.outputs.digest }}
-      remote:
-        description: "true when test jobs ran the tests"
-        value: ${{ jobs.build.outputs.remote }}
       runs:
         description: "Each test run's shard, plan and check, by name, as JSON"
         value: ${{ jobs.build.outputs.runs }}
@@ -63,7 +60,7 @@ jobs:
 
   test:
     needs: build
-    if: needs.build.outputs.remote == 'true'
+    if: inputs.TESTS
     uses: ./.github/workflows/test.yml
     with:
       CONFIG: ${{ inputs.CONFIG }}

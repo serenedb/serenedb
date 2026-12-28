@@ -82,7 +82,7 @@ jobs:
           docker network ls --filter "$filter" --format '{{.Name}}' | xargs -r docker network rm || true
           docker volume ls --filter "$filter" --format '{{.Name}}' | xargs -r docker volume rm || true
           [ ! -d .git ] || find .git -name '*.lock' -type f -delete
-          docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
+          [ ! -d out ] || docker run --rm --label "serenedb.owner=ci-${RUNNER_NAME}" -v "$PWD:/w" alpine:3.22 rm -rf /w/out
           git config --global --add safe.directory '*'
 
       - name: Checkout
@@ -97,7 +97,7 @@ jobs:
         run: |
           git clean -ffdxq
           git submodule foreach --quiet --recursive 'git clean -ffdxq'
-          git fetch -q --no-tags --no-recurse-submodules --depth=1000 origin main "$(git rev-parse HEAD)"
+          git fetch -q --no-tags --no-recurse-submodules --depth=1000 ${{ startsWith(runner.name, 'aws-') && '--filter=blob:none' || '' }} origin main "$(git rev-parse HEAD)"
 
       - name: Check out the submodules the suites read
         env:

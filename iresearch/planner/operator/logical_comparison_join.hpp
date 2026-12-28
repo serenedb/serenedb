@@ -34,17 +34,14 @@ class LogicalComparisonJoin : public LogicalJoin {
 
   //! The conditions of the join
   std::vector<JoinCondition> conditions;
-  //! Used for duplicate-eliminated MARK joins
+  //! The types of the correlation keys, for MARK joins of correlated subqueries
   std::vector<LogicalType> mark_types;
-  //! The set of columns that will be duplicate eliminated from the LHS and
-  //! pushed into the RHS
-  std::vector<std::unique_ptr<Expression>> duplicate_eliminated_columns;
-  //! If this is a DelimJoin, whether it has been flipped to de-duplicating the
-  //! RHS instead
-  bool delim_flipped = false;
   //! (If join_type == MARK) can this comparison join be converted from a mark
   //! join to semi
   bool convert_mark_to_semi = true;
+  bool selects_outer_rows = false;
+  bool looks_up_outer_rows = false;
+  bool computes_value_above = false;
   //! Scans where we should push generated filters into (if any)
   std::unique_ptr<JoinFilterPushdownInfo> filter_pushdown;
 

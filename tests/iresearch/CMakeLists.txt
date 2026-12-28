@@ -254,6 +254,7 @@ add_library(
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
+    utils/geo/s2_headers_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
     utils/icu/normalize_test.cpp

@@ -144,6 +144,7 @@ add_library(
     remote/sql/writer_test.cpp
     remote/test_source.cpp
     replication/pgoutput_test.cpp
+    session/connection_context_test.cpp
     session/file_opener_test.cpp
     session/prepared_cache_test.cpp
     session/progress/registry_test.cpp

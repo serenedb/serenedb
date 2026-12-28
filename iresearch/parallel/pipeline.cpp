@@ -158,13 +158,15 @@ bool Pipeline::ReadsInOrder() const {
          !sink->RequiredPartitionInfo().RequiresBatchIndex();
 }
 
+bool Pipeline::SupportsParallelism() const {
+  return sink->ParallelSink() && source->ParallelSource() &&
+         absl::c_all_of(operators, [](const PhysicalOperator& op) {
+           return op.ParallelOperator();
+         });
+}
+
 bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
-  // check if the sink, source and all intermediate operators support
-  // parallelism
-  if (!sink->ParallelSink()) {
-    return false;
-  }
-  if (!source->ParallelSource()) {
+  if (!SupportsParallelism()) {
     return false;
   }
   auto source_state = GetSourceState();
@@ -176,9 +178,6 @@ bool Pipeline::TryGetMaxThreads(idx_t& max_threads) {
 
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();
-    if (!op.ParallelOperator()) {
-      return false;
-    }
     absl::MutexLock guard(op.lock);
     if (op.op_state) {
       max_threads =
@@ -264,6 +263,14 @@ bool Pipeline::IsOrderDependent() const {
     return true;
   }
   return false;
+}
+
+OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
+  auto result = sink ? sink->RequiredPartitionInfo()
+                     : OperatorPartitionInfo::NoPartitionInfo();
+  result.order_dependent =
+    !(sink && SupportsParallelism()) && IsOrderDependent();
+  return result;
 }
 
 void Pipeline::SetExternalInput(
@@ -486,8 +493,7 @@ void Pipeline::ResetSourceForReschedule() {
     throw InternalException("Source of pipeline does not have IsSource set");
   }
   auto source_state = GetSourceState();
-  auto partition_info = sink ? sink->RequiredPartitionInfo()
-                             : OperatorPartitionInfo::NoPartitionInfo();
+  const auto partition_info = SourcePartitionInfo();
   if (allow_reuse && source_state && source_state->SupportsReuse()) {
     source_state->Reset(client);
   } else {
@@ -514,10 +520,8 @@ void Pipeline::ResetSource(bool force) {
   auto source_state = GetSourceState();
   if (force || !source_state) {
     NotifyProgressReset();
-    auto partition_info = sink ? sink->RequiredPartitionInfo()
-                               : OperatorPartitionInfo::NoPartitionInfo();
     SetSourceState(ToSharedSourceState(
-      source->GetGlobalSourceState(GetClientContext(), partition_info)));
+      source->GetGlobalSourceState(GetClientContext(), SourcePartitionInfo())));
   }
 }
 

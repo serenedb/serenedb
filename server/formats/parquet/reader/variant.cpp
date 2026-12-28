@@ -122,8 +122,8 @@ void VariantColumnReader::InitializeRead(idx_t row_group_idx_p,
 }
 
 std::unique_ptr<BaseStatistics> VariantColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
-  auto result = ColumnReader::Stats(row_group_idx_p, columns);
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  auto result = ColumnReader::Stats(row_group, row_group_idx);
   if (result && index.IsPushdownExtract()) {
     auto storage_index = StorageIndex::FromColumnIndex(index);
     return result->PushdownExtract(storage_index.GetChildIndexes()[0]);

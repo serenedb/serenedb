@@ -71,6 +71,7 @@ add_library(
     formats/copy/in_batches_test.cpp
     formats/csv/copy_fields_test.cpp
     formats/csv/encoder_test.cpp
+    formats/parquet/bloom_filter_test.cpp
     formats/parquet/decoder_test.cpp
     formats/parquet/metadata_cache_test.cpp
     formats/protobuf_test.cpp

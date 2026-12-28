@@ -295,7 +295,7 @@ void Deserialize(ContainerMetadataCollection& collection, const_data_ptr_t src,
   take(types_size);
   BitpackingPrimitives::UnPackBuffer<uint8_t>(collection.container_type.data(),
                                               src, container_count,
-                                              kContainerTypeWidth, true);
+                                              kContainerTypeWidth);
   src += types_size;
 
   idx_t runs_count = 0;
@@ -314,8 +314,8 @@ void Deserialize(ContainerMetadataCollection& collection, const_data_ptr_t src,
       BitpackingPrimitives::GetRequiredSize(runs_count, kRunContainerSizeWidth);
     take(runs_size);
     BitpackingPrimitives::UnPackBuffer<uint8_t>(
-      collection.number_of_runs.data(), src, runs_count, kRunContainerSizeWidth,
-      true);
+      collection.number_of_runs.data(), src, runs_count,
+      kRunContainerSizeWidth);
     src += runs_size;
   }
 

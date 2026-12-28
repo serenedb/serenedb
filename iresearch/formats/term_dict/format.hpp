@@ -147,8 +147,7 @@ inline constexpr uint32_t kMaxOrdinalBytes = sizeof(uint32_t);
 
 constexpr uint32_t OrdinalBytes(uint64_t keyed_dicts) noexcept {
   const uint64_t max = keyed_dicts == 0 ? 0 : keyed_dicts - 1;
-  return std::max<uint32_t>(
-    1, static_cast<uint32_t>((std::bit_width(max) + 7) / 8));
+  return static_cast<uint32_t>((std::bit_width(max | 1) + 7) / 8);
 }
 
 constexpr uint64_t OrdinalLimit(uint32_t ordinal_bytes) noexcept {

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -92,9 +93,8 @@ void ColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
 }
 
 std::unique_ptr<BaseStatistics> ColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
-  return Schema().Stats(*reader.GetFileMetadata(), reader.parquet_options,
-                        row_group_idx_p, columns);
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
+  return Schema().Stats(row_group, row_group_idx, reader.parquet_options);
 }
 
 void ColumnReader::ValidateColumnMetadata(idx_t row_group_num_rows,
@@ -625,8 +625,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.repetition_levels_byte_length;
     block->available(rep_length);
     repeated_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, rep_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxRepeat()));
+      block->ptr, rep_length, std::bit_width(MaxRepeat()));
     block->inc(rep_length);
   } else if (is_v2 && v2_header.repetition_levels_byte_length > 0) {
     block->inc(v2_header.repetition_levels_byte_length);
@@ -637,8 +636,7 @@ void ColumnReader::PrepareDataPage(PageHeader& page_hdr) {
       is_v1 ? block->read<uint32_t>() : v2_header.definition_levels_byte_length;
     block->available(def_length);
     defined_decoder = std::make_unique<RleBpDecoder>(
-      block->ptr, def_length,
-      RleBpDecoder::ComputeBitWidthFromMaxValue(MaxDefine()));
+      block->ptr, def_length, std::bit_width(MaxDefine()));
     block->inc(def_length);
   } else if (is_v2 && v2_header.definition_levels_byte_length > 0) {
     block->inc(v2_header.definition_levels_byte_length);

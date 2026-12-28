@@ -67,13 +67,10 @@ struct ParquetReadLocalState : public LocalTableFunctionState {
 };
 
 struct ParquetLookupCursor : LookupTaskOutput {
-  ParquetLookupCursor(ClientContext& context, ParquetReader& reader,
+  ParquetLookupCursor(ClientContext& context,
                       const std::vector<LogicalType>& scan_types,
                       std::vector<idx_t> output_to_scan_col);
 
-  //! row_group_starts[i] = global row index of the first row in group i;
-  //! row_group_starts[num_groups] = total rows.
-  std::vector<idx_t> row_group_starts;
   std::vector<LogicalType> scan_types;
   std::vector<idx_t> output_to_scan_col;
   DataChunk scan_chunk;

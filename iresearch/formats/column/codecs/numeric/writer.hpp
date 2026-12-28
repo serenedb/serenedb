@@ -465,7 +465,7 @@ class Frames final : public State {
         if (store.shuffled) {
           SDB_ASSERT(raw.data() != copy.data());
           copy.resize(raw.size());
-          Shuffle(raw.data(), count, items.stored, copy.data());
+          Shuffle(raw.data(), count, count, items.stored, copy.data());
         } else if (raw.data() != copy.data()) {
           return raw;
         }
@@ -530,7 +530,7 @@ class Frames final : public State {
                       return raw;
                     }
                     scratch.shuffled.resize(raw.size());
-                    Shuffle(raw.data(), count, items.stored,
+                    Shuffle(raw.data(), count, count, items.stored,
                             scratch.shuffled.data());
                     return scratch.shuffled;
                   });

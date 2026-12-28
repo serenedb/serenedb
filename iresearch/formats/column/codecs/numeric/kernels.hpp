@@ -168,28 +168,29 @@ IRS_FORCE_INLINE U8x16s<kStored> ShuffleItems(
 }
 
 template<size_t kStored>
-size_t ShuffleAs(const uint8_t* in, size_t n, uint8_t* out) noexcept {
+size_t ShuffleAs(const uint8_t* in, size_t lane, size_t n,
+                 uint8_t* out) noexcept {
   size_t i = 0;
   for (; i + 16 <= n; i += 16) {
     U8x16s<kStored> items;
     std::memcpy(&items, in + kStored * i, sizeof(items));
     const auto lanes = ShuffleItems<kStored>(items);
     for (size_t b = 0; b < kStored; ++b) {
-      std::memcpy(out + b * n + i, &lanes[b], sizeof(U8x16));
+      std::memcpy(out + b * lane + i, &lanes[b], sizeof(U8x16));
     }
   }
   return i;
 }
 
-inline void Shuffle(const uint8_t* in, size_t n, uint8_t stored,
+inline void Shuffle(const uint8_t* in, size_t lane, size_t n, uint8_t stored,
                     uint8_t* out) noexcept {
   const size_t done =
     Resolve<StoredAxis<8>>(stored, [&]<typename S>() IRS_FORCE_INLINE {
-      return ShuffleAs<sizeof(S)>(in, n, out);
+      return ShuffleAs<sizeof(S)>(in, lane, n, out);
     });
   for (size_t i = done; i < n; ++i) {
     for (uint8_t b = 0; b < stored; ++b) {
-      out[b * n + i] = in[i * stored + b];
+      out[b * lane + i] = in[i * stored + b];
     }
   }
 }

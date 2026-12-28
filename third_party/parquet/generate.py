@@ -20,6 +20,7 @@ WRITE = {"i8": "I8", "i16": "I16", "i32": "I32", "i64": "I64", "double": "Double
 SCALAR = {"bool": "bool", "i8": "int8_t", "i16": "int16_t", "i32": "int32_t", "i64": "int64_t", "double": "double"}
 ROOTS = ["FileMetaData", "FileCryptoMetaData", "PageHeader", "BloomFilterHeader"]
 DEFAULTS = {("DataPageHeaderV2", "is_compressed"): "true", ("ColumnChunk", "file_offset"): "0"}
+COMPUTED = {"RowGroup": ["uint64_t first_row {};"]}
 
 
 def strip_comments(text):
@@ -191,6 +192,7 @@ def view_struct(name, fields, enums, structs):
     for field in fields:
         init = initializer(name, field, structs, lambda t: not t in structs)
         lines.append(f"\t{view_type(field['type'], enums)} {field['name']}{init};")
+    lines += [f"\t{field}" for field in COMPUTED.get(name, [])]
     lines += isset_struct(name, fields)
     for field in fields:
         lines.append(f"\tvoid __set_{field['name']}({view_type(field['type'], enums)} value_p) {{")
@@ -292,8 +294,9 @@ def struct_printer(name, fields, enums):
 
 def outputs(enums, structs):
     order = struct_order(structs)
-    types_h = BANNER + ["#pragma once", "", '#include "duckdb/formats/arena_span.hpp"',
-                        '#include "thrift_compact_writer.hpp"', '#include "thrift_view.hpp"',
+    types_h = BANNER + ["#pragma once", "", '#include "server/formats/arena_span.hpp"',
+                        '#include "server/formats/parquet/thrift/compact_writer.hpp"',
+                        '#include "server/formats/parquet/thrift/view.hpp"',
                         '#include "windows_compatibility.h"', "", "#include <cstdint>", "#include <ostream>",
                         "#include <string>", "#include <string_view>", "", "namespace duckdb_parquet {", "",
                         "using duckdb::ArenaAllocator;", "using duckdb::ArenaSpan;", "using duckdb::ThriftCompactReader;",

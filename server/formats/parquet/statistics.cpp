@@ -40,6 +40,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -1277,7 +1278,7 @@ bool ParquetStatisticsUtils::BloomFilterExcludes(
   auto bloom_filter_data_start = transport.GetLocation();
   auto bloom_filter_data_size =
     UnsafeNumericCast<idx_t>(filter_header.numBytes);
-  if (bloom_filter_data_size % sizeof(ParquetBloomBlock) != 0) {
+  if (bloom_filter_data_size % ParquetBloomFilter::BLOCK_SIZE != 0) {
     return false;
   }
   if (bloom_filter_data_start < bloom_filter_start ||
@@ -1312,37 +1313,43 @@ ParquetBloomFilter::ParquetBloomFilter(
   const double bytes = std::min(-n / std::log1p(-std::pow(f, 1 / k)),
                                 LossyNumericCast<double>(MAXIMUM_SIZE));
   const auto b = std::max<idx_t>(
-    std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / sizeof(ParquetBloomBlock),
-    1);
+    std::bit_ceil(LossyNumericCast<idx_t>(bytes)) / BLOCK_SIZE, 1);
 
   D_ASSERT(std::has_single_bit(b));
 
   data = std::make_unique<ResizeableBuffer>(Allocator::DefaultAllocator(),
-                                            sizeof(ParquetBloomBlock) * b);
+                                            BLOCK_SIZE * b);
   data->zero();
-  block_count = data->len / sizeof(ParquetBloomBlock);
-  D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
+  block_count = b;
 }
 
 ParquetBloomFilter::ParquetBloomFilter(
   std::unique_ptr<ResizeableBuffer> data_p) {
-  D_ASSERT(data_p->len % sizeof(ParquetBloomBlock) == 0);
+  D_ASSERT(data_p->len % BLOCK_SIZE == 0);
   data = std::move(data_p);
-  block_count = data->len / sizeof(ParquetBloomBlock);
-  D_ASSERT(data->len % sizeof(ParquetBloomBlock) == 0);
+  block_count = data->len / BLOCK_SIZE;
 }
 
-void ParquetBloomFilter::FilterInsert(uint64_t x) {
-  auto blocks = reinterpret_cast<ParquetBloomBlock*>(data->ptr);
-  uint64_t i = ((x >> 32) * block_count) >> 32;
-  auto& b = blocks[i];
-  ParquetBloomBlock::BlockInsert(b, x);
+static irs::simd::U32x8 BloomBits(uint64_t hash) {
+  using irs::simd::U32x8;
+  constexpr U32x8 SALT{0x47b6137bU, 0x44974d91U, 0x8824ad5bU, 0xa2b7289dU,
+                       0x705495c7U, 0x2df1424bU, 0x9efc4947U, 0x5c6bfb31U};
+  return (U32x8{} + 1) << ((SALT * static_cast<uint32_t>(hash)) >> 27);
 }
 
-bool ParquetBloomFilter::FilterCheck(uint64_t x) {
-  auto blocks = reinterpret_cast<ParquetBloomBlock*>(data->ptr);
-  auto i = ((x >> 32) * block_count) >> 32;
-  return ParquetBloomBlock::BlockCheck(blocks[i], x);
+data_ptr_t ParquetBloomFilter::BlockOf(uint64_t hash) const {
+  return data->ptr + (((hash >> 32) * block_count) >> 32) * BLOCK_SIZE;
+}
+
+void ParquetBloomFilter::FilterInsert(uint64_t hash) {
+  auto* block = BlockOf(hash);
+  irs::simd::Store(block,
+                   irs::simd::Load<irs::simd::U32x8>(block) | BloomBits(hash));
+}
+
+bool ParquetBloomFilter::FilterCheck(uint64_t hash) const {
+  const auto block = irs::simd::Load<irs::simd::U32x8>(BlockOf(hash));
+  return !irs::simd::AnyLane(BloomBits(hash) & ~block);
 }
 
 ResizeableBuffer* ParquetBloomFilter::Get() { return data.get(); }

@@ -12,6 +12,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include <bit>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
@@ -52,16 +53,7 @@
 namespace duckdb {
 
 static idx_t CalculateByteLength(idx_t value) {
-  if (value == 0) {
-    return 1;
-  }
-  auto value_data = reinterpret_cast<data_ptr_t>(&value);
-  idx_t irrelevant_bytes = 0;
-  //! Check how many of the most significant bytes are 0
-  for (idx_t i = sizeof(idx_t); i > 0 && value_data[i - 1] == 0; i--) {
-    irrelevant_bytes++;
-  }
-  return sizeof(idx_t) - irrelevant_bytes;
+  return (std::bit_width(value | 1) + 7) / 8;
 }
 
 static uint8_t EncodeMetadataHeader(idx_t byte_length) {

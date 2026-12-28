@@ -976,6 +976,7 @@ struct RowGroup {
 	int64_t file_offset {};
 	int64_t total_compressed_size {};
 	int16_t ordinal {};
+	uint64_t first_row {};
 	struct Isset {
 		bool sorting_columns = false;
 		bool file_offset = false;

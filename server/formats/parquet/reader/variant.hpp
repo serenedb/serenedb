@@ -49,7 +49,7 @@ class VariantColumnReader : public ColumnReader {
   idx_t Read(ColumnReaderInput& input, Vector& result) override;
 
   std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) override;
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) override;
 
   void Skip(idx_t num_values) override;
   idx_t GroupRowsAvailable() override;

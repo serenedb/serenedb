@@ -528,26 +528,14 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
             BufferAllocator::Get(writer.GetContext()));
           page_state.bss_initialized = true;
         }
-        for (idx_t r = chunk_start; r < chunk_end; r++) {
-          if (!ALL_VALID && !mask.RowIsValid(r)) {
-            continue;
-          }
-          const TGT target_value =
-            OP::template Operation<SRC, TGT>(data_ptr[r]);
-          OP::template HandleStats<SRC, TGT>(stats, target_value);
-          page_state.bss_encoder.WriteValue(target_value);
-        }
+        TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
+          input_column, stats, chunk_start, chunk_end, mask,
+          page_state.bss_encoder);
         break;
       }
       case duckdb_parquet::Encoding::PLAIN: {
-        D_ASSERT(page_state.encoding == duckdb_parquet::Encoding::PLAIN);
-        if (mask.CannotHaveNull()) {
-          TemplatedWritePlain<SRC, TGT, OP, true>(
-            input_column, stats, chunk_start, chunk_end, mask, temp_writer);
-        } else {
-          TemplatedWritePlain<SRC, TGT, OP, false>(
-            input_column, stats, chunk_start, chunk_end, mask, temp_writer);
-        }
+        TemplatedWritePlain<SRC, TGT, OP, ALL_VALID>(
+          input_column, stats, chunk_start, chunk_end, mask, temp_writer);
         break;
       }
       default:

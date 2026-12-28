@@ -151,7 +151,7 @@ class ColumnReader {
                                 bool allow_merge);
 
   virtual std::unique_ptr<BaseStatistics> Stats(
-    idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns);
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx);
   void ValidateColumnMetadata(idx_t row_group_num_rows,
                               const ColumnChunk& column);
 

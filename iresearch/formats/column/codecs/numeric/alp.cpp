@@ -502,8 +502,7 @@ void Compress(const T* input_vector, idx_t n_values,
   }
 
   const auto bit_width =
-    duckdb::BitpackingPrimitives::MinimumBitWidth<uint64_t, false>(
-      min_max_diff);
+    duckdb::BitpackingPrimitives::MinimumBitWidth(min_max_diff);
   const auto bp_size =
     duckdb::BitpackingPrimitives::GetRequiredSize(n_values, bit_width);
   if constexpr (!kEmpty) {

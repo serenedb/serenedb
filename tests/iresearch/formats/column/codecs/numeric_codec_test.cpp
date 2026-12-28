@@ -5369,8 +5369,15 @@ TEST(ColNumericKernelsTest, ShufflesAndUnshufflesEveryStoredWidth) {
         values[i] = static_cast<uint8_t>(Mix(i + n * 131 + stored));
       }
       std::vector<uint8_t> lanes(n * stored + 1, uint8_t{0x5a});
-      irs::codecs::numeric::Shuffle(values.data(), n, stored, lanes.data());
+      irs::codecs::numeric::Shuffle(values.data(), n, n, stored, lanes.data());
       EXPECT_EQ(lanes[n * stored], 0x5a);
+      std::vector<uint8_t> parts(n * stored);
+      const auto first = n / 3;
+      irs::codecs::numeric::Shuffle(values.data(), n, first, stored,
+                                    parts.data());
+      irs::codecs::numeric::Shuffle(values.data() + first * stored, n,
+                                    n - first, stored, parts.data() + first);
+      EXPECT_TRUE(absl::c_equal(parts, std::span{lanes}.first(n * stored)));
       for (size_t i = 0; i != n; ++i) {
         for (size_t b = 0; b != stored; ++b) {
           ASSERT_EQ(lanes[b * n + i], values[i * stored + b]) << i << " " << b;

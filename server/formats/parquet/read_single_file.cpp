@@ -501,7 +501,7 @@ static void ReadSingleParquetFileLookup(ClientContext& context,
     std::vector<idx_t> output_to_scan_col(output.ColumnCount());
     absl::c_iota(output_to_scan_col, 0);
     lstate.lookup = std::make_unique<ParquetLookupCursor>(
-      context, reader, output.GetTypes(), std::move(output_to_scan_col));
+      context, output.GetTypes(), std::move(output_to_scan_col));
   }
   ParquetLookupRows(context, reader, gstate.state, *lstate.lookup,
                     input.pk_lookups, input.pk_survivors, output);

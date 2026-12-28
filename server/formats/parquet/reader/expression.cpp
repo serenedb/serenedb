@@ -92,14 +92,14 @@ void ExpressionColumnReader::InitializeRead(
 }
 
 std::unique_ptr<BaseStatistics> ExpressionColumnReader::Stats(
-  idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
+  const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) {
   if (Schema().schema_type != ParquetColumnSchemaType::EXPRESSION) {
-    return ColumnReader::Stats(row_group_idx_p, columns);
+    return ColumnReader::Stats(row_group, row_group_idx);
   }
   std::vector<BaseStatistics> input_stats;
   input_stats.reserve(child_readers.size());
   for (auto& child_reader : child_readers) {
-    auto child_stats = child_reader->Stats(row_group_idx_p, columns);
+    auto child_stats = child_reader->Stats(row_group, row_group_idx);
     if (!child_stats) {
       return nullptr;
     }

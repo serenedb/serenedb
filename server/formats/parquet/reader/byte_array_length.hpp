@@ -39,8 +39,8 @@ class ByteArrayLengthColumnReader : public ColumnReader {
 
   idx_t fixed_width_string_length;
 
-  std::unique_ptr<BaseStatistics> Stats(
-    idx_t, const ArenaSpan<ColumnChunk>&) override {
+  std::unique_ptr<BaseStatistics> Stats(const duckdb_parquet::RowGroup&,
+                                        idx_t) override {
     return {};
   }
 

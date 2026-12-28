@@ -172,7 +172,7 @@ class StoreVersion {
                      std::span<const irs::SegmentView> removed,
                      std::span<const ReplacedColumn> replaced) const;
   const Columns& LoadedColumns() const;
-  const Terms& LoadedTerms() const;
+  const std::shared_ptr<const Terms>& LoadedTerms() const;
   Columns BuildColumns() const;
   Terms BuildTerms() const;
   void PublishColumns(Columns& columns) const;
@@ -188,7 +188,7 @@ class StoreVersion {
   uint64_t _live = 0;
   uint64_t _patched = 0;
   irs::Lazy<Columns> _columns;
-  irs::Lazy<Terms> _terms;
+  irs::Lazy<std::shared_ptr<const Terms>> _terms;
 };
 
 class RowPlaces {

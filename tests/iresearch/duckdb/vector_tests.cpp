@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <array>
@@ -32,6 +33,7 @@
 #include <iresearch/common/types/column/column_data_scan_states.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -41,6 +43,8 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include "test_resources.hpp"
 #include "tests_shared.hpp"
@@ -82,6 +86,71 @@ void CheckFixedSizeCopy(const duckdb::LogicalType& type) {
   }
 }
 
+void CheckArrayCopy(const duckdb::LogicalType& element,
+                    absl::FunctionRef<duckdb::Value(duckdb::idx_t)> value_at,
+                    bool nulls) {
+  SCOPED_TRACE(absl::StrCat(element.ToString(), nulls ? " with NULLs" : ""));
+  constexpr duckdb::idx_t kCount = 90;
+  constexpr duckdb::idx_t kArraySize = 3;
+  constexpr duckdb::idx_t kSourceOffset = 17;
+  constexpr duckdb::idx_t kTargetOffset = 5;
+  const auto type = duckdb::LogicalType::ARRAY(element, kArraySize);
+  const auto row_at = [&](duckdb::idx_t row) {
+    if (nulls && row % 7 == 0) {
+      return duckdb::Value{type};
+    }
+    std::vector<duckdb::Value> elements;
+    elements.reserve(kArraySize);
+    for (duckdb::idx_t i = 0; i < kArraySize; ++i) {
+      elements.push_back(nulls && (row + i) % 5 == 0
+                           ? duckdb::Value{element}
+                           : value_at(row * kArraySize + i));
+    }
+    return duckdb::Value::ARRAY(element, std::move(elements));
+  };
+  const auto check = [&](const duckdb::Vector& rows, duckdb::idx_t offset,
+                         duckdb::idx_t count, auto&& source_row) {
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      const auto row = rows.GetValue(offset + i);
+      const auto expected = row_at(source_row(i));
+      ASSERT_TRUE(duckdb::Value::NotDistinctFrom(row, expected))
+        << i << ": " << row << " instead of " << expected;
+    }
+  };
+
+  duckdb::Vector source{type, kCount};
+  duckdb::SelectionVector reversed{kCount};
+  duckdb::FlatVector::SetSize(source, kCount);
+  for (duckdb::idx_t i = 0; i < kCount; ++i) {
+    source.SetValue(i, row_at(i));
+    reversed.set_index(i, kCount - 1 - i);
+  }
+
+  duckdb::Vector range{type};
+  duckdb::VectorOperations::Copy(source, range, kCount, kSourceOffset,
+                                 kTargetOffset);
+  check(range, kTargetOffset, kCount - kSourceOffset,
+        [](duckdb::idx_t i) { return kSourceOffset + i; });
+  duckdb::Vector gathered{type};
+  duckdb::VectorOperations::Copy(source, gathered, reversed, kCount,
+                                 kSourceOffset, kTargetOffset);
+  check(gathered, kTargetOffset, kCount - kSourceOffset,
+        [](duckdb::idx_t i) { return kCount - 1 - kSourceOffset - i; });
+
+  const duckdb::Vector prefix{
+    source, *duckdb::FlatVector::IncrementalSelectionVector(), kCount / 2};
+  check(prefix, 0, kCount / 2, [](duckdb::idx_t i) { return i; });
+  const duckdb::Vector slice{source, reversed, kCount / 2};
+  check(slice, 0, kCount / 2, [](duckdb::idx_t i) { return kCount - 1 - i; });
+
+  duckdb::Vector constant{row_at(1), duckdb::count_t{kCount}};
+  duckdb::Vector repeated{type};
+  duckdb::VectorOperations::Copy(constant, repeated, kCount, 0, kTargetOffset);
+  check(repeated, kTargetOffset, kCount, [](duckdb::idx_t) { return 1; });
+  constant.Flatten();
+  check(constant, 0, kCount, [](duckdb::idx_t) { return 1; });
+}
+
 }  // namespace
 
 TEST(vector_test, fixed_size_copies_with_and_without_selection) {
@@ -90,6 +159,90 @@ TEST(vector_test, fixed_size_copies_with_and_without_selection) {
   CheckFixedSizeCopy<int32_t>(duckdb::LogicalType::INTEGER);
   CheckFixedSizeCopy<int64_t>(duckdb::LogicalType::BIGINT);
   CheckFixedSizeCopy<duckdb::hugeint_t>(duckdb::LogicalType::HUGEINT);
+}
+
+TEST(vector_test, array_copies_with_and_without_selection) {
+  const auto number = [](duckdb::idx_t i) {
+    return duckdb::Value::INTEGER(static_cast<int32_t>(i));
+  };
+  const auto text = [](duckdb::idx_t i) {
+    return duckdb::Value{
+      absl::StrCat(i % 2 ? "short " : "longer than twelve bytes ", i)};
+  };
+  for (const bool nulls : {false, true}) {
+    CheckArrayCopy(duckdb::LogicalType::INTEGER, number, nulls);
+    CheckArrayCopy(
+      duckdb::LogicalType::DOUBLE,
+      [](duckdb::idx_t i) {
+        return duckdb::Value::DOUBLE(static_cast<double>(i) / 4);
+      },
+      nulls);
+    CheckArrayCopy(duckdb::LogicalType::VARCHAR, text, nulls);
+    CheckArrayCopy(
+      duckdb::LogicalType::ARRAY(duckdb::LogicalType::INTEGER, 2),
+      [&](duckdb::idx_t i) {
+        return duckdb::Value::ARRAY(
+          duckdb::LogicalType::INTEGER,
+          {number(i), nulls ? duckdb::Value{duckdb::LogicalType::INTEGER}
+                            : number(i + 1)});
+      },
+      nulls);
+    CheckArrayCopy(
+      duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
+      [&](duckdb::idx_t i) {
+        return duckdb::Value::LIST(duckdb::LogicalType::VARCHAR,
+                                   std::vector<duckdb::Value>(i % 4, text(i)));
+      },
+      nulls);
+    CheckArrayCopy(
+      duckdb::LogicalType::STRUCT({{"id", duckdb::LogicalType::INTEGER},
+                                   {"name", duckdb::LogicalType::VARCHAR}}),
+      [&](duckdb::idx_t i) {
+        return duckdb::Value::STRUCT({{"id", number(i)}, {"name", text(i)}});
+      },
+      nulls);
+  }
+}
+
+TEST(vector_test, array_copies_of_dictionary_elements) {
+  constexpr duckdb::idx_t kCount = 3;
+  constexpr duckdb::idx_t kArraySize = 2;
+  const auto type =
+    duckdb::LogicalType::ARRAY(duckdb::LogicalType::INTEGER, kArraySize);
+  duckdb::Vector source{type, kCount};
+  duckdb::FlatVector::SetSize(source, kCount);
+  auto& elements = duckdb::ArrayVector::GetChildMutable(source);
+  absl::c_copy(std::array{10, 20, 30, 40, 50, 60},
+               duckdb::FlatVector::GetDataMutable<int32_t>(elements));
+  std::array<duckdb::sel_t, kCount * kArraySize> entries{2, 0, 1, 1, 5, 2};
+  elements.Slice(duckdb::SelectionVector{entries.data(), entries.size()},
+                 entries.size());
+  ASSERT_EQ(elements.GetVectorType(), duckdb::VectorType::DICTIONARY_VECTOR);
+
+  const auto check = [](const duckdb::Vector& rows, duckdb::idx_t row,
+                        int32_t first, int32_t second) {
+    EXPECT_EQ(rows.GetValue(row),
+              duckdb::Value::ARRAY(duckdb::LogicalType::INTEGER,
+                                   {duckdb::Value::INTEGER(first),
+                                    duckdb::Value::INTEGER(second)}))
+      << row;
+  };
+  duckdb::Vector range{type};
+  duckdb::VectorOperations::Copy(source, range, kCount, 1, 4);
+  check(range, 4, 20, 20);
+  check(range, 5, 60, 30);
+
+  std::array<duckdb::sel_t, 2> picked{2, 0};
+  const duckdb::SelectionVector rows{picked.data(), picked.size()};
+  duckdb::Vector gathered{type};
+  duckdb::VectorOperations::Copy(source, gathered, rows, picked.size(), 0, 3);
+  check(gathered, 3, 60, 30);
+  check(gathered, 4, 30, 10);
+
+  const duckdb::Vector slice{source, rows, picked.size()};
+  slice.Flatten();
+  check(slice, 0, 60, 30);
+  check(slice, 1, 30, 10);
 }
 
 TEST(vector_test, select_mask_respects_exact_row_capacity) {

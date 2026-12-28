@@ -105,38 +105,50 @@ void ColWriter::AddColumn(field_id id, uint32_t parts) {
   _columns.emplace_back(parts);
 }
 
-ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
-                                    ColumnWriterOptions options) {
-  SDB_ASSERT(options.row_group_size != 0);
-  options.codec_params.tier = _tier;
+ColumnWriter& ColWriter::Open(
+  field_id id, duckdb::LogicalType type,
+  absl::FunctionRef<ColumnWriterOptions()> declared) {
+  const auto make_options = [&] {
+    auto options = declared();
+    SDB_ASSERT(options.row_group_size != 0);
+    options.codec_params.tier = _tier;
+    return options;
+  };
   if (const auto it = _by_id.find(id); it != _by_id.end()) {
     auto& column = _columns[it->second];
     SDB_ASSERT(column.size() == 1 && column.front().writer);
     auto& existing = *column.front().writer;
-    SDB_ASSERT(existing.Type() == type && existing.Options() == options);
+    SDB_ASSERT(existing.Type() == type && existing.Options() == make_options());
     return existing;
   }
   auto writer = std::make_unique<ColumnWriter>(*this, id, std::move(type),
-                                               options, _deferred, 0);
+                                               make_options(), _deferred, 0);
   AddColumn(id, 1);
   auto& added = _columns.back().front().writer;
   added = std::move(writer);
   return *added;
 }
 
+ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type,
+                                    ColumnWriterOptions options) {
+  return Open(id, std::move(type), [&] { return options; });
+}
+
 ColumnWriter& ColWriter::OpenColumn(field_id id, duckdb::LogicalType type) {
-  ColumnWriterOptions options;
-  if (_field_options) {
-    const auto opts = _field_options->GetColumnOptions(id);
-    options = {
-      .skip_validity = opts.skip_validity,
-      .row_group_size = _field_options->row_group_size,
-      .compression = opts.compression,
-      .distinct = opts.distinct,
-      .codec_params = _field_options->CodecParams(opts),
-    };
-  }
-  return OpenColumn(id, std::move(type), options);
+  return Open(id, std::move(type), [&] {
+    ColumnWriterOptions options;
+    if (_field_options) {
+      const auto opts = _field_options->GetColumnOptions(id);
+      options = {
+        .skip_validity = opts.skip_validity,
+        .row_group_size = _field_options->row_group_size,
+        .compression = opts.compression,
+        .distinct = opts.distinct,
+        .codec_params = _field_options->CodecParams(opts),
+      };
+    }
+    return options;
+  });
 }
 
 ColumnWriter& ColWriter::OpenedColumn(field_id id) noexcept {

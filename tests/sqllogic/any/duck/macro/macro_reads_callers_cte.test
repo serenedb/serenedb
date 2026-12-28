@@ -1,0 +1,53 @@
+show-column-names false
+
+statement ok
+CREATE TABLE mrc (a INT);
+
+statement ok
+INSERT INTO mrc VALUES (1), (2), (3);
+
+statement ok
+CREATE MACRO mrc_count() AS (SELECT count(*) FROM mrc);
+
+statement ok
+CREATE MACRO mrc_rows() AS TABLE SELECT a FROM mrc;
+
+query
+SELECT mrc_count();
+----
+3
+
+onlyif duckdb
+query
+WITH mrc AS (SELECT 9 AS a) SELECT mrc_count();
+----
+1
+
+skipif duckdb
+query
+WITH mrc AS (SELECT 9 AS a) SELECT mrc_count();
+----
+3
+
+onlyif duckdb
+query
+WITH mrc AS (SELECT 9 AS a) SELECT * FROM mrc_rows();
+----
+9
+
+skipif duckdb
+query
+WITH mrc AS (SELECT 9 AS a) SELECT * FROM mrc_rows();
+----
+1
+2
+3
+
+statement ok
+DROP MACRO mrc_count;
+
+statement ok
+DROP MACRO TABLE mrc_rows;
+
+statement ok
+DROP TABLE mrc;

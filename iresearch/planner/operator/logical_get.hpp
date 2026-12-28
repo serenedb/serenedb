@@ -46,6 +46,11 @@ class LogicalGet : public LogicalOperator {
              std::vector<Identifier> returned_names,
              virtual_column_map_t virtual_columns = virtual_column_map_t());
 
+  //! Whether the source invocation requested an ordinality column
+  OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
+  //! The scan consumed a projection whose source expression is no longer
+  //! retained.
+  bool has_pushed_projection = false;
   std::optional<sdb::catalog::Relation> relation;
   //! The table index in the current bind context
   TableIndex table_index;
@@ -70,8 +75,6 @@ class LogicalGet : public LogicalOperator {
   std::vector<Value> parameters;
   //! The set of named input parameters for the table function
   named_argument_map_t named_parameters;
-  //! Whether the source invocation requested an ordinality column
-  OrdinalityType source_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
   //! The set of named input table types for the table-in table-out function
   std::vector<LogicalType> input_table_types;
   //! The set of named input table names for the table-in table-out function
@@ -82,9 +85,6 @@ class LogicalGet : public LogicalOperator {
   //! partitioning/complex filter pushdown and sample rate pushed down into the
   //! table scan Stored so the can be included in explain output
   ExtraOperatorInfo extra_info;
-  //! The scan consumed a projection whose source expression is no longer
-  //! retained.
-  bool has_pushed_projection = false;
   //! The effective AT clause the table was looked up with, retained for SQL
   //! reconstruction
   std::unique_ptr<BoundAtClause> at_clause;

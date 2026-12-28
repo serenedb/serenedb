@@ -64,6 +64,8 @@ decltype(auto) VisitElementType(const LogicalType& type, Visit&& visit) {
       return visit.template operator()<float>();
     case PhysicalType::DOUBLE:
       return visit.template operator()<double>();
+    case PhysicalType::INTERVAL:
+      return visit.template operator()<interval_t>();
     default:
       return visit.template operator()<string_t>();
   }
@@ -88,24 +90,30 @@ inline constexpr size_t kFewElements =
   std::is_integral_v<T> ? 512 / sizeof(T) : 16;
 
 template<typename T>
-bool HasElement(std::span<const T> elements, const T& wanted) {
-  if constexpr (std::is_integral_v<T>) {
-    T found = 0;
+bool IsAmongFew(std::span<const T> elements, const T& wanted) {
+  if constexpr (std::is_arithmetic_v<T>) {
+    using Found = std::conditional_t<std::is_integral_v<T>, T, bool>;
+    Found found = 0;
     for (const T element : elements) {
-      found |= static_cast<T>(element == wanted);
+      found |= static_cast<Found>(Equals::Operation(element, wanted));
     }
     return found != 0;
-  } else if constexpr (std::is_floating_point_v<T>) {
-    bool found = false;
-    for (const T element : elements) {
-      found |= Equals::Operation(element, wanted);
-    }
-    return found;
   } else {
     return absl::c_any_of(elements, [&](const T& element) {
       return Equals::Operation(element, wanted);
     });
   }
+}
+
+template<typename T>
+bool HasElement(std::span<const T> elements, const T& wanted) {
+  constexpr size_t kBlock = 64;
+  for (; elements.size() >= kBlock; elements = elements.subspan(kBlock)) {
+    if (IsAmongFew(elements.first(kBlock), wanted)) {
+      return true;
+    }
+  }
+  return IsAmongFew(elements, wanted);
 }
 
 template<typename T>

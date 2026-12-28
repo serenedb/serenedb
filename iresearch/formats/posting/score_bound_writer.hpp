@@ -351,9 +351,9 @@ class FreqNormSource final : public ScoreBoundSource {
   }
 
  private:
-  uint32_t _freq = 0;
   FreqBlockAttr _freq_block{.value = &_freq};
   [[no_unique_address]] utils::Need<kNorm, Norm> _norm;
+  uint32_t _freq = 0;
 };
 
 }  // namespace irs

@@ -38,7 +38,7 @@ static void VisitFewCommonElements(std::span<const T> few,
   std::iota(positions.data(), positions.data() + count, 0U);
   for (idx_t i = 0; i < many.size() && count != 0; ++i) {
     const T value = many[i];
-    if (!HasElement(std::span<const T>{waiting.data(), count}, value)) {
+    if (!IsAmongFew(std::span<const T>{waiting.data(), count}, value)) {
       continue;
     }
     idx_t position = 0;

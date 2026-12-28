@@ -26,12 +26,12 @@ class LogicalReset : public LogicalOperator {
   LogicalReset(Identifier name_p, SetScope scope_p,
                std::string_view statement_p)
     : LogicalOperator(LogicalOperatorType::LOGICAL_RESET),
-      name(std::move(name_p)),
       scope(scope_p),
+      name(std::move(name_p)),
       statement(statement_p) {}
 
-  Identifier name;
   SetScope scope;
+  Identifier name;
   std::string_view statement;
 
  public:

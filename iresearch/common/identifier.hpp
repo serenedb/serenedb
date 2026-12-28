@@ -160,12 +160,12 @@ template<typename T>
 using identifier_tree_t = std::map<Identifier, T, IdentifierCompare>;
 
 inline std::vector<std::string> IdentifiersToStrings(
-  const std::vector<Identifier>& identifiers) {
+  std::span<const Identifier> identifiers) {
   return {identifiers.begin(), identifiers.end()};
 }
 
 inline std::vector<Identifier> StringsToIdentifiers(
-  const std::vector<std::string>& strings) {
+  std::span<const std::string> strings) {
   return {strings.begin(), strings.end()};
 }
 

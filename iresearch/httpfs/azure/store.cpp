@@ -625,9 +625,9 @@ bool AzureStore::MakeDirectory(std::string_view key) {
 
 UploadPolicy AzureStore::Policy() const {
   return {.adaptive = false,
+          .max_parts = kMaxBlocks,
           .min_part = _layout.block_size,
           .max_part = std::max(kMaxBlock, _layout.block_size),
-          .max_parts = kMaxBlocks,
           .checksum = false,
           .incremental = true,
           .commit_every = _layout.commit_every};

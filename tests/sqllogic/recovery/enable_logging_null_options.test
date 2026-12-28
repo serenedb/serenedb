@@ -1,0 +1,44 @@
+statement error
+CALL enable_logging(storage_buffer_size := NULL);
+----
+db error: ERROR: log storage option "buffer_size" cannot be NULL
+
+
+statement error
+CALL enable_logging(storage_normalize := NULL);
+----
+db error: ERROR: Unrecognized log storage config option for storage: 'StdOutLogStorage': 'normalize'
+
+
+statement error
+CALL enable_logging(storage_config := {'delim': NULL});
+----
+db error: ERROR: log storage option "delim" cannot be NULL
+
+
+statement error
+CALL enable_logging(NULL::VARCHAR[]);
+----
+db error: ERROR: the log type cannot be NULL
+
+
+statement error
+CALL enable_logging(NULL);
+----
+db error: ERROR: the log type cannot be NULL
+
+
+statement error
+CALL enable_logging(['QueryLog', NULL]);
+----
+db error: ERROR: the log type cannot be NULL
+
+
+statement error
+CALL enable_logging(storage := 'memory', storage_normalize := true);
+----
+db error: ERROR: Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'normalize'
+
+
+statement ok
+CALL disable_logging();

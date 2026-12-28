@@ -803,11 +803,11 @@ void FieldWriter::EndIndexes() {
     SDB_ASSERT(_indexes.gated == _sections.size());
     TermsMeta terms{
       .blocks = _blocks,
+      .ordinal_bytes = _ordinal_bytes,
       .first_page = _first_page,
       .spans = std::move(_spans),
       .blocks_end = _indexes.blocks_end,
       .fields = std::move(_heads),
-      .ordinal_bytes = _ordinal_bytes,
     };
     _idx->SetTerms(std::move(terms));
   }

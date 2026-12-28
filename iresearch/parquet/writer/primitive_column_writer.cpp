@@ -235,7 +235,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState& state_p) {
 
 void PrimitiveColumnWriter::WriteLevels(Allocator& allocator,
                                         WriteStream& temp_writer,
-                                        const std::vector<uint16_t>& levels,
+                                        std::span<const uint16_t> levels,
                                         idx_t max_value, idx_t offset,
                                         idx_t count, optional_idx null_count) {
   // For definition levels: the column is REQUIRED, nothing to encode.

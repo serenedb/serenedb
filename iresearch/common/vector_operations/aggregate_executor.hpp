@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <type_traits>
 #include <utility>
 
@@ -627,8 +628,8 @@ class AggregateExecutor {
   }
 
   template<typename OP>
-  static void IntersectFrames(const SubFrames& lefts, const SubFrames& rights,
-                              OP& op) {
+  static void IntersectFrames(std::span<const FrameBounds> lefts,
+                              std::span<const FrameBounds> rights, OP& op) {
     const auto cover_start = std::min(rights[0].start, lefts[0].start);
     const auto cover_end = std::max(rights.back().end, lefts.back().end);
     const FrameBounds last(cover_end, cover_end);

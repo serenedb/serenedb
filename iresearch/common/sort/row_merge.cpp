@@ -79,7 +79,7 @@ size_t RoundRowsOf(size_t row_bytes, size_t inputs, size_t threads) {
 RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
                    SortedPieces pieces, SpilledRuns runs, MergeParts parts)
   : _context{context},
-    _allocator{duckdb::BufferAllocator::Get(duckdb::MemoryTag::ORDER_BY)},
+    _allocator{context.memory->sort_allocator},
     _format{format},
     _threads{duckdb::TaskScheduler::QueryThreads(context)},
     _pieces{std::move(pieces)},

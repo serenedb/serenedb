@@ -45,8 +45,8 @@ struct JSONReadFunctionData : public FunctionData {
 
  public:
   const bool constant;
-  const std::string path;
   const JSONCommon::JSONPathType path_type;
+  const std::string path;
   const idx_t len;
   JSONPath parsed;
   JSONPathTree tree;

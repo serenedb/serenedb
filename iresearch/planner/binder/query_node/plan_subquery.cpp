@@ -45,40 +45,10 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
-
-static bool PlanReturnsExactlyOneRow(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = downCast<LogicalAggregate>(op);
-      return aggr.groups.empty() && aggr.grouping_sets.empty() &&
-             aggr.grouping_functions.empty();
-    }
-    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return true;
-    case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = downCast<LogicalLimit>(op);
-      if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-          limit.limit_val.GetConstantValue() != 1) {
-        return false;
-      }
-      if (limit.offset_val.Type() != LimitNodeType::UNSET &&
-          (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-           limit.offset_val.GetConstantValue() != 0)) {
-        return false;
-      }
-      return op.children.size() == 1 &&
-             PlanReturnsExactlyOneRow(*op.children[0]);
-    }
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-      return op.children.size() == 1 &&
-             PlanReturnsExactlyOneRow(*op.children[0]);
-    default:
-      return false;
-  }
-}
 
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
   // TODO/FIXME: Generalize this rewrite to multi-column subqueries
@@ -319,7 +289,7 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
       auto bindings = plan->GetColumnBindings();
       D_ASSERT(bindings.size() == 1);
       if (expr.GetReturnType().id() != LogicalTypeId::SQLNULL &&
-          PlanReturnsExactlyOneRow(*plan)) {
+          plan->ReturnsOneRow()) {
         auto result = std::make_unique<BoundColumnRefExpression>(
           expr.GetName(), expr.GetReturnType(), bindings[0]);
         root = LogicalCrossProduct::Create(std::move(root), std::move(plan));
@@ -438,7 +408,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
         for (idx_t i = 0; i < expr.GetChildTypes().size(); i++) {
           auto& child_type = expr.GetChildTypes()[i];
           auto& compare_type = expr.GetChildTargets()[i];
-          auto colref = BoundCastExpression::AddDefaultCastToType(
+          auto colref = BoundCastExpression::AddCastToType(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[i]),
             compare_type);
@@ -471,7 +442,8 @@ static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
              child_idx++) {
           auto& child_type = expr.GetChildTypes()[child_idx];
           auto& compare_type = expr.GetChildTargets()[child_idx];
-          auto right_expr = BoundCastExpression::AddDefaultCastToType(
+          auto right_expr = BoundCastExpression::AddCastToType(
+            binder,
             std::make_unique<BoundColumnRefExpression>(child_type,
                                                        plan_columns[child_idx]),
             compare_type);
@@ -669,7 +641,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
       auto left_expr = std::move(expr.GetChildrenMutable()[0]);
       auto& child_type = expr.GetChildTypes()[0];
       auto& compare_type = expr.GetChildTargets()[0];
-      auto right_expr = BoundCastExpression::AddDefaultCastToType(
+      auto right_expr = BoundCastExpression::AddCastToType(
+        binder,
         std::make_unique<BoundColumnRefExpression>(child_type, plan_columns[0]),
         compare_type);
       const auto collation_type =
@@ -692,8 +665,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
 }
 
 static JoinSide GetCurrentJoinSide(LogicalJoin& join, const Expression& expr) {
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
   LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
   return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);
@@ -1041,24 +1014,6 @@ static bool ModifiesData(const LogicalOperator& op) {
   }
 }
 
-static bool ReturnsOneRow(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return true;
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-      return ReturnsOneRow(*op.children[0]);
-    case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
-      return downCast<LogicalExpressionGet>(op).expressions.size() == 1 &&
-             ReturnsOneRow(*op.children[0]);
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggregate = downCast<LogicalAggregate>(op);
-      return aggregate.groups.empty() && aggregate.grouping_sets.size() <= 1;
-    }
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<Expression> Binder::PlanSubquery(
   BoundSubqueryExpression& expr, std::unique_ptr<LogicalOperator>& root) {
   D_ASSERT(root);
@@ -1068,7 +1023,7 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
 
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
-  const bool is_once = !expr.IsCorrelated() && ReturnsOneRow(*root);
+  const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
     throw BinderException(
       "A function whose body modifies data cannot be called for each row of a "

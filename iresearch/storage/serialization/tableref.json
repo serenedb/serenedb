@@ -140,7 +140,8 @@
       {
         "id": 202,
         "name": "condition",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 203,
@@ -167,7 +168,8 @@
       {
         "id": 209,
         "name": "ranking_expression",
-        "type": "ParsedExpression*"
+        "type": "ParsedExpression*",
+        "nullable": true
       },
       {
         "id": 210,
@@ -187,7 +189,8 @@
         "type": "bool",
         "default": "false"
       }
-    ]
+    ],
+    "verify": "VerifyKind"
   },
   {
     "class": "SubqueryRef",
@@ -297,7 +300,8 @@
       {
         "id": 202,
         "name": "values",
-        "type": "std::vector<std::vector<ParsedExpression*>>"
+        "type": "std::vector<std::vector<ParsedExpression*>>",
+        "filled": true
       }
     ]
   },
@@ -345,7 +349,8 @@
       {
         "id": 203,
         "name": "pivots",
-        "type": "std::vector<PivotColumn>"
+        "type": "std::vector<PivotColumn>",
+        "filled": true
       },
       {
         "id": 204,
@@ -383,7 +388,8 @@
       {
         "id": 202,
         "name": "query",
-        "type": "QueryNode*"
+        "type": "QueryNode*",
+        "nullable": true
       }
     ],
     "text": [

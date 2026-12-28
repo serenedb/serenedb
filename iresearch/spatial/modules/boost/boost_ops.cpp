@@ -1068,13 +1068,14 @@ BoostMultiPolygon UnionOfCircles(const BoostSingle& points, const double radius,
 
 BoostGeometry Buffer(const BoostGeometry& geom, const double distance,
                      const int quad_segments) {
+  static constexpr int kMaxQuadSegments = 16384;
   const auto& single = Only(geom);
   if (distance < 0 && DimOf(single) < 2) {
     return Collapse(BoostMultiPolygon{});
   }
 
   const auto segments_per_quarter =
-    static_cast<size_t>(std::max(1, quad_segments));
+    static_cast<size_t>(std::clamp(quad_segments, 1, kMaxQuadSegments));
   if (DimOf(single) == 0) {
     return Collapse(UnionOfCircles(single, distance, segments_per_quarter));
   }

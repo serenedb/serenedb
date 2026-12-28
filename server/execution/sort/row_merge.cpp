@@ -35,6 +35,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/destroy_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
@@ -138,8 +139,8 @@ RowMerge::~RowMerge() {
   };
   if (_pieces.size() > kFewPieces || (_pieces.size() > 1 && is_large())) {
     duckdb::ParallelDestroyTask<SortedPieces>::Schedule(
-      duckdb::TaskScheduler::GetScheduler(_context), _pieces.begin(),
-      _pieces.end(), _threads);
+      irs::Runtime::Get().Scheduler(), _pieces.begin(), _pieces.end(),
+      _threads);
   }
 }
 

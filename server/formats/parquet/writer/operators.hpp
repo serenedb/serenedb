@@ -119,13 +119,6 @@ struct FloatingPointOperator : public BaseParquetOperator {
   }
 };
 
-struct ParquetTimestampNSOperator : public ParquetCastOperator {
-  template<typename SRC, typename TGT>
-  static TGT Operation(SRC input) {
-    return TGT(input);
-  }
-};
-
 struct ParquetTimestampSOperator : public ParquetCastOperator {
   template<typename SRC, typename TGT>
   static TGT Operation(SRC input) {

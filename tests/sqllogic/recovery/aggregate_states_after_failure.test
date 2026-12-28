@@ -32,6 +32,19 @@ SELECT count(x) FROM (SELECT histogram(v, bins) OVER (ORDER BY i ROWS BETWEEN CU
 db error: ERROR: Histogram bin list cannot be NULL
 
 
+statement error
+SELECT count(h) AS n, sum(len(t)) AS s FROM (SELECT approx_top_k(j, 3) AS t, histogram(j, bins) AS h FROM asf CROSS JOIN range(3000) r(j) GROUP BY i::TEXT) q;
+----
+db error: ERROR: Histogram bin list cannot be NULL
+
+
+query
+SELECT count(h) AS n, sum(len(t)) AS s FROM (SELECT approx_top_k(j, 3) AS t, histogram(j, bins) AS h FROM asf CROSS JOIN range(3000) r(j) WHERE i < 90 GROUP BY i::TEXT) q;
+----
+n	s
+90	270
+
+
 query
 SELECT count(x) AS n, max(x::TEXT) AS m
 FROM (SELECT histogram(v, bins ORDER BY i DESC) OVER (ORDER BY i ROWS BETWEEN 5 PRECEDING AND CURRENT ROW) AS x FROM asf WHERE i < 3) q;

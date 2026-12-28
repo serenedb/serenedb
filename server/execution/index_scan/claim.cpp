@@ -72,14 +72,17 @@ irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   };
 }
 
-irs::doc_id_t ScanGlobalState::UnitSpan(const ScanUnit& unit) const noexcept {
-  const auto& segment = segments[unit.seg];
+irs::detail::FoldReach ScanGlobalState::UnitSpan(
+  const ScanUnit& unit) const noexcept {
+  auto& segment = segments[unit.seg];
+  auto* const folds = segment.folds ? &*segment.folds : nullptr;
   if (unit.whole || (unit.rg_begin == 0 && !ordered && !in_order &&
                      !segment.skips && segment.groups.Count() <= fold_rgs)) {
-    return 0;
+    return {0, folds};
   }
-  return static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
-                                             : rg_size);
+  return {static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
+                                              : rg_size),
+          folds};
 }
 
 bool ScanUnits::Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
@@ -844,6 +847,16 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   } else if (!g.in_order) {
     g.units.Slice();
   }
+  const auto certain =
+    ordered || g.in_order
+      ? 1.0
+      : std::max(static_cast<double>(g.units.Size()) / g.workers, 1.0);
+  for (const auto seg : g.segment_order) {
+    if (auto& segment = g.segments[seg]; segment.split) {
+      segment.folds.emplace(std::min(certain / g.units.Left(seg), 1.0) *
+                            live_count(seg) / segment.groups.Count());
+    }
+  }
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;
 
@@ -1050,7 +1063,13 @@ bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {
   SDB_ASSERT(l.has_unit);
   l.has_unit = false;
   ++l.finished;
-  return g.units.Finish(l.unit);
+  if (!g.units.Finish(l.unit)) {
+    return false;
+  }
+  if (auto& folds = g.segments[l.unit.seg].folds) {
+    folds->Clear();
+  }
+  return true;
 }
 
 }  // namespace sdb::connector

@@ -42,13 +42,13 @@
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
-#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/csv_quoting.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/generic.hpp"
@@ -361,7 +361,11 @@ void QuoteIdentFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       if (!pg::RequiresQuotes(str)) {
         return input;
       }
-      return duckdb::StringVector::AddString(result, duckdb::Quoted(str, '"'));
+      auto quoted = duckdb::StringVector::EmptyString(
+        result, str.size() + duckdb::CsvEscapes(str, '"', '"') + 2);
+      duckdb::CsvWriteQuoted(quoted.GetDataWriteable(), str, '"', '"');
+      quoted.Finalize();
+      return quoted;
     });
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }
@@ -473,8 +477,12 @@ void DecodeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
         });
       }
       if (absl::EqualsIgnoreCase(format, "base64")) {
-        auto blob = duckdb::Blob::FromBase64(data);
-        return duckdb::StringVector::AddStringOrBlob(result, blob);
+        const auto capacity = duckdb::Blob::FromBase64Size(data);
+        return read(capacity, [&](char* out, duckdb::idx_t& size) {
+          size = duckdb::Blob::FromBase64(data, duckdb::data_ptr_cast(out),
+                                          capacity);
+          return duckdb::TextParsed{};
+        });
       }
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("unrecognized encoding: \"", format, "\""));
@@ -705,24 +713,13 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       pieces = &parsed;
     }
 
-    // Helper to get arg as string
-    auto get_arg = [&](duckdb::idx_t arg_idx) -> std::optional<std::string> {
-      auto idx = vdata[arg_idx].sel->get_index(row);
-      if (!vdata[arg_idx].validity.RowIsValid(idx)) {
-        return std::nullopt;
-      }
-      auto val = duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
-        vdata[arg_idx])[idx];
-      return std::string{val.GetData(), val.GetSize()};
-    };
-
-    // Helper: quote literal
-    auto quote_literal =
-      [](const std::optional<std::string>& s) -> std::string {
-      if (!s) {
-        return "NULL";
-      }
-      return pg::QuoteLiteral(*s);
+    const auto get_arg = [&](duckdb::idx_t arg_idx) -> const duckdb::string_t* {
+      const auto& arg = vdata[arg_idx];
+      const auto idx = arg.sel->get_index(row);
+      return arg.validity.RowIsValid(idx)
+               ? &duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(
+                   arg)[idx]
+               : nullptr;
     };
 
     out.clear();
@@ -731,8 +728,8 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       auto width = piece.width;
       auto left_align = piece.left_align;
       if (piece.width_argument) {
-        const auto value = get_arg(piece.width_argument);
-        width = value ? pg::ParseInt4(*value) : 0;
+        const auto* value = get_arg(piece.width_argument);
+        width = value ? pg::ParseInt4(value->AsView()) : 0;
         if (width < 0) {
           if (width == std::numeric_limits<int32_t>::min()) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
@@ -742,7 +739,7 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           left_align = true;
         }
       }
-      std::string formatted;
+      const auto start = out.size();
       switch (piece.type) {
         case 0:
           continue;
@@ -750,51 +747,58 @@ void PgFormatFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
           out += '%';
           continue;
         case 's':
-          formatted = get_arg(piece.argument).value_or("");
+          if (const auto* value = get_arg(piece.argument)) {
+            out += value->AsView();
+          }
           break;
         case 'I': {
-          auto val = get_arg(piece.argument);
-          if (!val) {
+          const auto* value = get_arg(piece.argument);
+          if (!value) {
             THROW_SQL_ERROR(
               ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
               ERR_MSG("null values cannot be formatted as an SQL identifier"));
           }
-          formatted = pg::QuoteIdentifier(*val);
+          pg::AppendIdentifier(out, value->AsView());
         } break;
         default:
-          formatted = quote_literal(get_arg(piece.argument));
+          if (const auto* value = get_arg(piece.argument)) {
+            pg::AppendLiteral(out, value->AsView());
+          } else {
+            out += "NULL";
+          }
           break;
       }
 
       if (width > 0) {
         if (const auto chars =
-              simdutf::count_utf8(formatted.data(), formatted.size());
+              simdutf::count_utf8(out.data() + start, out.size() - start);
             chars < static_cast<size_t>(width)) {
-          const auto pad = width - chars;
-          if (left_align) {
-            formatted.append(pad, ' ');
-          } else {
-            formatted.insert(0, pad, ' ');
-          }
+          out.insert(left_align ? out.size() : start, width - chars, ' ');
         }
       }
-
-      out += formatted;
     }
 
     result_data[row] = duckdb::StringVector::AddString(result, out);
   }
 }
 
+duckdb::string_t QuotedLiteral(duckdb::StringHeap& heap,
+                               const duckdb::string_t& input) {
+  const auto value = input.AsView();
+  auto quoted = heap.EmptyString(pg::QuotedLiteralSize(value));
+  pg::WriteQuotedLiteral({quoted.GetDataWriteable(), quoted.GetSize()}, value);
+  quoted.Finalize();
+  return quoted;
+}
+
 // PG quote_literal: wraps in single quotes, doubles embedded quotes.
 // Uses E'...' prefix when backslashes are present (PG escape string syntax).
 void QuoteLiteralFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
+  auto& heap = duckdb::StringVector::GetStringHeap(result);
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](const duckdb::string_t& input) {
-      return duckdb::StringVector::AddString(result,
-                                             pg::QuoteLiteral(input.AsView()));
-    });
+    args.data[0], result, args.size(),
+    [&](const duckdb::string_t& input) { return QuotedLiteral(heap, input); });
 }
 
 // PG quote_nullable: like quote_literal but returns 'NULL' for NULL input
@@ -810,9 +814,7 @@ void QuoteNullableFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       out.WriteValue(duckdb::string_t{"NULL", 4});
       continue;
     }
-    const auto& value = input.GetValue();
-    const auto quoted = pg::QuoteLiteral(value.AsView());
-    out.WriteValue(duckdb::string_t::Safe(quoted));
+    out.WriteStringRef(QuotedLiteral(out.GetHeap(), input.GetValue()));
   }
 }
 

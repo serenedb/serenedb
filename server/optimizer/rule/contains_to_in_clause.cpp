@@ -1,0 +1,75 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2018-2026 Stichting DuckDB Foundation
+///
+/// Licensed under the MIT License, the text of which is in
+/// resources/licenses/duckdb/LICENSE
+///
+/// Copyright holder is Stichting DuckDB Foundation
+////////////////////////////////////////////////////////////////////////////////
+
+#include "server/optimizer/rule/contains_to_in_clause.hpp"
+
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
+#include "server/planner/expression/operator.hpp"
+
+namespace duckdb {
+
+std::unique_ptr<Expression> ContainsToInClauseRule::Apply(
+  ExpressionRewriter& rewriter, LogicalOperator& op,
+  ExpressionBindings& bindings, bool& changes_made, bool is_root) const {
+  auto& expr = downCast<BoundFunctionExpression>(bindings[0].get());
+  auto& list_arg = expr.GetChildren()[0];
+  auto& probe_arg = expr.GetChildren()[1];
+
+  Value list_val;
+  if (!ExpressionExecutor::TryEvaluateFoldable(rewriter.context, *list_arg,
+                                               list_val)) {
+    return nullptr;
+  }
+
+  // Null list: result is always NULL regardless of the probe value.
+  if (list_val.IsNull()) {
+    changes_made = true;
+    return std::make_unique<BoundConstantExpression>(
+      Value(LogicalType::BOOLEAN));
+  }
+
+  // Collect non-NULL elements from the list.
+  const auto& child_type = ListType::GetChildType(list_val.type());
+  std::vector<Value> non_null_elements;
+  for (const auto& elem : ListValue::GetChildren(list_val)) {
+    if (!elem.IsNull()) {
+      non_null_elements.emplace_back(elem.DefaultCastAs(child_type));
+    }
+  }
+
+  // No non-NULL elements: never contains any value.
+  if (non_null_elements.empty()) {
+    changes_made = true;
+    return ExpressionRewriter::ConstantOrNull(
+      rewriter.context, probe_arg->Copy(), Value::BOOLEAN(false));
+  }
+
+  // Fully constant probe: let constant folding handle it.
+  if (probe_arg->IsFoldable()) {
+    return nullptr;
+  }
+
+  auto in_expr = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::COMPARE_IN, LogicalType::BOOLEAN);
+  in_expr->GetChildrenMutable().push_back(probe_arg->Copy());
+  for (auto& v : non_null_elements) {
+    in_expr->GetChildrenMutable().push_back(
+      std::make_unique<BoundConstantExpression>(std::move(v)));
+  }
+  changes_made = true;
+  return std::move(in_expr);
+}
+
+}  // namespace duckdb

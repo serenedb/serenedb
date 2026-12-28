@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <vector>
 
-#include "catalog/oid.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/catalog/oid.hpp"
 
 namespace sdb::catalog {
 

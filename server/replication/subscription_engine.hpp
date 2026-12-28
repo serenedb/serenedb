@@ -31,13 +31,13 @@
 #include <string_view>
 #include <yaclib/algo/wait_group.hpp>
 
-#include "catalog/definition.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/progress.hpp"
-#include "catalog/version.hpp"
-#include "replication/pg_replication_client.hpp"
-#include "replication/sync_session.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/subscription_progress.hpp"
+#include "server/catalog/version.hpp"
+#include "server/replication/apply_session.hpp"
+#include "server/replication/sync_session.hpp"
 
 namespace sdb::replication {
 

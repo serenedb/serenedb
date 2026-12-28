@@ -596,6 +596,7 @@ std::shared_ptr<BufferedData> ClientContext::StartExecutor(
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
   executor.SetDriverOnly(statement.properties.parallel_unsafe);
+  statement.physical_plan->SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   D_ASSERT(executor.GetTypes() == statement.types);
 

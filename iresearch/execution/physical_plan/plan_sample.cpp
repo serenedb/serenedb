@@ -39,9 +39,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
   }
 
   auto& plan = CreatePlan(*op.children[0]);
-  if (!op.sample_options->seed.IsValid()) {
-    op.sample_options->SetSeed(context.random_engine.NextRandomInteger());
-  }
 
   switch (op.sample_options->method) {
     case SampleMethod::RESERVOIR_SAMPLE: {

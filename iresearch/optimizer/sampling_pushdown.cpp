@@ -38,10 +38,6 @@ std::unique_ptr<LogicalOperator> SamplingPushdown::Optimize(
       const bool is_row_count_sampling = !sample_options.is_percentage;
       int64_t row_limit = 0;
       if (is_row_count_sampling) {
-        if (!sample_op.sample_options->seed.IsValid()) {
-          sample_op.sample_options->SetSeed(
-            context.random_engine.NextRandomInteger());
-        }
         // For row-count sampling, calculate the sampling rate based on
         // estimated cardinality. Use EstimateCardinality which can query table
         // function stats if has_estimated_cardinality is not set.

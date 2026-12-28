@@ -14,10 +14,22 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/atomic.hpp"
+#include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+
+PhysicalReservoirSample::PhysicalReservoirSample(
+  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+  std::unique_ptr<SampleOptions> options_p, idx_t estimated_cardinality,
+  bool fills_vectors)
+  : PhysicalOperator(physical_plan, PhysicalOperatorType::RESERVOIR_SAMPLE,
+                     std::move(types), estimated_cardinality),
+    options(std::move(options_p)),
+    fills_vectors(fills_vectors) {
+  physical_plan.AddSample(*options);
+}
 
 //===--------------------------------------------------------------------===//
 // Sink

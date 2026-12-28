@@ -25,7 +25,11 @@ PhysicalExecute::PhysicalExecute(
     plan(plan),
     prepared(std::move(prepared)),
     statement(statement),
-    custom_plan(custom_plan) {}
+    custom_plan(custom_plan) {
+  if (this->prepared->physical_plan) {
+    physical_plan.AddSamplesOf(*this->prepared->physical_plan);
+  }
+}
 
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 PhysicalExecute::GetChildren() const {

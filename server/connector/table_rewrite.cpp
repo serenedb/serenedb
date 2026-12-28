@@ -1095,11 +1095,12 @@ void RewriteTable(duckdb::ClientContext& context, const catalog::Object& table,
   {
     RowSource source;
     Prepare(rewrite, source);
-    writes.RewriteOwn(
-      context, rewrite.store,
-      [&](const irs::SegmentView& segment, SearchSinkInsertBaseImpl& sink) {
-        FeedRange(rewrite, {&segment, 0, segment.Docs()}, source, sink);
-      });
+    writes.RewriteOwn(context, rewrite.store,
+                      [&](const irs::SegmentView& segment, uint64_t begin,
+                          uint64_t end, SearchSinkInsertBaseImpl& sink) {
+                        FeedRange(rewrite, {&segment, begin, end}, source,
+                                  sink);
+                      });
   }
   const auto group_bytes =
     duckdb::Settings::Get<"search_backfill_group_bytes", uint64_t>(context);

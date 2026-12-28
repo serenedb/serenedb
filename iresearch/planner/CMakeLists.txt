@@ -38,6 +38,7 @@ add_library_unity(
   logical_operator_visitor.cpp
   table_filter_set.cpp
   table_filter_state.cpp
+  unique_keys.cpp
 )
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}

@@ -1,0 +1,292 @@
+# An operand that fails for some rows is evaluated only for the rows that the query asks for.
+
+statement ok
+CREATE TABLE oe_outer AS SELECT i AS id, i % 6 AS k, CASE WHEN i % 7 = 3 THEN 'bad' ELSE (i % 5)::text END AS s FROM generate_series(0, 29) r(i);
+
+
+statement ok
+CREATE TABLE oe_inner AS SELECT i AS id, i % 8 AS k, i AS v, CASE WHEN i % 8 = 7 THEN 'bad' ELSE (i % 9)::text END AS s FROM generate_series(0, 39) r(i);
+
+
+statement ok
+CREATE TABLE oe_empty AS SELECT * FROM oe_inner WHERE false;
+
+
+# No inner row matches a bad outer row.
+
+query
+SELECT count(*) AS n FROM oe_outer o WHERE NOT EXISTS (SELECT 1 FROM oe_empty i WHERE i.v > o.s::int);
+----
+n
+30
+
+
+query
+SELECT count(*) AS n FROM oe_outer o WHERE EXISTS (SELECT 1 FROM oe_empty i WHERE i.k = o.k AND i.v <> o.s::int);
+----
+n
+0
+
+
+query
+SELECT count(*) FILTER (WHERE found) AS n FROM (SELECT EXISTS (SELECT 1 FROM oe_empty i WHERE i.k = o.k AND i.v < o.s::int) AS found FROM oe_outer o) q;
+----
+n
+0
+
+
+# No outer row asks for a bad inner row.
+
+query
+SELECT o.id, (SELECT max(i.s::int) FROM oe_inner i WHERE i.k = o.k) AS last FROM oe_outer o WHERE o.id < 6 ORDER BY o.id;
+----
+id	last
+0	8
+1	8
+2	8
+3	8
+4	4
+5	5
+
+
+query
+SELECT o.id, (SELECT i.s::int + o.k FROM oe_inner i WHERE i.id = o.k AND i.v >= o.k) AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	0
+1	2
+2	4
+3	6
+4	8
+5	10
+6	0
+7	2
+8	4
+9	6
+10	8
+11	10
+12	0
+13	2
+14	4
+15	6
+16	8
+17	10
+18	0
+19	2
+20	4
+21	6
+22	8
+23	10
+24	0
+25	2
+26	4
+27	6
+28	8
+29	10
+
+
+query
+SELECT o.id, (SELECT i.s::int FROM oe_inner i WHERE i.id = o.id AND i.v < 20 AND i.k <> 7) AS x FROM oe_outer o WHERE o.id < 7 ORDER BY o.id;
+----
+id	x
+0	0
+1	1
+2	2
+3	3
+4	4
+5	5
+6	6
+
+
+query
+SELECT o.id, (SELECT 100 / (i.v - 6) FROM oe_inner i WHERE i.id = o.k AND i.v <> 6) AS x FROM oe_outer o ORDER BY o.id;
+----
+id	x
+0	-16
+1	-20
+2	-25
+3	-33
+4	-50
+5	-100
+6	-16
+7	-20
+8	-25
+9	-33
+10	-50
+11	-100
+12	-16
+13	-20
+14	-25
+15	-33
+16	-50
+17	-100
+18	-16
+19	-20
+20	-25
+21	-33
+22	-50
+23	-100
+24	-16
+25	-20
+26	-25
+27	-33
+28	-50
+29	-100
+
+
+# Nor does one whose key has another type.
+
+statement ok
+CREATE TABLE oe_keys(id BIGINT PRIMARY KEY);
+
+statement ok
+INSERT INTO oe_keys VALUES (1), (2), (4);
+
+statement ok
+CREATE TABLE oe_typed(k INT, s TEXT, v INT, w INT);
+
+statement ok
+INSERT INTO oe_typed VALUES (1, '10', 1, 1), (2, '20', 4, 2), (3, 'bad', 1, 0);
+
+
+query
+SELECT id, (SELECT max(i.s)::int FROM oe_typed i WHERE i.k = o.id) AS last, (SELECT sum(i.s::int) FROM oe_typed i WHERE i.k = o.id) AS total FROM oe_keys o ORDER BY id;
+----
+id	last	total
+1	10	10
+2	20	20
+4	NULL	NULL
+
+
+query
+SELECT id, (SELECT sum(q.r) FROM (SELECT i.v / i.w AS r FROM oe_typed i WHERE i.k = o.id) q) AS total FROM oe_keys o ORDER BY id;
+----
+id	total
+1	1
+2	2
+4	NULL
+
+
+query
+SELECT id, l.last FROM oe_keys o, LATERAL (SELECT max(i.s)::int AS last FROM oe_typed i WHERE i.k = o.id) l ORDER BY id;
+----
+id	last
+1	10
+2	20
+4	NULL
+
+
+# Nor does one that a filter above the subquery reads, or the condition of a join with it.
+
+query
+SELECT id FROM oe_keys o WHERE (SELECT max(i.s) FROM oe_typed i WHERE i.k = o.id)::int > 5 ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM oe_keys o WHERE 10 / (SELECT min(i.w) FROM oe_typed i WHERE i.k = o.id) = 5 ORDER BY id;
+----
+id
+2
+
+
+query
+SELECT id, l.last FROM oe_keys o LEFT JOIN LATERAL (SELECT max(i.s) AS last FROM oe_typed i WHERE i.k = o.id) l ON l.last::int = 20 ORDER BY id;
+----
+id	last
+1	NULL
+2	20
+4	NULL
+
+
+query
+SELECT id FROM oe_keys o, LATERAL (SELECT max(i.s) AS last FROM oe_typed i WHERE i.k = o.id) l WHERE l.last::int > 15 ORDER BY id;
+----
+id
+2
+
+
+statement ok
+CREATE TABLE oe_settings(id BIGINT PRIMARY KEY, s TEXT);
+
+
+statement ok
+INSERT INTO oe_settings SELECT i, CASE WHEN i = 7 THEN 'bad' ELSE (i % 5)::text END FROM generate_series(0, 9) r(i);
+
+
+query
+SELECT id FROM oe_outer o WHERE (SELECT i.s FROM oe_settings i WHERE i.id = o.k)::int > 3 ORDER BY id;
+----
+id
+4
+10
+16
+22
+28
+
+
+query
+SELECT id FROM oe_outer o WHERE (SELECT i.s FROM oe_inner i WHERE i.k = o.k ORDER BY i.id LIMIT 1)::int > 4 ORDER BY id;
+----
+id
+5
+11
+17
+23
+29
+
+
+statement ok
+DROP TABLE oe_settings;
+
+
+statement ok
+DROP TABLE oe_keys;
+
+
+statement ok
+DROP TABLE oe_typed;
+
+
+statement ok
+DROP TABLE oe_outer;
+
+
+statement ok
+DROP TABLE oe_inner;
+
+
+statement ok
+DROP TABLE oe_empty;
+
+
+# A division that only some rows need fails for none of the others.
+
+statement ok
+CREATE TABLE oe_divide(id INT, a INT, b INT, f FLOAT8);
+
+statement ok
+INSERT INTO oe_divide VALUES (1, 0, 5, 0), (2, 4, NULL, 8);
+
+
+query
+SELECT id, COALESCE(b, (SELECT 100 / a)) AS v FROM oe_divide ORDER BY id;
+----
+id	v
+1	5
+2	25
+
+
+query
+SELECT id, CASE WHEN a <> 0 THEN (SELECT 100 / a) END AS v, CASE WHEN f <> 0 THEN (SELECT 100 / f) END AS w FROM oe_divide ORDER BY id;
+----
+id	v	w
+1	NULL	NULL
+2	25	12.5
+
+
+statement ok
+DROP TABLE oe_divide;

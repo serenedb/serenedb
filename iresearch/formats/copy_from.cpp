@@ -47,29 +47,6 @@ std::vector<std::unique_ptr<Expression>> BindDefaults(
   return defaults;
 }
 
-void DuckDBDefaults(CopyInfo& info) {
-  auto& options = info.options;
-  options.try_emplace("allow_quoted_nulls",
-                      std::vector<Value>{Value::BOOLEAN(false)});
-  if (info.is_format_auto_detected || options.contains("auto_detect")) {
-    return;
-  }
-  bool delimiter_given = false;
-  for (auto& option : options) {
-    delimiter_given |=
-      option.first.StartsWith("delim") || option.first.StartsWith("sep");
-  }
-  if (!delimiter_given) {
-    options.emplace("delimiter", std::vector<Value>{Value(",")});
-  }
-  auto quote =
-    options.try_emplace("quote", std::vector<Value>{Value("\"")}).first->second;
-  options.try_emplace("escape", std::move(quote));
-  options.try_emplace("comment", std::vector<Value>{Value("")});
-  options.try_emplace("skip", std::vector<Value>{Value::BIGINT(0)});
-  options.try_emplace("header", std::vector<Value>{Value::BOOLEAN(false)});
-}
-
 }  // namespace
 
 std::unique_ptr<FunctionData> PostgresCopyFromBind(
@@ -82,19 +59,12 @@ std::unique_ptr<FunctionData> PostgresCopyFromBind(
   input.tf.order_preservation_type = OrderPreservationType::NO_ORDER;
   if (!options.foreign.empty() ||
       (format == CopyFormat::CSV && input.info.is_format_auto_detected)) {
-    auto info = input.info.Copy();
-    DuckDBDefaults(*info);
-    CopyFromFunctionBindInput duckdb_input{*info, input.tf, input.relation,
-                                           input.binder};
-    std::vector<Identifier> implied;
-    for (auto& [name, values] : info->options) {
-      if (!input.info.options.contains(name)) {
-        implied.push_back(name);
-      }
-    }
-    return TableFunctionMultiFileWrapper::MultiFileBindCopy(
-      context, duckdb_input, expected_names, expected_types,
-      std::move(implied));
+    auto rules = std::make_shared<CopyFromRules>();
+    rules->dialect = CopyDialectKind::DUCKDB_CSV;
+    rules->detects_dialect = input.info.is_format_auto_detected ||
+                             input.info.options.contains("auto_detect");
+    return TableFunctionMultiFileWrapper::MultiFileBindCopyRules(
+      context, input, expected_names, expected_types, std::move(rules));
   }
   CheckCopyFormatOptions(options, true);
   auto rules = std::make_shared<CopyFromRules>();

@@ -133,6 +133,26 @@ static void SniffCSVFile(ClientContext& context, ReadSingleCSVFileData& result,
   return_types = std::move(sniff_result.return_types);
 }
 
+static void ParseCopyDefaults(ClientContext& context, CSVReaderOptions& options,
+                              const CopyFromRules& rules,
+                              const named_argument_map_t& given) {
+  const auto parse = [&](std::string_view name, const Value& value) {
+    options.ParseOption(context, Identifier{name}, value);
+  };
+  parse("allow_quoted_nulls", Value::BOOLEAN(false));
+  if (!rules.detects_dialect) {
+    const Value quote{"\""};
+    const auto given_quote = given.find("quote");
+    parse("delimiter", Value{","});
+    parse("quote", quote);
+    parse("escape", given_quote == given.end() ? quote : given_quote->second);
+    parse("comment", Value{""});
+    parse("skip", Value::BIGINT(0));
+    parse("header", Value::BOOLEAN(false));
+  }
+  options.user_defined_parameters.clear();
+}
+
 static void ApplyCopyRules(CSVReaderOptions& options,
                            std::shared_ptr<const CopyFromRules> rules) {
   auto& copy = rules->options;
@@ -171,14 +191,17 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
     options = schema_source->options;
     options.force_not_null.clear();
   } else {
+    const auto& rules = file_input.copy_rules;
+    const bool is_duckdb =
+      rules && rules->dialect == CopyDialectKind::DUCKDB_CSV;
+    if (is_duckdb) {
+      ParseCopyDefaults(context, options, *rules, input.named_parameters);
+    }
     for (auto& kv : input.named_parameters) {
       options.ParseOption(context, kv.first, kv.second);
     }
-    for (auto& name : file_input.implied_parameters) {
-      options.user_defined_parameters.erase(name);
-    }
-    if (file_input.copy_rules) {
-      ApplyCopyRules(options, file_input.copy_rules);
+    if (rules && !is_duckdb) {
+      ApplyCopyRules(options, rules);
     }
   }
   result->file = TableFunctionFileBindInput::GetFile(context, input);

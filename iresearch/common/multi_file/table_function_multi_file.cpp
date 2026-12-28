@@ -142,7 +142,6 @@ void TableFunctionFileReader::BindFunction(
   file_input.schema_only = schema_only;
   file_input.file_bind_data = file_bind_data;
   file_input.copy_rules = options.copy_rules;
-  file_input.implied_parameters = options.implied_parameters;
   if (!options.expected_names.empty()) {
     // the schema of the scan is known upfront - bind this file against that
     // schema

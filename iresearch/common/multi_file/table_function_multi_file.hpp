@@ -13,8 +13,6 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <span>
-
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/multi_file/multi_file_adaptive_filter_cache.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
@@ -66,7 +64,6 @@ struct TableFunctionFileBindInput {
   //! whatever it read from the file from there again
   optional_ptr<const FunctionData> file_bind_data;
   std::shared_ptr<const CopyFromRules> copy_rules;
-  std::span<const Identifier> implied_parameters;
 
   bool HasExpectedSchema() const { return expected_names && expected_types; }
   //! The multi-file input of a bind - an empty one when the function is not
@@ -231,7 +228,6 @@ class TableFunctionFileReaderOptions {
   //! Whether the scan reads several files
   bool multi_file_scan = false;
   std::shared_ptr<const CopyFromRules> copy_rules;
-  std::vector<Identifier> implied_parameters;
 };
 
 //! What the bind of a wrapped single-file table function reports about the file
@@ -582,11 +578,6 @@ class TableFunctionMultiFileWrapper {
     ClientContext& context, CopyFromFunctionBindInput& input,
     std::vector<Identifier>& expected_names,
     std::vector<LogicalType>& expected_types);
-  static std::unique_ptr<FunctionData> MultiFileBindCopy(
-    ClientContext& context, CopyFromFunctionBindInput& input,
-    std::vector<Identifier>& expected_names,
-    std::vector<LogicalType>& expected_types,
-    std::vector<Identifier> implied_parameters);
 
   //! Binds a COPY ... FROM over the given single-file function. Use this to
   //! build a "copy_from_bind" of your own when the multi-file function carries

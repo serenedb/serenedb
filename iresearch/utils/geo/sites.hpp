@@ -42,6 +42,7 @@ class Sites {
   std::span<const Point> Points() const noexcept { return _points; }
   const Point& At(uint32_t site) const noexcept { return _points[site]; }
   double ZAt(uint32_t site) const noexcept { return _zs[site]; }
+  std::span<const double> Zs() const noexcept { return _zs; }
 
  private:
   std::vector<Point> _points;

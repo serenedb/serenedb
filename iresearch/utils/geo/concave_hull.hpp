@@ -23,7 +23,7 @@
 #include <cstdint>
 #include <vector>
 
-#include "iresearch/utils/geo/mesh_outline.hpp"
+#include "iresearch/utils/geo/outline.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/sites.hpp"
@@ -76,6 +76,7 @@ class ConcaveHull {
   void Remove(uint32_t triangle);
   void Shrink(double target);
   void OpenHoles(double target);
+  void WriteOutline(bool has_z, PlaneResult& result);
 
   static bool IsCovered(int32_t depth) noexcept {
     return (depth & (kHole - 1)) > depth / kHole;
@@ -99,7 +100,7 @@ class ConcaveHull {
   std::vector<int32_t> _depths;
   std::vector<uint32_t> _open;
   std::vector<uint8_t> _is_in;
-  MeshOutline _outline;
+  Outline _outline;
 };
 
 }  // namespace irs::geo

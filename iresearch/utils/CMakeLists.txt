@@ -196,7 +196,12 @@ target_sources(
         geo/boxes.cpp
         geo/buffer.cpp
         geo/circles.cpp
+        geo/clusters.cpp
         geo/concave_hull.cpp
+        geo/coverage.cpp
+        geo/coverage_checker.cpp
+        geo/coverage_cleaner.cpp
+        geo/coverage_simplifier.cpp
         geo/dissolve.cpp
         geo/edge_tree.cpp
         geo/geojson_writer.cpp
@@ -210,11 +215,11 @@ target_sources(
         geo/make_valid.cpp
         geo/measures.cpp
         geo/median.cpp
-        geo/mesh_outline.cpp
         geo/noder.cpp
         geo/normalize.cpp
         geo/offset_curves.cpp
         geo/offset_line.cpp
+        geo/outline.cpp
         geo/overlay.cpp
         geo/plane.cpp
         geo/plane_distance.cpp

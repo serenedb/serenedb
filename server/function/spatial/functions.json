@@ -2335,5 +2335,112 @@
     "example": "ST_ForceSFS('LINESTRING(0 0, 4 4, 9 0)'::GEOMETRY)",
     "categories": ["geometry"],
     "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterdbscan",
+    "parameters": "geom,eps,minpoints",
+    "description": "Numbers clusters of geometries with DBSCAN: a geometry with at least minpoints geometries within eps, itself included, forms a cluster with them. Geometries of no cluster get NULL",
+    "example": "ST_ClusterDBSCAN(geom, 50, 5) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterwithinwin",
+    "parameters": "geom,distance",
+    "description": "Numbers the groups of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithinWin(geom, 50) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterintersectingwin",
+    "parameters": "geom",
+    "description": "Numbers the groups of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersectingWin(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterkmeans",
+    "parameters": "geom,k,max_radius",
+    "description": "Numbers k clusters of geometries with k-means on their centroids, weighted by the M of points. With max_radius it makes as many more clusters as it takes to keep each one within that radius",
+    "example": "ST_ClusterKMeans(geom, 5) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_clusterintersecting",
+    "parameters": "geoms",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersecting(['POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY, 'POINT(9 0)'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterintersecting",
+    "struct": "ClusterIntersectingAggregateFun",
+    "parameters": "geom",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by intersections",
+    "example": "ST_ClusterIntersecting(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_clusterwithin",
+    "parameters": "geoms,distance",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithin(['POINT(0 0)'::GEOMETRY, 'POINT(1 0)'::GEOMETRY, 'POINT(9 0)'::GEOMETRY], 1)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_clusterwithin",
+    "struct": "ClusterWithinAggregateFun",
+    "parameters": "geom,distance",
+    "description": "Returns a list with one GEOMETRYCOLLECTION for each group of geometries that are connected by steps of at most the distance",
+    "example": "ST_ClusterWithin(geom, 50)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_coverageunion",
+    "parameters": "geoms",
+    "description": "Returns the union of polygons that share their edges and don't overlap, faster than ST_Union",
+    "example": "ST_CoverageUnion(['POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY, 'POLYGON((1 0, 2 0, 2 1, 1 1, 1 0))'::GEOMETRY])",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "st_coverageunion",
+    "struct": "CoverageUnionAggregateFun",
+    "parameters": "geom",
+    "description": "Returns the union of polygons that share their edges and don't overlap, faster than ST_Union",
+    "example": "ST_CoverageUnion(geom)",
+    "categories": ["geometry"],
+    "type": "aggregate_function"
+  },
+  {
+    "name": "st_coverageinvalidedges",
+    "parameters": "geom,tolerance",
+    "description": "Returns the edges at which a polygon overlaps another one or doesn't match its edges, or NULL if there are none. With a tolerance, edges along a gap up to that width count too",
+    "example": "ST_CoverageInvalidEdges(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_coveragesimplify",
+    "parameters": "geom,tolerance,simplifyboundary",
+    "description": "Simplifies polygons that share their edges so that they still share them. The outer edges stay as they are when simplifyboundary is false",
+    "example": "ST_CoverageSimplify(geom, 10) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
+  },
+  {
+    "name": "st_coverageclean",
+    "parameters": "geom,gapmaximumwidth,snappingdistance,overlapmergestrategy",
+    "description": "Makes polygons share their edges: gives each overlap to one of its polygons and each gap up to gapmaximumwidth to the neighbor with the longest border",
+    "example": "ST_CoverageClean(geom) OVER ()",
+    "categories": ["geometry"],
+    "type": "window_function"
   }
 ]

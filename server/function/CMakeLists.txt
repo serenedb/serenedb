@@ -88,6 +88,8 @@ target_sources(
         spatial/buffers.cpp
         spatial/cells.cpp
         spatial/circles.cpp
+        spatial/clusters.cpp
+        spatial/coverages.cpp
         spatial/constructors.cpp
         spatial/directions.cpp
         spatial/distances.cpp

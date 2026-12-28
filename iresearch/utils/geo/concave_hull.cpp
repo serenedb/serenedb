@@ -19,6 +19,8 @@
 #include <cmath>
 #include <limits>
 
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace irs::geo {
 
 void ConcaveHull::Lengths::Add(double length) noexcept {
@@ -120,6 +122,18 @@ void ConcaveHull::OpenHoles(double target) {
   }
 }
 
+void ConcaveHull::WriteOutline(bool has_z, PlaneResult& result) {
+  _outline.Clear();
+  for (uint32_t half = 0; half != _mesh.Halves(); ++half) {
+    if (_is_in[half / 3] != 0 && _is_in[_mesh.Twin(half) / 3] == 0) {
+      _outline.AddWithAreaOnLeft(_mesh.From(half), _mesh.To(half));
+    }
+  }
+  [[maybe_unused]] const bool is_built =
+    _outline.Build(_sites.Points(), _sites.Zs(), has_z, result);
+  SDB_ASSERT(is_built);
+}
+
 bool ConcaveHull::AroundPoints(const PlaneShape& shape, double ratio,
                                bool allows_holes, PlaneResult& result) {
   shape.CheckFinite(_function);
@@ -156,7 +170,7 @@ bool ConcaveHull::AroundPoints(const PlaneShape& shape, double ratio,
   _is_in.resize(_removed.size());
   absl::c_transform(_removed, _is_in.begin(),
                     [](uint8_t removed) { return removed == 0; });
-  _outline.Compute(_mesh, _sites, _is_in, shape.HasZ(), result);
+  WriteOutline(shape.HasZ(), result);
   return true;
 }
 
@@ -265,7 +279,7 @@ bool ConcaveHull::AroundAreas(const PlaneShape& areas, double ratio,
   if (!fills) {
     return false;
   }
-  _outline.Compute(_mesh, _sites, _is_in, areas.HasZ(), result);
+  WriteOutline(areas.HasZ(), result);
   return true;
 }
 

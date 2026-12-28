@@ -26,23 +26,35 @@
 
 #include "iresearch/utils/geo/line_graph.hpp"
 #include "iresearch/utils/geo/line_set.hpp"
+#include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
-#include "iresearch/utils/geo/sites.hpp"
-#include "iresearch/utils/geo/triangulation.hpp"
 
 namespace irs::geo {
 
-class MeshOutline {
+class Outline {
  public:
-  void Compute(const Triangulation& mesh, const Sites& sites,
-               std::span<const uint8_t> is_in, bool has_z, PlaneResult& result);
+  void Clear() { _borders.clear(); }
+
+  void AddWithAreaOnLeft(uint32_t from, uint32_t to) {
+    _borders.push_back({from, to});
+  }
+  bool IsEmpty() const noexcept { return _borders.empty(); }
+
+  bool Build(std::span<const Point> points, std::span<const double> zs,
+             bool has_z, PlaneResult& result);
 
  private:
-  static constexpr uint32_t kNone = Triangulation::kNone;
+  static constexpr uint32_t kNone = static_cast<uint32_t>(-1);
 
-  void AddLine(const Triangulation& mesh, const Sites& sites, uint32_t half);
+  struct Border {
+    uint32_t from;
+    uint32_t to;
+  };
 
-  std::vector<uint32_t> _borders;
+  void AddLine(std::span<const Point> points, std::span<const double> zs,
+               uint32_t border);
+
+  std::vector<Border> _borders;
   std::vector<uint32_t> _border_from;
   std::vector<uint8_t> _is_shared;
   LineSet _pieces;

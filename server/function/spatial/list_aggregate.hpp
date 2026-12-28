@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <utility>
 #include <vector>
 
 #include "iresearch/vector/data_chunk.hpp"
@@ -73,10 +74,11 @@ void FinalizeGeoLists(Vector& states_vector, AggregateFinalizeInputData& input,
 
 template<geo_lists_t OfLists>
 AggregateFunction GeoListAggregate(
-  bind_aggregate_function_t bind = GeoTypes::PropagateCRS) {
+  bind_aggregate_function_t bind = GeoTypes::PropagateCRS,
+  LogicalType result = LogicalType::GEOMETRY()) {
   AggregateFunction function{
     {},
-    LogicalType::GEOMETRY(),
+    std::move(result),
     AggregateFunction::StateSize<ListAggState>,
     AggregateFunction::StateInitialize<ListAggState, GeoListState>,
     ListUpdateFunction<true>,

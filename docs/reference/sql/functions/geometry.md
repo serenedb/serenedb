@@ -162,13 +162,14 @@ Returns the SVG path data for the geometry. `relative` selects relative moves an
 | [`ST_YMax(geom)`](#st_ymax-function) | Returns the largest Y of the geometry's extent | |
 | [`ST_ZMin(geom)`](#st_zmin-function) | Returns the smallest Z of the geometry's extent | |
 | [`ST_ZMax(geom)`](#st_zmax-function) | Returns the largest Z of the geometry's extent | |
-| [`ST_NPoints(geom)`](#st_npoints-function) | Returns the number of vertices | `ST_NumPoints` |
+| [`ST_NPoints(geom)`](#st_npoints-function) | Returns the number of vertices | |
+| [`ST_NumPoints(line)`](#st_numpoints-function) | Returns the number of vertices of a line | |
 | [`ST_NumGeometries(geom)`](#st_numgeometries-function) | Returns the number of geometries in a collection | |
 | [`ST_NumInteriorRings(geom)`](#st_numinteriorrings-function) | Returns the number of interior rings of a polygon | |
 | [`ST_ExteriorRing(geom)`](#st_exteriorring-function) | Returns the exterior ring of a polygon | |
 | [`ST_InteriorRingN(geom, n)`](#st_interiorringn-function) | Returns the nth interior ring of a polygon | |
 | [`ST_PointN(geom, index)`](#st_pointn-function) | Returns the nth vertex of a line | |
-| [`ST_StartPoint(geom)`](#st_startpoint-function) | Returns the first vertex of a line | |
+| [`ST_StartPoint(geom)`](#st_startpoint-function) | Returns the first vertex of a geometry | |
 | [`ST_EndPoint(geom)`](#st_endpoint-function) | Returns the last vertex of a line | |
 | [`ST_Dump(geom)`](#st_dump-function) | Expands a collection into its parts with their paths | |
 | [`ST_CollectionExtract(geom[, type])`](#st_collectionextract-function) | Extracts the elements of one dimension from a collection | |
@@ -229,17 +230,21 @@ Returns the largest Y of the geometry's extent. See the `ST_XMin` example.
 
 #### `ST_ZMin(geom)` {#st_zmin-function}
 
-Returns the smallest Z of the geometry's extent.
+Returns the smallest Z of the geometry's extent. It is 0 for a geometry without Z, and `NULL` for an empty one.
 
 #### `ST_ZMax(geom)` {#st_zmax-function}
 
-Returns the largest Z of the geometry's extent.
+Returns the largest Z of the geometry's extent. It is 0 for a geometry without Z, and `NULL` for an empty one.
 
 #### `ST_NPoints(geom)` {#st_npoints-function}
 
-Returns the number of vertices in the geometry. Alias: `ST_NumPoints`.
+Returns the number of vertices in the geometry.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_npoints" />
+
+#### `ST_NumPoints(line)` {#st_numpoints-function}
+
+Returns the number of vertices of a line, and `NULL` for any other geometry. For those, use `ST_NPoints`.
 
 #### `ST_NumGeometries(geom)` {#st_numgeometries-function}
 
@@ -273,13 +278,13 @@ Returns the nth vertex of a line. Vertices are numbered from 1.
 
 #### `ST_StartPoint(geom)` {#st_startpoint-function}
 
-Returns the first vertex of a line. The example also shows `ST_EndPoint`.
+Returns the first vertex of a geometry: of a line, of a polygon's exterior ring, or of the first member of a collection. The example also shows `ST_EndPoint`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_startpoint" />
 
 #### `ST_EndPoint(geom)` {#st_endpoint-function}
 
-Returns the last vertex of a line. See the `ST_StartPoint` example.
+Returns the last vertex of a line, and `NULL` for any other geometry. See the `ST_StartPoint` example.
 
 #### `ST_Dump(geom)` {#st_dump-function}
 
@@ -345,7 +350,7 @@ Returns the perimeter of the geometry, the total length of its rings.
 
 #### `ST_Distance(geom1, geom2)` {#st_distance-function}
 
-Returns the shortest distance between two geometries. Geometries that intersect are zero apart.
+Returns the shortest distance between two geometries. Geometries that intersect are zero apart. The distance to an empty geometry is `NULL`. The operator `<->` returns the same.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_distance" />
 
@@ -469,7 +474,7 @@ Reports whether the geometry holds no points. See the `ST_IsValid` example.
 
 #### `ST_IsClosed(geom)` {#st_isclosed-function}
 
-Reports whether a line starts and ends at the same point. The example shows `ST_IsRing` and `ST_IsSimple` too.
+Reports whether a line starts and ends at the same point, in X, Y and Z; M doesn't count. A point is closed, a polygon or a collection when all its rings or members are, and an empty geometry isn't. The example shows `ST_IsRing` and `ST_IsSimple` too.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_isclosed" />
 
@@ -696,7 +701,7 @@ Returns the point at `fraction` along a line, where the fraction runs from `0` a
 
 #### `ST_LineInterpolatePoints(line, fraction, repeat)` {#st_lineinterpolatepoints-function}
 
-Returns the point at `fraction` along a line and, when `repeat` is true, another point at every further multiple of `fraction`, as a `MULTIPOINT`.
+Returns the point at `fraction` along a line and, when `repeat` is true, another point at every further multiple of `fraction`, as a `MULTIPOINT`. A `fraction` so small that a geometry can't hold all the points is an error.
 
 #### `ST_LineSubstring(line, start_fraction, end_fraction)` {#st_linesubstring-function}
 
@@ -712,13 +717,13 @@ Returns the fraction along a line at which it passes closest to the given point.
 
 #### `ST_LocateAlong(line, measure[, offset])` {#st_locatealong-function}
 
-Returns the positions on a line carrying M values where the measure equals `measure`. A positive `offset` moves the result that far to the left of the line's direction, a negative one to the right.
+Returns the positions on a line carrying M values where the measure equals `measure`. A segment that has this measure from end to end gives its midpoint. A positive `offset` moves the result that far to the left of the line's direction, a negative one to the right.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatealong" />
 
 #### `ST_LocateBetween(line, start_measure, end_measure[, offset])` {#st_locatebetween-function}
 
-Returns the part of a line carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. `offset` works as in `ST_LocateAlong`.
+Returns the part of a line carrying M values that falls between two measures, which can be given in either order. For two equal measures the result is that of `ST_LocateAlong`. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. `offset` works as in `ST_LocateAlong`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatebetween" />
 
@@ -862,10 +867,11 @@ Geometry operations run on [Boost.Geometry](https://www.boost.org/doc/libs/relea
 | `ST_Segmentize`, `ST_Split`, `ST_Snap`, `ST_OffsetCurve` | -- |
 | `ST_GeoHash` | `ST_QuadKey`, `ST_Hilbert` |
 
-Five further differences apply to functions that do exist:
+Six further differences apply to functions that do exist:
 
 -   **`ST_Union` and `ST_SymDifference` require both arguments to have the same dimension.** Combining a point with a polygon would produce a `GEOMETRYCOLLECTION`, which cannot be built. `ST_Intersection` and `ST_Difference` accept mixed dimensions.
 -   **The overlay functions refuse a polygon that `ST_IsValid` rejects.** `ST_Intersection`, `ST_Union`, `ST_Difference`, `ST_SymDifference` and the union and intersection aggregates raise an error for a self-intersecting ring, a hole outside its shell or overlapping parts of a multipolygon, because Boost.Geometry's answer for such input cannot be trusted. PostGIS raises a GEOS topology error for most of these too, but answers some: when the two bounding boxes do not meet, or when a ring only touches itself at a point. There is no `ST_MakeValid` to repair the input first.
--   **The Boost-backed operations drop `Z` and `M` from their results.** Measurement and predicates are computed in two dimensions, as they are in PostGIS, but PostGIS carries the extra dimensions through to the result and these do not: `ST_Envelope`, `ST_Boundary`, `ST_ConvexHull`, `ST_Simplify`, `ST_Intersection`, `ST_PointOnSurface`, `ST_Normalize` and `ST_RemoveRepeatedPoints`. The functions that move vertices around rather than computing new ones keep every dimension: `ST_Reverse`, `ST_Multi`, `ST_Points`, `ST_StartPoint`, `ST_EndPoint` and `ST_PointN`, and so does `ST_Centroid`.
+-   **The Boost-backed operations drop `Z` and `M` from their results.** Measurement and predicates are computed in two dimensions, as they are in PostGIS, but PostGIS carries the extra dimensions through to the result and these do not: `ST_Envelope`, `ST_Boundary`, `ST_ConvexHull`, `ST_Simplify`, `ST_Intersection`, `ST_PointOnSurface`, `ST_Normalize` and `ST_RemoveRepeatedPoints`. The functions that move vertices around rather than computing new ones keep every dimension: `ST_Reverse`, `ST_Multi`, `ST_Points`, `ST_StartPoint`, `ST_EndPoint` and `ST_PointN`. `ST_Centroid` is a point in two dimensions, as in PostGIS.
 -   **Only some functions accept a `GEOMETRYCOLLECTION`.** Those that can answer member by member do: `ST_Reverse`, `ST_Centroid`, `ST_Envelope`, `ST_ConvexHull`, `ST_Area`, `ST_Length`, `ST_NumGeometries`, `ST_IsValid`, `ST_IsEmpty`, and the `ST_Intersects` / `ST_Disjoint` predicates. `ST_Boundary` returns `NULL` for one. Everything else rejects it, because a collection's answer is not the combination of its parts' answers -- the other predicates, `ST_Buffer` and `ST_Simplify` among them.
 -   **An empty geometry is valid, and empty input yields `NULL` where a geometry is expected.** `ST_IsValid('LINESTRING EMPTY')` is true, and `ST_ClosestPoint` and `ST_ShortestLine` return `NULL` when either argument is empty rather than raising.
+-   **`ST_DWithin` takes a negative distance.** The result is false, where PostGIS raises an error.

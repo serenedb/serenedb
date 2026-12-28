@@ -650,7 +650,7 @@ uint32_t get_total_vertex_count(const geometry& geom);
 // returned
 int32_t get_max_surface_dimension(const geometry& geom, bool ignore_empty);
 
-bool get_centroid(const geometry& geom, vertex_xyzm& centroid);
+bool get_centroid(const geometry& geom, vertex_xy& centroid);
 
 bool get_euclidean_distance(const geometry& lhs_geom, const geometry& rhs_geom,
                             double& result);
@@ -692,12 +692,14 @@ void locate_between(allocator& alloc, const geometry& linear_geom,
 // TODO: Move these
 namespace linestring {
 
+bool is_closed_xy(const geometry& geom);
 bool is_closed(const geometry& geom);
 bool interpolate(const geometry& geom, double frac, vertex_xyzm& out);
 
-// returns a multipoint with interpolated points
-void interpolate_points(allocator& alloc, const geometry& geom, double frac,
-                        geometry& result);
+// returns a multipoint with interpolated points, or false when there would be
+// more than max_points
+bool interpolate_points(allocator& alloc, const geometry& geom, double frac,
+                        size_t max_points, geometry& result);
 void substring(allocator& alloc, const geometry& geom, double beg_frac,
                double end_frac, geometry& result);
 
@@ -712,10 +714,6 @@ void locate_between(allocator& alloc, const geometry& linear_geom,
 double line_locate_point(const geometry& line_geom, const geometry& point_geom);
 
 }  // namespace linestring
-namespace multi_linestring {
-
-bool is_closed(const geometry& geom);
-}
 
 class box_polygon : public geometry {
  public:
@@ -764,7 +762,8 @@ inline double haversine_distance(const double lat1_p, const double lon1_p,
   const auto a =
     std::pow(std::sin(dlat / 2.0), 2.0) +
     std::cos(lat1) * std::cos(lat2) * std::pow(std::sin(dlon / 2.0), 2.0);
-  const auto c = 2.0 * std::atan2(std::sqrt(a), std::sqrt(1.0 - a));
+  const auto c =
+    2.0 * std::atan2(std::sqrt(a), std::sqrt(std::max(0.0, 1.0 - a)));
 
   return R * c;
 }

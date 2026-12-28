@@ -94,6 +94,10 @@ std::unique_ptr<FunctionData> Bind(ClientContext& context,
     LogicalType::ENUM(member_varchar_vector, member_enum_values.size())));
   names.push_back("ref_types");
 
+  if (input.inputs[0].IsNull()) {
+    throw BinderException(
+      "ST_ReadOSM cannot take NULL as a file path parameter");
+  }
   // Create bind data
   auto file_name = StringValue::Get(input.inputs[0]);
   context.CheckFileAccess(file_name, RoleCapability::ReadServerFiles);

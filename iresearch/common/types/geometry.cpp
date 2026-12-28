@@ -594,7 +594,11 @@ class GeometryTextFormatter {
 
   template<typename FORMAT>
   void FormatList(FORMAT&& format_item) {
-    const auto count = reader.Read<uint32_t>();
+    FormatList(reader.Read<uint32_t>(), format_item);
+  }
+
+  template<typename FORMAT>
+  void FormatList(uint32_t count, FORMAT&& format_item) {
     if (count == 0) {
       writer.Write("EMPTY");
       return;
@@ -609,9 +613,11 @@ class GeometryTextFormatter {
     writer.Write(')');
   }
 
-  void FormatVertices() {
+  void FormatVertices() { FormatVertices(reader.Read<uint32_t>()); }
+
+  void FormatVertices(uint32_t count) {
     const auto dimensions = GetDimensions(vertex_type);
-    FormatList([&] {
+    FormatList(count, [&] {
       WriteVertex(reader.Reserve(dimensions * sizeof(double)), dimensions);
     });
   }
@@ -627,7 +633,18 @@ class GeometryTextFormatter {
   }
 
   void FormatRings() {
-    FormatList([&] { FormatVertices(); });
+    const auto count = reader.Read<uint32_t>();
+    bool has_ring = false;
+    for (uint32_t i = 0; i < count; i++) {
+      const auto vertices = reader.Read<uint32_t>();
+      if (vertices == 0) {
+        continue;
+      }
+      writer.Write(has_ring ? ", " : "(");
+      FormatVertices(vertices);
+      has_ring = true;
+    }
+    writer.Write(has_ring ? ")" : "EMPTY");
   }
 
   template<bool HAS_PARENTHESES>

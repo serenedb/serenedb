@@ -13,8 +13,10 @@
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
+#include <functional>
 #include <numbers>
 #include <numeric>
+#include <optional>
 
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -912,9 +914,11 @@ struct ST_Centroid {
 
         // Couldnt get the centroid, return an empty point.
         // NOTE: This is the PostGIS behavior, the docs are wrong.
-        sgl::vertex_xyzm centroid = {};
-        const auto has_centroid = sgl::ops::get_centroid(geom, centroid);
-        return SerializePoint(result, geom, has_centroid ? &centroid : nullptr);
+        sgl::vertex_xy centroid = {};
+        sgl::geometry point(sgl::geometry_type::POINT, false, false);
+        point.set_vertex_array(&centroid,
+                               sgl::ops::get_centroid(geom, centroid) ? 1 : 0);
+        return GeometryLocalState::Serialize(result, point);
       });
   }
 
@@ -1662,9 +1666,11 @@ struct ST_Distance {
   //------------------------------------------------------------------------------
   // POINT_2D/LINESTRING_2D
   //------------------------------------------------------------------------------
-  static double PointLineStringDistance(const PointType& point,
-                                        const LineStringType<2>& line) {
-    return line.size() == 0 ? 0 : sgl::get_line_distance(point, line);
+  static std::optional<double> PointLineStringDistance(
+    const PointType& point, const LineStringType<2>& line) {
+    return line.size() == 0
+             ? std::nullopt
+             : std::optional(sgl::get_line_distance(point, line));
   }
 
   static void ExecutePointLineString(DataChunk& args, ExpressionState& state,
@@ -1694,9 +1700,7 @@ struct ST_Distance {
                               Vector& result) {
     ExecuteDistance<double>(args.data[0], args.data[1], result, args.size(),
                             GeometryLocalState::ResetAndGet(state),
-                            [](const std::optional<double>& distance) {
-                              return distance.value_or(0.0);  // TODO: Null
-                            });
+                            std::identity());
   }
 
   //------------------------------------------------------------------------------------------------------------------
@@ -3461,9 +3465,17 @@ struct ST_LineInterpolatePoints {
           return ST_LineInterpolatePoint::Interpolate(result, geom, fraction);
         }
 
+        const auto point_size =
+          sizeof(uint8_t) + sizeof(uint32_t) + geom.get_vertex_width();
         sgl::geometry mpoint;
-        sgl::linestring::interpolate_points(lstate.GetAllocator(), geom,
-                                            fraction, mpoint);
+        if (!sgl::linestring::interpolate_points(
+              lstate.GetAllocator(), geom, fraction,
+              string_t::MAX_STRING_SIZE / point_size - 1, mpoint)) {
+          throw InvalidInputException(
+            "ST_LineInterpolatePoints: a fraction of %s asks for more points "
+            "than a geometry can hold",
+            absl::StrCat(fraction));
+        }
         return GeometryLocalState::Serialize(result, mpoint);
       });
   }
@@ -3667,6 +3679,26 @@ struct ST_LocateAlong {
   //------------------------------------------------------------------------------------------------------------------
   // GEOMETRY
   //------------------------------------------------------------------------------------------------------------------
+  static string_t Locate(GeometryLocalState& lstate, Vector& result,
+                         const string_t& blob, double measure, double offset) {
+    // Reset after each execution, because this can be quite memory hungry
+    lstate.GetArena().Reset();
+
+    sgl::geometry geom;
+    lstate.Deserialize(blob, geom);
+
+    if (!geom.has_m()) {
+      throw InvalidInputException(
+        "ST_LocateAlong: input geometry does not have M dimension");
+    }
+
+    sgl::geometry points(sgl::geometry_type::MULTI_POINT, geom.has_z(),
+                         geom.has_m());
+    sgl::ops::locate_along(lstate.GetAllocator(), geom, measure, offset,
+                           points);
+    return SerializeParts(result, points);
+  }
+
   static void ExecuteGeometry(DataChunk& args, ExpressionState& state,
                               Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
@@ -3674,22 +3706,7 @@ struct ST_LocateAlong {
     TernaryExecutor::Execute<string_t, double, double, string_t>(
       args.data[0], args.data[1], args.data[2], result,
       [&](const string_t& blob, const double measure, const double offset) {
-        // Reset after each execution, because this can be quite memory hungry
-        lstate.GetArena().Reset();
-
-        sgl::geometry geom;
-        lstate.Deserialize(blob, geom);
-
-        if (!geom.has_m()) {
-          throw InvalidInputException(
-            "ST_LocateAlong: input geometry does not have M dimension");
-        }
-
-        sgl::geometry points(sgl::geometry_type::MULTI_POINT, geom.has_z(),
-                             geom.has_m());
-        sgl::ops::locate_along(lstate.GetAllocator(), geom, measure, offset,
-                               points);
-        return SerializeParts(result, points);
+        return Locate(lstate, result, blob, measure, offset);
       });
   }
 
@@ -3760,6 +3777,9 @@ struct ST_LocateBetween {
       args, result,
       [&](const string_t& blob, const double lower, const double upper,
           const double offset) {
+        if (lower == upper) {
+          return ST_LocateAlong::Locate(lstate, result, blob, lower, offset);
+        }
         // Reset after each execution, because this can be quite memory hungry
         lstate.GetArena().Reset();
 
@@ -3773,7 +3793,8 @@ struct ST_LocateBetween {
 
         sgl::geometry parts(sgl::geometry_type::INVALID, geom.has_z(),
                             geom.has_m());
-        sgl::ops::locate_between(lstate.GetAllocator(), geom, lower, upper,
+        sgl::ops::locate_between(lstate.GetAllocator(), geom,
+                                 std::min(lower, upper), std::max(lower, upper),
                                  offset, parts);
         return SerializeParts(result, parts);
       });
@@ -4384,30 +4405,22 @@ struct ST_IsClosed {
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
 
-    UnaryExecutor::Execute<string_t, bool>(
-      args.data[0], result, args.size(), [&](const string_t& blob) {
-        sgl::geometry geom;
-        lstate.Deserialize(blob, geom);
-
-        switch (geom.get_type()) {
-          case sgl::geometry_type::LINESTRING:
-            return sgl::linestring::is_closed(geom);
-          case sgl::geometry_type::MULTI_LINESTRING:
-            return sgl::multi_linestring::is_closed(geom);
-          default:
-            // TODO: We should support more than just LINESTRING and
-            // MULTILINESTRING (like PostGIS does)
-            throw InvalidInputException(
-              "ST_IsClosed only accepts LINESTRING and MULTILINESTRING "
-              "geometries");
-        }
-      });
+    UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(),
+                                           [&](const string_t& blob) {
+                                             sgl::geometry geom;
+                                             lstate.Deserialize(blob, geom);
+                                             return sgl::ops::is_closed(geom);
+                                           });
   }
 
   //------------------------------------------------------------------------------------------------------------------
   // Documentation
   //------------------------------------------------------------------------------------------------------------------
-  static constexpr auto DESCRIPTION = "Check if a geometry is 'closed'";
+  static constexpr auto DESCRIPTION = R"(
+		Returns true when the start and the end of every line and ring are the same point.
+
+		Z has to be the same too, M not. A point is closed, and a geometry with an empty part isn't.
+	)";
   // TODO: add example
   static constexpr auto EXAMPLE = "";
 
@@ -4423,7 +4436,6 @@ struct ST_IsClosed {
 
           variant.SetInit(GeometryLocalState::Init);
           variant.SetFunction(Execute);
-          variant.CanThrowErrors();
         });
 
         func.SetDescription(DESCRIPTION);
@@ -4875,7 +4887,7 @@ struct ST_MakePolygon {
       throw InvalidInputException(
         "ST_MakePolygon shell requires at least 4 vertices");
     }
-    if (!sgl::linestring::is_closed(shell)) {
+    if (!sgl::linestring::is_closed_xy(shell)) {
       throw InvalidInputException(
         "ST_MakePolygon shell must be closed (first and last vertex must be "
         "equal)");
@@ -4946,7 +4958,7 @@ struct ST_MakePolygon {
               "ST_MakePolygon hole #%lu requires at least 4 vertices",
               hole_idx + 1);
           }
-          if (!sgl::linestring::is_closed(*hole)) {
+          if (!sgl::linestring::is_closed_xy(*hole)) {
             throw InvalidInputException(
               "ST_MakePolygon hole #%lu must be closed (first and last vertex "
               "must be equal)",
@@ -5344,50 +5356,95 @@ struct ST_NPoints {
   // Register
   //------------------------------------------------------------------------------------------------------------------
   static void Register(BuiltinFunctions& loader) {
-    for (const auto& alias : {"ST_NumPoints", "ST_NPoints"}) {
-      FunctionBuilder::RegisterScalar(
-        loader, alias, [](ScalarFunctionBuilder& func) {
-          func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-            variant.AddParameter("geom", LogicalType::GEOMETRY());
-            variant.SetReturnType(LogicalType::UINTEGER);
+    FunctionBuilder::RegisterScalar(
+      loader, "ST_NPoints", [](ScalarFunctionBuilder& func) {
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("geom", LogicalType::GEOMETRY());
+          variant.SetReturnType(LogicalType::UINTEGER);
 
-            variant.SetInit(GeometryLocalState::Init);
-            variant.SetFunction(ExecuteGeometry);
-          });
-
-          func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-            variant.AddParameter("point", GeoTypes::POINT_2D());
-            variant.SetReturnType(LogicalType::UBIGINT);
-            variant.SetFunction(ExecuteConstant<PointType, idx_t(1)>);
-          });
-
-          func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-            variant.AddParameter("linestring", GeoTypes::LINESTRING_2D());
-            variant.SetReturnType(LogicalType::UBIGINT);
-            variant.SetFunction(ExecuteLineString);
-          });
-
-          func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-            variant.AddParameter("polygon", GeoTypes::POLYGON_2D());
-            variant.SetReturnType(LogicalType::UBIGINT);
-            variant.SetFunction(ExecutePolygon);
-          });
-
-          func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
-            variant.AddParameter("box", GeoTypes::BOX_2D());
-            variant.SetReturnType(LogicalType::UBIGINT);
-            variant.SetFunction(
-              ExecuteConstant<
-                StructTypeQuaternary<double, double, double, double>,
-                idx_t(5)>);
-          });
-
-          func.SetDescription(DESCRIPTION);
-          func.SetExample(EXAMPLE);
-
-          func.SetCategory("property");
+          variant.SetInit(GeometryLocalState::Init);
+          variant.SetFunction(ExecuteGeometry);
         });
-    }
+
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("point", GeoTypes::POINT_2D());
+          variant.SetReturnType(LogicalType::UBIGINT);
+          variant.SetFunction(ExecuteConstant<PointType, idx_t(1)>);
+        });
+
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("linestring", GeoTypes::LINESTRING_2D());
+          variant.SetReturnType(LogicalType::UBIGINT);
+          variant.SetFunction(ExecuteLineString);
+        });
+
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("polygon", GeoTypes::POLYGON_2D());
+          variant.SetReturnType(LogicalType::UBIGINT);
+          variant.SetFunction(ExecutePolygon);
+        });
+
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("box", GeoTypes::BOX_2D());
+          variant.SetReturnType(LogicalType::UBIGINT);
+          variant.SetFunction(
+            ExecuteConstant<
+              StructTypeQuaternary<double, double, double, double>, idx_t(5)>);
+        });
+
+        func.SetDescription(DESCRIPTION);
+        func.SetExample(EXAMPLE);
+
+        func.SetCategory("property");
+      });
+  }
+};
+
+//======================================================================================================================
+// ST_NumPoints
+//======================================================================================================================
+
+struct ST_NumPoints {
+  static void ExecuteGeometry(DataChunk& args, ExpressionState& state,
+                              Vector& result) {
+    auto& lstate = GeometryLocalState::ResetAndGet(state);
+
+    UnaryExecutor::Execute<string_t, uint32_t>(
+      args.data[0], result, args.size(),
+      [&](const string_t& blob) -> std::optional<uint32_t> {
+        if (Geometry::GetType(blob).first != GeometryType::LINESTRING) {
+          return std::nullopt;
+        }
+        sgl::geometry geom;
+        lstate.Deserialize(blob, geom);
+        return geom.get_vertex_count();
+      });
+  }
+
+  static constexpr auto DESCRIPTION = R"(
+		Returns the number of vertices of a LINESTRING, and NULL for any other geometry
+	)";
+
+  static void Register(BuiltinFunctions& loader) {
+    FunctionBuilder::RegisterScalar(
+      loader, "ST_NumPoints", [](ScalarFunctionBuilder& func) {
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("geom", LogicalType::GEOMETRY());
+          variant.SetReturnType(LogicalType::UINTEGER);
+
+          variant.SetInit(GeometryLocalState::Init);
+          variant.SetFunction(ExecuteGeometry);
+        });
+
+        func.AddVariant([](ScalarFunctionVariantBuilder& variant) {
+          variant.AddParameter("linestring", GeoTypes::LINESTRING_2D());
+          variant.SetReturnType(LogicalType::UBIGINT);
+          variant.SetFunction(ST_NPoints::ExecuteLineString);
+        });
+
+        func.SetDescription(DESCRIPTION);
+        func.SetCategory("property");
+      });
   }
 };
 
@@ -6026,7 +6083,7 @@ struct LineEndFunctionBase {
 
     UnaryExecutor::Execute<string_t, string_t>(
       args.data[0], result, args.size(), [&](const string_t& blob) {
-        return ST_PointN::GetPoint(lstate, result, blob, IMPL::INDEX);
+        return IMPL::GetPoint(lstate, result, blob);
       });
   }
 
@@ -6079,8 +6136,23 @@ struct ST_StartPoint : LineEndFunctionBase<ST_StartPoint> {
   static constexpr int32_t INDEX = 1;
 
   static constexpr auto DESCRIPTION = R"(
-		Returns the start point of a LINESTRING.
+		Returns the first point of a geometry: of a line, of the shell of a polygon, or of the first part of a multi geometry or a collection.
 	)";
+
+  static std::optional<string_t> GetPoint(GeometryLocalState& lstate,
+                                          Vector& result,
+                                          const string_t& blob) {
+    sgl::geometry geom;
+    lstate.Deserialize(blob, geom);
+    const auto* part = &geom;
+    while (part->is_multi_part() && !part->is_empty()) {
+      part = part->get_first_part();
+    }
+    if (part->is_empty()) {
+      return std::nullopt;
+    }
+    return SerializePoint(result, *part, part->get_vertex_array());
+  }
 };
 
 //======================================================================================================================
@@ -6094,6 +6166,12 @@ struct ST_EndPoint : LineEndFunctionBase<ST_EndPoint> {
   static constexpr auto DESCRIPTION = R"(
 		Returns the end point of a LINESTRING.
 	)";
+
+  static std::optional<string_t> GetPoint(GeometryLocalState& lstate,
+                                          Vector& result,
+                                          const string_t& blob) {
+    return ST_PointN::GetPoint(lstate, result, blob, INDEX);
+  }
 };
 
 //======================================================================================================================
@@ -6257,14 +6335,17 @@ struct VertexAggFunctionBase {
     UnaryExecutor::Execute<string_t, double>(
       args.data[0], result, args.size(), [](const string_t& blob) {
         auto extent = GeometryExtent::Empty();
-        Geometry::GetExtent(blob, extent, NanOrdinate::MISSING);
+        const auto vertices =
+          Geometry::GetExtent(blob, extent, NanOrdinate::MISSING);
         switch (OP::ORDINATE) {
           case VertexOrdinate::X:
             return GetBound(extent.x_min, extent.x_max);
           case VertexOrdinate::Y:
             return GetBound(extent.y_min, extent.y_max);
           case VertexOrdinate::Z:
-            return GetBound(extent.z_min, extent.z_max);
+            return vertices != 0 && !HasZ(Geometry::GetType(blob).second)
+                     ? std::optional(0.0)
+                     : GetBound(extent.z_min, extent.z_max);
           case VertexOrdinate::M:
             return GetBound(extent.m_min, extent.m_max);
         }
@@ -6550,6 +6631,7 @@ void RegisterSpatialScalarFunctions(BuiltinFunctions& loader) {
   ST_NGeometries::Register(loader);
   ST_NInteriorRings::Register(loader);
   ST_NPoints::Register(loader);
+  ST_NumPoints::Register(loader);
   ST_Perimeter::Register(loader);
   ST_Point::Register(loader);
   ST_PointN::Register(loader);

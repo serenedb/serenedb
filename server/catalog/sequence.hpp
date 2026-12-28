@@ -26,14 +26,14 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <optional>
 
-#include "catalog/definition.hpp"
-#include "catalog/log.hpp"
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/log/log.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
 
 namespace sdb::catalog {
 

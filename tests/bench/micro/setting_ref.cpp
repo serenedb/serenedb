@@ -20,12 +20,12 @@
 
 #include <benchmark/benchmark.h>
 
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/settings.hpp>
+#include "iresearch/runtime/settings.hpp"
+#include "server/session/connection.hpp"
 
 namespace {
 
-duckdb::ClientContext& Context() {
+sdb::ConnectionContext& Context() {
   static auto* conn = new duckdb::Connection;
   return *conn->context;
 }

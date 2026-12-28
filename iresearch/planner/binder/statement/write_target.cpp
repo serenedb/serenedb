@@ -385,9 +385,7 @@ std::unique_ptr<Expression> Binder::ReadColumn(const LogicalGet& get,
 
 void Binder::BindRowId(const LogicalGet& get,
                        std::vector<std::unique_ptr<Expression>>& expressions) {
-  const auto& table =
-    downCast<TableBinding>(*bind_context.GetBinding(get.table_index));
-  for (const auto column : table.row_id_columns) {
+  for (const auto column : sdb::connector::RowAddressOf(*get.relation)) {
     expressions.push_back(ReadColumn(get, column));
   }
 }

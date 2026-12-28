@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
+#include <iresearch/common/optional_idx.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/segment_session.hpp>
@@ -36,6 +37,7 @@
 
 #include "catalog/object.hpp"
 #include "connector/column_id.hpp"
+#include "connector/row_batches.hpp"
 #include "connector/search_sink_writer.hpp"
 #include "search/layout.hpp"
 #include "search/store.hpp"
@@ -57,6 +59,19 @@ struct SearchSinkWriter {
   std::unique_ptr<irs::SegmentSession> trx;
   std::unique_ptr<SearchSinkInsertBaseImpl> sink;
   std::span<const irs::WrittenSegment> flushed;
+  RowBatches batches;
+};
+
+struct BufferedRows {
+  std::unique_ptr<duckdb::ColumnDataCollection> rows;
+  RowBatches batches;
+  uint64_t bytes = 0;
+};
+
+struct PlacedBatch {
+  duckdb::idx_t batch = 0;
+  uint64_t offset = 0;
+  search::PlacedRows rows;
 };
 
 struct SearchSinkTable {
@@ -71,22 +86,20 @@ struct SearchSinkTable {
   std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
   absl::Mutex pool_mutex;
-  std::unique_ptr<duckdb::ColumnDataCollection> pool
-    ABSL_GUARDED_BY(pool_mutex);
-  uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
+  BufferedRows pool ABSL_GUARDED_BY(pool_mutex);
   std::vector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
+  std::vector<PlacedBatch> batches ABSL_GUARDED_BY(pool_mutex);
 };
 
 class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
-              duckdb::DataChunk& rows);
+              duckdb::DataChunk& rows, duckdb::optional_idx batch = {});
   void Seal();
   void Combine(duckdb::ClientContext& context, SearchSinkTable& table);
 
  private:
-  uint64_t _bytes = 0;
-  std::unique_ptr<duckdb::ColumnDataCollection> _rows;
+  BufferedRows _buffered;
   SearchSinkWriter _writer;
 };
 

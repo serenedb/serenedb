@@ -137,11 +137,14 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
     return irs::NullCheckKind::None;
   }
   const auto* ref = children.front().get();
-  while (duckdb::BoundCastExpression::IsCast(*ref) &&
-         !duckdb::BoundCastExpression::IsTryCast(
-           irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref))) {
-    ref = &duckdb::BoundCastExpression::Child(
+  while (duckdb::BoundCastExpression::IsCast(*ref)) {
+    const auto& child = duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
+    if (duckdb::BoundCastExpression::CastCanThrow(
+          child.GetReturnType(), ref->GetReturnType(), false)) {
+      return irs::NullCheckKind::None;
+    }
+    ref = &child;
   }
   if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
     return irs::NullCheckKind::None;
@@ -373,6 +376,18 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
   }
 }
 
+template<typename RowOf>
+void FillPlaces(const search::StoreVersion& version, uint32_t seg,
+                duckdb::idx_t count, duckdb::Vector& out, RowOf&& row_of) {
+  duckdb::FlatVector::SetSize(out, count);
+  auto* places = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(out);
+  search::RowPlaces place{version};
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    places[i] =
+      static_cast<duckdb::row_t>(place.Of(MakeRowPosition(seg, row_of(i))));
+  }
+}
+
 }  // namespace
 
 const irs::Filter& MatchAllFilter() {
@@ -509,6 +524,10 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
       state.projected_types.push_back(std::move(*pk_type));
     } else if (col_id == kColumnIdentifierDocAddress) {
       state.doc_address_output_idx = proj;
+      state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
+      state.projected_types.push_back(duckdb::LogicalType::BIGINT);
+    } else if (col_id == kColumnIdentifierRowId) {
+      state.row_id_output_idx = proj;
       state.projected_columns.push_back(duckdb::DConstants::INVALID_INDEX);
       state.projected_types.push_back(duckdb::LogicalType::BIGINT);
     } else if (col_id == kColumnIdentifierTableOid) {
@@ -775,6 +794,15 @@ void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
   if (g.doc_address_output_idx != duckdb::DConstants::INVALID_INDEX) {
     FillRowPositions(seg, docs, output.data[g.doc_address_output_idx]);
   }
+  if (g.row_id_output_idx != duckdb::DConstants::INVALID_INDEX) {
+    auto& out = output.data[g.row_id_output_idx];
+    if (g.view.version->insertion_order) {
+      FillPlaces(*g.view.version, seg, docs.size(), out,
+                 [&](duckdb::idx_t i) { return docs[i]; });
+    } else {
+      FillRowPositions(seg, docs, out);
+    }
+  }
 }
 
 void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
@@ -783,6 +811,16 @@ void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
   if (g.doc_address_output_idx != duckdb::DConstants::INVALID_INDEX) {
     FillRowPositions(seg, first, sel, count,
                      output.data[g.doc_address_output_idx]);
+  }
+  if (g.row_id_output_idx != duckdb::DConstants::INVALID_INDEX) {
+    auto& out = output.data[g.row_id_output_idx];
+    if (g.view.version->insertion_order) {
+      FillPlaces(*g.view.version, seg, count, out, [&](duckdb::idx_t i) {
+        return first + static_cast<irs::doc_id_t>(sel ? sel->get_index(i) : i);
+      });
+    } else {
+      FillRowPositions(seg, first, sel, count, out);
+    }
   }
 }
 
@@ -897,6 +935,7 @@ void BuildFetchedCopy(ScanGlobalState& g) {
   produced(g.explain_output_idx);
   produced(g.tableoid_output_idx);
   produced(g.doc_address_output_idx);
+  produced(g.row_id_output_idx);
   for (const auto& output : g.offsets_outputs) {
     produced(output.slot);
   }

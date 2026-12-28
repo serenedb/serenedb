@@ -64,7 +64,7 @@ bool TryTruncateBound(TA input, TR& bound) {
 
 template<typename TA, typename TR, typename OP>
 std::unique_ptr<BaseStatistics> DateTruncStatistics(
-  std::vector<BaseStatistics>& child_stats) {
+  std::span<BaseStatistics> child_stats) {
   // we can only propagate date stats if the child has stats
   auto& nstats = child_stats[1];
   if (!NumericStats::HasMinMax(nstats)) {
@@ -167,7 +167,10 @@ ScalarFunctionSet DateTruncFun::GetFunctions() {
     LogicalType::INTERVAL));
   date_trunc.ApplyToFunctions([](ScalarFunction& func) {
     func.SetFallible();
-    func.SetArgProperties(1, ArgProperties().NonDecreasing());
+    if (func.GetSignature().GetParameter(1).GetType() !=
+        LogicalType::INTERVAL) {
+      func.SetArgProperties(1, ArgProperties().NonDecreasing());
+    }
     func.SetBucketRewriteCallback(DateTruncBucketRewrite);
   });
   return date_trunc;

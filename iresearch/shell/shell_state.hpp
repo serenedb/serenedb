@@ -30,6 +30,7 @@
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/shell/duckdb_shell.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb_shell {
 
@@ -185,8 +186,8 @@ enum class ExecuteSQLSingleValueResult {
   NULL_RESULT,
 };
 
-typedef MetadataResult (*metadata_command_t)(
-  ShellState& state, const std::vector<std::string>& args);
+typedef MetadataResult (*metadata_command_t)(ShellState& state,
+                                             std::span<const std::string> args);
 
 struct CommandLineOption {
   const char* option;
@@ -296,8 +297,8 @@ struct ShellState {
   idx_t last_changes = 0;
   idx_t total_changes = 0;
   bool readStdin = true;
-  std::string initFile;
   bool run_init = true;
+  std::string initFile;
   std::unique_ptr<duckdb::QueryResult> last_result;
   bool last_result_referenced = false;
   //! Whether the last EXPLAIN ANALYZE tree folded any operators (so ".last" has
@@ -372,12 +373,12 @@ struct ShellState {
   bool psql_single_transaction = false;
   PsqlFormat psql_format = PsqlFormat::ALIGNED;
   PsqlExpanded psql_expanded = PsqlExpanded::OFF;
-  int64_t psql_border = 1;
   char psql_csv_separator = ',';
   bool psql_footer = true;
   bool null_value_set = false;
   bool quiet = false;
   bool quit_requested = false;
+  int64_t psql_border = 1;
   std::string last_query;
   bool executing_from_input = false;
   CopyInSource copy_in_source = CopyInSource::PROCESS_STDIN;
@@ -386,7 +387,6 @@ struct ShellState {
   std::string copy_in_line;
   idx_t copy_in_offset = 0;
   bool copy_in_done = false;
-  absl::Mutex copy_lock;
 
   //! Whether or not syntax highlighting is enabled
   bool highlighting_enabled = true;
@@ -397,10 +397,11 @@ struct ShellState {
   OptionType highlight_errors = OptionType::DEFAULT;
   //! Whether or not we are highlighting results
   OptionType highlight_results = OptionType::DEFAULT;
+  absl::Mutex copy_lock;
   //! Path to the rc file
   std::string duckdb_rc_path;
   //! Canonical paths of files currently being processed by .read
-  irs::containers::NodeHashSet<std::string> active_read_files;
+  irs::containers::FlatHashSet<std::string> active_read_files;
   //! Startup text to display
   StartupText startup_text = StartupText::ALL;
   //! Whether or not the loading resources message was displayed
@@ -426,7 +427,7 @@ struct ShellState {
   //! status / progress is rendered
   std::unique_ptr<ShellProgressBar> progress_bar;
   //! User-configured highlight elements
-  irs::containers::NodeHashSet<HighlightElementType> user_configured_elements;
+  irs::containers::FlatHashSet<HighlightElementType> user_configured_elements;
 
 #ifdef HAVE_LINENOISE
   ReadLineVersion rl_version = ReadLineVersion::LINENOISE;
@@ -457,14 +458,14 @@ struct ShellState {
   void PopOutputMode();
   std::string EscapeCString(std::string_view z);
   bool SetOutputMode(const std::string& mode, const char* tbl_name);
-  bool ImportData(const std::vector<std::string>& args);
-  bool SetOutputFile(const std::vector<std::string>& args,
+  bool ImportData(std::span<const std::string> args);
+  bool SetOutputFile(std::span<const std::string> args,
                      OutputCommand output_command);
   bool ReadFromFile(const std::string& file);
-  MetadataResult DisplaySchemas(const std::vector<std::string>& args);
-  MetadataResult DisplayIndexes(const std::vector<std::string>& args);
-  MetadataResult DisplayTables(const std::vector<std::string>& args);
-  MetadataResult DisplayManual(const std::vector<std::string>& args);
+  MetadataResult DisplaySchemas(std::span<const std::string> args);
+  MetadataResult DisplayIndexes(std::span<const std::string> args);
+  MetadataResult DisplayTables(std::span<const std::string> args);
+  MetadataResult DisplayManual(std::span<const std::string> args);
   void ShowConfiguration();
   void ClearInterrupt();
   void StartInterruptWatcher();
@@ -496,7 +497,7 @@ struct ShellState {
   //! Route EXPLAIN ANALYZE output through the shell's direct-printing renderer
   //! when on an interactive console
   void SetupPrettyExplain(duckdb::SQLStatement& statement);
-  void RenderTableMetadata(std::vector<ShellTableInfo>& result);
+  void RenderTableMetadata(std::span<ShellTableInfo> result);
 
   void PrintDatabaseError(const std::string& zErr);
   void PrintDatabaseError(ErrorData error, std::string_view query = {});
@@ -649,13 +650,13 @@ struct ShellState {
   bool HighlightResults() const;
 
   static MetadataResult SetNullValue(ShellState& state,
-                                     const std::vector<std::string>& args);
+                                     std::span<const std::string> args);
   static MetadataResult SetSeparator(ShellState& state,
-                                     const std::vector<std::string>& args);
+                                     std::span<const std::string> args);
   static MetadataResult EnableSafeMode(ShellState& state,
-                                       const std::vector<std::string>& args);
+                                       std::span<const std::string> args);
   static MetadataResult ToggleTimer(ShellState& state,
-                                    const std::vector<std::string>& args);
+                                    std::span<const std::string> args);
   SuccessState ChangeDirectory(const std::string& path);
   SuccessState ShowDatabases();
   void CloseOutputFile(FILE* file);

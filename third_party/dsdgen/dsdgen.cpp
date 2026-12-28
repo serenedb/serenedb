@@ -26,7 +26,6 @@
 #include <climits>
 #include <cmath>
 #include <optional>
-#include <thread>
 
 using namespace duckdb;
 
@@ -574,11 +573,10 @@ private:
 	}
 
 	void EnsureSequentialThreadState() {
-		auto current_thread_id = std::this_thread::get_id();
-		if (sequential_thread_initialized && sequential_thread_id == current_thread_id) {
+		if (sequential_state != 0 && sequential_state == StateOfThread()) {
 			return;
 		}
-		InitializeDSDgen(scale);
+		sequential_state = InitializeDSDgen(scale);
 		RefreshSequentialAppendTableDefinitions();
 		if (table_started && current_row > 1) {
 			auto skip_count = current_row - 1;
@@ -588,8 +586,6 @@ private:
 				SkipTableRows(child_table, skip_count);
 			}
 		}
-		sequential_thread_id = current_thread_id;
-		sequential_thread_initialized = true;
 	}
 
 	bool GenerateParallel() {
@@ -730,7 +726,7 @@ private:
 			current_table_remaining = GetRowCount(table_id);
 			current_table_progress_units_per_row = GetDSDGenTableProgressUnitsPerRow(table_id);
 			current_table_type_2 = table_def.fl_type_2;
-			InitializeDSDgen(scale);
+			sequential_state = InitializeDSDgen(scale);
 			RefreshSequentialAppendTableDefinitions();
 			builder_func = GetTDefFunctionByNumber(table_id);
 			D_ASSERT(builder_func);
@@ -813,8 +809,7 @@ private:
 	ds_key_t current_table_remaining = 0;
 	idx_t current_table_progress_units_per_row = 1;
 	tpcds_builder_func builder_func = nullptr;
-	bool sequential_thread_initialized = false;
-	std::thread::id sequential_thread_id;
+	uint64_t sequential_state = 0;
 };
 
 //! Q9 compares store_sales counts against thresholds that qgen draws from a range proportional to the store_sales

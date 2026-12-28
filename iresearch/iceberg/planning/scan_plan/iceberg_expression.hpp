@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/iceberg/rest_catalog/objects/list.hpp"
 #include "iresearch/planner/expression.hpp"
 
@@ -26,7 +28,7 @@ class IcebergExpression {
     std::string_view type, std::string_view column_name);
   static std::unique_ptr<rest_api_objects::Expression> SetExpression(
     std::string_view type, std::string_view column_name,
-    const std::vector<std::reference_wrapper<const Value>>& values);
+    std::span<const std::reference_wrapper<const Value>> values);
   static std::unique_ptr<rest_api_objects::Expression> JoinExpressions(
     std::string_view type, std::unique_ptr<rest_api_objects::Expression> left,
     std::unique_ptr<rest_api_objects::Expression> right);

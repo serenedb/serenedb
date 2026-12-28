@@ -16,7 +16,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/icu/collation/collation_data.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "zstd.h"
 
 namespace duckdb {
@@ -132,7 +132,7 @@ class UnitCache {
 
  private:
   absl::Mutex lock;
-  irs::containers::NodeHashMap<uint32_t, std::unique_ptr<uint8_t[]>> units;
+  irs::containers::FlatHashMap<uint32_t, std::unique_ptr<uint8_t[]>> units;
   ZSTD_DDict* dict = nullptr;
   ZSTD_DCtx* context = nullptr;
 };
@@ -192,7 +192,7 @@ const CollationNormalization& GetCollationNormalization() {
 
 const CollationTailoring& GetCollationTailoring(uint32_t unit) {
   static absl::Mutex lock;
-  static irs::containers::NodeHashMap<uint32_t,
+  static irs::containers::FlatHashMap<uint32_t,
                                       std::unique_ptr<CollationTailoring>>
     tailorings;
 

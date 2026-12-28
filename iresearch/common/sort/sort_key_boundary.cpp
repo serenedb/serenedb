@@ -21,6 +21,7 @@
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 
 #include <algorithm>
+#include <mutex>
 
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
@@ -45,19 +46,35 @@ SortKeyBoundary::~SortKeyBoundary() {
 void SortKeyBoundary::Update(string_t new_key) {
   {
     const absl::MutexLock guard{lock};
-    if (key.HasValue() && !(new_key < string_t(tightest))) {
+    if (!Tighten(new_key)) {
       return;
     }
-    tightest.assign(new_key.GetData(), new_key.GetSize());
-    key.Set(tightest);
   }
-  if (dynamic_filter) {
-    UpdateFilter();
+  UpdateFilter();
+}
+
+void SortKeyBoundary::TryUpdate(string_t new_key) {
+  {
+    const std::unique_lock guard{lock, std::try_to_lock};
+    if (!guard || !Tighten(new_key)) {
+      return;
+    }
   }
+  UpdateFilter();
+}
+
+bool SortKeyBoundary::Tighten(string_t new_key) {
+  if (key.HasValue() && !(new_key < string_t(tightest))) {
+    return false;
+  }
+  tightest.assign(new_key.GetData(), new_key.GetSize());
+  key.Set(tightest);
+  return true;
 }
 
 void SortKeyBoundary::UpdateFilter() {
-  if (filter_updates.fetch_add(1, std::memory_order_acq_rel) != 0) {
+  if (!dynamic_filter ||
+      filter_updates.fetch_add(1, std::memory_order_acq_rel) != 0) {
     return;
   }
   uint32_t updates = 1;
@@ -86,7 +103,7 @@ void SortKeyBoundary::Reset() {
 }
 
 SortKeyBoundaryFilter::SortKeyBoundaryFilter(
-  Allocator& allocator, const std::vector<LogicalType>& types,
+  Allocator& allocator, std::span<const LogicalType> types,
   std::vector<OrderModifiers> modifiers_p)
   : modifiers(std::move(modifiers_p)),
     comparison_cache(allocator, LogicalType::TINYINT),
@@ -98,7 +115,7 @@ SortKeyBoundaryFilter::SortKeyBoundaryFilter(
 }
 
 void SortKeyBoundaryFilter::Refresh(const SortKeyBoundary& boundary) {
-  if (!key.Refresh(boundary.Key())) {
+  if (!key.TryRefresh(boundary.Key())) {
     return;
   }
   dictionary_id.clear();

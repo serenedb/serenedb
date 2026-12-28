@@ -199,7 +199,7 @@ void TupleDataCollection::RemoveFirstChunks(idx_t chunk_count) {
 
 // LCOV_EXCL_START
 void VerifyAppendColumns(const TupleDataLayout& layout,
-                         const std::vector<column_t>& column_ids) {
+                         std::span<const column_t> column_ids) {
 #ifdef D_ASSERT_IS_ENABLED
   for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
     if (absl::c_linear_search(column_ids, col_idx)) {
@@ -251,7 +251,7 @@ void TupleDataCollection::InitializeAppend(TupleDataPinState& pin_state,
 
 static void InitializeVectorFormat(
   std::vector<TupleDataVectorFormat>& vector_data,
-  const std::vector<LogicalType>& types) {
+  std::span<const LogicalType> types) {
   vector_data.resize(types.size());
   for (idx_t col_idx = 0; col_idx < types.size(); col_idx++) {
     const auto& type = types[col_idx];
@@ -287,7 +287,7 @@ void TupleDataCollection::InitializeChunkState(
 }
 
 void TupleDataCollection::InitializeChunkState(
-  TupleDataChunkState& chunk_state, const std::vector<LogicalType>& types,
+  TupleDataChunkState& chunk_state, std::span<const LogicalType> types,
   std::vector<column_t> column_ids) {
   if (column_ids.empty()) {
     GetAllColumnIDsInternal(column_ids, types.size());
@@ -655,7 +655,7 @@ void TupleDataCollection::InitializeChunk(DataChunk& chunk) const {
 }
 
 void TupleDataCollection::InitializeChunk(
-  DataChunk& chunk, const std::vector<column_t>& columns) const {
+  DataChunk& chunk, std::span<const column_t> columns) const {
   std::vector<LogicalType> chunk_types(columns.size());
   // keep the order of the columns
   for (idx_t i = 0; i < columns.size(); i++) {
@@ -868,7 +868,7 @@ bool TupleDataCollection::NextScanIndex(TupleDataScanState& state,
 }
 void TupleDataCollection::ScanAtIndex(TupleDataPinState& pin_state,
                                       TupleDataChunkState& chunk_state,
-                                      const std::vector<column_t>& column_ids,
+                                      std::span<const column_t> column_ids,
                                       idx_t segment_index, idx_t chunk_index,
                                       DataChunk& result) {
   auto& segment = *segments[segment_index];
@@ -886,7 +886,7 @@ void TupleDataCollection::ScanAtIndex(TupleDataPinState& pin_state,
 }
 
 void TupleDataCollection::ResetCachedCastVectors(
-  TupleDataChunkState& chunk_state, const std::vector<column_t>& column_ids) {
+  TupleDataChunkState& chunk_state, std::span<const column_t> column_ids) {
   for (idx_t i = 0; i < column_ids.size(); i++) {
     if (chunk_state.cached_cast_vectors[i]) {
       chunk_state.cached_cast_vectors[i]->ResetFromCache(

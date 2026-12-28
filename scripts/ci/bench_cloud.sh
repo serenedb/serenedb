@@ -16,8 +16,7 @@ case "$benchmark" in
 clickbench) label="$storage" ;;
 *) label="$scale" ;;
 esac
-run="${SDB_RUN_ID:-manual}-$label-$machine"
-name="bench/cloud/$benchmark/$day/$run"
+name="bench/cloud/$benchmark/$day/${SDB_RUN_ID:-manual}-$label-$machine"
 
 upload_report() {
 	local kind
@@ -33,25 +32,6 @@ job_cost() {
 	! $store || upload_report out/bench-cloud
 }
 trap job_cost EXIT
-
-case "$benchmark" in
-tpch | tpcds)
-	SDB_STORE_RESULTS=false SDB_BENCH_PREFIX="bench/cloud/$benchmark" SDB_RUN_ID="$run" \
-		./scripts/ci/bench.sh "$digest" "" "" --test "bench:$benchmark" --bench-scale "$benchmark=$scale" \
-		--no-bench-pin --no-bench-tune --bench-loads 1
-	rc=$?
-	cases="out/test-bench-1of1/bench/$benchmark/cases.jsonl"
-	dir="out/bench-cloud/bench/$benchmark"
-	if ((rc == 0)) && [[ -f "$cases" ]] && $store; then
-		work=$(mktemp -d)
-		python3 scripts/ci/bench_report.py history --benchmark "$benchmark" --cases "$cases" --run "$run" \
-			--machine "$machine" --label "$label" --work "$work" --out "$dir" || rc=$?
-		rm -rf "$work"
-		((rc != 0)) || upload_report "$dir"
-	fi
-	exit $rc
-	;;
-esac
 
 bundle=$(python3 scripts/ci/ci.py fetch --config bench --arch "$(uname -m)" --digest "$digest") || exit 1
 sudo apt-get -o Acquire::Retries=5 -qq update &&

@@ -91,8 +91,8 @@ bool CollectRawPattern(const Expression& expr, bool negated,
     return false;
   }
   auto& name = function.Function().GetName();
-  RawPredicate predicate{negated ? RawPredicateKind::NOT_LIKE
-                                 : RawPredicateKind::LIKE};
+  RawPredicate predicate{.kind = negated ? RawPredicateKind::NOT_LIKE
+                                         : RawPredicateKind::LIKE};
   if (name == "prefix" || name == "starts_with" || name == "^@") {
     predicate.anchored_start = true;
     predicate.values.push_back(*pattern);
@@ -157,9 +157,9 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
       }
       if (type == ExpressionType::OPERATOR_IS_NULL ||
           type == ExpressionType::OPERATOR_IS_NOT_NULL) {
-        out.push_back({type == ExpressionType::OPERATOR_IS_NULL
-                         ? RawPredicateKind::IS_NULL
-                         : RawPredicateKind::IS_NOT_NULL});
+        out.push_back({.kind = type == ExpressionType::OPERATOR_IS_NULL
+                                 ? RawPredicateKind::IS_NULL
+                                 : RawPredicateKind::IS_NOT_NULL});
         return true;
       }
       return false;
@@ -186,8 +186,11 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
       if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
         return false;
       }
-      out.push_back(
-        {RawPredicateKind::COMPARE, type, {StringValue::Get(value)}});
+      out.push_back({
+        .kind = RawPredicateKind::COMPARE,
+        .compare = type,
+        .values = {StringValue::Get(value)},
+      });
       return true;
     }
     default:
@@ -195,7 +198,7 @@ bool CollectRawPredicates(const Expression& expr, bool string_column,
   }
 }
 
-bool RawPasses(const std::vector<RawPredicate>& predicates, const char* value,
+bool RawPasses(std::span<const RawPredicate> predicates, const char* value,
                idx_t size, bool null) {
   for (auto& predicate : predicates) {
     if (predicate.kind == RawPredicateKind::IS_NULL) {
@@ -234,7 +237,7 @@ RawContains::RawContains(std::shared_ptr<const LikeMatcher> like_p)
 RawContains::~RawContains() = default;
 
 std::shared_ptr<RawContains> RawContains::TryCreate(
-  const std::vector<RawPredicate>& predicates) {
+  std::span<const RawPredicate> predicates) {
   if (predicates.size() != 1) {
     return nullptr;
   }

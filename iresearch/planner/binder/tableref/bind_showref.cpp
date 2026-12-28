@@ -33,6 +33,7 @@
 #include "catalog/relation.hpp"
 #include "catalog/search_path.hpp"
 #include "connector/relation_plan.hpp"
+#include "iresearch/function/aggregate/distributive_functions.hpp"
 #include "iresearch/function/pragma/show_queries.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
@@ -45,11 +46,13 @@
 #include "iresearch/parser/tableref/showref.hpp"
 #include "iresearch/parser/tableref/subqueryref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
+#include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_column_data_get.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -91,11 +94,36 @@ BaseColumn FindBaseColumn(LogicalOperator& op, ColumnBinding binding) {
                    downCast<BoundColumnRefExpression>(expression).Binding())
                : BaseColumn{};
     }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
+      auto& aggregate = downCast<LogicalAggregate>(op);
+      if (aggregate.grouping_sets.size() > 1 || aggregate.groups.empty()) {
+        return {};
+      }
+      optional_ptr<const Expression> source;
+      if (binding.table_index == aggregate.group_index) {
+        if (aggregate.grouping_sets.empty() ||
+            aggregate.grouping_sets[0].contains(binding.column_index)) {
+          source = aggregate.GetExpression(binding);
+        }
+      } else if (binding.table_index == aggregate.aggregate_index) {
+        const auto& expression =
+          downCast<BoundAggregateExpression>(aggregate.GetExpression(binding));
+        if (expression.Function().GetName() == FirstFun::Name &&
+            !expression.GetFilter() && expression.GetChildren().size() == 1) {
+          source = *expression.GetChildren()[0];
+        }
+      }
+      return source &&
+                 source->GetExpressionType() == ExpressionType::BOUND_COLUMN_REF
+               ? FindBaseColumn(
+                   *aggregate.children[0],
+                   downCast<BoundColumnRefExpression>(*source).Binding())
+               : BaseColumn{};
+    }
     case LogicalOperatorType::LOGICAL_LIMIT:
     case LogicalOperatorType::LOGICAL_ORDER_BY:
     case LogicalOperatorType::LOGICAL_TOP_N:
     case LogicalOperatorType::LOGICAL_SAMPLE:
-    case LogicalOperatorType::LOGICAL_DISTINCT:
     case LogicalOperatorType::LOGICAL_FILTER:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_JOIN:
@@ -204,7 +232,7 @@ BoundStatement Binder::BindDescribe(ShowRef& ref) {
   ColumnDataAppendState append;
   collection->InitializeAppend(append);
 
-  irs::containers::NodeHashMap<const LogicalGet*, Described> scans;
+  irs::containers::FlatHashMap<const LogicalGet*, Described> scans;
   for (idx_t i = 0; i < query.types.size(); ++i) {
     const auto [scan, position] = FindBaseColumn(*query.plan, bindings[i]);
     bool not_null = false;

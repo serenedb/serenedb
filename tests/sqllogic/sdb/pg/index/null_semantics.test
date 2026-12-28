@@ -110,6 +110,28 @@ IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
       Terms {Field: scope(null)}
       Starts With {Field: scope(string); Prefix: y}
 
+query
+SELECT id FROM ns WHERE NOT (scope ^@ 'y') ORDER BY id
+----
+id
+1
+
+query
+SELECT id FROM ns_idx WHERE NOT (scope ^@ 'y') ORDER BY id
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM ns_idx WHERE NOT (scope ^@ 'y')
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: ns_idx; Lookup: search; Projections: id
+  Index Filter:
+    Not
+      Terms {Field: scope(null)}
+      Starts With {Field: scope(string); Prefix: y}
+
 # IS DISTINCT FROM keeps NULL rows: distinctness is not a comparison.
 query I
 SELECT id FROM ns WHERE scope IS DISTINCT FROM 'y' ORDER BY id

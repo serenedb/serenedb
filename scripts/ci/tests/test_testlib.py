@@ -459,6 +459,27 @@ def test_an_image_the_machine_lacks_has_hours_to_download_before_its_container_s
     assert [call for call in calls if call[0][0] == "pull"] == ([] if here else [(("pull", "image"), 7200)])
 
 
+@pytest.mark.parametrize(("failures", "pulls"), [(0, 1), (3, 4), (9, 4)])
+def test_an_image_that_fails_to_download_is_tried_again_and_the_error_says_why(monkeypatch, tmp_path, failures, pulls):
+    docker = tmp_path / "docker"
+    docker.write_text(f"""#!/bin/sh
+[ "$1" = pull ] || exit 1
+echo "$2" >>{tmp_path}/pulls
+[ "$(wc -l <{tmp_path}/pulls)" -gt {failures} ] || {{ echo "auth.docker.io: 502 Bad Gateway" >&2; exit 1; }}
+""")
+    docker.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    waits = []
+    monkeypatch.setattr(services, "time", SimpleNamespace(sleep=waits.append))
+    if failures < pulls:
+        services._fetch("image")
+    else:
+        with pytest.raises(subprocess.CalledProcessError, match="exit status 1. auth.docker.io: 502 Bad Gateway"):
+            services._fetch("image")
+    assert (tmp_path / "pulls").read_text().split() == ["image"] * pulls
+    assert waits == [1, 2, 4][:pulls - 1]
+
+
 def test_a_service_that_fails_to_start_goes_with_its_volatile_volume(monkeypatch, tmp_path):
     calls = []
 
@@ -853,27 +874,33 @@ def test_a_cancelled_unit_kills_the_server_its_test_started_in_its_own_session(t
     assert wait_until(lambda: not alive(server))
 
 
+def test_every_image_a_test_can_start_is_listed_once(capsys):
+    ci.main(["images"])
+    listed = capsys.readouterr().out.split()
+    named = {image for name, image in vars(services).items() if name.endswith("_IMAGE")}
+    assert named | {ci.image_name()} <= set(listed) and len(listed) == len(set(listed))
+    assert sorted(image.split(":")[0] for image in listed if "serenedb-test-" in image) == [
+        f"serenedb/serenedb-test-{fixture}" for fixture in ("kev", "ollama", "postgres")]
+
+
 def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
     count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
     assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]
     assert count(0.0) == 1 and count(1e9) == 64
 
 
-def test_a_single_shard_runs_in_the_build_job_unless_test_jobs_run_every_shard(capsys):
+def test_the_shard_lists_of_a_build_become_the_runs_of_its_test_jobs(capsys):
     def shards(count, check=""):
         prefix = f"{check}-" if check else ""
         return [{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": f"p{check}",
                  "check": check} for i in range(1, count + 1)]
 
-    one = ci.plan_runs(shards(1), shards(1, "biglake"))
-    assert one["inline"] and one["names"] == ["1of1", "biglake-1of1"]
-    assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
-    three = ci.plan_runs(shards(3))
-    assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
-    ci.main(["runs", json.dumps(shards(1))])
-    ci.main(["runs", json.dumps(shards(1)), "--remote"])
-    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("remote=")] == [
-        "remote=false", "remote=true"]
+    ci.main(["runs", json.dumps(shards(2)), json.dumps(shards(1, "biglake"))])
+    printed = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert json.loads(printed["shards"]) == ["1of2", "2of2", "biglake-1of1"]
+    assert json.loads(printed["runs"]) == {
+        "1of2": {"spec": "1/2", "plan": "p", "check": ""}, "2of2": {"spec": "2/2", "plan": "p", "check": ""},
+        "biglake-1of1": {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}}
 
 
 def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():

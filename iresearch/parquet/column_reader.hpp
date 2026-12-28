@@ -416,6 +416,7 @@ class ColumnReader {
   void DecompressInternal(CompressionCodec::type codec, const_data_ptr_t src,
                           idx_t src_size, data_ptr_t dst, idx_t dst_size);
   BlockDecompressor decompressor;
+  ColumnEncoding encoding = ColumnEncoding::INVALID;
   const ColumnChunk* chunk = nullptr;
   //! The composite reader this reader is a child of
   //! (struct/list/variant/expression). Null for top-level readers.
@@ -427,8 +428,6 @@ class ColumnReader {
   idx_t chunk_read_offset;
 
   std::shared_ptr<ResizeableBuffer> block;
-
-  ColumnEncoding encoding = ColumnEncoding::INVALID;
   std::unique_ptr<RleBpDecoder> defined_decoder;
   std::unique_ptr<RleBpDecoder> repeated_decoder;
   DictionaryDecoder dictionary_decoder;

@@ -11,9 +11,9 @@
 
 #include "iresearch/optimizer/rule/regex_optimizations.hpp"
 
+#include <memory>
 #include <span>
 
-#include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
@@ -27,6 +27,18 @@
 #include "re2/regexp.h"
 
 namespace duckdb {
+
+struct ReleaseRegexp {
+  void operator()(re2::Regexp* regexp) const { regexp->Decref(); }
+};
+
+static std::unique_ptr<re2::Regexp, ReleaseRegexp> ParseRegexp(
+  const std::string& pattern, const re2::RE2::Options& options) {
+  re2::RegexpStatus status;
+  return std::unique_ptr<re2::Regexp, ReleaseRegexp>{re2::Regexp::Parse(
+    pattern, static_cast<re2::Regexp::ParseFlags>(options.ParseFlags()),
+    &status)};
+}
 
 struct LikeString {
   bool exists = true;
@@ -93,8 +105,8 @@ static LikeString GetLikeStringEscaped(re2::Regexp* regexp,
   return ret;
 }
 
-static LikeString LikeMatchFromRegex(re2::RE2& pattern) {
-  std::span subs(pattern.Regexp()->sub(), pattern.Regexp()->nsub());
+static LikeString LikeMatchFromRegex(re2::Regexp& regexp) {
+  std::span subs(regexp.sub(), regexp.nsub());
   while (!subs.empty() && subs.front()->op() == re2::kRegexpEmptyMatch) {
     subs = subs.subspan(1);
   }
@@ -171,39 +183,24 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
       return nullptr;
     }
   }
-  auto regexp_bind_data =
-    downCast<RegexpMatchesBindData>(*root.BindInfo().get());
-
-  auto constant_value =
-    ExpressionExecutor::EvaluateScalar(rewriter.context, constant_expr);
-  D_ASSERT(constant_value.type() == constant_expr.GetReturnType());
-
-  re2::RE2::Options parsed_options = regexp_bind_data.options;
-
   if (constant_expr.GetValue().IsNull()) {
     return std::make_unique<BoundConstantExpression>(
       Value(root.GetReturnType()));
   }
-  auto patt_str = StringValue::Get(constant_value);
-
-  // the constant_expr is a scalar expression that we have to fold
-  if (!constant_expr.IsFoldable()) {
-    return nullptr;
-  };
-
-  re2::RE2 pattern(patt_str, parsed_options);
-  if (!pattern.ok()) {
+  const auto regexp =
+    ParseRegexp(StringValue::Get(constant_expr.GetValue()),
+                downCast<RegexpMatchesBindData>(*root.BindInfo()).options);
+  if (!regexp) {
     return nullptr;  // this should fail somewhere else
   }
 
   LikeString like_string;
   // check for a like string. If we can convert it to a like string, the like
   // string optimizer will further optimize suffix and prefix things.
-  if (pattern.Regexp()->op() == re2::kRegexpLiteralString ||
-      pattern.Regexp()->op() == re2::kRegexpLiteral) {
+  if (regexp->op() == re2::kRegexpLiteralString ||
+      regexp->op() == re2::kRegexpLiteral) {
     // convert to contains.
-    LikeString escaped_like_string =
-      GetLikeStringEscaped(pattern.Regexp(), true);
+    LikeString escaped_like_string = GetLikeStringEscaped(regexp.get(), true);
     if (!escaped_like_string.exists) {
       return nullptr;
     }
@@ -223,8 +220,8 @@ std::unique_ptr<Expression> RegexOptimizationRule::Apply(
     contains->GetChildrenMutable()[1] = std::move(parameter);
 
     return std::move(contains);
-  } else if (pattern.Regexp()->op() == re2::kRegexpConcat) {
-    like_string = LikeMatchFromRegex(pattern);
+  } else if (regexp->op() == re2::kRegexpConcat) {
+    like_string = LikeMatchFromRegex(*regexp);
   } else {
     like_string.exists = false;
   }
@@ -297,12 +294,11 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
   group_index = replace_str[1] - '0';
 
   const auto& pattern = bind_data.constant_string;
-  re2::RE2 compiled(re2::StringPiece(pattern.c_str(), pattern.size()),
-                    bind_data.options);
-  if (!compiled.ok() || !RegexpHasWholeTextAnchors(compiled.Regexp())) {
+  const auto regexp = ParseRegexp(pattern, bind_data.options);
+  if (!regexp || !RegexpHasWholeTextAnchors(regexp.get())) {
     return nullptr;
   }
-  if (group_index > compiled.NumberOfCapturingGroups()) {
+  if (group_index > regexp->NumCaptures()) {
     // leave reporting the invalid back-reference to regexp_replace
     return nullptr;
   }

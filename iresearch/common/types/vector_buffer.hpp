@@ -65,9 +65,13 @@ struct AuxiliaryDataHolder {
 };
 
 struct AuxiliaryDataSet {
-  bool BorrowsPayloads() const;
+  void Add(std::unique_ptr<AuxiliaryDataHolder> holder) {
+    borrows |= holder->BorrowsPayloads();
+    data.push_back(std::move(holder));
+  }
 
   std::vector<std::unique_ptr<AuxiliaryDataHolder>> data;
+  bool borrows = false;
 };
 
 class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
@@ -76,7 +80,7 @@ class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
     : auxiliary_data(std::move(buffer)) {}
 
   bool BorrowsPayloads() const override {
-    return auxiliary_data && auxiliary_data->BorrowsPayloads();
+    return auxiliary_data && auxiliary_data->borrows;
   }
 
  private:
@@ -143,7 +147,7 @@ class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
     if (!auxiliary_data) {
       auxiliary_data = std::make_shared<AuxiliaryDataSet>();
     }
-    auxiliary_data->data.push_back(std::move(aux_data_p));
+    auxiliary_data->Add(std::move(aux_data_p));
   }
   const std::shared_ptr<AuxiliaryDataSet>& GetAuxiliaryData() const {
     return auxiliary_data;

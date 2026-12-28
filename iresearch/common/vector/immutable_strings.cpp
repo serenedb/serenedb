@@ -200,7 +200,7 @@ void CopyImmutable(const Vector& source_p, Vector& target,
 }  // namespace
 
 bool ImmutableStrings::Certified(const AuxiliaryDataSet& set) {
-  return !set.BorrowsPayloads() &&
+  return !set.borrows &&
          absl::c_any_of(set.data,
                         [](const std::unique_ptr<AuxiliaryDataHolder>& holder) {
                           return holder->CertifiesImmutablePayloads();

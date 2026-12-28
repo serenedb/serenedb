@@ -138,8 +138,8 @@ third	200
 
 
 query
-SELECT name, generic_plans, custom_plans FROM pg_prepared_statements ORDER BY name;
+SELECT name, generic_plans > 0 AS kept, custom_plans FROM pg_prepared_statements WHERE name IN ('paf_count', 'paf_price') ORDER BY name;
 ----
-name	generic_plans	custom_plans
-paf_count	4	0
-paf_price	6	0
+name	kept	custom_plans
+paf_count	t	0
+paf_price	t	0

@@ -321,7 +321,7 @@ std::optional<std::vector<ModelToken>> ModelTokens(
         return std::nullopt;
       }
       auto toks =
-        ::tests::ChainReference(children, value, irs::TokenLayout::TermsPos);
+        tests::ChainReference(children, value, irs::TokenLayout::TermsPos);
       if (!toks) {
         return std::nullopt;
       }

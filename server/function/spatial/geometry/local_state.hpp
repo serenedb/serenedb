@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/default.hpp"
@@ -57,10 +58,14 @@ class GeometryLocalState final : public FunctionLocalState {
 
   ArenaAllocator& GetArena() { return arena; }
   GeometryAllocator& GetAllocator() { return allocator; }
+  std::vector<sgl::prepared_geometry::index_pair>& GetIndexPairs() {
+    return index_pairs;
+  }
 
  private:
   ArenaAllocator arena;
   GeometryAllocator allocator;
+  std::vector<sgl::prepared_geometry::index_pair> index_pairs;
 };
 
 }  // namespace duckdb

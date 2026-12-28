@@ -55,7 +55,7 @@ std::unique_ptr<Cfg> Child(Cfg cfg) {
   return std::make_unique<Cfg>(std::move(cfg));
 }
 
-Ptr MakeChild(const Cfg& cfg) { return ::tests::MakeBound(cfg); }
+Ptr MakeChild(const Cfg& cfg) { return tests::MakeBound(cfg); }
 
 duckdb::text::Locale Loc(const char* name) {
   return duckdb::text::Locale::FromName(name);
@@ -63,10 +63,10 @@ duckdb::text::Locale Loc(const char* name) {
 
 Cfg TextChainCfg(const char* locale, irs::Case convert, bool stemming,
                  std::vector<std::string> stopwords = {}) {
-  return ::tests::TextChainConfig({.locale = locale,
-                                   .convert = convert,
-                                   .stemming = stemming,
-                                   .stopwords = std::move(stopwords)});
+  return tests::TextChainConfig({.locale = locale,
+                                 .convert = convert,
+                                 .stemming = stemming,
+                                 .stopwords = std::move(stopwords)});
 }
 
 std::vector<Ptr> ChainModel(Cfg cfg) {
@@ -1441,7 +1441,7 @@ duckdb::Connection Connect() { return duckdb::Connection{}; }
 irs::analysis::Tokenizer::ptr Make(const Spec& spec,
                                    duckdb::ClientContext& ctx) {
   auto tokenizer =
-    ::tests::MakeBound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
+    tests::MakeBound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   if (!tokenizer) {
     return tokenizer;
   }

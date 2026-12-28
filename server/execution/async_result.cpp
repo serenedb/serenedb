@@ -15,6 +15,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
@@ -142,7 +143,7 @@ void AsyncResult::ScheduleTasks(InterruptState& interrupt_state,
   std::shared_ptr<AsyncBatchCompletion> completion =
     std::make_shared<AsyncBatchCompletion>(async_tasks.size());
 
-  auto& scheduler = TaskScheduler::GetScheduler(executor.context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   for (auto& async_task : async_tasks) {
     auto task = std::make_unique<AsyncExecutionTask>(
       executor, std::move(async_task), interrupt_state, completion);

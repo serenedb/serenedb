@@ -115,27 +115,21 @@ void ListIngest::Add(const duckdb::Vector& vec, duckdb::idx_t off,
   const auto* entries =
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(parent);
   const auto& child = duckdb::ListVector::GetChild(vec);
-  if (!_dedup) {
-    if (++_off_chunks % kProbeEvery != 0 ||
-        !Repetitive(parent, entries, child, off, count)) {
-      AddDistinct(parent, entries, child, off, count);
-      return;
-    }
+  if (_dedup) {
+    _keys.SetChunk(ListKeys::kSource, child);
+  } else if (Repetitive(parent, entries, child, off, count)) {
     _dedup = true;
     OpenWindow();
   } else {
-    _keys.SetChunk(ListKeys::kSource, child);
+    AddDistinct(parent, entries, child, off, count);
+    return;
   }
   _fresh.clear();
   _picked.clear();
   AddRows(parent, entries, TrackSource(vec), off, count);
   Store(child);
-}
-
-void ListIngest::CheckDistinct() {
-  if (_dedup && _window_lists * 10 > _window_rows * 9) {
+  if (_window_rows >= kProbeLists && _window_lists * 10 > _window_rows * 9) {
     _dedup = false;
-    _off_chunks = 0;
     _sequence = true;
     Forget();
     if (_borrow) {
@@ -162,7 +156,8 @@ ListParts ListIngest::Take() {
 
 uint64_t ListIngest::Bytes() const noexcept {
   uint64_t bytes =
-    (_codes.capacity() + _ends.capacity() + _source_codes.capacity()) *
+    (_codes.capacity() + _ends.capacity() + _source_codes.capacity() +
+     _probe.capacity()) *
       sizeof(uint64_t) +
     _reps.capacity() * sizeof(ListRep) + _fresh.capacity() * sizeof(Fresh) +
     _picked.capacity() * sizeof(duckdb::sel_t) +
@@ -182,7 +177,8 @@ void ListIngest::Reset(uint64_t code_base, uint64_t running) {
   _sequence = true;
   _dedup = true;
   _prev = kNoRep;
-  _off_chunks = 0;
+  _off_rows = 0;
+  _probe.clear();
   OpenWindow();
 }
 
@@ -247,26 +243,29 @@ bool ListIngest::Repetitive(const duckdb::UnifiedVectorFormat& parent,
                             const duckdb::list_entry_t* entries,
                             const duckdb::Vector& child, duckdb::idx_t off,
                             duckdb::idx_t count) {
-  _keys.SetChunk(ListKeys::kSource, child);
-  std::array<uint64_t, kProbeRows> probe;
-  size_t sampled = 0;
-  const auto end = off + std::min(count, kProbeRows);
-  for (duckdb::idx_t i = off; i < end; ++i) {
-    const auto idx = parent.sel->get_index(i);
-    if (!parent.validity.RowIsValid(idx)) {
-      continue;
-    }
-    const auto& entry = entries[idx];
-    probe[sampled++] = _keys.Hash(entry.offset, entry.length);
-  }
-  if (sampled == 0) {
+  _off_rows += count;
+  if (_off_rows < kProbeEvery) {
     return false;
   }
-  const std::span<uint64_t> hashes{probe.data(), sampled};
-  absl::c_sort(hashes);
+  _keys.SetChunk(ListKeys::kSource, child);
+  _probe.reserve(kProbeLists);
+  for (duckdb::idx_t i = off; i < off + count && _probe.size() < kProbeLists;
+       ++i) {
+    const auto idx = parent.sel->get_index(i);
+    if (parent.validity.RowIsValid(idx)) {
+      const auto& entry = entries[idx];
+      _probe.push_back(_keys.Hash(entry.offset, entry.length));
+    }
+  }
+  if (_probe.size() < kProbeLists) {
+    return false;
+  }
+  absl::c_sort(_probe);
   const auto distinct =
-    static_cast<size_t>(std::ranges::unique(hashes).begin() - hashes.begin());
-  return distinct * 2 <= sampled;
+    static_cast<size_t>(std::ranges::unique(_probe).begin() - _probe.begin());
+  _probe.clear();
+  _off_rows = 0;
+  return distinct * 2 <= kProbeLists;
 }
 
 void ListIngest::AddDistinct(const duckdb::UnifiedVectorFormat& parent,

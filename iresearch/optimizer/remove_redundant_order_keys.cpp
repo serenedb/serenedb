@@ -65,6 +65,7 @@ bool ReadsOrderValues(const BoundWindowExpression& wexpr) {
 
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet& get) {
   VisitOperatorChildren(get);
+  result.clear();
 
   // a table enforces its keys, and its scan produces each row once
   const auto* table = get.GetTable();

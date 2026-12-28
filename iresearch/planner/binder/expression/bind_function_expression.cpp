@@ -739,12 +739,12 @@ BindResult ExpressionBinder::BindExpression(
       // arguments resolves a column of that level, so that the level collecting
       // it is the one the arguments refer to
       if (!binder.GetEnclosingScopes().empty()) {
-        binder.CountRowOfOuterTable(function);
         auto owner = ResolveAggregateOwner(function, 0);
         if (owner.IsValid() && owner.GetIndex() != 0) {
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),
                                                depth, expr_ptr);
         }
+        binder.CountRowOfOuterTable(function);
       }
       // PostgreSQL forbids a set-returning function in an aggregate argument,
       // so generate_series stays the scalar LIST overload there

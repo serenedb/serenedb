@@ -548,12 +548,27 @@ void Binder::NormalizeFilterStarExpressions(SelectNode& statement) {
   }
 }
 
-static void NameAfterSubquery(const Expression& expr, Identifier& name) {
-  if (name.GetIdentifierName() != BaseExpression::ANONYMOUS_COLUMN_NAME ||
-      expr.GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
+static void NameAfterSubquery(const BoundSelectNode& node,
+                              const Expression& expr, Identifier& name) {
+  if (name.GetIdentifierName() != BaseExpression::ANONYMOUS_COLUMN_NAME) {
     return;
   }
-  const auto& subquery = downCast<BoundSubqueryExpression>(expr);
+  const auto* part = &expr;
+  if (part->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    const auto& column = downCast<BoundColumnRefExpression>(*part).Binding();
+    if (column.table_index != node.group_index) {
+      return;
+    }
+    part = node.groups.group_expressions[column.column_index].get();
+  }
+  while (BoundCastExpression::IsCast(*part)) {
+    part =
+      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*part));
+  }
+  if (part->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
+    return;
+  }
+  const auto& subquery = downCast<BoundSubqueryExpression>(*part);
   if (subquery.GetSubqueryType() == SubqueryType::SCALAR) {
     name = subquery.Subquery().names[0];
   }
@@ -861,9 +876,9 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     }
     if (expr->HasSubquery()) {
       bind_state.SetExpressionHasSubquery(i);
-      if (is_original_column && !has_alias[i]) {
-        NameAfterSubquery(*expr, result.names[i]);
-      }
+    }
+    if (is_original_column && !has_alias[i]) {
+      NameAfterSubquery(result, *expr, result.names[i]);
     }
     bind_state.AddRegularColumn();
 
@@ -908,6 +923,16 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
     auto group_ref = std::make_unique<BoundColumnRefExpression>(
       return_type, ColumnBinding(result.group_index, group_proj_idx));
     expr = std::move(group_ref);
+    if (const auto& written =
+          bind_state.original_expressions[group_by_all_index]) {
+      auto group = written->Copy();
+      bind_state.group_map[*group] = group_proj_idx;
+      bind_state.unbound_groups.push_back(std::move(group));
+    }
+  }
+  if (statement.having &&
+      statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
+    BindHaving(statement, result);
   }
   std::set<ProjectionIndex> group_by_all_indexes_set;
   if (!group_by_all_indexes.empty()) {
@@ -999,7 +1024,8 @@ BoundStatement Binder::BindSelectNode(SelectNode& statement,
   }
   result.groups.grouping_sets = std::move(statement.groups.grouping_sets);
 
-  if (statement.having) {
+  if (statement.having &&
+      statement.aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
     BindHaving(statement, result);
   }
   std::vector<BoundColumnReferenceInfo> bound_columns;

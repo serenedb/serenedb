@@ -57,11 +57,13 @@
 #include "iresearch/planner/bound_parameter_map.hpp"
 #include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/definition_recorder.hpp"
+#include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_binder/table_function_binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
+#include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/routine.hpp"
 #include "iresearch/planner/table_binding.hpp"
@@ -440,11 +442,15 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     ColumnsOfCall(ref, node, own_names, result.types, {}, virtual_columns);
   const auto original = NameByAlias(function, ref, shown.names);
   const auto count = CountShown(shown.names);
+  const bool counts_itself = with_ordinality && !correlated_columns.empty();
+  const bool projects_ordinality =
+    with_ordinality && !counts_itself && virtual_columns.empty();
   Identifier ordinality;
   optional_idx ordinality_column;
+  auto own_types = result.types;
   if (with_ordinality) {
     ordinality = OrdinalityName(shown.names.bound, aliases);
-    if (!correlated_columns.empty()) {
+    if (counts_itself || projects_ordinality) {
       ordinality_column = result.types.size();
       result.types.push_back(LogicalType::BIGINT);
       shown.Append(ordinality, LogicalType::BIGINT);
@@ -455,9 +461,15 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
                      with_ordinality && !ordinality_column.IsValid());
 
   const bool is_in_out = !!function.in_out_function;
+  auto names_in_plan = NamesInPlan(names, shown.given);
+  if (projects_ordinality) {
+    names_in_plan.resize(own_types.size());
+  }
+  const auto own_index = projects_ordinality ? GenerateTableIndex() : index;
   auto get = std::make_unique<LogicalGet>(
-    index, std::move(function), std::move(bind_data), result.types,
-    NamesInPlan(names, shown.given), virtual_columns);
+    own_index, std::move(function), std::move(bind_data),
+    counts_itself ? result.types : own_types, std::move(names_in_plan),
+    virtual_columns);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);
@@ -465,19 +477,26 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   get->source_ordinality = ref.with_ordinality;
   get->input_table_types = std::move(input_types);
   get->input_table_names = std::move(input_names);
-  get->ordinality_idx = ordinality_column;
-  if (is_in_out) {
-    for (idx_t i = 0; i < result.types.size(); ++i) {
+  get->ordinality_idx = counts_itself ? ordinality_column : optional_idx{};
+  if (is_in_out || projects_ordinality) {
+    for (idx_t i = 0; i < get->returned_types.size(); ++i) {
       get->AddColumnId(i);
     }
   }
-  add_binding(std::make_unique<TableBinding>(
-                alias, std::move(shown.types), std::move(names), index,
-                get->GetMutableColumnIds(), std::nullopt,
-                std::vector<sdb::connector::RelationColumn>{},
-                std::move(virtual_columns), std::move(row_id_columns)),
-              std::move(shown.given), original, is_value);
-  if (!with_ordinality || ordinality_column.IsValid()) {
+  std::unique_ptr<Binding> binding;
+  if (projects_ordinality) {
+    binding = std::make_unique<Binding>(BindingType::BASE, alias,
+                                        std::move(shown.types),
+                                        std::move(names), index);
+  } else {
+    binding = std::make_unique<TableBinding>(
+      alias, std::move(shown.types), std::move(names), index,
+      get->GetMutableColumnIds(), std::nullopt,
+      std::vector<sdb::connector::RelationColumn>{}, std::move(virtual_columns),
+      std::move(row_id_columns));
+  }
+  add_binding(std::move(binding), std::move(shown.given), original, is_value);
+  if (!with_ordinality || counts_itself) {
     result.plan = std::move(get);
     return result;
   }
@@ -493,6 +512,21 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   window->expressions.push_back(std::move(row_number));
   window->types.push_back(LogicalType::BIGINT);
   window->children.push_back(std::move(get));
+  if (projects_ordinality) {
+    std::vector<std::unique_ptr<Expression>> columns;
+    columns.reserve(result.types.size());
+    for (idx_t i = 0; i < own_types.size(); ++i) {
+      columns.push_back(std::make_unique<BoundColumnRefExpression>(
+        own_types[i], ColumnBinding{own_index, ProjectionIndex{i}}));
+    }
+    columns.push_back(std::make_unique<BoundColumnRefExpression>(
+      LogicalType::BIGINT, ColumnBinding{window_index, ProjectionIndex{0}}));
+    auto projection =
+      std::make_unique<LogicalProjection>(index, std::move(columns));
+    projection->children.push_back(std::move(window));
+    result.plan = std::move(projection);
+    return result;
+  }
   bind_context.AddGenericBinding(window_index, alias, {name},
                                  {LogicalType::BIGINT});
   result.names.push_back(name);

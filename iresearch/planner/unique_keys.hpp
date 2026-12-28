@@ -46,6 +46,4 @@ bool MatchesAtMostOneRow(LogicalComparisonJoin& join);
 
 const LogicalOperator& SourceOfRows(const LogicalOperator& op);
 
-bool PlanReturnsExactlyOneRow(const LogicalOperator& op);
-
 }  // namespace duckdb

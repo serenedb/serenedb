@@ -629,8 +629,7 @@ PulledUpValue PullUpValue(ClientContext& context,
   auto value = std::move(plan.expressions[0]);
   plan.expressions.clear();
   const bool is_null_without_row =
-    PlanReturnsExactlyOneRow(*plan.children[0]) ||
-    IsNullWithoutRow(context, *value);
+    plan.children[0]->ReturnsOneRow() || IsNullWithoutRow(context, *value);
   const auto table_index = downCast<LogicalProjection>(plan).table_index;
   const auto project = [&](std::unique_ptr<Expression> column) {
     plan.expressions.push_back(std::move(column));

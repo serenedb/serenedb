@@ -112,7 +112,7 @@ bool ReturnsAtMostOneRow(const LogicalOperator& op) {
     return limit.Type() == LimitNodeType::CONSTANT_VALUE &&
            limit.GetConstantValue() <= 1;
   }
-  return PlanReturnsExactlyOneRow(source);
+  return source.ReturnsOneRow();
 }
 
 bool ReadsAny(const Expression& expr, const repeaters_t& inputs) {

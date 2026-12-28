@@ -40,7 +40,6 @@
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/planner/operator/logical_limit.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -448,40 +447,6 @@ const LogicalOperator& SourceOfRows(const LogicalOperator& op) {
     current = *current.get().children[0];
   }
   return current;
-}
-
-bool PlanReturnsExactlyOneRow(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = downCast<LogicalAggregate>(op);
-      return aggr.groups.empty() && aggr.grouping_sets.empty() &&
-             aggr.grouping_functions.empty();
-    }
-    case LogicalOperatorType::LOGICAL_DUMMY_SCAN:
-      return true;
-    case LogicalOperatorType::LOGICAL_LIMIT: {
-      auto& limit = downCast<LogicalLimit>(op);
-      if (limit.limit_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-          limit.limit_val.GetConstantValue() != 1) {
-        return false;
-      }
-      if (limit.offset_val.Type() != LimitNodeType::UNSET &&
-          (limit.offset_val.Type() != LimitNodeType::CONSTANT_VALUE ||
-           limit.offset_val.GetConstantValue() != 0)) {
-        return false;
-      }
-      return op.children.size() == 1 &&
-             PlanReturnsExactlyOneRow(*op.children[0]);
-    }
-    case LogicalOperatorType::LOGICAL_PROJECTION:
-    case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
-      return absl::c_all_of(op.children,
-                            [](const std::unique_ptr<LogicalOperator>& child) {
-                              return PlanReturnsExactlyOneRow(*child);
-                            });
-    default:
-      return false;
-  }
 }
 
 }  // namespace duckdb

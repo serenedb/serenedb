@@ -20,14 +20,14 @@
 
 #include <memory>
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/collect.hpp"
-#include "iresearch/search/detail/fill_posting_scored.hpp"
-#include "iresearch/search/detail/posting_fill.hpp"
+#include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/fill/constant_scored.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/make.hpp"
 #include "iresearch/search/fill/single_posting_docs.hpp"
+#include "iresearch/search/leaf/fill_posting_scored.hpp"
+#include "iresearch/search/leaf/posting_fill.hpp"
+#include "iresearch/search/plan/collect.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/all_docs_score.hpp"
 

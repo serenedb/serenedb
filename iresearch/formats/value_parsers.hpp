@@ -23,6 +23,7 @@
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/function/scalar/strftime_format.hpp"
+#include "iresearch/icu/icu_strptime.hpp"
 
 namespace duckdb {
 
@@ -78,11 +79,49 @@ struct DecimalParser {
   uint8_t scale;
 };
 
+template<typename FORM, typename T>
+struct TimestampParser {
+  bool operator()(const char* value, idx_t size, T& out) const {
+    if (!format->Empty() && ReadFormatted(value, size, out)) {
+      return true;
+    }
+    const auto failure = TextParse::Timestamp<FORM>(value, size, out).failure;
+    return failure == TextFailure::NONE || failure == TextFailure::OFFSET;
+  }
+
+  bool ReadFormatted(const char* value, idx_t size, T& out) const {
+    if constexpr (std::is_same_v<T, timestamp_ns_t>) {
+      return format->TryParseTimestamp(value, size, out);
+    } else {
+      timestamp_t micros;
+      if (!format->TryParseTimestamp(value, size, micros)) {
+        return false;
+      }
+      out = CoarsenTimestamp::Operation<timestamp_t, T>(micros);
+      return true;
+    }
+  }
+
+  const StrpTimeFormat* format;
+};
+
+template<typename T>
+struct TimestampTzParser {
+  bool operator()(const char* value, idx_t size, T& out) const {
+    return reader->TryRead(string_t(value, UnsafeNumericCast<uint32_t>(size)),
+                           *format, out);
+  }
+
+  const StrpTimeFormat* format;
+  TimestampTzReader* reader;
+};
+
 struct ValueParseContext {
   const StrpTimeFormat* date_format;
   const StrpTimeFormat* timestamp_format;
   const char* limit;
   char separator;
+  TimestampTzReader* zoned = nullptr;
 };
 
 template<typename FORM, typename FN, typename UNSUPPORTED>
@@ -141,8 +180,36 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
                 [](const char* value, idx_t size, dtime_t& out) {
                   return TextParse::Time<FORM>(value, size, out).Ok();
                 });
+    case LogicalTypeId::TIMESTAMP_SEC:
+      return fn(
+        ParsedAs<timestamp_sec_t>(),
+        TimestampParser<FORM, timestamp_sec_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_MS:
+      return fn(
+        ParsedAs<timestamp_ms_t>(),
+        TimestampParser<FORM, timestamp_ms_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_NS:
+      return fn(
+        ParsedAs<timestamp_ns_t>(),
+        TimestampParser<FORM, timestamp_ns_t>{context.timestamp_format});
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      if (context.zoned) {
+        return fn(ParsedAs<timestamp_tz_ns_t>(),
+                  TimestampTzParser<timestamp_tz_ns_t>{context.timestamp_format,
+                                                       context.zoned});
+      }
+      return fn(ParsedAs<timestamp_ns_t>(), [](const char* value, idx_t size,
+                                               timestamp_ns_t& out) {
+        return Timestamp::TryConvertTimestamp(value, size, out, true, STRICT) ==
+               TimestampCastResult::SUCCESS;
+      });
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ: {
+      if (type.id() == LogicalTypeId::TIMESTAMP_TZ && context.zoned) {
+        return fn(ParsedAs<timestamp_tz_t>(),
+                  TimestampTzParser<timestamp_tz_t>{context.timestamp_format,
+                                                    context.zoned});
+      }
       const auto format = context.timestamp_format;
       if (!format->Empty()) {
         return fn(ParsedAs<timestamp_t>(),

@@ -227,6 +227,8 @@ struct StrpTimeFormat
   bool TryParseDate(const char* data, size_t size, date_t& result) const;
   bool TryParseTimestamp(const char* data, size_t size,
                          timestamp_t& result) const;
+  bool TryParseTimestamp(const char* data, size_t size,
+                         timestamp_ns_t& result) const;
 
   bool TryParseDate(string_t str, date_t& result,
                     std::string& error_message) const;

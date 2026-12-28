@@ -1750,6 +1750,13 @@ bool StrpTimeFormat::TryParseTimestamp(const char* data, size_t size,
   return parse_result.TryToTimestamp(result);
 }
 
+bool StrpTimeFormat::TryParseTimestamp(const char* data, size_t size,
+                                       timestamp_ns_t& result) const {
+  ParseResult parse_result;
+  return Parse(data, size, parse_result) &&
+         parse_result.TryToTimestampNS(result);
+}
+
 bool StrpTimeFormat::TryParseTimestampNS(string_t input, timestamp_ns_t& result,
                                          std::string& error_message) const {
   ParseResult parse_result;

@@ -8,6 +8,7 @@ import os
 import time
 import traceback
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
@@ -24,6 +25,8 @@ NEWS = 120
 BOOT = 300
 BENCH_BOOT = 900
 LONGEST_JOB = 12 * 3600
+DAY = 24 * 3600
+LATEST_NIGHTLY = 3 * 3600
 SHA256_PREFIX = bytes.fromhex("3031300d060960864801650304020105000420")
 
 
@@ -390,6 +393,23 @@ def keep_serving(config, cloud, remaining, clock=time.time, sleep=time.sleep):
         sleep(PAUSE)
 
 
+def start_nightly(config, github, now):
+    nightly = config["nightly"]
+    late = (int(now) - nightly["hour"] * 3600) % DAY
+    if late > LATEST_NIGHTLY:
+        return
+    since = datetime.fromtimestamp(int(now) - late, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def start():
+        workflow = f"repos/{nightly['repository']}/actions/workflows/{nightly['workflow']}"
+        tonight = urllib.parse.urlencode({"event": "workflow_dispatch", "branch": "main", "created": f">={since}"})
+        if github.call("GET", f"{workflow}/runs?{tonight}")["total_count"] == 0:
+            github.call("POST", f"{workflow}/dispatches", {"ref": "main", "inputs": nightly["inputs"]})
+        return True
+
+    github.keep(f"nightly of {since}", DAY, start)
+
+
 class App:
     def __init__(self, env, client):
         self.ssm, self.sqs, self.queue = client("ssm"), client("sqs"), env["QUEUE_URL"]
@@ -412,6 +432,10 @@ class App:
         if "Records" in event:
             news = [json.loads(record["body"]).get("waits") for record in event["Records"]]
             self.cloud.told |= {job["id"]: job for job in news if job}
+            try:
+                start_nightly(self.config, self.github, time.time())
+            except Exception:
+                traceback.print_exc()
             return {"without a machine": keep_serving(self.config, self.cloud, lambda: context.get_remaining_time_in_millis() / 1000)}
         return webhook(self.config, event, self.secret, self.wake)
 

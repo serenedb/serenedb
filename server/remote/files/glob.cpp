@@ -111,26 +111,6 @@ duckdb::OpenFileInfo Describe(std::string path, const Listed& object) {
   return file;
 }
 
-class ListingGlob::Task final : public duckdb::BaseExecutorTask {
- public:
-  Task(duckdb::TaskExecutor& executor, const ListingGlob& glob,
-       const Entry& entry, Result& result)
-    : BaseExecutorTask{executor}, _glob{glob}, _entry{entry}, _result{result} {}
-
-  void ExecuteTask() final {
-    try {
-      _result.page = _glob.List(_entry.file.path, true, _entry.prefix->token);
-    } catch (...) {
-      _result.error = std::current_exception();
-    }
-  }
-
- private:
-  const ListingGlob& _glob;
-  const Entry& _entry;
-  Result& _result;
-};
-
 ListingGlob::ListingGlob(ListTarget target, std::string pattern,
                          duckdb::optional_ptr<duckdb::FileOpener> opener)
   : LazyMultiFileList{duckdb::FileOpener::TryGetClientContext(opener)},
@@ -241,8 +221,15 @@ void ListingGlob::Prefetch(uint64_t limit) const {
     auto client = context;
     duckdb::TaskExecutor executor{*client, duckdb::TaskSchedulerType::ASYNC};
     for (size_t i = 0; i != pending.size(); ++i) {
-      executor.ScheduleTask(std::make_unique<Task>(
-        executor, *this, _entries[pending[i]], results[i]));
+      executor.ScheduleTask(
+        [this, &entry = _entries[pending[i]], &result = results[i]] {
+          try {
+            result.page = List(entry.file.path, true, entry.prefix->token);
+          } catch (...) {
+            result.error = std::current_exception();
+          }
+        },
+        "ListingTask");
     }
     executor.WorkOnTasks();
   }

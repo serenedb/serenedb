@@ -99,6 +99,40 @@ extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
 #endif
 
 namespace duckdb {
+namespace {
+
+template<typename... Args>
+[[noreturn]] void ThrowErrno(int error, std::string_view what,
+                             const Args&... args) {
+  throw IOException({{"errno", absl::StrCat(error)}},
+                    absl::StrCat(what, ": %s"), args..., strerror(error));
+}
+
+bool PunchHole([[maybe_unused]] int fd, [[maybe_unused]] idx_t offset,
+               [[maybe_unused]] idx_t length) {
+#if defined(__linux__) && \
+  !(defined(__GLIBC__) && \
+    (__GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 18)))
+  return fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
+                   NumericCast<off_t>(offset), NumericCast<off_t>(length)) == 0;
+#else
+  return false;
+#endif
+}
+
+std::vector<std::string> SearchPaths(optional_ptr<FileOpener> opener) {
+  Value value;
+  if (!opener || !opener->TryGetCurrentSetting("file_search_path", value)) {
+    return {};
+  }
+  const auto paths = value.ToString();
+  if (paths.empty()) {
+    return {};
+  }
+  return absl::StrSplit(absl::StripSuffix(paths, ","), ',');
+}
+
+}  // namespace
 
 static FileExistence StatFailure(const std::string& path, int error_code,
                                  optional_ptr<ErrorData> error) {
@@ -127,19 +161,25 @@ static bool IsPipeOrThrow(const std::string& path, bool stat_ok, bool is_pipe,
 }
 
 #ifndef _WIN32
+static FileExistence ExistenceOf(const std::string& path, mode_t kind,
+                                 optional_ptr<FileOpener> opener,
+                                 optional_ptr<ErrorData> error) {
+  if (path.empty()) {
+    return FileExistence::MISSING;
+  }
+  const auto expanded = FileSystem::ExpandPath(path, opener);
+  struct stat status;
+  if (stat(expanded.c_str(), &status) != 0) {
+    return StatFailure(expanded, errno, error);
+  }
+  return (status.st_mode & S_IFMT) == kind ? FileExistence::EXISTS
+                                           : FileExistence::MISSING;
+}
+
 FileExistence LocalFileSystem::TryFileExists(const std::string& filename,
                                              optional_ptr<FileOpener> opener,
                                              optional_ptr<ErrorData> error) {
-  if (filename.empty()) {
-    return FileExistence::MISSING;
-  }
-  auto normalized_file = ExpandPath(filename, opener);
-  struct stat status;
-  if (stat(normalized_file.c_str(), &status) != 0) {
-    return StatFailure(normalized_file, errno, error);
-  }
-  return S_ISREG(status.st_mode) ? FileExistence::EXISTS
-                                 : FileExistence::MISSING;
+  return ExistenceOf(filename, S_IFREG, opener, error);
 }
 
 bool LocalFileSystem::IsPipe(const std::string& filename,
@@ -366,9 +406,7 @@ static FileMetadata StatsFromStruct(struct stat s) {
 static FileMetadata StatsInternal(int fd, const std::string& path) {
   struct stat s;
   if (fstat(fd, &s) == -1) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Failed to get stats for file \"%s\": %s", path,
-                      strerror(errno));
+    ThrowErrno(errno, "Failed to get stats for file \"%s\"", path);
   }
   return StatsFromStruct(s);
 }
@@ -547,8 +585,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
     if (flags.ReturnNullIfExists() && errno == EEXIST) {
       return nullptr;
     }
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Cannot open file \"%s\": %s", path, strerror(errno));
+    ThrowErrno(errno, "Cannot open file \"%s\"", path);
   }
 
 #if defined(__DARWIN__) || defined(__APPLE__)
@@ -584,9 +621,8 @@ void LocalFileSystem::SetFilePointer(FileHandle& handle, idx_t location) {
   int fd = downCast<UnixFileHandle>(handle).fd;
   off_t offset = lseek(fd, UnsafeNumericCast<off_t>(location), SEEK_SET);
   if (offset == (off_t)-1) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not seek to location %lld for file \"%s\": %s",
-                      location, handle.path, strerror(errno));
+    ThrowErrno(errno, "Could not seek to location %lld for file \"%s\"",
+               location, handle.path);
   }
 }
 
@@ -594,9 +630,7 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle& handle) {
   int fd = downCast<UnixFileHandle>(handle).fd;
   off_t position = lseek(fd, 0, SEEK_CUR);
   if (position == (off_t)-1) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not get file position file \"%s\": %s",
-                      handle.path, strerror(errno));
+    ThrowErrno(errno, "Could not get file position file \"%s\"", handle.path);
   }
   return UnsafeNumericCast<idx_t>(position);
 }
@@ -639,9 +673,7 @@ void LocalFileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
       pread(fd, read_buffer, UnsafeNumericCast<size_t>(nr_bytes),
             UnsafeNumericCast<off_t>(location));
     if (bytes_read == -1) {
-      throw IOException({{"errno", absl::StrCat(errno)}},
-                        "Could not read from file \"%s\": %s", handle.path,
-                        strerror(errno));
+      ThrowErrno(errno, "Could not read from file \"%s\"", handle.path);
     }
     if (bytes_read == 0) {
       throw IOException(
@@ -683,9 +715,7 @@ void LocalFileSystem::ReadScattered(FileHandle& handle,
       auto bytes_read = preadv(unix_handle.fd, vector, count,
                                UnsafeNumericCast<off_t>(location));
       if (bytes_read == -1) {
-        throw IOException({{"errno", absl::StrCat(errno)}},
-                          "Could not read from file \"%s\": %s", handle.path,
-                          strerror(errno));
+        ThrowErrno(errno, "Could not read from file \"%s\"", handle.path);
       }
       if (bytes_read == 0) {
         throw IOException(
@@ -716,9 +746,7 @@ int64_t LocalFileSystem::Read(FileHandle& handle, void* buffer,
   int fd = unix_handle.fd;
   int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
   if (bytes_read == -1) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not read from file \"%s\": %s", handle.path,
-                      strerror(errno));
+    ThrowErrno(errno, "Could not read from file \"%s\"", handle.path);
   }
 
   DUCKDB_LOG_FILE_SYSTEM_READ(handle, bytes_read, unix_handle.current_pos);
@@ -742,15 +770,12 @@ void LocalFileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
       pwrite(fd, write_buffer, UnsafeNumericCast<size_t>(bytes_to_write),
              UnsafeNumericCast<off_t>(current_location));
     if (bytes_written < 0 || bytes_written > bytes_to_write) {
-      throw IOException({{"errno", absl::StrCat(errno)}},
-                        "Could not write file \"%s\": %s", handle.path,
-                        strerror(errno));
+      ThrowErrno(errno, "Could not write file \"%s\"", handle.path);
     }
     if (bytes_written == 0) {
-      throw IOException(
-        {{"errno", absl::StrCat(errno)}},
-        "Could not write to file \"%s\" - attempted to write 0 bytes: %s",
-        handle.path, strerror(errno));
+      ThrowErrno(errno,
+                 "Could not write to file \"%s\" - attempted to write 0 bytes",
+                 handle.path);
     }
     write_buffer += bytes_written;
     bytes_to_write -= bytes_written;
@@ -773,9 +798,7 @@ int64_t LocalFileSystem::Write(FileHandle& handle, void* buffer,
     int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
     if (current_bytes_written <= 0 ||
         idx_t(current_bytes_written) > bytes_to_write_this_call) {
-      throw IOException({{"errno", absl::StrCat(errno)}},
-                        "Could not write file \"%s\": %s", handle.path,
-                        strerror(errno));
+      ThrowErrno(errno, "Could not write file \"%s\"", handle.path);
     }
     buffer = (void*)(data_ptr_cast(buffer) + current_bytes_written);
     bytes_to_write -= current_bytes_written;
@@ -796,16 +819,8 @@ bool LocalFileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
   trimmed = true;
 #endif
 #if defined(__linux__)
-  // FALLOC_FL_PUNCH_HOLE requires glibc 2.18 or up
-#if __GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 18)
-  // Nothing
-#else
-  int fd = downCast<UnixFileHandle>(handle).fd;
-  int res = fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
-                      UnsafeNumericCast<int64_t>(offset_bytes),
-                      UnsafeNumericCast<int64_t>(length_bytes));
-  trimmed = (res == 0);
-#endif
+  trimmed =
+    PunchHole(downCast<UnixFileHandle>(handle).fd, offset_bytes, length_bytes);
 #endif
   return trimmed;
 }
@@ -852,9 +867,7 @@ std::optional<FileMetadata> LocalFileSystem::GetStatsIfExists(
     if (retained_errno == ENOENT || retained_errno == ENOTDIR) {
       return std::nullopt;
     }
-    throw IOException({{"errno", absl::StrCat(retained_errno)}},
-                      "Failed to get stats for path \"%s\": %s", path_p,
-                      strerror(retained_errno));
+    ThrowErrno(retained_errno, "Failed to get stats for path \"%s\"", path_p);
   }
   auto file_metadata = StatsFromStruct(status);
   file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
@@ -864,25 +877,14 @@ std::optional<FileMetadata> LocalFileSystem::GetStatsIfExists(
 void LocalFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
   int fd = downCast<UnixFileHandle>(handle).fd;
   if (ftruncate(fd, new_size) != 0) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not truncate file \"%s\": %s", handle.path,
-                      strerror(errno));
+    ThrowErrno(errno, "Could not truncate file \"%s\"", handle.path);
   }
 }
 
 FileExistence LocalFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
   optional_ptr<ErrorData> error) {
-  if (directory.empty()) {
-    return FileExistence::MISSING;
-  }
-  auto normalized_dir = ExpandPath(directory, opener);
-  struct stat status;
-  if (stat(normalized_dir.c_str(), &status) != 0) {
-    return StatFailure(normalized_dir, errno, error);
-  }
-  return S_ISDIR(status.st_mode) ? FileExistence::EXISTS
-                                 : FileExistence::MISSING;
+  return ExistenceOf(directory, S_IFDIR, opener, error);
 }
 
 void LocalFileSystem::CreateDirectory(const std::string& directory,
@@ -919,9 +921,7 @@ bool LocalFileSystem::CreateDirectoryExtended(
       return false;
     }
   }
-  throw IOException({{"errno", absl::StrCat(error)}},
-                    "Failed to create directory \"%s\": %s", directory,
-                    strerror(error));
+  ThrowErrno(error, "Failed to create directory \"%s\"", directory);
 }
 
 int RemoveDirectoryRecursive(const char* path) {
@@ -973,9 +973,7 @@ bool LocalFileSystem::RemoveDirectoryExtended(
     }
     const int error = errno;
     if (options.strict && error != ENOENT) {
-      throw IOException({{"errno", absl::StrCat(error)}},
-                        "Could not remove directory \"%s\": %s", directory,
-                        strerror(error));
+      ThrowErrno(error, "Could not remove directory \"%s\"", directory);
     }
     return false;
   }
@@ -989,18 +987,14 @@ bool LocalFileSystem::RemoveDirectoryExtended(
   if (errno == ENOENT || errno == ENOTEMPTY || errno == EEXIST) {
     return false;
   }
-  throw IOException({{"errno", absl::StrCat(errno)}},
-                    "Failed to remove empty directory \"%s\": %s", directory,
-                    strerror(errno));
+  ThrowErrno(errno, "Failed to remove empty directory \"%s\"", directory);
 }
 
 void LocalFileSystem::RemoveFile(const std::string& filename,
                                  optional_ptr<FileOpener> opener) {
   auto normalized_file = ExpandPath(filename, opener);
   if (std::remove(normalized_file.c_str()) != 0) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not remove file \"%s\": %s", filename,
-                      strerror(errno));
+    ThrowErrno(errno, "Could not remove file \"%s\"", filename);
   }
 }
 
@@ -1014,9 +1008,7 @@ bool LocalFileSystem::TryRemoveFile(const std::string& filename,
   if (error == ENOENT || error == ENOTDIR || error == EISDIR) {
     return false;
   }
-  throw IOException({{"errno", absl::StrCat(error)}},
-                    "Could not remove file \"%s\": %s", filename,
-                    strerror(error));
+  ThrowErrno(error, "Could not remove file \"%s\"", filename);
 }
 
 bool LocalFileSystem::ListFilesExtended(
@@ -1031,9 +1023,7 @@ bool LocalFileSystem::ListFilesExtended(
   if (!dir) {
     const int error = errno;
     if (options.strict && error != ENOENT && error != ENOTDIR) {
-      throw IOException({{"errno", absl::StrCat(error)}},
-                        "Could not list directory \"%s\": %s", directory,
-                        strerror(error));
+      ThrowErrno(error, "Could not list directory \"%s\"", directory);
     }
     return false;
   }
@@ -1050,9 +1040,7 @@ bool LocalFileSystem::ListFilesExtended(
     if (!ent) {
       const int error = errno;
       if (options.strict && error != 0) {
-        throw IOException({{"errno", absl::StrCat(error)}},
-                          "Could not list directory \"%s\": %s", directory,
-                          strerror(error));
+        ThrowErrno(error, "Could not list directory \"%s\"", directory);
       }
       break;
     }
@@ -1068,9 +1056,8 @@ bool LocalFileSystem::ListFilesExtended(
     if (res != 0) {
       const int error = errno;
       if (options.strict && error != ENOENT) {
-        throw IOException({{"errno", absl::StrCat(error)}},
-                          "Could not stat \"%s\": %s",
-                          JoinPath(normalized_dir, name), strerror(error));
+        ThrowErrno(error, "Could not stat \"%s\"",
+                   JoinPath(normalized_dir, name));
       }
       continue;
     }
@@ -1096,9 +1083,7 @@ bool LocalFileSystem::ListFilesExtended(
     throw FatalException("fsync of %s \"%s\" failed", kind, path);
   }
   // For other types of errors, throw normal IO exception.
-  throw IOException({{"errno", absl::StrCat(error)}},
-                    "Could not fsync %s \"%s\": %s", kind, path,
-                    strerror(error));
+  ThrowErrno(error, "Could not fsync %s \"%s\"", kind, path);
 }
 
 void LocalFileSystem::FileSync(FileHandle& handle) {
@@ -1161,9 +1146,7 @@ void LocalFileSystem::SyncDirectory(const std::string& directory,
   TaskScheduler::BlockingScope blocking;
   int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   if (fd == -1) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not open directory \"%s\" to sync it: %s", path,
-                      strerror(errno));
+    ThrowErrno(errno, "Could not open directory \"%s\" to sync it", path);
   }
   const bool synced = ::fsync(fd) == 0;
   const int sync_errno = errno;
@@ -1238,9 +1221,7 @@ void LocalFileSystem::MoveFile(const std::string& source,
   //! FIXME: rename does not guarantee atomicity or overwriting target file if
   //! it exists
   if (rename(normalized_source.c_str(), normalized_target.c_str()) != 0) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not rename file \"%s\" to \"%s\": %s", source,
-                      target, strerror(errno));
+    ThrowErrno(errno, "Could not rename file \"%s\" to \"%s\"", source, target);
   }
 }
 
@@ -1325,23 +1306,12 @@ void UnixMemoryMappedFile::Sync() {
     return;
   }
   if (msync(data, size, MS_SYNC) != 0) {
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Could not msync file \"%s\": %s", path, strerror(errno));
+    ThrowErrno(errno, "Could not msync file \"%s\"", path);
   }
 }
 
 bool UnixMemoryMappedFile::Trim(idx_t offset, idx_t length) {
-#if defined(__linux__) && \
-  !(defined(__GLIBC__) && \
-    (__GLIBC__ < 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ < 18)))
-  int rc = fallocate(fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE,
-                     NumericCast<off_t>(offset), NumericCast<off_t>(length));
-  return rc == 0;
-#else
-  (void)offset;
-  (void)length;
-  return false;
-#endif
+  return PunchHole(fd, offset, length);
 }
 
 void UnixMemoryMappedFile::Close() {
@@ -1480,9 +1450,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
     if (flags.ReturnNullIfNotExists() && errno == ENOENT) {
       return nullptr;
     }
-    throw IOException({{"errno", absl::StrCat(errno)}},
-                      "Cannot open file \"%s\" for memory mapping: %s", path,
-                      strerror(errno));
+    ThrowErrno(errno, "Cannot open file \"%s\" for memory mapping", path);
   }
 
   TryAcquireFileLock(*this, fd, path, flags);
@@ -1491,9 +1459,7 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
   if (fstat(fd, &st) != 0) {
     int saved_errno = errno;
     close(fd);
-    throw IOException({{"errno", absl::StrCat(saved_errno)}},
-                      "Could not stat file \"%s\": %s", path,
-                      strerror(saved_errno));
+    ThrowErrno(saved_errno, "Could not stat file \"%s\"", path);
   }
   auto initial_file_size = NumericCast<idx_t>(st.st_size);
 
@@ -1507,10 +1473,9 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
       if (ftruncate(fd, NumericCast<off_t>(mapping_size)) != 0) {
         int saved_errno = errno;
         close(fd);
-        throw IOException(
-          {{"errno", absl::StrCat(saved_errno)}},
-          "Could not ftruncate file \"%s\" to reserve size %llu: %s", path,
-          mapping_size, strerror(saved_errno));
+        ThrowErrno(saved_errno,
+                   "Could not ftruncate file \"%s\" to reserve size %llu", path,
+                   mapping_size);
       }
     }
   } else {
@@ -1543,9 +1508,8 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(
   if (mapped == MAP_FAILED) {
     int saved_errno = errno;
     close(fd);
-    throw IOException({{"errno", absl::StrCat(saved_errno)}},
-                      "Could not mmap file \"%s\" (size=%llu): %s", path,
-                      mapping_size, strerror(saved_errno));
+    ThrowErrno(saved_errno, "Could not mmap file \"%s\" (size=%llu)", path,
+               mapping_size);
   }
   data = data_ptr_cast(mapped);
 
@@ -1956,9 +1920,7 @@ static int64_t FSWrite(FileHandle& handle, HANDLE hFile, void* buffer,
     DWORD current_bytes_written =
       FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
     if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
-      throw IOException({{"errno", absl::StrCat(errno)}},
-                        "Could not write file \"%s\": %s", handle.path,
-                        strerror(errno));
+      ThrowErrno(errno, "Could not write file \"%s\"", handle.path);
     }
     bytes_written += current_bytes_written;
     buffer = (void*)(data_ptr_cast(buffer) + current_bytes_written);
@@ -2872,17 +2834,8 @@ std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(
     return true;
   };
   if (!add(path) && !absolute_path) {
-    Value value;
-    if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-      auto search_paths_str = value.ToString();
-      std::vector<std::string_view> search_paths =
-        absl::StrSplit(search_paths_str, ',');
-      if (search_paths.back().empty()) {
-        search_paths.pop_back();
-      }
-      for (auto search_path : search_paths) {
-        add(JoinPath(search_path, path));
-      }
+    for (const auto& search_path : SearchPaths(opener)) {
+      add(JoinPath(search_path, path));
     }
   }
   return result;
@@ -3029,15 +2982,8 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
     }
   } else {
     // If file_search_path is set, use those paths as the first glob elements
-    Value value;
-    if (opener && opener->TryGetCurrentSetting("file_search_path", value)) {
-      const auto search_paths = value.ToString();
-      if (!search_paths.empty()) {
-        for (const auto search_path :
-             absl::StrSplit(absl::StripSuffix(search_paths, ","), ',')) {
-          expand_directories.emplace(std::string{search_path}, 0);
-        }
-      }
+    for (auto& search_path : SearchPaths(opener)) {
+      expand_directories.emplace(std::move(search_path), 0);
     }
     if (expand_directories.empty()) {
       expand_directories.emplace(".", 0, true);

@@ -44,18 +44,6 @@
 namespace sdb::search {
 namespace {
 
-struct FinishReplayTask final : duckdb::BaseExecutorTask {
-  FinishReplayTask(duckdb::TaskExecutor& executor,
-                   absl::AnyInvocable<void()> finish)
-    : BaseExecutorTask{executor}, finish{std::move(finish)} {}
-
-  void ExecuteTask() final { finish(); }
-
-  std::string TaskType() const final { return "SearchFinishReplay"; }
-
-  absl::AnyInvocable<void()> finish;
-};
-
 bool Stopping() noexcept {
   return lifecycle::IsStopping() || irs::AsyncRuntime::Get().IsStopping();
 }
@@ -143,8 +131,8 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
   std::atomic_size_t replayed_tables{0};
   std::atomic_bool cleaned{true};
   for (const auto& table : tables) {
-    executor.ScheduleTask(std::make_unique<FinishReplayTask>(
-      executor, [&replayed_tables, &cleaned, table] {
+    executor.ScheduleTask(
+      [&replayed_tables, &cleaned, table] {
         if (table->FinishReplay()) {
           replayed_tables.fetch_add(1, std::memory_order_relaxed);
         }
@@ -157,7 +145,8 @@ bool RecoverSearchStorages(duckdb::ClientContext& context,
           SDB_WARN(SEARCH, "cleanup of table '", table->GetId(),
                    "' after WAL replay failed: ", status.message());
         }
-      }));
+      },
+      "SearchFinishReplay");
   }
   executor.WorkOnTasks();
   if (!tables.empty()) {

@@ -57,7 +57,7 @@ const_data_ptr_t MemoryMappedFile::GetData(idx_t location,
                                            idx_t nr_bytes) const {
   if (location + nr_bytes > size) {
     throw IOException(
-      "MemoryMappedFile::GetData: out-of-bounds access in file \"%s\" "
+      "Out-of-bounds access in memory-mapped file \"%s\" "
       "(location=%llu, nr_bytes=%llu, size=%llu)",
       path, location, nr_bytes, size);
   }
@@ -65,13 +65,7 @@ const_data_ptr_t MemoryMappedFile::GetData(idx_t location,
 }
 
 data_ptr_t MemoryMappedFile::GetDataMutable(idx_t location, idx_t nr_bytes) {
-  if (location + nr_bytes > size) {
-    throw IOException(
-      "MemoryMappedFile::GetDataMutable: out-of-bounds access in file \"%s\" "
-      "(location=%llu, nr_bytes=%llu, size=%llu)",
-      path, location, nr_bytes, size);
-  }
-  return data + location;
+  return const_cast<data_ptr_t>(GetData(location, nr_bytes));
 }
 
 std::unique_ptr<MemoryMappedFile> FileSystem::MemoryMapFile(

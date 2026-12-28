@@ -1073,24 +1073,29 @@ FileHandle::FileHandle(FileSystem& file_system, std::string path_p,
 
 FileHandle::~FileHandle() = default;
 
+namespace {
+
+template<auto Count, typename Io>
+int64_t Tracked(const FileHandle& handle, QueryContext context, Io&& io) {
+  auto client = handle.track_io ? context.GetClientContext() : nullptr;
+  const auto start = client ? TimePoint::Tick() : TimePoint();
+  const int64_t bytes = io();
+  if (client && bytes >= 0) {
+    (client->counters.*Count)(UnsafeNumericCast<idx_t>(bytes),
+                              NumericCast<idx_t>(start.ElapsedMicros()));
+  }
+  return bytes;
+}
+
+}  // namespace
+
 int64_t FileHandle::Read(void* buffer, idx_t nr_bytes) {
   return file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
 }
 
 int64_t FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  // A sequential read can return fewer bytes than requested (e.g. at EOF), so
-  // track the bytes actually read rather than the requested amount.
-  auto bytes_read =
-    file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(
-      UnsafeNumericCast<idx_t>(bytes_read), elapsed_us);
-  }
-
-  return bytes_read;
+  return Tracked<&QueryCounters::Read>(*this, context,
+                                       [&] { return Read(buffer, nr_bytes); });
 }
 
 int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
@@ -1098,17 +1103,8 @@ int64_t FileHandle::Write(void* buffer, idx_t nr_bytes) {
 }
 
 int64_t FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  auto bytes_written =
-    file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes));
-  if (bytes_written > 0 && track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Wrote(
-      UnsafeNumericCast<idx_t>(bytes_written), elapsed_us);
-  }
-
-  return bytes_written;
+  return Tracked<&QueryCounters::Wrote>(
+    *this, context, [&] { return Write(buffer, nr_bytes); });
 }
 
 void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {
@@ -1118,28 +1114,20 @@ void FileHandle::Read(void* buffer, idx_t nr_bytes, idx_t location) {
 
 bool FileHandle::TryReadWithoutWaiting(QueryContext context, void* buffer,
                                        idx_t nr_bytes, idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  if (!file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes, location)) {
-    return false;
-  }
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
-  }
-  return true;
+  return Tracked<&QueryCounters::Read>(*this, context, [&] {
+           return file_system.TryReadWithoutWaiting(*this, buffer, nr_bytes,
+                                                    location)
+                    ? UnsafeNumericCast<int64_t>(nr_bytes)
+                    : -1;
+         }) >= 0;
 }
 
 void FileHandle::Read(QueryContext context, void* buffer, idx_t nr_bytes,
                       idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  file_system.Read(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
-                   location);
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Read(nr_bytes, elapsed_us);
-  }
+  Tracked<&QueryCounters::Read>(*this, context, [&] {
+    Read(buffer, nr_bytes, location);
+    return UnsafeNumericCast<int64_t>(nr_bytes);
+  });
 }
 
 void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes,
@@ -1152,14 +1140,11 @@ void FileHandle::ReadInPlace(QueryContext context, idx_t nr_bytes,
 
 void FileHandle::Write(QueryContext context, void* buffer, idx_t nr_bytes,
                        idx_t location) {
-  const bool track = track_io && context.GetClientContext();
-  const auto start = track ? TimePoint::Tick() : TimePoint();
-  file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
-                    location);
-  if (track) {
-    const auto elapsed_us = NumericCast<idx_t>(start.ElapsedMicros());
-    context.GetClientContext()->counters.Wrote(nr_bytes, elapsed_us);
-  }
+  Tracked<&QueryCounters::Wrote>(*this, context, [&] {
+    file_system.Write(*this, buffer, UnsafeNumericCast<int64_t>(nr_bytes),
+                      location);
+    return UnsafeNumericCast<int64_t>(nr_bytes);
+  });
 }
 
 void FileHandle::Seek(idx_t location) { file_system.Seek(*this, location); }

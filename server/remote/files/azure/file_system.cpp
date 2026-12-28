@@ -65,18 +65,6 @@ void DeleteOne(AzureStore& store, const std::string& key) {
   }
 }
 
-class DeleteTask final : public duckdb::BaseExecutorTask {
- public:
-  DeleteTask(duckdb::TaskExecutor& executor, AzureStore& store, std::string key)
-    : BaseExecutorTask{executor}, _store{store}, _key{std::move(key)} {}
-
-  void ExecuteTask() final { DeleteOne(_store, _key); }
-
- private:
-  AzureStore& _store;
-  std::string _key;
-};
-
 void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
   if (keys.size() <= 1) {
     for (const auto& key : keys) {
@@ -88,7 +76,7 @@ void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
                                 duckdb::TaskSchedulerType::ASYNC};
   for (auto& key : keys) {
     executor.ScheduleTask(
-      std::make_unique<DeleteTask>(executor, store, std::move(key)),
+      [&store, key = std::move(key)] { DeleteOne(store, key); }, "DeleteTask",
       kDeletesInFlight);
   }
   executor.WorkOnTasks();

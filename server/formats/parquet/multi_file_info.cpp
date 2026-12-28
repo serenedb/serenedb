@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
@@ -387,7 +388,9 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
   for (idx_t t = 0; t < workers; t++) {
     cursor.workers[t]->ResetFound(context, output.GetTypes(), pks.size());
   }
-  RunLookupTasks(context, workers, ranges.size(), [&](idx_t task, idx_t index) {
+  auto lookup = irs::QueryWorkers(context);
+  lookup.width = workers;
+  irs::ParallelFor(lookup, ranges.size(), [&](size_t index, size_t task) {
     auto& worker = *cursor.workers[task];
     const auto& range = ranges[index];
     LookupRowGroup(context, reader, reader_gstate, worker, range.group, pks,

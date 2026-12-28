@@ -75,7 +75,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
     Hierarchical,
     Listing,
   };
-  class Task;
 
   uint64_t Concurrency() const;
   ListPage List(std::string_view prefix, bool delimited,

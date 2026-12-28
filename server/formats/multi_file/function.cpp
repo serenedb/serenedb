@@ -18,6 +18,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -904,48 +905,6 @@ class MultiFileFunction : public TableFunction {
     return optional_idx();
   }
 
-  //! Runs work(file_idx) for every file of the scan, on as many threads as the
-  //! query has
-  class PlanFileTask final : public BaseExecutorTask {
-   public:
-    PlanFileTask(TaskExecutor& executor, std::atomic<idx_t>& next_file,
-                 idx_t file_count, const std::function<void(idx_t)>& work)
-      : BaseExecutorTask(executor),
-        next_file(next_file),
-        file_count(file_count),
-        work(work) {}
-
-    TaskExecutionResult ExecuteTaskStep() override {
-      const auto file_idx = next_file++;
-      if (file_idx >= file_count) {
-        return TaskExecutionResult::TASK_FINISHED;
-      }
-      work(file_idx);
-      return next_file < file_count ? TaskExecutionResult::TASK_NOT_FINISHED
-                                    : TaskExecutionResult::TASK_FINISHED;
-    }
-
-    std::string TaskType() const override { return "PlanFileTask"; }
-
-   private:
-    std::atomic<idx_t>& next_file;
-    const idx_t file_count;
-    const std::function<void(idx_t)>& work;
-  };
-
-  static void ForEachFile(ClientContext& context, idx_t file_count,
-                          const std::function<void(idx_t)>& work) {
-    std::atomic<idx_t> next_file{0};
-    const auto task_count =
-      std::min<idx_t>(file_count, TaskScheduler::QueryThreads(context));
-    TaskExecutor executor(context);
-    for (idx_t i = 0; i < task_count; i++) {
-      executor.ScheduleTask(
-        std::make_unique<PlanFileTask>(executor, next_file, file_count, work));
-    }
-    executor.WorkOnTasks();
-  }
-
   //! The partitions of one file of a planned scan, with the statistics of the
   //! order column in each
   struct FilePartitions {
@@ -1104,7 +1063,7 @@ class MultiFileFunction : public TableFunction {
     // the files are opened and their partitions listed in parallel, as a scan
     // opens the files it reads
     std::vector<FilePartitions> listed(gstate.readers.size());
-    ForEachFile(context, listed.size(), [&](idx_t file_idx) {
+    irs::ParallelFor(context, listed.size(), [&](size_t file_idx) {
       ListFilePartitions(context, bind_data, gstate, file_idx,
                          listed[file_idx]);
     });
@@ -2051,14 +2010,15 @@ class MultiFileFunction : public TableFunction {
                         *lstate.workspaces[0], group, result);
       }
     } else {
-      RunLookupTasks(
-        context.client, tasks, lstate.groups.size(),
-        [&](idx_t task, idx_t group) {
-          LookupFileGroup(context.client, bind_data, gstate, lstate,
-                          *lstate.workspaces[task], lstate.groups[group],
-                          result);
-        },
-        pool);
+      auto workers = irs::QueryWorkers(context.client);
+      workers.queue = pool;
+      workers.width = tasks;
+      irs::ParallelFor(workers, lstate.groups.size(),
+                       [&](size_t group, size_t worker) {
+                         LookupFileGroup(context.client, bind_data, gstate,
+                                         lstate, *lstate.workspaces[worker],
+                                         lstate.groups[group], result);
+                       });
     }
     output.SetCardinalityUnsafe(result.found);
     return OperatorResultType::NEED_MORE_INPUT;

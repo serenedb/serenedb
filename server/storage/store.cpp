@@ -139,17 +139,6 @@ void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   }
 }
 
-struct RecoveryTask final : duckdb::BaseExecutorTask {
-  RecoveryTask(duckdb::TaskExecutor& executor, absl::AnyInvocable<void()> run)
-    : BaseExecutorTask{executor}, run{std::move(run)} {}
-
-  void ExecuteTask() final { run(); }
-
-  std::string TaskType() const final { return "SearchRecovery"; }
-
-  absl::AnyInvocable<void()> run;
-};
-
 std::vector<irs::DocMap> MergeMaps(
   std::span<const std::shared_ptr<const StoreEntry>> entries,
   std::span<const irs::SegmentView> views, const irs::MergeWriter& merger,
@@ -1278,14 +1267,15 @@ void Store::ScheduleRecovery(duckdb::ClientContext& context,
     }
     for (auto& piece : _replay.Cut()) {
       replays.ScheduleTask(
-        std::make_unique<RecoveryTask>(replays, [this, &context, &piece] {
+        [this, &context, &piece] {
           try {
             piece.written =
               ReplayPiece(context, *CurrentLayout(), _replay.Chunks(piece));
           } catch (const std::exception& e) {
             Break(duckdb::ErrorData{e}.RawMessage());
           }
-        }));
+        },
+        "SearchRecovery");
     }
   } catch (const std::exception& e) {
     Break(duckdb::ErrorData{e}.RawMessage());

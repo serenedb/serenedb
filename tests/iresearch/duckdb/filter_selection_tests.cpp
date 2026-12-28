@@ -23,27 +23,27 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/types/interval.hpp>
-#include <iresearch/common/vector/dictionary_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/formats/column/filter_selection.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/planner/expression/bound_comparison_expression.hpp>
-#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
-#include <iresearch/planner/expression/bound_constant_expression.hpp>
-#include <iresearch/planner/expression/bound_operator_expression.hpp>
-#include <iresearch/planner/expression/bound_reference_expression.hpp>
-#include <iresearch/planner/filter/expression_filter.hpp>
-#include <iresearch/planner/filter/table_filter_functions.hpp>
-#include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "tests_shared.hpp"
+#include "iresearch/formats/column/filter/window_rows.hpp"
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/dictionary.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/operator.hpp"
+#include "server/planner/expression/reference.hpp"
+#include "server/planner/filter/expression_filter.hpp"
+#include "server/planner/filter/state.hpp"
+#include "server/session/connection.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

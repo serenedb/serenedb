@@ -21,15 +21,15 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/types/string_type.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/function/scalar/string_common.hpp>
 #include <string_view>
 
-#include "guarded_memory.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/types/string_type.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/icu/segment/case.hpp"
+#include "server/function/scalar/string/string_common.hpp"
+#include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

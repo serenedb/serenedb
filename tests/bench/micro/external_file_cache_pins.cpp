@@ -21,9 +21,10 @@
 #include <benchmark/benchmark.h>
 
 #include <cstring>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <vector>
+
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace {
 

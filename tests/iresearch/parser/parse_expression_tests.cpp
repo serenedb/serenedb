@@ -18,17 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/common/query_location.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/utils/down_cast.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <string_view>
 #include <type_traits>
 
-#include "tests_shared.hpp"
+#include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/parser.hpp"
+#include "server/session/connection.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

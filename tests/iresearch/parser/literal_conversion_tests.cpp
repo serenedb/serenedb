@@ -22,24 +22,24 @@
 #include <absl/strings/str_cat.h>
 
 #include <cstdint>
-#include <iresearch/common/exception/parser_exception.hpp>
-#include <iresearch/common/types/value.hpp>
-#include <iresearch/common/value_operations/value_operations.hpp>
-#include <iresearch/execution/expression_executor.hpp>
-#include <iresearch/main/client_context.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/parser/expression/constant_expression.hpp>
-#include <iresearch/parser/literal.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression_binder/constant_binder.hpp>
-#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <string>
 #include <string_view>
 
-#include "test_resources.hpp"
-#include "tests_shared.hpp"
+#include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/value.hpp"
+#include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/expression/executor.hpp"
+#include "server/parser/expression/constant.hpp"
+#include "server/parser/literal.hpp"
+#include "server/parser/parser.hpp"
+#include "server/planner/binder.hpp"
+#include "server/planner/expression_binder/constant.hpp"
+#include "server/session/connection.hpp"
+#include "tests/iresearch/test_resources.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 

@@ -2,7 +2,6 @@ target_sources(
     sereneserver
     PRIVATE
         ${CMAKE_SOURCE_DIR}/third_party/parquet/parquet_types.cpp
-        ann_entries.cpp
         arrow/ipc/array_stream.cpp
         arrow/ipc/base_stream_reader.cpp
         arrow/ipc/buffer_stream_reader.cpp

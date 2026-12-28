@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -48,7 +49,6 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
-#include "server/formats/ann_entries.hpp"
 
 namespace irs {
 

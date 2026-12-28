@@ -24,12 +24,12 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
-#include "server/formats/ann_entries.hpp"
 
 namespace irs {
 

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "server/formats/ann_entries.hpp"
+#include "iresearch/formats/ann_entries.hpp"
 
 #include <algorithm>
 

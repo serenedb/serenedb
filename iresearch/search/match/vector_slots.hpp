@@ -33,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
+#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/posting_meta.hpp"
@@ -57,7 +58,6 @@
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
-#include "server/formats/ann_entries.hpp"
 
 namespace irs::detail {
 

@@ -21,6 +21,7 @@
 #include "iresearch/optimizer/relation_statistics/relation_statistics_helper.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -728,7 +729,7 @@ enum class DenominatorEdgeKind : uint8_t {
 
 static bool EquivalenceGroupApplied(
   FilterInfoWithTotalDomains& edge,
-  const irs::containers::NodeHashSet<idx_t>& applied_groups) {
+  const irs::containers::FlatHashSet<idx_t>& applied_groups) {
   auto equality_class_index = edge.GetPredicate().GetEqualityClassIndex();
   return equality_class_index.IsValid() &&
          applied_groups.count(equality_class_index.GetIndex()) > 0;
@@ -736,7 +737,7 @@ static bool EquivalenceGroupApplied(
 
 static DenominatorEdgeKind ClassifyDenominatorEdge(
   FilterInfoWithTotalDomains& edge,
-  const irs::containers::NodeHashSet<idx_t>& applied_groups) {
+  const irs::containers::FlatHashSet<idx_t>& applied_groups) {
   if (EquivalenceGroupApplied(edge, applied_groups)) {
     return DenominatorEdgeKind::REDUNDANT_TRANSITIVE_EQUALITY;
   }
@@ -774,10 +775,10 @@ static void RegisterEqualityJoinPair(
 
 struct DenominatorState {
   std::vector<Subgraph2Denominator> subgraphs;
-  irs::containers::NodeHashSet<idx_t> applied_equivalence_groups;
+  irs::containers::FlatHashSet<idx_t> applied_equivalence_groups;
   reference_map_t<JoinRelationSet, CompositeJoinPairStats> join_pair_stats;
   reference_set_t<JoinRelationSet> capped_join_pairs;
-  irs::containers::NodeHashSet<idx_t> unused_edge_tdoms;
+  irs::containers::FlatHashSet<idx_t> unused_edge_tdoms;
 };
 
 static bool DenominatorSubgraphComplete(DenominatorState& state,

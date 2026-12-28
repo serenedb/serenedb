@@ -233,8 +233,9 @@ class AvroReader {
   idx_t sync_from = 0;
   bool claimed = false;
   bool loaded = false;
-  std::optional<RowIntake> intake;
   bool searching = false;
+  bool block_ascii = false;
+  std::optional<RowIntake> intake;
   idx_t block_offset = 0;
   idx_t first_block = DConstants::INVALID_INDEX;
   idx_t blocks_end = DConstants::INVALID_INDEX;
@@ -242,7 +243,6 @@ class AvroReader {
   idx_t record_index = 0;
   const char* cursor = nullptr;
   const char* block_end = nullptr;
-  bool block_ascii = false;
   std::shared_ptr<RowBytes> block_bytes;
   std::unique_ptr<RowLookup> row_lookup;
   std::vector<std::shared_ptr<RowBytes>> pins;

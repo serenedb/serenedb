@@ -26,7 +26,7 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -91,7 +91,7 @@ bool AdaptiveFilter::Remap(const TableFilterSet& new_filters,
     // missing filter cant remap
     return false;
   }
-  irs::containers::NodeHashMap<idx_t, idx_t> new_position_by_identity;
+  irs::containers::FlatHashMap<idx_t, idx_t> new_position_by_identity;
   for (idx_t i = 0; i < new_ids.size(); i++) {
     new_position_by_identity.emplace(new_ids[i], i);
   }

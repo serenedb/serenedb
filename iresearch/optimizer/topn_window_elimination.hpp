@@ -26,8 +26,6 @@ enum class TopNPayloadType {
 };
 
 struct TopNWindowEliminationParameters {
-  //! Whether the sort is ASCENDING or DESCENDING
-  OrderType order_type;
   //! The number of values in the LIMIT clause
   int64_t limit;
   //! How we fetch the payload columns
@@ -36,11 +34,13 @@ struct TopNWindowEliminationParameters {
   bool include_row_number;
   //! Whether the val or arg column contains null values
   bool can_be_null = false;
-  //! The number of semantic window partitions
-  idx_t partition_count = 0;
   //! Whether operators below the window can produce the same base-table row ID
   //! more than once
   bool row_ids_may_have_duplicates = false;
+  //! Whether the sort is ASCENDING or DESCENDING
+  OrderType order_type;
+  //! The number of semantic window partitions
+  idx_t partition_count = 0;
 };
 
 class TopNWindowElimination : public BaseColumnPruner {

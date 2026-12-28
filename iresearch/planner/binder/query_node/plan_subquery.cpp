@@ -45,6 +45,7 @@
 #include "iresearch/planner/operator/logical_window.hpp"
 #include "iresearch/planner/subquery/flatten_dependent_join.hpp"
 #include "iresearch/planner/subquery/recursive_dependent_join_planner.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -692,8 +693,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
 }
 
 static JoinSide GetCurrentJoinSide(LogicalJoin& join, const Expression& expr) {
-  irs::containers::NodeHashSet<TableIndex> left_bindings;
-  irs::containers::NodeHashSet<TableIndex> right_bindings;
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  irs::containers::FlatHashSet<TableIndex> right_bindings;
   LogicalJoin::GetTableReferences(*join.children[0], left_bindings);
   LogicalJoin::GetTableReferences(*join.children[1], right_bindings);
   return JoinSide::GetCurrentJoinSide(expr, left_bindings, right_bindings);

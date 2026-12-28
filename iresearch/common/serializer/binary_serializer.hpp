@@ -16,6 +16,7 @@
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -28,8 +29,8 @@ class BinarySerializer final : public Serializer {
 
  private:
   struct DebugState {
-    irs::containers::NodeHashSet<const char*> seen_field_tags;
-    irs::containers::NodeHashSet<field_id_t> seen_field_ids;
+    irs::containers::FlatHashSet<const char*> seen_field_tags;
+    irs::containers::FlatHashSet<field_id_t> seen_field_ids;
     std::vector<std::pair<const char*, field_id_t>> seen_fields;
   };
 

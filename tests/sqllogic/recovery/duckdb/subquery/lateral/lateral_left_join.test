@@ -80,7 +80,7 @@ EXECUTE lateral_condition(false);
 1	NULL
 2	NULL
 
-# Arbitrary conditions also work when the build/probe optimizer flips the delim join.
+# Arbitrary conditions also work when the build/probe optimizer flips the join on the outer keys.
 query
 SELECT i, count(j)
 FROM range(3) t(i)

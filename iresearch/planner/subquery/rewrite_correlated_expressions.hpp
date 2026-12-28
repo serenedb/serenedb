@@ -14,7 +14,7 @@
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
 #include "iresearch/planner/logical_operator.hpp"
-#include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 
 namespace duckdb {
 
@@ -30,11 +30,6 @@ class RewriteCorrelatedExpressions : public LogicalOperatorVisitor {
   static void Rewrite(LogicalOperator& op,
                       column_binding_map_t<ColumnBinding> current_binding_map,
                       column_binding_map_t<ColumnBinding>& correlated_aliases);
-  static void RewriteJoinOperands(
-    LogicalComparisonJoin& join,
-    column_binding_map_t<ColumnBinding> left_binding_map,
-    column_binding_map_t<ColumnBinding> right_binding_map,
-    column_binding_map_t<ColumnBinding>& correlated_aliases);
 
  private:
   RewriteCorrelatedExpressions(

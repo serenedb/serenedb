@@ -50,7 +50,6 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
       auto& join = downCast<LogicalJoin>(op);
@@ -67,6 +66,15 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
       return downCast<LogicalFilter>(op).projection_map;
     default:
       return nullptr;
+  }
+}
+
+void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator& op) {
+  for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
+    if (auto projection_map = GetProjectionMap(op, child_index)) {
+      projection_map->clear();
+    }
+    ClearProjectionMaps(*op.children[child_index]);
   }
 }
 
@@ -146,18 +154,6 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       }
       break;
     }
-    case LogicalOperatorType::LOGICAL_DISTINCT: {
-      auto& distinct = downCast<LogicalDistinct>(op);
-      for (auto& target : distinct.distinct_targets) {
-        callback(&target);
-      }
-      if (distinct.order_by) {
-        for (auto& order : distinct.order_by->orders) {
-          callback(&order.expression);
-        }
-      }
-      break;
-    }
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
       auto& rec = downCast<LogicalRecursiveCTE>(op);
 
@@ -169,20 +165,19 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
       }
       break;
     }
-    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
-      auto& join = downCast<LogicalDependentJoin>(op);
-      if (join.condition) {
-        callback(&join.condition);
-      }
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
-      auto& join = downCast<LogicalComparisonJoin>(op);
-      for (auto& expr : join.duplicate_eliminated_columns) {
-        callback(&expr);
+      if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+        auto& join = downCast<LogicalDependentJoin>(op);
+        if (join.condition) {
+          callback(&join.condition);
+        }
+        for (auto& expr : join.domain_columns) {
+          callback(&expr);
+        }
       }
+      auto& join = downCast<LogicalComparisonJoin>(op);
       for (auto& cond : join.conditions) {
         if (cond.IsComparison()) {
           callback(&cond.LeftReference());

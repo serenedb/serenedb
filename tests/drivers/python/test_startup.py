@@ -615,6 +615,30 @@ def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
         os.sched_setaffinity(0, allowed)
 
 
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="SLURM's variables are read on Linux only")
+@pytest.mark.parametrize("gigabytes, default, share", [
+    ("0.536870912", "256.0 MiB", "409.5 MiB"),
+    ("1.073741824", "624.0 MiB", "819.1 MiB"),
+    ("2.147483648", "1.5 GiB", "1.5 GiB"),
+])
+def test_a_small_allocation_keeps_room_beside_the_memory_limit(
+        tmp_path: Path, gigabytes: str, default: str, share: str) -> None:
+    server = _Server(tmp_path / "data", env={"SLURM_MEM_PER_NODE": f"{gigabytes}G"})
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+            conn.execute("SET GLOBAL memory_limit = '80%'")
+            assert conn.execute("SHOW memory_limit").fetchone() == (share,)
+            conn.execute("RESET GLOBAL memory_limit")
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+    finally:
+        server.stop()
+
+
 def test_max_temp_directory_size(tmp_path: Path) -> None:
     server = _Server(tmp_path / "data", args=("--max_temp_directory_size=1MiB",))
     try:

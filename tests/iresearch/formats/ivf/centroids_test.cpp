@@ -110,7 +110,7 @@ CentroidsBuildParams DeepParams() {
   };
 }
 
-void WriteVectorColumn(const ::tests::IndexDir& dir, field_id id, uint32_t d,
+void WriteVectorColumn(const tests::IndexDir& dir, field_id id, uint32_t d,
                        std::span<const float> data) {
   const uint64_t n = data.size() / d;
   const auto atype = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, d);
@@ -296,7 +296,7 @@ TEST(centroids_builder_test, root_is_read_from_the_index_file) {
 }
 
 TEST(centroids_meta_test, an_unknown_metric_is_refused) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   dir.Seal("seg", [](duckdb::BinarySerializer& out) {
     out.WriteList(kSegIvf, "ivf", 1,
                   [](duckdb::BinarySerializer::List& list, duckdb::idx_t) {
@@ -465,7 +465,7 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");
@@ -491,7 +491,7 @@ TEST(centroids_builder_test,
   constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
 
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, kVec, d, data);
 
   auto meta = dir.ReadMeta("seg");

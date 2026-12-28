@@ -22,8 +22,6 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception.hpp>
 #include <map>
 #include <random>
 #include <set>
@@ -31,11 +29,13 @@
 #include <utility>
 #include <vector>
 
-#include "catalog/names.hpp"
-#include "catalog/references.hpp"
-#include "catalog/version.hpp"
-#include "catalog/view.hpp"
-#include "objects.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "server/catalog/definition/references.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/version.hpp"
+#include "server/catalog/view.hpp"
+#include "tests/server/catalog/objects.hpp"
 
 namespace sdb::catalog {
 namespace {

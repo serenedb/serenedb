@@ -21,14 +21,15 @@
 #pragma once
 
 #include <cstring>
-#include <iresearch/analysis/token_batch.hpp>
-#include <iresearch/analysis/token_sinks.hpp>
-#include <iresearch/analysis/tokenizer.hpp>
 #include <optional>
 #include <span>
 #include <string>
 #include <utility>
 #include <vector>
+
+#include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/token_sinks.hpp"
+#include "iresearch/analysis/tokenizer.hpp"
 
 namespace tests {
 

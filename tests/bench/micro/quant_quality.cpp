@@ -29,16 +29,17 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
-#include <iresearch/common/serializer/memory_stream.hpp>
-#include <iresearch/formats/hnsw/hnsw_graph.hpp>
-#include <iresearch/formats/ivf/quantizer.hpp>
-#include <iresearch/formats/ivf/quantizers/pq_codebook.hpp>
 #include <limits>
 #include <numbers>
 #include <random>
 #include <string>
 #include <thread>
 #include <vector>
+
+#include "iresearch/formats/hnsw/graph.hpp"
+#include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
+#include "iresearch/utils/serializer/memory_stream.hpp"
 
 using namespace irs;
 

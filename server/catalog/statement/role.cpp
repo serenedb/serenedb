@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/statement/role.hpp"
+#include "server/catalog/statement/role.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/container/btree_map.h>
@@ -27,20 +27,20 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/substitute.h>
 
-#include <iresearch/utils/pg/errcodes.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <ranges>
 #include <string_view>
 #include <utility>
 
-#include "catalog/names.hpp"
-#include "catalog/rights.hpp"
-#include "catalog/role_walk.hpp"
-#include "catalog/statement/alter.hpp"
-#include "catalog/statement/describe.hpp"
-#include "catalog/statement/drop.hpp"
-#include "catalog/statement/grant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "server/catalog/names.hpp"
+#include "server/catalog/rights/rights.hpp"
+#include "server/catalog/rights/role_walk.hpp"
+#include "server/catalog/statement/alter.hpp"
+#include "server/catalog/statement/describe.hpp"
+#include "server/catalog/statement/drop.hpp"
+#include "server/catalog/statement/grant.hpp"
 
 namespace sdb::catalog {
 namespace {

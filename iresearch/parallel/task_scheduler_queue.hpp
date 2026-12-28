@@ -26,11 +26,12 @@
 #include <limits>
 #include <vector>
 
-#include "iresearch/common/atomic.hpp"
-#include "iresearch/common/common.hpp"
-#include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
+#include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/optional_ptr.hpp"
+#include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {
 

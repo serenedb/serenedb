@@ -23,11 +23,11 @@
 #include <string>
 #include <vector>
 
-#include "catalog/object.hpp"
-#include "catalog/oid.hpp"
-#include "catalog/privileges.hpp"
-#include "catalog/role_graph.hpp"
-#include "catalog/statement/change.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/oid.hpp"
+#include "server/catalog/privileges.hpp"
+#include "server/catalog/rights/role_graph.hpp"
+#include "server/catalog/statement/change.hpp"
 
 namespace sdb::catalog {
 

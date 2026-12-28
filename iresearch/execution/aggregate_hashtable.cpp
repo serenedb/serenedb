@@ -516,7 +516,7 @@ std::vector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
 void GroupedAggregateHashTable::KeepRows(const data_ptr_t* rows,
                                          const idx_t row_count,
                                          const idx_t new_capacity) {
-  Abandon(new_capacity);
+  Abandon(std::max(new_capacity, MinimumCapacityForCount(row_count)));
   D_ASSERT(row_count <= ResizeThreshold());
   for (idx_t i = 0; i < row_count; i++) {
     InsertRow(rows[i]);

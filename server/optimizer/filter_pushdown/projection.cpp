@@ -233,13 +233,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   // barred expressions may only cross the projection if every other filter
   // does: a filter kept on top of the projection, or split off below it, would
   // otherwise be evaluated after them
+  absl::c_stable_partition(
+    filters, [](const std::unique_ptr<Filter>& f) { return !f->has_barrier; });
   bool hold_back_barriers = false;
-  for (auto& filter : filters) {
-    if (!filter->has_barrier && (stays_on_top(*filter) || splits_off(*filter) ||
-                                 catches_value_error(*filter))) {
-      hold_back_barriers = true;
-    }
-  }
   for (auto& filter : filters) {
     auto& f = *filter;
     D_ASSERT(f.bindings.size() <= 1);

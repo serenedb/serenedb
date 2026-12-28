@@ -250,6 +250,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   //! Tells the progress verifier (if any) that a new run of this pipeline
   //! starts
   void NotifyProgressReset();
+  OperatorPartitionInfo SourcePartitionInfo() const;
 
  private:
   //! Whether or not the pipeline has been readied
@@ -331,6 +332,7 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
   void PreventBlocking();
 
   bool ReadsInOrder() const;
+  bool SupportsParallelism() const;
   bool TryGetMaxThreads(idx_t& max_threads);
   bool ScheduleParallel(std::shared_ptr<Event>& event);
   void ScheduleExternalInputEvent(std::shared_ptr<Event> event);

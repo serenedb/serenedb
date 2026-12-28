@@ -115,6 +115,7 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
   op.estimated_cardinality = op.EstimateCardinality(context);
   physical_plan->SetRoot(CreatePlan(op));
   physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
+  DropUnusedCTEOrders();
 
   const auto debug_verify_vector = ArmedDebugVectorVerification();
   if (debug_verify_vector != DebugVectorVerification::NONE) {

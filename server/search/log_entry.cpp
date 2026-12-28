@@ -483,6 +483,40 @@ void ReadDeltas(duckdb::BinaryDeserializer& object,
     });
 }
 
+void WriteRuns(duckdb::BinarySerializer& segment, const RowRuns& runs) {
+  segment.WriteList(100, "rows", runs.size(),
+                    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+                      list.WriteElement<uint64_t>(runs[i].row);
+                    });
+  segment.WriteList(101, "places", runs.size(),
+                    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+                      list.WriteElement<uint64_t>(runs[i].place);
+                    });
+}
+
+RowRuns ReadRuns(duckdb::BinaryDeserializer& segment) {
+  RowRuns runs;
+  segment.ReadList(100, "rows",
+                   [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+                     runs.push_back({.row = list.ReadElement<uint64_t>()});
+                   });
+  std::vector<uint64_t> places;
+  segment.ReadList(101, "places",
+                   [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+                     places.push_back(list.ReadElement<uint64_t>());
+                   });
+  if (runs.empty() || runs.front().row != 0 || places.size() != runs.size() ||
+      absl::c_adjacent_find(runs, [](const RowRun& run, const RowRun& next) {
+        return next.row <= run.row;
+      }) != runs.end()) {
+    Corrupted("the places of a segment's rows");
+  }
+  for (size_t i = 0; i != runs.size(); ++i) {
+    runs[i].place = places[i];
+  }
+  return runs;
+}
+
 }  // namespace
 
 void PackRows(LoggedRows& rows, uint32_t frame_bytes, irs::Parallel parallel) {
@@ -515,6 +549,15 @@ void PackDelta(StoreDelta& delta, uint32_t frame_bytes,
 
 void WriteStoreDelta(duckdb::BinarySerializer& object,
                      catalog::RecordBuffer& out, const StoreDelta& delta) {
+  SDB_ASSERT(delta.runs.empty() || delta.runs.size() == delta.add.size());
+  if (delta.insertion_order) {
+    object.WriteProperty<uint64_t>(107, "insertion_order",
+                                   *delta.insertion_order);
+  }
+  object.WritePropertyWithDefault<bool>(109, "any_order", delta.any_order,
+                                        false);
+  object.WritePropertyWithDefault<uint64_t>(110, "first_place",
+                                            delta.first_place, 0);
   object.WriteOptionalList(
     100, "drop", delta.drop.size(),
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
@@ -527,6 +570,13 @@ void WriteStoreDelta(duckdb::BinarySerializer& object,
     [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
       list.WriteObject([&](duckdb::BinarySerializer& segment) {
         irs::WriteSegmentEntry(segment, delta.add[i]);
+      });
+    });
+  object.WriteOptionalList(
+    108, "runs", delta.runs.size(),
+    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
+      list.WriteObject([&](duckdb::BinarySerializer& segment) {
+        WriteRuns(segment, *delta.runs[i]);
       });
     });
   object.WriteOptionalList(
@@ -549,6 +599,18 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
                       duckdb::BinaryDeserializer& object,
                       duckdb::MemoryStream& stream,
                       duckdb::StorageVersion version) {
+  const auto ordered = object.OnOptionalPropertyBegin(107, "insertion_order");
+  if (ordered) {
+    replay.KeepInsertionOrder(object.ReadUnsignedInt64());
+  }
+  object.OnOptionalPropertyEnd(ordered);
+  if (object.ReadPropertyWithExplicitDefault<bool>(109, "any_order", false)) {
+    replay.ForgetInsertionOrder();
+  }
+  if (const auto place = object.ReadPropertyWithExplicitDefault<uint64_t>(
+        110, "first_place", 0)) {
+    replay.StartPlaces(place);
+  }
   std::vector<uint64_t> drop;
   object.ReadOptionalList(
     100, "drop", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
@@ -559,17 +621,32 @@ void ReplayStoreDelta(duckdb::ClientContext& context, StoreReplay& replay,
   if (!drop.empty() || drop_memory != 0) {
     replay.Drop(drop, drop_memory);
   }
+  std::vector<irs::SegmentEntry> added;
   object.ReadOptionalList(
     102, "add", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
       list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
-        const auto added =
-          irs::ReadSegmentEntry(segment, version, "search WAL");
+        const auto& entry = added.emplace_back(
+          irs::ReadSegmentEntry(segment, version, "search WAL"));
         irs::CheckStorageVersion(
-          [&] { return absl::StrCat("segment ", irs::FileName(added.Id())); },
-          added.version);
-        replay.Add(added);
+          [&] { return absl::StrCat("segment ", irs::FileName(entry.Id())); },
+          entry.version);
       });
     });
+  std::vector<RowRuns> runs;
+  object.ReadOptionalList(
+    108, "runs", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {
+      list.ReadObject([&](duckdb::BinaryDeserializer& segment) {
+        runs.push_back(ReadRuns(segment));
+      });
+    });
+  if ((!runs.empty() || replay.InsertionOrder()) &&
+      runs.size() != added.size()) {
+    Corrupted("segments without the places of their rows");
+  }
+  runs.resize(added.size());
+  for (size_t i = 0; i != added.size(); ++i) {
+    replay.Add(added[i], std::move(runs[i]));
+  }
   RowsReader rows{context, replay, object, stream};
   object.ReadOptionalList(
     103, "rows", [&](duckdb::BinaryDeserializer::List& list, duckdb::idx_t) {

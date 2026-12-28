@@ -100,6 +100,7 @@ struct CsvScanColumn {
   idx_t output_column;
   LogicalType type;
   LogicalType parse_type;
+  std::optional<LogicalType> domain;
   bool validate_utf8;
   bool force_not_null;
   bool quoted_null = true;
@@ -338,6 +339,10 @@ class CsvScan {
   void FlushCasts(idx_t from, idx_t count, DataChunk& output, bool late,
                   bool filter_pass, idx_t only = DConstants::INVALID_INDEX);
   void FlushCast(idx_t column, idx_t from, idx_t count, DataChunk& output);
+  void ReportCast(const CsvScanColumn& column, const std::string& message,
+                  idx_t row, idx_t last_row, bool first, idx_t& lines_now);
+  void CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
+                   DataChunk& output);
   std::string LineText(const CsvRow& row, bool& first_nl) const;
 
  private:

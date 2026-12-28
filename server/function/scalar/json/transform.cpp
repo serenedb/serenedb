@@ -158,6 +158,7 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   auto context = options.parameters.context;
   bool cast;
   if (context && options.rendering != ValueRendering::NATIVE &&
+      !result.GetType().IsDomain() &&
       source.GetType().id() == LogicalTypeId::VARCHAR) {
     ErrorData error;
     cast = MakeValueDecoder(*context, result.GetType(), options.rendering)

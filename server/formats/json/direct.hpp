@@ -45,6 +45,7 @@ enum class JsonDirectKind : uint8_t {
   NULL_VALUE,
   GEOMETRY,
   NAMED,
+  DOMAIN,
   STRUCT,
   TUPLE,
   LIST,
@@ -546,6 +547,7 @@ class JsonDirectDecoder {
                 simdjson::ondemand::value& value, idx_t row);
   bool FinishGeometry(idx_t id, idx_t count);
   bool FinishAlias(idx_t id, idx_t count);
+  bool FinishDomain(idx_t id, idx_t count);
   void Own(idx_t id, idx_t from, idx_t capacity);
   bool Tuple(idx_t id, simdjson::ondemand::value& value, idx_t row);
   bool Array(idx_t id, simdjson::ondemand::value& value, idx_t row);

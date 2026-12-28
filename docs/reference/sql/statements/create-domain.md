@@ -5,7 +5,7 @@ split: headings
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-The `CREATE DOMAIN` statement defines a domain: a type over a base type with an optional default, collation, `NOT NULL` and `CHECK` constraints. A domain can be used wherever a type can, and every value cast to it is checked against its constraints: on `INSERT`, `UPDATE`, `MERGE` and `COPY ... FROM`, in a cast with `::` or `CAST`, for a function argument and result and for each element of an array of the domain.
+The `CREATE DOMAIN` statement defines a domain: a type over a base type with an optional default, collation, `NOT NULL` and `CHECK` constraints. A domain can be used wherever a type can, and every value cast to it is checked against its constraints: on `INSERT`, `UPDATE`, `MERGE` and `COPY ... FROM`, when `read_csv` or `read_json` reads a column of the domain, in a cast with `::` or `CAST`, for a function argument and result and for each element of an array of the domain.
 
 ## Examples
 

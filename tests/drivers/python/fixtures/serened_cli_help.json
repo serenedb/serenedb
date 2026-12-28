@@ -75,6 +75,16 @@
       "label": "Server",
       "flags": [
         {
+          "name": "abandon_missing_files",
+          "flag": "--abandon_missing_files",
+          "type": "",
+          "defaultValue": "false",
+          "description": "The last resort for a server whose segment files are lost for good: drop every segment that misses a file, with all its rows, and start with the rest. Copy the server directory first.",
+          "source": "server",
+          "category": "server",
+          "categoryLabel": "Server"
+        },
+        {
           "name": "abandon_wal",
           "flag": "--abandon_wal",
           "type": "",

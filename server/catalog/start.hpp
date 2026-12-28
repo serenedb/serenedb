@@ -37,6 +37,7 @@ struct CatalogStart {
   ServerDirectory directory;
   bool default_database = true;
   bool require_existing = false;
+  bool abandon_missing_files = false;
   std::string_view abandon_wal;
   LockedOwner* wal_owner = nullptr;
   LockedOwner* temp_owner = nullptr;

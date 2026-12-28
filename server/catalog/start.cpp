@@ -36,6 +36,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/log.hpp>
@@ -62,6 +63,7 @@
 #include "catalog/transactions.hpp"
 #include "network/credentials.hpp"
 #include "search/store.hpp"
+#include "search/store_commit.hpp"
 #include "search/task.hpp"
 #include "search/wal_recovery.hpp"
 
@@ -539,28 +541,147 @@ struct PlacedFiles {
 
 using FilesByTablespace = irs::containers::FlatHashMap<Oid, PlacedFiles>;
 
-FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
-                                const LogContents& contents) {
+Oid PlaceOf(const LogContents& contents, Oid relation) {
   const auto find = [&](Oid oid) -> const Object& {
     return *contents.objects.at(oid);
   };
+  const auto tablespace = TablespaceOf(find, find(relation));
+  return IsBuiltin(tablespace) ? Oid{0} : tablespace;
+}
+
+FilesByTablespace ReplayedFiles(const ServerDirectory& directory,
+                                const LogContents& contents) {
   FilesByTablespace files;
   for (const auto& [oid, rows] : contents.rows) {
-    const auto tablespace = TablespaceOf(find, find(oid));
-    const bool builtin = IsBuiltin(tablespace);
-    const auto [it, added] = files.try_emplace(builtin ? Oid{0} : tablespace);
+    const auto place = PlaceOf(contents, oid);
+    const auto [it, added] = files.try_emplace(place);
     auto& placed = it->second;
     if (added) {
       placed.directory =
-        builtin
+        place == 0
           ? directory.StoreDir()
-          : StoreDirOf(find(tablespace).As<TablespaceDefinition>().location);
+          : StoreDirOf(
+              contents.objects.at(place)->As<TablespaceDefinition>().location);
     }
     for (const auto& [_, segment] : rows.Segments()) {
       irs::AddFileKinds(segment.logged.files, placed.files);
     }
   }
   return files;
+}
+
+FilesByTablespace MissingFiles(const ServerDirectory& directory,
+                               const LogContents& contents) {
+  auto missing = ReplayedFiles(directory, contents);
+  std::vector<irs::FileKinds*> named;
+  std::vector<std::string> directories;
+  named.reserve(missing.size());
+  directories.reserve(missing.size());
+  for (auto& [_, placed] : missing) {
+    if (duckdb::Path::IsRemote(placed.directory) ||
+        StorageFileSystem().DirectoryExists(placed.directory)) {
+      named.push_back(&placed.files);
+      directories.push_back(placed.directory);
+    } else {
+      placed.files.clear();
+    }
+  }
+  const auto listings = ListStores(std::move(directories));
+  for (size_t i = 0; i != listings.size(); ++i) {
+    auto& files = *named[i];
+    for (const auto& [file, id] : listings[i].files) {
+      const auto kind = irs::ParseFileKind(file);
+      const auto it = kind ? files.find(id) : files.end();
+      if (it == files.end()) {
+        continue;
+      }
+      it->second &= static_cast<uint8_t>(~*kind);
+      if (it->second == 0) {
+        files.erase(it);
+      }
+    }
+  }
+  return missing;
+}
+
+struct LostSegments {
+  Oid relation = 0;
+  uint64_t rows = 0;
+  search::StoreDelta delta;
+};
+
+std::vector<LostSegments> FindLostSegments(const CatalogStart& start,
+                                           const LogContents& contents) {
+  const auto missing = MissingFiles(start.directory, contents);
+  std::vector<LostSegments> lost;
+  uint64_t rows = 0;
+  for (const auto& [oid, replay] : contents.rows) {
+    const auto& placed = missing.at(PlaceOf(contents, oid));
+    if (placed.files.empty()) {
+      continue;
+    }
+    LostSegments found{.relation = oid};
+    std::string first;
+    for (const auto& [id, segment] : replay.Segments()) {
+      const auto& files = segment.logged.files;
+      uint8_t gone = 0;
+      irs::ForEachSetBit(files.kinds, [&](uint32_t bit) {
+        const auto it = placed.files.find(files.ids[bit]);
+        if (it != placed.files.end()) {
+          gone |= it->second & static_cast<uint8_t>(1U << bit);
+        }
+      });
+      if (gone == 0) {
+        continue;
+      }
+      if (found.delta.drop.empty()) {
+        const auto kind = irs::LowestKind(gone);
+        first = irs::FileName(irs::FileName(files.Id(kind)), kind);
+      }
+      found.delta.drop.push_back(id);
+      found.rows += segment.logged.rows - segment.deleted.Count();
+    }
+    if (found.delta.drop.empty()) {
+      continue;
+    }
+    SDB_WARN(STARTUP, contents.objects.at(oid)->header.name, " (oid ", oid,
+             ") misses files of ", found.delta.drop.size(), " of its ",
+             replay.Segments().size(), " segments, with ", found.rows,
+             " rows; the first missing file is '",
+             StorageFileSystem().JoinPath(placed.directory, first), "'");
+    rows += found.rows;
+    lost.push_back(std::move(found));
+  }
+  if (!lost.empty() && !start.abandon_missing_files) {
+    SDB_FATAL(STARTUP, "files of ", lost.size(), " table(s) and index(es) of '",
+              start.directory.directory,
+              "' are missing, see the warnings above: put them back and start "
+              "again. When they are lost for good, first copy the server "
+              "directory and the locations of its tablespaces, since the start "
+              "removes the segment files nothing uses, which may hold the same "
+              "rows; then start with --abandon_missing_files and lose the ",
+              rows, " rows of the segments that miss a file");
+  }
+  return lost;
+}
+
+void DropLostSegments(Log& log, LogContents& contents,
+                      std::span<const LostSegments> lost) {
+  irs::ChangedFiles files;
+  for (const auto& [oid, rows, delta] : lost) {
+    contents.rows.at(oid).Drop(delta.drop, delta.drop_memory, files);
+    const auto& header = contents.objects.at(oid)->header;
+    SDB_WARN(STARTUP, "dropped ", delta.drop.size(), " segment(s) with ", rows,
+             " rows of ", header.name, " (oid ", oid, ")",
+             header.kind == Kind::Index ? ": create the index again" : "");
+  }
+  RecordWriter writer;
+  writer.Rows(lost.size(), [&](size_t i) {
+    return RelationRows{.relation = lost[i].relation, .delta = &lost[i].delta};
+  });
+  auto record = std::move(writer).Finish();
+  record.SetFileBytes(files.Bytes());
+  log.Append(std::move(record));
 }
 
 void ParkUnused(const FilesByTablespace& snapshot, FilesByTablespace used) {
@@ -671,7 +792,14 @@ void StartCatalog(const CatalogStart& start) {
     });
   contents.oids = std::max(contents.oids, replayed.oids);
   const bool stopped = contents.stopped || replayed.clean;
-  const bool clean = stopped && opened.owner != OwnerStart::Replaced;
+  const bool abandoned = opened.owner == OwnerStart::Replaced ||
+                         (opened.owner == OwnerStart::Taken &&
+                          opened.wal_id.Hex() == start.abandon_wal);
+  std::vector<LostSegments> lost;
+  if (abandoned || start.abandon_missing_files) {
+    lost = FindLostSegments(start, contents);
+  }
+  const bool clean = stopped && !abandoned && lost.empty();
   log->SetIdentity(opened.identity);
   if (opened.owner != OwnerStart::Kept) {
     TakeServerOwner(fs, directory, opened.wal_id,
@@ -685,6 +813,9 @@ void StartCatalog(const CatalogStart& start) {
   }
   if (stopped) {
     log->Append(StoppedRecord(false));
+  }
+  if (!lost.empty()) {
+    DropLostSegments(*log, contents, lost);
   }
   if (opened.restore) {
     DisableSubscriptions(*log, contents);

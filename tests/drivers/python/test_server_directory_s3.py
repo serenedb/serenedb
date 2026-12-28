@@ -6,7 +6,9 @@ owns the server until a handover stop removes it, so a server starts from
 another WAL directory only after such a stop, and a start without `OWNER`
 refuses a WAL directory that holds commits past the snapshot. When the WAL
 directory is lost, the server starts from its last snapshot, every row of which
-is still readable, whatever replaced the files since. The WAL and
+is still readable, whatever replaced the files since. Such a start is refused
+when files of that snapshot are missing, unless it is told to go on with the
+rows that are left. The WAL and
 temporary directories keep an `OWNER` of their own, locked while the server
 runs; the copies of evicted segment blocks stay in the temporary directory for
 the next start of the same server, and its spill files go at every start. The
@@ -561,7 +563,7 @@ def test_a_start_after_one_that_died_abandoning_the_wal_loses_no_row(
                     "VACUUM (COMPACT_TABLE) t")
         lost_id = _wal_owner(tmp_path / "a")[1].hex()
 
-        fake.stall("LIST", f"{prefix}/segments/")
+        fake.stall("LIST", f"{prefix}/backups/")
         died = _Server(url, tmp_path / "b", env, f"--abandon_wal={lost_id}")
         try:
             assert fake.stalled.wait(30), died.output()
@@ -577,6 +579,227 @@ def test_a_start_after_one_that_died_abandoning_the_wal_loses_no_row(
             assert _rows(again) == (2000, 1999000)
         finally:
             assert again.stop() == 0, again.output()
+
+
+def _store_in(fake: FakeS3, prefix: str, place: str, node: Path,
+              env: dict[str, str], clean: bool = False) -> str:
+    """Stores 2000 rows in two segments, stops the server and names a file of
+    the second one."""
+    server = _Server(f"s3://bucket/{prefix}", node, env)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            if place != prefix:
+                conn.execute("CREATE TABLESPACE other "
+                             f"LOCATION 's3://bucket/{place}'")
+                conn.execute("SET default_tablespace = other")
+            _store_two_segments(conn)
+            conn.execute("SET sdb_faults = '-pause_checkpoint'")
+        if clean:
+            assert server.stop() == 0, server.output()
+    finally:
+        server.kill()
+    return max(_segments(fake, place))
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("in_tablespace", [False, True])
+def test_a_start_that_abandons_the_wal_refuses_missing_files(
+        tmp_path: Path, in_tablespace: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"missing-{tmp_path.name}"
+        place = f"{prefix}-other" if in_tablespace else prefix
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        gone = _store_in(fake, prefix, place, tmp_path / "a", env)
+        data = fake.objects[("bucket", gone)].data
+        fake.delete("bucket", gone)
+        before = {key: stored.data for key, stored in fake.objects.items()}
+        lost_id = _wal_owner(tmp_path / "a")[1].hex()
+
+        refused = _Server(url, tmp_path / "b", env, f"--abandon_wal={lost_id}")
+        try:
+            assert not refused.wait_ready(), refused.output()
+        finally:
+            assert refused.stop() != 0, refused.output()
+        assert "misses files of 1 of its 2 segments, with 1000 rows; the " \
+            f"first missing file is 's3://bucket/{gone}'" in refused.output()
+        assert "start with --abandon_missing_files" in refused.output()
+        assert {key: stored.data
+                for key, stored in fake.objects.items()} == before
+
+        fake.replace("bucket", gone, data)
+        fake.objects[("bucket", gone)].etag = '"uploaded-in-parts-2"'
+        assert _rows_without_the_wal(url, tmp_path, env) == (2000, 1999000)
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("in_tablespace", [False, True])
+def test_a_start_that_abandons_missing_files_keeps_the_other_rows(
+        tmp_path: Path, in_tablespace: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"abandoned-{tmp_path.name}"
+        place = f"{prefix}-other" if in_tablespace else prefix
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        fake.delete("bucket",
+                    _store_in(fake, prefix, place, tmp_path / "a", env))
+        lost_id = _wal_owner(tmp_path / "a")[1].hex()
+
+        taken = _Server(url, tmp_path / "b", env, f"--abandon_wal={lost_id}",
+                        "--abandon_missing_files")
+        try:
+            assert taken.wait_ready(), taken.output()
+            assert _rows(taken) == (1000, 499500)
+        finally:
+            taken.kill()
+        assert "dropped 1 segment(s) with 1000 rows of t" in taken.output()
+
+        again = _Server(url, tmp_path / "b", env)
+        try:
+            assert again.wait_ready(), again.output()
+            assert _rows(again) == (1000, 499500)
+            with again.connect() as conn:
+                _insert(conn, 1000)
+                conn.execute("VACUUM (COMPACT_TABLE) t")
+                conn.execute("CHECKPOINT")
+                _wait_only_used(conn, fake, place)
+            assert _rows(again) == (2000, 1999000)
+        finally:
+            assert again.stop() == 0, again.output()
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("clean", [False, True])
+def test_a_server_with_missing_files_starts_with_the_other_rows(
+        tmp_path: Path, clean: bool) -> None:
+    with FakeS3() as fake:
+        prefix = f"damaged-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        gone = _store_in(fake, prefix, prefix, tmp_path / "a", env, clean)
+        fake.delete("bucket", gone)
+
+        damaged = _Server(url, tmp_path / "a", env)
+        try:
+            assert damaged.wait_ready(), damaged.output()
+            assert _count(damaged) == 2000
+            with pytest.raises(psycopg.Error):
+                _rows(damaged)
+        finally:
+            if clean:
+                assert damaged.stop() == 0, damaged.output()
+            damaged.kill()
+
+        rescued = _Server(url, tmp_path / "a", env, "--abandon_missing_files")
+        try:
+            assert rescued.wait_ready(), rescued.output()
+            assert _rows(rescued) == (1000, 499500)
+            with rescued.connect() as conn:
+                conn.execute("CHECKPOINT")
+                _wait_only_used(conn, fake, prefix)
+        finally:
+            assert rescued.stop() == 0, rescued.output()
+
+
+def test_a_local_server_with_missing_files_starts_with_the_other_rows(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("CREATE TABLE whole AS SELECT i FROM range(10) r(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) whole")
+            conn.execute("CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
+            _insert(conn, 0)
+            _insert(conn, 1000)
+    finally:
+        assert server.stop() == 0, server.output()
+    max((tmp_path / "server" / "segments").iterdir()).unlink()
+
+    rescued = _Server(url, tmp_path / "a", dict(os.environ),
+                      "--abandon_missing_files")
+    try:
+        assert rescued.wait_ready(), rescued.output()
+        assert _rows(rescued) == (1000, 499500)
+        with rescued.connect() as conn:
+            assert conn.execute("SELECT count(i) FROM whole").fetchone()[0] == 10
+        assert "whole" not in rescued.output()
+    finally:
+        assert rescued.stop() == 0, rescued.output()
+
+
+def test_a_missing_tablespace_directory_is_not_taken_for_lost_files(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    location = tmp_path / "other"
+    location.mkdir()
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE other LOCATION '{location}'")
+            conn.execute("CREATE TABLE t (a INT) TABLESPACE other")
+            _insert(conn, 0)
+    finally:
+        assert server.stop() == 0, server.output()
+    segments = location / "segments"
+    segments.rename(tmp_path / "unmounted")
+
+    refused = _Server(url, tmp_path / "a", dict(os.environ),
+                      "--abandon_missing_files")
+    try:
+        assert not refused.wait_ready(), refused.output()
+    finally:
+        assert refused.stop() != 0, refused.output()
+    assert f"the directory '{segments}' of t " in refused.output()
+
+    (tmp_path / "unmounted").rename(segments)
+    mounted = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert mounted.wait_ready(), mounted.output()
+        assert _rows(mounted) == (1000, 499500)
+    finally:
+        assert mounted.stop() == 0, mounted.output()
+
+
+def test_an_index_over_a_view_that_lost_files_is_created_again(
+        tmp_path: Path) -> None:
+    source = tmp_path / "source.csv"
+    source.write_text("id,body\n1,red fox\n2,red hen\n")
+    create = "INDEX v_idx ON v USING inverted(id, body)"
+    with FakeS3() as fake:
+        prefix = f"index-{tmp_path.name}"
+        url = f"s3://bucket/{prefix}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(url, tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute("CREATE VIEW v AS SELECT id, body "
+                             f"FROM read_csv('{source}')")
+                conn.execute(f"CREATE {create}")
+        finally:
+            assert server.stop() == 0, server.output()
+        fake.delete("bucket", max(_segments(fake, prefix)))
+
+        rescued = _Server(url, tmp_path / "a", env, "--abandon_missing_files")
+        try:
+            assert rescued.wait_ready(), rescued.output()
+            assert "of v_idx" in rescued.output()
+            assert "create the index again" in rescued.output()
+            with rescued.connect() as conn:
+                count = "SELECT count(*) FROM v_idx"
+                assert conn.execute(count).fetchone()[0] == 0
+                conn.execute(f"CREATE OR REPLACE {create}")
+                assert conn.execute(count).fetchone()[0] == 2
+        finally:
+            assert rescued.stop() == 0, rescued.output()
 
 
 def test_a_wal_lost_while_idle_loses_no_row_of_a_bulk_load(
@@ -940,6 +1163,7 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
                 conn.execute("SET sdb_faults = 'handover_at_stop'")
         finally:
             assert first.stop() == 0, first.output()
+        stored = _segments(fake, prefix)
 
         second = _Server(url, tmp_path / "b", env, "--require_existing")
         try:
@@ -947,7 +1171,9 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
             if case != "idle":
                 with second.connect() as conn:
                     conn.execute("INSERT INTO t VALUES (2)")
+                    conn.execute("VACUUM (FLUSH_TABLE) t")
                     conn.execute("CREATE TABLE u (a INT)")
+                assert stored < _segments(fake, prefix)
         finally:
             assert second.stop() == 0, second.output()
         _, second_wal = _wal_owner(tmp_path / "b")
@@ -1011,6 +1237,8 @@ def test_commits_past_a_clean_snapshot_are_refused_without_the_owner(
         try:
             assert again.wait_ready(), again.output()
             assert _count(again) == (2 if keep else 1)
+            if case == "drop":
+                assert _segments(fake, prefix) == stored
             with again.connect() as conn:
                 assert conn.execute(
                     "SELECT count(*) FROM information_schema.tables "

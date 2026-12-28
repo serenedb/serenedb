@@ -82,6 +82,11 @@ ABSL_FLAG(std::string, abandon_wal, "",
           "it holds: the lost one that owns a server directory on an object "
           "store, or the one that a backup is restored over.");
 
+ABSL_FLAG(bool, abandon_missing_files, false,
+          "The last resort for a server whose segment files are lost for good: "
+          "drop every segment that misses a file, with all its rows, and start "
+          "with the rest. Copy the server directory first.");
+
 namespace sdb {
 namespace {
 
@@ -126,6 +131,7 @@ StorageConfig ReadStorageConfig() {
   StorageConfig config{
     .layout = ReadServerDirectory(),
     .require_existing = absl::GetFlag(FLAGS_require_existing),
+    .abandon_missing_files = absl::GetFlag(FLAGS_abandon_missing_files),
     .abandon_wal = absl::GetFlag(FLAGS_abandon_wal),
   };
   const auto& directory = config.layout.directory;
@@ -166,6 +172,7 @@ Storage::Storage(irs::AsyncRuntime& runtime, const StorageConfig& config)
     .directory = config.layout,
     .default_database = config.default_database,
     .require_existing = config.require_existing,
+    .abandon_missing_files = config.abandon_missing_files,
     .abandon_wal = config.abandon_wal,
     .wal_owner = _wal_owner ? &*_wal_owner : nullptr,
     .temp_owner = _temp_owner ? &*_temp_owner : nullptr,

@@ -38,6 +38,7 @@ struct StorageConfig {
   std::string ident_config;
   bool default_database = true;
   bool require_existing = false;
+  bool abandon_missing_files = false;
   std::string abandon_wal;
 };
 

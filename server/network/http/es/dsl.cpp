@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/es/dsl.hpp"
+#include "server/network/http/es/dsl.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -27,15 +27,15 @@
 #include <absl/strings/strip.h>
 #include <simdjson.h>
 
-#include <iresearch/common/text_parse.hpp>
-#include <iresearch/common/types/timestamp.hpp>
 #include <optional>
 #include <string_view>
 
-#include "connector/functions/es.hpp"
-#include "network/http/common.hpp"
-#include "network/http/es/common.hpp"
-#include "server/utils/simdjson_sink.hpp"
+#include "iresearch/types/text/parse.hpp"
+#include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/json/simdjson_sink.hpp"
+#include "server/function/table/es.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/es/common.hpp"
 
 namespace sdb::network::http::es {
 namespace {

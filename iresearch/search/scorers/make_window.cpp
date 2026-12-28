@@ -21,7 +21,7 @@
 #include "iresearch/search/scorers/make_window.hpp"
 
 #include "iresearch/search/scorers/scorer.hpp"
-#include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::detail {
 namespace {

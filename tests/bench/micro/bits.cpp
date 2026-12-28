@@ -30,8 +30,8 @@
 #include <random>
 #include <vector>
 
-#include "iresearch/utils/bit_utils.hpp"
-#include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/bits/words.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace {
 

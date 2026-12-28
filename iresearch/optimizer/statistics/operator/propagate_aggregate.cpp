@@ -23,6 +23,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
+#include "iresearch/core_functions/aggregate/distributive_functions.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/optimizer/column_binding_replacer.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
@@ -147,11 +148,9 @@ bool TryGetLengthInfo(const Expression& expr, AggregatedColumnInfo& info) {
     return false;
   }
   const auto& function = downCast<BoundFunctionExpression>(expr);
-  const auto& name = function.Function().GetName();
+  const auto name = function.Function().GetPrimaryName();
   const bool in_bytes = name == "octet_length" || name == "strlen";
-  const bool in_characters = name == "length" || name == "len" ||
-                             name == "char_length" ||
-                             name == "character_length";
+  const bool in_characters = name == "length";
   if (!in_bytes && !in_characters) {
     return false;
   }
@@ -300,6 +299,12 @@ bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,
     }
   }
   return false;
+}
+
+bool ReturnsInputValue(const BoundAggregateExpression& aggregate) {
+  return aggregate.Function().GetStatisticsCallback() ==
+           AggregateFunction::PropagateInputValueStats &&
+         !aggregate.GetFilter();
 }
 
 }  // namespace
@@ -698,6 +703,10 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
 
   // propagate statistics in the aggregates
+  const bool groups_have_rows =
+    !aggr.groups.empty() &&
+    absl::c_none_of(aggr.grouping_sets,
+                    [](const GroupingSet& set) { return set.empty(); });
   for (idx_t aggregate_idx = 0; aggregate_idx < aggr.expressions.size();
        aggregate_idx++) {
     auto& expr = aggr.expressions[aggregate_idx];
@@ -705,6 +714,25 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
     auto stats = PropagateExpression(expr);
     if (!stats) {
       continue;
+    }
+    if (groups_have_rows &&
+        expr->GetExpressionClass() == ExpressionClass::BOUND_AGGREGATE) {
+      auto& aggregate = downCast<BoundAggregateExpression>(*expr);
+      bool is_never_null = ReturnsInputValue(aggregate);
+      auto& children = aggregate.GetChildrenMutable();
+      const auto& name = aggregate.Function().GetName();
+      const auto value_count =
+        name == ArgMinNullsLastFun::Name || name == ArgMaxNullsLastFun::Name
+          ? 1
+          : children.size();
+      for (idx_t child_idx = 0; is_never_null && child_idx < value_count;
+           child_idx++) {
+        const auto child_stats = PropagateExpression(children[child_idx]);
+        is_never_null = child_stats && !child_stats->CanHaveNull();
+      }
+      if (is_never_null) {
+        stats->Set(StatsInfo::CANNOT_HAVE_NULL_VALUES);
+      }
     }
     ColumnBinding aggregate_binding(aggr.aggregate_index,
                                     ProjectionIndex(aggregate_idx));
@@ -740,7 +768,9 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
       }
     }
   }
-  aggr.distinct_validity = distinct_validity;
+  if (is_final) {
+    aggr.distinct_validity = distinct_validity;
+  }
 
   const auto is_ungrouped = aggr.groups.empty();
   const auto grouping_set_count = std::max<idx_t>(aggr.grouping_sets.size(), 1);

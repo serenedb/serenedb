@@ -1,6 +1,10 @@
 # A reference to a CTE that searches it with @@ reads the index; the others share the rows of the CTE.
 
 statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+
+statement ok
 CREATE TEXT SEARCH DICTIONARY sosc_words AS split_text(case := 'lower') WITH (frequency, norm);
 
 
@@ -53,17 +57,15 @@ CTE (est=7) CTE Name: c; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
       Granular Range {Field: id(numeric); Range: <25}
   PROJECTION (est=7) Projections: id
     HASH_JOIN (est=7) Join Type: INNER; Conditions: kind = kind
-      PROJECTION (est=6) Projections: #0, __internal_compress_string_uinteger(#1)
-        CTE_SCAN (est=6) CTE Index: 0
-      PROJECTION (est=6) Projections: __internal_compress_string_uinteger(#0), #1
-        HASH_JOIN (est=6) Join Type: INNER; Conditions: id = id
-          FILTER (est=6) Expression: (id < 25)
-            CTE_SCAN (est=6) CTE Index: 0
-          IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
-            Index Filter:
-              And
-                Terms {Field: title(string); Values: 'red'}
-                Granular Range {Field: id(numeric); Range: <25}
+      CTE_SCAN (est=6) CTE Index: 0
+      HASH_JOIN (est=6) Join Type: INNER; Conditions: id = id
+        FILTER (est=6) Expression: (id < 25)
+          CTE_SCAN (est=6) CTE Index: 0
+        IRESEARCH_SCAN (est=6) Index: sosc_idx; Lookup: search; Projections: id
+          Index Filter:
+            And
+              Terms {Field: title(string); Values: 'red'}
+              Granular Range {Field: id(numeric); Range: <25}
 
 
 query

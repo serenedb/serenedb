@@ -1588,6 +1588,9 @@ class MgetHandler final : public HttpHandler {
     } catch (const std::exception& e) {
       return refuse("parsing_exception", e.what());
     }
+    if (items.empty()) {
+      missing = "1: no documents to get;";
+    }
     return missing.empty() ||
            refuse("action_request_validation_exception",
                   absl::StrCat("Validation Failed: ", missing));

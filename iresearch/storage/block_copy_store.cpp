@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/dynamic_annotations.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/common/checksum.hpp"
@@ -190,6 +191,11 @@ bool BlockCopyStore::TryMakeRoom(idx_t needed) {
   return false;
 }
 
+bool BlockCopyStore::Contains(const BlockCopyName& name) const {
+  absl::MutexLock guard(lock);
+  return entries.contains(name);
+}
+
 bool BlockCopyStore::Hold(const BlockCopyName& name) {
   absl::MutexLock guard(lock);
   const auto entry = entries.find(name);
@@ -251,10 +257,16 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
   const auto path = PathOf(name);
   const auto staging =
     fs.JoinPath(temp_directory, absl::StrCat(staging_prefix, "copy-", write));
-  const auto finish = [&](bool written) {
+  bool written = false;
+  absl::Cleanup finish = [&] {
     absl::MutexLock guard(lock);
+    if (!written) {
+      has_directory = false;
+      fs.TryRemoveFile(staging);
+    }
     const auto entry = entries.find(name);
-    const bool mine = entry != entries.end() && entry->second.write == write;
+    const bool gone = entry == entries.end();
+    const bool mine = !gone && entry->second.write == write;
     if (written && mine) {
       entry->second.write = 0;
       return;
@@ -262,7 +274,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
     if (mine) {
       EraseLocked(entry);
     }
-    if (entry == entries.end() || mine) {
+    if (gone || mine) {
       // nothing names the file: the copy went while it was written, or the
       // write failed
       fs.TryRemoveFile(path);
@@ -270,24 +282,18 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
   };
   ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(),
                                       buffer.AllocSize());
-  try {
-    const CopyHeader header{
-      CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
-      Checksum(buffer.InternalBuffer(), buffer.AllocSize())};
-    auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE |
-                                         FileFlags::FILE_FLAGS_FILE_CREATE |
-                                         FileFlags::FILE_FLAGS_DISABLE_LOGGING);
-    handle->Write(context, const_cast<CopyHeader*>(&header), sizeof(header),
-                  0);  // NOLINT: written, not changed
-    buffer.Write(context, *handle, sizeof(header));
-    handle->Close();
-    fs.MoveFile(staging, path);
-  } catch (...) {
-    fs.TryRemoveFile(staging);
-    finish(false);
-    throw;
-  }
-  finish(true);
+  const CopyHeader header{
+    CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
+    Checksum(buffer.InternalBuffer(), buffer.AllocSize())};
+  auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE |
+                                       FileFlags::FILE_FLAGS_FILE_CREATE |
+                                       FileFlags::FILE_FLAGS_DISABLE_LOGGING);
+  handle->Write(context, const_cast<CopyHeader*>(&header), sizeof(header),
+                0);  // NOLINT: written, not changed
+  buffer.Write(context, *handle, sizeof(header));
+  handle->Close();
+  fs.MoveFile(staging, path);
+  written = true;
   return true;
 }
 

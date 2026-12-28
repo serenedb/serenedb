@@ -94,6 +94,9 @@ class ClientBufferManager final : public BufferManager {
     return _shared.CompleteLoad(memory, std::move(load));
   }
   void Discard(BlockMemory& memory) final { _shared.Discard(memory); }
+  bool HasTemporaryCopy(const BlockMemory& memory) final {
+    return _shared.HasTemporaryCopy(memory);
+  }
 
   idx_t GetUsedMemory() const final {
     const auto& session = _context.memory->budget;
@@ -157,7 +160,7 @@ class ClientBufferManager final : public BufferManager {
   }
   bool TryWriteTemporaryCopy(QueryContext context, MemoryTag tag,
                              block_id_t block, const BlockCopyName& copy_name,
-                             FileBuffer& buffer) final {
+                             FileBuffer& buffer) noexcept final {
     return _shared.TryWriteTemporaryCopy(context, tag, block, copy_name,
                                          buffer);
   }

@@ -93,6 +93,7 @@ class StandardBufferManager : public BufferManager {
   BlockLoad PrepareLoad(BlockMemory& memory, idx_t block_size) final;
   BufferHandle CompleteLoad(BlockMemory& memory, BlockLoad load) final;
   void Discard(BlockMemory& memory) final;
+  bool HasTemporaryCopy(const BlockMemory& memory) final;
 
   //! Set a new memory limit to the buffer manager, throws an exception if the
   //! new limit is too low and not enough blocks can be evicted
@@ -161,7 +162,7 @@ class StandardBufferManager : public BufferManager {
   bool TryWriteTemporaryCopy(QueryContext context, MemoryTag tag,
                              block_id_t block_id,
                              const BlockCopyName& copy_name,
-                             FileBuffer& buffer) final;
+                             FileBuffer& buffer) noexcept final;
   //! The bytes the copies blocks keep may take in temporary files
   idx_t CopyLimit();
   //! Whether blocks may keep copies in the temporary directory: it is

@@ -10,7 +10,7 @@ control substitution on
 # Grammar: CreateIndex's IncludeClause is
 #     IncludeClause  <- 'INCLUDE' Parens(List(IncludedColumn))
 #     IncludedColumn <- ColId IndexOpclass?
-# (iresearch/parser/peg/grammar/statements/create_index.gram).
+# (server/parser/peg/grammar/create_index.gram).
 # An IncludedColumn is a bare identifier with an optional opclass -- no
 # Parens, no Expr. Every expression form below therefore fails at parse
 # time with the same token-level error pointing at the leading '(' that

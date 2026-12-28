@@ -200,14 +200,15 @@ Line Regression(std::span<const Sample> samples, int64_t origin,
     duckdb::KahanAddInternal(sample.value, sums[1], errors[1]);
   }
   const auto n = static_cast<double>(samples.size());
-  const auto mean_x = (sums[0] - errors[0]) / n;
-  const auto mean_y = (sums[1] - errors[1]) / n;
+  const auto mean_x = duckdb::KahanFinalize(sums[0], errors[0]) / n;
+  const auto mean_y = duckdb::KahanFinalize(sums[1], errors[1]) / n;
   for (const auto& sample : samples) {
     const auto dx = seconds(sample) - mean_x;
     duckdb::KahanAddInternal(dx * (sample.value - mean_y), sums[2], errors[2]);
     duckdb::KahanAddInternal(dx * dx, sums[3], errors[3]);
   }
-  const auto slope = (sums[2] - errors[2]) / (sums[3] - errors[3]);
+  const auto slope = duckdb::KahanFinalize(sums[2], errors[2]) /
+                     duckdb::KahanFinalize(sums[3], errors[3]);
   return {.slope = slope, .intercept = mean_y - slope * mean_x};
 }
 

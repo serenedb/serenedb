@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <array>
+#include <cmath>
 #include <type_traits>
 #include <utility>
 
@@ -78,10 +80,37 @@ struct RepeatedStateValue {
 };
 
 static inline void KahanAddInternal(double input, double& summed, double& err) {
-  double diff = input - err;
-  double newval = summed + diff;
-  err = (newval - summed) - diff;
+  const double newval = summed + input;
+  const double input_part = newval - summed;
+  err += ((newval - input_part) - summed) + (input_part - input);
   summed = newval;
+}
+
+static inline void KahanAddRun(const double* input, idx_t count, double& summed,
+                               double& err) {
+  constexpr idx_t LANES = 8;
+  if (count >= LANES) {
+    std::array<double, LANES> sums{};
+    std::array<double, LANES> errs{};
+    const auto* end = input + count - count % LANES;
+    for (; input != end; input += LANES) {
+      for (idx_t lane = 0; lane < LANES; ++lane) {
+        KahanAddInternal(input[lane], sums[lane], errs[lane]);
+      }
+    }
+    for (idx_t lane = 0; lane < LANES; ++lane) {
+      KahanAddInternal(sums[lane], summed, err);
+      err += errs[lane];
+    }
+    count %= LANES;
+  }
+  for (idx_t i = 0; i < count; ++i) {
+    KahanAddInternal(input[i], summed, err);
+  }
+}
+
+static inline double KahanFinalize(double summed, double err) {
+  return std::isfinite(summed) ? summed - err : summed;
 }
 
 template<typename T>
@@ -115,7 +144,7 @@ struct KahanSumState {
   void Combine(const KahanSumState& other) {
     this->is_set = other.is_set || this->is_set;
     KahanAddInternal(other.value, this->value, this->err);
-    KahanAddInternal(other.err, this->value, this->err);
+    this->err += other.err;
   }
 };
 

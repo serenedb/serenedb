@@ -97,6 +97,8 @@ struct ClusteredAddOp {
         halves.Add(static_cast<int64_t>(input[i]));
       }
       local.value = Hugeint::Add(local.value, halves.Total());
+    } else if constexpr (std::is_same_v<ADD_OP, KahanAdd>) {
+      KahanAddRun(input, count, local.value, local.err);
     } else {
       for (idx_t i = 0; i < count; i++) {
         ADD_OP::template AddNumber<STATE, INPUT_TYPE>(local, input[i]);
@@ -265,15 +267,16 @@ struct NumericSumOperation
   }
 };
 
-struct KahanSumOperation
-  : public BaseSumOperation<KahanSumSetOperation, KahanAdd> {
+struct KahanSumOperation : public ClusteredSumOperation<
+                             BaseSumOperation<KahanSumSetOperation, KahanAdd>,
+                             ClusteredAddOp<KahanAdd>> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (!state.is_set) {
       finalize_data.ReturnNull();
     } else {
-      target = state.value;
+      target = KahanFinalize(state.value, state.err);
     }
   }
 };

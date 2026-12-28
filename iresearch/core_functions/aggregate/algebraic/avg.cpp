@@ -17,6 +17,7 @@
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/core_functions/aggregate/algebraic_functions.hpp"
 #include "iresearch/core_functions/aggregate/sum_helpers.hpp"
+#include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -62,7 +63,7 @@ struct KahanAvgState {
   void Combine(const KahanAvgState& other) {
     this->count += other.count;
     KahanAddInternal(other.value, this->value, this->err);
-    KahanAddInternal(other.err, this->value, this->err);
+    this->err += other.err;
   }
 };
 
@@ -313,14 +314,30 @@ struct NumericAverageOperation
 };
 
 struct KahanAverageOperation
-  : public BaseSumOperation<AverageSetOperation, KahanAdd> {
+  : public BaseSumOperation<AverageSetOperation, KahanAdd>,
+    public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count = 1) {
+    local.count += count;
+    KahanAdd::AddConstant(local, input, count);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
+                                      idx_t count) {
+    local.count += count;
+    KahanAddRun(input, count, local.value, local.err);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count == 0) {
       finalize_data.ReturnNull();
     } else {
-      target = (state.value / state.count) + (state.err / state.count);
+      target = KahanFinalize(state.value, state.err) /
+               static_cast<double>(state.count);
     }
   }
 };

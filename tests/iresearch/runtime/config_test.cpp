@@ -22,6 +22,7 @@
 #include <limits>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -57,6 +58,30 @@ TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {
     ASSERT_TRUE(parsed.IsValid()) << text;
     EXPECT_EQ(parsed.GetIndex(), bytes) << text;
   }
+}
+
+TEST(DefaultMaxMemoryTest, SmallMachinesAndContainersKeepRoomBesideIt) {
+  constexpr idx_t kMiB = idx_t{1} << 20;
+  constexpr idx_t kLarge = 65536;
+  struct Case {
+    idx_t available;
+    idx_t machine;
+    idx_t limit;
+  };
+  constexpr Case kCases[] = {
+    {1000, 1000, 500},       {2000, 2000, 1000},   {3000, 3000, 1800},
+    {4000, 4000, 2800},      {6000, 6000, 4800},   {8000, 8000, 6400},
+    {kLarge, kLarge, 52428}, {500, kLarge, 250},   {1000, kLarge, 600},
+    {2000, kLarge, 1600},    {4000, kLarge, 3200}, {3500, 4000, 2800},
+  };
+  for (const auto& [available, machine, limit] : kCases) {
+    EXPECT_EQ(
+      RuntimeConfig::DefaultMaxMemory(available * kMiB, machine * kMiB) / kMiB,
+      limit)
+      << available << " MiB on a machine of " << machine << " MiB";
+  }
+  constexpr auto kUnknown = duckdb::DConstants::INVALID_INDEX;
+  EXPECT_EQ(RuntimeConfig::DefaultMaxMemory(kUnknown, kUnknown), kUnknown);
 }
 
 }  // namespace

@@ -146,18 +146,14 @@ class MergePlanTest : public ::testing::Test {
   std::unique_ptr<Writer> _writer;
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
-  irs::FunctionFieldOptions _field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions _field_options{PlainColumns,
+                                           tests::MakeNormColumnIdProvider(),
+                                           DEFAULT_ROW_GROUP_SIZE,
+                                           {}};
   irs::FunctionFieldOptions _small_row_groups{
-    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
+    PlainColumns, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::FunctionFieldOptions _uncompressed_text{
-    UncompressedText,
-    irs::tests::MakeNormColumnIdProvider(),
-    kSmallRowGroup,
-    {}};
+    UncompressedText, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
 };
@@ -587,7 +583,7 @@ class ColumnSplitTest : public ::testing::Test {
       _doc_map.emplace_back(input);
     }
     _options = std::make_unique<irs::FunctionFieldOptions>(
-      _merge_columns, irs::tests::MakeNormColumnIdProvider(), row_group,
+      _merge_columns, tests::MakeNormColumnIdProvider(), row_group,
       _merge_anns);
     _planned = PlanMerge(
       out, {.field_options = _with_options ? _options.get() : nullptr});

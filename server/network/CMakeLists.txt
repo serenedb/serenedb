@@ -66,3 +66,4 @@ add_library(
     pg/listen.cpp
 )
 target_link_libraries(serene_listeners PRIVATE sereneserver)
+sdb_precompile_headers(serene_listeners REUSE_FROM sereneserver)

@@ -114,7 +114,7 @@ TEST_F(TextFilterTest, SortedDictionariesFollowAMovingTopNBound) {
                                   static_cast<int>(shape)));
         tests::IndexDir dir{TestEnv::MemoryRoot()};
         Write(dir, codec, {}, kRows, kSegmentRows, value);
-        irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+        irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
         const auto* col = r.Column(kField);
         ASSERT_NE(col, nullptr);
         auto bound = std::make_shared<duckdb::DynamicFilterData>(
@@ -225,7 +225,7 @@ TEST_F(TextFilterTest, SortedLeafDictionariesFollowAMovingTopNBound) {
       sorted, [](const std::string& flag) { return flag == "true"; }))
       << duckdb::CompressionTypeToString(codec) << " "
       << ::testing::PrintToString(sorted);
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     for (const auto cmp :
@@ -304,7 +304,7 @@ TEST_F(TextFilterTest,
   constexpr uint64_t kRows = 60000;
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   Write(dir, COMPRESSION_DICT_FSST, {}, kRows, 65536, value);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
   std::vector<uint64_t> segment_ends;
@@ -438,7 +438,7 @@ TEST_F(TextFilterTest, DictionaryInListsMatchTheValues) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     Write(dir, codec, {}, kRows, 8192, value);
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     duckdb::Connection con;
@@ -609,7 +609,7 @@ TEST_F(TextFilterTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
     Write(dir, codec, {}, kRows, kRows, value);
     ASSERT_EQ(SegmentInfo(dir, "entries"),
               std::vector<std::string>{absl::StrCat(kDistinct + 1)});
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     for (const bool with_room : {true, false}) {

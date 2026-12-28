@@ -47,8 +47,8 @@ namespace {
 using http::test::Ok;
 using http::test::Reply;
 using http::test::Server;
-using ::tests::Directory;
-using ::tests::Environment;
+using tests::Directory;
+using tests::Environment;
 
 constexpr const char* kVariables[] = {
   "AWS_ACCESS_KEY_ID",

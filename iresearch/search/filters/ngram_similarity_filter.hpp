@@ -22,6 +22,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/utils/string.hpp"
 

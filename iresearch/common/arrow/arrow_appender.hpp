@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/common/arrow/arrow.hpp"
 #include "iresearch/common/arrow/arrow_converter.hpp"
 
@@ -40,7 +42,7 @@ class ArrowAppender {
   //! The bytes of each column's variable-size data, for an appender of the next
   //! batch to reserve
   std::vector<idx_t> AuxSizes() const;
-  void ReserveAux(const std::vector<idx_t>& sizes);
+  void ReserveAux(std::span<const idx_t> sizes);
   static void ReleaseArray(ArrowArray* array);
   static ArrowArray* FinalizeChild(
     const LogicalType& type, std::unique_ptr<ArrowAppendData> append_data_p);

@@ -155,7 +155,7 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs);
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
 
 struct MergeKeptRange {
   uint64_t first = 0;

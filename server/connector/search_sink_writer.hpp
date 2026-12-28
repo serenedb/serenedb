@@ -126,6 +126,8 @@ class SearchSinkInsertBaseImpl {
     return std::span{self._constraint_keys};
   }
 
+  void ForgetSlots() noexcept;
+
   void FinishImpl();
 
   void AbortImpl() {

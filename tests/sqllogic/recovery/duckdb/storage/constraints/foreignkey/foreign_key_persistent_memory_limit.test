@@ -3,7 +3,7 @@ control substitution on
 # FIXME: Remove after clean fixed-size index buffers are unpinned at zero readers.
 
 statement ok
-SET memory_limit = '1792kB';
+SET GLOBAL memory_limit = '1792kB';
 
 statement ok
 SET threads = 2;
@@ -30,7 +30,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-SET memory_limit='128KiB';
+SET GLOBAL memory_limit='128KiB';
 
 statement error could not allocate
 INSERT INTO fk_integers VALUES (3);

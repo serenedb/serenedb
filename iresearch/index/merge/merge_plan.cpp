@@ -337,7 +337,7 @@ std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
   return std::make_unique<FieldIdsItem>(inputs, field_options, paths);
 }
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
   std::vector<MergeSource> sources;
   sources.reserve(inputs.size());
   for (const auto& input : inputs) {

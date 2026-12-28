@@ -54,7 +54,7 @@ namespace {
 
 const MergeWriter::FlushProgress kProgressNoop = [] { return true; };
 
-uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
+uint32_t PrepareInputs(std::span<MergeInput> inputs, MergedFieldMap& fields,
                        IndexFeatures& index_features) {
   uint32_t docs = 0;
   for (auto& input : inputs) {

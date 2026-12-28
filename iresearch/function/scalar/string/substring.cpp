@@ -363,7 +363,7 @@ struct SubstringStatsParameters {
 };
 
 void PropagateStrictFunctionValidity(
-  BaseStatistics& result, const std::vector<BaseStatistics>& child_stats) {
+  BaseStatistics& result, std::span<const BaseStatistics> child_stats) {
   D_ASSERT(!child_stats.empty());
   result.CopyValidity(child_stats[0]);
   for (idx_t child_idx = 1; child_idx < child_stats.size(); child_idx++) {

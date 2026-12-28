@@ -1196,6 +1196,15 @@ void SearchSinkInsertBaseImpl::AppendBlobAt(irs::ColumnWriter& writer,
     });
 }
 
+void SearchSinkInsertBaseImpl::ForgetSlots() noexcept {
+  for (auto& expression : _indexed_expressions) {
+    expression.ForgetSlots();
+  }
+  for (auto& key : _constraint_keys) {
+    key.ForgetSlots();
+  }
+}
+
 void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
   string_analyzer = nullptr;
   store_column = irs::field_limits::invalid();

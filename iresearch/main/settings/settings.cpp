@@ -497,7 +497,7 @@ std::string Settings::CurrentText(ClientContext& context,
   return *std::move(text);
 }
 
-Identifier Settings::PathName(const std::vector<Identifier>& path) {
+Identifier Settings::PathName(std::span<const Identifier> path) {
   return Identifier{absl::StrJoin(path, ".")};
 }
 

@@ -245,10 +245,10 @@ class FieldWriter final : public FieldSink {
   uint32_t _ordinal_bytes = 1;
   field_id _last_id = field_limits::invalid();
   DictRef _dict;
+  const bool _compaction;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
-  const bool _compaction;
 };
 
 }  // namespace irs::term_dict

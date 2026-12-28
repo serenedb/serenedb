@@ -20,6 +20,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/planner/expression/subquery_value.hpp"
+#include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -122,7 +124,12 @@ void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   }
   parameters.cast_source = &BoundCastExpression::Child(cast_expr);
   parameters.cast_target = cast_expr;
-  cast_data.bound_cast.Cast(source, result, count, parameters);
+  if (!cast_data.bound_cast.Cast(source, result, count, parameters) &&
+      !cast_data.try_cast) {
+    throw InternalException("Casting %s to %s failed without an error",
+                            cast_data.source_type.ToString(),
+                            cast_data.target_type.ToString());
+  }
 }
 
 static std::unique_ptr<FunctionLocalState> CastInitLocalState(
@@ -262,6 +269,21 @@ bool BoundCastExpression::IsCast(const Expression& expr) {
   auto& cast = downCast<BoundFunctionExpression>(expr);
   return !cast.GetReturnType().IsDomain() || !cast.BindInfo() ||
          IsDefaultCast(cast);
+}
+
+static bool AnnotatesPredicate(const Expression& expr) {
+  return BoundCastExpression::IsCast(expr) &&
+         BoundCastExpression::GetBoundCast(
+           downCast<BoundFunctionExpression>(expr))
+           .annotates_predicate;
+}
+
+bool BoundCastExpression::CanThrowBesidesAnnotations(const Expression& expr) {
+  return !SubqueryValue::IsValue(expr) &&
+         ((expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
+           downCast<BoundFunctionExpression>(expr).NodeCanThrow() &&
+           !AnnotatesPredicate(expr)) ||
+          ExpressionIterator::AnyChild(expr, CanThrowBesidesAnnotations));
 }
 
 const Expression& BoundCastExpression::Child(

@@ -32,10 +32,11 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -64,6 +65,7 @@ void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
 struct HeldSegment {
   irs::WrittenSegment written;
   NumbersPtr holds;
+  RowRuns runs;
 };
 
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
@@ -88,9 +90,13 @@ struct SegmentDelta {
 };
 
 struct StoreDelta {
+  std::optional<uint64_t> insertion_order;
+  uint64_t first_place = 0;
+  bool any_order = false;
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
   std::vector<irs::SegmentEntry> add;
+  std::vector<std::shared_ptr<const RowRuns>> runs;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
@@ -165,6 +171,7 @@ struct OwnWrites {
   std::span<const HeldSegment> segments;
   std::span<const std::shared_ptr<const irs::DocRemoval>> removals;
   std::span<const SegmentPatch> patches;
+  bool insertion_order = false;
 };
 
 inline bool HasOwn(const OwnWrites& own) noexcept {
@@ -179,6 +186,7 @@ struct StoreCommit {
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
   bool replaces_rows = false;
+  bool insertion_order = false;
 };
 
 class LiveSegments {
@@ -204,7 +212,7 @@ class LiveSegments {
 
  private:
   std::shared_ptr<const StoreVersion> _state;
-  irs::containers::NodeHashMap<uint64_t, irs::DocumentMask> _removed;
+  irs::containers::FlatHashMap<uint64_t, irs::DocumentMask> _removed;
   std::vector<Segment> _segments;
 };
 

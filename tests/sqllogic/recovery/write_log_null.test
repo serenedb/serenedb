@@ -1,0 +1,39 @@
+# a NULL message is no message
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging();
+
+statement ok
+SET logging_level = 'info';
+
+statement ok
+CREATE TABLE wln_t AS SELECT i, CASE WHEN i % 3 > 0 THEN repeat('n', 60 + (i % 9)::INT) END AS message FROM range(20000) t(i);
+
+query
+SELECT count(*) AS n, count(write_log(message, log_type := 'wln')) AS answers FROM wln_t;
+----
+n	answers
+20000	0
+
+query
+SELECT count(*) AS n, count(DISTINCT message) AS texts, min(length(message)) AS shortest, max(length(message)) AS longest FROM sdb_logs WHERE type = 'wln';
+----
+n	texts	shortest	longest
+13333	6	61	68
+
+query
+SELECT write_log(NULL, log_type := 'wln_null') AS answer;
+----
+answer
+NULL
+
+query
+SELECT count(*) AS n FROM sdb_logs WHERE type = 'wln_null';
+----
+n
+0
+
+statement ok
+DROP TABLE wln_t;

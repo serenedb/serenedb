@@ -16,6 +16,7 @@
 
 #include <cstring>
 #include <set>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -23,7 +24,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -168,27 +169,27 @@ class StringUtil {
   //! DEPRECATED: old TopNStrings method that uses the levenshtein distance
   //! metric instead of the normalized 0.0 - 1.0 rating
   static std::vector<std::string> TopNStrings(
-    const std::vector<std::pair<std::string, idx_t>>& scores, idx_t n = 5,
+    std::span<const std::pair<std::string, idx_t>> scores, idx_t n = 5,
     idx_t threshold = 5);
   //! Computes the levenshtein distance of each string in strings, and compares
   //! it to target, then returns TopNStrings with the given params.
   static std::vector<std::string> TopNLevenshtein(
-    const std::vector<std::string>& strings, std::string_view target,
-    idx_t n = 5, idx_t threshold = 5);
+    std::span<const std::string> strings, std::string_view target, idx_t n = 5,
+    idx_t threshold = 5);
   //! Computes the jaro winkler distance of each string in strings, and compares
   //! it to target, then returns TopNStrings with the given params.
   static std::vector<std::string> TopNJaroWinkler(
-    const std::vector<std::string>& strings, std::string_view target,
-    idx_t n = 5, double threshold = kSimilarityThreshold);
+    std::span<const std::string> strings, std::string_view target, idx_t n = 5,
+    double threshold = kSimilarityThreshold);
   static std::string CandidatesMessage(
-    const std::vector<std::string>& candidates,
+    std::span<const std::string> candidates,
     std::string_view candidate = "Candidate bindings");
 
   //! Generate an error message in the form of "{message_prefix}:
   //! nearest_string, nearest_string2, ... Equivalent to calling TopNLevenshtein
   //! followed by CandidatesMessage
   static std::string CandidatesErrorMessage(
-    const std::vector<std::string>& strings, std::string_view target,
+    std::span<const std::string> strings, std::string_view target,
     std::string_view message_prefix, idx_t n = 5);
 
   //! JSON method that parses a { string: value } JSON blob into a flat key ->
@@ -196,7 +197,7 @@ class StringUtil {
   //! string value. NOTE: this method is not efficient NOTE: this method is used
   //! in Exception construction - as such it does NOT throw on invalid JSON,
   //! instead an empty map is returned
-  static irs::containers::NodeHashMap<std::string, std::string> ParseJSONMap(
+  static irs::containers::FlatHashMap<std::string, std::string> ParseJSONMap(
     std::string_view json, bool ignore_errors = false);
 
   //! JSON method that constructs a { string: value } JSON map
@@ -204,11 +205,11 @@ class StringUtil {
   //! NOTE: this method is not efficient
   static std::string ExceptionToJSONMap(
     ExceptionType type, std::string_view message,
-    const irs::containers::NodeHashMap<std::string, std::string>& map);
+    const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   //! Transforms an unordered map to a JSON string
   static std::string ToJSONMap(
-    const irs::containers::NodeHashMap<std::string, std::string>& map);
+    const irs::containers::FlatHashMap<std::string, std::string>& map);
 
   static std::string ValidateJSON(const char* data, const idx_t& len);
 

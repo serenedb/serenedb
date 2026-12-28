@@ -210,6 +210,9 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
   if (bind.ts_dict.Active()) {
     return false;
   }
+  if (bind.relation.OnTable()) {
+    info.row_id_names = {"rowid"};
+  }
   const auto by_pk = LooksUpByPk(bind);
   const auto& column_ids = get.GetColumnIds();
   for (duckdb::idx_t i = 0; i < column_ids.size(); ++i) {
@@ -230,7 +233,7 @@ bool IResearchSupportsLookup(duckdb::ClientContext& context,
 
 std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   duckdb::ClientContext&, const duckdb::LogicalGet& get,
-  const std::vector<duckdb::ProjectionIndex>& columns,
+  std::span<const duckdb::ProjectionIndex> columns,
   duckdb::TableIndex table_index) {
   duckdb::TableFunction function{"index_source", {}, nullptr};
   function.get_lookup_function = SourceGetLookupFunction;

@@ -35,7 +35,7 @@
 #include <iresearch/iceberg/rest_catalog/objects/table_requirement.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/table_update.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -97,7 +97,7 @@ class IcebergChange final {
                IcebergFiles files);
 
   std::optional<int64_t> Scanned() const noexcept { return _scanned; }
-  irs::containers::NodeHashMap<std::string, IcebergVector>& Vectors() noexcept {
+  irs::containers::FlatHashMap<std::string, IcebergVector>& Vectors() noexcept {
     return _vectors;
   }
 
@@ -132,7 +132,7 @@ class IcebergChange final {
   std::optional<int64_t> _scanned;
   std::optional<int32_t> _last_partition;
   std::vector<Step> _steps;
-  irs::containers::NodeHashMap<std::string, IcebergVector> _vectors;
+  irs::containers::FlatHashMap<std::string, IcebergVector> _vectors;
   bool _staged = false;
   bool _keeps_schema = false;
   bool _moves_main = false;

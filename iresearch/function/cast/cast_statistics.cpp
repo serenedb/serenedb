@@ -11,6 +11,7 @@
 
 #include "iresearch/function/cast/cast_statistics.hpp"
 
+#include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/storage/statistics/array_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
@@ -20,48 +21,20 @@
 
 namespace duckdb {
 
-static std::unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(
-  const BaseStatistics& input, const LogicalType& target) {
-  // Bail out if the stats are not numeric
-  if (input.GetStatsType() != StatisticsType::NUMERIC_STATS) {
-    return nullptr;
-  }
-  if (!input.CanHaveNoNull()) {
-    auto result = NumericStats::CreateEmpty(target);
-    result.CopyBase(input);
-    return result.ToUnique();
-  }
-  if (!NumericStats::HasMinMax(input)) {
-    return nullptr;
-  }
-  auto min = NumericStats::Min(input).DefaultTryCastAs(target);
-  auto max = NumericStats::Max(input).DefaultTryCastAs(target);
-  if (!min || !max) {
-    // overflow in cast: bailout
+std::unique_ptr<BaseStatistics> CastStatistics::PropagateBounds(
+  const BaseStatistics& stats, const LogicalType& target,
+  absl::FunctionRef<bool(BaseStatistics&)> cast_bounds) {
+  const bool has_values = stats.CanHaveNoNull();
+  if (stats.GetStatsType() != StatisticsType::NUMERIC_STATS ||
+      (has_values && !NumericStats::HasMinMax(stats))) {
     return nullptr;
   }
   auto result = NumericStats::CreateEmpty(target);
-  result.CopyBase(input);
-  NumericStats::SetMin(result, *min);
-  NumericStats::SetMax(result, *max);
-  return result.ToUnique();
-}
-
-static bool IsPlainTimestamp(const LogicalTypeId id) {
-  switch (id) {
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return true;
-    default:
-      return false;
+  result.CopyBase(stats);
+  if (has_values && !cast_bounds(result)) {
+    return nullptr;
   }
-}
-
-static bool IsTzTimestamp(const LogicalTypeId id) {
-  return id == LogicalTypeId::TIMESTAMP_TZ ||
-         id == LogicalTypeId::TIMESTAMP_TZ_NS;
+  return result.ToUnique();
 }
 
 bool CastStatistics::CanPropagate(const LogicalType& source,
@@ -69,87 +42,9 @@ bool CastStatistics::CanPropagate(const LogicalType& source,
   if (source == target) {
     return true;
   }
-  if (source.id() == LogicalTypeId::ENUM ||
-      target.id() == LogicalTypeId::ENUM) {
-    return false;
-  }
-  // we can only propagate numeric -> numeric
-  switch (source.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      break;
-    default:
-      return false;
-  }
-  switch (target.InternalType()) {
-    case PhysicalType::INT8:
-    case PhysicalType::INT16:
-    case PhysicalType::INT32:
-    case PhysicalType::INT64:
-    case PhysicalType::INT128:
-    case PhysicalType::UINT8:
-    case PhysicalType::UINT16:
-    case PhysicalType::UINT32:
-    case PhysicalType::UINT64:
-    case PhysicalType::UINT128:
-    case PhysicalType::FLOAT:
-    case PhysicalType::DOUBLE:
-      break;
-    default:
-      return false;
-  }
-  // for time/timestamps/dates - there are various limitations on what we can
-  // propagate Downcasting timestamps to times is not a truncation operation
-  switch (target.id()) {
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_NS: {
-      if (IsPlainTimestamp(source.id()) || IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS: {
-      if (IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS: {
-      if (IsPlainTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    case LogicalTypeId::TIME_TZ: {
-      // Casts to TIMETZ from TIME or TIMESTAMPTZ are session-TimeZone dependent
-      // (the ICU extension overrides them at execution time) but
-      // Value::DefaultTryCastAs uses the static, UTC-only operator, so
-      // propagated min/max would diverge from runtime values. See issue #22235.
-      if (source.id() == LogicalTypeId::TIME || IsPlainTimestamp(source.id()) ||
-          IsTzTimestamp(source.id())) {
-        return false;
-      }
-      break;
-    }
-    default:
-      break;
-  }
-  // we can propagate!
-  return true;
+  return TypeIsNumeric(source.InternalType()) &&
+         TypeIsNumeric(target.InternalType()) &&
+         BoundCastExpression::CastKeepsOrder(source, target);
 }
 
 static std::unique_ptr<BaseStatistics> StatisticsPropagateVariant(
@@ -228,7 +123,16 @@ std::unique_ptr<BaseStatistics> CastStatistics::TryPropagate(
   if (!CanPropagate(source, target)) {
     return nullptr;
   }
-  return StatisticsOperationsNumericNumericCast(stats, target);
+  return PropagateBounds(stats, target, [&](BaseStatistics& result) {
+    auto min = NumericStats::Min(stats).DefaultTryCastAs(target);
+    auto max = NumericStats::Max(stats).DefaultTryCastAs(target);
+    if (!min || !max) {
+      return false;
+    }
+    NumericStats::SetMin(result, *min);
+    NumericStats::SetMax(result, *max);
+    return true;
+  });
 }
 
 std::unique_ptr<BaseStatistics> CastStatistics::Propagate(

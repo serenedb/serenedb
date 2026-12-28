@@ -32,9 +32,16 @@ static bool IsUserDefined(const LogicalType& type) {
          (type.Oid() == 0 || !sdb::catalog::IsBuiltin(type.Oid()));
 }
 
+static bool HaveFields(const LogicalType& left, const LogicalType& right) {
+  return StructType::IsStruct(left.id()) && StructType::IsStruct(right.id());
+}
+
 static bool HaveSameKind(const LogicalType& left, const LogicalType& right) {
-  return left.id() == right.id() ||
-         (StructType::IsStruct(left.id()) && StructType::IsStruct(right.id()));
+  return left.id() == right.id() || HaveFields(left, right);
+}
+
+static bool IsBuiltin(const LogicalType& type) {
+  return type.IsNamed() && !IsUserDefined(type);
 }
 
 static bool HasNoTypeYet(const LogicalType& type) {
@@ -63,18 +70,21 @@ static bool CombineNamedTypes(LogicalTypeResolver& logical_type_resolver,
     result = left.IsNamed() ? left : right;
     return true;
   }
-  if (!logical_type_resolver.Operation(left.WithoutName(), right.WithoutName(),
-                                       result)) {
+  if (HaveFields(left, right) && (IsBuiltin(left) || IsBuiltin(right))) {
+    return false;
+  }
+  const auto plain_left = left.WithoutName();
+  const auto plain_right = right.WithoutName();
+  if (!logical_type_resolver.Operation(plain_left, plain_right, result)) {
     return false;
   }
   if (as_text) {
     return true;
   }
-  for (const auto* type : {&left, &right}) {
-    if (type->IsNamed() && type->WithoutName() == result) {
-      result = *type;
-      break;
-    }
+  if (left.IsNamed() && plain_left == result) {
+    result = left;
+  } else if (right.IsNamed() && plain_right == result) {
+    result = right;
   }
   return true;
 }
@@ -246,6 +256,10 @@ static bool CombineEqualMap(LogicalTypeResolver& logical_type_resolver,
 static bool CombineEqualUnion(LogicalTypeResolver& logical_type_resolver,
                               const LogicalType& left, const LogicalType& right,
                               LogicalType& result) {
+  if (left == right) {
+    result = left;
+    return true;
+  }
   const auto left_count = UnionType::GetMemberCount(left);
   const auto right_count = UnionType::GetMemberCount(right);
   const auto matches = MatchFields(left, right);

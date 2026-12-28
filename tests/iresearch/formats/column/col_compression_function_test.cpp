@@ -292,9 +292,9 @@ class ColCompressionFunctionTest : public ::testing::Test {
       .ctx = &ctx,
       .flush = flush,
       .params = params,
+      .contested = contested,
       .tuning = tuning,
       .disabled = disabled,
-      .contested = contested,
       .rows = {rows.Chunks(), rows.Count()},
     };
     run(data);

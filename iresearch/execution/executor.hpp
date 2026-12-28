@@ -11,10 +11,10 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <functional>
+#include <span>
 #include <utility>
 
 #include "iresearch/common/common.hpp"
@@ -70,7 +70,6 @@ class Executor {
   //! state
   QueryResultState ExecuteTask(std::function<void()> on_reschedule_arg = {});
   void WaitForTask();
-  void WaitForTask(absl::FunctionRef<bool()> is_done);
   std::function<void()> SetOnFinished(std::function<void()> on_finished_arg);
 
   void Reset();
@@ -89,17 +88,13 @@ class Executor {
   void ThrowException();
   bool IsCancelled();
 
-  //! Work on tasks for this specific executor, until there are no tasks
-  //! remaining
-  bool WorkOnTasks();
-
   bool TrySubmitInlineTask(const std::shared_ptr<Task>& task);
 
   //! Flush a thread context into the client context
   void Flush(ThreadContext& context);
 
   //! Reschedules a task that was blocked
-  void RescheduleTask(std::shared_ptr<Task>& task);
+  void RescheduleTask(std::shared_ptr<Task> task);
 
   //! Add the task to be rescheduled
   void AddToBeRescheduled(std::shared_ptr<Task>& task);
@@ -186,13 +181,13 @@ class Executor {
   };
 
   void ScheduleEvents(
-    const std::vector<std::shared_ptr<MetaPipeline>>& meta_pipelines);
+    std::span<const std::shared_ptr<MetaPipeline>> meta_pipelines);
   void ScheduleEventsInternal(ScheduleEventData& event_data);
 
   static void VerifyScheduledEvents(
-    const std::vector<std::shared_ptr<Event>>& events);
+    std::span<const std::shared_ptr<Event>> events);
   static void VerifyScheduledEventsInternal(
-    const idx_t i, const std::vector<std::reference_wrapper<Event>>& vertices,
+    const idx_t i, std::span<const std::reference_wrapper<Event>> vertices,
     std::vector<bool>& visited, std::vector<bool>& recursion_stack);
 
   bool NextExecutor();
@@ -253,11 +248,12 @@ class Executor {
   //! slot lock must nest inside it, never the other way around.
   absl::Mutex inline_task_lock;
   std::shared_ptr<Task> inline_task;
-  std::vector<std::thread::id> drivers;
+  std::thread::id driver;
 
   //! Task that have been descheduled
   reference_map_t<Task, std::shared_ptr<Task>> to_be_rescheduled_tasks;
   reference_map_t<Task, std::shared_ptr<Task>> rescheduled_early;
+  std::vector<std::shared_ptr<Task>> woken_after_cancel;
 
   //! Currently alive executor tasks
   std::atomic<idx_t> executor_tasks;

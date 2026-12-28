@@ -27,6 +27,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/operator/logical_aggregate.hpp"
 #include "iresearch/planner/operator/logical_projection.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -347,7 +348,7 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
     }
     const idx_t aggr_count = aggr.expressions.size();
 
-    irs::containers::NodeHashMap<idx_t, RewriteInfo> rewrites;
+    irs::containers::FlatHashMap<idx_t, RewriteInfo> rewrites;
     for (idx_t i = 0; i < aggr_count; ++i) {
       auto& expr = aggr.expressions[i];
       std::vector<std::reference_wrapper<Expression>> bindings;

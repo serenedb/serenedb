@@ -86,6 +86,10 @@ sdb::catalog::Oid BuiltinSchemaOf(const sdb::catalog::CatalogVersion& builtins,
                           0, NameSet::Schemas, kBuiltinSchema});
 }
 
+const NamedText* UnlessCast(const NamedText* text) noexcept {
+  return text && !text->cast ? text : nullptr;
+}
+
 }  // namespace
 
 std::shared_ptr<Binder> Binder::CreateBinder(ClientContext& context,
@@ -109,9 +113,9 @@ Binder::Binder(ClientContext& context, std::shared_ptr<Binder> parent_binder,
   : context(context),
     bind_context(*this),
     parent(std::move(parent_binder)),
-    binder_type(binder_type),
     global_binder_state(parent ? parent->global_binder_state
-                               : std::make_shared<GlobalBinderState>()) {
+                               : std::make_shared<GlobalBinderState>()),
+    binder_type(binder_type) {
   if (!parent) {
     scope =
       &global_binder_state->AddScope(sdb::catalog::SessionLookup(context));
@@ -625,7 +629,7 @@ const NamedText* Binder::KnownText(std::string_view text,
 
 const Object* Binder::FindNamed(NameSet set, std::string_view text,
                                 sdb::catalog::AclMode use) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (constant && constant->reference) {
     const auto& object = GetObject(
       set, QualifiedName::TryParse(text).value_or(QualifiedName{text}),
@@ -661,7 +665,7 @@ const Object& Binder::GetNamed(NameSet set, std::string_view text,
 std::optional<sdb::catalog::Relation> Binder::FindNamedRelation(
   std::string_view text, sdb::catalog::AclMode use, const NamedText* constant) {
   if (!constant) {
-    constant = KnownText(text);
+    constant = UnlessCast(KnownText(text));
   }
   if (constant && constant->reference) {
     const auto& [oid, builtin] = constant->reference;
@@ -720,7 +724,7 @@ void Binder::AllowLocation(std::string_view location) {
 
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
-  const auto* constant = KnownText(text);
+  const auto* constant = UnlessCast(KnownText(text));
   if (!constant) {
     return cast;
   }

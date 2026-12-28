@@ -37,6 +37,9 @@ std::exception_ptr SqlError(int code, std::string message);
 
 std::exception_ptr InvalidUtf8Error(std::string_view field);
 
+std::string TypeName(duckdb::ClientContext& context,
+                     const duckdb::LogicalType& type);
+
 template<typename Decode>
 bool TryDecodeInput(Decode&& decode, std::exception_ptr* error) {
   try {

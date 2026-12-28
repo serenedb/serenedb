@@ -22,6 +22,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/random_engine.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"

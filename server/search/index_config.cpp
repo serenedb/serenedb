@@ -207,19 +207,19 @@ std::string_view IndexConfig::ExpressionText(
 }
 
 IndexConfig::ExpressionSlots IndexConfig::SlotsOf(
-  const KeyExpression& normalized) const noexcept {
+  const duckdb::SerializedExpression& normalized) const noexcept {
   const auto it = _expressions.find(normalized);
   return it == _expressions.end() ? ExpressionSlots{} : it->second;
 }
 
 irs::field_id IndexConfig::FindFieldIdByExpression(
-  const KeyExpression& normalized) const noexcept {
+  const duckdb::SerializedExpression& normalized) const noexcept {
   const auto* key = KeyAt(SlotsOf(normalized).first);
   return key ? key->field : irs::field_limits::invalid();
 }
 
 ExpressionKeys IndexConfig::FindExpressionKeys(
-  const KeyExpression& normalized) const noexcept {
+  const duckdb::SerializedExpression& normalized) const noexcept {
   const auto slots = SlotsOf(normalized);
   return {.term = KeyAt(slots.term), .stored = KeyAt(slots.stored)};
 }
@@ -236,7 +236,7 @@ const FormKey* IndexConfig::FindKey(irs::field_id field) const noexcept {
   return it == _field_keys.end() ? nullptr : &keys[it->second];
 }
 
-const KeyExpression* IndexConfig::StoredExpression(
+const duckdb::SerializedExpression* IndexConfig::StoredExpression(
   irs::field_id field) const noexcept {
   const auto* key = FindKey(field);
   const auto* entry = FindEntry(field);

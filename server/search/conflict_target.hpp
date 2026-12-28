@@ -20,10 +20,9 @@
 
 #pragma once
 
+#include <iresearch/planner/serialized_expression.hpp>
 #include <iresearch/types.hpp>
 #include <vector>
-
-#include "search/key_expression.hpp"
 
 namespace sdb::search {
 
@@ -31,8 +30,8 @@ struct ConflictTarget {
   bool Empty() const noexcept { return columns.empty() && expressions.empty(); }
 
   std::vector<irs::field_id> columns;
-  std::vector<KeyExpression> expressions;
-  std::vector<KeyExpression> predicate;
+  std::vector<duckdb::SerializedExpression> expressions;
+  std::vector<duckdb::SerializedExpression> predicate;
 };
 
 }  // namespace sdb::search

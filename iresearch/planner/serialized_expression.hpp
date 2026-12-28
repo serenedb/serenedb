@@ -20,33 +20,31 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
-#include <iresearch/common/types.hpp>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
 
-namespace sdb::search {
+#include "iresearch/common/types.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/expression.hpp"
 
-struct KeyExpression {
-  bool operator==(const KeyExpression& other) const {
-    return bytes == other.bytes &&
-           absl::c_equal(types, other.types,
-                         [](const auto& type, const auto& same) {
-                           return type.EqualsIncludingCollation(same);
-                         });
-  }
+namespace duckdb {
+
+struct SerializedExpression {
+  static SerializedExpression Of(const Expression& expression);
+  std::unique_ptr<Expression> Read(ClientContext& context) const;
+
+  bool Empty() const noexcept { return bytes.empty(); }
+  bool operator==(const SerializedExpression& other) const;
 
   template<typename H>
-  friend H AbslHashValue(H h, const KeyExpression& expression) {
+  friend H AbslHashValue(H h, const SerializedExpression& expression) {
     return H::combine(std::move(h), expression.bytes);
   }
 
-  bool Empty() const noexcept { return bytes.empty(); }
-
   std::string bytes;
-  std::vector<duckdb::LogicalType> types;
+  std::vector<LogicalType> types;
 };
 
-}  // namespace sdb::search
+}  // namespace duckdb

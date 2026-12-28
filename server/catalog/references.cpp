@@ -26,6 +26,9 @@
 #include <algorithm>
 #include <concepts>
 #include <functional>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/type_visitor.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/constant_expression.hpp>
@@ -39,6 +42,7 @@
 #include <iresearch/utils/containers/sort_unique.hpp>
 #include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/serializer.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -499,29 +503,22 @@ class Renumber {
     if (!form) {
       return;
     }
-    auto copy = std::make_shared<search::IndexForm>(*form);
-    for (auto& key : copy->keys) {
-      Type(key.type);
-      TypesIn(key.expression);
-    }
-    if (copy->unique) {
-      for (auto& expression : copy->unique->expressions) {
-        TypesIn(expression);
-      }
-      for (auto& conjunct : copy->unique->predicate) {
-        TypesIn(conjunct);
-      }
-    }
+    duckdb::MemoryStream stream;
+    duckdb::BinarySerializer sink{stream};
+    irs::utils::WriteTuple(sink, *form);
+    stream.Rewind();
+    duckdb::BinaryDeserializer source{stream};
+    const auto renumber = [&](Oid oid) {
+      Refer(oid);
+      return oid;
+    };
+    source.Set(duckdb::RenumberType{renumber});
+    auto copy = std::make_shared<search::IndexForm>();
+    irs::utils::ReadTuple(source, *copy);
     form = std::move(copy);
   }
 
  private:
-  void TypesIn(search::KeyExpression& expression) const {
-    for (auto& type : expression.types) {
-      Type(type);
-    }
-  }
-
   absl::FunctionRef<Oid(Oid)> _number;
 };
 

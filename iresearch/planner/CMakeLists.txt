@@ -32,6 +32,7 @@ add_library_unity(
   planner.cpp
   routine.cpp
   routine_body.cpp
+  serialized_expression.cpp
   stored_definition.cpp
   logical_operator_deep_copy.cpp
   logical_operator_visitor.cpp

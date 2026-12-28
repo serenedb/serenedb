@@ -597,7 +597,7 @@ class FormBuilder final {
   const TableDefinition* _table;
   std::vector<ColumnId> _columns;
   search::IndexForm _form;
-  irs::containers::FlatHashMap<search::KeyExpression, irs::field_id>
+  irs::containers::FlatHashMap<duckdb::SerializedExpression, irs::field_id>
     _expressions;
   irs::containers::FlatHashMap<ColumnId, irs::field_id> _fields;
   irs::field_id _last_number = 0;

@@ -101,12 +101,12 @@ ConstraintKeyEncoder::ConstraintKeyEncoder(duckdb::ClientContext& context,
   _expressions.resize(key.expressions.size());
   for (size_t i = 0; i != key.expressions.size(); ++i) {
     if (!key.expressions[i].Empty()) {
-      _expressions[i] = DeserializeBoundExpression(key.expressions[i], context);
+      _expressions[i] = key.expressions[i].Read(context);
     }
   }
   _predicate.reserve(key.predicate.size());
   for (const auto& conjunct : key.predicate) {
-    _predicate.push_back(DeserializeBoundExpression(conjunct, context));
+    _predicate.push_back(conjunct.Read(context));
   }
 }
 

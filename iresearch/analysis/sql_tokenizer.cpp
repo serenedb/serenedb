@@ -21,9 +21,6 @@
 #include "sql_tokenizer.hpp"
 
 #include <array>
-#include <iresearch/common/serializer/binary_deserializer.hpp>
-#include <iresearch/common/serializer/binary_serializer.hpp>
-#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -326,6 +323,11 @@ struct SqlCall {
         duckdb::Vector{
           input, reinterpret_cast<duckdb::data_ptr_t>(values.data()), kBatch},
         executor.GetAllocator()} {}
+  SqlCall(duckdb::ClientContext& ctx, std::unique_ptr<duckdb::Expression> expr,
+          const duckdb::LogicalType& input)
+    : SqlCall{ctx, *expr, input} {
+    own = std::move(expr);
+  }
 
   void Run(uint32_t count) {
     result.ResetFromCache(result_cache);
@@ -341,6 +343,7 @@ struct SqlCall {
     return sizeof(SqlCall) + result.GetAllocationSize();
   }
 
+  std::unique_ptr<duckdb::Expression> own;
   std::array<duckdb::string_t, kBatch> values;
   std::array<uint32_t, kBatch> rows;
   duckdb::ExpressionExecutor executor;
@@ -355,9 +358,11 @@ std::unique_ptr<SqlCall> BindCall(duckdb::ClientContext& ctx,
                                   BoundSqlExpression& expression,
                                   std::string_view owner,
                                   const duckdb::LogicalType& input) {
-  const auto& expr = expression.Get(owner);
+  const auto* shared = ctx.ReplaysLog() ? nullptr : &expression.Get(owner);
   try {
-    return std::make_unique<SqlCall>(ctx, expr, input);
+    return shared ? std::make_unique<SqlCall>(ctx, *shared, input)
+                  : std::make_unique<SqlCall>(
+                      ctx, expression.Stored().Read(ctx), input);
   } catch (const std::exception& e) {
     irs::pg::ThrowWithContext(owner, e);
   }
@@ -383,33 +388,27 @@ BoundSql BindSql(BindContext& ctx, std::string_view owner,
                              "not from settings such as TimeZone or "
                              "bytea_output."));
   }
-  duckdb::MemoryStream stream;
-  duckdb::BinarySerializer::Serialize(*bound, stream);
   return {
-    .expression = std::make_shared<BoundSqlExpression>(std::string{
-      reinterpret_cast<const char*>(stream.GetData()), stream.GetPosition()}),
+    .expression = std::make_shared<BoundSqlExpression>(
+      duckdb::SerializedExpression::Of(*bound)),
     .type = bound->GetReturnType(),
   };
 }
 
-BoundSqlExpression::BoundSqlExpression(std::string bytes)
-  : _bytes{std::move(bytes)} {}
+BoundSqlExpression::BoundSqlExpression(duckdb::SerializedExpression stored)
+  : _stored{std::move(stored)} {}
 
 BoundSqlExpression::~BoundSqlExpression() = default;
 
 const duckdb::Expression& BoundSqlExpression::Get(std::string_view owner) {
   const absl::MutexLock lock{&_mutex};
   if (!_expr) {
-    duckdb::MemoryStream stream{
-      reinterpret_cast<duckdb::data_ptr_t>(_bytes.data()), _bytes.size()};
     const duckdb::Connection session{sdb::SessionIdentity{}};
     auto& context = *session.context;
-    duckdb::BinaryDeserializer deserializer{stream};
-    deserializer.Set<duckdb::ClientContext&>(context);
     std::unique_ptr<duckdb::Expression> expression;
     context.RunFunctionInTransaction([&] {
       try {
-        expression = deserializer.Deserialize<duckdb::Expression>();
+        expression = _stored.Read(context);
       } catch (const std::exception& e) {
         irs::pg::ThrowWithContext(owner, e);
       }

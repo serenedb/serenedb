@@ -24,6 +24,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/serialized_expression.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -40,27 +41,31 @@ inline constexpr std::string_view kInputColumn = "input";
 
 class BoundSqlExpression final : private util::Noncopyable {
  public:
-  explicit BoundSqlExpression(std::string bytes);
+  explicit BoundSqlExpression(duckdb::SerializedExpression stored);
   ~BoundSqlExpression();
 
-  std::string_view Bytes() const noexcept { return _bytes; }
+  const duckdb::SerializedExpression& Stored() const noexcept {
+    return _stored;
+  }
 
   const duckdb::Expression& Get(std::string_view owner);
 
  private:
-  std::string _bytes;
+  duckdb::SerializedExpression _stored;
   absl::Mutex _mutex;
   std::unique_ptr<duckdb::Expression> _expr ABSL_GUARDED_BY(_mutex);
 };
 
 template<typename Context>
 void SerdeWrite(Context ctx, const std::shared_ptr<BoundSqlExpression>& bound) {
-  utils::detail::WriteString(ctx.io(), bound->Bytes());
+  utils::WriteTuple(ctx.io(), bound->Stored());
 }
 
 template<typename Context>
 void SerdeRead(Context ctx, std::shared_ptr<BoundSqlExpression>& bound) {
-  bound = std::make_shared<BoundSqlExpression>(ctx.io().ReadString());
+  duckdb::SerializedExpression stored;
+  utils::ReadTuple(ctx.io(), stored);
+  bound = std::make_shared<BoundSqlExpression>(std::move(stored));
 }
 
 struct BoundSql {

@@ -21,15 +21,13 @@ enum class ResultModifierType : uint8_t { LIMIT_MODIFIER = 1, ORDER_MODIFIER = 2
 enum class LimitValueType : uint8_t { ROW_COUNT = 0, PERCENTAGE = 1 };
 
 const char *ToString(ResultModifierType value);
-ResultModifierType ResultModifierFromString(const char *value);
 
 //! A ResultModifier
 class ResultModifier {
 public:
 	explicit ResultModifier(ResultModifierType type) : type(type) {
 	}
-	virtual ~ResultModifier() {
-	}
+	virtual ~ResultModifier() = default;
 
 	ResultModifierType type;
 
@@ -61,6 +59,11 @@ public:
 	}
 };
 
+struct SortOrder {
+	OrderType type;
+	OrderByNullType nulls;
+};
+
 //! Single node in ORDER BY statement
 struct OrderByNode {
 	OrderByNode(OrderType type, OrderByNullType null_order, std::unique_ptr<ParsedExpression> expression)
@@ -76,6 +79,7 @@ struct OrderByNode {
 
 public:
 	std::string ToString() const;
+	static bool ListEquals(const std::vector<OrderByNode> &left, const std::vector<OrderByNode> &right);
 
 	void Serialize(Serializer &serializer) const;
 	static OrderByNode Deserialize(Deserializer &deserializer);

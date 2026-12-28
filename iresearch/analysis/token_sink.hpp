@@ -47,15 +47,6 @@
 
 namespace irs {
 
-template<bool ToLower>
-IRS_FORCE_INLINE inline duckdb::string_t CaseConvertTermViewAscii(
-  duckdb::string_t view) noexcept {
-  SDB_ASSERT(view.GetSize() <= duckdb::string_t::INLINE_LENGTH);
-  return std::bit_cast<duckdb::string_t>(
-    analysis::casing::CaseConvertAscii<ToLower>(
-      std::bit_cast<simd::U8x16>(view)));
-}
-
 template<typename T>
 struct DispatchValues {
   static constexpr auto kValues = magic_enum::enum_values<T>();
@@ -334,7 +325,8 @@ class TokenSink : util::Noncopyable {
                                           Rest... rest) {
     const auto size = static_cast<uint32_t>(value.GetSize());
     if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-      Emit<L>(CaseConvertTermViewAscii<Lower>(value), rest...);
+      Emit<L>(analysis::casing::CaseConvertTermViewAscii<Lower>(value),
+              rest...);
     } else {
       const char* const data = value.GetData();
       Emit<L>(
@@ -355,7 +347,7 @@ class TokenSink : util::Noncopyable {
     SDB_ASSERT(offs.start <= offs.end && base + offs.end <= limit);
     const uint32_t size = offs.end - offs.start;
     if (size <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-      Emit<L>(CaseConvertTermViewAscii<Lower>(
+      Emit<L>(analysis::casing::CaseConvertTermViewAscii<Lower>(
                 MakeTermView(base + offs.start, size, limit)),
               rest..., offs);
     } else {

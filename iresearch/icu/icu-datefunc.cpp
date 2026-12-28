@@ -44,6 +44,10 @@ void ICUDateFunc::BindData::InitCalendar() {
 	zone = TimestampTzZone::ForCalendar(*calendar);
 }
 
+bool ICUDateFunc::BindData::IsGregorian() const {
+	return !zone || zone->Gregorian();
+}
+
 bool ICUDateFunc::BindData::Equals(const FunctionData &other_p) const {
 	auto &other = other_p.Cast<const BindData>();
 	return calendar->Equals(*other.calendar);
@@ -72,6 +76,7 @@ const ICUDateFunc::CalendarCacheState::CacheEntry &ICUDateFunc::CalendarCacheSta
 		if (new_entry.tz) {
 			new_entry.calendar = base_calendar->Copy();
 			new_entry.calendar->SetTimeZone(new_entry.tz->Copy());
+			new_entry.zone = TimestampTzZone::WithoutTable(*new_entry.calendar);
 		}
 		entry = cache.emplace(std::move(tz_str), std::move(new_entry)).first;
 	}
@@ -85,6 +90,14 @@ Calendar *ICUDateFunc::CalendarCacheState::GetCalendar(const string_t &tz_id) {
 		throw NotImplementedException(entry.error);
 	}
 	return entry.calendar.get();
+}
+
+const TimestampTzZone *ICUDateFunc::CalendarCacheState::GetZone(const string_t &tz_id) {
+	auto &entry = GetEntry(tz_id);
+	if (!entry.zone) {
+		throw NotImplementedException(entry.error);
+	}
+	return entry.zone.get();
 }
 
 void ICUDateFunc::CalendarCacheState::SetTimeZone(Calendar *calendar, const string_t &tz_id, std::string *error_message) {
@@ -228,7 +241,7 @@ bool ICUDateFunc::TryGetTimeTZInputOffset(const TimeZone &zone, std::string_view
                                           int32_t &offset) {
 	datetime::TimeZoneTransition transition;
 	if (!dated && !name.empty() && !TimeZoneNames::FindAbbreviation(name) &&
-	    zone.GetNextTransition(NumericLimits<int64_t>::Minimum(), true, transition)) {
+	    zone.GetNextTransition(std::numeric_limits<int64_t>::min(), true, transition)) {
 		return false;
 	}
 	auto millis = local.value / Interval::MICROS_PER_MSEC;

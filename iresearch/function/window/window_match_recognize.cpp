@@ -7,8 +7,6 @@
 #include "iresearch/function/window/match_recognize_functions.hpp"
 #include "iresearch/function/window/match_recognize_matcher.hpp"
 #include "iresearch/function/window/window_shared_expressions.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -22,9 +20,9 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
 
 namespace duckdb {
 
@@ -175,20 +173,6 @@ void MatchRecognizePattern::Serialize(Serializer &serializer) const {
 	});
 }
 
-std::unique_ptr<MatchRecognizePattern> MatchRecognizePattern::Deserialize(Deserializer &deserializer) {
-	auto result = std::make_unique<MatchRecognizePattern>(deserializer.ReadProperty<MatchRecognizePatternType>(100, "type"));
-	result->symbol = deserializer.ReadPropertyWithDefault<idx_t>(101, "symbol");
-	result->at_end = deserializer.ReadPropertyWithDefault<bool>(102, "at_end");
-	result->min_count = deserializer.ReadPropertyWithDefault<optional_idx>(103, "min_count");
-	result->max_count = deserializer.ReadPropertyWithDefault<optional_idx>(104, "max_count");
-	result->excluded = deserializer.ReadPropertyWithDefault<bool>(105, "excluded");
-	result->reluctant = deserializer.ReadPropertyWithDefault<bool>(106, "reluctant");
-	deserializer.ReadList(107, "children", [&](Deserializer::List &list, idx_t i) {
-		list.ReadObject([&](Deserializer &child) { result->children.push_back(Deserialize(child)); });
-	});
-	return result;
-}
-
 void WindowMatchRecognizeExecutor::Serialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                              const BoundWindowFunction &function) {
 	auto &config = bind_data->Cast<MatchRecognizeFunctionData>();
@@ -227,52 +211,6 @@ void WindowMatchRecognizeExecutor::Serialize(Serializer &serializer, const optio
 			child.WriteProperty(103, "expression", aggregate.expression);
 		});
 	});
-}
-
-std::unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Deserialize(Deserializer &deserializer,
-                                                                   BoundWindowFunction &function) {
-	auto result = std::make_unique<MatchRecognizeFunctionData>();
-	deserializer.ReadObject(100, "pattern",
-	                        [&](Deserializer &child) { result->pattern = MatchRecognizePattern::Deserialize(child); });
-	deserializer.ReadProperty(101, "conditions", result->conditions);
-	deserializer.ReadProperty(102, "symbols", result->symbols);
-	deserializer.ReadProperty(103, "after_match", result->after_match);
-	deserializer.ReadProperty(104, "after_match_variable", result->after_match_variable);
-	deserializer.ReadProperty(105, "depends_on_match_number", result->depends_on_match_number);
-	result->match_number_field = deserializer.ReadPropertyWithDefault<idx_t>(108, "match_number_field");
-	deserializer.ReadProperty(106, "row_scoped", result->row_scoped);
-	deserializer.ReadList(107, "navigations", [&](Deserializer::List &list, idx_t i) {
-		list.ReadObject([&](Deserializer &child) {
-			MatchRecognizeFunctionData::Navigation navigation;
-			navigation.last = child.ReadProperty<bool>(100, "last");
-			navigation.symbol = child.ReadProperty<std::string>(101, "symbol");
-			navigation.field = child.ReadProperty<idx_t>(102, "field");
-			navigation.offset = child.ReadProperty<idx_t>(103, "offset");
-			navigation.classifier = child.ReadPropertyWithDefault<bool>(104, "classifier");
-			navigation.step = child.ReadPropertyWithDefault<int64_t>(105, "step");
-			result->navigations.push_back(navigation);
-		});
-	});
-	deserializer.ReadList(109, "subsets", [&](Deserializer::List &list, idx_t i) {
-		list.ReadObject([&](Deserializer &child) {
-			MatchRecognizeFunctionData::Subset subset;
-			subset.name = child.ReadProperty<std::string>(100, "name");
-			subset.members = child.ReadProperty<std::vector<std::string>>(101, "members");
-			result->subsets.push_back(std::move(subset));
-		});
-	});
-	deserializer.ReadList(110, "aggregates", [&](Deserializer::List &list, idx_t i) {
-		list.ReadObject([&](Deserializer &child) {
-			MatchRecognizeFunctionData::Aggregate aggregate;
-			aggregate.symbol = child.ReadProperty<std::string>(100, "symbol");
-			aggregate.operand = child.ReadPropertyWithDefault<optional_idx>(101, "operand");
-			aggregate.field = child.ReadProperty<idx_t>(102, "field");
-			aggregate.expression = child.ReadProperty<std::unique_ptr<Expression>>(103, "expression");
-			result->aggregates.push_back(std::move(aggregate));
-		});
-	});
-	function.SetReturnType(ResultType());
-	return std::move(result);
 }
 
 //===--------------------------------------------------------------------===//
@@ -423,7 +361,7 @@ static idx_t SkipTo(const MatchRecognizeFunctionData &config, const std::vector<
 		break;
 	}
 	// never resume at or before the row the match started on, that would not terminate
-	return MaxValue(resume, match_start + 1);
+	return std::max(resume, match_start + 1);
 }
 
 //! Work out where the partitions are, once, for every thread that reaches Finalize
@@ -466,19 +404,19 @@ public:
 		for (auto &condition : config.conditions) {
 			ExpressionIterator::VisitExpression<BoundReferenceExpression>(
 			    *condition, [&](const BoundReferenceExpression &bound_ref) {
-				    field_plan.resize(MaxValue<idx_t>(field_plan.size(), bound_ref.Index() + 1));
+				    field_plan.resize(std::max<idx_t>(field_plan.size(), bound_ref.Index() + 1));
 			    });
 		}
 		for (idx_t i = 0; i < config.navigations.size(); i++) {
-			field_plan.resize(MaxValue<idx_t>(field_plan.size(), config.navigations[i].field + 1));
+			field_plan.resize(std::max<idx_t>(field_plan.size(), config.navigations[i].field + 1));
 			field_plan[config.navigations[i].field] = FieldPlan {FieldSource::NAVIGATION, i};
 		}
 		// the collected column holds the constant the matcher rewrites per match, not the number
 		idx_t fields = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			fields = MaxValue<idx_t>(fields, aggregate.field + 1);
+			fields = std::max<idx_t>(fields, aggregate.field + 1);
 		}
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), fields));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), fields));
 		field_plan[config.match_number_field] = FieldPlan {FieldSource::MATCH_NUMBER, DConstants::INVALID_INDEX};
 		for (idx_t i = 0; i < config.aggregates.size(); i++) {
 			field_plan[config.aggregates[i].field] = FieldPlan {FieldSource::AGGREGATE, i};
@@ -494,7 +432,7 @@ public:
 			    });
 			condition_fields.push_back(std::move(fields));
 		}
-		case_insensitive_map_t<idx_t> symbol_index;
+		irs::containers::FlatHashMap<std::string_view, idx_t> symbol_index;
 		for (idx_t i = 0; i < config.symbols.size(); i++) {
 			symbol_index[config.symbols[i]] = i;
 		}
@@ -507,7 +445,7 @@ public:
 				return found;
 			}
 			for (auto &subset : config.subsets) {
-				if (!absl::EqualsIgnoreCase(subset.name, name)) {
+				if (subset.name != name) {
 					continue;
 				}
 				for (auto &member : subset.members) {
@@ -663,14 +601,14 @@ private:
 		// the matcher supplies the match number and one field per aggregate, past the plan's columns
 		idx_t supplied = config.match_number_field + 1;
 		for (auto &aggregate : config.aggregates) {
-			supplied = MaxValue<idx_t>(supplied, aggregate.field + 1);
+			supplied = std::max<idx_t>(supplied, aggregate.field + 1);
 		}
 		for (auto &navigation : config.navigations) {
 			if (navigation.classifier) {
-				supplied = MaxValue<idx_t>(supplied, navigation.field + 1);
+				supplied = std::max<idx_t>(supplied, navigation.field + 1);
 			}
 		}
-		types.resize(MaxValue<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
+		types.resize(std::max<idx_t>(types.size(), supplied), LogicalType::UBIGINT);
 		for (auto &aggregate : config.aggregates) {
 			types[aggregate.field] = aggregate.expression->GetReturnType();
 		}
@@ -692,7 +630,7 @@ private:
 			row_grows = row_grows || !TypeIsConstantSize(types[aggregate.field].InternalType());
 		}
 		ResetRow();
-		field_plan.resize(MaxValue<idx_t>(field_plan.size(), types.size()));
+		field_plan.resize(std::max<idx_t>(field_plan.size(), types.size()));
 
 		// a field that reads a collected row does so in place; a navigation that lands outside the
 		// match reads a row that is not there, which is the one value it needs of its own
@@ -1096,7 +1034,7 @@ static void ScanPartitions(ExecutionContext &context, WindowMatchRecognizeGlobal
 				continue;
 			}
 			// a match can never reach beyond its own partition
-			const auto match_end = MinValue(matcher.match_end - 1, partition_end);
+			const auto match_end = std::min(matcher.match_end - 1, partition_end);
 			match_number++;
 
 			for (idx_t match_row = row; match_row <= match_end; match_row++) {
@@ -1171,7 +1109,6 @@ WindowFunction MatchRecognizeFun::GetFunction() {
 	signature.AddArgs("args", LogicalType::ANY);
 
 	fun.SetSerializeCallback(WindowMatchRecognizeExecutor::Serialize);
-	fun.SetDeserializeCallback(WindowMatchRecognizeExecutor::Deserialize);
 
 	return fun;
 }

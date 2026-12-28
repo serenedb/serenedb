@@ -1,6 +1,5 @@
 #include "iresearch/common/types/validity_mask.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/serializer/read_stream.hpp"
@@ -78,7 +77,7 @@ void ValidityMask::Resize(idx_t new_size) {
 	if (validity_mask) {
 		auto new_size_count = EntryCount(new_size);
 		auto old_size_count = EntryCount(old_size);
-		auto new_validity_data = make_buffer<ValidityBuffer>(new_size);
+		auto new_validity_data = std::make_shared<ValidityBuffer>(new_size);
 		auto new_owned_data = new_validity_data->owned_data.get();
 		for (idx_t entry_idx = 0; entry_idx < old_size_count; entry_idx++) {
 			new_owned_data[entry_idx] = validity_mask[entry_idx];
@@ -97,7 +96,7 @@ idx_t ValidityMask::Capacity() const {
 
 void ValidityMask::Slice(const ValidityMask &other, idx_t source_offset, idx_t count) {
 	if (other.CannotHaveNull()) {
-		Reset(MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
+		Reset(std::max<idx_t>(count, STANDARD_VECTOR_SIZE));
 		return;
 	}
 	if (source_offset == 0) {
@@ -128,7 +127,7 @@ void ValidityMask::CopySel(const ValidityMask &other, const SelectionVector &sel
 	for (idx_t i = 0; i < copy_count;) {
 		const idx_t row = target_offset + i;
 		const idx_t shift = row % BITS_PER_VALUE;
-		const idx_t take = MinValue<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
+		const idx_t take = std::min<idx_t>(BITS_PER_VALUE - shift, copy_count - i);
 		const validity_t span =
 		    take == BITS_PER_VALUE ? ValidityBuffer::MAX_ENTRY : (validity_t(1) << take) - validity_t(1);
 		validity_t bits = span;
@@ -222,7 +221,7 @@ void ValidityMask::SliceInPlace(const ValidityMask &other, idx_t target_offset, 
 	while (done < count) {
 		const idx_t tgt_bit = target_offset + done;
 		const idx_t tgt_shift = tgt_bit % BITS_PER_VALUE;
-		const idx_t n = MinValue<idx_t>(count - done, BITS_PER_VALUE - tgt_shift);
+		const idx_t n = std::min<idx_t>(count - done, BITS_PER_VALUE - tgt_shift);
 		validity_t bits = ValidityBuffer::MAX_ENTRY;
 		if (source_validity) {
 			const idx_t src_bit = source_offset + done;

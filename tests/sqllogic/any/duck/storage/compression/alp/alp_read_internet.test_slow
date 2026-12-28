@@ -4,7 +4,7 @@ statement ok
 DROP TABLE IF EXISTS temperatures;
 
 statement ok
-pragma threads=1;
+SET threads=1;
 
 statement ok
 CREATE TABLE temperatures (

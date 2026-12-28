@@ -50,10 +50,10 @@ id	username	email
 2	not_john_doe	not_john_new@example.com
 
 # FIXME: not consistent
-mode skip instable
+
 # Here we have conflicts within the inserted data
 # Only the last occurrence of this conflict should be present in the returning clause.
-query rowsort
+statement error
 INSERT INTO users (id, username, email)
 VALUES
 	(3, 'inner_conflict', 'test'),
@@ -70,11 +70,5 @@ ON CONFLICT (id) DO
     WHERE EXCLUDED.email != 'test'
 RETURNING *;
 ----
-3	inner_conflict	test
-3	inner_conflict3	yet_another_test
-4	a	(empty)
-5	b	(empty)
-6	c	(empty)
-7	d	(empty)
-8	e	(empty)
-9	f	(empty)
+db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
+HINT: Ensure that no rows proposed for insertion within the same command have duplicate constrained values.

@@ -17,6 +17,7 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
 #include "iresearch/storage/storage_info.hpp"
 
@@ -28,7 +29,6 @@ namespace duckdb {
 class BlockManager;
 class BufferHandle;
 class BufferManager;
-class DatabaseInstance;
 class BlockHandle;
 class InterruptListeners;
 struct EvictionQueue;
@@ -51,9 +51,7 @@ struct BlockCopyName {
 	bool IsSet() const {
 		return high != 0 || low != 0;
 	}
-	bool operator==(const BlockCopyName &other) const {
-		return high == other.high && low == other.low;
-	}
+	bool operator==(const BlockCopyName &other) const = default;
 	//! 32 hex digits
 	DUCKDB_API std::string ToString() const;
 	//! Parses what ToString returns, and nothing else
@@ -94,6 +92,9 @@ public:
 	//! Locks the memory block.
 	BlockLock GetLock() {
 		return BlockLock(lock);
+	}
+	BlockLock TryGetLock() {
+		return BlockLock(lock, std::try_to_lock);
 	}
 	//! Verification-only: ensure that the lock matches this memory's lock.
 	void VerifyMutex(BlockLock &l) const {
@@ -193,8 +194,11 @@ public:
 		VerifyMutex(l);
 		if (readers.fetch_or(ORPHANED, std::memory_order_seq_cst) & READERS) {
 			orphan_owner = self;
+		} else {
+			Release(l);
 		}
 	}
+	void Release(BlockLock &l);
 	//! Hands over the memory's ownership of itself, taken by the last reader of an orphaned block.
 	std::shared_ptr<BlockMemory> TakeOrphanOwner(BlockLock &l) {
 		VerifyMutex(l);
@@ -245,9 +249,9 @@ public:
 	bool TakeReferenced() {
 		return referenced.load(std::memory_order_relaxed) && referenced.exchange(false, std::memory_order_relaxed);
 	}
-	//! Whether the block is loaded and nobody pins it, read without the block lock.
+	//! Whether the block is loaded, has its handle and nobody pins it, read without the block lock.
 	bool IsUnpinnedAndLoaded() const {
-		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED)) == LOADED;
+		return (readers.load(std::memory_order_relaxed) & (READERS | LOADED | ORPHANED)) == LOADED;
 	}
 	//! Set the buffer destruction policy.
 	void SetDestroyBufferUpon(DestroyBufferUpon destroy_buffer_upon_p) {

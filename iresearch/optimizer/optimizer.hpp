@@ -15,11 +15,11 @@
 #include "iresearch/common/enums/optimizer_type.hpp"
 
 #include <functional>
+#include <string_view>
 
 namespace duckdb {
 class Binder;
 class FilterStatisticsOptimizer;
-class SQLStatement;
 
 class Optimizer {
 public:
@@ -36,12 +36,9 @@ public:
 	static bool OptimizerDisabledInternal(ClientContext &context, OptimizerType type);
 	static bool OptimizerDisabled(ClientContext &context, OptimizerType type);
 
-	//! Pre-binder statement-level optimization pass
-	static void OptimizeStatement(Binder &binder, ClientContext &context, std::unique_ptr<SQLStatement> &statement);
 	static void AddExpressionRules(ExpressionRewriter &rewriter);
 	static std::unique_ptr<Expression> OptimizeExpression(ClientContext &context, std::unique_ptr<Expression> expr);
 	static void OptimizeExpressions(ClientContext &context, std::vector<std::unique_ptr<Expression>> &expressions);
-	static void TrackDataVersions(LogicalOperator &plan);
 
 public:
 	ClientContext &context;
@@ -56,20 +53,20 @@ private:
 	void Verify(LogicalOperator &op);
 
 public:
-	// helper functions
-	std::unique_ptr<Expression> BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1);
-	std::unique_ptr<Expression> BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1,
-	                                          std::unique_ptr<Expression> c2);
-	std::unique_ptr<Expression> BindScalarFunction(const Identifier &name, std::unique_ptr<Expression> c1,
-	                                          std::unique_ptr<Expression> c2, std::unique_ptr<Expression> c3);
+	template <typename... Arguments>
+	std::unique_ptr<Expression> BindScalarFunction(std::string_view builtin, Arguments... arguments) {
+		std::vector<std::unique_ptr<Expression>> children;
+		children.reserve(sizeof...(arguments));
+		(children.push_back(std::move(arguments)), ...);
+		return BindBuiltin(builtin, std::move(children));
+	}
 
 private:
+	std::unique_ptr<Expression> BindBuiltin(std::string_view name, std::vector<std::unique_ptr<Expression>> children);
+
 	std::unique_ptr<LogicalOperator> plan;
 	//! Value of the enable_optimizer setting, read once per optimizer
 	bool enable_optimizer;
-
-private:
-	std::unique_ptr<Expression> BindScalarFunction(const Identifier &name, std::vector<std::unique_ptr<Expression>> children);
 };
 
 } // namespace duckdb

@@ -1,5 +1,4 @@
 #include "iresearch/execution/operator/csv_scanner/encode/csv_encoder.hpp"
-#include "iresearch/catalog/catalog.hpp"
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/config.hpp"
@@ -55,7 +54,7 @@ CSVEncoder::CSVEncoder(ClientContext &context_p, const std::string &encoding_nam
 	}
 
 	const idx_t lookup_bytes = function->GetLookupBytes();
-	encoded_buffer.Initialize(MaxValue<idx_t>(buffer_size - buffer_size % 2, lookup_bytes + lookup_bytes % 2));
+	encoded_buffer.Initialize(std::max<idx_t>(buffer_size - buffer_size % 2, lookup_bytes + lookup_bytes % 2));
 	remaining_bytes_buffer.Initialize(function->GetBytesPerIteration());
 	encoding_function = function;
 }

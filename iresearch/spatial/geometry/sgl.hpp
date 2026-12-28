@@ -1,8 +1,5 @@
 #pragma once
 
-// Wrapper around SGL that injects the DuckDB assert macro
-#include "iresearch/common/assert.hpp"
-#define SGL_ASSERT(x) D_ASSERT(x)
 #include "iresearch/spatial/sgl/sgl.hpp"
 
 #include "iresearch/storage/arena_allocator.hpp"

@@ -113,13 +113,13 @@ public:
 	//! The reader went to [at], out of its order: nothing counts as asked behind it, and its next window is
 	//! [first] bytes at most
 	void Restart(idx_t at, idx_t first) noexcept requires DOUBLING {
-		end = MinValue(end, at);
-		refill.window = MinValue(refill.window, first);
+		end = std::min(end, at);
+		refill.window = std::min(refill.window, first);
 		refill.asked = 0;
 	}
 	//! The reader went on past bytes it left unread: its next window is half as large, [first] bytes or more
 	void Halve(idx_t first) noexcept requires DOUBLING {
-		refill.window = MaxValue(first, refill.window / 2);
+		refill.window = std::max(first, refill.window / 2);
 	}
 	//! The bytes from [at] on were not asked for, the bytes in flight being at their budget: they are asked for again,
 	//! by a window that starts over from the least size its reader asks for, and no step asks before that
@@ -131,7 +131,7 @@ public:
 
 private:
 	FileRange Take(idx_t from, idx_t size) noexcept {
-		size = MinValue(size, stop - from);
+		size = std::min(size, stop - from);
 		end = from + size;
 		return {from, size};
 	}
@@ -164,14 +164,14 @@ private:
 		}
 	}
 	FileRange Next(idx_t at, idx_t max, idx_t least) noexcept {
-		const auto from = MaxValue(at, end);
+		const auto from = std::max(at, end);
 		if (from >= stop) {
 			return {};
 		}
-		const auto size = MaxValue(refill.window, least);
+		const auto size = std::max(refill.window, least);
 		const auto range = Take(from, size);
 		refill.asked = range.size;
-		refill.window = MinValue(2 * size, max);
+		refill.window = std::min(2 * size, max);
 		return range;
 	}
 	void Grow(const InputFile &file, idx_t at) noexcept {

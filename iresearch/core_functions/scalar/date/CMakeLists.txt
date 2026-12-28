@@ -4,7 +4,6 @@ add_library_unity(
   current.cpp
   age.cpp
   date_diff.cpp
-  date_sub.cpp
   to_interval.cpp
   time_bucket.cpp
   date_trunc.cpp

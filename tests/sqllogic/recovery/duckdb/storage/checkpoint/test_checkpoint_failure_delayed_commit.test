@@ -11,7 +11,7 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.integers AS SELECT * FROM range(100) tbl(i);
+CREATE TABLE db.public.integers AS SELECT * FROM range(100) tbl(i);
 
 connection con1
 statement ok
@@ -19,7 +19,7 @@ BEGIN;
 
 connection con1
 statement ok
-INSERT INTO db.integers VALUES (42);
+INSERT INTO db.public.integers VALUES (42);
 
 connection con2
 statement ok

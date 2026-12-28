@@ -241,7 +241,8 @@ HnswGraph HnswGraph::DeserializePacked(duckdb::InputFileReader& in,
   return g;
 }
 
-uint32_t HnswRandomLevel(pcg32& rng, uint32_t m) noexcept {
+uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
+                         uint32_t m) noexcept {
   const double u =
     absl::Uniform<double>(absl::IntervalOpenClosed, rng, 0.0, 1.0);
   const double factor = 1.0 / std::log(static_cast<double>(std::max(m, 2U)));
@@ -255,7 +256,7 @@ void HnswSuffixNorms(const float* v, uint32_t d, uint32_t width, uint32_t first,
   float sum = 0.f;
   for (uint32_t level = (d + width - 1) / width; level-- > first;) {
     const uint32_t b = level * width;
-    sum += faiss::fvec_norm_L2sqr(v + b, std::min(width, d - b));
+    sum += NormL2Sqr(v + b, std::min(width, d - b));
     out[level - first] = std::sqrt(sum);
   }
 }

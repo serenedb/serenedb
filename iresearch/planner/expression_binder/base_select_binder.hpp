@@ -52,7 +52,7 @@ protected:
 	BindResult BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
 	                          bool root_expression = false) override;
 
-	BindResult BindAggregate(FunctionExpression &expr, AggregateFunctionCatalogEntry &function, idx_t depth) override;
+	BindResult BindAggregate(FunctionExpression &expr, const sdb::catalog::Object &function, idx_t depth) override;
 	std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression &input, idx_t depth, ErrorData &error) override;
 
 	BindResult BindGroupingFunction(OperatorExpression &op, idx_t depth) override;
@@ -63,6 +63,7 @@ protected:
 
 	ProjectionIndex TryBindGroup(ParsedExpression &expr);
 	bool MatchesGroup(ParsedExpression &expr) override;
+	bool ReadsRows() const override;
 	bool ClaimsAlias(ColumnRefExpression &colref) override;
 	BindResult BindGroup(ParsedExpression &expr, idx_t depth, ProjectionIndex group_index);
 

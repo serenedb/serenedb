@@ -102,8 +102,8 @@ The [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) relevance score.
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `k1` | `FLOAT` | `1.2` | Term-frequency saturation. Higher = extra occurrences keep mattering; lower = they saturate sooner. |
-| `b` | `FLOAT` | `0.75` | Document-length normalization, in `[0, 1]`. `b = 0` disables it (a.k.a. BM15); `b = 1` fully normalizes by length. |
+| `k1` | `FLOAT` | `1.2` | Term-frequency saturation. Higher = extra occurrences keep mattering; lower = they saturate sooner. A negative or infinite value fails. |
+| `b` | `FLOAT` | `0.75` | Document-length normalization, in `[0, 1]`. `b = 0` disables it (a.k.a. BM15); `b = 1` fully normalizes by length. A value outside the range fails. |
 
 **How it works.** A term contributes more when it appears often in a document and rarely across the collection, but each extra occurrence adds ever less (controlled by `k1`), and the contribution is scaled down for long documents (controlled by `b`). It is the standard relevance model for full-text search — start here and tune only if results need it.
 

@@ -24,11 +24,11 @@ Every submodule is our fork, so its bugs, gaps and slow paths are fixed in it ([
 - Stay close to upstream: an update takes its newest commit and is measured before it lands.
 - Patch in the submodule's own style: format the lines you change with its `.clang-format` when it has one (`git clang-format`), match the code around them otherwise, and never reformat lines you didn't change.
 - Pattern matching goes through RE2: a fast path goes inside our RE2 fork, where every caller gets it.
-- A generated submodule changes only through its script (`third_party/libstemmer_c`: `scripts/update_libstemmer.sh`).
+- A generated submodule changes only through its script (`third_party/libstemmer_c`: `scripts/update_libstemmer.sh`; the libraries in `third_party/boost`: `scripts/update_boost.py`, after the first or the last `#include` of one).
 - Submodules are shallow. To work in one: `git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*" && git fetch origin --unshallow`.
 
 ## Building
 
 - The root `CMakeLists.txt` owns compile policy. A dependency never sets the C++ standard, the build type, `-march`/`-mcpu`/`-mtune`/`-mno-*`, PIC, frame pointers, `-g`, `NDEBUG` or visibility for its tree: turn its option off, or delete the override in our copy. Exceptions: the LLVM runtimes and per-architecture dispatch kernels.
-- One ISA baseline, Haswell on amd64 and `armv8-a+crc+crypto` on arm64, with the library's runtime dispatch above it where it has one (OpenBLAS `DYNAMIC_ARCH`, faiss `FAISS_OPT_LEVEL=dd`, zlib-ng `WITH_RUNTIME_CPU_DETECTION`). After adding or updating a dependency, check `compile_commands.json`: every file carries the baseline and `-std=c++26`, and only dispatched kernels go above it.
+- One ISA baseline, Haswell on amd64 and `armv8-a+crc+crypto` on arm64, with the library's runtime dispatch above it where it has one (OpenBLAS `DYNAMIC_ARCH`, zlib-ng `WITH_RUNTIME_CPU_DETECTION`). After adding or updating a dependency, check `compile_commands.json`: every file carries the baseline and `-std=c++26`, and only dispatched kernels go above it.
 - Configure a dependency in `third_party/CMakeLists.txt` with `set(<OPTION> <value> CACHE <type> "" FORCE)` before its `add_subdirectory`.

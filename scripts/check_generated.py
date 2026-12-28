@@ -12,6 +12,11 @@ CHECKS = (
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
     ("scripts/update_openssl.py", "--check"),
+    ("iresearch/icu/scripts/generate_collation_data.py", "--check"),
+    ("iresearch/icu/scripts/generate_collation_tests.py", "--check"),
+    ("iresearch/icu/scripts/generate_text_data.py", "--check"),
+    ("iresearch/icu/scripts/generate_property_data.py", "--check"),
+    ("iresearch/icu/scripts/update_tz_data.py", "--check"),
 )
 
 

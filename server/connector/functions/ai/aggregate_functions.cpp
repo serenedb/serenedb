@@ -23,7 +23,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/vector/constant_vector.hpp>
@@ -37,12 +36,12 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
 
 #include "connector/functions/ai/chat.h"
 #include "connector/functions/ai/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector::ai {
 namespace {
@@ -178,8 +177,8 @@ std::unique_ptr<duckdb::FunctionData> AggBind(
   }
 
   auto bind = std::make_unique<AggBindData>(context);
-  bind->chat = BindChat(input, input.Role().is_superuser, name,
-                        summarize ? 1 : 2, 0.0, bind->endpoint);
+  bind->chat = BindChat(input, input.GetBinder(), name, summarize ? 1 : 2, 0.0,
+                        bind->endpoint);
   const auto max_context =
     FoldArgument(input, args.size() - 1, name, "max_context_chars");
   const auto chars =
@@ -206,7 +205,7 @@ using Part = std::vector<std::string_view>;
 
 size_t Utf8Cut(std::string_view text, size_t limit) {
   auto continues = [&](size_t i) {
-    return duckdb::Utf8Proc::IsContinuation(text[i]);
+    return irs::utf8_utils::IsContinuation(text[i]);
   };
   auto end = limit;
   while (end > 0 && continues(end)) {

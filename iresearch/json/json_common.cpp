@@ -418,7 +418,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char *ptr, idx_t len, bool 
 			path.steps.push_back(JSONPathStep::Wildcard(JSONPathStepType::DESCENT));
 			break;
 		default:
-			path.steps.push_back(JSONPathStep::Index(NumericLimits<idx_t>::Maximum()));
+			path.steps.push_back(JSONPathStep::Index(std::numeric_limits<idx_t>::max()));
 			break;
 		}
 	}
@@ -457,7 +457,7 @@ bool JSONCommon::PointerIndex(std::string_view token, idx_t &index) {
 	}
 	index = 0;
 	for (auto c : token) {
-		if (!absl::ascii_isdigit(c) || index > NumericLimits<uint32_t>::Maximum()) {
+		if (!absl::ascii_isdigit(c) || index > std::numeric_limits<uint32_t>::max()) {
 			return false;
 		}
 		index = index * 10 + static_cast<idx_t>(c - '0');

@@ -1,6 +1,6 @@
 #include "iresearch/common/path.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/helper.hpp"
@@ -10,7 +10,6 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <algorithm>
 #include <ranges>
 
 namespace duckdb {
@@ -114,7 +113,7 @@ bool Path::IsNormalized(std::string_view path) {
 		pos = authority_end == std::string_view::npos ? path.size() : authority_end + 1;
 	}
 	while (pos < path.size()) {
-		const auto end = MinValue(path.find('/', pos), path.size());
+		const auto end = std::min(path.find('/', pos), path.size());
 		const auto size = end - pos;
 		if (size == 0 || (path[pos] == '.' && (size == 1 || (size == 2 && path[pos + 1] == '.')))) {
 			return false;

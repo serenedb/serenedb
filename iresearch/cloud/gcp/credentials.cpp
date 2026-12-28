@@ -32,32 +32,13 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <tuple>
 
 namespace irs::gcp {
 namespace {
 
 constexpr int64_t kAssertionLifetime = 3600;
-
-void AppendJsonString(std::string& out, std::string_view value) {
-  out += '"';
-  for (const char c : value) {
-    switch (c) {
-      case '"':
-        out += "\\\"";
-        break;
-      case '\\':
-        out += "\\\\";
-        break;
-      case '\n':
-        out += "\\n";
-        break;
-      default:
-        out += c;
-    }
-  }
-  out += '"';
-}
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
 
@@ -78,18 +59,16 @@ class ServiceAccount final : public cloud::TokenSource {
     const auto now = cloud::UnixNow();
     std::string header = R"({"alg":"RS256","typ":"JWT")";
     if (!_key.private_key_id.empty()) {
-      header += R"(,"kid":)";
-      AppendJsonString(header, _key.private_key_id);
+      absl::StrAppend(
+        &header, R"(,"kid":)",
+        duckdb::JSONStringWriter::EscapedString(_key.private_key_id));
     }
     header += '}';
-    std::string claims = R"({"iss":)";
-    AppendJsonString(claims, _key.email);
-    claims += R"(,"scope":)";
-    AppendJsonString(claims, _scope);
-    claims += R"(,"aud":)";
-    AppendJsonString(claims, _key.token_uri);
-    absl::StrAppend(&claims, R"(,"iat":)", now, R"(,"exp":)",
-                    now + kAssertionLifetime, "}");
+    const auto claims = absl::StrCat(
+      R"({"iss":)", duckdb::JSONStringWriter::EscapedString(_key.email),
+      R"(,"scope":)", duckdb::JSONStringWriter::EscapedString(_scope),
+      R"(,"aud":)", duckdb::JSONStringWriter::EscapedString(_key.token_uri),
+      R"(,"iat":)", now, R"(,"exp":)", now + kAssertionLifetime, "}");
     auto assertion = absl::StrCat(absl::WebSafeBase64Escape(header), ".",
                                   absl::WebSafeBase64Escape(claims));
     const auto signature = cloud::SignRs256(_key.private_key, assertion);
@@ -246,7 +225,7 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
       return source;
     }
   }
-  auto content = cloud::ReadFile(path);
+  auto content = ReadFile(path);
   if (!content) {
     throw duckdb::IOException("Could not read Google credentials file '%s'",
                               path);

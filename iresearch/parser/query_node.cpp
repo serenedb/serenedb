@@ -8,11 +8,18 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/query_node/set_operation_node.hpp"
 #include "iresearch/parser/query_node/recursive_cte_node.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/stack_depth.hpp"
+
 namespace duckdb {
 
-CommonTableExpressionMap::CommonTableExpressionMap() {
+void CommonTableExpressionMap::PutFirst(CommonTableExpressionMap others) {
+	if (others.map.empty()) {
+		return;
+	}
+	for (auto &cte : map) {
+		others.map.insert(std::move(cte));
+	}
+	map = std::move(others.map);
 }
 
 std::string CommonTableExpressionMap::ToString() const {
@@ -53,15 +60,26 @@ std::string QueryNode::SelectListToString(const std::vector<std::unique_ptr<Pars
 	});
 }
 
-std::string QueryNode::ResultModifiersToString() const {
-	std::string result;
+std::string QueryNode::WithResultModifiers(std::string result) const {
+	bool ordered = false;
+	bool limited = false;
 	for (idx_t modifier_idx = 0; modifier_idx < modifiers.size(); modifier_idx++) {
 		auto &modifier = *modifiers[modifier_idx];
 		if (modifier.type == ResultModifierType::ORDER_MODIFIER) {
 			auto &order_modifier = modifier.Cast<OrderModifier>();
+			if (ordered || limited) {
+				result = absl::StrCat("(", result, ")");
+			}
+			ordered = true;
+			limited = false;
 			absl::StrAppend(&result, " ORDER BY ", absl::StrJoin(order_modifier.orders, ", ", ToStringFormatter()));
 		} else if (modifier.type == ResultModifierType::LIMIT_MODIFIER) {
 			auto &limit_modifier = modifier.Cast<LimitModifier>();
+			if (limited) {
+				result = absl::StrCat("(", result, ")");
+				ordered = false;
+			}
+			limited = true;
 			if (limit_modifier.limit) {
 				if (limit_modifier.limit_type == LimitValueType::PERCENTAGE) {
 					absl::StrAppend(&result, " LIMIT (", limit_modifier.limit->ToString(), ") %");
@@ -97,32 +115,9 @@ bool QueryNode::Equals(const QueryNode *other) const {
 			return false;
 		}
 	}
-	// WITH clauses (CTEs)
-	if (cte_map.map.size() != other->cte_map.map.size()) {
-		return false;
-	}
-
-	for (auto &entry : cte_map.map) {
-		auto other_entry = other->cte_map.map.find(entry.first);
-		if (other_entry == other->cte_map.map.end()) {
-			return false;
-		}
-
-		if (entry.second->aliases != other->cte_map.map.at(entry.first)->aliases) {
-			return false;
-		}
-		if (!ParsedExpression::ListEquals(entry.second->key_targets, other_entry->second->key_targets)) {
-			return false;
-		}
-		if (!ParsedExpression::ListEquals(entry.second->payload_aggregates, other_entry->second->payload_aggregates)) {
-			return false;
-		}
-		if (!entry.second->query_node ||
-		    !entry.second->query_node->Equals(other->cte_map.map.at(entry.first)->query_node.get())) {
-			return false;
-		}
-	}
-	return true;
+	return absl::c_equal(cte_map.map, other->cte_map.map, [](const auto &left, const auto &right) {
+		return left.first == right.first && left.second->Equals(*right.second);
+	});
 }
 
 void QueryNode::CopyProperties(QueryNode &other) const {

@@ -357,7 +357,7 @@ db error: ERROR: SORTED BY takes column names, not "a COLLATE nocase"
 statement error
 CREATE TABLE srt_bad (a VARCHAR COLLATE nocase) SORTED BY (a);
 ----
-db error: ERROR: SORTED BY cannot use column "a" with collation "nocase"
+db error: ERROR: SORTED BY cannot use column "a" of type VARCHAR<slt:ignore> because its values are compared by a collation
 
 
 statement ok
@@ -366,7 +366,7 @@ SET SESSION default_collation = 'nocase';
 statement error
 CREATE TABLE srt_bad (a VARCHAR) SORTED BY (a);
 ----
-db error: ERROR: SORTED BY cannot use column "a" with collation "nocase"
+db error: ERROR: SORTED BY cannot use column "a" of type VARCHAR<slt:ignore> because its values are compared by a collation
 
 
 statement ok

@@ -1,14 +1,16 @@
 ---
 redirect_from:
     - /docs/data_import_and_export/json/json_type
-title: "JSON and JSONB data types: validation, casts, comparison"
+title: "JSON and JSONB types: casts, comparison"
 sidebar_label: JSON Type
-description: "JSON and JSONB are one data type in SereneDB: values must be valid JSON and keep their text as written. See the casts and how PostgreSQL's jsonb differs."
+description: "JSON vs JSONB: PostgreSQL's jsonb stores a parsed binary form; in SereneDB both are one type that validates values and keeps their text. Casts, comparison."
 sidebar_position: 11
 split: headings
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+In PostgreSQL, `json` keeps the text of a document as written, and `jsonb` stores it in a parsed binary form that a `gin` index can search. In SereneDB, `JSON` and `JSONB` are one type that checks each value is valid JSON and keeps its text, and an [inverted index](../../../search/json.md) searches the fields of a JSON column.
 
 A value of the type `JSON` is a valid JSON document, such as an object, an array or a number. `JSONB` is another name for the same type, and SereneDB keeps the text of each value exactly as it was written:
 
@@ -22,17 +24,22 @@ A column declared as `JSONB` is a `json` column, and drivers see the type `json`
 
 <SqlLogicTest id="reference/sql/types/json/same_type" />
 
-PostgreSQL has a separate `jsonb` type that stores the document in parsed form. These points differ for an application that uses it:
+PostgreSQL has two types: `json`, which keeps the text, and `jsonb`, which stores the document in parsed form. These points differ for an application that uses them:
 
-| | `JSON` and `JSONB` in SereneDB | `jsonb` in PostgreSQL |
-|---|---|---|
-| White space and key order | kept | not kept |
-| Duplicate keys | all kept; `->` and `->>` read the first | only the last is kept |
-| Numbers | kept as written, such as `1e2` | printed as `numeric`, such as `100` |
-| `=`, `GROUP BY` and `DISTINCT` | [compare the text](#compare-json-values) | compare the documents |
-| `NaN`, `Infinity` and trailing commas | [accepted](#valid-json) | rejected |
-| Comparison of a `->` result | needs parentheses, as in `(doc -> 'a') = '1'` | works as `doc -> 'a' = '1'` |
-| Index on the fields | [inverted index](../../../search/json.md) | `gin` index |
+| | `JSON` and `JSONB` in SereneDB | `json` in PostgreSQL | `jsonb` in PostgreSQL |
+|---|---|---|---|
+| White space and key order | kept | kept | not kept |
+| Duplicate keys | all kept; `->` and `->>` read the first | all kept; `->` and `->>` read the last | only the last is kept |
+| Numbers | kept as written, such as `1e2` | kept as written | printed as `numeric`, such as `100` |
+| `=`, `GROUP BY` and `DISTINCT` | [compare the text](#compare-json-values) | not supported | compare the documents |
+| `NaN`, `Infinity` and trailing commas | [accepted](#valid-json) | rejected | rejected |
+| Index on the fields | [inverted index](../../../search/json.md) | no `gin` index | `gin` index |
+
+## Can JSONB be an array? {#jsonb-array}
+
+Yes. A `JSONB` value, like a `JSON` one, can be any JSON value: an array, an object, a string, a number, `true`, `false` or `null`. `->` and `->>` take an array position counted from 0, and `json_array_length` counts the elements:
+
+<SqlLogicTest id="reference/sql/types/json/jsonb_array" />
 
 ## Replace jsonb operators and functions {#jsonb-functions}
 

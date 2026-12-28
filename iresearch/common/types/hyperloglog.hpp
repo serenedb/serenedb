@@ -8,9 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
+
+#include <bit>
+#include <numbers>
 
 namespace duckdb {
 
@@ -39,7 +41,7 @@ public:
 	static constexpr double ALPHA = 0.721347520444481703680; // 1 / (2 log(2))
 
 	static double GetErrorRate() {
-		return std::sqrt(PI / 2.0) / sqrt(M);
+		return std::sqrt(std::numbers::pi / 2.0) / sqrt(M);
 	}
 
 public:
@@ -52,12 +54,12 @@ public:
 		const auto i = h & ((1 << P) - 1);
 		h >>= P;
 		h |= hash_t(1) << Q;
-		const uint8_t z = UnsafeNumericCast<uint8_t>(CountZeros<hash_t>::Trailing(h) + 1);
+		const uint8_t z = UnsafeNumericCast<uint8_t>(std::countr_zero(h) + 1);
 		Update(i, z);
 	}
 
 	inline void Update(const idx_t &i, const uint8_t &z) {
-		k[i] = MaxValue<uint8_t>(k[i], z);
+		k[i] = std::max<uint8_t>(k[i], z);
 	}
 
 	inline uint8_t GetRegister(const idx_t &i) const {

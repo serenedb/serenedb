@@ -22,7 +22,7 @@
 namespace duckdb {
 
 inline std::unique_ptr<NodeStatistics> EstimateRows(idx_t file_size, idx_t bytes_per_row) {
-	return std::make_unique<NodeStatistics>(MaxValue<idx_t>(file_size / MaxValue<idx_t>(bytes_per_row, 1), 1));
+	return std::make_unique<NodeStatistics>(std::max<idx_t>(file_size / std::max<idx_t>(bytes_per_row, 1), 1));
 }
 
 class FileRowSource : public RowSource {
@@ -140,7 +140,7 @@ private:
 
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
                     AllocatedData &data, idx_t file_size, idx_t padding,
-                    idx_t max_size = NumericLimits<idx_t>::Maximum());
+                    idx_t max_size = std::numeric_limits<idx_t>::max());
 std::shared_ptr<RowSource> ReadWholeFile(ClientContext &context, FileHandle &handle, const std::string &path);
 
 class PiecedRowSource : public RowSource {

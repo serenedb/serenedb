@@ -20,16 +20,10 @@
 
 #pragma once
 
-namespace duckdb {
-
-class DatabaseInstance;
-}
+#include <iresearch/function/built_in_functions.hpp>
 
 namespace sdb::connector {
 
-// Registers the "binary" CopyFunction, giving COPY ... (FORMAT binary) the
-// PostgreSQL COPY binary (PGCOPY) wire format. DuckDB ships no binary copy
-// function, so the format string "binary" would otherwise fail to bind.
-void RegisterPgBinaryCopyFunction(duckdb::DatabaseInstance& db);
+void RegisterPgBinaryCopyFunction(duckdb::BuiltinFunctions& loader);
 
 }  // namespace sdb::connector

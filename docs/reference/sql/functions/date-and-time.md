@@ -6,8 +6,9 @@ redirect_from:
 - /docs/sql/functions/timestamp
 - /docs/sql/functions/timestamptz
 - /docs/sql/functions/interval
-title: "Date and time functions: date_trunc, EXTRACT, intervals and time zones"
-description: "Every SereneDB function and operator for dates, times and intervals, with examples: extract parts with EXTRACT, round with date_trunc and time_bucket, and convert time zones."
+title: "Date and time functions: date_part, EXTRACT"
+sidebar_label: Date and time functions
+description: "Get parts of a date with date_part (datepart) or EXTRACT, round with date_trunc and time_bucket, add intervals and convert time zones in SQL."
 sidebar_position: 7
 split: headings
 ---
@@ -20,6 +21,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 <a id="built-in-timestamp-with-time-zone-functions"></a>
 
 Date and time functions return the current date and time, build date and time values from numbers, and take them apart again. Operators add intervals to dates and timestamps and measure the time between two of them.
+
+To get one part of a value, such as the year or the hour, use [`date_part`](#date_part), also called `datepart`, or [`EXTRACT`](#extractfield-from-timestamp).
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/overview" />
 
@@ -212,11 +215,11 @@ Returns the `TIMESTAMPTZ` that many microseconds after 1970-01-01 00:00:00 UTC.
 
 ### epoch(value) {#epochtimestamp}
 
-Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, and a `TIME` from midnight. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
+Returns the seconds since 1970-01-01 00:00:00 as a `DOUBLE`, with the fraction. A `TIMESTAMPTZ` counts from 1970-01-01 00:00:00 UTC, a `TIME` from midnight and a `TIMETZ` from midnight UTC, so `01:00:00+05` gives -14400. For an `INTERVAL`, returns its length in seconds, with a month counted as 30 days and a year as 365.25 days.
 
 ### epoch_ms(value) {#epoch_mstimestamp}
 
-Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight.
+Returns the milliseconds since 1970-01-01 00:00:00 as a `BIGINT`, for a `DATE`, `TIMESTAMP` or `TIMESTAMPTZ`. For a `TIME`, returns the milliseconds since midnight, and for a `TIMETZ` since midnight UTC.
 
 <a id="epoch_ustimestamptz"></a>
 
@@ -631,7 +634,7 @@ A `DATE` truncates to a `TIMESTAMP`: cast the result to get a `DATE` back. An `I
 
 #### date_trunc(part, value) {#date_truncpart-timestamp}
 
-Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. Also called `datetrunc`.
+Returns the value rounded down to the start of the part. The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. Weeks and ISO years start on a Monday. A century starts with a year that ends in 00 and a millennium with one that ends in 000, such as 2000-01-01, while the `century` and `millennium` parts count from 2001. The value is a date, a timestamp or an interval, and a `TIMESTAMPTZ` is rounded in the session time zone. When the clocks go back, each of the two repeated hours keeps its own start. Also called `datetrunc`.
 
 #### date_trunc(part, timestamptz, timezone)
 
@@ -815,7 +818,7 @@ Returns how many boundaries of the part lie between `startdate` and `enddate`, a
 
 <SqlLogicTest id="reference/sql/functions/date-and-time/date_diff" />
 
-The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone.
+The part is one of the parts from `millennium` to `microsecond` in [Part names](#part-names), or `isoyear`. A century starts with a year that ends in 00 and a millennium with one that ends in 000, as in `date_trunc`. The two values are dates, timestamps or times of day, and for times of day the part is one of `hour` to `microsecond`. `TIMESTAMPTZ` values are compared in the session time zone, and their hours and smaller parts count elapsed time: when the clocks go forward at night, midnight to 6 o'clock is 5 hours.
 
 Between two times of day:
 

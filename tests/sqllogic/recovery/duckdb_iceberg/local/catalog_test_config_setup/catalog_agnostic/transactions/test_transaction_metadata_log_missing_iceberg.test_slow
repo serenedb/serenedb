@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -20,10 +15,21 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_missing;
 
+# SereneDB defaults to the latest metadata. Enable strict snapshots before checking reconstruction errors.
+query
+select current_setting('iceberg_use_metadata_log');
+----
+current_setting
+off
+
+statement ok
+SET GLOBAL iceberg_use_metadata_log = true;
+
 # Snapshot isolation is enabled by default.
 query
 select current_setting('iceberg_use_metadata_log');
 ----
+current_setting
 on
 
 # Metadata older than transaction start needs no metadata-log.
@@ -33,6 +39,7 @@ create table my_datalake.default_${__DATABASE__}.metadata_log_missing (a integer
 query
 select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing;
 ----
+count
 0
 
 statement ok
@@ -40,7 +47,23 @@ drop table my_datalake.default_${__DATABASE__}.metadata_log_missing;
 
 connection con1
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con1
+statement ok
 begin
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con2
 statement ok
@@ -60,12 +83,17 @@ connection con1
 statement error
 select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing;
 ----
-<REGEX>:.*iceberg_use_metadata_log is enabled.*does not contain a metadata-log.*Set iceberg_use_metadata_log = false.*accept the latest table state.*
+db error: ERROR: Cannot reconstruct table 'metadata_log_missing' at the transaction start
+DETAIL: Its metadata-log has no entry from that time or earlier.
+HINT: Set iceberg_use_metadata_log = false to accept the latest state of the table.
 
 
 connection con1
 statement ok
 rollback
+
+# Creating and populating a table in one commit leaves no previous metadata file.
+# A subsequent commit gives the second reader a log that starts too late.
 
 # A log that starts after the transaction is equally unusable. Creating a
 # snapshot adds the creation metadata to metadata-log, but that entry is still
@@ -75,7 +103,35 @@ drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_too_new;
 
 connection con5
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con5
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con5
+statement ok
 begin
+
+connection con7
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con7
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con7
+statement ok
+begin
+
+connection con6
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con6
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con6
 statement ok
@@ -97,10 +153,28 @@ connection con5
 statement error
 select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_too_new;
 ----
-<slt:ignore>Cannot reconstruct table 'default.metadata_log_too_new' at the transaction start because iceberg_use_metadata_log is enabled, but the table metadata does not contain a metadata-log. Set iceberg_use_metadata_log = false to accept the latest table state resolved by this transaction instead<slt:ignore>
+db error: ERROR: Cannot reconstruct table 'metadata_log_too_new' at the transaction start
+DETAIL: Its metadata-log has no entry from that time or earlier.
+HINT: Set iceberg_use_metadata_log = false to accept the latest state of the table.
 
 
 connection con5
+statement ok
+rollback
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.metadata_log_too_new values (2);
+
+connection con7
+statement error
+select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_too_new;
+----
+db error: ERROR: Cannot reconstruct table 'metadata_log_too_new' at the transaction start
+DETAIL: Its metadata-log has no entry from that time or earlier.
+HINT: Set iceberg_use_metadata_log = false to accept the latest state of the table.
+
+
+connection con7
 statement ok
 rollback
 
@@ -114,7 +188,23 @@ drop table if exists my_datalake.default_${__DATABASE__}.metadata_log_missing_fa
 
 connection con3
 statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con3
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+connection con3
+statement ok
 begin
+
+connection con4
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con4
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 connection con4
 statement ok
@@ -132,6 +222,7 @@ connection con3
 query
 select count(*) from my_datalake.default_${__DATABASE__}.metadata_log_missing_fallback;
 ----
+count
 0
 
 connection con3

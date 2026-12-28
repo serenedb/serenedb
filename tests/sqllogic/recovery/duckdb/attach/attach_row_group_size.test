@@ -17,7 +17,7 @@ db error: ERROR: database "db1" already exists
 
 
 statement ok
-CREATE TABLE db1.tbl AS FROM range(10000) t(i)
+CREATE TABLE db1.public.tbl AS FROM range(10000) t(i)
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -29,4 +29,4 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-INSERT INTO db1.tbl FROM range(10000)
+INSERT INTO db1.public.tbl FROM range(10000)

@@ -159,7 +159,7 @@ private:
 			auto entry_count = ValidityMask::EntryCount(count);
 			for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 				auto validity_entry = result_validity.GetValidityEntry(entry_idx);
-				auto next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+				auto next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 				if (ValidityMask::AllValid(validity_entry)) {
 					for (; base_idx < next; base_idx++) {
 						result_data[base_idx] =
@@ -561,7 +561,7 @@ private:
 	};
 
 	template <bool NO_NULL, class ADAPTER, class... ARGS>
-	static inline bool SelectOperation(ADAPTER &adapter, ARGS... args) {
+	static inline bool SelectOperation(ADAPTER &adapter, const ARGS &...args) {
 		if constexpr (NO_NULL) {
 			return adapter.OperationNoNull(args...);
 		}
@@ -585,7 +585,7 @@ private:
 		auto entry_count = ValidityMask::EntryCount(count);
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 			auto validity_entry = input_validity.GetValidityEntry(entry_idx);
-			auto next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+			auto next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 			if (ValidityMask::AllValid(validity_entry)) {
 				for (; base_idx < next; base_idx++) {
 					auto result_idx = sel.get_index(base_idx);

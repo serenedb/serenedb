@@ -105,7 +105,7 @@ Reading both returns the rows of the two files one after the other, as [`UNION A
 
 <SqlLogicTest id="data/many-files/schemas_same" />
 
-The columns of the other files are matched by name, so their order in each file doesn't matter:
+The columns of the other files are matched by name, [in any letter case](../reference/sql/identifiers-and-keywords.md#columns-in-queries), so their order in each file doesn't matter:
 
 <SqlLogicTest id="data/many-files/schemas_column_order" />
 

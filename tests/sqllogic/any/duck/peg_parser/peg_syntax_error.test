@@ -129,3 +129,16 @@ SELECT 0 10;
 # Quoted identifiers starting with a digit are allowed
 statement ok
 CREATE TABLE "1abc" (id INTEGER);
+
+# the text may end after any operator
+statement error syntax error at or near "-"
+SELECT 1 -
+
+statement error syntax error at or near "/"
+SELECT 1 /
+
+statement error syntax error at or near "::"
+SELECT '1'::
+
+statement error syntax error at or near ":"
+SELECT '1'::-int;

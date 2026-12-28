@@ -17,7 +17,6 @@ target_sources(
         copy_in_stream.cpp
         deserialize.cpp
         encoding.cpp
-        hooks.cpp
         input_error.cpp
         pg_value_decoder.cpp
         serialize.cpp

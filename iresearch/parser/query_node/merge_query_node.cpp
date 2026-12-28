@@ -1,4 +1,5 @@
 #include "iresearch/parser/query_node/merge_query_node.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -32,7 +33,7 @@ std::string MergeQueryNode::ToString() const {
 	return absl::StrCat(cte_map.ToString(), "MERGE INTO ", target->ToString(), " USING ", source->ToString(),
 	                    join_condition ? " ON " : " USING (",
 	                    join_condition ? join_condition->ToString()
-	                                   : absl::StrJoin(using_columns, ", ", IdentifierNameFormatter()),
+	                                   : absl::StrJoin(using_columns, ", ", SQLIdentifierFormatter()),
 	                    join_condition ? "" : ")", action_list, returning_list.empty() ? "" : " RETURNING ",
 	                    SelectListToString(returning_list));
 }
@@ -74,15 +75,7 @@ bool MergeQueryNode::Equals(const QueryNode *other_p) const {
 			}
 		}
 	}
-	if (returning_list.size() != other.returning_list.size()) {
-		return false;
-	}
-	for (idx_t i = 0; i < returning_list.size(); i++) {
-		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
-			return false;
-		}
-	}
-	return true;
+	return ParsedExpression::NamedListEquals(returning_list, other.returning_list);
 }
 
 std::unique_ptr<QueryNode> MergeQueryNode::Copy() const {

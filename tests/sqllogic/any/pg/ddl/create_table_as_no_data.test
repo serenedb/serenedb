@@ -1,0 +1,76 @@
+show-column-names false
+
+
+statement ok
+CREATE SEQUENCE ctnd_seq;
+
+
+statement ok
+CREATE TABLE ctnd_source (a INT PRIMARY KEY, t TEXT NOT NULL, n NUMERIC(6, 2)[]);
+
+
+statement ok
+INSERT INTO ctnd_source VALUES (1, 'x', ARRAY[1.5]), (2, 'y', NULL);
+
+
+statement ok
+CREATE TABLE ctnd AS SELECT a, t, n, nextval('ctnd_seq') AS s, a / (a - a) AS fails FROM ctnd_source WITH NO DATA;
+
+
+query
+SELECT count(*), nextval('ctnd_seq') FROM ctnd;
+----
+0	1
+
+
+query
+SELECT column_name, data_type, is_nullable FROM information_schema.columns WHERE table_name = 'ctnd' ORDER BY ordinal_position;
+----
+a	integer	YES
+t	text	YES
+n	ARRAY	YES
+s	bigint	YES
+fails	integer	YES
+
+
+statement ok
+INSERT INTO ctnd SELECT a, t, n, 5, 6 FROM ctnd_source;
+
+
+query
+SELECT * FROM ctnd ORDER BY a;
+----
+1	x	{1.50}	5	6
+2	y	NULL	5	6
+
+
+statement ok
+CREATE TABLE IF NOT EXISTS ctnd AS SELECT nextval('ctnd_seq') AS other WITH NO DATA;
+
+
+statement ok
+CREATE TABLE ctnd_names (x, y) AS SELECT a, t FROM ctnd_source ORDER BY a LIMIT 1 WITH NO DATA;
+
+
+query
+SELECT count(*), nextval('ctnd_seq') FROM ctnd_names;
+----
+0	2
+
+
+statement ok
+INSERT INTO ctnd_names (y, x) VALUES ('z', 3);
+
+
+query
+SELECT x, y FROM ctnd_names;
+----
+3	z
+
+
+statement ok
+DROP TABLE ctnd, ctnd_names, ctnd_source;
+
+
+statement ok
+DROP SEQUENCE ctnd_seq;

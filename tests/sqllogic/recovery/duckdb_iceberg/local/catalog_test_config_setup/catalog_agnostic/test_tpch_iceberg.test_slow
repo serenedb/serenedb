@@ -1,0 +1,61 @@
+control substitution on
+# DuckDB's answers write 37734107 for 37734107.00 and round averages differently in the last digit.
+control comparemode duckdb
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+# Each run has its own Iceberg namespace, so no SF1 tables can leak across tests.
+statement ok
+CREATE SCHEMA my_datalake.${__DATABASE__};
+
+statement ok
+CALL dbgen(sf=1, suffix='_tpch_sf1');
+
+# Start with one table already present. IF NOT EXISTS preserves it while the
+# other seven are missing, without a loop over DuckDB session variables.
+statement ok
+CREATE TABLE my_datalake.${__DATABASE__}.region_tpch_sf1 AS SELECT * FROM region_tpch_sf1;
+
+foreach tbl customer lineitem nation orders part partsupp region supplier
+
+statement ok
+CREATE TABLE IF NOT EXISTS my_datalake.${__DATABASE__}.${tbl}_tpch_sf1 AS SELECT * FROM ${tbl}_tpch_sf1;
+
+statement ok
+DROP TABLE ${tbl}_tpch_sf1;
+
+statement ok
+CREATE VIEW ${tbl} AS SELECT * FROM my_datalake.${__DATABASE__}.${tbl}_tpch_sf1;
+
+endloop
+
+# information_schema lists the current database. Check the eight tables in the remote catalog.
+query
+SELECT count(*) FROM sdb_tables()
+WHERE database_name = 'my_datalake' AND schema_name = '${__DATABASE__}' AND ends_with(table_name, '_tpch_sf1');
+----
+count
+8
+
+# The upper bound is exclusive, so 10 includes the ninth reference answer.
+loop i 1 10
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q0${i}.csv
+
+endloop
+
+loop i 10 23
+
+query
+PRAGMA tpch(${i})
+----
+<FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf1/q${i}.csv
+
+endloop

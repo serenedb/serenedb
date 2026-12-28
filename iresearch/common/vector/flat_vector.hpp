@@ -36,28 +36,24 @@ public:
 	}
 	void SetVectorType(VectorType vector_type) override;
 
-	optional_ptr<Allocator> GetAllocator() const override {
-		return allocated_data.GetAllocator();
-	}
-
 public:
 	idx_t GetAllocationSize() const override;
 	void ToUnifiedFormat(UnifiedVectorFormat &format) const override;
-	buffer_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
+	std::shared_ptr<VectorBuffer> Flatten(const LogicalType &type) const override;
 	Value GetValue(const LogicalType &type, idx_t index) const override;
 	void SetValue(const LogicalType &type, idx_t index, const Value &val) override;
 
 protected:
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
-	buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) override;
-	buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end) override;
+	std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) override;
+	std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count) override;
 	void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count, idx_t source_offset,
 	                  idx_t target_offset, idx_t copy_count) override;
-	buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                              idx_t count) const override;
 	void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const override;
 
-	virtual buffer_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const;
+	virtual std::shared_ptr<VectorBuffer> CreateBuffer(AllocatedData &&new_data, count_t count) const;
 	void ReserveInternal(idx_t new_size) override;
 
 protected:

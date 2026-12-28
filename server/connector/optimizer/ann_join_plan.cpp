@@ -105,16 +105,6 @@ bool ClaimedWhole(const connector::ScanBindData& bind) {
          !bind.plan_cache.deferred && !bind.plan_cache.declined_parameter;
 }
 
-std::unique_ptr<duckdb::LogicalGet> CopyGet(const duckdb::LogicalGet& get) {
-  auto copy = std::make_unique<duckdb::LogicalGet>(
-    get.table_index, get.function, get.bind_data->Copy(), get.returned_types,
-    get.names, get.virtual_columns);
-  copy->GetMutableColumnIds() = get.GetColumnIds();
-  copy->projection_ids = get.projection_ids;
-  copy->types = get.types;
-  return copy;
-}
-
 bool ToOuter(std::unique_ptr<duckdb::Expression>& expr,
              const std::vector<duckdb::ColumnBinding>& outer) {
   bool any = false;
@@ -249,7 +239,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     return nullptr;
   }
   const auto& scan = get.bind_data->Cast<connector::ScanBindData>();
-  if (!scan.relation.inverted_config || scan.score.text || scan.score.vector ||
+  if (scan.score.text || scan.score.vector ||
       scan.ts_dict.Active() || scan.offsets.Active() || scan.search.filter) {
     return nullptr;
   }
@@ -265,8 +255,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   if (!irs::field_limits::valid(field_id)) {
     return nullptr;
   }
-  const auto* ann =
-    scan.relation.inverted_config->FindAnn(field_id, info->metric);
+  const auto* ann = scan.relation.config->FindAnn(field_id, info->metric);
   if (!ann) {
     return nullptr;
   }
@@ -300,8 +289,12 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
       order.orders[0].null_order == duckdb::OrderByNullType::NULLS_FIRST) {
     return nullptr;
   }
-  auto scan_get = CopyGet(get);
-  PlannedScan join_scan{*scan_get};
+  const auto copy = get.Copy();
+  if (!copy) {
+    return nullptr;
+  }
+  auto& scan_get = copy->Cast<duckdb::LogicalGet>();
+  PlannedScan join_scan{scan_get};
   auto& bind = join_scan.Bind();
   bind.score.vector = MakeVectorScorer(field_id, *info, *ann, context);
   bind.score.vector->exact = bind.score.vector->exact || join.exact_nearest;
@@ -342,8 +335,8 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
 
   auto ann_bind = std::make_unique<connector::AnnJoinBindData>();
   ann_bind->scan = irs::utils::downCast<connector::ScanBindData>(
-    std::move(scan_get->bind_data));
-  ann_bind->columns = std::move(scan_get->GetMutableColumnIds());
+    std::move(scan_get.bind_data));
+  ann_bind->columns = std::move(scan_get.GetMutableColumnIds());
   ann_bind->left_join = join.join_type == duckdb::JoinType::LEFT;
   ann_bind->exact_nearest = join.exact_nearest;
   std::vector<duckdb::Identifier> names;

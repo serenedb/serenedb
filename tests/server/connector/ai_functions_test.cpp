@@ -42,8 +42,6 @@
 #include <yaclib/lazy/make.hpp>
 
 #include "../http_server_harness.h"
-#include "app/embedded.h"
-#include "connector/functions/ai/ai.h"
 #include "gtest/gtest.h"
 #include "network/http/common.h"
 #include "network/http/handler.h"
@@ -258,10 +256,6 @@ std::chrono::steady_clock::duration Timed(Fn&& fn) {
 
 class AIFunctionsTest : public ::testing::Test {
  protected:
-  AIFunctionsTest() : _db{app::NewInstance()}, _conn{_db} {
-    connector::RegisterAIFunctions(*_db.instance);
-  }
-
   MockHandler& Mock(std::string_view path, MockHandler::Script script) {
     auto handler = std::make_unique<MockHandler>(std::move(script));
     auto& mock = *handler;
@@ -295,7 +289,6 @@ class AIFunctionsTest : public ::testing::Test {
   network::HttpRouter _router;
   std::unique_ptr<test::HttpServerHarness> _harness;
   std::string _url;
-  duckdb::DuckDB _db;
   duckdb::Connection _conn;
 };
 

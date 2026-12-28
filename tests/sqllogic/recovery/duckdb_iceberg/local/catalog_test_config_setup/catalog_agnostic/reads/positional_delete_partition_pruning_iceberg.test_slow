@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -12,7 +9,7 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# A single-day scan must ignore positional delete files from all other days.
+# description: A single-partition scan materializes positional delete files that provably cannot apply (issue #341)
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};
@@ -27,7 +24,8 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.positional_delete_partition_pru
     id BIGINT, event VARCHAR, event_date DATE
 ) PARTITIONED BY (day(event_date)) WITH ('format-version' = 2);
 
-# Each daily insert creates one data file in its own partition.
+# One INSERT per day => one data file per day-partition (7 data files total), each landing in its own
+# .../event_date_day=YYYY-MM-DD/ directory.
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning SELECT range, 'e' || range::VARCHAR, DATE '2026-07-13' FROM range(0, 100);
 
@@ -75,6 +73,7 @@ DELETE FROM my_datalake.default_${__DATABASE__}.positional_delete_partition_prun
 query
 select count(*) from my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning;
 ----
+count
 693
 
 # The snapshot contains exactly 7 positional delete files (one merge-on-read DELETE per day-partition).
@@ -83,6 +82,7 @@ SELECT count(DISTINCT file_path)
 FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning')
 WHERE content = 'POSITION_DELETES' AND status != 'DELETED';
 ----
+count
 7
 
 # Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
@@ -93,15 +93,16 @@ statement ok
 CALL truncate_sdb_logs();
 
 # Scan a single day-partition. Only 2026-07-19's positional delete file can possibly affect this
-# result. The filter excludes the other six partitions.
+# result; the other 6 delete files reference data files in partitions that this filter excludes.
 query
 select count(*) from my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning where event_date = DATE '2026-07-19';
 ----
+count
 99
 
 # Every positional delete file that was opened and materialized during the single-day scan, together
 # with the data file it references. A v2 positional delete file records the full referenced data-file
-# path, which identifies the day by its offset from 1970-01-01.
+# path, which for a day-partitioned table contains .../event_date_day=YYYY-MM-DD/...
 statement ok
 CREATE TEMP TABLE single_day_reads AS
 SELECT DISTINCT
@@ -110,22 +111,25 @@ SELECT DISTINCT
 FROM sdb_logs
 WHERE type = 'Iceberg' AND message LIKE 'Iceberg Delete Scan, read ''positional_delete_file''%';
 
-# Only the selected day's positional delete file can affect the result.
+# All 7 positional delete files are read even though the query only touches one of the 7 partitions.
 query
 SELECT count(*) FROM single_day_reads;
 ----
+count
 1
 
 # if the file is not in the partition we are not reading it
 query
 SELECT count(*) FROM single_day_reads WHERE not contains(referenced_data_file, 'day_event_date_3='||date_diff('day', '1970-01-01'::DATE, '2026-07-19'::DATE)::VARCHAR);
 ----
+count
 0
 
 # Exactly one read delete file references 2026-07-19's data file -- that is the only one worth reading.
 query
 SELECT count(*) FROM single_day_reads WHERE contains(referenced_data_file, 'day_event_date_3='||date_diff('day', '1970-01-01'::DATE, '2026-07-19'::DATE)::VARCHAR);
 ----
+count
 1
 
 statement ok

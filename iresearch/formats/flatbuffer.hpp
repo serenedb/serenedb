@@ -185,7 +185,7 @@ public:
 	//! A vector of scalars or structs of element_size bytes each
 	Ref CreateVector(const void *elements, idx_t count, idx_t element_size, idx_t alignment) {
 		const idx_t bytes = count * element_size;
-		PreAlign(bytes, MaxValue<idx_t>(alignment, sizeof(uint32_t)));
+		PreAlign(bytes, std::max<idx_t>(alignment, sizeof(uint32_t)));
 		Prepend(elements, bytes);
 		return PrependScalar<uint32_t>(UnsafeNumericCast<uint32_t>(count));
 	}
@@ -228,7 +228,7 @@ public:
 		const Ref table = Size();
 		idx_t slots = 0;
 		for (auto &entry : fields) {
-			slots = MaxValue(slots, entry.field + 1);
+			slots = std::max(slots, entry.field + 1);
 		}
 		std::vector<uint16_t> vtable(2 + slots, 0);
 		vtable[0] = UnsafeNumericCast<uint16_t>(vtable.size() * sizeof(uint16_t));
@@ -265,7 +265,7 @@ private:
 		if (used + bytes <= buffer.size()) {
 			return;
 		}
-		const idx_t capacity = MaxValue<idx_t>(MaxValue<idx_t>(buffer.size() * 2, 256), used + bytes);
+		const idx_t capacity = std::max<idx_t>(std::max<idx_t>(buffer.size() * 2, 256), used + bytes);
 		std::vector<data_t> grown(capacity);
 		if (used != 0) {
 			memcpy(grown.data() + capacity - used, buffer.data() + buffer.size() - used, used);

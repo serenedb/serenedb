@@ -1,0 +1,47 @@
+control substitution on
+
+query
+SELECT to_json(v)::VARCHAR AS j, to_json(v)::VARCHAR::FLOAT = v AS same
+FROM (VALUES (1, 0.1::FLOAT), (2, 3.4028235e38::FLOAT), (3, -3.4028235e38::FLOAT), (4, 1.1754944e-38::FLOAT), (5, 1e-45::FLOAT),
+  (6, 16777216::FLOAT), (7, 1e10::FLOAT), (8, 123456790000::FLOAT), (9, 1e20::FLOAT), (10, 1e21::FLOAT), (11, 1e22::FLOAT),
+  (12, 0.000001::FLOAT), (13, 0.00001234::FLOAT), (14, 0::FLOAT), (15, -0.5::FLOAT)) t(i, v)
+ORDER BY i;
+----
+j	same
+0.1	t
+3.4028235e38	t
+-3.4028235e38	t
+1.1754944e-38	t
+1e-45	t
+16777216.0	t
+10000000000.0	t
+123456790000.0	t
+100000000000000000000.0	t
+1e21	t
+1e22	t
+0.000001	t
+0.00001234	t
+0.0	t
+-0.5	t
+
+query
+SELECT count(*) AS n FROM (SELECT ((i * 7919 + 13) / 1000003.0)::FLOAT AS v FROM range(20000) t(i)) WHERE to_json(v)::VARCHAR::FLOAT <> v;
+----
+n
+0
+
+statement ok
+COPY (SELECT 0.1::FLOAT AS f, 0.1::DOUBLE AS d) TO '${__TEST_DIR__}/to_json_float.json' (FORMAT json);
+
+query
+SELECT trim(content, chr(10)) AS line FROM read_text('${__TEST_DIR__}/to_json_float.json');
+----
+line
+{"f":0.1,"d":0.1}
+
+query
+SELECT (0.1::FLOAT)::VARIANT::JSON::VARCHAR AS v, (0.1::FLOAT)::VARIANT::VARCHAR AS t,
+  {'f': 0.1::FLOAT, 'l': [2.2::FLOAT, 'inf'::FLOAT, 'nan'::FLOAT], 'd': 0.1::DOUBLE}::VARIANT::JSON::VARCHAR AS s;
+----
+v	t	s
+0.1	0.1	{"d":0.1,"f":0.1,"l":[2.2,Infinity,NaN]}

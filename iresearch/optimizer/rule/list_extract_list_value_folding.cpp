@@ -9,8 +9,8 @@ namespace duckdb {
 
 ListExtractListValueFoldingRule::ListExtractListValueFoldingRule(ExpressionRewriter &rewriter) : Rule(rewriter) {
 	auto func = std::make_unique<FunctionExpressionMatcher>();
-	static const case_insensitive_set_view_t functions {"list_extract", "array_extract"};
-	func->function = std::make_unique<ManyFunctionMatcher>(&functions);
+	static constexpr std::string_view kFunctions[] {"list_extract", "array_extract"};
+	func->function = std::make_unique<ManyFunctionMatcher>(kFunctions);
 	func->policy = SetMatcher::Policy::ORDERED;
 	auto list = std::make_unique<FunctionExpressionMatcher>();
 	list->function = std::make_unique<SpecificFunctionMatcher>("list_value");

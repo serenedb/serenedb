@@ -1,0 +1,90 @@
+# A finished IS test, IN list or = ANY list is the left operand of the cast and
+# of the operators after it, which then group as after any other operand.
+
+statement ok
+CREATE TABLE operands (x INT PRIMARY KEY, y INT);
+
+
+statement ok
+INSERT INTO operands VALUES (1, 1), (2, NULL);
+
+
+query
+SELECT x, y IS NULL::int - 1 - 1 AS minus, y IS NULL::int * 2 + 1 AS times, y IS NULL::int + 2 * 3 AS plus,
+  y IS NULL::int / 2 * 4 AS divided, y IS NULL::int * 7 % 4 AS modulo, 10 - y IS NULL::int - 1 AS whole
+FROM operands ORDER BY x;
+----
+x	minus	times	plus	divided	modulo	whole
+1	-2	1	6	0	0	-1
+2	-1	3	7	0	3	0
+
+
+query
+SELECT x, y IS NOT NULL::int << 2 + 1 AS shifted, y ISNULL::int | 2 & 3 AS bits, y NOTNULL::text || '!' || x AS text,
+  y IS NULL::int + 1 = 2 AS compared, y IS NULL::int + 1 IS NULL AS tested
+FROM operands ORDER BY x;
+----
+x	shifted	bits	text	compared	tested
+1	8	2	true!1	f	f
+2	0	3	false!2	t	f
+
+
+query
+SELECT x, y = 1 IS TRUE::int - 1 - 1 AS is_true, y = 1 IS NOT FALSE::int * 2 + 1 AS is_not_false,
+  y = 1 IS UNKNOWN::int * 2 - 1 - 1 AS is_unknown
+FROM operands ORDER BY x;
+----
+x	is_true	is_not_false	is_unknown
+1	-1	3	-2
+2	-2	3	0
+
+
+query
+SELECT x, x IN (1, 3)::int + 1 AS listed, x NOT IN (1, 3)::int * 2 - 1 - 1 AS unlisted, x IN (SELECT 1)::int - 1 - 1 AS queried,
+  x IN (1)::text || '!' AS text, x IN (1) IS NULL::int + 1 AS tested
+FROM operands ORDER BY x;
+----
+x	listed	unlisted	queried	text	tested
+1	2	-2	-1	true!	1
+2	1	0	-2	false!	1
+
+
+query
+SELECT x, x = ANY (ARRAY[1, 3])::int + 1 AS any_list, x <> ALL (ARRAY[1, 3])::int * 2 - 1 - 1 AS all_list,
+  x = ANY (SELECT 1)::int - 1 - 1 AS any_query, x = ANY ('{1,3}'::int[])::text || '!' AS text, x = ANY (ARRAY[1] || ARRAY[3]) IS TRUE AS tested
+FROM operands ORDER BY x;
+----
+x	any_list	all_list	any_query	text	tested
+1	2	-2	-1	true!	t
+2	1	0	-2	false!	f
+
+
+query
+SELECT x, y IS NULL IN (true) AS listed, y IS NULL NOT IN (true) IN (true) AS relisted, y IS NULL BETWEEN true AND true AS ranged,
+  y IS NULL::text LIKE 't%' AS matched, y IS NULL::text COLLATE "C" NOT LIKE 't%' AS unmatched
+FROM operands ORDER BY x;
+----
+x	listed	relisted	ranged	matched	unmatched
+1	f	t	f	f	t
+2	t	f	t	t	f
+
+
+query
+SELECT x, y IS NULL = false AS equal, y IS NULL IS DISTINCT FROM false AS differs, y IS NULL IS NOT NULL AS tested,
+  NOT y IS NULL::bool AS negated, y IS NULL OR y IS NOT NULL::bool AND x > 1 AS combined
+FROM operands ORDER BY x;
+----
+x	equal	differs	tested	negated	combined
+1	t	f	t	t	f
+2	f	t	t	f	t
+
+
+query
+SELECT x FROM operands WHERE y IS NULL::int + x > 2 ORDER BY x;
+----
+x
+2
+
+
+statement ok
+DROP TABLE operands;

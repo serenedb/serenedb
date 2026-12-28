@@ -3,7 +3,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/common/vector_operations/unary_executor.hpp"
-#include "utf8proc.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <string.h>
 
@@ -12,11 +12,12 @@ namespace duckdb {
 struct UnicodeOperator {
 	template <class TA, class TR>
 	static inline TR Operation(const TA &input) {
-		auto str = reinterpret_cast<const utf8proc_uint8_t *>(input.GetData());
-		auto len = input.GetSize();
-		utf8proc_int32_t codepoint;
-		(void)utf8proc_iterate(str, UnsafeNumericCast<utf8proc_ssize_t>(len), &codepoint);
-		return codepoint;
+		uint32_t codepoint;
+		const auto len = input.GetSize();
+		if (len == 0 || irs::utf8_utils::DecodeWellFormed(input.GetData(), len, codepoint) == 0) {
+			return -1;
+		}
+		return static_cast<TR>(codepoint);
 	}
 };
 

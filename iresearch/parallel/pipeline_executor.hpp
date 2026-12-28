@@ -20,6 +20,7 @@
 #include <functional>
 
 namespace duckdb {
+
 class Executor;
 
 //! The result of executing a PipelineExecutor
@@ -192,7 +193,7 @@ private:
 	//! Reports the last source chunk to the progress verifier (if any), once it has been fully processed
 	void SampleProgress();
 
-	void FinishProcessing(int32_t operator_idx = -1);
+	void FinishProcessing(int32_t operator_idx);
 	void NotifySourceFinished();
 	bool IsFinished() const;
 
@@ -218,9 +219,6 @@ private:
 	//! Tries to flush all state from intermediate operators. Will return true if all state is flushed, false in the
 	//! case of a blocked sink.
 	bool TryFlushCachingOperators(ExecutionBudget &chunk_budget);
-
-	static bool CanCacheType(const LogicalType &type);
-	void CacheChunk(DataChunk &input, idx_t operator_idx);
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
 	//! Blocks until the target count is reached, spawning a thread that fires the interrupt callback shortly after

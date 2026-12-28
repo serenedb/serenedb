@@ -11,7 +11,7 @@ statement ok
 insert into data select * from read_csv_auto('${TEST_RESOURCES}/duckdb/test/sql/window/walmart.csv.gz');
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 query
 SELECT "Store", "Weekly_Sales"

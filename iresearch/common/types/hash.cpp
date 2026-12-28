@@ -5,6 +5,8 @@
 #include "iresearch/common/types/interval.hpp"
 #include "iresearch/common/types/uhugeint.hpp"
 
+#include <absl/base/internal/endian.h>
+
 #include <functional>
 #include <cmath>
 
@@ -84,7 +86,7 @@ hash_t HashBytes(const_data_ptr_t ptr, const idx_t len) noexcept {
 	// Hash/combine in blocks of 8 bytes
 	const auto remainder = len & 7U;
 	for (const auto end = ptr + len - remainder; ptr != end; ptr += 8U) {
-		h ^= LoadLE<hash_t>(ptr);
+		h ^= absl::little_endian::Load64(ptr);
 		h *= 0xd6e8feb86659fd93U;
 	}
 
@@ -93,7 +95,7 @@ hash_t HashBytes(const_data_ptr_t ptr, const idx_t len) noexcept {
 			D_ASSERT(len >= 8);
 			// Load remaining (<8) bytes (with a Load instead of a memcpy)
 			const auto inv_rem = 8U - remainder;
-			const auto hr = LoadLE<hash_t>(ptr - inv_rem) >> (inv_rem * 8U);
+			const auto hr = absl::little_endian::Load64(ptr - inv_rem) >> (inv_rem * 8U);
 
 			h ^= hr;
 			h *= 0xd6e8feb86659fd93U;
@@ -101,7 +103,7 @@ hash_t HashBytes(const_data_ptr_t ptr, const idx_t len) noexcept {
 			// Load remaining (<8) bytes (with a memcpy)
 			hash_t hr = 0;
 			memcpy(&hr, ptr, remainder);
-			hr = BSwapIfBE(hr);
+			hr = absl::little_endian::ToHost64(hr);
 
 			h ^= hr;
 			h *= 0xd6e8feb86659fd93U;
@@ -120,20 +122,17 @@ hash_t Hash(string_t val) {
 		// https://github.com/martinus/robin-hood-hashing/blob/3.11.5/LICENSE
 		// MIT License Copyright (c) 2018-2021 Martin Ankerl
 		hash_t h = 0xe17a1465U ^ (val.GetSize() * 0xc6a4a7935bd1e995U);
+		const auto [head, tail] = val.GetInlinedWords();
 
 		// Hash/combine the first 8-byte block
 		if (!val.Empty()) {
-			h ^= LoadLE<hash_t>(const_data_ptr_cast(val.GetPrefix()));
+			h ^= head;
 			h *= 0xd6e8feb86659fd93U;
 		}
 
-		// Load remaining 4 bytes
+		// Hash/combine the remaining 4 bytes
 		if (val.GetSize() > sizeof(hash_t)) {
-			hash_t hr = 0;
-			memcpy(&hr, const_data_ptr_cast(val.GetPrefix()) + sizeof(hash_t), 4U);
-			hr = BSwapIfBE(hr);
-
-			h ^= hr;
+			h ^= tail;
 			h *= 0xd6e8feb86659fd93U;
 		}
 
@@ -141,13 +140,11 @@ hash_t Hash(string_t val) {
 		h = Hash(h);
 
 		// This is just an optimization. It should not change the result
-		// This property is important for verification (e.g., DUCKDB_DEBUG_NO_INLINE)
 		D_ASSERT(h == Hash(val.GetData(), val.GetSize()));
 
 		return h;
 	}
-	// Required for DUCKDB_DEBUG_NO_INLINE
-	return HashBytes<string_t::INLINE_LENGTH >= sizeof(hash_t)>(const_data_ptr_cast(val.GetData()), val.GetSize());
+	return HashBytes<true>(const_data_ptr_cast(val.GetData()), val.GetSize());
 }
 
 template <>

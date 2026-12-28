@@ -172,7 +172,7 @@ class SuffixFilter {
   };
 
   static Tail TailOf(const byte_type* data, uint32_t size,
-                     const duckdb_fsst_decoder_t* fsst) noexcept {
+                     const fsst::Decoder* fsst) noexcept {
     if (!fsst) {
       const size_t n = std::min<size_t>(size, sizeof(uint64_t));
       uint64_t bytes = 0;
@@ -222,7 +222,7 @@ class SuffixFilter {
   }
 
   IRS_FORCE_INLINE Match Classify(const byte_type* data, uint32_t size,
-                                  const duckdb_fsst_decoder_t* fsst,
+                                  const fsst::Decoder* fsst,
                                   bool whole) const noexcept {
     SDB_ASSERT(size != 0);
     const auto last = data[size - 1];
@@ -230,7 +230,7 @@ class SuffixFilter {
       if (_starts[last] == _starts[last + 1]) {
         return Match::None;
       }
-    } else if (size == 1 || data[size - 2] != FSST_ESC) {
+    } else if (size == 1 || data[size - 2] != fsst::kEscape) {
       if (const auto match = _last[last]; match != Match::Unknown) {
         return match;
       }
@@ -239,16 +239,15 @@ class SuffixFilter {
   }
 
   IRS_NO_INLINE Match ClassifyTail(const byte_type* data, uint32_t size,
-                                   const duckdb_fsst_decoder_t* fsst,
+                                   const fsst::Decoder* fsst,
                                    bool whole) const noexcept {
     return TailMatch(TailOf(data, size, fsst), whole);
   }
 
-  IRS_NO_INLINE Match Resolve(const BlockView& view,
-                              const duckdb_fsst_decoder_t* block,
-                              const duckdb_fsst_decoder_t* codes,
-                              uint32_t entry, const byte_type* data,
-                              Header header, size_t prefix) {
+  IRS_NO_INLINE Match Resolve(const BlockView& view, const fsst::Decoder* block,
+                              const fsst::Decoder* codes, uint32_t entry,
+                              const byte_type* data, Header header,
+                              size_t prefix) {
     SDB_ASSERT(header.lcp >= prefix);
     bytes_view suffix{data, header.len};
     if (codes) {
@@ -265,7 +264,7 @@ class SuffixFilter {
     return EndsWithRequired({out, need}) ? Match::Some : Match::None;
   }
 
-  const duckdb_fsst_decoder_t* SuffixCodes(const BlockCursor& cursor) {
+  const fsst::Decoder* SuffixCodes(const BlockCursor& cursor) {
     if (!cursor.View().coded) {
       return nullptr;
     }
@@ -276,9 +275,9 @@ class SuffixFilter {
     return fsst;
   }
 
-  void BuildLast(const duckdb_fsst_decoder_t& decoder) {
+  void BuildLast(const fsst::Decoder& decoder) {
     _last.fill(Match::Unknown);
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       const auto symbol = SymbolAt(decoder, code);
       auto match = Match::None;
       for (const auto& suffix : _required) {
@@ -465,9 +464,9 @@ class InfixFilter {
     }
   }
 
-  void BuildCodes(const duckdb_fsst_decoder_t& decoder) {
+  void BuildCodes(const fsst::Decoder& decoder) {
     std::array<uint32_t, kLabels> holders{};
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       const auto symbol = SymbolAt(decoder, code);
       _codes[code] = Pieces(symbol);
       for (size_t i = 0; i != symbol.size(); ++i) {
@@ -479,12 +478,12 @@ class InfixFilter {
       *absl::c_min_element(_infix, [&](byte_type lhs, byte_type rhs) {
         return holders[lhs] < holders[rhs];
       });
-    for (size_t code = 0; code != FSST_ESC; ++code) {
+    for (size_t code = 0; code != fsst::kEscape; ++code) {
       if (SymbolAt(decoder, code).find(anchor) != bytes_view::npos) {
         _anchors.Add(static_cast<byte_type>(code));
       }
     }
-    _anchors.Add(FSST_ESC);
+    _anchors.Add(fsst::kEscape);
     _coded = true;
   }
 
@@ -519,7 +518,7 @@ class InfixFilter {
 
   uint64_t NextCode(const byte_type*& p) const noexcept {
     const size_t code = *p++;
-    if (code != FSST_ESC) [[likely]] {
+    if (code != fsst::kEscape) [[likely]] {
       return _codes[code];
     }
     return _literals[*p++];
@@ -582,7 +581,7 @@ class InfixFilter {
     }
   }
 
-  void CodedHits(const duckdb_fsst_decoder_t& decoder, const BlockView& view,
+  void CodedHits(const fsst::Decoder& decoder, const BlockView& view,
                  std::string_view needle) {
     const auto* base = view.suffixes;
     const size_t capacity =
@@ -613,8 +612,8 @@ class InfixFilter {
                           .source = static_cast<uint32_t>(p - base),
                           .coded = true};
         const size_t decoded =
-          duckdb_fsst_decompress(const_cast<duckdb_fsst_decoder_t*>(&decoder),
-                                 end - p, p, capacity - size, text + size);
+          fsst::Decompress(decoder, p, static_cast<size_t>(end - p),
+                           text + size, capacity - size);
         if (decoded > capacity - size) [[unlikely]] {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                           ERR_MSG("term dictionary: bad FSST-coded suffixes"));
@@ -650,8 +649,8 @@ class InfixFilter {
         at = 0;
       }
       for (;;) {
-        const bool escaped = *code == FSST_ESC;
-        const size_t length = escaped ? 1 : decoder.len[*code];
+        const bool escaped = *code == fsst::kEscape;
+        const size_t length = escaped ? 1 : decoder.lengths[*code];
         if (at + length > last) {
           break;
         }
@@ -686,7 +685,7 @@ class InfixFilter {
     return group;
   }
 
-  bool Straddles(const BlockView& view, const duckdb_fsst_decoder_t* decoder,
+  bool Straddles(const BlockView& view, const fsst::Decoder* decoder,
                  uint32_t first, uint32_t end,
                  const byte_type* sp) const noexcept {
     sp += HeaderAt(view, first).len;
@@ -701,8 +700,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool Crosses(const BlockView& view,
-                                const duckdb_fsst_decoder_t* decoder,
-                                uint32_t entry, const byte_type* sp,
+                                const fsst::Decoder* decoder, uint32_t entry,
+                                const byte_type* sp,
                                 Header header) const noexcept {
     if (view.coded) {
       const auto* p = sp;
@@ -713,8 +712,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool Spans(const BlockView& view,
-                              const duckdb_fsst_decoder_t* decoder,
-                              uint32_t entry, const byte_type* suffix,
+                              const fsst::Decoder* decoder, uint32_t entry,
+                              const byte_type* suffix,
                               Header header) const noexcept {
     const auto pieces = _literals[suffix[0]] & Boundary(header.lcp);
     if (pieces == 0) [[likely]] {
@@ -725,9 +724,8 @@ class InfixFilter {
   }
 
   IRS_FORCE_INLINE bool SpansCoded(const BlockView& view,
-                                   const duckdb_fsst_decoder_t& decoder,
-                                   uint32_t entry, const byte_type* codes,
-                                   Header header,
+                                   const fsst::Decoder& decoder, uint32_t entry,
+                                   const byte_type* codes, Header header,
                                    uint64_t pieces) const noexcept {
     pieces &= ~uint64_t{1};
     if (pieces == 0) [[likely]] {
@@ -737,9 +735,9 @@ class InfixFilter {
   }
 
   IRS_NO_INLINE bool JoinsCoded(const BlockView& view,
-                                const duckdb_fsst_decoder_t& decoder,
-                                uint32_t entry, const byte_type* codes,
-                                Header header, uint64_t pieces) const noexcept {
+                                const fsst::Decoder& decoder, uint32_t entry,
+                                const byte_type* codes, Header header,
+                                uint64_t pieces) const noexcept {
     std::array<byte_type, kMaxInfix + sizeof(uint64_t)> head;
     const size_t size =
       DecodeInto(decoder, {codes, header.len}, head.data(), _infix.size());
@@ -747,10 +745,9 @@ class InfixFilter {
                  pieces);
   }
 
-  IRS_NO_INLINE bool Joins(const BlockView& view,
-                           const duckdb_fsst_decoder_t* decoder, uint32_t entry,
-                           const byte_type* data, uint32_t lcp, bytes_view head,
-                           uint64_t pieces) const noexcept {
+  IRS_NO_INLINE bool Joins(const BlockView& view, const fsst::Decoder* decoder,
+                           uint32_t entry, const byte_type* data, uint32_t lcp,
+                           bytes_view head, uint64_t pieces) const noexcept {
     SDB_ASSERT((pieces & 1) == 0);
     const auto widest = static_cast<uint32_t>(std::bit_width(pieces) - 1);
     std::array<byte_type, kMaxInfix> before;

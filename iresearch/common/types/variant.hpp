@@ -44,9 +44,6 @@ public:
 			return false;
 		}
 	}
-	bool operator!=(const VariantPathComponent &other) const {
-		return !(*this == other);
-	}
 
 public:
 	VariantChildLookupMode lookup_mode;

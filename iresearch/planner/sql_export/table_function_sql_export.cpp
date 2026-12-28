@@ -1,14 +1,13 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "catalog/builtin.h"
 #include "iresearch/parser/tableref/basetableref.hpp"
 #include "iresearch/parser/tableref/at_clause.hpp"
 #include "iresearch/parser/expression/operator_expression.hpp"
 #include "iresearch/parser/expression/window_expression.hpp"
+#include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
-#include "iresearch/parser/expression/comparison_expression.hpp"
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -16,6 +15,8 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/bound_expression_sql_exporter.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -45,20 +46,6 @@ static std::string SQLFunctionCallGuard(const LogicalGet &get, bool has_input) {
 	}
 	if (!get.scan_partition_indices.empty()) {
 		return "scan_partitions";
-	}
-	{
-		auto name = get.function.GetQualifiedName();
-		if (name.Catalog().empty()) {
-			return "catalog_identifier";
-		}
-		if (name.Schema().empty()) {
-			return "schema_identifier";
-		}
-		for (auto &component : name.Path()) {
-			if (component.empty()) {
-				return "function_identifier";
-			}
-		}
 	}
 	return std::string();
 }
@@ -132,18 +119,18 @@ static std::unique_ptr<ParsedExpression> TableScanColumnToSQL(const ColumnIndex 
 
 static std::unique_ptr<ParsedExpression> TableFunctionColumn(const LogicalGet &get, const TableRef &function_ref,
                                                         const ColumnIndex &index) {
-	if (get.GetTable()) {
+	if (get.relation) {
 		if (index.IsRowNumberColumn()) {
-			auto row_number = std::make_unique<WindowExpression>("", "", "row_number");
+			auto row_number = WindowExpression::Builtin("row_number", sdb::catalog::Kind::WindowFunction);
 			row_number->WindowStartMutable() = WindowBoundary::UNBOUNDED_PRECEDING;
 			row_number->WindowEndMutable() = WindowBoundary::CURRENT_ROW_RANGE;
 			return std::move(row_number);
 		}
 		if (!index.IsVirtualColumn()) {
-			auto &column = get.GetTable()->GetColumn(index.ToLogical());
-			auto expression = std::make_unique<ColumnRefExpression>(function_ref.column_name_alias[index.GetPrimaryIndex()],
-			                                                 function_ref.alias);
-			return TableScanColumnToSQL(index, column.Type(), std::move(expression));
+			const auto column = index.GetPrimaryIndex();
+			return TableScanColumnToSQL(
+			    index, get.returned_types[column],
+			    std::make_unique<ColumnRefExpression>(function_ref.column_name_alias[column], function_ref.alias));
 		}
 	}
 	if (index.IsVirtualColumn()) {
@@ -199,20 +186,24 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			return {nullptr, "custom_source_input"};
 		}
 		source = std::move(result.source);
-	} else if (auto table = get.GetTable()) {
-		auto reference = std::make_unique<BaseTableRef>();
-		reference->SetQualifiedName(table->GetQualifiedName(table->name));
-		source = std::move(reference);
+	} else if (get.relation) {
+		auto name = FullNameOf(context.View(), *get.relation);
+		source = std::make_unique<BaseTableRef>(
+		    QualifiedName {std::move(name.place), std::move(name.schema), std::move(name.name)});
 	} else {
 		if (get.bind_info) {
 			return {nullptr, "process_local_input"};
+		}
+		const auto *builtin = BuiltinOf(get.function);
+		if (!builtin) {
+			return {nullptr, "function_identifier"};
 		}
 		auto guard = SQLFunctionCallGuard(get, input != nullptr);
 		if (!guard.empty()) {
 			return {nullptr, std::move(guard)};
 		}
 		auto function = std::make_unique<TableFunctionRef>();
-		std::vector<std::unique_ptr<ParsedExpression>> parameters;
+		std::vector<FunctionArgument> parameters;
 		const auto &signature = get.function.GetArguments();
 		const bool table_parameter = absl::c_linear_search(signature, LogicalType::TABLE);
 		if (input && !table_parameter) {
@@ -220,7 +211,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				return {nullptr, "input_columns"};
 			}
 			for (idx_t i = 0; i < get.input_table_types.size(); i++) {
-				parameters.push_back(std::make_unique<ColumnRefExpression>(input->column_name_alias[i], input->alias));
+				parameters.emplace_back(std::make_unique<ColumnRefExpression>(input->column_name_alias[i], input->alias));
 			}
 		} else {
 			bool consumed_input = false;
@@ -246,7 +237,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 					subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 					subquery->SubqueryMutable() = std::make_unique<SelectStatement>();
 					subquery->SubqueryMutable()->node = std::move(query);
-					parameters.push_back(std::move(subquery));
+					parameters.emplace_back(std::move(subquery));
 					consumed_input = true;
 					continue;
 				}
@@ -254,7 +245,7 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 				if (exported.HasError()) {
 					return {nullptr, "positional_parameter_expression"};
 				}
-				parameters.push_back(std::move(exported.GetValue()));
+				parameters.emplace_back(std::move(exported.GetValue()));
 			}
 			if (input) {
 				return {nullptr, "table_parameter"};
@@ -265,11 +256,11 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			if (exported.HasError()) {
 				return {nullptr, "named_parameter_expression"};
 			}
-			parameters.push_back(std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_EQUAL,
-			                                                     std::make_unique<ColumnRefExpression>(parameter.first),
-			                                                     std::move(exported.GetValue())));
+			parameters.emplace_back(parameter.first, std::move(exported.GetValue()));
 		}
-		function->function = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		const auto &schema = sdb::catalog::Builtins::Get().Version().Find(builtin->header.parent);
+		function->function = std::make_unique<FunctionExpression>(
+		    QualifiedName {schema->header.name, builtin->header.name}, std::move(parameters));
 		source = std::move(function);
 	}
 	if (get.at_clause) {
@@ -311,7 +302,6 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 	}
 	if (get.extra_info.file_filter_expressions) {
 		BoundExpressionSQLExportContext export_context;
-		export_context.client_context = &context;
 		export_context.resolve_binding = [&](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {
 			auto index = binding.column_index.GetIndex();
 			if (binding.table_index != TableIndex(ExtraOperatorInfo::FILE_FILTER_TABLE_INDEX) ||

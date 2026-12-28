@@ -53,9 +53,9 @@ void BloomFilter::Initialize(ClientContext &context_p, idx_t number_of_rows, idx
 	// a capped filter stays complete - fewer sectors only raise the false positive rate, and Seal drops a
 	// filter that ended up too dense to reject anything
 	const idx_t min_sectors = MIN_NUM_BITS >> LOG_SECTOR_SIZE;
-	const idx_t budget_bytes = MinValue(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
-	const idx_t budget_sectors = MaxValue(PreviousPowerOfTwo(budget_bytes / sizeof(uint64_t)), min_sectors);
-	num_sectors = MinValue(GetNumberOfSectors(number_of_rows), budget_sectors);
+	const idx_t budget_bytes = std::min(buffer_manager.GetMaxMemory() / MAX_MEMORY_FRACTION, max_bitmap_bytes);
+	const idx_t budget_sectors = std::max(std::bit_floor(budget_bytes / sizeof(uint64_t)), min_sectors);
+	num_sectors = std::min(GetNumberOfSectors(number_of_rows), budget_sectors);
 	bitmask = num_sectors - 1;
 
 	const auto allocation_size = 64 + GetBitmapSize();
@@ -79,7 +79,7 @@ void BloomFilter::InitializeRange(idx_t begin, idx_t end, idx_t total) {
 		return;
 	}
 	D_ASSERT(initialized);
-	D_ASSERT(IsPowerOfTwo(total) && total >= num_sectors);
+	D_ASSERT(std::has_single_bit(total) && total >= num_sectors);
 	D_ASSERT(begin <= end && end <= total);
 	// Both extents are powers of two; division maps adjacent work ranges to disjoint sectors.
 	const auto entries_per_sector = total / num_sectors;
@@ -91,7 +91,7 @@ void BloomFilter::InitializeRange(idx_t begin, idx_t end, idx_t total) {
 void BloomFilter::Fold(idx_t new_num_sectors) {
 	D_ASSERT(initialized);
 	D_ASSERT(!sealed);
-	D_ASSERT(IsPowerOfTwo(new_num_sectors));
+	D_ASSERT(std::has_single_bit(new_num_sectors));
 	D_ASSERT(new_num_sectors <= num_sectors);
 	const uint64_t new_bitmask = new_num_sectors - 1;
 	for (idx_t i = new_num_sectors; i < num_sectors; i++) {
@@ -168,8 +168,8 @@ BloomFilter::ReadView BloomFilter::GetReadView() const {
 }
 
 idx_t BloomFilter::GetNumberOfSectors(idx_t number_of_rows) {
-	const idx_t min_bits = MaxValue(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
-	return MinValue(NextPowerOfTwo(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
+	const idx_t min_bits = std::max(MIN_NUM_BITS, number_of_rows * MIN_NUM_BITS_PER_KEY);
+	return std::min(std::bit_ceil(min_bits) >> LOG_SECTOR_SIZE, MAX_NUM_SECTORS);
 }
 
 static inline idx_t GetBloomSectorIndex(const hash_t hash, const uint64_t bitmask) {
@@ -426,7 +426,6 @@ ScalarFunction BloomFilterScalarFun::GetFunction(const LogicalType &input_type) 
 	func.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
 	func.SetFilterPruneCallback(BloomFilterScalarFun::FilterPrune);
 	func.SetSerializeCallback(TableFilterFunctionSerialize);
-	func.SetDeserializeCallback(TableFilterFunctionDeserialize);
 	func.SetToStringCallback(TableFilterFunctionToString);
 	return func;
 }

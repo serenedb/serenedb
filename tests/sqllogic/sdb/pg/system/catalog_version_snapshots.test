@@ -324,8 +324,8 @@ adnum	def
 1	1
 2	now()
 3	('x' || 'y')
-4	nextval('tinker_defaults.tinkerdef_seq')
-5	CAST((a * 2) AS INTEGER)
+4	nextval('tinker_defaults.tinkerdef_seq'::regclass)
+5	(a * 2)
 
 
 query
@@ -335,8 +335,8 @@ adnum	def
 1	1
 2	now()
 3	('x' || 'y')
-4	nextval('tinker_defaults.tinkerdef_seq')
-5	CAST((a * 2) AS INTEGER)
+4	nextval('tinker_defaults.tinkerdef_seq'::regclass)
+5	(a * 2)
 
 
 statement ok

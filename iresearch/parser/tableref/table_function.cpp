@@ -19,7 +19,8 @@ bool TableFunctionRef::Equals(const TableRef &other_p) const {
 		return false;
 	}
 	auto &other = other_p.Cast<TableFunctionRef>();
-	return bind_info == other.bind_info && function->Equals(*other.function);
+	return bind_info == other.bind_info && with_ordinality == other.with_ordinality &&
+	       function->Equals(*other.function);
 }
 
 const std::unique_ptr<ParsedExpression> &TableFunctionRef::SerializableFunction() const {
@@ -32,10 +33,11 @@ const std::unique_ptr<ParsedExpression> &TableFunctionRef::SerializableFunction(
 std::unique_ptr<TableRef> TableFunctionRef::Copy() {
 	auto copy = std::make_unique<TableFunctionRef>();
 
+	copy->seen = seen;
 	copy->function = function->Copy();
 	copy->bind_info = bind_info;
-	copy->column_name_alias = column_name_alias;
 	copy->with_ordinality = with_ordinality;
+	copy->in_select_list = in_select_list;
 	CopyProperties(*copy);
 
 	return std::move(copy);

@@ -28,10 +28,13 @@
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/json/json_geojson.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
 namespace duckdb {
@@ -61,33 +64,23 @@ struct JSONCopyFormatOptions {
 	optional_ptr<const Expression> timestamptz_ns_format_expression;
 };
 
-static JSONGeometryFormat ParseGeometryFormat(const Value &value) {
-	if (value.IsNull()) {
-		return JSONGeometryFormat::WKT;
+static JSONGeometryFormat ParseGeometryFormat(std::string_view value) {
+	const auto format = magic_enum::enum_cast<JSONGeometryFormat>(value, magic_enum::case_insensitive);
+	if (!format) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid value \"", value, "\" for json_geometry_format, expected 'wkt' or 'geojson'"));
 	}
-	const auto format = absl::AsciiStrToLower(StringValue::Get(value));
-	if (format == "wkt") {
-		return JSONGeometryFormat::WKT;
-	}
-	if (format == "geojson") {
-		return JSONGeometryFormat::GEOJSON;
-	}
-	throw InvalidInputException("Invalid value \"%s\" for json_geometry_format, expected 'wkt' or 'geojson'",
-	                            StringValue::Get(value));
+	return *format;
 }
 
 void JsonGeometryFormatSetting::OnSet(SettingCallbackInfo &, Value &parameter) {
-	ParseGeometryFormat(parameter);
+	ParseGeometryFormat(StringValue::Get(parameter));
 }
 
 //! GEOMETRY is written as WKT unless the json_geometry_format setting says otherwise. COPY ... TO ...
 //! (FORMAT GEOJSON) writes GeoJSON regardless, by overriding this afterwards.
 static JSONGeometryFormat ClientGeometryFormat(ClientContext &context) {
-	Value value;
-	if (!context.TryGetCurrentSetting("json_geometry_format", value)) {
-		return JSONGeometryFormat::WKT;
-	}
-	return ParseGeometryFormat(value);
+	return ParseGeometryFormat(Settings::Get<JsonGeometryFormatSetting>(context));
 }
 
 static JSONCopyFormatOptions ClientFormatOptions(ClientContext &context) {
@@ -161,7 +154,7 @@ public:
 };
 
 static bool HasOwnJSONCast(const CastFunctionSet &casts, const LogicalType &type) {
-	return type.HasAlias() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
+	return type.Base().IsNamed() && casts.HasExactRegisteredCast(type, LogicalType::JSON());
 }
 
 static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &type) {
@@ -253,7 +246,7 @@ static LogicalType GetJSONType(const CastFunctionSet &casts, const LogicalType &
 static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInput &input, bool object) {
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
-	auto &casts = CastFunctionSet::Get(input.GetClientContext());
+	auto &casts = CastFunctionSet::Get();
 	auto &bound_arguments = bound_function.GetArguments();
 	bound_arguments.clear();
 	bound_arguments.reserve(arguments.size());
@@ -560,14 +553,14 @@ static JSONTexts EncodeValueTexts(JSONEncodeContext &ctx, Vector &value_v, idx_t
 	framing.null_text = JSONStringWriter::NULL_TEXT;
 	framing.zone = ctx.zone;
 	const auto column = BindJSONText(value_text, value_v.GetType(), value_data, framing, ctx.arena);
-	auto sizes = reinterpret_cast<uint32_t *>(ctx.arena.AllocateAligned(sizeof(uint32_t) * MaxValue<idx_t>(count, 1)));
+	auto sizes = reinterpret_cast<uint32_t *>(ctx.arena.AllocateAligned(sizeof(uint32_t) * std::max<idx_t>(count, 1)));
 	column.size(column, 0, count, sizes);
 	idx_t total = 0;
 	for (idx_t i = 0; i < count; i++) {
 		total += sizes[i];
 	}
 	JSONTextsWriter texts(ctx.arena, text_arena, count, total);
-	auto cursors = reinterpret_cast<char **>(ctx.arena.AllocateAligned(sizeof(char *) * MaxValue<idx_t>(count, 1)));
+	auto cursors = reinterpret_cast<char **>(ctx.arena.AllocateAligned(sizeof(char *) * std::max<idx_t>(count, 1)));
 	char *out = texts.Reserve(total);
 	for (idx_t i = 0; i < count; i++) {
 		cursors[i] = out;
@@ -1209,7 +1202,7 @@ static void ArrayFunction(DataChunk &args, ExpressionState &state, Vector &resul
 static void ToJSONFunctionInternal(Vector &input, const idx_t count, Vector &result, JSONFunctionLocalState &lstate,
                                    const JSONCopyFormatOptions &options) {
 	const bool constant = input.GetVectorType() == VectorType::CONSTANT_VECTOR;
-	const auto rows = constant ? MinValue<idx_t>(count, 1) : count;
+	const auto rows = constant ? std::min<idx_t>(count, 1) : count;
 	JSONEncodeContext ctx(lstate, options);
 	const auto texts = EncodeValues(ctx, input, rows, StringVector::GetStringAllocator(result));
 
@@ -1374,10 +1367,10 @@ void JSONFunctions::WriteGeoJSONCopyRows(ClientContext &context, const FunctionD
 //! Look up a column that the user named in a COPY option
 static optional_idx FindGeoJSONColumn(const child_list_t<LogicalType> &child_types, const std::string &name,
                                       const char *option_name) {
-	const auto found = FindCopyColumn(
-	    child_types, name, [](const auto &child) -> const std::string & { return child.first.GetIdentifierName(); });
-	if (found.IsValid()) {
-		return found;
+	const auto found =
+	    FindListed(child_types, name, [](const auto &child) -> std::string_view { return child.first; });
+	if (found) {
+		return found.position;
 	}
 	throw BinderException("COPY ... TO ... (FORMAT GEOJSON) option %s refers to column \"%s\", which is not being "
 	                      "written. Available columns: %s",
@@ -1424,13 +1417,8 @@ std::unique_ptr<FunctionData> JSONFunctions::BindGeoJSONCopy(ClientContext &cont
 		if (!id_column->empty()) {
 			id_index = FindGeoJSONColumn(child_types, *id_column, "ID_COLUMN");
 		}
-	} else {
-		for (idx_t i = 0; i < child_types.size(); i++) {
-			if (child_types[i].first == "id") {
-				id_index = i;
-				break;
-			}
-		}
+	} else if (const auto found = FindField(payload_type, "id")) {
+		id_index = found.position;
 	}
 	if (geometry_index.IsValid() && id_index.IsValid() && geometry_index.GetIndex() == id_index.GetIndex()) {
 		throw BinderException("COPY ... TO ... (FORMAT GEOJSON) cannot write the same column as both the geometry "
@@ -1480,8 +1468,8 @@ static std::unique_ptr<FunctionData> JSONCopyToJSONDeserialize(Deserializer &des
 	                                        has_timestamp_format, std::move(timestamp_format_string));
 }
 
-LogicalType JSONFunctions::GetJSONCopyPayloadType(ClientContext &context, const LogicalType &type) {
-	return GetJSONType(CastFunctionSet::Get(context), type);
+LogicalType JSONFunctions::GetJSONCopyPayloadType(const LogicalType &type) {
+	return GetJSONType(CastFunctionSet::Get(), type);
 }
 
 std::unique_ptr<FunctionData> JSONFunctions::BindJSONCopyFormats(ClientContext &context, const std::string &date_format,
@@ -1668,8 +1656,8 @@ void JSONFunctions::RegisterJSONCreateCastFunctions(BuiltinFunctions &loader) {
 			}
 		}();
 		// We prefer going to JSON over going to VARCHAR if a function can do either
-		const auto source_to_json_cost = MaxValue<int64_t>(
-		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), source_type, LogicalType::VARCHAR) - 1, 0);
+		const auto source_to_json_cost =
+		    std::max<int64_t>(loader.Casts().ImplicitCastCost(source_type, LogicalType::VARCHAR) - 1, 0);
 		loader.AddCastFunction(source_type, LogicalType::JSON(), AnyToJSONCastBind, source_to_json_cost);
 	}
 }

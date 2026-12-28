@@ -1,0 +1,91 @@
+# A file that an Iceberg cleanup can't delete is a warning in the server log. It doesn't hide the error behind the cleanup.
+
+control substitution on
+
+
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+SET warnings_as_errors = true;
+
+
+statement ok
+SET sdb_faults = 'iceberg_cleanup_delete_fails';
+
+
+# The query itself puts a file where the table's metadata goes, so the COPY can't create the table and removes its data.
+statement error an Iceberg table already exists at this location
+COPY (
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/taken/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  SELECT * FROM other
+) TO '${__TEST_DIR__}/taken' (FORMAT ICEBERG);
+
+query
+SELECT count(*) FROM sdb_logs
+WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete one or more of % file(s): %intentional debug error%';
+----
+count
+1
+
+
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/taken/data/*.parquet');
+----
+count
+1
+
+
+# Without the warning in the log, the COPY still reports its own error.
+foreach place,unlogged errors_only,logging_level='error' silent,enable_logging=false
+
+statement ok
+SET ${unlogged};
+
+
+statement error
+COPY (
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/${place}/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  SELECT * FROM other
+) TO '${__TEST_DIR__}/${place}' (FORMAT ICEBERG);
+----
+db error: ERROR: <slt:ignore>an Iceberg table already exists at this location<slt:ignore>
+
+
+endloop
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+RESET logging_level;
+
+
+query
+SELECT count(*) FROM sdb_logs WHERE log_level = 'WARNING' AND message LIKE 'Iceberg Transaction Cleanup, failed to delete%';
+----
+count
+1
+
+
+statement ok
+SET sdb_faults = '-iceberg_cleanup_delete_fails';
+
+
+statement error an Iceberg table already exists at this location
+COPY (
+  WITH other AS MATERIALIZED (COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/removed/metadata' (FORMAT csv, PER_THREAD_OUTPUT))
+  SELECT * FROM other
+) TO '${__TEST_DIR__}/removed' (FORMAT ICEBERG);
+
+query
+SELECT count(*) FROM glob('${__TEST_DIR__}/removed/data/*.parquet');
+----
+count
+0

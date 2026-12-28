@@ -1,0 +1,116 @@
+control substitution on
+
+# A table's name that is handed to query_table() as an argument of a macro or a function belongs to the caller. A
+# default, and a text that the body builds, belong to the body.
+statement ok
+CREATE DATABASE qtc_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE qtc_${__DATABASE__}.public.qtc_t AS SELECT 'of the macro' AS v;
+
+
+statement ok
+CREATE TABLE qtc_t AS SELECT 'of the caller' AS v;
+
+
+statement ok
+CREATE MACRO qtc_${__DATABASE__}.public.qtc_rows(tbl := 'qtc_t') AS TABLE SELECT v FROM query_table(tbl);
+
+
+statement ok
+CREATE MACRO qtc_${__DATABASE__}.public.qtc_cast(tbl) AS TABLE SELECT v FROM query_table(tbl::VARCHAR);
+
+
+statement ok
+CREATE MACRO qtc_${__DATABASE__}.public.qtc_list(tbl) AS TABLE SELECT v FROM query_table([tbl, 'qtc_t']);
+
+
+statement ok
+CREATE MACRO qtc_${__DATABASE__}.public.qtc_built(tbl) AS TABLE SELECT v FROM query_table('qtc_' || tbl);
+
+
+statement ok
+CREATE MACRO qtc_${__DATABASE__}.public.qtc_value(tbl) AS (SELECT max(v) FROM query_table(tbl));
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_rows('qtc_t');
+----
+v
+of the caller
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_rows();
+----
+v
+of the macro
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_cast('qtc_t');
+----
+v
+of the caller
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_list('qtc_t') ORDER BY v;
+----
+v
+of the caller
+of the macro
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_built('t');
+----
+v
+of the macro
+
+
+query
+SELECT qtc_${__DATABASE__}.public.qtc_value('qtc_t') AS v;
+----
+v
+of the caller
+
+
+statement ok
+CREATE TEMP TABLE qtc_mine AS SELECT 'temporary' AS v;
+
+
+query
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_rows('qtc_mine');
+----
+v
+temporary
+
+
+statement ok
+CREATE SCHEMA qtc_s;
+
+
+statement ok
+CREATE TABLE qtc_s.qtc_t AS SELECT 'of the path' AS v;
+
+
+statement ok
+CREATE FUNCTION qtc_on_path(tbl TEXT) RETURNS TEXT LANGUAGE SQL SET search_path = qtc_s
+AS $$ SELECT (SELECT max(v) FROM query_table(tbl)) || ', ' || (SELECT max(v) FROM qtc_t) $$;
+
+
+query
+SELECT qtc_on_path('qtc_t') AS v;
+----
+v
+of the caller, of the path
+
+
+statement error relation "zzzzzzzz" does not exist
+SELECT v FROM qtc_${__DATABASE__}.public.qtc_rows('zzzzzzzz');
+
+
+statement ok
+DROP DATABASE qtc_${__DATABASE__};

@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <array>
@@ -33,21 +34,15 @@
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
-#include <pcg_random.hpp>
 #include <utility>
 
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/utils/blas.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shuffle.hpp"
-
-extern "C" int sgemm_(const char* transa, const char* transb, const int* m,
-                      const int* n, const int* k, const float* alpha,
-                      const float* a, const int* lda, const float* b,
-                      const int* ldb, const float* beta, float* c,
-                      const int* ldc);
 
 namespace irs {
 namespace {
@@ -138,7 +133,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
                                         ReadContext& ctx, uint64_t n_train,
                                         uint32_t seed) {
   std::vector<float> sample(static_cast<size_t>(n_train) * d);
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   uint64_t seen = 0;
   const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
                                   const float* data,
@@ -168,7 +163,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
   } else {
     std::vector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
-    pcg32 seg_rng{seed};
+    absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
 
     ColumnReader::VectorScratch scratch{vector_column.Type()};

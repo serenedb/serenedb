@@ -58,4 +58,59 @@ idx_t ByteSet::Find(std::string_view field, idx_t from) const {
 	return FindSpecial(field, from, *this);
 }
 
+static std::string_view EntityText(char byte, std::string_view apostrophe) {
+	switch (byte) {
+	case '&':
+		return "&amp;";
+	case '<':
+		return "&lt;";
+	case '>':
+		return "&gt;";
+	case '"':
+		return "&quot;";
+	case '\'':
+		return apostrophe;
+	case '\r':
+		return "&#x0d;";
+	default:
+		throw InternalException("No entity is known for the byte %d", static_cast<uint8_t>(byte));
+	}
+}
+
+EntityEscaper::EntityEscaper(std::string_view bytes, std::string_view apostrophe) : specials(bytes) {
+	for (const char byte : bytes) {
+		const auto text = EntityText(byte, apostrophe);
+		auto &entity = entities[byte & 0x0F];
+		memcpy(entity.text, text.data(), text.size());
+		entity.size = static_cast<uint8_t>(text.size());
+	}
+}
+
+const EntityEscaper &EntityEscaper::Xml() {
+	static const EntityEscaper escaper("&<>\r");
+	return escaper;
+}
+
+idx_t EntityEscaper::EscapedSize(std::string_view text) const {
+	return duckdb::EscapedSize(text, specials, [&](char byte) { return EntityOf(byte).size - 1; });
+}
+
+char *EntityEscaper::Write(char *out, std::string_view text) const {
+	return WriteEscaped(out, text, specials, [&](char *cursor, char byte) {
+		const auto &entity = EntityOf(byte);
+		memcpy(cursor, entity.text, 4);
+		memcpy(cursor + entity.size - 4, entity.text + entity.size - 4, 4);
+		return cursor + entity.size;
+	});
+}
+
+std::string EntityEscaper::Escaped(std::string_view text) const {
+	std::string result;
+	result.resize_and_overwrite(EscapedSize(text), [&](char *out, size_t size) {
+		Write(out, text);
+		return size;
+	});
+	return result;
+}
+
 } // namespace duckdb

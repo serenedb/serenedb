@@ -71,7 +71,7 @@ private:
 			auto entry_count = ValidityMask::EntryCount(count);
 			for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 				auto validity_entry = mask.GetValidityEntry(entry_idx);
-				idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+				idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 				if (ValidityMask::AllValid(validity_entry)) {
 					// all valid: perform operation
 					for (; base_idx < next; base_idx++) {
@@ -135,7 +135,7 @@ private:
 		auto entry_count = ValidityMask::EntryCount(count);
 		for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
 			auto validity_entry = mask.GetValidityEntry(entry_idx);
-			idx_t next = MinValue<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
+			idx_t next = std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
 			if (!OP::IgnoreNull() || ValidityMask::AllValid(validity_entry)) {
 				// all valid: perform operation
 				for (; base_idx < next; base_idx++) {
@@ -329,13 +329,10 @@ public:
 		OP::template ConstantOperation<STATE_TYPE, OP>(*reinterpret_cast<STATE_TYPE *>(state), aggr_input_data, count);
 	}
 
-	template <class...>
-	using void_t_helper = void;
-
 	template <class OP, class STATE, class = void>
 	struct HasClusteredLocalState : std::false_type {};
 	template <class OP, class STATE>
-	struct HasClusteredLocalState<OP, STATE, void_t_helper<typename OP::template ClusteredLocalState<STATE>::Type>>
+	struct HasClusteredLocalState<OP, STATE, std::void_t<typename OP::template ClusteredLocalState<STATE>::Type>>
 	    : std::true_type {};
 	template <class OP, class STATE>
 	using clustered_local_state_t = typename OP::template ClusteredLocalState<STATE>::Type;
@@ -345,14 +342,14 @@ public:
 	template <class OP, class INPUT, class LOCAL>
 	struct HasClusteredLocalRepeatCount<
 	    OP, INPUT, LOCAL,
-	    void_t_helper<decltype(OP::template UpdateClusteredLocal<INPUT, LOCAL>(
+	    std::void_t<decltype(OP::template UpdateClusteredLocal<INPUT, LOCAL>(
 	        std::declval<LOCAL &>(), std::declval<const INPUT &>(), std::declval<idx_t>()))>> : std::true_type {};
 
 	template <class OP, class INPUT, class LOCAL, class = void>
 	struct HasClusteredLocalRun : std::false_type {};
 	template <class OP, class INPUT, class LOCAL>
 	struct HasClusteredLocalRun<OP, INPUT, LOCAL,
-	                            void_t_helper<decltype(OP::template UpdateClusteredLocalRun<INPUT, LOCAL>(
+	                            std::void_t<decltype(OP::template UpdateClusteredLocalRun<INPUT, LOCAL>(
 	                                std::declval<LOCAL &>(), std::declval<const INPUT *>(), std::declval<idx_t>()))>>
 	    : std::true_type {};
 
@@ -565,13 +562,13 @@ public:
 	struct HasClusteredOperation : std::false_type {};
 	template <class OP, class INPUT_TYPE, class STATE_TYPE>
 	struct HasClusteredOperation<OP, INPUT_TYPE, STATE_TYPE,
-	                             void_t_helper<decltype(&OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>)>>
+	                             std::void_t<decltype(&OP::template ClusteredOp<INPUT_TYPE, STATE_TYPE, OP>)>>
 	    : std::true_type {};
 
 	template <class INPUT_TYPE, class OP, class = void>
 	struct HasI64HugeintSumFastPath : std::false_type {};
 	template <class INPUT_TYPE, class OP>
-	struct HasI64HugeintSumFastPath<INPUT_TYPE, OP, void_t_helper<decltype(OP::ClusteredI64HugeintSum)>>
+	struct HasI64HugeintSumFastPath<INPUT_TYPE, OP, std::void_t<decltype(OP::ClusteredI64HugeintSum)>>
 	    : std::integral_constant<bool, std::is_integral<INPUT_TYPE>::value && OP::ClusteredI64HugeintSum> {};
 
 	template <class STATE_TYPE, class INPUT_TYPE, class OP>
@@ -669,7 +666,7 @@ public:
 	template <class OP, class = void>
 	struct HasSmallInputOperation : std::false_type {};
 	template <class OP>
-	struct HasSmallInputOperation<OP, void_t_helper<typename OP::SmallInputOperation>> : std::true_type {};
+	struct HasSmallInputOperation<OP, std::void_t<typename OP::SmallInputOperation>> : std::true_type {};
 
 	template <class STATE_TYPE, class INPUT_TYPE, class OP>
 	static void UnaryScatterRows(Vector &input, Vector &states, AggregateInputData &aggr_input_data, idx_t count) {
@@ -802,28 +799,28 @@ public:
 	struct HasBinaryBatchUpdate : std::false_type {};
 	template <class STATE_TYPE, class A_TYPE, class B_TYPE, class OP>
 	struct HasBinaryBatchUpdate<STATE_TYPE, A_TYPE, B_TYPE, OP,
-	                            void_t_helper<decltype(&OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>)>>
+	                            std::void_t<decltype(&OP::template BatchUpdate<A_TYPE, B_TYPE, STATE_TYPE>)>>
 	    : std::true_type {};
 
 	template <class STATE_TYPE, class OP, class = void>
 	struct HasRepeatedCombine : std::false_type {};
 	template <class STATE_TYPE, class OP>
 	struct HasRepeatedCombine<STATE_TYPE, OP,
-	                          void_t_helper<decltype(OP::template RepeatedCombine<STATE_TYPE, OP>(
+	                          std::void_t<decltype(OP::template RepeatedCombine<STATE_TYPE, OP>(
 	                              std::declval<const STATE_TYPE &>(), std::declval<STATE_TYPE &>(),
 	                              std::declval<AggregateInputData &>(), std::declval<idx_t>()))>> : std::true_type {};
 
 	template <class STATE_TYPE, class OP, class = void>
 	struct HasInitialize : std::false_type {};
 	template <class STATE_TYPE, class OP>
-	struct HasInitialize<STATE_TYPE, OP, void_t_helper<decltype(OP::Initialize(std::declval<STATE_TYPE &>()))>>
+	struct HasInitialize<STATE_TYPE, OP, std::void_t<decltype(OP::Initialize(std::declval<STATE_TYPE &>()))>>
 	    : std::true_type {};
 
 	template <class STATE_TYPE, class OP, class = void>
 	struct HasDestroy : std::false_type {};
 	template <class STATE_TYPE, class OP>
 	struct HasDestroy<STATE_TYPE, OP,
-	                  void_t_helper<decltype(OP::template Destroy<STATE_TYPE>(
+	                  std::void_t<decltype(OP::template Destroy<STATE_TYPE>(
 	                      std::declval<STATE_TYPE &>(), std::declval<AggregateInputData &>()))>> : std::true_type {};
 
 	template <class STATE_TYPE, class OP>
@@ -1027,8 +1024,8 @@ public:
 
 	template <typename OP>
 	static void IntersectFrames(const SubFrames &lefts, const SubFrames &rights, OP &op) {
-		const auto cover_start = MinValue(rights[0].start, lefts[0].start);
-		const auto cover_end = MaxValue(rights.back().end, lefts.back().end);
+		const auto cover_start = std::min(rights[0].start, lefts[0].start);
+		const auto cover_end = std::max(rights.back().end, lefts.back().end);
 		const FrameBounds last(cover_end, cover_end);
 
 		//	Subframe indices
@@ -1055,24 +1052,24 @@ public:
 			switch (overlap) {
 			case 0x00:
 				// i ∉ F U P
-				limit = MinValue(right->start, left->start);
+				limit = std::min(right->start, left->start);
 				op.Neither(i, limit);
 				break;
 			case 0x01:
 				// i ∈ P \ F
-				limit = MinValue(left->end, right->start);
+				limit = std::min(left->end, right->start);
 				op.Left(i, limit);
 				break;
 			case 0x02:
 				// i ∈ F \ P
-				limit = MinValue(right->end, left->start);
+				limit = std::min(right->end, left->start);
 				op.Right(i, limit);
 				break;
 			case 0x03:
 			default:
 				D_ASSERT(overlap == 0x03);
 				// i ∈ F ∩ P
-				limit = MinValue(right->end, left->end);
+				limit = std::min(right->end, left->end);
 				op.Both(i, limit);
 				break;
 			}

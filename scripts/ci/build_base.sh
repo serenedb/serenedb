@@ -35,7 +35,8 @@ main() {
 	rc=$?
 	sed -n 's/^digest=/base_digest=/p' "$scripts/outputs" >>"${GITHUB_OUTPUT:-/dev/null}"
 	rm -rf "$scripts"
-	git checkout -q --force "$head" && git submodule update -q --init --force --recursive || return 1
+	git checkout -q --force "$head" && git submodule update -q --init --force --recursive &&
+		git clean -ffdxq -e /out || return 1
 	return $rc
 }
 

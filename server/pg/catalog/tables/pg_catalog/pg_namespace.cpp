@@ -18,10 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
@@ -37,22 +36,27 @@ class PgNamespace final : public SystemTableScan<kPgNamespaceSql> {
 
   static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kSchemaTypes, SystemSchemas::Visit, kIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kSchemas,
+    .indexes = kIndexes,
+    .builtin = true,
+    .of_all_sessions = true,
+  }};
 
-  static constexpr auto kSchema = Shape<kSql, const duckdb::SchemaCatalogEntry>(
-    Col<"oid">(&duckdb::CatalogEntry::oid),
-    Col<"nspname">(&duckdb::CatalogEntry::name),
-    Col<"nspowner">(
-      [](const auto& schema) { return schema.permissions.owner; }),
-    Col<"nspacl">(
-      [](const auto& schema) { return AclOf(schema.permissions); }));
+  static constexpr auto kNamespace = Shape<kSql, const Object>(
+    Col<"oid">(kOid), Col<"nspname">([](const auto& schema, SystemScan& scan) {
+      return scan.SchemaName(schema);
+    }),
+    Col<"nspowner">(kOwner), Col<"nspacl">(kAcl));
 
-  void Row(const duckdb::SchemaCatalogEntry& schema) { Emit<kSchema>(schema); }
+  void Row(const Object& object, const catalog::SchemaDefinition&) {
+    Emit<kNamespace>(object);
+  }
 };
 
 }  // namespace
 
-SystemTable gPgNamespace = SystemTableOf<PgNamespace>();
+constinit const SystemTable gPgNamespace = SystemTableOf<PgNamespace>();
 
 }  // namespace sdb::pg

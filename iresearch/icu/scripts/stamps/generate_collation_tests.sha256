@@ -1,0 +1,6 @@
+CLDR_VERSION=release-48
+UNICODE_VERSION=17.0.0
+f3737b7bff774bdec3bcffe49b568b561a08d65ba4d05404bdf4d55605663488  iresearch/icu/scripts/generate_collation_tests.py
+49999d3f9affbdbab6dde87f59a4aa9bfcf142caea8399c458b9f0378d5ecc6c  iresearch/icu/scripts/generate_collation_data.py
+cdb774202ab8bf46dbeaac32a693951cd4073635d020168152a5a477a52c4c32  iresearch/icu/collation/generated/collation_data.cpp
+cc59f36ab61baea06181e8a342325015cddbf52b0f96dc47b71d26247e1dd814  tests/sqllogic/any/duck/collate/collation_tailorings.test_slow

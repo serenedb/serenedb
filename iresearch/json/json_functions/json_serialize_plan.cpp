@@ -2,7 +2,6 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/parser/parsed_data/create_pragma_function_info.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/logical_plan_verifier.hpp"
 #include "iresearch/planner/planner.hpp"
@@ -12,7 +11,6 @@
 #include "iresearch/json/json_serializer.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -148,7 +146,7 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 					plan->ResolveOperatorTypes();
 
 					ColumnBindingResolver resolver;
-					LogicalPlanVerifier::Verify(context, *plan);
+					LogicalPlanVerifier::Verify(*plan);
 					resolver.VisitOperator(*plan);
 
 					std::string operator_name;
@@ -162,23 +160,10 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 				}
 				writer.EndArray();
 				writer.EndObject();
-			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				writer.Clear();
-				writer.StartObject();
-				writer.Key("error");
-				writer.Boolean(true);
-				// error type and message
-				writer.Key("error_type");
-				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
-				writer.Key("error_message");
-				writer.String(error.RawMessage().c_str());
-				// add extra info
-				for (auto &entry : error.ExtraInfo()) {
-					writer.Key(entry.first.c_str());
-					writer.String(entry.second.c_str());
-				}
-				writer.EndObject();
+			} catch (const OutOfMemoryException &) {
+				throw;
+			} catch (const std::exception &ex) {
+				WriteJSONError(writer, ex);
 			}
 		});
 	});

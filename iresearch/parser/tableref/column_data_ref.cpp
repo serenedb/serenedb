@@ -47,21 +47,17 @@ bool ColumnDataRef::Equals(const TableRef &other_p) const {
 	return true;
 }
 
-optionally_owned_ptr<ColumnDataCollection> CopyCollection(optionally_owned_ptr<ColumnDataCollection> &collection) {
-	auto &unique = collection.get_owned_unique();
-	if (unique) {
-		// uniquely owned - need to copy over all the data and make a new collection
-		auto new_collection = std::make_unique<ColumnDataCollection>(collection->GetAllocator(), collection->Types());
-		new_collection->Append(*collection);
-		return std::move(new_collection);
-	}
-	auto &shared = collection.get_owned_shared();
-	if (shared) {
-		// shared ptr - we can directly reference it
+optionally_owned_ptr<ColumnDataCollection>
+CopyCollection(const optionally_owned_ptr<ColumnDataCollection> &collection) {
+	if (const auto &shared = collection.get_owned_shared()) {
 		return shared;
 	}
-	// unowned collection - just return the raw reference
-	return collection.get();
+	if (!collection.is_owned()) {
+		return collection.get_mutable();
+	}
+	auto copy = std::make_unique<ColumnDataCollection>(collection.get_mutable()->GetAllocator(), collection->Types());
+	copy->Append(*collection);
+	return copy;
 }
 
 std::unique_ptr<TableRef> ColumnDataRef::Copy() {

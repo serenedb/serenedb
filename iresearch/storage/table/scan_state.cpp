@@ -19,7 +19,7 @@ ScanSamplingInfo ScanSamplingInfo::FromOptions(const SampleOptions &options, idx
 	result.is_percentage = false;
 	result.target_sample_rows = NumericCast<idx_t>(options.sample_size.GetValue<int64_t>());
 	if (options.sample_rate > 0) {
-		result.sample_rate = MinValue(1.0, options.sample_rate);
+		result.sample_rate = std::min(options.sample_rate, 1.0);
 	} else {
 		result.SetRowCount(estimated_row_count);
 	}
@@ -30,7 +30,7 @@ ScanSamplingInfo ScanSamplingInfo::FromOptions(const SampleOptions &options, idx
 
 void ScanSamplingInfo::SetRowCount(idx_t row_count) {
 	sample_rate =
-	    row_count == 0 ? 1.0 : MinValue(1.0, static_cast<double>(target_sample_rows) / static_cast<double>(row_count));
+	    row_count == 0 ? 1.0 : std::min(static_cast<double>(target_sample_rows) / static_cast<double>(row_count), 1.0);
 }
 
 bool ScanSamplingInfo::KeepsRow(idx_t row_idx) const {

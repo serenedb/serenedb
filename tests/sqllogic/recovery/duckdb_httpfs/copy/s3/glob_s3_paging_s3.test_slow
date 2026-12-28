@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test globbing of a large number of parquet files to test the paging mechanism
@@ -25,7 +22,7 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
-skipif postgres
+# Recovery always uses SereneDB, where the insertion order setting applies.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -75,6 +72,7 @@ foreach format parquet csv
 query
 select sum(column0) from 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_paging/paging/t*.${format}'
 ----
+sum
 500500
 
 endloop
@@ -87,6 +85,10 @@ SET parquet_metadata_cache=true;
 
 foreach urlstyle path vhost
 
+# Exercise both styles with the cache enabled, too.
+statement ok
+SET s3_url_style='${urlstyle}'
+
 foreach format parquet
 
 loop i 0 2
@@ -95,6 +97,7 @@ loop i 0 2
 query
 select sum(column0) from 's3://test-bucket/${__DATABASE__}/parquet_glob_s3_paging/paging/t*.${format}'
 ----
+sum
 500500
 
 endloop
@@ -103,9 +106,11 @@ endloop
 
 endloop
 
+# Keep request logs in memory so the method counts and User-Agent check see actual traffic.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
+# Leave the User-Agent unset so the LISTs must carry the default client identity.
 foreach s3_allow_recursive_globs true false
 
 statement ok
@@ -114,36 +119,36 @@ SET s3_allow_recursive_globbing = ${s3_allow_recursive_globs}
 query
 SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob*/some-non-existent-folder/*');
 ----
+count
 0
 
 query
 SELECT count(*) FROM glob('s3://test-bucket/${__DATABASE__}/parquet_glob*/paging/*');
 ----
+count
 2002
 
 endloop
 
-# every logged request must carry a User-Agent that identifies duckdb
+# Every logged request must identify the server as advertised by pragma_user_agent().
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT count(*) > 0, count(*) FILTER (
+  WHERE request.headers['User-Agent'] IS NULL
+     OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
 ----
-0
+?column?	count
+t	0
 
-# FIXME: SKIP — the per-context HTTP request counts below changed on bump_to_main.
-# The glob results still pass (0 and 2002 above); only the ListObjectsV2 GET counts
-# moved: expected 5 rows (3,11,11,11,11), CI now sees 4 rows (3,11,9,9). This is
-# consistent with the glob-result caching on this branch reusing/skipping list calls
-# (see cache_globs work + worker memory on glob cache transaction semantics). Skipping
-# the request-count assertion until the cache behavior is finalized and the golden
-# values are re-derived against a live minio. Correctness coverage above still runs.
-mode skip
+# Recursive listing probes the dense prefix and two directory levels, then
+# reads three pages only for the matching directory. Nonrecursive globs
+# read the 2,002 keys in three flat pages each.
 query
 FROM (FROM sdb_logs_parsed('HTTP') SELECT count(*), sum(request.type == 'HEAD') head, sum(request.type == 'GET') get, sum(request.type == 'POST') post, sum(request.type == 'PUT') put GROUP BY context_id ORDER BY context_id) WHERE post == 0;
 ----
+count	head	get	post	put
 3	0	3	0	0
-11	0	11	0	0
-11	0	11	0	0
-11	0	11	0	0
-11	0	11	0	0
+6	0	6	0	0
+3	0	3	0	0
+3	0	3	0	0

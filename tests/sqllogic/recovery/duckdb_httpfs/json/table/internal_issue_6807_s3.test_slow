@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test logarithmic growth of read buffer for sequential reads
@@ -41,7 +37,7 @@ COPY (SELECT i, md5(i::VARCHAR) AS payload FROM range(1000000) t(i))
 TO 's3://test-bucket/${__DATABASE__}/internal_issue_6807.json.gz' (FORMAT JSON, COMPRESSION GZIP);
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 CREATE TABLE T AS FROM 's3://test-bucket/${__DATABASE__}/internal_issue_6807.json.gz';
@@ -49,9 +45,11 @@ CREATE TABLE T AS FROM 's3://test-bucket/${__DATABASE__}/internal_issue_6807.jso
 query
 SELECT count(*) FROM T;
 ----
+count
 1000000
 
 query
 SELECT count(*) BETWEEN 2 AND 59 FROM sdb_logs_parsed('HTTP') WHERE request.type = 'GET';
 ----
+?column?
 t

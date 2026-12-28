@@ -10,7 +10,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	auto definition_node_stats = PropagateStatistics(op.children[0]);
 
 	auto definition_bindings = op.children[0]->GetColumnBindings();
-	auto column_count = MinValue<idx_t>(op.column_count, definition_bindings.size());
+	auto column_count = std::min<idx_t>(op.column_count, definition_bindings.size());
 
 	CTEStatistics cte_stats;
 	cte_stats.column_stats.reserve(column_count);
@@ -44,7 +44,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	auto &cte_stats = entry->second;
 
 	auto bindings = op.GetColumnBindings();
-	auto column_count = MinValue<idx_t>(bindings.size(), cte_stats.column_stats.size());
+	auto column_count = std::min<idx_t>(bindings.size(), cte_stats.column_stats.size());
 	for (idx_t i = 0; i < column_count; i++) {
 		auto &column_stats = cte_stats.column_stats[i];
 		if (!column_stats || column_stats->GetType() != op.chunk_types[i]) {

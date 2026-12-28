@@ -1,0 +1,104 @@
+# The parser and binder checks need no SQLite scanner. create_trigger_external.test covers the foreign table.
+# Both engines report the same cause. DuckDB adds an error class and a location for syntax errors.
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger BEFORE DELETE ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger INSTEAD OF INSERT ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER UPDATE ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER UPDATE OF col1, col2 ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_table FOR EACH ROW INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_table FOR EACH STATEMENT INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER IF NOT EXISTS my_trigger AFTER INSERT ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_schema.my_trigger AFTER INSERT ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:(db error: ERROR|Parser Error): syntax error at or near "\."(\n\nLINE 1: CREATE TRIGGER [^\n]+\n +\^+)?\n
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_schema.my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:.*(Table with name "my_schema\.my_table" does not exist because schema "my_schema" does not exist|relation "my_schema\.my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_table DELETE FROM other_table WHERE id = 1;
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT ON my_table UPDATE other_table SET col = 1;
+----
+<REGEX>:.*(Table with name my_table does not exist!|relation "my_table" does not exist).*
+
+
+statement error
+CREATE TRIGGER my_trigger AFTER INSERT my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:(db error: ERROR|Parser Error): syntax error at or near "my_table"(\n\nLINE 1: CREATE TRIGGER [^\n]+\n +\^+)?\n
+
+
+statement error
+CREATE TRIGGER my_trigger INSERT ON my_table INSERT INTO log_table VALUES (1);
+----
+<REGEX>:(db error: ERROR|Parser Error): syntax error at or near "INSERT"(\n\nLINE 1: CREATE TRIGGER [^\n]+\n +\^+)?\n
+
+
+statement ok
+CREATE TABLE base_tbl (id INTEGER);
+
+statement ok
+CREATE VIEW base_view AS SELECT * FROM base_tbl;
+
+statement error
+CREATE TRIGGER trg_on_view AFTER INSERT ON base_view FOR EACH STATEMENT
+    INSERT INTO base_tbl VALUES (1);
+----
+<REGEX>:.*CREATE TRIGGER requires a base table(, not a view or subquery|\nDETAIL: view base_view is not a table\.)\n?.*
+
+
+statement error
+CREATE TRIGGER trg_instead_of INSTEAD OF INSERT ON base_tbl FOR EACH STATEMENT
+    INSERT INTO base_tbl VALUES (1);
+----
+<REGEX>:(db error: ERROR|Not implemented Error): INSTEAD OF triggers are not yet supported\n

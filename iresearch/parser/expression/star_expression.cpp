@@ -1,5 +1,6 @@
 #include "iresearch/parser/expression/star_expression.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -8,8 +9,23 @@
 #include "iresearch/common/exception.hpp"
 
 #include "iresearch/common/serializer/serializer.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+namespace {
+
+std::string Sorted(const auto &list, const auto &text) {
+	std::vector<std::string> entries;
+	entries.reserve(list.size());
+	for (const auto &entry : list) {
+		entries.push_back(text(entry));
+	}
+	absl::c_sort(entries);
+	return absl::StrJoin(entries, ", ");
+}
+
+} // namespace
 
 StarExpression::StarExpression(Identifier relation_name_p)
     : ParsedExpression(ExpressionType::STAR, ExpressionClass::STAR), relation_name(std::move(relation_name_p)) {
@@ -23,17 +39,41 @@ std::string StarExpression::ToString() const {
 	const bool has_exclude = !exclude_list.empty();
 	const bool has_replace = !replace_list.empty();
 	const bool has_rename = !rename_list.empty();
-	const auto replaces = absl::StrJoin(replace_list, ", ", [](std::string *out, const auto &entry) {
-		absl::StrAppend(out, entry.second->ToString(), " AS ", SQLIdentifier::ToString(entry.first));
+	const auto excludes = Sorted(exclude_list, [](const auto &entry) { return entry.ToString(); });
+	const auto replaces = Sorted(replace_list, [](const auto &entry) {
+		return absl::StrCat(entry.second->ToString(), " AS ", SQLIdentifier::ToString(entry.first));
 	});
-	const auto renames = absl::StrJoin(rename_list, ", ", [](std::string *out, const auto &entry) {
-		absl::StrAppend(out, entry.first.ToString(), " AS ", SQLIdentifier::ToString(entry.second));
+	const auto renames = Sorted(rename_list, [](const auto &entry) {
+		return absl::StrCat(entry.first.ToString(), " AS ", SQLIdentifier::ToString(entry.second));
 	});
 	return absl::StrCat(columns ? "COLUMNS(" : "", has_relation ? SQLIdentifier::ToString(relation_name) : "",
-	                    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "",
-	                    absl::StrJoin(exclude_list, ", ", ToStringFormatter()), has_exclude ? ")" : "",
+	                    has_relation ? ".*" : "*", has_exclude ? " EXCLUDE (" : "", excludes, has_exclude ? ")" : "",
 	                    has_replace ? " REPLACE (" : "", replaces, has_replace ? ")" : "",
 	                    has_rename ? " RENAME (" : "", renames, has_rename ? ")" : "", columns ? ")" : "");
+}
+
+void StarExpression::SetNamesInLists(std::span<const SpelledColumn> listed) {
+  for (const auto& [written, found] : listed) {
+    const auto move = [&](auto& list, const auto& from, auto to,
+                          std::string_view noun) {
+      const auto entry = list.find(from);
+      if (entry == list.end()) {
+        return;
+      }
+      auto value = std::move(entry->second);
+      list.erase(entry);
+      if (!list.try_emplace(std::move(to), std::move(value)).second) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Duplicate entry \"", found.column, "\" in ",
+                                noun, " list"));
+      }
+    };
+    if (exclude_list.erase(written) != 0) {
+      exclude_list.insert(found);
+    }
+    move(replace_list, written.column, found.column, "REPLACE");
+    move(rename_list, written, found, "RENAME");
+  }
 }
 
 bool StarExpression::IsStar(const ParsedExpression &a) {

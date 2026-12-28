@@ -3,7 +3,7 @@
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
 #include "iresearch/common/types/bignum.hpp"
 #include "iresearch/common/bignum.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 
 namespace duckdb {
 
@@ -26,7 +26,7 @@ static bignum_t IntToBignum(StringHeap &heap, T int_value) {
 	if (abs_value == 0) {
 		data_byte_size = 1;
 	} else {
-		const uint32_t bits_needed = 64 - static_cast<uint32_t>(CountZeros<uint64_t>::Leading(abs_value));
+		const uint32_t bits_needed = std::bit_width(abs_value);
 		data_byte_size = (bits_needed + 7) / 8;
 	}
 
@@ -55,7 +55,7 @@ bignum_t HugeintCastToBignum::Operation(uhugeint_t int_value, StringHeap &heap) 
 	if (int_value.upper == 0) {
 		data_byte_size = 0;
 	} else {
-		const uint32_t bits_needed = 64 - static_cast<uint32_t>(CountZeros<uint64_t>::Leading(int_value.upper));
+		const uint32_t bits_needed = std::bit_width(int_value.upper);
 		data_byte_size = (bits_needed + 7) / 8;
 	}
 
@@ -65,7 +65,7 @@ bignum_t HugeintCastToBignum::Operation(uhugeint_t int_value, StringHeap &heap) 
 		data_byte_size += 8;
 	} else {
 		if (int_value.lower != 0) {
-			const uint32_t bits_needed = 64 - static_cast<uint32_t>(CountZeros<uint64_t>::Leading(int_value.lower));
+			const uint32_t bits_needed = std::bit_width(int_value.lower);
 			data_byte_size += (bits_needed + 7) / 8;
 		}
 	}
@@ -118,7 +118,7 @@ bignum_t HugeintCastToBignum::Operation(hugeint_t int_value, StringHeap &heap) {
 	if (abs_value_upper == 0) {
 		data_byte_size = 0;
 	} else {
-		const uint32_t bits_needed = 64 - static_cast<uint32_t>(CountZeros<uint64_t>::Leading(abs_value_upper));
+		const uint32_t bits_needed = std::bit_width(abs_value_upper);
 		data_byte_size = (bits_needed + 7) / 8;
 	}
 
@@ -128,7 +128,7 @@ bignum_t HugeintCastToBignum::Operation(hugeint_t int_value, StringHeap &heap) {
 		data_byte_size += 8;
 	} else {
 		if (int_value.lower != 0) {
-			const uint32_t bits_needed = 64 - static_cast<uint32_t>(CountZeros<uint64_t>::Leading(int_value.lower));
+			const uint32_t bits_needed = std::bit_width(int_value.lower);
 			data_byte_size += (bits_needed + 7) / 8;
 		}
 	}

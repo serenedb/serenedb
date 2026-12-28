@@ -36,8 +36,6 @@
 
 namespace duckdb {
 
-class AttachedDatabase;
-class DatabaseInstance;
 class FileOpener;
 class FileSystem;
 class Logger;
@@ -207,7 +205,7 @@ public:
 		written += size;
 		while (size > 0) {
 			auto &target = targets[index];
-			const auto chunk = MinValue(size, target.size - offset);
+			const auto chunk = std::min(size, target.size - offset);
 			if (target.data && index >= told) {
 				memcpy(target.data + offset, data, chunk);
 			}
@@ -345,8 +343,6 @@ public:
 
 public:
 	DUCKDB_API static FileSystem &GetFileSystem(ClientContext &context);
-	DUCKDB_API static FileSystem &GetFileSystem(DatabaseInstance &db);
-	DUCKDB_API static FileSystem &GetLocal(DatabaseInstance &db);
 
 	DUCKDB_API virtual std::unique_ptr<FileHandle> OpenFile(const std::string &path, FileOpenFlags flags,
 	                                                   optional_ptr<FileOpener> opener = nullptr);
@@ -518,7 +514,7 @@ public:
 	DUCKDB_API static std::string GetEnvVariable(const std::string &name);
 
 	//! Whether there is a glob in the string
-	DUCKDB_API static bool HasGlob(const std::string &str);
+	static bool HasGlob(std::string_view path);
 	//! Runs a glob on the file system, returning a list of matching files
 	DUCKDB_API virtual std::vector<OpenFileInfo> Glob(const std::string &path, FileOpener *opener = nullptr);
 	DUCKDB_API std::unique_ptr<MultiFileList> Glob(const std::string &path, const FileGlobInput &input,
@@ -582,11 +578,6 @@ public:
 
 	//! Whether or not a file is remote or local, based only on file path
 	DUCKDB_API static bool IsRemoteFile(const std::string &path);
-
-	DUCKDB_API virtual void SetDisabledFileSystems(const std::vector<std::string> &names);
-	DUCKDB_API virtual bool SubSystemIsDisabled(const std::string &name);
-	//! Check if the filesystem that would handle this path is disabled
-	DUCKDB_API virtual bool IsDisabledForPath(const std::string &path);
 
 	DUCKDB_API static bool IsDirectory(const OpenFileInfo &info);
 

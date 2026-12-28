@@ -29,7 +29,6 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/function/partition_stats.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parallel/async_result.hpp"
 #include "iresearch/parallel/lookup_tasks.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -244,7 +243,7 @@ void LookupRowGroup(ClientContext &context, ParquetReader &reader, ParquetReadGl
 	auto i = begin;
 	while (i < end) {
 		const auto vector_start = offset_of(i) / STANDARD_VECTOR_SIZE * STANDARD_VECTOR_SIZE;
-		const auto vector_end = MinValue<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
+		const auto vector_end = std::min<idx_t>(vector_start + STANDARD_VECTOR_SIZE, group_rows);
 		if (vector_start > scan_state.offset_in_group) {
 			reader.SkipRows(scan_state, vector_start - scan_state.offset_in_group);
 		}
@@ -313,7 +312,7 @@ void ParquetLookupRows(ClientContext &context, ParquetReader &reader, ParquetRea
 		i = end;
 	}
 	cursor.reader_lstate.scan_state.op = nullptr;
-	const auto workers = MinValue<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
+	const auto workers = std::min<idx_t>(ranges.size(), TaskScheduler::QueryThreads(context));
 	if (workers <= 1) {
 		for (const auto &[group, begin, end] : ranges) {
 			LookupRowGroup(context, reader, reader_gstate, cursor, group, pks, begin, end, survivors, output);
@@ -362,7 +361,7 @@ void ParquetScanFunction::AddNamedParameters(TableFunction &table_function) {
 }
 
 //! Bind a parquet scan. The wrapped single-file function is resolved here rather than taken from the function that
-//! is being bound - callers that manage parquet files themselves (e.g. DuckLake) bind this through a TableFunction
+//! is being bound - callers that manage parquet files themselves (e.g. Iceberg) bind this through a TableFunction
 //! they construct, which carries none of our info
 static std::unique_ptr<FunctionData> ParquetMultiFileBind(ClientContext &context, TableFunctionBindInput &input,
                                                      std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {

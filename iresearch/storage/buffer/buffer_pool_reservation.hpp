@@ -8,40 +8,44 @@
 
 #pragma once
 
+#include <utility>
+
 #include "iresearch/common/enums/memory_tag.hpp"
+#include "iresearch/common/typedefs.hpp"
+#include "iresearch/storage/buffer/memory_budget.hpp"
 
 namespace duckdb {
 
 enum class BlockState : uint8_t { BLOCK_UNLOADED = 0, BLOCK_LOADED = 1 };
 
-// Forward declaration.
-class BufferPool;
-
-struct BufferPoolReservation {
-	MemoryTag tag;
-	idx_t size {0};
-	BufferPool &pool;
-
-	BufferPoolReservation(MemoryTag tag, BufferPool &pool);
-	BufferPoolReservation(const BufferPoolReservation &) = delete;
-	BufferPoolReservation &operator=(const BufferPoolReservation &) = delete;
-
-	BufferPoolReservation(BufferPoolReservation &&) noexcept;
-	BufferPoolReservation &operator=(BufferPoolReservation &&) noexcept;
-
-	virtual ~BufferPoolReservation();
-
-	void Resize(idx_t new_size);
-};
-
-struct TempBufferPoolReservation : BufferPoolReservation {
-	TempBufferPoolReservation(MemoryTag tag, BufferPool &pool, idx_t size) : BufferPoolReservation(tag, pool) {
-		Resize(size);
+class BufferPoolReservation {
+public:
+	BufferPoolReservation() noexcept = default;
+	BufferPoolReservation(SharedBudget *budget, MemoryTag tag) noexcept : _budget(budget), _tag(tag) {
 	}
-	TempBufferPoolReservation(TempBufferPoolReservation &&) = default;
-	~TempBufferPoolReservation() override {
-		Resize(0);
+	BufferPoolReservation(BufferPoolReservation &&other) noexcept
+	    : _budget(std::exchange(other._budget, nullptr)), _size(std::exchange(other._size, 0)), _tag(other._tag) {
 	}
+	BufferPoolReservation &operator=(BufferPoolReservation &&other) noexcept;
+	~BufferPoolReservation() {
+		if (_size) {
+			Resize(0);
+		}
+	}
+
+	explicit operator bool() const noexcept {
+		return static_cast<bool>(_budget);
+	}
+	idx_t Size() const noexcept {
+		return _size;
+	}
+	[[nodiscard]] SharedBudget::Failure TryResize(idx_t size) noexcept;
+	void Resize(idx_t size);
+
+private:
+	SharedBudget *_budget = nullptr;
+	idx_t _size = 0;
+	MemoryTag _tag = MemoryTag::UNKNOWN;
 };
 
 } // namespace duckdb

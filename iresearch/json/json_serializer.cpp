@@ -1,8 +1,30 @@
 #include "iresearch/json/json_serializer.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/blob.hpp"
 
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
+
+void WriteJSONError(JSONStringWriter &writer, const std::exception &exception) {
+	ErrorData error(exception);
+	writer.Clear();
+	writer.StartObject();
+	writer.Key("error");
+	writer.Boolean(true);
+	// error type and message
+	writer.Key("error_type");
+	writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
+	writer.Key("error_message");
+	writer.String(error.RawMessage().c_str());
+	// add extra info
+	for (auto &entry : error.ExtraInfo()) {
+		writer.Key(entry.first.c_str());
+		writer.String(entry.second.c_str());
+	}
+	writer.EndObject();
+}
 
 void JsonSerializer::AddValue(JSONBuildValue *val, const char *tag) {
 	auto &current = *Current();
@@ -146,7 +168,7 @@ void JsonSerializer::WriteValue(uhugeint_t value) {
 }
 
 static JSONBuildValue *DoubleToJSONValue(JSONBuilder &builder, double value) {
-	if (Value::DoubleIsFinite(value)) {
+	if (std::isfinite(value)) {
 		// simple - finite json
 		return builder.Double(value);
 	}

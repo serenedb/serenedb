@@ -83,7 +83,7 @@ struct EntryFrames {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
     } else {
-      dictionary = duckdb::make_buffer<duckdb::DictionaryEntry>(
+      dictionary = std::make_shared<duckdb::DictionaryEntry>(
         duckdb::Vector{type, header.entry_count});
       duckdb::FlatVector::SetSize(dictionary->data, header.entry_count);
     }
@@ -92,7 +92,7 @@ struct EntryFrames {
     if (!streams) {
       heap = duckdb::char_ptr_cast(
         duckdb::StringVector::GetStringAllocator(dict_data).Allocate(
-          header.raw_bytes));
+          header.raw_bytes + frames.size() * kFrameSlack));
     }
     duckdb::StringVector::AddAuxiliaryData(
       dict_data, std::make_unique<ImmutablePayloads>());
@@ -114,7 +114,7 @@ struct EntryFrames {
         ThrowCorrupted("text", "frame table is inconsistent");
       }
       frames[i] = f;
-      frame_off[i] = raw;
+      frame_off[i] = raw + i * kFrameSlack;
       raw += f.raw_len;
     }
     if (!(raw == header.raw_bytes &&
@@ -317,7 +317,7 @@ struct EntryFrames {
   duckdb::LogicalType type;
   PackedReader length_reader;
   bool streams;
-  duckdb::buffer_ptr<duckdb::DictionaryEntry> dictionary;
+  std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
   std::vector<FrameMeta> frames;

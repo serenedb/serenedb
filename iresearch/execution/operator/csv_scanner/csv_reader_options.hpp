@@ -13,6 +13,7 @@
 #include "iresearch/execution/operator/csv_scanner/state_machine_options.hpp"
 #include <map>
 #include <optional>
+#include <string_view>
 #include "iresearch/function/scalar/strftime_format.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -40,9 +41,6 @@ struct DialectOptions {
 };
 
 struct CSVReaderOptions {
-	CSVReaderOptions() {
-	}
-	CSVReaderOptions(CSVOption<char> single_byte_delimiter, const CSVOption<std::string> &multi_byte_delimiter);
 	//===--------------------------------------------------------------------===//
 	// CommonCSVOptions
 	//===--------------------------------------------------------------------===//
@@ -177,9 +175,6 @@ struct CSVReaderOptions {
 
 	void SetRFC4180(bool rfc4180);
 
-	CSVOption<char> GetSingleByteDelimiter() const;
-	CSVOption<std::string> GetMultiByteDelimiter() const;
-
 	void ApplyOption(const CsvOptionValue &option, const Identifier &key, const std::vector<Identifier> &expected_names,
 	                 bool write);
 
@@ -194,9 +189,10 @@ struct CSVReaderOptions {
 	//! Verify options are not conflicting
 	void Verify(MultiFileOptions &file_options);
 
-	std::string ToString(const String &current_file_path) const;
+	std::string ToString(std::string_view current_file_path) const;
 	//! If the type for column with idx i was manually set
 	bool WasTypeManuallySet(idx_t i) const;
+	std::vector<optional_idx> TypesByName(const std::vector<Identifier> &names) const;
 
 	std::string NewLineIdentifierToString() const {
 		switch (dialect_options.state_machine_options.new_line.GetValue()) {

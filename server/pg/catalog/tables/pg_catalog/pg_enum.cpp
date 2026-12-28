@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
-
+#include "catalog/names.h"
 #include "pg/catalog/tables/tables.h"
-#include "pg/catalog/utils/lookup.h"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
@@ -31,8 +31,8 @@ constexpr SystemIndex kEnumIndexes[] = {
 };
 
 struct EnumLabel {
-  const duckdb::TypeCatalogEntry& entry;
-  duckdb::idx_t index;
+  int64_t type = 0;
+  duckdb::idx_t index = 0;
   duckdb::string_t label;
 };
 
@@ -40,30 +40,34 @@ class PgEnum final : public SystemTableScan<kPgEnumSql> {
  public:
   using SystemTableScan::SystemTableScan;
 
-  static constexpr std::tuple kSources{
-    CatalogSource{kTypeTypes, SystemSchemas::Skip, kEnumIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Schemas,
+    .kinds = kTypes,
+    .indexes = kEnumIndexes,
+  }};
 
   static constexpr auto kLabel = Shape<kSql, const EnumLabel>(
     Col<"oid">(
-      [](const auto& row) { return row.entry.oid * 10000 + row.index + 1; }),
-    Col<"enumtypid">([](const auto& row) { return row.entry.oid; }),
+      [](const auto& row) { return row.type * 10000 + row.index + 1; }),
+    Col<"enumtypid">(&EnumLabel::type),
     Col<"enumsortorder">([](const auto& row) { return row.index + 1; }),
     Col<"enumlabel">([](const auto& row) { return row.label.AsView(); }));
 
-  void Row(const duckdb::TypeCatalogEntry& entry) {
-    const auto& type = entry.user_type;
-    if (type.id() != duckdb::LogicalTypeId::ENUM) {
+  void Row(const Object& object, const catalog::TypeDefinition& definition) {
+    const auto& type = definition.type;
+    if (HasBaseType(object) || type.id() != duckdb::LogicalTypeId::ENUM) {
       return;
     }
     const auto size = duckdb::EnumType::GetSize(type);
     for (duckdb::idx_t i = 0; i < size; ++i) {
-      Emit<kLabel>({entry, i, duckdb::EnumType::GetString(type, i)});
+      Emit<kLabel>(
+        {object.header.oid, i, duckdb::EnumType::GetString(type, i)});
     }
   }
 };
 
 }  // namespace
 
-SystemTable gPgEnum = SystemTableOf<PgEnum>();
+constinit const SystemTable gPgEnum = SystemTableOf<PgEnum>();
 
 }  // namespace sdb::pg

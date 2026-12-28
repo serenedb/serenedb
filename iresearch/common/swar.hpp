@@ -8,9 +8,11 @@
 
 #pragma once
 
+#include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include <absl/base/internal/endian.h>
 #include <bit>
+#include <string_view>
 
 namespace duckdb {
 
@@ -41,14 +43,6 @@ struct SwarWord {
 		return (word & MSB) == 0;
 	}
 
-	static inline uint64_t LowerAscii(uint64_t word) {
-		return word | (Letters(word, 'A') >> 2);
-	}
-
-	static inline uint64_t UpperAscii(uint64_t word) {
-		return word ^ (Letters(word, 'a') >> 2);
-	}
-
 	//! Sums up the individual bytes of `word`, only valid if the sum does not exceed 255
 	static inline idx_t SumBytes(uint64_t word) {
 		return static_cast<idx_t>((word * LSB) >> 56);
@@ -77,11 +71,32 @@ struct SwarWord {
 private:
 	//! Moves the flag of byte i to bit 56 + i
 	static constexpr uint64_t PACK_MULTIPLIER = 0x0102040810204080ULL;
+};
 
-	static inline uint64_t Letters(uint64_t word, uint8_t first) {
-		const auto low = word & LOW7;
-		return (low + Repeat(static_cast<uint8_t>(0x80 - first))) &
-		       ~(low + Repeat(static_cast<uint8_t>(0x80 - first - 26))) & ~word & MSB;
+struct SwarEnds {
+	static constexpr idx_t MAX_TEXT_SIZE = 2 * SwarWord::SIZE;
+
+	explicit SwarEnds(std::string_view text) {
+		if (text.size() >= sizeof(uint64_t)) {
+			LoadEnds<uint64_t>(text);
+		} else if (text.size() >= sizeof(uint32_t)) {
+			LoadEnds<uint32_t>(text);
+		} else if (text.size() >= sizeof(uint16_t)) {
+			LoadEnds<uint16_t>(text);
+		} else if (!text.empty()) {
+			LoadEnds<uint8_t>(text);
+		}
+	}
+
+	uint64_t head = 0;
+	uint64_t tail = 0;
+
+private:
+	template <typename T>
+	void LoadEnds(std::string_view text) {
+		const auto begin = const_data_ptr_cast(text.data());
+		head = Load<T>(begin);
+		tail = Load<T>(begin + text.size() - sizeof(T));
 	}
 };
 

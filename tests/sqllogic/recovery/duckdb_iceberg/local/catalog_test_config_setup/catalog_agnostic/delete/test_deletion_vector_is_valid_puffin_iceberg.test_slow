@@ -1,8 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -34,6 +32,7 @@ DELETE FROM my_datalake.default_${__DATABASE__}.dv_puffin_container WHERE id IN 
 query
 SELECT count(*) FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.dv_puffin_container') WHERE content = 'POSITION_DELETES';
 ----
+count
 1
 
 # Start transaction to keep the credentials in scope
@@ -77,6 +76,7 @@ SELECT
     CASE WHEN upper(hex(b[off + 5 : off + 8])) = 'D1D33964' THEN 1 ELSE 0 END  -- DV magic at recovered blob
 FROM parsed;
 ----
+decode	decode	footer_magic	blob_type	off	case
 PFA1	PFA1	PFA1	deletion-vector-v1	4	1
 
 statement ok

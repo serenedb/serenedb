@@ -79,7 +79,7 @@ void ArrowIpcBodyCompressor::Wait() {
 
 void ArrowIpcBodyCompressor::Compress(BlockCompressor &compressor, const_data_ptr_t src, idx_t size,
                                       ArrowIpcCompressedBuffer &dst) {
-	const auto bound = MaxValue(compressor.MaxCompressedSize(size), size);
+	const auto bound = std::max(compressor.MaxCompressedSize(size), size);
 	dst.data = allocator.Allocate(sizeof(int64_t) + bound);
 	const auto stored = compressor.CompressOrStore(src, size, dst.data.get() + sizeof(int64_t), bound);
 	const int64_t prefix = stored < size ? NumericCast<int64_t>(size) : -1;

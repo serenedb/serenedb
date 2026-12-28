@@ -1,3 +1,36 @@
+# DOCS_TEST: typo_tolerant
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY typo_dict AS
+    split_text(case := 'lower') | normalize_tokens('en_US.UTF-8', accent := false);
+
+statement ok
+CREATE TABLE pages (
+    id INTEGER PRIMARY KEY,
+    title VARCHAR
+);
+
+statement ok
+CREATE INDEX idx_pages ON pages
+    USING inverted (id, title typo_dict);
+
+statement ok
+INSERT INTO pages VALUES
+    (1, 'Full-text search'), (2, 'Vector search'), (3, 'Searching logs'),
+    (4, 'Research notes'), (5, 'Query planner');
+
+query
+-- 'serach' is a typo of 'search'
+SELECT id, title FROM pages
+WHERE title @@ ts_levenshtein('serach')
+ORDER BY id;
+----
+id	title
+1	Full-text search
+2	Vector search
+
 # DOCS_TEST: example_001
 
 # DOCS_TEST_BODY

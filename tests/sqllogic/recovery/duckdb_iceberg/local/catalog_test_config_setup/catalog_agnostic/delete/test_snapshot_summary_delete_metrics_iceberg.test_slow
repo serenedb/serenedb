@@ -1,8 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -37,6 +35,7 @@ DELETE FROM my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_met
 query
 select count(*) from iceberg_snapshots('my_datalake.default_${__DATABASE__}.test_snapshot_summary_delete_metrics');
 ----
+count
 2
 
 # Read the per-snapshot summaries out of the load-table response. Snapshots are selected by
@@ -56,6 +55,7 @@ SELECT snap.summary.operation::VARCHAR,
 FROM snaps
 WHERE snap.summary.operation::VARCHAR = 'append';
 ----
+operation	total-data-files	total-delete-files
 append	1	0
 
 # The delete snapshot now populates the delete-file metrics, AND does not inflate
@@ -78,6 +78,7 @@ SELECT snap.summary.operation::VARCHAR,
 FROM snaps
 WHERE snap.summary.operation::VARCHAR = 'delete';
 ----
+operation	total-data-files	added-delete-files	total-delete-files	added-position-delete-files	added-position-deletes	total-position-deletes
 delete	1	1	1	1	2	2
 
 statement ok
@@ -159,6 +160,7 @@ SELECT snap.summary."added-delete-files"::BIGINT,
 FROM snaps
 WHERE snap."snapshot-id"::BIGINT = getvariable('latest_dv_snapshot_id');
 ----
+added-delete-files	removed-delete-files	total-delete-files	added-position-delete-files	removed-position-delete-files	added-dvs	removed-dvs	added-position-deletes	removed-position-deletes	total-position-deletes	?column?
 1	1	1	0	0	1	1	3	2	3	t
 
 statement ok

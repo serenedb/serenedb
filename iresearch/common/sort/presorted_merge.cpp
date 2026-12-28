@@ -110,7 +110,7 @@ PresortedMergeState::PresortedMergeState(std::span<const std::shared_ptr<Presort
 		cursor->next = begins[i];
 		cursor->end = ends[i];
 		cursor->reader = inputs[i]->CreateReader();
-		InitializeKeys(cursor->keys, MinValue<idx_t>(STANDARD_VECTOR_SIZE, ends[i] - begins[i]));
+		InitializeKeys(cursor->keys, std::min<idx_t>(STANDARD_VECTOR_SIZE, ends[i] - begins[i]));
 		++cursor;
 	}
 }
@@ -148,7 +148,7 @@ void PresortedMergeState::Load(PresortedCursor &cursor) {
 		cursor.done = true;
 		return;
 	}
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, cursor.end - cursor.next);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, cursor.end - cursor.next);
 	encoder.Load(*cursor.reader, cursor.next, count, cursor.keys);
 	cursor.data = FlatVector::GetData<string_t>(cursor.keys.data[0]);
 	cursor.window_begin = cursor.next;
@@ -216,7 +216,7 @@ idx_t PresortedMergeState::RunEnd(PresortedCursor &cursor, idx_t rival) {
 	idx_t known = cursor.WindowEnd();
 	idx_t hi = cursor.end;
 	for (idx_t step = STANDARD_VECTOR_SIZE; known < cursor.end; step *= 2) {
-		const auto probe = MinValue(known + step - 1, cursor.end - 1);
+		const auto probe = std::min(known + step - 1, cursor.end - 1);
 		if (!before(encoder.Encode(*cursor.reader, probe))) {
 			hi = probe;
 			break;
@@ -261,7 +261,7 @@ void PresortedMerge::Sample(PresortedPartitionState &state, idx_t input) const {
 	PresortedKeyEncoder encoder(key_types, modifiers);
 	auto &reader = state.readers[input];
 	reader = inputs[input]->CreateReader();
-	const auto samples = MinValue(state.max_partitions * SAMPLES_PER_PARTITION, count);
+	const auto samples = std::min(state.max_partitions * SAMPLES_PER_PARTITION, count);
 	auto &sampled = state.sampled[input];
 	for (idx_t s = 0; s < samples; s++) {
 		const auto row = (2 * s + 1) * count / (2 * samples);
@@ -311,7 +311,7 @@ void PresortedMerge::Locate(PresortedPartitionState &state, idx_t input) const {
 		};
 		const auto first = std::partition_point(own.begin(), own.end(), before);
 		if (first != own.begin()) {
-			lo = MaxValue(lo, std::prev(first)->row + 1);
+			lo = std::max(lo, std::prev(first)->row + 1);
 		}
 		auto hi = first != own.end() ? first->row : inputs[input]->Count();
 		while (lo < hi) {

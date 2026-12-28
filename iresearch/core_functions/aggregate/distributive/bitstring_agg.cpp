@@ -89,15 +89,7 @@ struct BitStringAggOperation {
 				    "The range between min and max value (%s <-> %s) is too large for bitstring aggregation",
 				    NumericHelper::ToString(state.min), NumericHelper::ToString(state.max));
 			}
-			idx_t len = Bit::ComputeBitstringLen(bit_range);
-
-			string_t target;
-			if (len <= string_t::INLINE_LENGTH) {
-				target = string_t(UnsafeNumericCast<uint32_t>(len));
-			} else {
-				target = string_t(char_ptr_cast(unary_input.input.allocator.Allocate(len)),
-				                  UnsafeNumericCast<uint32_t>(len));
-			}
+			auto target = unary_input.input.allocator.EmptyString(Bit::ComputeBitstringLen(bit_range));
 			Bit::SetEmptyBitString(target, bit_range);
 
 			state.value = target;
@@ -125,10 +117,10 @@ struct BitStringAggOperation {
 		}
 		INPUT_TYPE result;
 		if (!TrySubtractOperator::Operation(max, min, result)) {
-			return NumericLimits<idx_t>::Maximum();
+			return std::numeric_limits<idx_t>::max();
 		}
 		auto val = NumericCast<idx_t>(result);
-		if (val == NumericLimits<idx_t>::Maximum()) {
+		if (val == std::numeric_limits<idx_t>::max()) {
 			return val;
 		}
 		return val + 1;
@@ -145,7 +137,7 @@ struct BitStringAggOperation {
 			return;
 		}
 		if (!target.is_set) {
-			Assign(target, source.value, unary_input);
+			target.value = unary_input.allocator.CopyString(source.value);
 			target.is_set = true;
 			target.min = source.min;
 			target.max = source.max;
@@ -154,25 +146,12 @@ struct BitStringAggOperation {
 		}
 	}
 
-	template <class INPUT_TYPE, class STATE>
-	static void Assign(STATE &state, INPUT_TYPE input, AggregateInputData &unary_input) {
-		D_ASSERT(state.is_set == false);
-		if (input.IsInlined()) {
-			state.value = input;
-		} else { // non-inlined string, need to allocate space for it
-			auto len = input.GetSize();
-			auto ptr = unary_input.allocator.Allocate(len);
-			memcpy(ptr, input.GetData(), len);
-			state.value = string_t(char_ptr_cast(ptr), UnsafeNumericCast<uint32_t>(len));
-		}
-	}
-
 	template <class T, class STATE>
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
 		if (!state.is_set) {
 			finalize_data.ReturnNull();
 		} else {
-			target = StringVector::AddStringOrBlob(finalize_data.result, state.value);
+			target = StringVector::CopyBlob(finalize_data.result, state.value);
 		}
 	}
 
@@ -195,11 +174,11 @@ template <>
 idx_t BitStringAggOperation::GetRange(hugeint_t min, hugeint_t max) {
 	hugeint_t result;
 	if (!TrySubtractOperator::Operation(max, min, result)) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	idx_t range;
 	if (!Hugeint::TryCast(result + 1, range) || result == NumericLimits<hugeint_t>::Maximum()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	return range;
 }
@@ -218,11 +197,11 @@ template <>
 idx_t BitStringAggOperation::GetRange(uhugeint_t min, uhugeint_t max) {
 	uhugeint_t result;
 	if (!TrySubtractOperator::Operation(max, min, result)) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	idx_t range;
 	if (!Uhugeint::TryCast(result + 1, range) || result == NumericLimits<uhugeint_t>::Maximum()) {
-		return NumericLimits<idx_t>::Maximum();
+		return std::numeric_limits<idx_t>::max();
 	}
 	return range;
 }

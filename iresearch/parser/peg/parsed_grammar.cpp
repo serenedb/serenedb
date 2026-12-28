@@ -16,8 +16,9 @@ ParsedGrammar ParsedGrammar::Parse(const char *grammar) {
 	PEGParser parser;
 	parser.ParseRules(grammar);
 	ParsedGrammar result;
-	for (auto &entry : parser.rules) {
-		result.AddParsedRule(ParsedGrammarRule(entry.first, std::move(entry.second)));
+	result.rules.reserve(parser.rules.size());
+	for (auto &[name, rule] : parser.rules) {
+		result.AddParsedRule(ParsedGrammarRule(name.GetString(), std::move(rule)));
 	}
 	return result;
 }
@@ -49,12 +50,12 @@ ParsedGrammarRule ParsedGrammar::ParseSingleRule(const std::string &rule_definit
 	if (parser.rules.size() != 1) {
 		throw InvalidInputException("Expected exactly one PEG rule definition");
 	}
-	auto &entry = *parser.rules.begin();
-	return ParsedGrammarRule(entry.first, std::move(entry.second));
+	auto &[name, rule] = parser.rules.front();
+	return ParsedGrammarRule(name.GetString(), std::move(rule));
 }
 
 static void RegisterText(StringHeap &string_heap, PEGExpression &expression) {
-	expression.text = string_heap.AddString(expression.text);
+	expression.text = string_heap.CopyString(expression.text);
 	for (auto &child : expression.children) {
 		RegisterText(string_heap, child);
 	}
@@ -63,7 +64,7 @@ static void RegisterText(StringHeap &string_heap, PEGExpression &expression) {
 void ParsedGrammar::RegisterStrings(PEGRule &rule) {
 	string_map_t<idx_t> parameters;
 	for (auto &entry : rule.parameters) {
-		parameters.emplace(string_heap.AddString(entry.first), entry.second);
+		parameters.emplace(string_heap.CopyString(entry.first), entry.second);
 	}
 	rule.parameters = std::move(parameters);
 	RegisterText(string_heap, rule.expression);
@@ -78,30 +79,27 @@ void ParsedGrammar::AddParsedRule(ParsedGrammarRule rule) {
 	}
 }
 
-void ParsedGrammar::AddRule(const std::string &rule_definition, grammar_transform_process_function_t transform_process) {
+void ParsedGrammar::AddRule(const std::string &rule_definition, RuleTransform transform) {
 	auto rule = ParseSingleRule(rule_definition);
-	rule.transform_process = std::move(transform_process);
+	rule.transform = transform;
 	AddParsedRule(std::move(rule));
 }
 
-void ParsedGrammar::ReplaceRule(const std::string &rule_definition, grammar_transform_process_function_t transform_process) {
+void ParsedGrammar::ReplaceRule(const std::string &rule_definition, RuleTransform transform) {
 	auto rule = ParseSingleRule(rule_definition);
 	auto entry = rules.find(rule.name);
 	if (entry == rules.end()) {
 		throw InvalidInputException("Grammar rule '%s' does not exist", rule.name);
 	}
 	RegisterStrings(rule.recipe);
-	rule.transform_process = std::move(transform_process);
+	rule.transform = transform;
 	entry->second = std::make_unique<ParsedGrammarRule>(std::move(rule));
 }
 
-void ParsedGrammar::SetTransformProcess(std::string_view rule_name,
-                                        grammar_transform_process_function_t transform_process, bool collapsible,
-                                        optional_idx generated_transform) {
+void ParsedGrammar::SetTransform(std::string_view rule_name, RuleTransform transform, bool collapsible) {
 	auto &rule = GetMutableRule(rule_name);
-	rule.transform_process = std::move(transform_process);
+	rule.transform = transform;
 	rule.collapsible = collapsible;
-	rule.generated_transform = generated_transform;
 }
 
 void ParsedGrammar::AddTerminalRuleOverride(const std::string &rule_name, terminal_rule_matcher_factory_t matcher_factory) {

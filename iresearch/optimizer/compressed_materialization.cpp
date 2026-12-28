@@ -204,16 +204,16 @@ optional_ptr<std::unique_ptr<Expression>> CMHelper::RestoredValue(const BoundFun
 }
 
 LogicalType CMHelper::GetIntegralOffsetType(const uint64_t range) {
-	if (range <= NumericLimits<uint8_t>().Maximum()) {
+	if (range <= std::numeric_limits<uint8_t>::max()) {
 		return LogicalType::UTINYINT;
 	}
-	if (range <= NumericLimits<uint16_t>().Maximum()) {
+	if (range <= std::numeric_limits<uint16_t>::max()) {
 		return LogicalType::USMALLINT;
 	}
-	if (range <= NumericLimits<uint32_t>().Maximum()) {
+	if (range <= std::numeric_limits<uint32_t>::max()) {
 		return LogicalType::UINTEGER;
 	}
-	D_ASSERT(range <= NumericLimits<uint64_t>().Maximum());
+	D_ASSERT(range <= std::numeric_limits<uint64_t>::max());
 	return LogicalType::UBIGINT;
 }
 
@@ -888,7 +888,7 @@ std::unique_ptr<BaseStatistics> CMHelper::CreateStringCompressStats(const BaseSt
 
 	Value min_val = Value::USMALLINT(min_numeric);
 	Value max_val = Value::USMALLINT(max_numeric + 1);
-	if (max_numeric < NumericLimits<uint8_t>::Maximum()) {
+	if (max_numeric < std::numeric_limits<uint8_t>::max()) {
 		target_type = LogicalType::UTINYINT;
 		compress_stats = BaseStatistics::CreateEmpty(target_type);
 		compress_stats.CopyBase(stats);

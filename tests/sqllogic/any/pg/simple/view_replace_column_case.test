@@ -1,0 +1,41 @@
+statement ok
+CREATE VIEW column_case AS SELECT 1 AS "Total";
+
+statement error cannot change name of view column "Total" to "total"
+CREATE OR REPLACE VIEW column_case AS SELECT 2 AS total;
+
+query
+SELECT * FROM column_case;
+----
+Total
+1
+
+statement ok
+CREATE OR REPLACE VIEW column_case AS SELECT 2 AS "Total", 3 AS total;
+
+query
+SELECT * FROM column_case;
+----
+Total	total
+2	3
+
+statement ok
+CREATE VIEW column_case_list("A", b) AS SELECT 1, 2;
+
+statement error cannot change name of view column "A" to "a"
+CREATE OR REPLACE VIEW column_case_list(a, b) AS SELECT 3, 4;
+
+statement error cannot change name of view column "b" to "B"
+CREATE OR REPLACE VIEW column_case_list AS SELECT 3 AS "A", 4 AS "B";
+
+statement ok
+CREATE OR REPLACE VIEW column_case_list("A", b) AS SELECT 3, 4;
+
+query
+SELECT * FROM column_case_list;
+----
+A	b
+3	4
+
+statement ok
+DROP VIEW column_case, column_case_list;

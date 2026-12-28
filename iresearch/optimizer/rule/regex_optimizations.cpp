@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/rule/regex_optimizations.hpp"
 
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/function/function_binder.hpp"
 #include "iresearch/function/builtin_function_lookup.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -9,7 +8,7 @@
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include "re2/re2.h"
 #include "re2/regexp.h"
@@ -49,7 +48,7 @@ static void AddCharacter(char chr, LikeString &ret, bool contains) {
 static void AddCodepoint(int32_t codepoint, LikeString &ret, bool contains) {
 	int sz = 0;
 	char utf8_str[4];
-	if (!Utf8Proc::CodepointToUtf8(codepoint, sz, utf8_str)) {
+	if (!irs::utf8_utils::CodepointToUtf8(codepoint, sz, utf8_str)) {
 		// invalid codepoint
 		ret.exists = false;
 		return;
@@ -309,14 +308,7 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(LogicalOperator &op,
 	extract_children.emplace_back(std::make_unique<BoundConstantExpression>(Value::INTEGER(group_index)));
 	extract_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(std::move(options_str))));
 
-	FunctionBinder binder(rewriter.context);
-	ErrorData error;
-	auto extract_expr =
-	    binder.BindScalarFunction(Identifier::DefaultSchema(), "regexp_extract", std::move(extract_children), error);
-	if (!extract_expr) {
-		return nullptr;
-	}
-	return extract_expr;
+	return BindBuiltinScalarExpression(rewriter.context, "regexp_extract", std::move(extract_children));
 }
 
 } // namespace duckdb

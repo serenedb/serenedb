@@ -1,7 +1,6 @@
 #include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
@@ -9,7 +8,6 @@
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/main/database.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
 
 #include "iresearch/iceberg/planning/metadata_io/avro/iceberg_avro_multi_file_list.hpp"
@@ -737,13 +735,13 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(Client
 		auto &manifest_files_scan = scan_info->Cast<IcebergManifestFileScanInfo>();
 		auto &manifest_files = manifest_files_scan.manifest_files;
 		auto &options = manifest_files_scan.options;
-		auto &fs = manifest_files_scan.fs;
 		auto &iceberg_path = manifest_files_scan.iceberg_path;
 		irs::containers::ReserveMore(open_files, manifest_files_scan.manifest_indexes.size());
 		for (auto manifest_idx : manifest_files_scan.manifest_indexes) {
 			auto &manifest = manifest_files[manifest_idx];
 			auto full_path = options.allow_moved_paths
-			                     ? IcebergUtils::GetFullPath(iceberg_path, manifest.file.manifest_path, fs)
+			                     ? IcebergUtils::GetFullPath(iceberg_path, manifest_files_scan.metadata.location,
+			                                                 manifest.file.manifest_path)
 			                     : manifest.file.manifest_path;
 			open_files.emplace_back(full_path);
 			auto &file_info = open_files.back();

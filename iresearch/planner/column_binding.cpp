@@ -14,13 +14,6 @@ std::string ColumnBinding::ToString() const {
 	return absl::StrCat("#[", table_index.index, ".", column_index.GetIndex(), "]");
 }
 
-bool ColumnBinding::operator==(const ColumnBinding &rhs) const {
-	return table_index == rhs.table_index && column_index == rhs.column_index;
-}
-
-bool ColumnBinding::operator!=(const ColumnBinding &rhs) const {
-	return !(*this == rhs);
-}
 ProjectionIndex ColumnBinding::PushExpression(std::vector<std::unique_ptr<Expression>> &expressions,
                                               std::unique_ptr<Expression> new_expr) {
 	if (!new_expr) {

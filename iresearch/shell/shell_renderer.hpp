@@ -14,6 +14,7 @@
 #include "iresearch/shell/shell_highlight.hpp"
 
 namespace duckdb_shell {
+
 struct ShellState;
 struct RenderingResultIterator;
 
@@ -59,6 +60,7 @@ struct RenderingQueryResult {
 	void Drain(ShellState &state);
 	//! Whether the query failed while its rows were streamed: Fetch then returns null, like a clean end
 	bool HasError() const;
+	bool FailedBeforeFirstRow();
 
 public:
 	RenderingResultIterator begin(); // NOLINT: match stl API
@@ -173,37 +175,17 @@ public:
 
 std::unique_ptr<ShellRenderer> CreatePsqlRenderer(ShellState &state);
 
-class ShellLogStorage : public duckdb::LogStorage {
-public:
-	explicit ShellLogStorage(ShellState &state);
+class ShellLogStorage final : public duckdb::LogStorage {
+ public:
+  explicit ShellLogStorage(ShellState& state)
+    : _highlight{state}, _start{duckdb::TimePoint::Tick()} {}
 
-	~ShellLogStorage() override = default;
+  void Write(const duckdb::LogEntry& entry) final;
 
-	const std::string GetStorageName() override {
-		return "ShellLogStorage";
-	}
-
-protected:
-	void WriteLogEntry(duckdb::timestamp_t timestamp, duckdb::LogLevel level, std::string_view log_type,
-	                   std::string_view log_message, const duckdb::RegisteredLoggingContext &context) override;
-	void WriteLogEntries(duckdb::DataChunk &chunk, const duckdb::RegisteredLoggingContext &context) override {};
-	void FlushAll() override {};
-	void Flush(duckdb::LoggingTargetTable table) override {};
-	bool IsEnabled(duckdb::LoggingTargetTable table) override {
-		return true;
-	};
-
-private:
-	ShellHighlight shell_highlight;
-
-	// Warnings/errors that have already been printed, to avoid spamming the shell (loud logs only)
-	irs::containers::NodeHashSet<uint64_t> printed_logs;
-
-	// Monotonic zero point for elapsed time in compact log lines.
-	duckdb::TimePoint start_time;
-
-	// lock to ensure thread safety of the printed_logs set and the elapsed-time state
-	mutable absl::Mutex lock;
+ private:
+  ShellHighlight _highlight;
+  duckdb::TimePoint _start;
+  irs::containers::FlatHashSet<std::string> _printed;
 };
 
 } // namespace duckdb_shell

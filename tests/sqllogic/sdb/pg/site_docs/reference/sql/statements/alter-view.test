@@ -29,3 +29,29 @@ SELECT i FROM archive.view2;
 ----
 i
 67
+
+# DOCS_TEST: example_003
+
+statement ok
+CREATE VIEW totals AS SELECT i FROM view_source;
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER VIEW totals RENAME COLUMN i TO total;
+
+query
+SELECT total FROM totals;
+----
+total
+67
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+statement ok
+ALTER VIEW totals SET (security_invoker = true);
+
+statement ok
+ALTER VIEW totals RESET (security_invoker);

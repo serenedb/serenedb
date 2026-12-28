@@ -39,7 +39,7 @@ int64_t TimePoint::ElapsedMicros(const TimePoint &start, const TimePoint &end) {
 }
 
 int64_t TimePoint::ElapsedNanos(const TimePoint &start, const TimePoint &end) {
-	return ToNanos(MaxValue<int64_t>(end.ticks - start.ticks, 0));
+	return ToNanos(std::max<int64_t>(end.ticks - start.ticks, 0));
 }
 
 double TimePoint::ElapsedSeconds() const {

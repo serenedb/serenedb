@@ -1,0 +1,78 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin (TYPE postgres);
+
+statement ok
+CALL postgres_execute('pg_admin', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin;
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE postgres);
+
+# Unbound and oversized numerics now bind as DECIMAL with at most 38 digits.
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE numerics (id int, n numeric, a numeric[], bounded numeric(50,10))');
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO numerics VALUES
+    (1, 12345678901234567890123456789012345678901234567890,
+     ARRAY[12345678901234567890123456789012345678901234567890::numeric, 2],
+     1234567890123456789012345678901234567890.0123456789),
+    (2, 0.12345678901234567890123456789012345678901234567890, NULL, NULL),
+    (3, NULL, NULL, NULL)');
+
+query
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.public.numerics WHERE id = 1;
+----
+typeof	typeof	typeof
+DECIMAL(38,10)	DECIMAL(38,10)[]	DECIMAL(38,10)
+
+# Without pg_numeric_as_varchar, project text in PostgreSQL before a local decimal conversion can lose digits.
+statement ok
+CALL postgres_execute('s', 'CREATE VIEW numeric_text AS
+    SELECT id, n::text AS n, a::text[] AS a, bounded::text AS bounded FROM numerics');
+
+statement ok
+CALL sdb_clear_server_cache();
+
+query
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.public.numeric_text WHERE id = 1;
+----
+typeof	typeof	typeof
+VARCHAR	VARCHAR[]	VARCHAR
+
+query
+SELECT n, a, bounded FROM s.public.numeric_text ORDER BY id;
+----
+n	a	bounded
+12345678901234567890123456789012345678901234567890	{12345678901234567890123456789012345678901234567890,2}	1234567890123456789012345678901234567890.0123456789
+0.12345678901234567890123456789012345678901234567890	NULL	NULL
+NULL	NULL	NULL
+
+query
+SELECT * FROM postgres_query('s', 'SELECT n::text AS n FROM numerics WHERE n > 1');
+----
+n
+12345678901234567890123456789012345678901234567890
+
+# The text view leaves the original columns' numeric types intact across a cache refresh.
+statement ok
+CALL sdb_clear_server_cache();
+
+query
+SELECT typeof(n), typeof(a), typeof(bounded) FROM s.public.numerics WHERE id = 1;
+----
+typeof	typeof	typeof
+DECIMAL(38,10)	DECIMAL(38,10)[]	DECIMAL(38,10)
+
+statement ok
+CALL postgres_execute('s', 'DROP VIEW numeric_text');
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE numerics');
+
+statement ok
+DETACH s;

@@ -1,6 +1,6 @@
 #pragma once
 
-#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "catalog/definition.h"
 #include "iresearch/common/column_index.hpp"
 #include <optional>
 #include "iresearch/planner/logical_operator.hpp"
@@ -11,7 +11,7 @@ class Expression;
 class LogicalAggregate;
 
 struct TableColumnOrigin {
-	std::reference_wrapper<TableCatalogEntry> table;
+	const sdb::catalog::TableDefinition *table;
 	ColumnIndex column;
 };
 

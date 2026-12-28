@@ -57,7 +57,7 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p, std::unique_ptr<Lo
 }
 
 LogicalSecureView::LogicalSecureView(std::string view_name_p, QualifiedName source_name_p,
-                                     std::vector<LogicalType> source_types_p, optional_ptr<BoundAtClause> at_clause,
+                                     std::vector<LogicalType> source_types_p, const BoundAtClause *at_clause,
                                      std::unique_ptr<LogicalOperator> child)
     : LogicalOperator(LogicalOperatorType::LOGICAL_SECURE_VIEW), view_name(std::move(view_name_p)), has_source(true),
       source_name(std::move(source_name_p)), source_types(std::move(source_types_p)),
@@ -86,6 +86,16 @@ void LogicalSecureView::AnalyzeStatistics(LogicalOperator &plan) {
 
 std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {
 	return GetDerivedColumnBindings();
+}
+
+idx_t LogicalSecureView::EstimateCardinality(ClientContext &context) {
+	if (has_estimated_cardinality) {
+		return estimated_cardinality;
+	}
+	if (!propagate_statistics) {
+		return children[0]->EstimateCardinality(context);
+	}
+	return LogicalOperator::EstimateCardinality(context);
 }
 
 InsertionOrderPreservingMap<std::string> LogicalSecureView::ParamsToString() const {

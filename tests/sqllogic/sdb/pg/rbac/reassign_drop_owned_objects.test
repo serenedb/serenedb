@@ -154,6 +154,37 @@ DROP SUBSCRIPTION rdx_sub_pg;
 
 
 statement ok
+SET ROLE rdx_carol;
+
+
+statement ok
+CREATE TEMP TABLE rdx_temp_carol (v int);
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+CREATE TEMP TABLE rdx_temp_mine (v int);
+
+
+statement ok
+DROP OWNED BY rdx_carol;
+
+
+query
+SELECT to_regclass('rdx_temp_carol') IS NULL AS carols_gone, to_regclass('rdx_temp_mine') IS NULL AS mine_gone;
+----
+carols_gone	mine_gone
+t	f
+
+
+statement ok
+DROP TABLE rdx_temp_mine;
+
+
+statement ok
 DROP SCHEMA rdx_s;
 
 

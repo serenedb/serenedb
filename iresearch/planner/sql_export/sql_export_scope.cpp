@@ -61,8 +61,6 @@ LogicalPlanVerificationFunctionIdentity LogicalPlanSQLExportHelpers::LogicalSour
 
 LogicalPlanVerificationFunctionIdentity LogicalPlanSQLExportHelpers::LogicalSourceIdentity(const LogicalGet &get) {
 	LogicalPlanVerificationFunctionIdentity source;
-	source.catalog = get.function.GetCatalogName().GetIdentifierName();
-	source.schema = get.function.GetSchemaName().GetIdentifierName();
 	source.name = get.function.GetName().GetIdentifierName();
 	for (auto &parameter : get.parameters) {
 		source.arguments.push_back(parameter.type());
@@ -110,10 +108,9 @@ LogicalPlanSQLFieldResult LogicalPlanSQLExportHelpers::CreateFields(LogicalOpera
 	return LogicalPlanSQLFieldResult::Success(std::move(fields));
 }
 
-BoundExpressionSQLExportContext
-LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
-                                                  const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
-                                                  const std::vector<optional_ptr<const SelectNode>> &plain_scopes) {
+BoundExpressionSQLExportContext LogicalPlanSQLExportHelpers::CreateBindingContext(
+    const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>> &children,
+    const std::vector<optional_ptr<const SelectNode>> &plain_scopes) {
 	D_ASSERT(plain_scopes.empty() || plain_scopes.size() == children.size());
 	column_binding_map_t<ResolvedSQLColumnReference> entries;
 	for (idx_t child_index = 0; child_index < children.size(); child_index++) {
@@ -129,7 +126,6 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(ClientContext &context,
 		}
 	}
 	BoundExpressionSQLExportContext result;
-	result.client_context = &context;
 	result.discard_optimizer_metadata = true;
 	result.resolve_binding =
 	    [entries = std::move(entries)](const ColumnBinding &binding) -> std::optional<ResolvedSQLColumnReference> {

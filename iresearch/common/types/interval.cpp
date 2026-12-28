@@ -11,11 +11,10 @@
 #include "iresearch/common/operator/numeric_cast.hpp"
 #include "iresearch/common/operator/subtract.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/likely.hpp"
-#include "iresearch/common/limits.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <limits>
 
 namespace duckdb {
 
@@ -362,8 +361,8 @@ interval_parse_ago:
 		}
 	}
 	// invert all the values
-	if (result.months == NumericLimits<int32_t>::Minimum() || result.days == NumericLimits<int32_t>::Minimum() ||
-	    result.micros == NumericLimits<int64_t>::Minimum()) {
+	if (result.months == std::numeric_limits<int32_t>::min() || result.days == std::numeric_limits<int32_t>::min() ||
+	    result.micros == std::numeric_limits<int64_t>::min()) {
 		AssignFieldOverflowErrorOrThrow(input, error_message);
 		return false;
 	}
@@ -405,7 +404,7 @@ posix_interval:
 			int64_t num = 0;
 			while (pos < len && absl::ascii_isdigit(str[pos])) {
 				const int64_t digit = str[pos] - '0';
-				if (DUCKDB_UNLIKELY(num > (NumericLimits<int64_t>::Maximum() - digit) / 10)) {
+				if (num > (std::numeric_limits<int64_t>::max() - digit) / 10) [[unlikely]] {
 					AssignFieldOverflowErrorOrThrow(input, error_message);
 					return false;
 				}
@@ -692,10 +691,10 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(interval_t interval) {
-	if (interval.days == NumericLimits<int32_t>::Minimum()) {
+	if (interval.days == std::numeric_limits<int32_t>::min()) {
 		throw OutOfRangeException("Interval days value out of range");
 	}
-	if (interval.micros == NumericLimits<int64_t>::Minimum()) {
+	if (interval.micros == std::numeric_limits<int64_t>::min()) {
 		throw OutOfRangeException("Interval micros value out of range");
 	}
 	throw OutOfRangeException("Interval months value out of range");
@@ -719,7 +718,7 @@ date_t Interval::Add(date_t left, interval_t right) {
 			year--;
 			month += Interval::MONTHS_PER_YEAR;
 		}
-		day = MinValue<int32_t>(day, Date::MonthDays(year, month));
+		day = std::min<int32_t>(day, Date::MonthDays(year, month));
 		result = Date::FromDate(year, month, day);
 	} else {
 		result = left;

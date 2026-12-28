@@ -118,7 +118,8 @@ std::string Blob::ToBlob(string_t str) {
 }
 
 std::string Blob::ToBlob(string_t str, CastParameters &parameters) {
-	std::string result(GetBlobSize(str, parameters), '\0');
+	std::string result;
+	result.resize_and_overwrite(GetBlobSize(str, parameters), [](char *, size_t n) { return n; });
 	Blob::ToBlob(str, data_ptr_cast(result.data()));
 	return result;
 }

@@ -45,7 +45,7 @@ v1	k
 statement ok
 alter table test rename column j to renamed
 
-# Rename of the base table is not reflected in the view's info
+# A view keeps the names that its columns had when it was made
 query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
@@ -63,7 +63,6 @@ create or replace view v1 (a, b) as select * from test;
 db error: ERROR: cannot change name of view column "i" to "a"
 
 
-# v1 keeps the columns it was created with, here and below.
 query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
@@ -74,7 +73,6 @@ v1	k
 statement ok
 alter table test rename column j to renamed
 
-# The rename of 'j' is not reflected in the view's info
 query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----
@@ -85,7 +83,6 @@ v1	k
 statement ok
 alter table test rename column k to not_k
 
-# The rename of 'k' is also not reflected in the view's info
 query rowsort
 select table_name, column_name from sdb_columns where table_name = 'v1'
 ----

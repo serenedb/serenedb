@@ -11,22 +11,8 @@ public:
 	static constexpr MatcherType TYPE = MatcherType::LIST;
 
 public:
-	ListMatcher() : Matcher(TYPE) {
-	}
 	explicit ListMatcher(std::vector<std::reference_wrapper<Matcher>> matchers_p) : Matcher(TYPE), matchers(std::move(matchers_p)) {
 	}
-
-	DUCKDB_API arena_ptr<MatchProcess> StartMatch(MatchState &state) const override;
-
-	//! The child that can stand in for this rule's own result, or nullptr when the rule has to build one
-	static optional_ptr<ParseResult> FindCollapsibleResult(std::span<const std::reference_wrapper<ParseResult>> children);
-
-	void DiscardSuggestions(std::vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size) const {
-		if (suppress_suggestions) {
-			EraseSuggestions(suggestions, saved_suggestion_size);
-		}
-	}
-	DUCKDB_API static void EraseSuggestions(std::vector<MatcherSuggestion> &suggestions, idx_t saved_suggestion_size);
 
 	SuggestionType AddSuggestionInternal(MatchState &state) const override {
 		if (suppress_suggestions) {
@@ -55,10 +41,8 @@ public:
 public:
 	//! If true, this matcher will not contribute autocomplete suggestions (used for rules like ExpressionStatement)
 	bool suppress_suggestions = false;
+	bool comma_list = false;
 	std::vector<std::reference_wrapper<Matcher>> matchers;
-	optional_idx chain_core;
-	optional_ptr<const ChainEdges> chain_edges;
-	optional_ptr<const ListMatcher> nested_chain_level;
 };
 
 } // namespace duckdb

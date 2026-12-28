@@ -124,10 +124,10 @@ SELECT finalize(string_agg(x, '&' ORDER BY x) EXPORT_STATE) FROM string_values;
 ----
 a&b
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query
 SELECT sum(DISTINCT i) FILTER (WHERE i>1) FROM aggregate_values;
@@ -170,7 +170,7 @@ PRAGMA enable_optimizer;
 query
 EXPLAIN (SQL) SELECT count(i) AS n FROM count_values WHERE random()>0.5;
 ----
-sql	<REGEX>:.*SELECT count_star[(][)] AS n FROM .*
+sql	<REGEX>:.*SELECT count[(][*][)] AS n FROM .*
 
 query
 SELECT n BETWEEN 0 AND 2 FROM (SELECT count(i) AS n FROM count_values WHERE random()>0.5);

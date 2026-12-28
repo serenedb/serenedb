@@ -20,12 +20,8 @@ void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
 			break;
 		}
 		auto remaining_ms = sleep_ms - elapsed_ms;
-		std::this_thread::sleep_for(std::chrono::milliseconds(MinValue(remaining_ms, DEFAULT_SLEEP_INTERVAL_MS)));
+		std::this_thread::sleep_for(std::chrono::milliseconds(std::min(remaining_ms, DEFAULT_SLEEP_INTERVAL_MS)));
 	}
-}
-
-std::thread::id ThreadUtil::GetThreadId() {
-	return std::this_thread::get_id();
 }
 
 } // namespace duckdb

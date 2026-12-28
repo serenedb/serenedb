@@ -1,22 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-
 control substitution on
 
 # description: Test parallel aggregations
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 statement ok
 PRAGMA enable_profiling
 
 statement ok
-PRAGMA profiling_output='${__TEST_DIR__}/test.txt'
+SET profiling_output='${__TEST_DIR__}/test.txt'
 
 onlyif duckdb
 statement ok
-PRAGMA profiling_mode = detailed
+SET profiling_mode = detailed
 
 statement ok
 create  table t as select range a, range%10 b from range(100000);
@@ -28,99 +25,108 @@ statement ok
 insert into bool select i from (values (True),(False)) tbl(i), range(5000);
 
 query rowsort
-select regr_avgx(a, b) from t group by b%2;
+select regr_avgx(a, b) AS regr_avgx from t group by b%2;
 ----
+regr_avgx
 4
 5
 
 query rowsort
-select regr_avgy(a, b) from t group by b%2;
+select regr_avgy(a, b) AS regr_avgy from t group by b%2;
 ----
+regr_avgy
 49999
 50000
 
 query rowsort
-select regr_count(a, b) from t group by b%2;
+select regr_count(a, b) AS regr_count from t group by b%2;
 ----
+regr_count
 50000
 50000
 
 query rowsort
-select regr_slope(a, b) from t group by b%2;
+select round(regr_slope(a, b), 9) AS round from t group by b%2;
 ----
-0.9999999999821841
-1.0000000000054643
+round
+1
+1
 
 query rowsort
-select regr_r2(a, b) from t group by b%2;
+select round(regr_r2(a, b), 16) AS round from t group by b%2;
 ----
-9.600000003497879e-09
-9.600000003944874e-09
-
-control comparemode duckdb
+round
+9.6e-09
+9.6e-09
 
 query rowsort
-select regr_sxx(a, b) from t group by b%2;
+select round(regr_sxx(a, b), 6) AS round from t group by b%2;
 ----
-399999.9999999977
-399999.9999999983
+round
+400000
+400000
 
-control comparemode exact
 
 query rowsort
-select regr_syy(a, b) from t group by b%2;
+select round(regr_syy(a, b), -2) AS round from t group by b%2;
 ----
+round
 41666666650000
 41666666650000
 
 query rowsort
-select regr_sxy(a, b) from t group by b%2;
+select round(regr_sxy(a, b), 2) AS round from t group by b%2;
 ----
-399999.99999287137
-400000.000002184
-
-control comparemode duckdb
+round
+400000
+400000
 
 query rowsort
-select regr_intercept(a, b) from t group by b%2;
+select round(regr_intercept(a, b), 6) AS round from t group by b%2;
 ----
-49994.99999999998
-49995.00000000009
+round
+49995
+49995
 
-control comparemode exact
 
 query
 select bool_or(a) AS or_result,
        bool_and(a) AS and_result
 from bool;
 ----
+or_result	and_result
 t	f
 
 query rowsort
-select approx_count_distinct(a), approx_count_distinct(b) from t group by b%2;
+select approx_count_distinct(a) AS approx_count_distinct, approx_count_distinct(b) AS approx_count_distinct from t group by b%2;
 ----
+approx_count_distinct	approx_count_distinct
 46980	5
 49177	5
 
 query
-select arg_min(b,a), arg_max(b,a) from t;
+select arg_min(b,a) AS arg_min, arg_max(b,a) AS arg_max from t;
 ----
+arg_min	arg_max
 0	9
 
 query rowsort
-select corr(a,b) from t group by b%2;
+select round(corr(a,b), 11) AS round from t group by b%2;
 ----
-9.797958972917716e-05
-9.797958973145823e-05
+round
+9.797959e-05
+9.797959e-05
 
 query
-select entropy(a) from t;
+select round(entropy(a), 9) AS round from t;
 ----
-16.609640474436812
+round
+16.609640474
 
 query
-select product(b) from t where a < 2000 group by b ORDER BY ALL;
+select product(b) AS product from t where a < 2000 group by b ORDER BY ALL;
 ----
+product
 0
 1
 1.6069380442589903e+60
@@ -133,37 +139,43 @@ select product(b) from t where a < 2000 group by b ORDER BY ALL;
 7.055079108655334e+190
 
 query
-select kurtosis(a),kurtosis(b) from t where a < 5000
+select round(kurtosis(a), 9) AS round, round(kurtosis(b), 9) AS round from t where a < 5000
 ----
--1.199999999999999	-1.224266588036785
+round	round
+-1.2	-1.224266588
 
 query
-select skewness(skw_c) from (select case when a %2=0 then 1 else a end as skw_c from t) as skw_tbl
+select round(skewness(skw_c), 9) AS round from (select case when a %2=0 then 1 else a end as skw_c from t) as skw_tbl
 ----
-0.929544818427479
+round
+0.929544818
 
 statement ok
 insert into t values (1,1),(2,2)
 
 query
-select mode(a), mode(b) from t group by b%2 order by all;
+select mode(a) AS mode, mode(b) AS mode from t group by b%2 order by all;
 ----
+mode	mode
 1	1
 2	2
 
 query
-select histogram(b) from t;
+select histogram(b) AS histogram from t;
 ----
+histogram
 {"(0,10000)","(1,10001)","(2,10001)","(3,10000)","(4,10000)","(5,10000)","(6,10000)","(7,10000)","(8,10000)","(9,10000)"}
 
 query rowsort
-select string_split(string_agg('a', ','), ',')[100] from t group by b%2;
+select string_split(string_agg('a', ','), ',')[100] AS string_split from t group by b%2;
 ----
+string_split
 a
 a
 
 query rowsort
-select string_split(string_agg(NULL, ','), ',')[100] from t group by b%2;
+select string_split(string_agg(NULL, ','), ',')[100] AS string_split from t group by b%2;
 ----
+string_split
 NULL
 NULL

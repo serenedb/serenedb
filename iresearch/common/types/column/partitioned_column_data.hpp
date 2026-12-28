@@ -14,6 +14,8 @@
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 //! Local state for parallel partitioning
@@ -103,7 +105,7 @@ protected:
 	//===--------------------------------------------------------------------===//
 	//! Size of the buffers in the append states for this type of partitioning (default 128)
 	virtual idx_t BufferSize() const {
-		return MinValue<idx_t>(128, STANDARD_VECTOR_SIZE);
+		return std::min<idx_t>(128, STANDARD_VECTOR_SIZE);
 	}
 	//! Initialize a PartitionedColumnDataAppendState for this type of partitioning (optional)
 	virtual void InitializeAppendStateInternal(PartitionedColumnDataAppendState &state) const {
@@ -128,7 +130,7 @@ protected:
 
 	//! If the buffer is half full, we append to the partition
 	inline idx_t HalfBufferSize() const {
-		D_ASSERT(IsPowerOfTwo(BufferSize()));
+		D_ASSERT(std::has_single_bit(BufferSize()));
 		return BufferSize() / 2;
 	}
 	//! Create a new shared allocator

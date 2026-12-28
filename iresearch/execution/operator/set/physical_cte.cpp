@@ -10,6 +10,7 @@
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
+#include "iresearch/storage/buffer_manager.hpp"
 
 namespace duckdb {
 
@@ -166,8 +167,7 @@ PhysicalCTE::PhysicalCTE(PhysicalPlan &physical_plan, Identifier ctename, TableI
 	children.push_back(bottom);
 }
 
-PhysicalCTE::~PhysicalCTE() {
-}
+PhysicalCTE::~PhysicalCTE() = default;
 
 //===--------------------------------------------------------------------===//
 // Sink
@@ -203,8 +203,11 @@ private:
 			op.working_table->Reset();
 			working_table_ref = op.working_table.get();
 			if (op.use_batch_index) {
-				ordered_data = std::make_unique<BatchedDataCollection>(context, op.working_table->Types(),
-				                                                op.working_table->GetAllocatorType());
+				ordered_data = std::make_unique<BatchedDataCollection>(
+				    op.working_table->Types(),
+				    op.working_table->GetAllocatorType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR
+				        ? &BufferManager::GetBufferManager(context)
+				        : nullptr);
 			} else {
 				ordered_data.reset();
 			}
@@ -254,8 +257,11 @@ public:
 		if (execution_mode != CTEExecutionMode::STREAMING_FANOUT) {
 			D_ASSERT(op.working_table);
 			if (use_batch_index) {
-				lhs_batches = std::make_unique<BatchedDataCollection>(context.client, op.working_table->Types(),
-				                                               op.working_table->GetAllocatorType());
+				lhs_batches = std::make_unique<BatchedDataCollection>(
+				    op.working_table->Types(),
+				    op.working_table->GetAllocatorType() == ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR
+				        ? &BufferManager::GetBufferManager(context.client)
+				        : nullptr);
 			} else {
 				lhs_data = std::make_unique<ColumnDataCollection>(context.client, op.working_table->Types());
 				lhs_data->InitializeAppend(append_state);
@@ -531,6 +537,11 @@ void PhysicalCTE::RegisterMaterializedConsumer(idx_t consumer_idx) {
 	D_ASSERT(exchange);
 	// Materialized consumers must not keep the exchange producer active or force exchange buffering.
 	exchange->SelectMaterializedConsumer(consumer_idx);
+}
+
+void PhysicalCTE::DemoteBufferedConsumer(idx_t consumer_idx) {
+	D_ASSERT(exchange);
+	exchange->DemoteBufferedConsumerToMaterialized(consumer_idx);
 }
 
 CTEExecutionMode PhysicalCTE::GetExecutionMode() const {

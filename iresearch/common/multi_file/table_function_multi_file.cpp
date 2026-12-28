@@ -4,6 +4,7 @@
 #include "iresearch/common/multi_file/union_by_name.hpp"
 
 #include "iresearch/common/enums/role_capability.hpp"
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/execution/execution_context.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
@@ -372,11 +373,6 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 	if (!same_reader) {
 		lstate.reader = shared_from_this();
 	}
-	const bool filter_prepared =
-	    same_reader && file_list_idx.IsValid() && lstate.filter_file == file_list_idx.GetIndex();
-	if (!filter_prepared) {
-		lstate.scan_filter_order = filters ? &lstate.filter_order.Prepare(*this) : nullptr;
-	}
 	if (settings.claim_batch) {
 		// the function scans the file in batches - claim one, so that every batch becomes a scan of its own that
 		// the multi file reader can put back in order
@@ -385,9 +381,9 @@ bool TableFunctionFileReader::TryInitializeScan(ClientContext &context, GlobalTa
 			return false;
 		}
 	}
-	if (filters && !filter_prepared) {
-		lstate.filter_order.Announce(context.logger);
-		lstate.filter_file = file_list_idx.IsValid() ? file_list_idx.GetIndex() : DConstants::INVALID_INDEX;
+	if (const auto file_idx = file_list_idx.GetIndex(); !same_reader || lstate.filter_file != file_idx) {
+		lstate.scan_filter_order = filters ? &lstate.filter_order.InitializeAdaptiveFilter(context, *this) : nullptr;
+		lstate.filter_file = file_idx;
 	}
 	return true;
 }
@@ -650,9 +646,9 @@ void TableFunctionMultiFileWrapper::CombineSchemas(ClientContext &context,
                                                    std::vector<Identifier> &names) {
 	schema_combined = true;
 	// combine the types of the files by name - the function can replace or adjust the result
-	identifier_map_t<idx_t> union_names_map;
+	NameIndex union_names;
 	for (auto &data : union_data) {
-		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names_map);
+		UnionByName::CombineUnionTypes(data->names, data->types, return_types, names, union_names);
 	}
 	if (settings.combine_schema) {
 		std::vector<std::reference_wrapper<const FunctionData>> bind_data;

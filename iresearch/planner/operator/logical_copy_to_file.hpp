@@ -67,11 +67,6 @@ public:
 	std::vector<ColumnBinding> GetColumnBindings() override;
 	idx_t EstimateCardinality(ClientContext &context) override;
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
-	static std::vector<LogicalType> GetTypesWithoutPartitions(const std::vector<LogicalType> &col_types,
-	                                                     const std::vector<idx_t> &part_cols, bool write_part_cols);
-	static std::vector<Identifier> GetNamesWithoutPartitions(const std::vector<Identifier> &col_names,
-	                                                    const std::vector<column_t> &part_cols, bool write_part_cols);
 	std::vector<TableIndex> GetTableIndex() const override;
 
 protected:

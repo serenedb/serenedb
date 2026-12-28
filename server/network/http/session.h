@@ -30,19 +30,16 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
-#include <iresearch/catalog/catalog_search_path.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/types/timestamp.hpp>
-#include <iresearch/main/client_data.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/query_parameters.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
-#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -62,10 +59,9 @@
 #include <yaclib/coro/future.hpp>
 #include <yaclib/coro/task.hpp>
 
-#include "catalog/transaction.h"
+#include "catalog/session.h"
 #include "network/cancel_registry.h"
 #include "network/cpu_resumer.h"
-#include "network/credentials.h"
 #include "network/http/auth.h"
 #include "network/http/common.h"
 #include "network/http/h1_codec.h"
@@ -74,6 +70,7 @@
 #include "network/http/router.h"
 #include "network/pg/hba.h"
 #include "network/pg/ldap_client.h"
+#include "network/pg/login.h"
 #include "network/pg/radius_client.h"
 #include "network/stream_transport.h"
 #include "network/tls_context.h"
@@ -86,9 +83,6 @@ namespace sdb::network {
 struct HttpServerContext {
   HttpRouter& router;
   const ListenerTls* tls = nullptr;
-  // Same credential store as the pg endpoint (one user database for both
-  // protocols); null => trust, matching the pg session.
-  const CredentialProvider* credentials = nullptr;
   bool login = true;
   bool run_as = false;
   // Shared live-connection counter + the cap this listener enforces (0 =
@@ -125,7 +119,6 @@ class HttpSession final : public StreamTransport<HttpSession>,
     : StreamTransport<HttpSession>{exec, ctx.cancel, ctx.sessions},
       _tls{ctx.tls},
       _router{ctx.router},
-      _credentials{ctx.credentials},
       _login{ctx.login},
       _run_as_header{ctx.run_as},
       _active{ctx.active},
@@ -150,11 +143,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     if (_conn && !_conn_checked) {
       absl::Cleanup release = [this] { ReleaseConnection(); };
       RequireLogin();
-      if (!_run_as.empty()) {
-        auto& context = *_conn->context;
-        context.security.Refresh(context);
-        context.RunFunctionInTransaction([&] { RunAs(); });
-      }
+      RunAs();
       std::move(release).Cancel();
       _conn_checked = true;
     }
@@ -164,43 +153,24 @@ class HttpSession final : public StreamTransport<HttpSession>,
           ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
           ERR_MSG("a request to an endpoint without logins runs no SQL"));
       }
-      const auto dbname = DatabaseName();
-      const std::string_view user = LoginUser();
       SDB_PARK_ONCE_ON_FAILURE("pause_http_connection");
-      const auto login = RequireLogin();
-      const auto& role = login.role;
-      const auto database_id = login.database;
-
-      _conn =
-        MakeConnection(irs::Runtime::Get().Db(),
-                       {.user = user,
-                        .system_user = _identity.system_user,
-                        .claims = _identity.claims,
-                        .role = role,
-                        .database = dbname,
-                        .database_id = database_id,
-                        .send_gate = &this->_send_gate,
-                        .backend_pid = static_cast<int32_t>(_cancel_key >> 32),
-                        .cancel_registry = _cancel,
-                        .client_backend = true});
+      auto login = RequireLogin();
+      login.login.process = ProcessOf(_cancel_key);
+      _conn.emplace(SessionIdentity{.login = login.login,
+                                    .system_user = _identity.system_user,
+                                    .claims = _identity.claims,
+                                    .send_gate = &this->_send_gate,
+                                    .cancel_registry = _cancel,
+                                    .network = this->Network(_host.name)});
       absl::Cleanup release = [this] { ReleaseConnection(); };
       _conn->context->SetSchedulerAccount(_task->Account());
       _connection_ctx = &ConnectionContext::Get(*_conn->context);
-      _cancel_token->role.store(role, std::memory_order_relaxed);
-      {
-        absl::MutexLock lock{&_cancel_token->mu};
-        _cancel_token->ctx = _conn->context.get();
-      }
-      _connection_ctx->ProgressSource()->network = this->Network(_host.name);
-      _progress =
-        sdb::pg::ProgressRegistration{_connection_ctx->ProgressSource()};
-      sdb::pg::CheckConnectionLimits(login, dbname);
-      _conn->context->RunFunctionInTransaction([&] {
-        _connection_ctx->ApplyRoleSettings();
-        if (!_run_as.empty()) {
-          RunAs();
-        }
-      });
+      _cancel_token->Enter(*_connection_ctx);
+      _connection_ctx->Session().CheckLogin();
+      sdb::pg::CheckConnectionLimits(login, _identity.user, DatabaseName());
+      _connection_ctx->ApplyLoginSettings();
+      RunAs();
+      _connection_ctx->ReportIdle();
       _conn_run_as = _run_as;
       _conn_checked = true;
       std::move(release).Cancel();
@@ -325,27 +295,18 @@ class HttpSession final : public StreamTransport<HttpSession>,
   yaclib::Task<> Serve();
 
   void ReleaseConnection() {
-    {
-      absl::MutexLock lock{&_cancel_token->mu};
-      _cancel_token->ctx = nullptr;
-    }
+    _cancel_token->Leave();
     _prepared = {};
-    _progress = {};
     _connection_ctx = nullptr;
     _conn.reset();
   }
 
-  std::string_view LoginUser() const {
-    return _identity.user.empty() ? irs::StaticStrings::kDefaultUser
-                                  : std::string_view{_identity.user};
-  }
-
   sdb::pg::LoginCheck RequireLogin() {
-    auto login = sdb::pg::RequireLoginRole(LoginUser(), DatabaseName());
-    if (!login.role) {
+    auto login = sdb::pg::RequireLoginRole(_identity.user, DatabaseName());
+    if (login.login.role == 0) {
       THROW_SQL_ERROR_FROM_DATA(std::move(login.error));
     }
-    if (_identity.role && login.role != _identity.role) {
+    if (login.login.role != _identity.role) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
         ERR_MSG("role with OID ", _identity.role, " does not exist"));
@@ -354,8 +315,13 @@ class HttpSession final : public StreamTransport<HttpSession>,
   }
 
   void RunAs() {
+    if (_run_as.empty()) {
+      return;
+    }
     try {
-      _connection_ctx->SetSettingChecked("role", _run_as);
+      _connection_ctx->RunFunctionInTransaction([&] {
+        _connection_ctx->StartWith("role", _run_as, _connection_ctx->Role());
+      });
     } catch (const std::exception& e) {
       if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
         throw;
@@ -413,10 +379,10 @@ class HttpSession final : public StreamTransport<HttpSession>,
     }
   }
 
-  bool KnownLogin(const irs::Digest<irs::Sha256::kDigestSize>& digest) const {
-    return _identity.role &&
+  bool KnownLogin(const irs::Digest<irs::Sha256::kDigestSize>& digest) {
+    return _login_mark &&
            irs::pg::ConstantTimeEqual(digest, _authorization_digest) &&
-           _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
+           _login_mark->IsCurrent() &&
            (_login_valid_until == std::numeric_limits<int64_t>::max() ||
             duckdb::Timestamp::GetCurrentTimestamp().value <
               _login_valid_until);
@@ -438,7 +404,6 @@ class HttpSession final : public StreamTransport<HttpSession>,
   const ListenerTls* _tls = nullptr;
   HttpRouter& _router;
   RouteScratch _route;
-  const CredentialProvider* _credentials = nullptr;
   bool _login = true;
   bool _run_as_header = false;
   std::atomic<uint32_t>* _active = nullptr;
@@ -464,9 +429,8 @@ class HttpSession final : public StreamTransport<HttpSession>,
   pg::hba::HostLookup _host;
   // Lazily created on first handler use; lives (and dies) on the session
   // task like the pg session's connection.
-  std::unique_ptr<duckdb::Connection> _conn;
+  std::optional<duckdb::Connection> _conn;
   ConnectionContext* _connection_ctx = nullptr;
-  sdb::pg::ProgressRegistration _progress;
   // Statements prepared on _conn; declared after it so they are destroyed
   // first.
   std::array<PreparedCache, kPreparedSlots> _prepared;
@@ -475,7 +439,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   std::string _conn_run_as;
   bool _conn_checked = false;
   irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
-  uint64_t _login_auth_epoch = 0;
+  std::optional<pg::LoginMark> _login_mark;
   int64_t _login_valid_until = 0;
 };
 

@@ -11,7 +11,6 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/limits.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include <deque>

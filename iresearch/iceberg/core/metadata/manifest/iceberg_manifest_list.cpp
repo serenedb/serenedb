@@ -6,13 +6,11 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/main/database.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/common/types/uuid.hpp"
 
+#include "iresearch/iceberg/common/iceberg_file_writer.hpp"
 #include "iresearch/iceberg/core/metadata/partition/iceberg_partition_spec.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_transform.hpp"
 #include "iresearch/iceberg/planning/metadata_io/avro/avro_scan.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
@@ -20,7 +18,6 @@
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest/iceberg_manifest_reader.hpp"
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/iceberg_manifest_list_reader.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
 #include "re2/re2.h"
 
 #include <absl/strings/match.h>
@@ -60,9 +57,7 @@ irs::containers::NodeHashMap<std::string, std::string> GetManifestMetadataMap(co
 	auto content = manifest_metadata.content;
 
 	JSONWriter writer;
-	auto schema_root_obj = writer.CreateObject();
-	writer.SetRoot(schema_root_obj);
-	IcebergCreateTableRequest::PopulateSchema(writer, schema_root_obj, table_metadata.GetSchemaFromId(schema_id));
+	writer.SetRoot(table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
 	result.emplace("schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN));
 	result.emplace("schema-id", absl::StrCat(schema_id));
 
@@ -446,8 +441,6 @@ namespace manifest_list {
 
 namespace {
 
-using std::optional;
-
 struct AvroBindSchemaMetadata {
 	child_list_t<Value> field_ids;
 	std::vector<Identifier> names;
@@ -642,9 +635,7 @@ static Value FieldSummaryFieldIds() {
 }
 
 void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestList &manifest_list,
-                 CopyFunction &copy, DatabaseInstance &db, ClientContext &context) {
-	auto &allocator = db.GetBufferManager().GetBufferAllocator();
-
+                 ClientContext &context) {
 	//! Create the types for the DataChunk
 
 	AvroBindSchemaMetadata metadata;
@@ -705,7 +696,7 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 	//! Populate the DataChunk with the manifests
 	auto &manifest_files = manifest_list.GetManifestFilesConst();
 	DataChunk data;
-	data.Initialize(allocator, metadata.types, STANDARD_VECTOR_SIZE);
+	data.Initialize(context, metadata.types, STANDARD_VECTOR_SIZE);
 
 	idx_t next_row_id;
 	if (table_metadata.next_row_id) {
@@ -714,32 +705,13 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 		next_row_id = 0;
 	}
 
-	CopyInfo copy_info;
-	copy_info.is_from = false;
-	copy_info.options["root_name"].push_back(Value("manifest_file"));
-	copy_info.options["field_ids"].push_back(Value::STRUCT(metadata.field_ids));
-	copy_info.options["SANITIZE_FIELD_NAMES"].push_back(Value::BOOLEAN(true));
-
-	//! write.manifest.compression-codec: let the Avro COPY writer emit the codec natively.
-	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
-	auto avro_codec =
-	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
-		copy_info.options["codec"].push_back(Value(avro_codec));
-	}
-
-	CopyFunctionBindInput input(copy_info);
-	input.file_extension = "avro";
-
-	ThreadContext thread_context(context);
-	ExecutionContext execution_context(context, thread_context, nullptr);
-	auto bind_data = copy.copy_to_bind(context, input, metadata.names, metadata.types);
-
-	auto global_state = copy.copy_to_initialize_global(context, *bind_data, manifest_list.GetPath());
-	auto local_state = copy.copy_to_initialize_local(execution_context, *bind_data);
+	IcebergFileWriter file(context,
+	                       iceberg_avro_codec::AvroFile(table_metadata, manifest_list.GetPath(), "manifest_file",
+	                                                    std::move(metadata.field_ids)),
+	                       metadata.names, metadata.types);
 
 	for (idx_t offset = 0; offset < manifest_files.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
 		if (offset > 0) {
 			data.Reset();
 		}
@@ -752,10 +724,9 @@ void WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManife
 		}
 
 		data.SetChildCardinality(chunk_count);
-		copy.copy_to_sink(execution_context, *bind_data, *global_state, *local_state, data);
+		file.Write(data);
 	}
-	copy.copy_to_combine(execution_context, *bind_data, *global_state, *local_state);
-	copy.copy_to_finalize(context, *bind_data, *global_state);
+	file.Close();
 }
 
 } // namespace manifest_list
@@ -802,12 +773,11 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(const std::string
 	}
 	auto ret = std::make_unique<IcebergManifestList>(*snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);
 
-	auto &fs = FileSystem::GetFileSystem(context);
 	if (!snapshot.manifests.empty()) {
 		LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries);
 	} else {
 		auto manifest_list_full_path = options.allow_moved_paths
-		                                   ? IcebergUtils::GetFullPath(iceberg_path, snapshot.manifest_list, fs)
+		                                   ? IcebergUtils::GetFullPath(iceberg_path, metadata.location, snapshot.manifest_list)
 		                                   : snapshot.manifest_list;
 		auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context, manifest_list_full_path,
 		                                       ret->manifest_entries);
@@ -819,7 +789,7 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(const std::string
 
 	//! Read all manifest files, producing 'manifest_entry' items
 	auto manifest_scan =
-	    AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options, fs, iceberg_path, metadata, context);
+	    AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options, iceberg_path, metadata, context);
 	auto manifest_file_reader = std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
 
 	while (!manifest_file_reader->Finished()) {

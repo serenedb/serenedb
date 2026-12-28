@@ -46,12 +46,12 @@ public:
 
 		while (values_read < batch_size) {
 			if (repeat_count_ > 0) {
-				auto repeat_batch = MinValue<uint32_t>(batch_size - values_read, repeat_count_);
+				auto repeat_batch = std::min<uint32_t>(batch_size - values_read, repeat_count_);
 				std::fill_n(values + values_read, repeat_batch, static_cast<T>(current_value_));
 				repeat_count_ -= repeat_batch;
 				values_read += repeat_batch;
 			} else if (literal_count_ > 0) {
-				auto literal_batch = MinValue<uint32_t>(batch_size - values_read, literal_count_);
+				auto literal_batch = std::min<uint32_t>(batch_size - values_read, literal_count_);
 				ParquetDecodeUtils::BitUnpack<T>(buffer_, bitpack_pos, values + values_read, literal_batch, bit_width_);
 				literal_count_ -= literal_batch;
 				values_read += literal_batch;
@@ -67,11 +67,11 @@ public:
 
 		while (values_skipped < batch_size) {
 			if (repeat_count_ > 0) {
-				auto repeat_batch = MinValue<uint32_t>(batch_size - values_skipped, repeat_count_);
+				auto repeat_batch = std::min<uint32_t>(batch_size - values_skipped, repeat_count_);
 				repeat_count_ -= repeat_batch;
 				values_skipped += repeat_batch;
 			} else if (literal_count_ > 0) {
-				auto literal_batch = MinValue<uint32_t>(batch_size - values_skipped, literal_count_);
+				auto literal_batch = std::min<uint32_t>(batch_size - values_skipped, literal_count_);
 				ParquetDecodeUtils::Skip(buffer_, bitpack_pos, literal_batch, bit_width_);
 				literal_count_ -= literal_batch;
 				values_skipped += literal_batch;

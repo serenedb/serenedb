@@ -27,10 +27,7 @@ public:
 
 public:
 	idx_t EstimateCardinality(ClientContext &context) override;
-	//! Skips the serialization check in VerifyPlan
-	bool SupportSerialization() const override {
-		return false;
-	}
+	bool SupportSerialization() const final { return false; }
 
 protected:
 	void ResolveTypes() override {

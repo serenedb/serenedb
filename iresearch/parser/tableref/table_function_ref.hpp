@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/parser/parsed_expression.hpp"
+#include "iresearch/parser/reference.hpp"
 #include "iresearch/parser/tableref.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/common/enums/ordinality_request_type.hpp"
@@ -24,16 +25,17 @@ public:
 public:
 	DUCKDB_API TableFunctionRef();
 
+	SeenRelation seen;
+
 	std::unique_ptr<ParsedExpression> function;
 
 	//! Process-local input for this invocation, retained when copying the reference
 	std::shared_ptr<TableFunctionInfo> bind_info;
 
-	// if the function takes a subquery as argument its in here
-	std::unique_ptr<SelectStatement> subquery;
-
 	//! Whether or not WITH ORDINALITY has been invoked
 	OrdinalityType with_ordinality = OrdinalityType::WITHOUT_ORDINALITY;
+
+	bool in_select_list = false;
 
 public:
 	std::string ToString() const override;

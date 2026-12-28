@@ -26,27 +26,46 @@ statement ok
 CREATE VIEW omd_v AS SELECT omd_f('abcd') AS r;
 
 
-statement error
+# The view follows the overload that it calls, whichever of them moves.
+statement ok
 ALTER FUNCTION omd_f(text) RENAME TO omd_g;
-----
-db error: ERROR: Cannot alter entry "omd_f" because there are entries that depend on it.
-<slt:ignore>
-Drop the dependent entries first and recreate them after the change.
-
-
-statement error
-ALTER FUNCTION omd_f(int) RENAME TO omd_g;
-----
-db error: ERROR: Cannot alter entry "omd_f" because there are entries that depend on it.
-<slt:ignore>
-Drop the dependent entries first and recreate them after the change.
 
 
 query
-SELECT r FROM omd_v;
+SELECT omd_g('abcd') AS g, omd_f(1) AS f, r FROM omd_v;
 ----
-r
-4
+g	f	r
+4	101	4
+
+
+query
+SELECT definition FROM pg_views WHERE viewname = 'omd_v';
+----
+definition
+SELECT omd_g('abcd') AS r;
+
+
+statement ok
+ALTER FUNCTION omd_g(text) RENAME TO omd_f;
+
+
+statement ok
+ALTER FUNCTION omd_f(int) RENAME TO omd_g;
+
+
+query
+SELECT omd_f('abcd') AS f, omd_g(1) AS g, r FROM omd_v;
+----
+f	g	r
+4	101	4
+
+
+statement error
+DROP FUNCTION omd_f(text);
+----
+db error: ERROR: cannot drop function omd_f(text) because other objects depend on it
+DETAIL: view omd_v depends on function omd_f(text)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 statement ok
@@ -54,19 +73,8 @@ DROP VIEW omd_v;
 
 
 statement ok
-ALTER FUNCTION omd_f(text) RENAME TO omd_g;
-
-
-query
-SELECT omd_g('abcd') AS g, omd_f(1) AS f;
-----
-g	f
-4	101
+DROP FUNCTION omd_f(text);
 
 
 statement ok
-DROP FUNCTION omd_g(text);
-
-
-statement ok
-DROP FUNCTION omd_f(int);
+DROP FUNCTION omd_g(int);

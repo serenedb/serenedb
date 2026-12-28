@@ -25,7 +25,6 @@ namespace {
 
 using duckdb::LogicalOperator;
 using duckdb::LogicalOperatorType;
-using duckdb::MaxValue;
 using duckdb::PhysicalDelimJoin;
 using duckdb::PhysicalOperator;
 using duckdb::PhysicalOperatorType;
@@ -119,7 +118,7 @@ static void GetTreeWidthHeight(const T &op, idx_t &width, idx_t &height) {
 		idx_t child_width, child_height;
 		GetTreeWidthHeight<T>(child, child_width, child_height);
 		width += child_width;
-		height = MaxValue<idx_t>(height, child_height);
+		height = std::max<idx_t>(height, child_height);
 	});
 	height++;
 }
@@ -174,7 +173,7 @@ static idx_t CreateTreeRecursive(RenderTree &result, const T &op, idx_t x, idx_t
 		node->extra_text.erase(RenderTreeNode::ESTIMATED_CARDINALITY);
 	}
 	result.SetNode(x, y, std::move(node));
-	return MaxValue<idx_t>(width, 1);
+	return std::max<idx_t>(width, 1);
 }
 
 template <class T>

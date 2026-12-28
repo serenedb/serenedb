@@ -182,9 +182,9 @@ void AggregateStateSpilling::ImportStates(ClientContext &context, const std::sha
 	// scratch buffer holding one vector of deserialized states, packed consecutively
 	idx_t max_state_size = 0;
 	for (auto &state_layout : state_layouts) {
-		max_state_size = MaxValue(max_state_size, state_layout.total_state_size);
+		max_state_size = std::max(max_state_size, state_layout.total_state_size);
 	}
-	auto state_buffer = std::make_unique<data_t[]>(max_state_size * STANDARD_VECTOR_SIZE);
+	auto state_buffer = std::make_unique_for_overwrite<data_t[]>(max_state_size * STANDARD_VECTOR_SIZE);
 	Vector state_addresses(LogicalType::POINTER);
 	auto state_address_data = FlatVector::GetDataMutable<data_ptr_t>(state_addresses);
 

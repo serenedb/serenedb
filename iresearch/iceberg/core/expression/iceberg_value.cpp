@@ -2,14 +2,13 @@
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/uuid.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/geometry.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -161,12 +160,7 @@ static DeserializeResult DeserializeUUID(const string_t &blob, const LogicalType
 		return DeserializeError(blob, type);
 	}
 
-	// Convert from big-endian to host byte order
-	auto src = reinterpret_cast<const_data_ptr_t>(blob.GetData());
-	uhugeint_t ret;
-	ret.upper = BSwap(Load<uint64_t>(src));
-	ret.lower = BSwap(Load<uint64_t>(src + sizeof(uint64_t)));
-	return Value::UUID(UUID::FromUHugeint(ret));
+	return Value::UUID(UUID::FromBlob(const_data_ptr_cast(blob.GetData())));
 }
 
 //! FIXME: because of schema evolution, there are rules for inferring the correct type that we need to apply:
@@ -248,7 +242,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 	case LogicalTypeId::VARCHAR: {
 		auto data = blob.GetData();
 		auto size = blob.GetSize();
-		if (Utf8Proc::IsValid(data, size)) {
+		if (irs::utf8_utils::IsValid(data, size)) {
 			return Value(std::string_view {data, size});
 		}
 		if (!bound) {
@@ -257,7 +251,7 @@ DeserializeResult IcebergValue::DeserializeValue(const string_t &blob, const Log
 		// Previous versions of DuckDB-Iceberg truncated string metrics to N bytes,
 		// which could split a multi-byte character and produce invalid UTF-8.
 		// Repair the bound from its longest valid UTF-8 prefix.
-		const idx_t len = Utf8Proc::ValidPrefixLength(data, size);
+		const idx_t len = irs::utf8_utils::ValidPrefixLength(data, size);
 		if (len == 0) {
 			return DeserializeError(blob, type);
 		}
@@ -375,14 +369,14 @@ bool IcebergValue::TruncateAndIncrementString(std::string_view input, std::strin
 		}
 		int cp_size;
 		int32_t codepoint =
-		    Utf8Proc::UTF8ToCodepoint(input.data() + last_start, cp_size, input.size() - last_start) + 1;
+		    irs::utf8_utils::Utf8ToCodepoint(input.data() + last_start, cp_size, input.size() - last_start) + 1;
 		if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
 			// skip the surrogate range to the next valid scalar value
 			codepoint = 0xE000;
 		}
 		char encoded[4];
 		int encoded_size;
-		if (Utf8Proc::CodepointToUtf8(codepoint, encoded_size, encoded)) {
+		if (irs::utf8_utils::CodepointToUtf8(codepoint, encoded_size, encoded)) {
 			result = absl::StrCat(input.substr(0, last_start),
 			                      std::string_view {encoded, static_cast<size_t>(encoded_size)});
 			return true;

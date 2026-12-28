@@ -94,8 +94,15 @@ CREATE SCHEMA my_schema;
 
 # DOCS_TEST_BODY
 
-statement ok
+statement error
 CREATE TABLE db22.tbl (i INTEGER);
+----
+db error: ERROR: schema "db22" does not exist
+HINT: "db22" is a database. Write the schema too: db22.public.
+
+
+statement ok
+CREATE TABLE db22.public.tbl (i INTEGER);
 
 # DOCS_TEST: example_031
 
@@ -113,6 +120,9 @@ CREATE SCHEMA db22;
 
 statement ok
 CREATE TABLE db22.tbl2 (i INTEGER);
+
+statement ok
+CREATE TABLE db22.public.tbl2 (i INTEGER);
 
 query
 SELECT table_schema, table_name
@@ -148,10 +158,10 @@ statement ok
 CREATE DATABASE db24;
 
 statement ok
-CREATE TABLE db23.tbl1 (i INTEGER);
+CREATE TABLE db23.public.tbl1 (i INTEGER);
 
 statement ok
-CREATE TABLE db24.tbl2 (j INTEGER);
+CREATE TABLE db24.public.tbl2 (j INTEGER);
 
 # DOCS_TEST: example_034
 
@@ -159,13 +169,13 @@ CREATE TABLE db24.tbl2 (j INTEGER);
 
 query
 SELECT *
-FROM db23.tbl1;
+FROM db23.public.tbl1;
 ----
 i
 
 query
 SELECT *
-FROM db24.tbl2;
+FROM db24.public.tbl2;
 ----
 j
 
@@ -192,9 +202,6 @@ j
 
 statement ok
 USE $__DATABASE__;
-
-statement ok
-SET search_path TO main;
 
 statement ok
 DROP DATABASE IF EXISTS db21;

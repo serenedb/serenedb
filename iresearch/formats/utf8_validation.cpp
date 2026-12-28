@@ -39,7 +39,7 @@ std::string_view Utf8Replacement(Utf8Validation mode) {
 
 void RepairUtf8(const char *data, idx_t size, std::string_view replacement, std::string &out) {
 	out.reserve(out.size() + size);
-	Utf8Proc::ForEachValidRun(
+	irs::utf8_utils::ForEachValidRun(
 	    data, size, [&](const char *run, idx_t length) { out.append(run, length); },
 	    [&]() { out.append(replacement.data(), replacement.size()); });
 }
@@ -62,7 +62,7 @@ string_t RepairUtf8(Utf8Validation mode, Vector &result, const char *data, idx_t
 	auto target = StringVector::EmptyString(result, size);
 	const auto begin = target.GetDataWriteable();
 	auto out = begin;
-	Utf8Proc::ForEachValidRun(
+	irs::utf8_utils::ForEachValidRun(
 	    data, size,
 	    [&](const char *run, idx_t run_length) {
 		    memcpy(out, run, run_length);

@@ -1,6 +1,7 @@
 #include "iresearch/spatial/modules/boost/boost_serde.hpp"
 
 #include "iresearch/common/stack_depth.hpp"
+#include "iresearch/common/types/geometry.hpp"
 #include "iresearch/spatial/util/binary_reader.hpp"
 #include "iresearch/spatial/util/binary_writer.hpp"
 
@@ -29,12 +30,8 @@ Header ReadHeader(BinaryReader &reader) {
 	if (reader.Read<uint8_t>() != 1) {
 		throw std::runtime_error("Only little-endian WKB is supported");
 	}
-	const auto meta = reader.Read<uint32_t>();
-	const auto type = (meta & 0x0000FFFF) % 1000;
-	const auto flag = (meta & 0x0000FFFF) / 1000;
-	const bool has_z = (flag & 0x01) != 0;
-	const bool has_m = (flag & 0x02) != 0;
-	return Header {type, static_cast<uint32_t>(2 + has_z + has_m)};
+	const WKBTypeCode type_code(reader.Read<uint32_t>());
+	return Header {type_code.type_id, GetDimensions(type_code.GetVertexType())};
 }
 
 BoostPoint ReadVertex(BinaryReader &reader, const uint32_t vertex_size) {

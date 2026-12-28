@@ -1,0 +1,26 @@
+control substitution on
+
+include ../fixture.inc
+
+# description: Test parallel read CSV function on ghub bugs
+
+# TODO: figure out where that bucket went
+
+query rowsort
+select * from read_csv_auto(getvariable('fixture_url') || '/test.csv', header = 0);
+----
+column0	column1
+foo	bar
+foo	bar
+
+query rowsort
+from read_csv_auto(getvariable('fixture_url') || '/test.csv.gz', header = 0);
+----
+column0	column1
+foo	bar
+foo	bar
+
+system ok
+rm '$__TEST_DIR__/fixture.url'
+
+wait

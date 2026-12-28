@@ -10,6 +10,8 @@
 
 #include "iresearch/common/common.hpp"
 
+#include <bit>
+
 struct ArrowSchema;
 
 namespace duckdb {
@@ -48,7 +50,7 @@ struct ArrowBuffer {
 		if (bytes <= capacity && capacity > 1) {
 			return;
 		}
-		auto new_capacity = NextPowerOfTwo(bytes);
+		auto new_capacity = std::bit_ceil(bytes);
 		if (new_capacity <= capacity) {
 			return;
 		}

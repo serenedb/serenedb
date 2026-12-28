@@ -25,11 +25,10 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_ta
 	'commit.manifest-merge.enabled' = 'false'
 )
 
-# DuckDB rounds the fractional year to the nearest even integer at ties. Integer division would create 100 distinct months.
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month select
 	make_timestamp(
-		(1992 + round_even(range::DOUBLE / 12, 0)::INT), -- year
+		(1992 + (range::DOUBLE/12)::INT), -- year
 		(range)%12+1, -- month
 		20, -- day
 		13, -- hour
@@ -41,16 +40,16 @@ from range(100);
 
 # Three pairs of July values share a partition, leaving 97 files for the equality filter.
 query
-select count(distinct file_path) AS files from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month')
+select count(distinct file_path) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month')
 where manifest_content = 'DATA' and status = 'ADDED';
 ----
-files
+count
 97
 
 statement ok
 create table local_table as select
 	make_timestamp(
-		(1992 + round_even(range::DOUBLE / 12, 0)::INT),
+		(1992 + (range::DOUBLE/12)::INT),
 		(range)%12+1,
 		20,
 		13,
@@ -68,7 +67,6 @@ query nosort correct_result
 select * from my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month order by b;
 ----
 
-# Keep Iceberg pruning decisions in memory so sdb_logs can count them.
 statement ok
 call enable_logging(level='debug', storage='memory');
 

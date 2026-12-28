@@ -1,0 +1,6 @@
+ICU_VERSION=78.3
+UNICODE_VERSION=17.0.0
+ad0b35773ad6c799c105d723e9f93942ff0269e61c40046fc85a425b161ddde5  iresearch/icu/scripts/generate_property_data.py
+6fd49d8c0c008095a853d29c36592bde45a630d780c056b070cd6ae292e9a7d9  iresearch/icu/scripts/icu_data.py
+5c139eaed9f6e635053db4f8cb01297cffdbb2ccd53b6b7b4c3348fdc67214ad  iresearch/icu/scripts/unicode_inputs.py
+02fea6b77f4c3fb4bd05245bee55749e2250b4aefa39a951d435c55ce25b2c99  iresearch/icu/properties/generated/property_data.cpp

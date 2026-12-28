@@ -1,0 +1,26 @@
+onlyif duckdb
+statement ok
+LOAD spatial
+
+
+statement ok
+CREATE TABLE shapes (id INT, g GEOMETRY('OGC:CRS84'));
+
+
+statement ok
+INSERT INTO shapes VALUES (1, 'POINT(179.9 0)'::GEOMETRY('OGC:CRS84')), (2, 'POLYGON((0 0, 1 0, nan nan, 0 1, 0 0))'::GEOMETRY('OGC:CRS84'));
+
+
+query
+SELECT id, ST_Intersects(g, 'POLYGON((179.5 -0.5, 180 -0.5, 180 0.5, 179.5 0.5, 179.5 -0.5))'::GEOMETRY('OGC:CRS84')) AS hit FROM shapes ORDER BY id;
+----
+id	hit
+1	t
+2	f
+
+
+query
+SELECT id FROM shapes WHERE ST_Intersects(g, 'POLYGON((179.5 -0.5, 180 -0.5, 180 0.5, 179.5 0.5, 179.5 -0.5))'::GEOMETRY('OGC:CRS84'));
+----
+id
+1

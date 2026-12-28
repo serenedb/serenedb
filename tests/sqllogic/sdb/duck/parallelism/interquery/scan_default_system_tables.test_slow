@@ -1,0 +1,14 @@
+control substitution on
+
+# description: Test initialization and scanning of default catalog
+
+concurrentloop threadid 0 10
+
+foreach system_table sdb_databases sdb_constraints sdb_columns sdb_indexes sdb_schemas sdb_tables sdb_types sdb_views
+
+statement ok
+SELECT * FROM ${system_table}
+
+endloop
+
+endloop

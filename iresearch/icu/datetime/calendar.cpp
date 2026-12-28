@@ -1,6 +1,5 @@
 #include "iresearch/icu/datetime/calendar.hpp"
 
-#include "iresearch/common/string_util.hpp"
 #include "iresearch/icu/datetime/grego.hpp"
 #include "iresearch/icu/datetime/coptic.hpp"
 #include "iresearch/icu/datetime/gregorian.hpp"
@@ -139,7 +138,7 @@ void FieldCalendar::SetTimeZone(std::unique_ptr<TimeZone> zone_p) {
 }
 
 bool FieldCalendar::Equals(const Calendar &other) const {
-	if (!StringUtil::Equals(GetType(), other.GetType())) {
+	if (std::string_view {GetType()} != other.GetType()) {
 		return false;
 	}
 	auto &field_other = static_cast<const FieldCalendar &>(other);
@@ -155,7 +154,7 @@ void FieldCalendar::SetFirstDayOfWeek(int32_t dow) {
 }
 
 void FieldCalendar::SetMinimalDaysInFirstWeek(int32_t days) {
-	days = MinValue<int32_t>(MaxValue<int32_t>(days, 1), 7);
+	days = std::min<int32_t>(std::max<int32_t>(days, 1), 7);
 	if (minimal_days_in_first_week != days) {
 		minimal_days_in_first_week = days;
 		fields_set = false;
@@ -174,7 +173,7 @@ void FieldCalendar::SetTimeChecked(int64_t millis) {
 	if (failed) {
 		return;
 	}
-	time = MinValue<int64_t>(MaxValue<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
+	time = std::min<int64_t>(std::max<int64_t>(millis, MIN_MILLIS), MAX_MILLIS);
 	fields_set = false;
 	all_fields_set = false;
 	time_set = true;
@@ -223,7 +222,7 @@ void FieldCalendar::Set(CalendarField field, int32_t value) {
 		failed = was_failed;
 	}
 	fields[field] = value;
-	if (next_stamp == NumericLimits<int32_t>::Maximum()) {
+	if (next_stamp == std::numeric_limits<int32_t>::max()) {
 		RecalculateStamps();
 	}
 	stamp[field] = next_stamp++;
@@ -237,7 +236,7 @@ void FieldCalendar::RecalculateStamps() {
 	// hand out fresh stamps in the order in which the fields were set
 	next_stamp = STAMP_INTERNALLY_SET;
 	for (idx_t j = 0; j < CAL_FIELD_COUNT; j++) {
-		auto current = NumericLimits<int32_t>::Maximum();
+		auto current = std::numeric_limits<int32_t>::max();
 		idx_t index = CAL_FIELD_COUNT;
 		for (idx_t i = 0; i < CAL_FIELD_COUNT; i++) {
 			if (stamp[i] > next_stamp && stamp[i] < current) {
@@ -334,13 +333,13 @@ int32_t FieldCalendar::GetLimit(CalendarField field, LimitType type) const {
 bool FieldCalendar::TryAdd(int32_t left, int32_t right, int32_t &result) {
 	const auto sum = int64_t(left) + int64_t(right);
 	result = int32_t(sum);
-	return sum >= NumericLimits<int32_t>::Minimum() && sum <= NumericLimits<int32_t>::Maximum();
+	return sum >= std::numeric_limits<int32_t>::min() && sum <= std::numeric_limits<int32_t>::max();
 }
 
 bool FieldCalendar::TryMultiply(int32_t left, int32_t right, int32_t &result) {
 	const auto product = int64_t(left) * int64_t(right);
 	result = int32_t(product);
-	return product >= NumericLimits<int32_t>::Minimum() && product <= NumericLimits<int32_t>::Maximum();
+	return product >= std::numeric_limits<int32_t>::min() && product <= std::numeric_limits<int32_t>::max();
 }
 
 CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
@@ -358,7 +357,7 @@ CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
 					complete = false;
 					break;
 				}
-				line_stamp = MaxValue(line_stamp, s);
+				line_stamp = std::max(line_stamp, s);
 			}
 			if (!complete || line_stamp <= best_stamp) {
 				continue;
@@ -397,8 +396,8 @@ int64_t FieldCalendar::ComputeMillisInDay() const {
 	// together with the half of the day
 	int64_t millis_in_day = 0;
 	const auto hour_of_day_stamp = stamp[CAL_HOUR_OF_DAY];
-	const auto hour_stamp = MaxValue(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
-	const auto best_stamp = MaxValue(hour_stamp, hour_of_day_stamp);
+	const auto hour_stamp = std::max(stamp[CAL_HOUR], stamp[CAL_AM_PM]);
+	const auto best_stamp = std::max(hour_stamp, hour_of_day_stamp);
 	if (best_stamp != STAMP_UNSET) {
 		if (best_stamp == hour_of_day_stamp) {
 			// values are deliberately not normalized, so that they carry into the next period
@@ -490,7 +489,7 @@ int32_t FieldCalendar::HandleComputeJulianDay(CalendarField best_field) {
 		year = HandleGetExtendedYear();
 	}
 	InternalSet(CAL_EXTENDED_YEAR, year);
-	if (failed || year > NumericLimits<int32_t>::Maximum() / 400) {
+	if (failed || year > std::numeric_limits<int32_t>::max() / 400) {
 		failed = true;
 		return 0;
 	}
@@ -712,7 +711,7 @@ void FieldCalendar::ComputeFields() {
 
 	int32_t millis_in_day;
 	const auto days = FloorDiv::Divide(local_millis, int32_t(MILLIS_PER_DAY), millis_in_day) + JULIAN_1970_CE;
-	if (days > int64_t(NumericLimits<int32_t>::Maximum()) || days < int64_t(NumericLimits<int32_t>::Minimum())) {
+	if (days > int64_t(std::numeric_limits<int32_t>::max()) || days < int64_t(std::numeric_limits<int32_t>::min())) {
 		failed = true;
 		return;
 	}
@@ -721,7 +720,7 @@ void FieldCalendar::ComputeFields() {
 
 	// every calendar system is computed from the proleptic Gregorian fields of the Julian day
 	const auto epoch_day = int64_t(julian_day) - JULIAN_1970_CE;
-	if (epoch_day > NumericLimits<int32_t>::Maximum() || epoch_day < NumericLimits<int32_t>::Minimum()) {
+	if (epoch_day > std::numeric_limits<int32_t>::max() || epoch_day < std::numeric_limits<int32_t>::min()) {
 		failed = true;
 		return;
 	}
@@ -1011,8 +1010,8 @@ int32_t FieldCalendar::TryGuessDifference(int64_t start, int64_t target, Calenda
 	// take to check, so it is only worth guessing once the two instants are further apart
 	static constexpr double WORTH_GUESSING = 8;
 	if (!(std::fabs(estimate) >= WORTH_GUESSING) ||
-	    estimate < static_cast<double>(NumericLimits<int32_t>::Minimum()) / 2.0 ||
-	    estimate > static_cast<double>(NumericLimits<int32_t>::Maximum()) / 2.0) {
+	    estimate < static_cast<double>(std::numeric_limits<int32_t>::min()) / 2.0 ||
+	    estimate > static_cast<double>(std::numeric_limits<int32_t>::max()) / 2.0) {
 		return false;
 	}
 
@@ -1078,7 +1077,7 @@ int32_t FieldCalendar::FieldDifference(int64_t target, CalendarField field) {
 		if (failed) {
 			return 0;
 		}
-		if (difference < NumericLimits<int32_t>::Minimum() || difference > NumericLimits<int32_t>::Maximum()) {
+		if (difference < std::numeric_limits<int32_t>::min() || difference > std::numeric_limits<int32_t>::max()) {
 			Fail();
 			return 0;
 		}
@@ -1124,14 +1123,14 @@ int32_t FieldCalendar::FieldDifference(int64_t target, CalendarField field) {
 			if (ms > target) {
 				break;
 			}
-			if (max == NumericLimits<int32_t>::Maximum()) {
+			if (max == std::numeric_limits<int32_t>::max()) {
 				failed = true;
 				return 0;
 			}
 			min = max;
 			max <<= 1;
 			if (max < 0) {
-				max = NumericLimits<int32_t>::Maximum();
+				max = std::numeric_limits<int32_t>::max();
 			}
 		}
 		while ((max - min) > 1 && !failed) {
@@ -1199,7 +1198,7 @@ void FieldCalendar::PrepareGetActual(CalendarField field, bool is_minimum) {
 		break;
 	case CAL_YEAR_WOY:
 		Set(CAL_WEEK_OF_YEAR, GetLimit(CAL_WEEK_OF_YEAR, LimitType::GREATEST_MINIMUM));
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case CAL_MONTH:
 		Set(CAL_DATE, GetLimit(CAL_DATE, LimitType::GREATEST_MINIMUM));
 		break;

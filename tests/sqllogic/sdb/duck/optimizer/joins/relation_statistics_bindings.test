@@ -22,7 +22,7 @@ statement ok
 INSERT INTO rs_key_lookup VALUES (1), (3);
 
 statement ok
-PRAGMA explain_output = PHYSICAL_ONLY;
+SET explain_output = PHYSICAL_ONLY;
 
 # The corrected aggregate binding layout should keep the three connected relations in a join tree.
 statement ok

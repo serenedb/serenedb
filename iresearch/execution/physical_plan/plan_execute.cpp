@@ -16,6 +16,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExecute &op) {
 		PhysicalPlanGenerator inner_planner(context);
 		op.prepared->physical_plan = inner_planner.PlanInternal(*op.children[0]);
 		op.prepared->types = op.prepared->physical_plan->Root().types;
+		op.prepared->uses->Finish(context);
 		op.statement->plan = op.prepared;
 		return Make<PhysicalExecute>(op.prepared->physical_plan->Root(), op.prepared, *op.statement, op.custom_plan);
 	}

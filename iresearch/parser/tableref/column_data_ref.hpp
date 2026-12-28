@@ -40,4 +40,7 @@ public:
 	static std::unique_ptr<TableRef> Deserialize(Deserializer &source);
 };
 
+optionally_owned_ptr<ColumnDataCollection>
+CopyCollection(const optionally_owned_ptr<ColumnDataCollection> &collection);
+
 } // namespace duckdb

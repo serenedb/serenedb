@@ -1,14 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test that credentials are stored for token refresh capability
 
+# The default server log is not queryable through sdb_logs_parsed().
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 set logging_level='debug';
@@ -40,12 +36,23 @@ SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'POST'
   AND request.url LIKE '%oauth/tokens%';
 ----
+count
 1
 
 # Verify catalog works
+# The REST fixture starts empty. Seed the 10,000 SF1 supplier keys in a private namespace.
+statement ok
+CREATE SCHEMA reacquire_lake.default_${__DATABASE__};
+
+statement ok
+CREATE TABLE reacquire_lake.default_${__DATABASE__}.supplier AS
+SELECT range AS s_suppkey FROM range(1, 10001);
+
+# Verify catalog works
 query
-SELECT count(*) FROM reacquire_lake.default.supplier;
+SELECT count(*) FROM reacquire_lake.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 statement ok
@@ -68,9 +75,18 @@ ATTACH '' AS reacquire_lake2 (
 );
 
 query
-SELECT count(*) FROM reacquire_lake2.default.supplier;
+SELECT count(*) FROM reacquire_lake2.default_${__DATABASE__}.supplier;
 ----
+count
 10000
+
+# Creating the second secret fetches one more token, which its attachment must reuse.
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST' AND request.url LIKE '%oauth/tokens%';
+----
+count
+2
 
 statement ok
 DETACH reacquire_lake2;

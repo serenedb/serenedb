@@ -1721,7 +1721,7 @@ def test_a_copy_to_a_dfs_file_reads_back(tmp_path: Path) -> None:
 
 
 def test_an_empty_file_is_written_to_dfs(tmp_path: Path) -> None:
-    target = f"abfss://files/export-{tmp_path.name}"
+    target = f"abfss://files/empty-{tmp_path.name}/rows.csv"
     with FakeAzure() as fake:
         server = _Server(tmp_path / "data")
         try:
@@ -1729,11 +1729,11 @@ def test_an_empty_file_is_written_to_dfs(tmp_path: Path) -> None:
             with server.connect() as conn:
                 conn.execute("CREATE PERSISTENT SECRET dfs_store (TYPE azure, "
                              f"CONNECTION_STRING '{fake.connection_string}', SCOPE 'abfss://files')")
-                conn.execute(f"EXPORT DATABASE '{target}'")
-                assert conn.execute(f"SELECT content FROM read_text('{target}/load.sql')").fetchone() == ("",)
+                conn.execute(f"COPY (SELECT 1 AS i WHERE false) TO '{target}' (FORMAT csv, HEADER false)")
+                assert conn.execute(f"SELECT content FROM read_text('{target}')").fetchone() == ("",)
         finally:
             server.stop()
-    assert f"export-{tmp_path.name}/load.sql" in fake.names("files"), fake.names("files")
+    assert f"empty-{tmp_path.name}/rows.csv" in fake.names("files"), fake.names("files")
 
 
 def test_a_table_in_a_dfs_tablespace_survives_a_restart(tmp_path: Path) -> None:
@@ -1945,6 +1945,48 @@ def test_a_rotated_secret_reaches_files_opened_before_it(tmp_path: Path) -> None
             assert _count_fox(server) == 20100, server.output()
             assert fake.stats()["requests"].get("EXPIRED", 0) > 0
         finally:
+            server.stop()
+
+
+def test_a_rotated_secret_reaches_a_write_in_flight(tmp_path: Path) -> None:
+    location = f"s3://bucket/flight-{tmp_path.name}"
+    target = f"{location}/rows.csv"
+    with FakeS3() as fake:
+        fake.session_tokens = {"first"}
+        store = _Store(fake.endpoint, "key", "secret", "bucket", fake)
+        server = _Server(tmp_path / "data")
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute(_token_secret(store, location, "first"))
+            fake.stall("PUT", "rows.csv")
+            errors: list[BaseException] = []
+
+            def copy() -> None:
+                try:
+                    with server.connect() as conn:
+                        conn.execute(f"COPY (SELECT i FROM range(1000) t(i)) TO '{target}' "
+                                     "(FORMAT csv, HEADER)")
+                except BaseException as error:
+                    errors.append(error)
+
+            writer = threading.Thread(target=copy)
+            writer.start()
+            assert fake.stalled.wait(30), server.output()
+            fake.session_tokens = {"first", "second"}
+            with server.connect() as conn:
+                conn.execute(_token_secret(store, location, "second"))
+            fake.session_tokens = {"second"}
+            fake.release.set()
+            writer.join(60)
+            assert not writer.is_alive() and not errors, (errors, server.output())
+            with server.connect() as conn:
+                assert conn.execute(
+                    f"SELECT count(*), sum(i) FROM read_csv('{target}')").fetchone() == (
+                        1000, 499500)
+            assert fake.stats()["requests"].get("EXPIRED", 0) > 0
+        finally:
+            fake.release.set()
             server.stop()
 
 
@@ -2253,13 +2295,21 @@ def test_store_requests_are_logged(tmp_path: Path) -> None:
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
                 fake.reset()
                 assert _matches(server) == [1]
-                logged = dict(conn.execute(
-                    "SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') "
-                    "WHERE request.url LIKE %s GROUP BY ALL",
-                    (f"%/logged-{tmp_path.name}/%",)).fetchall())
+
+                def logged() -> int:
+                    return conn.execute(
+                        "SELECT count(*) FROM sdb_logs_parsed('HTTP') "
+                        "WHERE request.type = 'GET' AND request.url LIKE %s",
+                        (f"%/logged-{tmp_path.name}/%",)).fetchone()[0]
+
+                def settled() -> bool:
+                    served = fake.requests["GET"]
+                    time.sleep(0.2)
+                    return logged() == fake.requests["GET"] == served > 0
+
+                assert _eventually(settled), (logged(), fake.requests)
         finally:
             server.stop()
-    assert logged.get("GET") == fake.requests["GET"] > 0, (logged, fake.requests)
 
 
 def test_an_index_is_created_again_where_it_was_dropped(tmp_path: Path) -> None:

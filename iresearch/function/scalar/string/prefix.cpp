@@ -54,7 +54,7 @@ bool PrefixFunction(const string_t &str, const string_t &pattern) {
 
 struct PrefixOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA left, TB right) {
+	static inline TR Operation(const TA &left, const TB &right) {
 		return PrefixFunction(left, right);
 	}
 };

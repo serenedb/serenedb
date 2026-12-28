@@ -17,8 +17,8 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 idx_t WindowBoundariesState::FindNextStart(const ValidityMask &mask, idx_t l, const idx_t r, idx_t &n) {
 	if (mask.CannotHaveNull()) {
-		auto start = MinValue(l + n - 1, r);
-		n -= MinValue(n, r - l);
+		auto start = std::min(l + n - 1, r);
+		n -= std::min(n, r - l);
 		return start;
 	}
 
@@ -28,7 +28,7 @@ idx_t WindowBoundariesState::FindNextStart(const ValidityMask &mask, idx_t l, co
 		idx_t shift;
 		mask.GetEntryIndex(l, entry_idx, shift);
 
-		const auto width = MinValue(ValidityMask::BITS_PER_VALUE - shift, r - l);
+		const auto width = std::min(ValidityMask::BITS_PER_VALUE - shift, r - l);
 		auto starts = (mask.GetValidityEntryUnsafe(entry_idx) >> shift) & ValidityMask::EntryWithValidBits(width);
 		const auto count = idx_t(std::popcount(starts));
 		if (count < n) {
@@ -60,7 +60,7 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask &mask, const idx_t
 		idx_t shift;
 		mask.GetEntryIndex(r - 1, entry_idx, shift);
 
-		const auto width = MinValue(shift + 1, r - l);
+		const auto width = std::min(shift + 1, r - l);
 		auto starts = (mask.GetValidityEntryUnsafe(entry_idx) << (ValidityMask::BITS_PER_VALUE - 1 - shift)) &
 		              ~ValidityMask::EntryWithValidBits(ValidityMask::BITS_PER_VALUE - width);
 		const auto count = idx_t(std::popcount(starts));
@@ -93,7 +93,7 @@ int64_t WindowBoundariesState::GroupOffset(WindowInputExpression &boundary, cons
 	if (offset < 0) {
 		ThrowInvalidGroupsOffset(preceding);
 	}
-	const auto groups = MinValue(offset, UnsafeNumericCast<int64_t>(input_size));
+	const auto groups = std::min(offset, UnsafeNumericCast<int64_t>(input_size));
 	return preceding ? -groups : groups;
 }
 
@@ -153,7 +153,7 @@ static idx_t FindTypedRangeBound(WindowCursor &range_lo, WindowCursor &range_hi,
 		const auto cell = cursor.GetCell<T>(0, row);
 		return FROM ? OP::template Operation<T>(cell, val) : !OP::template Operation<T>(val, cell);
 	};
-	const auto hint = MinValue(MaxValue(FROM ? prev.start : prev.end, order_begin), order_end);
+	const auto hint = std::min(std::max(FROM ? prev.start : prev.end, order_begin), order_end);
 	if (hint < order_end && is_before(hint)) {
 		return irs::GallopIndex(hint + 1, order_end, is_before);
 	}
@@ -606,7 +606,7 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 	auto valid_end_data = FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
 	auto frame_begin_data = FlatVector::GetDataMutable<idx_t>(bounds.data[FRAME_BEGIN]);
 
-	idx_t window_start = NumericLimits<idx_t>::Maximum();
+	idx_t window_start = std::numeric_limits<idx_t>::max();
 
 	//	Reset previous range hints
 	idx_t prev_partition = partition_begin_data[0];
@@ -650,7 +650,7 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count, WindowI
 			if (!TrySubtractOperator::Operation(static_cast<int64_t>(row_idx), offset, computed_start)) {
 				window_start = partition_begin_data[chunk_idx];
 			} else {
-				window_start = UnsafeNumericCast<idx_t>(MaxValue<int64_t>(computed_start, 0));
+				window_start = UnsafeNumericCast<idx_t>(std::max<int64_t>(computed_start, 0));
 			}
 			frame_begin_data[chunk_idx] = window_start;
 		}
@@ -742,7 +742,7 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 	auto valid_end_data = FlatVector::GetData<const idx_t>(bounds.data[VALID_END]);
 	auto frame_end_data = FlatVector::GetDataMutable<idx_t>(bounds.data[FRAME_END]);
 
-	idx_t window_end = NumericLimits<idx_t>::Maximum();
+	idx_t window_end = std::numeric_limits<idx_t>::max();
 
 	//	Reset previous range hints
 	idx_t prev_partition = partition_begin_data[0];
@@ -786,7 +786,7 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count, WindowInp
 			if (!TrySubtractOperator::Operation(int64_t(row_idx + 1), offset, computed_start)) {
 				window_end = partition_begin_data[chunk_idx];
 			} else {
-				window_end = UnsafeNumericCast<idx_t>(MaxValue<int64_t>(computed_start, 0));
+				window_end = UnsafeNumericCast<idx_t>(std::max<int64_t>(computed_start, 0));
 			}
 			frame_end_data[chunk_idx] = window_end;
 		}

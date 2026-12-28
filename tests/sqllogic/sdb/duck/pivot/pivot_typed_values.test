@@ -1,0 +1,152 @@
+# A column of a PIVOT holds the rows whose value is equal to the value of the IN list as a value of the pivoted
+# column's type, not as a text (#4508, #4509). Few values run as filtered aggregates, many as the PIVOT operator.
+control substitution on
+
+statement ok
+CREATE TYPE pivot_mood AS ENUM ('sad', 'ok');
+
+statement ok
+CREATE TABLE typed(d DOUBLE, r REAL, b BYTEA, n NUMERIC(10, 2), t TIMESTAMP, i INTEGER, k VARCHAR, f BOOLEAN,
+                   l INTEGER[], m pivot_mood, v INTEGER);
+
+statement ok
+INSERT INTO typed VALUES
+    (2, 2, 'abc', 2.5, '2020-01-01', 1, '2', true, '{1,2}', 'ok', 1),
+    ('NaN', 'NaN', '\x00', 1, '2020-01-01 10:00:00', 2, 'a', false, '{}', 'sad', 2),
+    ('Infinity', 1e6, '', 1000000, '2021-01-01', 3, NULL, NULL, NULL, NULL, 4),
+    (1e15, 0.1, NULL, 0, NULL, NULL, '', true, '{NULL}', 'ok', 8);
+
+foreach threshold 0 20
+
+statement ok
+SET pivot_filter_threshold = ${threshold};
+
+query
+SELECT * FROM (SELECT d, v FROM typed)
+PIVOT (sum(v) FOR d IN (2.0 AS two, 'NaN'::DOUBLE AS nan, 'Infinity' AS inf, 1e15 AS big, 3 AS missing));
+----
+two	nan	inf	big	missing
+1	2	4	8	NULL
+
+query
+SELECT * FROM (SELECT r, v FROM typed)
+PIVOT (sum(v) FOR r IN (2 AS two, 'NaN' AS nan, 1e6 AS million, 0.1 AS tenth, 1e300 AS missing));
+----
+two	nan	million	tenth	missing
+1	2	4	8	NULL
+
+query
+SELECT * FROM (SELECT b, v FROM typed)
+PIVOT (sum(v) FOR b IN ('abc'::BYTEA AS abc, '\x00' AS zero, '' AS nothing, NULL AS missing));
+----
+abc	zero	nothing	missing
+1	2	4	8
+
+query
+SELECT * FROM (SELECT n, v FROM typed)
+PIVOT (sum(v) FOR n IN (2.50 AS half, 1 AS one, 1e6 AS million, '0' AS zero, 2.505 AS finer));
+----
+half	one	million	zero	finer
+1	2	4	8	NULL
+
+query
+SELECT * FROM (SELECT t, v FROM typed)
+PIVOT (sum(v) FOR t IN ('2020-1-1' AS midnight, '2020-01-01 10:00:00'::TIMESTAMP AS ten, DATE '2021-01-01' AS day));
+----
+midnight	ten	day
+1	2	4
+
+query
+SELECT * FROM (SELECT f, v FROM typed) PIVOT (sum(v) FOR f IN (true, false, NULL));
+----
+true	false	NULL
+9	2	4
+
+query
+SELECT * FROM (SELECT l, v FROM typed) PIVOT (sum(v) FOR l IN ([1, 2] AS two, '{}' AS none, [NULL::INTEGER] AS missing));
+----
+two	none	missing
+1	2	8
+
+query
+SELECT * FROM (SELECT m, v FROM typed) PIVOT (sum(v) FOR m IN ('ok', 'sad', 'great'));
+----
+ok	sad	great
+9	2	NULL
+
+# a value that the type of the column doesn't have is equal to no row
+query
+SELECT * FROM (SELECT i, v FROM typed)
+PIVOT (sum(v) AS s, count(*) AS c FOR i IN (1, '2', 3.0, 1.5, 'abc', 5000000000, DATE '2020-01-01'));
+----
+1_s	1_c	2_s	2_c	3.0_s	3.0_c	1.5_s	1.5_c	abc_s	abc_c	5000000000_s	5000000000_c	2020-01-01_s	2020-01-01_c
+1	1	2	1	4	1	NULL	0	NULL	0	NULL	0	NULL	0
+
+# the same value twice, in two types
+statement error
+SELECT * FROM (SELECT k, v FROM typed) PIVOT (sum(v) FOR k IN ('2', 2));
+----
+db error: ERROR: The value "2" was specified multiple times in the IN clause
+
+
+statement error
+SELECT * FROM (SELECT d, v FROM typed) PIVOT (sum(v) FOR d IN (2, 2.0));
+----
+db error: ERROR: The value "2" was specified multiple times in the IN clause
+
+
+statement error
+SELECT * FROM (SELECT i, k, v FROM typed) PIVOT (sum(v) FOR (i, k) IN ((1, 'a'), ('1', 'a')));
+----
+db error: ERROR: The value "(1, a)" was specified multiple times in the IN clause
+
+
+# values from the data
+query
+PIVOT (SELECT d, v FROM typed) ON d USING sum(v);
+----
+1e+15	2	Infinity	NaN
+8	1	4	2
+
+query
+PIVOT (SELECT b, v FROM typed) ON b USING sum(v);
+----
+\\x	\\x00	\\x616263
+4	2	1
+
+query
+PIVOT (SELECT n, v FROM typed) ON n USING sum(v);
+----
+0.00	1.00	1000000.00	2.50
+8	2	4	1
+
+query
+PIVOT (SELECT m, v FROM typed) ON m USING sum(v);
+----
+ok	sad
+9	2
+
+query
+PIVOT (SELECT i, v FROM typed) ON i IN (SELECT 3 UNION ALL SELECT 1) USING sum(v);
+----
+3	1
+4	1
+
+# several columns, with constants in the pairs
+query
+PIVOT (SELECT i, f, v FROM typed) ON (i, f) IN ((1, true) AS first, (2, 'false') AS second, (3, NULL) AS third, (1, false) AS none)
+USING sum(v);
+----
+first	second	third	none
+1	2	4	NULL
+
+query
+PIVOT (SELECT i, f, v FROM typed) ON f, i IN (1, 2) USING sum(v);
+----
+false_1	false_2	true_1	true_2
+NULL	2	1	NULL
+
+endloop
+
+statement ok
+RESET pivot_filter_threshold;

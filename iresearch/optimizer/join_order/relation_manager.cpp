@@ -159,6 +159,7 @@ static bool OperatorNeedsRelation(LogicalOperatorType op_type) {
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
 	case LogicalOperatorType::LOGICAL_WINDOW:
 	case LogicalOperatorType::LOGICAL_SAMPLE:
+	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
 		return true;
 	default:
 		return false;
@@ -312,7 +313,7 @@ static void ModifyStatsIfLimit(optional_ptr<LogicalOperator> limit_op, RelationS
 	}
 	auto &limit = limit_op->Cast<LogicalLimit>();
 	if (limit.limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-		stats.cardinality = MinValue(limit.limit_val.GetConstantValue(), stats.cardinality);
+		stats.cardinality = std::min(limit.limit_val.GetConstantValue(), stats.cardinality);
 	}
 }
 
@@ -338,7 +339,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(LogicalOperator &
 	result.cardinality = 0;
 	result.stats_initialized = true;
 	for (auto &stats : child_stats) {
-		result.cardinality = MaxValue(result.cardinality, stats.cardinality);
+		result.cardinality = std::max(result.cardinality, stats.cardinality);
 	}
 	if (op.type == LogicalOperatorType::LOGICAL_UNION) {
 		auto &setop = op.Cast<LogicalSetOperation>();
@@ -349,7 +350,7 @@ static std::optional<RelationStats> CombineNonReorderableStats(LogicalOperator &
 			}
 		}
 	} else if (op.type == LogicalOperatorType::LOGICAL_INTERSECT && child_stats.size() == 2) {
-		result.cardinality = MinValue(child_stats[0].cardinality, child_stats[1].cardinality);
+		result.cardinality = std::min(child_stats[0].cardinality, child_stats[1].cardinality);
 	} else if (op.type == LogicalOperatorType::LOGICAL_EXCEPT && child_stats.size() == 2) {
 		result.cardinality = child_stats[0].cardinality;
 	} else if (op.type == LogicalOperatorType::LOGICAL_ASOF_JOIN && child_stats.size() == 2) {
@@ -488,8 +489,8 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 		}
 		op->SetEstimatedCardinality(combined_stats->cardinality);
 		if (!datasource_filters.empty()) {
-			combined_stats->cardinality = (idx_t)MaxValue(
-			    double(combined_stats->cardinality) * RelationStatisticsHelper::DEFAULT_SELECTIVITY, (double)1);
+			combined_stats->cardinality = (idx_t)std::max(
+			    (double)1, double(combined_stats->cardinality) * RelationStatisticsHelper::DEFAULT_SELECTIVITY);
 		}
 		return AddRelation(input_op, parent, *combined_stats);
 	}
@@ -534,6 +535,37 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 		}
 		ModifyStatsIfLimit(limit_op.get(), child_stats);
 		return AddRelation(input_op, parent, *operator_stats);
+	}
+	case LogicalOperatorType::LOGICAL_SECURE_VIEW: {
+		RelationStats child_stats;
+		auto child_optimizer = optimizer.CreateChildOptimizer();
+		op->children[0] = child_optimizer.Optimize(std::move(op->children[0]), &child_stats);
+		auto &secure_view = op->Cast<LogicalSecureView>();
+		RelationStats stats;
+		stats.cardinality = secure_view.EstimateCardinality(context);
+		secure_view.SetEstimatedCardinality(stats.cardinality);
+		stats.table_name = Identifier(secure_view.view_name);
+		stats.stats_initialized = true;
+		if (secure_view.propagate_statistics) {
+			stats.filter_strength = child_stats.filter_strength;
+		}
+		RelationColumnLookup child_columns(child_stats);
+		for (auto &binding : secure_view.GetColumnBindings()) {
+			auto child_column = child_columns.GetColumnStats(binding);
+			auto name = child_column ? child_column->name : Identifier();
+			if (child_column && secure_view.propagate_statistics) {
+				stats.columns.emplace_back(binding, child_column->distinct_count, std::move(name));
+			} else {
+				DistinctCount domain(std::max<idx_t>(stats.cardinality, 1), DistinctCountSource::CARDINALITY);
+				stats.columns.emplace_back(binding, domain, std::move(name));
+			}
+		}
+		if (!datasource_filters.empty()) {
+			stats.cardinality = LossyNumericCast<idx_t>(static_cast<double>(stats.cardinality) *
+			                                            RelationStatisticsHelper::DEFAULT_SELECTIVITY);
+		}
+		ModifyStatsIfLimit(limit_op.get(), stats);
+		return AddRelation(input_op, parent, stats);
 	}
 	case LogicalOperatorType::LOGICAL_UNNEST: {
 		// optimize children of unnest
@@ -609,7 +641,7 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 		get.SetEstimatedCardinality(stats.cardinality);
 		if (!datasource_filters.empty()) {
 			stats.cardinality =
-			    (idx_t)MaxValue(double(stats.cardinality) * RelationStatisticsHelper::DEFAULT_SELECTIVITY, (double)1);
+			    (idx_t)std::max((double)1, double(stats.cardinality) * RelationStatisticsHelper::DEFAULT_SELECTIVITY);
 		}
 		ModifyStatsIfLimit(limit_op.get(), stats);
 		return AddRelation(input_op, parent, stats);
@@ -773,7 +805,7 @@ bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOpe
 		if (delim_join.join_type == JoinType::SEMI || delim_join.join_type == JoinType::ANTI ||
 		    delim_join.join_type == JoinType::RIGHT_SEMI || delim_join.join_type == JoinType::RIGHT_ANTI) {
 			dj_stats.cardinality =
-			    MaxValue<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(dj_stats.cardinality) /
+			    std::max<idx_t>(LossyNumericCast<idx_t>(static_cast<double>(dj_stats.cardinality) /
 			                                            CardinalityEstimator::DEFAULT_SEMI_ANTI_SELECTIVITY),
 			                    1);
 		}

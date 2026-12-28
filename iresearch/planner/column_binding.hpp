@@ -29,8 +29,7 @@ struct ColumnBinding {
 public:
 	std::string ToString() const;
 
-	bool operator==(const ColumnBinding &rhs) const;
-	bool operator!=(const ColumnBinding &rhs) const;
+	bool operator==(const ColumnBinding &rhs) const = default;
 	static ProjectionIndex PushExpression(std::vector<std::unique_ptr<Expression>> &expressions, std::unique_ptr<Expression> new_expr);
 
 	void Serialize(Serializer &serializer) const;

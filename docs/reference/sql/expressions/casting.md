@@ -2,8 +2,9 @@
 redirect_from:
     - /docs/sql/expressions/cast
     - /docs/sql/data_types/typecasting
-title: "Casting: CAST, ::, TRY_CAST and implicit casts"
-description: "Convert a value to another data type with CAST(value AS type) or value::type, and use TRY_CAST to get NULL when a value doesn't convert. Lists the casts SereneDB applies on its own and the errors of failed casts."
+title: "SQL type casting: CAST, ::, TRY_CAST"
+sidebar_label: Casting
+description: "Convert a value to another type with CAST(value AS type) or value::type; TRY_CAST returns NULL instead of an error. Implicit casts listed."
 sidebar_position: 3
 split: headings
 ---
@@ -17,6 +18,50 @@ A cast converts a value to another data type. Write it as `CAST(value AS type)` 
 <SqlLogicTest id="reference/sql/expressions/casting/cast" />
 
 SereneDB also casts values on its own where an expression needs another type, as described in [Implicit casts](#implicit-casting).
+
+## Cast to a date or timestamp
+
+Text in the form `YYYY-MM-DD` casts to `DATE`, and text with a time of day after the date casts to `TIMESTAMP`. A `TIMESTAMP` cast to `DATE` keeps only the day:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date" />
+
+To count rows per day, cast a timestamp column to `DATE` and group by the result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_group" />
+
+Text in another format, such as `03/15/2024`, fails the cast, and so does a day that doesn't exist. `TRY_CAST` returns `NULL` for both, and [`to_date`](../functions/date-formatting.md#to_datetext-format) reads the other format with a format string:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_date_error" />
+
+[Text to dates and times](#text-to-dates-and-times) lists the forms of text that a cast accepts.
+
+## Cast to text
+
+Every value casts to `TEXT`. `VARCHAR` is another name for the same type, so `CAST(x AS VARCHAR)` gives the same result:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_basic" />
+
+A cast to `TEXT` doesn't fail, so it needs no `TRY_CAST`. `||` joins a number or a date to text without a cast, but a text function such as `length` doesn't take a number: without the cast, the query fails:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_text_functions" />
+
+[To TEXT](#to-text) gives the text form of each type.
+
+## Cast to an integer or decimal
+
+Text that holds a number casts to an integer type or to `DECIMAL(precision, scale)`. A fraction cast to an integer type rounds to the nearest whole number. To drop the fraction instead, apply `trunc` first:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number" />
+
+To add up amounts stored as text, cast them to `DECIMAL` in the aggregate:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_sum" />
+
+The cast fails for text that isn't a number and for a value out of the target type's range. `TRY_CAST` returns `NULL` for both. Spaces around a number don't make a cast fail:
+
+<SqlLogicTest id="reference/sql/expressions/casting/to_number_error" />
+
+[Numbers](#numbers) gives the rounding rules, and [Text to numbers](#text-to-numbers) the forms of text that a cast accepts.
 
 ## Cast syntax {#explicit-casting}
 
@@ -144,7 +189,7 @@ A `DOUBLE` or a `FLOAT` cast to an integer type is the exception: a value halfwa
 
 `NaN` and infinity fail to cast to an integer type.
 
-A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`:
+A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`, so `true` fails to cast to a `DECIMAL` without integer digits, such as `DECIMAL(4,4)`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/numbers_and_booleans" />
 
@@ -184,7 +229,7 @@ To read text in another format, use [`strptime`](../functions/date-formatting.md
 
 ### Dates, timestamps and times
 
-A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. A `DATE` casts to `TIMESTAMP` as midnight of that day:
+A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. The time of day of `infinity` and `-infinity` is NULL. A `DATE` casts to `TIMESTAMP` as midnight of that day:
 
 <SqlLogicTest id="reference/sql/expressions/casting/between_dates" />
 

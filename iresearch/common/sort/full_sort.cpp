@@ -369,7 +369,7 @@ FullSortLocalSinkState::FullSortLocalSinkState(ExecutionContext &context, const 
 	boundary_rows.InitializeEmpty(key_types);
 	boundary_keys.Initialize(context.client, {LogicalType::BLOB});
 	collected_allocator = std::make_shared<ColumnDataAllocator>(
-	    context.client, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR, ColumnDataCollectionLifetime::REGULAR);
+	    context.client, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
 	for (idx_t i = 0; i < STANDARD_VECTOR_SIZE; ++i) {
 		backwards.set_index(i, STANDARD_VECTOR_SIZE - 1 - i);
 	}
@@ -557,7 +557,7 @@ void FullSortLocalSinkState::AddToPartition(FullSortGlobalSinkState &gstate, Ope
 		buffer.Initialize(sort_exec.GetContext(), full_sort.payload_types);
 	}
 	while (count) {
-		const auto added = MinValue<idx_t>(count, STANDARD_VECTOR_SIZE - buffer.size());
+		const auto added = std::min<idx_t>(count, STANDARD_VECTOR_SIZE - buffer.size());
 		buffer.Append(payload_chunk, SelectionVector(rows, added), added);
 		rows += added;
 		count -= added;

@@ -5,10 +5,6 @@ control comparemode duckdb
 
 # Keep the operator logs across statements.
 statement ok
-SET VARIABLE check_perfect_activation =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer');
-
-statement ok
 SET disabled_optimizers='join_order,join_filter_pushdown';
 
 statement ok
@@ -36,7 +32,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_perfect_activation') OR list_sort(list(parameters['Join Type'] || '/' || info['backend'])) = ['RIGHT_ANTI/bitmap','RIGHT_SEMI/bitmap']
+SELECT list_sort(list(parameters['Join Type'] || '/' || info['backend'])) = ['RIGHT_ANTI/bitmap','RIGHT_SEMI/bitmap']
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='Lookup';
 ----

@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Ensure order is preserved when doing a multi-file UNION ALL BY NAME with preserve_insertion_order = false
@@ -23,15 +19,19 @@ statement ok
 COPY (SELECT range AS i FROM range(1500000, 2000000)) TO '${__TEST_DIR__}/uaf3.parquet' (FORMAT parquet)
 
 statement ok
-CREATE OR REPLACE TABLE t AS
+CREATE VIEW input_files AS
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet')
+    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet');
 
-query rowsort
-SELECT i FROM t LIMIT 4 OFFSET 499998
+statement ok
+COPY input_files TO '${__TEST_DIR__}/combined.parquet' (FORMAT parquet);
+
+query
+SELECT i FROM read_parquet('${__TEST_DIR__}/combined.parquet') LIMIT 4 OFFSET 499998
 ----
+i
 499998
 499999
 500000
@@ -50,23 +50,33 @@ CREATE OR REPLACE TABLE t AS
 query
 SELECT count(*) FROM t
 ----
+count
 2000000
 
 # Ensure that the fixed order needed for ORDER BY is honored even when preserve_insertion_order is off
 statement ok
 CREATE OR REPLACE TABLE agg AS
+SELECT *, row_number() OVER () - 1 AS pos FROM (
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf3.parquet') GROUP BY k ORDER BY k)
+) ordered_inputs;
 
 # read the result back in order and check every row
 statement ok
 SET preserve_insertion_order=true
 
+query
+SELECT count(*) FROM agg WHERE k != pos;
+----
+count
+0
+
 query rowsort
 SELECT k, c FROM agg
 ----
+k	c
 0	250000
 1	250000
 2	250000

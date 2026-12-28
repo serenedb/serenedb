@@ -1,11 +1,15 @@
 #include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 
 namespace duckdb {
 
 struct RepeatFunctionData : public TableFunctionData {
 	RepeatFunctionData(Value value, idx_t target_count) : value(std::move(value)), target_count(target_count) {
+	}
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RepeatFunctionData>(*this);
 	}
 
 	Value value;
@@ -42,7 +46,7 @@ static void RepeatFunction(ClientContext &context, TableFunctionInput &data_p, D
 	auto &bind_data = data_p.bind_data->Cast<RepeatFunctionData>();
 	auto &state = data_p.global_state->Cast<RepeatOperatorData>();
 
-	idx_t remaining = MinValue<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
+	idx_t remaining = std::min<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
 	output.data[0].Reference(bind_data.value, count_t(remaining));
 	output.SetChildCardinality(remaining);
 	state.current_count += remaining;

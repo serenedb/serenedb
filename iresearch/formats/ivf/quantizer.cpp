@@ -20,19 +20,18 @@
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 
-#include <faiss/utils/random.h>
-
 #include <cstring>
 #include <vector>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/formats/ivf/random.hpp"
 
 namespace irs {
 
 void GenerateSigns(uint32_t rotated_d, int64_t seed,
                    std::vector<float>& signs) {
   signs.resize(rotated_d);
-  faiss::rand_signs(signs.data(), rotated_d, ~seed);
+  RandomSigns(signs, ~seed);
 }
 
 namespace {

@@ -17,12 +17,24 @@ CREATE TABLE residual_vectors_build AS SELECT 2::INTEGER b FROM range(2050);
 foreach mode none dictionary_expression dictionary_operator constant_operator
 
 statement ok
-SET debug_verify_vector='${mode}';
+RESET sdb_faults;
 
-foreach disable false true
+onlyif mode=dictionary_expression
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_expression';
+
+onlyif mode=dictionary_operator
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_operator';
+
+onlyif mode=constant_operator
+statement ok
+SET sdb_faults = 'verify_vector_constant_operator';
+
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT a FROM residual_vectors_probe JOIN BY(TYPE SEMI) residual_vectors_build ON a<2 AND a+b=2;
@@ -53,7 +65,7 @@ endloop
 endloop
 
 statement ok
-RESET debug_verify_vector;
+RESET sdb_faults;
 
 statement ok
-RESET debug_disable_optimizer;
+PRAGMA enable_optimizer;

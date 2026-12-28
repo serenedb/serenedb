@@ -32,7 +32,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 	auto format = ProfilerPrintFormat::Default();
 	if (explain_option_list) {
 		for (const auto &option : *explain_option_list) {
-			auto option_name = absl::AsciiStrToLower(option.name.GetIdentifierName());
+			const auto &option_name = option.name.GetIdentifierName();
 			if (option_name == "format") {
 				if (format_is_set) {
 					throw InvalidInputException("FORMAT can not be provided more than once");
@@ -73,16 +73,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 	return std::make_unique<ExplainStatement>(std::move(statement), explain_type, format);
 }
 
-Identifier PEGTransformerFactory::TransformExplainOptionName(PEGTransformer &transformer, ParseResult &choice_result) {
-	return transformer.Transform<Identifier>(choice_result);
-}
-
-std::unique_ptr<SQLStatement>
-PEGTransformerFactory::TransformExplainSelectStatement(PEGTransformer &transformer,
-                                                       std::unique_ptr<SelectStatement> select_statement_internal) {
-	return std::move(select_statement_internal);
-}
-
 std::vector<GenericCopyOption>
 PEGTransformerFactory::TransformExplainOptionList(PEGTransformer &transformer,
                                                   const std::vector<GenericCopyOption> &explain_option) {
@@ -97,7 +87,7 @@ GenericCopyOption
 PEGTransformerFactory::TransformExplainOption(PEGTransformer &transformer, const Identifier &explain_option_name,
                                               std::optional<std::unique_ptr<ParsedExpression>> explain_option_value) {
 	GenericCopyOption copy_option;
-	copy_option.name = Identifier(absl::AsciiStrToLower(explain_option_name.GetIdentifierName()));
+	copy_option.name = explain_option_name;
 	if (!explain_option_value) {
 		return copy_option;
 	}

@@ -3,8 +3,8 @@ control substitution on
 # UPDATE of DATE / TIMESTAMP / UUID columns. The keyed multiIf assignment has no
 # String<->Date/DateTime/UUID supertype in ClickHouse (NO_COMMON_TYPE), so bare
 # quoted-string literals -- fine in comparisons, which coerce -- broke these UPDATEs.
-# ClickHouseValueLiteral now renders typed casts (toDate32 / toDateTime64 / toUUID),
-# which are exact in both assignment and filter contexts.
+# Typed casts (toDate32 / toDateTime64 / toUUID) are exact in both assignment and
+# filter contexts.
 
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chty (TYPE clickhouse);

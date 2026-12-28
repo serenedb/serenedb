@@ -26,16 +26,19 @@
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/httpfs/store.hpp>
 #include <iresearch/main/config.hpp>
+#include <iresearch/main/secret/secret.hpp>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace irs::httpfs::s3 {
 
 inline constexpr const char* kUrlParameters =
   "s3_enable_deprecated_url_parameters";
+inline constexpr const char* kSecretTypes[] = {"s3", "r2", "gcs", "aws"};
 
 enum class Kind : uint8_t {
   S3,
@@ -57,7 +60,7 @@ struct Route {
 std::optional<Route> MatchBuiltin(std::string_view url);
 std::optional<Route> Match(std::string_view url,
                            std::span<const std::string> aliases);
-std::vector<std::string> AliasPrefixes(const duckdb::DBConfig& config);
+std::vector<std::string> AliasPrefixes(const duckdb::RuntimeConfig& config);
 duckdb::Value NormalizeAliases(const duckdb::Value& aliases);
 Style ParseStyle(std::string_view style);
 
@@ -88,6 +91,11 @@ struct SseKey {
 };
 
 struct Config {
+  struct Transport {
+    http::Options options;
+    std::vector<std::pair<std::string, std::string>> extra;
+  };
+
   Route route;
   Kind profile = Kind::S3;
   Endpoint endpoint;
@@ -104,6 +112,8 @@ struct Config {
   std::optional<SseKey> sse;
   bool requester_pays = false;
   std::string user_project;
+  std::shared_ptr<const Transport> refreshed;
+  std::shared_ptr<const duckdb::KeyValueSecret> secret;
   bool refresh = true;
 
   bool Anonymous() const noexcept {
@@ -119,10 +129,11 @@ struct Config {
 };
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive = true);
+               std::string_view path,
+               const duckdb::KeyValueSecret* refused = nullptr);
 
 http::Options RequestOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
-                             duckdb::FileOpenerInfo& info);
+                             std::string_view path);
 
 struct Object {
   std::string bucket;

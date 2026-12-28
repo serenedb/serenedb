@@ -103,7 +103,8 @@ class NormalizingTokenizer final : public TypedTokenizer<NormalizingTokenizer>,
   template<Case C>
   size_t CaseBound(size_t size) const noexcept;
   template<Case C>
-  size_t ConvertCase(std::string_view bytes, byte_type* out) const noexcept;
+  size_t ConvertCase(std::string_view bytes, byte_type* out,
+                     bool& expanded) const noexcept;
 
   Options _options;
   duckdb::text::Transform _transform;

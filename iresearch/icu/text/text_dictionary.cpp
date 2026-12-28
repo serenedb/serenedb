@@ -6,7 +6,7 @@
 #include "iresearch/icu/text/text_dictionary.hpp"
 
 #include "iresearch/icu/text/text_normalizer.hpp"
-#include "iresearch/icu/text/text_utf8.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <algorithm>
 #include <limits>
@@ -445,10 +445,10 @@ void EngineText::Load(const uint8_t *data, size_t size, size_t start, size_t end
 		bytes.push_back(position);
 		native.push_back(current);
 		auto before = position;
-		auto c = DecodeUtf8(data, size, position);
+		auto c = irs::utf8_utils::DecodeReplacing(data, size, position);
 		chars.push_back(c);
-		current +=
-		    units == BreakUnits::UTF8 ? static_cast<int32_t>(position - before) : static_cast<int32_t>(Utf16Length(c));
+		current += units == BreakUnits::UTF8 ? static_cast<int32_t>(position - before)
+		                                     : static_cast<int32_t>(irs::utf8_utils::Utf16LengthFromChar32(c));
 	};
 	while (position < end) {
 		decode();
@@ -855,7 +855,7 @@ int32_t MatchCj(const uint16_t *trie_units, const std::vector<uint32_t> &text, s
 	for (size_t i = start; i < text.size(); i++) {
 		auto c = static_cast<int32_t>(text[i]);
 		auto result = code_points_matched == 0 ? trie.First(c) : trie.Next(c);
-		length_matched += static_cast<int32_t>(Utf16Length(text[i]));
+		length_matched += static_cast<int32_t>(irs::utf8_utils::Utf16LengthFromChar32(text[i]));
 		code_points_matched += 1;
 		if (TrieHasValue(result)) {
 			if (word_count < limit) {

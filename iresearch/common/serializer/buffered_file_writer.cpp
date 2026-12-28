@@ -1,6 +1,6 @@
 #include "iresearch/common/serializer/buffered_file_writer.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 
@@ -51,7 +51,7 @@ void BufferedFileWriter::Overflow(const_data_ptr_t source, idx_t write_size) {
 		throw InternalException("Cannot write to the closed file \"%s\"", path);
 	}
 	const auto fill = [&] {
-		const auto chunk = MinValue(write_size, WindowRoom());
+		const auto chunk = std::min(write_size, WindowRoom());
 		if (checksummed) {
 			ChecksumWindow();
 			window_checksum =

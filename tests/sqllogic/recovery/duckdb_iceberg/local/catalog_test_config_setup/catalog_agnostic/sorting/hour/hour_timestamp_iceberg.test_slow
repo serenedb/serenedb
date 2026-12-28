@@ -1,6 +1,6 @@
 control substitution on
 
-# Recovery runs on SereneDB alone. Keep insertion order fixed for the physical row check.
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -34,15 +34,15 @@ alter table my_datalake.default_${__DATABASE__}.sort_hour_timestamp set sorted b
 	id asc nulls last
 );
 
-# The transform is a VARIANT. SereneDB returns its name as a quoted JSON string.
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-SELECT sort_order.fields[1].transform AS transform
+SELECT sort_order.fields[1].transform::VARCHAR
 FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.sort_hour_timestamp'),
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
 transform
-"hour"
+hour
 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.sort_hour_timestamp

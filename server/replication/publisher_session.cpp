@@ -23,7 +23,27 @@
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <utility>
 
+#include "catalog/definition.h"
+
 namespace sdb::replication {
+
+Publisher PublisherOf(const catalog::CatalogVersion& stored,
+                      const catalog::Object& subscription) {
+  const auto& definition = subscription.As<catalog::SubscriptionDefinition>();
+  const auto owner = subscription.header.owner;
+  const auto* rights = stored.Roles().Find(owner);
+  const bool superuser = rights && rights->superuser;
+  Publisher publisher{
+    .connection = irs::pg::ParseConnInfo(definition.connection, superuser),
+    .require_password = definition.password_required && !superuser,
+  };
+  if (publisher.connection.user.empty()) {
+    if (const auto& role = stored.Find(owner)) {
+      publisher.connection.user = role->header.name;
+    }
+  }
+  return publisher;
+}
 
 bool ConnectPublisher(irs::pg::Connection& connection,
                       const irs::pg::ConnInfo& conninfo,

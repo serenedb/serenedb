@@ -1,11 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Batched Parquet write memory usage
 
-mode skip "Test is failing at random depending on threads / available memory in the specific machine that run this job"
 statement ok
 SELECT setseed(0.72);
 

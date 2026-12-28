@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test S3 configuration
@@ -23,6 +19,9 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET GLOBAL http_proxy = '${MINIO_HOST}:${MINIO_PORT}';
 
 skipif postgres
 statement ok
@@ -68,17 +67,19 @@ statement ok
 COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet';
 
 # vhost style access
-query rowsort
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+query
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
+i
 0
 1
 2
 
 # path style access
-query rowsort
-SELECT i FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+query
+SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
+i
 0
 1
 2
@@ -90,9 +91,10 @@ SET s3_secret_access_key='';
 statement ok
 SET s3_access_key_id='';
 
-query rowsort
-SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" LIMIT 3
+query
+SELECT i FROM 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet' ORDER BY i LIMIT 3
 ----
+i
 0
 1
 2
@@ -118,9 +120,10 @@ SET s3_use_ssl=false;
 statement ok
 COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet';
 
-query rowsort
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/test_default_url_style.parquet" LIMIT 3
+query
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet' ORDER BY i LIMIT 3
 ----
+i
 0
 1
 2
@@ -134,13 +137,16 @@ SET s3_url_style='path';
 
 # 404
 statement error 404 Not Found
-SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/root-dir/non-existent-file-ljaslkjdas.parquet" LIMIT 3
+SELECT i FROM 'http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/non-existent-file-ljaslkjdas.parquet' ORDER BY i LIMIT 3
+
+statement ok
+SET GLOBAL http_proxy = '';
 
 # Connection error
 statement error
-SELECT i FROM "http://test-bucket-public.duckdb-minio-non-existent-host.com:9000/root-dir/non-existent-file-ljaslkjdas.parquet" LIMIT 3
+SELECT i FROM 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet' ORDER BY i LIMIT 3
 ----
-<REGEX>:.*HTTP HEAD to 'http://test-bucket-public.duckdb-minio-non-existent-host.*
+db error: ERROR: Failed to connect to 127.0.0.1 port 1: <slt:ignore> error for HTTP HEAD to 'http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet'
 
 
 # S3 errors should throw on

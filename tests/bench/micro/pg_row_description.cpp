@@ -22,7 +22,6 @@
 #include <benchmark/benchmark.h>
 
 #include <iresearch/duckdb.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <vector>
 
@@ -43,11 +42,9 @@ void RowDescription(benchmark::State& state) {
     name.resize(length, 'x');
     names.emplace_back(std::move(name));
   }
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
   sdb::message::Buffer send{16 * 1024, 1 << 20};
   for (auto _ : state) {
-    sdb::network::pg::WriteRowDescription(send, *connection.context, types,
-                                          names, {});
+    sdb::network::pg::WriteRowDescription(send, types, names, {}, {});
     send.Clear();
   }
   state.SetItemsProcessed(static_cast<int64_t>(state.iterations() * columns));

@@ -8,9 +8,10 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/perfect_map_set.hpp"
 #include "iresearch/common/types/validity_mask.hpp"
+
+#include <bit>
 
 namespace duckdb {
 
@@ -57,8 +58,8 @@ public:
 		D_ASSERT(key < capacity);
 		if (!occupied.RowIsValidUnsafe(key)) {
 			count++;
-			min_occupied_key = MinValue(min_occupied_key, key);
-			max_occupied_key = MaxValue(max_occupied_key, key);
+			min_occupied_key = std::min(min_occupied_key, key);
+			max_occupied_key = std::max(max_occupied_key, key);
 			occupied.SetValidUnsafe(key);
 		}
 		return values[key];
@@ -69,8 +70,8 @@ public:
 		inserted = !occupied.RowIsValidUnsafe(key);
 		if (inserted) {
 			count++;
-			min_occupied_key = MinValue(min_occupied_key, key);
-			max_occupied_key = MaxValue(max_occupied_key, key);
+			min_occupied_key = std::min(min_occupied_key, key);
+			max_occupied_key = std::max(max_occupied_key, key);
 			occupied.SetValidUnsafe(key);
 		}
 		return values[key];
@@ -166,10 +167,6 @@ public:
 		return a.entry_idx == b.entry_idx && a.idx_in_entry == b.idx_in_entry;
 	}
 
-	friend bool operator!=(const fixed_size_map_iterator &a, const fixed_size_map_iterator &b) {
-		return !(a == b);
-	}
-
 	friend bool operator<(const fixed_size_map_iterator &a, const fixed_size_map_iterator &b) {
 		if (a.entry_idx < b.entry_idx) {
 			return true;
@@ -199,7 +196,7 @@ private:
 			const auto remaining =
 			    static_cast<uint8_t>(valid_until_end & ~occupied_mask::EntryWithValidBits(idx_in_entry));
 			if (remaining) {
-				idx_in_entry = CountZeros<uint64_t>::Trailing(remaining);
+				idx_in_entry = std::countr_zero(remaining);
 				return;
 			}
 			NextEntry();

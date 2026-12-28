@@ -49,7 +49,7 @@ std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(Exec
 	auto result = std::make_unique<TableInOutLocalState>();
 	if (function.init_local) {
 		TableFunctionInitInput input(bind_data.get(), column_ids, projection_ids, table_filters.get());
-		input.bound_role = bound_role;
+		input.scope = scope.get();
 		result->local_state = function.init_local(context, input, gstate.global_state.get());
 	}
 	if (!projected_input.empty()) {
@@ -71,7 +71,7 @@ std::unique_ptr<GlobalOperatorState> PhysicalTableInOutFunction::GetGlobalOperat
 	auto result = std::make_unique<TableInOutGlobalState>();
 	if (function.init_global) {
 		TableFunctionInitInput input(bind_data.get(), column_ids, projection_ids, table_filters.get());
-		input.bound_role = bound_role;
+		input.scope = scope.get();
 		result->global_state = function.init_global(context, input);
 	}
 	return std::move(result);

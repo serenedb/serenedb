@@ -3,6 +3,7 @@
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/parser/keyword_helper.hpp"
+#include "iresearch/utils/assert.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <magic_enum/magic_enum.hpp>
@@ -35,15 +36,17 @@ std::string TableRef::BaseToString(std::string result, const std::vector<Identif
 
 bool TableRef::Equals(const TableRef &other) const {
 	StackDepth::Check();
-	return type == other.type && alias == other.alias && SampleOptions::Equals(sample.get(), other.sample.get());
+	return type == other.type && alias == other.alias && column_name_alias == other.column_name_alias &&
+	       SampleOptions::Equals(sample.get(), other.sample.get());
 }
 
 void TableRef::CopyProperties(TableRef &target) const {
-	D_ASSERT(type == target.type);
+	SDB_ASSERT(type == target.type);
+	target.node = node;
 	target.alias = alias;
+	target.column_name_alias = column_name_alias;
 	target.query_location = query_location;
 	target.sample = sample ? sample->Copy() : nullptr;
-	target.external_dependency = external_dependency;
 }
 
 bool TableRef::Equals(const std::unique_ptr<TableRef> &left, const std::unique_ptr<TableRef> &right) {

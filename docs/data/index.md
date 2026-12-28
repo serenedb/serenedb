@@ -153,13 +153,13 @@ SereneDB reads a Markdown file as one row per file, per section or per block. Th
 
 <SqlLogicTest id="data/index/markdown_sections" />
 
-The [Markdown page](formats/markdown.md) has the details.
+The [Markdown page](formats/markdown.md) has the details, and [Markdown functions](../reference/sql/functions/markdown.md) convert the text to HTML or plain text and extract its links and tables.
 
 <a id="returning-the-filename"></a>
 
 ### Excel
 
-SereneDB doesn't read or write Excel files. `read_xlsx` doesn't exist, and `COPY ... TO 'out.xlsx'` fails with `Copy Function with name xlsx does not exist!`. Excel opens and saves [CSV](formats/csv.md) files, so exchange data with Excel as CSV.
+SereneDB doesn't read or write Excel files. `read_xlsx` doesn't exist, and `COPY ... TO 'out.xlsx'` fails with `COPY format "xlsx" does not exist`. Excel opens and saves [CSV](formats/csv.md) files, so exchange data with Excel as CSV.
 
 ### The `filename` column
 

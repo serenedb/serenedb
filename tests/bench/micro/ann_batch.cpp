@@ -19,23 +19,17 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <benchmark/benchmark.h>
-#include <faiss/utils/distances.h>
 
 #include <cstdint>
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
+#include <iresearch/utils/blas.hpp>
 #include <limits>
 #include <memory>
 #include <random>
 #include <span>
 #include <vector>
-
-extern "C" int sgemm_(const char* transa, const char* transb, const int* m,
-                      const int* n, const int* k, const float* alpha,
-                      const float* a, const int* lda, const float* b,
-                      const int* ldb, const float* beta, float* c,
-                      const int* ldc);
 
 namespace {
 
@@ -281,31 +275,5 @@ void RouteArgs(benchmark::internal::Benchmark* b) {
 
 BENCHMARK(BM_RoutePerPair)->Apply(RouteArgs);
 BENCHMARK(BM_RouteGemm)->Apply(RouteArgs);
-
-void OneToMany(benchmark::State& state, bool faiss) {
-  const auto d = static_cast<size_t>(state.range(0));
-  const auto q = Gaussian(1, d, kSeed);
-  const auto rows = Gaussian(kRows, d, kSeed + 1);
-  std::vector<float> out(kRows);
-  for (auto _ : state) {
-    if (faiss) {
-      faiss::fvec_L2sqr_ny(out.data(), q.data(), rows.data(), d, kRows);
-    } else {
-      for (size_t i = 0; i < kRows; ++i) {
-        out[i] = duckdb::DistanceSquaredOp::Operation(q.data(),
-                                                      rows.data() + i * d, d);
-      }
-    }
-    benchmark::DoNotOptimize(out.data());
-    benchmark::ClobberMemory();
-  }
-  state.SetItemsProcessed(state.iterations() * static_cast<int64_t>(kRows));
-}
-
-void BM_RescoreDuckDB(benchmark::State& state) { OneToMany(state, false); }
-void BM_RescoreFaiss(benchmark::State& state) { OneToMany(state, true); }
-
-BENCHMARK(BM_RescoreDuckDB)->Arg(128)->Arg(768)->Arg(1536);
-BENCHMARK(BM_RescoreFaiss)->Arg(128)->Arg(768)->Arg(1536);
 
 }  // namespace

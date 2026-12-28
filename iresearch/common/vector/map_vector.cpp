@@ -1,9 +1,7 @@
-#include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
 namespace duckdb {
@@ -26,31 +24,6 @@ const Vector &MapVector::GetValues(const Vector &vector) {
 	return GetValues((Vector &)vector);
 }
 
-static void NormalizeIntervals(Vector &vector) {
-	switch (vector.GetType().InternalType()) {
-	case PhysicalType::INTERVAL: {
-		Vector normalized(vector.GetType(), vector.size());
-		UnaryExecutor::Execute<interval_t, interval_t>(vector, normalized, vector.size(),
-		                                               [](interval_t input) { return input.Normalize(); });
-		vector.Reference(normalized);
-		break;
-	}
-	case PhysicalType::STRUCT:
-		for (auto &child : StructVector::GetEntries(vector)) {
-			NormalizeIntervals(child);
-		}
-		break;
-	case PhysicalType::LIST:
-		NormalizeIntervals(ListVector::GetChildMutable(vector));
-		break;
-	case PhysicalType::ARRAY:
-		NormalizeIntervals(ArrayVector::GetChildMutable(vector));
-		break;
-	default:
-		break;
-	}
-}
-
 void MapVector::CreateKeySortKeys(const Vector &keys, Vector &result) {
 	const OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
 	if (!TypeVisitor::Contains(keys.GetType(), LogicalTypeId::INTERVAL)) {
@@ -58,8 +31,7 @@ void MapVector::CreateKeySortKeys(const Vector &keys, Vector &result) {
 		return;
 	}
 	Vector normalized(keys.GetType(), keys.size());
-	normalized.Append(keys, keys.size(), VectorAppendMode::ALLOW_RESIZE);
-	NormalizeIntervals(normalized);
+	CreateSortKeyHelpers::NormalizeIntervals(keys, normalized);
 	CreateSortKeyHelpers::CreateSortKey(normalized, modifiers, result);
 }
 
@@ -97,7 +69,7 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
 MapInvalidReason MapVector::CheckMapValidity(const Vector &map, idx_t count, const SelectionVector &sel) {
 	D_ASSERT(map.GetType().id() == LogicalTypeId::MAP);
 	if (map.GetVectorType() == VectorType::CONSTANT_VECTOR) {
-		count = MinValue<idx_t>(count, 1);
+		count = std::min<idx_t>(count, 1);
 	}
 	MapValidityChecker checker(map, MapVector::GetKeys(map));
 	for (idx_t row_idx = 0; row_idx < count; row_idx++) {

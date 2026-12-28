@@ -1,0 +1,94 @@
+# A CHECK keeps meaning what it was written with after renames: its own table,
+# its column, a function and the schema of that.
+
+statement ok
+CREATE TABLE cfn_t (a INT, CHECK (cfn_t.a > 0));
+
+
+statement ok
+ALTER TABLE cfn_t RENAME TO cfn_u;
+
+
+statement ok
+INSERT INTO cfn_u VALUES (1);
+
+
+statement error
+INSERT INTO cfn_u VALUES (0);
+----
+db error: ERROR: new row for relation "cfn_u" violates check constraint "cfn_t_a_check"
+DETAIL: Failing row contains (0).
+
+
+statement ok
+ALTER TABLE cfn_u RENAME COLUMN a TO "B";
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'cfn_u'::regclass;
+----
+def
+CHECK (("B" > 0))
+
+
+statement ok
+CREATE SCHEMA cfn_s;
+
+
+statement ok
+CREATE FUNCTION cfn_s.pos(x INT) RETURNS BOOLEAN LANGUAGE sql AS 'SELECT x > 0';
+
+
+statement ok
+CREATE TABLE cfn_c (x INT CHECK (cfn_s.pos(x)));
+
+
+statement ok
+ALTER SCHEMA cfn_s RENAME TO cfn_s2;
+
+
+statement ok
+INSERT INTO cfn_c VALUES (1);
+
+
+statement ok
+ALTER FUNCTION cfn_s2.pos(INT) RENAME TO positive;
+
+
+statement ok
+INSERT INTO cfn_c VALUES (2);
+
+
+statement error
+INSERT INTO cfn_c VALUES (-2);
+----
+db error: ERROR: new row for relation "cfn_c" violates check constraint "cfn_c_x_check"
+DETAIL: Failing row contains (-2).
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'cfn_c'::regclass;
+----
+def
+CHECK (cfn_s2.positive(x))
+
+
+statement error
+DROP FUNCTION cfn_s2.positive(INT);
+----
+db error: ERROR: cannot drop function cfn_s2.positive(integer) because other objects depend on it
+DETAIL: constraint cfn_c_x_check on table cfn_c depends on function cfn_s2.positive(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+# With the function its check goes, the table stays.
+statement ok
+DROP SCHEMA cfn_s2 CASCADE;
+
+
+statement ok
+INSERT INTO cfn_c VALUES (-2);
+
+
+statement ok
+DROP TABLE cfn_u, cfn_c;

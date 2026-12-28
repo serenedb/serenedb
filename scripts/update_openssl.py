@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+import generated_from
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SOURCE = os.path.join(ROOT, "third_party/openssl")
 DEST = os.path.join(ROOT, "third_party/openssl-cmake")
@@ -176,39 +178,20 @@ def cmake_sources(variables):
     return sources
 
 
-def source_commit():
-    if os.path.exists(os.path.join(SOURCE, ".git")):
-        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=SOURCE, check=True, capture_output=True,
-                              text=True).stdout.strip()
-    return subprocess.run(["git", "ls-files", "--stage", "third_party/openssl"], cwd=ROOT, check=True,
-                          capture_output=True, text=True).stdout.split()[1]
-
-
-def check():
-    generated = "nothing"
-    if os.path.exists(STAMP):
-        with open(STAMP) as f:
-            generated = f.read().strip()
-    commit = source_commit()
-    if generated == commit:
-        return 0
-    print(f"third_party/openssl-cmake is generated from {generated}, third_party/openssl is at {commit}: "
-          "rerun scripts/update_openssl.py", file=sys.stderr)
-    return 1
-
-
 def main():
     parser = argparse.ArgumentParser(description="Regenerates third_party/openssl-cmake from third_party/openssl")
     parser.add_argument("--check", action="store_true",
                         help="fail if third_party/openssl moved since openssl-cmake was generated")
     if parser.parse_args().check:
-        return check()
+        return generated_from.check(STAMP, "third_party/openssl", "scripts/update_openssl.py")
     for tool in ("clang", "make", "perl", "git"):
         if shutil.which(tool) is None:
             sys.exit(f"missing {tool}")
-    commit = source_commit()
-    epoch = subprocess.run(["git", "log", "-1", "--format=%ct", "--", "VERSION.dat"], cwd=SOURCE, check=True,
-                           capture_output=True, text=True).stdout.strip()
+    epoch, *parents = subprocess.run(["git", "log", "-1", "--format=%ct %P", "--", "VERSION.dat"], cwd=SOURCE,
+                                     check=True, capture_output=True, text=True).stdout.split()
+    if not parents:
+        sys.exit("third_party/openssl lacks the history of VERSION.dat, whose last change dates the build: "
+                 "run git -C third_party/openssl fetch --unshallow")
     env = {**os.environ, "CC": "clang", "SOURCE_DATE_EPOCH": epoch}
     missing, extra = {}, {}
     with tempfile.TemporaryDirectory() as tree:
@@ -240,8 +223,7 @@ def main():
             print(f"CMakeLists.txt, {where}: remove {source}")
     if any(add or remove for _, add, remove in reports):
         return 1
-    with open(STAMP, "w") as f:
-        f.write(commit + "\n")
+    generated_from.write(STAMP, "third_party/openssl")
     return 0
 
 

@@ -1,5 +1,5 @@
 #include "iresearch/execution/ie_join_union.hpp"
-#include "iresearch/common/bit_utils.hpp"
+#include <bit>
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
@@ -186,7 +186,7 @@ static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
 
 	// If the first entry has a valid bit, we can return immediately
 	if (first_entry) {
-		return j + CountZeros<validity_t>::Trailing(first_entry) - idx_in_entry;
+		return j + std::countr_zero(first_entry) - idx_in_entry;
 	}
 
 	// The first entry did not have a valid bit
@@ -205,7 +205,7 @@ static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
 			const auto &entry = bits.GetValidityEntryUnsafe(unroll_entry_idx);
 			if (entry) {
 				return j + (unroll_entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE +
-				       CountZeros<validity_t>::Trailing(entry);
+				       std::countr_zero(entry);
 			}
 		}
 	}
@@ -213,8 +213,7 @@ static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
 	for (; entry_idx < entry_count_minus_one; ++entry_idx) {
 		const auto &entry = bits.GetValidityEntryUnsafe(entry_idx);
 		if (entry) {
-			return j + (entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE +
-			       CountZeros<validity_t>::Trailing(entry);
+			return j + (entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE + std::countr_zero(entry);
 		}
 	}
 
@@ -222,7 +221,7 @@ static idx_t NextValid(const ValidityMask &bits, idx_t j, const idx_t n) {
 	j += (entry_idx - entry_idx_before) * ValidityMask::BITS_PER_VALUE;
 
 	// Check the final entry
-	return j >= n ? n : j + CountZeros<validity_t>::Trailing(bits.GetValidityEntryUnsafe(entry_idx));
+	return j >= n ? n : j + std::countr_zero(bits.GetValidityEntryUnsafe(entry_idx));
 }
 
 idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel) {
@@ -245,9 +244,9 @@ idx_t IEJoinUnion::JoinBlocks(std::vector<idx_t> &lsel, std::vector<idx_t> &rsel
 			//	Use the Bloom filter to find candidate blocks
 			while (j < n_j) {
 				auto bloom_begin = NextValid(bloom_filter, j / BLOOM_CHUNK_BITS, bloom_count) * BLOOM_CHUNK_BITS;
-				auto bloom_end = MinValue<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
+				auto bloom_end = std::min<idx_t>(n_j, bloom_begin + BLOOM_CHUNK_BITS);
 
-				j = MaxValue<idx_t>(j, bloom_begin);
+				j = std::max<idx_t>(j, bloom_begin);
 				j = NextValid(bit_mask, j, bloom_end);
 				if (j < bloom_end) {
 					break;

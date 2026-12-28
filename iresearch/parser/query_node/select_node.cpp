@@ -1,7 +1,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include "iresearch/parser/expression_util.hpp"
+#include "iresearch/parser/expression/star_expression.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
 namespace duckdb {
@@ -10,10 +10,30 @@ SelectNode::SelectNode()
     : QueryNode(QueryNodeType::SELECT_NODE), aggregate_handling(AggregateHandling::STANDARD_HANDLING) {
 }
 
+std::unique_ptr<SelectNode> SelectNode::Of(
+  std::unique_ptr<ParsedExpression> item, std::unique_ptr<TableRef> from) {
+  auto node = std::make_unique<SelectNode>();
+  node->select_list.push_back(std::move(item));
+  node->from_table = std::move(from);
+  return node;
+}
+
+std::unique_ptr<SelectNode> SelectNode::AllOf(std::unique_ptr<TableRef> from) {
+  return Of(std::make_unique<StarExpression>(), std::move(from));
+}
+
+optional_ptr<ExpressionListRef> SelectNode::GetValuesList() const {
+	const bool is_list = from_table && from_table->type == TableReferenceType::EXPRESSION_LIST && !where_clause &&
+	                     !having && !qualify && !sample && groups.grouping_sets.empty() &&
+	                     aggregate_handling == AggregateHandling::STANDARD_HANDLING && select_list.size() == 1 &&
+	                     !select_list[0]->HasAlias() && select_list[0]->Equals(StarExpression());
+	return is_list ? &from_table->Cast<ExpressionListRef>() : nullptr;
+}
+
 std::string SelectNode::ToString() const {
 	if (from_table && from_table->type == TableReferenceType::SHOW_REF) {
 		D_ASSERT(select_list.size() == 1);
-		return from_table->ToString();
+		return WithResultModifiers(absl::StrCat(cte_map.ToString(), from_table->ToString()));
 	}
 	// search for a distinct modifier
 	const auto distinct = absl::StrJoin(modifiers, "", [](std::string *out, const std::unique_ptr<ResultModifier> &modifier) {
@@ -24,6 +44,9 @@ std::string SelectNode::ToString() const {
 		absl::StrAppend(out, "DISTINCT ", targets.empty() ? "" : "ON (",
 		                absl::StrJoin(targets, ", ", ToStringFormatter()), targets.empty() ? "" : ") ");
 	});
+	if (const auto values = GetValuesList(); values && values->expected_names.empty() && distinct.empty()) {
+		return WithResultModifiers(absl::StrCat(cte_map.ToString(), values->ValuesToString()));
+	}
 	const bool has_from = from_table && from_table->type != TableReferenceType::EMPTY_FROM;
 	// if we are dealing with multiple grouping sets, we have to add a few additional brackets
 	const bool grouping_sets = groups.grouping_sets.size() > 1;
@@ -41,7 +64,7 @@ std::string SelectNode::ToString() const {
 	const bool group_by_all =
 	    groups.grouping_sets.empty() && aggregate_handling == AggregateHandling::FORCE_AGGREGATES;
 	const bool has_seed = sample && sample->seed.IsValid();
-	return absl::StrCat(
+	return WithResultModifiers(absl::StrCat(
 	    cte_map.ToString(), "SELECT ", distinct, SelectListToString(select_list), has_from ? " FROM " : "",
 	    has_from ? from_table->ToString() : std::string(), where_clause ? " WHERE " : "",
 	    where_clause ? where_clause->ToString() : std::string(), groups.grouping_sets.empty() ? "" : " GROUP BY ",
@@ -51,8 +74,7 @@ std::string SelectNode::ToString() const {
 	    sample ? " USING SAMPLE " : "", sample ? sample->sample_size.ToString() : std::string(),
 	    sample && sample->is_percentage ? "%" : "", sample ? " (" : "",
 	    sample ? magic_enum::enum_name(sample->method) : std::string_view(), has_seed ? ", " : "",
-	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : "",
-	    ResultModifiersToString());
+	    has_seed ? absl::StrCat(sample->seed.GetIndex()) : std::string_view(), sample ? ")" : ""));
 }
 
 bool SelectNode::Equals(const QueryNode *other_p) const {
@@ -64,8 +86,11 @@ bool SelectNode::Equals(const QueryNode *other_p) const {
 	}
 	auto &other = other_p->Cast<SelectNode>();
 
+	if (aggregate_handling != other.aggregate_handling) {
+		return false;
+	}
 	// SELECT
-	if (!ExpressionUtil::ListEquals(select_list, other.select_list)) {
+	if (!ParsedExpression::NamedListEquals(select_list, other.select_list)) {
 		return false;
 	}
 	// FROM

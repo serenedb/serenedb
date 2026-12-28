@@ -1,12 +1,36 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+
+statement ok
+CALL dbgen(sf=0.01, suffix='_small');
+
+statement ok
+COPY lineitem_small TO '${__TEST_DIR__}/lineitem_small.csv.gz';
+
+statement ok
+SET threads=2;
+
+statement ok
+SET memory_limit='64MB';
+
+query
+SELECT count(*) FROM read_csv(list_transform(range(50), lambda i: '${__TEST_DIR__}/lineitem_small.csv.gz'), buffer_size=131072, max_line_size=32768);
+----
+count
+3008750
+
+statement ok
+RESET memory_limit;
+
+statement ok
+RESET threads;
+
+mode skip https://github.com/serenedb/serenedb/issues/4180
 
 # description: Test small memory limit on gzipped csv files
 
 # No way CI can handle this
-mode skip instable
+
 statement ok
 CALL dbgen(sf=10);
 
@@ -32,3 +56,5 @@ select count(*) from read_csv([
 ]);
 ----
 0
+
+mode unskip

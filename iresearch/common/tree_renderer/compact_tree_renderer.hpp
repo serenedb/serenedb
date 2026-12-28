@@ -24,8 +24,7 @@ class CompactTreeRenderer : public TreeRenderer {
 public:
 	explicit CompactTreeRenderer() {
 	}
-	~CompactTreeRenderer() override {
-	}
+	~CompactTreeRenderer() override = default;
 
 public:
 	bool RendersLines() override {

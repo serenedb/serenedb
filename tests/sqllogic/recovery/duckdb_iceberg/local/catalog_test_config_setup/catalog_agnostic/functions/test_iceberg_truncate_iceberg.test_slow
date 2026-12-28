@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -22,21 +19,25 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 query
 SELECT iceberg_truncate(10, NULL::INTEGER);
 ----
+iceberg_truncate
 NULL
 
 query
 SELECT iceberg_truncate(10, NULL::BIGINT);
 ----
+iceberg_truncate
 NULL
 
 query
 SELECT iceberg_truncate(5, NULL::VARCHAR);
 ----
+iceberg_truncate
 NULL
 
 query
 SELECT iceberg_truncate(5, NULL::BLOB);
 ----
+iceberg_truncate
 NULL
 
 # ---- Return types ----
@@ -44,21 +45,25 @@ NULL
 query
 SELECT typeof(iceberg_truncate(10, 1::INTEGER));
 ----
+typeof
 INTEGER
 
 query
 SELECT typeof(iceberg_truncate(10, 1::BIGINT));
 ----
+typeof
 BIGINT
 
 query
 SELECT typeof(iceberg_truncate(3, 'hello'));
 ----
+typeof
 VARCHAR
 
 query
 SELECT typeof(iceberg_truncate(2, from_hex('010203')::BLOB));
 ----
+typeof
 BLOB
 
 # ---- INTEGER: v - (((v % W) + W) % W) ----
@@ -66,48 +71,56 @@ BLOB
 query
 SELECT iceberg_truncate(10, 0::INTEGER);
 ----
+iceberg_truncate
 0
 
 # truncate[10](1) = 0
 query
 SELECT iceberg_truncate(10, 1::INTEGER);
 ----
+iceberg_truncate
 0
 
 # truncate[10](9) = 0
 query
 SELECT iceberg_truncate(10, 9::INTEGER);
 ----
+iceberg_truncate
 0
 
 # truncate[10](10) = 10
 query
 SELECT iceberg_truncate(10, 10::INTEGER);
 ----
+iceberg_truncate
 10
 
 # truncate[10](11) = 10
 query
 SELECT iceberg_truncate(10, 11::INTEGER);
 ----
+iceberg_truncate
 10
 
 # truncate[10](-1) = -10  (floor toward negative infinity)
 query
 SELECT iceberg_truncate(10, -1::INTEGER);
 ----
+iceberg_truncate
 -10
 
 # truncate[10](-10) = -10
 query
 SELECT iceberg_truncate(10, -10::INTEGER);
 ----
+iceberg_truncate
 -10
 
 # truncate[10](-11) = -20
 query
 SELECT iceberg_truncate(10, -11::INTEGER);
 ----
+iceberg_truncate
 -20
 
 # ---- BIGINT ----
@@ -115,16 +128,19 @@ SELECT iceberg_truncate(10, -11::INTEGER);
 query
 SELECT iceberg_truncate(10, 0::BIGINT);
 ----
+iceberg_truncate
 0
 
 query
 SELECT iceberg_truncate(10, 11::BIGINT);
 ----
+iceberg_truncate
 10
 
 query
 SELECT iceberg_truncate(10, -1::BIGINT);
 ----
+iceberg_truncate
 -10
 
 # ---- VARCHAR: first L code points ----
@@ -132,55 +148,64 @@ SELECT iceberg_truncate(10, -1::BIGINT);
 query
 SELECT iceberg_truncate(3, 'iceberg');
 ----
+iceberg_truncate
 ice
 
 # truncate[7]("iceberg") = "iceberg" (width >= length, return as-is)
 query
 SELECT iceberg_truncate(7, 'iceberg');
 ----
+iceberg_truncate
 iceberg
 
 # truncate[10]("iceberg") = "iceberg" (width > length)
 query
 SELECT iceberg_truncate(10, 'iceberg');
 ----
+iceberg_truncate
 iceberg
 
 # Empty string stays empty
 query
 SELECT iceberg_truncate(5, '');
 ----
+iceberg_truncate
 (empty)
 
 # truncate[2]("e" + U+0301 COMBINING ACUTE + "x") = "e" + U+0301 (65 CC 81)
 query
 SELECT hex(iceberg_truncate(2, 'e' || chr(769) || 'x'));
 ----
+hex
 65CC81
 
 # truncate[1](U+1F468 + U+200D ZWJ + U+1F469 + "z") = U+1F468 (F0 9F 91 A8)
 query
 SELECT hex(iceberg_truncate(1, chr(128104) || chr(8205) || chr(128105) || 'z'));
 ----
+hex
 F09F91A8
 
 # truncate[1]("e" + U+0301) = "e"
 query
 SELECT iceberg_truncate(1, 'e' || chr(769));
 ----
+iceberg_truncate
 e
 
-# PostgreSQL bytea text uses a single hex prefix for the first L bytes.
+# ---- BLOB: first L bytes ----
 
 query
 SELECT iceberg_truncate(2, from_hex('01020304')::BLOB);
 ----
+iceberg_truncate
 \\x0102
 
 # Width >= length returns the full blob
 query
 SELECT iceberg_truncate(10, from_hex('0102')::BLOB);
 ----
+iceberg_truncate
 \\x0102
 
 # ---- Result is always a multiple of W for integers ----
@@ -189,12 +214,14 @@ query
 SELECT bool_and(iceberg_truncate(10, range::INTEGER) % 10 = 0)
 FROM range(-100, 100);
 ----
+bool_and
 t
 
 query
 SELECT bool_and(iceberg_truncate(7, range::INTEGER) % 7 = 0)
 FROM range(-100, 100);
 ----
+bool_and
 t
 
 # ---- Result is <= input for non-negative integers ----
@@ -203,6 +230,7 @@ query
 SELECT bool_and(iceberg_truncate(10, range::INTEGER) <= range)
 FROM range(0, 100);
 ----
+bool_and
 t
 
 # ---- Width = 0 is invalid (Iceberg spec requires positive width) ----
@@ -270,11 +298,13 @@ SELECT iceberg_truncate(w, 1.5::DECIMAL(38, 1)) FROM (VALUES (0)) t(w);
 query
 SELECT iceberg_truncate(3, (-2147483647)::INTEGER), iceberg_truncate(3, (-9223372036854775807)::BIGINT);
 ----
+iceberg_truncate	iceberg_truncate
 2147483647	9223372036854775807
 
 query
 SELECT iceberg_truncate(10, (-1.05)::DECIMAL(4, 2)), iceberg_truncate(10, (-1.05)::DECIMAL(38, 2));
 ----
+iceberg_truncate	iceberg_truncate
 -1.10	-1.10
 
 statement error
@@ -286,11 +316,13 @@ SELECT iceberg_truncate(100000, (-1.0)::DECIMAL(4, 1));
 query
 SELECT TRY(iceberg_truncate(('x' || '')::INTEGER, 1000));
 ----
+?column?
 NULL
 
 query
 SELECT TRY(iceberg_truncate(('x' || '')::INTEGER, 1.5::DECIMAL(4, 1)));
 ----
+?column?
 NULL
 
 statement error

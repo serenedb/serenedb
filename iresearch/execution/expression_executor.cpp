@@ -13,7 +13,6 @@
 #include "iresearch/function/scalar/struct_utils.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/planner/expression/list.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
@@ -21,7 +20,7 @@
 namespace duckdb {
 
 ExpressionExecutor::ExpressionExecutor(ClientContext &context) : context(&context) {
-	debug_vector_verification = Settings::Get<DebugVerifyVectorSetting>(context);
+	debug_vector_verification = ArmedDebugVectorVerification();
 }
 
 ExpressionExecutor::ExpressionExecutor(ClientContext &context, const Expression *expression)
@@ -116,7 +115,7 @@ void ExpressionExecutor::Execute(DataChunk *input, DataChunk &result) {
 		ExecuteExpression(i, result.data[i]);
 	}
 	result.SetChildCardinality(input ? input->size() : 1);
-	result.Verify(GetContextPtr());
+	result.Verify();
 }
 
 void ExpressionExecutor::ExecuteExpression(DataChunk &input, Vector &result) {

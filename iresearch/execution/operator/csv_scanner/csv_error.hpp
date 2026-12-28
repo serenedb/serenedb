@@ -12,16 +12,17 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/execution/operator/csv_scanner/header_value.hpp"
 #include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
 #include "iresearch/formats/range_lines.hpp"
 
+#include <string>
+#include <string_view>
+#include <vector>
+
 namespace duckdb {
-class InternalAppender;
 class CSVFileScan;
-class CSVRejectsTable;
 struct ReadCSVData;
 struct MultiFileBindData;
 
@@ -53,21 +54,22 @@ public:
 	CSVError() {};
 	CSVError(std::string error_message, CSVErrorType type, idx_t column_idx, std::string csv_row, LinesPerBoundary error_info,
 	         idx_t row_byte_position, optional_idx byte_position, const CSVReaderOptions &reader_options,
-	         const std::string &fixes, const String &current_path);
+	         const std::string &fixes, std::string_view current_path);
 	CSVError(std::string error_message, CSVErrorType type, LinesPerBoundary error_info);
 	//! Produces error messages for column name -> type mismatch.
-	static CSVError ColumnTypesError(identifier_map_t<idx_t> sql_types_per_column, const std::vector<Identifier> &names);
+	static CSVError ColumnTypesError(const identifier_map_t<idx_t> &sql_types_per_column,
+	                                 const std::vector<Identifier> &names);
 	//! Produces error messages for casting errors
 	static CSVError CastError(const CSVReaderOptions &options, const std::string &column_name, std::string &cast_error,
 	                          idx_t column_idx, std::string &csv_row, LinesPerBoundary error_info, idx_t row_byte_position,
-	                          optional_idx byte_position, LogicalTypeId type, const String &current_path);
+	                          optional_idx byte_position, LogicalTypeId type, std::string_view current_path);
 	//! Produces error for when the line size exceeds the maximum line size option
 	static CSVError LineSizeError(const CSVReaderOptions &options, LinesPerBoundary error_info, std::string &csv_row,
-	                              idx_t byte_position, const String &current_path);
+	                              idx_t byte_position, std::string_view current_path);
 	//! Produces error for when the state machine reaches an invalid state
 	static CSVError InvalidState(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
 	                             std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-	                             const String &current_path);
+	                             std::string_view current_path);
 	//! Produces an error message for a dialect sniffing error.
 	static CSVError SniffingError(const CSVReaderOptions &options, const std::string &search_space, idx_t max_columns_found,
 	                              SetColumns &set_columns, bool type_detection);
@@ -77,14 +79,14 @@ public:
 	//! Produces error messages for unterminated quoted values
 	static CSVError UnterminatedQuotesError(const CSVReaderOptions &options, idx_t current_column,
 	                                        LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-	                                        optional_idx byte_position, const String &current_path);
+	                                        optional_idx byte_position, std::string_view current_path);
 	//! Produces error for incorrect (e.g., smaller and lower than the predefined) number of columns in a CSV Line
 	static CSVError IncorrectColumnAmountError(const CSVReaderOptions &state_machine, idx_t actual_columns,
 	                                           LinesPerBoundary error_info, std::string &csv_row, idx_t row_byte_position,
-	                                           optional_idx byte_position, const String &current_path);
+	                                           optional_idx byte_position, std::string_view current_path);
 	static CSVError InvalidUTF8(const CSVReaderOptions &options, idx_t current_column, LinesPerBoundary error_info,
 	                            std::string &csv_row, idx_t row_byte_position, optional_idx byte_position,
-	                            const String &current_path);
+	                            std::string_view current_path);
 
 	idx_t GetBoundaryIndex() const {
 		return error_info.boundary_idx;
@@ -121,6 +123,12 @@ public:
 	std::string copy_value;
 };
 
+struct RejectedRow {
+	const CSVError *error = nullptr;
+	std::string_view kind;
+	idx_t line = 0;
+};
+
 class CSVErrorHandler {
 public:
 	explicit CSVErrorHandler(bool ignore_errors = false, idx_t reject_tolerance = 0);
@@ -143,8 +151,7 @@ public:
 	void SetIgnoreErrors(bool ignore_errors);
 	idx_t GetSize();
 
-	void FillRejectsTable(InternalAppender &errors_appender, idx_t file_idx, idx_t scan_idx, const CSVFileScan &file,
-	                      CSVRejectsTable &rejects, const std::vector<Identifier> &column_names, idx_t limit);
+	std::vector<RejectedRow> Rejected(idx_t limit);
 
 private:
 	//! Private methods should always be locked by parent method.

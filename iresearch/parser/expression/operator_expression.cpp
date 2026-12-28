@@ -1,4 +1,5 @@
 #include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 
 #include "iresearch/common/exception.hpp"
@@ -24,7 +25,22 @@ OperatorExpression::OperatorExpression(ExpressionType type, std::vector<std::uni
 }
 
 std::string OperatorExpression::ToString() const {
-	return ToString<OperatorExpression>(*this);
+	if (GetExpressionType() != ExpressionType::STRUCT_EXTRACT) {
+		return ToString<OperatorExpression>(*this);
+	}
+	const auto &field = *children[1];
+	if (field.GetExpressionClass() == ExpressionClass::CONSTANT) {
+		if (const auto &literal = field.Cast<ConstantExpression>().GetLiteral(); literal.kind == LiteralKind::STRING) {
+			return absl::StrCat("(", children[0]->ToString(), ").", SQLIdentifier::ToString(literal.text));
+		}
+	}
+	return absl::StrCat("struct_extract(", children[0]->ToString(), ", ", field.ToString(), ")");
+}
+
+void OperatorExpression::VerifyChildCount() const {
+	if (GetExpressionType() == ExpressionType::ARROW && children.size() != 2) {
+		throw SerializationException("The -> operator must have two operands");
+	}
 }
 
 std::unique_ptr<ParsedExpression> OperatorExpression::EmptySliceBound() {

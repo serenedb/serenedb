@@ -4,9 +4,11 @@
 #include "iresearch/common/arrow/arrow_appender.hpp"
 #include "iresearch/arrow/file_scanner/arrow_file_scan.hpp"
 
+#include "iresearch/common/name_lookup.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/copy_function.hpp"
 #include "iresearch/function/built_in_functions.hpp"
+#include "iresearch/pg/types/mapping.hpp"
 
 #include "iresearch/arrow/table_function/read_arrow.hpp"
 #include "iresearch/arrow/writer/arrow_stream_writer.hpp"
@@ -55,12 +57,12 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 	result.reserve(values.size());
 	for (idx_t i = 0; i < values.size(); i++) {
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
-		const auto column_index = FindCopyColumn(names, column);
-		if (!column_index.IsValid()) {
+		const auto found = FindListed(names, column);
+		if (!found) {
 			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
 		}
 		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
-		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
+		result.push_back({found.position, CopyOptionKeyValues(values[i], what, true)});
 	}
 	return result;
 }
@@ -188,7 +190,7 @@ std::unique_ptr<LocalFunctionData> ArrowWriteInitializeLocal(ExecutionContext &c
 }
 
 idx_t ArrowWriteBatchRows(const ArrowWriteBindData &bind_data) {
-	return MaxValue<idx_t>(bind_data.row_group_size, 1);
+	return std::max<idx_t>(bind_data.row_group_size, 1);
 }
 
 void ArrowWriteFlushAppender(ArrowWriteGlobalState &global_state, ArrowWriteLocalState &local_state) {
@@ -205,7 +207,7 @@ void ArrowWriteAppend(ArrowWriteGlobalState &global_state, ArrowWriteLocalState 
 			local_state.appender = local_state.serializer->NewAppender(batch_rows);
 			local_state.appender->ReserveAux(local_state.aux_sizes);
 		}
-		const auto rows = MinValue<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
+		const auto rows = std::min<idx_t>(input.size() - offset, batch_rows - local_state.appender->RowCount());
 		local_state.appender->Append(input, offset, offset + rows, input.size());
 		offset += rows;
 		if (local_state.appender->RowCount() == batch_rows) {
@@ -229,7 +231,7 @@ void ArrowWriteSink(ExecutionContext &context, FunctionData &bind_data_p, Global
 		return;
 	}
 	local_state.buffer->Append(local_state.append_state, input);
-	if (local_state.buffer->Count() < MaxValue<idx_t>(batch_rows / 8, 1)) {
+	if (local_state.buffer->Count() < std::max<idx_t>(batch_rows / 8, 1)) {
 		return;
 	}
 	local_state.append_state.current_chunk_state.handles.clear();
@@ -295,11 +297,29 @@ void ArrowWriteFlushBatch(ClientContext &context, FunctionData &bind_data, Globa
 	global_state.writer->Flush(*batch.serializer);
 }
 
+std::optional<LogicalType> ArrowWrittenType(const LogicalType &type, CopyToType copy_to_type) {
+	if (irs::pg::IsWrittenAsText(type)) {
+		return LogicalType(LogicalTypeId::VARCHAR);
+	}
+	if (copy_to_type != CopyToType::EXPORT_DATABASE) {
+		return std::nullopt;
+	}
+	switch (type.id()) {
+	case LogicalTypeId::BIT:
+	case LogicalTypeId::ENUM:
+	case LogicalTypeId::TIME_TZ:
+	case LogicalTypeId::UHUGEINT:
+		return LogicalType(LogicalTypeId::VARCHAR);
+	default:
+		return std::nullopt;
+	}
+}
+
 } // namespace
 
 void RegisterArrowStreamCopyFunction(BuiltinFunctions &loader) {
 	CopyFunction function("arrows");
-	function.writes_typed_columns = true;
+	function.written_type = ArrowWrittenType;
 	function.copy_to_bind = ArrowWriteBind;
 	function.copy_to_initialize_global = ArrowWriteInitializeGlobal;
 	function.copy_to_initialize_local = ArrowWriteInitializeLocal;

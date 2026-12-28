@@ -3,7 +3,6 @@
 
 #include "iresearch/common/atomic.hpp"
 #include <absl/synchronization/mutex.h>
-#include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -701,7 +700,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the LHS sub-range
 	if (task->range.first < gsource.left_blocks) {
 		auto range = task->range;
-		range.second = MinValue(gsource.left_blocks, range.second);
+		range.second = std::min(gsource.left_blocks, range.second);
 
 		// LHS has positive rids
 		ExpressionExecutor l_executor(context.client);
@@ -717,7 +716,7 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 	//	Process the RHS sub-range
 	if (task->range.second > gsource.left_blocks) {
 		auto range = task->range;
-		range.first = MaxValue(gsource.left_blocks, range.first) - gsource.left_blocks;
+		range.first = std::max(gsource.left_blocks, range.first) - gsource.left_blocks;
 		range.second -= gsource.left_blocks;
 
 		// RHS has negative rids
@@ -1053,7 +1052,7 @@ void IEJoinLocalSourceState::ResolveSemiJoin(ExecutionContext &context, DataChun
 	//	SEMI JOINs return all the columns from the LHS
 	ResolveSimpleJoin(context);
 	result.Reference(lpayload);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool *found_match) {
@@ -1064,7 +1063,7 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool 
 
 	//	Scan through Li, merging anything in lsel.
 	//	They are both ordered in the same way, so we can ratchet
-	const auto i = MinValue(joiner->i, joiner->n);
+	const auto i = std::min(joiner->i, joiner->n);
 	auto &anti_i = joiner->anti_i;
 	auto &p = joiner->p;
 	auto &li = joiner->li;
@@ -1138,7 +1137,7 @@ void IEJoinLocalSourceState::ResolveAntiJoin(ExecutionContext &context, DataChun
 		                      *left_scan_state);
 
 		result.Reference(lpayload);
-		result.Verify(context.client.db);
+		result.Verify();
 	} while (result.size() == 0);
 }
 
@@ -1174,7 +1173,7 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext &context, DataChun
 	//	Note that it can handle left_keys.ColumnCount().empty()
 	PhysicalJoin::ConstructMarkJoinResult(left_keys, lpayload, result, found_match, right_table.has_null);
 
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataChunk &result) {
@@ -1240,7 +1239,7 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 				StoreRacy(right_table.found_match[right_base + rsel[pair_index(i)]], true);
 			}
 		}
-		result.Verify(context.client.db);
+		result.Verify();
 	} while (result.size() == 0);
 }
 
@@ -1259,7 +1258,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L1)] = 1;
 
 	//	MATERIALIZE_L1
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = MaxValue<idx_t>(l1_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = std::max<idx_t>(l1_tasks, 1);
 
 	//	EXTRACT_LI
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] = 1;
@@ -1275,7 +1274,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L2)] = 1;
 
 	//	MATERIALIZE_L2
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = MaxValue<idx_t>(l2_tasks, 1);
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = std::max<idx_t>(l2_tasks, 1);
 
 	//	EXTRACT_P
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = 1;
@@ -1394,16 +1393,16 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 
 	switch (stage.load()) {
 	case IEJoinSourceStage::SINK_L1:
-		task.range.first = MinValue(task.thread_idx * per_thread, left_blocks + right_blocks);
-		task.range.second = MinValue(task.range.first + per_thread, left_blocks + right_blocks);
+		task.range.first = std::min(task.thread_idx * per_thread, left_blocks + right_blocks);
+		task.range.second = std::min(task.range.first + per_thread, left_blocks + right_blocks);
 		break;
 	case IEJoinSourceStage::FINALIZE_L1:
 	case IEJoinSourceStage::MATERIALIZE_L1:
 	case IEJoinSourceStage::EXTRACT_LI:
 		break;
 	case IEJoinSourceStage::SINK_L2:
-		task.range.first = MinValue(task.thread_idx * per_thread, l1->BlockCount());
-		task.range.second = MinValue(task.range.first + per_thread, l1->BlockCount());
+		task.range.first = std::min(task.thread_idx * per_thread, l1->BlockCount());
+		task.range.second = std::min(task.range.first + per_thread, l1->BlockCount());
 		break;
 	case IEJoinSourceStage::FINALIZE_L2:
 	case IEJoinSourceStage::MATERIALIZE_L2:
@@ -1411,7 +1410,7 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 		break;
 	case IEJoinSourceStage::INNER: {
 		task.range.first = task.thread_idx * per_thread;
-		task.range.second = MinValue(task.range.first + per_thread, l2_blocks);
+		task.range.second = std::min(task.range.first + per_thread, l2_blocks);
 		break;
 	}
 	case IEJoinSourceStage::OUTER:
@@ -1543,7 +1542,7 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext &context, DataChun
 	}
 
 	op.ProjectResult(chunk, result);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChunk &result) {
@@ -1575,7 +1574,7 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChu
 	}
 
 	op.ProjectResult(chunk, result);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext &context, DataChunk &result) {
@@ -1600,7 +1599,7 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext &context, DataChun
 	left_table.Repin(*left_iterator);
 	op.SliceSortedPayload(result, left_table, *left_iterator, left_chunk_state, left_block_index, outer_sel,
 	                      *left_scan_state);
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChunk &result) {
@@ -1637,7 +1636,7 @@ void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChun
 	auto &mask = FlatVector::ValidityMutable(mark_vector);
 	mask.SetAllInvalid(count);
 
-	result.Verify(context.client.db);
+	result.Verify();
 }
 
 //===--------------------------------------------------------------------===//

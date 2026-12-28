@@ -13,8 +13,7 @@ SimpleBufferedData::SimpleBufferedData(ClientContext &context, ResultLifetime li
       buffered_count(0), buffer_size(total_buffer_size) {
 }
 
-SimpleBufferedData::~SimpleBufferedData() {
-}
+SimpleBufferedData::~SimpleBufferedData() = default;
 
 bool SimpleBufferedData::BufferSaturated() {
 	absl::MutexLock lock(glock);
@@ -60,8 +59,8 @@ void SimpleBufferedData::CollectRestartableSinks(absl::MutexLock &lock,
 			parked_bytes -= pending_bytes;
 			buffered_count += pending_bytes;
 			unread_units.push(std::move(front.pending_unit));
-			peak_buffered_bytes = MaxValue<idx_t>(peak_buffered_bytes, buffered_count);
-			peak_streaming_bytes = MaxValue<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+			peak_buffered_bytes = std::max<idx_t>(peak_buffered_bytes, buffered_count);
+			peak_streaming_bytes = std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
 		}
 		to_unblock.push_back(std::move(front));
 		blocked_sinks.pop();
@@ -134,14 +133,14 @@ bool SimpleBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit, const I
 	if (buffered_count > 0 && buffered_count + unit_data_size > BufferSize()) {
 		// Park holding the finished unit. Restart selection deposits it at wake time
 		parked_bytes += unit_data_size;
-		peak_streaming_bytes = MaxValue<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+		peak_streaming_bytes = std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
 		blocked_sinks.push(BlockedSink {blocked_sink, std::move(unit)});
 		return true;
 	}
 	unread_units.push(std::move(unit));
 	buffered_count += unit_data_size;
-	peak_buffered_bytes = MaxValue<idx_t>(peak_buffered_bytes, buffered_count);
-	peak_streaming_bytes = MaxValue<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
+	peak_buffered_bytes = std::max<idx_t>(peak_buffered_bytes, buffered_count);
+	peak_streaming_bytes = std::max<idx_t>(peak_streaming_bytes, buffered_count + parked_bytes);
 	return false;
 }
 

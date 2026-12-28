@@ -1,7 +1,12 @@
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: A starved exchange gated only through an optional ordering must keep streaming (no materialization)
+
+statement ok
+SET max_execution_time = 60000 * ${SDB_SLOWDOWN};
 
 skipif postgres
 statement ok

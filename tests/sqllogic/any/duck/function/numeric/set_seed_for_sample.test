@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3125
-show-column-names false
-
 # description: Test setseed for samples
 
 statement ok
@@ -16,6 +13,7 @@ select * from t1 using sample 5;
 statement ok
 SELECT setseed(0.1);
 
+skipif pg-wire-extended # https://github.com/serenedb/serenedb/issues/4372
 query rowsort result_1
 select * from t1 using sample 5;
 ----

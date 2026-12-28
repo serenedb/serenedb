@@ -503,7 +503,7 @@ idx_t RecursiveCTEState::FinalizeUsingKeyDelta(bool update_partial_indexes, bool
 	};
 
 	for (idx_t offset = 0; offset < delta.new_group_addresses.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, delta.new_group_addresses.size() - offset);
+		const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, delta.new_group_addresses.size() - offset);
 		Vector group_addresses(LogicalType::POINTER,
 		                       reinterpret_cast<data_ptr_t>(delta.new_group_addresses.data() + offset), count);
 		finalize_new_groups(group_addresses, count);

@@ -8,51 +8,48 @@
 #pragma once
 
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/optional_ptr.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
+
+#include <limits>
+#include <span>
 
 namespace duckdb {
-class Matcher;
 class ParseResult;
+class ParseResultAllocator;
 
 struct ParserPackratEntry {
-	bool success = false;
-	idx_t token_index_after = 0;
-	idx_t max_token_index_seen = 0;
-	optional_ptr<ParseResult> result;
+	static constexpr uint32_t NOT_ATTEMPTED = 0;
+	static constexpr uint32_t NO_MATCH = std::numeric_limits<uint32_t>::max();
+
+	ParseResult *result = nullptr;
+	uint32_t token_index_after = NOT_ATTEMPTED;
+	uint32_t annotations = 0;
 };
 
 class ParserPackratCache {
 public:
-	ParserPackratCache(ArenaAllocator &arena, idx_t first_token, idx_t slot_count);
+	ParserPackratCache(ParseResultAllocator &allocator, idx_t first_token, idx_t slot_count);
 
-	optional_ptr<const ParserPackratEntry> Lookup(idx_t slot, idx_t token_index) const {
-		auto offset = token_index - first_token;
-		auto row = offset / BLOCK_TOKENS;
-		if (slot >= slot_count || row >= row_count) {
-			return nullptr;
+	ParserPackratEntry &Entry(idx_t slot, idx_t token_index) {
+		const auto offset = token_index - first_token;
+		const auto index = offset / BLOCK_TOKENS * slot_count + slot;
+		if (index >= blocks.size() || !blocks[index]) {
+			AddBlock(index);
 		}
-		auto block = blocks[row * slot_count + slot];
-		auto index = offset % BLOCK_TOKENS;
-		if (!block || !CachedFlags(block)[index]) {
-			return nullptr;
-		}
-		return block[index];
+		return blocks[index][offset % BLOCK_TOKENS];
 	}
-	void Store(idx_t slot, idx_t token_index, const ParserPackratEntry &entry);
+	void Clear() {
+		blocks = {};
+	}
 
 private:
 	static constexpr idx_t BLOCK_TOKENS = 32;
 
-	static bool *CachedFlags(ParserPackratEntry *block) {
-		return reinterpret_cast<bool *>(block + BLOCK_TOKENS);
-	}
+	void AddBlock(idx_t index);
 
-	ArenaAllocator &arena;
-	std::vector<ParserPackratEntry *> blocks;
+	ParseResultAllocator &allocator;
+	std::span<ParserPackratEntry *> blocks;
 	idx_t first_token;
 	idx_t slot_count;
-	idx_t row_count = 0;
 };
 
 } // namespace duckdb

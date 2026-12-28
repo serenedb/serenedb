@@ -20,26 +20,16 @@
 
 #pragma once
 
+#include "iresearch/analysis/fast_text/model.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 
-namespace fasttext {
-
-class ImmutableFastText;
-class Dictionary;
-
-}  // namespace fasttext
-namespace duckdb {
-
-class SharedObjectCache;
-
-}  // namespace duckdb
 namespace irs::analysis {
 
 class NearestNeighborsTokenizer final
   : public TypedTokenizer<NearestNeighborsTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = std::shared_ptr<const fasttext::ImmutableFastText>;
+  using model_ptr = std::shared_ptr<const fast_text::Model>;
 
   struct Options {
     using Owner = NearestNeighborsTokenizer;
@@ -65,9 +55,8 @@ class NearestNeighborsTokenizer final
 
  private:
   model_ptr _model;
-  std::shared_ptr<const fasttext::Dictionary> _model_dict;
-  std::vector<int32_t> _line_token_ids;
-  std::vector<int32_t> _line_token_label_ids;
+  fast_text::Model::Scratch _scratch;
+  std::vector<fast_text::Neighbor> _neighbors;
   int32_t _top_k;
 };
 

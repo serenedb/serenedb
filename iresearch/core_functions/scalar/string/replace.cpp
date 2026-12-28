@@ -81,7 +81,7 @@ static void ReplaceFunction(DataChunk &args, ExpressionState &state, Vector &res
 	std::vector<idx_t> positions;
 	TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
 	    haystack_vector, needle_vector, thread_vector, result,
-	    [&](string_t input_string, string_t needle_string, string_t thread_string) {
+	    [&](const string_t &input_string, const string_t &needle_string, const string_t &thread_string) {
 		    const auto size_needle = needle_string.GetSize();
 		    if (size_needle == 0 || input_string.GetSize() < size_needle) {
 			    return input_string;

@@ -12,7 +12,7 @@ NestedChildText VectorCastHelpers::BindChildText(BindCastInput &input, const Log
 	if (!type.IsNested()) {
 		return {CalculateEscapedStringLength<false>, WriteEscapedString<false>};
 	}
-	if (type.HasAlias() && input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
+	if (type.IsNamed() && input.function_set.HasExactRegisteredCast(type, LogicalType::VARCHAR)) {
 		return {CalculateOwnTextLength, WriteEscapedString<false>};
 	}
 	return {CalculateStringLength, WriteString};

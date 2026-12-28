@@ -12,7 +12,7 @@ std::vector<TableIndex> LogicalExpressionGet::GetTableIndex() const {
 
 std::string LogicalExpressionGet::GetName() const {
 #ifdef DEBUG
-	if (DBConfigOptions::debug_print_bindings) {
+	if (RuntimeOptions::debug_print_bindings) {
 		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
 	}
 #endif

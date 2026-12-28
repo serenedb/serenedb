@@ -24,8 +24,7 @@ public:
 	BaseExpression(ExpressionType type, ExpressionClass expression_class)
 	    : type(type), expression_class(expression_class) {
 	}
-	virtual ~BaseExpression() {
-	}
+	virtual ~BaseExpression() = default;
 
 	//! Returns the class of the expression
 	ExpressionClass GetExpressionClass() const {

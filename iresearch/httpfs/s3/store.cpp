@@ -33,13 +33,14 @@
 #include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/httpfs/secrets.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
 #include <iresearch/httpfs/upload.hpp>
 #include <iresearch/logging/logger.hpp>
-#include <iresearch/main/client_context_file_opener.hpp>
-#include <iresearch/main/database_file_opener.hpp>
 #include <iterator>
+#include <utility>
 #include <vector>
+
+#include "catalog/secret.h"
 
 namespace irs::httpfs::s3 {
 namespace {
@@ -249,30 +250,20 @@ bool SameAuth(const Config& lhs, const Config& rhs) {
          lhs.user_project == rhs.user_project;
 }
 
-}  // namespace
-
-S3Store::S3Store(Config config, std::string bucket, http::Options options,
-                 duckdb::optional_ptr<duckdb::FileOpener> opener,
-                 std::string refresh_path)
-  : _config{std::make_shared<const Config>(std::move(config))},
-    _bucket{std::move(bucket)},
-    _refresh_path{std::move(refresh_path)} {
-  _options = std::move(options);
-  _options.follow_redirects = false;
-  _extra = std::move(_options.extra_headers);
-  _options.extra_headers.clear();
-  absl::c_sort(_extra, [](const auto& lhs, const auto& rhs) {
+auto TakeHeaders(http::Options& options, Kind kind) {
+  options.follow_redirects = false;
+  auto extra = std::exchange(options.extra_headers, {});
+  absl::c_sort(extra, [](const auto& lhs, const auto& rhs) {
     const auto left = absl::AsciiStrToLower(lhs.first);
     const auto right = absl::AsciiStrToLower(rhs.first);
     return left != right ? left < right : lhs.first < rhs.first;
   });
-  const auto kind = _config->route.kind;
-  for (size_t i = 0; i != _extra.size(); ++i) {
-    const auto& name = _extra[i].first;
-    if (i != 0 && absl::EqualsIgnoreCase(_extra[i - 1].first, name)) {
+  for (size_t i = 0; i != extra.size(); ++i) {
+    const auto& name = extra[i].first;
+    if (i != 0 && absl::EqualsIgnoreCase(extra[i - 1].first, name)) {
       throw duckdb::InvalidInputException(
         "Configured S3 headers \"%s\" and \"%s\" differ only by case",
-        _extra[i - 1].first, name);
+        extra[i - 1].first, name);
     }
     if (auto owned = Owned(name, kind)) {
       throw duckdb::InvalidInputException(
@@ -280,13 +271,23 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
         name, std::string{*owned});
     }
   }
-  if (_config->refresh) {
-    if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
-      _context = context->shared_from_this();
-    } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
-      _db = db->shared_from_this();
-    }
-  }
+  return extra;
+}
+
+}  // namespace
+
+S3Store::S3Store(Config config, std::string bucket, http::Options options,
+                 duckdb::optional_ptr<duckdb::FileOpener> opener,
+                 std::string refresh_path)
+  : _config{std::make_shared<const Config>(std::move(config))},
+    _bucket{std::move(bucket)},
+    _refresh_path{std::move(refresh_path)},
+    _unused_secret{sdb::catalog::WhySecretIsUnused(
+      duckdb::FileOpener::TryGetClientContext(opener).get_mutable(),
+      kSecretTypes, _refresh_path)},
+    _session{opener} {
+  _options = std::move(options);
+  _extra = TakeHeaders(_options, _config->route.kind);
 }
 
 std::shared_ptr<const Config> S3Store::Settings() const {
@@ -331,6 +332,8 @@ void S3Store::Prepare(const Call& call, std::string& url,
                       http::HeaderMap& headers, Attempts& attempts) {
   const auto config = Settings();
   attempts.prepared = config;
+  const auto* transport = config->refreshed.get();
+  attempts.options = transport ? &transport->options : nullptr;
   const auto& endpoint = config->endpoint;
   const bool bucket_level = call.op == Op::List || call.op == Op::DeleteMany;
   const bool vhost =
@@ -368,7 +371,7 @@ void S3Store::Prepare(const Call& call, std::string& url,
     absl::StrAppend(&url, "?", canonical_query);
   }
 
-  for (const auto& [name, value] : _extra) {
+  for (const auto& [name, value] : transport ? transport->extra : _extra) {
     headers.Set(name, value);
   }
   for (const auto& [name, value] : call.headers) {
@@ -467,17 +470,14 @@ Recovery S3Store::Recover(const Call& call, const Failure& failure,
     auto region = failure.Header("x-amz-bucket-region");
     if (region && !region->empty() && *region != config->region) {
       attempts.redirected = true;
-      if (auto* logger = _options.logger.get()) {
-        if (logger->ShouldLog(duckdb::DefaultLogType::NAME,
-                              duckdb::LogLevel::LOG_WARNING)) {
-          logger->WriteLog(
-            duckdb::DefaultLogType::NAME, duckdb::LogLevel::LOG_WARNING,
-            absl::StrCat("S3 request to \"", Display(call.key),
-                         "\" went to incorrect region \"", config->region,
-                         "\" - retrying with updated region \"", *region,
-                         "\".\nConsider setting the S3 region to this "
-                         "explicitly to avoid extra round-trips."));
-        }
+      if (_options.logger) {
+        DUCKDB_LOG_WARNING(
+          _options.logger,
+          absl::StrCat("S3 request to \"", Display(call.key),
+                       "\" went to incorrect region \"", config->region,
+                       "\" - retrying with updated region \"", *region,
+                       "\".\nConsider setting the S3 region to this "
+                       "explicitly to avoid extra round-trips."));
       }
       SetRegion(*region);
       return Recovery::Retry;
@@ -565,6 +565,7 @@ std::string S3Store::Explain(const Call& call, const Failure& failure) const {
         "\n* Configure credentials with CREATE SECRET (TYPE S3, key_id "
         "'your-key', secret 'your-secret', region 'your-region').";
     }
+    result += _unused_secret;
   }
   result += LegacyUrlHint(*config, call.key);
   return result + Store::Explain(call, failure);
@@ -588,39 +589,24 @@ bool S3Store::Refresh(const Config& failed, const void* used) {
     auto fresh = failed.tokens->Refresh(stale);
     return fresh && (!stale || fresh->value != stale->value);
   }
-  auto context = _context.lock();
-  auto db = context ? nullptr : _db.lock();
-  std::unique_ptr<duckdb::FileOpener> opener;
-  if (context) {
-    opener = std::make_unique<duckdb::ClientContextFileOpener>(*context);
-  } else if (db) {
-    opener = std::make_unique<duckdb::DatabaseFileOpener>(*db);
-  } else {
-    return false;
-  }
-  auto reload = [&](bool proactive) {
-    auto config = Resolve(opener.get(), _refresh_path, proactive);
+  return _session.With([&](duckdb::FileOpener& opener) {
+    auto config = Resolve(&opener, _refresh_path, failed.secret.get());
     if (Redirected()) {
       config.region = failed.region;
       config.endpoint = failed.endpoint;
     }
-    return config;
-  };
-  auto config = reload(true);
-  if (SameAuth(config, failed) && context) {
-    absl::MutexLock secrets{&SecretRefreshMutex()};
-    config = reload(false);
-    if (SameAuth(config, failed) &&
-        RefreshSecrets(*context, _refresh_path, false)) {
-      config = reload(false);
+    if (SameAuth(config, failed)) {
+      return false;
     }
-  }
-  if (SameAuth(config, failed)) {
-    return false;
-  }
-  absl::MutexLock lock{&_mutex};
-  _config = std::make_shared<const Config>(std::move(config));
-  return true;
+    auto transport = std::make_shared<Config::Transport>();
+    transport->options = RequestOptions(&opener, _refresh_path);
+    transport->options.stats = _options.stats;
+    transport->extra = TakeHeaders(transport->options, config.route.kind);
+    config.refreshed = std::move(transport);
+    absl::MutexLock lock{&_mutex};
+    _config = std::make_shared<const Config>(std::move(config));
+    return true;
+  });
 }
 
 void S3Store::Select(Call& call, const ReadOptions& read) const {
@@ -815,9 +801,9 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
       "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Delete "
       "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
     for (size_t i = begin; i != end; ++i) {
-      xml += "<Object><Key>";
-      cloud::AppendXmlEscaped(xml, keys[i]);
-      xml += "</Key></Object>";
+      absl::StrAppend(&xml, "<Object><Key>",
+                      duckdb::EntityEscaper::Xml().Escaped(keys[i]),
+                      "</Key></Object>");
     }
     xml += "<Quiet>true</Quiet></Delete>";
     Call call{.method = http::Method::Post, .op = Op::DeleteMany};
@@ -1042,9 +1028,9 @@ std::string S3Store::UploadComplete(std::string_view key,
     "<CompleteMultipartUpload "
     "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
   for (size_t i = 0; i != parts.size(); ++i) {
-    xml += "<Part><ETag>";
-    cloud::AppendXmlEscaped(xml, parts[i].id);
-    absl::StrAppend(&xml, "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+    absl::StrAppend(&xml, "<Part><ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
   }
   xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};

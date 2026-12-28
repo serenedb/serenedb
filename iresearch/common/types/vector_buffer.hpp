@@ -59,20 +59,20 @@ struct AuxiliaryDataSet {
 
 class AuxiliaryDataSetHolder : public AuxiliaryDataHolder {
 public:
-	explicit AuxiliaryDataSetHolder(buffer_ptr<AuxiliaryDataSet> buffer) : auxiliary_data(std::move(buffer)) {
+	explicit AuxiliaryDataSetHolder(std::shared_ptr<AuxiliaryDataSet> buffer) : auxiliary_data(std::move(buffer)) {
 	}
 
 private:
-	buffer_ptr<AuxiliaryDataSet> auxiliary_data;
+	std::shared_ptr<AuxiliaryDataSet> auxiliary_data;
 };
 
 class VectorBufferHolder : public AuxiliaryDataHolder {
 public:
-	explicit VectorBufferHolder(buffer_ptr<VectorBuffer> buffer_p) : buffer(std::move(buffer_p)) {
+	explicit VectorBufferHolder(std::shared_ptr<VectorBuffer> buffer_p) : buffer(std::move(buffer_p)) {
 	}
 
 private:
-	buffer_ptr<VectorBuffer> buffer;
+	std::shared_ptr<VectorBuffer> buffer;
 };
 
 template <class T>
@@ -88,7 +88,7 @@ private:
 template <class T>
 class OwnedDataHolder : public AuxiliaryDataHolder {
 public:
-	explicit OwnedDataHolder(T data_p) : data(std::move(data_p)) {
+	explicit OwnedDataHolder(T &&data_p) : data(std::move(data_p)) {
 	}
 
 private:
@@ -101,8 +101,7 @@ public:
 	explicit VectorBuffer(VectorType vector_type, VectorBufferType type, count_t count_p)
 	    : vector_type(vector_type), buffer_type(type), v_size(count_p) {
 	}
-	virtual ~VectorBuffer() {
-	}
+	virtual ~VectorBuffer() = default;
 
 public:
 	virtual data_ptr_t GetData() {
@@ -131,24 +130,20 @@ public:
 
 	void AddAuxiliaryData(std::unique_ptr<AuxiliaryDataHolder> aux_data_p) {
 		if (!auxiliary_data) {
-			auxiliary_data = make_buffer<AuxiliaryDataSet>();
+			auxiliary_data = std::make_shared<AuxiliaryDataSet>();
 		}
 		auxiliary_data->data.push_back(std::move(aux_data_p));
 	}
-	const buffer_ptr<AuxiliaryDataSet> &GetAuxiliaryData() const {
+	const std::shared_ptr<AuxiliaryDataSet> &GetAuxiliaryData() const {
 		return auxiliary_data;
 	}
 	virtual void ClearAuxiliaryData() {
 		auxiliary_data.reset();
 	}
 
-	virtual optional_ptr<Allocator> GetAllocator() const {
-		return nullptr;
-	}
-
-	static buffer_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,
+	static std::shared_ptr<VectorBuffer> CreateStandardVector(PhysicalType type,
 	                                                     capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
-	static buffer_ptr<VectorBuffer> CreateStandardVector(const LogicalType &logical_type,
+	static std::shared_ptr<VectorBuffer> CreateStandardVector(const LogicalType &logical_type,
 	                                                     capacity_t capacity = capacity_t(STANDARD_VECTOR_SIZE));
 
 	inline VectorType GetVectorType() const {
@@ -170,10 +165,10 @@ public:
 
 	//! Flatten the vector buffer, converting it to a FLAT_VECTOR
 	//! Returns a new buffer, or nullptr if already flat
-	virtual buffer_ptr<VectorBuffer> Flatten(const LogicalType &type) const;
+	virtual std::shared_ptr<VectorBuffer> Flatten(const LogicalType &type) const;
 	//! Flatten the vector buffer, converting it to a FLAT_VECTOR
 	//! The selection vector maps output indices to source indices in this buffer
-	buffer_ptr<VectorBuffer> FlattenSlice(const LogicalType &type, const SelectionVector &sel, idx_t count) const;
+	std::shared_ptr<VectorBuffer> FlattenSlice(const LogicalType &type, const SelectionVector &sel, idx_t count) const;
 	//! Returns the total (uncompressed) data size
 	virtual idx_t GetDataSize(const LogicalType &type, idx_t count) const;
 	//! Returns the total amount of bytes allocated by the vector buffer
@@ -197,33 +192,33 @@ public:
 	virtual std::string ToString(const LogicalType &type, idx_t count) const;
 	virtual std::string ToString(const LogicalType &type) const;
 	//! Slice the buffer with a selection vector, returning a new buffer
-	buffer_ptr<VectorBuffer> Slice(const LogicalType &type, const SelectionVector &sel, idx_t count);
+	std::shared_ptr<VectorBuffer> Slice(const LogicalType &type, const SelectionVector &sel, idx_t count);
 	//! Slice the buffer with an offset range, returning a new buffer
-	buffer_ptr<VectorBuffer> Slice(const LogicalType &type, idx_t offset, idx_t end);
+	std::shared_ptr<VectorBuffer> Slice(const LogicalType &type, idx_t offset, idx_t end);
 	//! Slice the buffer with a selection vector, returning a new buffer
-	virtual buffer_ptr<VectorBuffer> SliceWithCache(SelCache &cache, const LogicalType &type,
+	virtual std::shared_ptr<VectorBuffer> SliceWithCache(SelCache &cache, const LogicalType &type,
 	                                                const SelectionVector &sel, idx_t count);
 	//! Create a UnifiedVectorFormat from the buffer's data
 	virtual void ToUnifiedFormat(UnifiedVectorFormat &format) const;
 	//! Serialize the buffer as-is (including the vector_type), returns false if the vector must be serialized flat
 	virtual bool TrySerialize(Serializer &serializer, const LogicalType &type, bool compressed_serialization) const;
 	//! Deserialize a buffer written by TrySerialize
-	static buffer_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, VectorType vector_type,
+	static std::shared_ptr<VectorBuffer> Deserialize(Deserializer &deserializer, VectorType vector_type,
 	                                            const LogicalType &type, idx_t count);
 
 protected:
 	//! Slice a constant vector with a specific count
-	buffer_ptr<VectorBuffer> ConstantSlice(const LogicalType &type, count_t count);
+	std::shared_ptr<VectorBuffer> ConstantSlice(const LogicalType &type, count_t count);
 	//! Slice a constant vector with a specific count
-	virtual buffer_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count);
+	virtual std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType &type, count_t count);
 	//! Slice the buffer with a selection vector, returning a new buffer
-	virtual buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count);
+	virtual std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, const SelectionVector &sel, idx_t count);
 	//! Slice the buffer with an offset range, returning a new buffer
-	virtual buffer_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end);
+	virtual std::shared_ptr<VectorBuffer> SliceInternal(const LogicalType &type, idx_t offset, idx_t end);
 	//! Copy data from another vector into this vectors' buffer
 	virtual void CopyInternal(const Vector &source, const SelectionVector &source_sel, idx_t source_count,
 	                          idx_t source_offset, idx_t target_offset, idx_t copy_count);
-	virtual buffer_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
+	virtual std::shared_ptr<VectorBuffer> FlattenSliceInternal(const LogicalType &type, const SelectionVector &sel,
 	                                                      idx_t count) const;
 
 	virtual void VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const;
@@ -234,7 +229,7 @@ protected:
 protected:
 	VectorType vector_type;
 	VectorBufferType buffer_type;
-	buffer_ptr<AuxiliaryDataSet> auxiliary_data;
+	std::shared_ptr<AuxiliaryDataSet> auxiliary_data;
 	idx_t v_size;
 
 public:

@@ -334,8 +334,8 @@ statement ok
 call truncate_sdb_logs();
 
 # Verify row contents for value=10
-query
-select id, value, name from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 10 order by id;
+query rowsort
+select id, value, name from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 10;
 ----
 id	value	name
 1	10	row_1

@@ -1,13 +1,9 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
-
-# The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
 query
 select DISTINCT ON (column_name) column_name, column_type from iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', allow_moved_paths = true, version='1') order by column_name
 ----
+column_name	column_type
 element	VARCHAR
 id	BIGINT
 metadata	STRUCT(uid VARCHAR, profiles VARCHAR[])
@@ -17,6 +13,7 @@ uid	VARCHAR
 query
 select metadata.uid from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', allow_moved_paths = true, version='1') order by id
 ----
+uid
 row-1
 row-2
 row-3
@@ -49,5 +46,6 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is
 query
 SELECT id, metadata.uid FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/issue1270/warehouse/default.db/my_table', allow_moved_paths = true, version='1') WHERE id >= 3 ORDER BY id
 ----
+id	uid
 3	row-3
 4	row-4

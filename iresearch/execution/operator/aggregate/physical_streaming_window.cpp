@@ -127,8 +127,7 @@ public:
 	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::Get(client)) {
 	}
 
-	~StreamingWindowState() override {
-	}
+	~StreamingWindowState() override = default;
 
 	void Initialize(ClientContext &client, DataChunk &input, const std::vector<std::unique_ptr<Expression>> &expressions) {
 		states.resize(expressions.size());
@@ -147,7 +146,7 @@ public:
 			}
 			const auto offset = fstate->offset;
 			if (offset < 0) {
-				lead_count = MaxValue<idx_t>(idx_t(-offset), lead_count);
+				lead_count = std::max<idx_t>(idx_t(-offset), lead_count);
 			}
 		}
 		if (lead_count) {

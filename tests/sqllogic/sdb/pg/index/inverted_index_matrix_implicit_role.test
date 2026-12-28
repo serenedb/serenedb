@@ -17,17 +17,13 @@ CREATE TEXT SEARCH DICTIONARY geopoint_dict AS encode_geopoint('lat', 'lng');
 
 # ============================================================================
 # Implicit role (no opclass) -- column listed in the indexed position with
-# no opclass attached. term_dict::Validate (inverted_index.cpp) accepts
-# every String-kind scalar (VARCHAR / BLOB / JSON-alias-VARCHAR / GEOMETRY)
-# and any LIST / ARRAY of supported elements, but special-cases LIST or
-# ARRAY of GEOMETRY as unsupported (line 262). Verifies each accepted
-# index with a @@ probe (or count(*) when ts_* rejects the type); rejected
-# cases use the implicit validator regex.
+# no opclass attached. It takes every string scalar (VARCHAR / BLOB / JSON /
+# GEOMETRY) and any LIST / ARRAY of supported elements, but no LIST or ARRAY
+# of GEOMETRY. Verifies each accepted index with a @@ probe (or count(*) when
+# ts_* rejects the type); rejected cases use the implicit validator regex.
 #
-# Note: under the implicit role FillEntryFromTokenizer is never invoked,
-# so HasJsonLeafFields() stays false and the sink routes JSON columns
-# through WriteScalarBatch<VARCHAR>. JSON values are indexed as raw text
-# (quotes and all), unlike the kw_dict path in m_j_prim.
+# Note: under the implicit role JSON values are indexed as raw text (quotes
+# and all), unlike the kw_dict path in m_j_prim.
 # ============================================================================
 
 statement ok
@@ -187,13 +183,13 @@ db error: ERROR: Column 'ga' has unsupported type GEOMETRY('OGC:CRS84')[3] and c
 
 
 ## ============================================================================
-## Section 8.  Nested containers — term_dict::Validate recurses one level only.
+## Section 8.  Nested containers -- term_dict::Validate recurses one level only.
 ##
 ##   LIST<LIST<T>>  and  ARRAY<ARRAY<T>>  are rejected on the implicit
 ##   (no-opclass) path regardless of the leaf element type.  We cover:
-##     (a) INTEGER[][]     — LIST of LIST  (variable x variable)
-##     (b) VARCHAR[][]     — LIST of LIST  (variable x variable, string leaf)
-##     (c) INTEGER[3][3]   — ARRAY of ARRAY (fixed x fixed)
+##     (a) INTEGER[][]     -- LIST of LIST  (variable x variable)
+##     (b) VARCHAR[][]     -- LIST of LIST  (variable x variable, string leaf)
+##     (c) INTEGER[3][3]   -- ARRAY of ARRAY (fixed x fixed)
 ##
 ##   A sibling flat INTEGER[] column on the same table is indexed
 ##   successfully to anchor that the rejection is specific to nesting,
@@ -207,21 +203,21 @@ CREATE TABLE g8_nested(pk INTEGER PRIMARY KEY,
                        iaa INTEGER[3][3],
                        flat INTEGER[]);
 
-# (a) INTEGER[][] — implicit (no opclass) rejected: nested LIST.
+# (a) INTEGER[][] -- implicit (no opclass) rejected: nested LIST.
 statement error
 CREATE INDEX g8_ill_imp ON g8_nested USING inverted(pk, ill);
 ----
 db error: ERROR: Column 'ill' has unsupported type INTEGER[][] and can not be indexed
 
 
-# (b) VARCHAR[][] — implicit (no opclass) rejected: nested LIST, string leaf.
+# (b) VARCHAR[][] -- implicit (no opclass) rejected: nested LIST, string leaf.
 statement error
 CREATE INDEX g8_vll_imp ON g8_nested USING inverted(pk, vll);
 ----
 db error: ERROR: Column 'vll' has unsupported type VARCHAR[][] and can not be indexed
 
 
-# (c) INTEGER[3][3] — implicit (no opclass) rejected: nested ARRAY.
+# (c) INTEGER[3][3] -- implicit (no opclass) rejected: nested ARRAY.
 statement error
 CREATE INDEX g8_iaa_imp ON g8_nested USING inverted(pk, iaa);
 ----

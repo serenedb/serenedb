@@ -46,13 +46,12 @@ struct LambdaInvokeData final : public LambdaFunctionData {
 
 	//! Deserializes a lambda function's bind data
 	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
-		auto &children = deserializer.Get<const const_expression_list_t &>();
-		if (children.empty() || children[0].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-			throw SerializationException("invoke was serialized without its lambda");
-		}
-		auto &bound_lambda_expr = children[0].get().Cast<BoundLambdaExpression>();
-		PropagateLambdaProperties(function, *bound_lambda_expr.LambdaExpr());
-		return std::make_unique<LambdaInvokeData>(bound_lambda_expr.SharedLambdaExpr());
+		const auto &arguments = deserializer.Get<const std::vector<std::unique_ptr<Expression>> &>();
+		SDB_ENSURE(!arguments.empty() && arguments[0]->GetExpressionClass() == ExpressionClass::BOUND_LAMBDA,
+		           "invoke was written without its lambda");
+		const auto &lambda = arguments[0]->Cast<BoundLambdaExpression>();
+		PropagateLambdaProperties(function, *lambda.LambdaExpr());
+		return std::make_unique<LambdaInvokeData>(lambda.SharedLambdaExpr());
 	}
 
 	optional_ptr<const Expression> GetLambdaExpression() const override {
@@ -100,7 +99,7 @@ void MarkUnconditionalReads(const Expression &expr, std::vector<bool> &read) {
 		}
 		auto &children = function.GetChildren();
 		const auto eager =
-		    function.Function().HasBindLambdaCallback() ? MinValue<idx_t>(1, children.size()) : children.size();
+		    function.Function().HasBindLambdaCallback() ? std::min<idx_t>(1, children.size()) : children.size();
 		for (idx_t i = 0; i < eager; i++) {
 			MarkUnconditionalReads(*children[i], read);
 		}

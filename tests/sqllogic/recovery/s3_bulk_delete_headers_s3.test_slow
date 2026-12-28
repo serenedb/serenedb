@@ -1,0 +1,51 @@
+control substitution on
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+COPY (SELECT * FROM (VALUES ('a', 1), ('b', 2), ('c', 3), ('d', 4)) t(part, i)) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_tenants' (FORMAT parquet, PARTITION_BY (part));
+
+statement ok
+CREATE SECRET tenant_a (TYPE http, EXTRA_HTTP_HEADERS MAP {'x-tenant': 'a'}, SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_tenants/part=a/');
+
+statement ok
+CREATE SECRET tenant_b (TYPE http, EXTRA_HTTP_HEADERS MAP {'x-tenant': 'b'}, SCOPE 's3://${MINIO_BUCKET}/${__DATABASE__}_tenants/part=b/');
+
+statement ok
+CALL enable_logging('HTTP', storage = 'memory');
+
+statement ok
+COPY (SELECT 'e' AS part, 5 AS i) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_tenants' (FORMAT parquet, PARTITION_BY (part), OVERWRITE);
+
+query
+SELECT coalesce(request.headers['x-tenant'], 'none') AS tenant, count(*) AS deletes
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST' AND request.url LIKE '%delete%'
+GROUP BY tenant ORDER BY tenant;
+----
+tenant	deletes
+a	1
+b	1
+none	1
+
+query
+SELECT part, i FROM read_parquet('s3://${MINIO_BUCKET}/${__DATABASE__}_tenants/**/*.parquet');
+----
+part	i
+e	5

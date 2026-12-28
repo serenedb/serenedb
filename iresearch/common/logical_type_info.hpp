@@ -172,7 +172,7 @@ struct TemplateTypeInfo : public LogicalTypeInfo {
 
 	// The name of the template, e.g. `T`, or `KEY_TYPE`. Used to distinguish between different template types within
 	// the same function. The binder tries to resolve all templates with the same name to the same concrete type.
-	std::string name;
+	std::string template_name;
 
 public:
 	void Serialize(Serializer &serializer) const override;

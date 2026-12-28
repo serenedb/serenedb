@@ -3,20 +3,19 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
+#include "iresearch/main/query_result.hpp"
 #include "iresearch/optimizer/filter_combiner.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
-#include "iresearch/iceberg/common/iceberg_utils.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
-IcebergMultiFileList::IcebergMultiFileList(ClientContext &context, std::shared_ptr<IcebergScanInfo> scan_info,
-                                           const std::string &path, const IcebergOptions &options)
-    : planner(std::make_unique<IcebergScanPlanner>(context, std::move(scan_info), path, options)),
+IcebergMultiFileList::IcebergMultiFileList(ClientContext &context, std::shared_ptr<const IcebergScanInfo> scan_info)
+    : planner(std::make_unique<IcebergScanPlanner>(context, std::move(scan_info))),
       delete_execution(std::make_shared<IcebergDeleteExecutionState>()) {
 }
 
@@ -25,8 +24,7 @@ IcebergMultiFileList::IcebergMultiFileList(std::unique_ptr<IcebergScanPlanner> p
     : planner(std::move(planner_p)), delete_execution(std::move(delete_execution_p)) {
 }
 
-IcebergMultiFileList::~IcebergMultiFileList() {
-}
+IcebergMultiFileList::~IcebergMultiFileList() = default;
 
 IcebergScanPlanner &IcebergMultiFileList::GetScanPlanner() {
 	return *planner;
@@ -36,51 +34,24 @@ const IcebergScanPlanner &IcebergMultiFileList::GetScanPlanner() const {
 	return *planner;
 }
 
-void IcebergMultiFileList::SetTable(IcebergTableSchemaVersion &table) {
-	planner->SetTable(table);
-}
-
-optional_ptr<IcebergTableSchemaVersion> IcebergMultiFileList::GetTable() const {
-	return planner->GetTable();
-}
-
-void IcebergMultiFileList::Bind(std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
-	if (have_bound) {
-		names = StringsToIdentifiers(this->names);
-		return_types = types;
-		return;
-	}
-	if (!planner->HasScanInfo()) {
-		D_ASSERT(!planner->GetPath().empty());
-		CatalogEntryRetriever retriever(planner->GetContext());
-		auto resolved_metadata =
-		    IcebergUtils::ResolveTableMetadata(retriever, planner->GetPath(), planner->GetOptions());
-		auto temp_data = std::make_unique<IcebergScanTemporaryData>(std::move(resolved_metadata.metadata));
-		auto &metadata = temp_data->metadata;
-		auto snapshot_info = metadata.GetSnapshot(*planner->GetOptions().snapshot_lookup);
-		auto &schema = metadata.GetSchemaFromId(snapshot_info.schema_id);
-		planner->SetScanInfo(std::make_shared<IcebergScanInfo>(resolved_metadata.table_location, std::move(temp_data),
-		                                                      snapshot_info, schema));
-	}
-	irs::containers::ReserveMore(names, planner->GetSchema().columns.size());
-	irs::containers::ReserveMore(return_types, planner->GetSchema().columns.size());
-	for (auto &schema_entry : planner->GetSchema().columns) {
-		names.push_back(Identifier(schema_entry->name));
-		return_types.push_back(schema_entry->type);
+void IcebergMultiFileList::Bind(std::vector<LogicalType> &return_types, std::vector<Identifier> &names) const {
+	auto &columns = planner->GetSchema().columns;
+	irs::containers::ReserveMore(names, columns.size());
+	irs::containers::ReserveMore(return_types, columns.size());
+	for (auto &column : columns) {
+		names.emplace_back(column->name);
+		return_types.push_back(column->type);
 	}
 	QueryResult::DeduplicateColumns(names);
-	have_bound = true;
-	this->names = IdentifiersToStrings(names);
-	types = return_types;
 }
 
-std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDeleteData(const std::string &file_path) const {
+std::shared_ptr<IcebergDeleteData> IcebergMultiFileList::GetExistingPositionalDeleteData(std::string_view file_path) const {
 	return delete_execution->GetExistingPositionalDeleteData(file_path);
 }
 
 IcebergDeletePlan IcebergMultiFileList::ProcessDeletes(const IcebergFileScanTask &task) const {
 	IcebergDeleteExecutionContext execution {planner->GetContext(), FileSystem::GetFileSystem(planner->GetContext()),
-	                                         planner->GetPath(), planner->GetOptions(), planner->GetMetadata()};
+	                                         planner->GetMetadata()};
 	return delete_execution->ProcessDeletes(execution, task.original_file_path, task.delete_files);
 }
 
@@ -91,18 +62,14 @@ IcebergMultiFileList::PushdownInternal(TableFilterSet &new_filters, const std::v
 		auto projection_index = ProjectionIndex(entry.GetIndex().GetIndex());
 		auto &column_index = column_indexes[projection_index];
 		auto primary_index = column_index.GetPrimaryIndex();
-		if (primary_index >= names.size()) {
+		if (primary_index >= planner->GetSchema().columns.size()) {
 			continue;
 		}
 		auto &filter = ExpressionFilter::GetExpressionFilter(entry.Filter(), "IcebergMultiFileList::PushdownInternal");
 		result_filter_set.PushFilter(column_index, filter.Copy());
 	}
-	auto result = std::unique_ptr<IcebergMultiFileList>(
+	return std::unique_ptr<IcebergMultiFileList>(
 	    new IcebergMultiFileList(planner->CreateView(std::move(result_filter_set)), delete_execution));
-	result->have_bound = true;
-	result->names = names;
-	result->types = types;
-	return result;
 }
 
 std::unique_ptr<MultiFileList>
@@ -131,6 +98,7 @@ IcebergMultiFileList::DynamicFilterPushdown(MultiFileDynamicPushdownInfo &pushdo
 std::unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(ClientContext &context, const MultiFileOptions &,
                                                                       MultiFilePushdownInfo &info,
                                                                       std::vector<std::unique_ptr<Expression>> &filters) const {
+	planner->NoteReadColumns(info.column_indexes);
 	if (filters.empty()) {
 		return nullptr;
 	}
@@ -146,19 +114,10 @@ std::unique_ptr<MultiFileList> IcebergMultiFileList::ComplexFilterPushdown(Clien
 	return PushdownInternal(filter_set, info.column_indexes);
 }
 
-OpenFileInfo IcebergMultiFileList::GetFileInternal(idx_t file_id) const {
-	auto task = planner->GetDataFileDescriptor(file_id);
-	if (!task) {
-		return OpenFileInfo();
-	}
-	return IcebergMultiFileReader::FileInfo(task->file_path, task->file_format, task->file_size_in_bytes,
-	                                        task->first_row_id, task->sequence_number);
-}
-
 std::vector<OpenFileInfo> IcebergMultiFileList::GetAllFiles() const {
 	std::vector<OpenFileInfo> result;
 	for (idx_t i = 0;; i++) {
-		auto file = GetFileInternal(i);
+		auto file = GetFile(i);
 		if (file.path.empty()) {
 			break;
 		}
@@ -168,9 +127,6 @@ std::vector<OpenFileInfo> IcebergMultiFileList::GetAllFiles() const {
 }
 
 FileExpandResult IcebergMultiFileList::GetExpandResult() const {
-	if (have_bound) {
-		GetFileInternal(1);
-	}
 	return FileExpandResult::MULTIPLE_FILES;
 }
 
@@ -183,7 +139,12 @@ std::unique_ptr<NodeStatistics> IcebergMultiFileList::GetCardinality(ClientConte
 }
 
 OpenFileInfo IcebergMultiFileList::GetFile(idx_t file_id) const {
-	return GetFileInternal(file_id);
+	auto task = planner->GetDataFileDescriptor(file_id);
+	if (!task) {
+		return OpenFileInfo();
+	}
+	return IcebergMultiFileReader::FileInfo(task->file_path, task->file_format, task->file_size_in_bytes,
+	                                        task->first_row_id, task->sequence_number);
 }
 
 } // namespace duckdb

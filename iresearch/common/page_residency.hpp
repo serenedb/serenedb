@@ -10,10 +10,10 @@
 
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/common/limits.hpp"
 #include <memory>
 
 #include <bit>
+#include <limits>
 #include <span>
 
 namespace duckdb {
@@ -110,7 +110,7 @@ public:
 
 private:
 	static constexpr idx_t BITS = 64;
-	static constexpr uint32_t CLEARING = NumericLimits<uint32_t>::Maximum();
+	static constexpr uint32_t CLEARING = std::numeric_limits<uint32_t>::max();
 
 	static uint64_t Mask(idx_t word, idx_t first, idx_t last) noexcept {
 		const auto lo = word == first / BITS ? first % BITS : 0;

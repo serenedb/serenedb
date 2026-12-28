@@ -1,9 +1,10 @@
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
+
+#include <absl/base/internal/endian.h>
 
 namespace duckdb {
 
@@ -28,7 +29,7 @@ uhugeint_t GeometryPointCompress(const string_t &input) {
 	for (idx_t i = 0; i < POINT_XY_COORD_SIZE; i++) {
 		result_ptr[i] = coords[POINT_XY_COORD_SIZE - 1 - i];
 	}
-	return BSwapIfBE(result);
+	return absl::little_endian::ToHost(result);
 }
 
 void GeometryPointCompressFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -37,12 +38,12 @@ void GeometryPointCompressFunction(DataChunk &args, ExpressionState &state, Vect
 }
 
 void GeometryPointDecompress(const uhugeint_t &input, const data_ptr_t output) {
-	const auto le_input = BSwapIfBE(input);
+	const auto le_input = absl::little_endian::FromHost(input);
 	const auto le_input_ptr = const_data_ptr_cast(&le_input);
 
 	// Reconstruct the fixed POINT-XY WKB header: little-endian byte order (1) + WKB type POINT (1)
 	Store<uint8_t>(1, output);
-	Store(BSwapIfBE(uint32_t{1}), output + sizeof(uint8_t));
+	absl::little_endian::Store32(output + sizeof(uint8_t), 1);
 
 	// Restore the coordinate bytes (inverse of the byte reversal in GeometryPointCompress)
 	const auto coords = output + POINT_XY_HEADER_SIZE;

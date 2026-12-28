@@ -21,15 +21,9 @@ struct ColumnBindingHashFunction {
 	}
 };
 
-struct ColumnBindingEquality {
-	bool operator()(const ColumnBinding &a, const ColumnBinding &b) const {
-		return a == b;
-	}
-};
-
 template <typename T>
-using column_binding_map_t = irs::containers::NodeHashMap<ColumnBinding, T, ColumnBindingHashFunction, ColumnBindingEquality>;
+using column_binding_map_t = irs::containers::NodeHashMap<ColumnBinding, T, ColumnBindingHashFunction>;
 
-using column_binding_set_t = irs::containers::NodeHashSet<ColumnBinding, ColumnBindingHashFunction, ColumnBindingEquality>;
+using column_binding_set_t = irs::containers::NodeHashSet<ColumnBinding, ColumnBindingHashFunction>;
 
 } // namespace duckdb

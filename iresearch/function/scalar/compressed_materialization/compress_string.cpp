@@ -1,9 +1,9 @@
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/function/scalar/compressed_materialization_functions.hpp"
 #include "iresearch/function/scalar/compressed_materialization_utils.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -42,13 +42,13 @@ inline RESULT_TYPE StringCompressInternal(const string_t &input) {
 		TemplatedReverseMemCpy<string_t::INLINE_LENGTH>(result_ptr + REMAINDER, const_data_ptr_cast(input.GetPrefix()));
 		memset(result_ptr, '\0', REMAINDER);
 	} else {
-		const auto size = MinValue<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
+		const auto size = std::min<idx_t>(sizeof(RESULT_TYPE), input.GetSize());
 		const auto remainder = sizeof(RESULT_TYPE) - size;
 		ReverseMemCpy(result_ptr + remainder, data_ptr_cast(input.GetPointer()), size);
 		memset(result_ptr, '\0', remainder);
 	}
 	result_ptr[0] = UnsafeNumericCast<data_t>(input.GetSize());
-	return BSwapIfBE(result);
+	return absl::little_endian::ToHost(result);
 }
 
 template <class RESULT_TYPE>
@@ -67,7 +67,7 @@ inline RESULT_TYPE MiniStringCompress(const string_t &input) {
 	} else {
 		result = UnsafeNumericCast<RESULT_TYPE>(input.GetSize() + *const_data_ptr_cast(input.GetPointer()));
 	}
-	return BSwapIfBE(result);
+	return absl::little_endian::ToHost(result);
 }
 
 template <>
@@ -129,7 +129,7 @@ public:
 
 template <class INPUT_TYPE>
 inline string_t StringDecompress(const INPUT_TYPE &input, ArenaAllocator &allocator) {
-	const auto le_input = BSwapIfBE(input);
+	const auto le_input = absl::little_endian::FromHost(input);
 	const auto le_input_str = const_data_ptr_cast(&le_input);
 	string_t result(le_input_str[0]);
 	if (sizeof(INPUT_TYPE) <= string_t::INLINE_LENGTH) {
@@ -150,7 +150,7 @@ inline string_t StringDecompress(const INPUT_TYPE &input, ArenaAllocator &alloca
 
 template <class INPUT_TYPE>
 inline string_t MiniStringDecompress(const INPUT_TYPE &input, ArenaAllocator &allocator) {
-	const auto le_input = BSwapIfBE(input);
+	const auto le_input = absl::little_endian::FromHost(input);
 	if (le_input == 0) {
 		string_t result(uint32_t(0));
 		memset(result.GetPrefixWriteable(), '\0', string_t::INLINE_BYTES);

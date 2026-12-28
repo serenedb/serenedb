@@ -25,6 +25,7 @@ public:
 
 	//! The subquery
 	std::unique_ptr<SelectStatement> subquery;
+	bool lateral = false;
 
 public:
 	std::string ToString() const override;

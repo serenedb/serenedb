@@ -88,7 +88,7 @@ statement ok
 COPY (from user_info limit 100) TO 's3://test-bucket/${__DATABASE__}/row-user-data_1.parquet' (FORMAT PARQUET,  ROW_GROUP_SIZE 4096);
 
 statement ok
-PRAGMA threads=10
+SET threads=10
 
 query
 explain analyze SELECT id, first_name, last_name, email FROM PARQUET_SCAN('s3://test-bucket/${__DATABASE__}/row-user-data.parquet')

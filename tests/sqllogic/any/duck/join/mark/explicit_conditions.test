@@ -4,10 +4,10 @@ control substitution on
 
 # description: Explicit MARK joins admit native comparison families and reject general conjunctions
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 statement error Unsupported explicit MARK join conditions
 SELECT __mark_join_marker FROM (VALUES (1,2)) p(a,c) JOIN BY(TYPE MARK) (VALUES (1,3)) b(b,d) ON a=b AND c>d;

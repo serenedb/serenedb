@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
 control comparemode duckdb
 
 control substitution on
@@ -34,7 +32,7 @@ SET SESSION preserve_insertion_order = true;
 # answers are generated from postgres
 # hence check with NULLS LAST flag
 statement ok
-PRAGMA default_null_order='NULLS LAST'
+SET default_null_order='NULLS LAST'
 
 statement ok
 SET enable_http_metadata_cache=true;

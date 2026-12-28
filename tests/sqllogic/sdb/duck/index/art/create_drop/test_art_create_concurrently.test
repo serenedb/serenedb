@@ -1,0 +1,53 @@
+# description: CREATE INDEX CONCURRENTLY is accepted and ignored
+
+statement ok
+CREATE TABLE t(a INTEGER, b INTEGER)
+
+statement ok
+INSERT INTO t VALUES (1, 10), (2, 20)
+
+statement ok
+CREATE INDEX CONCURRENTLY i ON t(a)
+
+statement ok
+CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS j ON t(b)
+
+statement ok
+CREATE INDEX CONCURRENTLY IF NOT EXISTS j ON t(b)
+
+query
+SELECT index_name FROM sdb_indexes() WHERE database_name = current_database() AND table_name = 't' ORDER BY index_name
+----
+index_name
+i
+j
+
+statement error
+INSERT INTO t VALUES (3, 10)
+----
+<REGEX>:.*violates unique constraint.*
+
+
+query
+SELECT a, b FROM t WHERE a = 2
+----
+a	b
+2	20
+
+# without a name the index gets one from its table and column
+statement ok
+CREATE INDEX CONCURRENTLY ON t(a)
+
+query
+SELECT index_name FROM sdb_indexes() WHERE database_name = current_database() AND table_name = 't' ORDER BY index_name
+----
+index_name
+i
+j
+t_a_idx
+
+statement ok
+DROP INDEX t_a_idx
+
+statement error
+DROP INDEX CONCURRENTLY i

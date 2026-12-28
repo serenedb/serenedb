@@ -327,21 +327,6 @@ static HUGE_TYPE Modulus = 2147483647; /* trick you use to get 64 bit int */
 /* Nth Element of sequence starting with StartSeed */
 
 /*
- * Routine:
- * Purpose:
- * Algorithm:
- * Data Structures:
- *
- * Params:
- * Returns:
- * Called By:
- * Calls:
- * Assumptions:
- * Side Effects:
- * TODO: None
- */
-
-/*
  * Routine: gen_charset(char *set, int min, int max)
  * Purpose: generate random characters from set for a random length [min..max]
  * Algorithm:

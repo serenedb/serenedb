@@ -27,7 +27,7 @@ Returns the name of the currently active catalog, which is the database the sess
 
 #### `current_schema()`
 
-Returns the name of the currently active schema.
+Returns the name of the currently active schema, or `NULL` when the `search_path` is empty.
 
 <SqlLogicTest id="reference/sql/functions/catalog/example_001" />
 

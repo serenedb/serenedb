@@ -1,0 +1,47 @@
+control substitution on
+
+# description: Test yellow cab parquet file
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE yellow_cab AS SELECT * FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/yellowcab.parquet'
+
+query
+SELECT min("VendorID"::VARCHAR) AS min, max("VendorID"::VARCHAR) AS max,
+       min(tpep_pickup_datetime::VARCHAR) AS min, max(tpep_pickup_datetime::VARCHAR) AS max,
+       min(tpep_dropoff_datetime::VARCHAR) AS min, max(tpep_dropoff_datetime::VARCHAR) AS max,
+       min(passenger_count::VARCHAR) AS min, max(passenger_count::VARCHAR) AS max,
+       min(trip_distance::VARCHAR) AS min, max(trip_distance::VARCHAR) AS max,
+       min(pickup_longitude::VARCHAR) AS min, max(pickup_longitude::VARCHAR) AS max,
+       min(pickup_latitude::VARCHAR) AS min, max(pickup_latitude::VARCHAR) AS max,
+       min("RatecodeID"::VARCHAR) AS min, max("RatecodeID"::VARCHAR) AS max,
+       min(store_and_fwd_flag::VARCHAR) AS min, max(store_and_fwd_flag::VARCHAR) AS max,
+       min(dropoff_longitude::VARCHAR) AS min, max(dropoff_longitude::VARCHAR) AS max,
+       min(dropoff_latitude::VARCHAR) AS min, max(dropoff_latitude::VARCHAR) AS max,
+       min(payment_type::VARCHAR) AS min, max(payment_type::VARCHAR) AS max,
+       min(fare_amount::VARCHAR) AS min, max(fare_amount::VARCHAR) AS max,
+       min(extra::VARCHAR) AS min, max(extra::VARCHAR)::DECIMAL(3, 1) AS max,
+       min(mta_tax::VARCHAR) AS min, max(mta_tax::VARCHAR) AS max,
+       min(tip_amount::VARCHAR) AS min, max(tip_amount::VARCHAR) AS max,
+       min(tolls_amount::VARCHAR) AS min, max(tolls_amount::VARCHAR) AS max,
+       min(improvement_surcharge::VARCHAR) AS min, max(improvement_surcharge::VARCHAR) AS max,
+       min(total_amount::VARCHAR) AS min, max(total_amount::VARCHAR) AS max
+FROM yellow_cab;
+----
+min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max	min	max
+1	2	2016-01-01 00:00:00	2016-01-29 12:08:57	2016-01-01 00:00:00	2016-01-30 12:05:11	0	8	.00	97.40	-0.13990700244903564	0	0	57.269275665283203	1	99	(empty)	Y	-73.210006713867188	0	0	41.317001342773437	1	4	-10	998	-0.5	2.0	-0.5	0.5	0	998.14	-10.5	9.75	-0.3	0.3	-10.8	998.3
+
+# writer round-trip
+statement ok
+COPY yellow_cab TO '${__TEST_DIR__}/yellowcab.parquet' (FORMAT PARQUET);
+
+query rowsort yellowcab
+SELECT * FROM yellow_cab
+----
+
+query rowsort yellowcab
+SELECT * FROM '${__TEST_DIR__}/yellowcab.parquet'
+----

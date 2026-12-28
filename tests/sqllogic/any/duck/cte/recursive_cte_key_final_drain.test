@@ -5,9 +5,6 @@ show-column-names false
 statement ok
 SET threads=1;
 
-statement ok
-SET debug_enable_caching_operators=true;
-
 # Final-state chunks must not trigger additional recursive epochs. The volatile build executes once.
 statement ok
 CREATE SEQUENCE keyed_drain_sequence START 1;

@@ -46,7 +46,7 @@ public:
 		idx_t total_max_memory = BufferManager::GetBufferManager(context).GetOperatorMemoryLimit();
 		idx_t request_cap = total_max_memory / 4;
 
-		size = MinValue<idx_t>(size, request_cap);
+		size = std::min<idx_t>(size, request_cap);
 		if (size <= available_memory) {
 			return;
 		}
@@ -93,7 +93,7 @@ public:
 			return;
 		}
 		const absl::MutexLock guard(lock);
-		auto new_batch_index = MaxValue<idx_t>(min_batch_index, current_min_batch_index);
+		auto new_batch_index = std::max<idx_t>(min_batch_index, current_min_batch_index);
 		if (new_batch_index != min_batch_index) {
 			// new batch index! unblock all tasks
 			min_batch_index = new_batch_index;
@@ -107,7 +107,7 @@ public:
 
 	idx_t MaxThreads(idx_t source_max_threads, idx_t minimum_memory_per_thread) {
 		SetMemorySize(source_max_threads * minimum_memory_per_thread);
-		return MinValue<idx_t>(source_max_threads, AvailableMemory() / minimum_memory_per_thread + 1);
+		return std::min<idx_t>(source_max_threads, AvailableMemory() / minimum_memory_per_thread + 1);
 	}
 
 	idx_t GetUnflushedMemory() {

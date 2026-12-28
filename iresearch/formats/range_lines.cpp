@@ -25,7 +25,7 @@ idx_t RangeLines::Before(idx_t range) const {
 		return known_lines;
 	}
 	idx_t total = 0;
-	for (idx_t i = 0; i < MinValue<idx_t>(range, lines.size()); i++) {
+	for (idx_t i = 0; i < std::min<idx_t>(range, lines.size()); i++) {
 		total += lines[i].IsValid() ? lines[i].GetIndex() : 0;
 	}
 	return total;

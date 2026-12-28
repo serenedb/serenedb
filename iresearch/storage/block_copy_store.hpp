@@ -17,7 +17,6 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
 class FileBuffer;
 class QueryContext;
 class TemporaryFileManager;
@@ -27,12 +26,13 @@ class TemporaryFileManager;
 //! A copy stays while a block holds it; the copies no block holds make room for new ones, least recently used first
 class BlockCopyStore {
 public:
+	~BlockCopyStore();
 	//! The directory of the copies in the temporary directory
 	static constexpr const char *DIRECTORY = "external_file_cache";
 
 	//! The copies in the temporary directory [temp_directory], whose disk space [files] counts. A copy is written to a
 	//! file named [staging_prefix] and a number in the temporary directory before it takes its name
-	BlockCopyStore(DatabaseInstance &db, const std::string &temp_directory, TemporaryFileManager &files,
+	BlockCopyStore(const std::string &temp_directory, TemporaryFileManager &files,
 	               std::string staging_prefix);
 
 	//! Finds the copies an earlier database left; the oldest go while the copies take more than [limit] bytes or than
@@ -78,7 +78,6 @@ private:
 	template <class FITS>
 	void MakeRoomLocked(FITS &&fits);
 
-	DatabaseInstance &db;
 	TemporaryFileManager &files;
 	const std::string temp_directory;
 	const std::string directory;

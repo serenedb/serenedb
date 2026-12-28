@@ -2,14 +2,18 @@
 
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/printer.hpp"
+#include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
+#include "iresearch/pg/serialize.hpp"
+#include "server/utils/message_buffer.h"
+#include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <cstring>
 
 namespace duckdb_shell {
-
 namespace {
 
 struct PsqlLine {
@@ -89,6 +93,50 @@ private:
 	bool has_next = false;
 };
 
+void RenderText(duckdb::ClientContext &client, duckdb::DataChunk &input, duckdb::DataChunk &output) {
+	constexpr size_t kChunkMin = 4 << 10;
+	constexpr size_t kChunkMax = 1 << 20;
+	irs::pg::SerializationContext context;
+	irs::pg::FillContext(client, context);
+	const auto rows = input.size();
+	const auto columns = input.ColumnCount();
+	const auto types = input.GetTypes();
+	const std::vector<irs::pg::VarFormat> formats(columns, irs::pg::VarFormat::Text);
+	irs::pg::ChunkSerializer serializer{types, formats, context};
+	sdb::message::Buffer buffer{kChunkMin, kChunkMax};
+	serializer.Write(buffer, context, input, 0, rows, {});
+	std::string bytes;
+	const auto chain = buffer.ReleaseChain();
+	for (auto *chunk = chain.head; chunk; chunk = chunk->Next()) {
+		bytes.append(sdb::message::AsChars(chunk->Data(chunk->GetBegin(), chunk->GetEnd())));
+	}
+	struct Cell {
+		size_t at;
+		int32_t length;
+	};
+	std::vector<Cell> cells(rows * columns);
+	size_t at = 0;
+	for (idx_t row = 0; row < rows; ++row) {
+		for (idx_t column = 0; column < columns; ++column) {
+			const auto length = static_cast<int32_t>(absl::big_endian::Load32(bytes.data() + at));
+			at += sizeof(int32_t);
+			cells[column * rows + row] = {at, length};
+			at += length < 0 ? 0 : static_cast<size_t>(length);
+		}
+	}
+	for (idx_t column = 0; column < columns; ++column) {
+		auto text = duckdb::FlatVector::Writer<duckdb::string_t>(output.data[column], rows);
+		for (idx_t row = 0; row < rows; ++row) {
+			const auto &cell = cells[column * rows + row];
+			if (cell.length < 0) {
+				text.WriteNull();
+				continue;
+			}
+			text.WriteValue(duckdb::string_t{bytes.data() + cell.at, static_cast<uint32_t>(cell.length)});
+		}
+	}
+}
+
 class PsqlRenderer : public RowRenderer {
 public:
 	explicit PsqlRenderer(ShellState &state)
@@ -96,15 +144,11 @@ public:
 	      footer(state.psql_footer) {
 	}
 
-	std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) override {
-		auto render_text = state.engine.render_text;
-		if (!render_text) {
-			return ShellRenderer::ConvertChunk(chunk);
-		}
+	std::unique_ptr<duckdb::DataChunk> ConvertChunk(duckdb::DataChunk &chunk) final {
 		auto text = std::make_unique<duckdb::DataChunk>();
 		std::vector<duckdb::LogicalType> types(chunk.ColumnCount(), duckdb::LogicalType::VARCHAR);
 		text->Initialize(duckdb::Allocator::DefaultAllocator(), types);
-		render_text(*state.conn->context, chunk, *text);
+		RenderText(*state.conn->context, chunk, *text);
 		text->SetChildCardinality(chunk.size());
 		text->Flatten();
 		return text;
@@ -128,7 +172,7 @@ protected:
 class PsqlAlignedRenderer : public PsqlRenderer {
 public:
 	explicit PsqlAlignedRenderer(ShellState &state)
-	    : PsqlRenderer(state), border(duckdb::MinValue<int64_t>(duckdb::MaxValue<int64_t>(state.psql_border, 0), 2)),
+	    : PsqlRenderer(state), border(std::min<int64_t>(std::max<int64_t>(state.psql_border, 0), 2)),
 	      expanded_mode(state.psql_expanded) {
 	}
 
@@ -153,10 +197,10 @@ public:
 			idx_t line_count = 0;
 			while (cell.Next(line)) {
 				line_count++;
-				column_widths[c] = duckdb::MaxValue(column_widths[c], line.width);
+				column_widths[c] = std::max(column_widths[c], line.width);
 			}
 			header_multiline = header_multiline || line_count > 1;
-			header_width = duckdb::MaxValue(header_width, column_widths[c]);
+			header_width = std::max(header_width, column_widths[c]);
 			right_align[c] = result.metadata.types[c].IsNumeric();
 		}
 		for (auto &chunk : result.chunks) {
@@ -168,8 +212,8 @@ public:
 					idx_t line_count = 0;
 					while (cell.Next(line)) {
 						line_count++;
-						column_widths[c] = duckdb::MaxValue(column_widths[c], line.width);
-						data_width = duckdb::MaxValue(data_width, line.width);
+						column_widths[c] = std::max(column_widths[c], line.width);
+						data_width = std::max(data_width, line.width);
 					}
 					data_multiline = data_multiline || line_count > 1;
 				}
@@ -421,7 +465,7 @@ private:
 		} else if (label-- <= 0) {
 			buffer += ' ';
 		}
-		label = duckdb::MaxValue<int64_t>(label, 0);
+		label = std::max<int64_t>(label, 0);
 		auto data = static_cast<int64_t>(data_width);
 		if (label < data) {
 			buffer.append(static_cast<size_t>(data - label), fill);
@@ -460,7 +504,7 @@ private:
 				if (border == 0 && header_multiline) {
 					spaces++;
 				}
-				buffer.append(duckdb::MaxValue<idx_t>(spaces, 1), ' ');
+				buffer.append(std::max<idx_t>(spaces, 1), ' ');
 			}
 			if (border > 0) {
 				buffer += '|';
@@ -507,7 +551,7 @@ private:
 		if (border == 2 && show_header) {
 			const idx_t label = absl::StrCat(row_count).size() + 11;
 			if (label > header_width + 3) {
-				data_width = duckdb::MaxValue(data_width, label - header_width - 3);
+				data_width = std::max(data_width, label - header_width - 3);
 			}
 		}
 		auto &names = result.metadata.column_names;

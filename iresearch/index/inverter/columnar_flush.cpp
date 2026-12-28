@@ -21,12 +21,12 @@
 #include "iresearch/index/inverter/columnar_flush.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <bit>
 #include <functional>
-#include <iresearch/common/bswap.hpp>
 #include <type_traits>
 #include <utility>
 #include <variant>
@@ -42,12 +42,6 @@ namespace {
 constexpr size_t kRadixThreshold = 2048;
 constexpr uint32_t kRekeyMinShared = 4;
 constexpr uint32_t kRekeyMaxSkip = 64;
-
-uint64_t PrefixKey(const duckdb::string_t& term) noexcept {
-  uint64_t key;
-  std::memcpy(&key, term.GetData(), sizeof key);
-  return duckdb::BSwapIfLE(key);
-}
 
 [[noreturn]] void ThrowDesyncedLog(field_id field, std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -292,7 +286,7 @@ void ScatteredField::RankLiveTerms(std::span<const duckdb::string_t> entries) {
   ResetSizes();
   const auto note_live = [&](uint32_t i) {
     NoteSize(entries[i].GetSize());
-    const auto key = PrefixKey(entries[i]);
+    const auto key = absl::big_endian::Load64(entries[i].GetData());
     min_key = std::min(min_key, key);
     max_key = std::max(max_key, key);
     ranked.push_back({key, i});

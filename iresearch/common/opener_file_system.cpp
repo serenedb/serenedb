@@ -4,7 +4,7 @@
 #include "iresearch/common/file_opener.hpp"
 #include "iresearch/common/memory_mapped_file.hpp"
 #include "iresearch/main/client_context.hpp"
-#include "iresearch/main/database.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
 
@@ -66,11 +66,7 @@ void OpenerFileSystem::VerifyCanAccessFileInternal(const std::string &path, File
 	if (context) {
 		context->CheckFileAccess(path, sufficient);
 	}
-	auto db = opener->TryGetDatabase();
-	if (!db) {
-		return;
-	}
-	auto &config = db->config;
+	auto &config = irs::Runtime::Get().Config();
 	if (Settings::Get<EnableExternalAccessSetting>(config)) {
 		return;
 	}

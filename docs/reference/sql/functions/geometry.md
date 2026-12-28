@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/geometry
-title: "Geometry Functions: build, measure and test geometries"
+title: "Geometry functions: build, measure, test"
 sidebar_label: Geometry Functions
 description: "Build shapes, test relations such as ST_Intersects and measure distances with ST_ functions on GEOMETRY values. Lists the differences from PostGIS."
 split: headings
@@ -20,7 +20,7 @@ The table below lists the operators that can be used with `GEOMETRY` values.
 
 | Operator | Description | Example | Result |
 | :------- | :---------- | :------ | :----- |
-| `&&` | Returns true if the geometries bounding boxes intersect. Equivalent to [`ST_Intersects_Extent`](#st_intersects_extent-function). | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
+| `&&` | Returns true if the geometries bounding boxes intersect. A `nan` coordinate leaves that axis of a box unbounded. [`ST_Intersects_Extent`](#st_intersects_extent-function) also checks that they share a coordinate reference system. | `'POINT(5 5)'::GEOMETRY && 'LINESTRING(0 0, 10 20)'::GEOMETRY` | `true` |
 
 ## Constructing Geometries
 
@@ -96,7 +96,7 @@ Wraps a single geometry in the matching multi-geometry. A geometry that is alrea
 
 #### `ST_GeomFromText(wkt[, ignore_invalid])` {#st_geomfromtext-function}
 
-Creates a geometry from Well-Known Text (WKT).
+Creates a geometry from Well-Known Text (WKT). It reads the same WKT as a [cast to `GEOMETRY`](../types/geometry.md#types-of-geometries), but not the hexadecimal WKB that a cast takes too. A coordinate too large for a `DOUBLE` becomes infinity, and text that can't be read is an error that gives the offset of the problem.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromtext" />
 
@@ -106,7 +106,7 @@ Pass `ignore_invalid := true` to get `NULL` for text that does not parse instead
 
 #### `ST_GeomFromWKB(wkb)` {#st_geomfromwkb-function}
 
-Creates a geometry from Well-Known Binary (WKB) representation.
+Creates a geometry from Well-Known Binary (WKB) representation. WKB whose parts have different dimensions, or that has a part its type can't hold, such as a line in a `MULTIPOINT`, is an error.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_geomfromwkb" />
 
@@ -211,7 +211,7 @@ Returns the M coordinate of a point, or `NULL` when the geometry does not carry 
 
 #### `ST_XMin(geom)` {#st_xmin-function}
 
-Returns the smallest X of the geometry's extent. The example shows `ST_XMax`, `ST_YMin` and `ST_YMax` too.
+Returns the smallest X of the geometry's extent, or `NULL` when the geometry has no X that is a number: it is empty, or every X is `nan`. The example shows `ST_XMax`, `ST_YMin` and `ST_YMax` too, which treat `nan` the same way.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_extremes" />
 
@@ -309,7 +309,7 @@ Returns a code for the coordinate dimensions of the geometry: `0` for XY, `1` fo
 
 #### `ST_Extent(geom)` {#st_extent-function}
 
-Returns the bounding box of the geometry.
+Returns the bounding box of the geometry, or `NULL` when it has none: the geometry is empty, or all its X or all its Y coordinates are `nan`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_extent" />
 
@@ -372,7 +372,7 @@ Returns the bearing from the point `origin` to the point `target`, in radians cl
 | [`ST_Touches(geom1, geom2)`](#st_touches-function) | Returns true if the geometries meet only at their boundaries | |
 | [`ST_Equals(geom1, geom2)`](#st_equals-function) | Returns true if the geometries cover the same space | |
 | [`ST_DWithin(geom1, geom2, distance)`](#st_dwithin-function) | Returns true if the geometries are within a given distance | |
-| [`ST_Intersects_Extent(geom1, geom2)`](#st_intersects_extent-function) | Returns true if the geometries bounding boxes intersect | `&&` |
+| [`ST_Intersects_Extent(geom1, geom2)`](#st_intersects_extent-function) | Returns true if the geometries bounding boxes intersect | |
 | [`ST_IsValid(geom)`](#st_isvalid-function) | Reports whether the geometry is valid | |
 | [`ST_IsEmpty(geom)`](#st_isempty-function) | Reports whether the geometry holds no points | |
 | [`ST_IsClosed(geom)`](#st_isclosed-function) | Reports whether a line starts and ends at the same point | |
@@ -453,7 +453,7 @@ Returns true if the geometries are within `distance` of one another.
 
 #### `ST_Intersects_Extent(geom1, geom2)` {#st_intersects_extent-function}
 
-Returns true if the geometries bounding boxes intersect. Alias: `&&`.
+Returns true if the geometries bounding boxes intersect. The `&&` operator compares the bounding boxes too, but takes geometries of different [coordinate reference systems](../types/geometry.md#coordinate-reference-systems). A `nan` coordinate leaves that axis of the box unbounded, so `'POINT(nan 5)'::GEOMETRY && 'POINT(100 5)'::GEOMETRY` is true, while [`ST_Extent`](#st_extent-function) leaves the `nan` out.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_intersects_extent" />
 
@@ -543,7 +543,7 @@ Removes vertices that fall within `tolerance`, using the Douglas-Peucker algorit
 
 #### `ST_Centroid(geom)` {#st_centroid-function}
 
-Returns the centre of mass of the geometry, which is not necessarily on the geometry itself. For a point that is, use `ST_PointOnSurface`.
+Returns the centre of mass of the geometry, which is not necessarily on the geometry itself. For a point that is, use `ST_PointOnSurface`. A geometry without area is weighed by the length of its lines and rings, and one without length by its points: the centroid of `LINESTRING(3 3, 3 3)` is `POINT (3 3)`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_centroid" />
 
@@ -712,13 +712,13 @@ Returns the fraction along a line at which it passes closest to the given point.
 
 #### `ST_LocateAlong(line, measure[, offset])` {#st_locatealong-function}
 
-Returns the positions on a line carrying M values where the measure equals `measure`. A positive `offset` moves the result that far to the right of the line's direction, a negative one to the left.
+Returns the positions on a line carrying M values where the measure equals `measure`. A positive `offset` moves the result that far to the left of the line's direction, a negative one to the right.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatealong" />
 
 #### `ST_LocateBetween(line, start_measure, end_measure[, offset])` {#st_locatebetween-function}
 
-Returns the part of a line carrying M values that falls between two measures. `offset` works as in `ST_LocateAlong`.
+Returns the part of a line carrying M values that falls between two measures. A line that passes through the range more than once gives a `MULTILINESTRING`. Where the line only touches the range the result is a point, and lines and points together are a `GEOMETRYCOLLECTION`. `offset` works as in `ST_LocateAlong`.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_locatebetween" />
 
@@ -798,13 +798,13 @@ Returns the perimeter of a polygon in metres on the WGS84 spheroid.
 
 #### `ST_Hilbert(geom[, bounds])` {#st_hilbert-function}
 
-Returns the Hilbert curve index of the geometry's centre, which sorts nearby geometries close together. The optional `bounds` is the box, such as one from `ST_Extent`, that the curve covers.
+Returns the Hilbert curve index of the geometry's centre, which sorts nearby geometries close together. The optional `bounds` is the box, such as one from `ST_Extent`, that the curve covers. A centre outside of it counts as the nearest point on its edge.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_hilbert" />
 
 #### `ST_Hilbert(x, y, bounds)` {#st_hilbert-xy-function}
 
-Returns the Hilbert curve index of the coordinate pair `x`, `y` within the box `bounds`.
+Returns the Hilbert curve index of the coordinate pair `x`, `y` within the box `bounds`. A pair outside of it counts as the nearest point on its edge.
 
 #### `ST_QuadKey(point, level)` {#st_quadkey-function}
 

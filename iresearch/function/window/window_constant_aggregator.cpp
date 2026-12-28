@@ -51,8 +51,7 @@ WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(ClientC
 class WindowConstantAggregatorLocalState : public WindowAggregatorLocalState {
 public:
 	WindowConstantAggregatorLocalState(ExecutionContext &context, const WindowConstantAggregatorGlobalState &gstate);
-	~WindowConstantAggregatorLocalState() override {
-	}
+	~WindowConstantAggregatorLocalState() override = default;
 
 	void Sink(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk, idx_t input_idx,
 	          optional_ptr<SelectionVector> filter_sel, idx_t filtered);
@@ -218,7 +217,7 @@ void WindowConstantAggregatorLocalState::Sink(ExecutionContext &context, DataChu
 			++partition;
 			partition_end = partition_offsets[partition + 1];
 		}
-		partition_end = MinValue(partition_end, chunk_end);
+		partition_end = std::min(partition_end, chunk_end);
 		auto end = partition_end - chunk_begin;
 
 		inputs.Reset();

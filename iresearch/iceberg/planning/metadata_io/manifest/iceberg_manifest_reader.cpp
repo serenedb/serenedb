@@ -2,7 +2,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/types/string.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
@@ -16,8 +16,7 @@ namespace manifest_file {
 ManifestReader::ManifestReader(const AvroScan &scan) : BaseManifestReader(scan) {
 }
 
-ManifestReader::~ManifestReader() {
-}
+ManifestReader::~ManifestReader() = default;
 
 void ManifestReader::Read() {
 	if (finished) {

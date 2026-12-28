@@ -1,0 +1,297 @@
+query
+SELECT id, ST_AsText(t::GEOMETRY) AS beyond_postgis, ST_AsBinary(t::GEOMETRY) = ST_AsBinary(ST_GeomFromText(t)) AS same_by_function
+FROM (VALUES (1, 'POINT(+1 +2.5)'), (2, 'POINT(0x1A -0x10)'), (3, 'POINT(0x1.8p1 +0X1a)'), (4, 'POINT(inf -Infinity)'), (5, 'POINT(+inf INFINITY)'), (6, 'POINT(-nan 1)'), (7, 'POINT(1 nan(1))'),
+             (8, 'POINT(1-2)'), (9, 'POINT(1.5+2)'), (10, 'POINT(1e5-2)'), (11, 'POINT(1.e5 2)'), (12, 'POINT Z M(1 2 3 4)'), (13, 'POINTZ M (1 2 3 4)'),
+             (14, 'MULTIPOINT((EMPTY),(2 2))'), (15, 'LINESTRING(1 1)'), (16, 'MULTILINESTRING((1 1),(0 0,1 1))'), (17, 'POLYGON((0 0,1 0,1 1))'), (18, 'POLYGON((0 0))'),
+             (19, 'SRID = 4326 ; POINT(1 2)'), (20, 'SRID=4326.5;POINT(1 2)'), (21, 'SRID=1e400;POINT(1 2)'), (22, 'GEOMETRYCOLLECTION(SRID=4326;POINT(1 2),SRID=3857;POINT(3 4))'),
+             (23, E'\x0bPOINT\f(1\x0b2)\f')) v(id, t)
+ORDER BY id;
+----
+id	beyond_postgis	same_by_function
+1	POINT (1 2.5)	t
+2	POINT (26 -16)	t
+3	POINT (3 26)	t
+4	POINT (inf -inf)	t
+5	POINT (inf inf)	t
+6	POINT (-nan 1)	t
+7	POINT (1 nan)	t
+8	POINT (1 -2)	t
+9	POINT (1.5 2)	t
+10	POINT (100000 -2)	t
+11	POINT (100000 2)	t
+12	POINT ZM (1 2 3 4)	t
+13	POINT ZM (1 2 3 4)	t
+14	MULTIPOINT (EMPTY, 2 2)	t
+15	LINESTRING (1 1)	t
+16	MULTILINESTRING ((1 1), (0 0, 1 1))	t
+17	POLYGON ((0 0, 1 0, 1 1))	t
+18	POLYGON ((0 0))	t
+19	POINT (1 2)	t
+20	POINT (1 2)	t
+21	POINT (1 2)	t
+22	GEOMETRYCOLLECTION (POINT (1 2), POINT (3 4))	t
+23	POINT (1 2)	t
+
+statement error
+SELECT 'POINT'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got end of input at offset 5
+
+
+statement error
+SELECT 'POINT 1 2'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got '1' at offset 6
+
+
+statement error
+SELECT 'POINT(1 2'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got end of input at offset 9
+
+
+statement error
+SELECT 'POINT(1 2é)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got 'é' at offset 9
+
+
+statement error
+SELECT 'POINT(1 2 3 4 5)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got '5' at offset 14
+
+
+statement error
+SELECT 'POINT(1'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 7
+
+
+statement error
+SELECT 'POINT(1 x)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 8
+
+
+statement error
+SELECT 'POINT(1 2.5.5)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 8
+
+
+statement error
+SELECT 'POINT(1 +-2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 8
+
+
+statement error
+SELECT 'POINT(1 0x)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 8
+
+
+statement error
+SELECT 'POINT Z(1 2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 7
+
+
+statement error
+SELECT 'POINT ZM(1 2 3x)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 13
+
+
+statement error
+SELECT 'LINESTRING(1 1,'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 15
+
+
+statement error
+SELECT 'LINESTRING(0 0,1 1 1)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got '1' at offset 19
+
+
+statement error
+SELECT 'LINESTRING(0 0 0,1 1)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 20
+
+
+statement error
+SELECT 'POLYGON((0 0,1 0,1 1,0 0),(0 0 1,1 0 1,1 1 1,0 0 1))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 26
+
+
+statement error
+SELECT 'POLYGON(EMPTY)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got 'E' at offset 8
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected '(' but got 'P' at offset 19
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION(POINT(1 2),)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Unknown geometry type at offset 30
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION(POINT Z(1 2 3),POINT M(1 2 3))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 41
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION(POINT Z(1 2 3),POINT EMPTY)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 40
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION M(POINT(1 2 3))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 26
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION Z(MULTIPOINT((1 2 3),(4 5)))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 40
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION Z(MULTILINESTRING(EMPTY,(0 0 1,1 1 1)))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 43
+
+
+statement error
+SELECT 'GEOMETRYCOLLECTION Z(GEOMETRYCOLLECTION(POINT Z(1 2 3),POINT M(4 5 6)))'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 62
+
+
+statement error
+SELECT 'CIRCULARSTRING(0 0,1 1,2 0)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Unknown geometry type at offset 0
+
+
+statement error
+SELECT 'SRID;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected '=' but got ';' at offset 4
+
+
+statement error
+SELECT 'SRID=;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 5
+
+
+statement error
+SELECT 'SRID=1 2;POINT(1 2)'::GEOMETRY;
+----
+db error: ERROR: Failed to parse geometry: Expected ';' but got '2' at offset 7
+
+
+statement error
+SELECT 'POINT(1 2)x'::GEOMETRY;
+----
+db error: ERROR: Could not convert string 'POINT(1 2)x' to GEOMETRY
+
+
+statement error
+SELECT ST_GeomFromText('POINT(1 2)x');
+----
+db error: ERROR: Failed to parse geometry: Unexpected trailing text at offset 10
+
+
+statement error
+SELECT ST_GeomFromText('0101000000000000000000F03F0000000000000040');
+----
+db error: ERROR: Failed to parse geometry: Unknown geometry type at offset 0
+
+
+statement error
+SELECT repeat('GEOMETRYCOLLECTION(', 1000000)::GEOMETRY;
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT ST_GeomFromText(repeat('GEOMETRYCOLLECTION(', 1000000) || 'POINT(1 2)' || repeat(')', 1000000), ignore_invalid := true);
+----
+db error: ERROR: stack depth limit exceeded
+
+
+query
+SELECT octet_length((repeat('GEOMETRYCOLLECTION(', 1000) || 'POINT(1 2)' || repeat(')', 1000))::GEOMETRY::BLOB) AS nested;
+----
+nested
+9021
+
+statement ok
+CREATE TABLE texts(id INT, t TEXT);
+
+statement ok
+INSERT INTO texts VALUES (1, 'POINT(1 2)'), (2, 'POINT(1 2'), (3, 'LINESTRING EMPTY'), (4, 'POINT(1 2) '), (5, 'POINT(1 2),'), (6, NULL), (7, ''), (8, '0101000000000000000000F03F0000000000000040'),
+                         (9, '010100000000'), (10, 'GEOMETRYCOLLECTION(POINT(1 2 3),POINT EMPTY)'), (11, 'GEOMETRYCOLLECTION(POINT(1 2 3),POINT Z EMPTY)');
+
+query
+SELECT id, ST_AsText(TRY_CAST(t AS GEOMETRY)) AS try_cast, ST_AsText(ST_GeomFromText(t, ignore_invalid := true)) AS ignore_invalid FROM texts ORDER BY id;
+----
+id	try_cast	ignore_invalid
+1	POINT (1 2)	POINT (1 2)
+2	NULL	NULL
+3	LINESTRING EMPTY	LINESTRING EMPTY
+4	POINT (1 2)	POINT (1 2)
+5	NULL	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	POINT (1 2)	NULL
+9	NULL	NULL
+10	NULL	NULL
+11	GEOMETRYCOLLECTION Z (POINT Z (1 2 3), POINT Z EMPTY)	GEOMETRYCOLLECTION Z (POINT Z (1 2 3), POINT Z EMPTY)
+
+statement error
+SELECT t::GEOMETRY FROM texts WHERE id = 2;
+----
+db error: ERROR: Failed to parse geometry: Expected ')' but got end of input at offset 9
+
+
+query
+SELECT bool_and(ST_AsText(t::GEOMETRY) = t) AS same_text, sum(octet_length(t::GEOMETRY::BLOB)) AS bytes
+FROM (SELECT 'MULTIPOINT (' || repeat('1 2, ', i) || '3 4)' AS t FROM generate_series(0, 1000) i UNION ALL SELECT 'MULTIPOINT (' || repeat('1 2, ', 300000) || '3 4)') growing;
+----
+same_text	bytes
+t	16840560
+
+query
+SELECT id, ST_AsText(json_transform(j, '{"g": "GEOMETRY"}')['g']) AS from_json
+FROM (VALUES (1, '{"g": {"type": "Point", "coordinates": [1, 2]}}'), (2, '{"g": "POINT(1 2 3)"}'), (3, '{"g": "POINT(1 x)"}'), (4, '{"g": "POINT(1 2)x"}'), (5, '{"g": "0101000000000000000000F03F0000000000000040"}'), (6, '{"g": null}')) v(id, j)
+ORDER BY id;
+----
+id	from_json
+1	POINT (1 2)
+2	POINT Z (1 2 3)
+3	NULL
+4	NULL
+5	POINT (1 2)
+6	NULL
+
+statement error
+SELECT json_transform_strict(j, '{"g": "GEOMETRY"}') FROM (VALUES ('{"g": {"type": "Point", "coordinates": [1, 2]}}'), ('{"g": "POINT(1 x)"}'), ('{"g": "POINT("}')) v(j);
+----
+db error: ERROR: Failed to parse geometry: Expected number at offset 8

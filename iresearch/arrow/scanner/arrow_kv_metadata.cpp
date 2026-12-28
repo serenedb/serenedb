@@ -9,7 +9,7 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/arrow/ipc/stream_factory.hpp"
 #include "iresearch/arrow/ipc/stream_reader/ipc_file_stream_reader.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -60,7 +60,7 @@ void CollectMetadata(const ArrowSchema *schema, std::vector<Value> &path, std::v
 	for (int64_t i = 0; i < schema->n_children; i++) {
 		auto child = schema->children[i];
 		std::string name = child->name ? child->name : "";
-		name.resize(Utf8Proc::MakeValid(&name[0], name.size()));
+		name.resize(irs::utf8_utils::MakeValid(&name[0], name.size()));
 		path.emplace_back(name);
 		CollectMetadata(child, path, rows);
 		path.pop_back();
@@ -112,7 +112,7 @@ void Function(ClientContext &context, TableFunctionInput &input, DataChunk &outp
 		std::vector<Value> path;
 		CollectMetadata(factory.reader->GetBaseSchema(), path, state.rows);
 	}
-	idx_t count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
+	idx_t count = std::min<idx_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.next_row);
 	output.data[0].Reference(Value(state.file_name), count_t(count));
 	auto keys = FlatVector::Writer<string_t>(output.data[2], count);
 	auto values = FlatVector::Writer<string_t>(output.data[3], count);

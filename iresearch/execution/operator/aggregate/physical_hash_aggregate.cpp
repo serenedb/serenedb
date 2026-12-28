@@ -1,6 +1,5 @@
 #include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 
-#include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/optional_idx.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
@@ -532,7 +531,7 @@ SinkResultType PhysicalHashAggregate::Sink(ExecutionContext &context, DataChunk 
 	}
 
 	aggregate_input_chunk.SetChildCardinality(chunk.size());
-	aggregate_input_chunk.Verify(context.client.db);
+	aggregate_input_chunk.Verify();
 
 	// For every grouping set there is one radix_table
 	for (idx_t i = 0; i < groupings.size(); i++) {
@@ -725,7 +724,7 @@ private:
 
 void HashAggregateDistinctFinalizeEvent::Schedule() {
 	auto n_tasks = CreateGlobalSources();
-	n_tasks = MinValue<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
+	n_tasks = std::min<idx_t>(n_tasks, TaskScheduler::QueryThreads(context));
 	std::vector<std::shared_ptr<Task>> tasks;
 	for (idx_t i = 0; i < n_tasks; i++) {
 		tasks.push_back(std::make_unique<HashAggregateDistinctFinalizeTask>(*pipeline, shared_from_this(), op, gstate));
@@ -780,7 +779,7 @@ idx_t HashAggregateDistinctFinalizeEvent::CreateGlobalSources() {
 		table_payload_indexes.push_back(std::move(payload_indexes));
 	}
 
-	return MaxValue<idx_t>(n_tasks, 1);
+	return std::max<idx_t>(n_tasks, 1);
 }
 
 void HashAggregateDistinctFinalizeEvent::FinishEvent() {
@@ -1007,7 +1006,7 @@ public:
 			threads +=
 			    grouping.Visit([&](const auto &table) { return table.MaxThreads(*grouping_gstate.table_state); });
 		}
-		return MaxValue<idx_t>(1, threads);
+		return std::max<idx_t>(1, threads);
 	}
 
 	bool SupportsReuse() const override {

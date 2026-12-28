@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_sequence
 title: CREATE SEQUENCE
-description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval, and restart the sequence with ALTER SEQUENCE."
+description: "Create a sequence with CREATE SEQUENCE and set its start, increment and limits. Fill primary keys with nextval and restart it with ALTER SEQUENCE."
 split: headings
 sidebar_position: 17
 ---
@@ -117,7 +117,7 @@ A sequence that a table owns, such as the sequence of a `SERIAL` column, moves o
 
 `CREATE SEQUENCE` creates a sequence number generator.
 
-With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence is created in a schema of its own, so it takes no schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
+With a schema name, the sequence goes into that schema, and without one into the current schema. A temporary sequence goes into `pg_temp`, so it takes no other schema name. The name of the sequence must be free in its schema: no table, view or index there may have it, and neither may another sequence.
 
 Once the sequence exists, the function `nextval` draws numbers from it.
 
@@ -136,15 +136,17 @@ Once the sequence exists, the function `nextval` draws numbers from it.
 | `start`               | `START WITH start` lets the sequence begin at any value. By default an ascending sequence begins at its `minvalue`, and a descending one at its `maxvalue`. |
 | `TEMPORARY` or `TEMP` | The sequence exists only for this session, and is dropped when the session ends. While it exists, the session doesn't see a permanent sequence of the same name, unless it names that one with its schema. |
 
+`INCREMENT`, `MINVALUE`, `MAXVALUE`, `START` and `CACHE` take whole numbers: a fraction such as `1.5` fails with `invalid input syntax for type bigint: "1.5"`, as in PostgreSQL.
+
 <DocCallout type="tip">
 Sequences compute with `BIGINT` numbers, so their range can't go beyond that of an eight-byte integer: -9223372036854775808 to 9223372036854775807.
 </DocCallout>
 
 ## Limitations
 
-As in PostgreSQL, a sequence can skip values after a crash: at most one step, plus the values sessions had cached. A step starts at 32 values. It grows to one sixteenth of the values taken so far, rounded up to a power of two, and is at most 4096. With a `CACHE` larger than that, it is the `CACHE` size. A committed value is never handed out twice. A value drawn by a transaction that never committed can be handed out again after the crash. `setval` is durable when it returns.
+As in PostgreSQL, a sequence can skip values after a crash: at most one step, plus the values sessions had cached. A step starts at 32 values. It grows to one sixteenth of the values taken so far, rounded up to a power of two, and is at most 4096. With a `CACHE` larger than that, it is the `CACHE` size. A committed value is never handed out twice. A value drawn by a transaction that never committed can be handed out again after the crash. A `setval` survives a crash once its transaction has committed. A server that stopped cleanly skips nothing.
 
-While a transaction that restarted or renamed a sequence is open, `nextval` and `setval` on that sequence fail in other transactions with a serialization error (`40001`); PostgreSQL makes them wait instead. A session still hands out the values it has cached. Once that transaction commits, the transactions that had read or written data before the commit keep getting the error, and later transactions use the restarted or renamed sequence.
+`ALTER SEQUENCE ... RESTART` and `TRUNCATE ... RESTART IDENTITY` take effect for other sessions when their transaction commits; until then `nextval` goes on for them, also with the values they have cached. A transaction that writes rows with values of a sequence fails at its `COMMIT` with a serialization error (`40001`) when another transaction is restarting that sequence or has restarted it meanwhile, since the sequence would give those values again; PostgreSQL makes it wait instead. Later transactions use the restarted sequence. A rename of the sequence stops nobody.
 
 A column that has a sequence as its `DEFAULT` depends on that sequence. `ALTER TABLE ... ALTER COLUMN ... SET DEFAULT` changes the default. Here it becomes `NULL`, so the rows inserted afterwards don't take numbers from the sequence:
 

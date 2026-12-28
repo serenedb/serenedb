@@ -118,21 +118,19 @@ std::unique_ptr<PieceCompressor> CreateCodecPieceCompressor(BlockCodec codec, in
 
 data_ptr_t CompressedPiece::Reserve(idx_t count) {
 	if (data.GetSize() - size < count) {
-		GrowAllocatedData(Allocator::DefaultAllocator(), data, size, MaxValue(size + count, 2 * data.GetSize()));
+		GrowAllocatedData(Allocator::DefaultAllocator(), data, size, std::max(size + count, 2 * data.GetSize()));
 	}
 	return data.get() + size;
 }
 
-PieceCompressor::~PieceCompressor() {
-}
+PieceCompressor::~PieceCompressor() = default;
 
 void PieceCompressor::Compress(const_data_ptr_t data, idx_t size, CompressedPiece &piece, bool last) {
 	const std::span<const data_t> input(data, size);
 	Compress(std::span<const std::span<const data_t>>(&input, 1), last, piece);
 }
 
-PiecedFile::~PiecedFile() {
-}
+PiecedFile::~PiecedFile() = default;
 
 std::string PiecedFile::Head() const {
 	return std::string();
@@ -145,8 +143,7 @@ std::string PiecedFile::Tail() const {
 	return std::string();
 }
 
-StreamWrapper::~StreamWrapper() {
-}
+StreamWrapper::~StreamWrapper() = default;
 
 void StreamWrapper::FinalizeRead(StreamData &) {
 }
@@ -175,8 +172,7 @@ std::unique_ptr<PieceDecompressor> CompressedFileSystem::CreateDecompressor() {
 	return nullptr;
 }
 
-PieceDecompressor::~PieceDecompressor() {
-}
+PieceDecompressor::~PieceDecompressor() = default;
 
 std::unique_ptr<PiecedFile> CreatePiecedFile(FileSystem &fs, const FileCompressionType &compression, const std::string &path,
                                         std::optional<int64_t> level) {
@@ -213,8 +209,7 @@ CompressedFile::~CompressedFile() {
 			// FIXME: Make any log context available here.
 			ErrorData data(ex);
 			try {
-				const auto logger = child_handle->logger;
-				if (logger) {
+				if (const auto &logger = child_handle->logger) {
 					DUCKDB_LOG_ERROR(logger, absl::StrCat("CompressedFile::~CompressedFile()\t\t", data.Message()));
 				}
 			} catch (...) { // NOLINT
@@ -285,7 +280,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 		if (stream_data.out_buff_start != stream_data.out_buff_end) {
 			// there is! copy it into the output buffer
 			auto available =
-			    MinValue<idx_t>(UnsafeNumericCast<idx_t>(remaining),
+			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining),
 			                    UnsafeNumericCast<idx_t>(stream_data.out_buff_end - stream_data.out_buff_start));
 			memcpy(static_cast<data_ptr_t>(buffer) + total_read, stream_data.out_buff_start, available);
 
@@ -330,7 +325,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 			stream_data.out_buff_end = stream_data.out_buff_start;
 			stream_data.out_buff_limit =
 			    stream_data.out_buff_start +
-			    MinValue<idx_t>(UnsafeNumericCast<idx_t>(remaining), NumericLimits<uint32_t>::Maximum());
+			    std::min<idx_t>(UnsafeNumericCast<idx_t>(remaining), std::numeric_limits<uint32_t>::max());
 		}
 		auto finished = stream_wrapper->Read(stream_data);
 		if (direct) {
@@ -343,7 +338,7 @@ int64_t CompressedFile::ReadData(void *buffer, int64_t remaining) {
 		}
 		// the input that remains in the buffer has not been consumed by the decompressor yet
 		auto unconsumed = static_cast<idx_t>(stream_data.in_buff_end - stream_data.in_buff_start);
-		compressed_bytes_consumed.store(compressed_bytes_read - MinValue(unconsumed, compressed_bytes_read),
+		compressed_bytes_consumed.store(compressed_bytes_read - std::min(unconsumed, compressed_bytes_read),
 		                                std::memory_order_relaxed);
 		if (finished) {
 			stream_wrapper.reset();
@@ -371,7 +366,7 @@ int64_t CompressedFile::WriteData(data_ptr_t buffer, int64_t nr_bytes) {
 		if (!pending) {
 			pending = std::make_unique_for_overwrite<data_t[]>(PIECE_BYTES);
 		}
-		const auto count = MinValue(PIECE_BYTES - pending_size, total - offset);
+		const auto count = std::min(PIECE_BYTES - pending_size, total - offset);
 		memcpy(pending.get() + pending_size, buffer + offset, count);
 		pending_size += count;
 		offset += count;

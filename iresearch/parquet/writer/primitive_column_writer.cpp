@@ -1,6 +1,8 @@
 #include "iresearch/parquet/writer/primitive_column_writer.hpp"
 
+#include <bit>
 #include <functional>
+#include <limits>
 #include <utility>
 #include <vector>
 
@@ -11,7 +13,6 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/primitive_dictionary.hpp"
@@ -181,7 +182,7 @@ void PrimitiveColumnWriter::BeginWrite(ColumnWriterState &state_p) {
 
 		write_info.temp_writer = std::make_unique<MemoryStream>(
 		    BufferAllocator::Get(writer.GetContext()),
-		    MaxValue<idx_t>(NextPowerOfTwo(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
+		    std::max<idx_t>(std::bit_ceil(page_info.estimated_page_size), MemoryStream::DEFAULT_INITIAL_CAPACITY));
 		write_info.write_count = page_info.empty_count;
 		write_info.max_write_count = page_info.row_count;
 		write_info.page_state = InitializePageState(state, page_idx);
@@ -271,7 +272,7 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState &state) {
 	FlushPageState(temp_writer, write_info.page_state.get());
 
 	// now that we have finished writing the data we know the uncompressed size
-	if (temp_writer.GetPosition() > idx_t(NumericLimits<int32_t>::Maximum())) {
+	if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
 		throw InternalException("Parquet writer: %d uncompressed page size out of range for type integer",
 		                        temp_writer.GetPosition());
 	}
@@ -310,7 +311,7 @@ void PrimitiveColumnWriter::Write(ColumnWriterState &state_p, Vector &vector, id
 			throw InternalException("Writes are not correctly aligned!?");
 		}
 		auto &temp_writer = *write_info.temp_writer;
-		idx_t write_count = MinValue<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
+		idx_t write_count = std::min<idx_t>(remaining, write_info.max_write_count - write_info.write_count);
 		D_ASSERT(write_count > 0);
 
 		WriteVector(temp_writer, state.stats_state.get(), write_info.page_state.get(), vector, offset,
@@ -439,7 +440,7 @@ void PrimitiveColumnWriter::SetParquetStatistics(PrimitiveColumnWriterState &sta
 		}
 		if (has_json_stats) {
 			// Add the geospatial statistics to the extra GeoParquet metadata
-			writer.GetGeoParquetData().AddGeoParquetStats(writer.GetContext(), column_schema.name, column_schema.type,
+			writer.GetGeoParquetData().AddGeoParquetStats(column_schema.name, column_schema.type,
 			                                              *state.stats_state->GetGeoStats(), gpq_version);
 		}
 	}

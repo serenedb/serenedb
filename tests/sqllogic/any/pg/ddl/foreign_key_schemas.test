@@ -1,0 +1,274 @@
+# A foreign key belongs to the table that it was made for, also when another
+# schema has a table of that name, and it follows renames and moves.
+
+statement ok
+CREATE SCHEMA fks_a;
+
+
+statement ok
+CREATE SCHEMA fks_b;
+
+
+statement ok
+CREATE TABLE fks_a.t (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fks_a.t VALUES (1);
+
+
+statement ok
+CREATE TABLE fks_b.t (id INT PRIMARY KEY, pid INT REFERENCES fks_a.t (id));
+
+
+statement ok
+INSERT INTO fks_b.t VALUES (5, 1);
+
+
+statement error
+INSERT INTO fks_b.t VALUES (6, 6);
+----
+db error: ERROR: insert or update on table "t" violates foreign key constraint "t_pid_fkey"
+DETAIL: Key (pid)=(6) is not present in table "t".
+
+
+statement ok
+CREATE TABLE fks_a.p (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fks_b.p (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO fks_b.p VALUES (1), (2);
+
+
+statement ok
+CREATE TABLE fks_a.c (x INT REFERENCES fks_b.p (id));
+
+
+statement ok
+INSERT INTO fks_a.c VALUES (1);
+
+
+statement error
+INSERT INTO fks_a.c VALUES (3);
+----
+db error: ERROR: insert or update on table "c" violates foreign key constraint "c_x_fkey"
+DETAIL: Key (x)=(3) is not present in table "p".
+
+
+statement error
+DELETE FROM fks_b.p WHERE id = 1;
+----
+db error: ERROR: update or delete on table "p" violates foreign key constraint "c_x_fkey" on table "c"
+DETAIL: Key (id)=(1) is still referenced from table "c".
+
+
+statement ok
+DELETE FROM fks_b.p WHERE id = 2;
+
+
+query
+SELECT conname, conrelid::regclass AS child, confrelid::regclass AS parent, pg_get_constraintdef(oid) AS def
+FROM pg_constraint
+WHERE contype = 'f' AND connamespace IN ('fks_a'::regnamespace, 'fks_b'::regnamespace)
+ORDER BY conname;
+----
+conname	child	parent	def
+c_x_fkey	fks_a.c	fks_b.p	FOREIGN KEY (x) REFERENCES fks_b.p(id)
+t_pid_fkey	fks_b.t	fks_a.t	FOREIGN KEY (pid) REFERENCES fks_a.t(id)
+
+
+statement ok
+DROP TABLE fks_a.p;
+
+
+statement error
+DROP TABLE fks_b.p;
+----
+db error: ERROR: cannot drop table fks_b.p because other objects depend on it
+DETAIL: constraint c_x_fkey on table fks_a.c depends on table fks_b.p
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER SCHEMA fks_b RENAME TO fks_b2;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fks_a.c'::regclass;
+----
+def
+FOREIGN KEY (x) REFERENCES fks_b2.p(id)
+
+
+statement ok
+ALTER TABLE fks_a.c SET SCHEMA fks_b2;
+
+
+statement error
+INSERT INTO fks_b2.c VALUES (3);
+----
+db error: ERROR: insert or update on table "c" violates foreign key constraint "c_x_fkey"
+DETAIL: Key (x)=(3) is not present in table "p".
+
+
+statement ok
+INSERT INTO fks_b2.c VALUES (1);
+
+
+statement ok
+ALTER SCHEMA fks_b2 RENAME TO fks_b;
+
+
+# Without the constraint nothing is checked any more, on either side.
+statement ok
+ALTER TABLE fks_b.c DROP CONSTRAINT c_x_fkey;
+
+
+statement ok
+INSERT INTO fks_b.c VALUES (3);
+
+
+statement ok
+DELETE FROM fks_b.p;
+
+
+statement error (cross-database references are not implemented: "nodb.public.p"|relation "nodb.public.p" does not exist)
+CREATE TABLE fks_a.nodb (x INT REFERENCES nodb.public.p (id));
+
+
+statement error (schema "nosuch" does not exist|relation "nosuch.p" does not exist)
+CREATE TABLE fks_a.noschema (x INT REFERENCES nosuch.p (id));
+
+
+statement ok
+CREATE TABLE fks_a.cust (id INT PRIMARY KEY);
+
+
+statement error
+CREATE TEMP TABLE fks_draft (ref INT REFERENCES fks_a.cust (id));
+----
+db error: ERROR: constraints on temporary tables may reference only temporary tables
+
+
+statement ok
+CREATE TEMP TABLE fks_own (id INT PRIMARY KEY);
+
+
+statement error
+CREATE TABLE fks_a.of_temp (ref INT REFERENCES fks_own (id));
+----
+db error: ERROR: constraints on permanent tables may reference only permanent tables
+
+
+statement ok
+CREATE TEMP TABLE fks_draft (ref INT REFERENCES fks_own (id));
+
+
+statement error
+INSERT INTO fks_draft VALUES (1);
+----
+db error: ERROR: insert or update on table "fks_draft" violates foreign key constraint "fks_draft_ref_fkey"
+DETAIL: Key (ref)=(1) is not present in table "fks_own".
+
+
+statement ok
+DROP TABLE fks_draft, fks_own;
+
+
+# A key of a table to itself follows the names of both of its columns.
+statement ok
+CREATE TABLE fks_a.emp (id INT PRIMARY KEY, manager INT REFERENCES fks_a.emp (id));
+
+
+statement ok
+ALTER TABLE fks_a.emp RENAME COLUMN id TO emp_id;
+
+
+statement ok
+ALTER TABLE fks_a.emp RENAME COLUMN manager TO boss;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fks_a.emp'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (boss) REFERENCES fks_a.emp(emp_id)
+
+
+statement ok
+INSERT INTO fks_a.emp VALUES (1, NULL), (2, 1);
+
+
+statement error
+INSERT INTO fks_a.emp VALUES (3, 9);
+----
+db error: ERROR: insert or update on table "emp" violates foreign key constraint "emp_manager_fkey"
+DETAIL: Key (boss)=(9) is not present in table "emp".
+
+
+# The columns of a key stay the same when one before them is dropped.
+statement ok
+CREATE TABLE fks_a.k (id INT PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE fks_a.d (x INT, y INT REFERENCES fks_a.k (id), z INT);
+
+
+statement ok
+ALTER TABLE fks_a.d DROP COLUMN x;
+
+
+query
+SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conrelid = 'fks_a.d'::regclass AND contype = 'f';
+----
+def
+FOREIGN KEY (y) REFERENCES fks_a.k(id)
+
+
+query
+SELECT table_name, column_name, ordinal_position, position_in_unique_constraint
+FROM information_schema.key_column_usage
+WHERE constraint_schema = 'fks_a' AND table_name = 'd';
+----
+table_name	column_name	ordinal_position	position_in_unique_constraint
+d	y	1	1
+
+
+query
+SELECT table_name, column_name FROM information_schema.constraint_column_usage
+WHERE constraint_schema = 'fks_a' AND constraint_name = 'd_y_fkey';
+----
+table_name	column_name
+k	id
+
+
+statement error
+INSERT INTO fks_a.d VALUES (1, 1);
+----
+db error: ERROR: insert or update on table "d" violates foreign key constraint "d_y_fkey"
+DETAIL: Key (y)=(1) is not present in table "k".
+
+
+# A schema that goes takes the keys to its tables along, not the other tables.
+statement ok
+DROP SCHEMA fks_a CASCADE;
+
+
+query
+SELECT count(*) AS keys FROM pg_constraint WHERE connamespace = 'fks_b'::regnamespace AND contype = 'f';
+----
+keys
+0
+
+
+statement ok
+INSERT INTO fks_b.t VALUES (6, 6);
+
+
+statement ok
+DROP SCHEMA fks_b CASCADE;

@@ -31,7 +31,7 @@ SELECT nextval('sequence1');
 statement error
 CREATE SEQUENCE main.sequence1;
 ----
-db error: ERROR: Schema with name main does not exist!
+db error: ERROR: schema "main" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
@@ -40,25 +40,24 @@ CREATE TABLE main.tablename (
     colname integer
 );
 ----
-db error: ERROR: Schema with name main does not exist!
+db error: ERROR: schema "main" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
 statement error
 ALTER SEQUENCE main.sequence1 OWNED BY main.tablename;
 ----
-db error: ERROR: Sequence with name sequence1 does not exist!
-Did you mean "public.sequence1"?
+db error: ERROR: relation "main.sequence1" does not exist<slt:ignore>
 
 
 # serened's default schema is public, as in PostgreSQL
 statement error
 DROP TABLE main.tablename;
 ----
-db error: ERROR: Table with name "main.tablename" does not exist because schema "main" does not exist.
+db error: ERROR: relation "main.tablename" does not exist<slt:ignore>
 
 
-statement error Sequence with name sequence1 does not exist!
+statement error relation "main\.sequence1" does not exist
 SELECT nextval('main.sequence1');
 
 ##TEST: If the owned sequence is dropped with CASCADE, then the table is also dropped
@@ -612,7 +611,7 @@ DROP SEQUENCE sequence1;
 statement ok
 DROP VIEW v1_sequence1;
 
-statement error Sequence with name sequence1 does not exist!
+statement error relation "sequence1" does not exist
 SELECT nextval('sequence1');
 
 ##TEST: Sequence can own a sequence
@@ -637,7 +636,7 @@ DROP SEQUENCE sequence1;
 statement ok
 DROP SEQUENCE sequence2;
 
-statement error Sequence with name sequence1 does not exist!
+statement error relation "sequence1" does not exist
 SELECT nextval('sequence1');
 
 ##TEST: Sequence cant own its owner
@@ -727,7 +726,7 @@ DROP SEQUENCE sequence1;
 statement ok
 DROP SEQUENCE sequence4;
 
-statement error Sequence with name sequence1 does not exist!
+statement error relation "sequence1" does not exist
 SELECT nextval('sequence1');
 
 # no sequence owns sequence2, so dropping sequence1 keeps it
@@ -738,5 +737,5 @@ SELECT nextval('sequence2');
 statement ok
 SELECT nextval('sequence3');
 
-statement error Sequence with name sequence4 does not exist!
+statement error relation "sequence4" does not exist
 SELECT nextval('sequence4');

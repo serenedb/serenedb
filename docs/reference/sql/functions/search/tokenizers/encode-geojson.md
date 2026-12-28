@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/encode_geojson
     - /docs/sql/statements/create_text_search_dictionary/geojson
-title: "encode_geojson"
+title: "encode_geojson: index shapes for geo search"
+sidebar_label: encode_geojson
 description: "Index GeoJSON or GEOMETRY shapes such as polygons and lines for geospatial search with ST_Intersects. Options set the precision and storage size."
 split: headings
 sidebar_position: 3
@@ -10,7 +11,7 @@ sidebar_position: 3
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# encode_geojson
+# encode_geojson: index shapes for geo search
 
 The `encode_geojson` template is a geospatial analyzer: instead of breaking text into word tokens, it reads a geometry and emits the [S2](http://s2geometry.io/) cell-ID terms that cover it. Those terms are what the [inverted index](../../../../../search/index.md) stores and matches, so a `JSON` or `GEOMETRY` column indexed through `encode_geojson` can be queried with spatial predicates such as containment, intersection and distance.
 
@@ -36,6 +37,8 @@ A point — `TYPE = point`, `TYPE = centroid`, or a `Point` geometry under `TYPE
 Geo dictionaries support no [feature flags](../../../statements/create-text-search-dictionary/index.md#feature-flags) — `FREQUENCY`, `POSITION`, `NORM` and `OFFSET` are all rejected at `CREATE TEXT SEARCH DICTIONARY` — and no text options such as `CASE` or `LOCALE` apply.
 
 A geometry that does not parse simply produces no terms: invalid JSON, a missing or non-array `coordinates`, an unrecognized `type` or `GeometryCollection`, an invalid `LineString` or `Polygon`, a non-point geometry under `TYPE = point`, and a degenerate geometry whose centroid is not a unit vector, such as a zero-area polygon. At index time such a row is indexed without geo terms and no error is raised; called as a function, `encode_geojson` returns `NULL` for it.
+
+Polygon rings must not cross or share an edge. This applies to holes in a `POLYGON` and to separate parts of a `MULTIPOLYGON`, for both GeoJSON and `GEOMETRY`. A spatial query such as `ST_Intersects` rejects a `GEOMETRY` constant that breaks this rule with `GEOMETRY constant is not valid WKB`.
 
 ### When to use `encode_geojson` vs `encode_geopoint`
 

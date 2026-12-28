@@ -29,8 +29,7 @@ class TreeRenderer {
 public:
 	explicit TreeRenderer() {
 	}
-	virtual ~TreeRenderer() {
-	}
+	virtual ~TreeRenderer() = default;
 
 public:
 	//! Render the tree into a BaseTreeRenderer (e.g. a StringTreeRenderer, or a highlighting-aware sink)

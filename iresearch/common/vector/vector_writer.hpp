@@ -91,10 +91,8 @@ struct VectorWriter<string_t> {
 		D_ASSERT(Exception::UncaughtException() || current_idx == count);
 	}
 
-	inline const string_t &WriteValue(string_t val) {
-		D_ASSERT(current_idx < count);
-		AssignString(current_idx, val);
-		current_idx++;
+	const string_t &WriteValue(string_t val) {
+		WriteStringRef(val.IsInlined() ? val : GetHeap().CopyBlob(val));
 		return data[current_idx - 1];
 	}
 
@@ -114,7 +112,7 @@ struct VectorWriter<string_t> {
 		if (length <= string_t::INLINE_LENGTH) {
 			data[current_idx] = string_t(UnsafeNumericCast<uint32_t>(length));
 		} else {
-			data[current_idx] = GetHeap().CreateEmptyStringInHeap(length);
+			data[current_idx] = GetHeap().EmptyString(length);
 		}
 		auto &res = data[current_idx];
 		current_idx++;
@@ -135,16 +133,6 @@ struct VectorWriter<string_t> {
 private:
 	void InitializeHeap();
 
-	inline void AssignString(idx_t idx, string_t val) {
-		if (val.IsInlined()) {
-			data[idx] = val;
-		} else {
-			auto &string_heap = GetHeap();
-			data[idx] = string_heap.AddBlobToHeap(val.GetData(), val.GetSize());
-		}
-	}
-
-private:
 	Vector &vector;
 	string_t *data;
 	ValidityMask &validity;
@@ -266,8 +254,8 @@ public:
 				++pos;
 				return *this;
 			}
-			bool operator!=(const RangeIterator &other) const {
-				return pos != other.pos;
+			bool operator==(const RangeIterator &other) const {
+				return pos == other.pos;
 			}
 
 		private:
@@ -582,19 +570,12 @@ struct VectorScatterWriter<string_t> {
 			if (length <= string_t::INLINE_LENGTH) {
 				data[idx] = string_t(UnsafeNumericCast<uint32_t>(length));
 			} else {
-				auto &heap = writer.GetHeap();
-				data[idx] = heap.CreateEmptyStringInHeap(length);
+				data[idx] = writer.GetHeap().EmptyString(length);
 			}
 			return data[idx];
 		}
-		inline string_t &operator=(string_t val) {
-			if (val.IsInlined()) {
-				data[idx] = val;
-			} else {
-				auto &heap = writer.GetHeap();
-				data[idx] = heap.AddBlobToHeap(val.GetData(), val.GetSize());
-			}
-			return data[idx];
+		string_t &operator=(string_t val) {
+			return data[idx] = val.IsInlined() ? val : writer.GetHeap().CopyBlob(val);
 		}
 		inline char *GetDataWriteable() {
 			return data[idx].GetDataWriteable();

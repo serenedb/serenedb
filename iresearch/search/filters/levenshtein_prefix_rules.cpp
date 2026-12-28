@@ -23,7 +23,6 @@
 #include <array>
 #include <cstddef>
 #include <string_view>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "iresearch/search/filters/boolean_filter.hpp"
@@ -33,6 +32,7 @@
 #include "iresearch/search/filters/prefix_filter.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/string_distance/units.hpp"
 
 namespace irs::optimizer {
 namespace {
@@ -44,12 +44,6 @@ struct LevenshteinPrefixFusionRule {
 
   static bool Apply(Filter::ptr& slot, const OptimizeContext& ctx);
 };
-
-bool SplitsCharacter(const ByEditDistanceOptions& opts, bytes_view target,
-                     size_t cut) noexcept {
-  return !opts.bytes && cut < target.size() &&
-         duckdb::Utf8Proc::IsContinuation(target[cut]);
-}
 
 struct PrefixEntry {
   const Filter* node;
@@ -102,7 +96,9 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
           (scores && entry.scorer != child->GetScorer()) ||
           !bytes_view{target}.starts_with(entry.term) ||
           (entry.term.size() > opts.prefix.size() &&
-           SplitsCharacter(opts, target, entry.term.size()))) {
+           string_distance::Splits(opts.unit,
+                                   ViewCast<char>(bytes_view{target}),
+                                   entry.term.size()))) {
         continue;
       }
       changed = true;

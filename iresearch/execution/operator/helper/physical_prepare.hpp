@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/common/enums/physical_operator_type.hpp"
 #include "iresearch/main/prepared_statement_data.hpp"
@@ -26,7 +27,7 @@ public:
 	      name(physical_plan.ArenaRef().MakeString(name_p.GetIdentifierName())), prepared(std::move(prepared)) {
 	}
 
-	String name;
+	string_t name;
 	std::shared_ptr<PreparedStatementData> prepared;
 
 public:

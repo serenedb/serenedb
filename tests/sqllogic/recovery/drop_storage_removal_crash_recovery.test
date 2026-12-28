@@ -22,7 +22,8 @@ VACUUM (FLUSH_TABLE) dsr_keep;
 
 
 statement ok
-CREATE TABLE dsr_oids (name TEXT, oid BIGINT);
+CREATE TABLE dsr_oids (name TEXT, oid BIGINT)
+  WITH (compaction_interval = 0);
 
 
 # Whether a live object has files, and the files no live object of this
@@ -251,7 +252,8 @@ BEGIN;
 
 connection after_database
 statement ok
-CREATE OR REPLACE TABLE dsr_r (id INT, body TEXT, extra INT);
+CREATE OR REPLACE TABLE dsr_r (id INT, body TEXT, extra INT)
+  WITH (compaction_interval = 0);
 
 
 connection after_database
@@ -400,7 +402,8 @@ leftover	kept
 
 connection after_search_index
 statement ok
-CREATE TABLE dsr_t2 (id INT, body TEXT);
+CREATE TABLE dsr_t2 (id INT, body TEXT)
+  WITH (compaction_interval = 0);
 
 
 connection after_search_index

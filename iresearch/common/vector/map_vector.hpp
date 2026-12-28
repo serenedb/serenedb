@@ -44,7 +44,7 @@ private:
 	VectorValidityIterator key_validity;
 	std::unique_ptr<Vector> sort_key_data;
 	std::unique_ptr<VectorIterator<string_t>> sort_keys;
-	absl::flat_hash_set<string_t, StringHash, StringEquality> seen;
+	absl::flat_hash_set<string_t, StringHash> seen;
 };
 
 } // namespace duckdb

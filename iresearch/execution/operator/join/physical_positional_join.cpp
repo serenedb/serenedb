@@ -107,7 +107,7 @@ idx_t PositionalJoinGlobalState::CopyData(DataChunk &output, const idx_t count, 
 		for (idx_t target_offset = 0; target_offset < count;) {
 			const auto needed = count - target_offset;
 			const auto available = exhausted ? needed : (source_count - source_offset);
-			const auto copy_count = MinValue(needed, available);
+			const auto copy_count = std::min(needed, available);
 			const auto source_end = source_offset + copy_count;
 			for (idx_t i = 0; i < source.ColumnCount(); ++i) {
 				VectorOperations::Copy(source.data[i], output.data[col_offset + i], source_end, source_offset,
@@ -139,7 +139,7 @@ void PositionalJoinGlobalState::Execute(DataChunk &input, DataChunk &output) {
 
 	output.SetChildCardinality(count);
 	const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-	rows_scanned.store(scanned + MinValue(count, rhs.Count() - scanned), std::memory_order_relaxed);
+	rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned), std::memory_order_relaxed);
 }
 
 OperatorResultType PhysicalPositionalJoin::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -166,7 +166,7 @@ void PositionalJoinGlobalState::GetData(DataChunk &output) {
 
 	//	LHS is all NULL
 	const auto col_offset = output.ColumnCount() - source.ColumnCount();
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, source_count - source_offset);
+	const auto count = std::min<idx_t>(STANDARD_VECTOR_SIZE, source_count - source_offset);
 	for (idx_t i = 0; i < col_offset; ++i) {
 		auto &vec = output.data[i];
 		ConstantVector::SetNull(vec, count_t(count));
@@ -176,7 +176,7 @@ void PositionalJoinGlobalState::GetData(DataChunk &output) {
 	CopyData(output, count, col_offset);
 	output.SetChildCardinality(count);
 	const auto scanned = rows_scanned.load(std::memory_order_relaxed);
-	rows_scanned.store(scanned + MinValue(count, rhs.Count() - scanned), std::memory_order_relaxed);
+	rows_scanned.store(scanned + std::min(count, rhs.Count() - scanned), std::memory_order_relaxed);
 }
 
 SourceResultType PhysicalPositionalJoin::GetDataInternal(ExecutionContext &context, DataChunk &result,
@@ -190,7 +190,7 @@ SourceResultType PhysicalPositionalJoin::GetDataInternal(ExecutionContext &conte
 ProgressData PhysicalPositionalJoin::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
 	auto &sink = sink_state->Cast<PositionalJoinGlobalState>();
 	ProgressData progress;
-	progress.total = double(MaxValue<idx_t>(sink.rhs.Count(), 1));
+	progress.total = double(std::max<idx_t>(sink.rhs.Count(), 1));
 	progress.done = sink.rhs.Count() == 0 ? 1.0 : double(sink.rows_scanned.load(std::memory_order_relaxed));
 	return progress;
 }

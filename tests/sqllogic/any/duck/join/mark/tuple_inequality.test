@@ -4,10 +4,10 @@ control substitution on
 
 # description: Tuple MARK inequalities retain comparison NULLs
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 foreach comparison < > <= >=
 
@@ -46,4 +46,4 @@ endloop
 endloop
 
 statement ok
-SET debug_disable_optimizer=false;
+PRAGMA enable_optimizer;

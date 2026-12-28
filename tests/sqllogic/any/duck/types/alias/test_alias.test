@@ -27,7 +27,7 @@ DROP TYPE alias;
 statement error
 DROP TYPE alias;
 ----
-<REGEX>:.*Type with name.*does not exist!.*
+<REGEX>:.*(Type with name.*does not exist!|type "alias" does not exist).*
 
 
 # We can create alias again
@@ -53,4 +53,4 @@ DROP TYPE IF EXISTS alias;
 statement error
 CREATE TYPE alias as BLOBL;
 ----
-<REGEX>:.*Type with name.*does not exist!.*
+<REGEX>:.*(Type with name.*does not exist!|type "blobl" does not exist).*

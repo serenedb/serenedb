@@ -220,7 +220,7 @@ connection c_base user=evj_vedernikoff password=evj_vedernikoff_pw
 statement error
 SELECT id, drift FROM evj_glacier;
 ----
-db error: ERROR: Table with name evj_glacier does not exist!<slt:ignore>
+db error: ERROR: relation "evj_glacier" does not exist<slt:ignore>
 
 
 statement ok

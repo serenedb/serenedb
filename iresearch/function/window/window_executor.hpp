@@ -54,8 +54,7 @@ public:
 	using CollectionPtr = optional_ptr<WindowCollection>;
 
 	WindowExecutor(BoundWindowExpression &wexpr, WindowSharedExpressions &shared);
-	virtual ~WindowExecutor() {
-	}
+	virtual ~WindowExecutor() = default;
 
 	virtual std::unique_ptr<GlobalSinkState> GetGlobalState(ClientContext &client, const idx_t payload_count,
 	                                                   const ValidityMask &partition_mask,

@@ -34,7 +34,7 @@ public:
 	idx_t EstimateCardinality(ClientContext &context) override;
 
 	void Serialize(Serializer &serializer) const override;
-	static std::unique_ptr<LogicalOperator> Deserialize(Deserializer &deserializer);
+	std::unique_ptr<LogicalOperator> Copy() const final;
 
 protected:
 	void ResolveTypes() override;

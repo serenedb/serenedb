@@ -4,7 +4,7 @@
 // collation_data.hpp
 //
 // Layout of the collation tables that are generated from the Unicode Consortium
-// collation data by extension/icu/scripts/generate_collation_data.py.
+// collation data by iresearch/icu/scripts/generate_collation_data.py.
 //
 //===----------------------------------------------------------------------===//
 

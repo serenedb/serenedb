@@ -20,6 +20,14 @@ DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.concurrent_new_table_te
 statement ok
 CREATE TABLE my_datalake.default_${__DATABASE__}.concurrent_new_table_test (id INTEGER, name VARCHAR);
 
+connection con1
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con1
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
 # con1 starts a transaction and inserts
 connection con1
 statement ok
@@ -28,6 +36,14 @@ begin
 connection con1
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.concurrent_new_table_test VALUES (1, 'con1');
+
+connection con2
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+connection con2
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 # con2 starts a transaction and inserts
 connection con2

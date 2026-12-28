@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -11,24 +8,25 @@ control substitution on
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_list', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -37,24 +35,25 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_map', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_map', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_map', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'MAP(VARCHAR, VARCHAR)'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_to_map', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -63,24 +62,25 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_to_struct', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_to_struct', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_to_struct', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'VARCHAR[]' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_to_struct', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -107,6 +107,7 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_to_map', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -115,24 +116,25 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_to_struct', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_to_struct', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_to_struct', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT("value" VARCHAR)'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'MAP(VARCHAR, VARCHAR)' to result-column of type 'STRUCT(value VARCHAR)'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_to_struct', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -159,6 +161,7 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_to_list', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -167,24 +170,25 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_child', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_child', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_child', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/struct_child', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -193,24 +197,25 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_element', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_element', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_element', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/list_element', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2
 
@@ -219,23 +224,24 @@ SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/ma
 statement error
 SELECT payload FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_value', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_value', allow_moved_paths = true, version='1')
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 statement error
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_value', allow_moved_paths = true, version='1') WHERE payload IS NOT NULL
 ----
-<slt:ignore>Failed to map file-column of type 'STRUCT("value" VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
+<slt:ignore>Failed to map file-column of type 'STRUCT(value VARCHAR)' to result-column of type 'VARCHAR[]'<slt:ignore>
 
 
 query
 SELECT id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/mapping_failures/map_value', allow_moved_paths = true, version='1') ORDER BY id
 ----
+id
 1
 2

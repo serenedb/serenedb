@@ -33,7 +33,6 @@
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/planner/expression/bound_comparison_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
@@ -116,7 +115,8 @@ struct DictionaryFetch final : SegmentScanState {
   void Reset(const ColumnSegment& segment) {
     code_frames.reset();
     frames.decoded = CachedDictionary(segment.cache_slot);
-    room = HasRoom(segment.cache_slot, DictionaryBytes(frames.header));
+    room = duckdb::GlobalObjectCache::Get().CanAdmit(
+      segment.cache_slot.cache, DictionaryBytes(frames.header));
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -438,7 +438,8 @@ struct DictionaryScan final : SegmentScanState {
     : entries{segment, std::move(handle), !cached},
       nullable{segment.stats.CanHaveNull()},
       cache_slot{segment.cache_slot},
-      room{HasRoom(segment.cache_slot, DictionaryBytes(entries.header))},
+      room{duckdb::GlobalObjectCache::Get().CanAdmit(
+        segment.cache_slot.cache, DictionaryBytes(entries.header))},
       code_frames{entries.base, entries.header} {
     if (cached) {
       AdoptDictionary(*cached);
@@ -468,7 +469,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::StringVector::AddAuxiliaryData(
       view, std::make_unique<ImmutablePayloads>());
     entries.dictionary =
-      duckdb::make_buffer<duckdb::DictionaryEntry>(std::move(view));
+      std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
     entries.values =
       duckdb::FlatVector::GetDataMutable<string_t>(entries.dictionary->data);
@@ -496,11 +497,11 @@ struct DictionaryScan final : SegmentScanState {
       return;
     }
     const auto bytes = entries.CacheBytes();
-    if (HasRoom(cache_slot, bytes)) {
-      cache_slot.cache->Put(
-        SegmentCacheKey<DecodedDictionary>(cache_slot.cache_id,
-                                           cache_slot.file_offset),
-        std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
+    auto& cache = duckdb::GlobalObjectCache::Get();
+    if (cache.CanAdmit(cache_slot.cache, bytes)) {
+      cache.Put(cache_slot.cache,
+                SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
+                std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }
 
@@ -931,7 +932,7 @@ struct DictionaryScan final : SegmentScanState {
   void UnpackCodes(idx_t start, idx_t count) {
     if (!code_sel || code_sel_size < count) {
       code_sel_size = count;
-      code_sel = duckdb::make_buffer<duckdb::SelectionVector>(count);
+      code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
     code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
@@ -952,7 +953,7 @@ struct DictionaryScan final : SegmentScanState {
   uint32_t next_frame = 0;
   bool room;
   bool full = false;
-  duckdb::buffer_ptr<duckdb::SelectionVector> code_sel;
+  std::shared_ptr<duckdb::SelectionVector> code_sel;
   idx_t code_sel_size = 0;
   RowCodes code_frames;
   FilterVerdicts verdicts;

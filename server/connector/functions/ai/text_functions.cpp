@@ -27,7 +27,6 @@
 #include <absl/strings/substitute.h>
 #include <simdjson.h>
 
-#include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -347,7 +346,7 @@ std::unique_ptr<duckdb::FunctionData> TextBind(
 
   auto bind = std::make_unique<TextBindData>();
   bind->spec = &spec;
-  bind->chat = BindChat(input, input.Role().is_superuser, spec.name, index,
+  bind->chat = BindChat(input, BinderOf(input), spec.name, index,
                         spec.temperature, bind->endpoint);
 
   auto& system = bind->system;

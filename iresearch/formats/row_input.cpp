@@ -10,6 +10,8 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -62,7 +64,7 @@ MemoryRowSource::MemoryRowSource(std::shared_ptr<RowBuffer> buffer_p, const char
 }
 
 idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
-	const idx_t available = offset < size ? MinValue(count, size - offset) : 0;
+	const idx_t available = offset < size ? std::min(count, size - offset) : 0;
 	if (available > 0) {
 		memcpy(out, data + offset, available);
 	}
@@ -72,7 +74,7 @@ idx_t MemoryRowSource::Read(char *out, idx_t count, idx_t offset) const {
 idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::string &path, Allocator &allocator,
                     AllocatedData &data, idx_t file_size, idx_t padding, idx_t max_size) {
 	const bool until_end = file_size == 0 || handle.GetFileCompressionType().IsCompressed() || handle.IsPipe();
-	idx_t capacity = until_end ? MaxValue<idx_t>(NextPowerOfTwo(file_size), ROW_STREAM_READ_BYTES) : file_size;
+	idx_t capacity = until_end ? std::max<idx_t>(std::bit_ceil(file_size), ROW_STREAM_READ_BYTES) : file_size;
 	GrowAllocatedData(allocator, data, 0, capacity, padding);
 	idx_t size = 0;
 	while ((size < capacity || until_end) && size <= max_size) {
@@ -137,7 +139,7 @@ void MappedRowSource::ReadInPlace(idx_t begin, idx_t end) {
 }
 
 idx_t MappedRowSource::Read(char *out, idx_t count, idx_t offset) const {
-	const idx_t available = offset < size ? MinValue(count, size - offset) : 0;
+	const idx_t available = offset < size ? std::min(count, size - offset) : 0;
 	if (available > 0) {
 		Fetch(offset, offset + available);
 		memcpy(out, data + offset, available);
@@ -196,7 +198,7 @@ public:
 		if (offset >= source.size) {
 			return 0;
 		}
-		count = MinValue(count, source.size - offset);
+		count = std::min(count, source.size - offset);
 		idx_t done = 0;
 		while (done < count) {
 			const idx_t position = offset + done;
@@ -205,12 +207,12 @@ public:
 			}
 			const auto &span = source.pieces[index];
 			const idx_t end = span.output_offset + span.output_size;
-			const idx_t take = MinValue(count - done, end - position);
+			const idx_t take = std::min(count - done, end - position);
 			D_ASSERT(take > 0);
 			const auto target = data_ptr_cast(out + done);
 			if (!begun) {
 				source.mapping->PrefetchMissing(span.offset,
-				                                MinValue(ROW_PREFETCH_BYTES, source.mapping->Size() - span.offset));
+				                                std::min(ROW_PREFETCH_BYTES, source.mapping->Size() - span.offset));
 				if (position == span.output_offset && take == span.output_size) {
 					decompressor->DecompressAll(source.data + span.offset, span, target);
 					done += take;
@@ -339,7 +341,7 @@ void FileRowSource::Restart(idx_t offset) const {
 }
 
 void FileRowSource::ProduceAhead(idx_t until) const {
-	wanted_to = MaxValue(wanted_to, until + STREAM_AHEAD_CHUNKS * STREAM_CHUNK_BYTES);
+	wanted_to = std::max(wanted_to, until + STREAM_AHEAD_CHUNKS * STREAM_CHUNK_BYTES);
 	if (producing || ended || produced_to >= wanted_to) {
 		return;
 	}
@@ -380,7 +382,7 @@ idx_t FileRowSource::View(idx_t offset, idx_t want, std::vector<RowView> &views)
 		return !producing || produced_to > offset || ended;
 	};
 	while (true) {
-		ProduceAhead(offset + MinValue(want, STREAM_CHUNK_BYTES));
+		ProduceAhead(offset + std::min(want, STREAM_CHUNK_BYTES));
 		if (ready()) {
 			break;
 		}
@@ -392,8 +394,8 @@ idx_t FileRowSource::View(idx_t offset, idx_t want, std::vector<RowView> &views)
 	const idx_t end = offset + want;
 	idx_t covered = 0;
 	for (const auto &chunk : chunks) {
-		const idx_t from = MaxValue(chunk.offset, offset);
-		const idx_t to = MinValue(chunk.offset + chunk.size, end);
+		const idx_t from = std::max(chunk.offset, offset);
+		const idx_t to = std::min(chunk.offset + chunk.size, end);
 		if (from < to) {
 			views.push_back(RowView {chunk.owner, chunk.data + (from - chunk.offset), from, to - from});
 			covered = to - offset;
@@ -407,7 +409,7 @@ idx_t FileRowSource::Read(char *data, idx_t count, idx_t offset) const {
 		return ReadViews(data, count, offset);
 	}
 	if (manager.HasKnownBufferRanges()) {
-		const idx_t available = offset < size ? MinValue(count, size - offset) : 0;
+		const idx_t available = offset < size ? std::min(count, size - offset) : 0;
 		if (available > 0) {
 			manager.file_handle->ReadAt(data, available, offset);
 		}
@@ -448,7 +450,7 @@ RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const std:
                    optional_ptr<std::atomic<idx_t>> bytes_read)
     : host_stream(HostStream(context, *manager.file_handle, path, utf8)) {
 	stream = host_stream || !manager.HasKnownBufferRanges();
-	size = stream ? NumericLimits<idx_t>::Maximum() : manager.file_handle->FileSize();
+	size = stream ? std::numeric_limits<idx_t>::max() : manager.file_handle->FileSize();
 	if (host_stream) {
 		return;
 	}
@@ -495,7 +497,7 @@ double ScanFile::Progress() const {
 	}
 	const double position =
 	    Stream() ? manager->file_handle->GetProgress() : static_cast<double>(skipped + consumed.load());
-	return MinValue<double>(position / static_cast<double>(size), 1.0);
+	return std::min<double>(1.0, position / static_cast<double>(size));
 }
 
 } // namespace duckdb

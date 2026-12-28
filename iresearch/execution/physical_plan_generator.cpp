@@ -1,6 +1,5 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 
-#include "iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/column_binding_resolver.hpp"
@@ -8,20 +7,54 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/query_profiler.hpp"
+#include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/list.hpp"
 #include "iresearch/planner/logical_operator_repeatability.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/execution/operator/helper/physical_verify_vector.hpp"
-#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext &context) : context(context) {
 }
 
-PhysicalPlanGenerator::~PhysicalPlanGenerator() {
+PhysicalPlanGenerator::~PhysicalPlanGenerator() = default;
+
+OrderPreservationType PhysicalPlanGenerator::OrderPreservationRecursive(PhysicalOperator &op) {
+	if (op.IsSource()) {
+		return op.SourceOrder();
+	}
+	const bool is_cte = op.type == PhysicalOperatorType::CTE;
+	for (idx_t i = is_cte ? 1 : 0; i < op.children.size(); i++) {
+		const auto order = OrderPreservationRecursive(op.children[i]);
+		if (order != OrderPreservationType::INSERTION_ORDER) {
+			return order;
+		}
+	}
+	return OrderPreservationType::INSERTION_ORDER;
+}
+
+bool PhysicalPlanGenerator::PreserveInsertionOrder(ClientContext &context, PhysicalOperator &plan) {
+	const auto order = OrderPreservationRecursive(plan);
+	if (order != OrderPreservationType::INSERTION_ORDER) {
+		return order == OrderPreservationType::FIXED_ORDER;
+	}
+	return Settings::Get<PreserveInsertionOrderSetting>(context);
+}
+
+bool PhysicalPlanGenerator::PreserveInsertionOrder(PhysicalOperator &plan) {
+	return PreserveInsertionOrder(context, plan);
+}
+
+bool PhysicalPlanGenerator::UseBatchIndex(ClientContext &context, PhysicalOperator &plan) {
+	return TaskScheduler::QueryThreads(context) != 1 && plan.AllSourcesSupport(OperatorPartitionInfo::BatchIndex());
+}
+
+bool PhysicalPlanGenerator::UseBatchIndex(PhysicalOperator &plan) {
+	return UseBatchIndex(context, plan);
 }
 
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::Plan(std::unique_ptr<LogicalOperator> op) {
@@ -64,7 +97,7 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperato
 	physical_plan->SetRoot(CreatePlan(op));
 	physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
 
-	auto debug_verify_vector = Settings::Get<DebugVerifyVectorSetting>(context);
+	const auto debug_verify_vector = ArmedDebugVectorVerification();
 	if (debug_verify_vector != DebugVectorVerification::NONE) {
 		if (debug_verify_vector != DebugVectorVerification::DICTIONARY_EXPRESSION &&
 		    debug_verify_vector != DebugVectorVerification::VARIANT_VECTOR &&
@@ -160,12 +193,12 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalMergeInto>());
 	case LogicalOperatorType::LOGICAL_TRIGGER:
 		throw InternalException("LogicalTrigger must be rewritten before physical planning");
-	case LogicalOperatorType::LOGICAL_CREATE_TABLE:
-		return CreatePlan(op.Cast<LogicalCreateTable>());
-	case LogicalOperatorType::LOGICAL_CREATE_INDEX:
-		return CreatePlan(op.Cast<LogicalCreateIndex>());
-	case LogicalOperatorType::LOGICAL_CREATE_SECRET:
-		return CreatePlan(op.Cast<LogicalCreateSecret>());
+	case LogicalOperatorType::LOGICAL_COMMAND:
+		return CreatePlan(op.Cast<LogicalCommand>());
+	case LogicalOperatorType::LOGICAL_FILL_TABLE:
+		return CreatePlan(op.Cast<LogicalFillTable>());
+	case LogicalOperatorType::LOGICAL_BUILD_INDEX:
+		return CreatePlan(op.Cast<LogicalBuildIndex>());
 	case LogicalOperatorType::LOGICAL_EXPLAIN:
 		return CreatePlan(op.Cast<LogicalExplain>());
 	case LogicalOperatorType::LOGICAL_DISTINCT:
@@ -174,64 +207,20 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlanInternal(LogicalOperator &op)
 		return CreatePlan(op.Cast<LogicalPrepare>());
 	case LogicalOperatorType::LOGICAL_EXECUTE:
 		return CreatePlan(op.Cast<LogicalExecute>());
-	case LogicalOperatorType::LOGICAL_CREATE_VIEW:
-	case LogicalOperatorType::LOGICAL_CREATE_SEQUENCE:
-	case LogicalOperatorType::LOGICAL_CREATE_SCHEMA:
-	case LogicalOperatorType::LOGICAL_CREATE_MACRO:
-	case LogicalOperatorType::LOGICAL_CREATE_TYPE:
-	case LogicalOperatorType::LOGICAL_CREATE_TRIGGER:
-	case LogicalOperatorType::LOGICAL_CREATE_JOB:
-	case LogicalOperatorType::LOGICAL_CREATE_ROLE:
-	case LogicalOperatorType::LOGICAL_CREATE_FOREIGN_SERVER:
-	case LogicalOperatorType::LOGICAL_CREATE_TOKENIZER:
-	case LogicalOperatorType::LOGICAL_CREATE_TABLESPACE:
-	case LogicalOperatorType::LOGICAL_CREATE_DATABASE:
-	case LogicalOperatorType::LOGICAL_CREATE_SUBSCRIPTION:
-		return CreatePlan(op.Cast<LogicalCreate>());
 	case LogicalOperatorType::LOGICAL_PRAGMA:
 		return CreatePlan(op.Cast<LogicalPragma>());
-	case LogicalOperatorType::LOGICAL_VACUUM:
-		return CreatePlan(op.Cast<LogicalVacuum>());
-	case LogicalOperatorType::LOGICAL_TRANSACTION:
-		return CreatePlan(op.Cast<LogicalTransaction>());
-	case LogicalOperatorType::LOGICAL_ALTER:
-		return CreatePlan(op.Cast<LogicalAlter>());
-	case LogicalOperatorType::LOGICAL_DROP:
-		return CreatePlan(op.Cast<LogicalDrop>());
-	case LogicalOperatorType::LOGICAL_ATTACH:
-		return CreatePlan(op.Cast<LogicalAttach>());
-	case LogicalOperatorType::LOGICAL_DETACH:
-		return CreatePlan(op.Cast<LogicalDetach>());
-	case LogicalOperatorType::LOGICAL_CONNECT:
-		return CreatePlan(op.Cast<LogicalConnect>());
-	case LogicalOperatorType::LOGICAL_DISCONNECT:
-		return CreatePlan(op.Cast<LogicalDisconnect>());
-	case LogicalOperatorType::LOGICAL_DISCARD:
-		return CreatePlan(op.Cast<LogicalDiscard>());
-	case LogicalOperatorType::LOGICAL_CHECKPOINT:
-		return CreatePlan(op.Cast<LogicalCheckpoint>());
-	case LogicalOperatorType::LOGICAL_EXECUTE_JOB:
-		return CreatePlan(op.Cast<LogicalExecuteJob>());
-	case LogicalOperatorType::LOGICAL_REINDEX:
-		return CreatePlan(op.Cast<LogicalReindex>());
-	case LogicalOperatorType::LOGICAL_EXTERNAL_RESOURCE:
-		return CreatePlan(op.Cast<LogicalExternalResource>());
 	case LogicalOperatorType::LOGICAL_RECURSIVE_CTE:
 		return CreatePlan(op.Cast<LogicalRecursiveCTE>());
 	case LogicalOperatorType::LOGICAL_MATERIALIZED_CTE:
 		return CreatePlan(op.Cast<LogicalMaterializedCTE>());
 	case LogicalOperatorType::LOGICAL_CTE_REF:
 		return CreatePlan(op.Cast<LogicalCTERef>());
-	case LogicalOperatorType::LOGICAL_EXPORT:
-		return CreatePlan(op.Cast<LogicalExport>());
 	case LogicalOperatorType::LOGICAL_SET:
 		return CreatePlan(op.Cast<LogicalSet>());
 	case LogicalOperatorType::LOGICAL_RESET:
 		return CreatePlan(op.Cast<LogicalReset>());
 	case LogicalOperatorType::LOGICAL_PIVOT:
 		return CreatePlan(op.Cast<LogicalPivot>());
-	case LogicalOperatorType::LOGICAL_COPY_DATABASE:
-		return CreatePlan(op.Cast<LogicalCopyDatabase>());
 	case LogicalOperatorType::LOGICAL_SECURE_VIEW:
 		return CreatePlan(op.Cast<LogicalSecureView>());
 	case LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR: {

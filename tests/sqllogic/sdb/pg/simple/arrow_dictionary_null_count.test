@@ -1,0 +1,148 @@
+control substitution on
+
+# description: A null count of 0 says a column has no nulls, whatever its validity bitmap holds, as Arrow C++ reads it
+
+# The dictionary column k: the dictionary [10, 20, 30], the indices [0, 100, 1, 2, 0, 100, 1, 2], the null count 0 and a bitmap that clears the rows of index 100
+statement count 1
+COPY (SELECT decode(
+  '4152524f57310000ffffffff900000001000000000000a000c000600050008000a0000000001040004000000bcffffff04000000010000001400000010001800' ||
+  '0800060007000c00100014001000000000000102140000003c0000001c0000000400000000000000010000006b00000008000800000004000800000004000000' ||
+  'f4ffffff000000012000000008000c0008000700080000000000000120000000ffffffff9800000014000000000000000c0014000600050008000c000c000000' ||
+  '0002040014000000180000000000000008000a0000000400080000001000000000000a0018000c00040008000a0000003c000000100000000300000000000000' ||
+  '00000000020000000000000000000000000000000000000008000000000000000c00000000000000000000000100000003000000000000000000000000000000' ||
+  '00000000000000000a000000140000001e00000000000000ffffffff8800000014000000000000000c0016000600050008000c000c0000000003040018000000' ||
+  '280000000000000000000a0018000c00040008000a0000003c000000100000000800000000000000000000000200000000000000000000000100000000000000' ||
+  '08000000000000002000000000000000000000000100000008000000000000000000000000000000dd0000000000000000000000640000000100000002000000' ||
+  '00000000640000000100000002000000ffffffff00000000100000000c001400060008000c0010000c000000000004004c000000280000000400000001000000' ||
+  '5801000000000000900000000000000028000000000000000000000001000000a000000000000000a000000000000000180000000000000000000000bcffffff' ||
+  '040000000100000014000000100018000800060007000c00100014001000000000000102140000003c0000001c0000000400000000000000010000006b000000' ||
+  '08000800000004000800000004000000f4ffffff000000012000000008000c0008000700080000000000000120000000d80000004152524f5731', 'hex'))
+TO '${__TEST_DIR__}/hidden_index.arrow' (FORMAT blob);
+
+
+statement error
+SELECT list(k) AS k FROM read_arrow('${__TEST_DIR__}/hidden_index.arrow');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a dictionary index is outside of its dictionary
+
+
+statement error
+SELECT count(*) FROM read_arrow('${__TEST_DIR__}/hidden_index.arrow') WHERE k = 20;
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a dictionary index is outside of its dictionary
+
+
+# Byte 481 is the record batch's null count: with 2 the bitmap makes the rows of index 100 null
+statement count 1
+COPY (SELECT overlay(content placing '\x02'::bytea from 481) FROM read_blob('${__TEST_DIR__}/hidden_index.arrow'))
+TO '${__TEST_DIR__}/null_index.arrow' (FORMAT blob);
+
+
+query
+SELECT k, count(*) AS n FROM read_arrow('${__TEST_DIR__}/null_index.arrow')
+GROUP BY k ORDER BY k NULLS LAST;
+----
+k	n
+10	2
+20	2
+30	2
+NULL	2
+
+
+# Byte 441 is the length of the bitmap
+statement count 1
+COPY (SELECT overlay(content placing '\x00'::bytea from 441) FROM read_blob('${__TEST_DIR__}/null_index.arrow'))
+TO '${__TEST_DIR__}/no_bitmap.arrow' (FORMAT blob);
+
+
+statement error
+SELECT list(k) AS k FROM read_arrow('${__TEST_DIR__}/no_bitmap.arrow');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a field with nulls has no validity bitmap
+
+
+# A stream of the plain column k, 16 rows: the null count 2 and a bitmap that clears the second and the sixth row
+statement count 1
+COPY (SELECT decode(
+  'ffffffff8800000014000000000000000c0018000600050008000c000c0000000001040018000000000000000000000000000000080008000000040008000000' ||
+  '0400000001000000140000001000140010000f000e00080000000400100000002c00000014000000000002011800000008000c00080007000800000000000001' ||
+  '20000000010000006b00000000000000ffffffff8800000014000000000000000c0016000600050008000c000c00000000030400180000004800000000000000' ||
+  '00000a0018000c00080004000a0000002c0000001000000010000000000000000000000001000000100000000000000002000000000000000000000002000000' ||
+  '0000000000000000020000000000000008000000000000004000000000000000ddff000000000000000000000000000002000000030000000400000000000000' ||
+  '060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f000000ffffffff00000000', 'hex'))
+TO '${__TEST_DIR__}/plain.arrows' (FORMAT blob);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/plain.arrows');
+----
+n
+16
+
+
+# Byte 265 is the length of the bitmap, which takes 2 bytes
+statement count 1
+COPY (SELECT overlay(content placing '\x01'::bytea from 265) FROM read_blob('${__TEST_DIR__}/plain.arrows'))
+TO '${__TEST_DIR__}/short_bitmap.arrows' (FORMAT blob);
+
+
+statement error
+SELECT sum(k) AS total FROM read_arrow('${__TEST_DIR__}/short_bitmap.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a validity bitmap is smaller than its field
+
+
+statement error
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/short_bitmap.arrows');
+----
+db error: ERROR: Arrow IPC: a record batch claims more rows than its buffers hold
+
+
+# Byte 241 is the null count: with 0 neither the values nor the count of the rows need the bitmap
+statement count 1
+COPY (SELECT overlay(content placing '\x00'::bytea from 241) FROM read_blob('${__TEST_DIR__}/short_bitmap.arrows'))
+TO '${__TEST_DIR__}/unused_short_bitmap.arrows' (FORMAT blob);
+
+
+query
+SELECT count(k) AS n, sum(k) AS total FROM read_arrow('${__TEST_DIR__}/unused_short_bitmap.arrows');
+----
+n	total
+16	114
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/unused_short_bitmap.arrows');
+----
+n
+16
+
+
+# A count needs only the lengths, so it also counts nulls that have no bitmap, whose values fail to read, and a union, which never has one
+statement count 1
+COPY (SELECT overlay(content placing '\x00'::bytea from 265) FROM read_blob('${__TEST_DIR__}/plain.arrows'))
+TO '${__TEST_DIR__}/nulls_without_bitmap.arrows' (FORMAT blob);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/nulls_without_bitmap.arrows');
+----
+n
+16
+
+
+statement error
+SELECT sum(k) AS total FROM read_arrow('${__TEST_DIR__}/nulls_without_bitmap.arrows');
+----
+db error: ERROR: arrow_scan: get_next failed(): Arrow IPC: a field with nulls has no validity bitmap
+
+
+statement count 3
+COPY (SELECT union_value(a := i) AS u FROM range(3) t(i)) TO '${__TEST_DIR__}/union.arrows' (FORMAT arrows);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/union.arrows');
+----
+n
+3

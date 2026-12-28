@@ -4,11 +4,6 @@ control comparemode duckdb
 # description: A half-full runtime filter can reject every probe row
 
 statement ok
-SET VARIABLE check_runtime_filters =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer')
-    AND NOT current_setting('debug_verify_serializer');
-
-statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,compressed_materialization';
 
 statement ok
@@ -33,7 +28,7 @@ CALL disable_logging();
 
 # Publish both filters; bitmap density alone does not determine probe selectivity.
 query
-SELECT NOT getvariable('check_runtime_filters') OR count(*)=2
+SELECT count(*)=2
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='PublishRuntimeFilter' AND info['kind']='PREFIX_RANGE';
 ----

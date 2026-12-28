@@ -45,7 +45,8 @@ struct DefaultNullCheckOperator {
 
 struct BinaryStandardOperatorWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left, right);
 	}
 
@@ -56,7 +57,8 @@ struct BinaryStandardOperatorWrapper {
 
 struct BinarySingleArgumentOperatorWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		return OP::template Operation<LEFT_TYPE>(left, right);
 	}
 
@@ -68,7 +70,8 @@ struct BinarySingleArgumentOperatorWrapper {
 template <bool ADDS_NULLS>
 struct BinaryLambdaWrapper {
 	template <class FUNC, class OP, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE>
-	static inline RESULT_TYPE Operation(FUNC &fun, LEFT_TYPE left, RIGHT_TYPE right, ValidityMask &mask, idx_t idx) {
+	static inline RESULT_TYPE Operation(FUNC &fun, const LEFT_TYPE &left, const RIGHT_TYPE &right, ValidityMask &mask,
+	                                    idx_t idx) {
 		if constexpr (ADDS_NULLS) {
 			auto result = fun(left, right);
 			if (!result.has_value()) {
@@ -94,7 +97,7 @@ struct BinaryScalarAdapter {
 	explicit BinaryScalarAdapter(FUNC &fun_p) : fun(fun_p) {
 	}
 
-	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, LEFT_TYPE left, RIGHT_TYPE right) {
+	inline RESULT_TYPE Operation(ValidityMask &mask, idx_t idx, const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		return OPWRAPPER::template Operation<FUNC, OP, LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(fun, left, right, mask, idx);
 	}
 
@@ -103,11 +106,11 @@ struct BinaryScalarAdapter {
 
 template <class LEFT_TYPE, class RIGHT_TYPE, class OP>
 struct BinarySelectAdapter {
-	inline bool Operation(LEFT_TYPE left, RIGHT_TYPE right) {
+	inline bool Operation(const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		return OP::Operation(left, right);
 	}
 
-	inline bool OperationNoNull(LEFT_TYPE left, RIGHT_TYPE right) {
+	inline bool OperationNoNull(const LEFT_TYPE &left, const RIGHT_TYPE &right) {
 		if constexpr (ComparisonSelectComplement<OP>::FOLD) {
 			using FOLDED = ComparisonSelectComplement<OP>;
 			using COMPLEMENT = typename FOLDED::COMPLEMENT;

@@ -1,5 +1,5 @@
 #include "iresearch/function/table/range.hpp"
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include "iresearch/common/atomic.hpp"
 
 #include <absl/strings/str_cat.h>
@@ -9,6 +9,10 @@ namespace duckdb {
 struct RepeatRowFunctionData : public TableFunctionData {
 	RepeatRowFunctionData(std::vector<Value> values, idx_t target_count)
 	    : values(std::move(values)), target_count(target_count) {
+	}
+
+	std::unique_ptr<FunctionData> Copy() const final {
+		return std::make_unique<RepeatRowFunctionData>(*this);
 	}
 
 	const std::vector<Value> values;
@@ -50,7 +54,7 @@ static void RepeatRowFunction(ClientContext &context, TableFunctionInput &data_p
 	auto &bind_data = data_p.bind_data->Cast<RepeatRowFunctionData>();
 	auto &state = data_p.global_state->Cast<RepeatRowOperatorData>();
 
-	idx_t remaining = MinValue<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
+	idx_t remaining = std::min<idx_t>(bind_data.target_count - state.current_count, STANDARD_VECTOR_SIZE);
 	for (idx_t val_idx = 0; val_idx < bind_data.values.size(); val_idx++) {
 		output.data[val_idx].Reference(bind_data.values[val_idx], count_t(remaining));
 	}

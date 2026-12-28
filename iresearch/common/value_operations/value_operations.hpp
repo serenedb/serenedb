@@ -18,8 +18,6 @@ struct ValueOperations {
 	//===--------------------------------------------------------------------===//
 	// A == B
 	static bool Equals(const Value &left, const Value &right);
-	// A != B
-	static bool NotEquals(const Value &left, const Value &right);
 	// A > B
 	static bool GreaterThan(const Value &left, const Value &right);
 	// A >= B

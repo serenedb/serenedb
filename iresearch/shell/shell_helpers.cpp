@@ -1,6 +1,6 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <thread>
 
 namespace duckdb_shell {
@@ -48,7 +48,7 @@ uint32_t ReadCodepoint(const unsigned char **pz /* Pointer to string from which 
 	c = *((*pz)++);
 	if (c >= 0xc0) {
 		c = sqlite3Utf8Trans1[c - 0xc0];
-		while (duckdb::Utf8Proc::IsContinuation(*(*pz))) {
+		while (irs::utf8_utils::IsContinuation(*(*pz))) {
 			c = (c << 6) + (0x3f & *((*pz)++));
 		}
 		if (c < 0x80 || (c & 0xFFFFF800) == 0xD800 || (c & 0xFFFFFFFE) == 0xFFFE) {
@@ -94,7 +94,7 @@ static const struct compareInfo likeInfoNorm = {'%', '_', 0, 1};
 #define SQLITE_SKIP_UTF8(zIn)                                                                                          \
 	{                                                                                                                  \
 		if ((*(zIn++)) >= 0xc0) {                                                                                      \
-			while (duckdb::Utf8Proc::IsContinuation(*zIn)) {                                                           \
+			while (irs::utf8_utils::IsContinuation(*zIn)) {                                                           \
 				zIn++;                                                                                                 \
 			}                                                                                                          \
 		}                                                                                                              \

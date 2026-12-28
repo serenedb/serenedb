@@ -14,32 +14,40 @@ statement ok
 CREATE MACRO ppb_macro(a) AS a + 1
 
 
-# Every engine function reaches pg_proc.
+# Every engine function reaches pg_proc, except those of sdb_docs: PostgreSQL's
+# catalogs don't list that schema, since clients show every schema of a name they
+# don't know.
 # pg_proc is per-database like PostgreSQL's, while sdb_functions() spans
-# every attached database, so the comparison is scoped to the two catalogs
-# pg_proc draws from.
+# every attached database, so the comparison is scoped to the current one.
 
 query
-SELECT count(*) AS missing FROM sdb_functions() f
-WHERE f.database_name IN ('system', current_database())
+SELECT DISTINCT f.schema_name AS missing FROM sdb_functions() f
+WHERE f.database_name = current_database()
   AND NOT EXISTS (SELECT 1 FROM pg_proc p WHERE p.proname = f.function_name)
 ----
 missing
-0
+sdb_docs
 
+# As in PostgreSQL, a function that takes any number of further arguments has
+# one more row without them.
 query
-SELECT
-  (SELECT count(*) FROM pg_proc)
-    - (SELECT count(*) FROM sdb_functions()
-         WHERE database_name IN ('system', current_database()))
-    = (SELECT count(*) FROM pg_proc p
-         WHERE NOT EXISTS (SELECT 1 FROM sdb_functions() f
-                           WHERE f.database_name IN ('system', current_database())
-                             AND f.function_name = p.proname))
-    AS counts_match
+SELECT proname AS one_more
+FROM (SELECT proname, count(*) AS rows FROM pg_proc GROUP BY proname) p
+JOIN (SELECT function_name, count(*) AS rows FROM sdb_functions()
+      WHERE database_name = current_database() GROUP BY function_name) f
+  ON f.function_name = p.proname
+WHERE p.rows <> f.rows ORDER BY one_more
 ----
-counts_match
-t
+one_more
+datemultirange
+format
+int4multirange
+int8multirange
+json_build_array
+json_build_object
+nummultirange
+tsmultirange
+tstzmultirange
 
 
 # oid is the primary key: one per overload, never reused.

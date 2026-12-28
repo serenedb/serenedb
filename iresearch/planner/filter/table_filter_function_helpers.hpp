@@ -10,7 +10,6 @@
 
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 
-#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
@@ -129,7 +128,6 @@ inline idx_t TranslateSelection(idx_t count, optional_ptr<const SelectionVector>
 
 void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,
                                   const BoundScalarFunction &function);
-std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function);
 //! Shared to_string callback for the internal tablefilter scalar functions: renders each via
 //! ExpressionFilter::InternalFunctionToString, so a rejected filter in a Filter node reads the same as
 //! when it is pushed into a scan (e.g. "optional: Dynamic Filter (col)" instead of the raw function call).

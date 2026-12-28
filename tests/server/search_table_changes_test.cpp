@@ -21,13 +21,11 @@
 #include <gtest/gtest.h>
 
 #include <cstdint>
-#include <iresearch/catalog/catalog.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -46,7 +44,7 @@ using sdb::connector::FillRowPositions;
 using sdb::connector::MakeRowPosition;
 using sdb::search::AddRowPositions;
 using sdb::search::LocalTableChangesEntry;
-using sdb::test::EngineDb;
+using sdb::test::EngineContext;
 using sdb::test::OneRowSegments;
 
 uint32_t IndexOf(uint64_t id) {
@@ -64,11 +62,10 @@ class SearchTableChangesRows : public sdb::test::OneRowSegmentsTest {
     }
     chunk.SetCardinalityUnsafe(count);
     auto rows = std::make_unique<duckdb::ColumnDataCollection>(
-      duckdb::BufferManager::GetBufferManager(EngineDb()), _types);
+      duckdb::BufferManager::GetBufferManager(EngineContext()), _types);
     rows->Append(chunk);
     const auto bytes = chunk.GetDataSize();
-    changes.AppendInsertRows(std::move(rows), bytes, _columns,
-                             duckdb::Catalog::GetSystemCatalog(EngineDb()));
+    changes.AppendInsertRows(std::move(rows), bytes, _columns);
     return bytes;
   }
 

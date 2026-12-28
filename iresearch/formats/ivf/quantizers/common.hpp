@@ -20,10 +20,6 @@
 
 #pragma once
 
-#include <faiss/impl/fast_scan/fast_scan.h>
-#include <faiss/utils/AlignedTable.h>
-#include <faiss/utils/quantize_lut.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -41,6 +37,7 @@
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -171,29 +168,7 @@ inline std::vector<FastScanChunk> MakeFastScanChunks(uint32_t m) {
 class FastScanLut {
  public:
   void Build(const float* table, std::span<const FastScanChunk> chunks,
-             size_t ksub) {
-    size_t total = 0;
-    for (const auto& c : chunks) {
-      total += size_t{c.nsq} * ksub;
-    }
-    _packed.resize(total);
-    _step.resize(chunks.size());
-    _bias.resize(chunks.size());
-    std::vector<uint8_t> codes;
-    size_t moff = 0;
-    for (size_t i = 0; i != chunks.size(); ++i) {
-      const FastScanChunk& c = chunks[i];
-      codes.assign(size_t{c.nsq} * ksub, 0);
-      float a = 0.f;
-      faiss::quantize_lut::quantize_LUT_and_bias(
-        1, c.m, ksub, false, table + moff * ksub, nullptr, codes.data(), c.nsq,
-        nullptr, &a, &_bias[i]);
-      _step[i] = (std::isfinite(a) && a > 0.f) ? 1.f / a : 0.f;
-      faiss::pq4_pack_LUT(1, static_cast<int>(c.nsq), codes.data(),
-                          _packed.data() + c.lut_off);
-      moff += c.m;
-    }
-  }
+             size_t ksub);
 
   void Build(const float* table, size_t m, size_t ksub) {
     const FastScanChunk c{.m = static_cast<uint32_t>(m),
@@ -213,62 +188,52 @@ class FastScanLut {
   float Step(size_t c) const noexcept { return _step[c]; }
 
  private:
-  faiss::AlignedTable<uint8_t> _packed;
+  ScratchVector<uint8_t> _packed;
   std::vector<float> _step;
   std::vector<float> _bias;
 };
 
+void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
+                     size_t sq) noexcept;
+
+void AccumulateFastScan(const uint8_t* codes, const uint8_t* lut, size_t nsq,
+                        uint16_t* accu) noexcept;
+
+void AccumulateFastScan(const uint8_t* codes,
+                        std::span<const uint8_t* const> luts, size_t nsq,
+                        uint16_t* accu) noexcept;
+
 class JointFastScan {
  public:
   template<typename LutOf>
-  void Start(std::span<QuantizerReader* const> readers, size_t nsq,
-             LutOf lut_of) {
-    constexpr size_t kPairBytes = 2 * kFastScanKsub;
-    const size_t pairs = nsq / 2;
-    _nsq = nsq;
-    _luts.resize(readers.size() * nsq * kFastScanKsub);
-    ForGroups(readers.size(), [&](size_t first, size_t nq, uint8_t* luts) {
-      for (size_t q = 0; q < nq; ++q) {
-        const FastScanLut& lut = lut_of(*readers[first + q]);
-        for (size_t p = 0; p < pairs; ++p) {
-          std::memcpy(luts + (p * nq + q) * kPairBytes,
-                      lut.Packed() + p * kPairBytes, kPairBytes);
-        }
-      }
-    });
-  }
-
-  template<typename Finish>
-  void Score(size_t queries, std::span<const byte_type> block,
-             size_t group_bytes, Finish finish) {
-    SDB_ASSERT(block.size() % group_bytes == 0);
-    const size_t groups = block.size() / group_bytes;
-    ForGroups(queries, [&](size_t first, size_t nq, const uint8_t* luts) {
-      std::array<uint16_t, kFastScanQueries * kFastScanBbs> accu;
-      for (size_t g = 0; g < groups; ++g) {
-        const byte_type* codes = block.data() + g * group_bytes;
-        faiss::accumulate_to_mem(static_cast<int>(nq), kFastScanBbs,
-                                 static_cast<int>(_nsq), codes, luts,
-                                 accu.data());
-        for (size_t q = 0; q < nq; ++q) {
-          finish(first + q, codes, accu.data() + q * kFastScanBbs,
-                 g * kFastScanBbs);
-        }
-      }
-    });
-  }
-
- private:
-  template<typename Visit>
-  void ForGroups(size_t queries, Visit visit) {
-    for (size_t first = 0; first < queries; first += kFastScanQueries) {
-      visit(first, std::min(kFastScanQueries, queries - first),
-            _luts.data() + first * _nsq * kFastScanKsub);
+  void Start(std::span<QuantizerReader* const> readers, LutOf lut_of) {
+    _luts.clear();
+    for (const auto* reader : readers) {
+      _luts.push_back(lut_of(*reader).Packed());
     }
   }
 
-  faiss::AlignedTable<uint8_t> _luts;
-  size_t _nsq = 0;
+  template<typename Finish>
+  void Score(std::span<const byte_type> block, size_t group_bytes, size_t nsq,
+             Finish finish) {
+    SDB_ASSERT(block.size() % group_bytes == 0);
+    std::array<uint16_t, kFastScanQueries * kFastScanBbs> accu;
+    for (size_t first = 0; first < _luts.size(); first += kFastScanQueries) {
+      const auto luts = std::span{_luts}.subspan(
+        first, std::min(kFastScanQueries, _luts.size() - first));
+      for (size_t off = 0, row = 0; off < block.size();
+           off += group_bytes, row += kFastScanBbs) {
+        const byte_type* codes = block.data() + off;
+        AccumulateFastScan(codes, luts, nsq, accu.data());
+        for (size_t q = 0; q < luts.size(); ++q) {
+          finish(first + q, codes, accu.data() + q * kFastScanBbs, row);
+        }
+      }
+    }
+  }
+
+ private:
+  std::vector<const uint8_t*> _luts;
 };
 
 inline constexpr size_t kGatherAhead = 4;

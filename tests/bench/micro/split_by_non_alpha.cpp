@@ -21,7 +21,6 @@
 #include <absl/random/random.h>
 #include <absl/strings/ascii.h>
 #include <benchmark/benchmark.h>
-#include <simdutf.h>
 #include <util/utf.h>
 
 #include <algorithm>
@@ -272,7 +271,7 @@ void RunKernel(benchmark::State& state, const std::string& data) {
           on_run(seg.begin, seg.end);
         }
       };
-      if (simdutf::validate_ascii(data.data(), data.size())) {
+      if (irs::utf8_utils::IsAscii(data.data(), data.size())) {
         words::ScanAsciiRuns(value, on_segment);
       } else {
         words::ScanUnicode(value, on_segment);

@@ -1,26 +1,52 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
 #pragma once
 
-#include "iresearch/parser/sql_statement.hpp"
+#include <absl/strings/str_cat.h>
+
+#include <cstdint>
+#include <magic_enum/magic_enum.hpp>
+#include <string>
+
+#include "iresearch/parser/statement/statement_of.hpp"
 
 namespace duckdb {
 
-enum class DiscardTarget : uint8_t { ALL = 0, PLANS = 1, SEQUENCES = 2, TEMP = 3 };
-
-class DiscardStatement : public SQLStatement {
-public:
-	static constexpr const StatementType TYPE = StatementType::DISCARD_STATEMENT;
-
-public:
-	explicit DiscardStatement(DiscardTarget target);
-
-	DiscardTarget target;
-
-protected:
-	DiscardStatement(const DiscardStatement &other);
-
-public:
-	std::unique_ptr<SQLStatement> Copy() const override;
-	std::string ToString() const override;
+enum class DiscardTarget : uint8_t {
+  ALL,
+  PLANS,
+  SEQUENCES,
+  TEMP,
 };
 
-} // namespace duckdb
+class DiscardStatement final
+  : public StatementOf<DiscardStatement, StatementType::DISCARD_STATEMENT> {
+ public:
+  explicit DiscardStatement(DiscardTarget target) : target{target} {}
+
+  std::string ToString() const final {
+    return absl::StrCat("DISCARD ", magic_enum::enum_name(target), ";");
+  }
+
+  DiscardTarget target;
+};
+
+}  // namespace duckdb

@@ -1,8 +1,9 @@
 #include "iresearch/arrow/writer/column_data_collection_serializer.hpp"
 
 #include "iresearch/common/arrow/arrow_appender.hpp"
-#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+
+#include <absl/base/internal/endian.h>
 
 #include <cstring>
 #include <utility>
@@ -33,7 +34,7 @@ void CheckEncodableField(const ArrowSchema &field, const char *column) {
 ArrowIpcBytes CopyBytes(Allocator &allocator, const std::string &bytes) {
 	ArrowIpcBytes result;
 	result.size = bytes.size();
-	result.data = allocator.Allocate(MaxValue<idx_t>(result.size, 1));
+	result.data = allocator.Allocate(std::max<idx_t>(result.size, 1));
 	memcpy(result.data.get(), bytes.data(), result.size);
 	return result;
 }
@@ -84,8 +85,8 @@ void ColumnDataCollectionSerializer::SerializeSchema(const ArrowSchema *schema, 
 		}
 		// Include padding in the message length to keep record batch offsets unchanged
 		message.resize(reserved_size, '\0');
-		const auto length = BSwapIfBE(NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
-		memcpy(&message[sizeof(int32_t)], &length, sizeof(length));
+		absl::little_endian::Store(&message[sizeof(int32_t)],
+		                           NumericCast<int32_t>(reserved_size - 2 * sizeof(int32_t)));
 	}
 	SetHeader(message);
 }
@@ -216,7 +217,7 @@ ArrowIpcBytes ColumnDataCollectionSerializer::GetHeader() {
 ArrowIpcBytes ColumnDataCollectionSerializer::GetMessage() {
 	ArrowIpcBytes message;
 	message.size = header.size + body_length;
-	message.data = allocator.Allocate(MaxValue<idx_t>(message.size, 1));
+	message.data = allocator.Allocate(std::max<idx_t>(message.size, 1));
 	memcpy(message.data.get(), header.data.get(), header.size);
 	auto target = message.data.get() + header.size;
 	for (const auto &piece : body_pieces) {

@@ -73,19 +73,20 @@ def session_pids(sid):
     return sorted(pid for pid, _, session in _processes() if session == sid)
 
 
-def descendants(root):
+def unit_pids(root):
     children = {}
     sessions = {}
     for pid, ppid, session in _processes():
         children.setdefault(ppid, []).append(pid)
         sessions[pid] = session
-    found = {}
+    tree = {root}
     pending = [root]
     while pending:
-        for child in children.get(pending.pop(), ()):
-            found[child] = sessions[child]
-            pending.append(child)
-    return found
+        found = children.get(pending.pop(), ())
+        tree.update(found)
+        pending += found
+    own_sessions = {root, *(sessions[pid] for pid in tree if pid in sessions)}
+    return tree | {pid for pid, session in sessions.items() if session in own_sessions}
 
 
 def process_name(pid):
@@ -149,6 +150,19 @@ def kill_session(sid, grace=0.0):
             pass
 
 
+def kill_unit(root):
+    def send(pids, sig):
+        for pid in pids:
+            with contextlib.suppress(ProcessLookupError, PermissionError):
+                os.kill(pid, sig)
+
+    stopped = set()
+    while running := unit_pids(root) - stopped:
+        send(running, signal.SIGSTOP)
+        stopped |= running
+    send(stopped, signal.SIGKILL)
+
+
 @dataclass
 class ProcResult:
     returncode: int | None
@@ -193,17 +207,15 @@ def run(argv, *, env, cwd, log_path, timeout, stack_dir, extra_stack_pids=lambda
         except subprocess.TimeoutExpired:
             pass
         if cancelled is not None and cancelled():
-            kill_session(proc.pid)
+            kill_unit(proc.pid)
             proc.wait()
             return ProcResult(None, time.monotonic() - start)
         if time.monotonic() >= deadline + stalled():
             break
     with dumping():
-        tree = descendants(proc.pid)
-        pids = sorted(set(session_pids(proc.pid)) | tree.keys())
+        pids = sorted(unit_pids(proc.pid))
         pids += [p for p in extra_stack_pids() if p and p not in pids]
         stacks = dump_all_stacks(pids, stack_dir)
-    for sid in {proc.pid, *tree.values()}:
-        kill_session(sid)
+    kill_unit(proc.pid)
     proc.wait()
     return ProcResult(None, time.monotonic() - start, stuck=True, stacks=stacks)

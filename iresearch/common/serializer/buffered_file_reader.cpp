@@ -18,7 +18,7 @@ void BufferedFileReader::Underflow(QueryContext context, data_ptr_t target_buffe
 	// first copy anything we can from the buffer
 	data_ptr_t end_ptr = target_buffer + read_size;
 	while (true) {
-		idx_t to_read = MinValue<idx_t>(UnsafeNumericCast<idx_t>(end_ptr - target_buffer), ReadWindowRoom());
+		idx_t to_read = std::min<idx_t>(UnsafeNumericCast<idx_t>(end_ptr - target_buffer), ReadWindowRoom());
 		if (to_read > 0) {
 			memcpy(target_buffer, read_pos, to_read);
 			read_pos += to_read;

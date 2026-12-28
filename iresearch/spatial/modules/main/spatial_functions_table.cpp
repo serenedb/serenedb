@@ -88,7 +88,7 @@ struct ST_GeneratePoints {
 		auto x_data = FlatVector::GetDataMutable<double>(point_vec[0]);
 		auto y_data = FlatVector::GetDataMutable<double>(point_vec[1]);
 
-		const auto chunk_size = MinValue<idx_t>(STANDARD_VECTOR_SIZE, bind_data.count - state.current_idx);
+		const auto chunk_size = std::min<idx_t>(STANDARD_VECTOR_SIZE, bind_data.count - state.current_idx);
 		for (idx_t i = 0; i < chunk_size; i++) {
 
 			x_data[i] = state.rng.NextRandom32(bind_data.bbox.min.x, bind_data.bbox.max.x);
@@ -143,11 +143,7 @@ struct ST_GeneratePoints {
 		TableFunction generate_points_seeded("ST_GeneratePoints", std::move(with_seed), Execute, Bind, Init);
 		generate_points_seeded.cardinality = Cardinality;
 		set.AddFunction(generate_points_seeded);
-		loader.AddFunction(set);
-
-		InsertionOrderPreservingMap<std::string> tags;
-		tags.insert("ext", "spatial");
-		FunctionBuilder::AddTableFunctionDocs(loader, "ST_GeneratePoints", DESCRIPTION, EXAMPLE, tags);
+		FunctionBuilder::RegisterTable(loader, std::move(set), DESCRIPTION, EXAMPLE);
 	}
 };
 

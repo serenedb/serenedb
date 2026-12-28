@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <bit>
+
 namespace duckdb {
 
 namespace {
@@ -136,15 +138,25 @@ void StringConcatFunction(DataChunk &args, Vector &result, bool null_if_any_null
 	}
 }
 
+string_t ConcatInlined(const string_t &a, const string_t &b) {
+	D_ASSERT(a.GetSize() + b.GetSize() <= string_t::INLINE_LENGTH);
+	constexpr auto LENGTH_BITS = 8 * (sizeof(string_t) - string_t::INLINE_LENGTH);
+	const auto appended = std::bit_cast<__uint128_t>(b) >> LENGTH_BITS << (8 * a.GetSize()) << LENGTH_BITS;
+	return std::bit_cast<string_t>(std::bit_cast<__uint128_t>(a) + b.GetSize() + appended);
+}
+
 void ConcatOperator(DataChunk &args, ExpressionState &state, Vector &result) {
 	BinaryExecutor::Execute<string_t, string_t, string_t>(
-	    args.data[0], args.data[1], result, [&](string_t a, string_t b) {
-		    auto a_data = a.GetData();
-		    auto b_data = b.GetData();
+	    args.data[0], args.data[1], result, [&](const string_t &a, const string_t &b) {
 		    auto a_length = a.GetSize();
 		    auto b_length = b.GetSize();
 
 		    auto target_length = a_length + b_length;
+		    if (target_length <= string_t::INLINE_LENGTH) {
+			    return ConcatInlined(a, b);
+		    }
+		    auto a_data = a.GetData();
+		    auto b_data = b.GetData();
 		    auto target = StringVector::EmptyString(result, target_length);
 		    auto target_data = target.GetDataWriteable();
 

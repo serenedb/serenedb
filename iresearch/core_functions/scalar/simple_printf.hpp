@@ -25,7 +25,7 @@
 namespace duckdb {
 
 struct SimplePrintf {
-	static bool TryExecute(DataChunk &args, Vector &result, bool printf_style);
+	static bool TryExecute(DataChunk &args, Vector &result);
 };
 
 } // namespace duckdb

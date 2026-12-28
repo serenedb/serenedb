@@ -9,7 +9,7 @@ creAte
 sequence
 uGeõó±õõõõ.õõõ.õ;
 ----
-db error: ERROR: Schema with name ugeõó±õõõõ does not exist!
+db error: ERROR: schema "ugeõó±õõõõ.<slt:ignore>" does not exist<slt:ignore>
 
 
 # the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
@@ -18,7 +18,7 @@ creAte
 sequence
 uGeõõõõõ..õ;
 ----
-db error: ERROR: Schema with name ugeõõõõõ does not exist!
+db error: ERROR: schema "ugeõõõõõ.<slt:ignore>" does not exist<slt:ignore>
 
 
 # the character U+0081 between the dots is part of a name in serened, as in PostgreSQL, so the name has three parts
@@ -27,7 +27,7 @@ creAte
 sequence
 uGeõõõõõ..õ;
 ----
-db error: ERROR: Schema with name ugeõõõõõ does not exist!
+db error: ERROR: schema "ugeõõõõõ.<slt:ignore>" does not exist<slt:ignore>
 
 
 # a one-part name creates the sequence in the current schema

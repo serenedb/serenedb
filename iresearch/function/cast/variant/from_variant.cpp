@@ -9,9 +9,8 @@
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/common/serializer/varint.hpp"
 
-#include "iresearch/common/algorithm.hpp"
+#include <algorithm>
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception/conversion_exception.hpp"
 
@@ -142,9 +141,7 @@ struct VariantDirectConversion {
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto length = VarintDecode<idx_t>(ptr);
-		ret = StringVector::AddStringOrBlob(payload.vec, reinterpret_cast<const char *>(ptr), length);
+		ret = StringVector::CopyBlob(payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
 		return true;
 	}
 };
@@ -162,15 +159,12 @@ struct VariantDecimalConversion {
 			}
 			return false;
 		}
-		auto ptr = value + byte_offset;
-		auto width = VarintDecode<idx_t>(ptr);
-		auto scale = VarintDecode<idx_t>(ptr);
-
-		if (width != payload.width || scale != payload.scale) {
-			error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", width, ", ", scale, "))");
+		const auto decimal = VariantUtils::DecodeDecimalData(value + byte_offset);
+		if (decimal.width != payload.width || decimal.scale != payload.scale) {
+			error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", decimal.width, ", ", decimal.scale, "))");
 			return false;
 		}
-		ret = Load<T>(ptr);
+		ret = Load<T>(decimal.value_ptr);
 		return true;
 	}
 };
@@ -237,7 +231,7 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vector &result, const SelectionVector &sel,
                                  idx_t offset, idx_t count, optional_idx row) {
 	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	const array_ptr child_data(owned_child_data.get(), count);
+	const std::span child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
 	//! respect that)
@@ -310,7 +304,7 @@ static bool ConvertVariantToList(FromVariantConversionData &conversion_data, Vec
 static bool ConvertVariantToArray(FromVariantConversionData &conversion_data, Vector &result,
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	const array_ptr child_data(owned_child_data.get(), count);
+	const std::span child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
 	//! respect that)
@@ -372,7 +366,7 @@ static bool ConvertVariantToStruct(FromVariantConversionData &conversion_data, V
                                    const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
 	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	array_ptr child_data(owned_child_data.get(), count);
+	std::span child_data(owned_child_data.get(), count);
 
 	//! Initialize the validity with that of the result (in case some rows are already set to invalid, we need to
 	//! respect that)
@@ -455,7 +449,7 @@ static bool ConvertVariantToTuple(FromVariantConversionData &conversion_data, Ve
                                   const SelectionVector &sel, idx_t offset, idx_t count, optional_idx row) {
 	auto &target_type = result.GetType();
 	const auto owned_child_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
-	array_ptr child_data(owned_child_data.get(), count);
+	std::span child_data(owned_child_data.get(), count);
 
 	auto &result_validity = FlatVector::ValidityMutable(result);
 	ValidityMask validity(count);

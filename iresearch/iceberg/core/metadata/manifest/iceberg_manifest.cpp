@@ -5,13 +5,9 @@
 
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/storage/buffer_manager.hpp"
 
-#include "iresearch/iceberg/catalog/rest/iceberg_table_set.hpp"
-#include "iresearch/iceberg/catalog/rest/api/iceberg_create_table_request.hpp"
-#include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
+#include "iresearch/iceberg/common/iceberg_file_writer.hpp"
 #include "iresearch/iceberg/core/expression/iceberg_value.hpp"
-#include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -22,8 +18,6 @@
 namespace duckdb {
 
 namespace {
-
-using std::optional;
 
 using IntIntMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, int64_t>>>;
 using IntStringMapWriter = VectorWriter<VectorListType<VectorStructType<int32_t, string_t>>>;
@@ -635,7 +629,7 @@ static Value FieldIdsForList(int32_t list_field_id, int32_t element_field_id) {
 }
 
 idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManifestListEntry &manifest_entry,
-                  CopyFunction &copy, DatabaseInstance &db, ClientContext &context) {
+                  ClientContext &context) {
 	auto &manifest_file = manifest_entry.file;
 	if (!manifest_entry.manifest_metadata) {
 		throw InternalException("Manifest entry for '%s' is missing typed manifest metadata",
@@ -647,8 +641,6 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	auto manifest_metadata = GetManifestMetadataMap(table_metadata, entry_metadata);
 	auto manifest_format_version = entry_metadata.format_version;
 	D_ASSERT(!manifest_entries.empty());
-	auto &allocator = db.GetBufferManager().GetBufferAllocator();
-	auto &path = manifest_file.manifest_path;
 
 	//! Create the types for the DataChunk
 
@@ -798,7 +790,7 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 	//! Populate the DataChunk with the data files
 
 	DataChunk chunk;
-	chunk.Initialize(allocator, types, STANDARD_VECTOR_SIZE);
+	chunk.Initialize(context, types, STANDARD_VECTOR_SIZE);
 
 	child_list_t<Value> metadata_values;
 	constexpr const char *required_keys[] = {"schema",         "schema-id", "partition-spec", "partition-spec-id",
@@ -811,37 +803,14 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 		}
 		metadata_values.emplace_back(key, entry->second);
 	}
-	auto metadata_map = Value::STRUCT(std::move(metadata_values));
 
-	CopyInfo copy_info;
-	copy_info.is_from = false;
-	copy_info.options["root_name"].push_back(Value("manifest_entry"));
-	copy_info.options["field_ids"].push_back(Value::STRUCT(field_ids));
-	copy_info.options["metadata"].push_back(metadata_map);
-	copy_info.options["SANITIZE_FIELD_NAMES"].push_back(Value::BOOLEAN(true));
-
-	//! write.manifest.compression-codec: let the Avro COPY writer emit the codec natively.
-	//! "null" is the COPY default (uncompressed), so only set the option for a compressing codec.
-	auto avro_codec =
-	    iceberg_avro_codec::ResolveAvroCodec(table_metadata.GetTableProperty("write.manifest.compression-codec"));
-	if (!absl::EqualsIgnoreCase(avro_codec, "null")) {
-		copy_info.options["codec"].push_back(Value(avro_codec));
-	}
-
-	CopyFunctionBindInput input(copy_info);
-	input.file_extension = "avro";
-
-	ThreadContext thread_context(context);
-	ExecutionContext execution_context(context, thread_context, nullptr);
-	auto bind_data = copy.copy_to_bind(context, input, names, types);
-
-	auto global_state = copy.copy_to_initialize_global(context, *bind_data, path);
-	auto local_state = copy.copy_to_initialize_local(execution_context, *bind_data);
-	CopyFunctionFileStatistics stats;
-	copy.copy_to_get_written_statistics(context, *bind_data, *global_state, stats);
+	auto copy_info = iceberg_avro_codec::AvroFile(table_metadata, manifest_file.manifest_path, "manifest_entry",
+	                                              std::move(field_ids));
+	copy_info.options["metadata"].push_back(Value::STRUCT(std::move(metadata_values)));
+	IcebergFileWriter file(context, copy_info, names, types);
 
 	for (idx_t offset = 0; offset < manifest_entries.size(); offset += STANDARD_VECTOR_SIZE) {
-		const auto chunk_count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
+		const auto chunk_count = std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_entries.size() - offset);
 		if (offset > 0) {
 			chunk.Reset();
 		}
@@ -887,10 +856,9 @@ idx_t WriteToFile(const IcebergTableMetadata &table_metadata, const IcebergManif
 		}
 
 		chunk.SetChildCardinality(chunk_count);
-		copy.copy_to_sink(execution_context, *bind_data, *global_state, *local_state, chunk);
+		file.Write(chunk);
 	}
-	copy.copy_to_combine(execution_context, *bind_data, *global_state, *local_state);
-	copy.copy_to_finalize(context, *bind_data, *global_state);
+	auto &stats = file.Close();
 	if (stats.row_count != manifest_entries.size()) {
 		throw InternalException("Avro copy for manifest failed, expected %d written, found only %d",
 		                        manifest_entries.size(), stats.row_count);

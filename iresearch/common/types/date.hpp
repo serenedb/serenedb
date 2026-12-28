@@ -11,9 +11,10 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/common/types/string_type.hpp"
-#include "iresearch/common/limits.hpp"
 
+#include <compare>
 #include <functional>
+#include <limits>
 
 namespace duckdb {
 
@@ -31,24 +32,7 @@ struct date_t { // NOLINT
 	}
 
 	// comparison operators
-	inline bool operator==(const date_t &rhs) const {
-		return days == rhs.days;
-	};
-	inline bool operator!=(const date_t &rhs) const {
-		return days != rhs.days;
-	};
-	inline bool operator<=(const date_t &rhs) const {
-		return days <= rhs.days;
-	};
-	inline bool operator<(const date_t &rhs) const {
-		return days < rhs.days;
-	};
-	inline bool operator>(const date_t &rhs) const {
-		return days > rhs.days;
-	};
-	inline bool operator>=(const date_t &rhs) const {
-		return days >= rhs.days;
-	};
+	auto operator<=>(const date_t &rhs) const = default;
 
 	// arithmetic operators
 	inline date_t operator+(const int32_t &days) const {
@@ -70,10 +54,10 @@ struct date_t { // NOLINT
 
 	// special values
 	static inline date_t infinity() { // NOLINT
-		return date_t(NumericLimits<int32_t>::Maximum());
+		return date_t(std::numeric_limits<int32_t>::max());
 	}                                  // NOLINT
 	static inline date_t ninfinity() { // NOLINT
-		return date_t(-NumericLimits<int32_t>::Maximum());
+		return date_t(-std::numeric_limits<int32_t>::max());
 	}                              // NOLINT
 	static inline date_t epoch() { // NOLINT
 		return date_t(0);

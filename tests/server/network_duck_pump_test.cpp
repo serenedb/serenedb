@@ -88,8 +88,7 @@ yaclib::Future<> StoppableBody(network::CpuResumer& task,
 }  // namespace
 
 TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
-  auto& scheduler =
-    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   auto task = std::make_shared<network::CpuResumer>(scheduler);
 
   std::atomic<bool> stopping{true};
@@ -104,8 +103,8 @@ TEST(NetworkCpuResumer, WakeBeforeTheCoroutineExistsIsDeliveredByStart) {
 }
 
 TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
-  auto connection = irs::Runtime::Get().CreateConnection();
-  auto prepared = connection->Prepare("SELECT 42");
+  duckdb::Connection connection;
+  auto prepared = connection.Prepare("SELECT 42");
   ASSERT_FALSE(prepared->HasError());
   std::vector<duckdb::Value> params;
   duckdb::QueryParameters parameters;
@@ -113,8 +112,7 @@ TEST(NetworkCpuResumer, DrivesQueryAndParksOffTestThread) {
   auto pending = prepared->Submit(params, parameters);
   ASSERT_FALSE(pending->HasError());
 
-  auto& scheduler =
-    duckdb::TaskScheduler::GetScheduler(irs::Runtime::Get().Db());
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   // shared_ptr-managed: CpuResumer enqueues itself via shared_from_this().
   auto task = std::make_shared<network::CpuResumer>(scheduler);
 

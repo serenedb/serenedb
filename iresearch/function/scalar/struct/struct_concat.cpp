@@ -1,11 +1,14 @@
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/struct_functions.hpp"
-#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -26,11 +29,12 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 	auto &arguments = input.GetArguments();
 	// collect names and deconflict, construct return type
 	if (arguments.empty()) {
-		throw InvalidInputException("struct_concat: At least one argument is required");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("struct_concat: At least one argument is required"));
 	}
 
 	child_list_t<LogicalType> combined_children;
-	identifier_set_t name_set;
+	irs::containers::FlatHashSet<std::string_view> name_set;
 
 	bool has_unnamed = false;
 
@@ -42,32 +46,26 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 		}
 
 		if (!StructType::IsStruct(arg->GetReturnType())) {
-			throw InvalidInputException("struct_concat: Argument at position \"%d\" is not a STRUCT", arg_idx + 1);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("struct_concat: Argument at position \"", arg_idx + 1, "\" is not a STRUCT"));
 		}
 
 		const auto &child_types = StructType::GetChildTypes(arg->GetReturnType());
 		for (const auto &child : child_types) {
-			if (!child.first.empty()) {
-				auto it = name_set.find(child.first);
-				if (it != name_set.end()) {
-					if (it->GetIdentifierName() == child.first.GetIdentifierName()) {
-						throw InvalidInputException("struct_concat: Arguments contain duplicate STRUCT entry %s",
-						                            child.first);
-					}
-					throw InvalidInputException(
-					    "struct_concat: Arguments contain case-insensitive duplicate STRUCT entry %s and %s",
-					    child.first, *it);
-				}
-				name_set.insert(child.first);
-			} else {
+			if (child.first.empty()) {
 				has_unnamed = true;
+			} else if (!name_set.insert(child.first).second) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("struct_concat: Arguments contain duplicate STRUCT entry ",
+				                        SQLQuotedIdentifier::ToString(child.first)));
 			}
 			combined_children.push_back(child);
 		}
 	}
 
 	if (has_unnamed && !name_set.empty()) {
-		throw InvalidInputException("struct_concat: Cannot mix named and unnamed STRUCTs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("struct_concat: Cannot mix named and unnamed STRUCTs"));
 	}
 
 	// all-unnamed inputs produce an unnamed TUPLE, otherwise a named STRUCT

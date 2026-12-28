@@ -1,0 +1,91 @@
+control substitution on
+
+
+statement ok
+DROP DATABASE IF EXISTS cds_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS cds_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cds_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE cds_dst_${__DATABASE__};
+
+
+statement ok
+USE cds_src_${__DATABASE__};
+
+
+statement ok
+CREATE SCHEMA cds_a;
+
+
+statement ok
+CREATE SCHEMA cds_b;
+
+
+statement ok
+CREATE TABLE cds_a.cds_t (a INT);
+
+
+statement ok
+CREATE TABLE cds_b.cds_t (a INT);
+
+
+statement ok
+INSERT INTO cds_a.cds_t VALUES (1), (2);
+
+
+statement ok
+INSERT INTO cds_b.cds_t VALUES (10), (20);
+
+
+statement ok
+CREATE UNIQUE INDEX cds_t_a ON cds_a.cds_t (a);
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE cds_src_${__DATABASE__} TO cds_dst_${__DATABASE__};
+
+
+statement ok
+USE cds_dst_${__DATABASE__};
+
+
+statement error
+INSERT INTO cds_a.cds_t VALUES (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "cds_t_a"
+DETAIL: Key (a)=(1) already exists.
+
+
+statement ok
+INSERT INTO cds_b.cds_t VALUES (10);
+
+
+query
+SELECT (SELECT count(*) FROM cds_a.cds_t) AS a_rows, (SELECT count(*) FROM cds_b.cds_t) AS b_rows;
+----
+a_rows	b_rows
+2	3
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cds_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE cds_dst_${__DATABASE__};

@@ -1,0 +1,20 @@
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT id, g FROM (VALUES
+  (1, TIMESTAMPTZ '2024-01-01 02:00+00', TIMESTAMPTZ '2024-01-01 01:00+00'),
+  (2, TIMESTAMPTZ '2024-01-01 00:00+00', TIMESTAMPTZ '2024-01-01 00:30+00'),
+  (3, NULL, TIMESTAMPTZ '2024-01-01 00:30+00'),
+  (4, TIMESTAMPTZ '2024-01-02 00:00+00', TIMESTAMPTZ '2024-01-02 01:30+00')) v(id, lo, hi),
+  LATERAL generate_series(lo, hi, INTERVAL '1 hour') g ORDER BY id, g;
+----
+id	g
+2	2024-01-01 00:00:00+00
+4	2024-01-02 00:00:00+00
+4	2024-01-02 01:00:00+00
+
+
+statement ok
+RESET TimeZone;

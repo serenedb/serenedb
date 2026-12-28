@@ -1,7 +1,7 @@
 # description: ENUM tests on table constraints
 
 # FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
+
 statement ok
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 
@@ -36,6 +36,9 @@ CREATE TABLE person (
 #Cascading drops (i.e. DROP TYPE mood CASCADE)
 statement ok
 DROP TYPE mood CASCADE
+
+statement ok
+DROP TABLE person;
 
 #DROP TYPE after we alter the table so the dependency is gone (ALTER)
 statement ok

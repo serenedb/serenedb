@@ -1,4 +1,5 @@
 #include "iresearch/execution/operator/persistent/physical_merge_into.hpp"
+#include "connector/relation_plan.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/parallel/pipeline_broadcast_exchange.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
@@ -45,8 +46,7 @@ PhysicalMergeActionSource::PhysicalMergeActionSource(PhysicalPlan &physical_plan
       condition(condition), action_type(action_type), parallel(parallel) {
 }
 
-PhysicalMergeActionSource::~PhysicalMergeActionSource() {
-}
+PhysicalMergeActionSource::~PhysicalMergeActionSource() = default;
 
 class MergeActionGlobalSourceState : public GlobalSourceState {
 public:
@@ -74,7 +74,7 @@ public:
 			}
 			producer_threads += threads.GetIndex();
 		}
-		return producer_threads == 0 ? max_threads : MinValue(max_threads, producer_threads);
+		return producer_threads == 0 ? max_threads : std::min(max_threads, producer_threads);
 	}
 
 	//! Signal that the pipeline of this action no longer reads from the exchange - the merge into must not block on
@@ -146,9 +146,8 @@ InsertionOrderPreservingMap<std::string> PhysicalMergeActionSource::ParamsToStri
 PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &child,
                                      std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoOperator>>> actions_p,
                                      idx_t row_id_index, optional_idx source_marker, bool parallel_p,
-                                     bool return_chunk_p, bool serialize_actions_p,
-                                     optional_ptr<TableCatalogEntry> table_p)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO, std::move(types), 1), table(table_p),
+                                     bool return_chunk_p, bool serialize_actions_p, sdb::catalog::Oid table)
+    : PhysicalOperator(physical_plan, PhysicalOperatorType::MERGE_INTO, std::move(types), 1), table(table),
       row_id_index(row_id_index), source_marker(source_marker), parallel(parallel_p), return_chunk(return_chunk_p),
       serialize_actions(serialize_actions_p) {
 	children.push_back(child);
@@ -159,7 +158,7 @@ PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, std::vector<Lo
 		range.condition = entry.first;
 		range.start = actions.size();
 		for (auto &action : entry.second) {
-			PlanAction(physical_plan, entry.first, *action);
+			PlanAction(physical_plan, *action);
 			actions.push_back(std::move(action));
 		}
 		range.end = actions.size();
@@ -178,8 +177,7 @@ PhysicalMergeInto::PhysicalMergeInto(PhysicalPlan &physical_plan, std::vector<Lo
 	}
 }
 
-void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeActionCondition condition,
-                                   MergeIntoOperator &action) {
+void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeIntoOperator &action) {
 	if (!action.op) {
 		// no operator to push data into (DO NOTHING/ERROR) - handled by the merge into directly
 		return;
@@ -187,35 +185,6 @@ void PhysicalMergeInto::PlanAction(PhysicalPlan &physical_plan, MergeActionCondi
 	action_pipeline_count++;
 
 	auto &input = children[0].get();
-	if (!action.source) {
-		// the catalog planned the operators of this action without a merge action source - insert one
-		// FIXME: remove this once all catalogs plan their actions through PlanMergeActionSource
-		auto &source = physical_plan.Make<PhysicalMergeActionSource>(input.types, input.estimated_cardinality,
-		                                                             condition, action.action_type, parallel);
-		action.source = source.Cast<PhysicalMergeActionSource>();
-		action.source->merge_input = input;
-
-		std::reference_wrapper<PhysicalOperator> action_input = source;
-		if (!action.expressions.empty()) {
-			// the action has expressions (e.g. the values of an INSERT) - execute them in a projection
-			std::vector<LogicalType> projection_types;
-			for (auto &expr : action.expressions) {
-				projection_types.push_back(expr->GetReturnType());
-			}
-			auto &projection = physical_plan.Make<PhysicalProjection>(
-			    std::move(projection_types), std::move(action.expressions), input.estimated_cardinality);
-			projection.children.push_back(action_input);
-			action.expressions.clear();
-			action_input = projection;
-		}
-		if (action.op->children.empty()) {
-			action.op->children.push_back(action_input);
-		} else {
-			// catalogs can plan their action operators with the merge input as their child - the data of an action
-			// is pushed in by the merge into, so the merge action source takes its place
-			action.op->children[0] = action_input;
-		}
-	}
 	action.source->parallel = parallel;
 
 	if (!return_chunk) {
@@ -368,8 +337,7 @@ public:
 class MergeIntoGlobalState : public GlobalSinkState {
 public:
 	MergeIntoGlobalState(ClientContext &context, const PhysicalMergeInto &op)
-	    : op(op), matched_rows(op.table ? op.table->GetMatchedRowSet(context, GetRowIdTypes(op))
-	                                    : std::make_unique<LockedRowIdSet>(context, GetRowIdTypes(op))) {
+	    : op(op), matched_rows(sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
 		merged_count = 0;
 		for (auto &action : op.actions) {
 			std::shared_ptr<PipelineBroadcastExchange> exchange;

@@ -88,8 +88,8 @@ std::unique_ptr<Expression> DistributivityRule::Apply(LogicalOperator &op, std::
 	for (idx_t i = 1; i < initial_or.GetChildrenMutable().size(); i++) {
 		hashed_expression_set_t<Expression> next_set;
 		const idx_t terms = AddExpressionSet(*initial_or.GetChildrenMutable()[i], next_set, merge_volatile);
-		smallest = MinValue<idx_t>(smallest, terms);
-		largest = MaxValue<idx_t>(largest, terms);
+		smallest = std::min<idx_t>(smallest, terms);
+		largest = std::max<idx_t>(largest, terms);
 		hashed_expression_set_t<Expression> intersect_result;
 		for (auto &expr : candidate_set) {
 			if (next_set.find(expr) != next_set.end()) {

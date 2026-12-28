@@ -1,7 +1,6 @@
 #include "iresearch/optimizer/join_order/join_order_optimizer.hpp"
 
 #include "iresearch/common/enums/join_type.hpp"
-#include "iresearch/common/limits.hpp"
 #include <utility>
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/optimizer/join_order/cardinality_estimator.hpp"
@@ -24,7 +23,7 @@ static std::optional<RelationStats> CombineReorderableStats(const std::vector<Co
 		if (!stats.stats_initialized) {
 			return {};
 		}
-		result.cardinality = MaxValue(result.cardinality, stats.cardinality);
+		result.cardinality = std::max(result.cardinality, stats.cardinality);
 		absl::StrAppend(&table_name, table_name.empty() ? "" : " joined with ", stats.table_name.GetIdentifierName());
 	}
 	result.table_name = Identifier(std::move(table_name));

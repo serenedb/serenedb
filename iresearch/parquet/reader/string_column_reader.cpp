@@ -4,7 +4,7 @@
 #include <utility>
 
 #include "iresearch/formats/utf8_validation.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/common/helper.hpp"
@@ -35,7 +35,7 @@ bool StringColumnReader::IsValid(const char *str_data, uint32_t str_len, const b
 	if (!is_varchar) {
 		return true;
 	}
-	return Utf8Proc::IsValid(str_data, str_len);
+	return irs::utf8_utils::IsValid(str_data, str_len);
 }
 
 string_t StringColumnReader::VerifyString(const char *str_data, uint32_t str_len, const bool is_varchar) const {
@@ -119,7 +119,7 @@ void StringColumnReader::PlainPage(const ByteBuffer &values) {
 	}
 	const auto data = const_char_ptr_cast(values.ptr);
 	const idx_t size = values.len;
-	if (Utf8Proc::IsAscii(data, size)) {
+	if (irs::utf8_utils::IsAscii(data, size)) {
 		ascii_page = true;
 		return;
 	}
@@ -155,7 +155,7 @@ bool StringColumnReader::PlainFilters(const TableFilter &filter) {
 		raw_filter = &filter;
 		raw_predicates.clear();
 		auto &expression_filter = ExpressionFilter::GetExpressionFilter(filter, "read_parquet");
-		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().HasAlias();
+		const bool string_column = string_column_type == StringColumnType::VARCHAR && !Type().IsNamed();
 		if (!expression_filter.column_indexes.empty() || fixed_width_string_length != 0 ||
 		    !CollectRawPredicates(*expression_filter.expr, string_column, raw_predicates)) {
 			raw_predicates.clear();

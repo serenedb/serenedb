@@ -29,7 +29,7 @@ std::string SetOperationNode::ToString() const {
 	                                [&](std::string *out, const std::unique_ptr<QueryNode> &child) {
 		                                absl::StrAppend(out, keyword(), " (", child->ToString(), ")");
 	                                });
-	return absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest, ResultModifiersToString());
+	return WithResultModifiers(absl::StrCat(cte_map.ToString(), "(", children[0]->ToString(), ") ", rest));
 }
 
 bool SetOperationNode::Equals(const QueryNode *other_p) const {

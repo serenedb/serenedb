@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -53,7 +54,7 @@ bool IsTokenizeListCall(const duckdb::Expression& expr) {
     return false;
   }
   return f.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
-         IsTSQueryStructType(duckdb::ListType::GetChildType(f.GetReturnType()));
+         irs::pg::IsTsquery(duckdb::ListType::GetChildType(f.GetReturnType()));
 }
 
 void FromTokenizeListInAnyAllOf(
@@ -98,7 +99,7 @@ void FromTokenizeListInAnyAllOf(
       ERR_HINT(kSyntaxHint));
   }
   bool use_identity = false;
-  catalog::Tokenizer::TokenizerWrapper override_wrapper;
+  irs::analysis::TokenizerPool::Lease override_wrapper;
   if (tokenize_call.GetChildren().size() == 2) {
     std::string analyzer_name;
     GetVarcharArg(*tokenize_call.GetChildren()[1], analyzer_name,
@@ -106,9 +107,8 @@ void FromTokenizeListInAnyAllOf(
     if (analyzer_name == irs::KeywordTokenizer::type_name()) {
       use_identity = true;
     } else {
-      override_wrapper =
-        AcquireTokenizer(ctx.client_context, *ctx.role, ctx.search_path,
-                         analyzer_name, FieldInput(column_info));
+      override_wrapper = AcquireTokenizer(
+        ctx.client_context, ctx.scope, analyzer_name, FieldInput(column_info));
       if (!override_wrapper) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_UNDEFINED_OBJECT),

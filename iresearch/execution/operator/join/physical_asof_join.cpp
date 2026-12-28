@@ -50,7 +50,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			break;
 		case ExpressionType::COMPARE_EQUAL:
 			null_sensitive.emplace_back(join_key_idx);
-			DUCKDB_EXPLICIT_FALLTHROUGH;
+			[[fallthrough]];
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			lhs_partitions.emplace_back(std::move(left_cond));
 			rhs_partitions.emplace_back(std::move(right_cond));
@@ -317,11 +317,11 @@ public:
 		return count - scanned;
 	}
 	idx_t NextSize() const {
-		return MinValue<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
+		return std::min<idx_t>(Remaining(), STANDARD_VECTOR_SIZE);
 	}
 	void SeekBlock(idx_t block_idx) {
 		chunk_idx = block_idx;
-		base = MinValue<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
+		base = std::min<idx_t>(chunk_idx * STANDARD_VECTOR_SIZE, count);
 		scanned = base;
 	}
 	inline void SeekRow(idx_t row_idx) {
@@ -437,7 +437,7 @@ public:
 
 	//! The maximum number of chunks that we will scan for each state
 	idx_t MaximumChunks() const {
-		return MaxValue(LeftChunks(), RightChunks());
+		return std::max(LeftChunks(), RightChunks());
 	}
 
 	//! Try to move to the next stage
@@ -611,13 +611,13 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 	case AsOfJoinSourceStage::SORT:
 		task.begin_idx = task.thread_idx * per_thread;
 		task.max_idx = LeftChunks() + RightChunks();
-		task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+		task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		break;
 	case AsOfJoinSourceStage::MATERIALIZE:
 		if (!left_group || !right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks() + RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::GET:
@@ -629,14 +629,14 @@ bool AsOfHashGroup::TryNextTask(AsOfSourceTask &task) {
 		if (left_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = LeftChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::RIGHT:
 		if (right_group) {
 			task.begin_idx = task.thread_idx * per_thread;
 			task.max_idx = RightChunks();
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, task.max_idx);
+			task.end_idx = std::min<idx_t>(task.begin_idx + per_thread, task.max_idx);
 		}
 		break;
 	case AsOfJoinSourceStage::INIT:
@@ -760,7 +760,7 @@ AsOfGlobalSourceState::AsOfGlobalSourceState(ClientContext &client, const Physic
 	//	Pivot into AsOfHashGroups using the unified partition key set.
 	auto &lhs_groups = child_groups[0];
 	auto &rhs_groups = child_groups[1];
-	const auto group_count = MaxValue<idx_t>(lhs_groups.size(), rhs_groups.size());
+	const auto group_count = std::max<idx_t>(lhs_groups.size(), rhs_groups.size());
 	for (idx_t bin_idx = 0; bin_idx < group_count; ++bin_idx) {
 		ChunkRow lhs_stats;
 		if (bin_idx < lhs_groups.size()) {
@@ -873,7 +873,7 @@ struct SortKeyPrefixComparison {
 					lhs_width = 1 + strlen(lhs_ptr);
 					rhs_width = 1 + strlen(rhs_ptr);
 				}
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				break;
 			case SortKeyPrefixComparisonType::NESTED:
 				decoded.Reset();
@@ -883,7 +883,7 @@ struct SortKeyPrefixComparison {
 				rhs_width = CreateSortKeyHelpers::DecodeSortKey(
 				    string_t(rhs_ptr, UnsafeNumericCast<uint32_t>(rhs_key.GetData() + rhs_key.GetSize() - rhs_ptr)),
 				    vec, 1, modifiers);
-				cmp = memcmp(lhs_ptr, rhs_ptr, MinValue<idx_t>(lhs_width, rhs_width));
+				cmp = memcmp(lhs_ptr, rhs_ptr, std::min<idx_t>(lhs_width, rhs_width));
 				if (!cmp) {
 					cmp = (rhs_width < lhs_width) - (lhs_width < rhs_width);
 				}
@@ -1199,7 +1199,7 @@ void AsOfProbeBuffer::ResolveJoin(idx_t *matches) {
 		//	Binary search for the first non-matching value using radix iterators
 		//	The previous value (which we know exists) is the match
 		auto first = begin + bound / 2;
-		auto last = MinValue<idx_t>(begin + bound, right_group->Count());
+		auto last = std::min<idx_t>(begin + bound, right_group->Count());
 		while (first < last) {
 			const auto mid = first + (last - first) / 2;
 			if (Compare(right_key[mid], left_key[left_pos], strict)) {

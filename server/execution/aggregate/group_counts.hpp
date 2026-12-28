@@ -109,14 +109,15 @@ class PinnedHashRuns {
 
 class Winners {
  public:
-  explicit Winners(std::span<const KeyCount> keys);
+  explicit Winners(std::vector<KeyCount> keys);
 
   std::span<const KeyCount> Slots() const { return _slots; }
+  size_t Count() const { return _slots.size() - 1; }
   bool HasAny(HashRuns runs) const;
 
   template<typename Use>
   IRS_FORCE_INLINE void ForEachIn(HashRuns runs, const Use& use) const {
-    _bins.ForEachIn(runs, [&](size_t i) {
+    _bins.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE {
       if (const size_t slot = SlotOf(runs[i]); slot != kNone) {
         use(i, slot);
       }
@@ -126,22 +127,17 @@ class Winners {
  private:
   static constexpr size_t kNone = std::numeric_limits<size_t>::max();
 
-  size_t FirstSlot(uint64_t key) const {
-    return (key >> 32) & (_slots.size() - 1);
-  }
   size_t SlotOf(uint64_t run) const {
     const uint64_t key = HashRun::KeyOf(run);
-    size_t slot = FirstSlot(key);
-    while (_slots[slot].key != key) {
-      if (_slots[slot].count == 0) {
-        return kNone;
-      }
-      slot = (slot + 1) & (_slots.size() - 1);
+    size_t slot = _first_slots[HashRun::BinOf(run)];
+    while (_slots[slot].key < key) {
+      ++slot;
     }
-    return slot;
+    return _slots[slot].key == key ? slot : kNone;
   }
 
   BinSet _bins;
+  std::unique_ptr<uint32_t[]> _first_slots;
   std::vector<KeyCount> _slots;
 };
 
@@ -244,15 +240,18 @@ class GroupCounts {
   size_t _runs = 0;
   size_t _most_winners = 0;
   std::vector<uint64_t> _loads;
-  BinSet _bins;
+  uint64_t _heavy_load = 0;
+  BinSet _joined;
+  size_t _joined_bins = 0;
   bool _takes_all = false;
-  bool _has_few_keys = false;
+  uint64_t _counted_above = std::numeric_limits<uint64_t>::max();
   uint64_t _most_left_out = 0;
   size_t _parts = 0;
   size_t _passes = 0;
   std::unique_ptr<Pass> _first_pass;
   KthCount _kth;
   std::vector<std::unique_ptr<TopKeys>> _tops;
+  std::vector<KeyCount> _found;
 
   std::unique_ptr<Winners> _winners;
   std::vector<uint64_t> _live;

@@ -70,6 +70,7 @@ using HashRuns = std::span<const uint64_t>;
 class BinSet {
  public:
   void Set(size_t bin, bool has) { _has[bin] = has; }
+  bool Has(uint64_t run) const { return _has[HashRun::BinOf(run)] != 0; }
 
   bool HasAny(HashRuns runs) const {
     uint8_t any = 0;
@@ -115,15 +116,16 @@ class BinSet {
 class HashRunDivider {
  public:
   HashRunDivider(duckdb::Allocator& allocator, size_t parts, size_t pass,
-                 size_t passes, bool has_few_keys);
+                 size_t passes, size_t joined_bins);
 
-  static size_t BytesFor(size_t runs, size_t parts) {
-    return runs * sizeof(uint64_t) +
-           parts * (sizeof(Line) + kChunk * sizeof(uint64_t));
+  static size_t BytesFor(size_t runs, size_t parts, size_t joined_bins,
+                         size_t threads) {
+    return (runs + threads * JoinSlotsFor(joined_bins)) * sizeof(uint64_t) +
+           threads * parts * (sizeof(Line) + kChunk * sizeof(uint64_t));
   }
 
   void Divide(HashRuns runs);
-  void Divide(HashRuns runs, const BinSet& bins);
+  void Divide(HashRuns runs, const BinSet& joined, bool takes_others);
   void Finish();
 
   template<typename Use>
@@ -147,9 +149,16 @@ class HashRunDivider {
   struct Part {
     uint64_t* next = nullptr;
     uint64_t* end = nullptr;
-    bool is_heavy = false;
     std::vector<uint64_t*> chunks;
   };
+
+  static size_t JoinSlotsFor(size_t joined_bins) {
+    static constexpr size_t kSlotsPerBin = 32;
+    return joined_bins == 0
+             ? 0
+             : std::min(std::bit_ceil(kSlotsPerBin * joined_bins),
+                        HashRun::kBins);
+  }
 
   HashRuns OfPass(HashRuns runs);
   void Put(uint64_t run, uint64_t** open, size_t mask);
@@ -164,9 +173,9 @@ class HashRunDivider {
   ScratchVector<uint64_t> _own;
   ScratchVector<Line> _lines;
   std::vector<uint64_t*> _open;
+  std::vector<uint64_t> _join_slots;
   std::vector<Part> _parts;
   std::vector<duckdb::AllocatedData> _arenas;
-  size_t _chunks = 0;
   uint64_t* _room = nullptr;
   uint64_t* _room_end = nullptr;
 };
@@ -185,16 +194,19 @@ class KthCount {
     return twice == 0 ? 0 : (twice - 1) / 2;
   }
   void Raise(uint64_t count, bool leaves_ties) {
-    const uint64_t twice = 2 * count + (leaves_ties ? 1 : 0);
+    const uint64_t twice = TwiceOf(count, leaves_ties);
     if (Twice() < twice) {
       _twice.fetch_max(twice, std::memory_order_relaxed);
     }
   }
-  void Restart(uint64_t count) {
-    _twice.store(2 * count, std::memory_order_relaxed);
+  void Restart(uint64_t count, bool leaves_ties) {
+    _twice.store(TwiceOf(count, leaves_ties), std::memory_order_relaxed);
   }
 
  private:
+  static uint64_t TwiceOf(uint64_t count, bool leaves_ties) {
+    return 2 * count + (leaves_ties ? 1 : 0);
+  }
   uint64_t Twice() const { return _twice.load(std::memory_order_relaxed); }
 
   ABSL_CACHELINE_ALIGNED std::atomic<uint64_t> _twice{0};

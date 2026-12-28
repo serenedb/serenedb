@@ -172,15 +172,16 @@ const uint64_t* PinnedHashRuns::Of(HashRunBlock& block) {
   return reinterpret_cast<const uint64_t*>(_pin.Ptr());
 }
 
-Winners::Winners(std::span<const KeyCount> keys)
-  : _slots(std::bit_ceil(2 * keys.size() + 1)) {
-  for (const auto& winner : keys) {
-    _bins.Set(HashRun::BinOf(winner.key), true);
-    size_t slot = FirstSlot(winner.key);
-    while (_slots[slot].count != 0) {
-      slot = (slot + 1) & (_slots.size() - 1);
-    }
-    _slots[slot] = winner;
+Winners::Winners(std::vector<KeyCount> keys)
+  : _first_slots{std::make_unique_for_overwrite<uint32_t[]>(HashRun::kBins)},
+    _slots{std::move(keys)} {
+  absl::c_sort(
+    _slots, [](const KeyCount& l, const KeyCount& r) { return l.key < r.key; });
+  _slots.emplace_back(std::numeric_limits<uint64_t>::max(), 0);
+  for (size_t slot = Count(); slot-- != 0;) {
+    const size_t bin = HashRun::BinOf(_slots[slot].key);
+    _bins.Set(bin, true);
+    _first_slots[bin] = static_cast<uint32_t>(slot);
   }
 }
 
@@ -272,11 +273,12 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
     _passed_rows.SelectMask(words + window.passed_rows, STANDARD_VECTOR_SIZE);
     passed = _passed_rows.data();
   }
+  const bool has_all = _winner_keys.Count() == _winners.Count();
   size_t selected = 0;
-  const auto take = [&](size_t at, size_t slot) {
+  const auto take = [&](size_t at, size_t slot) IRS_FORCE_INLINE {
     const size_t row = (passed ? passed[at] : window.offset + at) - offset;
     if (row < rows) {
-      if (!_winner_keys.Has(slot)) {
+      if (!has_all && !_winner_keys.Has(slot)) {
         _new_winners.emplace_back(selected, slot);
       }
       sel.set_index(selected++, row);
@@ -284,7 +286,7 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
   };
   size_t next = 0;
   size_t at = 0;
-  _winners.ForEachIn(runs, [&](size_t i, size_t slot) {
+  _winners.ForEachIn(runs, [&](size_t i, size_t slot) IRS_FORCE_INLINE {
     if (window.has_single_rows) {
       take(i, slot);
       return;
@@ -407,42 +409,46 @@ void GroupCounts::GuessBins() {
   const uint64_t typical = largest(sample, kSampledBins / 2);
   const uint64_t spread = largest(sample, kSampledBins / 4) - typical;
   const uint64_t rest = typical + kWidestSpread * spread;
+  _heavy_load = typical + rest;
   std::vector<uint64_t> heavy;
   absl::c_copy_if(_loads, std::back_inserter(heavy),
-                  [&](uint64_t load) { return load > typical + rest; });
+                  [&](uint64_t load) { return load > _heavy_load; });
   TakeBinsAbove(heavy.size() < _limit ? 0
                                       : largest(heavy, _limit - 1) - rest - 1);
   _first_pass = std::make_unique<Pass>(0, _parts, _threads);
 }
 
 void GroupCounts::TakeBinsAbove(uint64_t load) {
-  static constexpr size_t kFewKeysPerPart = 4;
   _most_left_out = 0;
+  _takes_all = load == 0;
+  if (_takes_all) {
+    _found.clear();
+    _counted_above = std::numeric_limits<uint64_t>::max();
+  }
+  _joined_bins = 0;
   uint64_t rows = 0;
   uint64_t taken = 0;
-  size_t bins = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
     const uint64_t rows_of_bin = _loads[bin];
-    const bool takes = rows_of_bin > load;
-    _bins.Set(bin, takes);
+    const bool takes = rows_of_bin > load && rows_of_bin <= _counted_above;
+    const bool joins = _takes_all ? rows_of_bin > _heavy_load : takes;
+    _joined.Set(bin, joins);
+    _joined_bins += joins;
     rows += rows_of_bin;
     taken += takes ? rows_of_bin : 0;
-    bins += takes;
-    _most_left_out = std::max(_most_left_out, takes ? 0 : rows_of_bin);
+    _most_left_out =
+      std::max(_most_left_out, rows_of_bin > load ? 0 : rows_of_bin);
   }
-  _takes_all = 4 * (rows - taken) <= rows;
-  size_t runs = _runs;
-  if (_takes_all) {
-    _most_left_out = 0;
-  } else {
-    runs = static_cast<size_t>(static_cast<double>(runs) *
-                               static_cast<double>(taken) /
-                               static_cast<double>(rows));
-  }
+  _counted_above = load;
+  const auto runs = taken == rows
+                      ? _runs
+                      : static_cast<size_t>(static_cast<double>(_runs) *
+                                            static_cast<double>(taken) /
+                                            static_cast<double>(rows));
   _parts = std::min(std::bit_ceil(std::max(runs / kRunsPerPart, _threads)),
                     kMostParts);
-  _has_few_keys = bins <= kFewKeysPerPart * _parts;
-  const size_t bytes = HashRunDivider::BytesFor(runs, _threads * _parts);
+  const size_t bytes =
+    HashRunDivider::BytesFor(runs, _parts, _joined_bins, _threads);
   const size_t held = _memory->GetMinimumReservation();
   _memory->SetRemainingSizeAndUpdateReservation(_context, held + bytes);
   const size_t room = _memory->GetReservation() - held;
@@ -458,7 +464,7 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     auto& divider = pass.dividers[thread];
     if (!divider) {
       divider = std::make_unique<HashRunDivider>(
-        _allocator, pass.parts, pass.number, _passes, _has_few_keys);
+        _allocator, pass.parts, pass.number, _passes, _joined_bins);
     }
     Divide(*_blocks[block], *divider);
   });
@@ -488,10 +494,10 @@ void GroupCounts::Divide(HashRunBlock& block, HashRunDivider& divider) const {
   const auto pin =
     duckdb::BufferManager::GetBufferManager(_context).Pin(block.handle);
   const HashRuns runs{reinterpret_cast<const uint64_t*>(pin.Ptr()), block.runs};
-  if (_takes_all) {
+  if (_joined_bins == 0) {
     divider.Divide(runs);
   } else {
-    divider.Divide(runs, _bins);
+    divider.Divide(runs, _joined, _takes_all);
   }
 }
 
@@ -507,29 +513,30 @@ void GroupCounts::EndPass(Pass& pass) {
 }
 
 bool GroupCounts::Settle() {
-  std::vector<KeyCount> found;
   for (const auto& top : _tops) {
     if (top) {
-      absl::c_move(top->Take(), std::back_inserter(found));
+      absl::c_move(top->Take(), std::back_inserter(_found));
     }
   }
-  std::erase_if(found,
+  std::erase_if(_found,
                 [&](const KeyCount& key) { return key.count < _kth.Get(); });
-  absl::c_sort(found, [](const KeyCount& l, const KeyCount& r) {
+  absl::c_sort(_found, [](const KeyCount& l, const KeyCount& r) {
     return l.count > r.count;
   });
-  _most_left_out = std::max(_most_left_out, _kth.LeftOut());
-  if (found.size() > _most_winners) {
-    _most_left_out = std::max(_most_left_out, found[_most_winners].count);
-    found.resize(_most_winners);
+  uint64_t most_dropped = _kth.LeftOut();
+  if (_found.size() > _most_winners) {
+    most_dropped = std::max(most_dropped, _found[_most_winners].count);
+    _found.resize(_most_winners);
   }
-  if (const uint64_t kth = found.size() < _limit ? 0 : found[_limit - 1].count;
+  _most_left_out = std::max(_most_left_out, most_dropped);
+  if (const uint64_t kth =
+        _found.size() < _limit ? 0 : _found[_limit - 1].count;
       kth < _most_left_out) {
-    _kth.Restart(kth);
-    TakeBinsAbove(kth == 0 ? 0 : kth - 1);
+    _kth.Restart(kth, kth > 1 && most_dropped == kth);
+    TakeBinsAbove(kth > 1 ? kth - 1 : 0);
     return false;
   }
-  _winners = std::make_unique<Winners>(found);
+  _winners = std::make_unique<Winners>(std::move(_found));
   _tops.clear();
   _memory->SetZero();
   return true;

@@ -32,17 +32,17 @@
 namespace irs {
 
 HashRunDivider::HashRunDivider(duckdb::Allocator& allocator, size_t parts,
-                               size_t pass, size_t passes, bool has_few_keys)
+                               size_t pass, size_t passes, size_t joined_bins)
   : _allocator{allocator},
     _pass{pass},
     _passes{passes},
     _pass_shift{static_cast<size_t>(std::countr_zero(parts))},
     _lines(parts),
     _open(parts),
+    _join_slots(JoinSlotsFor(joined_bins)),
     _parts(parts) {
   for (size_t part = 0; part < parts; ++part) {
     _open[part] = _lines[part].runs.data();
-    _parts[part].is_heavy = has_few_keys;
   }
 }
 
@@ -82,14 +82,43 @@ void HashRunDivider::Divide(HashRuns runs) {
   }
 }
 
-void HashRunDivider::Divide(HashRuns runs, const BinSet& bins) {
+void HashRunDivider::Divide(HashRuns runs, const BinSet& joined,
+                            bool takes_others) {
   runs = OfPass(runs);
   uint64_t** const open = _open.data();
   const size_t mask = _parts.size() - 1;
-  bins.ForEachIn(runs, [&](size_t i) { Put(runs[i], open, mask); });
+  uint64_t* const slots = _join_slots.data();
+  const size_t slot_mask = _join_slots.size() - 1;
+  const auto join = [&](uint64_t run) IRS_FORCE_INLINE {
+    uint64_t& joined_run = slots[HashRun::BinOf(run) & slot_mask];
+    if (HashRun::Joins(joined_run, run)) {
+      joined_run += HashRun::LengthOf(run);
+      return;
+    }
+    if (joined_run != 0) {
+      Put(joined_run, open, mask);
+    }
+    joined_run = run;
+  };
+  if (!takes_others) {
+    joined.ForEachIn(runs, [&](size_t i) IRS_FORCE_INLINE { join(runs[i]); });
+    return;
+  }
+  for (const uint64_t run : runs) {
+    if (joined.Has(run)) {
+      join(run);
+    } else {
+      Put(run, open, mask);
+    }
+  }
 }
 
 void HashRunDivider::Finish() {
+  for (const uint64_t run : _join_slots) {
+    if (run != 0) {
+      Put(run, _open.data(), _parts.size() - 1);
+    }
+  }
   for (size_t part = 0; part < _parts.size(); ++part) {
     if (const auto left = _open[part] - _lines[part].runs.data(); left != 0) {
       Write(_parts[part], _lines[part], static_cast<size_t>(left));
@@ -98,27 +127,8 @@ void HashRunDivider::Finish() {
 }
 
 IRS_NO_INLINE uint64_t* HashRunDivider::Empty(size_t part) {
-  auto& to = _parts[part];
-  auto& runs = _lines[part].runs;
-  if (to.is_heavy) {
-    size_t count = 0;
-    for (const uint64_t run : runs) {
-      size_t i = count;
-      while (i != 0 && !HashRun::Joins(runs[i - 1], run)) {
-        --i;
-      }
-      if (i == 0) {
-        runs[count++] = run;
-      } else {
-        runs[i - 1] += HashRun::LengthOf(run);
-      }
-    }
-    if (count < kLine) {
-      return runs.data() + count;
-    }
-  }
-  Write(to, _lines[part], kLine);
-  return runs.data();
+  Write(_parts[part], _lines[part], kLine);
+  return _lines[part].runs.data();
 }
 
 void HashRunDivider::Write(Part& to, const Line& line, size_t runs) {
@@ -138,7 +148,6 @@ void HashRunDivider::Extend(Part& part) {
   part.next = _room;
   part.end = _room += kChunk;
   part.chunks.push_back(part.next);
-  part.is_heavy |= part.chunks.size() > 2 * (++_chunks / _parts.size() + 2);
 }
 
 void TopKeys::Loads::Restart(size_t runs, size_t shift) {

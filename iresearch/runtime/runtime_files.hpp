@@ -79,7 +79,7 @@ class RuntimeFileSystem : public OpenerFileSystem {
                   optional_ptr<FileOpener> opener) override;
   bool TryRemoveFile(const std::string& filename,
                      optional_ptr<FileOpener> opener) override;
-  void RemoveFiles(const std::vector<std::string>& filenames,
+  void RemoveFiles(std::span<const std::string> filenames,
                    optional_ptr<FileOpener> opener) override;
   bool RemoveDirectoryExtended(const std::string& directory,
                                const RemoveDirectoryOptions& options,

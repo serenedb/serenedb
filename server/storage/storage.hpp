@@ -62,10 +62,10 @@ class Storage final {
 
   irs::AsyncRuntime& _runtime;
   FileLock _lock;
+  State _state = State::Starting;
   std::optional<catalog::LockedOwner> _wal_owner;
   std::optional<catalog::LockedOwner> _temp_owner;
   search::SearchEngine _search;
-  State _state = State::Starting;
 };
 
 }  // namespace sdb

@@ -48,6 +48,10 @@ TEST(IndexConfigTest, StoredExpressionNeedsAStoredField) {
   const auto stored = config_of(true);
   EXPECT_EQ(stored.StoredExpression(7), "lower(title)");
   EXPECT_TRUE(stored.StoresExpressions());
+  EXPECT_FALSE(unstored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
+  EXPECT_TRUE(stored.StoresExpressionOf(duckdb::LogicalType::VARCHAR));
+  EXPECT_FALSE(stored.StoresExpressionOf(duckdb::LogicalType::BIGINT));
+  EXPECT_FALSE(stored.HasTermExpressions());
 }
 
 TEST(IndexConfigTest, LookupsFollowKeyOrder) {
@@ -104,6 +108,7 @@ TEST(IndexConfigTest, LookupsFollowKeyOrder) {
   EXPECT_EQ(config.StoredExpression(kStored), "e");
   EXPECT_EQ(config.StoredExpression(kTerms), "");
   EXPECT_TRUE(config.StoresExpressions());
+  EXPECT_TRUE(config.HasTermExpressions());
   const auto owner = config.LookupField(kSynthetic);
   EXPECT_EQ(owner.entry_field_id, kColumn);
   EXPECT_EQ(owner.entry, config.FindEntry(kColumn));

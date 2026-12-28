@@ -61,17 +61,17 @@ struct DecimalScaleInput {
     : result(result_p),
       vector_cast_data(result, parameters),
       limit(limit_p),
-      factor(factor_p),
       source_width(source_width_p),
-      source_scale(source_scale_p) {}
+      source_scale(source_scale_p),
+      factor(factor_p) {}
 
   Vector& result;
   VectorTryCastData vector_cast_data;
   LIMIT_TYPE limit;
-  FACTOR_TYPE factor;
-  FACTOR_TYPE half_factor = 0;
   uint8_t source_width;
   uint8_t source_scale;
+  FACTOR_TYPE factor;
+  FACTOR_TYPE half_factor = 0;
 };
 
 template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>
@@ -109,6 +109,12 @@ struct DecimalScaleUpCheckOperator {
       return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
     }
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(input) * data.factor;
+  }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE, RESULT_TYPE>& data) {
+    return irs::casts::ScaleRows(input, count, data.factor, data.limit, result);
   }
 };
 
@@ -156,6 +162,13 @@ struct DecimalScaleDownOperator {
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(
       RoundingNumerator(input, data) / data.factor);
   }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE>& data) {
+    return irs::casts::DivideRows(input, count, data.factor,
+                                  NumericLimits<int64_t>::Maximum(), result);
+  }
 };
 
 struct DecimalScaleDownCheckOperator {
@@ -168,6 +181,13 @@ struct DecimalScaleDownCheckOperator {
       return DecimalScaleOutOfRange<RESULT_TYPE>(input, mask, idx, data);
     }
     return Cast::Operation<INPUT_TYPE, RESULT_TYPE>(numerator / data.factor);
+  }
+
+  template<irs::casts::Integer INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
+  static bool Batch(const INPUT_TYPE* input, idx_t count, RESULT_TYPE* result,
+                    DecimalScaleInput<INPUT_TYPE>& data) {
+    return irs::casts::DivideRows(input, count, data.factor, data.limit,
+                                  result);
   }
 };
 

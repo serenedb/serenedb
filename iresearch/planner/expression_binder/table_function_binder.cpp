@@ -33,10 +33,10 @@ TableFunctionBinder::TableFunctionBinder(Binder& binder, ClientContext& context,
                                          std::string clause_p,
                                          bool identifiers_are_strings_p)
   : ExpressionBinder(binder, context),
-    table_function_name(std::move(table_function_name_p)),
-    clause(std::move(clause_p)),
     identifiers_are_strings(identifiers_are_strings_p),
-    names_are_values(identifiers_are_strings_p) {}
+    names_are_values(identifiers_are_strings_p),
+    table_function_name(std::move(table_function_name_p)),
+    clause(std::move(clause_p)) {}
 
 BindResult TableFunctionBinder::BindLambdaReference(LambdaRefExpression& expr,
                                                     idx_t depth) {

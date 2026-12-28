@@ -16,6 +16,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -97,7 +98,7 @@ void LogicalJoin::ResolveTypes() {
 }
 
 void LogicalJoin::GetTableReferences(
-  LogicalOperator& op, irs::containers::NodeHashSet<TableIndex>& bindings) {
+  LogicalOperator& op, irs::containers::FlatHashSet<TableIndex>& bindings) {
   auto column_bindings = op.GetColumnBindings();
   for (auto binding : column_bindings) {
     bindings.insert(binding.table_index);
@@ -106,7 +107,7 @@ void LogicalJoin::GetTableReferences(
 
 void LogicalJoin::GetExpressionBindings(
   const Expression& root_expr,
-  irs::containers::NodeHashSet<TableIndex>& bindings) {
+  irs::containers::FlatHashSet<TableIndex>& bindings) {
   ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
     root_expr, [&](const BoundColumnRefExpression& colref) {
       D_ASSERT(colref.Depth() == 0);

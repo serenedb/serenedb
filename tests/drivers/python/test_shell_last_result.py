@@ -120,5 +120,20 @@ def test_last_result_common_subplan_column_pruning(shell):
     assert "4950" in result.stdout
     assert "49500" in result.stdout
 
+def test_last_shows_the_rows_that_maxrows_hid(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".maxrows 4")
+        .statement("SELECT i FROM range(100) t(i)")
+        .statement(".last")
+    )
+    result = test.run()
+    assert result.stdout.count("(4 shown)") == 1, result.stdout
+    assert result.stdout.count("│    50 │") == 1, result.stdout
+
+def test_last_without_a_result(shell):
+    result = ShellTest(shell).statement(".last").statement("SELECT 42 AS a").run()
+    result.check_stderr(None)
+    result.check_stdout("42")
 
 # fmt: on

@@ -1,0 +1,84 @@
+# A comparison finds the numbers of a VARIANT by value in stored rows too, where the statistics of a block or of a Parquet row group decide whether it is read at all.
+
+control substitution on
+
+
+statement ok
+SET GLOBAL variant_minimum_shredding_size = 0;
+
+
+statement ok
+CREATE TABLE readings (id INTEGER, v VARIANT);
+
+
+foreach start 0 1000 2000
+
+statement count 1000
+INSERT INTO readings SELECT i, {'d': i::DOUBLE, 'f': i::REAL, 'm': i::DECIMAL(9, 2), 'n': i}::VARIANT FROM range(${start}, ${start} + 1000) AS r(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) readings;
+
+endloop
+
+
+statement count 1
+INSERT INTO readings VALUES (3000, {'d': 'NaN'::DOUBLE, 'f': 'NaN'::REAL, 'm': 3000::DECIMAL(9, 2), 'n': 3000}::VARIANT);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) readings;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+COPY (SELECT * FROM readings ORDER BY id) TO '${__TEST_DIR__}/readings.parquet' (ROW_GROUP_SIZE 1000);
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+foreach source readings '${__TEST_DIR__}/readings.parquet'
+
+foreach path d f m n
+
+foreach type INTEGER BIGNUM DECIMAL(6,1) REAL DOUBLE
+
+query
+SELECT
+  (SELECT count(*) FROM ${source} WHERE v.${path} > 1999::${type}::VARIANT) AS above,
+  (SELECT count(*) FROM ${source} WHERE v.${path} >= 1000::${type}::VARIANT) AS from_1000,
+  (SELECT count(*) FROM ${source} WHERE v.${path} < 1000::${type}::VARIANT) AS below,
+  (SELECT max(id) FROM ${source} WHERE v.${path} = 1500::${type}::VARIANT) AS equal,
+  (SELECT count(*) FROM ${source} WHERE v.${path} IN (5::${type}::VARIANT, 2500::${type}::VARIANT)) AS listed,
+  (SELECT count(*) FROM ${source} WHERE v.${path} > 5000::${type}::VARIANT) = ('${path}' IN ('d', 'f'))::INTEGER AS only_nan;
+----
+above	from_1000	below	equal	listed	only_nan
+1001	2001	1000	1500	2	t
+
+
+query
+SELECT id FROM ${source} WHERE id < 3000 ORDER BY v.${path} DESC LIMIT 2;
+----
+id
+2999
+2998
+
+endloop
+
+endloop
+
+endloop

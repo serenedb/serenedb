@@ -2686,7 +2686,7 @@ FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
 
 bool LocalFileSystem::OnDiskFile(FileHandle& handle) { return true; }
 
-void LocalFileSystem::SyncFiles(const std::vector<std::string>& paths,
+void LocalFileSystem::SyncFiles(std::span<const std::string> paths,
                                 optional_ptr<FileOpener> opener) {
   std::vector<std::unique_ptr<FileHandle>> handles;
   handles.reserve(paths.size());
@@ -2895,7 +2895,7 @@ struct PathSplit {
   bool has_glob;
 };
 
-static bool HasMultipleCrawl(const std::vector<PathSplit>& splits) {
+static bool HasMultipleCrawl(std::span<const PathSplit> splits) {
   idx_t crawl_count = 0;
   for (auto& split : splits) {
     if (split.path == "**") {
@@ -2965,8 +2965,8 @@ struct LocalGlobResult : public LazyMultiFileList {
   optional_ptr<FileOpener> opener;
   std::vector<PathSplit> splits;
   bool absolute_path = false;
-  mutable std::priority_queue<ExpandDirectory> expand_directories;
   mutable bool finished = false;
+  mutable std::priority_queue<ExpandDirectory> expand_directories;
 };
 
 LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,

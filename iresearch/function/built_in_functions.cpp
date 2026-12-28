@@ -94,7 +94,7 @@ D* BuiltinFunctions::Find(std::string_view name) const {
 }
 
 template<typename D, typename Set>
-D& BuiltinFunctions::Merge(Set functions) {
+D& BuiltinFunctions::Merge(Set functions, std::string_view alias_of) {
   const auto name = BuiltinName(functions.name);
   auto* definition = Find<D>(name);
   if (!definition) {
@@ -105,10 +105,11 @@ D& BuiltinFunctions::Merge(Set functions) {
   }
   for (auto& function : functions.functions) {
     definition->required |= function->required_capability;
-    if (function->name != name) {
+    if (function->name != name || function->alias_of != alias_of) {
       auto renamed =
         std::make_shared<std::remove_cvref_t<decltype(*function)>>(*function);
       renamed->name = name;
+      renamed->alias_of = alias_of;
       function = std::move(renamed);
     }
   }
@@ -120,33 +121,35 @@ D& BuiltinFunctions::Merge(Set functions) {
 }
 
 catalog::ScalarFunctionDefinition& BuiltinFunctions::AddFunction(
-  ScalarFunction function) {
-  return AddFunction(ScalarFunctionSet{std::move(function)});
+  ScalarFunction function, std::string_view alias_of) {
+  return AddFunction(ScalarFunctionSet{std::move(function)}, alias_of);
 }
 
 catalog::ScalarFunctionDefinition& BuiltinFunctions::AddFunction(
-  ScalarFunctionSet functions) {
-  return Merge<catalog::ScalarFunctionDefinition>(std::move(functions));
+  ScalarFunctionSet functions, std::string_view alias_of) {
+  return Merge<catalog::ScalarFunctionDefinition>(std::move(functions),
+                                                  alias_of);
 }
 
 catalog::AggregateDefinition& BuiltinFunctions::AddFunction(
-  AggregateFunction function) {
-  return AddFunction(AggregateFunctionSet{std::move(function)});
+  AggregateFunction function, std::string_view alias_of) {
+  return AddFunction(AggregateFunctionSet{std::move(function)}, alias_of);
 }
 
 catalog::AggregateDefinition& BuiltinFunctions::AddFunction(
-  AggregateFunctionSet functions) {
-  return Merge<catalog::AggregateDefinition>(std::move(functions));
+  AggregateFunctionSet functions, std::string_view alias_of) {
+  return Merge<catalog::AggregateDefinition>(std::move(functions), alias_of);
 }
 
 catalog::WindowFunctionDefinition& BuiltinFunctions::AddFunction(
-  WindowFunction function) {
-  return AddFunction(WindowFunctionSet{std::move(function)});
+  WindowFunction function, std::string_view alias_of) {
+  return AddFunction(WindowFunctionSet{std::move(function)}, alias_of);
 }
 
 catalog::WindowFunctionDefinition& BuiltinFunctions::AddFunction(
-  WindowFunctionSet functions) {
-  return Merge<catalog::WindowFunctionDefinition>(std::move(functions));
+  WindowFunctionSet functions, std::string_view alias_of) {
+  return Merge<catalog::WindowFunctionDefinition>(std::move(functions),
+                                                  alias_of);
 }
 
 catalog::TableFunctionDefinition& BuiltinFunctions::AddFunction(
@@ -226,9 +229,8 @@ void BuiltinFunctions::AddAlias(std::string_view alias, std::string_view name) {
   auto functions = source.functions;
   functions.SetName(alias);
   auto descriptions = source.descriptions;
-  auto& added = AddFunction(std::move(functions));
-  added.descriptions = std::move(descriptions);
-  added.alias_of = name;
+  AddFunction(std::move(functions), name).descriptions =
+    std::move(descriptions);
 }
 
 catalog::ScalarFunctionDefinition* BuiltinFunctions::FindFunction(

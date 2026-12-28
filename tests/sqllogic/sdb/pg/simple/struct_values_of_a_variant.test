@@ -25,7 +25,7 @@ SELECT (v).a AS field, struct_values({'x': v}) AS inside FROM svv ORDER BY 1;
 ----
 field	inside
 1	("{""a"":1}")
-NULL	(NULL)
+NULL	()
 
 
 query

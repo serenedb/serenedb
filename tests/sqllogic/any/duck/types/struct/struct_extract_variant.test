@@ -27,16 +27,32 @@ SELECT struct_extract_at('{"a":1}'::JSON::VARIANT, 1);
 <REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
 
 
+onlyif duckdb
 statement error
 SELECT struct_extract(NULL::VARIANT, 'a');
 ----
 <REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
 
 
+skipif duckdb
+query
+SELECT struct_extract(NULL::VARIANT, 'a');
+----
+NULL
+
+
+onlyif duckdb
 statement error
 SELECT struct_extract_at(NULL::VARIANT, 1);
 ----
 <REGEX>:.*struct_extract can only be used on a STRUCT, not on VARIANT.*
+
+
+skipif duckdb
+query
+SELECT struct_extract_at(NULL::VARIANT, 1);
+----
+NULL
 
 
 query

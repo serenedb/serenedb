@@ -122,6 +122,21 @@ SELECT 'Math' IN (SELECT course FROM grades) AS math_grades_present;
 math_grades_present
 t
 
+# DOCS_TEST: example_015
+
+# DOCS_TEST_BODY
+
+query
+SELECT course, grade
+FROM grades g
+WHERE (course, grade) IN
+    (SELECT course, max(grade) FROM grades sub WHERE sub.course = g.course GROUP BY course)
+ORDER BY course;
+----
+course	grade
+CS	8
+Math	9
+
 # DOCS_TEST: example_012
 
 # DOCS_TEST_BODY

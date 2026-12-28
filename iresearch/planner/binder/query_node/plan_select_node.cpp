@@ -20,6 +20,7 @@
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/planner/expression/bound_subquery_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/list.hpp"
 #include "iresearch/planner/operator/logical_dummy_scan.hpp"
@@ -29,9 +30,30 @@
 
 namespace duckdb {
 
+static void ReadNullAs(NullAnswer answer, Expression& condition) {
+  switch (condition.GetExpressionType()) {
+    case ExpressionType::SUBQUERY:
+      downCast<BoundSubqueryExpression>(condition).SetNullAnswer(answer);
+      return;
+    case ExpressionType::OPERATOR_NOT:
+      answer = answer == NullAnswer::ReadAsFalse ? NullAnswer::ReadAsTrue
+                                                 : NullAnswer::ReadAsFalse;
+      break;
+    case ExpressionType::CONJUNCTION_AND:
+    case ExpressionType::CONJUNCTION_OR:
+      break;
+    default:
+      return;
+  }
+  ExpressionIterator::EnumerateChildren(
+    condition,
+    [&](std::unique_ptr<Expression>& child) { ReadNullAs(answer, *child); });
+}
+
 std::unique_ptr<LogicalOperator> Binder::PlanFilter(
   std::unique_ptr<Expression> condition,
   std::unique_ptr<LogicalOperator> root) {
+  ReadNullAs(NullAnswer::ReadAsFalse, *condition);
   PlanSubqueries(condition, root);
   auto filter = std::make_unique<LogicalFilter>(std::move(condition));
   filter->AddChild(std::move(root));
@@ -341,6 +363,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.having) {
+    ReadNullAs(NullAnswer::ReadAsFalse, *statement.having);
     PlanSubqueries(statement.having, root);
     auto having = std::make_unique<LogicalFilter>(std::move(statement.having));
 
@@ -361,6 +384,7 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   }
 
   if (statement.qualify) {
+    ReadNullAs(NullAnswer::ReadAsFalse, *statement.qualify);
     PlanSubqueries(statement.qualify, root);
     auto qualify =
       std::make_unique<LogicalFilter>(std::move(statement.qualify));

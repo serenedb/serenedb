@@ -35,14 +35,14 @@
 #include <utility>
 #include <vector>
 
-#include "executor.hpp"
-#include "iresearch/formats/column/norm_column_reader.hpp"
-#include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/formats/norm_reader_impl.hpp"
+#include "iresearch/formats/norm/column_reader.hpp"
+#include "iresearch/formats/norm/column_writer.hpp"
+#include "iresearch/formats/norm/reader_impl.hpp"
 #include "iresearch/formats/term_reader.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/type_limits.hpp"
-#include "memory_output.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/meta/type_limits.hpp"
+#include "tests/bench/search-benchmark-game/executor.hpp"
+#include "tests/iresearch/memory_output.hpp"
 
 namespace {
 

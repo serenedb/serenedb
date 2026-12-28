@@ -18,23 +18,23 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/builtin_text.hpp"
+#include "server/catalog/builtin_text.hpp"
 
 #include <absl/algorithm/container.h>
 
 #include <initializer_list>
-#include <iresearch/parser/expression/function_expression.hpp>
-#include <iresearch/parser/expression/type_expression.hpp>
-#include <iresearch/parser/expression/window_expression.hpp>
-#include <iresearch/parser/parser.hpp>
-#include <iresearch/parser/tableref/table_function_ref.hpp>
-#include <iresearch/planner/definition_recorder.hpp>
-#include <iresearch/utils/down_cast.hpp>
 
-#include "catalog/builtin.hpp"
-#include "catalog/definition.hpp"
-#include "catalog/kind.hpp"
-#include "catalog/tree.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
+#include "server/catalog/builtin.hpp"
+#include "server/catalog/definition.hpp"
+#include "server/catalog/definition/tree.hpp"
+#include "server/catalog/kind.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/expression/type.hpp"
+#include "server/parser/expression/window.hpp"
+#include "server/parser/parser.hpp"
+#include "server/parser/tableref/table_function.hpp"
+#include "server/planner/definition_recorder.hpp"
 
 namespace sdb::catalog {
 namespace {

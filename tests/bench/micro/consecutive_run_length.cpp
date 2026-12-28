@@ -21,9 +21,10 @@
 #include <benchmark/benchmark.h>
 
 #include <cstdint>
-#include <iresearch/formats/column/column_reader.hpp>
 #include <numeric>
 #include <vector>
+
+#include "iresearch/formats/column/reader.hpp"
 
 namespace {
 

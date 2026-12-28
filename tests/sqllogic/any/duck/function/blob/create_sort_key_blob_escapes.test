@@ -99,3 +99,37 @@ SELECT count(*) FROM (
 ) WHERE by_string <> by_key;
 ----
 0
+
+statement ok
+CREATE TABLE blobs AS
+SELECT b FROM sweep UNION ALL SELECT b FROM sweep_pairs
+UNION ALL SELECT repeat(from_hex('0001')::BLOB, len) FROM range(0, 81) l(len);
+
+query
+SELECT count(*), count(*) FILTER (WHERE hex(b) IS DISTINCT FROM h)
+FROM (SELECT b, hex(b) AS h FROM blobs ORDER BY b ASC OFFSET 1);
+----
+13203	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE hex(b) IS DISTINCT FROM h)
+FROM (SELECT b, hex(b) AS h FROM blobs ORDER BY b DESC OFFSET 1);
+----
+13203	0
+
+statement ok
+CREATE TABLE texts AS
+SELECT repeat('x', pad) AS prefix, left(repeat('0123456789ä', 10), len) AS s
+FROM range(0, 81) l(len), (VALUES (0), (30)) p(pad);
+
+query
+SELECT count(*), count(*) FILTER (WHERE hex(s) IS DISTINCT FROM h)
+FROM (SELECT s, hex(s) AS h FROM texts ORDER BY prefix, s ASC OFFSET 1);
+----
+161	0
+
+query
+SELECT count(*), count(*) FILTER (WHERE hex(s) IS DISTINCT FROM h)
+FROM (SELECT s, hex(s) AS h FROM texts ORDER BY prefix, s DESC OFFSET 1);
+----
+161	0

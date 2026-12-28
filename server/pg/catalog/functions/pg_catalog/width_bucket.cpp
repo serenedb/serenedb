@@ -133,7 +133,9 @@ void ThresholdsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   const auto* entries =
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(list_format);
   const auto operands = operand_keys.Values<duckdb::string_t>();
-  const auto thresholds = threshold_keys.Values<duckdb::string_t>();
+  const auto* thresholds =
+    duckdb::FlatVector::GetData<duckdb::string_t>(threshold_keys);
+  const auto& threshold_validity = duckdb::FlatVector::Validity(threshold_keys);
   auto writer = duckdb::FlatVector::Writer<int32_t>(result, count);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     const auto list = list_format.sel->get_index(row);
@@ -143,15 +145,12 @@ void ThresholdsFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       continue;
     }
     const auto& entry = entries[list];
-    for (auto i = entry.offset; i < entry.offset + entry.length; ++i) {
-      if (!thresholds[i].IsValid()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
-                        ERR_MSG("thresholds array must not contain NULLs"));
-      }
+    if (!threshold_validity.CheckAllValid(entry.offset + entry.length,
+                                          entry.offset)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+                      ERR_MSG("thresholds array must not contain NULLs"));
     }
-    const auto* first =
-      duckdb::FlatVector::GetData<duckdb::string_t>(threshold_keys) +
-      entry.offset;
+    const auto* first = thresholds + entry.offset;
     const auto* bucket = std::upper_bound(
       first, first + entry.length, operand.GetValue(),
       [](const duckdb::string_t& left, const duckdb::string_t& right) {

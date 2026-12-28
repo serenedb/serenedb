@@ -138,7 +138,13 @@ struct JSONModifyContainer {
 class JSONModifier {
  public:
   JSONModifier(JSONModifyType type_p, const JSONModifyFunctionData& info_p)
-    : type(type_p), info(info_p) {}
+    : type(type_p),
+      constant_pointer(info_p.constant && info_p.path.starts_with('/')),
+      info(info_p) {
+    if (constant_pointer) {
+      pointer_valid = ParsePointer(info.path.data(), info.path.size());
+    }
+  }
 
   //! Apply a modification at a JSONPath or JSON Pointer, using the bind data's
   //! path elements when available
@@ -147,9 +153,8 @@ class JSONModifier {
     if (info.use_elements) {
       return WriteAtElements(writer, root, info.elements, new_val);
     }
-    if (info.constant && !info.path.empty() && info.path[0] == '/') {
-      WriteAtPointer(writer, root, info.path.c_str(), info.path.size(),
-                     new_val);
+    if (constant_pointer) {
+      WriteAtPointer(writer, root, pointer_valid, new_val);
       return true;
     }
     // Non constant path, or a constant path that did not parse at bind time
@@ -157,7 +162,7 @@ class JSONModifier {
     auto ptr = path_str.GetData();
     auto len = path_str.GetSize();
     if (len != 0 && *ptr == '/') {
-      WriteAtPointer(writer, root, ptr, len, new_val);
+      WriteAtPointer(writer, root, ParsePointer(ptr, len), new_val);
       return true;
     }
     return WriteAtElements(writer, root, ParseModifyPath(ptr, len, false),
@@ -185,9 +190,9 @@ class JSONModifier {
   }
 
   void WriteAtPointer(JSONStringWriter& writer, const JSONNode& root,
-                      const char* ptr, idx_t len, const JSONNode* new_val) {
+                      bool valid, const JSONNode* new_val) {
     Reset(root);
-    if (ParsePointer(ptr, len) && ResolvePointer()) {
+    if (valid && ResolvePointer()) {
       WriteModified(writer, 0, new_val);
     } else {
       writer.Value(root);
@@ -398,6 +403,8 @@ class JSONModifier {
  private:
   const JSONModifyType type;
   bool remove = false;
+  const bool constant_pointer;
+  bool pointer_valid = false;
   const JSONModifyFunctionData& info;
   std::vector<const JSONNode*> path;
   std::string_view key;
@@ -414,16 +421,24 @@ static void ModifyFunction(JSONModifyType type, DataChunk& args,
   auto& lstate = JSONFunctionLocalState::ResetAndGet(state);
   JSONModifier modifier(type, info);
 
+  const auto& values = args.data[2];
+  const auto* constant_val =
+    values.GetVectorType() == VectorType::CONSTANT_VECTOR
+      ? ConstantVector::GetData<string_t>(values)
+      : nullptr;
+  const JSONNode* new_val = nullptr;
   TernaryExecutor::Execute<string_t, string_t, string_t, string_t>(
-    args.data[0], args.data[1], args.data[2], result,
+    args.data[0], args.data[1], values, result,
     [&](string_t doc_str, string_t path_str, string_t val_str) {
       auto& root = JSONCommon::ReadBorrowedDocument(lstate.parser, doc_str);
-      auto& new_val =
-        JSONCommon::ReadBorrowedDocument(lstate.second_parser, val_str);
+      if (!constant_val || !new_val) {
+        new_val = &JSONCommon::ReadBorrowedDocument(
+          lstate.second_parser, constant_val ? *constant_val : val_str);
+      }
 
       return JSONCommon::WriteTo(
         result, doc_str.GetSize() + val_str.GetSize(), lstate.writer,
-        [&] { modifier.Write(lstate.writer, root, path_str, &new_val); });
+        [&] { modifier.Write(lstate.writer, root, path_str, new_val); });
     });
 }
 

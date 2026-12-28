@@ -206,4 +206,4 @@ skipif postgres
 statement error
 EXECUTE prt_whole(ROW(6));
 ----
-<REGEX>:.*prt does not exist.*
+<REGEX>:.*type "prt" of a parameter was dropped or replaced after the statement was prepared.*

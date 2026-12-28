@@ -2,9 +2,9 @@
 
 #pragma once
 
-#include "iresearch/formats/arena_span.hpp"
-#include "iresearch/parquet/thrift_compact_writer.hpp"
-#include "iresearch/parquet/thrift_view.hpp"
+#include "server/formats/arena_span.hpp"
+#include "server/formats/parquet/thrift/compact_writer.hpp"
+#include "server/formats/parquet/thrift/view.hpp"
 #include "windows_compatibility.h"
 
 #include <cstdint>

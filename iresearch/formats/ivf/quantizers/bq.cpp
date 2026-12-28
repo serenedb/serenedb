@@ -26,10 +26,10 @@
 #include <limits>
 #include <span>
 
-#include "iresearch/common/radix.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/sort/keys.hpp"
+#include "iresearch/utils/sort/ordered_bytes.hpp"
+#include "iresearch/utils/sort/radix_sort.hpp"
 
 namespace irs::quantizers {
 namespace {

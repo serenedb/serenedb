@@ -28,12 +28,13 @@
 #include <atomic>
 #include <cstdio>
 #include <filesystem>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <iresearch/utils/string.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 #define SOURCE_LOCATION (__FILE__ ":" IRS_TO_STRING(__LINE__))
 
@@ -62,8 +63,8 @@ class TestEnv {
  public:
   static const std::string kTestResults;
 
-  static int initialize(int argc, char* argv[],
-                        bool (*mine)(std::string_view file));
+  static int Run(int argc, char* argv[], const char* command,
+                 std::string resources, bool (*mine)(std::string_view file));
   static const std::filesystem::path& exec_path() { return gExecPath; }
   static const std::filesystem::path& exec_dir() { return gExecDir; }
   static const std::filesystem::path& exec_file() { return gExecFile; }
@@ -90,6 +91,8 @@ class TestEnv {
   static uint32_t iteration();
 
  private:
+  static int initialize(int argc, char* argv[],
+                        bool (*mine)(std::string_view file));
   static bool make_directories();
   static void parse_command_line();
   static bool prepare();
@@ -126,6 +129,13 @@ class TestBase : public TestEnv, public ::testing::Test {
   const uint64_t _memory_limit;
   std::filesystem::path _test_dir;  // res_dir_/<test-name>
 };
+
+namespace tests {
+
+int RunUnitTests(int argc, char* argv[]);
+int RunLoadTests(int argc, char* argv[]);
+
+}  // namespace tests
 
 template<typename T>
 class TestParamBase : public TestBase,

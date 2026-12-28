@@ -199,19 +199,26 @@ def test_a_box_benchmark_gets_a_box_and_one_of_an_older_branch_borrows_it():
 
 
 def test_a_benchmark_vm_is_on_demand_only_when_aws_has_no_spot_and_two_of_a_type_run_at_once():
-    job = ({"bench", "c6a.metal"}, T0)
+    job = ({"bench", "c6a.4xlarge"}, T0)
     cloud = FakeCloud([job] * 3)
-    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.metal", "spot")] * 2
+    assert runners.serve(CONFIG, cloud, T0) == 1 and cloud.started == [("bench-c6a.4xlarge", "spot")] * 2
     over_quota = FakeCloud([job], spot=0)
     assert runners.serve(CONFIG, over_quota, T0) == 1 and over_quota.started == []
     none = FakeCloud([job], no_capacity=True)
-    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.metal", "on-demand")]
-    running = vm("bench-c6a.metal")
+    assert runners.serve(CONFIG, none, T0) == 0 and none.started == [("bench-c6a.4xlarge", "on-demand")]
+    running = vm("bench-c6a.4xlarge")
     second = FakeCloud([job] * 2, boxes() | runner_of(running, online=True, busy=True), [running])
     assert runners.serve(CONFIG, second, T0) == 1 and len(second.started) == 1
 
 
-@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.metal", runners.BENCH_BOOT)])
+@pytest.mark.parametrize("machine", ["c6a.metal", "c7a.metal-48xl", "c8g.metal-48xl"])
+def test_a_bare_metal_benchmark_vm_leaves_spot_to_the_other_jobs(machine):
+    cloud = FakeCloud([({"bench", machine}, T0)] * 3 + [(TEST, T0)])
+    assert runners.serve(CONFIG, cloud, T0) == 1
+    assert sorted(cloud.started) == [(f"bench-{machine}", "on-demand")] * 2 + [("test", "spot")]
+
+
+@pytest.mark.parametrize("kind, boot", [("test", runners.BOOT), ("bench-c6a.4xlarge", runners.BENCH_BOOT)])
 def test_a_vm_that_never_comes_up_is_replaced(kind, boot):
     machine = vm(kind)
     job = [(CONFIG["vms"][kind]["labels"] - {"self-hosted", "linux", "x64"}, T0)]
@@ -479,7 +486,7 @@ def test_a_vm_is_started_registered_and_told_how_to_run_its_one_job(cloud):
     assert asked["name"].startswith("aws-build-i-1") and {"self-hosted", "linux", "x64", *BUILD} == set(asked["labels"])
     told = cloud.ssm.put[0]
     assert told["Name"].startswith("/ci/runners/i-1") and told["Tags"] == [{"Key": "InstanceId", "Value": told["Name"].rsplit("/", 1)[-1]}]
-    assert json.loads(told["Value"]) == {"jit": "jit", "setup": "sysctl -w kernel.randomize_va_space=0", "runner": {"url": "https://x/x64", "sha256": "x64x64"}}
+    assert json.loads(told["Value"]) == {"jit": "jit", "setup": "sysctl -w kernel.randomize_va_space=0", "pull": "image", "runner": {"url": "https://x/x64", "sha256": "x64x64"}}
     assert json.loads(told["Policies"])[0]["Type"] == "Expiration"
     assert [(v["kind"], v["on_demand"]) for v in cloud.vms()] == [("build-x64", False)] * 2
 
@@ -622,6 +629,61 @@ def test_a_wake_up_looks_until_every_job_has_a_machine(service, monkeypatch):
     assert service.cloud.told == {5: {"id": 5, "run": "x"}}
 
 
+NIGHTLY = "repos/serenedb/serenedb/actions/workflows/jobs-schedule.yml"
+NIGHTLY_CALLS = [("GET", f"{NIGHTLY}/runs?event=workflow_dispatch&branch=main&created=%3E%3D2026-12-29T03%3A00%3A00Z", None),
+                 ("POST", f"{NIGHTLY}/dispatches", {"ref": "main", "inputs": {"PUBLISH": "true"}})]
+
+
+def nightly_calls(cloud, running, *times):
+    cloud.web.answer = lambda path, full: {"id": 7, "token": "installation", "total_count": running}
+    for hour, minute in times:
+        runners.start_nightly(CONFIG, cloud.github, datetime(2026, 12, 29, hour, minute, 7, tzinfo=timezone.utc).timestamp())
+    return [call[:3] for call in cloud.web.calls if NIGHTLY in call[1]]
+
+
+@pytest.mark.parametrize("times", [[(3, 0), (3, 1), (3, 2)], [(2, 58), (2, 59), (3, 0), (3, 1)], [(5, 59), (6, 0), (6, 1)]])
+def test_the_nightly_starts_once_at_its_hour_or_as_soon_after_as_it_can(cloud, times):
+    assert nightly_calls(cloud, 0, *times) == NIGHTLY_CALLS
+
+
+@pytest.mark.parametrize("time", [(0, 0), (2, 59), (6, 1), (16, 0), (23, 59)])
+def test_the_nightly_does_not_start_at_another_time_of_the_day(cloud, time):
+    assert nightly_calls(cloud, 0, time) == []
+
+
+def test_a_nightly_another_lambda_started_is_not_started_again(cloud):
+    assert nightly_calls(cloud, 1, (3, 1), (3, 2)) == NIGHTLY_CALLS[:1]
+
+
+def test_a_nightly_that_failed_to_start_is_started_by_the_next_look(cloud):
+    post = cloud.web.urlopen
+
+    def refuse(request, timeout):
+        if request.method == "POST" and "dispatches" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 403, "", {}, io.BytesIO(b"Resource not accessible by integration"))
+        return post(request, timeout)
+    cloud.github.urlopen = refuse
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        nightly_calls(cloud, 0, (3, 0))
+    cloud.github.urlopen = post
+    assert nightly_calls(cloud, 0, (3, 1)) == [NIGHTLY_CALLS[0], *NIGHTLY_CALLS]
+
+
+def test_a_nightly_that_cannot_start_does_not_stop_the_pass(service, monkeypatch, capsys):
+    def fail(config, github, now):
+        raise RuntimeError("HTTP 403")
+    monkeypatch.setattr(runners, "start_nightly", fail)
+    monkeypatch.setattr(runners, "keep_serving", lambda config, cloud, remaining: 0)
+    assert service.handle({"Records": [{"body": "{}"}]}, Clock(120)) == {"without a machine": 0}
+    assert "HTTP 403" in capsys.readouterr().err
+
+
+def test_the_nightly_of_the_config_is_a_workflow_with_these_inputs():
+    text = (ROOT / ".github" / "workflows" / CONFIG["nightly"]["workflow"]).read_text()
+    assert "\n  workflow_dispatch:\n" in text and "schedule:" not in text
+    assert all(f"\n      {name}:\n" in text for name in CONFIG["nightly"]["inputs"])
+
+
 def test_it_looks_again_while_a_job_waits_and_after_an_error(monkeypatch, capsys):
     clock, answers = Clock(200), [RuntimeError("GitHub is down"), 3, 0]
 
@@ -662,11 +724,12 @@ case "$*" in *api/token*) echo token ;; *instance-id*) echo i-7 ;; *placement/re
     "unzip": 'mkdir -p "${@: -1}/aws"; printf "#!/bin/bash\\n" >"${@: -1}/aws/install"; chmod +x "${@: -1}/aws/install"',
     "sudo": 'shift 3; exec "$@"', "sha256sum": "cat >/dev/null", "seq": "/usr/bin/seq 3", "sleep": "exec /bin/sleep 0.2",
     "fuser": "exit 1", "tar": "true", "logger": "cat", "tee": "cat", "dpkg": "echo amd64", "pgrep": '[[ -e "$RAN" ]]',
-    **{name: "true" for name in ("systemctl", "apt-get", "usermod", "install", "chown", "amazon-cloudwatch-agent-ctl", "shutdown", "rm")},
+    "git": '[[ $1 != clone ]] || touch "$CLONED"', "python3": 'printf "one\\ntwo\\n"',
+    **{name: "true" for name in ("systemctl", "apt-get", "usermod", "install", "chown", "amazon-cloudwatch-agent-ctl", "shutdown", "rm", "docker")},
 }
 
 
-def run_vm(tmp_path, job_comes=True, **env):
+def run_vm(tmp_path, job_comes=True, runner_starts=True, pull="images", **env):
     if not shutil.which("jq"):
         pytest.skip("jq is missing")
     stubs, home, log = tmp_path / "bin", tmp_path / "runner", tmp_path / "log"
@@ -675,15 +738,16 @@ def run_vm(tmp_path, job_comes=True, **env):
     for name, body in VM_STUBS.items():
         (stubs / name).write_text(f'#!/bin/bash\necho "{name} $*" >>"{log}"\n{body}\n')
         (stubs / name).chmod(0o755)
-    (home / "bin" / "installdependencies.sh").write_text("#!/bin/bash\n")
+    (home / "bin" / "installdependencies.sh").write_text(f'#!/bin/bash\necho installdependencies >>"{log}"\n')
+    (home / "bin" / "Runner.Listener").write_text("#!/bin/bash\n" + ("" if runner_starts else "exit 1\n"))
     (home / "run.sh").write_text(f'#!/bin/bash\necho "run.sh $*" >>"{log}"\n' + (f'touch "{tmp_path}/ran"\n' if job_comes else "exec /bin/sleep 2\n"))
-    for script in (home / "bin" / "installdependencies.sh", home / "run.sh"):
+    for script in (home / "bin" / "installdependencies.sh", home / "bin" / "Runner.Listener", home / "run.sh"):
         script.chmod(0o755)
-    (tmp_path / "config").write_text(json.dumps({"jit": "secret-jit", "setup": f"echo setup >>{log}", "runner": {"url": "https://x/r", "sha256": "abc"}}))
+    (tmp_path / "config").write_text(json.dumps({"jit": "secret-jit", "setup": f"echo setup >>{log}", "pull": pull, "runner": {"url": "https://x/r", "sha256": "abc"}}))
     script = (AWS / "vm.sh").read_text().replace("@NAME@", "ci").replace("/opt/actions-runner", str(home)).replace(">/var/log", f">{tmp_path}")
     script = script.replace("exec > >(tee /var/log/vm.log | logger -t vm -s 2>/dev/console) 2>&1\n", "")
     done = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, env={
-        "PATH": f"{stubs}:/usr/bin:/bin", "CONFIG": str(tmp_path / "config"), "RAN": str(tmp_path / "ran"), **env})
+        "PATH": f"{stubs}:/usr/bin:/bin", "CONFIG": str(tmp_path / "config"), "RAN": str(tmp_path / "ran"), "CLONED": str(tmp_path / "cloned"), **env})
     return done, log.read_text().splitlines()
 
 
@@ -693,6 +757,20 @@ def test_a_vm_runs_its_one_job_and_shuts_down(tmp_path):
     assert log.index("setup") < log.index("run.sh --jitconfig secret-jit") < log.index("shutdown -h now")
     assert any(line.startswith("aws ssm get-parameter --name /ci/runners/i-7 ") for line in log)
     assert "aws ssm delete-parameter --name /ci/runners/i-7" in log
+
+
+def test_a_vm_pulls_the_images_of_main_while_its_runner_starts(tmp_path):
+    _, log = run_vm(tmp_path / "test")
+    assert log.index("setup") < next(i for i, line in enumerate(log) if line.startswith("git clone ") and "serenedb/serenedb" in line)
+    assert any(line.startswith("python3 ") and line.endswith("/scripts/ci/ci.py images") for line in log)
+    assert {"docker pull -q one", "docker pull -q two"} <= set(log)
+    _, log = run_vm(tmp_path / "bench", pull="")
+    assert not any(line.startswith(("git clone", "docker pull")) for line in log)
+
+
+def test_a_vm_installs_what_the_runner_lacks_only_when_it_does_not_start(tmp_path):
+    assert "installdependencies" not in run_vm(tmp_path / "fine")[1]
+    assert "installdependencies" in run_vm(tmp_path / "broken", runner_starts=False)[1]
 
 
 def test_a_vm_without_a_job_or_without_its_registration_shuts_down_too(tmp_path):

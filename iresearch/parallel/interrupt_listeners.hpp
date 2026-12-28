@@ -24,7 +24,7 @@
 
 #include <memory>
 
-#include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 
 namespace duckdb {
 

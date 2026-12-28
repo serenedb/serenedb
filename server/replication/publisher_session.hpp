@@ -22,14 +22,14 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <iresearch/pg/client.hpp>
-#include <iresearch/pg/conninfo.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
 #include <string>
 #include <string_view>
 
-#include "catalog/object.hpp"
-#include "catalog/version.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "server/catalog/object.hpp"
+#include "server/catalog/version.hpp"
+#include "server/network/pg/client.hpp"
+#include "server/network/pg/conninfo.hpp"
 
 namespace sdb::replication {
 

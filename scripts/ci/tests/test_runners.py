@@ -61,10 +61,10 @@ class FakeCloud:
         return list(self.waiting)
 
     def runners(self):
-        self.looks += 1
         return dict(self.machines)
 
     def vms(self):
+        self.looks += 1
         return list(self.alive)
 
     def start(self, kind, count, market):
@@ -131,6 +131,20 @@ def test_a_job_whose_vm_took_another_job_gets_a_new_one():
     cloud = FakeCloud([(TEST, T0)] * 3, boxes() | {k: v for state in states for k, v in state.items()}, machines)
     assert runners.serve(CONFIG, cloud, T0 + 60) == 0
     assert cloud.started == [("test", "spot")]
+
+
+def test_a_job_that_gets_its_vm_during_the_look_gets_no_second_one():
+    machine = vm("test")
+    cloud = FakeCloud([(TEST, T0)], boxes() | runner_of(machine, online=True), [machine])
+
+    def then_taken(read):
+        def look(*args):
+            found = read(*args)
+            cloud.waiting, cloud.machines = [], boxes() | runner_of(machine, online=True, busy=True)
+            return found
+        return look
+    cloud.jobs, cloud.runners = then_taken(cloud.jobs), then_taken(cloud.runners)
+    assert runners.serve(CONFIG, cloud, T0 + 60) == 0 and cloud.started == []
 
 
 @pytest.mark.parametrize("labels, kind", [(BUILD, "build-x64"), (ARM, "build-arm64"), (TEST, "test"), (ARM_TEST, "build-arm64")])

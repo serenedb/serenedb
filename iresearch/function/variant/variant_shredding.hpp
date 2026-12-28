@@ -137,13 +137,13 @@ struct VariantShreddingState {
   bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
                        uint32_t values_index);
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
-  irs::containers::FlatHashSet<std::string> ObjectFields() const;
   virtual const irs::containers::FlatHashSet<VariantLogicalType>&
   GetVariantTypes() = 0;
 
  public:
   //! The type the field is shredded on
   const LogicalType& type;
+  irs::containers::FlatHashSet<std::string_view> shredded_fields;
   //! row that is shredded
   SelectionVector shredded_sel;
   //! 'values_index' of the shredded value

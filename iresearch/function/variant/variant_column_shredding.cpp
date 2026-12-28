@@ -623,13 +623,12 @@ static std::vector<uint32_t> UnshreddedObjectChildren(
   DuckDBVariantShreddingState& shredding_state) {
   auto nested_data = VariantUtils::DecodeNestedData(variant, row, value_index);
 
-  auto shredded_fields = shredding_state.ObjectFields();
   std::vector<uint32_t> unshredded_children;
   unshredded_children.reserve(nested_data.child_count);
   for (uint32_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
     auto& key = variant.GetKey(row, keys_index);
-    if (shredded_fields.count(key.AsView())) {
+    if (shredding_state.shredded_fields.contains(key.AsView())) {
       continue;
     }
     unshredded_children.emplace_back(i);

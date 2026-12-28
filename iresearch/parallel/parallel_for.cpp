@@ -27,7 +27,7 @@ namespace irs {
 
 Workers QueryWorkers(duckdb::ClientContext& context) {
   return {
-    .scheduler = duckdb::TaskScheduler::GetScheduler(context),
+    .scheduler = irs::Runtime::Get().Scheduler(),
     .account = context.GetSchedulerAccount(),
     .width = static_cast<size_t>(duckdb::TaskScheduler::QueryThreads(context)),
   };

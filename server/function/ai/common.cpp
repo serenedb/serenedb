@@ -391,7 +391,7 @@ struct FetchState {
     : exec{exec},
       work{work},
       out{out},
-      scheduler{duckdb::TaskScheduler::GetScheduler(exec.context)},
+      scheduler{irs::Runtime::Get().Scheduler()},
       token{scheduler.CreateProducer(exec.context.GetSchedulerAccount())} {}
 
   bool Stop() const {

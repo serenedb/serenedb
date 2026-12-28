@@ -13,6 +13,7 @@
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/multi_file/states.hpp"
@@ -460,7 +461,7 @@ bool IcebergManifestStore::TryGetNextBatch(IcebergDataViewCursor& cursor) {
       }
     }
   }
-  auto& scheduler = TaskScheduler::GetScheduler(context.context);
+  auto& scheduler = irs::Runtime::Get().Scheduler();
   auto& executor = scan_state.executor;
   std::shared_ptr<Task> task_to_execute;
   while (scan_state.in_progress_tasks) {

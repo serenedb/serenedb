@@ -58,7 +58,7 @@ INSERT INTO fsr_replaced SELECT i, 'row ' || i FROM range(0, 1000) t(i);
 
 
 statement ok
-CREATE TABLE fsr_written_and_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+CREATE TABLE fsr_written_and_dropped (id INT, body TEXT) WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
 
 
 statement ok
@@ -176,11 +176,22 @@ CREATE OR REPLACE TABLE fsr_replaced (id INT) WITH (compaction_interval = 0);
 
 
 statement ok
+SET VARIABLE fsr_files = (SELECT list(file) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
 BEGIN;
 
 
 statement ok
-INSERT INTO fsr_written_and_dropped SELECT i, 'row ' || i FROM range(1000, 6000) t(i);
+INSERT INTO fsr_written_and_dropped SELECT i, 'row ' || i FROM range(1000, 2000) t(i);
+
+
+query
+SELECT count(*) > 0 AS wrote_files FROM glob('${SDB_DATADIR}/segments/*') WHERE NOT list_contains(getvariable('fsr_files'), file);
+----
+wrote_files
+t
 
 
 statement ok

@@ -133,7 +133,7 @@ ORDER BY metric;
 metric	description
 avg_cleanup_time_ms	average time of the last few cleanups, in ms
 avg_consolidation_time_ms	average time of the last few consolidations, in ms
-index_size	on-disk index size in bytes
+index_size	size of the files backing the index, in bytes
 num_buffered_docs	documents held in memory, not yet written to a segment
 num_docs	documents in the index (including deleted)
 num_failed_cleanups	failed cleanup operations

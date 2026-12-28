@@ -28,12 +28,12 @@ SET sdb_faults = '-pause_cover_after_collect:parked';
 
 statement ok
 INSERT INTO cwf
-SELECT i, (SELECT string_agg(md5((i * 128 + j)::TEXT), '') FROM range(128) r(j)) FROM range(1, 5001) t(i);
+SELECT i, (SELECT string_agg(md5((i * 640 + j)::TEXT), '') FROM range(640) r(j)) FROM range(1, 1001) t(i);
 
 
 statement ok
 INSERT INTO cwf
-SELECT i, (SELECT string_agg(md5((i * 128 + j)::TEXT), '') FROM range(128) r(j)) FROM range(5001, 10001) t(i);
+SELECT i, (SELECT string_agg(md5((i * 640 + j)::TEXT), '') FROM range(640) r(j)) FROM range(1001, 2001) t(i);
 
 
 query
@@ -67,10 +67,10 @@ SELECT 1;
 
 connection after_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 4096) AS whole FROM cwf;
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 20480) AS whole FROM cwf;
 ----
 n	ids	whole
-10001	50005000	10000
+2001	2001000	2000
 
 
 connection after_crash
@@ -90,7 +90,7 @@ SELECT 1;
 
 connection after_second_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 4096) AS whole FROM cwf;
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 20480) AS whole FROM cwf;
 ----
 n	ids	whole
-10001	50005000	10000
+2001	2001000	2000

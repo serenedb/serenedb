@@ -218,9 +218,9 @@ void AddRune(ByteSet& out, re2::Rune rune, int flags) {
     out.Add(static_cast<byte_type>(rune));
     return;
   }
-  char utf8[re2::UTFmax];
-  const auto size = static_cast<size_t>(re2::runetochar(utf8, &rune));
-  AddBytes(out, {reinterpret_cast<const byte_type*>(utf8), size});
+  byte_type utf8[utf8_utils::kMaxCharSize];
+  AddBytes(out,
+           {utf8, utf8_utils::FromChar32(static_cast<uint32_t>(rune), utf8)});
 }
 
 constexpr size_t kMaxRequiredDepth = 64;

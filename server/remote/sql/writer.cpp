@@ -382,18 +382,8 @@ class ConflictWriter {
 
 void AppendQuoted(std::string& out, std::string_view text, char quote,
                   Escape escape) {
-  if (escape == Escape::Double) {
-    duckdb::AppendQuoted(&out, text, quote);
-    return;
-  }
-  out += quote;
-  for (const char c : text) {
-    if (c == quote || c == '\\') {
-      out += '\\';
-    }
-    out += c;
-  }
-  out += quote;
+  duckdb::AppendQuoted(&out, text, quote,
+                       escape == Escape::Double ? quote : '\\');
 }
 
 }  // namespace

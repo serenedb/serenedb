@@ -21,54 +21,44 @@
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/string/byte_escaper.hpp"
 #include "simdutf.h"
 
 namespace duckdb {
 
-bool IsRegularCharacter(data_t c) {
-  return c >= 32 && c <= 126 && c != '\\' && c != '\'' && c != '"';
+static const ByteSet& EscapedBytes() {
+  static const ByteSet BYTES = [] {
+    ByteSet bytes("\\'\"");
+    bytes.AddRange('\x00', '\x1F');
+    bytes.AddRange('\x7F', '\xFF');
+    return bytes;
+  }();
+  return BYTES;
 }
 
 idx_t Blob::GetStringSize(string_t blob) {
-  auto data = const_data_ptr_cast(blob.GetData());
-  auto len = blob.GetSize();
-  idx_t str_len = 0;
-  for (idx_t i = 0; i < len; i++) {
-    if (IsRegularCharacter(data[i])) {
-      // ascii characters are rendered as-is
-      str_len++;
-    } else {
-      // non-ascii characters are rendered as hexadecimal (e.g. \x00)
-      str_len += 4;
-    }
-  }
-  return str_len;
+  return blob.GetSize() + 3 * CountSpecials(blob.AsView(), EscapedBytes());
 }
 
 void Blob::ToString(string_t blob, char* output) {
-  auto data = const_data_ptr_cast(blob.GetData());
-  auto len = blob.GetSize();
-  idx_t str_idx = 0;
-  for (idx_t i = 0; i < len; i++) {
-    if (IsRegularCharacter(data[i])) {
-      // ascii characters are rendered as-is
-      output[str_idx++] = UnsafeNumericCast<char>(data[i]);
-    } else {
-      // non-ascii characters are rendered as hexadecimal (e.g. \x00)
-      output[str_idx++] = '\\';
-      output[str_idx++] = 'x';
-      absl::BytesToHexStringInternal<true>(data + i, output + str_idx, 1);
-      str_idx += 2;
-    }
-  }
-  D_ASSERT(str_idx == GetStringSize(blob));
+  WriteEscaped(output, blob.AsView(), EscapedBytes(),
+               [](char* cursor, char byte) {
+                 cursor[0] = '\\';
+                 cursor[1] = 'x';
+                 absl::BytesToHexStringInternal<true>(
+                   const_data_ptr_cast(&byte), cursor + 2, 1);
+                 return cursor + 4;
+               });
 }
 
 std::string Blob::ToString(string_t blob) {
-  auto str_len = GetStringSize(blob);
-  auto buffer = std::make_unique_for_overwrite<char[]>(str_len);
-  Blob::ToString(blob, buffer.get());
-  return std::string(buffer.get(), str_len);
+  std::string result;
+  result.resize_and_overwrite(GetStringSize(blob),
+                              [&](char* data, size_t size) {
+                                ToString(blob, data);
+                                return size;
+                              });
+  return result;
 }
 
 static std::string BlobTextError(string_t str, const TextParsed& parsed) {

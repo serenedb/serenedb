@@ -265,8 +265,7 @@ std::optional<std::string> Prepare(std::string_view password) {
     } else if (In(kMappedToNothing, code)) {
       continue;
     }
-    char encoded[utf8_utils::kMaxCharSize];
-    mapped.append(encoded, utf8_utils::FromChar32(code, encoded));
+    utf8_utils::AppendChar32(mapped, code);
   }
   if (mapped.empty()) {
     return std::nullopt;

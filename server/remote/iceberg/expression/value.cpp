@@ -290,26 +290,11 @@ DeserializeResult IcebergValue::DeserializeValue(
   return DeserializeError(blob, type);
 }
 
-// Largest length <= max_length that doesn't split a multi-byte UTF-8 character
-// (INVALID_INDEX = no truncation), so a truncated bound stays valid UTF-8.
-static idx_t TruncateToCodePointBoundary(std::string_view input,
-                                         idx_t max_length) {
-  if (max_length >= input.size()) {
-    return input.size();
-  }
-  idx_t len = max_length;
-  while (len < input.size() &&
-         (static_cast<unsigned char>(input[len]) & 0xC0) == 0x80) {
-    len--;
-  }
-  return len;
-}
-
 std::string_view IcebergValue::TruncateString(std::string_view input,
                                               idx_t max_length) {
   // A prefix truncated on a code-point boundary is a valid lower bound (<=
   // input).
-  return input.substr(0, TruncateToCodePointBoundary(input, max_length));
+  return input.substr(0, irs::utf8_utils::CharacterStart(input, max_length));
 }
 
 bool IcebergValue::TruncateAndIncrementString(std::string_view input,
@@ -323,45 +308,11 @@ bool IcebergValue::TruncateAndIncrementString(std::string_view input,
   }
 
   // Truncate to a code-point boundary, then round up to a valid upper bound by
-  // incrementing the last code point below.
-  idx_t len = TruncateToCodePointBoundary(input, max_length);
-
-  // Round the truncated prefix up to a valid upper bound by incrementing the
-  // last code point to the next scalar value (skipping the UTF-16 surrogate
-  // range). This works on whole code points rather than raw bytes, so it is
-  // correct for multi-byte UTF-8 (e.g. full-width or Turkish titles). If the
-  // last code point is already the maximum, drop it and carry the increment to
-  // the previous one. If every code point is the maximum, no representable
-  // upper bound exists and the caller should omit it (it is optional).
-  while (len > 0) {
-    // find the start of the last code point in input[0, len)
-    idx_t last_start = len - 1;
-    while (last_start > 0 &&
-           (static_cast<unsigned char>(input[last_start]) & 0xC0) == 0x80) {
-      last_start--;
-    }
-    int cp_size;
-    int32_t codepoint =
-      irs::utf8_utils::Utf8ToCodepoint(input.data() + last_start, cp_size,
-                                       input.size() - last_start) +
-      1;
-    if (codepoint >= 0xD800 && codepoint <= 0xDFFF) {
-      // skip the surrogate range to the next valid scalar value
-      codepoint = 0xE000;
-    }
-    char encoded[4];
-    int encoded_size;
-    if (irs::utf8_utils::CodepointToUtf8(codepoint, encoded_size, encoded)) {
-      result = absl::StrCat(
-        input.substr(0, last_start),
-        std::string_view{encoded, static_cast<size_t>(encoded_size)});
-      return true;
-    }
-    // the last code point was U+10FFFF and cannot be incremented; drop it and
-    // carry the increment to the preceding code point.
-    len = last_start;
-  }
-  return false;
+  // incrementing the last code point. If every code point is the maximum, no
+  // representable upper bound exists and the caller should omit it (it is
+  // optional).
+  result = TruncateString(input, max_length);
+  return irs::utf8_utils::FindNextLegalUtf8(result);
 }
 
 SerializeResult IcebergValue::SerializeValue(

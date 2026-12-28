@@ -62,10 +62,6 @@ class IcebergHash {
   //! TruncateValue: returns the truncated Value preserving type; throws for
   //! unsupported types
   static Value TruncateValue(const Value& v, idx_t width);
-  //! Byte length of the first `width` Unicode code points of a UTF-8 string
-  //! (Iceberg truncate[L] on strings)
-  static idx_t TruncatedStringLength(const char* data, idx_t size, idx_t width);
-
   static int32_t TruncateWidth(int64_t width) {
     if (width <= 0 || width > std::numeric_limits<int32_t>::max()) {
       throw InvalidInputException(

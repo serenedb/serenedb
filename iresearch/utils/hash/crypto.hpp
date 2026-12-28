@@ -79,7 +79,18 @@ class OpenSslHash {
   }
 
   static void HashEach(std::span<const std::string_view> messages,
-                       std::span<Digest<kDigestSize>> digests) noexcept;
+                       std::span<Digest<kDigestSize>> digests) noexcept {
+    HashEachRow(messages, digests);
+  }
+
+  static void HashEachRow(std::span<const std::string_view> messages,
+                          std::span<Digest<kDigestSize>> digests) noexcept {
+    for (size_t i = 0; i < messages.size(); ++i) {
+      OpenSslHash hash;
+      hash.Update(messages[i]);
+      hash.Finish(digests[i]);
+    }
+  }
 
  private:
   Context _context;

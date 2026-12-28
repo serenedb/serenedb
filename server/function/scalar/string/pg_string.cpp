@@ -31,7 +31,6 @@
 #include <fast_float/fast_float.h>
 #include <re2/re2.h>
 #include <simdutf.h>
-#include <util/utf.h>
 #include <zlib.h>
 
 #include <algorithm>
@@ -45,7 +44,6 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
@@ -61,8 +59,10 @@
 #include "server/formats/encoding/names.hpp"
 #include "server/formats/values/serialize.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/string/crypto_hash.hpp"
 #include "server/function/scalar/string/digits.hpp"
 #include "server/function/scalar/string/regexp.hpp"
+#include "server/function/scalar/string/slice.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/types/bytea.hpp"
@@ -1083,6 +1083,17 @@ std::string_view TrimBytes(std::string_view bytes, std::string_view set) {
   return bytes;
 }
 
+template<typename Hash>
+duckdb::ScalarFunction ShaFunction(std::string_view name) {
+  return {duckdb::Identifier{name},
+          {duckdb::LogicalType::BLOB},
+          duckdb::LogicalType::BLOB,
+          duckdb::crypto_hash_scalar::DigestFunction<Hash>,
+          nullptr,
+          nullptr,
+          duckdb::crypto_hash_scalar::InitLocalState<Hash>};
+}
+
 template<bool kLeft, bool kRight>
 void ByteaTrimFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                        duckdb::Vector& result) {
@@ -1095,84 +1106,6 @@ void ByteaTrimFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
 }
-
-struct Slice {
-  size_t offset = 0;
-  size_t size = 0;
-};
-
-Slice SliceOf(size_t size, int64_t start) {
-  const auto offset = static_cast<size_t>(std::max<int64_t>(start, 1) - 1);
-  return offset < size ? Slice{offset, size - offset} : Slice{};
-}
-
-Slice SliceOf(size_t size, int64_t start, int64_t length) {
-  if (length < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
-                    ERR_MSG("negative substring length not allowed"));
-  }
-  int64_t end = 0;
-  if (__builtin_add_overflow(start, length, &end)) {
-    return SliceOf(size, start);
-  }
-  if (end < 1) {
-    return {};
-  }
-  const auto from = std::max<int64_t>(start, 1);
-  const auto offset = static_cast<size_t>(from - 1);
-  return offset < size
-           ? Slice{offset,
-                   std::min(size - offset, static_cast<size_t>(end - from))}
-           : Slice{};
-}
-
-struct Bytes {
-  static size_t Size(const duckdb::string_t& data) { return data.GetSize(); }
-
-  static duckdb::string_t Take(duckdb::Vector&, const duckdb::string_t& data,
-                               Slice slice) {
-    return duckdb::string_t{data.AsView().substr(slice.offset, slice.size)};
-  }
-
-  static void Replace(auto& writer, const duckdb::string_t& data, Slice head,
-                      const duckdb::string_t& replacement, Slice tail) {
-    const auto bytes = data.AsView();
-    auto& out =
-      writer.WriteEmptyString(head.size + replacement.GetSize() + tail.size);
-    auto* ptr = out.GetDataWriteable();
-    ptr = absl::c_copy(bytes.substr(head.offset, head.size), ptr);
-    ptr = absl::c_copy(replacement.AsView(), ptr);
-    absl::c_copy(bytes.substr(tail.offset, tail.size), ptr);
-    out.Finalize();
-  }
-};
-
-struct Bits {
-  static size_t Size(const duckdb::string_t& data) {
-    return duckdb::Bit::BitLength(data);
-  }
-
-  static duckdb::string_t Take(duckdb::Vector& result,
-                               const duckdb::string_t& data, Slice slice) {
-    auto out = duckdb::StringVector::EmptyString(
-      result, duckdb::Bit::ComputeBitstringLen(slice.size));
-    duckdb::Bit::SetEmptyBitString(out, slice.size);
-    duckdb::Bit::CopyBits(data, slice.offset, slice.size, out, 0);
-    return out;
-  }
-
-  static void Replace(auto& writer, const duckdb::string_t& data, Slice head,
-                      const duckdb::string_t& replacement, Slice tail) {
-    const auto middle = Size(replacement);
-    const auto size = head.size + middle + tail.size;
-    auto& out = writer.WriteEmptyString(duckdb::Bit::ComputeBitstringLen(size));
-    duckdb::Bit::SetEmptyBitString(out, size);
-    duckdb::Bit::CopyBits(data, head.offset, head.size, out, 0);
-    duckdb::Bit::CopyBits(replacement, 0, middle, out, head.size);
-    duckdb::Bit::CopyBits(data, tail.offset, tail.size, out,
-                          head.size + middle);
-  }
-};
 
 std::unique_ptr<duckdb::FunctionData> SliceBind(
   duckdb::BindScalarFunctionInput& input) {
@@ -1191,7 +1124,8 @@ void SliceFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                                     duckdb::string_t>(
       args.data[0], args.data[1], result, args.size(),
       [&](const duckdb::string_t& data, int64_t start) {
-        return Units::Take(result, data, SliceOf(Units::Size(data), start));
+        return Units::Take(result, data,
+                           duckdb::SliceOf(Units::Size(data), start));
       });
   } else {
     duckdb::TernaryExecutor::Execute<duckdb::string_t, int64_t, int64_t,
@@ -1199,56 +1133,10 @@ void SliceFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
       args.data[0], args.data[1], args.data[2], result,
       [&](const duckdb::string_t& data, int64_t start, int64_t length) {
         return Units::Take(result, data,
-                           SliceOf(Units::Size(data), start, length));
+                           duckdb::SliceOf(Units::Size(data), start, length));
       });
   }
   duckdb::StringVector::AddHeapReference(result, args.data[0]);
-}
-
-template<typename Units>
-void OverlaySliceFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                          duckdb::Vector& result) {
-  const auto datas = args.data[0].Values<duckdb::string_t>();
-  const auto placings = args.data[1].Values<duckdb::string_t>();
-  const auto starts = args.data[2].Values<int64_t>();
-  std::optional<duckdb::VectorIterator<int64_t>> lengths;
-  if (args.ColumnCount() == 4) {
-    lengths = args.data[3].Values<int64_t>();
-  }
-  auto writer =
-    duckdb::FlatVector::Writer<duckdb::string_t>(result, args.size());
-  for (duckdb::idx_t row = 0; row < args.size(); ++row) {
-    const auto data = datas[row];
-    const auto placing = placings[row];
-    const auto start = starts[row];
-    if (!data.IsValid() || !placing.IsValid() || !start.IsValid()) {
-      writer.WriteNull();
-      continue;
-    }
-    const auto& replacement = placing.GetValue();
-    auto length = static_cast<int64_t>(Units::Size(replacement));
-    if (lengths) {
-      const auto entry = (*lengths)[row];
-      if (!entry.IsValid()) {
-        writer.WriteNull();
-        continue;
-      }
-      length = entry.GetValue();
-    }
-    if (start.GetValue() <= 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SUBSTRING_ERROR),
-                      ERR_MSG("negative substring length not allowed"));
-    }
-    int64_t after = 0;
-    if (__builtin_add_overflow(start.GetValue(), length, &after)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-                      ERR_MSG("integer out of range"));
-    }
-    const auto size = Units::Size(data.GetValue());
-    Units::Replace(writer, data.GetValue(),
-                   SliceOf(size, 1, start.GetValue() - 1), replacement,
-                   SliceOf(size, after));
-  }
 }
 
 void ByteaBitLengthFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
@@ -1285,23 +1173,6 @@ void Crc32cFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     args.data[0], result, args.size(), [](const duckdb::string_t& data) {
       return static_cast<int64_t>(
         static_cast<uint32_t>(absl::ComputeCrc32c(data.AsView())));
-    });
-}
-
-template<typename Hash>
-void ShaFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
-                 duckdb::Vector& result) {
-  duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
-    args.data[0], result, args.size(), [&](const duckdb::string_t& data) {
-      Hash hash;
-      hash.Update(data.AsView());
-      auto digest =
-        duckdb::StringVector::EmptyString(result, Hash::kDigestSize);
-      hash.Finish(std::span<uint8_t, Hash::kDigestSize>{
-        reinterpret_cast<uint8_t*>(digest.GetDataWriteable()),
-        Hash::kDigestSize});
-      digest.Finalize();
-      return digest;
     });
 }
 
@@ -1453,9 +1324,7 @@ void Unistr(std::string_view text, std::string& out) {
       pair_first = code;
       return;
     }
-    const re2::Rune rune = code;
-    char bytes[re2::UTFmax];
-    out.append(bytes, re2::runetochar(bytes, &rune));
+    irs::utf8_utils::AppendChar32(out, code);
   };
   for (size_t pos = 0; pos < text.size();) {
     if (text[pos] != '\\') {
@@ -1752,28 +1621,14 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
   }
   const auto bit = duckdb::LogicalType::BIT;
   for (const auto& [name, type, function] : {
-         std::tuple{"substring", blob, SliceFunction<Bytes>},
-         std::tuple{"substr", blob, SliceFunction<Bytes>},
-         std::tuple{"substring", bit, SliceFunction<Bits>},
+         std::tuple{"substring", blob, SliceFunction<duckdb::SliceBytes>},
+         std::tuple{"substr", blob, SliceFunction<duckdb::SliceBytes>},
+         std::tuple{"substring", bit, SliceFunction<duckdb::SliceBits>},
        }) {
     loader.AddFunction(
       duckdb::ScalarFunction{name, {type, bigint}, type, function});
     loader.AddFunction(duckdb::ScalarFunction{
       name, {type, bigint, bigint}, type, function, SliceBind});
-  }
-  for (const auto& [type, function] : {
-         std::pair{blob, OverlaySliceFunction<Bytes>},
-         std::pair{bit, OverlaySliceFunction<Bits>},
-       }) {
-    for (auto arguments : {
-           std::vector<duckdb::LogicalType>{type, type, bigint},
-           std::vector<duckdb::LogicalType>{type, type, bigint, bigint},
-         }) {
-      duckdb::ScalarFunction overlay{"overlay", std::move(arguments), type,
-                                     function};
-      overlay.SetFallible();
-      loader.AddFunction(std::move(overlay));
-    }
   }
   loader.AddFunction(duckdb::ScalarFunction{
     "bit_length", {blob}, bigint, ByteaBitLengthFunction});
@@ -1797,12 +1652,9 @@ void RegisterPgStringFunctions(duckdb::BuiltinFunctions& loader) {
     "crc32", {blob}, duckdb::LogicalType::BIGINT, Crc32Function});
   loader.AddFunction(duckdb::ScalarFunction{
     "crc32c", {blob}, duckdb::LogicalType::BIGINT, Crc32cFunction});
-  loader.AddFunction(
-    duckdb::ScalarFunction{"sha224", {blob}, blob, ShaFunction<irs::Sha224>});
-  loader.AddFunction(
-    duckdb::ScalarFunction{"sha384", {blob}, blob, ShaFunction<irs::Sha384>});
-  loader.AddFunction(
-    duckdb::ScalarFunction{"sha512", {blob}, blob, ShaFunction<irs::Sha512>});
+  loader.AddFunction(ShaFunction<irs::Sha224>("sha224"));
+  loader.AddFunction(ShaFunction<irs::Sha384>("sha384"));
+  loader.AddFunction(ShaFunction<irs::Sha512>("sha512"));
 
   {
     duckdb::ScalarFunctionSet set{"parse_ident"};

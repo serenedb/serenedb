@@ -31,7 +31,11 @@ namespace duckdb {
 bool IsPlainWord(std::string_view text);
 bool IsTakenByPostgres(std::string_view word);
 
-void AppendQuoted(std::string* out, std::string_view text, char quote);
+void AppendQuoted(std::string* out, std::string_view text, char quote,
+                  char escape);
+inline void AppendQuoted(std::string* out, std::string_view text, char quote) {
+  AppendQuoted(out, text, quote, quote);
+}
 std::string Quoted(std::string_view text, char quote);
 
 class SQLIdentifier {

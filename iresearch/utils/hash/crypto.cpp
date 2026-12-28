@@ -68,16 +68,6 @@ Digest<Hash::kDigestSize> Hmac(std::span<const uint8_t> key,
   return outer.Finish();
 }
 
-template<typename Hash>
-void HashEachRow(std::span<const std::string_view> messages,
-                 std::span<Digest<Hash::kDigestSize>> digests) noexcept {
-  for (size_t i = 0; i < messages.size(); ++i) {
-    Hash hash;
-    hash.Update(messages[i]);
-    hash.Finish(digests[i]);
-  }
-}
-
 #if defined(__x86_64__)
 
 IRS_TARGET_AVX512 void Md5Avx512(std::span<const std::string_view> messages,
@@ -120,7 +110,7 @@ void multi_buffer::Md5Baseline(std::span<const std::string_view> messages,
 #elif defined(__aarch64__) && defined(__ARM_NEON)
   Lanes<Md5Kernel<4>>::Hash(messages, digests);
 #else
-  HashEachRow<Md5>(messages, digests);
+  Md5::HashEachRow(messages, digests);
 #endif
 }
 
@@ -172,7 +162,7 @@ void Sha1::HashEach(std::span<const std::string_view> messages,
     return;
   }
 #endif
-  HashEachRow<Sha1>(messages, digests);
+  Sha1::HashEachRow(messages, digests);
 }
 
 template<>
@@ -185,7 +175,7 @@ void Sha256::HashEach(std::span<const std::string_view> messages,
     return;
   }
 #endif
-  HashEachRow<Sha256>(messages, digests);
+  Sha256::HashEachRow(messages, digests);
 }
 
 Digest<Md5::kDigestSize> HmacMd5(std::span<const uint8_t> key,

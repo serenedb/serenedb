@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
-#include <util/utf.h>
 
 #include <algorithm>
 #include <optional>
@@ -677,10 +676,7 @@ struct ParserContext {
         continue;
       }
       i += 4;
-      const re2::Rune rune = code;
-      char utf8[re2::UTFmax];
-      out.append(reinterpret_cast<const irs::byte_type*>(utf8),
-                 re2::runetochar(utf8, &rune));
+      irs::utf8_utils::AppendChar32(out, code);
     }
     return out;
   }

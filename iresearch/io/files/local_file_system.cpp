@@ -41,7 +41,6 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/glob.hpp"

@@ -266,9 +266,7 @@ bool FindNextLegalUtf8(std::string& str) {
     }();
     str.resize(last_start);
     if (codepoint <= static_cast<int32_t>(kMaxChar32)) {
-      char encoded[kMaxCharSize];
-      str.append(encoded,
-                 FromChar32(static_cast<uint32_t>(codepoint), encoded));
+      AppendChar32(str, static_cast<uint32_t>(codepoint));
       return true;
     }
   }

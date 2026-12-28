@@ -54,19 +54,20 @@ bool IsTakenByPostgres(std::string_view word) {
   return absl::c_binary_search(kPostgresTakenWords, word);
 }
 
-void AppendQuoted(std::string* out, std::string_view text, char quote) {
+void AppendQuoted(std::string* out, std::string_view text, char quote,
+                  char escape) {
   const auto start = out->size();
   out->resize_and_overwrite(
-    start + text.size() + CsvEscapes(text, quote, quote) + 2,
+    start + text.size() + CsvEscapes(text, quote, escape) + 2,
     [&](char* data, size_t size) {
-      CsvWriteQuoted(data + start, text, quote, quote);
+      CsvWriteQuoted(data + start, text, quote, escape);
       return size;
     });
 }
 
 std::string Quoted(std::string_view text, char quote) {
   std::string result;
-  AppendQuoted(&result, text, quote);
+  AppendQuoted(&result, text, quote, quote);
   return result;
 }
 

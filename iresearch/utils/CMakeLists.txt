@@ -87,7 +87,6 @@ sdb_unity_sources(
     containers/message_buffer.cpp
     debug/d_assert.cpp
     debug/fault_points.cpp
-    hash/checksum.cpp
     icu/utf8_validation.cpp
     json/document.cpp
     json/ranges.cpp

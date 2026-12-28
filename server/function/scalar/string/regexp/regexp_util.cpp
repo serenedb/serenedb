@@ -232,8 +232,7 @@ std::optional<RegexLiteral> RegexLiteral::FromPattern(const re2::RE2& pattern) {
   }
   std::string text;
   const auto append = [&](re2::Rune rune) {
-    char bytes[re2::UTFmax];
-    text.append(bytes, re2::runetochar(bytes, &rune));
+    irs::utf8_utils::AppendChar32(text, static_cast<uint32_t>(rune));
   };
   if (parts[0]->op() == re2::kRegexpLiteral) {
     append(parts[0]->rune());

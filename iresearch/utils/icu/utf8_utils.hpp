@@ -394,10 +394,15 @@ IRS_FORCE_INLINE constexpr uint32_t FromChar32(uint32_t cp,
   return 4;
 }
 
+template<typename String>
+void AppendChar32(String& output, uint32_t cp) {
+  typename String::value_type buffer[kMaxCharSize];
+  output.append(buffer, FromChar32(cp, buffer));
+}
+
 inline void FromUTF32(std::span<const uint32_t> input, std::string& output) {
   for (const auto cp : input) {
-    char buffer[kMaxCharSize];
-    output.append(buffer, FromChar32(cp, buffer));
+    AppendChar32(output, cp);
   }
 }
 

@@ -213,6 +213,7 @@ add_library(
     search/top/score_prune_scoring_test.cpp
     search/top/score_prune_test.cpp
     types/bignum_test.cpp
+    types/blob_test.cpp
     types/cast/variant_test.cpp
     types/hugeint_test.cpp
     types/logical_type_test.cpp

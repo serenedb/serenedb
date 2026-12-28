@@ -30,7 +30,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/hash/checksum.hpp"
 
 namespace duckdb {
 namespace {
@@ -44,6 +43,11 @@ struct CopyHeader {
   uint64_t header_size;
   uint64_t checksum;
 };
+
+uint32_t ChecksumOf(FileBuffer& buffer) {
+  return static_cast<uint32_t>(absl::ComputeCrc32c(
+    {const_char_ptr_cast(buffer.InternalBuffer()), buffer.AllocSize()}));
+}
 
 }  // namespace
 
@@ -271,9 +275,8 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName& name,
   ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(),
                                       buffer.AllocSize());
   try {
-    const CopyHeader header{
-      CopyHeader::MAGIC, buffer.AllocSize(), buffer.GetHeaderSize(),
-      Checksum(buffer.InternalBuffer(), buffer.AllocSize())};
+    const CopyHeader header{CopyHeader::MAGIC, buffer.AllocSize(),
+                            buffer.GetHeaderSize(), ChecksumOf(buffer)};
     auto handle = fs.OpenFile(staging, FileFlags::FILE_FLAGS_WRITE |
                                          FileFlags::FILE_FLAGS_FILE_CREATE |
                                          FileFlags::FILE_FLAGS_DISABLE_LOGGING);
@@ -311,8 +314,7 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(
           std::move(reusable_buffer), type);
         if (buffer->AllocSize() == alloc_size) {
           buffer->Read(context, *handle, sizeof(header));
-          if (Checksum(buffer->InternalBuffer(), alloc_size) ==
-              header.checksum) {
+          if (ChecksumOf(*buffer) == header.checksum) {
             result = std::move(buffer);
           }
         }

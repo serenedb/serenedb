@@ -114,8 +114,7 @@ void AppendUnescaped(std::string& out, uint32_t codepoint) {
   if (is_control || is_noncharacter) {
     return;
   }
-  char bytes[irs::utf8_utils::kMaxCharSize];
-  out.append(bytes, irs::utf8_utils::FromChar32(codepoint, bytes));
+  irs::utf8_utils::AppendChar32(out, codepoint);
 }
 
 std::optional<string_t> UnescapeHTML(Vector& result, const string_t& input,

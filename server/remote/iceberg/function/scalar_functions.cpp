@@ -17,6 +17,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/icu/utf8_count.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/remote/iceberg/expression/hash.hpp"
@@ -155,7 +156,7 @@ static void IcebergTruncateVarchar(DataChunk& input, ExpressionState& state,
     input.data[0], input.data[1], result, input.size(),
     [&result](int32_t L, string_t val) -> string_t {
       auto data = val.GetData();
-      auto length = IcebergHash::TruncatedStringLength(
+      auto length = Utf8CharacterOffset(
         data, val.GetSize(), static_cast<idx_t>(IcebergHash::TruncateWidth(L)));
       return StringVector::AddString(result, data, length);
     });

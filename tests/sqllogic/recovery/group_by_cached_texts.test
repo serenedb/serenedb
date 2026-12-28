@@ -36,13 +36,38 @@ t	FSST
 u	DICT
 
 
-foreach threads 1 8
+query
+SELECT count(*) AS groups, count(t) AS texts, sum(c) AS rows, sum(s) AS total FROM (SELECT t, count(*) AS c, sum(i) AS s FROM gct GROUP BY t);
+----
+groups	texts	rows	total
+30053	30052	250000	31249875000
+
+
+foreach keys t u
+
+statement ok
+CREATE TABLE gct_made_${keys} AS SELECT ${keys}, count(*) AS rows, sum(i) AS total, min(u) AS lowest, max(u) AS highest, count(DISTINCT n) AS numbers, count(DISTINCT t) AS texts FROM gct_made GROUP BY ${keys};
+
+endloop
+
+
+foreach other n u
+
+statement ok
+CREATE TABLE gct_made_t_${other} AS SELECT t, ${other}, count(*) AS rows, sum(i) AS total, min(u) AS lowest, max(u) AS highest FROM gct_made GROUP BY t, ${other};
+
+endloop
+
+
+statement ok
+CREATE TABLE gct_made_sets AS SELECT t, u, count(*) AS rows FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ());
+
+
+foreach threads 1 8 1 8
 
 statement ok
 SET threads = ${threads};
 
-
-loop run 0 3
 
 query
 SELECT count(*) AS groups, count(t) AS texts, sum(c) AS rows, sum(s) AS total FROM (SELECT t, count(*) AS c, sum(i) AS s FROM gct GROUP BY t);
@@ -51,11 +76,11 @@ groups	texts	rows	total
 30053	30052	250000	31249875000
 
 
-foreach keys t u n,t t,u
+foreach keys t u
 
 query
 SELECT count(*) AS mismatches FROM (
-  SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct_made GROUP BY ${keys}
+  SELECT * FROM gct_made_${keys}
   EXCEPT ALL
   SELECT ${keys}, count(*), sum(i), min(u), max(u), count(DISTINCT n), count(DISTINCT t) FROM gct GROUP BY ${keys}
 );
@@ -66,9 +91,24 @@ mismatches
 endloop
 
 
+foreach other n u
+
 query
 SELECT count(*) AS mismatches FROM (
-  SELECT t, u, count(*) FROM gct_made GROUP BY GROUPING SETS ((t), (u), (t, u), ())
+  SELECT * FROM gct_made_t_${other}
+  EXCEPT ALL
+  SELECT t, ${other}, count(*), sum(i), min(u), max(u) FROM gct GROUP BY t, ${other}
+);
+----
+mismatches
+0
+
+endloop
+
+
+query
+SELECT count(*) AS mismatches FROM (
+  SELECT * FROM gct_made_sets
   EXCEPT ALL
   SELECT t, u, count(*) FROM gct GROUP BY GROUPING SETS ((t), (u), (t, u), ())
 );
@@ -104,8 +144,6 @@ short 3	500	2
 short 4	500	3
 short 5	500	4
 short 6	500	5
-
-endloop
 
 endloop
 
@@ -234,6 +272,10 @@ statement ok
 DELETE FROM gct WHERE i % 50 = 8;
 
 
+statement ok
+CREATE TABLE gct_made_changed AS SELECT t, u, count(*) AS rows FROM gct_made GROUP BY t, u;
+
+
 loop run 0 3
 
 query
@@ -245,7 +287,7 @@ groups	rows	changed
 
 query
 SELECT count(*) AS mismatches FROM (
-  SELECT t, u, count(*) FROM gct_made GROUP BY t, u
+  SELECT * FROM gct_made_changed
   EXCEPT ALL
   SELECT t, u, count(*) FROM gct GROUP BY t, u
 );

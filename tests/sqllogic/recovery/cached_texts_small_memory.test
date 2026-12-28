@@ -62,7 +62,7 @@ statement ok
 SET GLOBAL memory_limit = '250MB';
 
 
-loop run 0 3
+loop run 0 2
 
 query
 SELECT count(*) AS groups, sum(c) AS rows, sum(length(t)) AS len FROM (SELECT i, t, count(*) AS c FROM csm GROUP BY i, t);

@@ -80,8 +80,8 @@ irs::detail::FoldReach ScanGlobalState::UnitSpan(
                      !segment.skips && segment.groups.Count() <= fold_rgs)) {
     return {0, folds};
   }
-  return {static_cast<irs::doc_id_t>(
-            in_order ? unit.rows.end - unit.rows.begin : rg_size),
+  return {static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
+                                              : rg_size),
           folds};
 }
 

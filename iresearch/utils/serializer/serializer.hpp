@@ -19,6 +19,7 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/identifier.hpp"
+#include "iresearch/types/oid.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/types/value_operations.hpp"
@@ -31,7 +32,6 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/serialization_traits.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
-#include "server/catalog/oid.hpp"
 
 namespace duckdb {
 

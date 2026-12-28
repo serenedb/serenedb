@@ -376,171 +376,6 @@ void ParseStateParameters(const Value& parameters,
 void ParseOrderBys(const Value& order_value, idx_t column_count,
                    std::vector<SortedAggregateStateOrder>& orders);
 
-enum class StateCast : uint8_t {
-  Refused,
-  MayFail,
-  Succeeds,
-};
-
-std::optional<uint8_t> NumberScale(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::DECIMAL) {
-    return DecimalType::GetScale(type);
-  }
-  return type.IsNumeric() || type.id() == LogicalTypeId::BOOLEAN
-           ? std::optional<uint8_t>{0}
-           : std::nullopt;
-}
-
-StateCast CastOfValues(const LogicalType& from, const LogicalType& to) {
-  if (LogicalType::DefaultForceMaxLogicalType(from, to) == to) {
-    return StateCast::Succeeds;
-  }
-  switch (GetCastFidelity(from, to)) {
-    case CastFidelity::Value:
-      return StateCast::Succeeds;
-    case CastFidelity::ValueOrError:
-      return StateCast::MayFail;
-    default:
-      return StateCast::Refused;
-  }
-}
-
-StateCast CastOfComparedValues(const LogicalType& from, const LogicalType& to) {
-  const bool has_text = TypeVisitor::Contains(from, LogicalTypeId::VARCHAR) ||
-                        TypeVisitor::Contains(to, LogicalTypeId::VARCHAR);
-  return has_text && !from.EqualsIncludingCollation(to)
-           ? StateCast::Refused
-           : CastOfValues(from, to);
-}
-
-std::string PrimaryName(const std::string& aggregate) {
-  const auto* found = sdb::catalog::Builtins::Get().Find(
-    sdb::catalog::Kind::Aggregate, aggregate);
-  if (!found) {
-    return aggregate;
-  }
-  const auto& functions =
-    found->As<sdb::catalog::AggregateDefinition>().functions;
-  const auto primary_name = functions.GetFunctionByOffset(0)->alias_of;
-  return primary_name.empty() ? aggregate : std::string{primary_name};
-}
-
-class StateSource {
- public:
-  explicit StateSource(const LogicalType& state)
-    : _layout{state.WithoutName()} {
-    const auto& properties = state.GetExtensionInfo()->properties;
-    _name = StringValue::Get(properties.at("function_name"));
-    _aggregate = PrimaryName(_name);
-    ParseStateParameters(properties.at("parameters"), _arguments, _constants);
-    const auto orders = properties.find("order_bys");
-    if (orders == properties.end()) {
-      return;
-    }
-    const auto& columns =
-      StructType::GetChildTypes(ListType::GetChildType(_layout));
-    ParseOrderBys(orders->second, columns.size(), _orders);
-    for (const auto& order : _orders) {
-      _keys.push_back(columns[order.column].second);
-    }
-  }
-
-  StateCast CastTo(const StateSource& target) const {
-    if (IsCount() && target.IsCount()) {
-      return StateCast::Succeeds;
-    }
-    if (_aggregate != target._aggregate || _orders != target._orders ||
-        Separator() != target.Separator()) {
-      return StateCast::Refused;
-    }
-    auto cast = StateCast::Succeeds;
-    const auto argument_count =
-      std::min(_arguments.size(), target._arguments.size());
-    for (idx_t at = 0; at < argument_count; at++) {
-      if (!_constants.contains(at)) {
-        cast = std::min(cast, CastOfArgument(target, at));
-      }
-    }
-    for (idx_t at = 0; at < _keys.size(); at++) {
-      cast = std::min(cast, CastOfComparedValues(_keys[at], target._keys[at]));
-    }
-    return cast;
-  }
-
-  std::string ToString() const {
-    std::vector<std::string> arguments;
-    for (idx_t at = 0; at < _arguments.size(); at++) {
-      const auto constant = _constants.find(at);
-      arguments.push_back(constant == _constants.end()
-                            ? TypeName(_arguments[at])
-                            : constant->second.ToSQLString());
-    }
-    std::vector<std::string> orders;
-    for (idx_t at = 0; at < _keys.size(); at++) {
-      const auto& [column, order_type, null_order] = _orders[at];
-      orders.push_back(absl::StrCat(
-        TypeName(_keys[at]), order_type == OrderType::DESCENDING ? " DESC" : "",
-        null_order == OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
-                                                   : " NULLS LAST"));
-    }
-    return absl::StrCat(_name, "(", absl::StrJoin(arguments, ", "),
-                        orders.empty() ? "" : " ORDER BY ",
-                        absl::StrJoin(orders, ", "), ")");
-  }
-
- private:
-  static constexpr std::string_view kCarryFirstArgument[] = {
-    "any_value", "arg_max",      "arg_max_null",       "arg_max_nulls_last",
-    "arg_min",   "arg_min_null", "arg_min_nulls_last", "first",
-    "last",      "list",         "string_agg",
-  };
-
-  static std::string TypeName(const LogicalType& type) {
-    return TypeExpression::FromLogicalType(type)->ToString();
-  }
-
-  bool IsCount() const {
-    return _aggregate == "count" || _aggregate == "count_star";
-  }
-
-  std::string_view Separator() const {
-    if (_aggregate != "string_agg") {
-      return {};
-    }
-    const auto separator = _constants.find(1);
-    return separator == _constants.end()
-             ? std::string_view{","}
-             : std::string_view{StringValue::Get(separator->second)};
-  }
-
-  bool Holds(const LogicalType& argument) const {
-    return TypeVisitor::Contains(
-      _layout, [&](const LogicalType& part) { return part == argument; });
-  }
-
-  StateCast CastOfArgument(const StateSource& target, idx_t at) const {
-    const auto& from = _arguments[at];
-    const auto& to = target._arguments[at];
-    const auto scale = NumberScale(from);
-    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
-                           (Holds(from) && target.Holds(to));
-    if (!same_unit) {
-      return StateCast::Refused;
-    }
-    return at == 0 && absl::c_contains(kCarryFirstArgument, _aggregate)
-             ? CastOfValues(from, to)
-             : CastOfComparedValues(from, to);
-  }
-
-  LogicalType _layout;
-  std::string _name;
-  std::string _aggregate;
-  std::vector<LogicalType> _arguments;
-  std::map<idx_t, Value> _constants;
-  std::vector<SortedAggregateStateOrder> _orders;
-  std::vector<LogicalType> _keys;
-};
-
 std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   ClientContext& context, BoundSimpleFunction& function,
   std::span<const std::unique_ptr<Expression>> arguments) {
@@ -1129,6 +964,225 @@ void ToAggregateStateFunction(DataChunk& input, ExpressionState& state,
   result.Reinterpret(input.data[0]);
 }
 
+enum class StateCast : uint8_t {
+  Refused,
+  MayFail,
+  Succeeds,
+};
+
+enum class ArgumentUse : uint8_t {
+  Kept,
+  Collated,
+  Ranked,
+};
+
+std::optional<uint8_t> NumberScale(const LogicalType& type) {
+  if (type.id() == LogicalTypeId::DECIMAL) {
+    return DecimalType::GetScale(type);
+  }
+  return type.IsNumeric() || type.id() == LogicalTypeId::BOOLEAN
+           ? std::optional<uint8_t>{0}
+           : std::nullopt;
+}
+
+bool NeedsSameText(const LogicalType& type, ArgumentUse use) {
+  return use != ArgumentUse::Kept &&
+         TypeVisitor::Contains(type, [&](const LogicalType& part) {
+           return part.id() == LogicalTypeId::VARCHAR &&
+                  (use == ArgumentUse::Ranked ||
+                   !StringType::GetCollation(part).empty());
+         });
+}
+
+StateCast CastOfValues(const LogicalType& from, const LogicalType& to,
+                       ArgumentUse use) {
+  if ((NeedsSameText(from, use) || NeedsSameText(to, use)) &&
+      !from.EqualsIncludingCollation(to)) {
+    return StateCast::Refused;
+  }
+  if (LogicalType::DefaultForceMaxLogicalType(from, to) == to) {
+    return StateCast::Succeeds;
+  }
+  switch (GetCastFidelity(from, to)) {
+    case CastFidelity::Value:
+      return StateCast::Succeeds;
+    case CastFidelity::ValueOrError:
+      return StateCast::MayFail;
+    default:
+      return StateCast::Refused;
+  }
+}
+
+std::string PrimaryName(const std::string& aggregate) {
+  const auto* found = sdb::catalog::Builtins::Get().Find(
+    sdb::catalog::Kind::Aggregate, aggregate);
+  if (!found) {
+    return aggregate;
+  }
+  const auto& functions =
+    found->As<sdb::catalog::AggregateDefinition>().functions;
+  const auto primary_name = functions.GetFunctionByOffset(0)->alias_of;
+  return primary_name.empty() ? aggregate : std::string{primary_name};
+}
+
+class StateSource {
+ public:
+  explicit StateSource(const LogicalType& state)
+    : _layout{state.WithoutName()} {
+    const auto& properties = state.GetExtensionInfo()->properties;
+    _name = StringValue::Get(properties.at("function_name"));
+    _aggregate = PrimaryName(_name);
+    ParseStateParameters(properties.at("parameters"), _arguments, _constants);
+    if (const auto orders = properties.find("order_bys");
+        orders != properties.end()) {
+      ParseOrderBys(orders->second, Columns().size(), _orders);
+    }
+  }
+
+  bool IsSameAggregate(const StateSource& other) const {
+    return _aggregate == other._aggregate && _orders == other._orders &&
+           Separator() == other.Separator();
+  }
+
+  StateCast CastTo(const StateSource& target) const {
+    if (IsCount() && target.IsCount()) {
+      return StateCast::Succeeds;
+    }
+    if (!IsSameAggregate(target)) {
+      return StateCast::Refused;
+    }
+    auto cast = StateCast::Succeeds;
+    const auto argument_count =
+      std::min(_arguments.size(), target._arguments.size());
+    for (idx_t at = 0; at < argument_count; at++) {
+      if (!_constants.contains(at)) {
+        cast = std::min(cast, CastOfArgument(target, at));
+      }
+    }
+    for (const auto& order : _orders) {
+      cast = std::min(cast, CastOfValues(Columns()[order.column].second,
+                                         target.Columns()[order.column].second,
+                                         ArgumentUse::Collated));
+    }
+    return cast;
+  }
+
+  LogicalType Widened(ClientContext& context, const StateSource& other) const {
+    const auto widen = [&](LogicalType& type, const LogicalType& other_type) {
+      type = LogicalType::ForceMaxLogicalType(context, type, other_type);
+    };
+    auto arguments = _arguments;
+    const auto argument_count =
+      std::min(arguments.size(), other._arguments.size());
+    for (idx_t at = 0; at < argument_count; at++) {
+      if (!_constants.contains(at)) {
+        widen(arguments[at], other._arguments[at]);
+      }
+    }
+    const auto bound =
+      BindExportedAggregate(context, _name, arguments, _constants);
+    if (_orders.empty()) {
+      return CreateAggregateStateType(bound->aggr, bound->bind_data.get());
+    }
+    auto columns = Columns();
+    for (idx_t at = 0; at < columns.size(); at++) {
+      widen(columns[at].second, other.Columns()[at].second);
+    }
+    return CreateSortedAggregateStateType(
+      bound->aggr, bound->bind_data.get(),
+      LogicalType::STRUCT(std::move(columns)), _orders);
+  }
+
+  std::string ToString() const {
+    std::vector<std::string> arguments;
+    for (idx_t at = 0; at < _arguments.size(); at++) {
+      const auto constant = _constants.find(at);
+      arguments.push_back(constant == _constants.end()
+                            ? TypeName(_arguments[at])
+                            : constant->second.ToSQLString());
+    }
+    std::vector<std::string> orders;
+    for (const auto& [column, order_type, null_order] : _orders) {
+      orders.push_back(absl::StrCat(
+        TypeName(Columns()[column].second),
+        order_type == OrderType::DESCENDING ? " DESC" : "",
+        null_order == OrderByNullType::NULLS_FIRST ? " NULLS FIRST"
+                                                   : " NULLS LAST"));
+    }
+    return absl::StrCat(_name, "(", absl::StrJoin(arguments, ", "),
+                        orders.empty() ? "" : " ORDER BY ",
+                        absl::StrJoin(orders, ", "), ")");
+  }
+
+ private:
+  static constexpr std::string_view kKeepFirstArgument[] = {
+    "any_value",
+    "arg_max",
+    "arg_max_null",
+    "arg_max_nulls_last",
+    "arg_min",
+    "arg_min_null",
+    "arg_min_nulls_last",
+    "first",
+    "last",
+    "list",
+    "median",
+    "quantile_disc",
+    "string_agg",
+  };
+
+  static std::string TypeName(const LogicalType& type) {
+    return TypeExpression::FromLogicalType(type)->ToString();
+  }
+
+  const child_list_t<LogicalType>& Columns() const {
+    return StructType::GetChildTypes(ListType::GetChildType(_layout));
+  }
+
+  bool IsCount() const {
+    return _aggregate == "count" || _aggregate == "count_star";
+  }
+
+  std::string_view Separator() const {
+    if (_aggregate != "string_agg") {
+      return {};
+    }
+    const auto separator = _constants.find(1);
+    return separator == _constants.end()
+             ? std::string_view{","}
+             : std::string_view{StringValue::Get(separator->second)};
+  }
+
+  ArgumentUse UseOf(idx_t at) const {
+    if (at == 0 && absl::c_contains(kKeepFirstArgument, _aggregate)) {
+      return ArgumentUse::Kept;
+    }
+    return _aggregate == "approx_top_k" ? ArgumentUse::Collated
+                                        : ArgumentUse::Ranked;
+  }
+
+  bool Holds(const LogicalType& argument) const {
+    return TypeVisitor::Contains(
+      _layout, [&](const LogicalType& part) { return part == argument; });
+  }
+
+  StateCast CastOfArgument(const StateSource& target, idx_t at) const {
+    const auto& from = _arguments[at];
+    const auto& to = target._arguments[at];
+    const auto scale = NumberScale(from);
+    const bool same_unit = from == to || (scale && scale == NumberScale(to)) ||
+                           (Holds(from) && target.Holds(to));
+    return same_unit ? CastOfValues(from, to, UseOf(at)) : StateCast::Refused;
+  }
+
+  LogicalType _layout;
+  std::string _name;
+  std::string _aggregate;
+  std::vector<LogicalType> _arguments;
+  std::map<idx_t, Value> _constants;
+  std::vector<SortedAggregateStateOrder> _orders;
+};
+
 bool AreStates(const LogicalType& left, const LogicalType& right) {
   return left.IsAggregateState() && right.IsAggregateState();
 }
@@ -1150,11 +1204,26 @@ BoundCastInfo BindStateCast(BindCastInput& input, const LogicalType& source,
     input.GetCastFunction(source.WithoutName(), target.WithoutName()));
 }
 
-bool PickState(LogicalTypeResolver&, const LogicalType& left,
+bool PickState(LogicalTypeResolver& resolver, const LogicalType& left,
                const LogicalType& right, LogicalType& result) {
   const StateSource first{left};
   const StateSource second{right};
-  result = first.CastTo(second) > second.CastTo(first) ? right : left;
+  auto best = StateCast::Refused;
+  const auto consider = [&](const LogicalType& state) {
+    const StateSource target{state};
+    const auto cast = std::min(first.CastTo(target), second.CastTo(target));
+    if (cast > best) {
+      best = cast;
+      result = state;
+    }
+  };
+  result = left;
+  consider(left);
+  consider(right);
+  if (best != StateCast::Succeeds && resolver.context &&
+      first.IsSameAggregate(second)) {
+    consider(first.Widened(*resolver.context, second));
+  }
   return true;
 }
 

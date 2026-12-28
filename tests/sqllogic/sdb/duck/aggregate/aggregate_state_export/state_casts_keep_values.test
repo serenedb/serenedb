@@ -53,6 +53,24 @@ SELECT
 numbers	decimals	days
 small	small	small
 
+query
+SELECT finalize(combine_aggr(a)) AS most, finalize(combine_aggr(b)) AS best, finalize(combine_aggr(c)) AS sorted FROM (
+  SELECT max(i) EXPORT_STATE AS a, arg_max('whole', i) EXPORT_STATE AS b, list(i ORDER BY i) EXPORT_STATE AS c FROM (VALUES (70000)) t(i)
+  UNION ALL
+  SELECT max(d) EXPORT_STATE, arg_max('fine', d) EXPORT_STATE, list(d ORDER BY d) EXPORT_STATE FROM (VALUES (0.5::DECIMAL(4,1))) t(d)) q;
+----
+most	best	sorted
+70000.0	whole	{0.5,70000.0}
+
+query
+SELECT finalize(combine_aggr(a)) AS best, finalize(combine_aggr(b)) AS most FROM (
+  SELECT arg_max(1::INTEGER, 0.25::DOUBLE) EXPORT_STATE AS a, max(5::UINTEGER) EXPORT_STATE AS b
+  UNION ALL
+  SELECT arg_max(1.5::DOUBLE, 0::INTEGER) EXPORT_STATE, max(-1::INTEGER) EXPORT_STATE) q;
+----
+best	most
+1	5
+
 statement ok
 SET TimeZone = 'Asia/Tokyo';
 
@@ -76,6 +94,15 @@ SELECT list_sort(finalize(combine_aggr(a))) AS texts, finalize(combine_aggr(b)) 
 ----
 texts	best	some_text	joined
 {7,b}	A	Y	Y
+
+query
+SELECT finalize(combine_aggr(a)) AS middle, finalize(combine_aggr(b)) AS sorted, list_sort(finalize(combine_aggr(c))) AS frequent FROM (
+  SELECT quantile_disc(i, 0.5) EXPORT_STATE AS a, list(i ORDER BY i) EXPORT_STATE AS b, approx_top_k(i, 9) EXPORT_STATE AS c FROM (VALUES (9), (10)) v(i)
+  UNION ALL
+  SELECT quantile_disc(t, 0.5) EXPORT_STATE, list(t ORDER BY t) EXPORT_STATE, approx_top_k(t, 9) EXPORT_STATE FROM (VALUES ('2'), ('a')) v(t)) q;
+----
+middle	sorted	frequent
+2	{10,2,9,a}	{10,2,9,a}
 
 query
 SELECT finalize(combine_aggr(a)) AS mean, finalize(combine_aggr(b)) AS every_value, finalize(combine_aggr(c)) AS best, finalize(combine_aggr(d)) AS spread, finalize(combine_aggr(e)) AS joined FROM (
@@ -114,9 +141,9 @@ db error: ERROR: cannot cast the state of list(integer) to the state of list(int
 
 
 statement error
-SELECT finalize(combine_aggr(s)) FROM (SELECT list(i ORDER BY i) EXPORT_STATE AS s FROM whole UNION ALL SELECT list(i ORDER BY i::VARCHAR) EXPORT_STATE FROM whole) q;
+SELECT finalize(combine_aggr(s)) FROM (SELECT max(i) EXPORT_STATE AS s FROM whole UNION ALL SELECT max(i::VARCHAR) EXPORT_STATE FROM whole) q;
 ----
-db error: ERROR: cannot cast the state of list(integer ORDER BY varchar NULLS LAST) to the state of list(integer ORDER BY integer NULLS LAST)
+db error: ERROR: cannot cast the state of max(varchar) to the state of max(integer)
 
 
 statement error
@@ -152,4 +179,4 @@ total	most
 statement error
 INSERT INTO kept (most) SELECT max(3000000000) EXPORT_STATE;
 ----
-db error: ERROR: Type INT64 with value 3000000000 can't be cast because the value is out of range for the destination type INT32
+db error: ERROR: Type INT64 with value 3000000000 can't be cast because the value is out of range for the destination type INT32 when casting from source column max(CAST(3000000000 AS BIGINT)) EXPORT_STATE

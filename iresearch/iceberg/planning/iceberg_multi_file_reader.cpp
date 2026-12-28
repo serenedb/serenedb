@@ -35,6 +35,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -84,7 +86,7 @@ using MultiFileColumnPath = std::vector<idx_t>;
 
 static void PopulateFieldIdMap(
   std::span<const MultiFileColumnDefinition> columns,
-  irs::containers::NodeHashMap<int32_t, MultiFileColumnPath>& field_id_map,
+  irs::containers::FlatHashMap<int32_t, MultiFileColumnPath>& field_id_map,
   MultiFileColumnPath& column_path) {
   for (idx_t i = 0; i < columns.size(); i++) {
     auto& column = columns[i];
@@ -97,9 +99,9 @@ static void PopulateFieldIdMap(
   }
 }
 
-static irs::containers::NodeHashMap<int32_t, MultiFileColumnPath>
+static irs::containers::FlatHashMap<int32_t, MultiFileColumnPath>
 CreateFieldIdMap(std::span<const MultiFileColumnDefinition> columns) {
-  irs::containers::NodeHashMap<int32_t, MultiFileColumnPath> result;
+  irs::containers::FlatHashMap<int32_t, MultiFileColumnPath> result;
   MultiFileColumnPath column_path;
   PopulateFieldIdMap(columns, result, column_path);
   return result;
@@ -303,7 +305,7 @@ IcebergMultiFileReader::AddEqualityDeleteColumns(
 
 static void ApplyFieldMapping(
   MultiFileColumnDefinition& col, std::span<const IcebergFieldMapping> mappings,
-  const irs::containers::NodeHashMap<std::string, idx_t>& fields,
+  const irs::containers::FlatHashMap<std::string, idx_t>& fields,
   ClientContext& context,
   optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
   if (!col.identifier.IsNull()) {
@@ -347,11 +349,11 @@ static void ApplyFieldMapping(
 }
 
 void IcebergMultiFileReader::ApplyPartitionConstants(
-  const irs::containers::NodeHashMap<int32_t, Value>& constants,
+  const irs::containers::FlatHashMap<int32_t, Value>& constants,
   MultiFileReaderData& reader_data,
   std::span<const MultiFileColumnDefinition> global_columns,
   std::span<const ColumnIndex> global_column_ids) {
-  irs::containers::NodeHashSet<int32_t> local_ids;
+  irs::containers::FlatHashSet<int32_t> local_ids;
   for (auto& column : reader_data.reader->columns) {
     if (!column.identifier.IsNull()) {
       local_ids.insert(column.GetIdentifierFieldId());
@@ -403,7 +405,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   optional_ptr<TableFilterSet> table_filters, ClientContext& context,
   MultiFileGlobalState& gstate, const IcebergTableMetadataSchemas& schemas,
   std::span<const IcebergFieldMapping> mappings, IcebergDeletePlan delete_plan,
-  const irs::containers::NodeHashMap<int32_t, Value>& partition_constants) {
+  const irs::containers::FlatHashMap<int32_t, Value>& partition_constants) {
   auto& iceberg_state = downCast<IcebergMultiFileReaderGlobalState>(
     *gstate.multi_file_reader_state);
   auto file_id = reader_data.reader->file_list_idx.GetIndex();

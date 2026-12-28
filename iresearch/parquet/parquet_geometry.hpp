@@ -23,8 +23,8 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/storage/statistics/geometry_stats.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
 #include "parquet_types.h"
 
 namespace duckdb_parquet {

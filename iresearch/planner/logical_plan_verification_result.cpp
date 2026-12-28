@@ -16,7 +16,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -394,7 +394,7 @@ static bool IsStableFactType(const LogicalType& type) {
 
 static bool FactsAreValid(
   const std::vector<std::pair<std::string, Value>>& facts) {
-  irs::containers::NodeHashSet<std::string> names;
+  irs::containers::FlatHashSet<std::string> names;
   for (auto& fact : facts) {
     if (fact.first.empty() || !IsStableFactType(fact.second.type()) ||
         !names.insert(fact.first).second) {

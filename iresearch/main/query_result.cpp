@@ -34,10 +34,10 @@ BaseQueryResult::BaseQueryResult(StatementType statement_type,
                                  std::vector<LogicalType> types_p,
                                  std::vector<Identifier> names_p)
   : statement_type(statement_type),
+    success(true),
     properties(std::move(properties_p)),
     types(std::move(types_p)),
-    names(std::move(names_p)),
-    success(true) {
+    names(std::move(names_p)) {
   D_ASSERT(types.size() == names.size());
 }
 

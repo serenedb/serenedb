@@ -30,6 +30,7 @@
 #include "iresearch/common/printer.hpp"
 #endif
 #include "iresearch/common/stacktrace.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -37,17 +38,17 @@ Exception::Exception(ExceptionType exception_type, std::string_view message)
   : std::runtime_error(ToJSON(exception_type, message)) {}
 
 Exception::Exception(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   ExceptionType exception_type, std::string_view message)
   : std::runtime_error(ToJSON(extra_info, exception_type, message)) {}
 
 std::string Exception::ToJSON(ExceptionType type, std::string_view message) {
-  irs::containers::NodeHashMap<std::string, std::string> extra_info;
+  irs::containers::FlatHashMap<std::string, std::string> extra_info;
   return ToJSON(extra_info, type, message);
 }
 
 std::string Exception::ToJSON(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   ExceptionType type, std::string_view message) {
 #ifndef DUCKDB_DEBUG_STACKTRACE
   // by default we only enable stack traces for internal exceptions
@@ -165,29 +166,29 @@ ExceptionType Exception::StringToExceptionType(std::string_view type) {
   return ExceptionType::INVALID;
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(const Expression& expr) {
   return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(const ParsedExpression& expr) {
   return InitializeExtraInfo(expr.GetQueryLocation());
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(const QueryErrorContext& error_context) {
   return InitializeExtraInfo(error_context.query_location);
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(const TableRef& ref) {
   return InitializeExtraInfo(ref.query_location);
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(QueryLocation error_location) {
-  irs::containers::NodeHashMap<std::string, std::string> result;
+  irs::containers::FlatHashMap<std::string, std::string> result;
   SetQueryLocation(error_location, result);
   return result;
 }
@@ -204,10 +205,10 @@ bool Exception::IsExecutionError(ExceptionType type) {
   }
 }
 
-irs::containers::NodeHashMap<std::string, std::string>
+irs::containers::FlatHashMap<std::string, std::string>
 Exception::InitializeExtraInfo(std::string_view subtype,
                                QueryLocation error_location) {
-  irs::containers::NodeHashMap<std::string, std::string> result;
+  irs::containers::FlatHashMap<std::string, std::string> result;
   result["error_subtype"].assign(subtype);
   SetQueryLocation(error_location, result);
   return result;
@@ -215,7 +216,7 @@ Exception::InitializeExtraInfo(std::string_view subtype,
 
 void Exception::SetQueryLocation(
   QueryLocation error_location,
-  irs::containers::NodeHashMap<std::string, std::string>& extra_info) {
+  irs::containers::FlatHashMap<std::string, std::string>& extra_info) {
   if (error_location.IsValid()) {
     // "position" is the start offset (kept for backwards compatibility with
     // existing consumers)
@@ -274,7 +275,7 @@ PermissionException::PermissionException(std::string_view msg)
   : Exception(ExceptionType::PERMISSION, msg) {}
 
 PermissionException::PermissionException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::PERMISSION, msg) {}
 
@@ -282,7 +283,7 @@ SyntaxException::SyntaxException(std::string_view msg)
   : Exception(ExceptionType::SYNTAX, msg) {}
 
 SyntaxException::SyntaxException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::SYNTAX, msg) {}
 
@@ -293,7 +294,7 @@ IOException::IOException(std::string_view msg)
   : Exception(ExceptionType::IO, msg) {}
 
 IOException::IOException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::IO, msg) {}
 
@@ -301,7 +302,7 @@ DataCorruptionException::DataCorruptionException(std::string_view msg)
   : Exception(ExceptionType::DATA_CORRUPTION, msg) {}
 
 NotImplementedException::NotImplementedException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::NOT_IMPLEMENTED, msg) {}
 
@@ -330,7 +331,7 @@ InternalException::InternalException(std::string_view msg)
 }
 
 InternalException::InternalException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::INTERNAL, msg) {}
 
@@ -338,7 +339,7 @@ InvalidInputException::InvalidInputException(std::string_view msg)
   : Exception(ExceptionType::INVALID_INPUT, msg) {}
 
 InvalidInputException::InvalidInputException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::INVALID_INPUT, msg) {}
 
@@ -347,7 +348,7 @@ InvalidConfigurationException::InvalidConfigurationException(
   : Exception(ExceptionType::INVALID_CONFIGURATION, msg) {}
 
 InvalidConfigurationException::InvalidConfigurationException(
-  const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
   std::string_view msg)
   : Exception(extra_info, ExceptionType::INVALID_CONFIGURATION, msg) {}
 

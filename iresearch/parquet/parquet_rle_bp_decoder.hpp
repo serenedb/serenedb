@@ -23,8 +23,8 @@ class RleBpDecoder {
   RleBpDecoder(data_ptr_t buffer, uint32_t buffer_len, uint32_t bit_width)
     : buffer_(buffer, buffer_len),
       bit_width_(bit_width),
-      current_value_(0),
       repeat_count_(0),
+      current_value_(0),
       literal_count_(0) {
     if (bit_width >= 64) {
       throw std::runtime_error("Decode bit width too large");
@@ -129,13 +129,13 @@ class RleBpDecoder {
 
   /// Number of bits needed to encode the value. Must be between 0 and 64.
   uint32_t bit_width_;
-  uint64_t current_value_;
   uint32_t repeat_count_;
+  uint64_t current_value_;
   uint32_t literal_count_;
   uint8_t byte_encoded_len;
-  uint64_t max_val;
 
   uint8_t bitpack_pos = 0;
+  uint64_t max_val;
 
   /// Fills literal_count_ and repeat_count_ with next values. Returns false if
   /// there are no more.

@@ -116,14 +116,14 @@ ReplicationTarget SubscriptionState::TargetOf(
     .publications = definition.publications,
     .slot_name = definition.slot,
     .origin = definition.origin,
-    .start_lsn = current.progress.position,
-    .skip_lsn = configuration.skip,
     .binary = definition.binary,
     .streaming =
       definition.streaming != catalog::SubscriptionDefinition::Streaming::Off,
     .disable_on_error = definition.disable_on_error,
     .run_as_owner = definition.run_as_owner,
     .require_password = publisher.require_password,
+    .start_lsn = current.progress.position,
+    .skip_lsn = configuration.skip,
   };
   target.tables.reserve(definition.tables.size());
   for (const auto& table : definition.tables) {

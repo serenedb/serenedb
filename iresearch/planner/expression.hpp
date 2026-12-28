@@ -35,9 +35,9 @@ class Expression : public BaseExpression {
   ~Expression() override;
 
  protected:
+  RewriteGuard rewrite_guard = RewriteGuard::NONE;
   //! The return type of the expression
   LogicalType return_type;
-  RewriteGuard rewrite_guard = RewriteGuard::NONE;
 
  protected:
   //! Expression statistics (if any) - ONLY USED FOR VERIFICATION

@@ -56,13 +56,12 @@ void RewriteCorrelatedExpressions::RewriteJoinOperands(
 
 void RewriteCorrelatedExpressions::RegisterCorrelatedBinding(
   const ColumnBinding& source_binding, const ColumnBinding& target_binding) {
-  auto source_entry = correlated_aliases.find(source_binding);
-  D_ASSERT(source_entry != correlated_aliases.end());
-  auto result =
-    correlated_aliases.emplace(target_binding, source_entry->second);
-  if (!result.second) {
-    D_ASSERT(result.first->second == source_entry->second);
-  }
+  const auto source = correlated_aliases.find(source_binding);
+  D_ASSERT(source != correlated_aliases.end());
+  const ColumnBinding base = source->second;
+  [[maybe_unused]] const auto target =
+    correlated_aliases.try_emplace(target_binding, base).first;
+  D_ASSERT(target->second == base);
 }
 
 void RewriteCorrelatedExpressions::VisitOperator(LogicalOperator& op) {

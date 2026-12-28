@@ -19,7 +19,7 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/common/enums/cache_rank.hpp"
+#include "iresearch/utils/containers/cache_rank.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/typedefs.hpp"

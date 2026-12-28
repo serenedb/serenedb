@@ -34,9 +34,9 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/enums/cache_rank.hpp"
 #include "iresearch/io/buffer/memory_budget.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/cache_rank.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"

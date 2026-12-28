@@ -1,7 +1,6 @@
 target_sources(
     sereneserver
     PRIVATE
-        collection/string_references.cpp
         dml/delete.cpp
         dml/fill_table.cpp
         dml/insert.cpp
@@ -108,6 +107,7 @@ sdb_unity_sources(
     collection/radix_partitioning.cpp
     collection/row_matcher.cpp
     collection/row_operations.cpp
+    collection/string_references.cpp
     collection/tuple_data_allocator.cpp
     collection/tuple_data_collection.cpp
     collection/tuple_data_iterator.cpp

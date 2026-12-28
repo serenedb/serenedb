@@ -115,7 +115,10 @@ enum class ParquetPrefetchStrategyOption : uint8_t {
 ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(
   const std::string& value);
 
-enum class RowGroupFilters : uint8_t { ALL, DYNAMIC };
+enum class RowGroupFilters : uint8_t {
+  ALL,
+  DYNAMIC,
+};
 
 struct ParquetScanFilter {
   ParquetScanFilter(ClientContext& context, ProjectionIndex filter_idx,

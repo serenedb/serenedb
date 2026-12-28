@@ -23,9 +23,9 @@ DuckDB and its extensions are part of `iresearch/` and `server/`, and their code
 
 ## Files
 
-- Headers: `#pragma once`; `.hpp` everywhere (`check-cpp-extensions`), template implementations in a header of their own (`<name>_impl.hpp`) included. A header compiles on its own: it includes what it uses.
+- Headers: `#pragma once`; `.hpp` everywhere (`check-cpp-extensions`), template implementations in a header of their own (`<name>_impl.hpp`) included. A file includes everything it uses, also what its precompiled header brings ([CONTRIBUTING.md](../../CONTRIBUTING.md), "Precompiled headers"), so a header compiles on its own.
 - Every file starts with a license block (`check-disclaimer`): ours, copied from a sibling, or that of the project the code comes from, which stays while a good part of its code does.
-- Code lives in its real namespace, never the global one; no `using namespace`; namespace aliases and `using enum` only in sources; one anonymous namespace instead of `static` functions.
+- Code lives in its real namespace, never the global one, and test helpers in `tests`; no `using namespace`; namespace aliases and `using enum` only in sources; one anonymous namespace instead of `static` functions.
 - `constexpr` over `const`; `constinit`, a function-local static or an `inline static` against static-init order problems.
 - No pimpl, except over several library backends; no manual template instantiation in a `.cpp`; `inline` only for linkage (`IRS_FORCE_INLINE` for a hint). Templates and inlining cost icache and build time: use them where they pay.
 

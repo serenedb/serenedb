@@ -114,7 +114,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, float x) {
   cw.Append(doc, v, /*count=*/1);
 }
 
-tests::Reader BuildIndex(const ::tests::IndexDir& dir, irs::doc_id_t n,
+tests::Reader BuildIndex(const tests::IndexDir& dir, irs::doc_id_t n,
                          const tests::IndexOptions& opts = MakeWriterOptions(),
                          irs::doc_id_t vector_stride = 1) {
   dir.Clear();
@@ -154,7 +154,7 @@ irs::ByVectorSimilarity MakeKnnFilter() {
 // The bug only exists on the quantized path; assert the segment provides
 // everything PrepareSegment needs to stay on it, so the test cannot silently
 // degrade to the raw-rerank path and pass vacuously.
-void AssertQuantizedPath(const ::tests::IndexDir& dir,
+void AssertQuantizedPath(const tests::IndexDir& dir,
                          const irs::SegmentView& segment) {
   const auto* tree = segment.Centroids(kVec);
   ASSERT_NE(nullptr, tree);
@@ -186,11 +186,11 @@ class VectorSimilarityQueryTest : public ::testing::Test {
     AssertQuantizedPath(_dir, _reader[0]);
     _filter = MakeKnnFilter();
     _prepared.emplace(_filter, _reader, nullptr, nullptr,
-                      ::tests::PreparedFilter::CollectMode::Single);
+                      tests::PreparedFilter::CollectMode::Single);
     ASSERT_EQ(1U, _prepared->size());
   }
 
-  std::unique_ptr<::tests::LeadCursor> Execute() {
+  std::unique_ptr<tests::LeadCursor> Execute() {
     auto it = _prepared->ExecuteScored(0, _fetcher);
     EXPECT_NE(nullptr, it);
     EXPECT_FALSE(irs::doc_limits::valid(it->Value()));
@@ -199,11 +199,11 @@ class VectorSimilarityQueryTest : public ::testing::Test {
   }
 
   irs::doc_id_t _docs = 0;
-  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
   irs::ByVectorSimilarity _filter;
   irs::ColumnArgsFetcher _fetcher;
-  std::optional<::tests::PreparedFilter> _prepared;
+  std::optional<tests::PreparedFilter> _prepared;
 };
 
 class CountingReader final : public irs::QuantizerReader {
@@ -706,7 +706,7 @@ class RerankExactDistancesTest
     }
   }
 
-  ::tests::IndexDir _dir{TestEnv::MemoryRoot()};
+  tests::IndexDir _dir{TestEnv::MemoryRoot()};
   tests::Reader _reader;
 };
 
@@ -742,7 +742,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
              ? 1.f
              : static_cast<float>((row * 7919 + i * 104729) % 1000) / 8;
   };
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     irs::ColWriter w{dir.Tracker("seg")};
     auto& cw = w.OpenColumn(
@@ -764,7 +764,7 @@ TEST(RawVectorReaderTest, RowsAcrossBlocksThatDoNotContinueTheirBytesScore) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("seg", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(nullptr, col);
   ASSERT_NE(nullptr, col->Child());

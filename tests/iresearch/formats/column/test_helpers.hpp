@@ -46,63 +46,65 @@
 #include "tests/iresearch/index_dir.hpp"
 #include "tests/iresearch/utils/write_helpers.hpp"
 
-namespace irs::tests {
+namespace tests {
 
-inline NormColumnIdProvider MakeNormColumnIdProvider() {
-  return [next = std::make_shared<std::atomic<field_id>>(0)](field_id) {
-    return next->fetch_add(1, std::memory_order_relaxed);
-  };
+inline irs::NormColumnIdProvider MakeNormColumnIdProvider() {
+  return
+    [next = std::make_shared<std::atomic<irs::field_id>>(0)](irs::field_id) {
+      return next->fetch_add(1, std::memory_order_relaxed);
+    };
 }
 
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
 // to the process-wide irs::Runtime.
-std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
-                                        std::string_view segment_name);
+std::unique_ptr<irs::ColWriter> MakeCsWriter(const IndexDir& dir,
+                                             std::string_view segment_name);
 
 // Convenience: construct a new-cs Reader. Returns nullptr if the `.seg`
 // file does not exist.
-std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
-                                            std::string_view segment_name);
+std::unique_ptr<irs::SegmentReader> MakeCsReader(const IndexDir& dir,
+                                                 std::string_view segment_name);
 
-SegmentReader OpenColReader(const ::tests::IndexDir& dir,
-                            std::string_view segment_name);
-uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col);
+irs::SegmentReader OpenColReader(const IndexDir& dir,
+                                 std::string_view segment_name);
+uint64_t ColCacheId(irs::SegmentReader& reader, const irs::ColumnReader& col);
 
-inline bool NullsInData(const ColumnReader& column) {
-  return absl::c_any_of(column.DataBlocks(), [](const ColumnBlockMeta& m) {
+inline bool NullsInData(const irs::ColumnReader& column) {
+  return absl::c_any_of(column.DataBlocks(), [](const irs::ColumnBlockMeta& m) {
     return m.codec->decompression.validity ==
-           codecs::CompressionValidity::NoValidityRequired;
+           irs::codecs::CompressionValidity::NoValidityRequired;
   });
 }
 
 // Open a BLOB column on the given writer; convenience wrapper around
 // Writer::OpenColumn(id, BLOB, ...). Most legacy tests stored bytes per
 // doc -- BLOB matches that shape exactly.
-ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id);
+irs::ColumnWriter& OpenBlobColumn(irs::ColWriter& w, irs::field_id id);
 
 // Append one BLOB row at `doc`. Wraps the
 // per-row-at-a-time append pattern legacy tests use (one Insert per
 // doc). For tests that already have a typed Vector available, call
 // ColumnWriter::Append directly.
-void AppendBlob(ColumnWriter& cw, doc_id_t doc, bytes_view payload);
+void AppendBlob(irs::ColumnWriter& cw, irs::doc_id_t doc,
+                irs::bytes_view payload);
 
 // Append a null entry at `doc`. Same caveat as AppendBlob.
-void AppendNullBlob(ColumnWriter& cw, doc_id_t doc);
+void AppendNullBlob(irs::ColumnWriter& cw, irs::doc_id_t doc);
 
 // duckdb::WriteStream that appends bytes to an `irs::bstring`. Used by tests to
 // capture a field's serialised STORE bytes for forwarding to a cs blob
 // column.
 class BstringDataOutput final : public duckdb::WriteStream {
  public:
-  explicit BstringDataOutput(bstring& buf) noexcept : _buf{&buf} {}
+  explicit BstringDataOutput(irs::bstring& buf) noexcept : _buf{&buf} {}
 
  private:
-  void Overflow(const byte_type* data, duckdb::idx_t size) final {
+  void Overflow(const irs::byte_type* data, duckdb::idx_t size) final {
     _buf->append(data, size);
     write_offset += size;
   }
 
-  bstring* _buf;
+  irs::bstring* _buf;
 };
 
 // Serialise `field.Write(out)` bytes and append them as a single BLOB row
@@ -110,10 +112,10 @@ class BstringDataOutput final : public duckdb::WriteStream {
 // it on subsequent calls. The field type only needs a
 // `bool Write(duckdb::WriteStream&) const` method.
 template<typename Field>
-void StoreFieldAt(ColWriter& cs, field_id id, doc_id_t doc,
+void StoreFieldAt(irs::ColWriter& cs, irs::field_id id, irs::doc_id_t doc,
                   const Field& field) {
   auto& cw = OpenBlobColumn(cs, id);
-  bstring buf;
+  irs::bstring buf;
   BstringDataOutput out{buf};
   field.Write(out);
   AppendBlob(cw, doc, {buf.data(), buf.size()});
@@ -121,20 +123,21 @@ void StoreFieldAt(ColWriter& cs, field_id id, doc_id_t doc,
 
 // Visit a cs BLOB column doc-by-doc, calling visitor(doc_id, payload) for
 // each row that is not null. Returns false if the visitor short-circuits.
-bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
-                     const std::function<bool(doc_id_t, bytes_view)>& visitor);
+bool VisitBlobColumn(
+  const irs::SegmentReader& cs_reader, const irs::ColumnReader& column,
+  const std::function<bool(irs::doc_id_t, irs::bytes_view)>& visitor);
 
 struct ExpectedBlobRow {
-  doc_id_t doc;
-  bytes_view payload;
+  irs::doc_id_t doc;
+  irs::bytes_view payload;
 };
 
 // Assert that `column` yields exactly the rows in `expected` (in order) and
 // reports the same total `RowCount`. Rows in `expected` correspond to the
 // non-null doc_ids the test wrote. Use `BlobPointReader` for per-doc lookups
 // when the test only cares about specific rows.
-void AssertBlobColumn(const SegmentReader& cs_reader,
-                      const ColumnReader& column,
+void AssertBlobColumn(const irs::SegmentReader& cs_reader,
+                      const irs::ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected);
 
 // Thin wrapper used by ported scoring / filter tests. Constructs a
@@ -143,29 +146,31 @@ void AssertBlobColumn(const SegmentReader& cs_reader,
 // legacy `Get(doc) -> bytes_view` shape callers were using.
 class BlobPointReader {
  public:
-  BlobPointReader(const SegmentView& segment, const ColumnReader& column)
+  BlobPointReader(const irs::SegmentView& segment,
+                  const irs::ColumnReader& column)
     : _impl(segment.Base().Reader(), column) {}
 
   BlobPointReader(const BlobPointReader&) = delete;
   BlobPointReader& operator=(const BlobPointReader&) = delete;
 
-  bytes_view Get(doc_id_t doc) { return _impl.FetchDoc(doc); }
-  bool IsNull(doc_id_t doc) { return _impl.IsNullDoc(doc); }
+  irs::bytes_view Get(irs::doc_id_t doc) { return _impl.FetchDoc(doc); }
+  bool IsNull(irs::doc_id_t doc) { return _impl.IsNullDoc(doc); }
 
  private:
-  ColumnReader::BlobPointReader _impl;
+  irs::ColumnReader::BlobPointReader _impl;
 };
 
 // Convenience: read a length-prefixed string (WriteStr layout) from
 // `column` at `doc` via a BlobPointReader. Accepts both the wrapper above
 // and the underlying `ColumnReader::BlobPointReader`.
 template<typename StringType>
-StringType ReadStoredStr(ColumnReader::BlobPointReader& reader, doc_id_t doc) {
-  return ToString<StringType>(reader.FetchDoc(doc).data());
+StringType ReadStoredStr(irs::ColumnReader::BlobPointReader& reader,
+                         irs::doc_id_t doc) {
+  return irs::ToString<StringType>(reader.FetchDoc(doc).data());
 }
 template<typename StringType>
-StringType ReadStoredStr(BlobPointReader& reader, doc_id_t doc) {
-  return ToString<StringType>(reader.Get(doc).data());
+StringType ReadStoredStr(BlobPointReader& reader, irs::doc_id_t doc) {
+  return irs::ToString<StringType>(reader.Get(doc).data());
 }
 
-}  // namespace irs::tests
+}  // namespace tests

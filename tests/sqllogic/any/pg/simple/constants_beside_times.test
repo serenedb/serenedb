@@ -63,3 +63,11 @@ abs	ceil	sign	at	sqrt
 
 statement ok
 DROP TABLE cbt;
+
+
+# Overloads with fewer parameters than the call has arguments
+query
+SELECT btrim(t, 'x') AS trimmed, string_to_array(t, ',', 'b') AS pieces, regexp_split_to_array(t, 'A', 'i') AS split, lpad(t, 8, '.') AS padded FROM (SELECT 'xa,b,cx'::text AS t) q;
+----
+trimmed	pieces	split	padded
+a,b,c	{xa,NULL,cx}	{x,",b,cx"}	.xa,b,cx

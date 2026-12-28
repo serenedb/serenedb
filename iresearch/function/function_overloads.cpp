@@ -409,12 +409,20 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
 
   if (shared.IsValid() && shared.id() != LogicalTypeId::DECIMAL &&
       !HoldsNamedType(shared) && positional == arguments.size()) {
-    for (uint32_t version = 0; version < count; ++version) {
-      idx_t i = 0;
-      while (i < positional && TypeAt(signature_at(version), i) == shared) {
-        ++i;
+    const auto takes_only_shared = [&](const FunctionSignature& signature) {
+      if (positional > signature.GetPositionalParameterCount() &&
+          !signature.GetArgs()) {
+        return false;
       }
-      if (i == positional && fits(version)) {
+      for (idx_t i = 0; i < positional; ++i) {
+        if (TypeAt(signature, i) != shared) {
+          return false;
+        }
+      }
+      return true;
+    };
+    for (uint32_t version = 0; version < count; ++version) {
+      if (takes_only_shared(signature_at(version)) && fits(version)) {
         return version;
       }
     }

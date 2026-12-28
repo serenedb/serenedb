@@ -362,12 +362,13 @@ struct ICUDatePart : public ICUDateFunc {
   }
 
   static void AddDatePartFunctions(const Identifier& name,
-                                   BuiltinFunctions& loader) {
+                                   BuiltinFunctions& loader,
+                                   std::string_view alias_of = {}) {
     ScalarFunctionSet set{name};
     set.AddFunction(GetBinaryPartCodeFunction());
     set.AddFunction(GetStructFunction());
     set.SetFallible();
-    loader.AddFunction(set);
+    loader.AddFunction(set, alias_of);
   }
 
   static std::unique_ptr<FunctionData> BindLastDay(
@@ -458,7 +459,7 @@ void RegisterICUDatePartFunctions(BuiltinFunctions& loader) {
 
   // finally the actual date_part function
   ICUDatePart::AddDatePartFunctions("date_part", loader);
-  ICUDatePart::AddDatePartFunctions("datepart", loader);
+  ICUDatePart::AddDatePartFunctions("datepart", loader, "date_part");
 }
 
 }  // namespace duckdb

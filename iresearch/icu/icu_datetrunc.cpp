@@ -194,7 +194,8 @@ struct ICUDateTrunc : public ICUDateFunc {
     return info;
   }
 
-  static void AddFunction(const Identifier& name, BuiltinFunctions& loader) {
+  static void AddFunction(const Identifier& name, BuiltinFunctions& loader,
+                          std::string_view alias_of = {}) {
     ScalarFunction fun({}, LogicalType::TIMESTAMP_TZ, DateTruncFunction,
                        BindDateTrunc);
     fun.GetSignature()
@@ -207,7 +208,7 @@ struct ICUDateTrunc : public ICUDateFunc {
     // timestamp range
     set.SetFallible();
     set.SetArgProperties(1, ArgProperties().NonDecreasing());
-    loader.AddFunction(set);
+    loader.AddFunction(set, alias_of);
   }
 };
 
@@ -281,7 +282,7 @@ timestamp_tz_t ICUDateFunc::CurrentMidnight(Calendar* calendar,
 
 void RegisterICUDateTruncFunctions(BuiltinFunctions& loader) {
   ICUDateTrunc::AddFunction("date_trunc", loader);
-  ICUDateTrunc::AddFunction("datetrunc", loader);
+  ICUDateTrunc::AddFunction("datetrunc", loader, "date_trunc");
   RegisterICUBucketFunctions(loader);
 }
 

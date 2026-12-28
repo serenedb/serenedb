@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <functional>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -47,10 +48,16 @@ namespace {
 
 using Tables = irs::containers::FlatHashSet<TableIndex>;
 
+struct RowsPerKey {
+  double compared;
+  double replaced;
+};
+
 constexpr double kMinMatchesPerRow = 2;
-constexpr double kMinRowsPerKey = 8;
-constexpr double kMinRowsPerKeyNotEqual = 32;
+constexpr RowsPerKey kMinPerKeyRange{.compared = 0, .replaced = 8};
+constexpr RowsPerKey kMinPerKeyNotEqual{.compared = 2, .replaced = 32};
 constexpr double kMinComparisons = 64 * STANDARD_VECTOR_SIZE;
+constexpr std::string_view kBounds[] = {"min", "max"};
 
 bool IsUnequal(const JoinCondition& condition) {
   return !condition.IsEquality();
@@ -119,7 +126,7 @@ void StopAtFirstMatch(LogicalComparisonJoin& join) {
   }
 }
 
-std::vector<std::string_view> DecidingAggregates(
+std::span<const std::string_view> DecidingAggregates(
   const JoinCondition& condition) {
   if (!condition.IsComparison()) {
     return {};
@@ -133,12 +140,12 @@ std::vector<std::string_view> DecidingAggregates(
   switch (condition.GetComparisonType()) {
     case ExpressionType::COMPARE_LESSTHAN:
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      return {"max"};
+      return std::span{kBounds}.last(1);
     case ExpressionType::COMPARE_GREATERTHAN:
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      return {"min"};
+      return std::span{kBounds}.first(1);
     case ExpressionType::COMPARE_NOTEQUAL:
-      return {"min", "max"};
+      return kBounds;
     default:
       return {};
   }
@@ -164,7 +171,8 @@ std::optional<double> CountKeys(const LogicalComparisonJoin& join,
     keys *= static_cast<double>(
       std::max<idx_t>(column->distinct_count.distinct_count, 1));
   }
-  return std::min(keys, static_cast<double>(stats.cardinality));
+  return std::min(keys,
+                  static_cast<double>(std::max<idx_t>(stats.cardinality, 1)));
 }
 
 }  // namespace
@@ -196,11 +204,14 @@ void SemiJoinReduction::KeepDecidingRows(LogicalComparisonJoin& join) {
   if (!keys) {
     return;
   }
-  const auto rows = static_cast<double>(stats->cardinality);
-  const auto compared_rows =
-    static_cast<double>(join.children[0]->estimated_cardinality);
-  if (rows < (is_range ? kMinRowsPerKey : kMinRowsPerKeyNotEqual) * *keys ||
-      rows * compared_rows < kMinComparisons * *keys) {
+  const RowsPerKey per_key{
+    .compared =
+      static_cast<double>(join.children[0]->estimated_cardinality) / *keys,
+    .replaced = static_cast<double>(stats->cardinality) / *keys};
+  const auto& needed = is_range ? kMinPerKeyRange : kMinPerKeyNotEqual;
+  if (per_key.compared < needed.compared ||
+      per_key.replaced < needed.replaced ||
+      per_key.compared * per_key.replaced * *keys < kMinComparisons) {
     return;
   }
 

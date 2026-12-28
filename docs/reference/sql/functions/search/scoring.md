@@ -305,7 +305,7 @@ WHERE  body @@ 'fox' OR (body @@ 'cat')::score('constant(1)');
 
 The `fox` branch stays on BM25 and the `cat` branch scores a flat `1`. Any [scorer](#scorers) may be named.
 
-`::score(NULL)` excludes a subtree from scoring altogether. It still selects rows, contributes nothing to the score and requests no index features, so its postings are read without frequency or norms:
+`::score(NULL)` excludes a subtree from scoring altogether, also the clauses in it that have a `::score` of their own. It still selects rows, contributes nothing to the score and requests no index features, so its postings are read without frequency or norms:
 
 ```sql
 SELECT id, BM25(docs_idx.tableoid) AS score

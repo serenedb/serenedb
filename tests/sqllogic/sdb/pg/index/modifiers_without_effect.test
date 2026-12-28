@@ -1,0 +1,171 @@
+# A modifier on a match under NOT changes nothing: the rows that the negation keeps are not its matches.
+statement ok
+CREATE TEXT SEARCH DICTIONARY mwe_words AS split_text() WITH (frequency, position, norm);
+
+
+statement ok
+CREATE TABLE mwe_t (id INTEGER PRIMARY KEY, body TEXT, tag TEXT);
+
+
+statement ok
+CREATE INDEX mwe_i ON mwe_t USING inverted (id, body mwe_words, tag mwe_words);
+
+
+statement ok
+INSERT INTO mwe_t VALUES (1, 'dot zzz', 'dog zzz'), (2, 'zzz', 'cat'), (3, 'dot', 'dog'), (4, 'fig', 'fig'), (5, 'quick red fox', 'x'), (6, 'quick grey', 'y'), (7, 'red', 'z');
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE (body @@ 'zzz' AND NOT tag @@ 'dog')::score('constant(5)') ORDER BY id;
+----
+id	score
+2	5
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE (body @@ 'zzz' AND NOT tag @@ 'dog'::tsquery::score(NULL))::score('constant(5)') ORDER BY id;
+----
+id	score
+2	5
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE (body @@ 'zzz' AND NOT ((tag @@ 'dog')::score('constant(1)')))::score('constant(5)') ORDER BY id;
+----
+id	score
+2	5
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE (body @@ 'zzz' AND NOT tag @@ '''dog''::score(''constant(1)'')'::tsquery)::score('constant(5)') ORDER BY id;
+----
+id	score
+2	5
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ (('zzz'::tsquery && !!('dot'::tsquery::score('constant(1)')))::score('constant(5)')) ORDER BY id;
+----
+id	score
+2	5
+
+
+query
+SELECT id, raw_boost(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'zzz' AND NOT tag @@ 'dog'::tsquery::score('constant(1)') ORDER BY id;
+----
+id	score
+2	1
+
+
+query
+SELECT id, BM25(mwe_i.tableoid) AS score FROM mwe_i WHERE (NOT body @@ ts_any(['zzz', 'dot', 'quick']))::score('constant(2)') ORDER BY id;
+----
+id	score
+4	2
+7	2
+
+
+query
+SELECT id FROM mwe_i WHERE NOT body @@ 'quick red grey'::min_match(2)::merge('max') ORDER BY id;
+----
+id
+1
+2
+3
+4
+7
+
+
+query
+SELECT id FROM mwe_i WHERE body @@ 'quick' AND NOT body @@ ts_any(['red', 'fox'])::merge('max') ORDER BY id;
+----
+id
+6
+
+
+query
+SELECT id FROM mwe_i WHERE body @@ ('quick'::tsquery && !!(('red'::tsquery || 'fox'::tsquery)::merge('max'))) ORDER BY id;
+----
+id
+6
+
+
+query
+SELECT id FROM mwe_i WHERE body @@ 'quick' AND NOT ((body @@ 'red' OR body @@ 'fox')::merge('max')) ORDER BY id;
+----
+id
+6
+
+
+query
+SELECT id FROM mwe_i WHERE NOT body @@ ts_starts_with('re')::merge('sum') ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+
+
+statement error
+SELECT id FROM mwe_i WHERE body @@ 'quick'::tsquery::merge('max');
+----
+db error: ERROR: ::merge(...) applies to a boolean group or a pattern match
+HINT: Write it on an AND / OR of predicates, e.g. (a @@ 'x' OR a @@ 'y')::merge('max'), or on a prefix, wildcard, regular expression, range or fuzzy match.
+
+
+# A group with ::score(NULL) adds nothing, wherever it stands and whatever its clauses have.
+statement ok
+INSERT INTO mwe_t VALUES (8, 'a a a a b', 'x');
+
+
+query
+SELECT raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'a' AND (((body @@ 'b')::score('constant(5)') AND (tag @@ 'x')::score('constant(3)'))::merge('max')::score(NULL));
+----
+score
+4
+
+
+query
+SELECT raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'a' OR (((body @@ 'b')::score('constant(5)') AND (tag @@ 'x')::score('constant(3)'))::merge('max')::score(NULL));
+----
+score
+4
+
+
+query
+SELECT raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'a' AND ((body @@ 'b')::score('constant(5)') OR (tag @@ 'x')::score('constant(3)'))::score(NULL);
+----
+score
+4
+
+
+query
+SELECT id, raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'a' OR ((body @@ 'b')::score('constant(5)') OR (tag @@ 'x')::score('constant(3)'))::score(NULL) ORDER BY id;
+----
+id	score
+5	0
+8	4
+
+
+query
+SELECT raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE ((body @@ 'b')::score('constant(5)') AND (tag @@ 'x')::score('constant(3)'))::score(NULL);
+----
+score
+0
+
+
+query
+SELECT raw_tf(mwe_i.tableoid) AS score FROM mwe_i WHERE body @@ 'a' AND ((body @@ 'b')::score('constant(5)') AND (tag @@ 'x')::score('constant(3)'))::merge('max');
+----
+score
+9
+
+
+statement ok
+DROP TABLE mwe_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY mwe_words;

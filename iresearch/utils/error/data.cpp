@@ -38,10 +38,12 @@ bool ParseLocationNumber(std::string_view text, idx_t& result) {
 
 }  // namespace
 
-ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {}
-
 ErrorData::ErrorData(const std::exception& ex, const std::exception_ptr& ptr)
   : ErrorData(ex.what()) {
+  if (const auto* outer = dynamic_cast<const ExceptionWithContext*>(&ex)) {
+    auto& context = extra_info["context"];
+    absl::StrAppend(&context, context.empty() ? "" : "\n", outer->Context());
+  }
   this->exception_ptr = ptr;
 }
 
@@ -125,11 +127,6 @@ void ErrorData::Throw(std::string_view prepended_message) const {
   }
   throw Exception(extra_info, type,
                   absl::StrCat(prepended_message, raw_message));
-}
-
-const ExceptionType& ErrorData::Type() const {
-  D_ASSERT(initialized);
-  return this->type;
 }
 
 void ErrorData::ConvertErrorToJSON() {

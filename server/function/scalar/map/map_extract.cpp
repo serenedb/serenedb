@@ -87,7 +87,6 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
 
   auto pos_entries = pos_vec.Values<int32_t>();
   auto map_entries = map_vec.Values<list_entry_t>();
-  const auto val_size = ListVector::GetListSize(map_vec);
   auto out_list_data = FlatVector::Writer<list_entry_t>(result, count);
 
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
@@ -107,9 +106,7 @@ static void MapExtractListFunc(DataChunk& args, ExpressionState& state,
     const auto& inc_list = map_entry.GetValue();
     const auto pos =
       inc_list.offset + UnsafeNumericCast<idx_t>(pos_entry.GetValue() - 1);
-    SelectionVector sel(1);
-    sel.set_index(0, pos);
-    list.Append(val_vec, sel, val_size, 0, 1);
+    list.Append(val_vec, *FlatVector::IncrementalSelectionVector(), pos, 1);
   }
 }
 

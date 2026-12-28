@@ -50,8 +50,8 @@ namespace {
 using http::test::Ok;
 using http::test::Reply;
 using http::test::Server;
-using ::tests::Directory;
-using ::tests::Environment;
+using tests::Directory;
+using tests::Environment;
 
 constexpr const char* kVariables[] = {
   "AZURE_AUTHORITY_HOST",

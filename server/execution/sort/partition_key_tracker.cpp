@@ -91,8 +91,8 @@ void PartitionKeyTracker::StoreRepresentative(const DataChunk& keys,
   this->hashes[bin_idx] = hash;
   single_value_sel.set_index(0, row_idx);
   for (idx_t col_idx = 0; col_idx < key_count; col_idx++) {
-    representatives.data[col_idx].Copy(keys.data[col_idx], single_value_sel, 1,
-                                       0, bin_idx, 1);
+    representatives.data[col_idx].Copy(keys.data[col_idx], single_value_sel, 0,
+                                       bin_idx, 1);
   }
 }
 

@@ -98,8 +98,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(
   irs::containers::FlatHashSet<TableIndex>& left_bindings,
   irs::containers::FlatHashSet<TableIndex>& right_bindings) {
   auto& join = downCast<LogicalJoin>(*op);
-  FilterPushdown left_pushdown(optimizer, convert_mark_joins, projection_mode);
-  FilterPushdown right_pushdown(optimizer, convert_mark_joins, projection_mode);
+  FilterPushdown left_pushdown(optimizer, options);
+  FilterPushdown right_pushdown(optimizer, options);
   // for a comparison join we create a FilterCombiner that checks if we can push
   // conditions on LHS join conditions into the RHS of the join
   FilterCombiner filter_combiner(optimizer);

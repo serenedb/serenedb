@@ -765,8 +765,6 @@ static OperatorPartitionData RangeDateTimeGetPartitionData(
     downCast<RangeDateTimeLocalState>(*input.local_state).batch_index);
 }
 
-static bool RangeIsRepeatable(optional_ptr<const FunctionData>) { return true; }
-
 void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   TableFunctionSet range("range");
 
@@ -787,7 +785,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   range_function.table_scan_progress = RangeFunctionProgress;
   range_function.in_out_function = RangeFunction<false>;
   range_function.cardinality = RangeCardinality;
-  range_function.is_repeatable = RangeIsRepeatable;
+  range_function.stability = FunctionStability::CONSISTENT;
   range_function.get_partition_data = RangeGetPartitionData;
   range_function.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
 
@@ -804,7 +802,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
   range_in_out.table_scan_progress = RangeDateTimeProgress;
   range_in_out.in_out_function = RangeDateTimeFunction<false>;
   range_in_out.cardinality = RangeDateTimeCardinality;
-  range_in_out.is_repeatable = RangeIsRepeatable;
+  range_in_out.stability = FunctionStability::CONSISTENT;
   range_in_out.get_partition_data = RangeDateTimeGetPartitionData;
   range_in_out.return_type = TableFunctionReturnType::SET_RETURNING_FUNCTION;
   range.AddFunction(range_in_out);
@@ -840,7 +838,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
     RangeDateTimeLocalInit);
   generate_series_in_out.table_scan_progress = RangeDateTimeProgress;
   generate_series_in_out.in_out_function = RangeDateTimeFunction<true>;
-  generate_series_in_out.is_repeatable = RangeIsRepeatable;
+  generate_series_in_out.stability = FunctionStability::CONSISTENT;
   generate_series_in_out.get_partition_data = RangeDateTimeGetPartitionData;
   generate_series_in_out.return_type =
     TableFunctionReturnType::SET_RETURNING_FUNCTION;

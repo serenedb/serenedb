@@ -34,9 +34,7 @@ WHERE
   AND v3.fact LIKE '%gain%' AND (v1.iq = 23 OR v2.iq = 54);
 ----
 QUERY PLAN
-CROSS_PRODUCT
-  EMPTY_RESULT
-  READ_PARQUET (est=2000) Function: READ_PARQUET; Projections: iq, salary, fact; Column Filter: ((iq >= 90) AND (NOT (iq IN (99, 95, 97))))
+EMPTY_RESULT
 
 query
 SELECT * FROM vedernikoff_company;

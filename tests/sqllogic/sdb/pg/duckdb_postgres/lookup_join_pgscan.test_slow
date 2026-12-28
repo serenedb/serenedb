@@ -62,7 +62,7 @@ EXPLAIN (FORMAT compact) SELECT title, n FROM ljpg_unkeyed_idx LIMIT 2500 OFFSET
 QUERY PLAN
 LOOKUP_JOIN (est=2500) Key: ctid
   LOOKUP_JOIN (est=2500) Key: iresearch_pk
-    STREAMING_LIMIT (est=0) Limit: 2500; Offset: 7
+    STREAMING_LIMIT (est=2500) Limit: 2500; Offset: 7
       IRESEARCH_SCAN (est=3000) Index: pg_temp.ljpg_unkeyed_idx; Projections: iresearch_pk
     IRESEARCH_SCAN (est=2500) Index: pg_temp.ljpg_unkeyed_idx; Projections: n, pk
   INDEX_SOURCE (est=2500) Projections: title

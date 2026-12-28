@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "server/parser/qualified_name.hpp"
+#include "server/parser/reference.hpp"
 #include "server/parser/statement/statement_of.hpp"
 
 namespace duckdb {
@@ -43,6 +44,7 @@ class ReindexStatement final
   }
 
   QualifiedName name;
+  Reference reference;
   bool concurrently;
   bool of_table;
 };

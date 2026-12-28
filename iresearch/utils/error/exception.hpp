@@ -155,6 +155,20 @@ class Exception : public std::runtime_error {
     irs::containers::FlatHashMap<std::string, std::string>& extra_info);
 };
 
+class ExceptionWithContext final : public Exception {
+ public:
+  explicit ExceptionWithContext(const Exception& exception)
+    : Exception{exception} {}
+
+  template<typename Self>
+  auto& Context(this Self& self) noexcept {
+    return self._context;
+  }
+
+ private:
+  std::string _context;
+};
+
 //===--------------------------------------------------------------------===//
 // Exception derived classes
 //===--------------------------------------------------------------------===//

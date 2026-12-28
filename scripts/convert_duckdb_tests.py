@@ -921,7 +921,7 @@ FAULT_SETTING = re.compile(
     rf"^(\s*)(?:RESET|SET|PRAGMA)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?({'|'.join(FAULT_POINTS)})\b"
     r"(?:\s*(?:=|\bTO\b)\s*'?(?:(true|on|1)|false|off|0)\b'?)?(?=\s*;?\s*$)", re.I)
 PRAGMA_ASSIGNMENT = re.compile(r"^(\s*)PRAGMA(?=\s+[\w.\"]+\s*=)", re.I | re.M)
-SERENED_DUCKDB = ROOT / "iresearch"
+SERENED = ROOT
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
@@ -946,7 +946,6 @@ TABLE_FUNCTIONS = re.compile(r"\b((?:duckdb|sdb)_dependencies|(?:duckdb|sdb)_tab
                              re.I | re.M)
 EXTENSION_FUNCTIONS = re.compile(r"\b(duckdb_extensions|duckdb_extension_repositories|pragma_extension_versions)\s*\(|"
                                  r"^\s*PRAGMA\s+(extension_versions)\b", re.I | re.M)
-EXTENSION_OPTION = re.compile(r"\bAddExtensionOption\(\s*\"(\w+)\"")
 DUCKDB_FILE = re.compile(
     r"\bread_duckdb\s*\(|\bduckdb_scan\s*\(|"
     r"\bATTACH\b(?!\s+(?:OR\s+REPLACE\s+)?(?:DATABASE\s+)?(?:IF\s+NOT\s+EXISTS\s+)?'[^']*'[^;]*\bTYPE\s+(?!'?DUCKDB\b))"
@@ -1504,20 +1503,16 @@ def arm_fault_point(m):
 
 
 @functools.cache
-def server_wide(duckdb):
-    path = duckdb / "common" / "settings.json"
-    if not path.is_file():
-        raise SystemExit(f"{path} is missing: serened's DuckDB sources tell which settings are server-wide, "
-                         f"pass them as --serened-duckdb")
+def server_wide(serened):
+    library = serened / "iresearch" / "runtime" / "settings.json"
+    if not library.is_file():
+        raise SystemExit(f"{library} is missing: serened's sources tell which settings are server-wide, "
+                         f"pass their checkout as --serened")
     names = {"all"}
-    for e in load_json(path):
-        if "global" in (e.get("scope"), e.get("default_scope")):
-            names.add(e["name"].lower())
-    for cpp in sorted(duckdb.rglob("*.cpp")):
-        text = cpp.read_text(errors="replace")
-        for m in EXTENSION_OPTION.finditer(text):
-            if "SetScope::GLOBAL" in call_arguments(text, m.end()):
-                names.add(m.group(1).lower())
+    for path in (library, *sorted((serened / "server" / "session" / "settings" / "specs").glob("*.json"))):
+        for e in load_json(path):
+            if "global" in (e.get("scope"), e.get("default_scope")):
+                names.add(e["name"].lower())
     return frozenset(names)
 
 
@@ -2370,7 +2365,7 @@ class Converter:
         for m in filter(None, map(SETTING.match, self.expand(r.sql))):
             scope = (m.group(1) or "").upper()
             if mode != "error" and kept and not self.out.isolated and (
-                    scope == "GLOBAL" or not scope and m.group(2).lower() in server_wide(SERENED_DUCKDB)):
+                    scope == "GLOBAL" or not scope and m.group(2).lower() in server_wide(SERENED)):
                 self.out.isolated = True
                 self.change(r.line, f"`{m.group(2).lower()}` is a server-wide setting in serened: the file runs on "
                                     f"a server of its own")
@@ -3341,7 +3336,7 @@ def meta(work):
 
 def save_meta(work, duckdb):
     save_json(work / "meta.json", {"duckdb": str(duckdb), "commit": upstream_commit(duckdb),
-                                   "serened_duckdb": str(SERENED_DUCKDB), "duckdb_core": str(DUCKDB_CORE),
+                                   "serened": str(SERENED), "duckdb_core": str(DUCKDB_CORE),
                                    "source": SOURCE})
 
 
@@ -4644,7 +4639,7 @@ def engine_options(p, runner_required):
 
 
 def main(argv):
-    global SERENED_DUCKDB, DUCKDB_CORE
+    global SERENED, DUCKDB_CORE
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
     commands = {"convert": convert_cmd, "reference": reference, "place": place, "install": install,
@@ -4655,8 +4650,8 @@ def main(argv):
         p.add_argument("--work", type=Path, required=True)
         if name in ("convert", "import", "update"):
             p.add_argument("--duckdb", type=Path, required=True)
-            p.add_argument("--serened-duckdb", type=Path, default=SERENED_DUCKDB,
-                           help="serened's DuckDB sources, whose settings say which settings are server-wide")
+            p.add_argument("--serened", type=Path, default=SERENED,
+                           help="serened's checkout, whose settings say which settings are server-wide")
             p.add_argument("--duckdb-core", type=Path,
                            help="the DuckDB checkout whose src/include/duckdb/main/extension_entries.hpp lists the "
                                 "extensions DuckDB, the comparison engine, autoloads (default: --duckdb; an "
@@ -4687,12 +4682,12 @@ def main(argv):
             p.add_argument("--build-dir", type=Path, required=True)
             p.add_argument("--jobs", type=int, default=0)
     args = parser.parse_args(argv)
-    if "serened_duckdb" in args:
-        SERENED_DUCKDB = args.serened_duckdb.resolve()
+    if "serened" in args:
+        SERENED = args.serened.resolve()
         DUCKDB_CORE = (args.duckdb_core or args.duckdb).resolve()
         use_source(args.source)
     elif (args.work / "meta.json").is_file():
-        SERENED_DUCKDB = Path(meta(args.work)["serened_duckdb"])
+        SERENED = Path(meta(args.work)["serened"])
         DUCKDB_CORE = Path(meta(args.work).get("duckdb_core") or meta(args.work)["duckdb"])
         use_source(meta(args.work).get("source", SOURCE))
     commands[args.command](args)

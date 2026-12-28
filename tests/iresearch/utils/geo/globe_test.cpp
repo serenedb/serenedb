@@ -1,0 +1,495 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
+#include <absl/strings/str_join.h>
+#include <s2/s1angle.h>
+#include <s2/s1interval.h>
+#include <s2/s2edge_distances.h>
+#include <s2/s2latlng.h>
+#include <s2/s2latlng_rect.h>
+#include <s2/s2latlng_rect_bounder.h>
+#include <s2/s2loop.h>
+#include <s2/s2pointutil.h>
+
+#include <array>
+#include <cmath>
+#include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/shredding.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
+#include "iresearch/utils/geo/statistics.hpp"
+#include <limits>
+#include <numbers>
+#include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/statistics/geometry.hpp"
+#include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/string.hpp"
+#include "iresearch/vector/vector.hpp"
+#include "tests/iresearch/tests_shared.hpp"
+
+namespace {
+
+using duckdb::GeometryExtent;
+using duckdb::GeometryModel;
+using duckdb::GeometryType;
+using irs::geo::Longitudes;
+
+constexpr double kSlack = 1e-9;
+
+struct Position {
+  S2Point Point() const {
+    return S2LatLng::FromDegrees(latitude, longitude).ToPoint();
+  }
+
+  double longitude;
+  double latitude;
+};
+
+using Line = std::vector<Position>;
+
+template<typename T>
+void Append(std::string& wkb, T value) {
+  wkb.append(reinterpret_cast<const char*>(&value), sizeof(value));
+}
+
+std::string Wkb(GeometryType type, std::span<const Line> lines) {
+  std::string wkb;
+  Append(wkb, uint8_t{1});
+  Append(wkb, static_cast<uint32_t>(type));
+  if (type == GeometryType::POLYGON) {
+    Append(wkb, static_cast<uint32_t>(lines.size()));
+  }
+  for (const auto& line : lines) {
+    if (type != GeometryType::POINT) {
+      Append(wkb, static_cast<uint32_t>(line.size()));
+    }
+    for (const auto& [longitude, latitude] : line) {
+      Append(wkb, longitude);
+      Append(wkb, latitude);
+    }
+  }
+  return wkb;
+}
+
+std::string Wkb(GeometryType type, const Line& line) {
+  return Wkb(type, std::span{&line, 1});
+}
+
+GeometryExtent BoxOf(std::string_view wkb) {
+  auto extent = GeometryExtent::Empty();
+  bool empty = false;
+  irs::geo::ExtendOnSphere(duckdb::string_t{wkb}, extent, empty);
+  EXPECT_FALSE(empty);
+  return extent;
+}
+
+bool HasLongitude(const Longitudes& arc, double longitude) {
+  return irs::geo::Eastward(arc.west, longitude) <= arc.Width() + kSlack ||
+         irs::geo::Eastward(longitude, arc.west) <= kSlack;
+}
+
+bool Covers(const GeometryExtent& box, const Position& at) {
+  const bool at_a_pole = std::abs(at.latitude) > irs::geo::kPole - 1e-6;
+  return at.latitude >= box.y_min - kSlack &&
+         at.latitude <= box.y_max + kSlack &&
+         (at_a_pole || HasLongitude(box.GetLongitudes(), at.longitude));
+}
+
+bool CoversBox(const GeometryExtent& box, const GeometryExtent& part) {
+  const auto arc = part.GetLongitudes();
+  for (int i = 0; i <= 8; ++i) {
+    const auto longitude =
+      std::remainder(arc.west + arc.Width() * i / 8, irs::geo::kFullCircle);
+    if (!Covers(box, {longitude, part.y_min}) ||
+        !Covers(box, {longitude, part.y_max})) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::string Show(const GeometryExtent& box) {
+  return absl::StrFormat("[%.17g %.17g, %.17g %.17g]", box.x_min, box.y_min,
+                         box.x_max, box.y_max);
+}
+
+std::string Show(const Line& line) {
+  return absl::StrJoin(line, ", ", [](std::string* out, const Position& at) {
+    absl::StrAppendFormat(out, "%.17g %.17g", at.longitude, at.latitude);
+  });
+}
+
+void ExpectSameBox(const GeometryExtent& actual, const S2LatLngRect& expected) {
+  const auto arc = actual.GetLongitudes();
+  const auto degrees = [](double radians) {
+    return radians / irs::geo::kRadian;
+  };
+  const auto south = degrees(expected.lat_lo().radians());
+  const auto north = degrees(expected.lat_hi().radians());
+  EXPECT_NEAR(actual.y_min, south, kSlack);
+  EXPECT_NEAR(actual.y_max, north, kSlack);
+  if (actual.y_min == -irs::geo::kPole || actual.y_max == irs::geo::kPole) {
+    EXPECT_TRUE(arc.IsAll());
+  } else if (expected.lng().is_full()) {
+    EXPECT_NEAR(arc.Width(), irs::geo::kFullCircle, kSlack);
+  } else {
+    EXPECT_NEAR(arc.Width(), degrees(expected.lng().GetLength()), kSlack);
+    EXPECT_NEAR(std::remainder(arc.west - degrees(expected.lng().lo()), 360), 0,
+                kSlack);
+  }
+}
+
+class Globe {
+ public:
+  explicit Globe(uint64_t seed) : _random{seed} {}
+
+  double Between(double from, double to) {
+    return std::uniform_real_distribution<double>{from, to}(_random);
+  }
+
+  int Pick(int count) {
+    return std::uniform_int_distribution<int>{0, count - 1}(_random);
+  }
+
+  double Size() { return std::pow(10, Between(-5, 2)); }
+
+  Position Anywhere() {
+    constexpr std::array kLongitudes = {-180.0, -90.0, 0.0, 90.0, 180.0};
+    constexpr std::array kLatitudes = {-90.0, -89.9999, 0.0, 89.9999, 90.0};
+    return {
+      Pick(8) == 0 ? kLongitudes[Pick(kLongitudes.size())] : Between(-180, 180),
+      Pick(8) == 0 ? kLatitudes[Pick(kLatitudes.size())]
+                   : std::asin(Between(-1, 1)) / irs::geo::kRadian,
+    };
+  }
+
+  Position Near(const Position& at, double size) {
+    const auto longitude = at.longitude + Between(-size, size);
+    return {
+      std::remainder(longitude, irs::geo::kFullCircle),
+      std::clamp(at.latitude + Between(-size, size), -irs::geo::kPole,
+                 irs::geo::kPole),
+    };
+  }
+
+  Line Path(int vertices) {
+    const auto size = Size();
+    Line line{Anywhere()};
+    while (static_cast<int>(line.size()) != vertices) {
+      line.push_back(Pick(16) == 0 ? line.back() : Near(line.back(), size));
+    }
+    return line;
+  }
+
+  Line Star(int vertices, double radius) {
+    const auto frame = S2::GetFrame(Anywhere().Point());
+    Line ring;
+    for (int i = 0; i != vertices; ++i) {
+      const auto turn =
+        2 * std::numbers::pi * (i + Between(0.1, 0.9)) / vertices;
+      const auto away = radius * Between(0.7, 1) * irs::geo::kRadian;
+      const S2LatLng at{S2::FromFrame(
+        frame, S2Point{std::sin(away) * std::cos(turn),
+                       std::sin(away) * std::sin(turn), std::cos(away)})};
+      ring.push_back({at.lng().degrees(), at.lat().degrees()});
+    }
+    if (Pick(2) == 0) {
+      absl::c_reverse(ring);
+    }
+    return ring;
+  }
+
+ private:
+  std::mt19937_64 _random;
+};
+
+bool IsAntipodal(const Position& a, const Position& b) {
+  return (a.Point() + b.Point()).Norm() < 1e-9;
+}
+
+void ExpectCoversArcs(const GeometryExtent& box, const Line& line) {
+  for (size_t i = 1; i < line.size(); ++i) {
+    if (IsAntipodal(line[i - 1], line[i])) {
+      EXPECT_TRUE(box.GetLongitudes().IsAll());
+      EXPECT_EQ(box.y_min, -irs::geo::kPole);
+      EXPECT_EQ(box.y_max, irs::geo::kPole);
+      continue;
+    }
+    for (int step = 0; step <= 16; ++step) {
+      const S2LatLng at{
+        S2::Interpolate(line[i - 1].Point(), line[i].Point(), step / 16.0)};
+      EXPECT_TRUE(Covers(box, {at.lng().degrees(), at.lat().degrees()}))
+        << at.ToStringInDegrees() << " of edge " << i;
+    }
+  }
+}
+
+duckdb::Vector Blobs(const duckdb::LogicalType& type,
+                     std::span<const std::string> rows) {
+  duckdb::Vector out{type, rows.size()};
+  duckdb::FlatVector::SetSize(out, rows.size());
+  auto* data = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out);
+  for (size_t i = 0; i != rows.size(); ++i) {
+    data[i] = duckdb::StringVector::AddStringOrBlob(out, rows[i].data(),
+                                                    rows[i].size());
+  }
+  return out;
+}
+
+TEST(GeographyTests, LongitudesAreArcsOfACircle) {
+  Globe globe{1};
+  const auto arc = [&] -> Longitudes {
+    if (globe.Pick(10) == 0) {
+      return Longitudes::All();
+    }
+    const auto west = globe.Anywhere().longitude;
+    return {west, globe.Pick(6) == 0 ? west : globe.Anywhere().longitude};
+  };
+  const auto interval = [](const Longitudes& of) {
+    if (of.IsAll()) {
+      return S1Interval::Full();
+    }
+    const auto west = of.west * irs::geo::kRadian;
+    return of.Width() == 0 ? S1Interval::FromPoint(west)
+                           : S1Interval{west, of.east * irs::geo::kRadian};
+  };
+  for (int i = 0; i != 100000; ++i) {
+    const auto a = arc();
+    const auto b = arc();
+    SCOPED_TRACE(absl::StrCat(a.west, " ", a.east, ", ", b.west, " ", b.east));
+    const auto merged = a.Merged(b);
+    for (const auto& part : {a, b}) {
+      for (int step = 0; step <= 8; ++step) {
+        ASSERT_TRUE(HasLongitude(merged, part.west + part.Width() * step / 8));
+      }
+    }
+    ASSERT_NEAR(merged.Width() * irs::geo::kRadian,
+                interval(a).Union(interval(b)).GetLength(), kSlack);
+    ASSERT_NEAR(merged.Width(), b.Merged(a).Width(), kSlack);
+    ASSERT_EQ(a.Overlaps(b), b.Overlaps(a));
+    const auto grown = interval(a).Expanded(2 * kSlack);
+    const auto shrunk = interval(a).Expanded(-2 * kSlack);
+    ASSERT_TRUE(!a.Overlaps(b) || grown.Intersects(interval(b)));
+    ASSERT_TRUE(a.Overlaps(b) || !shrunk.Intersects(interval(b)));
+    ASSERT_TRUE(!a.Covers(b) || interval(a).Contains(interval(b)));
+  }
+}
+
+TEST(GeographyTests, BoxesOfLinesCoverTheirArcs) {
+  Globe globe{2};
+  for (int i = 0; i != 20000; ++i) {
+    const auto line = globe.Path(2 + globe.Pick(5));
+    SCOPED_TRACE(Show(line));
+    const auto box = BoxOf(Wkb(GeometryType::LINESTRING, line));
+    SCOPED_TRACE(Show(box));
+    ExpectCoversArcs(box, line);
+    if (HasFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(GeographyTests, BoxesOfLinesAreAsTightAsS2) {
+  Globe globe{3};
+  int compared = 0;
+  while (compared != 20000) {
+    const auto line = globe.Path(2 + globe.Pick(5));
+    S2LatLngRectBounder bounder;
+    bool clear = true;
+    for (size_t i = 0; i != line.size(); ++i) {
+      bounder.AddLatLng(
+        S2LatLng::FromDegrees(line[i].latitude, line[i].longitude));
+      clear = clear && std::abs(line[i].latitude) < 89.9 &&
+              (i == 0 || std::abs(irs::geo::ShorterTurn(
+                           line[i - 1].longitude, line[i].longitude)) < 179.9);
+    }
+    if (!clear) {
+      continue;
+    }
+    ++compared;
+    SCOPED_TRACE(Show(line));
+    const auto box = BoxOf(Wkb(GeometryType::LINESTRING, line));
+    SCOPED_TRACE(Show(box));
+    ExpectSameBox(box, bounder.GetBound());
+    if (HasFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(GeographyTests, BoxesOfRingsHoldTheirSmallerSide) {
+  Globe globe{4};
+  for (int i = 0; i != 20000; ++i) {
+    const bool smaller_inside = globe.Pick(4) != 0;
+    const auto radius = smaller_inside ? std::min(globe.Size(), 80.0)
+                                       : 180 - globe.Between(5, 40);
+    auto ring = globe.Star(4 + globe.Pick(20), radius);
+    std::vector<S2Point> points;
+    for (const auto& at : ring) {
+      points.push_back(at.Point());
+    }
+    S2Loop loop;
+    loop.set_s2debug_override(S2Debug::DISABLE);
+    loop.Init(points);
+    loop.Normalize();
+    ring.push_back(ring.front());
+    SCOPED_TRACE(Show(ring));
+    const auto box = BoxOf(Wkb(GeometryType::POLYGON, ring));
+    SCOPED_TRACE(Show(box));
+    ExpectCoversArcs(box, ring);
+    ExpectSameBox(box, loop.GetRectBound());
+    if (HasFailure()) {
+      return;
+    }
+  }
+}
+
+TEST(GeographyTests, ARingOfHalfTheGlobeHasBothSides) {
+  for (const auto& ring :
+       {Line{{0, 10}, {90, -10}, {180, 10}, {-90, -10}, {0, 10}},
+        Line{{0, 0}, {120, 0}, {-120, 0}, {0, 0}},
+        Line{{0, 90}, {0, 0}, {0, -90}, {179.9999999999, 0}, {0, 90}}}) {
+    SCOPED_TRACE(Show(ring));
+    const auto box = BoxOf(Wkb(GeometryType::POLYGON, ring));
+    EXPECT_TRUE(box.GetLongitudes().IsAll());
+    EXPECT_EQ(box.y_min, -irs::geo::kPole);
+    EXPECT_EQ(box.y_max, irs::geo::kPole);
+  }
+}
+
+TEST(GeographyTests, ZonesCoverTheirRows) {
+  constexpr size_t kRows = 64;
+  constexpr double kWidestBulge = 0.0013;
+  const auto type = duckdb::LogicalType::GEOGRAPHY();
+  Globe globe{5};
+  for (int i = 0; i != 3000; ++i) {
+    const auto shape = std::array{GeometryType::POINT, GeometryType::LINESTRING,
+                                  GeometryType::POLYGON}[globe.Pick(3)];
+    const auto center = globe.Anywhere();
+    const auto spread = globe.Size();
+    const auto size = globe.Size() / 50;
+    std::vector<std::string> rows;
+    for (size_t row = 0; row != kRows; ++row) {
+      Line line{globe.Near(center, spread)};
+      while (shape != GeometryType::POINT && line.size() != 5) {
+        line.push_back(globe.Near(line.front(), size));
+      }
+      if (shape == GeometryType::POLYGON) {
+        line.back() = line.front();
+      }
+      rows.push_back(Wkb(shape, line));
+    }
+    const auto blobs = Blobs(type, rows);
+    irs::geo::ShapeCensus census;
+    census.Add(blobs, kRows);
+    const auto stats = irs::geo::StatisticsOf(
+      type, irs::geo::Shred(blobs, kRows, census.Layout()), kRows);
+    const auto& zone = duckdb::GeometryStats::GetExtent(stats);
+    SCOPED_TRACE(Show(zone));
+    auto exact = GeometryExtent::Empty();
+    for (const auto& row : rows) {
+      const auto box = BoxOf(row);
+      ASSERT_TRUE(CoversBox(zone, box)) << Show(box);
+      exact.Merge(box, GeometryModel::SPHERE);
+    }
+    ASSERT_LE(zone.y_max, exact.y_max + kWidestBulge) << Show(exact);
+    ASSERT_GE(zone.y_min, exact.y_min - kWidestBulge) << Show(exact);
+  }
+}
+
+TEST(GeographyTests, ArcsStayInTheCoverOfTheirVertices) {
+  Globe globe{6};
+  for (int i = 0; i != 20000; ++i) {
+    const auto line = globe.Path(2 + globe.Pick(5));
+    SCOPED_TRACE(Show(line));
+    auto vertices = GeometryExtent::Empty();
+    for (const auto& at : line) {
+      vertices.Merge(BoxOf(Wkb(GeometryType::POINT, Line{at})),
+                     GeometryModel::SPHERE);
+    }
+    const auto cover = irs::geo::CoverArcs(vertices);
+    SCOPED_TRACE(Show(cover));
+    const auto box = BoxOf(Wkb(GeometryType::LINESTRING, line));
+    ASSERT_TRUE(CoversBox(cover, box)) << Show(box);
+    const auto plane = irs::geo::SphereToPlane(box);
+    for (const auto& [longitude, latitude] : line) {
+      ASSERT_LE(plane.x_min, longitude);
+      ASSERT_GE(plane.x_max, longitude);
+      ASSERT_LE(plane.y_min, latitude);
+      ASSERT_GE(plane.y_max, latitude);
+    }
+  }
+}
+
+TEST(GeographyTests, CoordinatesWrapOntoTheGlobe) {
+  constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
+  const auto line = [](const Line& vertices) {
+    return Wkb(GeometryType::LINESTRING, vertices);
+  };
+  const std::vector<std::string> on_the_globe = {
+    line({{180, 90}, {-180, -90}}),
+    line({{0, 0}, {kNan, 0}}),
+    line({{1, 2}, {3, 4}}),
+  };
+  const std::vector<std::string> beyond = {
+    on_the_globe[0],
+    line({{181, 0}, {-181, 0}, {540, 0}, {-540, 0}}),
+    line({{0, 91}, {0, -91}, {0, 270}, {10, 361}}),
+    on_the_globe[1],
+    line({{kNan, 95}, {725, kNan}}),
+  };
+  const std::vector<std::string> wrapped = {
+    on_the_globe[0],
+    line({{-179, 0}, {179, 0}, {180, 0}, {180, 0}}),
+    line({{0, 89}, {0, -89}, {0, -90}, {10, 1}}),
+    on_the_globe[1],
+    line({{kNan, 85}, {5, kNan}}),
+  };
+  const auto type = duckdb::LogicalType::GEOGRAPHY();
+  for (const auto& [from, to] : {std::pair{&on_the_globe, &on_the_globe},
+                                 std::pair{&beyond, &wrapped}}) {
+    for (const bool shredded : {false, true}) {
+      auto rows = Blobs(type, *from);
+      if (shredded) {
+        irs::geo::ShredVector(rows, from->size());
+        ASSERT_EQ(rows.GetVectorType(), duckdb::VectorType::SHREDDED_VECTOR);
+      }
+      duckdb::Vector result{type, from->size()};
+      irs::geo::OntoGlobe(rows, from->size(), result);
+      const auto expected = Blobs(type, *to);
+      for (size_t i = 0; i != to->size(); ++i) {
+        EXPECT_EQ(duckdb::StringValue::Get(result.GetValue(i)),
+                  duckdb::StringValue::Get(expected.GetValue(i)))
+          << "row " << i;
+      }
+    }
+  }
+}
+
+}  // namespace

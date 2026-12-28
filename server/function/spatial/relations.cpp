@@ -1,0 +1,348 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <array>
+
+#include "iresearch/utils/geo/globe_covers.hpp"
+#include "iresearch/utils/geo/point_column.hpp"
+#include "iresearch/utils/geo/relate.hpp"
+#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/function/spatial/binding.hpp"
+#include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/types.hpp"
+
+namespace duckdb {
+namespace {
+
+using irs::geo::Evaluate;
+using irs::geo::GeometryRow;
+using irs::geo::Globe;
+using irs::geo::IntersectionMatrix;
+using irs::geo::Location;
+using irs::geo::PointColumn;
+using irs::geo::RelateShape;
+using irs::geo::Relation;
+
+struct RelateState final : FunctionLocalState {
+  ShapeArgument<RelateShape> left;
+  ShapeArgument<RelateShape> right;
+  irs::geo::Relate relate;
+};
+
+constexpr Relation Mirrored(Relation relation) noexcept {
+  using enum Relation;
+  switch (relation) {
+    case Contains:
+      return Within;
+    case Within:
+      return Contains;
+    case Covers:
+      return CoveredBy;
+    case CoveredBy:
+      return Covers;
+    case ContainsProperly:
+      return WithinProperly;
+    case WithinProperly:
+      return ContainsProperly;
+    default:
+      return relation;
+  }
+}
+
+struct WithPoint {
+  static constexpr bool Decides(Relation relation) noexcept {
+    using enum Relation;
+    return relation == Intersects || relation == Disjoint ||
+           relation == Contains || relation == Covers || relation == Touches ||
+           relation == ContainsProperly;
+  }
+
+  static constexpr bool Holds(Relation relation, Location location) noexcept {
+    using enum Relation;
+    switch (relation) {
+      case Disjoint:
+        return location == Location::Exterior;
+      case Touches:
+        return location == Location::Boundary;
+      case Contains:
+      case ContainsProperly:
+        return location == Location::Interior;
+      default:
+        return location != Location::Exterior;
+    }
+  }
+};
+
+bool HoldPerPoint(Relation relation, const Vector& areas,
+                  ShapeArgument<RelateShape>& area, const Vector& points,
+                  idx_t count, Vector& result) {
+  if (!WithPoint::Decides(relation) ||
+      areas.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+      points.GetVectorType() == VectorType::CONSTANT_VECTOR ||
+      ConstantVector::IsNull(areas)) {
+    return false;
+  }
+  const PointColumn column{points};
+  if (!column.IsReadable()) {
+    return false;
+  }
+  const irs::geo::GeometryRows rows{areas};
+  const GeometryRow row{rows, 0};
+  if (const auto type = row.Shape().type;
+      type != GeometryType::POLYGON && type != GeometryType::MULTIPOLYGON) {
+    return false;
+  }
+  const auto& shape = area.Of(row).Shape();
+  if (shape.HasNaN()) {
+    return false;
+  }
+  std::array<bool, 3> holds;
+  for (const auto location :
+       {Location::Interior, Location::Boundary, Location::Exterior}) {
+    holds[static_cast<size_t>(location)] = WithPoint::Holds(relation, location);
+  }
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
+  auto& valid = result.BufferMutable().GetValidityMask();
+  for (idx_t at = 0; at != count; ++at) {
+    if (!column.IsValid(at)) {
+      valid.SetInvalid(at);
+      continue;
+    }
+    out[at] = holds[static_cast<size_t>(shape.Locate(column.At(at)))];
+  }
+  FlatVector::SetSize(result, count);
+  return true;
+}
+
+template<Relation R>
+void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<RelateState>(args, state);
+  const auto& left = args.data[0];
+  const auto& right = args.data[1];
+  if (HoldPerPoint(R, left, own.left, right, args.size(), result) ||
+      HoldPerPoint(Mirrored(R), right, own.right, left, args.size(), result)) {
+    return;
+  }
+  Evaluate<bool, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      return own.relate.Holds(R, own.left.Of(left_row),
+                              own.right.Of(right_row));
+    });
+}
+
+void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return own.distance.Within(globe, own.left.Of(left), own.right.Of(right),
+                                 Globe::kTouching,
+                                 /*use_spheroid=*/false);
+    });
+}
+
+template<bool FirstCovers>
+void GlobeCovers(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto tolerance =
+    Globe::kTouching / GlobeData::Get(state).OfSphere().Radius();
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+      const auto& left = own.left.Of(left_row);
+      const auto& right = own.right.Of(right_row);
+      return FirstCovers ? irs::geo::Covers(left, right, tolerance)
+                         : irs::geo::Covers(right, left, tolerance);
+    });
+}
+
+ScalarFunction OfGeographies(scalar_function_t execute,
+                             propagate_filter_t prune) {
+  auto function = MakeGeoFunction(
+    std::array<GeoParameter, 2>{{{"geog1", LogicalType::GEOGRAPHY()},
+                                 {"geog2", LogicalType::GEOGRAPHY()}}},
+    LogicalType::BOOLEAN, execute, GlobeData::Bind);
+  function.SetInitStateCallback(InitGeoState<GlobeState>);
+  function.SetFilterPruneCallback(prune);
+  return function;
+}
+
+void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<RelateState>(args, state);
+  auto& heap = StringVector::GetStringHeap(result);
+  Evaluate<string_t, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return heap.AddString(
+        own.relate.MatrixOf(own.left.Of(left), own.right.Of(right)).ToString());
+    });
+}
+
+IntersectionMatrix ParseMatrix(const string_t& text) {
+  const auto matrix = IntersectionMatrix::Parse(text.AsView());
+  if (!matrix) {
+    throw InvalidInputException(
+      "Invalid intersection matrix \"%s\": expected 9 of the characters "
+      "012TF*",
+      text.AsView());
+  }
+  return *matrix;
+}
+
+void RelatePattern(DataChunk& args, ExpressionState& state, Vector& result) {
+  auto& own = BeginChunk<RelateState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow, string_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right,
+        const string_t& pattern) {
+      return own.relate.Matches(ParseMatrix(pattern), own.left.Of(left),
+                                own.right.Of(right));
+    });
+}
+
+void MatchMatrix(DataChunk& args, ExpressionState&, Vector& result) {
+  Evaluate<bool, string_t, string_t>(
+    ArgumentsOf(args), args.size(), result,
+    [](const string_t& matrix, const string_t& pattern) {
+      return ParseMatrix(matrix).Matches(ParseMatrix(pattern));
+    });
+}
+
+ScalarFunction OfGeometries(LogicalType result, scalar_function_t execute,
+                            bool with_pattern = false) {
+  const std::array<GeoParameter, 3> parameters{{
+    {"geom1", LogicalType::GEOMETRY()},
+    {"geom2", LogicalType::GEOMETRY()},
+    {"pattern", LogicalType::VARCHAR},
+  }};
+  auto function =
+    MakeGeoFunction(std::span{parameters}.first(with_pattern ? 3 : 2),
+                    std::move(result), execute, GeoTypes::PropagateCRS);
+  function.SetInitStateCallback(InitGeoState<RelateState>);
+  return function;
+}
+
+template<Relation R>
+ScalarFunction OfRelation() {
+  auto function = OfGeometries(LogicalType::BOOLEAN, Hold<R>);
+  using enum Relation;
+  if constexpr (R != Disjoint) {
+    constexpr auto kRule = [] {
+      switch (R) {
+        case Contains:
+        case Covers:
+        case ContainsProperly:
+          return BoxRule::FirstCovers;
+        case Within:
+        case CoveredBy:
+        case WithinProperly:
+          return BoxRule::SecondCovers;
+        case Equals:
+          return BoxRule::Same;
+        default:
+          return BoxRule::Meet;
+      }
+    }();
+    function.SetFilterPruneCallback(PruneByBoxes<kRule>);
+  }
+  return function;
+}
+
+}  // namespace
+
+ScalarFunctionSet StIntersectsFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfRelation<Relation::Intersects>());
+  set.AddFunction(OfGeographies(GlobeIntersects, PruneByBoxes<BoxRule::Meet>));
+  return set;
+}
+
+ScalarFunction StDisjointFun::GetFunction() {
+  return OfRelation<Relation::Disjoint>();
+}
+
+ScalarFunction StContainsFun::GetFunction() {
+  return OfRelation<Relation::Contains>();
+}
+
+ScalarFunction StWithinFun::GetFunction() {
+  return OfRelation<Relation::Within>();
+}
+
+ScalarFunction StContainsproperlyFun::GetFunction() {
+  return OfRelation<Relation::ContainsProperly>();
+}
+
+ScalarFunction StWithinproperlyFun::GetFunction() {
+  return OfRelation<Relation::WithinProperly>();
+}
+
+ScalarFunctionSet StCoversFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfRelation<Relation::Covers>());
+  set.AddFunction(
+    OfGeographies(GlobeCovers<true>, PruneByBoxes<BoxRule::Meet>));
+  return set;
+}
+
+ScalarFunctionSet StCoveredbyFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfRelation<Relation::CoveredBy>());
+  set.AddFunction(
+    OfGeographies(GlobeCovers<false>, PruneByBoxes<BoxRule::Meet>));
+  return set;
+}
+
+ScalarFunction StCrossesFun::GetFunction() {
+  return OfRelation<Relation::Crosses>();
+}
+
+ScalarFunction StEqualsFun::GetFunction() {
+  return OfRelation<Relation::Equals>();
+}
+
+ScalarFunction StOverlapsFun::GetFunction() {
+  return OfRelation<Relation::Overlaps>();
+}
+
+ScalarFunction StTouchesFun::GetFunction() {
+  return OfRelation<Relation::Touches>();
+}
+
+ScalarFunctionSet StRelateFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfGeometries(LogicalType::VARCHAR, RelateMatrix));
+  set.AddFunction(OfGeometries(LogicalType::BOOLEAN, RelatePattern,
+                               /*with_pattern=*/true));
+  return set;
+}
+
+ScalarFunction StRelatematchFun::GetFunction() {
+  return MakeGeoFunction(
+    std::array<GeoParameter, 2>{
+      {{"matrix", LogicalType::VARCHAR}, {"pattern", LogicalType::VARCHAR}}},
+    LogicalType::BOOLEAN, MatchMatrix);
+}
+
+}  // namespace duckdb

@@ -29,8 +29,8 @@
 #include <utility>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_reader.hpp"
-#include "iresearch/formats/column/codecs/numeric/numeric_writer.hpp"
+#include "iresearch/formats/column/codecs/numeric/reader.hpp"
+#include "iresearch/formats/column/codecs/numeric/writer.hpp"
 
 namespace irs::codecs::numeric {
 

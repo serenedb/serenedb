@@ -155,10 +155,7 @@ add_library(Boost::headers ALIAS boost_boost)
 
 add_library(sdb_icu INTERFACE)
 set_property(TARGET sdb_icu PROPERTY SYSTEM OFF)
-target_include_directories(
-    sdb_icu
-    INTERFACE ${CMAKE_SOURCE_DIR}/iresearch/icu/properties
-)
+target_include_directories(sdb_icu INTERFACE ${CMAKE_SOURCE_DIR})
 
 add_library(icu ALIAS sdb_icu)
 add_library(ICU::uc ALIAS sdb_icu)
@@ -191,10 +188,7 @@ if(SDB_GTEST)
     add_library(re2-test-objects OBJECT ${re2_test_sources})
     get_target_property(re2_test_features re2_tests COMPILE_FEATURES)
     target_compile_features(re2-test-objects PUBLIC ${re2_test_features})
-    target_link_libraries(
-        re2-test-objects
-        PUBLIC re2 testing icu_extension gtest
-    )
+    target_link_libraries(re2-test-objects PUBLIC re2 testing iresearch gtest)
 endif()
 
 ################################################################################

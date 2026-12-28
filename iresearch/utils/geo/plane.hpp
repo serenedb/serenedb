@@ -1,0 +1,136 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <compare>
+#include <cstdint>
+#include <limits>
+
+#include "iresearch/utils/compiler.hpp"
+
+namespace irs::geo {
+
+struct Point {
+  friend bool operator==(const Point&, const Point&) noexcept = default;
+  friend auto operator<=>(const Point&, const Point&) noexcept = default;
+
+  double x;
+  double y;
+};
+
+struct Box {
+  static constexpr Box Nothing() noexcept {
+    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+    return {{kInfinity, kInfinity}, {-kInfinity, -kInfinity}};
+  }
+
+  static constexpr Box Of(const Point& left, const Point& right) noexcept {
+    return {{std::min(left.x, right.x), std::min(left.y, right.y)},
+            {std::max(left.x, right.x), std::max(left.y, right.y)}};
+  }
+
+  constexpr bool IsEmpty() const noexcept { return low.x > high.x; }
+
+  constexpr void Add(const Point& point) noexcept {
+    low = {std::min(low.x, point.x), std::min(low.y, point.y)};
+    high = {std::max(high.x, point.x), std::max(high.y, point.y)};
+  }
+
+  constexpr void Add(const Box& box) noexcept {
+    low = {std::min(low.x, box.low.x), std::min(low.y, box.low.y)};
+    high = {std::max(high.x, box.high.x), std::max(high.y, box.high.y)};
+  }
+
+  constexpr bool Covers(const Point& point) const noexcept {
+    return point.x >= low.x && point.x <= high.x && point.y >= low.y &&
+           point.y <= high.y;
+  }
+
+  constexpr bool Covers(const Box& box) const noexcept {
+    return box.low.x >= low.x && box.high.x <= high.x && box.low.y >= low.y &&
+           box.high.y <= high.y;
+  }
+
+  constexpr bool Meets(const Box& box) const noexcept {
+    return low.x <= box.high.x && box.low.x <= high.x && low.y <= box.high.y &&
+           box.low.y <= high.y;
+  }
+
+  constexpr double SquaredDistance(const Box& box) const noexcept {
+    const auto dx = std::max({0.0, box.low.x - high.x, low.x - box.high.x});
+    const auto dy = std::max({0.0, box.low.y - high.y, low.y - box.high.y});
+    return dx * dx + dy * dy;
+  }
+
+  Point low;
+  Point high;
+};
+
+inline constexpr double kSideError =
+  (3 + 8 * std::numeric_limits<double>::epsilon()) *
+  (std::numeric_limits<double>::epsilon() / 2);
+
+int ExactSide(const Point& from, const Point& to, const Point& point) noexcept;
+
+Point CrossingOf(const Point& from, const Point& to, const Point& other_from,
+                 const Point& other_to) noexcept;
+
+struct Meeting {
+  Point points[2];
+  uint8_t count = 0;
+  bool proper = false;
+};
+
+Meeting MeetingOf(const Point& from, const Point& to, const Point& other_from,
+                  const Point& other_to) noexcept;
+
+IRS_FORCE_INLINE inline int Side(const Point& from, const Point& to,
+                                 const Point& point) noexcept {
+  const auto left = (from.x - point.x) * (to.y - point.y);
+  const auto right = (from.y - point.y) * (to.x - point.x);
+  const auto area = left - right;
+  if (std::abs(area) > kSideError * (std::abs(left) + std::abs(right)))
+    [[likely]] {
+    return area > 0 ? 1 : -1;
+  }
+  return left == 0 && right == 0 ? 0 : ExactSide(from, to, point);
+}
+
+constexpr int QuadrantOf(const Point& origin, const Point& point) noexcept {
+  if (point.x >= origin.x) {
+    return point.y >= origin.y ? 0 : 3;
+  }
+  return point.y >= origin.y ? 1 : 2;
+}
+
+inline int CompareAngles(const Point& origin, const Point& left,
+                         const Point& right) noexcept {
+  const auto left_quadrant = QuadrantOf(origin, left);
+  const auto right_quadrant = QuadrantOf(origin, right);
+  if (left_quadrant != right_quadrant) {
+    return left_quadrant > right_quadrant ? 1 : -1;
+  }
+  return Side(origin, right, left);
+}
+
+}  // namespace irs::geo

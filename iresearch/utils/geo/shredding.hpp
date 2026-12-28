@@ -1,0 +1,148 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <array>
+#include <bit>
+#include <cstdint>
+#include "iresearch/types/geometry_type.hpp"
+#include <span>
+
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/vector.hpp"
+
+namespace irs::geo {
+
+inline constexpr size_t kMostLists = 3;
+inline constexpr size_t kAxes = 4;
+
+constexpr uint8_t ListsOf(duckdb::GeometryType type) noexcept {
+  using enum duckdb::GeometryType;
+  switch (type) {
+    case LINESTRING:
+    case MULTIPOINT:
+      return 1;
+    case POLYGON:
+    case MULTILINESTRING:
+      return 2;
+    case MULTIPOLYGON:
+      return 3;
+    default:
+      return 0;
+  }
+}
+
+constexpr duckdb::GeometryType PartOf(duckdb::GeometryType type) noexcept {
+  using enum duckdb::GeometryType;
+  switch (type) {
+    case MULTIPOINT:
+      return POINT;
+    case MULTILINESTRING:
+      return LINESTRING;
+    case MULTIPOLYGON:
+      return POLYGON;
+    default:
+      return INVALID;
+  }
+}
+
+constexpr bool HasAxis(duckdb::VertexType vertex, size_t axis) noexcept {
+  return axis < 2 || (axis == 2 ? duckdb::HasZ(vertex) : duckdb::HasM(vertex));
+}
+
+duckdb::LogicalType ShapeType(duckdb::GeometryLayout layout);
+
+duckdb::GeometryLayout LayoutOf(const duckdb::LogicalType& shape_type);
+
+bool IsLayoutOf(duckdb::GeometryLayout layout, uint8_t shape_code) noexcept;
+
+duckdb::LogicalType ShreddedType(const duckdb::LogicalType& type,
+                                 const duckdb::LogicalType& shape_type);
+
+bool IsShredded(const duckdb::LogicalType& type);
+
+struct ShreddedRows {
+  ShreddedRows(duckdb::Vector shapes, duckdb::Vector kinds,
+               duckdb::Vector others)
+    : shapes{std::move(shapes)},
+      kinds{std::move(kinds)},
+      others{std::move(others)} {}
+
+  explicit ShreddedRows(const duckdb::Vector& data);
+
+  bool HasOthers() const;
+
+  void Validity(duckdb::idx_t count, duckdb::UnifiedVectorFormat& format) const;
+
+  duckdb::Vector Assemble(const duckdb::LogicalType& shredded_type,
+                          duckdb::idx_t count) &&;
+
+  duckdb::Vector shapes;
+  duckdb::Vector kinds;
+  duckdb::Vector others;
+};
+
+struct ShapeCensus {
+  void Add(const duckdb::Vector& blobs, duckdb::idx_t count);
+  void Add(const ShreddedRows& rows, duckdb::idx_t count);
+
+  bool Uniform() const noexcept { return std::popcount(codes) == 1; }
+
+  duckdb::GeometryLayout Layout() const noexcept;
+
+  uint32_t codes = 0;
+  bool others = false;
+};
+
+ShreddedRows Shred(const duckdb::Vector& blobs, duckdb::idx_t count,
+                   duckdb::GeometryLayout layout);
+
+ShreddedRows Shred(const ShreddedRows& rows, duckdb::idx_t count,
+                   duckdb::GeometryLayout layout);
+
+void ShredVector(duckdb::Vector& rows, duckdb::idx_t count);
+
+void MakePoints(duckdb::VertexType vertex, std::span<const duckdb::Vector> axes,
+                duckdb::idx_t count, duckdb::Vector& result);
+
+void Unshred(const ShreddedRows& rows, duckdb::idx_t count,
+             duckdb::Vector& blobs, duckdb::idx_t at);
+
+void Check(const ShreddedRows& rows, duckdb::idx_t count);
+
+struct ShapeArrays {
+  explicit ShapeArrays(const duckdb::Vector& shapes);
+
+  duckdb::idx_t Unwrap(duckdb::idx_t at, uint8_t own_lists) const noexcept {
+    const auto wraps = static_cast<size_t>(layout.lists - own_lists);
+    for (size_t level = 0; level != wraps; ++level) {
+      at = lists[level][at].offset;
+    }
+    return at;
+  }
+
+  duckdb::UnifiedVectorFormat rows;
+  std::array<const duckdb::list_entry_t*, kMostLists> lists{};
+  std::array<const double*, kAxes> axes{};
+  duckdb::GeometryLayout layout;
+};
+
+}  // namespace irs::geo

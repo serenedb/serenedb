@@ -14,5 +14,6 @@ set(DBGEN_OBJECT_FILES
    ${DBGEN_OBJECT_FILES} $<TARGET_OBJECTS:dbgen>
    PARENT_SCOPE)
 
-disable_target_warnings(dbgen)
+target_link_libraries(dbgen PRIVATE iresearch)
+target_compile_options(dbgen PRIVATE -w)
 target_compile_options(dbgen PRIVATE ${SDB_NO_COVERAGE_FLAGS})

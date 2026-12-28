@@ -191,6 +191,7 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/dsdgen/include
         ${CMAKE_SOURCE_DIR}/third_party/linenoise/include
 )
+sdb_precompile_headers(serenedb-tests REUSE_FROM sereneserver)
 
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb-tests PUBLIC serene_docs_index)

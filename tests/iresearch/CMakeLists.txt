@@ -22,6 +22,13 @@ target_link_libraries(
     iresearch-test-support
     PUBLIC iresearch iresearch-test-object-store serenedb-gtest
 )
+sdb_precompile_headers(
+    iresearch-test-support
+    PRIVATE
+        <iresearch/search/filters/filter.hpp>
+        <tests/iresearch/formats/column/test_helpers.hpp>
+        <tests/iresearch/index/index_test.hpp>
+)
 
 add_library(
     iresearch-tests
@@ -311,9 +318,11 @@ target_link_libraries(
         iresearch-test-writer
         search-benchmark-common
 )
+sdb_precompile_headers(iresearch-tests REUSE_FROM iresearch-test-support)
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
     PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
+sdb_precompile_headers(iresearch-load-tests REUSE_FROM iresearch-test-support)

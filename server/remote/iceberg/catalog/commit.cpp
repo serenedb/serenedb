@@ -337,8 +337,8 @@ void RemoveFiles(
       return;
     }
     SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
-                      ERR_MSG("intentional debug error"));
+      duckdb::ErrorData{duckdb::ExceptionType::IO, "intentional debug error"}
+        .Throw();
     }
     duckdb::FileSystem::GetFileSystem(context).RemoveFiles(files);
     DUCKDB_LOG(context, duckdb::IcebergLogType,

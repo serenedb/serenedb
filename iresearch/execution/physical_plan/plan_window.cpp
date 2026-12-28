@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/operator/logical_window.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -223,7 +224,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalWindow& op) {
   absl::c_sort(blocking_windows);
 
   // Process the window functions by sharing the partition/order definitions
-  irs::containers::NodeHashMap<idx_t, idx_t> projection_map;
+  irs::containers::FlatHashMap<idx_t, idx_t> projection_map;
   std::vector<std::vector<idx_t>> window_expressions;
   idx_t special_count = 0;
   auto output_pos = input_width;

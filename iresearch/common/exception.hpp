@@ -22,7 +22,7 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/exception_format_value.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
@@ -110,7 +110,7 @@ class Exception : public std::runtime_error {
   Exception(ExceptionType exception_type, std::string_view message);
 
   Exception(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     ExceptionType exception_type, std::string_view message);
 
  public:
@@ -131,17 +131,17 @@ class Exception : public std::runtime_error {
   static std::string FormatMessage(
     std::string_view msg, std::span<const ExceptionFormatValue> values);
 
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(const Expression& expr);
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(const ParsedExpression& expr);
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(const QueryErrorContext& error_context);
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(const TableRef& ref);
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(QueryLocation error_location);
-  static irs::containers::NodeHashMap<std::string, std::string>
+  static irs::containers::FlatHashMap<std::string, std::string>
   InitializeExtraInfo(std::string_view subtype, QueryLocation error_location);
 
   //! Whether this exception type can occur during execution of a query
@@ -149,14 +149,14 @@ class Exception : public std::runtime_error {
   static std::string ToJSON(ExceptionType type, std::string_view message);
 
   static std::string ToJSON(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     ExceptionType type, std::string_view message);
 
   static bool UncaughtException();
 
   static void SetQueryLocation(
     QueryLocation error_location,
-    irs::containers::NodeHashMap<std::string, std::string>& extra_info);
+    irs::containers::FlatHashMap<std::string, std::string>& extra_info);
 };
 
 //===--------------------------------------------------------------------===//
@@ -186,7 +186,7 @@ class PermissionException : public Exception {
                                         std::string_view msg,
                                         ARGS&&... params) {
     return PermissionException(
-      irs::containers::NodeHashMap<std::string, std::string>{
+      irs::containers::FlatHashMap<std::string, std::string>{
         {"detail", std::string(detail)}},
       ConstructMessage(msg, std::forward<ARGS>(params)...));
   }
@@ -194,14 +194,14 @@ class PermissionException : public Exception {
   static PermissionException WithHint(std::string_view hint,
                                       std::string_view msg, ARGS&&... params) {
     return PermissionException(
-      irs::containers::NodeHashMap<std::string, std::string>{
+      irs::containers::FlatHashMap<std::string, std::string>{
         {"hint", std::string(hint)}},
       ConstructMessage(msg, std::forward<ARGS>(params)...));
   }
 
  private:
   PermissionException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 };
 
@@ -244,7 +244,7 @@ class SyntaxException : public Exception {
  public:
   explicit SyntaxException(std::string_view msg);
   explicit SyntaxException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>
@@ -267,7 +267,7 @@ class IOException : public Exception {
   explicit IOException(std::string_view msg);
 
   explicit IOException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
   explicit IOException(ExceptionType exception_type, std::string_view msg)
     : Exception(exception_type, msg) {}
@@ -278,7 +278,7 @@ class IOException : public Exception {
 
   template<typename... ARGS>
   explicit IOException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg, ARGS&&... params)
     : IOException(extra_info,
                   ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
@@ -298,7 +298,7 @@ class NotImplementedException : public Exception {
  public:
   explicit NotImplementedException(std::string_view msg);
   explicit NotImplementedException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>
@@ -307,7 +307,7 @@ class NotImplementedException : public Exception {
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
   template<typename... ARGS>
   explicit NotImplementedException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg, ARGS&&... params)
     : NotImplementedException(
         extra_info, ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
@@ -353,7 +353,7 @@ class InternalException : public Exception {
  public:
   explicit InternalException(std::string_view msg);
   InternalException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>
@@ -362,7 +362,7 @@ class InternalException : public Exception {
 
   template<typename... ARGS>
   explicit InternalException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg, ARGS&&... params)
     : InternalException(extra_info,
                         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
@@ -372,7 +372,7 @@ class InvalidInputException : public Exception {
  public:
   explicit InvalidInputException(std::string_view msg);
   explicit InvalidInputException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>
@@ -393,7 +393,7 @@ class InvalidConfigurationException : public Exception {
   explicit InvalidConfigurationException(std::string_view msg);
 
   explicit InvalidConfigurationException(
-    const irs::containers::NodeHashMap<std::string, std::string>& extra_info,
+    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
     std::string_view msg);
 
   template<typename... ARGS>

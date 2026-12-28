@@ -15,7 +15,7 @@
 
 namespace tpcds {
 
-void InitializeDSDgen(double scale, int parallel, int child) {
+uint64_t InitializeDSDgen(double scale, int parallel, int child) {
 	InitConstants::Reset();
 	ResetCountCount();
 	std::string t = std::to_string(scale);
@@ -27,6 +27,11 @@ void InitializeDSDgen(double scale, int parallel, int child) {
 		set_int("CHILD", child_value.c_str());
 	}
 	init_rand();                         // no random numbers without this
+	return InitConstants::state;
+}
+
+uint64_t StateOfThread() {
+	return InitConstants::state;
 }
 
 ds_key_t GetRowCount(int table_id) {

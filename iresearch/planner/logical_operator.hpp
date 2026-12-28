@@ -49,6 +49,7 @@ class LogicalOperator {
 
   //! The type of the logical operator
   LogicalOperatorType type;
+  bool has_estimated_cardinality;
   //! The set of children of the operator
   std::vector<std::unique_ptr<LogicalOperator>> children;
   //! The set of expressions contained within the operator, if any
@@ -58,7 +59,6 @@ class LogicalOperator {
   std::vector<LogicalType> types;
   //! Estimated Cardinality
   idx_t estimated_cardinality;
-  bool has_estimated_cardinality;
 
  public:
   virtual LogicalPlanSQLExportResult ToSQL(

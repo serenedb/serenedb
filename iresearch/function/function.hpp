@@ -327,6 +327,7 @@ class SimpleFunction : public Function {
     return signature.GetReturnType();
   }
 
+  std::string_view alias_of;
   RoleCapability required_capability = RoleCapability::None;
 
  protected:
@@ -435,6 +436,13 @@ class BoundSimpleFunction {
  public:
   const Identifier& GetName() const noexcept { return name; }
   void SetName(Identifier value) { name = std::move(value); }
+  template<typename Self>
+  std::string_view GetPrimaryName(this const Self& self) noexcept {
+    const auto& definition = *self.GetDefinition();
+    return definition.alias_of.empty() || self.name != definition.name
+             ? std::string_view{self.name}
+             : definition.alias_of;
+  }
 
   std::string ToString() const;
   hash_t Hash() const;

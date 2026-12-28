@@ -37,6 +37,8 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -1223,7 +1225,7 @@ bool MultiFileReader::CanSkipFileFromFilters(
 
 void MultiFileReader::PruneReaders(MultiFileBindData& data,
                                    MultiFileList& file_list) {
-  irs::containers::NodeHashSet<std::string> file_set;
+  irs::containers::FlatHashSet<std::string> file_set;
 
   // Avoid materializing the file list if there's nothing to prune
   if (!data.initial_reader && data.union_readers.empty()) {
@@ -1317,7 +1319,7 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
   const LogicalType candidates[] = {LogicalType::DATE, LogicalType::TIMESTAMP,
                                     LogicalType::BIGINT};
 
-  irs::containers::NodeHashMap<std::string, LogicalType> detected_types;
+  irs::containers::FlatHashMap<std::string, LogicalType> detected_types;
   for (const auto& file : files.Files()) {
     auto partitions = HivePartitioning::Parse(file.path);
     if (partitions.empty()) {

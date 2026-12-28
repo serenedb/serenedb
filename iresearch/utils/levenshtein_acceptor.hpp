@@ -331,16 +331,16 @@ class LevenshteinAcceptor {
   std::vector<uint64_t> _chi;
   std::vector<uint64_t> _partials;
   std::array<bool, 256> _leads{};
+  uint32_t _chi_size;
+  byte_type _no_distance;
+  TextUnit _unit;
   KeyBytes _bytes;
   mutable std::vector<uint32_t> _steps;
   size_t _slots{0};
   size_t _offsets{0};
   size_t _stride{0};
   size_t _words{0};
-  uint32_t _chi_size;
   uint64_t _mask;
-  byte_type _no_distance;
-  TextUnit _unit;
 };
 
 template<TextUnit kTextUnit>

@@ -176,11 +176,11 @@ using bind_lambda_expression_t = std::function<BindResult(
 
 struct ListReduceRebindResult {
   bool did_rebind = false;
+  bool override_has_accumulator_type = false;
   std::vector<LogicalType> capture_child_types;
   bind_lambda_function_t override_bind_lambda = nullptr;
   std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
   LogicalType override_accumulator_type_storage;
-  bool override_has_accumulator_type = false;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(

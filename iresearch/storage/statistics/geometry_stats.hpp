@@ -265,8 +265,8 @@ class GeometryStatsFlags {
 
 struct GeometryStatsData {
   GeometryTypeSet types;
-  GeometryExtent extent;
   GeometryStatsFlags flags;
+  GeometryExtent extent;
 
   void SetEmpty() {
     types = GeometryTypeSet::Empty();

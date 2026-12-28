@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/overload.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
@@ -20,6 +21,7 @@
 #include "iresearch/common/bignum.hpp"
 #include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/operator/interpolate.hpp"
+#include "iresearch/common/operator/interval_batch.hpp"
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/operator/negate.hpp"
 #include "iresearch/common/operator/numeric_binary_operators.hpp"
@@ -507,6 +509,30 @@ std::unique_ptr<FunctionData> BindTimestampShift(
   return nullptr;
 }
 
+template<typename T, typename OP, bool INTERVAL_FIRST = false>
+void ShiftByInterval(DataChunk& input, ExpressionState& state, Vector& result) {
+  const auto& interval = input.data[!INTERVAL_FIRST];
+  if (interval.GetVectorType() != VectorType::CONSTANT_VECTOR ||
+      ConstantVector::IsNull(interval)) {
+    if constexpr (INTERVAL_FIRST) {
+      ScalarFunction::BinaryFunction<interval_t, T, timestamp_t, OP>(
+        input, state, result);
+    } else {
+      ScalarFunction::BinaryFunction<T, interval_t, timestamp_t, OP>(
+        input, state, result);
+    }
+    return;
+  }
+  const auto shift = *ConstantVector::GetData<interval_t>(interval);
+  const auto shift_row = [shift](T value) {
+    return OP::template Operation<T, interval_t, timestamp_t>(value, shift);
+  };
+  constexpr int32_t sign = std::is_same_v<OP, SubtractOperator> ? -1 : 1;
+  UnaryExecutor::Execute<T, timestamp_t>(
+    input.data[INTERVAL_FIRST], result,
+    absl::Overload{shift_row, AddIntervalBatch(shift, sign)});
+}
+
 }  // namespace
 
 bool ArithmeticWraps(const BoundFunctionExpression& arithmetic) {
@@ -625,10 +651,9 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
         function.SetArgProperties({inc, inc});
         return function;
       } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<date_t, interval_t, timestamp_t,
-                                         AddOperator>);
+        ScalarFunction function("+", {left_type, right_type},
+                                LogicalType::TIMESTAMP,
+                                ShiftByInterval<date_t, AddOperator>);
         function.SetFallible();
         // INTERVAL ordering uses 30-day months but DATE arithmetic uses
         // calendar months, e.g. '2025-02-01' + INTERVAL '29 days' =
@@ -674,10 +699,9 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
         function.SetArgProperties({inc, inc});
         return function;
       } else if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<interval_t, date_t, timestamp_t,
-                                         AddOperator>);
+        ScalarFunction function("+", {left_type, right_type},
+                                LogicalType::TIMESTAMP,
+                                ShiftByInterval<date_t, AddOperator, true>);
         function.SetFallible();
         function.SetArgProperties({unset, ArgProperties().NonDecreasing()});
         return function;
@@ -699,8 +723,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
       } else if (right_type.id() == LogicalTypeId::TIMESTAMP) {
         ScalarFunction function(
           "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<interval_t, timestamp_t, timestamp_t,
-                                         AddOperator>);
+          ShiftByInterval<timestamp_t, AddOperator, true>);
         function.SetFallible();
         function.SetArgProperties({unset, inc});
         function.SetBindCallback(BindTimestampShift<0>);
@@ -743,10 +766,9 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
       break;
     case LogicalTypeId::TIMESTAMP:
       if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
-                                         AddOperator>);
+        ScalarFunction function("+", {left_type, right_type},
+                                LogicalType::TIMESTAMP,
+                                ShiftByInterval<timestamp_t, AddOperator>);
         function.SetFallible();
         function.SetArgProperties(
           {ArgProperties().StrictlyIncreasing(), ArgProperties()});
@@ -1100,10 +1122,9 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
                                    ArgProperties().StrictlyDecreasing()});
         return function;
       } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<date_t, interval_t, timestamp_t,
-                                         SubtractOperator>);
+        ScalarFunction function("-", {left_type, right_type},
+                                LogicalType::TIMESTAMP,
+                                ShiftByInterval<date_t, SubtractOperator>);
         function.SetFallible();
         // Monotonic in DATE only; INTERVAL ordering uses 30-day months but DATE
         // arithmetic uses calendar months so monotonicity in the INTERVAL arg
@@ -1125,10 +1146,9 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
                                    ArgProperties().StrictlyDecreasing()});
         return function;
       } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
-                                         SubtractOperator>);
+        ScalarFunction function("-", {left_type, right_type},
+                                LogicalType::TIMESTAMP,
+                                ShiftByInterval<timestamp_t, SubtractOperator>);
         function.SetFallible();
         function.SetArgProperties(
           {ArgProperties().StrictlyIncreasing(), ArgProperties()});

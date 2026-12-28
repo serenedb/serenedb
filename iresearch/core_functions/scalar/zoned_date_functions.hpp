@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <vector>
 
 #include "iresearch/common/enums/date_part_specifier.hpp"
@@ -28,6 +30,12 @@
 #include "iresearch/function/scalar_function.hpp"
 
 namespace duckdb {
+
+struct StructDateParts {
+  static void Execute(
+    const Vector& input, Vector& result,
+    absl::FunctionRef<void(idx_t part, Vector& values)> execute_part);
+};
 
 struct ZonedDatePart {
   static scalar_function_t Function(DatePartSpecifier part);

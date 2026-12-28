@@ -97,6 +97,8 @@ struct Settings {
   static SetScope ScopeOf(const ConfigurationOption& option,
                           std::string_view name, SetScope scope);
   static void CheckLock(const ClientContext& context, std::string_view name);
+  static void Check(ClientContext& context, std::string_view name,
+                    const Value& value);
   static Value ValueOf(ClientContext& context, std::string_view name,
                        const LogicalType& type, const Value& input);
   [[noreturn]] static void ThrowNotOneOf(

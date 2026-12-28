@@ -818,6 +818,9 @@ void ProfilingRendererSettingsSetting::OnSet(SettingCallbackInfo& info,
     return;
   }
   const auto settings = RendererSettings(input);
+  if (info.only_checks) {
+    return;
+  }
   if (const auto renderer = QueryProfiler::Get(*info.context).GetRenderer()) {
     renderer->Configure(settings);
   }
@@ -839,6 +842,9 @@ void ProgressBarTimeSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   }
   if (BigIntValue::Get(input) < 0) {
     ThrowInvalid("progress_bar_time must not be negative");
+  }
+  if (info.only_checks) {
+    return;
   }
   Settings::Change(*info.context, EnableProgressBarSetting::Name, info.scope,
                    Value::BOOLEAN(true));

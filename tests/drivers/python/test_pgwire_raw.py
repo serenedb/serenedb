@@ -410,21 +410,24 @@ def test_startup_non_utf8_client_encoding_accepted_with_warning():
 
 
 def test_startup_refused_role_setting_is_a_warning(conn):
-    login = "drv_refused_role_setting"
-    conn.run_ok(f"DROP ROLE IF EXISTS {login}")
+    login, group = "drv_refused_role_setting", "drv_refused_role_group"
+    conn.run_ok(f"DROP ROLE IF EXISTS {login}, {group}")
     conn.run_ok(f"CREATE ROLE {login} LOGIN")
+    conn.run_ok(f"CREATE ROLE {group}")
     try:
-        conn.run_ok(f"ALTER ROLE {login} SET statement_timeout = 'nan'")
+        conn.run_ok(f"GRANT {group} TO {login}")
+        conn.run_ok(f"ALTER ROLE {login} SET role = '{group}'")
         conn.run_ok(f"ALTER ROLE {login} SET application_name = 'stored'")
+        conn.run_ok(f"REVOKE {group} FROM {login}")
         m = _startup_collect({}, user=login)
         assert "Z" in types(m) and "E" not in types(m), errors(m)
         status = dict(param_status(m))
         assert status.get("application_name") == "stored", status
         warns = notices(m)
-        assert [(n.get("S"), n.get("C")) for n in warns] == [("WARNING", "01000")], warns
-        assert "statement_timeout" in warns[0]["M"], warns
+        assert [n.get("S") for n in warns] == ["WARNING"], warns
+        assert group in warns[0]["M"], warns
     finally:
-        conn.run_ok(f"DROP ROLE {login}")
+        conn.run_ok(f"DROP ROLE {login}, {group}")
 
 
 def test_startup_options_apply_settings():

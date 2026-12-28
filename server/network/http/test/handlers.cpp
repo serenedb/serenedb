@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/http/test/handlers.hpp"
+#include "server/network/http/test/handlers.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
@@ -27,11 +27,6 @@
 #include <algorithm>
 #include <charconv>
 #include <cstddef>
-#include <iresearch/common/fault_points.hpp>
-#include <iresearch/main/connection.hpp>
-#include <iresearch/main/parse_iterator.hpp>
-#include <iresearch/main/query_result.hpp>
-#include <iresearch/utils/system_compiler.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -42,11 +37,16 @@
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/make.hpp>
 
-#include "connector/duckdb_copy_filesystem.hpp"
-#include "network/http/common.hpp"
-#include "network/http/copy_response.hpp"
-#include "network/http/handler.hpp"
-#include "pg/connection_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
+#include "server/formats/copy/file_system.hpp"
+#include "server/network/http/common.hpp"
+#include "server/network/http/copy_response.hpp"
+#include "server/network/http/handler.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/session/parse_iterator.hpp"
+#include "server/session/result/query_result.hpp"
 
 namespace sdb::network::http::test {
 namespace {

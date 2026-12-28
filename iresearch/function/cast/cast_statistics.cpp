@@ -32,7 +32,8 @@ static std::unique_ptr<BaseStatistics> StatisticsOperationsNumericNumericCast(
     result.CopyBase(input);
     return result.ToUnique();
   }
-  if (!NumericStats::HasMinMax(input)) {
+  if (!NumericStats::HasMinMax(input) ||
+      NumericStats::HoldsValuesBelowInfinity(input)) {
     return nullptr;
   }
   auto min = NumericStats::Min(input).DefaultTryCastAs(target);

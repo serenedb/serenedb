@@ -25,11 +25,28 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace duckdb {
+
+FunctionStatisticsInput::FunctionStatisticsInput(
+  BoundFunctionExpression& expr, optional_ptr<FunctionData> bind_data,
+  std::vector<BaseStatistics>& child_stats,
+  std::unique_ptr<Expression>* expr_ptr)
+  : expr(expr),
+    bind_data(bind_data),
+    child_stats(child_stats),
+    expr_ptr(expr_ptr) {
+  for (auto& stats : child_stats) {
+    if (NumericStats::HoldsValuesBelowInfinity(stats)) {
+      NumericStats::SetMin(stats, Value(stats.GetType()));
+      NumericStats::SetMax(stats, Value(stats.GetType()));
+    }
+  }
+}
 
 Binder& BindScalarFunctionInput::GetBinder() const {
   SDB_ENSURE(_binder, "function ", _bound_function.GetName(),

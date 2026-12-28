@@ -88,6 +88,7 @@ struct NumericStats {
                            double& max);
   static bool TryCastRange(const BaseStatistics& stats, hugeint_t& min,
                            hugeint_t& max);
+  static bool HoldsValuesBelowInfinity(const BaseStatistics& stats);
   //! Sets the min value of the statistics
   static void SetMin(BaseStatistics& stats, const Value& val);
   //! Sets the max value of the statistics

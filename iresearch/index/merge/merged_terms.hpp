@@ -34,12 +34,12 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/index/merge/doc_map.hpp"
-#include "iresearch/index/merge/merge_progress.hpp"
+#include "iresearch/index/merge/progress.hpp"
 #include "iresearch/index/merge/term_merge.hpp"
 #include "iresearch/index/merge/term_split.hpp"
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/index/segment/view.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/string/string.hpp"
 
 namespace irs {
 

@@ -28,19 +28,6 @@
 
 #include <array>
 #include <filesystem>
-#include <iresearch/common/file_system.hpp>
-#include <iresearch/common/page_residency.hpp>
-#include <iresearch/formats/flush_state.hpp>
-#include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/index_meta.hpp>
-#include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/term_dict_cursor.hpp>
-#include <iresearch/formats/index/term_dict_reader.hpp>
-#include <iresearch/index/segment.hpp>
-#include <iresearch/index/segment_meta.hpp>
-#include <iresearch/index/segment_reader.hpp>
-#include <iresearch/runtime/runtime.hpp>
-#include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -49,6 +36,20 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "iresearch/analysis/numeric_term_encoding.hpp"
+#include "iresearch/formats/field_writer.hpp"
+#include "iresearch/formats/flush_state.hpp"
+#include "iresearch/formats/index_meta.hpp"
+#include "iresearch/formats/index_writer.hpp"
+#include "iresearch/formats/term_dict/cursor.hpp"
+#include "iresearch/formats/term_dict/reader.hpp"
+#include "iresearch/index/segment/meta.hpp"
+#include "iresearch/index/segment/reader.hpp"
+#include "iresearch/index/segment/segment.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/page_residency.hpp"
+#include "iresearch/runtime/runtime.hpp"
 
 namespace {
 

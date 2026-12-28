@@ -29,10 +29,10 @@
 #include <span>
 #include <string>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
-#include "server/function/scalar/date/civil_rows.hpp"
 
 namespace duckdb {
 namespace {

@@ -28,10 +28,10 @@
 #include <limits>
 #include <type_traits>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "server/function/scalar/date/civil_days.hpp"
 
 namespace irs::buckets {
 

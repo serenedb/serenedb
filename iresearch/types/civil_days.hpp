@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +29,13 @@
 #include "iresearch/utils/compiler.hpp"
 
 namespace irs::civil {
+
+inline constexpr size_t kMaxRows = 256;
+
+template<typename T>
+struct alignas(64) Column : std::array<T, kMaxRows> {};
+
+using Words = Column<uint32_t>;
 
 inline constexpr int64_t kMicrosPerDay = duckdb::CIVIL_MICROS_PER_DAY;
 inline constexpr uint32_t kDaysPer400Years = 146'097;

@@ -30,25 +30,19 @@
 #include <span>
 #include <string_view>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
-#include "server/function/scalar/date/civil_days.hpp"
 
 namespace irs::civil {
 
 inline constexpr size_t kRowStep = 8;
-inline constexpr size_t kMaxRows = 256;
 inline constexpr size_t kSegmentBytes = 16;
 
 inline constexpr int64_t kMicrosPerSecond = 1'000'000;
-
-template<typename T>
-struct alignas(64) Column : std::array<T, kMaxRows> {};
-
-using Words = Column<uint32_t>;
 
 constexpr uint32_t PackWord(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
   return a | b << 8 | c << 16 | d << 24;

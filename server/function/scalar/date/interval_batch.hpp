@@ -22,11 +22,11 @@
 
 #include <cstdlib>
 
+#include "iresearch/types/civil_days.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/vector/executor/scalar.hpp"
-#include "server/function/scalar/date/civil_rows.hpp"
 
 namespace duckdb {
 

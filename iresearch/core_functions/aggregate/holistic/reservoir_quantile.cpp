@@ -488,7 +488,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantileDecimal(
   auto& arguments = input.GetArguments();
 
   auto decimal_type = arguments[0]->GetReturnType();
-  bool is_list = arguments[1]->GetReturnType().id() == LogicalTypeId::LIST;
+  bool is_list = function.GetArguments()[1].id() == LogicalTypeId::LIST;
 
   auto bind_data_ptr = BindReservoirQuantile(input);
   auto& bind_data = downCast<ReservoirQuantileBindData>(*bind_data_ptr);

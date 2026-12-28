@@ -74,8 +74,7 @@ double JSONNode::GetNumber() const {
       double result;
       [[maybe_unused]] const auto parsed =
         TextParse::Float<TextForm::Json>(str, size, str + size, '.', result);
-      SDB_ASSERT(parsed.failure == TextFailure::NONE ||
-                 parsed.failure == TextFailure::RANGE);
+      SDB_ASSERT(parsed.Ok());
       return result;
     }
     default:
@@ -592,8 +591,7 @@ static simdjson::error_code ReadJSONNumberOf(VALUE& value,
     double real;
     const auto parsed = TextParse::Float<TextForm::Json>(
       token.data(), token.size(), token.data() + token.size(), '.', real);
-    if (parsed.failure != TextFailure::NONE &&
-        parsed.failure != TextFailure::RANGE) {
+    if (!parsed.Ok()) {
       return simdjson::NUMBER_ERROR;
     }
     const bool overflow = std::isinf(real);

@@ -258,6 +258,7 @@ The function `icu_calendar_names()` lists the calendars, such as `buddhist`, `he
 
 <SqlLogicTest id="reference/sql/types/date-and-time/calendar_names" />
 
+- A `DATE`, a `TIME` and a `TIMESTAMP` are Gregorian under every calendar. So are the results of casting a `TIMESTAMPTZ` to one of them, of `AT TIME ZONE` and of `current_date`.
 - If the months of a calendar differ from the Gregorian months, a `TIMESTAMPTZ` also prints in that calendar. With `islamic`, July 15, 2024 is `1446-01-10`.
 - In a calendar with 13 months, such as `hebrew`, adding an interval fails with `INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.`
 

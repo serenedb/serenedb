@@ -118,6 +118,7 @@ class Session final {
                      bool read_only);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::ClientContext& context) noexcept;
+  void Chain(duckdb::ClientContext& context);
 
   bool Aborted() const noexcept { return _aborted; }
   void Abort(duckdb::ClientContext& context) noexcept;
@@ -145,6 +146,7 @@ class Session final {
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
   std::optional<Transaction> _transaction;
+  TransactionModes _ended;
 };
 
 }  // namespace sdb::catalog

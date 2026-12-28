@@ -11,7 +11,10 @@
 
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 
+#include <magic_enum/magic_enum.hpp>
+
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/parser/expression_util.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -37,6 +40,14 @@ ConjunctionExpression::ConjunctionExpression(
   : ParsedExpression(type, ExpressionClass::CONJUNCTION) {
   AddExpression(std::move(left));
   AddExpression(std::move(right));
+}
+
+void ConjunctionExpression::VerifyType(const Deserializer& deserializer) const {
+  if (type != ExpressionType::CONJUNCTION_AND &&
+      type != ExpressionType::CONJUNCTION_OR) {
+    deserializer.ThrowInvalid(absl::StrCat("A conjunction can't be of type ",
+                                           magic_enum::enum_name(type)));
+  }
 }
 
 void ConjunctionExpression::AddExpression(

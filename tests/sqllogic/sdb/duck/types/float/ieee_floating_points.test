@@ -94,13 +94,16 @@ statement error
 SELECT cot('inf'::${type});
 
 statement error
-SELECT cot(0::${type});
-
-statement error
 SELECT gamma(0::${type});
 
 statement error
 SELECT lgamma(0::${type});
+
+statement error
+SELECT acosh(0::${type});
+
+statement error
+SELECT power(-8::${type}, 0.5::${type});
 
 statement ok
 SET ieee_floating_point_ops = true;
